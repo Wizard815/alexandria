@@ -18,7 +18,7 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
 
 const { srv } = await startScript('librarian/scripts/demo.ts', ['--port', String(PORT), '--data', path.join(tmpDir('homebrew'), 'data'), '--web', path.join(root, 'web/dist')], 'Alexandria demo is running', 'demo');
 const login = async (u, p) => (await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })).json());
-const gmLogin = await login('dm', 'dungeon master 123');
+const gmLogin = await login('gm', 'game master 123');
 const WID = (await (await fetch(base + '/api/worlds', { headers: { Authorization: 'Bearer ' + gmLogin.token } })).json())[0].id;
 const api = async (token, method, p, body) => {
   const r = await fetch(`${base}/api/worlds/${WID}${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
@@ -45,8 +45,8 @@ async function signIn(user, pass, opts) {
 try {
   const scale = SHOTS ? 2 : 1;
   // 1. The Game Master makes a mini-mod in two fields, asks for extras, adds the roll button and picks its places.
-  const { page: gm } = await signIn('dm', 'dungeon master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: scale });
-  await gm.goto(`${W}/dm/house-rules`);
+  const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: scale });
+  await gm.goto(`${W}/gm/house-rules`);
   await gm.getByRole('tab', { name: 'Mini-mods' }).click();
   await gm.getByRole('button', { name: 'Bonus action strike' }).click();
   check((await gm.getByLabel('Name').inputValue()) === 'Bonus action strike', 'the starter fills the name');

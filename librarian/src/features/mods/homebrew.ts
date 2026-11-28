@@ -59,7 +59,7 @@ export function homebrewFile(id: string, input: HomebrewInput, version = '1.0.0'
     ...(rolls.length ? { rolls } : {}),
     assistant: {
       words: homebrewWords(name, text, input.words ?? []),
-      dm: `${text}${gm ? ` ${gm}` : ''}`.slice(0, 1200),
+      gm: `${text}${gm ? ` ${gm}` : ''}`.slice(0, 1200),
       player: text.slice(0, 1200),
       always: true,
     },
@@ -73,7 +73,7 @@ export const alwaysOn = (mods: ModFile[]) => mods.filter((m) => m.homebrew || m.
 export function alwaysNote(mods: ModFile[], gm: boolean, max = 1600): string {
   const plain = (s: string) => s.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
   const lines = alwaysOn(mods).map((m) => {
-    const t = plain((gm ? m.assistant?.dm : m.assistant?.player) || m.rules.map((r) => r.text).join(' ') || m.summary);
+    const t = plain((gm ? m.assistant?.gm : m.assistant?.player) || m.rules.map((r) => r.text).join(' ') || m.summary);
     return `- ${m.name}: ${t.length > 400 ? `${t.slice(0, 399)}…` : t}${m.rolls.length ? ` (the sheet has a "${m.rolls[0].label}" button for it)` : ''}`;
   });
   if (!lines.length) return '';

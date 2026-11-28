@@ -21,14 +21,14 @@ const diceText = (r: Roll | SheetRoll) => (r.mode === 'disadvantage' ? '2d20kl1'
 
 /** The Game Master's Mini-mods tab: a new one in two fields, then each one's places, preview and suggested extras. */
 export function HomebrewRules() {
-  const { w, isDM } = useWorld();
+  const { w, isGM } = useWorld();
   const { list, rules } = useHouseRules();
   const act = useAction();
   const { toast, toastNode } = useToast();
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  if (!isDM) return null;
+  if (!isGM) return null;
   const mine = list.filter((r) => r.homebrew && r.source === 'imported');
   const create = () => act.run(async () => {
     const out = await w.call<HouseRule>('POST', '/mods/homebrew', { name, text });
@@ -210,15 +210,15 @@ function Preview({ f }: { f: HomebrewForm }) {
 
 /** The roll buttons of the mini-mods that are on, for one place: a card on the home page or the sheet's Mini-mods module. */
 export function MiniModRolls({ place, framed = true }: { place: 'sheet' | 'home'; framed?: boolean }) {
-  const { w, isDM } = useWorld();
+  const { w, isGM } = useWorld();
   const { list } = useHouseRules();
   const rolls = list.filter((r) => r.enabled && r.rolls?.length).flatMap((r) => r.rolls.filter((x) => (x.places ?? ['sheet']).includes(place)).map((x) => ({ r, x })));
-  const attacks = useLoad(() => (rolls.length && !isDM ? w.call<{ attacks: { name: string; hit: number }[] }>('GET', '/mods/attacks') : Promise.resolve({ attacks: [] })), [w, rolls.length, isDM], ['sheet']);
+  const attacks = useLoad(() => (rolls.length && !isGM ? w.call<{ attacks: { name: string; hit: number }[] }>('GET', '/mods/attacks') : Promise.resolve({ attacks: [] })), [w, rolls.length, isGM], ['sheet']);
   const act = useAction();
   const { toast, toastNode } = useToast();
   const [pick, setPick] = useState<Record<string, string>>({});
   const [bonus, setBonus] = useState<Record<string, string>>({});
-  if (isDM || !rolls.length) return framed ? null : <p className="tiny muted">No mini-mod roll is on.</p>;
+  if (isGM || !rolls.length) return framed ? null : <p className="tiny muted">No mini-mod roll is on.</p>;
   const atk = attacks.data?.attacks ?? [];
   const roll = (modId: string, rollId: string, key: string, kind: string) => act.run(async () => {
     const p = pick[key] ?? (atk.length ? '0' : '');

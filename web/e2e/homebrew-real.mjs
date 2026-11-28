@@ -33,7 +33,7 @@ try {
   const pid = prov.provider?.id ?? prov.id;
   const job = (model) => ({ providerId: pid, model, enabled: true, options: { reasoning: 'off', maxConcurrent: 2 } });
   await j('PUT', '/api/admin/models', admin, { jobs: { chat: job(GM_MODEL), player: job(PLAYER_MODEL), helper: job(PLAYER_MODEL) } });
-  const gm = (await j('POST', '/api/auth/login', null, { username: 'dm', password: 'dungeon master 123' })).x.token;
+  const gm = (await j('POST', '/api/auth/login', null, { username: 'gm', password: 'game master 123' })).x.token;
   const jess = (await j('POST', '/api/auth/login', null, { username: 'jess', password: 'player pass 123' })).x.token;
   const WID = (await j('GET', '/api/worlds', gm)).x[0].id;
   const P = `/api/worlds/${WID}`;

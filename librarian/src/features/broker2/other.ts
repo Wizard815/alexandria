@@ -33,7 +33,7 @@ export function rulesAnswer(d: Deps, worldId: string, question: string): OtherAn
   // The table's homebrew rules that the question is about come first: they change the rules book at this table.
   const home = homebrewFor(d, worldId, question);
   const hits = searchRules(d.db, worldId, question, 1).filter((h: any) => !home.some((m) => m.rules.some((r) => r.term === h.term)));
-  if (!hits.length && !home.length) return { answer: 'I have no rules book that covers that, and I won’t guess. Ask your DM.', sources: [] };
+  if (!hits.length && !home.length) return { answer: 'I have no rules book that covers that, and I won’t guess. Ask your GM.', sources: [] };
   const homeLines = home.map((m) => `${m.name} (house rule at this table): ${clip((m.assistant?.player || m.rules.map((r) => r.text).join(' ')).replace(/\*\*/g, ''), 600)}`);
   return {
     answer: [...homeLines, ...hits.map((h: any) => `${h.term}${home.length ? ' (the rules book)' : ''}: ${clip(String(h.passage || h.summary), 600)}`)].join('\n\n'),
