@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { PageHead, ErrorBox, Empty, Loading, Field, Tabs, VisibilityPicker, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
+import { PassDays } from '../downtime/DayPlan.tsx';
 import { KINDS, useClock, type Calendar, type ClockState, type LogEntry, type WEvent } from './shared.tsx';
 
 export default function ClockPage() {
@@ -42,6 +43,7 @@ function Now({ c, reload }: { c: ClockState; reload: () => Promise<void> }) {
             <button className="btn" disabled={act.busy} onClick={() => void preset('long-rest')}>Long rest</button>
             <button className="btn" disabled={act.busy} onClick={() => void preset('next-day')}>Next day</button>
           </div>
+          <PassDays reason={reason || undefined} onDone={() => { setReason(''); void reload(); }} />
           <p className="tiny muted">Short rest: +1 hour. Long rest: {c.longRestMode === '8h' ? '+8 hours' : 'to 07:00'}. Next day: to 07:00 tomorrow.</p>
         </div>
         <form className="card" onSubmit={set}>

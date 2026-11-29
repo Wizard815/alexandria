@@ -224,6 +224,36 @@ try {
   check(packFile.content.downtimeEvents['pre-cellar'].some((e) => e.title === 'A cellar thief' && e.failure?.noReward === true), 'the block-built event saved with job fails');
   check(!packFile.content.downtimeEvents['pre-cellar'].some((e) => e.pack), 'the shared pack leaves out other packs\' events');
   note(`gm: pack events shown, imported one, shared ${dl.suggestedFilename()}`);
+
+  // 11. Ten days pass on the world clock and the GM says what they were: 2 downtime, 3 travel, shopping, stealing, 3 left over.
+  await api(gmLogin.token, 'PATCH', '/settings', { downtimeEventChance: 0 });
+  if ((await api(gmLogin.token, 'GET', '/downtime/rounds/current')).round) await api(gmLogin.token, 'POST', '/downtime/rounds/current/close', {});
+  await gm.goto(`${W}/gm/clock`);
+  await gm.getByLabel('Days to pass').fill('10');
+  await gm.getByTestId('pass-days-go').click();
+  const plan = gm.getByTestId('day-plan');
+  await plan.waitFor({ timeout: 8000 });
+  const days = () => plan.getByTestId('day-plan-part').last().getByLabel('Days', { exact: true });
+  await days().fill('2');
+  await plan.getByRole('button', { name: 'Travel' }).click();
+  await days().fill('3');
+  await plan.getByRole('button', { name: '＋ Shopping' }).click();
+  await days().fill('1');
+  await plan.getByRole('button', { name: '＋ Stealing something' }).click();
+  await days().fill('1');
+  await plan.getByTestId('day-plan-left').getByText('3 days left over').waitFor({ timeout: 4000 });
+  await shot(gm, '14-gm-day-plan');
+  await plan.getByTestId('day-plan-go').click();
+  await plan.waitFor({ state: 'detached', timeout: 8000 });
+  const ov = await api(gmLogin.token, 'GET', '/downtime');
+  check(ov.round?.kind === 'downtime' && ov.round.days === 2, 'the downtime days opened a round');
+  check(ov.queued?.length === 1 && ov.queued[0].kind === 'travel' && ov.queued[0].days === 3, 'the travel days wait for the next round');
+  const reasons = (await api(gmLogin.token, 'GET', '/clock/log')).slice(0, 5).map((e) => e.reason).reverse();
+  check(JSON.stringify(reasons) === JSON.stringify(['Downtime: 2 days', 'Travel: 3 days', 'Shopping: 1 day', 'Stealing something: 1 day', 'Days pass: 3 days']), `the clock log has each part: ${reasons.join(' | ')}`);
+  await gm.goto(`${W}/gm/downtime`);
+  await gm.getByTestId('downtime-queued').waitFor({ timeout: 8000 });
+  await shot(gm, '15-gm-queued-round');
+  note('gm: passed 10 days as 2 downtime, 3 travel, shopping, stealing and 3 more');
 } catch (e) {
   problems.push(`stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`);
   if (process.env.FAIL_SHOTS) for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(process.env.FAIL_SHOTS, `fail-${i}.png`) }).catch(() => {});

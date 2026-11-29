@@ -33,7 +33,8 @@ LABEL org.opencontainers.image.title="Alexandria" \
       org.opencontainers.image.source="https://github.com/Wizard815/alexandria" \
       org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 # git: for git sources (cloned read-only into /data). tini: clean shutdown.
-RUN apk add --no-cache git tini ffmpeg su-exec \
+# poppler-utils: pdftoppm draws handwritten PDF pages for Oracle.
+RUN apk add --no-cache git tini ffmpeg poppler-utils su-exec \
  && mkdir -p /data /vaults \
  && chown node:node /data
 WORKDIR /app

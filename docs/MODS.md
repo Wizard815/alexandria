@@ -42,6 +42,7 @@ every world.
 | MANA spell system | magic | Wizard's MANA rules. Needs the MANA engine (`spellRulesOn`); until it is on this server the rule shows but cannot be turned on. |
 | Spell crafting (Codex) | | Learn new spells by combining known ones, with the GM's approval or automatically. |
 | D&D Beyond import | | Import on the player sheet reads a public D&D Beyond character into the Character and Stats modules, HP, counters and Inventory (`sheetDdbImport`). Unofficial: D&D Beyond has no official API, so it can break without notice; it never writes back. |
+| Handwriting intake | | Handwritten notes (a PDF, phone photos, a reMarkable, Scrybble or Obsidian folder) are read by Oracle, checked by their owner and saved as library pages. The Game Master's stay Game Master only until shown, whole or line by line; a player's are theirs alone until shared. See [HANDWRITING.md](HANDWRITING.md). |
 | DownTime | | Downtime activities from common to legendary: the GM presses Downtime when days pass and each player picks what to work on. See [DOWNTIME.md](DOWNTIME.md). |
 
 Table rules, the house rules 5e tables use most (from house-rule surveys and

@@ -1,0 +1,50 @@
+{
+  "kit": 2,
+  "id": "handwriting-intake",
+  "name": "Handwriting intake",
+  "version": "1.0.0",
+  "author": "Wizard",
+  "summary": "Handwritten pages become searchable notes: a PDF, phone photos, or a reMarkable, Scrybble or Obsidian folder. Oracle reads each page and the owner checks it before it is saved. GM notes stay GM-only until shown; a player's notes are theirs alone until shared.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [
+      "library"
+    ],
+    "worksWith": [
+      "assistant",
+      "sessionlog"
+    ]
+  },
+  "options": {
+    "players": {
+      "type": "boolean",
+      "default": true,
+      "label": "Players can read their own handwriting in",
+      "help": "Off: only the Game Master uploads. A player's notes are always private to them until they share them."
+    }
+  },
+  "presets": {
+    "handwritingOn": true,
+    "handwritingPlayers": "$players"
+  },
+  "rules": [
+    {
+      "term": "Handwriting intake (house rule)",
+      "text": "Handwritten notes can be read into Alexandria: upload a PDF (a reMarkable export, a scan) or photos of the pages under **Handwriting**. Oracle, the vision model, writes out each page exactly, describes drawings in [brackets] and marks a word it cannot read with [?]. Check each page next to its picture, fix words, and press **Save**. A new version of the same notebook only reads the pages that changed. The Game Master's notes stay GM-only until the Game Master shows them to players, whole or line by line. A player's notes are only theirs, the Game Master included, until they send them to the Game Master or share them with the party."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "handwriting",
+      "handwritten",
+      "my notes",
+      "notebook",
+      "remarkable",
+      "scrybble",
+      "transcribe",
+      "ocr"
+    ],
+    "player": "A player can read their handwritten notes into Alexandria under Handwriting: upload a PDF or photos of the pages (a phone camera works). Oracle reads each page; the player checks it next to the picture, fixes words marked [?] and presses Save. Their notes are private, the Game Master included, until they use Share: Send to the Game Master, or Share with the party (it then becomes a library page everyone can read).",
+    "gm": "The Game Master's handwritten notes are under Handwriting: PDF or photo uploads, a reMarkable/Scrybble or Obsidian folder that is a library source, or the watched folder. Each saved document is a GM-only library page under Handwriting/ unless the GM shows it to players, whole or line by line. To turn one into an NPC page or a quest, read it with handwriting_read and write the new page with save_page (it waits for approval)."
+  }
+}
