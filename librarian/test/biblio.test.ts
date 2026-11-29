@@ -377,3 +377,11 @@ test('TestBiblio_MapsNamesAndSpells', async () => {
     assert.ok(!t.text(await t.ok('GET', `${t.B}/articles/${sp.id}`, t.T.jess)).includes('GMONLY'));
   } finally { t.close(); }
 });
+
+test('TestBiblio_CalloutFirstLineIsNotATitle', async () => {
+  const { markdownToBlocks } = await import('../src/intake/model.ts');
+  // "> [!secret]" on its own line: the next line is the body, not a title (it was read as an h3 with its "###" kept).
+  assert.deepEqual(markdownToBlocks('> [!secret]\n> ### Plans\n> She keeps a ledger.'), [{ kind: 'secret', children: [{ kind: 'heading', level: 3, content: [{ text: 'Plans' }] }, { kind: 'paragraph', content: [{ text: 'She keeps a ledger.' }] }] }]);
+  assert.deepEqual(markdownToBlocks('> [!secret]\n> She keeps a ledger.'), [{ kind: 'secret', children: [{ kind: 'paragraph', content: [{ text: 'She keeps a ledger.' }] }] }]);
+  assert.deepEqual(markdownToBlocks('> [!note] Title\n> x'), [{ kind: 'callout', variant: 'note', title: [{ text: 'Title' }], children: [{ kind: 'paragraph', content: [{ text: 'x' }] }] }]);
+});

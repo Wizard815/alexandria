@@ -250,7 +250,7 @@ function unescapeHtml(s: string) {
 }
 
 const SECRET_CALLOUT = /^\s*\[!(secret|dm|gm)\][^\n]*\n?/i;
-const CALLOUT = /^\s*\[!([\w-]+)\]([+-]?)\s*([^\n]*)\n?/;
+const CALLOUT = /^[ \t]*\[!([\w-]+)\]([+-]?)[ \t]*([^\n]*)\n?/;
 
 function tokensToBlocks(tokens: Token[]): Block[] {
   const out: Block[] = [];
