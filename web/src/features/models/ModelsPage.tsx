@@ -17,7 +17,7 @@ interface FallbackView { providerId: string; model: string; options: Record<stri
 interface Choice { providerId: string; model: string }
 interface JobView {
   job: string; uses: string; providerId: string; baseUrl: string; model: string; apiKey: string; options: Record<string, unknown>;
-  enabled: boolean; gameNight: 'hold' | 'ondemand'; fallback: FallbackView | null; fallbackBlocked: boolean;
+  enabled: boolean; gameNight: 'hold' | 'ondemand' | 'always'; fallback: FallbackView | null; fallbackBlocked: boolean;
   location: Location | null; lastChoice?: Record<Location, Choice | null>;
   source: 'saved' | 'env' | 'none' | 'chat'; effective: { baseUrl: string; model: string; hasKey: boolean; provider: string | null; location: Location; hasFallback: boolean } | null;
 }
@@ -323,10 +323,11 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
       </div>
 
       {loc === 'local' && (
-        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after. See the Game night tab for what this server can do.">
-          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand')} aria-label={`${NAMES[j.job]} during a session`}>
+        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after once its work is done. Always loaded: never unloaded. See the Game night tab for what this server can do.">
+          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand' | 'always')} aria-label={`${NAMES[j.job]} during a session`}>
             <option value="hold">Keep loaded</option>
             <option value="ondemand">Load when needed</option>
+            <option value="always">Always loaded</option>
           </select>
         </Field>
       )}

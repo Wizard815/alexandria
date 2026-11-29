@@ -8,11 +8,16 @@ import { ROLE_USES, onWhat, roleName, type JobHealth } from './roles.ts';
 type Access = 'off' | 'switch' | 'setup';
 type Location = 'local' | 'cloud';
 interface Provider { id: string; name: string; kind: string; location: Location; hasKey: boolean; mine?: boolean }
+type Load = 'hold' | 'ondemand' | 'always';
+const LOAD_TEXT: Record<Load, string> = { hold: 'Keep loaded during a session', ondemand: 'Load when needed', always: 'Always loaded' };
+
 interface Role {
   job: string; follows: string | null; canFollow: string | null; fromEnv: boolean; providerId: string; model: string;
   effective: { model: string; provider: string | null; location: Location | null } | null;
   fallback: { providerId: string; model: string; location: Location | null; provider: string | null } | null;
   fallbackBlocked: boolean; health: JobHealth | null;
+  /** Game night: kept loaded during a session, loaded when needed, or always loaded (local models only). */
+  load?: Load;
 }
 interface View { access: Access; providerRules?: { cloud: boolean; local: boolean }; roles: Role[]; providers: Provider[]; reembed?: boolean }
 interface Found { id: string; status: string; tools?: boolean; vision?: boolean; reranker?: boolean; contextLength?: number | null }
@@ -100,6 +105,7 @@ function RoleCard({ r, v, onSaved, models }: { r: Role; v: View; onSaved: (v: Vi
       throw e;
     }
   });
+  const setLoad = (load: Load) => act.run(async () => { onSaved(await w.call<View>('PUT', '/models/switch/load', { job: r.job, policy: load })); toast('Saved'); });
   const follow = () => act.run(async () => { onSaved(await w.call<View>('PUT', '/models/switch', { job: r.job, follow: true })); setOpen(false); toast('Saved'); });
   const runTest = async (which: 'primary' | 'fallback') => {
     setTest((t) => ({ ...t, [which]: 'busy' }));
@@ -132,6 +138,17 @@ function RoleCard({ r, v, onSaved, models }: { r: Role; v: View; onSaved: (v: Vi
         {r.fallback ? <span>Backup: <strong>{r.fallback.model}</strong>{r.fallback.provider ? <> on {r.fallback.provider}</> : null} <Where l={r.fallback.location} /></span> : !r.follows && <span className="muted">No backup. If this model goes down, the role stops until you pick another.</span>}
         {r.fallbackBlocked && <span className="chip red" title="A local role only falls back to a cloud provider when the admin allows it">cloud backup not allowed yet</span>}
       </div>
+      {r.load && r.effective?.location === 'local' && (
+        <div className="row small" data-testid="role-load">
+          <span>Loaded:</span>
+          {canChange
+            ? <select value={r.load} onChange={(e) => void setLoad(e.target.value as Load)} disabled={act.busy} aria-label={`When ${roleName(r.job)} is loaded`}>
+                {(Object.keys(LOAD_TEXT) as Load[]).map((k) => <option key={k} value={k}>{LOAD_TEXT[k]}</option>)}
+              </select>
+            : <span>{LOAD_TEXT[r.load]}</span>}
+          <span className="tiny muted">{r.load === 'always' ? 'Never unloaded.' : r.load === 'hold' ? 'Unloaded after the session, once its notes, story bible and embeddings are done.' : 'The server loads it on first use.'}</span>
+        </div>
+      )}
       {r.health && (
         <p role="status" style={{ margin: 0 }}>
           {r.health.state === 'fallback' ? <>{onWhat(r.health.model, r.health.provider)} stopped answering, so {onWhat(r.health.using, r.health.usingProvider)} is answering instead.</> : <>{onWhat(r.health.model, r.health.provider)} is not answering{r.fallback ? ', and neither is the backup' : ''}. Pick another model.</>}

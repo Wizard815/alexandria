@@ -463,7 +463,7 @@ test('ModelsGameNight_PolicyPerJobAndNoRequestWhileNoSessionIsOpen', async () =>
   assert.equal(job(v0, 'voice').gameNight, 'ondemand', 'voice loads when needed by default');
   const v = await ok('PUT', A, adminT, { jobs: { chat: { gameNight: 'ondemand' } } });
   assert.equal(job(v, 'chat').gameNight, 'ondemand');
-  assert.equal((await call('PUT', A, adminT, { jobs: { chat: { gameNight: 'always' } } })).status, 400);
+  assert.equal((await call('PUT', A, adminT, { jobs: { chat: { gameNight: 'forever' } } })).status, 400);
   // The old keepWarm switch still saves: on = keep loaded during a session.
   assert.equal(job(await ok('PUT', A, adminT, { jobs: { chat: { keepWarm: true } } }), 'chat').gameNight, 'hold');
 

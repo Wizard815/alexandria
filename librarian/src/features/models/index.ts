@@ -36,7 +36,7 @@ import { argosWebUrl, discover, fetchVoices, listModels, type ModelStatus } from
 import { testJob } from './probe.ts';
 import { attachHealthNotices, dmAccessAdminRoutes, dmSwitchRoutes, reindexAll, tellChanged } from './dmswitch.ts';
 import { argosSnippets, budgetFor, readArgos } from './pool.ts';
-import { attachSessionEvents, getLifecycleSettings, getPolicy, lifecycleTick, lifecycleView, localJobs, releaseNow, setLifecycleSettings, setManual, setPolicy, startLifecycle, targetsFor, unloadEverything, warmSnapshot, POLICY_DEFAULTS, sessionLive } from './lifecycle.ts';
+import { attachSessionEvents, getLifecycleSettings, getPolicy, lifecycleTick, lifecycleView, localJobs, releaseNow, setLifecycleSettings, setManual, setPolicy, startLifecycle, targetsFor, unloadEverything, warmSnapshot, POLICY_DEFAULTS, POLICIES, sessionLive, type Policy } from './lifecycle.ts';
 import { BACKENDS, backendOf, cachedBackend, describeBackend, isHosted, providerSettings, setProviderSettings } from './backends.ts';
 import { KINDS, MASK, createProvider, getProvider, guessKind, listProviders, metaGet, metaSet, migrateJobsToProviders, normalizeBase, type Kind, type ProviderRow } from './providers.ts';
 
@@ -214,7 +214,7 @@ export async function listVoiceNames(d: Deps): Promise<string[]> {
 
 // ---- saving job settings (Admin → Models, and the DM's switcher) ----------------------------------------------
 
-// Body: { chat: { providerId, model, options, enabled, gameNight: 'hold' | 'ondemand', fallback: { providerId, model, options, allowCloud } | null } }.
+// Body: { chat: { providerId, model, options, enabled, gameNight: 'hold' | 'ondemand' | 'always', fallback: { providerId, model, options, allowCloud } | null } }.
 // The old shape { baseUrl, apiKey } still works: it finds or makes a provider for that URL.
 // Only the jobs and fields sent change. apiKey "••••" or missing keeps the saved key; "" clears it.
 export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, worldId: string | null = null, opts: { confirmReindex?: boolean } = {}): Job[] {
@@ -230,7 +230,7 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
     throw new HttpError(409, `The search index and the story bible's vectors were made with ${embedBefore}. Vectors from ${embedAfter} do not match them, so every world is embedded again (the story bible keeps its facts; only their vectors are made again).`, 'reindex');
   }
   const entries: [string, any][] = Array.isArray(body) ? body.map((b: any) => [String(b?.job), b]) : Object.entries(body);
-  const plan: { job: Job; row: Row; setKeyOn?: { id: string; key: string }; cloudOn?: boolean; policy?: 'hold' | 'ondemand' }[] = [];
+  const plan: { job: Job; row: Row; setKeyOn?: { id: string; key: string }; cloudOn?: boolean; policy?: Policy }[] = [];
   for (const [name, b] of entries) {
     if (!(ALL_JOBS as string[]).includes(name)) throw new HttpError(400, `Unknown job "${name.slice(0, 20)}"`);
     const job = name as Job;
@@ -273,7 +273,7 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
     if (b.options !== undefined) row.options = parseOpts(b.options);
     if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
     if (b.gameNight !== undefined) {
-      if (b.gameNight !== 'hold' && b.gameNight !== 'ondemand') throw new HttpError(400, 'gameNight must be "hold" or "ondemand"');
+      if (!POLICIES.includes(b.gameNight)) throw new HttpError(400, 'gameNight must be "hold", "ondemand" or "always"');
       step.policy = b.gameNight;
     } else if (b.keepWarm !== undefined) step.policy = b.keepWarm ? 'hold' : 'ondemand'; // the old per-job switch
     if (b.fallback !== undefined) {
@@ -488,14 +488,15 @@ const feature: Feature = {
     r.get('/lifecycle', async (_req, res) => res.json(await lifeView()));
     r.put('/lifecycle', async (req, res) => {
       const b = req.body ?? {};
-      if (b.graceMinutes !== undefined && !(Number.isFinite(Number(b.graceMinutes)) && Number(b.graceMinutes) >= 0)) throw new HttpError(400, 'graceMinutes must be a number of minutes, 0 or more');
+      for (const k of ['graceMinutes', 'idleMinutes', 'maxWaitMinutes']) if (b[k] !== undefined && !(Number.isFinite(Number(b[k])) && Number(b[k]) >= 0)) throw new HttpError(400, `${k} must be a number of minutes, 0 or more`);
       for (const [j, p] of Object.entries(b.policies ?? {})) {
         if (!(ALL_JOBS as string[]).includes(j)) throw new HttpError(400, `Unknown job "${j.slice(0, 20)}"`);
-        if (p !== 'hold' && p !== 'ondemand') throw new HttpError(400, 'A policy is "hold" or "ondemand"');
-        setPolicy(d.db, j as Job, p);
+        if (!POLICIES.includes(p as Policy)) throw new HttpError(400, 'A policy is "hold", "ondemand" or "always"');
+        setPolicy(d.db, j as Job, p as Policy);
       }
       const next = setLifecycleSettings(d.db, b);
       audit(d, who(res), 'models.game_night_settings', JSON.stringify({ ...next, policies: b.policies ?? {} }));
+      if (b.policies) tellChanged(d); // GM pages show the choice; the lifecycle timer acts on it within a tick
       res.json(await lifeView());
     });
     r.post('/game-night/start', async (_req, res) => {

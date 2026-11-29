@@ -306,6 +306,8 @@ class Gate {
   policy: DmFirst = DM_FIRST_DEFAULTS;
   /** Calls stopped for the DM since the server started (for the admin). */
   preempted = 0;
+  /** When real work (not a Test or a Warm up) last started or finished here, ms epoch: game night unloads after it. */
+  lastUsed = 0;
   constructor(max: number, local: boolean) { this.max = max; this.local = local; }
   get active() { return this.running.size; }
   /** Slots kept for the DM on this model (local only; one is always left for everyone else). */
@@ -404,6 +406,11 @@ export function gateFor(c: JobConfig): Gate {
   g.local = local;
   return g;
 }
+/** Is a model on a server doing real work: calls running or waiting, and when it last did any (ms epoch, 0 = never). */
+export function modelActivity(baseUrl: string, model: string): { running: number; waiting: number; lastUsed: number } {
+  const g = gates.get(`${baseUrl.replace(/\/+$/, '')}|${model}`);
+  return g ? { running: g.active, waiting: g.queue.length, lastUsed: g.lastUsed } : { running: 0, waiting: 0, lastUsed: 0 };
+}
 /** Requests running and waiting per model (for the admin and tests). */
 export const gateStats = () => [...gates.entries()].map(([k, g]) => ({
   server: k.split('|')[0], model: k.split('|').slice(1).join('|'), max: g.max, running: g.active, waiting: g.queue.length,
@@ -432,6 +439,7 @@ async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobCon
     const st = gateStore.getStore();
     const g = gateFor(c);
     g.policy = dmFirstOf(d);
+    if (watched) g.lastUsed = Date.now();
     try {
       const out = await g.run(job, st?.p ?? JOB_PRIORITY[job] ?? 1, (gs) => fn(c, both(o.signal, gs)), { signal: o.signal, onWait: st?.onWait, canRestart: mayRetry });
       if (watched) noteAnswered(d, job, c, planned);
@@ -439,6 +447,8 @@ async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobCon
     } catch (err) {
       if (watched && canFallBack(err) && !o.signal?.aborted) noteFailed(d, job, c, planned, chain[i + 1], err);
       if (i + 1 >= chain.length || !canFallBack(err) || !mayRetry()) throw err;
+    } finally {
+      if (watched) g.lastUsed = Date.now();
     }
   }
 }

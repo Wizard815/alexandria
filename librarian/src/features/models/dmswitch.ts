@@ -28,6 +28,7 @@ import { HttpError } from '../../core/util.ts';
 import { ALL_JOBS, chainFor, inferLocation, jobConfig, jobHealth as rawHealth, ownJobConfig, pinned, setHealthListener, type Job, type JobConfig } from '../../core/ai.ts';
 import { listModels } from './argos.ts';
 import { startBulkBuild } from '../search/bulkbuild.ts';
+import { getPolicy, POLICIES, setPolicy, type Policy } from './lifecycle.ts';
 import { vectorStore } from '../search/vectorstore.ts';
 import { testJob } from './probe.ts';
 import { KINDS, MASK, createProvider, getProvider, listProviders, metaGet, metaSet, normalizeBase, type Kind, type ProviderRow } from './providers.ts';
@@ -107,6 +108,8 @@ function roleView(d: Deps, job: Job) {
     // A local main with a cloud backup stays local until someone allowed text to leave (setup, or the admin).
     fallbackBlocked: !!(own?.fallback && chain.length < 2),
     health: healthOf(d).find((h) => h.job === job) ?? null,
+    // Game night (lifecycle.ts): kept loaded during a session, loaded when needed, or always loaded. Local models only.
+    load: getPolicy(d.db, job),
   };
 }
 
@@ -201,6 +204,19 @@ export function dmSwitchRoutes(d: Deps, r: Router, hooks: SwitchHooks, requireDM
     hooks.audit(d, worldOf(res), accountOf(res), 'models.dm_switch', detail);
     const reembed = job === 'extra' && b.confirmReindex === true;
     res.json({ ...viewFor(d, res), ...(reembed ? { reembed: true } : {}) });
+  });
+
+  // Keep the model loaded during a session, load it when needed, or keep it loaded at all times (Admin → Models → Game night).
+  r.put('/switch/load', requireDM, (req, res) => {
+    const job = String(req.body?.job ?? '') as Job;
+    const policy = String(req.body?.policy ?? '') as Policy;
+    if (!DM_ROLES.includes(job)) throw new HttpError(400, `Unknown role "${String(req.body?.job).slice(0, 20)}"`);
+    if (!POLICIES.includes(policy)) throw new HttpError(400, 'Pick "hold", "ondemand" or "always"');
+    mayChange(d, res, 'switch');
+    setPolicy(d.db, job, policy);
+    hooks.audit(d, worldOf(res), accountOf(res), 'models.dm_load', `${job}: ${policy}`);
+    tellChanged(d);
+    res.json(viewFor(d, res));
   });
 
   // A fixed prompt, no world text: any DM may test, whatever the access level.

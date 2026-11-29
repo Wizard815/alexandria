@@ -137,6 +137,13 @@ try {
   check((await api('GET', `${WA}/models/switch`, dmT)).roles.find((r) => r.job === 'extra').effective?.model === 'fake-embed', 'the Historian changed without a yes');
   note('the Historian asked before a new embeddings model');
 
+  // ---- how long a model stays loaded: the GM keeps the Historian loaded at all times
+  await hist.getByLabel('When Historian is loaded').selectOption('always');
+  await page.waitForTimeout(500);
+  check((await api('GET', `${WA}/models/switch`, dmT)).roles.find((r) => r.job === 'extra').load === 'always', 'the Historian is not "Always loaded"');
+  await hist.screenshot({ path: path.join(out, '5b-historian-always-loaded.png') });
+  note('the GM set the Historian to "Always loaded"');
+
   // ---- a phone
   const phone = await signIn(browser, base, 'dm', 'dungeon master 123', { width: 390, height: 844 }, true);
   await phone.page.goto(`${W}/dm/models`);
@@ -168,6 +175,13 @@ try {
   check(await admin.page.getByText(/Added by .* \(a GM\)/).count() > 0, 'the admin page does not say which provider the DM added');
   await card.screenshot({ path: path.join(out, '8-admin-dm-rules.png') });
   await card.getByLabel('GMs may use cloud providers').click();
+  // The same choice in Admin → Models → Game night, with the wait for after-session work.
+  await admin.page.goto(`${base}/admin/models?tab=session`);
+  const gn = admin.page.getByTestId('game-night');
+  await gn.waitFor({ timeout: 15000 }).catch(() => problems.push('no Game night card'));
+  check(await gn.getByLabel('Embeddings during a session').inputValue().catch(() => '') === 'always', 'the admin card does not show the GM\'s "Always loaded"');
+  check(await gn.locator('input[aria-label="Longest wait for after-session work, in minutes"]').inputValue().catch(() => '') === '120', 'no setting for the wait after a session');
+  await gn.screenshot({ path: path.join(out, '9-admin-game-night.png') });
 } catch (e) {
   problems.push(`crashed: ${e.message}`);
 } finally {

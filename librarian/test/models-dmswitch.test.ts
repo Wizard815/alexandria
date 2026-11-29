@@ -147,6 +147,20 @@ test('ModelsDmSwitch_AdminCanDenyCloudOrLocalProvidersButNotTheDmsOwn', async ()
   await ok('PUT', `${S()}/switch`, T.dm, { job: 'audit', providerId: local.id, model: 'fake-audit' });
 });
 
+test('ModelsDmSwitch_GmPicksHowLongEachModelStaysLoaded', async () => {
+  let v = await ok('GET', `${S()}/switch`, T.dm);
+  assert.equal(role(v, 'extra').load, 'hold', 'the default: kept loaded during a session');
+  v = await ok('PUT', `${S()}/switch/load`, T.dm, { job: 'extra', policy: 'always' });
+  assert.equal(role(v, 'extra').load, 'always');
+  assert.equal((await ok('GET', '/api/admin/models/lifecycle', T.admin)).policies.extra, 'always', 'the same setting as Admin → Models → Game night');
+  assert.equal((await call('PUT', `${S()}/switch/load`, T.dm, { job: 'extra', policy: 'forever' })).status, 400);
+  await ok('PUT', '/api/admin/models/dm-access', T.admin, { level: 'off' });
+  assert.equal((await call('PUT', `${S()}/switch/load`, T.dm, { job: 'extra', policy: 'hold' })).status, 403);
+  await ok('PUT', '/api/admin/models/dm-access', T.admin, { level: 'setup' });
+  await ok('PUT', '/api/admin/models/lifecycle', T.admin, { policies: { extra: 'hold' } });
+  assert.equal(role(await ok('GET', `${S()}/switch`, T.dm), 'extra').load, 'hold', 'an admin change shows on the GM page');
+});
+
 test('ModelsDmSwitch_AdminChangesReachTheDmPage', async () => {
   await openLive();
   const seen: string[] = [];

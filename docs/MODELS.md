@@ -205,15 +205,36 @@ DM records audio, has the session chat open, or has pressed **Start game
 night** (rows older than a day are ignored, so a crashed recording cannot
 hold models forever).
 
-Each job has a policy: **Keep loaded** (the default for chat, audit, audio
-and embeddings) or **Load when needed** (voice and rerank). When a session
-starts, every Keep loaded model is loaded at once and held while it runs:
-checked every minute and reloaded if the server let it go. After the last
-session ends, a grace period (10 minutes by default, so a break or a
-restarted recording does not unload anything) then each held model is
-unloaded. While no session is open and nothing is held, Alexandria sends
-the model servers nothing. A restart mid-session re-warms; a restart after
-one unloads what was left held.
+Each job has a policy:
+
+| Policy | What it does |
+| --- | --- |
+| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done |
+| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server's own idle timer unloads it |
+| **Always loaded** (`always`) | Loaded when the server starts and held at all times, session or not; never unloaded, not even by **Unload all** |
+
+While a session runs, every held model is checked every minute and reloaded
+if the server let it go. After the last session ends:
+
+1. A grace period (`graceMinutes`, 10 by default), so a break or a
+   restarted recording does not unload anything.
+2. Then each model is unloaded once its after-session work is done: nothing
+   running or waiting on it, no background job running (session notes from
+   the recording, the story bible, embeddings, an import), and no real work
+   on it for `idleMinutes` (3 by default). Test and Warm up calls do not
+   count as work.
+3. At most `maxWaitMinutes` (120 by default) after the grace period, a model
+   is unloaded busy or not, so a stuck job cannot hold the GPU all night.
+   `0` unloads everything when the grace period ends, the old behaviour.
+
+The three numbers are under **Game night** in Admin → Models (`PUT
+/api/admin/models/lifecycle { graceMinutes, idleMinutes, maxWaitMinutes,
+policies }`). The GM picks a role's policy on their Models page (`PUT
+/api/worlds/:w/models/switch/load { job, policy }`, `switch` level or
+higher); it is the same setting. While no session is open and nothing is
+held, Alexandria sends the model servers nothing. A restart mid-session
+re-warms; a restart after one unloads what was left held (but not an
+always-loaded model).
 
 What "load", "hold" and "unload" mean depends on the server, found by asking
 it once (cached; **Detect again** or pick the type by hand under **Model
