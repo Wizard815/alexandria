@@ -92,3 +92,5 @@
 .au-stt-note.on > strong { color: var(--ok-text); }
 .au-stt-note.behind { border-color: var(--accent); }
 .au-stt-note.server > strong { color: var(--text); }
+.au-goto { margin: 4px 0 2px; display: inline-flex; gap: 6px; align-items: center; }
+.au-kw { cursor: pointer; }

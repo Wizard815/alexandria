@@ -79,7 +79,7 @@ async function download(w: any) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-function MetaEditor({ s, onEdit, onGone }: { s: Spell; onEdit: () => void; onGone: () => void }) {
+export function MetaEditor({ s, onEdit, onGone }: { s: Spell; onEdit: () => void; onGone: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   const { toast, toastNode } = useToast();
@@ -108,7 +108,7 @@ function MetaEditor({ s, onEdit, onGone }: { s: Spell; onEdit: () => void; onGon
 
 const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
 
-function SpellEditor({ spell, onClose, onSaved }: { spell: Spell | null; onClose: () => void; onSaved: (s: Spell) => void }) {
+export function SpellEditor({ spell, onClose, onSaved }: { spell: Spell | null; onClose: () => void; onSaved: (s: Spell) => void }) {
   const { w } = useWorld();
   const act = useAction();
   const full = useSpell(spell?.id ?? null);
@@ -160,7 +160,7 @@ function SpellEditor({ spell, onClose, onSaved }: { spell: Spell | null; onClose
   );
 }
 
-function ImportModal({ onClose }: { onClose: () => void }) {
+export function ImportModal({ onClose }: { onClose: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   const [type, setType] = useState<'json' | 'csv' | 'module' | 'library'>('json');

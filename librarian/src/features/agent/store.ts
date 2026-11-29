@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS agent_leaks (
 );
 `;
 
-export interface Citation { kind: 'page' | 'transcript' | 'term' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string }
+export interface Citation { kind: 'page' | 'transcript' | 'term' | 'compendium' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string }
 
 /**
  * A chat's folder as stored: a path of up to 6 names split by "/", each trimmed and at most 60 characters, '' for the

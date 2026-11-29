@@ -34,6 +34,7 @@ import { searchRules } from '../modules/search.ts';
 import { playerCard } from '../modules/hide.ts';
 import { hybridPages } from '../search/embeddings.ts';
 import { worldModules } from '../modules/store.ts';
+import { entry as compendiumEntry, ownNamesIn } from '../compendium/store.ts';
 import { character, knownRows, spellById } from '../spells/store.ts';
 import { ABILITIES } from '../spells/format.ts';
 import { playerView } from '../minerva/player.ts';
@@ -247,6 +248,22 @@ function rulesPart(d: Deps, worldId: string, q: string, s: WorldSettings): strin
   return hits.map((h) => `[${h.citation || h.term}] ${clip(flat(playerCard({ kind: h.kind, text: h.passage }, s).text), 700)}`).join('\n');
 }
 
+function homebrewPart(d: Deps, worldId: string, accountId: string, s: WorldSettings, q: string): string {
+  if (!q.trim()) return '';
+  try {
+    const v = { gm: false, accountId, settings: s };
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const m of ownNamesIn(d.db, worldId, v, q)) {
+      if (seen.has(m.id) || out.length >= 2) continue;
+      seen.add(m.id);
+      const e = compendiumEntry(d.db, worldId, m.id, v);
+      if (e) out.push(`[${e.name}, ${e.sourceName}] ${clip(flat(e.text), 600)}`);
+    }
+    return out.join('\n');
+  } catch { return ''; }
+}
+
 async function lorePart(d: Deps, worldId: string, q: string, v: Viewer): Promise<{ text: string; hits: { id: string; title: string }[] }> {
   if (!q.trim()) return { text: '', hits: [] };
   let hits;
@@ -373,6 +390,9 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     // A turn with no question of its own gets no passages: a search for "my turn" finds magic items, which a small
     // model then offers as if the character had them.
     { label: 'Rules passages', text: task === 'sheet' || task === 'suggest' || recap || (task === 'turn' && !typed) ? '' : rulesPart(d, worldId, look, s) },
+    // The world's own spells (homebrew, imports) the player may read and names in the question: the rules passages
+    // only cover the modules, so a homebrew spell would otherwise be unknown to the Squire.
+    { label: 'Homebrew (Compendium)', text: task === 'sheet' || recap ? '' : homebrewPart(d, worldId, accountId, s, look) },
     { label: 'Library (shared with the party)', text: lore.text },
   ];
   const budget = briefBudget(d);

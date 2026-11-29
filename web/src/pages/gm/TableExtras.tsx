@@ -136,7 +136,7 @@ export function NotesBlock() {
 
 // ---- Quick links: any GM page, picked by the GM ----
 
-const DEFAULT_LINKS = ['templates', 'generators', 'people', 'rules', 'sound', 'stage', 'sessionlog', 'minerva'];
+const DEFAULT_LINKS = ['templates', 'generators', 'people', 'compendium', 'sound', 'stage', 'sessionlog', 'minerva'];
 
 export function LinksBlock() {
   const { info } = useWorld();

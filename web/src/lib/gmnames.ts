@@ -42,7 +42,7 @@ export const GM_NAMES: Record<string, GMName> = {
   people: { group: 'world', label: 'People', icon: 'fa-user-group', desc: 'Everyone the party has met.' },
   relations: { group: 'world', label: 'Relations', icon: 'fa-diagram-project', desc: 'Who is related to, or a member of, whom.' },
   map: { group: 'world', label: 'Map', icon: 'fa-map', desc: 'Pins and notes on the map; hide or erase any.' },
-  rules: { group: 'world', label: 'Rules', icon: 'fa-scroll', desc: 'Spells, conditions and monsters from the game module.' },
+  compendium: { group: 'world', label: 'Compendium', icon: 'fa-book-atlas', desc: 'Every spell, weapon, item, monster and rule: core rules, add-on books, mods and homebrew, with sources.' },
   'house-rules': { group: 'world', label: 'House rules', icon: 'fa-dice', desc: 'Your table’s own rules: rerolls, hero points, spell points and more. Grant and track them here.' },
   items: { group: 'world', label: 'Items', icon: 'fa-box-open', desc: 'The item database shops stock from: SRD items, your own and imports.' },
   codex: { group: 'world', label: 'Codex', icon: 'fa-book-journal-whills', desc: 'Every spell, mana, and spells players learn by combining others.' },
