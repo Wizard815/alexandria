@@ -211,6 +211,8 @@ export function citationsFrom(tool: string, text: string): Citation[] {
   else if (tool === 'search_library' && Array.isArray(j)) for (const p of j.slice(0, 8)) out.push({ kind: 'page', id: p.id, title: p.title, path: p.path, snippet: clip(p.snippet) });
   else if (tool === 'search_transcript' && Array.isArray(j.lines)) for (const l of j.lines.slice(0, 8)) out.push({ kind: 'transcript', id: l.id, title: l.speaker, sessionId: l.sessionId, snippet: clip(l.text) });
   else if (tool === 'read_term' && j.id) out.push({ kind: 'term', id: j.id, title: j.term, snippet: clip(j.summary) });
+  else if (tool === 'read_compendium_entry' && j.id) out.push({ kind: 'compendium', id: j.id, title: j.name, snippet: clip(j.summary) });
+  else if (tool === 'search_compendium' && Array.isArray(j.entries)) for (const t of j.entries.slice(0, 5)) out.push({ kind: 'compendium', id: t.id, title: t.name, snippet: clip(t.summary) });
   else if ((tool === 'lookup_rule' || tool === 'lookup_term') && Array.isArray(j.results ?? j.terms)) for (const t of (j.results ?? j.terms).slice(0, 5)) out.push({ kind: 'term', id: t.id, title: t.term, snippet: clip(t.summary ?? t.passage) });
   return out.filter((c) => c.id);
 }

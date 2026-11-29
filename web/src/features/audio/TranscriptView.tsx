@@ -136,7 +136,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
         {spoken.note ? <span className="muted">Rules check</span> : spoken.keep ? <span className="muted">kept</span> : <span className="muted">click to keep</span>}
         <button type="button" className="au-btn" aria-label="Close the rule card" onClick={(e) => { e.stopPropagation(); setSpoken(null); }}>×</button></div>
       {spoken.note && <p className="au-rules-note" data-testid="au-rules-note"><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> {spoken.note}</p>}
-      <CardView card={spoken.card} m={spoken.m} />
+      <CardView card={spoken.card} m={spoken.m} goTo />
     </div>
   );
   const sofarView = (

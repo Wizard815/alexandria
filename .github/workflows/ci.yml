@@ -35,6 +35,7 @@ jobs:
           node e2e/offline.mjs
           node e2e/gm.mjs
           node e2e/houserules.mjs
+          node e2e/compendium.mjs
           node e2e/downtime.mjs
           node e2e/biblio.mjs
           node e2e/table.mjs

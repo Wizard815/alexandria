@@ -376,6 +376,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   };
 
   const libraryHref = useCallback((id: string) => `/w/${world}/${isGM ? 'gm/' : ''}library?page=${encodeURIComponent(id)}`, [world, isGM]);
+  const compendiumHref = useCallback((id: string) => `/w/${world}/${isGM ? 'gm/' : ''}compendium?entry=${encodeURIComponent(id)}`, [world, isGM]);
   const goLink = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest?.('a.wikilink') as HTMLAnchorElement | null;
     const href = a?.getAttribute('href');
@@ -405,7 +406,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   );
   const nav = (ph?: boolean) => (template ? <ChatSwitcher phone={ph} s={switcher} /> : <ChatNav s={switcher} t={tree} phone={ph} recent={<ChatSwitcher phone={ph} s={switcher} />} />);
   const gmCards = harness === 'gm' && isGM;
-  const messages = <ChatMessages phone={phone} items={items} live={live} isGM={isGM} auto={autoOn} retry={retry} libraryHref={libraryHref} onLink={goLink} onNavigate={navigate} decide={decide} cardTools={gmCards ? { edit: editAction, trust: trustAction } : undefined} />;
+  const messages = <ChatMessages phone={phone} items={items} live={live} isGM={isGM} auto={autoOn} retry={retry} libraryHref={libraryHref} compendiumHref={compendiumHref} onLink={goLink} onNavigate={navigate} decide={decide} cardTools={gmCards ? { edit: editAction, trust: trustAction } : undefined} />;
   const modeSwitch = gmCards && <AutoSwitch phone={phone} on={autoOn} saving={savingAuto} onToggle={() => void toggleAuto()} alwaysAsk={alwaysAsk} trusted={trusted} untrust={untrust} />;
   const bulk = gmCards && pending >= 2 && (
     <div className={phone ? 'row ag-bulk' : 'row ag-bulk'} role="group" aria-label="All waiting changes" data-testid="ag-bulk">

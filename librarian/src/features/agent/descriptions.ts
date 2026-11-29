@@ -82,6 +82,8 @@ export const CONCISE: Record<string, string> = {
   arc_close: 'Use to close the current arc and draft its summary. Example: "wrap up this arc".',
   goal_update: 'Use to set a player character\'s goal and its heat. Example: "set Anselm\'s goal about the debt to hot".',
   lookup_rule: 'Use for game rules questions. Example: "what does being restrained do to attacks".',
+  search_compendium: 'Use to find any spell, weapon, item, monster or rule the world has, including homebrew and add-on books, or to list what a source or kind holds. Example: "what homebrew weapons do we have" or "is there a frost spell from Deep Magic".',
+  read_compendium_entry: 'Use to read a Compendium entry in full after search_compendium gave its id. Example: "show me that homebrew spell".',
   lookup_term: 'Use to look up a spell, condition, monster or item by name. Example: "pull up the owlbear" or "what is the Misty Step spell".',
   read_term: 'Use to read a game term in full after lookup_term gave its id. Example: "show the full text for that spell".',
   list_spells: 'Use to find spells in the world\'s Codex by name or filters (level, school, class, damage, save, concentration). Example: "which level 2 fire spells are there".',
