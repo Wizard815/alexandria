@@ -1,6 +1,7 @@
 //! Alexandria desktop: the web app in a native window pointed at the user's
 //! server, plus a separate Assistant window (optionally always on top) that a
-//! global shortcut shows and focuses.
+//! global shortcut shows and focuses, and a see-through transcript overlay that
+//! sits in a corner over other programs and can let clicks through.
 //!
 //! The web app and the assistant window are remote pages. They are given no
 //! access to this app (see capabilities/default.json): the menu, the shortcut
@@ -23,6 +24,9 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 /// Shows and focuses the Assistant window from anywhere (Cmd on macOS).
 #[cfg(desktop)]
 const SHORTCUT: &str = "CommandOrControl+Shift+Space";
+/// Turns the transcript overlay's click-through on and off from anywhere.
+#[cfg(desktop)]
+const OVERLAY_SHORTCUT: &str = "CommandOrControl+Shift+O";
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Settings {
@@ -40,6 +44,8 @@ struct State {
 
 #[cfg(desktop)]
 struct OnTopItem(CheckMenuItem<Wry>);
+#[cfg(desktop)]
+struct ClickThroughItem(CheckMenuItem<Wry>);
 
 impl State {
     fn load(path: PathBuf) -> Self {
@@ -128,6 +134,9 @@ fn window_opener(#[allow(unused_variables)] app: &AppHandle, url: Url) {
         let ours = server_url(app).is_some_and(|s| s.origin() == url.origin());
         if ours && url.path().ends_with("/assistant-window") {
             spawn_assistant(app, world_of(&url), false);
+            return;
+        } else if ours && url.path().ends_with("/transcript-window") {
+            spawn_overlay(app, world_of(&url), false);
             return;
         } else if ours && url.path().ends_with("/screen/players") {
             spawn_players_screen(app, world_of(&url));
@@ -278,6 +287,80 @@ fn spawn_players_screen(app: &AppHandle, world: Option<String>) {
     });
 }
 
+/// Show (or create) the transcript overlay: frameless, see-through and always on top, in the bottom-right corner
+/// of the screen. Only its bubbles and cards have a background. Its header moves it (the one window permission the
+/// server's page gets, for this window only). With `toggle`, a visible overlay hides instead.
+#[cfg(desktop)]
+fn show_overlay(app: &AppHandle, world: Option<String>, toggle: bool) -> Result<(), String> {
+    let server = server_url(app).ok_or("No server address is set yet.")?;
+    let world = world.or_else(|| current_world(app)).ok_or("Open a world in the main window first.")?;
+    let mut url = server.clone();
+    url.set_path(&format!("/w/{world}/transcript-window"));
+    url.set_query(None);
+
+    if let Some(win) = app.get_webview_window("overlay") {
+        if toggle && win.is_visible().unwrap_or(false) {
+            return win.hide().map_err(|e| e.to_string());
+        }
+        if win.url().map(|u| u.path() != url.path()).unwrap_or(true) {
+            let _ = win.navigate(url);
+        }
+        return win.show().map_err(|e| e.to_string());
+    }
+
+    // Dragging the frameless window by its header: allowed for this window and the user's own server only.
+    let origin = server.origin().ascii_serialization();
+    let _ = app.add_capability(
+        tauri::ipc::CapabilityBuilder::new("overlay-drag")
+            .remote(format!("{origin}/*"))
+            .window("overlay")
+            .permission("core:window:allow-start-dragging"),
+    );
+
+    let (w, h) = (380.0, 520.0);
+    let nav = app.clone();
+    let mut builder = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::External(url))
+        .title("Transcript · Alexandria")
+        .inner_size(w, h)
+        .min_inner_size(240.0, 160.0)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .on_navigation(move |u| allow_navigation(&nav, u));
+    if let Some(m) = app.primary_monitor().ok().flatten() {
+        let scale = m.scale_factor();
+        let size = m.size().to_logical::<f64>(scale);
+        let pos = m.position().to_logical::<f64>(scale);
+        builder = builder.position(pos.x + size.width - w - 24.0, pos.y + size.height - h - 72.0);
+    }
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let through = app.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+    win.set_ignore_cursor_events(through).map_err(|e| e.to_string())
+}
+
+#[cfg(desktop)]
+fn spawn_overlay(app: &AppHandle, world: Option<String>, toggle: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = show_overlay(&app, world, toggle) {
+            eprintln!("transcript overlay: {e}");
+        }
+    });
+}
+
+/// Click-through on or off: the overlay window lets every click reach the program under it (the menu and
+/// the shortcut still turn it back). Shown in the menu's check mark.
+#[cfg(desktop)]
+fn set_click_through(app: &AppHandle, on: bool) {
+    let _ = app.state::<ClickThroughItem>().0.set_checked(on);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_ignore_cursor_events(on);
+    }
+}
+
 #[tauri::command]
 fn get_server(app: AppHandle) -> Option<String> {
     app.state::<State>().get().server
@@ -303,16 +386,18 @@ async fn set_server(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[cfg(desktop)]
-fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckMenuItem<Wry>)> {
+fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckMenuItem<Wry>, CheckMenuItem<Wry>)> {
     let show = MenuItem::with_id(app, "show_assistant", format!("Show Assistant ({SHORTCUT})"), true, None::<&str>)?;
     let top = CheckMenuItem::with_id(app, "assistant_on_top", "Assistant always on top", true, on_top, None::<&str>)?;
     let screen = MenuItem::with_id(app, "open_players_screen", "Open players' screen", true, None::<&str>)?;
+    let overlay = MenuItem::with_id(app, "show_overlay", "Show or hide the transcript overlay", true, None::<&str>)?;
+    let through = CheckMenuItem::with_id(app, "overlay_click_through", format!("Transcript overlay lets clicks through ({OVERLAY_SHORTCUT})"), true, false, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
     let change = MenuItem::with_id(app, "change_server", "Change server…", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit = PredefinedMenuItem::quit(app, None)?;
-    let main_menu = Submenu::with_items(app, "Alexandria", true, &[&show, &screen, &top, &sep1, &reload, &change, &sep2, &quit])?;
+    let main_menu = Submenu::with_items(app, "Alexandria", true, &[&show, &screen, &top, &overlay, &through, &sep1, &reload, &change, &sep2, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Edit",
@@ -327,7 +412,7 @@ fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckM
             &PredefinedMenuItem::select_all(app, None)?,
         ],
     )?;
-    Ok((Menu::with_items(app, &[&main_menu, &edit])?, top))
+    Ok((Menu::with_items(app, &[&main_menu, &edit])?, top, through))
 }
 
 #[cfg(desktop)]
@@ -335,6 +420,12 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "show_assistant" => spawn_assistant(app, None, false),
         "open_players_screen" => spawn_players_screen(app, None),
+        "show_overlay" => spawn_overlay(app, None, true),
+        // The menu already flipped the check mark.
+        "overlay_click_through" => {
+            let on = app.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+            set_click_through(app, on);
+        }
         "assistant_on_top" => {
             let on = app.state::<OnTopItem>().0.is_checked().unwrap_or(false);
             app.state::<State>().update(|s| s.assistant_on_top = on);
@@ -379,8 +470,9 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                let (menu, top) = build_menu(&handle, on_top)?;
+                let (menu, top, through) = build_menu(&handle, on_top)?;
                 app.manage(OnTopItem(top));
+                app.manage(ClickThroughItem(through));
                 handle.set_menu(menu)?;
             }
 
@@ -396,6 +488,15 @@ pub fn run() {
                 }) {
                     // Another program may already own the shortcut; the menu still works.
                     eprintln!("could not register {SHORTCUT}: {e}");
+                }
+                let for_overlay = handle.clone();
+                if let Err(e) = app.global_shortcut().on_shortcut(OVERLAY_SHORTCUT, move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let on = for_overlay.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+                        set_click_through(&for_overlay, !on);
+                    }
+                }) {
+                    eprintln!("could not register {OVERLAY_SHORTCUT}: {e}");
                 }
             }
             Ok(())

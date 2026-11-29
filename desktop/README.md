@@ -15,6 +15,16 @@ What it adds over the browser:
   focuses the Assistant window from any program, and hides it again if it is
   already in front. If another program owns that shortcut, the menu item
   "Show Assistant" still works.
+- **Transcript overlay.** A frameless, see-through window that stays on top of
+  every program, in the bottom-right corner of the screen: the live transcript
+  (`/w/<world>/transcript-window`) with said names and rules terms outlined.
+  Click one to keep its card open under the transcript while it goes on
+  streaming. Drag it by its header. Open it from the menu ("Show or hide the
+  transcript overlay") or the island's pop-out button. **Click-through:** menu
+  "Transcript overlay lets clicks through", or Ctrl+Shift+O (Cmd on macOS) from
+  any program, makes the whole window let clicks reach what is under it; press
+  it again to use the overlay. The server's page gets one permission, for this
+  window only: moving the window by its header.
 - **Push-to-talk** is the assistant's own mic button, the same as in the browser.
 - **Change server** from the Alexandria menu; **Reload** too.
 
