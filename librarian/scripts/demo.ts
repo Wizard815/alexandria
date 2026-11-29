@@ -403,8 +403,11 @@ await step('handwriting: the Game Master\'s notebook (some lines shown to player
   ], { font: 'Times-Italic' });
   const raw = (data: Uint8Array) => ({ data, type: 'application/octet-stream' });
   const doc = await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('Session 23 notebook.pdf')}&wait=1`, gm, undefined, raw(notebook));
-  await call('PUT', `${W}/handwriting/docs/${doc.id}/pages/1`, gm, { visible: [0, 1, 2] });
-  await call('POST', `${W}/handwriting/docs/${doc.id}/save`, gm);
+  // Without pdftoppm (or a vision model) the pages wait with a notice: nothing to show or save yet.
+  if (doc.status === 'review' || doc.status === 'done') {
+    await call('PUT', `${W}/handwriting/docs/${doc.id}/pages/1`, gm, { visible: [0, 1, 2] });
+    await call('POST', `${W}/handwriting/docs/${doc.id}/save`, gm);
+  } else console.log(`    handwriting pages are ${doc.status}: ${doc.error ?? 'not read'}`);
   const diary = makePdf([{ text: 'Things to remember\nThe ferry leaves at dawn\nJessamine owes Tomas 5 sp\nThe password is salt and ...' }], { font: 'Times-Italic' });
   await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('My diary.pdf')}&wait=1`, jess.token, undefined, raw(diary));
 });
