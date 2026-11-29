@@ -83,8 +83,10 @@ const locationOf = (c: JobConfig): Location => c.location ?? inferLocation(c.bas
  *   timeoutMs       give up after this long without an answer (default 120000 for chat)
  *   docPrefix       embeddings: put before every library text that is stored (nomic-embed-text: "search_document: ")
  *   queryPrefix     embeddings: put before every search question (nomic-embed-text: "search_query: ")
+ *   audioCtx        speech to text on whisper.cpp: true sizes whisper's audio window to each chunk (see audioCtxFor), a
+ *                   number sends that window; unset sends nothing
  */
-export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix'] as const;
+export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix', 'audioCtx'] as const;
 /**
  * `reasoning: 'on' | 'off'`: whether an OpenRouter model may think before it answers. The audit job (yes/no checks,
  * routing, Active mode) defaults to off: thinking made hy4-flash about three times slower there for no better answer.
@@ -955,7 +957,20 @@ export async function transcribe(d: Deps, audio: Uint8Array, mime: string, opts:
   return viaChain(d, 'audio', () => screenOutgoing(d, 'audio', [opts.prompt]), (c, sig) => transcribeOne(d, c, audio, mime, opts, sig), { signal });
 }
 
-export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string }
+export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string; durationMs?: number }
+
+/**
+ * whisper.cpp's `audio_ctx` for a clip: Whisper always encodes a 30 s window (1500 positions, 50 a second), so an
+ * 8 s chunk spends most of the encoder on padding. A window just bigger than the clip (one second spare, rounded up
+ * to 64) does the same work on about a third of it. `audioCtx: true` sizes it per clip (only when the clip length is
+ * known), a number is sent as it is, anything else sends nothing (the server's default: the whole 30 s).
+ */
+export function audioCtxFor(setting: unknown, durationMs?: number): number | null {
+  if (typeof setting === 'number' && Number.isFinite(setting) && setting >= 0) return Math.min(1500, Math.round(setting));
+  if (setting !== true || !durationMs || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const n = Math.ceil(((durationMs / 1000) + 1) * 50 / 64) * 64;
+  return n >= 1500 ? null : Math.max(256, n);
+}
 
 async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: string, opts: TranscribeOpts, signal?: AbortSignal): Promise<Transcript> {
   const fd = new FormData();
@@ -966,6 +981,8 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
   fd.append('timestamp_granularities[]', 'segment');
   if (opts.prompt) fd.append('prompt', opts.prompt.slice(0, 900));
   if (opts.language) fd.append('language', opts.language);
+  const actx = audioCtxFor(opt(c, 'audioCtx'), opts.durationMs);
+  if (actx !== null) fd.append('audio_ctx', String(actx));
   if (typeof opts.temperature === 'number') fd.append('temperature', String(opts.temperature));
   else if (Array.isArray(opts.temperature) && opt(c, 'temperatureFallback') === true) fd.append('temperature', opts.temperature.join(','));
   const r = await post(d, 'audio', c, '/audio/transcriptions', fd, signal);
