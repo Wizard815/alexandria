@@ -284,7 +284,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
           </ul>
         );
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
-        const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className="btn ghost small ag-share" label="Share" /> : null;
+        const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
         if (phone) {
           return (
