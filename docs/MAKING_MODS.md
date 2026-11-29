@@ -3,16 +3,16 @@
 Mods are your table's own rules. You find them under **World → Mods**. There
 are two sizes, and both live in the same list.
 
-## Mini-mod or full mod?
+## House rule or full mod?
 
 Ask yourself one question: **does the rule need to keep count of something?**
 
 | If you would say... | Make a... | Examples |
 | --- | --- | --- |
-| "You can do X" | **Mini-mod** | A weapon attack with your bonus action, at disadvantage. Drinking a potion is a bonus action. Crits on a natural 19 for everyone. |
+| "You can do X" | **House rule** | A weapon attack with your bonus action, at disadvantage. Drinking a potion is a bonus action. Crits on a natural 19 for everyone. |
 | "Each player has X of these" | **Full mod** | Inspiration rerolls (tokens to grant and spend), hero points, spell points, downtime days. |
 
-A mini-mod is just the rule, plus an optional roll button. It never tracks
+A house rule is just the rule, plus an optional roll button. It never tracks
 anything. A full mod can add counters, lists, buttons, prompts and options.
 
 Neither one is a code change. Both are small settings files that switch on
@@ -20,12 +20,12 @@ pieces Alexandria already has, so a mod someone shares with you is safe to
 add. Whole systems that need new code, such as MANA or DownTime, are built
 into Alexandria by developers. A mod only turns them on.
 
-You can start small. Every mini-mod has **Grow into a full mod**, which keeps
+You can start small. Every house rule has **Grow into a full mod**, which keeps
 the same mod and adds what it needs.
 
-## Make a mini-mod (about a minute)
+## Make a house rule (about a minute)
 
-1. Go to **Mods → Make or add one → New mini-mod**, or use **＋ New mini-mod**
+1. Go to **Mods → Make or add one → New house rule**, or use **＋ New house rule**
    in the Mods list.
 2. Give it a name, then write the rule the way players should read it.
    **Start from** fills in an example.
@@ -56,16 +56,16 @@ same tab.
 
 Minerva can make both sizes in chat:
 
-- *"Make a mini-mod: you can swing with your bonus action at disadvantage,
+- *"Make a house rule: you can swing with your bonus action at disadvantage,
   with a roll button."* Minerva proposes it, and you approve the card.
-- *"Write a house rule for hero points."* Minerva writes, checks and proposes
+- *"Make a mod for hero points."* Minerva writes, checks and proposes
   a full mod.
 
 ## Who knows about your mods
 
-- **Players** see every mod that is on, on their **Mods** page. A mini-mod
-  has a *Mini-mod* badge.
-- **Minerva, Squire, the table helper and the Broker** know about mini-mods
+- **Players** see every mod that is on, on their **Mods** page. A house rule
+  has a *House rule* badge.
+- **Minerva, Squire, the table helper and the Broker** know about house rules
   on every question, even when nobody names the rule. They know about a full
   mod when a question is about it.
 - Every mod shows a **Shows up in** line, so you can see where it appears.

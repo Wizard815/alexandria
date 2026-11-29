@@ -33,7 +33,7 @@ export function GMHouseRules() {
   const extra1 = extra.find((t) => t.key === shown);
   return (
     <div className="stack">
-      <PageHead title="Mods" lead="Your table’s mods, from a one-line mini-mod to a whole spell system. Turn them on, reward players, or make your own." />
+      <PageHead title="Mods" lead="Your table’s mods, from a one-line house rule to a whole spell system. Turn them on, reward players, or make your own." />
       <Tabs<Tab> label="Mods" value={shown} onChange={setTab} items={[
         ['play', 'In play'],
         ['rules', rules.data ? `Mods (${on} on of ${list.length})` : 'Mods'],
@@ -166,7 +166,7 @@ export function PlayerHouseRules() {
       <ViewsFor place="player" />
       {!rules.data ? <Loading /> : list.length === 0 ? <Empty>Your GM has no mods on.</Empty> : list.map((r) => (
         <section key={r.id} className="card stack">
-          <h2 style={{ margin: 0 }}>{r.name}{r.homebrew && <span className="chip teal tiny" style={{ marginLeft: 8 }}>Mini-mod</span>}</h2>
+          <h2 style={{ margin: 0 }}>{r.name}{r.homebrew && <span className="chip teal tiny" style={{ marginLeft: 8 }}>House rule</span>}</h2>
           {!r.homebrew && <div className="small">{r.summary}</div>}
           {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
           {r.commands.length > 0 && <div className="tiny muted">In chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}

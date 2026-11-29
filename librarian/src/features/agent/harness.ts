@@ -140,7 +140,7 @@ export function describeCall(tool: string, a: any): string {
       const many = Array.isArray(m?.mods) ? m.mods.length : 0;
       return a.draft ? `Save the checked house rule ${n(String(a.draft).replace(/-[a-z0-9]{5}$/, ''))} (it starts off)` : many ? `Save ${many} house rules from the package ${n(m.name)} (they start off)` : `Save the house rule ${n(m?.name ?? m?.id)} (it starts off)`;
     }
-    case 'make_mini_mod': return `${a.id ? 'Change' : 'Make'} the mini-mod ${n(a.name)}: ${n(a.text).slice(0, 160)}${a.roll && typeof a.roll === 'object' ? ` (with a "${n((a.roll as any).label)}" roll button)` : ''}${a.id ? '' : '. It goes on at once'}`;
+    case 'make_house_rule': return `${a.id ? 'Change' : 'Make'} the house rule ${n(a.name)}: ${n(a.text).slice(0, 160)}${a.roll && typeof a.roll === 'object' ? ` (with a "${n((a.roll as any).label)}" roll button)` : ''}${a.id ? '' : '. It goes on at once'}`;
     case 'house_rule_grant': return `${n(a.action ?? 'grant')} ${a.resource ? `${n(a.resource)} ` : ''}(${n(a.mod)}) for ${n(a.player)}${a.note ? `: ${n(a.note).slice(0, 80)}` : ''}`;
     case 'house_rule_record_act': return `${n(a.mod)}: ${n(a.action)}${a.recordId ? ` on ${n(a.recordId)}` : ''}${a.player ? ` for ${n(a.player)}` : ''}${a.amount !== undefined ? ` (${n(a.amount)})` : ''}${a.values ? ` ${JSON.stringify(a.values).slice(0, 80)}` : ''}`;
     case 'house_rule_prompt': return `Open ${n(a.prompt)} (${n(a.mod)}) for every player`;
@@ -863,7 +863,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         if (gmHarness) think(d, c.worldId, { ...meta, kind: 'look', chatId: input.chatId, text: `House rules this is about: ${hr.mods.join(', ')}.` });
       }
     }
-    // Mini-mods (and any rule marked always) are small changes to the 5e rules: every assistant keeps them in mind,
+    // House rules (and any rule marked always) are small changes to the 5e rules: every assistant keeps them in mind,
     // whatever the message says, so "what can I do with my bonus action?" gets the table's answer.
     {
       const always = alwaysNote(enabledModFiles(d.db, c.worldId), gmHarness);

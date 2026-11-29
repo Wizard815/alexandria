@@ -23,6 +23,7 @@ import { canRead, type Channel } from '../sessionchat/chat.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
 import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
+import './widgets.ts';
 import { VERSION } from '../../version.ts';
 import { SUGGEST_SYSTEM, cleanSuggestions, homebrewFile, nextVersion, rollExpr, ruleSuggestions, slugify } from './homebrew.ts';
 import { chatJson } from '../../core/ai.ts';
@@ -45,7 +46,7 @@ function view(m: Installed, gm: boolean) {
     actions: mod.actions.map((a) => ({ id: a.id, label: a.label, by: a.by, resource: a.resource, askReason: a.askReason, reroll: a.effect?.reroll?.whose ?? null })),
     commands: commandActions(mod).map((c) => `/${c.word}${c.arg ? ` ${c.arg}` : ''}`),
     sheet: mod.sheet, gmBand: mod.gmBand, table: mod.table, rules: mod.rules,
-    rolls: mod.rolls, homebrew: mod.homebrew, always: !!(mod.homebrew || mod.assistant?.always),
+    rolls: mod.rolls, widgets: mod.widgets, homebrew: mod.homebrew, always: !!(mod.homebrew || mod.assistant?.always),
     kit: mod.kit, targets: m.targets, requires: mod.requires.mods, conflicts: mod.conflicts,
     system: mod.system.records.length ? {
       records: mod.system.records.map((k) => ({ id: k.id, label: k.label, plural: k.plural, owned: k.owned, title: k.title, fields: k.fields })),
@@ -96,17 +97,17 @@ function homebrewForm(mod: ModFile) {
 }
 
 /** The attacks on a player's Character module (from the D&D Beyond import), as { name, hit }. */
-function sheetAttacks(db: DB, worldId: string, accountId: string): { name: string; hit: number }[] {
+export function sheetAttacks(db: DB, worldId: string, accountId: string): { name: string; hit: number }[] {
   const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
   const c = Array.isArray(mods) ? mods.find((m) => m?.type === 'character') : null;
   return Array.isArray(c?.data?.attacks) ? c.data.attacks.filter((a: any) => a && typeof a.name === 'string').map((a: any) => ({ name: a.name, hit: Number.isInteger(a.hit) ? a.hit : 0 })) : [];
 }
 
 /**
- * The chat line for a mini-mod's roll: a d20 with the rule's advantage or disadvantage plus a weapon's attack bonus
+ * The chat line for a house rule's roll: a d20 with the rule's advantage or disadvantage plus a weapon's attack bonus
  * (`attack`, an index into the Character module's attacks, or a weapon name) or a typed bonus. Rolled on the server.
  */
-function rollLine(db: DB, worldId: string, m: Installed, roll: SheetRoll, accountId: string, pick: { attack?: unknown; bonus?: unknown }): { body: string; expr: string; note: string } {
+export function rollLine(db: DB, worldId: string, m: Installed, roll: SheetRoll, accountId: string, pick: { attack?: unknown; bonus?: unknown }): { body: string; expr: string; note: string } {
   let bonus = 0;
   let what = '';
   if (roll.kind === 'attack' && pick.attack !== undefined && pick.attack !== null && pick.attack !== '') {
@@ -381,14 +382,14 @@ function routes(d: Deps) {
   r.post('/homebrew/:id/suggest', requireGM, suggest);
 
   /**
-   * Add or change the extras of one of this world's own mods (not a mini-mod: those go through POST /homebrew):
+   * Add or change the extras of one of this world's own mods (not a house rule: those go through POST /homebrew):
    * { roll?: { label, kind, mode, places, word } | null, gm?: string, words?: string[] }. Raises the version.
    */
   r.put('/:id/extras', requireGM, (req, res) => {
     const w = W(res);
     const m = getMod(db, w, String(req.params.id));
     if (m.source !== 'imported') throw new HttpError(409, 'Only this world\'s own mods can take extras; save a copy of a built-in mod first');
-    if (m.mod.homebrew) throw new HttpError(400, 'A mini-mod is changed with POST /homebrew');
+    if (m.mod.homebrew) throw new HttpError(400, 'A house rule is changed with POST /homebrew');
     const b = req.body ?? {};
     const file: any = toFile(m.mod);
     if (b.roll !== undefined) {
@@ -565,7 +566,7 @@ function afterEffects(d: Deps, w: string, m: Installed, a: Action, who: Actor, t
 
 // ---- chat words ("/reroll personal") --------------------------------------------------------------------------------
 
-// A mini-mod roll's chat word: "/bastrike" (a plain d20 the rule's way), "/bastrike 5" (plus 5) or "/bastrike longsword".
+// A house rule roll's chat word: "/bastrike" (a plain d20 the rule's way), "/bastrike 5" (plus 5) or "/bastrike longsword".
 addCommandResolver((d, call) => {
   for (const m of enabledMods(d.db, call.worldId)) {
     const roll = m.mod.rolls.find((r) => r.word && r.word === call.word);
@@ -708,14 +709,14 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: `/mods/${enc(a.mod)}/act`, body: { action: a.action, rollId: a.rollId, atTable: a.atTable, note: a.note } }),
     },
     {
-      name: 'make_mini_mod', write: true, gmOnly: true,
-      description: "Make (or change) a mini-mod: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). To change one, pass its id (hb-...) from house_rules.",
+      name: 'make_house_rule', write: true, gmOnly: true,
+      description: "Make (or change) a house rule: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). To change one, pass its id (hb-...) from house_rules.",
       props: {
         name: { type: 'string', description: 'Short name, e.g. Bonus action strike' },
         text: { type: 'string', description: 'The rule as players read it, one to three sentences' },
         gm: { type: 'string', description: 'Optional note only the GM assistant sees: how to rule edge cases' },
         roll: { type: 'object', description: 'Optional roll button: { label (at most 30 letters), kind: attack (a weapon attack) or d20 (a check or save), mode: normal, advantage or disadvantage, places: [sheet, home], word: a chat word without the slash }' },
-        id: { type: 'string', description: 'Only to change an existing mini-mod' },
+        id: { type: 'string', description: 'Only to change an existing house rule' },
       },
       required: ['name', 'text'],
       call: (a) => ({ method: 'POST', path: '/mods/homebrew', body: { id: a.id, name: a.name, text: a.text, gm: a.gm, roll: a.roll } }),

@@ -31,7 +31,7 @@ export function RulesList({ fresh }: { fresh?: string | null } = {}) {
   const { rules, list } = useHouseRules();
   const { toastNode, toast } = useToast();
   const act = useAction();
-  // A mini-mod just made opens at once, with Suggest extras running, so the roll button and places are the next thing seen.
+  // A house rule just made opens at once, with Suggest extras running, so the roll button and places are the next thing seen.
   const [opened, setOpened] = useState<string | null>(fresh ?? null);
   const [justMade, setJustMade] = useState<string | null>(fresh ?? null);
   const [making, setMaking] = useState(false);
@@ -45,7 +45,7 @@ export function RulesList({ fresh }: { fresh?: string | null } = {}) {
   return (
     <div className="stack">
       <p className="small muted">
-        Mods are your table’s own rules, from a one-line mini-mod to a whole system. Each one is a small file: turn it on and it adds what it
+        Mods are your table’s own rules, from a one-line house rule to a whole system. Each one is a small file: turn it on and it adds what it
         needs, such as counters or a roll button on the players’ sheets, a chat word like <code>/reroll</code>, rule text for hover cards and the
         assistants, or a whole system like spell points.
       </p>
@@ -58,13 +58,13 @@ export function RulesList({ fresh }: { fresh?: string | null } = {}) {
         </section>
       ))}
       {isGM && (
-        <section className="stack" aria-label="Mini-mods">
+        <section className="stack" aria-label="House rules">
           <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0 }}>Mini-mods</h3>
-            <button type="button" className="btn small" aria-expanded={making} onClick={() => setMaking(!making)}>{making ? 'Close' : '＋ New mini-mod'}</button>
+            <h3 style={{ margin: 0 }}>House rules</h3>
+            <button type="button" className="btn small" aria-expanded={making} onClick={() => setMaking(!making)}>{making ? 'Close' : '＋ New house rule'}</button>
           </div>
           {making && <NewMiniMod onMade={(id) => { setMaking(false); setOpened(id); setJustMade(id); }} />}
-          {minis.length === 0 && !making && <p className="tiny muted">None yet. A mini-mod is one change to the 5e rules in a sentence, like a bonus action attack at disadvantage.</p>}
+          {minis.length === 0 && !making && <p className="tiny muted">None yet. A house rule is one change to the 5e rules in a sentence, like a bonus action attack at disadvantage.</p>}
           {minis.map((r) => <MiniModCard key={r.id} r={r} open={opened === r.id} justMade={justMade === r.id} onOpen={() => setOpened(opened === r.id ? null : r.id)} onDone={done} />)}
         </section>
       )}
@@ -105,8 +105,8 @@ export function MakeHouseRule({ onMade }: { onMade?: (id?: string) => void } = {
   return (
     <div className="stack">
       <p className="small muted" aria-label="Which kind">
-        Which one? If the rule is “you can do X”, make a <strong>mini-mod</strong>. If it is “each player has X of these” (tokens, points,
-        days), it needs to keep count, so make a <strong>full mod</strong>. A mini-mod can grow into a full mod later.
+        Which one? If the rule is “you can do X”, make a <strong>house rule</strong>. If it is “each player has X of these” (tokens, points,
+        days), it needs to keep count, so make a <strong>full mod</strong>. A house rule can grow into a full mod later.
       </p>
       <NewMiniMod onMade={onMade} />
       <section className="card stack">

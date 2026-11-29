@@ -166,7 +166,7 @@ test('TestHomebrew_SuggestExtrasWithoutAModelUsesTheRuleWords', async () => {
 });
 
 test('TestHomebrew_EveryOwnModTakesExtras', async () => {
-  // A normal mod (not a mini-mod) that the GM added from a file.
+  // A normal mod (not a house rule) that the GM added from a file.
   const file = { kit: 2, id: 'cliff-climb', name: 'Cliff climb', version: '1.0.0', summary: 'Climbing a cliff takes a check.', rules: [{ term: 'Cliff climb', text: 'Climbing a sheer cliff needs a Strength (Athletics) check at disadvantage.' }] };
   await ok('POST', `${M()}/import`, T.gm, { mod: file });
   const s = await ok('POST', `${M()}/cliff-climb/suggest`, T.gm);
@@ -182,7 +182,7 @@ test('TestHomebrew_EveryOwnModTakesExtras', async () => {
   const again = await ok('POST', `${M()}/cliff-climb/suggest`, T.gm);
   assert.equal(again.roll, null);
   assert.equal(again.gm, null);
-  // Mini-mods are changed through their own form; built-ins need a copy; players cannot.
+  // House rules are changed through their own form; built-ins need a copy; players cannot.
   assert.equal((await call('PUT', `${M()}/hb-bonus-action-strike/extras`, T.gm, { gm: 'x' })).status, 400);
   assert.equal((await call('PUT', `${M()}/inspiration-rerolls/extras`, T.gm, { gm: 'x' })).status, 409);
   assert.equal((await call('PUT', `${M()}/cliff-climb/extras`, T.jess, { gm: 'x' })).status, 403);

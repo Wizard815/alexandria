@@ -24,6 +24,7 @@ export interface HouseRule {
   rules: { term: string; text: string }[];
   /** Roll buttons on the player's sheet. */
   rolls: SheetRoll[];
+  widgets?: { id: string; title: string; place: 'own' | 'character' | 'table' }[];
   /** Made with the quick Homebrew form; `always`: every assistant keeps it in mind while it is on. */
   homebrew: boolean; always: boolean;
   /** Game Master only, homebrew rules: the quick form's fields, to edit it. */
@@ -40,8 +41,8 @@ export interface HouseRule {
   system: SystemView | null;
 }
 export type RollMode = 'normal' | 'advantage' | 'disadvantage';
-export interface SheetRoll { id: string; label: string; kind: 'attack' | 'd20'; mode: RollMode; note: string; places: ('sheet' | 'home')[]; word: string }
-export interface HomebrewForm { name: string; text: string; gm: string; words: string[]; roll: { label: string; kind: 'attack' | 'd20'; mode: RollMode; places: ('sheet' | 'home')[]; word: string } | null }
+export interface SheetRoll { id: string; label: string; kind: 'attack' | 'd20'; mode: RollMode; note: string; places: ('sheet' | 'home' | 'phone')[]; word: string }
+export interface HomebrewForm { name: string; text: string; gm: string; words: string[]; roll: { label: string; kind: 'attack' | 'd20'; mode: RollMode; places: ('sheet' | 'home' | 'phone')[]; word: string } | null }
 export interface FieldSpec { type: 'text' | 'int' | 'bool' | 'enum' | 'ref'; label: string; optional: boolean; values?: string[]; ref?: string; min?: number; max?: number; default?: unknown }
 export interface RecordKindView { id: string; label: string; plural: string; owned: boolean; title: string; fields: Record<string, FieldSpec> }
 export interface RecordActionView { id: string; label: string; by: 'gm' | 'owner' | 'player' | 'any'; record: string; do: 'create' | 'set' | 'add' | 'remove'; ask: string[]; field: string | null; amount: number | string | null; where: Record<string, unknown> }

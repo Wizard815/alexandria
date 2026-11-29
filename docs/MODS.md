@@ -3,7 +3,7 @@
 New to mods? Start with the short guide, [Making mods](MAKING_MODS.md): which size fits
 your rule and how to make each.
 
-Mods are your table's own rules, from a one-line mini-mod ("a bonus action
+Mods are your table's own rules, from a one-line house rule ("a bonus action
 attack at disadvantage") through rules like inspiration as rerolls, up to a
 whole system (spell points, the MANA spell system, spell crafting). The GM
 runs them from **World → Mods** (the page used to be called House rules), one
@@ -11,10 +11,10 @@ page with these tabs:
 
 - **In play**: every player's counters (rerolls, hero points) with Grant and
   Take back, and the log of every change with its reason.
-- **Mods**: every mod this world has in one list, mini-mods and the spell
+- **Mods**: every mod this world has in one list, house rules and the spell
   systems included, each with its switch, options, **Shows up in** and
-  Export. **＋ New mini-mod** at the top of the Mini-mods section makes one.
-- **Make or add one**: a **New mini-mod** (a name and a sentence) first, then
+  Export. **＋ New house rule** at the top of the House rules section makes one.
+- **Make or add one**: a **New house rule** (a name and a sentence) first, then
   a full mod written with the assistant, a file someone shared, and how to go
   further with code.
 
@@ -38,14 +38,14 @@ every world.
 
 ![World settings, House rules](screenshots/house-rules/1-world-settings-house-rules.png)
 
-## Mini-mods (homebrew rules)
+## House rules (your own rules in a sentence)
 
-A mini-mod is the smallest kind of mod: one change to the 5e rules at your
+A house rule is the smallest kind of mod: one change to the 5e rules at your
 table ("you can make one weapon attack with your bonus action, at
 disadvantage"). It sits in the same **Mods** list as every other mod, with a
-*Mini-mod* badge.
+*House rule* badge.
 
-1. **New mini-mod** (under **Make or add one**, or **＋ New mini-mod** in the
+1. **New house rule** (under **Make or add one**, or **＋ New house rule** in the
    Mods list): a name and the rule, the way players should read it, then
    **Save and turn on**. **Start from** fills in an example.
 2. Open it in the list and press **Suggest extras**. The Game Master's
@@ -55,23 +55,23 @@ disadvantage"). It sits in the same **Mods** list as every other mod, with a
    roll button (an attack, check or save with advantage or disadvantage).
 3. **Shows up in** sets where players meet it, with a live **What players
    see** preview next to it:
-   - the players' Mods page, with a *Mini-mod* badge (always);
+   - the players' Mods page, with a *House rule* badge (always);
    - Minerva, the player's table helper, Squire and the Broker, on every
      question, not only when a message uses the rule's words (always);
    - a roll button (a weapon attack, or a check or save) on the player sheet
-     as a **Mini-mods** module, on the player's home page, or both;
+     as a **House rules** module, on the player's home page, or both;
    - a chat word, such as `/bastrike` (a plain roll), `/bastrike 5` (plus 5)
      or `/bastrike longsword` (that weapon's attack bonus).
-4. **Grow into a full mod** opens the Mod studio with the mini-mod loaded, so
+4. **Grow into a full mod** opens the Mod studio with the house rule loaded, so
    the assistant can add counters, lists or prompts. It keeps the same id.
 
 The roll button and chat word roll on the server (`2d20kl1` at disadvantage,
 `2d20kh1` with advantage, plus the bonus) and post in table chat with the
-mini-mod's name. For a weapon attack the player picks a weapon from their
-Character module, or types a bonus. The Mini-mods module is added to every
+house rule's name. For a weapon attack the player picks a weapon from their
+Character module, or types a bonus. The House rules module is added to every
 sheet while a roll is placed there.
 
-A mini-mod is an ordinary mod file underneath (`homebrew: true`,
+A house rule is an ordinary mod file underneath (`homebrew: true`,
 `assistant.always: true`, optionally `rolls`), so Export and sharing work as
 usual. Editing keeps its id and raises the version.
 
@@ -219,7 +219,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
 | `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it. |
-| `homebrew` | `true` for a mini-mod (it has the Mini-mod badge and its quick form in the Mods list). |
+| `homebrew` | `true` for a house rule (it has the House rule badge and its quick form in the Mods list). |
 | `api` | Kit 2: the mod API version a code mod was written against (data rules leave it out). |
 
 Limits: 128 KB per file, 12 resources, 24 actions, 12 triggers, 8 commands, 16
@@ -406,7 +406,7 @@ only those on), `GET /rules`, `GET /counters`, `GET /log`, `POST /check`,
 those rules, or of every rule that is on), `GET /:id/export` (a package of one), `PUT /:id/enabled { on }`,
 `PUT /:id/options { options }`, `DELETE /:id` (GM only, except the reads), and
 `POST /:id/act { action, player?, resource?, note?, rollId?, channel?, atTable? }`.
-Mini-mods: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, on? }`
+House rules: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, on? }`
 (Game Master; no `id` makes a new rule `hb-<name>` and turns it on),
 `POST /:id/rolls/:roll { attack? (index into the Character module's attacks), bonus? }`
 `POST /:id/suggest` (Game Master; suggested extras for any of this world's own mods, also at `/homebrew/:id/suggest`),

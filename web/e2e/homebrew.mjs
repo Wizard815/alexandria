@@ -1,6 +1,6 @@
-// End-to-end test of mini-mods: the Game Master opens Mods → Make or add one, starts a New mini-mod from the "Bonus
+// End-to-end test of house rules: the Game Master opens Mods → Make or add one, starts a New house rule from the "Bonus
 // action strike" example and saves it, which lands on the Mods list beside the other mods. There they ask for
-// Suggest extras, add the roll button and pick where it shows up. Jess sees it on her Mods page with its Mini-mod
+// Suggest extras, add the roll button and pick where it shows up. Jess sees it on her Mods page with its House rule
 // badge, rolls it from her home page, with its chat word, and finds it on her sheet. Screenshots go to SHOTS.
 // Run from web/: npm run build && node e2e/homebrew.mjs   (HOMEBREW_PORT, default 19813)
 import fs from 'node:fs';
@@ -44,7 +44,7 @@ async function signIn(user, pass, opts) {
 
 try {
   const scale = SHOTS ? 2 : 1;
-  // 1. The Game Master makes a mini-mod in two fields, asks for extras, adds the roll button and picks its places.
+  // 1. The Game Master makes a house rule in two fields, asks for extras, adds the roll button and picks its places.
   const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: scale });
   await gm.goto(`${W}/gm/house-rules`);
   await gm.getByRole('tab', { name: 'Make or add one' }).click();
@@ -52,9 +52,9 @@ try {
   check((await gm.getByLabel('Name').inputValue()) === 'Bonus action strike', 'the starter fills the name');
   await shot(gm, '1-gm-new-minimod');
   await gm.getByRole('button', { name: 'Save and turn on' }).click();
-  // Saving lands on the Mods list, where the mini-mod sits with the other mods.
+  // Saving lands on the Mods list, where the house rule sits with the other mods.
   await gm.getByRole('switch', { name: 'Bonus action strike on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 8000 });
-  check(await gm.getByRole('heading', { name: 'Table mods' }).isVisible(), 'the mini-mod is on the same page as the other mods');
+  check(await gm.getByRole('heading', { name: 'Table mods' }).isVisible(), 'the house rule is on the same page as the other mods');
   // It opens by itself with Suggest extras already asked.
   await gm.getByLabel('Suggested extras').waitFor({ timeout: 15000 });
   await shot(gm, '2-gm-suggested-extras');
@@ -67,17 +67,17 @@ try {
   await shot(gm, '3-gm-shows-up-in-and-preview');
   const rule = (await api(gmLogin.token, 'GET', '/mods')).mods.find((m) => m.id === 'hb-bonus-action-strike');
   check(rule?.enabled && rule.rolls?.[0]?.mode === 'disadvantage' && rule.rolls[0].places.includes('home') && rule.rolls[0].word === 'bastrike', `the rule is on with its roll button in both places (${JSON.stringify(rule?.rolls)})`);
-  note('gm: mini-mod made, extras added, places picked');
+  note('gm: house rule made, extras added, places picked');
 
   // 2. Jess sees it and rolls it.
   await api(gmLogin.token, 'POST', '/sessionchat/sessions/start', { title: 'Homebrew night' }).catch(() => {});
   const { page: pl } = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
   await pl.goto(`${W}/house-rules`);
   await pl.getByRole('heading', { name: /Bonus action strike/ }).waitFor({ timeout: 8000 });
-  await pl.getByText('Mini-mod', { exact: true }).first().waitFor({ timeout: 5000 });
+  await pl.getByText('House rule', { exact: true }).first().waitFor({ timeout: 5000 });
   await shot(pl, '3-player-house-rules-page');
   await pl.goto(`${W}`);
-  await pl.getByRole('heading', { name: 'Mini-mods' }).waitFor({ timeout: 8000 });
+  await pl.getByRole('heading', { name: 'House rules' }).waitFor({ timeout: 8000 });
   await pl.getByLabel('Bonus for Bonus action attack').first().fill('5');
   await pl.getByRole('button', { name: 'Roll' }).first().click();
   await pl.getByText(/Rolled 2d20kl1\+5: \d+/).waitFor({ timeout: 8000 });
@@ -89,9 +89,9 @@ try {
   await pl.getByText(/2d20kl1\+2/).first().waitFor({ timeout: 8000 });
   await shot(pl, '5-player-roll-in-chat');
   await pl.goto(`${W}/sheet`);
-  await pl.getByRole('heading', { name: 'Mini-mods' }).first().waitFor({ timeout: 8000 });
-  await pl.getByRole('heading', { name: 'Mini-mods' }).first().scrollIntoViewIfNeeded();
-  await pl.getByRole('heading', { name: 'Mini-mods' }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await pl.getByRole('heading', { name: 'House rules' }).first().waitFor({ timeout: 8000 });
+  await pl.getByRole('heading', { name: 'House rules' }).first().scrollIntoViewIfNeeded();
+  await pl.getByRole('heading', { name: 'House rules' }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await shot(pl, '6-player-sheet-module');
   note('player: saw the rule and rolled it at disadvantage');
 

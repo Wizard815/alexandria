@@ -32,7 +32,7 @@ export const KINDS: { type: ModuleType; label: string; desc: string; icon: strin
   { type: 'counters', label: 'Counters', desc: 'Inspiration, hit dice, ammo, anything you count', icon: 'fa-hashtag' },
   { type: 'list', label: 'Checklist', desc: 'Goals, errands, things to remember', icon: 'fa-list-check' },
   { type: 'downtime', label: 'Downtime', desc: 'Your downtime tasks and how far along they are (DownTime house rule)', icon: 'fa-hourglass-half' },
-  { type: 'minimods', label: 'Mini-mods', desc: 'Roll buttons from your table\'s mini-mods (homebrew rules)', icon: 'fa-dice-d20' },
+  { type: 'minimods', label: 'House rules', desc: 'Roll buttons from your table\'s house rules', icon: 'fa-dice-d20' },
 ];
 export const SINGLE: ModuleType[] = ['character', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'recent', 'downtime', 'minimods'];
 export const CAN_BE_PRIVATE: ModuleType[] = ['contacts', 'notes', 'text', 'counters', 'list'];
