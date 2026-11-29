@@ -36,12 +36,13 @@
 
 ### Live transcription
 - **Sound-alike name repair** fixes character and place names the speech model mishears, a **voice gate** skips silent chunks, and whisper.cpp chunks run faster. <!-- PR #39 -->
-- **Corner overlay:** a see-through transcript in the corner with names outlined; click a name to see its card while the transcript keeps going. <!-- overlay PR -->
+- **Corner overlay:** a see-through transcript in the corner with names outlined; click a name to pin its card while the transcript keeps going. It runs on its own transcript window page and as an overlay window in the desktop app. <!-- PR #39 -->
 
 ## Changes to know about
 
 - **License:** Alexandria is now under the PolyForm Shield License 1.0.0 (was MIT). See [docs/LICENSING.md](../LICENSING.md).
 - **Game Master terms:** the app now says Game Master, TTRPG and 5e throughout. Old links still work, and a one-time migration renames stored data on first start.
+- Two new world settings, sound-alike name repair and the voice gate, are on by default.
 - Version jumps from 0.1.0-alpha.1 to 1.5.0-beta.1. It is a pre-release, so the Docker image is not tagged `:latest`.
 
 ## Known not to work yet, or rough

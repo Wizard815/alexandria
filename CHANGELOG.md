@@ -33,7 +33,7 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
 - Apps: widgets, notifications, offline, dice, tray, invite links, share,
   self-updates (#10)
 - Live transcription: sound-alike name repair, voice gate, faster whisper.cpp
-  chunks (#39), and a see-through corner overlay
+  chunks, and a see-through corner overlay (#39)
 
 ### Changed
 - License moved from MIT to PolyForm Shield 1.0.0 (#32)
