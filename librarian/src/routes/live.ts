@@ -6,6 +6,7 @@ import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
 import { combatViewFor } from '../core/combatView.ts';
+import { moveTurn } from '../core/combatTurn.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { featureSetting, type Viewer, type WorldSettings } from '../core/policy.ts';
@@ -126,22 +127,8 @@ export default function liveRoutes(d: Deps) {
   });
   r.post('/combat/next', requireGM, (_req, res) => {
     const c = ctx(res);
-    const list = all<any>(db, 'SELECT id, name, account_id, is_pc, hp, death_saves, effects FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', c.world.id);
-    const n = list.length || 1;
-    const cur = one<any>(db, 'SELECT * FROM combat WHERE world_id = ?', c.world.id) ?? { active: 0, round: 1, turn: 0 };
-    const turn = (cur.turn + 1) % n;
-    const round = turn === 0 ? cur.round + 1 : cur.round;
-    run(db, `INSERT INTO combat (world_id, active, round, turn) VALUES (?, 1, ?, ?) ON CONFLICT (world_id) DO UPDATE SET active = 1, round = excluded.round, turn = excluded.turn`, c.world.id, round, turn);
-    // Timed conditions count down on a new round or end on their creature's turn. Nobody's turn ends when combat only just started.
-    const ending = cur.active && list.length ? list[cur.turn % n].id : null;
-    const { changed, ended } = tickEffects(list.map((x) => ({ id: x.id, effects: parseJson<Effect[]>(x.effects, []) })), { ending, starting: list[turn]?.id ?? null, newRound: turn === 0 });
-    for (const ch of changed) run(db, 'UPDATE combatants SET effects = ? WHERE id = ?', JSON.stringify(ch.effects), ch.id);
-    const named = ended.map((e) => ({ ...e, combatant: list.find((x) => x.id === e.combatantId)?.name ?? '?' }));
-    if (named.length) audit(db, c.world.id, me(res), 'combat.effects_ended', named.map((e) => `${e.name} on ${e.combatant} (${e.why})`).join('; '));
+    const { ended: named, deathSaveDue } = moveTurn(db, c.world.id, me(res));
     pushCombat(res);
-    // A PC who is down rolls a death save when their turn comes up: say so for the GM (and the agent).
-    const up = list[turn];
-    const deathSaveDue = up && isDying({ hp: up.hp, isPc: !!up.is_pc, deathSaves: parseJson(up.death_saves, null) }) ? up.name : undefined;
     res.json({ ...combatView(c.world.id, c.viewer, settings(res)), ...(named.length ? { ended: named } : {}), ...(deathSaveDue ? { deathSaveDue } : {}) });
   });
   r.post('/combatants', requireGM, (req, res) => {

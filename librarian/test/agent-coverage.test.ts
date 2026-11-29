@@ -198,6 +198,7 @@ const combatant = (n: string) => once(`cb-${n}`, async () => (await gm('POST', '
 const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1: Coverage' })).id as string);
 const encounter = (n: string) => once(`enc-${n}`, async () => (await gm('POST', '/encounters', { accountIds: [ID.tom], npcName: `Stranger ${n}`, line: 'Hello there.' }))[0].id as string);
 const quickEvent = (n: string) => once(`qe-${n}`, async () => (await gm('POST', '/quick-events', { kind: 'recall', title: `Recall ${n}`, prompt: 'What do you remember?', timerS: 60 })).id as string);
+const bibArticle = (n: string) => once(`bib-${n}`, async () => (await gm('POST', '/biblio/articles', { title: `Biblio ${n}`, level: 'party', body: 'A Biblio article for the test.' })).id as string);
 const lorePage = (n: string) => once(`lore-${n}`, async () => (await gm('POST', '/worldlore/pages', { path: `Test/${n}`, title: n, markdown: `# ${n}\nA page for the test.\n`, level: 'party', by: 'the GM' })).id as string);
 const card = () => once('card', async () => (await gm('POST', '/stage/cards', { kind: 'text', title: 'Shown card', text: 'On the stage.', show: true })).id as string);
 const mark = (n: string) => once(`mark-${n}`, async () => (await gm('POST', '/map/world/marks', { kind: 'pin', x: 20, y: 30, label: n })).id as string);
@@ -231,6 +232,17 @@ const dtOn = () => once('downtime-on', async () => { await gm('PUT', '/mods/down
 const dtTask = async (label: string, reward?: unknown) => { await dtOn(); return (await gm('POST', '/downtime/tasks', { player: ID.jess, activity: { name: `Coverage ${label}`, tier: 'common' }, reward })).id as string; };
 const dtNoRound = async () => { await dtOn(); await call('POST', w('/downtime/rounds/current/cancel'), T.gm, {}); };
 const dtRound = async () => { await dtOn(); if (!(await gm('GET', '/downtime/rounds/current')).round) await gm('POST', '/downtime/rounds', { days: 1, advance: false }); };
+// A pending random event of Jess's: every downtime day has one (chance 100), on a fresh task each time
+// (a task that already had an event this round gets no second one).
+let dtEvents = 0;
+const dtEvent = async () => {
+  await dtRound();
+  await gm('PATCH', '/settings', { downtimeEventChance: 100 });
+  const t = await gm('POST', '/downtime/tasks', { player: ID.jess, activityId: 'pre-cellar' }).catch(async () => gm('POST', '/downtime/tasks', { player: ID.jess, activity: { name: `Coverage event ${++dtEvents}`, tier: 'rare' } }));
+  const p = await gm('POST', '/downtime/rounds/current/pick', { player: ID.jess, picks: [{ taskId: t.id, days: 1 }] });
+  if (!p.events?.[0]) throw new Error('no event: ' + JSON.stringify(p).slice(0, 300));
+  return p.events[0].id as string;
+};
 
 const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
@@ -344,8 +356,14 @@ const ARGS: Record<string, Maker> = {
   send_encounter: () => ({ accountIds: [ID.jess], templateId: 'builtin:coin' }),
   encounter_say: async () => ({ id: await encounter('say'), text: 'Lovely weather.', answers: ['It is'] }),
   end_encounter: async () => ({ id: await encounter('end') }),
+  save_event_block: () => ({ name: 'Snatch', script: { start: 'a', nodes: [{ id: 'a', text: 'Grab it.', options: [{ label: 'Pocket it', next: null }] }] } }),
   save_encounter_template: () => ({ kind: 'event', name: 'Thieving crow', places: ['woods'], script: { start: 'a', nodes: [{ id: 'a', text: 'A crow steals a button.', options: [{ label: 'Shoo it', next: null }] }] } }),
   lore_read: async () => ({ id: await lorePage('Read') }),
+  biblio_read: async () => ({ id: await bibArticle('Read') }),
+  biblio_write: () => ({ title: 'Biblio Written', template: 'location', body: 'By the agent.', level: 'party' }),
+  biblio_move: async () => ({ id: await bibArticle('Move'), parentId: await bibArticle('Parent') }),
+  biblio_trash: async () => ({ id: await bibArticle('Trash') }),
+  biblio_suggest: async () => ({ articleId: await bibArticle('Suggest'), body: 'A player adds a detail.' }),
   lore_write: () => ({ path: 'Test/Written', title: 'Written', markdown: '# Written\nBy the agent.', level: 'party' }),
   create_gm_template: () => ({ kind: 'guide', name: 'Coverage towns', triggers: ['town'], spec: { sections: ['Overview'] } }),
   get_gm_template: async () => ({ id: await gmTemplate() }),
@@ -389,6 +407,12 @@ const ARGS: Record<string, Maker> = {
   downtime_reward: async () => { const t = await dtTask('reward', { gp: 2 }); await gm('POST', `/downtime/tasks/${t}/work`, { days: 1 }); return { task: t }; },
   downtime_round: async () => { await dtNoRound(); return { days: 1, advance: false }; },
   downtime_close_round: async () => { await dtRound(); return {}; },
+  downtime_events: async () => { await dtOn(); return { status: 'pending' }; },
+  downtime_activity_events: async () => { await dtOn(); return { activity: 'pre-cellar' }; },
+  downtime_event_edit: async () => { await dtOn(); return { activity: 'pre-work', add: [{ title: 'A coverage event', check: 'Insight', dc: 12, success: { gp: 2 }, failure: { text: 'Fired', noReward: true } }] }; },
+  downtime_event_pack: async () => { await dtOn(); await gm('POST', '/downtime/activities/pre-carouse/events', { add: [{ title: 'A pack event', success: { gp: 1 } }] }); return { activity: 'pre-carouse' }; },
+  downtime_event_roll: async () => ({ event: await dtEvent(), bonus: 3 }),
+  downtime_event_decide: async () => ({ event: await dtEvent(), result: 'success' }),
   // A player spends a personal reroll they really hold (for a roll made with real dice), so the run shows a spend, not a refusal.
   house_rule_spend: async () => {
     await gm('PUT', '/mods/inspiration-rerolls/enabled', { on: true });
@@ -459,6 +483,9 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['write a house rule for hero points', ['house_rule_check', 'house_rule_save']],
     ['start a downtime round for 3 days', ['downtime_round']],
     ['Mira lost two days of crafting to the fever', ['downtime_time']],
+    ['what happened in the rats in the cellar event', ['downtime_event_decide', 'downtime_events']],
+    ['add a random event to the cellar job where a ghost scares them', ['downtime_activity_events', 'downtime_event_edit']],
+    ['share my downtime events as an event pack', ['downtime_event_pack']],
     ['make me a downtime mod for my table', ['house_rule_guide', 'house_rule_file', 'house_rule_check']],
     ['start a downtime day for the party', ['house_rule_prompt']],
     ['take two days off Jess\'s downtime task', ['house_rule_record_act', 'house_rule_records']],
