@@ -40,7 +40,7 @@ export default function AppPage() {
             {isGM ? 'Whose turn it is, the session, open quick events and what waits for you, on your home screen.' : 'Your HP and mana, the session, quick events for you and what waits for you, on your home screen.'}
             {' '}The widget can only read that summary for {info.name}; it can't open the library or change anything.
           </p>
-          <p className="small">The <strong>panel</strong> widget shows one thing you pick: {isGM ? 'turn order (with Back and Next), party HP, ' : 'turn order, '}a quick event to answer, {isGM ? '' : 'your mana, '}game night (Going or Can't), the table chat, recording, {isGM ? 'the party inventory' : 'your inventory'}, the live transcript, or a panel from one of this world's mods. Place it several times for several panels; long-press it to pick another.</p>
+          <p className="small">The <strong>panel</strong> widget shows one thing you pick: {isGM ? 'turn order (with Back and Next), party HP, ' : 'turn order, '}a quick event to answer, {isGM ? '' : 'your mana, '}game night (Going or Can't), the table chat, recording, {isGM ? 'the party inventory' : 'your inventory'} or the live transcript. Place it several times for several panels; long-press it to pick another.</p>
           <p className="small">The <strong>dice</strong> widget rolls a d4 to a d100 with one tap. Linked, your roll shows in the table chat while a session runs, so the GM sees it. With no connection it rolls on the phone.</p>
           {linked === 'yes' ? (
             <p className="small" role="status"><strong>Linked.</strong> Now long-press your home screen, pick Widgets, then Alexandria. A widget that was already there updates when you leave the app.</p>
