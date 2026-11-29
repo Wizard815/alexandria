@@ -1,5 +1,6 @@
 // The transcript itself (word bubbles, the "So far" summary, rule cards), apart from where it sits. The floating island
 // and the GM's pop-out / side-screen panel both show it, so the loading and live updates live here once.
+import { ShareButton } from '../sessionchat/shared.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Markdown } from '../../ui/index.tsx';
 import { useAuth } from '../../lib/auth.tsx';
@@ -136,7 +137,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
         {spoken.note ? <span className="muted">Rules check</span> : spoken.keep ? <span className="muted">kept</span> : <span className="muted">click to keep</span>}
         <button type="button" className="au-btn" aria-label="Close the rule card" onClick={(e) => { e.stopPropagation(); setSpoken(null); }}>×</button></div>
       {spoken.note && <p className="au-rules-note" data-testid="au-rules-note"><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> {spoken.note}</p>}
-      <CardView card={spoken.card} m={spoken.m} />
+      <CardView card={spoken.card} m={spoken.m} goTo />
     </div>
   );
   const sofarView = (
@@ -170,6 +171,7 @@ function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: bo
     <div className={`au-bubble${gmOnly ? ' gm' : ''}${found ? ' found' : ''}`} data-line={l.id}>
       <span className="au-who">{l.speaker || 'Someone'}{gmOnly && <em className="au-tag">GM only</em>}</span>
       <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} onPick={onPick} /></span>
+      {!gmOnly && <ShareButton type="transcript" id={l.id} title={`what ${l.speaker || 'someone'} said`} className="au-mini" label="Share" />}
       {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Hide this line from the players">Make GM-only</button>}
       {isGM && gmOnly && l.override === 'gm' && <button type="button" className="au-mini" onClick={() => onMark(l, 'auto')} title="Let the rules decide again">Undo</button>}
     </div>

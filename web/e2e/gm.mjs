@@ -56,7 +56,7 @@ const go = async (page, p) => { await page.goto(`${W}/gm/${p}`); await page.loca
 
 // 'approvals' and 'requests' are old paths that redirect to 'inbox'; the rest are in the menu.
 const REDIRECTS = { approvals: 'inbox?tab=approvals', requests: 'inbox?tab=requests' };
-const ROUTES = ['', 'inbox', 'scenes', 'screen-players', 'active', 'macros', 'lights', 'phone', 'combat', 'quick', 'party', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect'];
+const ROUTES = ['', 'inbox', 'scenes', 'screen-players', 'active', 'macros', 'lights', 'phone', 'combat', 'quick', 'party', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'compendium', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect'];
 
 /** The dock buttons must not overlap each other or the page's main controls, and each must be the top element where it is. */
 async function dockCheck(page, label) {
