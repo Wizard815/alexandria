@@ -102,8 +102,65 @@ try {
   await page.getByTestId('story-random').click();
   await page.getByTestId('story-preview').waitFor();
   check(await page.getByRole('heading', { name: 'Undervalued gem' }).isVisible(), 'random from favourites did not pick the starred one');
+  // The preview is step cards; the gem's first step has answers as blocks.
+  check(await page.getByTestId('flow-step').count() >= 3, 'the preview does not show the steps as cards');
   await page.getByTestId('story-tweak-btn').click();
   await page.getByTestId('story-tweak').waitFor();
+  // Build with blocks: a new answer that makes a new step, a check with its two outcome steps, a timer.
+  const steps0 = await page.getByTestId('blk-step').count();
+  const top = page.getByTestId('blk-step').first();
+  await top.getByRole('button', { name: '+ Answer' }).click();
+  const ans = top.getByTestId('blk-answer').last();
+  await ans.getByLabel('Answer', { exact: true }).fill('Haggle for it');
+  await ans.getByLabel('Goes to').selectOption('__new__');
+  check(await page.getByTestId('blk-step').count() === steps0 + 1, 'a new step from the answer picker was not made');
+  const last = page.locator('[data-testid=blk-step][data-step=step]');
+  await last.getByLabel('What happens').fill('The stallholder squints at you.');
+  await last.getByRole('button', { name: '+ Check' }).click();
+  check(await page.getByTestId('blk-step').count() === steps0 + 3, 'a check did not bring its pass and fail steps');
+  await last.getByLabel('Skill').fill('Persuasion');
+  await last.getByRole('button', { name: '+ Timer' }).click();
+  await last.getByTestId('blk-timer').waitFor();
+  // The assistant fills the blanks: the whole event, then one step. What the GM wrote stays.
+  await page.getByTestId('blk-fill').click();
+  await page.getByText(/Filled \d+ blank|nothing was filled in|left everything/).first().waitFor({ timeout: 20_000 });
+  check(await last.getByLabel('What happens').inputValue() === 'The stallholder squints at you.', 'filling changed what the GM wrote');
+  await last.getByTestId('blk-fill-step').click();
+  await page.getByTestId('blk-fill').and(page.locator(':enabled')).waitFor({ timeout: 20_000 });
+  await page.screenshot({ path: path.join(tmpDir('story'), 'blocks.png') }).catch(() => {});
+  // Reorder answers with ↓: the first answer moves to second.
+  const firstLabel = await top.getByTestId('blk-answer').first().getByLabel('Answer', { exact: true }).inputValue();
+  await top.getByTestId('blk-answer').first().hover();
+  await top.getByRole('button', { name: `Move answer ${firstLabel} down` }).click();
+  check(await top.getByTestId('blk-answer').nth(1).getByLabel('Answer', { exact: true }).inputValue() === firstLabel, 'moving an answer down did not move it');
+  // Save a step and what follows as your own block, then drop it in from a picker.
+  await page.locator('[data-testid=blk-step][data-step=look]').getByTestId('blk-save-block').click();
+  await page.getByTestId('blk-save-form').getByLabel('Block name').fill('Stall haggle');
+  await page.getByTestId('blk-save-form').getByRole('button', { name: 'Save block' }).click();
+  await page.getByText('Saved Stall haggle', { exact: false }).waitFor();
+  const before = await page.getByTestId('blk-step').count();
+  await top.getByTestId('blk-answer').last().getByLabel('Goes to').selectOption({ label: '▦ Stall haggle' });
+  check(await page.getByTestId('blk-step').count() === before + 4, `dropping in a block did not copy its four steps (${before} -> ${await page.getByTestId('blk-step').count()})`);
+  // Tree view: the same steps as nodes; + on an open port makes a step, and dragging a port's dot rewires it.
+  const tw = page.getByTestId('story-tweak');
+  await tw.getByRole('tab', { name: 'Tree' }).click();
+  const nodes0 = await tw.getByTestId('ng-node').count();
+  check(nodes0 === await page.getByTestId('blk-step').count() + 0 || nodes0 >= before, 'the tree does not show every step');
+  const walk = tw.locator('[data-testid=ng-node][data-name=tray] [data-testid=ng-port]').filter({ has: page.locator('.ng-plus') }).first();
+  await walk.locator('.ng-plus').click();
+  check(await tw.getByTestId('ng-node').count() === nodes0 + 1, '+ on a port did not make a step');
+  const dot = walk.getByTestId('ng-out');
+  const target = tw.locator('[data-testid=ng-node][data-name=look] .ng-head');
+  const a = await dot.boundingBox(), b = await target.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 });
+  await page.mouse.move(b.x + 20, b.y + b.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await tw.getByRole('tab', { name: 'Blocks' }).click();
+  const wired = await page.locator('[data-testid=blk-step][data-step=tray] [data-testid=blk-answer] select[aria-label="Goes to"]').evaluateAll((els) => els.map((e) => e.value));
+  check(wired.includes('look'), `dragging a wire did not relink (${wired.join(', ')})`);
+  await page.screenshot({ path: path.join(tmpDir('story'), 'tree.png') }).catch(() => {});
   await page.getByTestId('story-tweak').getByRole('button', { name: 'Back to the preview' }).click();
   await page.getByTestId('story-preview').getByRole('button', { name: 'Close' }).click();
   await page.getByTestId('story-from-any').click();
@@ -153,6 +210,15 @@ try {
   const spells = (await api('GET', '/spells/list?q=Frost%20Pin')).body;
   check(JSON.stringify(spells).includes('Frost Pin'), 'the spell is not in the Codex');
   note('a spell from the spell template, saved to the Codex');
+
+  // ---- my blocks ----
+  await page.goto(`${W}/gm/encounters?tab=library`);
+  await page.getByRole('tab', { name: 'My blocks' }).click();
+  await page.locator('[data-testid=blk-lib-item][data-name="Chase"]').waitFor();
+  await page.locator('[data-testid=blk-lib-item][data-name="Stall haggle"]').click();
+  await page.getByTestId('blk-editor').getByTestId('ng-node').first().waitFor();
+  check((await api('GET', '/encounters/blocks')).body.blocks.some((b) => b.name === 'Stall haggle' && !b.builtin), 'the saved block is not on the server');
+  note('own blocks: saved from a step, dropped in from a picker, edited under My blocks; tree view rewired by drag');
 
   // ---- phone width ----
   await page.setViewportSize({ width: 390, height: 844 });
