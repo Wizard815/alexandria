@@ -14,6 +14,7 @@
 - **House rules are mods.** Each world turns on the rules it wants: inspiration rerolls, spell points, spell crafting and more, plus starter templates you can import and export. Open5e books are a house rule too.
 - **DownTime:** activities from common to legendary, a Downtime button and popup for players, a log, random events, travel days and event packs, with assistant tools to rank and decide. After days pass, the Game Master says what they were (downtime, travel or other), and each player's downtime days are counted. <!-- PR #42 -->
 - **Initiative and combat:** an initiative roll button with crits (a house rule), players first in the turn order, HP and AC reveals, ally health and mana, and @mentions from the turn order. <!-- PR #38 -->
+- **The MANA spell system** (a house rule, off until a world turns it on): spells cost mana by level, characters study new spells over time, and a spell tree by school in the Codex shows every spell and what unlocks it. The simple mana pool now uses the same costs per spell level (0, 2, 3, 5, 6, 7, 9, 11, 13, 15). <!-- PR #3 -->
 - **Character import** from an online character builder link, as an unofficial house rule.
 
 ### Your world

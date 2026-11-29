@@ -22,7 +22,7 @@ Tabletop role-playing games (TTRPG), built around 5e. Self-hosted. Works with lo
 | **Live transcription.** A see-through transcript in the corner. Names are outlined; click one to pin its card while the talk keeps going. It runs in the desktop app as an overlay over other apps. | ![Transcript overlay](docs/screenshots/v1.5/transcript-island.jpg) |
 | **Combat and initiative.** Players roll initiative from their phone, crits get marked, the Game Master chooses when HP and AC show. | ![Initiative](docs/screenshots/v1.5/initiative.jpg) |
 | **Story events as blocks.** Build an event as blocks or a node tree, then let the assistant fill the blanks. | ![Story blocks](docs/screenshots/v1.5/story-blocks.jpg) |
-| **House rules are mods.** Turn on inspiration rerolls, spell points, DownTime, initiative crits and 35 more per world, or write your own. | ![House rules](docs/screenshots/v1.5/house-rules.jpg) |
+| **House rules are mods.** Turn on inspiration rerolls, spell points, the MANA spell system, DownTime, initiative crits and more per world, or write your own. | ![House rules](docs/screenshots/v1.5/house-rules.jpg) |
 | **DownTime.** Activities from common to legendary, random events, travel days, and "What were these days?" when time passes. | ![DownTime days](docs/screenshots/v1.5/downtime-days.jpg) |
 | **Biblio.** A world library Alexandria hosts itself, with templates, GM-only fields, links and a timeline. Or bring LegendKeeper, Kanka, World Anvil, Notion or Obsidian. | ![Biblio](docs/screenshots/v1.5/biblio.jpg) |
 | **Maps and online play.** Fog of war, tokens and HP in step with Foundry VTT, Roll20 and Owlbear Rodeo, plus a Discord bot. | ![Map and fog](docs/screenshots/v1.5/map-fog.jpg) |

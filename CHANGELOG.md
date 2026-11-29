@@ -17,6 +17,8 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
 - House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
 - DownTime activities (#20); DownTime random events, travel days, event packs (#29);
   "What were these days?" day split and downtime days per player (#42)
+- MANA spell system as a house rule: mana costs by level, study, spell tree by
+  school in the Codex (#3)
 - Initiative roll button with crits (house rule), players first, HP/AC reveal,
   ally health and mana, @mention from the turn order (#38)
 - Biblio, a world library Alexandria hosts itself (#36)
@@ -41,6 +43,8 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
   chunks, and a see-through corner overlay (#39)
 
 ### Changed
+- Default mana costs per spell level are now 0, 2, 3, 5, 6, 7, 9, 11, 13, 15, and
+  the mana pool house rule (1.2.0) matches them (#3)
 - License moved from MIT to PolyForm Shield 1.0.0 (#32)
 - Game Master, TTRPG and 5e terms throughout, with a one-time data migration and
   redirects for old links (#34)
