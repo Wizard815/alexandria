@@ -16,12 +16,12 @@ reads Biblio and can write to it through tools.
 
 | | |
 |---|---|
-| **Articles and templates** | Each article has a template: page, character, location, organisation, item, creature, people, deity, event, quest, lore or session notes, plus any you make. A template gives the article its infobox fields. They use the same type names as the LegendKeeper, Kanka and World Anvil imports, so filters and assistants treat a Biblio character like an imported one. |
+| **Articles and templates** | Each article has a template: page, character, location, organisation, item, creature, people, deity, event, quest, spell, lore or session notes, plus any you make. A template gives the article its infobox fields. They use the same type names as the LegendKeeper, Kanka and World Anvil imports, so filters and assistants treat a Biblio character like an imported one. |
 | **GM-only fields** | A field marked *GM only* (for example a character's *Secret*) goes into a separate infobox group that players never receive. |
 | **Levels** | Each article is *players can read*, *GM only (broker may sell)*, *GM only* or *classified*. New articles start as GM only. Classified articles never reach any AI. |
 | **Secrets in the text** | `> [!secret]` callouts, `> [!broker]`, `> [!classified]` and the other markers in [the library guide](../librarian/README.md) work as they do on library pages. |
 | **Tree** | Articles sit inside other articles, as deep as you like, with an order. Moving one moves everything under it. |
-| **Links** | `[[Article]]` or `[[Article\|words]]` links an article by its title or one of its other names. Every article lists the articles and library pages that link to it (*Mentioned in*). A link to an article that doesn't exist yet shows under *Not written yet*, and one click starts it. |
+| **Links** | `[[Article]]` or `[[Article\|words]]` links an article by its title or one of its other names. Two articles can't share a name unless you tick *Keep both* (`allowSameName`), so a link never has to guess. Every article lists the articles and library pages that link to it (*Mentioned in*). A link to an article that doesn't exist yet shows under *Not written yet*, and one click starts it. |
 | **Relations** | Link fields such as *Member of*, *Allies*, *Enemies*, *Parents* and *Spouse* become relations on the Relations page and in the assistants' `who_is` answers. A GM-only link field makes a GM-only relation. |
 | **Timeline** | Every date field (*When*, *Born*, *Founded*…) puts the article on the timeline. The first whole number in the date sorts it, and *BC*, *BCE* or *BR* makes it negative, so "3 Frostfall 1042 AR" sorts as 1042 and "212 BR" as -212. Players see only the dates in their own copy. |
 | **History** | Every save keeps a version (the last 200). *History* shows what changed and brings an old version back as a new one. Versions made by an assistant are marked. Two people (or you and the assistant) saving the same article at once get "changed since you opened it" instead of one overwriting the other. |
@@ -41,7 +41,7 @@ nothing to sync:
 - sharing a page with one player, offline saves, and the library's own tools
   (`list_pages`, `read_page`, `search_library`)
 
-The Biblio source can't be deleted from the sources list. The library won't
+The Biblio source can't be deleted from the sources list or switched off. The library won't
 save over or delete a Biblio page (`PUT /library/pages` and
 `DELETE /library/pages/:id` answer 409); change it in Biblio. If the pages were ever lost, the server publishes the articles again
 on its next start.
@@ -59,9 +59,9 @@ that holds classified parts (it never saw them) or make anything classified.
 |---|---|
 | **People and organisations** | Characters, organisations (factions, guilds, militias) and peoples are templates. *Member of*, *Allies*, *Enemies*, *Parents* and *Spouse* become relations on the Relations page and in `who_is`. A *People* entry the party met can point at a Biblio page (`pageId`), and each player keeps their own private note on it. |
 | **Regions and places** | A location's *Kind* says region, town, inn and so on, and *Located in* plus the tree say what sits inside what. |
-| **Maps, pictures and markers** | A map picture is uploaded to Files with the article as its page (`POST /files?kind=map&page=<pageId>&level=…`). It shows on the Map page for whoever may read it, and pins, notes and icon markers go on it there, with GM-only markers. A picture can be the article's cover. Pins don't link back to articles yet. |
+| **Maps, pictures and markers** | *Attach a file* on an article adds pictures, maps and handouts, each with its own level. A map picture shows on the Map page for whoever may read it. A pin, note, icon or stop can open a Biblio article (pick it under *Opens a Biblio article*, or send `articleId` with the mark, or the `add_map_mark` tool for Minerva). The article lists those marks under *On the map*, and each one opens the map at that mark. A player only gets the link, and the title, when they may read that article. |
 | **Items and creatures** | Items have rarity, attunement, owner and a GM-only true nature. Creatures have challenge rating, armour class, hit points, speed, ability scores and actions, so Minerva can put one into combat with the right numbers. |
-| **Spells, skills, health and mana** | These live on the character sheet and the Spells page, not in Biblio. A *Lore* article can describe a spell's history. Minerva reads both. |
+| **Spells, skills, health and mana** | Casting, skills, hit points and mana live on the character sheet and the Spells page. The *Spell* template keeps a spell's lore (level, school, range, who can learn it, where it comes from, a GM-only true cost). Minerva reads both. |
 | **Search and embeddings** | Each article is a library page, so keyword search, semantic search (the Historian's embeddings), Related pages and the knowledge refresh index it, each viewer from their own copy. |
 | **Story bible** | The story bible reads Biblio pages like any other. Players get facts only from their own copy. |
 | **Permissions** | The level sets who can read it (party, GM only with broker, GM only, classified). *Share with one player* (Library → Sharing) works on a Biblio page and survives edits. Guests read party articles but can't suggest. Player and read-only MCP keys can't write. An admin who isn't in the world gets nothing. |
@@ -95,9 +95,9 @@ reads their own view.
 | Endpoint | |
 |---|---|
 | `GET /` | `{ articles, templates, canEdit, gm, sourceId, trash }` |
-| `GET /articles/:id` | `{ id, pageId, title, template, page, parent, children, backlinks }`, plus `article` (as stored) for the GM in the app. `:id` may be the page id. |
+| `GET /articles/:id` | `{ id, pageId, title, template, page, parent, children, backlinks, onMap }`, plus `article` (as stored) for the GM in the app. `:id` may be the page id. |
 | `POST /articles` | `{ title, template?, parentId?, position?, level?, summary?, body?, fields?, tags?, aliases?, icon?, cover?, knowledge? }` |
-| `PATCH /articles/:id` | the same fields, only those given change; `append` adds to the body; `rev` refuses a stale edit (409); `note` labels the version |
+| `PATCH /articles/:id` | the same fields, only those given change; `append` adds to the body; `rev` refuses a stale edit (409); `note` labels the version; `allowSameName` keeps a name another article has (otherwise 409) |
 | `POST /articles/:id/move` | `{ parentId, position? }` |
 | `DELETE /articles/:id` | to the trash with everything under it; `POST /articles/:id/restore` brings it back |
 | `GET /trash`, `DELETE /trash/:id` | the trash, and deleting for good (GM in the app) |

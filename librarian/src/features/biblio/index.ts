@@ -22,6 +22,7 @@ import { all, one, run } from '../../core/db.ts';
 import { HttpError, id, int, now, oneOf, str } from '../../core/util.ts';
 import { gmAnd } from '../../core/events.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
+import { visibleMarks } from '../../core/marks.ts';
 import {
   SCHEMA, SOURCE_KIND, backlinks, deleteTemplate, existingSource, exportAll, getArticle, importExport, importPages, listArticles, publish, purgeArticle,
   readerOf, republishAll, restoreArticle, restoreRevision, revision, revisions, saveArticle, saveTemplate, sourceId, templateOf, templates, timeline, trashArticle,
@@ -73,6 +74,8 @@ function articleView(d: Deps, worldId: string, aid: string, viewer: any) {
     id: a.id, pageId: a.pageId, title: page.title, template: { id: tpl.id, name: tpl.name, icon: tpl.icon }, page,
     parent, children: visibleKids.map((k) => ({ id: k.id, title: k.title, icon: k.icon ?? templateOf(d, worldId, k.template).icon, template: k.template })),
     backlinks: backlinks(d, worldId, a, viewer), updatedAt: a.updatedAt,
+    // Pins, notes and icons on the Map that open this article, as this viewer may see them.
+    onMap: visibleMarks(d, worldId, viewer, null, { pageId: a.pageId }).map((m: any) => ({ id: m.id, mapId: m.map_id, kind: m.kind, label: m.data.label ?? m.data.text ?? null, icon: m.data.icon ?? null })),
   };
   // The GM in person gets the article as stored (for the editor); a model gets its fields from its copy only.
   if (reader === 'gm') out.article = a;
@@ -85,7 +88,7 @@ function body(req: any) {
   return {
     title: b.title, parentId: b.parentId, position: b.position, template: b.template, icon: b.icon, cover: b.cover, summary: b.summary, tags: b.tags, aliases: b.aliases,
     fields: b.fields, level: b.level, knowledge: b.knowledge, body: b.body ?? b.markdown, append: typeof b.append === 'string' ? b.append : undefined,
-    rev: b.rev === undefined || b.rev === null ? undefined : Number(b.rev), note: b.note,
+    rev: b.rev === undefined || b.rev === null ? undefined : Number(b.rev), note: b.note, allowSameName: b.allowSameName === true,
   };
 }
 
@@ -323,13 +326,13 @@ const feature: Feature = {
     },
     {
       name: 'biblio_templates', gmOnly: true,
-      description: 'The Biblio article templates (character, location, organisation, item, creature, people, deity, event, quest, lore, session notes, and the GM\'s own) and the infobox fields each has. GM-only fields are marked gm.',
+      description: 'The Biblio article templates (character, location, organisation, item, creature, people, deity, event, quest, spell, lore, session notes, and the GM\'s own) and the infobox fields each has. GM-only fields are marked gm.',
       props: {},
       call: () => ({ method: 'GET', path: '/biblio/templates' }),
     },
     {
       name: 'biblio_write', write: true,
-      description: 'Create a Biblio article (no id) or change one (id). Only the fields given change; `append` adds text to the end without replacing the rest. Write [[Article name]] to link. A > [!secret] callout is hidden from players. New articles are GM only unless level is party.',
+      description: 'Create a Biblio article (no id) or change one (id). Only the fields given change; `append` adds text to the end without replacing the rest. Write [[Article name]] to link. A > [!secret] callout is hidden from players; when the template has a GM-only field for it (secret, true nature, weakness), use that field. New articles are GM only unless level is party.',
       props: {
         id: S('Article id to change (omit to create)'), title: S('Title'), template: S('Template id, e.g. character, location, organisation, item, event (default page)'),
         parentId: S('Article id to put it under (omit for the top)'), summary: S('One line on what it is'), body: S('The whole text in Markdown (replaces the old text)'),

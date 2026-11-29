@@ -156,6 +156,8 @@ export interface ArticleInput {
   tags?: string[]; aliases?: string[]; fields?: Record<string, unknown>; level?: string; knowledge?: string | null; body?: string;
   /** Add this Markdown to the end of the body instead of replacing it. */
   append?: string;
+  /** Keep a title (or other name) another article already has. */
+  allowSameName?: boolean;
   /** The rev the writer last read: a newer one on the server is a 409 (someone else saved in between). */
   rev?: number;
   note?: string;
@@ -207,7 +209,7 @@ function checkParent(d: Deps, worldId: string, aid: string | null, parentId: str
 export interface SaveCtx { by: string | null; reader: Reader }
 
 /** Create (no id) or change an article, keep the old version, and publish it to the library. */
-export function saveArticle(d: Deps, worldId: string, aid: string | null, input: ArticleInput, c: SaveCtx, opts: { batch?: boolean } = {}): Article {
+export function saveArticle(d: Deps, worldId: string, aid: string | null, input: ArticleInput, c: SaveCtx, opts: { batch?: boolean; sameName?: boolean } = {}): Article {
   const prev = aid ? getArticle(d, worldId, aid) : null;
   if (prev && input.rev !== undefined && input.rev !== null && Number(input.rev) !== prev.rev) {
     throw new HttpError(409, `This article changed since you opened it (now version ${prev.rev}). Reload it and make your change again.`);
@@ -236,6 +238,13 @@ export function saveArticle(d: Deps, worldId: string, aid: string | null, input:
     aliases: input.aliases !== undefined ? cleanList(input.aliases, 30) : prev?.aliases ?? [],
     fields: cleanFields(input.fields, tpl, prev?.fields ?? {}),
   };
+  // Two articles with one name make [[links]] guess: refused unless asked for (copies and loads keep their names).
+  const named = (t: string, al: string[]) => [t, ...al].map((n) => n.trim().toLowerCase()).filter(Boolean);
+  if (!opts.sameName && !input.allowSameName && (!prev || prev.title !== next.title || prev.aliases.join('|') !== next.aliases.join('|'))) {
+    const mine = new Set(named(next.title, next.aliases));
+    const clash = listArticles(d, worldId).find((o) => o.id !== prev?.id && named(o.title, o.aliases).some((n) => mine.has(n)));
+    if (clash) throw new HttpError(409, `There is already an article called “${clash.title}”${clash.title.toLowerCase() !== next.title.toLowerCase() ? ' (or with that other name)' : ''}. Pick another name, or keep both (allowSameName: true).`);
+  }
   // What a model writes must not make an article classified either: it could not read it back.
   if (c.reader === 'ai' && holdsClassified(next)) throw new HttpError(400, 'An AI cannot write classified articles or classified parts');
   const at = now();
@@ -297,7 +306,7 @@ export function revision(d: Deps, worldId: string, aid: string, rev: number) {
 export function restoreRevision(d: Deps, worldId: string, aid: string, rev: number, c: SaveCtx): Article {
   const old = revision(d, worldId, aid, rev).article;
   const parentOk = !old.parentId || !!one(d.db, 'SELECT 1 FROM biblio_articles WHERE world_id = ? AND id = ? AND deleted_at IS NULL', worldId, old.parentId);
-  return saveArticle(d, worldId, aid, { ...old, parentId: parentOk ? old.parentId : null, note: `Restored version ${rev}` }, c);
+  return saveArticle(d, worldId, aid, { ...old, parentId: parentOk ? old.parentId : null, note: `Restored version ${rev}` }, c, { sameName: true });
 }
 
 // ---- trash ---------------------------------------------------------------------
@@ -590,7 +599,7 @@ export function importPages(d: Deps, worldId: string, pageIds: string[], c: Save
     const a = saveArticle(d, worldId, null, {
       title: r.title, template, parentId, body: body.trim(), level: normLevel(r.visibility), tags: parseJson(r.tags, []), aliases: parseJson(r.aliases, []),
       fields, knowledge: r.knowledge ?? null, position: r.position ?? null, note: `Copied from ${r.source_id ? 'a source' : 'the library'}`,
-    }, c, { batch: true });
+    }, c, { batch: true, sameName: true });
     run(d.db, 'UPDATE biblio_articles SET imported_from = ? WHERE id = ?', r.id, a.id);
     done.set(`${r.source_id}|${r.external_id}`, a.id);
     imported.push({ pageId: r.id, articleId: a.id, title: a.title });
@@ -629,7 +638,7 @@ export function importExport(d: Deps, worldId: string, data: any, c: SaveCtx): {
     for (let i = 0; i < left.length; i++) {
       const a = left[i];
       if (a.parentId && ids.has(a.parentId) && !map.has(a.parentId)) continue;
-      const saved = saveArticle(d, worldId, null, { ...a, rev: undefined, parentId: a.parentId ? map.get(a.parentId) ?? null : null, note: 'Loaded from an export' }, c, { batch: true });
+      const saved = saveArticle(d, worldId, null, { ...a, rev: undefined, parentId: a.parentId ? map.get(a.parentId) ?? null : null, note: 'Loaded from an export' }, c, { batch: true, sameName: true });
       map.set(a.id, saved.id);
       left.splice(i--, 1);
     }

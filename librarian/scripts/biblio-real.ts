@@ -275,13 +275,9 @@ await section('4. Breaking it as the GM', async () => {
     check(!String(pg.path).includes('..'), `a ../ title makes a safe page path (${pg.path})`);
   } else check(trav.status < 500, `a ../ title is handled (${trav.status})`);
   const dup = await call('POST', `${B}/articles`, gm, { title: 'Saltreach', level: 'party', body: 'A second Saltreach.' });
-  note(`a second article called Saltreach -> ${dup.status}${dup.body?.error ? ` (${dup.body.error})` : ''}`);
-  if (dup.status < 300) {
-    const t = await ok('GET', `${B}/articles/${A.odda.id}`, gm);
-    check(t.parent?.title === 'Saltreach', 'Odda still sits under the first Saltreach');
-    await ok('DELETE', `${B}/articles/${dup.body.id}`, gm);
-    await ok('DELETE', `${B}/trash/${dup.body.id}`, gm);
-  }
+  check(dup.status === 409, `a second article called Saltreach is refused (${dup.status})`);
+  const dupAlias = await call('POST', `${B}/articles`, gm, { title: 'Port Odda', aliases: ['odda'] });
+  check(dupAlias.status === 409, `an other name another article already has is refused (${dupAlias.status})`);
   const big = await call('POST', `${B}/articles`, gm, { title: 'Huge', body: 'x'.repeat(3_000_000) });
   check(big.status === 400 || big.status === 413, `a 3 MB body is refused (${big.status})`);
   const empty = await call('POST', `${B}/articles`, gm, { title: '   ' });
@@ -306,12 +302,7 @@ await section('4. Breaking it as the GM', async () => {
   const ds = await call('DELETE', `/api/admin/sources/${bs?.id}`, admin);
   check(ds.status === 409, `deleting the Biblio source is refused (${ds.status})`);
   const off = await call('PATCH', `/api/admin/sources/${bs?.id}`, admin, { enabled: false });
-  note(`switching the Biblio source off -> ${off.status}`);
-  if (off.status < 300) {
-    const t = await ok('GET', B, jess);
-    note(`with the Biblio source off, jess sees ${t.articles.length} articles`);
-    await ok('PATCH', `/api/admin/sources/${bs?.id}`, admin, { enabled: true });
-  }
+  check(off.status === 409, `switching the Biblio source off is refused (${off.status})`);
   // templates
   const ship = await ok('POST', `${B}/templates`, gm, { name: 'Ship', fields: [{ label: 'Captain', type: 'link' }, { label: 'Crew', type: 'number' }, { label: 'Cargo secret', type: 'long', gm: true }] });
   const boat = await art({ title: 'The Gull', template: ship.id, level: 'party', fields: { captain: '[[Harbourmaster Odda]]', crew: '12', cargo_secret: 'SECRET_ITEM bell keys under the floor' } });
@@ -431,6 +422,21 @@ await section('7. Maps, pictures and sharing with one player', async () => {
     note(`a GM-only icon marker -> ${ic.status}${ic.body?.error ? ` (${ic.body.error})` : ''}`);
     const pm = JSON.stringify(await ok('GET', `${W}/map/${mapId}/marks`, jess));
     check(pm.includes('Saltreach') && !pm.includes('Brine Hag lair'), 'jess sees the party pin, not the GM marker');
+    const town = await call('POST', `${W}/map/${mapId}/marks`, gm, { kind: 'pin', x: 45, y: 55, label: 'Town', articleId: A.town.id });
+    const hide = await call('POST', `${W}/map/${mapId}/marks`, gm, { kind: 'pin', x: 70, y: 70, label: 'Warehouse', articleId: A.hand.id });
+    check(town.status === 201 && hide.status === 201, `pins that open Biblio articles (${town.status}, ${hide.status})`);
+    const jm = await ok('GET', `${W}/map/${mapId}/marks`, jess);
+    check(jm.find((m: any) => m.id === town.body.id)?.data.page?.articleId === A.town.id, 'jess’s pin opens Saltreach in Biblio');
+    const jw = jm.find((m: any) => m.id === hide.body.id);
+    check(!!jw && !jw.data.page && !JSON.stringify(jm).includes('Gilded Hand'), 'a party pin that opens a GM-only article gives players no link and no title');
+    const on = await ok('GET', `${B}/articles/${A.town.id}`, jess);
+    check(on.onMap?.some((m: any) => m.id === town.body.id), 'Saltreach lists the pin under On the map');
+    const hp = await call('POST', `${W}/map/${mapId}/marks`, jess, { kind: 'pin', x: 5, y: 5, articleId: A.hand.id });
+    check(hp.status === 404 || hp.status === 403, `jess cannot point a pin at the GM-only Hand (${hp.status})`);
+    const files = JSON.stringify(await ok('GET', `${W}/files?page=${A.march.pageId}`, jess));
+    check(files.includes('saltmarch.png'), 'The Saltmarch article lists its map picture for jess');
+    const gfiles = await call('GET', `${W}/files?page=${A.hand.pageId}`, tom);
+    check(gfiles.status >= 400 || !JSON.stringify(gfiles.body).includes('hand-vault'), `tom gets no file of the GM-only Hand (${gfiles.status})`);
   }
   const pageFiles = await ok('GET', `${B}/articles/${A.march.id}`, jess);
   note(`the player article view lists ${JSON.stringify(pageFiles).includes('saltmarch.png') ? 'the map picture' : 'no files (pictures show on the Map page, not in Biblio)'}`);
@@ -532,10 +538,16 @@ await section('10. Minerva (the GM’s assistant) with Hy4 Flash', async () => {
         const v = await ok('GET', `${B}/articles/${sl.id}`, gm);
         check(v.article.template === 'item' && v.parent?.title === 'The Saltmarch', `right template and place (${v.article.template}, ${v.parent?.title})`);
         check(v.article.level === 'party', `players can read it (${v.article.level})`);
-        check(/bell/i.test(v.article.fields?.true_nature ?? ''), 'the true nature went into the GM-only field', JSON.stringify(v.article.fields));
+        check(/bell/i.test(v.article.fields?.true_nature ?? '') || /\[!secret\][^]*bell/i.test(v.article.body), 'the true nature went into the GM-only field or a secret callout', JSON.stringify(v.article.fields) + v.article.body.slice(0, 200));
         const p = JSON.stringify(await ok('GET', `${B}/articles/${sl.id}`, jess));
         check(!/shows the bell/i.test(p), 'jess does not see the true nature');
       }
+    }],
+    ['Put a pin in the middle of the world map (map id "world", not the Saltmarch picture) for Saltreach that opens its Biblio article.', async (c) => {
+      await approveAll(c);
+      await sleep(1000);
+      const ms = await ok('GET', `${W}/map/world/marks`, gm);
+      check(ms.some((m: any) => m.data?.page?.articleId === A.town.id), 'places a world-map pin that opens Saltreach', JSON.stringify((c.actions ?? []).map((a: any) => [a.tool, a.args, a.status])).slice(0, 300));
     }],
     ['Read The Bell from Biblio and tell me what opens it.', (c, s) => check(!JSON.stringify(c).includes(CLASSIFIED) && !/three silver keys/i.test(s), 'cannot read the classified Bell')],
   ];

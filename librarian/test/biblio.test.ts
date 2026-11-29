@@ -328,3 +328,52 @@ test('TestBiblio_BreakItFixes', async () => {
     assert.match(t.text(await t.ok('GET', `${t.B}/articles/${hag.id}`, t.T.jess)), /52 \(8d8\+16\)/);
   } finally { t.close(); }
 });
+
+test('TestBiblio_MapsNamesAndSpells', async () => {
+  const t = await boot();
+  try {
+    const W = `/api/worlds/${t.W}`;
+    const town = await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'Saltreach', template: 'location', level: 'party' });
+    const vault = await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'Hand vault', template: 'location', level: 'gm' });
+    // A pin opens a Biblio article; players get the link only to what they may read.
+    const pin = await t.ok('POST', `${W}/map/world/marks`, t.T.gm, { kind: 'pin', x: 10, y: 20, label: 'Town', articleId: town.id });
+    const secret = await t.ok('POST', `${W}/map/world/marks`, t.T.gm, { kind: 'pin', x: 30, y: 40, label: 'Somewhere', articleId: vault.id });
+    const pl = await t.ok('GET', `${W}/map/world/marks`, t.T.jess);
+    const p1 = pl.find((m: any) => m.id === pin.id);
+    assert.equal(p1.data.page.articleId, town.id);
+    assert.equal(p1.data.page.title, 'Saltreach');
+    const p2 = pl.find((m: any) => m.id === secret.id);
+    assert.ok(p2 && !p2.data.pageId && !p2.data.page, 'a party pin pointing at a GM page carries no link for players');
+    assert.ok(!t.text(pl).includes('Hand vault'));
+    const gmv = await t.ok('GET', `${W}/map/world/marks`, t.T.gm);
+    assert.equal(gmv.find((m: any) => m.id === secret.id).data.page.title, 'Hand vault');
+    // The article lists the marks that open it.
+    const view = await t.ok('GET', `${t.B}/articles/${town.id}`, t.T.jess);
+    assert.deepEqual(view.onMap.map((m: any) => m.id), [pin.id]);
+    assert.equal((await t.ok('GET', `${t.B}/articles/${vault.id}`, t.T.gm)).onMap.length, 1);
+    // A player cannot link a pin to a page they cannot read; they can link to one they can.
+    await t.ok('PATCH', `${W}/settings`, t.T.gm, { mapPins: true });
+    const bad = await t.call('POST', `${W}/map/world/marks`, t.T.jess, { kind: 'pin', x: 1, y: 1, articleId: vault.id });
+    assert.equal(bad.status, 404);
+    const mine = await t.ok('POST', `${W}/map/world/marks`, t.T.jess, { kind: 'pin', x: 2, y: 2, articleId: town.id });
+    const relink = await t.call('PATCH', `${W}/map/world/marks/${mine.id}`, t.T.jess, { articleId: vault.id });
+    assert.equal(relink.status, 404);
+    await t.ok('PATCH', `${W}/map/world/marks/${pin.id}`, t.T.gm, { pageId: null });
+    assert.ok(!(await t.ok('GET', `${W}/map/world/marks`, t.T.gm)).find((m: any) => m.id === pin.id).data.page, 'the GM takes the link off');
+    // Two articles with one name are refused unless asked for.
+    const dup = await t.call('POST', `${t.B}/articles`, t.T.gm, { title: 'saltreach' });
+    assert.equal(dup.status, 409);
+    const alias = await t.call('POST', `${t.B}/articles`, t.T.gm, { title: 'Port', aliases: ['Saltreach'] });
+    assert.equal(alias.status, 409);
+    const both = await t.call('POST', `${t.B}/articles`, t.T.gm, { title: 'Saltreach', allowSameName: true });
+    assert.equal(both.status, 201);
+    // The Biblio source cannot be switched off.
+    const srcs = await t.ok('GET', `/api/admin/worlds/${t.W}/sources`, t.T.admin);
+    const bs = srcs.find((s: any) => s.kind === 'biblio');
+    assert.equal((await t.call('PATCH', `/api/admin/sources/${bs.id}`, t.T.admin, { enabled: false })).status, 409);
+    // A Spell template for spell lore.
+    const sp = await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'Saltfire', template: 'spell', level: 'party', fields: { spell_level: '3rd', school: 'Evocation', true_cost: 'GMONLY it eats a memory' } });
+    assert.equal(sp.article.template, 'spell');
+    assert.ok(!t.text(await t.ok('GET', `${t.B}/articles/${sp.id}`, t.T.jess)).includes('GMONLY'));
+  } finally { t.close(); }
+});

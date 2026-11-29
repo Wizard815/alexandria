@@ -99,6 +99,15 @@ try {
   check(text.includes('Loud and fair'), 'the player reads the article');
   check(await pl.evaluate(() => document.documentElement.scrollWidth) <= 390, 'no sideways scroll on the phone');
   await shot(pl, '3-player-phone');
+  // A pin on the world map opens the article, and the article lists it under On the map.
+  await api(gmLogin.token, 'POST', '/map/world/marks', { kind: 'pin', x: 40, y: 40, label: 'Odda’s office', articleId: odda.id });
+  await pl.reload();
+  await pl.getByRole('heading', { name: 'On the map' }).waitFor({ timeout: 8000 });
+  await pl.getByRole('link', { name: /Odda’s office/ }).click();
+  await pl.waitForURL(/\/map\?map=world/, { timeout: 8000 });
+  await pl.getByRole('link', { name: /Open Harbourmaster Odda/ }).click();
+  await pl.getByRole('heading', { name: 'Harbourmaster Odda' }).waitFor({ timeout: 8000 });
+  note('player: followed a map pin to the article and back');
   await pl.getByRole('button', { name: 'Suggest an edit' }).click();
   await pl.getByLabel('What should change or be added').fill('She hums sea shanties at dawn.');
   await pl.getByRole('button', { name: 'Send' }).click();

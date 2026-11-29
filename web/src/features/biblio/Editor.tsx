@@ -26,6 +26,8 @@ export function Editor({ initial, draft, templates, tree, onSaved, onCancel }: {
   const [body, setBody] = useState(initial?.body ?? '');
   const [preview, setPreview] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [sameName, setSameName] = useState(false);
+  const [keepBoth, setKeepBoth] = useState(false);
   const tpl = templates.find((t) => t.id === template) ?? templates[0];
   const titles = useMemo(() => tree.map((a) => a.title).sort((a, b) => a.localeCompare(b)), [tree]);
 
@@ -60,12 +62,14 @@ export function Editor({ initial, draft, templates, tree, onSaved, onCancel }: {
       tags: tags.split(',').map((t) => t.trim()).filter(Boolean), aliases: aliases.split(',').map((t) => t.trim()).filter(Boolean),
       knowledge: knowledge || null, fields: Object.fromEntries([...Object.keys(initial?.fields ?? {}), ...Object.keys(fields)].map((k) => [k, fields[k] ?? ''])), body,
       ...(initial ? { rev: initial.rev } : {}),
+      ...(keepBoth ? { allowSameName: true } : {}),
     };
     try {
       const out: any = initial ? await w.call('PATCH', `/biblio/articles/${encodeURIComponent(initial.id)}`, payload) : await w.call('POST', '/biblio/articles', payload);
       onSaved(out.id);
     } catch (e: any) {
       if (/changed since you opened it/i.test(String(e?.message))) setConflict(true);
+      if (/already an article called/i.test(String(e?.message))) setSameName(true);
       throw e;
     }
   });
@@ -129,6 +133,7 @@ export function Editor({ initial, draft, templates, tree, onSaved, onCancel }: {
 
       {conflict && <div className="note small" role="alert">Someone (or the assistant) saved this article after you opened it. Copy your text, reload the article and make your change again.</div>}
       <ErrorBox error={act.error} />
+      {sameName && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={keepBoth} onChange={(e) => setKeepBoth(e.target.checked)} /> Keep both (links to that name will go to whichever article the library finds first)</label>}
       <div className="row end">
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn primary" disabled={act.busy}>{act.busy ? 'Saving…' : 'Save article'}</button>

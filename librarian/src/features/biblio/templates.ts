@@ -89,6 +89,13 @@ export const BUILTIN_TEMPLATES: Template[] = [
     fields: [f('status', 'Status'), f('given_by', 'Given by', 'link'), f('where', 'Where', 'link'), f('reward', 'Reward'), gm('twist', 'The twist'), gm('if_ignored', 'If they ignore it')],
   },
   {
+    id: 'spell', name: 'Spell', icon: 'fa-wand-sparkles', description: 'A spell, ritual or magic of the world: what it does and where it comes from. (Casting it in play is on the Spells page.)',
+    fields: [
+      f('spell_level', 'Level'), f('school', 'School'), f('casting_time', 'Casting time'), f('range', 'Range'), f('components', 'Components'), f('duration', 'Duration'),
+      f('classes', 'Who can learn it'), f('origin', 'Comes from', 'link'), f('effect', 'Effect', 'long'), f('higher_levels', 'At higher levels', 'long'), gm('true_cost', 'Its true cost'),
+    ],
+  },
+  {
     id: 'note', name: 'Lore', icon: 'fa-book-open', description: 'Lore, a legend, a document, a custom or a rule of the world.',
     fields: [f('category', 'Category'), f('known_by', 'Known by', 'links'), gm('truth', 'The truth of it')],
   },

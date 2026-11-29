@@ -19,6 +19,8 @@ export interface ArticleView {
   id: string; pageId: string; title: string; template: { id: string; name: string; icon: string }; page: any;
   parent: { id: string; title: string } | null; children: { id: string; title: string; icon: string | null; template: string }[];
   backlinks: { id: string; title: string; articleId: string | null }[]; updatedAt: string; article?: Article;
+  /** Pins, notes and icons on the Map that open this article. */
+  onMap?: { id: string; mapId: string; kind: string; label: string | null; icon: string | null }[];
 }
 
 export const LEVEL_NAME: Record<Level, string> = { party: 'Players can read', broker: 'GM only (broker may sell)', gm: 'GM only', classified: 'Classified (no AI)' };

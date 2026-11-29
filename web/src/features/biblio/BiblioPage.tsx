@@ -5,7 +5,7 @@
 // sharing work on it like on any imported page.
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
@@ -14,6 +14,7 @@ import { safeImageUrl } from '../../pages/library/links.ts';
 import { Editor, type Draft } from './Editor.tsx';
 import { History, MoveInOut, Suggestions, Templates, Timeline, Trash } from './Panels.tsx';
 import { BIBLIO_CSS } from './style.ts';
+import { FILES_CSS, PageFiles } from '../libfiles/Files.tsx';
 import { LEVEL_SHORT, type ArticleView, type Overview, type TreeItem } from './types.ts';
 
 type Tab = 'articles' | 'timeline' | 'suggestions' | 'templates' | 'move' | 'trash';
@@ -54,7 +55,7 @@ export default function BiblioPage() {
 
   return (
     <div className="page bib">
-      <style>{LIB_CSS + BIBLIO_CSS}</style>
+      <style>{LIB_CSS + FILES_CSS + BIBLIO_CSS}</style>
       <PageHead title={<><i className="fa-solid fa-book-atlas" aria-hidden="true" /> Biblio</>} lead={gm ? 'Your world’s own library, kept in Alexandria. Players read what you share; the assistants read and write here too.' : 'The world’s library: what your GM has shared.'}>
         {gm && <button type="button" className="btn primary small" onClick={() => set({ edit: 'new', a: null, tab: null })}><i className="fa-solid fa-plus" aria-hidden="true" /> New article</button>}
       </PageHead>
@@ -152,7 +153,7 @@ function ArticlePane({ id, gm, isGM, tree, templates, editing, setEditing, open,
   id: string; gm: boolean; isGM: boolean; tree: TreeItem[]; templates: Overview['templates']; editing: boolean; setEditing: (on: boolean) => void;
   open: (id: string) => void; openPage: (pageId: string) => void; newChild: (title: string, parent?: string) => void; onChanged: () => void; toast: (m: string) => void;
 }) {
-  const { w, nameOf } = useWorld();
+  const { w, nameOf, info } = useWorld();
   const v = useLoad<ArticleView>(() => w.call('GET', `/biblio/articles/${enc(id)}`), [w, id], ['biblio']);
   const act = useAction();
   const [history, setHistory] = useState(false);
@@ -218,6 +219,16 @@ function ArticlePane({ id, gm, isGM, tree, templates, editing, setEditing, open,
               <ul className="bib-plain">{a.backlinks.map((b) => <li key={b.id}><button type="button" className="lib-link-btn" onClick={() => (b.articleId ? open(b.articleId) : openPage(b.id))}>{b.title}</button>{!b.articleId && <span className="tiny muted"> (library)</span>}</li>)}</ul>
             </section>
           )}
+          {(a.onMap?.length ?? 0) > 0 && (
+            <section className="bib-section"><h3>On the map</h3>
+              <ul className="bib-plain">{a.onMap!.map((m) => (
+                <li key={m.id}><Link className="lib-link-btn" to={`/w/${info.slug}/${isGM ? 'gm/' : ''}map?map=${encodeURIComponent(m.mapId)}&mark=${encodeURIComponent(m.id)}`}>
+                  <i className={`fa-solid ${m.kind === 'note' ? 'fa-note-sticky' : m.kind === 'stop' ? 'fa-list-ol' : 'fa-location-dot'}`} aria-hidden="true" /> {m.label || pg.title}</Link>
+                  <span className="tiny muted"> ({m.mapId === 'world' ? 'world map' : m.mapId})</span></li>
+              ))}</ul>
+            </section>
+          )}
+          <PageFiles pageId={pg.id} />
         </div>
         {pg.properties?.length > 0 && <aside className="lib-side-facts" aria-label="Facts"><Facts groups={pg.properties} ctx={ctx} /></aside>}
       </div>

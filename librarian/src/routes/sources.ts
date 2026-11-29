@@ -132,6 +132,7 @@ export default function sourceRoutes(d: Deps) {
     const s = one<any>(db, 'SELECT * FROM sources WHERE id = ?', String(req.params.sid));
     if (!s) throw new HttpError(404, 'Source not found');
     const b = req.body ?? {};
+    if (s.kind === 'biblio' && b.enabled === false) throw new HttpError(409, "Biblio is this world's own library: it cannot be switched off. Set an article's level, or move it to the trash in Biblio.");
     let own = parse(s.config);
     if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) {
       const c = connectorFor(s.kind, own)!;
