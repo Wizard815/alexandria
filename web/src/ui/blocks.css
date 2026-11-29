@@ -69,3 +69,40 @@ textarea.blk-text { width: 100%; resize: vertical; }
 .blk-dc { display: inline-flex; align-items: center; gap: 6px; }
 .blk-mode { display: inline-flex; gap: 4px; }
 .blk-chipwrap { display: inline-flex; }
+
+/* ---- Puzzle look: every block is tinted by its tone, with a tab on top and a bump below, like block coding.
+   A check is a C-block: its Pass and Fail sit inside its arms. Same class names as before, so editors that use
+   the kit get it for free. ---- */
+.blk { --blk-tone: var(--line-strong); position: relative; border-radius: 6px; border-left-width: 4px; border-left-color: var(--blk-tone);
+  background: color-mix(in srgb, var(--blk-tone) 12%, var(--bg)); margin-top: 4px; }
+.blk::before { content: ''; position: absolute; left: 14px; top: -1px; width: 18px; height: 5px; border-radius: 0 0 4px 4px; background: var(--panel-2); border: 1px solid var(--line); border-top: 0; }
+.blk::after { content: ''; position: absolute; left: 14px; bottom: -6px; width: 18px; height: 6px; border-radius: 0 0 5px 5px; background: color-mix(in srgb, var(--blk-tone) 55%, var(--bg)); z-index: 1; }
+.blk-tone-gold, .blk-answer { --blk-tone: var(--accent); }
+.blk-tone-teal, .blk-check { --blk-tone: var(--teal); }
+.blk-tone-red, .blk.blk-timer { --blk-tone: var(--danger, #d0584a); }
+.blk-tone-green { --blk-tone: var(--ok); }
+.blk-tone-purple { --blk-tone: #9b7ad8; border-left-color: #9b7ad8; }
+.blk-tone-text-purple { color: #9b7ad8; }
+.blk-tone-muted { --blk-tone: var(--line-strong); }
+/* The C-block: the check's colour wraps its outcomes on the left and closes under them. */
+.blk.edit[data-testid=blk-check], .blk.blk-tone-teal.edit { padding-bottom: 12px; }
+.blk.edit .blk-outcome { margin-left: 10px; padding-left: 10px; border-top: 0; border-left: 4px solid var(--blk-tone); border-radius: 0 0 0 6px; background: var(--bg); padding-top: 6px; padding-bottom: 6px; }
+.blk.edit .blk-outcome + .blk-outcome { margin-top: 4px; }
+.blk-outcome-pass > .blk-ok, .blk-outcome-fail > .blk-bad, .blk-outcome-auto > .blk-label { font-size: 13px; }
+/* Effect pieces inside an answer read as small blocks of their own. */
+.blk-fx, .blk-piece { border-radius: 6px; padding-top: 4px; padding-bottom: 4px; }
+.blk-fx-gold, .blk-piece-coin { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.blk-fx-pay, .blk-fx-lose { background: color-mix(in srgb, var(--danger, #d0584a) 10%, transparent); }
+.blk-fx-dmnote { background: color-mix(in srgb, #9b7ad8 14%, transparent); }
+.blk-fx-item { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chip.purple { border-color: #9b7ad8; color: #b9a0ea; }
+
+/* Sortable lists: a grip to drag, and up/down buttons (always there on touch screens). */
+.blk-sort { display: flex; flex-direction: column; gap: 6px; }
+.blk-sort-item { position: relative; }
+.blk-sort-item.dragging { opacity: .5; }
+.blk-sort-item.over::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; height: 3px; border-radius: 2px; background: var(--accent); }
+.blk-grip { cursor: grab; color: var(--muted); padding: 0 2px; background: transparent; border: 0; }
+.blk-move { display: inline-flex; gap: 2px; }
+.blk-move .btn { padding: 0 6px; min-height: 0; }
+@media (hover: hover) and (pointer: fine) { .blk-move { display: none; } .blk-sort-item:hover .blk-move, .blk-sort-item:focus-within .blk-move { display: inline-flex; } }

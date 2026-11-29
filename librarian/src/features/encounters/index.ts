@@ -28,6 +28,7 @@ import { memoryLog } from '../minerva/after.ts';
 import { draftEncounter, fillEncounter } from './draft.ts';
 import { GAME_LABEL, KINDS, LIMITS, PLACES, PLACE_LABEL, STARTERS, cleanPlaces, parseScript, play, quickScript, starter as npcStarter, type EncounterKind, type Effect, type Node, type Place, type Script, type Starter } from './script.ts';
 import { EVENT_STARTERS } from './events.ts';
+import { blockSchema, createBlock, deleteBlock, listBlocks, updateBlock } from './blocks.ts';
 
 export { parseScript, play, STARTERS } from './script.ts';
 export { EVENT_STARTERS } from './events.ts';
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS encounter_favs (
   at TEXT NOT NULL,
   PRIMARY KEY (world_id, template_id)
 );
-`;
+${blockSchema}`;
 
 interface Row {
   kind?: EncounterKind;
@@ -244,6 +245,18 @@ function routes(d: Deps) {
   }
 
   // ---- what the app needs to know ----
+  // Custom blocks (before /:eid, which would catch /blocks): a few steps saved under a name to drop into any event. ?kind=npc|event: the ones that fit.
+  r.get('/blocks', requireDM, (req, res) => {
+    const k = req.query.kind === 'npc' || req.query.kind === 'event' ? req.query.kind : null;
+    res.json({ blocks: listBlocks(db, W(res), k) });
+  });
+  r.post('/blocks', requireDM, (req, res) => {
+    const b = createBlock(db, W(res), me(res), req.body);
+    audit(db, W(res), me(res), 'encounter.block.create', b.name);
+    res.status(201).json(b);
+  });
+  r.put('/blocks/:bid', requireDM, (req, res) => { res.json(updateBlock(db, W(res), String(req.params.bid), req.body)); });
+  r.delete('/blocks/:bid', requireDM, (req, res) => { deleteBlock(db, W(res), String(req.params.bid)); res.json({ ok: true }); });
   r.get('/config', (_req, res) => {
     const c = cfg(res);
     const out: any = { wander: c.wander, wanderMinutes: c.wanderMinutes, capCp: c.capCp, coins: c.coins, games: GAME_LABEL, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })) };
@@ -633,6 +646,19 @@ const tools: McpTool[] = [
     props: { kind: { type: 'string', enum: [...KINDS] }, name: S('Short title'), npcName: S('Who or what it is about'), npcBlurb: S('One line: how it looks'), places: { type: 'array', items: { type: 'string', enum: [...PLACES] } }, script: { type: 'object', description: 'The steps (see the description)' }, wander: { type: 'boolean', description: 'Wandering players can meet it' } },
     required: ['name', 'script'],
     call: (a) => ({ method: 'POST', path: '/encounters/templates/all', body: { kind: a.kind, name: a.name, npcName: a.npcName, npcBlurb: a.npcBlurb, places: a.places, script: a.script, wander: a.wander } }),
+  },
+  {
+    name: 'list_event_blocks', dmOnly: true,
+    description: "DM: the building blocks for events and encounters: the DM's own saved blocks and the built-in ones (Chase, Haggle, Spot something, Quick dodge). Each is a few steps (the same script shape as save_encounter_template) to reuse when writing an event: copy its steps into the script and link an answer or outcome to its start.",
+    props: { kind: { type: 'string', enum: [...KINDS] } },
+    call: (a) => ({ method: 'GET', path: `/encounters/blocks${a?.kind ? `?kind=${enc(String(a.kind))}` : ''}` }),
+  },
+  {
+    name: 'save_event_block', write: true,
+    description: "DM: save a reusable block: a few steps (at most 15) under a short name, which then shows in the DM's block palette to drop into any event or encounter. script is the same shape as in save_encounter_template; next: null on an answer is a loose end that ends the event wherever the block is used. kind: any (default), npc or event.",
+    props: { name: S('Short name, like Chase or Haggle'), note: S('One line: what it does'), kind: { type: 'string', enum: ['any', ...KINDS] }, script: { type: 'object', description: 'The steps' } },
+    required: ['name', 'script'],
+    call: (a) => ({ method: 'POST', path: '/encounters/blocks', body: { name: a.name, note: a.note, kind: a.kind, script: a.script } }),
   },
   { name: 'encounter_say', write: true, description: 'DM: speak as the NPC in an open encounter, with new answers for the player.', props: { id: S('Encounter id'), text: S('What the NPC says'), answers: { type: 'array', items: { type: 'string' } } }, required: ['id', 'text'], call: (a) => ({ method: 'POST', path: `/encounters/${enc(a.id)}/say`, body: { text: a.text, answers: a.answers } }) },
   { name: 'end_encounter', write: true, description: 'DM: end an open NPC encounter.', props: { id: S('Encounter id') }, required: ['id'], call: (a) => ({ method: 'POST', path: `/encounters/${enc(a.id)}/end`, body: {} }) },

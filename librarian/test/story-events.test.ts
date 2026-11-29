@@ -439,3 +439,27 @@ test('TestStoryEvents_FillWithoutModel', async () => {
   assert.match(r.note, /No chat model/);
   assert.equal((await call('POST', `${P()}/templates/fill`, T.jess, { script: { nodes: [] } })).status, 403);
 });
+
+test('TestStoryEvents_CustomBlocks', async () => {
+  const { insertBlock, BUILTIN_BLOCKS } = await import('../src/features/encounters/blocks.ts');
+  const list0 = await ok('GET', `${P()}/blocks`, T.dm);
+  assert.ok(list0.blocks.some((b: any) => b.name === 'Chase' && b.builtin));
+  const script = { start: 'go', nodes: [{ id: 'go', text: 'Grab it?', game: { kind: 'check', skill: 'Sleight of Hand', dc: 12, win: 'got', lose: 'go' }, options: [] }, { id: 'got', text: 'Yours.', options: [{ label: 'Pocket it', next: null }] }] };
+  const b = await ok('POST', `${P()}/blocks`, T.dm, { name: 'Snatch', note: 'Grab something', kind: 'event', script });
+  assert.equal(b.kind, 'event');
+  assert.equal((await ok('GET', `${P()}/blocks?kind=npc`, T.dm)).blocks.some((x: any) => x.id === b.id), false, 'an event block offered to an NPC encounter');
+  assert.equal((await ok('PUT', `${P()}/blocks/${b.id}`, T.dm, { name: 'Snatch it' })).name, 'Snatch it');
+  assert.equal((await call('POST', `${P()}/blocks`, T.dm, { name: '', script })).status, 400);
+  assert.equal((await call('PUT', `${P()}/blocks/builtin-block:chase`, T.dm, { name: 'x' })).status, 400);
+  assert.equal((await call('GET', `${P()}/blocks`, T.jess)).status, 403);
+  // Dropping a block in renames clashing steps and keeps its inner links.
+  const chase = BUILTIN_BLOCKS.find((x) => x.name === 'Chase')!.script;
+  const host = { start: 'chase', nodes: [{ id: 'chase', text: 'A thief!', options: [{ label: 'After them', next: null, effects: [] }], game: null }] };
+  const r = insertBlock(host as any, chase);
+  assert.equal(r.start, 'chase-2');
+  assert.equal(r.script.nodes.length, 4);
+  const g = r.script.nodes.find((n) => n.id === 'chase-2')!.game!;
+  assert.equal(g.win, 'caught');
+  assert.equal(g.lose, 'got-away');
+  await ok('DELETE', `${P()}/blocks/${b.id}`, T.dm);
+});

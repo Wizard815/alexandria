@@ -176,6 +176,26 @@ ready to write) and **+ Timer** add to a step; **+ New step** in any "goes
 to" picker makes the step on the spot. The blocks come from the shared
 block kit in `web/src/ui/blocks.tsx`, which DownTime's event editor uses too.
 
+**Blocks or Tree.** The editor and the preview have two views of the same
+event. **Blocks** shows every step as a card of puzzle-shaped blocks, tinted
+by kind (answers gold, checks teal, timers red, coin green, DM notes
+purple); a check is a C-shaped block with its Pass and Fail inside. Drag an
+answer by its grip (or use ↑ ↓) to reorder it. **Tree** is a node graph,
+like a node editor in 3D tools: each step is a node, and a wire runs from
+each answer and each Pass or Fail to the step it triggers. Drag a wire's dot
+onto a step to rewire it, onto empty space (or press +) for a new step, and
+click a step to edit its blocks below. The graph is `web/src/ui/nodegraph.tsx`,
+shared with DownTime.
+
+**Your own blocks.** A block is a few steps you use again and again, saved
+under a name: a chase, haggling, spotting something. **Save as block** on a
+step saves it and the steps it leads to; every "goes to" list then offers it
+under **Drop in a block**, which copies its steps into the event (with fresh
+step names) and wires the answer to it. Edit, copy and delete blocks under
+**Saved → My blocks**. Four come built in: Chase, Haggle, Spot something and
+Quick dodge (a timed save). The assistant can list and save blocks too
+(`list_event_blocks`, `save_event_block`).
+
 **Fill the blanks with the assistant.** Write as much as you like, leave
 the rest empty, and press **Fill the blanks** (the whole event) or **Fill**
 on one step, with an optional hint such as "make the fail step nastier".
@@ -234,6 +254,9 @@ Guests get 403 everywhere.
 | `GET/POST /templates/all`, `PUT/DELETE /templates/all/:tid` | DM: saved encounters and story events (`{kind: npc \| event, places}`); `GET ?kind=&place=` filters, and also returns the starters and the places |
 | `PUT /templates/fav/:tid` | DM: `{fav: true \| false}` stars a saved or built-in one; the lists return `fav` |
 | `POST /templates/draft` | DM: `{prompt, kind?, places?, guide?}`: a draft from the chat model, not saved; `guide` is a quick event template id |
+| `GET /blocks` | DM: `?kind=npc\|event`: your blocks and the built-in ones that fit |
+| `POST /blocks` | DM: `{name, note?, kind?: any\|npc\|event, script}` (at most 15 steps) |
+| `PUT /blocks/:id`, `DELETE /blocks/:id` | DM: change or delete one of your blocks (built-in ones are read-only) |
 | `POST /templates/fill` | DM: `{script, name?, npcName?, npcBlurb?, kind?, hint?, step?}`: fills only the blanks of a half-written event (or one step) with the chat model; returns `{script, name, npcName, npcBlurb, filled, usedModel, note}`, not saved |
 
 Live event `encounter` `{id}` goes to the DM and that player; clients

@@ -4,8 +4,9 @@
 // DM edits looks like what they send. The data is the same script the server and the agent already use.
 import { useEffect, useState } from 'react';
 import { parseCoins } from '../../lib/format.ts';
-import { AddBar, Block, BlockRow, CheckBlock, Chip, FoldChip, Palette, StepCard, dcText } from '../../ui/blocks.tsx';
-import { GAME_HELP, type Effect, type Game, type GameKind, type Node, type Option, type Script } from './types.ts';
+import { AddBar, Block, BlockRow, CheckBlock, Chip, FoldChip, Palette, Sortable, StepCard, dcText, moveItem } from '../../ui/blocks.tsx';
+import type { ReactNode } from 'react';
+import { GAME_HELP, type Effect, type EventBlock, type Game, type GameKind, type Node, type Option, type Script } from './types.ts';
 
 export const GAME_NAME: Record<GameKind, string> = { coin: 'Coin toss', shells: 'Shell game', dice: 'Dice duel', check: 'Skill check' };
 export const dcLabel = (g: { dc: number | null; dcMax?: number | null }) => dcText(g.dc, g.dcMax);
@@ -45,7 +46,7 @@ function FxChip({ fx, money }: { fx: Effect; money: (cp: number) => string }) {
   if (fx.kind === 'lose') return <Chip tone="red" icon="fa-coins">−{money(fx.cp)}</Chip>;
   if (fx.kind === 'item') return <Chip tone="gold" icon="fa-sack-xmark" title={fx.note}>{fx.qty > 1 ? `${fx.qty} × ` : ''}{fx.name}</Chip>;
   if (fx.kind === 'shop') return <Chip icon="fa-store">shop</Chip>;
-  return <FoldChip label="DM note" text={fx.text} />;
+  return <FoldChip tone="purple" label="DM note" text={fx.text} />;
 }
 
 /** One step, read-only: what happens, its timer, its check or game, and its answers. */
@@ -87,6 +88,43 @@ export const slug = (s: string, taken: string[]) => {
   return id;
 };
 
+/** Drop a block's steps into a script with fresh ids; links inside the block follow. Same as the server's insertBlock. */
+export function insertBlock(s: Script, block: Script): { script: Script; start: string } {
+  const taken = new Set(s.nodes.map((n) => n.id));
+  const ren = new Map<string, string>();
+  for (const n of block.nodes) {
+    let id = n.id, k = 2;
+    while (taken.has(id)) id = `${n.id}-${k++}`.slice(0, 40);
+    taken.add(id);
+    ren.set(n.id, id);
+  }
+  const to = (x: string | null) => (x && ren.has(x) ? ren.get(x)! : null);
+  const copied = block.nodes.map((n) => ({ ...structuredClone(n), id: ren.get(n.id)!, options: n.options.map((o) => ({ ...structuredClone(o), next: to(o.next) })), game: n.game && { ...n.game, win: to(n.game.win)!, lose: to(n.game.lose)! } }));
+  return { script: { start: s.start, nodes: [...s.nodes, ...copied] }, start: ren.get(block.start)! };
+}
+
+/**
+ * A step and every step it leads to, as a block of its own: links out of the group end, and a check whose outcome
+ * leaves the group goes back to the block's start.
+ */
+export function fragmentFrom(s: Script, from: string): Script {
+  const by = new Map(s.nodes.map((n) => [n.id, n]));
+  const reach = new Set<string>();
+  const queue = [from];
+  while (queue.length) {
+    const id = queue.shift()!;
+    const n = by.get(id);
+    if (!n || reach.has(id)) continue;
+    reach.add(id);
+    n.options.forEach((o) => o.next && queue.push(o.next));
+    if (n.game) queue.push(n.game.win, n.game.lose);
+  }
+  const sub = stepOrder({ start: from, nodes: s.nodes }).filter((n) => reach.has(n.id));
+  const ids = new Set(sub.map((n) => n.id));
+  const keep = (x: string | null) => (x && ids.has(x) ? x : null);
+  return { start: from, nodes: sub.map((n) => ({ ...structuredClone(n), options: n.options.map((o) => ({ ...o, next: keep(o.next) })), game: n.game && { ...n.game, win: keep(n.game.win) ?? from, lose: keep(n.game.lose) ?? from } })) };
+}
+
 export function CoinInput({ label, cp, onChange, money }: { label: string; cp: number; onChange: (cp: number) => void; money: (cp: number) => string }) {
   const [s, setS] = useState(money(cp));
   useEffect(() => setS(money(cp)), [cp]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,13 +136,20 @@ export function CoinInput({ label, cp, onChange, money }: { label: string; cp: n
 }
 
 const NEW = '__new__';
-/** Where an answer or outcome goes: a step, the end, or a new step made on the spot. */
-function GoPicker({ order, value, onChange, onNew, required, label = 'Goes to' }: { order: Node[]; value: string | null; onChange: (v: string | null) => void; onNew: () => void; required?: boolean; label?: string }) {
+const BLK = '__blk__:';
+/** Where an answer or outcome goes: a step, the end, a new step made on the spot, or a copy of one of your blocks. */
+function GoPicker({ order, value, onChange, onNew, onBlock, blocks = [], required, label = 'Goes to' }: { order: Node[]; value: string | null; onChange: (v: string | null) => void; onNew: () => void; onBlock?: (b: EventBlock) => void; blocks?: EventBlock[]; required?: boolean; label?: string }) {
   return (
-    <select className="input blk-pick" value={value ?? ''} aria-label={label} onChange={(e) => { if (e.target.value === NEW) onNew(); else onChange(e.target.value || null); }}>
+    <select className="input blk-pick" value={value ?? ''} aria-label={label} onChange={(e) => {
+      const v = e.target.value;
+      if (v === NEW) onNew();
+      else if (v.startsWith(BLK)) { const b = blocks.find((x) => x.id === v.slice(BLK.length)); if (b && onBlock) onBlock(b); }
+      else onChange(v || null);
+    }}>
       {!required && <option value="">⚑ Ends</option>}
       {order.map((n, i) => <option key={n.id} value={n.id}>→ {i + 1}. {stepName(n.id)}</option>)}
       <option value={NEW}>+ New step</option>
+      {onBlock && blocks.length > 0 && <optgroup label="Drop in a block">{blocks.map((b) => <option key={b.id} value={BLK + b.id}>▦ {b.name}</option>)}</optgroup>}
     </select>
   );
 }
@@ -142,13 +187,14 @@ function FxEdit({ fx, set, del, money, shops }: { fx: Effect; set: (fx: Effect) 
   );
 }
 
-function AnswerEdit({ o, set, del, order, onNew, money, shops, timedOut }: { o: Option; set: (o: Option) => void; del: () => void; order: Node[]; onNew: () => string; money: (cp: number) => string; shops: { id: string; name: string }[]; timedOut: boolean }) {
+function AnswerEdit({ o, set, del, order, onNew, onBlock, blocks, money, shops, timedOut, handle }: { handle?: ReactNode; o: Option; set: (o: Option) => void; del: () => void; order: Node[]; onNew: () => string; onBlock: (b: EventBlock) => void; blocks: EventBlock[]; money: (cp: number) => string; shops: { id: string; name: string }[]; timedOut: boolean }) {
   return (
     <div className="blk blk-tone-gold edit" data-testid="blk-answer">
       <BlockRow>
+        {handle}
         <i className="fa-solid fa-comment blk-ico" aria-hidden="true" />
         <input className="input blk-grow" value={o.label} placeholder="What the player does" aria-label="Answer" onChange={(e) => set({ ...o, label: e.target.value })} maxLength={120} />
-        <GoPicker order={order} value={o.next} onChange={(v) => set({ ...o, next: v })} onNew={onNew} />
+        <GoPicker order={order} value={o.next} onChange={(v) => set({ ...o, next: v })} onNew={onNew} onBlock={onBlock} blocks={blocks} />
         <button type="button" className="btn ghost small blk-x" aria-label="Remove answer" onClick={del}>✕</button>
       </BlockRow>
       {timedOut && <span className="tiny faint"><i className="fa-solid fa-hourglass-end" aria-hidden="true" /> Picked for them when time runs out</span>}
@@ -158,14 +204,14 @@ function AnswerEdit({ o, set, del, order, onNew, money, shops, timedOut }: { o: 
   );
 }
 
-function GameEdit({ g, set, del, order, onNewWin, onNewLose, money }: { g: Game; set: (g: Game) => void; del: () => void; order: Node[]; onNewWin: () => string; onNewLose: () => string; money: (cp: number) => string }) {
+function GameEdit({ g, set, del, order, onNewWin, onNewLose, onBlockWin, onBlockLose, blocks, money }: { g: Game; set: (g: Game) => void; del: () => void; order: Node[]; onNewWin: () => string; onNewLose: () => string; onBlockWin: (b: EventBlock) => void; onBlockLose: (b: EventBlock) => void; blocks: EventBlock[]; money: (cp: number) => string }) {
   const kind = (
     <select className="input blk-pick" aria-label="Kind of roll" value={g.kind} onChange={(e) => set({ ...g, kind: e.target.value as GameKind, dc: e.target.value === 'check' ? g.dc ?? 12 : null })}>
       {(Object.keys(GAME_NAME) as GameKind[]).map((k) => <option key={k} value={k}>{GAME_NAME[k]}</option>)}
     </select>
   );
-  const pass = <GoPicker order={order} required value={g.win} onChange={(v) => set({ ...g, win: v ?? g.win })} onNew={onNewWin} label="On a pass go to" />;
-  const fail = <GoPicker order={order} required value={g.lose} onChange={(v) => set({ ...g, lose: v ?? g.lose })} onNew={onNewLose} label="On a fail go to" />;
+  const pass = <GoPicker order={order} required value={g.win} onChange={(v) => set({ ...g, win: v ?? g.win })} onNew={onNewWin} onBlock={onBlockWin} blocks={blocks} label="On a pass go to" />;
+  const fail = <GoPicker order={order} required value={g.lose} onChange={(v) => set({ ...g, lose: v ?? g.lose })} onNew={onNewLose} onBlock={onBlockLose} blocks={blocks} label="On a fail go to" />;
   const coin = (g.kind !== 'check' || g.stakeCp > 0 || g.winCp > 0) && (
     <BlockRow>
       <CoinInput label="Stake" cp={g.stakeCp} money={money} onChange={(cp) => set({ ...g, stakeCp: cp })} />
@@ -195,10 +241,22 @@ function GameEdit({ g, set, del, order, onNewWin, onNewLose, money }: { g: Game;
   );
 }
 
+/** Reorder a step's answers; a timer's "picked when time runs out" answer moves with it. */
+export function moveAnswer(n: Node, from: number, to: number): Node {
+  const idx = n.options.map((_, i) => i);
+  const order = moveItem(idx, from, to);
+  const fb = n.timer && n.timer.fallback >= 0 ? order.indexOf(n.timer.fallback) : null;
+  return { ...n, options: order.map((i) => n.options[i]), timer: n.timer && fb !== null ? { ...n.timer, fallback: fb } : n.timer };
+}
+
 /** Every step of a script as editable block cards, in reading order. onFill adds a "Fill" button to each step. */
-export function StepBlocks({ script, setScript, money, shops, eventKind, onFill, filling = null }: {
+export function StepBlocks({ script, setScript, money, shops, eventKind, onFill, filling = null, blocks = [], onSaveBlock, only = null }: {
   script: Script; setScript: (s: Script) => void; money: (cp: number) => string; shops: { id: string; name: string }[]; eventKind: boolean;
   onFill?: (step: string) => void; filling?: string | null;
+  /** Your blocks, offered in every "goes to" picker; onSaveBlock adds "Save as block" to each step. */
+  blocks?: EventBlock[]; onSaveBlock?: (fragment: Script, step: string) => void;
+  /** Show just this step (the Tree view's open step). */
+  only?: string | null;
 }) {
   const order = stepOrder(script);
   const ids = script.nodes.map((n) => n.id);
@@ -216,6 +274,11 @@ export function StepBlocks({ script, setScript, money, shops, eventKind, onFill,
     setScript(fn({ ...script, nodes: [...script.nodes, { id, text: '', options: [], game: null }] }, id));
     return id;
   };
+  // Dropping a block in copies its steps and links the picker to the copy's start, in one update.
+  const withBlock = (fn: (s: Script, id: string) => Script) => (b: EventBlock) => {
+    const r = insertBlock(script, b.script);
+    setScript(fn(r.script, r.start));
+  };
   const del = (id: string) => {
     const nodes = script.nodes.filter((n) => n.id !== id).map((n) => ({ ...n, options: n.options.map((o) => (o.next === id ? { ...o, next: null } : o)), game: n.game && (n.game.win === id || n.game.lose === id) ? null : n.game }));
     setScript({ start: script.start === id ? nodes[0]?.id ?? '' : script.start, nodes });
@@ -223,6 +286,7 @@ export function StepBlocks({ script, setScript, money, shops, eventKind, onFill,
   return (
     <ol className="blk-flow edit" data-testid="step-blocks">
       {order.map((n, i) => {
+        if (only && n.id !== only) return null;
         const put = (m: Node) => setNode(n.id, m);
         const patch = (s: Script, m: (x: Node) => Node) => ({ ...s, nodes: s.nodes.map((x) => (x.id === n.id ? m(x) : x)) });
         const addCheck = () => {
@@ -236,6 +300,7 @@ export function StepBlocks({ script, setScript, money, shops, eventKind, onFill,
             title={<input className="input blk-id" aria-label="Step name" value={n.id} onChange={(e) => put({ ...n, id: e.target.value.replace(/[^\w-]/g, '').slice(0, 40) || n.id })} />}
             badges={<>
               {n.id === script.start ? <span className="chip gold">Start</span> : <button type="button" className="btn ghost small" onClick={() => setScript({ ...script, start: n.id })}>Make start</button>}
+              {onSaveBlock && <button type="button" className="btn ghost small" onClick={() => onSaveBlock(fragmentFrom(script, n.id), n.id)} title="Save this step and the steps it leads to as your own block" data-testid="blk-save-block"><i className="fa-solid fa-cubes" aria-hidden="true" /> Save as block</button>}
               {onFill && <button type="button" className="btn ghost small" disabled={filling !== null} onClick={() => onFill(n.id)} title="Fill this step's blanks with the assistant" data-testid="blk-fill-step">
                 <i className={`fa-solid ${filling === n.id ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles'}`} aria-hidden="true" /> Fill</button>}
               {script.nodes.length > 1 && <button type="button" className="btn ghost small blk-x" aria-label={`Remove step ${i + 1}`} onClick={() => del(n.id)}><i className="fa-solid fa-trash" aria-hidden="true" /></button>}
@@ -254,13 +319,16 @@ export function StepBlocks({ script, setScript, money, shops, eventKind, onFill,
             )}
             {n.game && <GameEdit g={n.game} money={money} order={order} set={(g) => put({ ...n, game: g })} del={() => put({ ...n, game: null, timer: n.timer && n.timer.fallback === -1 ? null : n.timer })}
               onNewWin={withNew((s, id) => patch(s, (x) => ({ ...x, game: x.game && { ...x.game, win: id } })))}
-              onNewLose={withNew((s, id) => patch(s, (x) => ({ ...x, game: x.game && { ...x.game, lose: id } })))} />}
-            {n.options.map((o, j) => (
-              <AnswerEdit key={j} o={o} order={order} money={money} shops={shops} timedOut={!!n.timer && n.timer.fallback === j}
+              onNewLose={withNew((s, id) => patch(s, (x) => ({ ...x, game: x.game && { ...x.game, lose: id } })))}
+              onBlockWin={withBlock((s, id) => patch(s, (x) => ({ ...x, game: x.game && { ...x.game, win: id } })))}
+              onBlockLose={withBlock((s, id) => patch(s, (x) => ({ ...x, game: x.game && { ...x.game, lose: id } })))} blocks={blocks} />}
+            <Sortable items={n.options} itemLabel={(o, j) => `answer ${o.label || j + 1}`} onMove={(from, to) => put(moveAnswer(n, from, to))} render={(o, j, handle) => (
+              <AnswerEdit handle={handle} o={o} order={order} money={money} shops={shops} timedOut={!!n.timer && n.timer.fallback === j}
                 set={(m) => put({ ...n, options: n.options.map((x, k) => (k === j ? m : x)) })}
                 del={() => put({ ...n, options: n.options.filter((_, k) => k !== j), timer: n.timer && n.timer.fallback >= j ? { ...n.timer, fallback: Math.max(n.game ? -1 : 0, n.timer.fallback - (n.timer.fallback === j ? 0 : 1)) } : n.timer })}
-                onNew={withNew((s, id) => patch(s, (x) => ({ ...x, options: x.options.map((y, k) => (k === j ? { ...y, next: id } : y)) })))} />
-            ))}
+                onNew={withNew((s, id) => patch(s, (x) => ({ ...x, options: x.options.map((y, k) => (k === j ? { ...y, next: id } : y)) })))}
+                onBlock={withBlock((s, id) => patch(s, (x) => ({ ...x, options: x.options.map((y, k) => (k === j ? { ...y, next: id } : y)) })))} blocks={blocks} />
+            )} />
 
             <AddBar items={[
               { key: 'answer', label: 'Answer', icon: 'fa-comment', hidden: n.options.length >= 6, onAdd: () => put({ ...n, options: [...n.options, { label: '', next: null, effects: [] }] }) },
@@ -270,7 +338,7 @@ export function StepBlocks({ script, setScript, money, shops, eventKind, onFill,
           </StepCard>
         );
       })}
-      {script.nodes.length < 40 && <li className="blk-newstep"><button type="button" className="btn" onClick={addStep}>+ Step</button></li>}
+      {!only && script.nodes.length < 40 && <li className="blk-newstep"><button type="button" className="btn" onClick={addStep}>+ Step</button></li>}
     </ol>
   );
 }

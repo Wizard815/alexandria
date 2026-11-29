@@ -12,6 +12,8 @@ export interface Game { kind: GameKind; stakeCp: number; winCp: number; dc: numb
 export interface Timer { secs: number; fallback: number }
 export interface Node { id: string; text: string; options: Option[]; game: Game | null; timer?: Timer | null }
 export interface Script { start: string; nodes: Node[] }
+/** A custom block: a few steps saved under a name to drop into any event (built-in ones have builtin: true). */
+export interface EventBlock { id: string; name: string; note: string; kind: EncounterKind | 'any'; script: Script; builtin: boolean; updatedAt: string | null }
 
 export interface Line { who: 'npc' | 'you' | 'game' | 'gain' | 'loss' | 'dm' | 'note' | 'secret'; text: string; at: string }
 

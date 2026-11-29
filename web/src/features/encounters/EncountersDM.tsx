@@ -10,9 +10,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
-import { type Encounter, type EncounterConfig, type EncounterKind, type PlaceOpt, type Script, type Template } from './types.ts';
+import { type Encounter, type EventBlock, type EncounterConfig, type EncounterKind, type PlaceOpt, type Script, type Template } from './types.ts';
 import { Countdown } from './Countdown.tsx';
-import { EventFlow, StepBlocks } from './Blocks.tsx';
+import { EventFlow, StepBlocks, stepName } from './Blocks.tsx';
+import { EventTree } from './Tree.tsx';
 import './encounters.css';
 
 type Tab = 'live' | 'events' | 'library' | 'settings';
@@ -367,6 +368,7 @@ function StoryPreview({ pick, shops, places, label, who, busy, error, fav, onSta
 }) {
   const { info } = useWorld();
   const [tweak, setTweak] = useState(false);
+  const [view, setView] = useState<'blocks' | 'tree'>(() => { try { return localStorage.getItem('alx-enc-view') === 'tree' ? 'tree' : 'blocks'; } catch { return 'blocks'; } });
   const t = pick.t;
   const money = (cp: number) => coins(cp, info.settings.coins);
   if (tweak) {
@@ -390,7 +392,8 @@ function StoryPreview({ pick, shops, places, label, who, busy, error, fav, onSta
           {fav !== null && <button type="button" className={`btn ghost small enc-star${fav ? ' on' : ''}`} aria-pressed={fav} onClick={onStar} aria-label={fav ? 'Unstar' : 'Star'}><i className={`fa-${fav ? 'solid' : 'regular'} fa-star`} aria-hidden="true" /> {fav ? 'Favourite' : 'Star'}</button>}
         </div>
         <span className="tiny faint">{pick.draft ? 'New draft, not saved' : t.builtin ? 'Built-in' : 'Saved'} · {(t.places ?? []).map(label).join(' · ') || 'Anywhere'}</span>
-        <EventFlow script={t.script} money={money} />
+        <Tabs label="View" value={view} onChange={(v) => { setView(v); try { localStorage.setItem('alx-enc-view', v); } catch { /* private mode */ } }} items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+        {view === 'tree' ? <EventTree script={t.script} /> : <EventFlow script={t.script} money={money} />}
         <ErrorBox error={error} />
         <div className="row wrap">
           <button type="button" className="btn primary" disabled={busy || !who} onClick={onSend} data-testid="story-send">{who ? `Send to ${who}` : 'Pick who it happens to first'}</button>
@@ -412,14 +415,15 @@ const blank = (kind: EncounterKind = 'npc'): Template => kind === 'event'
 
 function Library({ data, shops, reload }: { data: { templates: Template[]; starters: Template[]; places: PlaceOpt[] }; shops: ShopLite[]; reload: () => Promise<void> }) {
   const [sel, setSel] = useState<Template | null>(null);
-  const [kind, setKind] = useState<EncounterKind>('npc');
+  const [kind, setKind] = useState<EncounterKind | 'blocks'>('npc');
   const copy = (t: Template): Template => ({ ...structuredClone(t), id: '', builtin: false, name: t.builtin ? t.name : `${t.name} (copy)`, wander: false });
+  if (kind === 'blocks') return <BlockLibrary shops={shops} tabs={<Tabs label="Kind" value={kind} onChange={(k) => setKind(k)} items={[['npc', 'NPC encounters'], ['event', 'Story events'], ['blocks', 'My blocks']]} />} />;
   const mine = data.templates.filter((t) => (t.kind ?? 'npc') === kind);
   const starters = data.starters.filter((t) => (t.kind ?? 'npc') === kind);
   return (
     <div className="cols">
       <nav className="col-1 stack" aria-label="Saved encounters and story events">
-        <Tabs label="Kind" value={kind} onChange={(k) => setKind(k)} items={[['npc', 'NPC encounters'], ['event', 'Story events']]} />
+        <Tabs label="Kind" value={kind} onChange={(k) => setKind(k)} items={[['npc', 'NPC encounters'], ['event', 'Story events'], ['blocks', 'My blocks']]} />
         <button type="button" className="btn" onClick={() => setSel(blank(kind))}>{kind === 'event' ? 'New story event' : 'New encounter'}</button>
         <DraftBox kind={kind} places={data.places} onDraft={(t) => setSel(t)} />
         {mine.map((t) => (
@@ -486,6 +490,9 @@ function DraftBox({ onDraft, kind = 'npc', places = [] }: { onDraft: (t: Templat
   );
 }
 
+/** Empty step texts and answer labels: a block (like a saved event) needs them all. */
+const blanksIn = (s: Script) => s.nodes.reduce((k, n) => k + (n.text.trim() ? 0 : 1) + n.options.filter((o) => !o.label.trim()).length, 0);
+
 function Editor({ start, shops, places = [], onSaved, onGone }: { start: Template; shops: ShopLite[]; places?: PlaceOpt[]; onSaved: (t: Template) => void; onGone: () => void }) {
   const { w, info } = useWorld();
   const act = useAction();
@@ -505,6 +512,19 @@ function Editor({ start, shops, places = [], onSaved, onGone }: { start: Templat
   const tagged = t.places ?? [];
   // The assistant fills the blanks (the whole event, or one step); what the DM wrote stays.
   const [hint, setHint] = useState('');
+  // Two ways to see it: Blocks (every step as cards) or Tree (a node graph; the opened step's blocks below it).
+  const [view, setView] = useState<'blocks' | 'tree'>(() => { try { return localStorage.getItem('alx-enc-view') === 'tree' ? 'tree' : 'blocks'; } catch { return 'blocks'; } });
+  const pickView = (v: 'blocks' | 'tree') => { setView(v); try { localStorage.setItem('alx-enc-view', v); } catch { /* private mode */ } };
+  const [open, setOpen] = useState<string | null>(null);
+  const blocks = useLoad<{ blocks: EventBlock[] }>(() => w.call('GET', `/encounters/blocks?kind=${t.kind ?? 'npc'}`), [w, t.kind], ['encounters']);
+  const [saving, setSaving] = useState<{ fragment: Script; name: string; note: string } | null>(null);
+  const saveBlock = () => act.run(async () => {
+    if (!saving) return;
+    await w.call('POST', '/encounters/blocks', { name: saving.name, note: saving.note, kind: 'any', script: saving.fragment });
+    setSaving(null);
+    await blocks.reload();
+    toast(`Saved ${saving.name}. It is in every "goes to" list under Drop in a block.`);
+  });
   const [filling, setFilling] = useState<string | null>(null);
   const fill = (step: string | null) => {
     setFilling(step ?? '*');
@@ -543,7 +563,26 @@ function Editor({ start, shops, places = [], onSaved, onGone }: { start: Templat
         </div>
         <span className="tiny faint">The assistant fills only what is empty; what you wrote stays. Nothing is saved until you Save.</span>
       </div>
-      <StepBlocks script={t.script} setScript={setScript} money={money} shops={shops} eventKind={ev} onFill={(id) => fill(id)} filling={filling} />
+      <Tabs label="View" value={view} onChange={pickView} items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+      {view === 'tree' && <>
+        <EventTree script={t.script} setScript={setScript} selected={open ?? t.script.start} onOpen={setOpen} />
+        <span className="tiny faint">Drag a dot onto a step to wire it there, or onto empty space for a new step. Click a step to edit its blocks below.</span>
+      </>}
+      {saving && (
+        <div className="card stack tight blk-saveblock" data-testid="blk-save-form">
+          <strong className="small"><i className="fa-solid fa-cubes" aria-hidden="true" /> Save {saving.fragment.nodes.length} step{saving.fragment.nodes.length === 1 ? '' : 's'} as your own block</strong>
+          <div className="blk-row">
+            <input className="input blk-grow" aria-label="Block name" value={saving.name} maxLength={60} onChange={(e) => setSaving({ ...saving, name: e.target.value })} />
+            <input className="input blk-grow2" aria-label="What it does" placeholder="What it does, in a line" value={saving.note} maxLength={200} onChange={(e) => setSaving({ ...saving, note: e.target.value })} />
+            <button type="button" className="btn small primary" disabled={act.busy || !saving.name.trim() || blanksIn(saving.fragment) > 0} onClick={() => void saveBlock()}>Save block</button>
+            <button type="button" className="btn small ghost" onClick={() => setSaving(null)}>Cancel</button>
+          </div>
+          {blanksIn(saving.fragment) > 0 && <span className="tiny muted">These steps still have {blanksIn(saving.fragment)} empty line{blanksIn(saving.fragment) === 1 ? '' : 's'}. Fill them in (or press Fill), then Save as block again.</span>}
+        </div>
+      )}
+      <StepBlocks script={t.script} setScript={setScript} money={money} shops={shops} eventKind={ev} onFill={(id) => fill(id)} filling={filling}
+        blocks={blocks.data?.blocks ?? []} onSaveBlock={(fragment, step) => setSaving({ fragment, name: stepName(step), note: '' })}
+        only={view === 'tree' ? (open && t.script.nodes.some((n) => n.id === open) ? open : t.script.start) : null} />
       <ErrorBox error={act.error} />
       <div className="row">
         <button type="button" className="btn primary" disabled={act.busy} onClick={() => void save()}>Save</button>
@@ -551,6 +590,67 @@ function Editor({ start, shops, places = [], onSaved, onGone }: { start: Templat
       </div>
       {toastNode}
     </section>
+  );
+}
+
+// ---------------- your own blocks ----------------
+
+const newBlock = (): EventBlock => ({ id: '', name: 'New block', note: '', kind: 'any', builtin: false, updatedAt: null, script: { start: 'start', nodes: [{ id: 'start', text: 'Something happens.', options: [{ label: 'Go on', next: null, effects: [] }], game: null }] } });
+
+/** My blocks: a few steps saved under a name, to drop into any event from a "goes to" list. */
+function BlockLibrary({ shops, tabs }: { shops: ShopLite[]; tabs: React.ReactNode }) {
+  const { w, info } = useWorld();
+  const list = useLoad<{ blocks: EventBlock[] }>(() => w.call('GET', '/encounters/blocks'), [w], ['encounters']);
+  const [sel, setSel] = useState<EventBlock | null>(null);
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const money = (cp: number) => coins(cp, info.settings.coins);
+  const all = list.data?.blocks ?? [];
+  const save = () => act.run(async () => {
+    if (!sel) return;
+    const body = { name: sel.name, note: sel.note, kind: sel.kind, script: sel.script };
+    const b = sel.id ? await w.call<EventBlock>('PUT', `/encounters/blocks/${encodeURIComponent(sel.id)}`, body) : await w.call<EventBlock>('POST', '/encounters/blocks', body);
+    await list.reload(); setSel(b); toast('Saved');
+  });
+  const del = () => act.run(async () => { if (!sel) return; await w.call('DELETE', `/encounters/blocks/${encodeURIComponent(sel.id)}`); await list.reload(); setSel(null); });
+  return (
+    <div className="cols">
+      <nav className="col-1 stack" aria-label="Your blocks">
+        {tabs}
+        <span className="tiny faint">A block is a few steps you use again and again (a chase, haggling). Drop one into any event from a step&apos;s &quot;goes to&quot; list, or save one from a step with Save as block.</span>
+        <button type="button" className="btn" onClick={() => setSel(newBlock())}>New block</button>
+        {all.map((b) => (
+          <button key={b.id} type="button" className={`card enc-pick${sel?.id === b.id ? ' on' : ''}`} onClick={() => setSel(b.builtin ? { ...structuredClone(b), id: '', builtin: false, name: `${b.name} (copy)` } : structuredClone(b))} data-testid="blk-lib-item" data-name={b.name}>
+            <div className="row between"><strong><i className="fa-solid fa-cubes" aria-hidden="true" /> {b.name}</strong>{b.builtin && <span className="chip">Built-in</span>}</div>
+            <span className="small muted">{b.note || `${b.script.nodes.length} steps`}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="col-2 stack loose">
+        {sel ? (
+          <section className="card stack enc-editor" aria-label="Edit block" data-testid="blk-editor">
+            <div className="blk-header">
+              <input className="input blk-title" aria-label="Block name" value={sel.name} maxLength={60} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
+              <div className="blk-row">
+                <input className="input blk-grow2" aria-label="What it does" placeholder="What it does, in a line" value={sel.note} maxLength={200} onChange={(e) => setSel({ ...sel, note: e.target.value })} />
+                <select className="input blk-pick" aria-label="Fits" value={sel.kind} onChange={(e) => setSel({ ...sel, kind: e.target.value as EventBlock['kind'] })}>
+                  <option value="any">Events and encounters</option><option value="event">Story events only</option><option value="npc">NPC encounters only</option>
+                </select>
+              </div>
+              <span className="tiny faint">An answer that ends here carries on wherever the block is dropped in: it ends the event, or you wire it on after dropping.</span>
+            </div>
+            <EventTree script={sel.script} />
+            <StepBlocks script={sel.script} setScript={(s) => setSel({ ...sel, script: s })} money={money} shops={shops} eventKind={sel.kind !== 'npc'} />
+            <ErrorBox error={act.error} />
+            <div className="row">
+              <button type="button" className="btn primary" disabled={act.busy || !sel.name.trim()} onClick={() => void save()}>Save block</button>
+              {sel.id && <button type="button" className="btn ghost" disabled={act.busy} onClick={() => void del()}>Delete</button>}
+            </div>
+            {toastNode}
+          </section>
+        ) : <Empty>Pick a block to edit, copy a built-in one, or start a new one.</Empty>}
+      </div>
+    </div>
   );
 }
 
