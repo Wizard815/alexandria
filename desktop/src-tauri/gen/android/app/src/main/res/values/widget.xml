@@ -26,4 +26,8 @@
     <string name="widget_dice_name">Alexandria: dice</string>
     <string name="widget_dice_desc">Roll a d4 to a d100 from the home screen. Linked, the roll shows in the table chat.</string>
     <string name="widget_dice_hint">Tap a die to roll</string>
+    <string name="widget_panel_name">Alexandria: panel</string>
+    <string name="widget_panel_desc">Pick one: turn order, party HP, a quick event, mana, game night, table chat, recording, inventory, the transcript, or a mod\'s panel.</string>
+    <string name="widget_panel_pick">Pick a panel</string>
+    <string name="widget_panel_none">Not here for you right now. Long-press the widget to pick another panel.</string>
 </resources>

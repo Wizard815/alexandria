@@ -48,7 +48,11 @@ abstract class GlanceWidget : AppWidgetProvider() {
     return v
   }
 
+  /** Where mods' lines go: "character" or "table" (PanelWidget.placedLine). */
+  abstract val place: String
+
   protected fun common(ctx: Context, v: RemoteViews, o: JSONObject, stale: Boolean, ids: IntArray) {
+    Glance.show(v, R.id.w_mods, PanelWidget.placedLine(o, place))
     v.setTextViewText(R.id.w_updated, Glance.updatedText(ctx, o, stale))
     v.setOnClickPendingIntent(R.id.w_refresh, Glance.refreshIntent(ctx, javaClass, ids))
   }
@@ -77,6 +81,7 @@ abstract class GlanceWidget : AppWidgetProvider() {
 /** Small (2x1 and up): your HP, mana and conditions, or whose turn it is for the GM. */
 class CharacterWidget : GlanceWidget() {
   override val layout = R.layout.widget_character
+  override val place = "character"
 
   override fun draw(ctx: Context, o: JSONObject, stale: Boolean, ids: IntArray): RemoteViews {
     val v = RemoteViews(ctx.packageName, layout)
@@ -96,6 +101,7 @@ class CharacterWidget : GlanceWidget() {
 /** Large (4x2 and up): the world date, the session, quick events, your bars and what waits for you. */
 class TableWidget : GlanceWidget() {
   override val layout = R.layout.widget_table
+  override val place = "table"
 
   override fun draw(ctx: Context, o: JSONObject, stale: Boolean, ids: IntArray): RemoteViews {
     val v = RemoteViews(ctx.packageName, layout)

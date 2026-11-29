@@ -93,8 +93,13 @@ Look at `mark(id, seen, where)` calls: `seen` lists who may read it
   two writes: answering a quick event its owner was asked
   (`POST /glance/answer/:eid`, from an Android notification's buttons), and a
   dice roll as its owner (`POST /glance/roll`, the dice widget; a `/roll` in the
-  table chat, never free text). The normal quick-event and chat routes still
-  refuse it (`Glance_answer`, `Glance_roll`).
+  table chat, never free text). It can also press a home-screen panel's
+  button (`POST /glance/panels/:panel/:button`): every press function checks
+  the person's role and rights from the database again, and a panel shows only
+  what that person sees in the app (no hidden foes, no one else's HP for a
+  player, transcript lines the GM left for players). The normal quick-event,
+  chat and combat routes still refuse it (`Glance_answer`, `Glance_roll`,
+  `Glance_panels`).
 - Notifications: web push text is encrypted for the one browser (RFC 8291) and
   signed with this server's VAPID key (kept in the database), so the push
   service can't read it. A subscription is accepted only for the browsers'

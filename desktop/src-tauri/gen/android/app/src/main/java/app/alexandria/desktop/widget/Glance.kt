@@ -52,7 +52,7 @@ object Glance {
 
   /** Blocking: call from a worker thread. */
   fun fetch(l: Link): Result = try {
-    val c = URL("${l.server}/api/worlds/${l.world}/glance").openConnection() as HttpURLConnection
+    val c = URL("${l.server}/api/worlds/${l.world}/glance?panels=1").openConnection() as HttpURLConnection
     c.connectTimeout = 6000
     c.readTimeout = 6000
     c.setRequestProperty("Authorization", "Bearer ${l.key}")
@@ -80,7 +80,7 @@ object Glance {
 
   /** Ask every Alexandria widget to load again (after the app closes, or the refresh button). */
   fun refreshAll(ctx: Context) {
-    for (cls in listOf(CharacterWidget::class.java, TableWidget::class.java)) {
+    for (cls in listOf(CharacterWidget::class.java, TableWidget::class.java, PanelWidget::class.java)) {
       val mgr = AppWidgetManager.getInstance(ctx)
       val ids = mgr.getAppWidgetIds(ComponentName(ctx, cls))
       if (ids.isEmpty()) continue

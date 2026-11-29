@@ -79,6 +79,19 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_table_info" />
         </receiver>
+        <receiver android:name=".widget.PanelWidget" android:exported="false" android:label="@string/widget_panel_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel_info" />
+        </receiver>
+        <!-- The launcher opens it to pick a panel; it only stores which panel a widget shows. -->
+        <activity android:name=".widget.PanelConfigure" android:exported="true" android:label="@string/widget_panel_pick"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver android:name=".widget.DiceWidget" android:exported="false" android:label="@string/widget_dice_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

@@ -97,6 +97,14 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   forgets it. The widgets load every 30 minutes (Android's shortest period), when you leave the
   app, and from their ↻ button; offline they show the last answer and when it was from. A tap
   opens the app at the right page (Live in a fight, the quick event, the calendar).
+  *Alexandria: panel* (3x2, `PanelWidget.kt`): the launcher opens a picker (`PanelConfigure`) and the
+  widget shows that one panel from `GET /glance?panels=1`: turn order (the GM gets Back and Next),
+  party HP (GM), a quick event (Roll for me or the first two choices), mana (−1 / +1), game night
+  (Going / Can't), the table chat, recording, inventory, the live transcript, or a mod's panel
+  (`librarian/src/core/panels.ts`). Fixed rows only: a title, five label/value lines with an optional
+  bar, two buttons. A button `open:<page>` opens the app there; others are pressed with the widget key
+  (`POST /glance/panels/<panel>/<button>`) and the result shows on the widget. Long-press,
+  Reconfigure, to pick another panel. Mods can also add a line to the character and table widgets.
   *Alexandria: dice* (4x1, `DiceWidget.kt`): a button per die, d4 to d100, and the last roll. With
   the widget link it rolls through `POST /api/worlds/<world>/glance/roll` (the table chat while a
   session runs, so the GM sees it); with no link or no connection it rolls on the phone and says so.
