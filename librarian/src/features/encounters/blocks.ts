@@ -1,7 +1,7 @@
 // Custom blocks: a few steps saved under a name to drop into any event or encounter, like "build your own block" in
 // block coding. A block is a small script (start + steps, the same shape the encounter engine plays); dropping it in
 // copies its steps into the event with fresh ids and links the answer or outcome to its start. Links inside the
-// block are kept; a block's loose ends simply end. Built-in blocks ship with the app; the DM's own (and the
+// block are kept; a block's loose ends simply end. Built-in blocks ship with the app; the GM's own (and the
 // assistant's) live per world in encounter_blocks.
 import { HttpError, now, id as newId, str } from '../../core/util.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
@@ -33,7 +33,7 @@ const B = (id: string, name: string, note: string, kind: BlockKind, script: any)
 export const BUILTIN_BLOCKS: EventBlock[] = [
   B('chase', 'Chase', 'An Athletics check to catch someone; caught or got away.', 'any', { start: 'chase', nodes: [
     { id: 'chase', text: 'They bolt. You go after them through the crowd.', game: { kind: 'check', skill: 'Athletics', dc: 10, dcMax: 14, win: 'caught', lose: 'got-away' }, options: [] },
-    { id: 'caught', text: 'You catch them by the collar.', options: [{ label: 'Let them go with a warning', next: null }, { label: 'Hand them to the watch', next: null, effects: [{ kind: 'dmnote', text: 'Handed a runaway to the watch' }] }] },
+    { id: 'caught', text: 'You catch them by the collar.', options: [{ label: 'Let them go with a warning', next: null }, { label: 'Hand them to the watch', next: null, effects: [{ kind: 'gmnote', text: 'Handed a runaway to the watch' }] }] },
     { id: 'got-away', text: 'They vanish around a corner.', options: [{ label: 'Give up', next: null }] },
   ] }),
   B('haggle', 'Haggle', 'A Persuasion check for a better price.', 'any', { start: 'haggle', nodes: [
@@ -49,7 +49,7 @@ export const BUILTIN_BLOCKS: EventBlock[] = [
   B('dodge', 'Quick dodge', 'A timed Dexterity save: 15 seconds or it fails.', 'event', { start: 'dodge', nodes: [
     { id: 'dodge', text: 'Something comes crashing down towards you!', game: { kind: 'check', skill: 'Dexterity save', dc: 11, dcMax: 14, win: 'dodged', lose: 'hit' }, options: [], timer: { secs: 15, fallback: -1 } },
     { id: 'dodged', text: 'You throw yourself clear.', options: [{ label: 'Dust yourself off', next: null }] },
-    { id: 'hit', text: 'It clips you on the way down.', options: [{ label: 'Grit your teeth', next: null, effects: [{ kind: 'dmnote', text: 'Took a knock (DM: a little damage)' }] }] },
+    { id: 'hit', text: 'It clips you on the way down.', options: [{ label: 'Grit your teeth', next: null, effects: [{ kind: 'gmnote', text: 'Took a knock (GM: a little damage)' }] }] },
   ] }),
 ];
 

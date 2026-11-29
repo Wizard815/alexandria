@@ -1,7 +1,7 @@
-// Draft an encounter from the DM's description with the world's chat model
+// Draft an encounter from the GM's description with the world's chat model
 // (a local model through Argos in most setups). The model's script goes
-// through parseScript like anything a DM saves; when there is no model, or it
-// returns nothing usable, the DM gets a simple one-step draft built from
+// through parseScript like anything a GM saves; when there is no model, or it
+// returns nothing usable, the GM gets a simple one-step draft built from
 // their own words to edit by hand.
 import type { Deps } from '../../app.ts';
 import { chatJson, hasJob, type ChatMessage } from '../../core/ai.ts';
@@ -16,20 +16,20 @@ const SYSTEM = [
   'Each node: {"id": "short-id", "text": "what the NPC says, in quotes, with a little action", "options": [{"label": "what the player says or does", "next": "another node id, or null to end", "effects": [...]}], "game": null}.',
   `Effects (optional, at most 3 per option): {"kind": "gold", "cp": copper} (keep it small: 1 to 100 copper), {"kind": "item", "name": "a simple mundane item", "qty": 1}, {"kind": "shop", "shopId": ""} to show their wares.`,
   `A node may hold a game instead of plain options: {"kind": one of ${GAMES.join(', ')}, "stakeCp": 0-50, "winCp": 0-100, "dc": 12 (check only; add "dcMax": 15 to pick the DC from a range), "skill": "Athletics" (check only), "win": "node id", "lose": "node id"}; such a node can still have a "walk away" option.`,
-  'Use 2 to 6 nodes and 2 or 3 options per node. Every "next", "win" and "lose" must be a node id in the list. Never invent campaign facts beyond what the DM wrote; keep secrets out of what the NPC says unless the DM asked for them.',
+  'Use 2 to 6 nodes and 2 or 3 options per node. Every "next", "win" and "lose" must be a node id in the list. Never invent campaign facts beyond what the GM wrote; keep secrets out of what the NPC says unless the GM asked for them.',
 ].join('\n');
 
 const EVENT_SYSTEM = [
   'You write QUICK EVENTS for the tabletop campaign app Alexandria: something small that happens to ONE player character, played out in a few taps on their phone. Not a long talk: a moment with a choice. Examples: a pickpocket grabs their purse (chase them? and if caught, keep the coin or give it back?); they notice an undervalued gem on a stall; a rope bridge creaks; a shrine holds offerings.',
   'Return one JSON object: {"name": "short title", "npcName": "who or what it is about (A pickpocket, A rope bridge)", "npcBlurb": "one line on the scene", "places": [where it fits, from: ' + PLACES.join(', ') + '], "script": {"start": "step id", "nodes": [...]}}.',
   'Each node: {"id": "short-id", "text": "what happens, in second person, one or two sentences", "options": [{"label": "what the player does", "next": "another node id, or null to end", "effects": [...]}], "game": null}.',
-  'Effects (optional, at most 3 per option): {"kind": "gold", "cp": copper} the player gains (keep it small: 1 to 100 copper), {"kind": "pay", "cp": copper} they pay for something, {"kind": "lose", "cp": copper} they lose (stolen, spilled), {"kind": "item", "name": "a simple item", "qty": 1, "note": "what it is worth or does"}, {"kind": "dmnote", "text": "a consequence only the DM sees, e.g. Kept the stolen purse; the thieves remember"}.',
+  'Effects (optional, at most 3 per option): {"kind": "gold", "cp": copper} the player gains (keep it small: 1 to 100 copper), {"kind": "pay", "cp": copper} they pay for something, {"kind": "lose", "cp": copper} they lose (stolen, spilled), {"kind": "item", "name": "a simple item", "qty": 1, "note": "what it is worth or does"}, {"kind": "gmnote", "text": "a consequence only the GM sees, e.g. Kept the stolen purse; the thieves remember"}.',
   `A node may hold a skill check instead of plain options: {"kind": "check", "skill": "Perception", "dc": 10, "dcMax": 14 (a range; the DC is picked from it when the player rolls, so give a spread of 3 to 6), "stakeCp": 0, "winCp": 0, "win": "node id", "lose": "node id"}.`,
   'A node that needs a quick answer (a thief running off, a plank cracking) may have a timer: "timer": {"secs": 10-60, "fallback": the index of the option picked for them when time runs out, or -1 on a check node to fail it}. Only time the moments that are really urgent; most nodes have none.',
-  'Use 2 to 5 nodes. Give the player a real choice with a consequence (honest or greedy, bold or careful) and put each consequence in a dmnote. Every "next", "win" and "lose" must be a node id in the list. Never invent campaign facts beyond what the DM wrote.',
+  'Use 2 to 5 nodes. Give the player a real choice with a consequence (honest or greedy, bold or careful) and put each consequence in a gmnote. Every "next", "win" and "lose" must be a node id in the list. Never invent campaign facts beyond what the GM wrote.',
 ].join('\n');
 
-/** A one-step draft from the DM's own words: the first sentence as the line, two plain answers. */
+/** A one-step draft from the GM's own words: the first sentence as the line, two plain answers. */
 export function fallbackDraft(prompt: string, kind: EncounterKind = 'npc', places: Place[] = []): EncounterDraft {
   const p = prompt.trim().replace(/\s+/g, ' ');
   const name = (p.split(/[.!?]/)[0] || (kind === 'event' ? 'New quick event' : 'New encounter')).slice(0, 60);
@@ -67,7 +67,7 @@ export async function draftEncounter(d: Deps, prompt: string, worldName: string,
   const messages: ChatMessage[] = [
     { role: 'system', content: kind === 'event' ? EVENT_SYSTEM : SYSTEM },
     ...(o.guide ? [{ role: 'system' as const, content: o.guide.slice(0, 4000) }] : []),
-    { role: 'user', content: `World: ${worldName.slice(0, 100)}${o.places?.length ? `\nPlaces it should fit: ${o.places.join(', ')}` : ''}\nThe DM wants:\n${prompt.slice(0, 3000)}` },
+    { role: 'user', content: `World: ${worldName.slice(0, 100)}${o.places?.length ? `\nPlaces it should fit: ${o.places.join(', ')}` : ''}\nThe GM wants:\n${prompt.slice(0, 3000)}` },
   ];
   const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2500 }).catch(() => null);
   if (!j || typeof j !== 'object') return { ...base, note: 'The model gave no usable answer, so this is a plain starting point to edit.' };
@@ -85,10 +85,10 @@ export async function draftEncounter(d: Deps, prompt: string, worldName: string,
 // ---------------- fill in the blanks ----------------
 
 const FILL_SYSTEM = [
-  'You help a DM finish a half-written event for the tabletop campaign app Alexandria. You get the event as JSON: steps ("nodes") with what happens ("text"), the player\'s answers ("options", each with "label", "next" and "effects") and sometimes a skill check ("game").',
-  'Fill in ONLY what is empty: an empty "text", an empty answer "label", a check with no "skill", an item with no "name", a DM note ("dmnote") with no "text", and the "name", "npcName" or "npcBlurb" when they are empty. A step with no answers and no check may get 2 or 3 answers. An answer with no effects may get one small effect if it clearly fits (a DM note for a consequence, a little coin).',
-  'Keep every field that already has a value exactly as it is. Keep every step id, every "next", "win" and "lose" link, and the order of the answers. Do not add or remove steps. Never invent campaign facts beyond what the DM wrote.',
-  'Effects: {"kind": "gold", "cp": 1-100}, {"kind": "pay", "cp": n}, {"kind": "lose", "cp": n}, {"kind": "item", "name": "...", "qty": 1, "note": "..."}, {"kind": "dmnote", "text": "a consequence only the DM sees"}.',
+  'You help a GM finish a half-written event for the tabletop campaign app Alexandria. You get the event as JSON: steps ("nodes") with what happens ("text"), the player\'s answers ("options", each with "label", "next" and "effects") and sometimes a skill check ("game").',
+  'Fill in ONLY what is empty: an empty "text", an empty answer "label", a check with no "skill", an item with no "name", a GM note ("gmnote") with no "text", and the "name", "npcName" or "npcBlurb" when they are empty. A step with no answers and no check may get 2 or 3 answers. An answer with no effects may get one small effect if it clearly fits (a GM note for a consequence, a little coin).',
+  'Keep every field that already has a value exactly as it is. Keep every step id, every "next", "win" and "lose" link, and the order of the answers. Do not add or remove steps. Never invent campaign facts beyond what the GM wrote.',
+  'Effects: {"kind": "gold", "cp": 1-100}, {"kind": "pay", "cp": n}, {"kind": "lose", "cp": n}, {"kind": "item", "name": "...", "qty": 1, "note": "..."}, {"kind": "gmnote", "text": "a consequence only the GM sees"}.',
   'Return the whole event as one JSON object: {"name": "...", "npcName": "...", "npcBlurb": "...", "script": {"start": "...", "nodes": [...]}}.',
 ].join('\n');
 
@@ -98,7 +98,7 @@ export interface FillResult { script: any; name: string; npcName: string; npcBlu
 const blank = (v: unknown) => typeof v !== 'string' || !v.trim();
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
-/** The DM's half-written script in a safe shape: nothing required, nothing longer than the limits. */
+/** The GM's half-written script in a safe shape: nothing required, nothing longer than the limits. */
 export function looseScript(v: any): any {
   const nodes = (Array.isArray(v?.nodes) ? v.nodes : []).slice(0, LIMITS.nodes).filter((n: any) => n && typeof n === 'object' && typeof n.id === 'string').map((n: any) => ({
     ...n,
@@ -115,7 +115,7 @@ export function looseScript(v: any): any {
 const fillEffect = (e: any, m: any): [any, boolean] => {
   if (!m || typeof m !== 'object' || m.kind !== e.kind) return [e, false];
   if (e.kind === 'item' && blank(e.name) && str(m.name, LIMITS.label)) return [{ ...e, name: str(m.name, LIMITS.label), ...(blank(e.note) && str(m.note, 200) ? { note: str(m.note, 200) } : {}) }, true];
-  if (e.kind === 'dmnote' && blank(e.text) && str(m.text, 300)) return [{ ...e, text: str(m.text, 300) }, true];
+  if (e.kind === 'gmnote' && blank(e.text) && str(m.text, 300)) return [{ ...e, text: str(m.text, 300) }, true];
   return [e, false];
 };
 
@@ -124,13 +124,13 @@ const newEffect = (m: any): any | null => {
   if (!m || typeof m !== 'object') return null;
   const cp = Number(m.cp);
   if ((m.kind === 'gold' || m.kind === 'pay' || m.kind === 'lose') && Number.isInteger(cp) && cp >= 1 && cp <= 100) return { kind: m.kind, cp };
-  if (m.kind === 'dmnote' && str(m.text, 300)) return { kind: 'dmnote', text: str(m.text, 300) };
+  if (m.kind === 'gmnote' && str(m.text, 300)) return { kind: 'gmnote', text: str(m.text, 300) };
   if (m.kind === 'item' && str(m.name, LIMITS.label)) return { kind: 'item', name: str(m.name, LIMITS.label), qty: 1, ...(str(m.note, 200) ? { note: str(m.note, 200) } : {}) };
   return null;
 };
 
 /**
- * Take what the model filled in, but only into the blanks: every value the DM wrote stays, no step is added or
+ * Take what the model filled in, but only into the blanks: every value the GM wrote stays, no step is added or
  * removed, and links only point at steps that exist. With step, only that step is touched. Returns how many blanks
  * were filled.
  */
@@ -166,7 +166,7 @@ export function mergeFill(orig: any, model: any, step: string | null = null): { 
   return { script: { ...s, nodes }, filled };
 }
 
-/** Fill the blanks of a half-written event (or one step of it) with the chat model; the DM's own words stay. */
+/** Fill the blanks of a half-written event (or one step of it) with the chat model; the GM's own words stay. */
 export async function fillEncounter(d: Deps, worldName: string, o: FillInput): Promise<FillResult> {
   const kind = o.kind ?? 'npc';
   const s = looseScript(o.script);
@@ -180,7 +180,7 @@ export async function fillEncounter(d: Deps, worldName: string, o: FillInput): P
       `World: ${worldName.slice(0, 100)}`,
       `This is ${kind === 'event' ? 'a quick event that happens to a player' : 'an NPC encounter'}.`,
       o.step ? `Fill in only the step "${o.step}"; leave the other steps as they are.` : '',
-      o.hint ? `The DM adds: ${o.hint.slice(0, 500)}` : '',
+      o.hint ? `The GM adds: ${o.hint.slice(0, 500)}` : '',
       JSON.stringify({ ...keep, script: s }).slice(0, 12_000),
     ].filter(Boolean).join('\n') },
   ];

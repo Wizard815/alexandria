@@ -93,7 +93,7 @@ textarea.blk-text { width: 100%; resize: vertical; }
 .blk-fx, .blk-piece { border-radius: 6px; padding-top: 4px; padding-bottom: 4px; }
 .blk-fx-gold, .blk-piece-coin { background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .blk-fx-pay, .blk-fx-lose { background: color-mix(in srgb, var(--danger, #d0584a) 10%, transparent); }
-.blk-fx-dmnote { background: color-mix(in srgb, #9b7ad8 14%, transparent); }
+.blk-fx-gmnote { background: color-mix(in srgb, #9b7ad8 14%, transparent); }
 .blk-fx-item { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .chip.purple { border-color: #9b7ad8; color: #b9a0ea; }
 

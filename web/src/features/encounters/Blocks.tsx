@@ -1,7 +1,7 @@
 // Encounters and story events as blocks. A script is a list of steps; each step holds blocks: answers (with effect
-// chips: coin, pay, lose, item, shop, DM note), a check or game, and a timer. EventFlow shows them read-only (the
+// chips: coin, pay, lose, item, shop, GM note), a check or game, and a timer. EventFlow shows them read-only (the
 // preview before sending); StepBlocks edits them (the Tweak screen and the Saved tab). Same cards in both, so what the
-// DM edits looks like what they send. The data is the same script the server and the agent already use.
+// GM edits looks like what they send. The data is the same script the server and the agent already use.
 import { useEffect, useState } from 'react';
 import { parseCoins } from '../../lib/format.ts';
 import { AddBar, Block, BlockRow, CheckBlock, Chip, FoldChip, Palette, Sortable, StepCard, dcText, moveItem } from '../../ui/blocks.tsx';
@@ -46,7 +46,7 @@ function FxChip({ fx, money }: { fx: Effect; money: (cp: number) => string }) {
   if (fx.kind === 'lose') return <Chip tone="red" icon="fa-coins">−{money(fx.cp)}</Chip>;
   if (fx.kind === 'item') return <Chip tone="gold" icon="fa-sack-xmark" title={fx.note}>{fx.qty > 1 ? `${fx.qty} × ` : ''}{fx.name}</Chip>;
   if (fx.kind === 'shop') return <Chip icon="fa-store">shop</Chip>;
-  return <FoldChip tone="purple" label="DM note" text={fx.text} />;
+  return <FoldChip tone="purple" label="GM note" text={fx.text} />;
 }
 
 /** One step, read-only: what happens, its timer, its check or game, and its answers. */
@@ -159,7 +159,7 @@ const FX_ADD: { key: Effect['kind']; label: string; icon: string; make: () => Ef
   { key: 'pay', label: 'They pay', icon: 'fa-hand-holding-dollar', make: () => ({ kind: 'pay', cp: 10 }) },
   { key: 'lose', label: 'They lose', icon: 'fa-coins', make: () => ({ kind: 'lose', cp: 10 }) },
   { key: 'item', label: 'Item', icon: 'fa-sack-xmark', make: () => ({ kind: 'item', name: '', qty: 1 }) },
-  { key: 'dmnote', label: 'DM note', icon: 'fa-note-sticky', make: () => ({ kind: 'dmnote', text: '' }) },
+  { key: 'gmnote', label: 'GM note', icon: 'fa-note-sticky', make: () => ({ kind: 'gmnote', text: '' }) },
   { key: 'shop', label: 'Shop', icon: 'fa-store', make: () => ({ kind: 'shop', shopId: '' }) },
 ];
 
@@ -168,7 +168,7 @@ function FxEdit({ fx, set, del, money, shops }: { fx: Effect; set: (fx: Effect) 
     <div className={`blk-fx blk-fx-${fx.kind}`}>
       {fx.kind === 'gold' && <CoinInput label="Gives coin" cp={fx.cp} money={money} onChange={(cp) => set({ kind: 'gold', cp: Math.max(1, cp) })} />}
       {(fx.kind === 'pay' || fx.kind === 'lose') && <CoinInput label={fx.kind === 'pay' ? 'They pay' : 'They lose'} cp={fx.cp} money={money} onChange={(cp) => set({ kind: fx.kind, cp: Math.max(1, cp) })} />}
-      {fx.kind === 'dmnote' && <label className="field blk-grow"><span className="label">DM note (players never see it)</span><input value={fx.text} maxLength={300} placeholder="Kept the stolen purse; the thieves remember" onChange={(e) => set({ kind: 'dmnote', text: e.target.value })} /></label>}
+      {fx.kind === 'gmnote' && <label className="field blk-grow"><span className="label">GM note (players never see it)</span><input value={fx.text} maxLength={300} placeholder="Kept the stolen purse; the thieves remember" onChange={(e) => set({ kind: 'gmnote', text: e.target.value })} /></label>}
       {fx.kind === 'item' && <>
         <label className="field blk-grow"><span className="label">Gives item</span><input value={fx.name} maxLength={120} onChange={(e) => set({ ...fx, name: e.target.value })} /></label>
         <label className="field blk-qty"><span className="label">Qty</span><input inputMode="numeric" value={fx.qty} onChange={(e) => set({ ...fx, qty: Math.max(1, Math.min(20, Number(e.target.value.replace(/\D/g, '')) || 1)) })} /></label>
