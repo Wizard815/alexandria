@@ -1,47 +1,59 @@
+<div align="center">
+
 # Alexandria
 
-A tabletop role-playing game (TTRPG) campaign app for the whole table. The GM runs the world: library,
-combat, quick events, calendar, inventory, map. Players get their own view
-of it, on a laptop or a phone. Nothing the GM keeps secret reaches a
-player.
+**One app for the whole table.** The Game Master runs the world, the players carry their part of it on a phone,
+and a local AI helps both sides without ever leaking a secret.
 
-```
-alexandria/
-├── librarian/   # The server: API, live updates, MCP endpoint, leak guard (Node.js)
-├── web/         # The app: admin, GM and player screens (React + Vite)
-├── packages/
-│   └── client/  # Typed API client used by the app (and future desktop/mobile builds)
-├── library/     # Docker setup for the LegendKeeper MCP server
-└── scribes/     # Older desktop/mobile skeletons
-```
+Tabletop role-playing games (TTRPG), built around 5e. Self-hosted. Works with local models.
 
-## Run it
+**BetaV1.5** · [Release notes](docs/releases/BetaV1.5.md) · [Quickstart](docs/QUICKSTART.md) · [All guides](docs/GUIDES.md) · [Changelog](CHANGELOG.md)
 
-**New server? Start with [docs/QUICKSTART.md](docs/QUICKSTART.md):** Docker, nginx and a domain, first run, players, LegendKeeper, Argos, microphones, and the apps for every device.
+![The Game Master's Table, then the Compendium](docs/media/gm-table-compendium.gif)
 
-Needs Node 22.13 or newer.
+</div>
 
-```bash
-cd web && npm install && npm run build && cd ..   # build the app
-cd librarian && npm install && npm start           # serves the app and the API on :8090
-```
+## What it does
 
-Open http://localhost:8090. The first visit asks you to create the admin
-account. Then:
-1. **Library admin → Worlds:** make a world and pick its GM.
-2. **As the GM, World settings → Invites:** make an invite code for each
-   player.
-3. **Players open `/join`**, enter the code and pick a username and
-   password. That's all they set up.
+| | |
+|---|---|
+| **The Table.** One page for the session: the party, the world clock, combat, what is coming up and a quick assistant, arranged the way you like. | ![Table](docs/screenshots/v1.5/table.jpg) |
+| **The Compendium.** Every spell, weapon, item, monster and rule from every book you turned on, plus your homebrew, in one search. Share an entry into the table chat as a card. | ![Compendium](docs/screenshots/v1.5/compendium.jpg) |
+| **Live transcription.** A see-through transcript in the corner. Names are outlined; click one to pin its card while the talk keeps going. It runs in the desktop app as an overlay over other apps. | ![Transcript overlay](docs/screenshots/v1.5/transcript-island.jpg) |
+| **Combat and initiative.** Players roll initiative from their phone, crits get marked, the Game Master chooses when HP and AC show. | ![Initiative](docs/screenshots/v1.5/initiative.jpg) |
+| **Story events as blocks.** Build an event as blocks or a node tree, then let the assistant fill the blanks. | ![Story blocks](docs/screenshots/v1.5/story-blocks.jpg) |
+| **House rules are mods.** Turn on inspiration rerolls, spell points, the MANA spell system, DownTime, initiative crits and more per world, or write your own. | ![House rules](docs/screenshots/v1.5/house-rules.jpg) |
+| **DownTime.** Activities from common to legendary, random events, travel days, and "What were these days?" when time passes. | ![DownTime days](docs/screenshots/v1.5/downtime-days.jpg) |
+| **Biblio.** A world library Alexandria hosts itself, with templates, GM-only fields, links and a timeline. Or bring LegendKeeper, Kanka, World Anvil, Notion or Obsidian. | ![Biblio](docs/screenshots/v1.5/biblio.jpg) |
+| **Maps and online play.** Fog of war, tokens and HP in step with Foundry VTT, Roll20 and Owlbear Rodeo, plus a Discord bot. | ![Map and fog](docs/screenshots/v1.5/map-fog.jpg) |
 
-Docker: `docker compose up -d --build` builds the app and runs everything
-in one container (data in `./data`). For a server with a domain and HTTPS,
-see [docs/HOSTING.md](docs/HOSTING.md).
+## For players, on a phone
 
-Development: `npm run dev:librarian` and `npm run dev:web`. Vite serves
-the app on :5173 and passes API calls to the librarian.
+![A player on a phone](docs/media/player-phone.gif)
 
-## Try the demo
+| Sheet | Compendium | Initiative | DownTime | App |
+|---|---|---|---|---|
+| ![](docs/screenshots/v1.5/sheet-phone.jpg) | ![](docs/screenshots/v1.5/compendium-phone.jpg) | ![](docs/screenshots/v1.5/initiative-phone.jpg) | ![](docs/screenshots/v1.5/downtime-phone.jpg) | ![](docs/screenshots/v1.5/app-android.jpg) |
+
+Players see only what the Game Master shares. Every record is checked on the server, and GM-only parts of a page are
+removed before a player's copy is made.
+
+## The assistants
+
+Each AI job has its own name, and each can run on its own model, local or cloud:
+
+- **Minerva**, the Game Master's assistant: looks things up, prepares sessions, voices NPCs, and asks before changing anything.
+- **Squire**, each player's small helper on a light model. Players can name it and give it a personality.
+- **Oracle** reads pictures and handwritten notes, **Arbiter** ranks and decides, **Historian** remembers, **The Broker** handles trades.
+
+The Game Master's requests always go first, and a model can be switched mid-session. If one goes down, its backup takes
+over and the table gets a notice.
+
+![House rules and story events](docs/media/gm-house-rules-events.gif)
+
+## Try it
+
+The demo starts a made-up world with stand-in models, so it needs no GPU:
 
 ```bash
 cd web && npm install && npm run build && cd ..
@@ -49,99 +61,65 @@ npm install
 node --experimental-strip-types librarian/scripts/demo.ts
 ```
 
-This starts a made-up world with fake models (no GPU needed), then prints
-sign-ins for the gateway admin, the GM and three players.
+It prints sign-ins for the admin, the Game Master (`gm` / `game master 123`) and three players
+(`jess`, `tom`, `ana` / `player pass 123`). Open the address it prints.
 
-## Who can see what
+## Run it for real
 
-- **Admin** is the plumbing: accounts, worlds, sources. It opens no world's
-  secrets.
-- **GM** sees and changes everything in their world.
-- **Players** see only what the GM shares. Every record is checked on the
-  server. Library pages get a player copy with GM-only parts removed.
-  Players' "only me" notes are hidden from the GM too.
+**[docs/QUICKSTART.md](docs/QUICKSTART.md)** goes from a fresh Linux server to a table: Docker, nginx and HTTPS,
+first run, inviting players, models, microphones and the apps for every device.
 
-See [librarian/README.md](librarian/README.md) for the rules and the
-full API.
+```bash
+docker compose up -d --build     # one container, data in ./data
+```
 
-## Connect an AI (MCP)
+Without Docker (Node 22.13 or newer):
 
-The librarian is an MCP server at `/mcp`.
-- **Players get a read-only key automatically when they join.** The join
-  screen shows ready-to-paste settings for Claude, Cursor and Claude Code.
-  Their AI sees only what that player can see, and can't change anything.
-- **The GM can make a write key** under "Connect an AI". Their AI can then
-  save pages, add NPCs, schedule sessions, send quick events and hand out
-  items.
+```bash
+cd web && npm install && npm run build && cd ..
+cd librarian && npm install && npm start      # app and API on :8090
+```
 
-Keys are stored only as hashes and shown once. Read keys refuse every
-write, and a write key stops writing if its owner stops being the GM.
+Open http://localhost:8090, create the admin account, make a world and pick its Game Master, then send each player
+an invite code. Players open `/join` and that's all they set up.
 
-## Biblio: a world library Alexandria hosts itself
+**Apps:** Windows, macOS, Linux and Android, from the [releases page](https://github.com/Wizard815/alexandria/releases).
+iPhone and iPad use the website (Share, Add to Home Screen).
 
-No LegendKeeper or Kanka? Write the world in **Biblio** (open `/biblio`):
-articles with templates and infoboxes, GM-only fields and secret callouts,
-nested pages, `[[links]]` with backlinks, a timeline, history with restore,
-a trash, and player suggestions. Players read what you share, and every
-assistant reads and writes it through tools. *Copy all into Biblio* brings a
-world over from any source. See [docs/BIBLIO.md](docs/BIBLIO.md).
+## Guides
 
-## World sources
+Everything is in **[docs/GUIDES.md](docs/GUIDES.md)**. The ones people reach for first:
 
-Alexandria imports any world that has an API or files. It has connectors
-for:
-- LegendKeeper (MCP or API key)
-- Kanka (API token or mcp-kanka)
-- Markdown vaults (Obsidian, Lokus, Otterly)
-- git repos
-- any MCP file server
-- any JSON API (REST or an MCP tool)
+- [House rules and writing your own mod](docs/MODS.md), with [every built-in rule](mods/README.md) and [examples to copy](mods/examples/)
+- [Models](docs/MODELS.md): local or cloud, one per job, backups
+- [Compendium](docs/COMPENDIUM.md), [DownTime](docs/DOWNTIME.md), [NPC encounters and story events](docs/ENCOUNTERS.md), [Biblio](docs/BIBLIO.md)
+- [Foundry VTT](docs/FOUNDRY.md), [Roll20](docs/ROLL20.md), [Owlbear Rodeo](docs/OWLBEAR.md), [Discord](docs/DISCORD.md)
+- [Hosting](docs/HOSTING.md) and [Security](docs/SECURITY.md)
 
-Imports are read-only, pages keep their layout, and anything a source
-hides stays GM-only.
+## Connect your own AI (MCP)
 
-See [docs/CONNECTORS.md](docs/CONNECTORS.md) for writing a new connector.
-See [librarian/docs/MCP_SOURCES.md](librarian/docs/MCP_SOURCES.md) for
-what was learned from the live LegendKeeper and Kanka servers.
+Alexandria is an MCP server at `/mcp`. Players get a read-only key when they join, with ready-to-paste settings for
+Claude, Cursor and Claude Code, and their AI sees only what they can see. The Game Master can make a write key to let
+an AI save pages, add NPCs, schedule sessions and hand out items. Keys are stored only as hashes.
 
-## Virtual tabletops
+## In this repository
 
-**Foundry VTT:** install the Alexandria Bridge module in Foundry from its
-manifest URL (GM → Setup → Foundry VTT). Maps, tokens, fog of war, HP,
-conditions, rolls and journal entries move both ways. See
-[docs/FOUNDRY.md](docs/FOUNDRY.md).
+```
+librarian/   the server: API, live updates, MCP, the leak guard (Node.js)
+web/         the app: admin, Game Master and player screens (React + Vite)
+desktop/     the Windows, macOS, Linux and Android apps (Tauri)
+mods/        the built-in house rules
+docs/        guides, the API, release notes
+```
 
-The full API is in [docs/API.md](docs/API.md).
-
-## Roll20
-
-A Roll20 game can stay in step with a world: HP, conditions (as token
-markers), rolls and handouts move both ways. Set it up under GM → Setup →
-Roll20, with Roll20 Pro (a Mod script in the game) or without it (the bridge
-alone). See [docs/ROLL20.md](docs/ROLL20.md).
-
-## Online play on Owlbear Rodeo
-
-Alexandria serves an Owlbear Rodeo extension: the table screen's map picture and this world's fog of war on an Owlbear table, with the fog led from either side. GM → Setup → Owlbear Rodeo; see [docs/OWLBEAR.md](docs/OWLBEAR.md).
-
-## Models
-
-`/v1/chat/completions`, `/v1/embeddings` and `/v1/models` pass through to
-any OpenAI-compatible endpoint: OpenAI, Argos, Ollama or LM Studio. Only
-signed-in callers can use them. Set `MODEL_BASE_URL` and `MODEL_API_KEY`
-(or `LOCAL_LLM_URL`) in `librarian/.env`.
-
-## What's next
-
-The working plan is in [PLAN.md](PLAN.md), and the build schedule is in
-[TODO.md](TODO.md).
+The full API is in [docs/API.md](docs/API.md). To add a feature, start with [docs/FEATURES.md](docs/FEATURES.md).
 
 ## License
 
-Alexandria is source-available under the
-[PolyForm Shield License 1.0.0](LICENSE). You can read, run, change and share
-it for free, including at a table where you're paid to DM. You can't sell it
-or offer it as a competing product or hosted service without permission. The
-built-in house rules in `mods/` are MIT.
-[docs/LICENSING.md](docs/LICENSING.md) explains it in plain English, including
-the free-mods policy.
+Alexandria is source-available under the [PolyForm Shield License 1.0.0](LICENSE). You can read, run, change and share
+it for free, including at a table where you're paid to run the game. You can't sell it or offer it as a competing
+product or hosted service without permission. The built-in house rules in `mods/` are MIT.
+[docs/LICENSING.md](docs/LICENSING.md) explains it in plain English, including the free-mods policy.
+
+Rules text in the Compendium comes from the System Reference Document 5.1 and 5.2 under CC-BY-4.0, and from Open5e
+books you choose to turn on, each under its own license.
