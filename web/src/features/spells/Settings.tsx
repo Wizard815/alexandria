@@ -5,6 +5,8 @@ import { ErrorBox, Field, Switch, useAction, useToast } from '../../ui/index.tsx
 import { useWorld } from '../../lib/world.tsx';
 import { levelText } from './shared.tsx';
 
+/** The official books beyond the SRD (facts only: name, level, school, classes); a world may turn each off. */
+const BOOKS: [string, string][] = [['PHB', "Player's Handbook (2014)"], ['PHB24', "Player's Handbook (2024)"], ['XGE', "Xanathar's Guide to Everything"], ['TCE', "Tasha's Cauldron of Everything"], ['FTD', "Fizban's Treasury of Dragons"], ['EGW', "Explorer's Guide to Wildemount"], ['SCC', 'Strixhaven: A Curriculum of Chaos'], ['AI', 'Acquisitions Incorporated'], ['AAG', 'Spelljammer: Adventures in Space'], ['BMT', 'The Book of Many Things']];
 const REST: [string, string][] = [['none', 'Nothing'], ['quarter', 'A quarter'], ['half', 'Half'], ['full', 'All of it']];
 
 export default function SpellSettings() {
@@ -12,7 +14,7 @@ export default function SpellSettings() {
   const s: any = info.settings;
   const act = useAction();
   const { toast, toastNode } = useToast();
-  const [costs, setCosts] = useState<string[]>(() => (s.spellManaCosts ?? [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]).map(String));
+  const [costs, setCosts] = useState<string[]>(() => (s.spellManaCosts ?? [0, 2, 3, 5, 6, 7, 9, 11, 13, 15]).map(String));
   const pool0 = s.spellManaPool ?? { mode: 'formula', formula: 'level * 4 + mod', table: [] };
   const [pool, setPool] = useState<any>(() => ({ ...pool0, table: (pool0.table ?? []).join(', ') }));
   const max0 = s.spellManaMaxLevel ?? { on: false, table: [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9] };
@@ -34,6 +36,17 @@ export default function SpellSettings() {
         <h3>Codex</h3>
         {sw('spellsPublicSrd', 'Players may read every SRD spell', 'Off: players read the spells they know and the ones you open one by one.')}
         {sw('spellPlayerStats', 'Players fill in their own spell sheet', 'Class, level and ability scores on their Codex page. Off: only you set them.', true)}
+      </section>
+
+      <section className="card stack">
+        <h3>Spell books</h3>
+        <p className="tiny muted">The SRD's 339 spells are always in. These books add their spells as facts only (name, level, school, classes); the description is in the book. Turn off the ones your table doesn't use.</p>
+        {BOOKS.map(([code, name]) => (
+          <div key={code} className="row between" style={{ gap: 10 }}>
+            <span>{name}</span>
+            <Switch checked={s.spellBooks?.[code] !== false} label={name} onChange={(v) => void save({ spellBooks: { ...(s.spellBooks ?? {}), [code]: v } })} />
+          </div>
+        ))}
       </section>
 
       <section className="card stack">

@@ -713,6 +713,12 @@ const PLAYER_ROUTES = [
   'PATCH /inventory/:iid', 'PATCH /map/:mapId/marks/:mid', 'PATCH /sessionchat/messages/:mid',
   // Spells: a player edits their own spell sheet (when the world allows it), casts, asks to learn and takes back their own request.
   'PUT /spells/characters/:aid', 'POST /spells/cast', 'POST /spells/learn', 'POST /spells/learn/:lid/cancel',
+  // Spell rules in play: their own caster levels (dualAbility stays GM-only inside), a new turn, cast and dual cast quotes and the dual cast.
+  'PUT /spells/characters/:aid/caster', 'POST /spells/characters/:aid/turn', 'POST /spells/cast/quote', 'POST /spells/dual/quote', 'POST /spells/dual',
+  // A player changes their own mana with a reason (spellManaPlayerEdit).
+  'POST /spells/characters/:aid/mana',
+  // Studying their own spells: plan, start, log days, the final check, a scroll cast, stop (approve and adjust stay GM-only).
+  'POST /spells/study', 'POST /spells/study/plan', 'POST /spells/study/:sid/days', 'POST /spells/study/:sid/check', 'POST /spells/study/:sid/scroll-cast', 'POST /spells/study/:sid/stop',
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
   'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
