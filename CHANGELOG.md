@@ -1,0 +1,50 @@
+# Changelog
+
+Each release has fuller notes in [docs/releases/](docs/releases/). Versions follow
+semver; a version with a `-` is a pre-release.
+
+## 1.5.0-beta.1 (BetaV1.5)
+
+Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
+
+### Added
+- Game Master's Table as the session splash page (#12)
+- Modular player sheet, Game Master party status bar (#11); Stats module and
+  character import house rule (#21)
+- NPC encounters (#5); story events by place, quick event and spell templates,
+  template chats (#9); story events as Blocks and Tree views (#31)
+- Shops: towns, keeper memory, haggling (#7); trade offers and alerts (#17)
+- House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
+- DownTime activities (#20); DownTime random events, travel days, event packs (#29)
+- Biblio, a world library Alexandria hosts itself (#36)
+- Compendium of every spell, weapon, item, monster and rule (#37)
+- World sources: World Anvil, Notion, Obsidian, Obsidian Portal (#18); Open5e books
+  and the 5e SRD API (#23); refresh world job and Knowledge page (#6); fast bulk
+  index (#2)
+- Minerva's Assistant overhaul: thoughts window, approvals, tool use (#4);
+  assistant audit: sheet, fog, map vision, codex, session prep, NPC voices (#15)
+- Squire quick helper on a small second model (#13); Game Master first model
+  queue (#16); named AI roles and per-player Squire names (#28); assistants keep up
+  with new house rules, items and templates (#30); chats as a folder tree (#8)
+- Switch models mid-session with failover notices (#33)
+- Discord bot (#22), Owlbear Rodeo extension (#24), Roll20 bridge (#19), Foundry
+  VTT bridge (#26)
+- Foldable and phone layouts (#25)
+- Apps: widgets, notifications, offline, dice, tray, invite links, share,
+  self-updates (#10)
+- Live transcription: sound-alike name repair, voice gate, faster whisper.cpp
+  chunks (#39), and a see-through corner overlay
+
+### Changed
+- License moved from MIT to PolyForm Shield 1.0.0 (#32)
+- Game Master, TTRPG and 5e terms throughout, with a one-time data migration and
+  redirects for old links (#34)
+
+### Fixed
+- CI installs ffmpeg so the recording tests run (#1)
+- Live suggestions race (#4)
+
+## 0.1.0-alpha.1 (AlphaV1)
+
+Notes: [docs/releases/AlphaV1.md](docs/releases/AlphaV1.md). First build to try at
+a real table.
