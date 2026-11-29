@@ -34,7 +34,9 @@ await api(gmLogin.token, 'PUT', '/live/combat', { active: false, round: 1, turn:
 await api(gmLogin.token, 'PUT', '/mods/initiative-crits/enabled', { on: true });
 await api(jessLogin.token, 'PUT', '/sheet/me/modules', { modules: [{ id: 'stats', type: 'stats', title: 'Stats', data: { entries: [{ id: 's1', label: 'Initiative', value: '+3' }] } }] }).catch((e) => problems.push('sheet: ' + e.message));
 await api(gmLogin.token, 'POST', '/live/combatants', { name: 'Jessamine', accountId: jessLogin.account.id, initiative: 0 });
-for (const name of ['Bandit captain', 'Bandit']) await api(gmLogin.token, 'POST', '/live/combatants', { name, monster: true, initiative: 10 });
+const capt = (await api(gmLogin.token, 'POST', '/live/combatants', { name: 'Bandit captain', monster: true, initiative: 10, hp: 50, maxHp: 65, ac: 15 })).id;
+await api(gmLogin.token, 'POST', '/live/combatants', { name: 'Bandit', monster: true, initiative: 10, hp: 11, maxHp: 11, ac: 12 });
+await api(gmLogin.token, 'PATCH', '/settings', { combatAllyHealth: 'bar' });
 
 const browser = await chromium.launch();
 function watch(page, who) {
@@ -81,24 +83,32 @@ try {
   for (let i = 0; i < 60 && !asked; i++) {
     await gm.getByTestId('roll-all').click();
     await gm.waitForTimeout(250);
-    asked = await gm.getByTestId('crit-prompt').count() > 0;
+    asked = await gm.locator('.init-pick.asking').count() > 0;
   }
   if (check(asked, 'Roll all brought up a Crit? prompt within 60 tries')) {
     await shot(gm, '3-gm-crit-prompt');
-    const p = gm.getByTestId('crit-prompt').first();
+    const p = gm.locator('.init-pick.asking').first();
     const high = await p.getByText('natural 20').count() > 0;
-    await p.getByRole('button', { name: high ? 'Crit success (20)' : 'Crit fail (1)' }).click();
+    await p.getByRole('button', { name: high ? '20 success' : '1 fail' }).click();
     await gm.locator(`.init-chip.crit-${high ? 'high' : 'low'}`).first().waitFor({ timeout: 8000 });
     await shot(gm, '4-gm-crit-marked');
     note(`GM confirmed a ${high ? 'natural 20' : 'natural 1'}`);
     // The player's turn order shows the mark.
+    await api(gmLogin.token, 'PUT', `/combat-reveal/${capt}`, { ac: 'range', hp: 'bar' });
     await api(gmLogin.token, 'PUT', '/live/combat', { active: true, round: 1, turn: 0 });
     await jess.goto(`${W}/live`);
     await jess.getByTestId('init-mark').first().waitFor({ timeout: 8000 });
+    await jess.getByText(/^AC \d+–\d+$/).first().waitFor({ timeout: 8000 });
     await shot(jess, '5-player-sees-mark');
+    // Tapping a name puts it in the table chat.
+    await jess.getByRole('button', { name: 'Mention Bandit captain in the chat' }).click();
+    check((await jess.locator('#sc-text').inputValue()).includes('@Bandit captain'), 'the name went into the chat box');
+    await jess.locator('#sc-text').scrollIntoViewIfNeeded();
+    await shot(jess, '6-player-mention-in-chat');
   }
-  // The house rule's options under Mods.
-  await gm.goto(`${W}/gm/mods`).catch(() => {});
+  await gm.goto(`${W}/gm/combat`);
+  await gm.getByText('Players see AC').first().waitFor({ timeout: 8000 });
+  await shot(gm, '7-gm-rows-hp-ac-reveal');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

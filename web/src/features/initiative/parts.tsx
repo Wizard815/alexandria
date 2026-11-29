@@ -56,42 +56,48 @@ export function CritMark({ crit }: { crit?: Crit | null }) {
   </span>;
 }
 
-/** Crit success (20) / Crit fail (1) / No. `suggest` marks the button the die showed. */
-export function CritPrompt({ suggest, effect, onPick, busy, who }: { suggest?: Crit | null; effect: CritEffect; onPick: (c: Crit | null) => void; busy?: boolean; who?: string }) {
+/**
+ * Crit 20 / Crit 1 / None, on every initiative roll while the house rule is on, so the GM can mark one any time (a
+ * roll made with real dice, a call they missed). `suggest` is what the die showed; `value` the crit set now.
+ */
+export function CritPicker({ value, suggest, effect, onPick, busy, who, asking }: { value: Crit | null; suggest?: Crit | null; effect: CritEffect; onPick: (c: Crit | null) => void; busy?: boolean; who?: string; asking?: boolean }) {
   return (
-    <div className="init-prompt" role="group" aria-label={`Crit on initiative${who ? ` for ${who}` : ''}?`} data-testid="crit-prompt">
-      <span className="small"><b>Crit?</b>{suggest ? <span className="muted"> The die shows a natural {suggest === 'high' ? 20 : 1}.</span> : null}</span>
-      <button type="button" className={`btn small${suggest === 'high' ? ' primary' : ''}`} disabled={busy} onClick={() => onPick('high')} title={EFFECT_NOTE[effect].high}>Crit success (20)</button>
-      <button type="button" className={`btn small${suggest === 'low' ? ' danger' : ''}`} disabled={busy} onClick={() => onPick('low')} title={EFFECT_NOTE[effect].low}>Crit fail (1)</button>
-      <button type="button" className="btn small ghost" disabled={busy} onClick={() => onPick(null)}>No</button>
+    <div className={`init-pick${asking ? ' asking' : ''}`} role="group" aria-label={`Crit on initiative${who ? ` for ${who}` : ''}`} data-testid="crit-prompt">
+      <span className="small"><b>Crit</b>{asking && suggest ? <span className="muted"> The die shows a natural {suggest === 'high' ? 20 : 1}.</span> : null}</span>
+      <button type="button" aria-pressed={value === 'high'} className={`btn small${value === 'high' ? ' primary' : ''}`} disabled={busy} onClick={() => onPick('high')} title={EFFECT_NOTE[effect].high}>20 success</button>
+      <button type="button" aria-pressed={value === 'low'} className={`btn small${value === 'low' ? ' danger' : ''}`} disabled={busy} onClick={() => onPick('low')} title={EFFECT_NOTE[effect].low}>1 fail</button>
+      <button type="button" aria-pressed={!value} className={`btn small${!value ? ' on' : ' ghost'}`} disabled={busy} onClick={() => onPick(null)}>None</button>
     </div>
   );
 }
 
 /**
- * On a tracker row: Roll (d20), the roll's detail, the prompt when a natural 20 or 1 waits for the GM, and in manual
- * mode a Crit? switch to set one by hand. Changes come back over the live 'combat' event.
+ * On a tracker row: Roll (d20), a typed-in roll for real dice, the roll's detail, and Crit 20 / 1 / None while the
+ * house rule is on. Changes come back over the live 'combat' event.
  */
 export function RowInitiative({ x }: { x: any }) {
   const { w } = useWorld();
   const rules = useInitRules();
   const act = useAction();
-  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState('');
   const text = rollText(x);
   const crit: Crit | null = x.init_crit ?? null;
-  const put = (body: Record<string, unknown>) => act.run(async () => { await w.call('PUT', `/initiative/${x.id}`, body); setAsking(false); });
-  const face: Crit | null = x.init_d20 === 20 ? 'high' : x.init_d20 === 1 ? 'low' : null;
-  const prompt = (x.init_ask && rules.mode === 'natural') || asking;
+  const face: Crit | null = text ? (x.init_d20 === 20 ? 'high' : x.init_d20 === 1 ? 'low' : null) : null;
+  const setTotal = () => { const n = parseInt(typed, 10); if (Number.isFinite(n)) void act.run(async () => { await w.call('PATCH', `/live/combatants/${x.id}`, { initiative: n }); setTyped(''); }); };
   return (
     <div className="init-row">
       <button type="button" className="btn small" disabled={act.busy} aria-label={`Roll initiative for ${x.name}`} onClick={() => void act.run(() => w.call('POST', '/initiative/roll', { combatant: x.id }))}>
         <i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll
       </button>
+      <form className="row" style={{ gap: 4 }} onSubmit={(e) => { e.preventDefault(); setTotal(); }}>
+        <label className="sr-only" htmlFor={`init-${x.id}`}>Typed initiative for {x.name}</label>
+        <input id={`init-${x.id}`} className="input init-typed" inputMode="numeric" placeholder="Typed" title="A roll made with real dice: type the total" value={typed} onChange={(e) => setTyped(e.target.value.replace(/[^\d-]/g, ''))} />
+        <button type="submit" className="btn small" disabled={!typed || act.busy}>Set</button>
+      </form>
       {text && <span className="small muted" data-testid="init-roll">{text}{x.init_by === 'player' ? ' · rolled by the player' : ''}</span>}
-      {crit && <span className={`small init-note crit-${crit}`}>{crit === 'high' ? 'Crit success' : 'Crit fail'}: {EFFECT_NOTE[rules.effect][crit]}
-        <button type="button" className="btn ghost small x" aria-label={`Clear the crit on ${x.name}`} onClick={() => void put({ crit: null })}>×</button></span>}
-      {rules.mode === 'manual' && !crit && !asking && <label className="row small" style={{ gap: 4 }}><input type="checkbox" checked={false} onChange={() => setAsking(true)} /> Crit?</label>}
-      {prompt && <CritPrompt who={x.name} suggest={face} effect={rules.effect} busy={act.busy} onPick={(c) => void put(c ? { crit: c } : (x.init_ask ? { dismiss: true } : { crit: null }))} />}
+      {rules.on && rules.mode !== 'off' && <CritPicker who={x.name} value={crit} suggest={face} asking={!!x.init_ask} effect={rules.effect} busy={act.busy}
+        onPick={(c) => void act.run(() => w.call('PUT', `/initiative/${x.id}`, { crit: c }))} />}
+      {crit && <span className={`small init-note crit-${crit}`}>{EFFECT_NOTE[rules.effect][crit]}</span>}
       <ErrorBox error={act.error} />
     </div>
   );
@@ -122,13 +128,11 @@ export function useAddFormRoll() {
   const rules = useInitRules();
   const [rolled, setRolled] = useState<InitRoll | null>(null);
   const [crit, setCrit] = useState<Crit | null>(null);
-  const [asking, setAsking] = useState(false);
-  const reset = () => { setRolled(null); setCrit(null); setAsking(false); };
+  const reset = () => { setRolled(null); setCrit(null); };
   const roll = async (who: { name?: string; accountId?: string }) => {
     const r: InitRoll = await w.call('POST', '/initiative/roll', who);
     setRolled(r);
     setCrit(null);
-    setAsking(r.ask);
     return r;
   };
   /** After the combatant is added: keep the roll (when the field still shows it) and the crit. */
@@ -138,7 +142,7 @@ export function useAddFormRoll() {
     if (crit) body.crit = crit;
     if (Object.keys(body).length) await w.call('PUT', `/initiative/${cid}`, body);
   };
-  return { rules, rolled, crit, setCrit, asking, setAsking, roll, save, reset };
+  return { rules, rolled, crit, setCrit, roll, save, reset };
 }
 
 /** The player's own initiative: Roll once from the phone, then the result and any crit the GM confirmed. */

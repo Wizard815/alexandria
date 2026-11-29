@@ -5,7 +5,7 @@ import { PageHead, ErrorBox, Empty, Loading, Field, Switch, useAction } from '..
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { healthPreview, usePlayers } from './shared.tsx';
 import SculptButton from '../../features/sculpt/SculptButton.tsx';
-import { CritPrompt, InitChip, RollAll, RowInitiative, useAddFormRoll } from '../../features/initiative/parts.tsx';
+import { CritPicker, InitChip, RollAll, RowInitiative, useAddFormRoll } from '../../features/initiative/parts.tsx';
 import '../combat.css';
 
 type Effect = { name: string; rounds?: number; until?: { of: string; at: 'start' | 'end' } };
@@ -37,6 +37,7 @@ export default function GMCombat() {
           <button type="button" className="btn primary" disabled={act.busy || !list.length} onClick={() => void setState({ active: true, round: 1, turn: 0 })}>Start combat</button>
         )}
         <RollAll disabled={!list.length} />
+        <TableChoices />
       </div>
       <ErrorBox error={combat.error || act.error} />
       {turnNote && <div role="status" className="chip gold" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{turnNote}</div>}
@@ -159,6 +160,7 @@ function Row({ x, current, mode, allNames }: { x: any; current: boolean; mode: s
       </div>
       {notice && <div role="status" className="chip gold" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{notice}</div>}
       <RowInitiative x={x} />
+      <RowStats x={x} mode={mode} />
       <div className="cb-fx">
         {conc ? (
           <>
@@ -229,7 +231,7 @@ function Row({ x, current, mode, allNames }: { x: any; current: boolean; mode: s
           </form>
         ) : <button type="button" className="btn small" onClick={() => setFxOpen(true)}>+ Condition</button>}
       </div>
-      <span className="tiny faint">Players see: {x.hidden ? 'nothing (hidden)' : x.is_pc ? 'name and conditions, no health' : `name, conditions and ${healthPreview(x.hp, x.max_hp, mode)}`}</span>
+      <span className="tiny faint">Players see: {x.hidden ? 'nothing (hidden)' : x.is_pc ? 'name, conditions, and health and mana as set above the tracker' : `name, conditions, ${healthShown(x, mode)}${x.ac !== null && x.show_ac && x.show_ac !== 'hidden' ? `, AC ${x.show_ac === 'range' ? 'as a range' : x.ac}` : ', no AC'}`}</span>
       <ErrorBox error={act.error} />
     </article>
   );
@@ -242,6 +244,7 @@ function AddForm() {
   const [name, setName] = useState('');
   const [init, setInit] = useState('');
   const [hp, setHp] = useState('');
+  const [ac, setAc] = useState('');
   const [acc, setAcc] = useState('');
   const [hidden, setHidden] = useState(false);
   const [count, setCount] = useState('1');
@@ -258,13 +261,14 @@ function AddForm() {
         // Blank: a monster with a rules statblock rolls d20 plus Dexterity on the server, anything else a plain d20.
         ...(init ? { initiative: parseInt(init, 10) } : acc ? { initiative: Math.floor(Math.random() * 20) + 1 } : { roll: true }),
         ...(hp ? { hp: parseInt(hp, 10), maxHp: parseInt(hp, 10) } : {}),
+        ...(ac ? { ac: parseInt(ac, 10) } : {}),
         ...(acc ? { accountId: acc } : {}),
         hidden,
       });
       // The Roll button's roll (and a crit) go with it, so the chip shows "17 (d20 15 +2)" and its mark.
       if (made?.id && init) await ir.save(made.id, init);
     }
-    setName(''); setInit(''); setHp(''); setAcc(''); setHidden(false); setCount('1'); ir.reset();
+    setName(''); setInit(''); setHp(''); setAc(''); setAcc(''); setHidden(false); setCount('1'); ir.reset();
   });
 
   return (
@@ -288,19 +292,88 @@ function AddForm() {
           </span>
         </Field>
         <Field label="HP" help={acc ? 'Optional for PCs' : 'Max HP'}><input inputMode="numeric" value={hp} onChange={(e) => setHp(e.target.value.replace(/[^\d]/g, ''))} /></Field>
+        <Field label="AC" help="Hidden from players until you show it"><input inputMode="numeric" aria-label="AC" value={ac} onChange={(e) => setAc(e.target.value.replace(/[^\d]/g, ''))} /></Field>
         {!acc && <Field label="How many"><input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/[^\d]/g, ''))} /></Field>}
       </div>
-      {ir.rules.mode === 'manual' && (
-        <label className="row small"><Switch checked={ir.asking || !!ir.crit} onChange={(v) => { ir.setAsking(v); if (!v) ir.setCrit(null); }} label="Crit?" /> Crit? (a natural 20 or 1 on real dice)</label>
+      {ir.rules.on && ir.rules.mode !== 'off' && (
+        <CritPicker value={ir.crit} suggest={ir.rolled?.d20 === 20 ? 'high' : ir.rolled?.d20 === 1 ? 'low' : null} asking={!!ir.rolled?.ask && !ir.crit} effect={ir.rules.effect} onPick={ir.setCrit} />
       )}
-      {ir.asking && !ir.crit && (
-        <CritPrompt suggest={ir.rolled?.d20 === 20 ? 'high' : ir.rolled?.d20 === 1 ? 'low' : null} effect={ir.rules.effect} onPick={(c) => { ir.setCrit(c); ir.setAsking(false); }} />
-      )}
-      {ir.crit && <span className={`small init-note crit-${ir.crit}`}>{ir.crit === 'high' ? 'Crit success (20)' : 'Crit fail (1)'} will be marked
-        <button type="button" className="btn ghost small x" aria-label="Clear the crit" onClick={() => ir.setCrit(null)}>×</button></span>}
       <label className="row small"><Switch checked={hidden} onChange={setHidden} label="Hidden from players" /> Hidden from players (ambushers, the sniper on the roof)</label>
       <ErrorBox error={act.error} />
       <button type="submit" className="btn primary" disabled={act.busy}>Add</button>
     </form>
+  );
+}
+
+/** What players see of a creature's health, for the line under its row. */
+function healthShown(x: any, mode: string): string {
+  const show = x.show_hp ?? 'default';
+  if (show === 'max') return x.max_hp ? `max ${x.max_hp} HP` : 'no health (no max HP set)';
+  return healthPreview(x.hp, x.max_hp, show === 'default' ? mode : show);
+}
+
+const HP_LABEL: Record<string, string> = { default: 'World setting', none: 'Nothing', words: 'Words (hurt, bloodied)', bar: 'Health bar', max: 'Max HP only', exact: 'All HP' };
+
+/** HP and AC on a row (set them when missing, change them any time), and what players may see of each. */
+function RowStats({ x, mode }: { x: any; mode: string }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [maxHp, setMaxHp] = useState('');
+  const [ac, setAc] = useState('');
+  const patch = (p: Record<string, unknown>) => act.run(() => w.updateCombatant(x.id, p));
+  const reveal = (p: Record<string, unknown>) => act.run(() => w.call('PUT', `/combat-reveal/${x.id}`, p));
+  return (
+    <div className="cb-fx cb-stats">
+      <form className="row" style={{ gap: 4 }} onSubmit={(e) => { e.preventDefault(); const n = parseInt(maxHp, 10); if (n > 0) { void patch(x.hp === null ? { hp: n, maxHp: n } : { maxHp: n }); setMaxHp(''); } }}>
+        <label className="sr-only" htmlFor={`mhp-${x.id}`}>Max HP for {x.name}</label>
+        <input id={`mhp-${x.id}`} className="input" style={{ width: 90 }} inputMode="numeric" placeholder={x.max_hp ? `Max ${x.max_hp}` : 'Max HP'} value={maxHp} onChange={(e) => setMaxHp(e.target.value.replace(/[^\d]/g, ''))} />
+        <button type="submit" className="btn small" disabled={!maxHp}>{x.hp === null ? 'Set HP' : 'Set max'}</button>
+      </form>
+      <form className="row" style={{ gap: 4 }} onSubmit={(e) => { e.preventDefault(); const n = parseInt(ac, 10); if (n >= 0) { void patch({ ac: n }); setAc(''); } }}>
+        <span className="chip" title="Armour class">{x.ac !== null && x.ac !== undefined ? <><i className="fa-solid fa-shield-halved" aria-hidden="true" /> AC {x.ac}</> : 'No AC'}</span>
+        <label className="sr-only" htmlFor={`ac-${x.id}`}>AC for {x.name}</label>
+        <input id={`ac-${x.id}`} className="input" style={{ width: 64 }} inputMode="numeric" placeholder="AC" value={ac} onChange={(e) => setAc(e.target.value.replace(/[^\d]/g, ''))} />
+        <button type="submit" className="btn small" disabled={!ac}>Set</button>
+      </form>
+      {!x.is_pc && (
+        <>
+          <label className="row small" style={{ gap: 4 }}>Players see AC
+            <select value={x.show_ac ?? 'hidden'} disabled={x.ac === null || x.ac === undefined} onChange={(e) => void reveal({ ac: e.target.value })}>
+              <option value="hidden">Hidden</option><option value="exact">Exact</option><option value="range">As a range</option>
+            </select>
+          </label>
+          <label className="row small" style={{ gap: 4 }}>Health
+            <select value={x.show_hp ?? 'default'} onChange={(e) => void reveal({ hp: e.target.value })}>
+              {Object.entries(HP_LABEL).map(([k, v]) => <option key={k} value={k}>{k === 'default' ? `${v} (${mode})` : v}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
+
+/** For the whole table: who wins ties, and what players see of each other in the turn order. */
+function TableChoices() {
+  const { w, info } = useWorld();
+  const act = useAction();
+  const st = info.settings as any;
+  const set = (p: Record<string, unknown>) => act.run(() => w.call('PATCH', '/settings', p));
+  return (
+    <span className="row small" style={{ gap: 10, flexWrap: 'wrap' }}>
+      <label className="row" style={{ gap: 4 }}>Players
+        <select value={st.initPlayersFirst ?? 'off'} onChange={(e) => void set({ initPlayersFirst: e.target.value })}>
+          <option value="off">go by their roll</option><option value="ties">win ties</option><option value="always">always go first</option>
+        </select>
+      </label>
+      <label className="row" style={{ gap: 4 }}>Allies see each other's health
+        <select value={st.combatAllyHealth ?? 'none'} onChange={(e) => void set({ combatAllyHealth: e.target.value })}>
+          <option value="none">no</option><option value="bar">as a bar</option><option value="exact">as numbers</option>
+        </select>
+      </label>
+      <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={st.combatAllyMana === true} onChange={(e) => void set({ combatAllyMana: e.target.checked })} /> and mana</label>
+      <ErrorBox error={act.error} />
+    </span>
   );
 }

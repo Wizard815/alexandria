@@ -246,3 +246,67 @@ test('TestInitiative_PlayerRollsOnlyForTheirOwnCharacter', async () => {
   assert.deepEqual(await ok('GET', `${I()}/mine`, T.tom), { combatant: null, canRoll: false });
   await clear();
 });
+
+test('TestInitiative_PlayersFirstOption', async () => {
+  await clear();
+  await add('Ogre', { initiative: 15 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jessamine', accountId: ID.jess, initiative: 15 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Tomas', accountId: ID.tom, initiative: 3 });
+  const setPF = (v: string) => ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { initPlayersFirst: v });
+  await setPF('off');
+  assert.deepEqual(await order(), ['Jessamine', 'Ogre', 'Tomas'], 'by roll, then name');
+  await add('Aboleth', { initiative: 15 });
+  assert.deepEqual(await order(), ['Aboleth', 'Jessamine', 'Ogre', 'Tomas']);
+  await setPF('ties');
+  assert.deepEqual(await order(), ['Jessamine', 'Aboleth', 'Ogre', 'Tomas'], 'a player wins a tie');
+  await setPF('always');
+  assert.deepEqual(await order(), ['Jessamine', 'Tomas', 'Aboleth', 'Ogre'], 'every player first');
+  await setPF('off');
+  await clear();
+});
+
+test('TestCombatReveal_AcAndHealthOnlyWhenTheGmShowsThem', async () => {
+  await clear();
+  const ogre = await add('Ogre', { initiative: 8, hp: 40, maxHp: 59, ac: 11 });
+  const seen = async (who = 'jess') => (await ok('GET', `/api/worlds/${W}/live/combat`, T[who])).combatants.find((x: any) => x.id === ogre);
+  let o = await seen();
+  assert.equal(o.revealedAc, undefined, 'AC hidden by default');
+  assert.equal(o.health, 'Hurt', 'health as the world setting (words)');
+  assert.equal((await call('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.jess, { ac: 'exact' })).status, 403);
+  await ok('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.gm, { ac: 'exact', hp: 'exact' });
+  o = await seen();
+  assert.equal(o.revealedAc, '11');
+  assert.equal(o.health, '40/59');
+  await ok('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.gm, { ac: 'range', hp: 'max' });
+  o = await seen();
+  const [lo, hi] = o.revealedAc.split('–').map(Number);
+  assert.ok(lo <= 11 && 11 <= hi && hi - lo === 4, `a range that holds the AC: ${o.revealedAc}`);
+  assert.equal((await seen()).revealedAc, o.revealedAc, 'the range does not jump about');
+  assert.equal(o.health, 'Max 59 HP');
+  await ok('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.gm, { hp: 'bar' });
+  assert.equal((await seen()).health, '68');
+  await ok('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.gm, { ac: 'hidden', hp: 'none' });
+  o = await seen();
+  assert.equal(o.revealedAc, undefined);
+  assert.equal(o.health, null);
+  assert.equal((await call('PUT', `/api/worlds/${W}/combat-reveal/${ogre}`, T.gm, { ac: 'everything' })).status, 400);
+  // Down shows for everyone.
+  await ok('PATCH', `/api/worlds/${W}/live/combatants/${ogre}`, T.gm, { hp: 0 });
+  assert.equal((await seen()).down, 'down');
+  await clear();
+});
+
+test('TestCombatReveal_AlliesSeeEachOthersHealthWhenTheGmAllows', async () => {
+  await clear();
+  const tomC = (await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Tomas', accountId: ID.tom, initiative: 3, hp: 12, maxHp: 24 })).id;
+  const fromJess = async () => (await ok('GET', `/api/worlds/${W}/live/combat`, T.jess)).combatants.find((x: any) => x.id === tomC);
+  assert.equal((await fromJess()).health, null, 'off by default');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { combatAllyHealth: 'bar' });
+  assert.equal((await fromJess()).health, '50');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { combatAllyHealth: 'exact' });
+  assert.equal((await fromJess()).health, '12/24');
+  await ok('PATCH', `/api/worlds/${W}/live/combatants/${tomC}`, T.gm, { damage: 30 });
+  assert.equal((await fromJess()).down, 'dying');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { combatAllyHealth: 'none' });
+  await clear();
+});

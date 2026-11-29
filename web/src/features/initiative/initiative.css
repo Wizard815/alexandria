@@ -10,6 +10,11 @@
 .init-note { display: inline-flex; align-items: center; gap: 4px; }
 .init-note.crit-high { color: var(--accent-strong); }
 .init-note.crit-low { color: var(--danger-text); }
+.init-row .input.init-typed { width: 80px; flex: 0 0 auto; }
+.init-row form { flex-wrap: nowrap; }
+.init-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line); }
+.init-pick.asking { border: 1px dashed var(--accent); background: var(--accent-bg); }
+.init-pick .btn.on { border-color: var(--accent); }
 .init-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; border: 1px dashed var(--accent); background: var(--accent-bg); }
 .init-mine { display: flex; flex-direction: column; gap: 6px; }
 .init-big { min-height: 48px; font-size: 17px; padding: 8px 18px; }

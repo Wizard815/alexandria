@@ -102,6 +102,10 @@ claimed by `features/initiative`) adds the crit check:
 "options": { "critMode": "natural", "critEffect": "mark" }
 ```
 
+While the rule is on, every row has **Crit: 20 success / 1 fail / None**, so
+the GM can mark a crit any time (real dice, a call that was missed). Each row
+also takes a typed total for a roll made with real dice.
+
 - `critMode`: `natural` brings up *Crit success (20) / Crit fail (1) / No* by
   itself when a roll shows a natural 20 or 1 (a player's roll too, for the GM
   to confirm or dismiss); `manual` puts a *Crit?* switch by the field, for real
@@ -116,6 +120,21 @@ in the turn order. What goes wrong: the effect is applied when the GM confirms
 a crit, so changing `critEffect` mid-fight does not move crits already
 confirmed (confirm them again). A new roll clears the old crit. Typing a new
 number over a rolled one hides the `(d20 …)` detail, since it no longer adds up.
+
+**Who goes first** (above the tracker, setting `initPlayersFirst`): players go
+by their roll (`off`), win ties (`ties`), or always go before every monster
+(`always`).
+
+**What players see** (`features/combatreveal`). Each monster row has its HP
+and AC (set them there or in the add form) and two choices: *Players see AC*
+(hidden, the default; exact; or a range of five that holds it, e.g. 11–15,
+which stays put until the GM picks it again) and *Health* (the world's
+`monsterHealth` setting, nothing, words, a bar, max HP only, or all HP). Above
+the tracker, *Allies see each other's health* (`combatAllyHealth`: no, a bar,
+numbers) and *and mana* (`combatAllyMana`) set what players see of each other.
+Anyone at 0 HP shows as Down (a player character as Dying, Stable or Dead).
+`PUT /api/worlds/:world/combat-reveal/:cid { ac?, hp? }` (GM). On a player's
+phone, tapping a name in the turn order puts `@Name` in the table chat box.
 
 API under `/api/worlds/:world/initiative`: `GET /` (the rules in force),
 `POST /roll { combatant? | name? | accountId? }`, `POST /roll-all { pcs? }`,

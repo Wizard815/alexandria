@@ -22,7 +22,7 @@ export interface LiveView {
 }
 export interface CombatView {
   active: boolean; round: number; myTurn?: boolean; currentId?: string | null;
-  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null }[];
+  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null; revealedAc?: string; down?: 'down' | 'dying' | 'stable' | 'dead' | null; mana?: string }[];
 }
 
 export default function PlayerLive() {
@@ -135,7 +135,10 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
             {c.combatants.map((x) => (
               <li key={x.id} aria-current={x.id === c.currentId ? 'step' : undefined} className={`${x.id === c.currentId ? 'current' : ''} ${x.mine ? 'mine' : ''}`}>
                 <span className="arrow" aria-hidden="true">{x.id === c.currentId ? '▶' : ''}</span>
-                <span className="who"><strong>{x.name}</strong><CritMark crit={x.crit} />{x.mine && <span className="faint"> (you)</span>}
+                <span className="who"><button type="button" className="cb-ref" title="Put in the chat" aria-label={`Mention ${x.name} in the chat`} onClick={() => window.dispatchEvent(new CustomEvent('alx-chat-insert', { detail: `@${x.name}` }))}><strong>{x.name}</strong></button><CritMark crit={x.crit} />{x.mine && <span className="faint"> (you)</span>}
+                  {x.down && <span className="chip red cb-down">{x.down === 'down' ? 'Down' : x.down === 'dying' ? 'Dying' : x.down === 'stable' ? 'Stable at 0' : 'Dead'}</span>}
+                  {x.revealedAc && <span className="chip" title="Armour class, as the GM shows it">AC {x.revealedAc}</span>}
+                  {x.mana && <span className="chip teal" title="Mana">Mana {x.mana}</span>}
                   {x.effects.length > 0 && <span className="fx">{x.effects.map((e) => e.rounds ? `${e.name} (${e.rounds})` : e.name).join(', ')}</span>}
                 </span>
                 {x.health && <span className="small muted">{/^\d+$/.test(x.health) ? <HealthBar pct={Number(x.health)} /> : x.health}</span>}

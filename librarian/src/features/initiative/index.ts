@@ -201,6 +201,8 @@ const feature: Feature = {
     initCrits: { type: 'boolean', default: false },
     initCritMode: { type: 'enum', values: CRIT_MODES, default: 'natural' },
     initCritEffect: { type: 'enum', values: CRIT_EFFECTS, default: 'mark' },
+    // Who goes first among equals: off (by roll, then name), ties (a player character wins a tie), always (every player character first).
+    initPlayersFirst: { type: 'enum', values: ['off', 'ties', 'always'], default: 'off' },
   },
   houseRules: ['initiative-crits'],
   worldMount: 'initiative',
