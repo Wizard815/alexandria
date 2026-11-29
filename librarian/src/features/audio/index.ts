@@ -58,6 +58,10 @@ const feature: Feature = {
     audioRetentionDays: { type: 'int', default: 30, min: 1, max: 3650, nullable: true },
     // A short vocabulary prompt (names the players can read, dice words) sent with each chunk to the speech model.
     transcriptHint: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Misheard names put back by sound ("Ancelm" -> "Anselm"), checked against every name the players may read.
+    transcriptNameFix: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Chunks a device heard no voice in (only room noise) are not sent to the speech model.
+    transcriptVoiceGate: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // Minerva's quiet rules checks while recording (features/audio/rulescheck.ts).
     rulesCheck: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // The words just before a chunk, sent as its prompt, for continuity across chunks.
@@ -118,8 +122,8 @@ const feature: Feature = {
         serverNow: now(),
         consent: { text: String(featureSetting(settings(res), 'recordingConsentText') ?? ''), agreed: gm || consentOf(c.world.id, me(res)), required: !gm },
         retentionDays: featureSetting(settings(res), 'audioRetentionDays'),
-        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine') },
-        ...(gm ? { dropped: eng.dropped } : {}),
+        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine'), nameFix: featureSetting(settings(res), 'transcriptNameFix'), voiceGate: featureSetting(settings(res), 'transcriptVoiceGate') },
+        ...(gm ? { dropped: eng.dropped, namesFixed: eng.namesFixed } : {}),
       });
     });
 
@@ -289,6 +293,10 @@ const feature: Feature = {
       const lv = req.query.level === undefined ? 0.5 : Number(req.query.level);
       if (!Number.isFinite(lv)) throw new HttpError(400, 'level must be a number from 0 to 1');
       const level = Math.max(0, Math.min(1, lv));
+      // `speech`: the share of the chunk the device heard voice in (its voice gate). Left out by older apps: then unknown.
+      const sp = req.query.speech === undefined || req.query.speech === '' ? null : Number(req.query.speech);
+      if (sp !== null && !Number.isFinite(sp)) throw new HttpError(400, 'speech must be a number from 0 to 1');
+      const speech = sp === null ? null : Math.max(0, Math.min(1, sp));
       const body = req.body;
       if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send the audio (audio/webm, audio/ogg or audio/wav) as the request body');
       const fmt = sniff(body);
@@ -307,7 +315,7 @@ const feature: Feature = {
       fs.mkdirSync(path.dirname(path.join(d.dataDir, rel)), { recursive: true });
       fs.writeFileSync(path.join(d.dataDir, rel), body);
       const cid = id('chk_');
-      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew);
+      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms, speech) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew, speech);
       const outcome = await eng.intake(cid, wait);
       res.status(201).json({ id: cid, status: one<any>(db, 'SELECT status FROM audio_chunks WHERE id = ?', cid)!.status, outcome });
     });

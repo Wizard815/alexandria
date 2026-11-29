@@ -123,13 +123,16 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
     const card = await loadCard(w, m);
     if (card) setHover({ m, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6, card });
   };
-  // A click on a highlighted word keeps its card under the transcript, with a "Go to" link.
-  const pickCard = (m: Match) => { void loadCard(w, m).then((card) => { if (card) setSpoken({ m, card, keep: true, picked: true }); }); };
+  // A click on an outlined word keeps its card open under the transcript, which goes on streaming above it.
+  const pick = async (m: Match) => {
+    const card = await loadCard(w, m);
+    if (card) setSpoken({ m, card, keep: true, note: undefined, picked: true });
+  };
   const mark = (l: Line, audience: 'gm' | 'auto') => { void w.call('PATCH', `/audio/lines/${l.id}`, { audience }); };
 
   const ruleCard = spoken && (
     <div className="au-spoken" role="status" aria-live="polite" onClick={() => setSpoken({ ...spoken, keep: true })} data-testid="au-spoken">
-      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : spoken.picked ? 'From the transcript' : "Said just now"}</span><span className="au-sp" />
+      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : spoken.picked ? 'Picked' : "Said just now"}</span><span className="au-sp" />
         {spoken.note ? <span className="muted">Rules check</span> : spoken.keep ? <span className="muted">kept</span> : <span className="muted">click to keep</span>}
         <button type="button" className="au-btn" aria-label="Close the rule card" onClick={(e) => { e.stopPropagation(); setSpoken(null); }}>×</button></div>
       {spoken.note && <p className="au-rules-note" data-testid="au-rules-note"><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> {spoken.note}</p>}
@@ -147,7 +150,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   const lineBubbles = (
     <div className="au-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {lines.length === 0 && <p className="au-empty">{st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
-      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pickCard} onMark={mark} found={l.id === wantLine} />)}
+      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pick} onMark={mark} found={l.id === wantLine} />)}
     </div>
   );
   return (
@@ -159,7 +162,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   );
 }
 
-function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick?: (m: Match) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
+function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick: (m: Match) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
   const { w } = useWorld();
   const matches = useMatches(w, l.id, l.rev, l.text);
   const gmOnly = l.audience === 'gm';
