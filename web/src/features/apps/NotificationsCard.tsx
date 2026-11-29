@@ -9,7 +9,7 @@ import { ErrorBox, useAction } from '../../ui/index.tsx';
 
 type Kinds = Record<'turn' | 'quick' | 'night' | 'reply' | 'request', boolean>;
 interface Device { id: string; label: string; createdAt: string; lastOkAt: string | null }
-interface Prefs { kinds: Kinds; push: { publicKey: string; devices: Device[] } }
+interface Prefs { kinds: Kinds; buzz?: boolean; push: { publicKey: string; devices: Device[] } }
 
 const LABELS: Record<keyof Kinds, string> = {
   turn: 'Your turn in a fight',
@@ -38,6 +38,10 @@ export default function NotificationsCard({ isDM, linkPhone }: { isDM: boolean; 
     setP((x) => (x ? { ...x, kinds: { ...x.kinds, [k]: on } } : x)); // at once; the server's answer follows
     return act.run(async () => { setP(await client.request<Prefs>('PUT', '/api/me/notifications', { kinds: { [k]: on } })); });
   };
+  const setBuzz = (on: boolean) => {
+    setP((x) => (x ? { ...x, buzz: on } : x));
+    return act.run(async () => { setP(await client.request<Prefs>('PUT', '/api/me/notifications', { buzz: on })); });
+  };
   const pushOn = !!here;
   const mine = p?.push.devices ?? [];
 
@@ -52,6 +56,12 @@ export default function NotificationsCard({ isDM, linkPhone }: { isDM: boolean; 
           <span>{LABELS[k]}</span>
         </label>
       ))}
+      {p && (
+        <label className="row small" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <input type="checkbox" checked={p.buzz !== false} disabled={!p.kinds.turn} onChange={(e) => void setBuzz(e.target.checked)} data-testid="notif-buzz" />
+          <span>Buzz the phone on your turn (Android phones; iPhones and computers have no buzz for this)</span>
+        </label>
+      )}
 
       <h3 className="small" style={{ marginTop: 8 }}>Where they appear</h3>
       {app?.platform === 'android' ? (

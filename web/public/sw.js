@@ -95,6 +95,8 @@ self.addEventListener('push', (e) => {
     icon: '/icons/icon-192.png',
     badge: '/icons/maskable-192.png',
     data: { path: typeof m.path === 'string' ? m.path : '' },
+    // Your turn: buzz (Android browsers).
+    ...(m.buzz ? { vibrate: [400, 150, 400], requireInteraction: true } : {}),
   }));
 });
 

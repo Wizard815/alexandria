@@ -5,8 +5,8 @@
 // - the Android app checks the glance in the background every 15 minutes (NotifyWorker.kt),
 // - browsers and the iPhone home-screen app get web push from here, even when closed.
 //
-// GET    /api/me/notifications            {kinds, push: {publicKey, devices}}
-// PUT    /api/me/notifications            {kinds: {turn, quick, night, reply, request}}
+// GET    /api/me/notifications            {kinds, buzz, push: {publicKey, devices}}
+// PUT    /api/me/notifications            {kinds: {turn, quick, night, reply, request}, buzz}
 // POST   /api/push/subscriptions          a signed-in session: {endpoint, keys: {p256dh, auth}, label}
 // POST   /api/push/subscriptions/remove   {endpoint}: this browser turns itself off
 // DELETE /api/push/subscriptions/:id      remove one of your devices
@@ -19,7 +19,7 @@ import { all, one, run } from '../../core/db.ts';
 import { authenticate, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { glance, type Alert } from '../glance/index.ts';
-import { kindsFor, SCHEMA, setKinds } from './store.ts';
+import { buzzFor, kindsFor, SCHEMA, setKinds } from './store.ts';
 import { pushHostOk, sendPush, vapid } from './webpush.ts';
 
 const SUBS_KEPT = 10;
@@ -59,7 +59,7 @@ export async function sweep(d: Deps): Promise<number> {
       for (const a of fresh) {
         for (const s of subs) {
           try {
-            const st = await sendPush(d.fetch, v, s, { id: a.id, title: a.title, body: a.body, path: a.path, kind: a.kind }, subject(d));
+            const st = await sendPush(d.fetch, v, s, { id: a.id, title: a.title, body: a.body, path: a.path, kind: a.kind, ...(a.buzz ? { buzz: true } : {}) }, subject(d));
             if (st === 404 || st === 410) run(d.db, 'DELETE FROM push_subs WHERE id = ?', s.id);
             else if (st < 300) { sent++; run(d.db, 'UPDATE push_subs SET last_ok_at = ? WHERE id = ?', now(), s.id); }
           } catch { /* the push service is unreachable: try the next one */ }
@@ -86,6 +86,7 @@ const feature: Feature = {
     const auth = authenticate(d.db);
     const view = (accountId: string) => ({
       kinds: kindsFor(d.db, accountId),
+      buzz: buzzFor(d.db, accountId),
       push: {
         publicKey: vapid(d.db).publicKey,
         devices: all<any>(d.db, 'SELECT id, label, created_at AS createdAt, last_ok_at AS lastOkAt FROM push_subs WHERE account_id = ? ORDER BY created_at DESC', accountId),
@@ -94,7 +95,9 @@ const feature: Feature = {
     app.get('/api/me/notifications', auth, (_req, res) => { res.json(view(sessionOnly(res).account.id)); });
     app.put('/api/me/notifications', auth, (req, res) => {
       const a = sessionOnly(res);
-      setKinds(d.db, a.account.id, (req.body?.kinds ?? {}) as Record<string, unknown>);
+      const patch = { ...((req.body?.kinds ?? {}) as Record<string, unknown>) };
+      if (typeof req.body?.buzz === 'boolean') patch.buzz = req.body.buzz;
+      setKinds(d.db, a.account.id, patch);
       res.json(view(a.account.id));
     });
     app.post('/api/push/subscriptions', auth, (req, res) => {

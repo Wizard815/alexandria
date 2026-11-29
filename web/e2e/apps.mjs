@@ -207,6 +207,70 @@ try {
     await ctx.close();
   }
 
+  // Close the quick events opened above, so their pop-up does not cover the page.
+  {
+    const qe = (await api('GET', `/api/worlds/${W.id}/quick-events`, tokDM)).body;
+    for (const e of (Array.isArray(qe) ? qe : qe.events ?? qe.items ?? [])) if (e.status === 'open' || !e.closed_at) await api('POST', `/api/worlds/${W.id}/quick-events/${e.id}/cancel`, tokDM).catch(() => {});
+  }
+
+  console.log('Buzz on your turn, in the Android app');
+  {
+    const { ctx, page, errors } = await open(ANDROID, () => {
+      window.__TAURI_INTERNALS__ = {}; window.__ALEXANDRIA_APP__ = Object.freeze({ version: '9.1.0', platform: 'android', arch: 'aarch64' });
+      window.__buzz = [];
+      navigator.vibrate = (p) => { window.__buzz.push(p); return true; };
+    });
+    await page.goto(`${base}/w/${W.slug}/app`);
+    const box = page.getByTestId('notif-buzz');
+    await box.waitFor({ timeout: 8000 });
+    check(await box.isChecked(), 'This device: "Buzz the phone on your turn", on by default');
+    await box.uncheck();
+    await page.waitForTimeout(600);
+    check((await api('GET', '/api/me/notifications', tokJess)).body.buzz === false, 'unticking it saves it for this person');
+    await box.check();
+    await page.waitForTimeout(600);
+    // A new round with Jess up: the open app buzzes (no notification, the app is in view).
+    const live = (await api('GET', `/api/worlds/${W.id}/live/combat`, tokDM)).body;
+    const st = live.state ?? live;
+    await page.waitForTimeout(1500);
+    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokDM, { active: true, round: Number(st.round ?? 1) + 5, turn: Number(st.turn ?? 0) });
+    const buzzed = await page.waitForFunction(() => window.__buzz.length > 0, null, { timeout: 15000 }).then(() => true, () => false);
+    check(buzzed, `her turn buzzes the phone (${JSON.stringify(await page.evaluate(() => window.__buzz))})`);
+    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokDM, { round: Number(st.round ?? 1), turn: Number(st.turn ?? 0) });
+    check(!errors.length, `no console errors (${errors.join(' | ')})`);
+    await ctx.close();
+  }
+
+  console.log('Offline: download everything, then open with no connection');
+  {
+    const { ctx, page, errors } = await open(ANDROID);
+    await page.goto(`${base}/w/${W.slug}/app`);
+    const card = page.getByTestId('offline');
+    await card.waitFor({ timeout: 8000 });
+    await page.getByTestId('offline-download').click();
+    const status = page.getByTestId('offline-status');
+    const done = await status.filter({ hasText: 'Done.' }).waitFor({ timeout: 60000 }).then(() => true, () => false);
+    const st = (await status.textContent()) ?? '';
+    check(done && /Saved here: [1-9]\d* items/.test(st) && /Last full download/.test(st), `"Download everything now" saves the world (${st.slice(0, 100)})`);
+    check(!(await page.getByTestId('offline-http').count()), 'no https warning on a secure address');
+    check(await noSideways(page), 'no sideways scroll');
+    await shot(page, 'android-offline');
+    // Let the service worker take over, then cut the connection and open the sheet.
+    await page.waitForFunction(() => navigator.serviceWorker?.controller != null || navigator.serviceWorker?.ready.then(() => true), null, { timeout: 10000 }).catch(() => {});
+    await page.reload();
+    await page.waitForTimeout(1500);
+    await ctx.setOffline(true);
+    await page.goto(`${base}/w/${W.slug}/sheet`).catch(() => {});
+    await page.waitForTimeout(4000);
+    const opened = await page.getByText(/17\s*\/\s*31/).first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+    check(opened, `with no connection, the app opens and shows her sheet (${((await page.locator('body').textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(0, 600)})`);
+    await shot(page, 'android-offline-sheet');
+    await ctx.setOffline(false);
+    const real = errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|net::/.test(e));
+    check(!real.length, `no console errors (${real.join(' | ')})`);
+    await ctx.close();
+  }
+
   console.log('Share to Alexandria, from the Android app');
   {
     const { ctx, page, errors } = await open(ANDROID, () => { window.__TAURI_INTERNALS__ = {}; });

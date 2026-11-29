@@ -99,6 +99,20 @@ test('Notify_prefs: each person picks their alerts; the glance follows', async (
   await ok('PUT', '/api/me/notifications', T.jess, { kinds: { turn: true } });
 });
 
+test('Notify_buzz: a turn alert buzzes the phone unless the person turned it off', async () => {
+  assert.equal((await ok('GET', '/api/me/notifications', T.jess)).buzz, true, 'on by default');
+  const turn = async () => (await ok('GET', `/api/worlds/${W}/glance`, T.jess)).alerts.find((a: any) => a.kind === 'turn');
+  assert.equal((await turn()).buzz, true);
+  const off = await ok('PUT', '/api/me/notifications', T.jess, { buzz: false });
+  assert.equal(off.buzz, false);
+  assert.equal(off.kinds.turn, true, 'the alert itself stays on');
+  assert.equal((await turn()).buzz, undefined);
+  await ok('PUT', '/api/me/notifications', T.jess, { kinds: { quick: false } });
+  assert.equal((await ok('GET', '/api/me/notifications', T.jess)).buzz, false, 'changing a kind keeps the buzz choice');
+  await ok('PUT', '/api/me/notifications', T.jess, { kinds: { quick: true }, buzz: true });
+  assert.equal((await turn()).buzz, true);
+});
+
 test('Notify_subscribe: only real push services, only from a session', async () => {
   assert.ok(pushHostOk('https://fcm.googleapis.com/fcm/send/abc'));
   assert.ok(pushHostOk('https://web.push.apple.com/QK'));

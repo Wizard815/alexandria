@@ -48,10 +48,19 @@ export function kindsFor(db: DB, accountId: string): Kinds {
   return out;
 }
 
+/** Buzz the phone on "Your turn" (vibrate). One choice per person; on by default. */
+export function buzzFor(db: DB, accountId: string): boolean {
+  const row = (() => { try { return one<{ prefs: string }>(db, 'SELECT prefs FROM notify_prefs WHERE account_id = ?', accountId); } catch { return undefined; } })();
+  const p = parseJson<{ buzz?: unknown }>(row?.prefs, {});
+  return typeof p.buzz === 'boolean' ? p.buzz : true;
+}
+
 export function setKinds(db: DB, accountId: string, patch: Partial<Record<string, unknown>>): Kinds {
-  const cur = kindsFor(db, accountId);
+  const cur: Kinds & { buzz?: boolean } = kindsFor(db, accountId);
   for (const k of KINDS) if (typeof patch[k] === 'boolean') cur[k] = patch[k] as boolean;
+  cur.buzz = typeof patch.buzz === 'boolean' ? patch.buzz : buzzFor(db, accountId);
   run(db, `INSERT INTO notify_prefs (account_id, prefs, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(account_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at`, accountId, JSON.stringify(cur), now());
-  return cur;
+  const { buzz: _b, ...kinds } = cur;
+  return kinds;
 }

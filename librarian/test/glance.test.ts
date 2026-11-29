@@ -241,3 +241,25 @@ test('Glance_answer: a widget key answers a quick event from a notification, and
   assert.equal(kipVote.status, 404, 'Kip was not asked');
   for (const e of [roll, vote]) await ok('POST', `/api/worlds/${W}/quick-events/${e.id}/cancel`, T.dm).catch(() => {});
 });
+
+test('Glance_roll: the dice widget rolls at the table, with a widget key, and nothing else', async () => {
+  const key = (await ok('POST', `${G()}/link`, T.jess)).key;
+  const solo = await ok('POST', `${G()}/roll`, key, { dice: 'd20' });
+  assert.equal(solo.posted, false, 'no session: rolled for Jess only');
+  assert.ok(solo.roll.total >= 1 && solo.roll.total <= 20);
+
+  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/start`, T.dm, { title: 'Dice night' });
+  const r = await ok('POST', `${G()}/roll`, key, { dice: '2d6+3' });
+  assert.equal(r.posted, true);
+  assert.ok(r.roll.total >= 5 && r.roll.total <= 15);
+  const chat = await ok('GET', `/api/worlds/${W}/sessionchat/chat/table`, T.dm);
+  const mine = chat.messages.filter((m: any) => m.kind === 'roll' && JSON.stringify(m).includes(ID.jess));
+  assert.equal(mine.length, 1, 'the DM sees it in the table chat');
+  assert.match(JSON.stringify(mine[0]), /dice widget/);
+
+  assert.equal((await call('POST', `${G()}/roll`, key, { dice: 'rm -rf /' })).status, 400);
+  assert.equal((await call('POST', `${G()}/roll`, key, { dice: 'd20; drop' })).status, 400);
+  assert.equal((await call('POST', `/api/worlds/${W2}/glance/roll`, key, { dice: 'd20' })).status, 403, 'not in another world');
+  assert.equal((await call('POST', `/api/worlds/${W}/sessionchat/chat/table`, key, { body: 'hi' })).status, 401, 'the chat itself still refuses a widget key');
+  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/end`, T.dm).catch(() => {});
+});

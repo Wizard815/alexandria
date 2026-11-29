@@ -97,6 +97,9 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   forgets it. The widgets load every 30 minutes (Android's shortest period), when you leave the
   app, and from their ↻ button; offline they show the last answer and when it was from. A tap
   opens the app at the right page (Live in a fight, the quick event, the calendar).
+  *Alexandria: dice* (4x1, `DiceWidget.kt`): a button per die, d4 to d100, and the last roll. With
+  the widget link it rolls through `POST /api/worlds/<world>/glance/roll` (the table chat while a
+  session runs, so the DM sees it); with no link or no connection it rolls on the phone and says so.
 - **Updates from your own server** (`src/update.rs`, `gen/android/.../AppUpdater.kt`): the server
   keeps the app builds in `ALX_APPS_DIR` (see docs/HOSTING.md). The page knows the app's
   version from `window.__ALEXANDRIA_APP__` (set by an initialization script). When the server has
@@ -118,6 +121,14 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   checks every 15 minutes when the app is closed (WorkManager), for the linked world. Android 13+
   asks once for permission. Browsers and the iPhone home-screen app get web push from the server
   instead (`librarian/src/features/notify`).
+- **Buzz on your turn** (Android): a turn alert carries `buzz` when the person left "Buzz the phone
+  on your turn" on (This device, Notifications). In the background it goes to the *Your turn*
+  notification channel, which vibrates (`v=1` on `/app-link/notify`); with the app in view the page
+  calls `navigator.vibrate` (the `VIBRATE` permission). Android browsers buzz through web push too.
+- **Offline**: the page keeps a copy of the world in IndexedDB as you use it (`web/src/lib/prefetch.ts`)
+  and This device, Offline, *Download everything now* saves every screen, the player's sheet and every
+  library page at once. The app opens with no connection through the service worker, which needs the
+  server on https (or localhost); on plain http the copy shows only while the app is already open.
 - **Answer from the notification** (Android): a quick event's notification has "Roll for me" or its
   first three choices. A tap answers with the widget's key (`POST /glance/answer`, its one allowed
   write), so it needs the widget link for that world; without it, a tap opens the app.

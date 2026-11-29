@@ -6,10 +6,13 @@
 //
 // GET  /api/worlds/:world/glance        (any member; also a widget key, see below)
 // POST /api/worlds/:world/glance/link   (a player or the DM, signed in) makes a widget key
+// POST /api/worlds/:world/glance/roll   {dice: "d20" | "2d6+3"} the dice widget: rolled in the
+//                                       table chat when a session runs, else just for this person
 //
 // A widget key (alx_wdg_...) is a read key that only ever opens GET .../glance
 // for its one world (core/auth.ts refuses it everywhere else), so a phone's home
-// screen never holds a key that can read the library.
+// screen never holds a key that can read the library. It can make two writes:
+// POST .../glance/answer/:eid and POST .../glance/roll (core/auth.ts isGlanceWrite).
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
@@ -24,6 +27,10 @@ import { character } from '../spells/store.ts';
 import { DEFAULT_POOL, poolMax, poolNow } from '../spells/mana.ts';
 import { kindsFor } from '../notify/store.ts';
 import { answerQuick, isCheck } from '../../core/quickAnswer.ts';
+import { buzzFor } from '../notify/store.ts';
+import { currentSession } from '../sessionchat/chat.ts';
+import { parseRoll, type Roll } from '../sessionchat/dice.ts';
+import { postChat } from '../sessionchat/hooks.ts';
 
 export const WIDGET_LABEL = 'Home-screen widget';
 /** Widget keys kept per account and world; making another revokes the oldest. */
@@ -34,7 +41,7 @@ const safe = <T>(f: () => T, fallback: T): T => { try { return f(); } catch { re
 const count = (d: Deps, sql: string, ...args: unknown[]): number => safe(() => one<{ n: number }>(d.db, sql, ...args)?.n ?? 0, 0);
 
 /** Something worth a notification: shown once per id, opens path when tapped. */
-export interface Alert { id: string; kind: 'turn' | 'quick' | 'night' | 'reply' | 'request'; title: string; body: string; path: string; actions?: { id: string; label: string }[] }
+export interface Alert { id: string; kind: 'turn' | 'quick' | 'night' | 'reply' | 'request'; title: string; body: string; path: string; actions?: { id: string; label: string }[]; buzz?: boolean }
 
 interface QuickRow { id: string; kind: string; title: string; audience: string; closes_at: string | null; created_at: string }
 
@@ -127,7 +134,7 @@ export function glance(d: Deps, res: any) {
   // it once however often it asks (the Android background check, the page, web push). ----
   const base = `/w/${c.world.slug}${dm ? '/dm' : ''}`;
   const alerts: Alert[] = [];
-  if (combat.myTurn && cur) alerts.push({ id: `turn:${w}:${st.round}:${cur.id}`, kind: 'turn', title: 'Your turn', body: `Round ${st.round} in ${c.world.name}${mine ? `: ${mine.name}` : ''}`, path: `${base}/${dm ? 'combat' : 'live'}` });
+  if (combat.myTurn && cur) alerts.push({ id: `turn:${w}:${st.round}:${cur.id}`, kind: 'turn', title: 'Your turn', body: `Round ${st.round} in ${c.world.name}${mine ? `: ${mine.name}` : ''}`, path: `${base}/${dm ? 'combat' : 'live'}`, ...(buzzFor(d.db, self) ? { buzz: true } : {}) });
   for (const q of quick as any[]) {
     if (dm || q.answered) continue;
     // Buttons for an Android notification: roll, or the first three choices.
@@ -174,7 +181,7 @@ const feature: Feature = {
     r.get('/', (_req, res) => { res.json(glance(d, res)); });
 
     // Answer a quick event from an Android notification's button: { action: 'roll' | 'choice:N' }.
-    // The one write a widget key can make (core/auth.ts isGlanceAnswer); a session may use it too.
+    // A write a widget key can make (core/auth.ts isGlanceWrite); a session may use it too.
     r.post('/answer/:eid', requirePlayerOrDM, (req, res) => {
       const c = ctx(res);
       const a = String(req.body?.action ?? '');
@@ -182,6 +189,23 @@ const feature: Feature = {
       if (a !== 'roll' && !m) throw new HttpError(400, 'action must be roll or choice:N');
       answerQuick(d, c.world.id, me(res), String(req.params.eid), m ? { choice: Number(m[1]) } : {});
       res.json({ ok: true });
+    });
+
+    // The dice widget (Android home screen): roll at the table like /roll in the chat, so the DM
+    // sees it. With no session running it is rolled for this person only and not kept.
+    r.post('/roll', requirePlayerOrDM, (req, res) => {
+      const c = ctx(res);
+      const dice = String(req.body?.dice ?? '').trim();
+      if (!/^[0-9dDkKhHlL+\- ]{1,40}$/.test(dice)) throw new HttpError(400, 'dice must look like d20 or 2d6+3');
+      const body = `/roll ${dice} (dice widget)`;
+      let roll: Roll;
+      let posted = false;
+      if (currentSession(d.db, c.world.id)) {
+        const row = postChat(d, c.world.id, 'table', me(res), c.viewer.role, body);
+        roll = JSON.parse(String(row.roll));
+        posted = true;
+      } else roll = parseRoll(body);
+      res.json({ roll, posted });
     });
 
     // Made from the app (More, Home-screen widget): a widget key for this world, shown once.

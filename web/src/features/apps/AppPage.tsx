@@ -9,6 +9,7 @@ import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { Downloads, UpdateCard } from './Downloads.tsx';
 
 import NotificationsCard from './NotificationsCard.tsx';
+import OfflineCard from './OfflineCard.tsx';
 
 export default function AppPage() {
   const { w, info, isDM } = useWorld();
@@ -34,11 +35,12 @@ export default function AppPage() {
 
       {android && (
         <section className="card" aria-labelledby="widget-h">
-          <h2 id="widget-h">Home-screen widget</h2>
+          <h2 id="widget-h">Home-screen widgets</h2>
           <p className="small">
             {isDM ? 'Whose turn it is, the session, open quick events and what waits for you, on your home screen.' : 'Your HP and mana, the session, quick events for you and what waits for you, on your home screen.'}
             {' '}The widget can only read that summary for {info.name}; it can't open the library or change anything.
           </p>
+          <p className="small">The <strong>dice</strong> widget rolls a d4 to a d100 with one tap. Linked, your roll shows in the table chat while a session runs, so the DM sees it. With no connection it rolls on the phone.</p>
           {linked === 'yes' ? (
             <p className="small" role="status"><strong>Linked.</strong> Now long-press your home screen, pick Widgets, then Alexandria. A widget that was already there updates when you leave the app.</p>
           ) : linked === 'no' ? <p className="small" role="status">Unlinked. The widget shows how to link it again.</p> : null}
@@ -87,6 +89,7 @@ export default function AppPage() {
       )}
 
       <NotificationsCard isDM={isDM} linkPhone={android && info.role !== 'guest' ? () => void link() : undefined} />
+      {info.role !== 'guest' && <OfflineCard />}
       <UpdateCard />
       <Downloads />
 

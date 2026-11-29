@@ -227,24 +227,24 @@ fn fragment_text(url: &Url, name: &str) -> Option<String> {
 /// A system notification. Android: written to notify.json for the Kotlin side (Notifier.kt),
 /// which posts it and opens `path` when it is tapped. Desktop: the notification plugin.
 #[cfg(target_os = "android")]
-fn notify_os(app: &AppHandle, id: &str, title: &str, body: &str, path: Option<&str>, actions: Option<serde_json::Value>) {
+fn notify_os(app: &AppHandle, id: &str, title: &str, body: &str, path: Option<&str>, actions: Option<serde_json::Value>, buzz: bool) {
     let Ok(dir) = app.path().app_config_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join("notify.json.tmp");
-    let v = serde_json::json!({ "id": id, "title": title, "body": body, "path": path, "actions": actions });
+    let v = serde_json::json!({ "id": id, "title": title, "body": body, "path": path, "actions": actions, "buzz": buzz });
     if std::fs::write(&tmp, v.to_string()).is_ok() {
         let _ = std::fs::rename(&tmp, dir.join("notify.json"));
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn notify_os(app: &AppHandle, _id: &str, title: &str, body: &str, _path: Option<&str>, _actions: Option<serde_json::Value>) {
+fn notify_os(app: &AppHandle, _id: &str, title: &str, body: &str, _path: Option<&str>, _actions: Option<serde_json::Value>, _buzz: bool) {
     use tauri_plugin_notification::NotificationExt;
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
 #[cfg(target_os = "ios")]
-fn notify_os(_app: &AppHandle, _id: &str, _title: &str, _body: &str, _path: Option<&str>, _actions: Option<serde_json::Value>) {}
+fn notify_os(_app: &AppHandle, _id: &str, _title: &str, _body: &str, _path: Option<&str>, _actions: Option<serde_json::Value>, _buzz: bool) {}
 
 fn app_link(app: &AppHandle, action: &str, url: &Url) {
     match action.trim_end_matches('/') {
@@ -285,7 +285,9 @@ fn app_link(app: &AppHandle, action: &str, url: &Url) {
             let path = fragment_text(url, "p").filter(|p| p.starts_with("/w/") && !p.contains("..") && !p.contains("//"));
             // Android: buttons to answer a quick event ([{id, label}] as JSON); checked on the Kotlin side.
             let actions = fragment_text(url, "a").and_then(|a| serde_json::from_str::<serde_json::Value>(&a).ok()).filter(|v| v.is_array());
-            notify_os(app, &clip(id, 120), &clip(title, 80), &body, path.as_deref(), actions);
+            // Android: "Your turn" buzzes (a vibrating notification channel); v=1.
+            let buzz = fragment_value(url, "v").as_deref() == Some("1");
+            notify_os(app, &clip(id, 120), &clip(title, 80), &body, path.as_deref(), actions, buzz);
         }
         // Android: the page is recording as a table mic (or stopped); Recording.kt keeps it going
         // with the screen locked while recording.on exists.

@@ -5,7 +5,7 @@
 import type { AlexandriaClient } from '@alx/client';
 import { appInfo } from './nativeApp.ts';
 
-export interface Alert { id: string; kind: string; title: string; body: string; path: string; actions?: { id: string; label: string }[] }
+export interface Alert { id: string; kind: string; title: string; body: string; path: string; actions?: { id: string; label: string }[]; buzz?: boolean }
 
 const SEEN = 'alx.notified';
 export function seenIds(): Set<string> {
@@ -21,15 +21,23 @@ export async function showAlert(a: Alert): Promise<boolean> {
   if (appInfo()) {
     const q = (s: string) => encodeURIComponent(s).slice(0, 600);
     const acts = a.actions?.length ? `&a=${q(JSON.stringify(a.actions))}` : '';
-    window.location.assign(`/app-link/notify#i=${q(a.id)}&t=${q(a.title)}&b=${q(a.body)}&p=${q(a.path)}${acts}`);
+    window.location.assign(`/app-link/notify#i=${q(a.id)}&t=${q(a.title)}&b=${q(a.body)}&p=${q(a.path)}${acts}${a.buzz ? '&v=1' : ''}`);
     return true;
   }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return false;
   const reg = await navigator.serviceWorker.getRegistration();
   if (!reg) return false;
   // The same tag as a web push for the same alert, so the device shows it once.
-  await reg.showNotification(a.title, { body: a.body, tag: a.id, icon: '/icons/icon-192.png', data: { path: a.path } });
+  await reg.showNotification(a.title, { body: a.body, tag: a.id, icon: '/icons/icon-192.png', data: { path: a.path }, ...(a.buzz ? { vibrate: BUZZ } : {}) } as NotificationOptions);
   return true;
+}
+
+/** The turn buzz: long, short, long. */
+export const BUZZ = [400, 150, 400];
+
+/** Buzz the phone now (Android browsers and the Android app; iPhones and computers have no vibration for pages). */
+export function buzz(): boolean {
+  try { return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && navigator.vibrate(BUZZ); } catch { return false; }
 }
 
 // ---- web push ----

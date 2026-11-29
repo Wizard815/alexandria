@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useAuth } from '../../lib/auth.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { appInfo } from '../../lib/nativeApp.ts';
-import { markSeen, seenIds, showAlert, type Alert } from '../../lib/notify.ts';
+import { buzz, markSeen, seenIds, showAlert, type Alert } from '../../lib/notify.ts';
 import { GLANCE_EVENTS } from './api.ts';
 
 const EVERY = 45_000;
@@ -19,7 +19,7 @@ export default function Notifier() {
   const key = worlds.map((x) => x.id).join(',');
 
   useEffect(() => {
-    const can = () => !!appInfo() || (typeof Notification !== 'undefined' && Notification.permission === 'granted');
+    const can = () => !!appInfo() || (typeof Notification !== 'undefined' && Notification.permission === 'granted') || typeof navigator.vibrate === 'function';
     const check = async () => {
       if (busy.current || !can()) return;
       busy.current = true;
@@ -33,8 +33,14 @@ export default function Notifier() {
         markSeen(fresh.map((a) => a.id));
         // What was already waiting when the app opened is on screen anyway: no buzz for it.
         if (first.current) { first.current = false; return; }
+        // Your turn: buzz even with the app in view (the phone may be lying on the table).
+        if (!document.hidden && fresh.some((a) => a.kind === 'turn' && a.buzz)) buzz();
         if (!document.hidden) return;
-        for (const a of fresh.slice(0, 3)) { await showAlert(a); await new Promise((r) => setTimeout(r, 400)); }
+        for (const a of fresh.slice(0, 3)) {
+          const shown = await showAlert(a);
+          if (!shown && a.kind === 'turn' && a.buzz) buzz();
+          await new Promise((r) => setTimeout(r, 400));
+        }
       } finally { busy.current = false; }
     };
     void check();

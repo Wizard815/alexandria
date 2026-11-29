@@ -41,6 +41,9 @@ import java.util.concurrent.TimeUnit
  */
 object Notifications {
   private const val CHANNEL = "alerts"
+  /** "Your turn" with the buzz on: its own channel, so it vibrates even when other alerts are quiet. */
+  private const val TURN = "turn"
+  private val BUZZ = longArrayOf(0, 400, 150, 400)
   private const val PREFS = "alexandria_notify"
   private const val WORK = "alexandria-alerts"
 
@@ -52,6 +55,13 @@ object Notifications {
     if (nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.notify_channel), NotificationManager.IMPORTANCE_HIGH).apply {
         description = ctx.getString(R.string.notify_channel_desc)
+      })
+    }
+    if (nm.getNotificationChannel(TURN) == null) {
+      nm.createNotificationChannel(NotificationChannel(TURN, ctx.getString(R.string.notify_turn_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+        description = ctx.getString(R.string.notify_turn_channel_desc)
+        enableVibration(true)
+        vibrationPattern = BUZZ
       })
     }
   }
@@ -69,7 +79,7 @@ object Notifications {
 
   /** Show an alert unless it was shown before (by the page or the background check). */
   @Synchronized
-  fun post(ctx: Context, id: String, title: String, body: String, path: String?, actions: JSONArray? = null) {
+  fun post(ctx: Context, id: String, title: String, body: String, path: String?, actions: JSONArray? = null, buzz: Boolean = false) {
     if (id.isEmpty() || title.isEmpty()) return
     val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val seen = try { JSONObject(p.getString("seen", "{}")!!) } catch (_: Exception) { JSONObject() }
@@ -82,7 +92,8 @@ object Notifications {
     if (!allowed(ctx)) return
     channel(ctx)
     val safePath = path?.takeIf { it.startsWith("/w/") && !it.contains("..") && !it.contains("//") } ?: ""
-    val b = NotificationCompat.Builder(ctx, CHANNEL)
+    val turn = buzz && id.startsWith("turn:")
+    val b = NotificationCompat.Builder(ctx, if (turn) TURN else CHANNEL)
       .setSmallIcon(R.drawable.ic_notify)
       .setContentTitle(title.take(80))
       .setContentText(body.take(240))
@@ -91,6 +102,7 @@ object Notifications {
       .setCategory(NotificationCompat.CATEGORY_EVENT)
       .setAutoCancel(true)
       .setContentIntent(Glance.openApp(ctx, safePath, 9000 + (id.hashCode() and 0xfff)))
+    if (turn) b.setVibrate(BUZZ) // Android 7 and older (no channels)
     // Buttons to answer a quick event right here. They need the widget's link for that world,
     // the one key that may answer (POST /glance/answer); without it a tap opens the app.
     val link = Glance.link(ctx)
@@ -156,7 +168,7 @@ object Notifications {
     val list = glance.optJSONArray("alerts") ?: return
     for (i in 0 until list.length()) {
       val a = list.optJSONObject(i) ?: continue
-      post(ctx, a.optString("id"), a.optString("title"), a.optString("body"), a.optString("path"), a.optJSONArray("actions"))
+      post(ctx, a.optString("id"), a.optString("title"), a.optString("body"), a.optString("path"), a.optJSONArray("actions"), a.optBoolean("buzz"))
     }
   }
 
@@ -172,7 +184,7 @@ object Notifications {
         f.delete()
         if (o != null) {
           askOnce(a)
-          post(a, o.optString("id"), o.optString("title"), o.optString("body"), if (o.isNull("path")) null else o.optString("path"), o.optJSONArray("actions"))
+          post(a, o.optString("id"), o.optString("title"), o.optString("body"), if (o.isNull("path")) null else o.optString("path"), o.optJSONArray("actions"), o.optBoolean("buzz"))
         }
       }
     }
