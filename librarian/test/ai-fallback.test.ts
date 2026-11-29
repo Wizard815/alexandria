@@ -95,7 +95,7 @@ test('AIFallback_FailedMainRestsThenIsTriedFirstAgain', async () => {
 test('AIFallback_PinnedTestsLeaveHealthAlone', async () => {
   const f = setup(() => err(502, 'bad gateway'), () => ok('fb'), { allowCloud: true, main: { location: 'local' }, fb: { location: 'local', baseUrl: 'https://argos2.lan/v1' } });
   await assert.rejects(chat(pinned(f.d, 'primary'), 'chat', { messages: msgs }));
-  assert.equal(jobHealth().length, 0, 'Test in Admin → Models is a check by hand, not news for the DM');
+  assert.equal(jobHealth().length, 0, 'Test in Admin → Models is a check by hand, not news for the GM');
 });
 
 test('AIFallback_FallsBackOnTimeout', async () => {

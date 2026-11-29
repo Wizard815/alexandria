@@ -43,9 +43,9 @@ async function boot(bibleModel: string) {
     return r.json() as Promise<any>;
   };
   const a = await call('POST', '/api/setup', null, { username: 'wizard', password: 'correct horse battery' });
-  const world = (await call('POST', '/api/admin/worlds', a.token, { name: 'Smallhaven', dmAccountId: a.account.id })).id as string;
+  const world = (await call('POST', '/api/admin/worlds', a.token, { name: 'Smallhaven', gmAccountId: a.account.id })).id as string;
   const para = (i: number) => `Paragraph ${i}. Mira Vell runs the harbour guild and keeps its ledgers in the old customs house by the water, where ships unload at dawn.`;
-  await call('PUT', `/api/worlds/${world}/library/pages`, a.token, { path: 'People/Mira Vell', visibility: 'dm', markdown: `# Mira Vell\n\n${Array.from({ length: 30 }, (_, i) => para(i)).join('\n\n')}\n` });
+  await call('PUT', `/api/worlds/${world}/library/pages`, a.token, { path: 'People/Mira Vell', visibility: 'gm', markdown: `# Mira Vell\n\n${Array.from({ length: 30 }, (_, i) => para(i)).join('\n\n')}\n` });
   return { deps: made.deps, world };
 }
 

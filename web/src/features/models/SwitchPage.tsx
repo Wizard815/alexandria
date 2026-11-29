@@ -1,5 +1,5 @@
-// DM → Setup → Models: the model behind each AI role and its backup, changed from the table when one goes down.
-// The same settings as Admin → Models (one set for the whole server); the admin decides how far a DM may go.
+// GM → Setup → Models: the model behind each AI role and its backup, changed from the table when one goes down.
+// The same settings as Admin → Models (one set for the whole server); the admin decides how far a GM may go.
 import { useEffect, useState } from 'react';
 import { ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
@@ -287,7 +287,7 @@ function RoleGrid({ d, onPick }: { d: View; onPick: (job: string) => void }) {
 
 export default function SwitchPage() {
   const { w } = useWorld();
-  // A change in Admin → Models (or by another DM) reloads this page: models-changed.
+  // A change in Admin → Models (or by another GM) reloads this page: models-changed.
   const v = useLoad(() => w.call<View>('GET', '/models/switch'), [w], ['models-health', 'models-changed']);
   const models = useModels();
   const [reembed, setReembed] = useState(false);

@@ -37,7 +37,7 @@ const BACKEND_NAMES: Record<Backend, string> = { argos: 'Argos', 'llama-swap': '
 const REASONS: Record<string, string> = { manual: 'started by hand', recording: 'a recording is running', chat: 'a session chat is open' };
 const HOLD_TEXT: Record<HoldState, string> = { loading: '… loading', ready: '✓ loaded, held', failed: '✗ failed', lost: 'reloading' };
 const SEEN_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'not loaded', unknown: 'unknown', missing: 'not on the server', unreachable: 'server not reachable' };
-const JOB_TITLES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio', voice: 'Voice', extra: 'Embeddings', rerank: 'Rerank', dm: 'Minerva', player: 'The Broker', helper: 'Squire', bible: 'Story bible', vision: 'Oracle' };
+const JOB_TITLES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio', voice: 'Voice', extra: 'Historian (embeddings)', rerank: 'Arbiter (rerank)', gm: 'Minerva', player: 'The Broker', helper: 'Squire', bible: 'Story bible', vision: 'Oracle' };
 
 export const WarmMark = ({ e }: { e?: WarmEntry }) => {
   if (!e || e.state === 'idle') return <span className="muted">not loaded yet</span>;
@@ -156,7 +156,7 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
     <section className="card" aria-label="Game night" data-testid="game-night">
       <div>
         <h2 style={{ margin: 0 }}>Game night</h2>
-        <p className="muted small" style={{ margin: 0 }}>A session starts when a DM starts a recording or opens the session chat, or when you press Start below. Jobs set to <strong>Keep loaded</strong> are loaded then and held while it runs; after it ends they are unloaded once their work (session notes, story bible, embeddings) is done. <strong>Always loaded</strong> jobs stay loaded, session or not. While no session is open Alexandria sends the model servers nothing.</p>
+        <p className="muted small" style={{ margin: 0 }}>A session starts when a GM starts a recording or opens the session chat, or when you press Start below. Jobs set to <strong>Keep loaded</strong> are loaded then and held while it runs; after it ends they are unloaded once their work (session notes, story bible, embeddings) is done. <strong>Always loaded</strong> jobs stay loaded, session or not. While no session is open Alexandria sends the model servers nothing.</p>
       </div>
       <ErrorBox error={err} />
       {!v ? <Loading /> : (

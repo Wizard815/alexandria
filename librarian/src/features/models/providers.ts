@@ -10,7 +10,7 @@ export const MASK = '••••';
 export const KINDS = ['argos', 'openai', 'ollama', 'lmstudio', 'openai-compatible'] as const;
 export type Kind = (typeof KINDS)[number];
 
-export interface ProviderRow { id: string; name: string; kind: Kind; base_url: string; api_key: string; location: Location; created_at: string; updated_at: string; /** The DM account that brought it (DM → Setup → Models); '' for the admin's. */ added_by?: string }
+export interface ProviderRow { id: string; name: string; kind: Kind; base_url: string; api_key: string; location: Location; created_at: string; updated_at: string; /** The GM account that brought it (GM → Setup → Models); '' for the admin's. */ added_by?: string }
 
 export const listProviders = (db: DB) => all<ProviderRow>(db, 'SELECT * FROM models_providers ORDER BY created_at, name');
 export const getProvider = (db: DB, pid: string) => (pid ? one<ProviderRow>(db, 'SELECT * FROM models_providers WHERE id = ?', pid) : undefined);

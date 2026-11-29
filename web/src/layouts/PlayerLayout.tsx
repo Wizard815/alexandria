@@ -1,28 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.tsx';
 import { useWorld, useLoad } from '../lib/world.tsx';
 import { FALLBACK_GROUP, GROUPS, availableLinks, groupOf, loadPinned, savePinned, tabsFor } from '../lib/playerNav.ts';
 import { useKeyboardInset } from '../lib/viewport.ts';
+import { useNavSide, useTopHeight } from '../lib/navSide.tsx';
 import QuickPrompt from '../pages/player/QuickPrompt.tsx';
 import { OfflineBanner } from '../ui/index.tsx';
-import './dmmenu.css';
+import './gmmenu.css';
 import { MoreSheet } from './MoreSheet.tsx';
 import * as F from '../features/registry.ts';
 import { useTrades, waitingForMe } from '../features/sessionchat/TradeDialog.tsx';
 
 export function PlayerLayout() {
-  const { info, isDM, connected, w, me: meId } = useWorld();
+  const { info, isGM, connected, w, me: meId } = useWorld();
   const { me, signOut } = useAuth();
   const [menu, setMenu] = useState(false);
   const [pinned, setPinned] = useState<string[] | null>(() => loadPinned(info.slug));
   const loc = useLocation();
   const kb = useKeyboardInset();
+  const top = useRef<HTMLElement>(null);
+  useTopHeight(top);
+  useNavSide();
   useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => setPinned(loadPinned(info.slug)), [info.slug]);
   const update = (next: string[] | null) => { setPinned(next); savePinned(info.slug, next); };
   // Broker offers waiting for this player: a badge on the Broker link.
-  const brokerOn = !isDM && (info.settings as { brokerEnabled?: boolean }).brokerEnabled !== false;
+  const brokerOn = !isGM && (info.settings as { brokerEnabled?: boolean }).brokerEnabled !== false;
   const offers = useLoad(() => (brokerOn ? w.call<{ status: string }[]>('GET', '/broker/offers') : Promise.resolve([])), [w, brokerOn], ['broker-offer']);
   const offerCount = (offers.data ?? []).filter((o) => o.status === 'open').length;
   // Trade offers waiting for this player: a badge on the Inventory link.
@@ -35,7 +39,7 @@ export function PlayerLayout() {
   };
   // Badges for pages that are not on the bottom bar go on More.
   const hidden = (ids: string[]) => Object.keys(counts).filter((k) => !ids.includes(k)).reduce((n, k) => n + counts[k][0], 0);
-  if (isDM) return <Navigate to={`/w/${info.slug}/dm`} replace />;
+  if (isGM) return <Navigate to={`/w/${info.slug}/gm`} replace />;
   const base = `/w/${info.slug}`;
   const links = availableLinks(info.settings);
   const tabIds = tabsFor(pinned, info.settings);
@@ -47,7 +51,7 @@ export function PlayerLayout() {
   const areas = [...GROUPS, FALLBACK_GROUP].map((g) => ({ g, list: links.filter((l) => groupOf(l.to) === g) })).filter((a) => a.list.length);
   return (
     <div className="t-fantasy player">
-      <header className="topbar">
+      <header className="topbar" ref={top}>
         <Link to={base} className="brand">{info.name}</Link>
         {F.topbars.map((C, i) => <C key={i} />)}
         <span className="phone-only"><span className={`live-dot${connected ? '' : ' off'}`} title={connected ? 'Live updates on' : 'Reconnecting'} role="img" aria-label={connected ? 'Live updates on' : 'Reconnecting'} /></span>
