@@ -23,6 +23,7 @@ import { execCalls, callOne, gmAuth, portOf } from './exec.ts';
 import { addLog, addRule, effectiveMode, expireCards, getLog, getState, hasRule, listLog, setLog, undoOf, type LogRow } from './store.ts';
 import { parseCommand, runCommand } from './commands.ts';
 import { think, type Thought } from './thoughts.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 // ---- tunables --------------------------------------------------------------------------
 export const SETTLE_MS = 700;
@@ -79,7 +80,7 @@ export function flushActive(d: Deps, worldId: string): Promise<void> {
 // ---- context -----------------------------------------------------------------------------
 export function loadCtx(d: Deps, worldId: string, initiativeOpen: boolean): CueCtx {
   const st = one<any>(d.db, 'SELECT * FROM combat WHERE world_id = ?', worldId) ?? { active: 0, turn: 0 };
-  const rows = all<any>(d.db, 'SELECT * FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId);
+  const rows = all<any>(d.db, `SELECT * FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
   const party = all<any>(d.db, "SELECT a.id, a.display_name, m.character_name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.role = 'player'", worldId)
     .map((r) => ({ accountId: r.id as string, name: String(r.display_name ?? ''), character: String(r.character_name ?? '') }));
   let pages: CueCtx['pages'] = [];

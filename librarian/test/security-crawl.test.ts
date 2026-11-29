@@ -731,6 +731,8 @@ const PLAYER_ROUTES = [
   'POST /libshare/seen',
   'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle',
   'POST /actions/run', 'POST /actions/macros/:id/run', 'POST /actions/bindings', 'DELETE /actions/bindings/:id', 'PUT /lights/me',
+  // Initiative: a player rolls once for their own character (the server picks the character from the caller).
+  'POST /initiative/mine/roll',
   // House rules: a player spends their own counters (the server checks who may run each action).
   'POST /mods/:id/act',
   // DownTime: a player starts, pauses and stops their own tasks, picks in a Downtime round, and asks the helper to rank or rate activities.

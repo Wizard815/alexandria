@@ -1,0 +1,17 @@
+/* Initiative rolls and crit marks (features/initiative). */
+.init-chip { gap: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.init-chip.big { font-size: 18px; padding: 3px 12px; }
+.init-chip.crit-high { background: var(--accent-bg); border-color: var(--accent); border-width: 2px; font-weight: 700; }
+.init-chip.crit-low { background: var(--danger-bg); border-color: var(--danger); color: var(--danger-text); border-width: 2px; font-weight: 700; }
+.init-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.4em; height: 1.4em; border-radius: 999px; font-size: 0.8em; margin-left: 6px; vertical-align: middle; }
+.init-mark.crit-high { background: var(--accent-bg); color: var(--accent-strong); border: 1px solid var(--accent); }
+.init-mark.crit-low { background: var(--danger-bg); color: var(--danger-text); border: 1px solid var(--danger); }
+.init-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.init-note { display: inline-flex; align-items: center; gap: 4px; }
+.init-note.crit-high { color: var(--accent-strong); }
+.init-note.crit-low { color: var(--danger-text); }
+.init-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; border: 1px dashed var(--accent); background: var(--accent-bg); }
+.init-mine { display: flex; flex-direction: column; gap: 6px; }
+.init-big { min-height: 48px; font-size: 17px; padding: 8px 18px; }
+.init-field { display: flex; gap: 6px; align-items: center; }
+.init-field input { min-width: 0; flex: 1 1 auto; }

@@ -8,6 +8,7 @@ import { ChatPanel } from '../../features/sessionchat/ChatPanel.tsx';
 import { AlertsCard, useMine } from '../broker/shared.tsx';
 import StageBoard, { useStage } from '../../features/stage/StageBoard.tsx';
 import { PageHead, Loading, ErrorBox, Empty, useAction } from '../../ui/index.tsx';
+import { CritMark, MyInitiative } from '../../features/initiative/parts.tsx';
 
 const PLACES = ['At the table', 'Discord', 'On the phone', 'Running late'];
 
@@ -21,7 +22,7 @@ export interface LiveView {
 }
 export interface CombatView {
   active: boolean; round: number; myTurn?: boolean; currentId?: string | null;
-  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null }[];
+  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null }[];
 }
 
 export default function PlayerLive() {
@@ -109,11 +110,13 @@ export default function PlayerLive() {
 
 export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: boolean }) {
   if (!c.active) {
-    return compact ? null : <section className="card"><h2>No fight right now</h2><p className="muted">When the GM starts combat, the turn order shows here.</p></section>;
+    // Before the fight starts the GM may already have added me: I can roll my initiative from here.
+    return compact ? <MyInitiative compact /> : <><MyInitiative /><section className="card"><h2>No fight right now</h2><p className="muted">When the GM starts combat, the turn order shows here.</p></section></>;
   }
   const body = (
     <>
       <span className="muted small">Round {c.round}</span>
+      <MyInitiative compact />
       {c.myTurn && (
         <div role="status" className="row" style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--accent-bg)', border: '2px solid var(--accent)' }}>
           <strong style={{ fontFamily: 'var(--font-head)', fontSize: 22, color: 'var(--accent-strong)' }}>Your turn</strong>
@@ -132,7 +135,7 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
             {c.combatants.map((x) => (
               <li key={x.id} aria-current={x.id === c.currentId ? 'step' : undefined} className={`${x.id === c.currentId ? 'current' : ''} ${x.mine ? 'mine' : ''}`}>
                 <span className="arrow" aria-hidden="true">{x.id === c.currentId ? '▶' : ''}</span>
-                <span className="who"><strong>{x.name}</strong>{x.mine && <span className="faint"> (you)</span>}
+                <span className="who"><strong>{x.name}</strong><CritMark crit={x.crit} />{x.mine && <span className="faint"> (you)</span>}
                   {x.effects.length > 0 && <span className="fx">{x.effects.map((e) => e.rounds ? `${e.name} (${e.rounds})` : e.name).join(', ')}</span>}
                 </span>
                 {x.health && <span className="small muted">{/^\d+$/.test(x.health) ? <HealthBar pct={Number(x.health)} /> : x.health}</span>}

@@ -5,6 +5,7 @@ import { PageHead, ErrorBox, Empty, Loading, Field, Switch, useAction } from '..
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { healthPreview, usePlayers } from './shared.tsx';
 import SculptButton from '../../features/sculpt/SculptButton.tsx';
+import { CritPrompt, InitChip, RollAll, RowInitiative, useAddFormRoll } from '../../features/initiative/parts.tsx';
 import '../combat.css';
 
 type Effect = { name: string; rounds?: number; until?: { of: string; at: 'start' | 'end' } };
@@ -35,6 +36,7 @@ export default function GMCombat() {
         ) : (
           <button type="button" className="btn primary" disabled={act.busy || !list.length} onClick={() => void setState({ active: true, round: 1, turn: 0 })}>Start combat</button>
         )}
+        <RollAll disabled={!list.length} />
       </div>
       <ErrorBox error={combat.error || act.error} />
       {turnNote && <div role="status" className="chip gold" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{turnNote}</div>}
@@ -125,7 +127,7 @@ function Row({ x, current, mode, allNames }: { x: any; current: boolean; mode: s
   return (
     <article className={`cb-row${current ? ' current' : ''}${x.hidden ? ' hidden-foe' : ''}`} aria-current={current ? 'step' : undefined}>
       <div className="cb-head">
-        <span className="chip gold" title="Initiative" style={{ fontSize: 14 }}>{x.initiative}</span>
+        <InitChip value={x.initiative} crit={x.init_crit} />
         <span className="name">{current ? '▶ ' : ''}{x.name}</span>
         {x.is_pc && <span className="chip teal">{nameOf(x.account_id)}'s PC</span>}
         {x.hidden && <span className="chip red">Hidden from players</span>}
@@ -156,6 +158,7 @@ function Row({ x, current, mode, allNames }: { x: any; current: boolean; mode: s
         </form>
       </div>
       {notice && <div role="status" className="chip gold" style={{ whiteSpace: 'normal', alignSelf: 'flex-start' }}>{notice}</div>}
+      <RowInitiative x={x} />
       <div className="cb-fx">
         {conc ? (
           <>
@@ -242,6 +245,7 @@ function AddForm() {
   const [acc, setAcc] = useState('');
   const [hidden, setHidden] = useState(false);
   const [count, setCount] = useState('1');
+  const ir = useAddFormRoll();
 
   const submit = (e: FormEvent) => act.run(async () => {
     e.preventDefault();
@@ -249,7 +253,7 @@ function AddForm() {
     const base = name.trim() || players.find((p) => p.id === acc)?.character_name || '';
     if (!base) throw new Error('Give it a name');
     for (let i = 1; i <= n; i++) {
-      await w.addCombatant({
+      const made: any = await w.addCombatant({
         name: n > 1 ? `${base} ${i}` : base,
         // Blank: a monster with a rules statblock rolls d20 plus Dexterity on the server, anything else a plain d20.
         ...(init ? { initiative: parseInt(init, 10) } : acc ? { initiative: Math.floor(Math.random() * 20) + 1 } : { roll: true }),
@@ -257,8 +261,10 @@ function AddForm() {
         ...(acc ? { accountId: acc } : {}),
         hidden,
       });
+      // The Roll button's roll (and a crit) go with it, so the chip shows "17 (d20 15 +2)" and its mark.
+      if (made?.id && init) await ir.save(made.id, init);
     }
-    setName(''); setInit(''); setHp(''); setAcc(''); setHidden(false); setCount('1');
+    setName(''); setInit(''); setHp(''); setAcc(''); setHidden(false); setCount('1'); ir.reset();
   });
 
   return (
@@ -272,10 +278,26 @@ function AddForm() {
       </Field>
       <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder={acc ? 'Their character name' : 'Dock thug'} /></Field>
       <div className="grid small">
-        <Field label="Initiative" help="Empty rolls a d20 (plus Dexterity for a known monster)"><input inputMode="numeric" value={init} onChange={(e) => setInit(e.target.value.replace(/[^\d-]/g, ''))} /></Field>
+        <Field label="Initiative" help={ir.rolled && init === String(ir.rolled.total) ? ir.rolled.text : 'Empty rolls a d20 (plus Dexterity for a known monster)'}>
+          <span className="init-field">
+            <input inputMode="numeric" value={init} aria-label="Initiative" onChange={(e) => setInit(e.target.value.replace(/[^\d-]/g, ''))} />
+            <button type="button" className="btn small" title="Roll a d20 plus Dexterity (or the player's sheet Initiative)" aria-label="Roll (d20) initiative" disabled={act.busy} data-testid="add-roll"
+              onClick={() => void act.run(async () => { const r = await ir.roll(acc ? { accountId: acc } : { name: name.trim() }); setInit(String(r.total)); })}>
+              <i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll
+            </button>
+          </span>
+        </Field>
         <Field label="HP" help={acc ? 'Optional for PCs' : 'Max HP'}><input inputMode="numeric" value={hp} onChange={(e) => setHp(e.target.value.replace(/[^\d]/g, ''))} /></Field>
         {!acc && <Field label="How many"><input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/[^\d]/g, ''))} /></Field>}
       </div>
+      {ir.rules.mode === 'manual' && (
+        <label className="row small"><Switch checked={ir.asking || !!ir.crit} onChange={(v) => { ir.setAsking(v); if (!v) ir.setCrit(null); }} label="Crit?" /> Crit? (a natural 20 or 1 on real dice)</label>
+      )}
+      {ir.asking && !ir.crit && (
+        <CritPrompt suggest={ir.rolled?.d20 === 20 ? 'high' : ir.rolled?.d20 === 1 ? 'low' : null} effect={ir.rules.effect} onPick={(c) => { ir.setCrit(c); ir.setAsking(false); }} />
+      )}
+      {ir.crit && <span className={`small init-note crit-${ir.crit}`}>{ir.crit === 'high' ? 'Crit success (20)' : 'Crit fail (1)'} will be marked
+        <button type="button" className="btn ghost small x" aria-label="Clear the crit" onClick={() => ir.setCrit(null)}>×</button></span>}
       <label className="row small"><Switch checked={hidden} onChange={setHidden} label="Hidden from players" /> Hidden from players (ambushers, the sniper on the roof)</label>
       <ErrorBox error={act.error} />
       <button type="submit" className="btn primary" disabled={act.busy}>Add</button>
