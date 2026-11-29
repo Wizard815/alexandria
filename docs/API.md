@@ -74,6 +74,7 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Broker | `/broker/*`: see below |
 | Approvals | `/approvals/*`: see below |
 | Downtime | `/downtime/*`: activities, tasks, Downtime rounds and picks, time, rewards, the log, suggest and decide; see [DOWNTIME.md](DOWNTIME.md) |
+| Tavern games | `/tavern/*`: games, the gambler roster, tables, seats, moves, tells, accusations, tricks, the players' screen view; see [TAVERN.md](TAVERN.md) |
 | House rules | `/mods/*`: house rules (mods) on and off, options, counters, actions and rerolls, import and export; see [MODS.md](MODS.md) |
 | Spells | `/spells/*`: the Codex (search every field), mana, spell crafting; see [SPELLS.md](SPELLS.md) |
 

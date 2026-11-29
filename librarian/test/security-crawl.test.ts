@@ -118,6 +118,11 @@ const SPEC: Record<string, string> = {
   'spells:sid': 'SELECT spell_id FROM spells_known WHERE world_id = ?',
   'spells:rid': 'SELECT id FROM spells_recipes WHERE world_id = ?',
   'spells:lid': 'SELECT id FROM spells_learn WHERE world_id = ?',
+  'tavern:tid': 'SELECT id FROM tavern_tables WHERE world_id = ?',
+  'tavern:nid': 'SELECT id FROM tavern_npcs WHERE world_id = ?',
+  'tavern:gid': "SELECT id FROM tavern_games WHERE world_id = ? UNION SELECT 'kings-gambit'",
+  'tavern:sid': "SELECT 's1' UNION SELECT 's2' UNION SELECT 's3'",
+  'tavern:askId': 'SELECT id FROM tavern_asks WHERE world_id = ?',
   '*:kind': "SELECT 'music' UNION SELECT 'ambience' UNION SELECT 'sfx'",
   '*:channel': "SELECT 'table' UNION SELECT 'party'",
   '*:source': "SELECT 'library' UNION SELECT 'x'",
@@ -743,6 +748,8 @@ const PLAYER_ROUTES = [
   'PUT /helper/squire',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
+  // Tavern Games: a player sits down and gets up, moves for their own seat on their own turn, calls a cheat, looks for a tell and asks to cheat.
+  'POST /tavern/tables/:tid/join', 'POST /tavern/tables/:tid/leave', 'POST /tavern/tables/:tid/move', 'POST /tavern/tables/:tid/accuse', 'POST /tavern/tables/:tid/tell', 'POST /tavern/tables/:tid/cheat',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/)/;
@@ -927,7 +934,7 @@ test('TestSecurityCrawl_PlayersStillGetNothingAfterEverythingElseHasRun', async 
 });
 
 /** Seeded secrets that no HTTP response carries to anyone (bytes of a picture), so they are checked another way. */
-const NOT_IN_JSON = new Set(['gm_search_query', 'libfile_party', 'libfile_gm_on_party', 'libfile_broker', 'libfile_classified', 'libfile_on_dmpage', 'stage_image', 'item_image', 'import_image_party', 'import_image_gm', 'import_image_dmpage', 'audit_path', 'key_secret_jess', 'key_secret_tom', 'key_secret_blanket']);
+const NOT_IN_JSON = new Set(['gm_search_query', 'libfile_party', 'libfile_gm_on_party', 'libfile_broker', 'libfile_classified', 'libfile_on_dmpage', 'stage_image', 'item_image', 'import_image_party', 'import_image_gm', 'import_image_dmpage', 'audit_path', 'key_secret_jess', 'key_secret_tom', 'key_secret_blanket', 'tavern_seed']);
 
 test('TestSecurityCrawl_EverySeededSecretCanBeReadByWhoOwnsIt', () => {
   // A crawl that never saw a secret proves nothing about it. Every marker was read, in some response or stream,
