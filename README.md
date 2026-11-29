@@ -140,7 +140,7 @@ The working plan is in [PLAN.md](PLAN.md), and the build schedule is in
 
 Alexandria is source-available under the
 [PolyForm Shield License 1.0.0](LICENSE). You can read, run, change and share
-it for free, including at a table where you're paid to DM. You can't sell it
+it for free, including at a table where you're paid to run the game. You can't sell it
 or offer it as a competing product or hosted service without permission. The
 built-in house rules in `mods/` are MIT.
 [docs/LICENSING.md](docs/LICENSING.md) explains it in plain English, including

@@ -16,7 +16,7 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
 - Shops: towns, keeper memory, haggling (#7); trade offers and alerts (#17)
 - House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
 - DownTime activities (#20); DownTime random events, travel days, event packs (#29);
-  passed days split into downtime, travel and other parts (#42)
+  "What were these days?" day split and downtime days per player (#42)
 - Initiative roll button with crits (house rule), players first, HP/AC reveal,
   ally health and mana, @mention from the turn order (#38)
 - Biblio, a world library Alexandria hosts itself (#36)
