@@ -21,6 +21,17 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [session, setSession] = useState<string | null>(null);
+  // Something on the page points at a thing for the chat (a name in the turn order): it goes into the message box.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = String((e as CustomEvent).detail ?? '').trim();
+      if (!t) return;
+      setText((cur) => (cur && !cur.endsWith(' ') ? `${cur} ${t} ` : `${cur}${t} `).slice(0, 2000));
+      document.getElementById('sc-text')?.focus();
+    };
+    window.addEventListener('alx-chat-insert', on);
+    return () => window.removeEventListener('alx-chat-insert', on);
+  }, []);
   const logRef = useRef<HTMLDivElement>(null);
   const c = cur.data;
   const sessions = useLoad(() => w.call<any[]>('GET', '/sessionchat/sessions'), [w, c?.session?.id], ['chat-session']);

@@ -67,6 +67,7 @@ helper how it works:
 | Morale | rule text | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
 | Cleaving through creatures | rule text | Leftover melee damage carries to another creature in reach. |
 | Side initiative | rule text | Each side rolls one initiative and acts together. |
+| Initiative crits | system, options | A natural 20 or 1 on initiative is a crit the GM confirms: a gold or red mark, first or last in the order, or advantage on the first attack / off guard. See below. |
 | Slot inventory | rule text | Carry items equal to your Strength score; bulky ones take 2 slots. |
 | Bloodied | rule text | The GM says when a creature is at half HP or less. |
 | Potions heal fully as an action | rule text | Drinking a healing potion with your action heals its maximum. |
@@ -82,6 +83,63 @@ helper how it works:
 
 Rules in the same **group** are exclusive: turning on spell points turns the
 simple mana pool or MANA off first. With no magic rule on, spells use slots.
+
+## Initiative rolls and crits
+
+On **Combat**, the Initiative field in *Add to the fight* has a **Roll** button
+and the bar has **Roll all** (monsters and NPCs; tick *and PCs* for player
+characters too). The server rolls a d20 plus the creature's modifier when it
+knows it: a monster's Dexterity from its rules statblock, a player's
+Initiative row on their sheet. Each roll reads `17 (d20 15 +2)`. A player whose
+character is in the fight gets a **Roll initiative** button on their phone
+(home page and Live); they roll once, only for their own character, and Roll
+all never rolls it again.
+
+The house rule **Initiative crits** (`mods/initiative-crits.alxmod.json`,
+claimed by `features/initiative`) adds the crit check:
+
+```json
+"options": { "critMode": "natural", "critEffect": "mark" }
+```
+
+While the rule is on, every row has **Crit: 20 success / 1 fail / None**, so
+the GM can mark a crit any time (real dice, a call that was missed). Each row
+also takes a typed total for a roll made with real dice.
+
+- `critMode`: `natural` brings up *Crit success (20) / Crit fail (1) / No* by
+  itself when a roll shows a natural 20 or 1 (a player's roll too, for the GM
+  to confirm or dismiss); `manual` puts a *Crit?* switch by the field, for real
+  dice typed in; `off` never asks.
+- `critEffect`: `mark` (a gold or red mark on the initiative chip), `order` (a
+  natural 20 goes first, a natural 1 last), or `edge` (a natural 20 gets the
+  condition *Advantage on first attack* until the end of its first turn; a
+  natural 1 gets *Off guard* until its turn starts).
+
+The mark stays on the combatant for the whole encounter, and players see it
+in the turn order. What goes wrong: the effect is applied when the GM confirms
+a crit, so changing `critEffect` mid-fight does not move crits already
+confirmed (confirm them again). A new roll clears the old crit. Typing a new
+number over a rolled one hides the `(d20 …)` detail, since it no longer adds up.
+
+**Who goes first** (above the tracker, setting `initPlayersFirst`): players go
+by their roll (`off`), win ties (`ties`), or always go before every monster
+(`always`).
+
+**What players see** (`features/combatreveal`). Each monster row has its HP
+and AC (set them there or in the add form) and two choices: *Players see AC*
+(hidden, the default; exact; or a range of five that holds it, e.g. 11–15,
+which stays put until the GM picks it again) and *Health* (the world's
+`monsterHealth` setting, nothing, words, a bar, max HP only, or all HP). Above
+the tracker, *Allies see each other's health* (`combatAllyHealth`: no, a bar,
+numbers) and *and mana* (`combatAllyMana`) set what players see of each other.
+Anyone at 0 HP shows as Down (a player character as Dying, Stable or Dead).
+`PUT /api/worlds/:world/combat-reveal/:cid { ac?, hp? }` (GM). On a player's
+phone, tapping a name in the turn order puts `@Name` in the table chat box.
+
+API under `/api/worlds/:world/initiative`: `GET /` (the rules in force),
+`POST /roll { combatant? | name? | accountId? }`, `POST /roll-all { pcs? }`,
+`PUT /:cid { d20?, mod?, crit?: "high" | "low" | null, dismiss? }` (GM),
+`GET /mine` and `POST /mine/roll` (a player, own character only).
 
 ## How a rule works in play
 

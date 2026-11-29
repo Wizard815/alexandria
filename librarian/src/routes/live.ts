@@ -5,7 +5,7 @@ import { Router, type Response } from 'express';
 import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
-import { combatViewFor } from '../core/combatView.ts';
+import { COMBAT_ORDER, combatViewFor } from '../core/combatView.ts';
 import { moveTurn } from '../core/combatTurn.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
@@ -35,7 +35,7 @@ export default function liveRoutes(d: Deps) {
   const currentId = (worldId: string): string | null => {
     const st = one<any>(db, 'SELECT active, turn FROM combat WHERE world_id = ?', worldId);
     if (!st?.active) return null;
-    const l = all<any>(db, 'SELECT id FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId);
+    const l = all<any>(db, `SELECT id FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
     return l.length ? l[st.turn % l.length].id : null;
   };
 
@@ -122,6 +122,13 @@ export default function liveRoutes(d: Deps) {
     const round = int(req.body?.round, 'round', { min: 1, max: 9999, optional: true }) ?? cur.round;
     const turn = int(req.body?.turn, 'turn', { min: 0, max: 999, optional: true }) ?? cur.turn;
     run(db, `INSERT INTO combat (world_id, active, round, turn) VALUES (?, ?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET active = excluded.active, round = excluded.round, turn = excluded.turn`, c.world.id, active, round, turn);
+    // Starting the fight starts the first creature's turn: a condition that lasts until its turn starts (off guard
+    // from a natural 1 on initiative) ends now, not a whole round later.
+    if (!cur.active && active) {
+      const first = currentId(c.world.id);
+      const list = all<any>(db, 'SELECT id, effects FROM combatants WHERE world_id = ?', c.world.id).map((x) => ({ id: x.id as string, effects: parseJson<Effect[]>(x.effects, []) }));
+      for (const ch of tickEffects(list, { ending: null, starting: first, newRound: false }).changed) run(db, 'UPDATE combatants SET effects = ? WHERE id = ?', JSON.stringify(ch.effects), ch.id);
+    }
     pushCombat(res);
     res.json(combatView(c.world.id, c.viewer, settings(res)));
   });
