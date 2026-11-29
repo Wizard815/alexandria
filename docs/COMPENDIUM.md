@@ -78,3 +78,35 @@ branch for now) places it with the official spells of that school and level.
 - `compendium?entry=<id>&q=<words>` opens an entry. Module entries keep their
   module id (`dnd-2024:spell-fireball`); world spells are `spell:<id>` and
   items `item:<id>`.
+
+## Sharing into chat
+
+Anyone can put a thing into table or party chat with **Share to chat** (or
+**Share**). It works like tapping a name in the turn order: the thing goes into
+the chat box that is open (the chat opens if none is) as a chip, and goes to
+whichever chat the tab is on, Table or Party. Add a note if you like and press
+**Share**. In chat it shows as a card: title, a small label, a short preview and
+**Go to**.
+
+| From | What is shared | Go to |
+| --- | --- | --- |
+| Compendium entry, or a kept transcript word card | The entry as players see it | The Compendium entry |
+| A transcript line | The line and its speaker | The transcript at that line |
+| An assistant reply | The reply text (from your own chat only) | Nothing |
+| A combatant (Live turn order, GM combat tracker) | Name, how hurt it looks, conditions | The monster's Compendium entry, or combat |
+
+The server reads the thing as the sharer may see it and keeps a short snapshot,
+so:
+
+- A player can only share what they can see. A hidden homebrew spell, a GM-only
+  transcript aside, someone else's assistant chat or a hidden foe is refused.
+- A GM sharing to the table always shares the player card: no hidden monster
+  numbers, no GM notes, no exact HP. An entry players cannot see yet (a hidden
+  spell, a custom item) cannot be shared until it is shown to them.
+- A later change to the original never changes an old card. A shared card
+  cannot be edited; delete it and share again.
+
+API: `POST /sessionchat/chat/:channel` with `{ "body": "note", "share": { "type":
+"compendium" | "transcript" | "assistant" | "combatant", "id": "…" } }`.
+Discord, Roll20 and Foundry only mirror dice rolls, so shared cards stay in
+Alexandria.

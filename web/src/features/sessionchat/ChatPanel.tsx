@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Tabs, ErrorBox, useAction } from '../../ui/index.tsx';
 import { timeShort } from '../../lib/format.ts';
-import { Body, useCurrent, type Channel, type ChatMessage } from './shared.tsx';
+import { Body, SHARE_ICON, ShareCard, takeInsert, useCurrent, useShareInbox, type Channel, type ChatMessage, type ShareRef } from './shared.tsx';
 import { TradeOffers } from './TradeDialog.tsx';
 import { chatActions } from '../registry.ts';
 
@@ -29,9 +29,13 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
       setText((cur) => (cur && !cur.endsWith(' ') ? `${cur} ${t} ` : `${cur}${t} `).slice(0, 2000));
       document.getElementById('sc-text')?.focus();
     };
+    const held = takeInsert();
+    if (held) on(new CustomEvent('alx-chat-insert', { detail: held }));
     window.addEventListener('alx-chat-insert', on);
     return () => window.removeEventListener('alx-chat-insert', on);
   }, []);
+  const [attach, setAttach] = useState<ShareRef | null>(null);
+  useShareInbox((sh) => { setAttach(sh); setEditing(null); setSession(null); setTimeout(() => { const t = document.getElementById('sc-text'); t?.focus({ preventScroll: true }); t?.scrollIntoView({ block: 'nearest' }); }, 60); });
   const logRef = useRef<HTMLDivElement>(null);
   const c = cur.data;
   const sessions = useLoad(() => w.call<any[]>('GET', '/sessionchat/sessions'), [w, c?.session?.id], ['chat-session']);
@@ -54,10 +58,10 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
 
   const send = () => void act.run(async () => {
     const body = text.trim();
-    if (!body) return;
+    if (!body && !attach) return;
     if (editing) await w.call('PATCH', `/sessionchat/messages/${editing.id}`, { body });
-    else await w.call('POST', `/sessionchat/chat/${channel}`, { body, replyTo: replyTo?.id });
-    setText(''); setReplyTo(null); setEditing(null);
+    else await w.call('POST', `/sessionchat/chat/${channel}`, { body, replyTo: replyTo?.id, ...(attach ? { share: { type: attach.type, id: attach.id } } : {}) });
+    setText(''); setReplyTo(null); setEditing(null); setAttach(null);
     await msgs.reload();
   });
   const react = (m: ChatMessage, emoji: string) => void act.run(async () => { await w.call('POST', `/sessionchat/messages/${m.id}/react`, { emoji }); await msgs.reload(); });
@@ -102,7 +106,7 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
               {m.replyTo && <div className="sc-reply">↩ {nameOf(m.replyTo.authorId)}: {m.replyTo.snippet || '…'}</div>}
               {m.deleted ? <span>(deleted)</span> : m.hidden && !isGM ? <span>(hidden by the GM)</span> : m.roll ? (
                 <div className="sc-roll">🎲 {nameOf(m.authorId)} rolled <strong>{m.roll.total}</strong> <span className="muted small">({m.roll.expr}{m.roll.note ? `, ${m.roll.note}` : ''}: {m.roll.terms.filter((t) => t.dice.length).map((t) => `[${t.dice.join(', ')}]`).join(' ')})</span></div>
-              ) : <div><Body text={m.body} slug={info.slug} /></div>}
+              ) : <>{m.body && <div><Body text={m.body} slug={info.slug} /></div>}{m.share && <ShareCard share={m.share} />}</>}
               {!m.deleted && (
                 <div className="sc-acts">
                   {m.reactions.map((r) => <button type="button" key={r.emoji} aria-pressed={r.mine} disabled={!open} onClick={() => react(m, r.emoji)}>{r.emoji} {r.count}</button>)}
@@ -118,14 +122,24 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
           );
         })}
       </div>
+      {attach && !(open && c?.channels.find((x) => x.channel === channel)?.canWrite) && (
+        <div className="sc-attach" data-testid="sc-attach"><span>{viewing && !open ? 'This is an old session: pick the current one to share' : 'Chat is closed until a session starts'} <strong>{attach.title}</strong>.</span>
+          <button type="button" className="btn ghost small" aria-label="Don't share it" onClick={() => setAttach(null)}>✕</button></div>
+      )}
       {open && c?.channels.find((x) => x.channel === channel)?.canWrite && (
         <>
           {(replyTo || editing) && <div className="tiny muted row">{editing ? 'Editing your message' : `Replying to ${nameOf(replyTo!.authorId)}`} <button type="button" className="btn ghost small" onClick={() => { setReplyTo(null); setEditing(null); setText(''); }}>Cancel</button></div>}
+          {attach && !editing && (
+            <div className="sc-attach" data-testid="sc-attach">
+              <i className={`fa-solid ${SHARE_ICON[attach.type]}`} aria-hidden="true" /> <span>Sharing <strong>{attach.title}</strong> to {channel === 'party' ? 'Party' : 'Table'}{tabs.length > 1 ? ' · tap the other tab to send it there' : ''}</span>
+              <button type="button" className="btn ghost small" aria-label="Don't share it" onClick={() => setAttach(null)}>✕</button>
+            </div>
+          )}
           <form className="sc-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <label className="sr-only" htmlFor="sc-text">Message</label>
-            <textarea id="sc-text" value={text} maxLength={2000} rows={1} placeholder={channel === 'party' ? 'Message the party…' : 'Message the table…  /roll 1d20+5'} onChange={(e) => setText(e.target.value)}
+            <textarea id="sc-text" value={text} maxLength={2000} rows={1} placeholder={attach ? 'Add a note (optional)' : channel === 'party' ? 'Message the party…' : 'Message the table…  /roll 1d20+5'} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
-            <button type="submit" className="btn primary" disabled={act.busy || !text.trim()}>{editing ? 'Save' : 'Send'}</button>
+            <button type="submit" className="btn primary" disabled={act.busy || (!text.trim() && !(attach && !editing))}>{editing ? 'Save' : attach ? 'Share' : 'Send'}</button>
           </form>
         </>
       )}

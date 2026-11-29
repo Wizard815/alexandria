@@ -163,7 +163,7 @@ export function useAction() {
 }
 
 /** The buttons that start a write. Offline they are disabled with a tooltip, whatever screen they are on. */
-const WRITE_BUTTON = /^\s*(Share…|Suggest an edit|Ask about this page|New page|Trade…|New macro|New voice|New connection|Add an event|Add a source|Add a key|Attach a file|Upload a file|Publish( anyway| this revision)?|Stop sharing|Approve|Reject)\s*$/i;
+const WRITE_BUTTON = /^\s*(Share…|Share to chat|Suggest an edit|Ask about this page|New page|Trade…|New macro|New voice|New connection|Add an event|Add a source|Add a key|Attach a file|Upload a file|Publish( anyway| this revision)?|Stop sharing|Approve|Reject)\s*$/i;
 export const OFFLINE_TIP = 'Offline: this needs the server';
 
 function sweepWrites(offline: boolean) {

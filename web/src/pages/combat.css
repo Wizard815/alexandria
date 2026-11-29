@@ -36,3 +36,4 @@
 .cb-order .cb-ref:hover strong, .cb-order .cb-ref:focus-visible strong { text-decoration: underline dotted; }
 .cb-order .cb-down { margin-left: 6px; }
 .cb-order .who .chip { margin-left: 6px; }
+.cb-order .cb-share { margin-left: auto; min-height: 30px; font-size: 12px; }

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
+import { ShareButton } from '../sessionchat/shared.tsx';
 import { useAuth } from '../../lib/auth.tsx';
 import { useWorld } from '../../lib/world.tsx';
 
@@ -283,6 +284,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
           </ul>
         );
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
+        const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
         if (phone) {
           return (
@@ -292,7 +294,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
               {m.status === 'working' && shown && live?.status && <span className="sub"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="b" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
               {sources}
-              <div className="sub ag-stamp">{stamp}{timing ? <> · {timing}</> : null}</div>
+              <div className="sub ag-stamp">{stamp}{timing ? <> · {timing}</> : null}{share}</div>
             </div>
           );
         }
@@ -305,7 +307,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="btn small" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
             </div>
             {sources}
-            <span className="tiny muted">{stamp}{timing ? <> · {timing}</> : null}</span>
+            <span className="tiny muted">{stamp}{timing ? <> · {timing}</> : null}{share}</span>
           </div>
         );
       })}

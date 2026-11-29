@@ -1,5 +1,6 @@
 // The live session for a player: who is here, the party pouch, my coin,
 // and combat as the GM lets me see it. No health numbers, ever.
+import { ShareButton } from '../../features/sessionchat/shared.tsx';
 import '../combat.css';
 import { useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -142,6 +143,7 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
                   {x.effects.length > 0 && <span className="fx">{x.effects.map((e) => e.rounds ? `${e.name} (${e.rounds})` : e.name).join(', ')}</span>}
                 </span>
                 {x.health && <span className="small muted">{/^\d+$/.test(x.health) ? <HealthBar pct={Number(x.health)} /> : x.health}</span>}
+                {!compact && <ShareButton type="combatant" id={x.id} title={x.name} className="btn ghost small cb-share" label="Share" />}
               </li>
             ))}
           </ol>

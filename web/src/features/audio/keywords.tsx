@@ -4,6 +4,7 @@
 // GET /compendium/entry/:id. Players only ever get what the server allows
 // them. A 404 means it is not there: no highlights, and we stop asking for a
 // while. Click a word to keep its card; "Go to" opens it in the Compendium.
+import { ShareButton } from '../sessionchat/shared.tsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { WorldClient } from '@alx/client';
@@ -94,7 +95,7 @@ export function CardView({ card, m, goTo }: { card: any; m: Match; goTo?: boolea
   return (
     <div className="au-card" role={goTo ? undefined : 'tooltip'}>
       <strong>{String(title)}</strong> <span className="tiny faint">{m.kind}{from ? ` · ${from}` : ''}</span>
-      {goTo && <div><Link className="btn small au-goto" to={href(m)} onClick={(e) => e.stopPropagation()} data-testid="au-goto">Go to {m.source === 'library' ? 'the page' : 'the Compendium'} <i className="fa-solid fa-arrow-right" aria-hidden="true" /></Link></div>}
+      {goTo && <div className="row" style={{ gap: 6 }}><Link className="btn small au-goto" to={href(m)} onClick={(e) => e.stopPropagation()} data-testid="au-goto">Go to {m.source === 'library' ? 'the page' : 'the Compendium'} <i className="fa-solid fa-arrow-right" aria-hidden="true" /></Link>{m.source !== 'library' && <ShareButton type="compendium" id={m.id} title={String(title)} label="Share" />}</div>}
       {typeof body === 'string' && body ? <Markdown text={body.slice(0, 900)} /> : null}
     </div>
   );
