@@ -118,6 +118,9 @@ const SPEC: Record<string, string> = {
   'spells:sid': 'SELECT spell_id FROM spells_known WHERE world_id = ?',
   'spells:rid': 'SELECT id FROM spells_recipes WHERE world_id = ?',
   'spells:lid': 'SELECT id FROM spells_learn WHERE world_id = ?',
+  'handwriting:id': 'SELECT id FROM handwriting_docs WHERE world_id = ?',
+  'handwriting:n': 'SELECT 1 UNION SELECT 2',
+  'handwriting:sid': 'SELECT id FROM handwriting_sources WHERE world_id = ?',
   '*:kind': "SELECT 'music' UNION SELECT 'ambience' UNION SELECT 'sfx'",
   '*:channel': "SELECT 'table' UNION SELECT 'party'",
   '*:source': "SELECT 'library' UNION SELECT 'x'",
@@ -743,6 +746,9 @@ const PLAYER_ROUTES = [
   'PUT /helper/squire',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
+  // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
+  'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
+  'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/)/;
