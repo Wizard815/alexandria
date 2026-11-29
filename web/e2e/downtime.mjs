@@ -148,6 +148,11 @@ try {
 
   // 8. Random events: every downtime day has one. Jess cleans a cellar and one of its events comes up; she rolls on her phone.
   await api(gmLogin.token, 'PATCH', '/settings', { downtimeEventChance: 100 });
+  // The cellar's events: two with a check, so the roll below is always there (a few library events have no check).
+  await api(gmLogin.token, 'POST', '/downtime/activities/pre-cellar/events', { replace: [
+    { title: 'Rats in the cellar!', text: 'A swarm of rats boils out of a broken barrel.', check: 'Athletics', dc: 12, success: { text: 'You clear them out. The owner pays extra.', gp: 5 }, failure: { text: 'Bitten and chased up the stairs.', damage: 3 } },
+    { title: 'A loose brick', text: 'Behind a loose brick something glints.', check: 'Investigation', dc: 13, success: { text: 'An old purse someone hid long ago.', gp: 8 }, failure: { text: 'Just a dead spider and a lot of dust.' } },
+  ] });
   await pl.waitForTimeout(1500); // the settings change reloads the world on her phone first
   await api(gmLogin.token, 'POST', '/downtime/rounds', { days: 1, advance: false, note: 'A quiet day in town' });
   // Live, or on opening the app: either way the popup is there.
@@ -194,7 +199,7 @@ try {
   await gm.getByRole('tab', { name: 'DownTime activities' }).click();
   await gm.locator('div.row.between', { hasText: 'Clean out a cellar' }).getByRole('button', { name: 'Edit' }).click();
   const evs = gm.locator('details', { hasText: 'Random events' });
-  await evs.locator('summary').click();
+  if (!(await evs.evaluate((el) => el.open))) await evs.locator('summary').click(); // an edited list starts open
   check(await evs.getByText(/\+ 3 from packs/).count() === 1, 'the cellar shows the pack\'s 3 events');
   check(await evs.getByText('downtime-haunted-events').count() >= 1, 'pack events say where they come from');
   await evs.getByRole('button', { name: 'Import events' }).click();
