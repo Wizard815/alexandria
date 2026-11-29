@@ -443,6 +443,16 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   const on = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
   assert.deepEqual([on.ownClass, on.classDiscount, on.needed], [true, 0.25, 4], 'a multiclass has both lists');
   await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
+  // The DM can set what a character learns faster instead (a background, a patron): classes, schools or themes.
+  assert.equal((await call('PUT', `${SP()}/characters/${ID.jess}/caster`, T.jess, { affinity: ['Conjuration'] })).status, 403, 'only the DM');
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: ['Conjuration'] });
+  const aff = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
+  assert.deepEqual([aff.ownClass, aff.needed], [true, 4], 'a school the DM chose');
+  const heal = await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: ['Healing'] });
+  assert.deepEqual(heal.mana.casting.affinity, ['Healing']);
+  assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:cure-wounds' })).ownClass, true, 'a theme');
+  assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step' })).ownClass, false);
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: null });
   // Paths: spells of a theme bubble together, the rest stand alone; one known spell in the one before opens the next.
   const tb = await ok('GET', `${SP()}/tree`, T.jess);
   const flatT = [...tb.schools.flatMap((g: any) => g.spells), ...tb.hybrids];

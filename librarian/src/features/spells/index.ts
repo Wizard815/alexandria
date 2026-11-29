@@ -22,8 +22,8 @@ import { DEFAULT_COSTS, DEFAULT_MAX_LEVEL, DEFAULT_POOL, DEFAULT_REST, castCost,
 import { STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, isHybrid, learnGates, lineMastery, preview, quoteCast, quoteDual, resolveRules, scroll as scrollRule, studyCoin, studyDays, studyPoints, type LearnMissing, type StudySource } from './rules.ts';
 import { STUDY_DAY_MIN, STUDY_SCHEMA, migrateStudy, openStudy, proficiency, saveStudy, studies, studyById, studyLongRest, type Study } from './study.ts';
 import { randomInt } from 'node:crypto';
-import { STATE_SCHEMA, castMemory, normalizeCasterLevels, restMemory, saveMemory } from './castState.ts';
-import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, type Bubble } from './bubbles.ts';
+import { STATE_SCHEMA, castMemory, migrateState, normalizeAffinity, normalizeCasterLevels, restMemory, saveMemory } from './castState.ts';
+import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from './bubbles.ts';
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
@@ -66,7 +66,7 @@ const spellStub = (s: WorldSpell | null, ref: string) => (s ? { id: s.id, name: 
 function charOut(db: DB, worldId: string, c: Character, r: ManaRules) {
   const max = poolMax(c, r);
   const m = r.on && r.engine ? castMemory(db, worldId, c.accountId) : null;
-  const casting = m ? { dualAbility: m.dualAbility, silentAbility: m.silentAbility, turnLeveled: m.turnLeveled, surgeUsed: m.surgeUsed, dualUsed: m.dualUsed, dualPenalty: m.dualPenalty, echo: m.echo, highUsed: m.highUsed } : null;
+  const casting = m ? { dualAbility: m.dualAbility, silentAbility: m.silentAbility, turnLeveled: m.turnLeveled, surgeUsed: m.surgeUsed, dualUsed: m.dualUsed, dualPenalty: m.dualPenalty, echo: m.echo, highUsed: m.highUsed, affinity: m.affinity } : null;
   return { ...c, mana: r.on ? { on: true, now: poolNow(c, max), max, manual: c.manaMax !== null, maxCastLevel: maxCastLevel(c, r), ...(casting ? { casting } : {}) } : { on: false } };
 }
 
@@ -442,6 +442,10 @@ function routes(d: Deps) {
     if (b.casterLevels !== undefined) {
       if (!dm && featureSetting<boolean>(S(res), 'spellPlayerStats') === false) throw new HttpError(403, 'The DM keeps your spell sheet in this world');
       try { patch.casterLevels = normalizeCasterLevels(b.casterLevels); } catch (e: any) { throw new HttpError(400, e.message); }
+    }
+    if (b.affinity !== undefined) {
+      if (!dm) throw new HttpError(403, 'Only the Game Master sets what a character learns faster');
+      try { patch.affinity = normalizeAffinity(b.affinity); } catch (e: any) { throw new HttpError(400, e.message); }
     }
     for (const k of ['dualAbility', 'silentAbility'] as const) {
       if (b[k] === undefined) continue;
@@ -928,9 +932,21 @@ function routes(d: Deps) {
 
   /** Everything about studying a spell for a character: the recipe, what is missing, the points, days and gold. */
   /** A spell's school as its teacher: the known spells of the same school or of one of its lines. */
-  /** Whether a spell is on the class list of a character's class text ("Wizard", "Wizard 6 / Paladin 4"): a multiclass has both lists. */
-  function ownClass(sp: WorldSpell, cls: string) {
-    const text = String(cls ?? '').toLowerCase();
+  /**
+   * Whether a character learns a spell faster: by default when it is on the class list of their class text
+   * ("Wizard", "Wizard 6 / Paladin 4": a multiclass has both lists). The DM can set the list instead
+   * (castMemory affinity): class lists, schools or themes, for a background or a patron ("Divination", "Healing").
+   */
+  function ownClass(res: Response, sp: WorldSpell, c: Character) {
+    const aff = castMemory(db, W(res), c.accountId).affinity;
+    if (aff) {
+      const want = new Set(aff.map((x) => x.toLowerCase()));
+      const lof = linesOfSpells(db, W(res));
+      const names = new Map(lines(db, W(res)).map((l) => [l.id, l.name]));
+      const th = themesOf({ id: sp.id, name: sp.name, level: sp.level, school: sp.school, lines: (lof.get(sp.id) ?? []).map((l) => names.get(l) ?? l), text: sp.text });
+      return [...(sp.classes ?? []), sp.school ?? '', ...th].some((x) => want.has(String(x).toLowerCase()));
+    }
+    const text = String(c.class ?? '').toLowerCase();
     return !!text.trim() && (sp.classes ?? []).some((x) => { const w = String(x).toLowerCase().replace(/[^a-z ]/g, ''); return !!w && new RegExp(`\\b${w}\\b`).test(text); });
   }
   const studyRate = (res: Response, x: Study) => dailyProgress(x.source, x.lab, R(res).engine!);
@@ -974,12 +990,12 @@ function routes(d: Deps) {
     if (known.has(sp.id)) missing.push('already known');
     if (!rc && !school) missing.push('no recipe teaches this spell yet (ask the DM)');
     // Any class may study any spell; one on their own class list needs fewer points (learning.classDiscount).
-    const onList = ownClass(sp, c.class);
+    const onList = ownClass(res, sp, c);
     const own = sp.manaOverride ?? sp.manaCost ?? null;
     const cx = complexity(sp.level, rules.costs, own);
     const spellLines = linesOfSpells(db, W(res)).get(sp.id) ?? [];
     const hybrid = isHybrid(spellLines);
-    const needed = studyPoints(cx, { hybrid, extraSpells: rc ? extraRecipeSpells(rc.prereqs.length, sp.level, e) : 0, ownClass: ownClass(sp, c.class) }, e);
+    const needed = studyPoints(cx, { hybrid, extraSpells: rc ? extraRecipeSpells(rc.prereqs.length, sp.level, e) : 0, ownClass: onList }, e);
     const coin = studyCoin(cx, source, e);
     if (rc || school) {
       if (rc) { const el = eligibility(db, W(res), rc, c, known, nameOf(res), { on: false, now: null }); for (const m of el.missing) missing.push(missingText(m)); }
@@ -1309,7 +1325,7 @@ const qs = (a: Record<string, unknown>) => Object.entries(a).filter(([, v]) => v
 const feature: Feature = {
   id: 'spells',
   schema: SCHEMA + LINES_SCHEMA + STATE_SCHEMA + STUDY_SCHEMA,
-  migrate: (db) => migrateStudy(db),
+  migrate: (db) => { migrateStudy(db); migrateState(db); },
   settings: {
     spellMana: { type: 'boolean', default: false },
     spellManaCosts: { type: 'json', default: DEFAULT_COSTS, validate: checkCosts },

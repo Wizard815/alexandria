@@ -252,6 +252,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
       <div className="row between"><strong>{c.name}</strong><SheetButton c={c} accountId={c.accountId} dm onSaved={onChange} /></div>
       <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
       <ErrorBox error={act.error} />
+      <Affinity c={c} onChange={onChange} />
       {c.mana.on && (
         <>
           <ManaBar mana={c.mana} />
@@ -274,6 +275,37 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
         <Modal title={`Add a spell to ${c.name}`} onClose={() => setAdd(false)}>
           <SpellSearch label={`Spell to add to ${c.name}`} onPick={(s) => void act.run(async () => { await w.call('POST', `/spells/characters/${c.accountId}/known`, { spellId: s.id }); setAdd(false); await full.reload(); onChange(); })} />
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/** What a character learns faster (25% fewer study points): their class lists, or what the Game Master sets. */
+function Affinity({ c, onChange }: { c: Character; onChange: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const aff: string[] | null = (c.mana as any)?.casting?.affinity ?? null;
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState('');
+  if (!(c.mana as any)?.casting) return null;
+  const save = (affinity: string[] | null) => act.run(async () => { await w.call('PUT', `/spells/characters/${c.accountId}/caster`, { affinity }); setEdit(false); onChange(); });
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row between">
+        <span className="tiny">Learns faster: {aff ? aff.join(', ') : c.class ? `the ${c.class} list` : 'their class list (no class set)'}</span>
+        {!edit && <button type="button" className="btn small ghost" onClick={() => { setText((aff ?? []).join(', ')); setEdit(true); }} aria-label={`Change what ${c.name} learns faster`}>Change</button>}
+      </div>
+      {edit && (
+        <div className="stack" style={{ gap: 4 }}>
+          <input aria-label={`What ${c.name} learns faster`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Wizard, Divination, Healing" />
+          <span className="tiny muted">Class lists, schools or themes (Fire, Healing...), for a background or a patron. Spells on them need 25% fewer study points. Nothing is ever blocked.</span>
+          <ErrorBox error={act.error} />
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn small" disabled={act.busy} onClick={() => void save(text.split(',').map((x) => x.trim()).filter(Boolean))}>Save</button>
+            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void save(null)}>Use their class</button>
+            <button type="button" className="btn small ghost" onClick={() => setEdit(false)}>Cancel</button>
+          </div>
+        </div>
       )}
     </div>
   );

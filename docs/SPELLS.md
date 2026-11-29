@@ -164,6 +164,10 @@ may study any spell. A spell on the character's own class list needs
 turns it off), and there is no penalty for the rest. A wizard studying
 Fireball: alone 10 days, with a text 5, with a mentor 4 (off the list: 13, 7,
 5). A multiclass character ("Wizard 6 / Paladin 4") gets it on both lists.
+The Game Master can set what a character learns faster instead (Codex,
+Characters, "Learns faster"; `PUT /spells/characters/:aid/caster {affinity}`):
+class lists, schools or themes such as "Divination" or "Healing", for a
+background or a patron. `null` goes back to their class lists.
 
 **Spell books.** Besides the 339 SRD 5.2.1 spells, every official book's
 spells ship as facts only: name, level, school, class lists and book, with no
