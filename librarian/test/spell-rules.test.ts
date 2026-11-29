@@ -482,7 +482,11 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   ebs = (await ok('GET', `${SP()}/study`, T.jess)).studies.find((x: any) => x.id === eb.id);
   assert.deepEqual([ebs.banked, ebs.days, ebs.carryMin, ebs.status], [1, 1, 20, 'ready']);
   assert.ok((await ok('GET', `${SP()}/tree`, T.jess)).studyDays >= 1, 'downtime days spent studying, for the Codex');
-  await ok('POST', `${SP()}/study/${eb.id}/stop`, T.jess);
+  // A study taught by its school path (a bubble) can take its final check: the saved bubble id is no recipe.
+  const fc = await call('POST', `${SP()}/study/${eb.id}/check`, T.jess, { d20: 20 });
+  assert.ok(fc.status < 300, `final check on a bubble study -> ${fc.status} ${JSON.stringify(fc.body)}`);
+  if (!fc.body.learned) await ok('POST', `${SP()}/study/${eb.id}/stop`, T.jess);
+  else await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent('srd:eldritch-blast')}`, T.dm);
   await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
   await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'dm' });
 });

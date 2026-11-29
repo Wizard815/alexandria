@@ -185,7 +185,7 @@ try {
       if (study.status === 'ready') {
         const roll = d20();
         const c = await j('POST', `${SP}/study/${study.id}/check`, tok.jess, { d20: roll });
-        if (c.s >= 300) { log.push(`check: ${c.x.error}`); break; }
+        if (c.s >= 300) { check(false, `S${n}: final check on ${study.name} refused: ${c.x.error}`); log.push(`check: ${c.x.error}`); break; }
         check(c.x.total === roll + mod(INT(lv)) + prof(lv), `S${n}: check total ${c.x.total} for d20 ${roll}`);
         if (c.x.learned) { learned.push(study.name); log.push(`learned ${study.name} (d20 ${roll}, ${c.x.outcome})`); study = null; known.add(c.x.study.spellId); }
         else { log.push(`check failed on ${study.name} (d20 ${roll}, ${c.x.total} vs ${c.x.dc}); waits for a long rest`); study = c.x.study; break; }

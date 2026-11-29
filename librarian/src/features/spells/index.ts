@@ -977,7 +977,7 @@ function routes(d: Deps) {
     const known = knownIds(db, W(res), aid);
     const c = character(db, W(res), aid);
     const all_ = recipes(db, W(res)).filter((x) => x.resultId === sp.id && !x.draft && (dm || x.visibility === 'visible'));
-    const bySchool = typeof o.recipeId === 'string' && o.recipeId.startsWith('school:');
+    const bySchool = typeof o.recipeId === 'string' && (o.recipeId.startsWith('school:') || o.recipeId.startsWith('bubble:'));
     const rc = o.recipeId && !bySchool ? all_.find((x) => x.id === String(o.recipeId)) ?? null : bySchool ? null : [...all_].sort((a, b) => b.prereqs.filter((p) => known.has(p)).length - a.prereqs.filter((p) => known.has(p)).length)[0] ?? null;
     if (o.recipeId && !bySchool && !rc) throw new HttpError(404, 'Recipe not found');
     // No recipe: its school teaches it (spellSchoolPaths, on by default). The tier gate then counts the known spells of the
