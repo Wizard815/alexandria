@@ -10,6 +10,7 @@ export const TREE_CSS = `
 .st-chip { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .st-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
 .st-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.st-spent { margin-left: auto; color: var(--text); font-weight: 600; }
 .st-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .st-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .st-group { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); border-left: 4px solid var(--sc, var(--line)); }

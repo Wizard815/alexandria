@@ -92,6 +92,7 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
         <span><i style={{ border: '2px solid #f0c040' }} /> Studying {(c.studying ?? 0) + (c.stopped ?? 0)}</span>
         <span><i style={{ background: '#2c2a35' }} /> Locked {c.locked ?? 0}</span>
         <span><i style={{ background: '#17161d', border: '1px solid #3b3846' }} /> Unknown {(c.dark ?? 0) + (c.hidden ?? 0)}</span>
+        {data.studyDays !== undefined && <span className="st-spent">{data.studyDays} downtime day{data.studyDays === 1 ? '' : 's'} spent studying</span>}
         <details className="st-key">
           <summary>What the icons mean</summary>
           <p>A spell shows its element. One with no element shows its school. The rim is the school's colour. Unknown spells show nothing.</p>
@@ -272,7 +273,7 @@ function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { 
         <div className="st" style={{ gap: 8 }}>
           <h4>Progress</h4>
           <div className="st-progress" role="meter" aria-valuemin={0} aria-valuemax={study.needed} aria-valuenow={study.banked} aria-label="Study points"><span style={{ width: `${pct}%` }} /></div>
-          <div className="st-sub">{study.banked} of {study.needed} points · {study.days} day{study.days === 1 ? '' : 's'} studied · {SOURCE_LABEL[study.source]}{study.lab ? ', lab' : ''}{study.scrollHelp ? ', with a scroll' : ''}</div>
+          <div className="st-sub">{study.banked} of {study.needed} points · {study.days} downtime day{study.days === 1 ? '' : 's'} spent · {SOURCE_LABEL[study.source]}{study.lab ? ', lab' : ''}{study.scrollHelp ? ', with a scroll' : ''}</div>
           {study.pendingDays > 0 && <p className="st-note">{study.pendingDays} day{study.pendingDays === 1 ? '' : 's'} waiting for the DM to approve.</p>}
           {study.status === 'stopped' && <p className="st-note">Paused. The points are kept: pick it up again above.</p>}
           {study.status === 'studying' && (

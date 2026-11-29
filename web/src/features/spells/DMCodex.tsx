@@ -249,7 +249,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
   const adjust = (body: any) => act.run(async () => { await w.call('POST', `/spells/characters/${c.accountId}/mana`, body); setDelta(''); onChange(); });
   return (
     <div className="card stack" aria-label={`Character ${c.name}`}>
-      <div className="row between"><strong>{c.name}</strong><SheetButton c={c} accountId={c.accountId} dm onSaved={onChange} /></div>
+      <div className="row between"><span><strong>{c.name}</strong>{typeof (c as any).studyDays === 'number' && <span className="tiny muted"> · {(c as any).studyDays} downtime day{(c as any).studyDays === 1 ? '' : 's'} spent studying</span>}</span><SheetButton c={c} accountId={c.accountId} dm onSaved={onChange} /></div>
       <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
       <ErrorBox error={act.error} />
       <Affinity c={c} onChange={onChange} />

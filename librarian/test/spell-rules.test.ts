@@ -481,6 +481,7 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   hub.emit(W, 'downtime-day', { accountId: ID.jess, minutes: 300, link: { kind: 'spell-study' } }, () => false);
   ebs = (await ok('GET', `${SP()}/study`, T.jess)).studies.find((x: any) => x.id === eb.id);
   assert.deepEqual([ebs.banked, ebs.days, ebs.carryMin, ebs.status], [1, 1, 20, 'ready']);
+  assert.ok((await ok('GET', `${SP()}/tree`, T.jess)).studyDays >= 1, 'downtime days spent studying, for the Codex');
   await ok('POST', `${SP()}/study/${eb.id}/stop`, T.jess);
   await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
   await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'dm' });

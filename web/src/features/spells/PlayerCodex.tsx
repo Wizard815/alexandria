@@ -74,7 +74,7 @@ export default function PlayerCodex() {
   const tabs: [Tab, string][] = [['mine', `My spells (${learned.length})`], ...(crafting.on ? [['learn', `Learn${ready.length ? ` (${ready.length} ready)` : ''}`] as [Tab, string]] : []), ['tree', 'Spell tree'], ['all', 'All spells']];
   return (
     <div className="page wide">
-      <PageHead title="Codex" lead={`Spells in ${info.name}: the ones you know, ${crafting.on ? 'what you can learn by combining them, ' : ''}and the ones the DM has opened to the table.`} />
+      <PageHead title="Codex" lead={`Spells in ${info.name}: the ones you know, ${crafting.on ? 'what you can learn by combining them, ' : ''}and the ones the DM has opened to the table.${typeof codex.data?.character?.studyDays === 'number' && codex.data.character.studyDays > 0 ? ` You have spent ${codex.data.character.studyDays} downtime day${codex.data.character.studyDays === 1 ? '' : 's'} studying spells.` : ''}`} />
       <ErrorBox error={codex.error ?? act.error} />
       {codex.loading && !codex.data ? <Loading /> : (
         <>

@@ -39,6 +39,8 @@ export interface TreeData {
   bubbles?: TreeBubble[];
   hybrids: TreeSpell[];
   counts: Record<string, number>;
+  /** Downtime days this character has spent studying spells, all studies together (travel days never count). */
+  studyDays?: number;
 }
 
 export interface StudyPlan {

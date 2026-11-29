@@ -67,7 +67,9 @@ function charOut(db: DB, worldId: string, c: Character, r: ManaRules) {
   const max = poolMax(c, r);
   const m = r.on && r.engine ? castMemory(db, worldId, c.accountId) : null;
   const casting = m ? { dualAbility: m.dualAbility, silentAbility: m.silentAbility, turnLeveled: m.turnLeveled, surgeUsed: m.surgeUsed, dualUsed: m.dualUsed, dualPenalty: m.dualPenalty, echo: m.echo, highUsed: m.highUsed, affinity: m.affinity } : null;
-  return { ...c, mana: r.on ? { on: true, now: poolNow(c, max), max, manual: c.manaMax !== null, maxCastLevel: maxCastLevel(c, r), ...(casting ? { casting } : {}) } : { on: false } };
+  // Downtime days spent studying, all studies together (travel days never count), like DownTime's "spent".
+  const studyDays = r.engine ? studies(db, worldId, c.accountId).reduce((t, x) => t + x.days, 0) : 0;
+  return { ...c, studyDays, mana: r.on ? { on: true, now: poolNow(c, max), max, manual: c.manaMax !== null, maxCastLevel: maxCastLevel(c, r), ...(casting ? { casting } : {}) } : { on: false } };
 }
 
 function emitChar(d: Deps, worldId: string, accountId: string) {
@@ -1232,7 +1234,7 @@ function routes(d: Deps) {
     // Bubbles: only the ones with a spell this viewer sees, and only their visible spells.
     const vis = new Set(out.map((x) => x.id));
     const bubbles = (bubblesFor(res)?.list ?? []).map((b) => ({ ...b, spells: b.spells.filter((id) => vis.has(id)) })).filter((b) => b.spells.length);
-    res.json({ engine: !!rules.engine, schools: schools.map((name) => ({ name, spells: out.filter((x) => !x.hybrid && x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(bubbles.length ? { bubbles } : {}) });
+    res.json({ engine: !!rules.engine, schools: schools.map((name) => ({ name, spells: out.filter((x) => !x.hybrid && x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(bubbles.length ? { bubbles } : {}), ...(rules.engine ? { studyDays: studies(db, W(res), aid).reduce((t, x) => t + x.days, 0) } : {}) });
   });
 
   r.post('/learn', requirePlayerOrDM, (req, res) => {
