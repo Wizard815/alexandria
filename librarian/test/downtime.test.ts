@@ -497,3 +497,20 @@ test('TestDowntime_EventPacksAndSharing', async () => {
   assert.equal((await call('POST', `${D()}/event-import`, T.dm, { data: '{nope' })).status, 400);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 10 });
 });
+
+test('TestDowntime_EventEditRouteForTheAssistant', async () => {
+  const one = await ok('GET', `${D()}/activities/pre-gather`, T.dm);
+  assert.ok(one.events.length >= 21 && one.events[0].n === 1);
+  assert.equal((await call('GET', `${D()}/activities/pre-gather`, T.tom)).status, 403);
+  const add = await ok('POST', `${D()}/activities/pre-gather/events`, T.dm, { add: [{ title: 'A talking fox', check: 'Nature', dc: 14, success: { gp: 3 }, failure: { text: 'It bites', damage: 2 } }] });
+  assert.equal(add.events, one.events.filter((e: any) => !e.pack).length + 1);
+  const set = await ok('POST', `${D()}/activities/pre-gather/events`, T.dm, { set: { event: 'a talking fox', dc: 16 }, remove: ['Wolves'], eventChance: 25 });
+  assert.deepEqual(set.removed, ['Wolves']);
+  assert.equal(set.eventChance, 25);
+  const after = await ok('GET', `${D()}/activities/pre-gather`, T.dm);
+  assert.equal(after.events.find((e: any) => e.title === 'A talking fox').dc, 16);
+  assert.ok(!after.events.some((e: any) => e.title === 'Wolves'));
+  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.dm, { remove: ['No such event'] })).status, 404);
+  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.dm, { add: [{ text: 'no title' }] })).status, 400);
+  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.tom, { add: [{ title: 'x' }] })).status, 403);
+});

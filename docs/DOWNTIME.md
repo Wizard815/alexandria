@@ -195,7 +195,7 @@ a **Downtime** module to their sheet.
 The DM's assistant: `downtime` (everyone's tasks and the open round),
 `downtime_log`, `downtime_activities`, `downtime_suggest`, `downtime_events`, and with approval
 `downtime_round`, `downtime_close_round`, `downtime_assign`, `downtime_time`,
-`downtime_work`, `downtime_update`, `downtime_remove`, `downtime_reward`, `downtime_event_decide`. Players also get `downtime_event_roll`.
+`downtime_work`, `downtime_update`, `downtime_remove`, `downtime_reward`, `downtime_event_decide`, and for the events themselves `downtime_activity_events`, `downtime_event_edit` (add, change or remove an activity's events, set its chance) and `downtime_event_pack`. Players also get `downtime_event_roll`. A task can be named by part of its name ("stronghold") when only one open task matches.
 Players' helpers: `downtime`, `downtime_log`, `downtime_activities`,
 `downtime_suggest`, `downtime_start` and `downtime_pick` (their own only; `group: true` starts or
 joins a group activity). `downtime_assign` with `group: true` and no player

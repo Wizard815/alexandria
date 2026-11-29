@@ -47,6 +47,7 @@ try {
   const prompts = [
     ['Start a downtime round: 2 days resting in Saltmarsh.', 'downtime_round', async () => !!(await j('GET', `${P}/downtime/rounds/current`, dm)).x.round],
     ['Tomas lost two days on his stronghold to a fever, take them off.', 'downtime_time', async () => (await j('GET', `${P}/downtime/tasks?player=Tomas`, dm)).x.tasks.find((t) => t.name === 'Build a stronghold')?.doneMin === 8 * 8 * 60],
+    ['Add a random event to the Clean out a cellar activity: a ghost appears, Wisdom DC 13; on a success they get 4 gp, on a failure they flee and the job fails with no pay.', 'downtime_event_edit', async () => (await j('GET', `${P}/downtime/activities/pre-cellar`, dm)).x.events?.some((e) => /ghost/i.test(e.title + e.text) && e.check === 'Wisdom' && e.dc === 13 && e.success.cp === 400 && e.failure.noReward === true)],
     ['Give Jessamine a rare downtime task: research the lighthouse keeper\'s past. Reward 20 gp when she finishes.', 'downtime_assign', async () => (await j('GET', `${P}/downtime/tasks?player=Jessamine`, dm)).x.tasks.some((t) => /lighthouse/i.test(t.name) && t.tier === 'rare' && t.reward?.cp === 2000)],
   ];
   let good = 0;

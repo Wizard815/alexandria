@@ -378,6 +378,9 @@ const ARGS: Record<string, Maker> = {
   downtime_round: async () => { await dtNoRound(); return { days: 1, advance: false }; },
   downtime_close_round: async () => { await dtRound(); return {}; },
   downtime_events: async () => { await dtOn(); return { status: 'pending' }; },
+  downtime_activity_events: async () => { await dtOn(); return { activity: 'pre-cellar' }; },
+  downtime_event_edit: async () => { await dtOn(); return { activity: 'pre-work', add: [{ title: 'A coverage event', check: 'Insight', dc: 12, success: { gp: 2 }, failure: { text: 'Fired', noReward: true } }] }; },
+  downtime_event_pack: async () => { await dtOn(); await dm('POST', '/downtime/activities/pre-carouse/events', { add: [{ title: 'A pack event', success: { gp: 1 } }] }); return { activity: 'pre-carouse' }; },
   downtime_event_roll: async () => ({ event: await dtEvent(), bonus: 3 }),
   downtime_event_decide: async () => ({ event: await dtEvent(), result: 'success' }),
   // A player spends a personal reroll they really hold (for a roll made with real dice), so the run shows a spend, not a refusal.
@@ -442,6 +445,8 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['start a downtime round for 3 days', ['downtime_round']],
     ['Mira lost two days of crafting to the fever', ['downtime_time']],
     ['what happened in the rats in the cellar event', ['downtime_event_decide', 'downtime_events']],
+    ['add a random event to the cellar job where a ghost scares them', ['downtime_activity_events', 'downtime_event_edit']],
+    ['share my downtime events as an event pack', ['downtime_event_pack']],
     ['make me a downtime mod for my table', ['house_rule_guide', 'house_rule_file', 'house_rule_check']],
     ['start a downtime day for the party', ['house_rule_prompt']],
     ['take two days off Jess\'s downtime task', ['house_rule_record_act', 'house_rule_records']],

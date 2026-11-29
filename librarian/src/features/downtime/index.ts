@@ -100,7 +100,11 @@ function routes(d: Deps) {
     const byId = taskRow(db, w, ref);
     if (byId) return mustTask(db, w, ref, viewer(res));
     const aid = whose(res, player);
-    const rows = listTasks(db, w, { accountId: aid ?? undefined, open: true, withGroup: true }).filter((x) => x.name.toLowerCase() === ref.trim().toLowerCase());
+    const open = listTasks(db, w, { accountId: aid ?? undefined, open: true, withGroup: true });
+    const q = ref.trim().toLowerCase();
+    let rows = open.filter((x) => x.name.toLowerCase() === q);
+    // "stronghold" for "Build a stronghold": a part of the name that only one open task has.
+    if (!rows.length && q.length >= 3) rows = open.filter((x) => x.name.toLowerCase().includes(q));
     if (rows.length === 1) return rows[0];
     if (rows.length > 1) throw new HttpError(409, `More than one task is called ${ref.slice(0, 60)}: use its id or name the player`);
     throw new HttpError(404, 'Task not found');
@@ -185,6 +189,40 @@ function routes(d: Deps) {
     const a = updateActivity(db, W(res), String(req.params.id), req.body ?? {});
     changed(W(res), null);
     res.json(a);
+  });
+  /** One activity with its random events (its own, then the ones event packs add, each with `pack`). */
+  r.get('/activities/:id', requireDM, (req, res) => {
+    need(res);
+    const a = activity(db, W(res), String(req.params.id));
+    res.json({ ...a, tierLabel: TIER_LABEL[a.tier], events: a.events.map((e, i) => ({ n: i + 1, ...e })) });
+  });
+  /**
+   * Change an activity's own random events: add (a list), replace (the whole list), remove (titles or ids), set
+   * (change fields of one event by title or id) and eventChance. Pack events are left alone.
+   */
+  r.post('/activities/:id/events', requireDM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const aid = String(req.params.id);
+    const cur = activity(db, w, aid);
+    const b = req.body ?? {};
+    let own: any[] = cur.events.filter((e) => !e.pack).map(({ pack: _p, ...e }) => e);
+    const match = (e: any, key: unknown) => typeof key === 'string' && (e.id === key || e.title.toLowerCase() === key.trim().toLowerCase());
+    if (Array.isArray(b.replace)) own = b.replace;
+    const gone: string[] = [];
+    if (Array.isArray(b.remove)) for (const k of b.remove) { const i = own.findIndex((e) => match(e, k)); if (i < 0) throw new HttpError(404, `No event "${String(k)}" on ${cur.name}`); gone.push(own[i].title); own.splice(i, 1); }
+    if (b.set && typeof b.set === 'object') {
+      const i = own.findIndex((e) => match(e, b.set.event));
+      if (i < 0) throw new HttpError(404, `No event "${String(b.set.event)}" on ${cur.name}`);
+      const { event: _e, ...fields } = b.set;
+      own[i] = { ...own[i], ...fields, success: fields.success === undefined ? own[i].success : fields.success, failure: fields.failure === undefined ? own[i].failure : fields.failure };
+    }
+    if (Array.isArray(b.add)) own = [...own, ...b.add];
+    if (own.length > MAX_EVENTS) throw new HttpError(400, `At most ${MAX_EVENTS} events on one activity (this would make ${own.length})`);
+    const a = updateActivity(db, w, aid, { events: checkEvents(own), ...(b.eventChance !== undefined ? { eventChance: b.eventChance } : {}) });
+    audit(d, w, me(res), 'downtime.events', a.name);
+    changed(w, null);
+    res.json({ activity: a.id, name: a.name, events: a.events.filter((e) => !e.pack).length, fromPacks: a.events.filter((e) => e.pack).length, removed: gone, eventChance: a.eventChance });
   });
   r.delete('/activities/:id', requireDM, (req, res) => {
     removeActivity(db, W(res), String(req.params.id));
@@ -647,6 +685,32 @@ const feature: Feature = {
       name: 'downtime_events', description: 'Random downtime events (quick-time checks that happened on downtime days): the event, its check and DC, what success and failure do, and the result. status pending lists the ones waiting for a roll.',
       props: { player: P('DM: one player'), status: { type: 'string', enum: ['pending', 'success', 'failure', 'cancelled'] } },
       call: (a) => ({ method: 'GET', path: `/downtime/events?${[a.player && `player=${enc(a.player)}`, a.status && `status=${enc(a.status)}`].filter(Boolean).join('&')}` }),
+    },
+    {
+      name: 'downtime_activity_events', dmOnly: true,
+      description: "One downtime activity with its random events (quick-time checks that can happen on a day spent on it): each event's title, what happens, check and DC, and what success and failure do (gp, days of progress, damage, heal, exhaustion, item, noReward = the job fails). Events an event pack adds carry `pack`. Ready-made activity ids start with pre- (pre-cellar, pre-work...); see downtime_activities.",
+      props: { activity: P('Activity id, e.g. pre-cellar') }, required: ['activity'],
+      call: (a) => ({ method: 'GET', path: `/downtime/activities/${enc(a.activity)}` }),
+    },
+    {
+      name: 'downtime_event_edit', write: true, dmOnly: true,
+      description: 'Add, change or remove random events on a downtime activity (only its own; event packs are separate house rules). An event: { title, text, check (a skill like Athletics, or "" for no roll), dc, success: { text, gp, days, damage, heal, exhaustion, item, qty }, failure: { ..., noReward: true to fail the job } }. add appends events; set changes fields of one ({ event: title or id, ...fields }); remove takes titles or ids; replace swaps the whole list. eventChance is the percent chance per downtime day.',
+      props: {
+        activity: P('Activity id, e.g. pre-cellar'),
+        add: { type: 'array', items: { type: 'object' }, description: 'Events to add' },
+        set: { type: 'object', description: '{ event: title or id, ...fields to change }' },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Titles or ids to remove' },
+        replace: { type: 'array', items: { type: 'object' }, description: 'The whole new list' },
+        eventChance: { type: 'integer', description: 'Percent per day, 0-100' },
+      },
+      required: ['activity'],
+      call: (a) => ({ method: 'POST', path: `/downtime/activities/${enc(a.activity)}/events`, body: { add: a.add, set: a.set, remove: a.remove, replace: a.replace, eventChance: a.eventChance } }),
+    },
+    {
+      name: 'downtime_event_pack', dmOnly: true,
+      description: "Share the world's own random events as an event pack: a house rule file (content.downtimeEvents) another DM can add under House rules. Leave activity out for every ready-made activity whose events the DM changed.",
+      props: { activity: P('Only this activity (id)') },
+      call: (a) => ({ method: 'GET', path: `/downtime/event-pack${a.activity ? `?activity=${enc(a.activity)}` : ''}` }),
     },
     {
       name: 'downtime_event_roll', playerOnly: true,
