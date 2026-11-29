@@ -532,13 +532,17 @@ test('TestDowntime_SplitDaysIntoKinds', async () => {
   assert.equal(o.round.days, 2);
   assert.equal(o.round.kind, 'downtime');
   assert.deepEqual(o.queued.map((q: any) => [q.kind, q.days]), [['travel', 3]]);
-  // Jess spends both downtime days; closing the round opens the travel days.
+  // Jess spends both downtime days; closing the round opens the travel days. The downtime-day events say which kind.
+  const kinds: string[] = [];
+  const untap = deps.hub.tap((_w: string, type: string, data: any) => { if (type === 'downtime-day') kinds.push(data.dayKind + (data.travel ? '!' : '')); });
   const t = await ok('POST', `${D()}/tasks`, T.jess, { activity: { name: 'Mend my cloak', tier: 'legendary' } });
   await ok('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: t.id, days: 2 }] });
   const closed = await ok('POST', `${D()}/rounds/current/close`, T.gm);
   assert.equal(closed.next.kind, 'travel');
   assert.equal(closed.next.days, 3);
   await ok('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: t.id, days: 3 }] });
+  untap();
+  assert.deepEqual(kinds, ['downtime', 'travel!']);
   const spent = (await ok('GET', D(), T.jess)).spent[ID.jess];
   assert.equal(spent.downtime - before.downtime, 2);
   assert.equal(spent.travel - before.travel, 3);

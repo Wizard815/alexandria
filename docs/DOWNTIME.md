@@ -233,4 +233,4 @@ takes `group: true` (the GM may leave out `player` for the whole party);
 `GET /tasks?scope=personal|group` filters; `/tasks/:id/work` takes `worker`
 on a group task. Live events:
 `downtime`, `downtime-round`, `downtime-done`, and the server event
-`downtime-day` for features that count downtime days.
+`downtime-day` for features that count downtime days (`dayKind`: `downtime`, `travel` or `gm` for time the GM added outside a round; MANA study skips travel days).

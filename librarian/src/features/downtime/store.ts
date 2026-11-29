@@ -316,7 +316,10 @@ export function addWork(d: { db: DB; hub: EventHub }, worldId: string, tid: stri
       writeLog(db, worldId, { accountId: r.account_id, taskId: tid, taskName: r.name, kind: 'resume', by: e.by, note: 'Not finished after all' });
     }
     finished = maybeFinish(d, worldId, tid, e.by);
-    if (delta > 0) d.hub.emit(worldId, 'downtime-day', { accountId: who, taskId: tid, minutes: delta, link: parseJson(r.link, null), activityId: r.activity_id, group: isGroup(r) }, gmAnd(who));
+    // dayKind: 'travel' for time from a travel round (a few hours on the road), 'downtime' for a downtime round,
+    // 'gm' for time the GM added or took away outside a round. MANA study counts downtime days only.
+    const dayKind = e.roundId ? (one<any>(db, 'SELECT kind FROM downtime_rounds WHERE id = ?', e.roundId)?.kind ?? 'downtime') : 'gm';
+    if (delta > 0) d.hub.emit(worldId, 'downtime-day', { accountId: who, taskId: tid, minutes: delta, link: parseJson(r.link, null), activityId: r.activity_id, group: isGroup(r), roundId: e.roundId ?? null, dayKind, travel: dayKind === 'travel' }, gmAnd(who));
     return { row: taskRow(db, worldId, tid), finished, logId };
   });
 }
