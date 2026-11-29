@@ -31,6 +31,7 @@ import { enabledMods } from '../mods/store.ts';
 import { registerModContent } from '../mods/format.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
+import { addPanelPress, addPanelSource, type Panel } from '../../core/panels.ts';
 import { stateOf as minervaState } from '../minerva/store.ts';
 import { memoryLog } from '../minerva/after.ts';
 import {
@@ -1084,8 +1085,55 @@ function routes(d: Deps) {
     const t = tableView(db, rowOf(w, tid), viewerOf(res));
     res.status(201).json({ id: t.id, name: t.name, game: t.game.name, status: t.status, seats: t.seats.map((s: any) => s.name), potCp: t.potCp, text: `${t.name}: ${t.game.name} with ${t.seats.map((s: any) => s.name).join(', ')}${t.status === 'playing' ? ', started' : ''}. Pot ${coinText(t.potCp)}.` });
   });
-  return { router: r, drive };
+  /** A home-screen panel's button: the player's own simple move (bank, roll again, call, fold, sit out) on their turn. */
+  function panelMove(w: string, tid: string, aid: string, type: string): { ok: boolean; text: string } {
+    const row = one<TableRow>(db, 'SELECT * FROM tavern_tables WHERE id = ? AND world_id = ?', tid, w);
+    if (!row || row.status !== 'playing' || !isOn(worldSettings(db, w))) return { ok: false, text: 'That game is not playing' };
+    let said = '';
+    try {
+      commit(w, tid, (_r, df, st, rng) => {
+        const seat = st.seats.find((s) => s.kind === 'player' && s.accountId === aid && s.control === 'player');
+        if (!seat || !pending(st).includes(seat.id)) throw new HttpError(409, 'It is not your turn');
+        const m = legalMoves(df, st, seat.id).find((x) => x.type === type);
+        if (!m) throw new HttpError(400, 'That move is not allowed now');
+        said = moveLabel(df, st, seat.id, m);
+        return apply(df, st, seat.id, m, rng);
+      }, aid);
+    } catch (e: any) { return { ok: false, text: e?.message ?? 'That did not work' }; }
+    void kick(w, tid, false);
+    return { ok: true, text: said };
+  }
+  return { router: r, drive, panelMove };
 }
+
+// ---- home-screen panels: one per table the viewer plays at (the GM: every live table) ------------------------------------
+addPanelSource((d: Deps, w: string, aid: string, gm: boolean): Panel[] => {
+  if (!isOn(worldSettings(d.db, w))) return [];
+  const rows = all<TableRow>(d.db, "SELECT * FROM tavern_tables WHERE world_id = ? AND status IN ('setup', 'playing', 'paused') ORDER BY updated_at DESC LIMIT 6", w);
+  const out: Panel[] = [];
+  for (const row of rows) {
+    const t = tableView(d.db, row, { gm, accountId: gm ? null : aid });
+    const mine = t.seats.find((s: any) => s.you);
+    if (!gm && !mine) continue;
+    const turn = t.pending.map((id: string) => t.seats.find((s: any) => s.id === id)?.name).filter(Boolean);
+    const lines = [
+      { label: t.game.name, value: t.status === 'playing' ? `Round ${t.round} of ${t.game.rounds}` : t.status === 'paused' ? 'Paused' : 'Seating' },
+      { label: 'Pot', value: coinText(t.potCp) },
+      ...(mine ? [{ label: 'You', value: `${mine.hand?.dice?.length ? `${mine.hand.dice.join(' ')} = ${mine.hand.value ?? '?'}${mine.hand.bust ? ' bust' : ''} · ` : ''}score ${mine.total}` }] : []),
+      { label: 'Turn', value: mine && t.moves[mine.id]?.length ? 'Yours' : turn.join(', ') || '-' },
+    ];
+    const moves: any[] = mine ? t.moves[mine.id] ?? [] : [];
+    const simple = moves.filter((m) => ['bank', 'push', 'call', 'fold', 'sit'].includes(m.move.type)).slice(0, 2);
+    out.push({ id: `tavern:${row.id}`, title: t.name, place: 'own', lines, buttons: simple.length ? simple.map((m) => ({ id: m.move.type, label: m.label.slice(0, 24) })) : [{ id: 'open:tavern', label: 'Open' }] });
+  }
+  return out;
+});
+addPanelPress('tavern', (d, w, aid, panelId, button, gm) => {
+  if (gm) return { ok: false, text: 'The GM plays from the House screen' };
+  const built = builtFor.get(d.db);
+  if (!built) return { ok: false, text: 'Not ready yet' };
+  return built.panelMove(w, panelId.split(':')[1] ?? '', aid, button);
+});
 
 // ---- session log lines (player-safe) ------------------------------------------------------------------------------------
 addMoments((db, worldId, from, to) => all<any>(db, 'SELECT summary FROM tavern_results WHERE world_id = ? AND at >= ? AND at <= ? ORDER BY at', worldId, from, to).map((x) => x.summary as string));
@@ -1106,7 +1154,8 @@ const tools: McpTool[] = [
   },
 ];
 
-let built: ReturnType<typeof routes> | null = null;
+// Each app (a test may start more than one) keeps its own routes, found by its database.
+const builtFor = new WeakMap<object, ReturnType<typeof routes>>();
 const feature: Feature = {
   id: 'tavern',
   schema,
@@ -1117,12 +1166,13 @@ const feature: Feature = {
     tavernCheating: { type: 'boolean', default: true },
   },
   worldMount: 'tavern',
-  worldRoutes: (d) => { built = routes(d); return built.router; },
+  worldRoutes: (d) => { const b = routes(d); builtFor.set(d.db, b); return b.router; },
   mcpTools: tools,
   houseRules: [RULE],
   // Turn timers run out even when nobody calls: every few seconds, tables past their deadline move on.
   start: (d) => {
     const t = setInterval(() => {
+      const built = builtFor.get(d.db);
       if (!built) return;
       for (const row of all<any>(d.db, "SELECT id, world_id FROM tavern_tables WHERE status = 'playing' AND deadline IS NOT NULL AND deadline <= ?", now())) void built.drive(row.world_id, row.id);
     }, 3000);

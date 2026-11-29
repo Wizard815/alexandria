@@ -487,6 +487,28 @@ test('TestTavern_ATimedOutPlayerBanks', async () => {
   assert.ok(v.log.some((l: any) => /ran out of time/.test(l.text)));
 });
 
+test('TestTavern_APlayerBanksFromTheHomeScreenPanel', async () => {
+  let t: any = null;
+  for (const seed of ['pn-1', 'pn-2', 'pn-3', 'pn-4', 'pn-5', 'pn-6']) {
+    t = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'dragons-hoard', name: 'Panel table', seed, players: [ID.jess], fill: 1, start: true, changes: { rounds: 1 } });
+    if (t.status === 'playing') break;
+  }
+  assert.equal(t.status, 'playing');
+  const panels = (await ok('GET', `/api/worlds/${W}/glance?panels=1`, T.jess)).panels;
+  const p = panels.find((x: any) => x.id === `tavern:${t.id}`);
+  assert.ok(p, 'her table is a panel on her home screen');
+  assert.ok(p.buttons.some((b: any) => b.id === 'bank'), 'with a Bank button on her turn');
+  assert.ok(!JSON.stringify(p).match(/cautious|steady|reckless|sore-loser|"cheat"/), 'and no gambler secrets');
+  const tomPanels = (await ok('GET', `/api/worlds/${W}/glance?panels=1`, T.tom)).panels;
+  assert.ok(!tomPanels.some((x: any) => x.id === `tavern:${t.id}`), 'Tomas has no seat there, so no panel');
+  const no = await ok('POST', `/api/worlds/${W}/glance/panels/tavern:${t.id}/bank`, T.tom);
+  assert.equal(no.ok, false, 'a player without a seat cannot press it');
+  const yes = await ok('POST', `/api/worlds/${W}/glance/panels/tavern:${t.id}/bank`, T.jess);
+  assert.equal(yes.ok, true, yes.text);
+  const v = await ok('GET', `${V()}/tables/${t.id}?wait=1`, T.jess);
+  assert.ok(v.seats.find((s: any) => s.you).hand.done, 'her hand is banked');
+});
+
 test('TestTavern_TenAutomatedNpcsPlayToTheEnd', async () => {
   const before = all<any>(deps.db, 'SELECT COALESCE(SUM(purse_cp), 0) AS n FROM tavern_npcs WHERE world_id = ?', W)[0].n;
   const t = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'dragons-hoard', seed: 'ten-1', fill: 10, start: true });
