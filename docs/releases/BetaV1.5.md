@@ -19,7 +19,7 @@
 ### Your world
 - **Biblio:** a world library Alexandria hosts itself at `/biblio`, alongside LegendKeeper, Kanka, World Anvil, Notion, Obsidian and Obsidian Portal sources.
 - **Handwriting intake:** Oracle reads photos or scans of handwritten notes into library pages. <!-- PR #41 -->
-- **Compendium:** one searchable list of every spell, weapon, item, monster and rule from every source, with homebrew entries and a "Go to" from transcripts. <!-- PR #37 -->
+- **Compendium:** one searchable list of every spell, weapon, item, monster and rule from every source, with homebrew entries and a "Go to" from transcripts. Share a Compendium entry, a transcript line, an assistant reply or a combatant into the Table or Party chat as a card. <!-- PR #37, #46 -->
 - **Content from Open5e** and a fresh SRD from the 5e SRD API. A whole world indexes in one fast bulk pass, and pictures from Kanka and LegendKeeper are stored locally.
 
 ### Assistants

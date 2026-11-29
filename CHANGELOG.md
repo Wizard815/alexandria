@@ -21,7 +21,8 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
   ally health and mana, @mention from the turn order (#38)
 - Biblio, a world library Alexandria hosts itself (#36)
 - Handwriting intake: Oracle reads handwritten notes into the library (#41)
-- Compendium of every spell, weapon, item, monster and rule (#37)
+- Compendium of every spell, weapon, item, monster and rule (#37); share entries,
+  transcript lines, replies and combatants to chat as cards (#46)
 - World sources: World Anvil, Notion, Obsidian, Obsidian Portal (#18); Open5e books
   and the 5e SRD API (#23); refresh world job and Knowledge page (#6); fast bulk
   index (#2)
