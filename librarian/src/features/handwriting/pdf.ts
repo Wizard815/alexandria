@@ -329,6 +329,21 @@ export function pdfDate(s: string | null): string | null {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
 
+/** Width, height and colour channels of a JPEG (its SOF marker), or null. */
+export function jpegInfo(b: Uint8Array): { w: number; h: number; comps: number } | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const m = b[i + 1];
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], comps: b[i + 9] };
+    i += 2 + len;
+  }
+  return null;
+}
+
 /** A tiny PDF with one page per text (tests and the demo): each page draws its text, and may carry a JPEG as its picture. */
 export function makePdf(pages: { text: string; jpeg?: Buffer }[], opts: { compress?: boolean; created?: string; font?: string } = {}): Buffer {
   const parts: Buffer[] = [];
@@ -358,7 +373,8 @@ export function makePdf(pages: { text: string; jpeg?: Buffer }[], opts: { compre
     obj(p.page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>${xo} >> /Contents ${p.content} 0 R >>`);
     const body = opts.compress ? zlib.deflateSync(draw) : draw;
     obj(p.content, `<< /Length ${body.length}${opts.compress ? ' /Filter /FlateDecode' : ''} >>`, body);
-    if (p.img) obj(p.img, `<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg!.length} >>`, p.jpeg!);
+    const ji = p.img ? jpegInfo(p.jpeg!) : null;
+    if (p.img) obj(p.img, `<< /Type /XObject /Subtype /Image /Width ${ji?.w ?? 8} /Height ${ji?.h ?? 8} /ColorSpace /${ji?.comps === 3 ? 'DeviceRGB' : ji?.comps === 4 ? 'DeviceCMYK' : 'DeviceGray'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg!.length} >>`, p.jpeg!);
   }
   const xref = size;
   push(`xref\n0 ${next}\n0000000000 65535 f \n`);
