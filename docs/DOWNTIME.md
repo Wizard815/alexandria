@@ -74,13 +74,29 @@ The GM can also assign one to "The whole party".
   days, with 5 × 8 = 40 hours to spread over their tasks. A daily task of an
   hour or two fits beside a bigger one. The world clock moves 5 days in one
   step. Random events roll per day (at most one per task).
-- **Travel days:** in D&D 5e, downtime is the time between adventures, so a
+- **Travel days:** in 5e, downtime is the time between adventures, so a
   day on the road is not downtime. Many tables still let characters read,
   practise or pray for a little while each day. Tick **Travel** on the
   Downtime button: each day then gives only the world's travel hours (the
   rule's `travelHours` option, `downtimeTravelHours`, 2 by default), and
   every task moves at that pace. Setting it to 0 turns off downtime on the
   road. The API takes `{ travel: true, hours? }`.
+- **What were these days?** When the GM passes several days on the world
+  clock (**Pass days** on the Clock page and the Table's clock), or presses
+  **Split the days…** beside the Downtime button, Alexandria asks what they
+  were, in order: for example 10 days = 2 downtime, 3 travel, 1 shopping,
+  1 stealing something, and 3 that just pass. Each part moves the clock and
+  gets its own line in the clock's log ("Shopping: 1 day"). Downtime and
+  travel parts become Downtime rounds: the first opens at once, and the
+  others wait under the Downtime button ("Next: Travel, 3 days") and open one
+  by one as the GM closes each, so players pick for each stretch on its own.
+  Only those days count as downtime, and so as MANA study days; the other
+  days are only logged. *Just pass the days* moves the clock with no
+  downtime. With DownTime off, Pass days just moves the clock.
+- **Downtime days spent:** each player's total of downtime days used (their
+  picks, not the days that only passed, and travel days apart) shows beside
+  their name on the GM's Party tab and at the top of their own Downtime page
+  (`spent` in `GET /downtime`).
 - **The day cycle:** each round moves the world clock (unless the GM turns
   that off). Every downtime day spent on a task sends the server event
   `downtime-day`, so features that count study days (MANA's spell study) can
@@ -194,7 +210,7 @@ a **Downtime** module to their sheet.
 
 The GM's assistant: `downtime` (everyone's tasks and the open round),
 `downtime_log`, `downtime_activities`, `downtime_suggest`, `downtime_events`, and with approval
-`downtime_round`, `downtime_close_round`, `downtime_assign`, `downtime_time`,
+`downtime_round`, `downtime_days` (pass days split into downtime, travel and other parts), `downtime_close_round`, `downtime_assign`, `downtime_time`,
 `downtime_work`, `downtime_update`, `downtime_remove`, `downtime_reward`, `downtime_event_decide`, and for the events themselves `downtime_activity_events`, `downtime_event_edit` (add, change or remove an activity's events, set its chance) and `downtime_event_pack`. Players also get `downtime_event_roll`. A task can be named by part of its name ("stronghold") when only one open task matches.
 Players' helpers: `downtime`, `downtime_log`, `downtime_activities`,
 `downtime_suggest`, `downtime_start` and `downtime_pick` (their own only; `group: true` starts or
@@ -211,7 +227,7 @@ does the same job and the answer says so (`by: "words"`). Real-model check:
 Under `/api/worlds/:world/downtime`: `GET /`, `GET|POST /activities`,
 `PATCH|DELETE /activities/:id`, `GET|POST /tasks`, `PATCH|DELETE /tasks/:id`,
 `POST /tasks/:id/time|work|reward|join|leave`, `GET /log`, `GET /rounds`,
-`GET /rounds/current`, `POST /rounds`, `POST /rounds/:rid/pick|close|cancel`
+`GET /rounds/current`, `POST /rounds`, `POST /days` (`{ parts: [{ kind: downtime | travel | other, days, label? }] }`), `POST /rounds/:rid/pick|close|cancel`
 (`current` for the open one), `POST /suggest`, `POST /decide`, `GET /events`, `POST /events/:id/roll` (`{ bonus }` or `{ total }`), `POST /events/:id/decide` (`{ result: success | failure | cancel }`). `POST /tasks`
 takes `group: true` (the GM may leave out `player` for the whole party);
 `GET /tasks?scope=personal|group` filters; `/tasks/:id/work` takes `worker`

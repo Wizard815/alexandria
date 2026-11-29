@@ -26,7 +26,7 @@ import { linkHandlers } from './hooks.ts';
 import { PACK_KEY, checkPack } from './library.ts';
 import {
   PARTY, SCHEMA, activities, activity, addWork, migrateRounds, applyPick, dayHours, daysFor, editTask, isOn, listTasks, mustTask, openRound, removeActivity, roundOut, roundRow,
-  isGroup, saveActivity, setMember, setStatus, span, startTask, taskOut, taskRow, tierDays, tx, undoPick, updateActivity, worldSettings, writeLog, type ActivityRow, type DayPick,
+  isGroup, saveActivity, setMember, setStatus, span, spentDays, startTask, taskOut, taskRow, tierDays, tx, undoPick, updateActivity, worldSettings, writeLog, type ActivityRow, type DayPick,
 } from './store.ts';
 import { EVENTS_SCHEMA, announce, cancelPending, eventOut, eventRow, outcomeText, resolveEvent, rollForPick, takeBackEvents } from './events.ts';
 import { decideTier, rankActivities } from './suggest.ts';
@@ -168,6 +168,9 @@ function routes(d: Deps) {
       round: round ? roundOut(db, w, round, viewer(res), nm, players(w)) : null,
       tasks,
       events: all<any>(db, `SELECT * FROM downtime_events WHERE world_id = ? AND status = 'pending'${aid ? ' AND account_id = ?' : ''} ORDER BY created_at`, w, ...(aid ? [aid] : [])).map((x) => ({ ...eventOut(x), player: nm[x.account_id] ?? '' })),
+      // Downtime days each player has spent (not the days that only passed); the GM gets everyone's.
+      spent: Object.fromEntries(Object.entries(spentDays(db, w, gm ? aid : me(res))).map(([k, v]) => [k, { ...v, name: nm[k] ?? '' }])),
+      ...(gm ? { queued: all<any>(db, "SELECT * FROM downtime_rounds WHERE world_id = ? AND status = 'queued' ORDER BY world_start, created_at, rowid", w).map((x) => ({ id: x.id, days: x.days, kind: x.kind ?? 'downtime', note: x.note, worldLabel: x.world_label })) } : {}),
       ...(gm ? { waitingRewards: listTasks(db, w, { status: 'done' }).filter((x) => !x.reward_given_at && hasReward(checkReward(parseJson(x.reward, {})))).length, proposals: tasks.filter((t) => t.status === 'proposed').length } : {}),
     });
   });
@@ -401,27 +404,91 @@ function routes(d: Deps) {
     need(res);
     const w = W(res);
     if (openRound(db, w)) throw new HttpError(409, 'A downtime round is already open: close it first');
-    const days = req.body?.days === undefined ? 1 : Number(req.body.days);
+    const b = req.body ?? {};
+    const advance = typeof b.advance === 'boolean' ? b.advance : featureSetting<boolean>(S(res), 'downtimeAdvanceClock') !== false;
+    const rid = newRound(res, { days: b.days === undefined ? 1 : Number(b.days), travel: b.travel === true || b.kind === 'travel', hours: b.hours, note: b.note, advance, status: 'open' });
+    roundChanged(w, rid, 'open');
+    res.status(201).json({ round: roundView(res, roundRow(db, w, rid)) });
+  });
+
+  /** Minutes of downtime in each travel day: the world's downtimeTravelHours, or { hours }. 0: none. */
+  const travelMin = (res: Response, hours: unknown): number => {
+    const h = hours === undefined || hours === null ? Number(featureSetting<number>(S(res), 'downtimeTravelHours') ?? 2) : Number(hours);
+    if (!Number.isInteger(h) || h < 0 || h > dayHours(S(res))) throw new HttpError(400, `hours must be a whole number from 1 to ${dayHours(S(res))}`);
+    return h * 60;
+  };
+  /** A downtime or travel round: moves the clock first when asked, and starts open or queued (it opens when the one before it closes). */
+  function newRound(res: Response, o: { days: number; travel: boolean; hours?: unknown; note?: unknown; advance: boolean; status: 'open' | 'queued' }): string {
+    const w = W(res);
+    const days = o.days;
     if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, 'days must be a whole number from 1 to 365');
-    const advance = typeof req.body?.advance === 'boolean' ? req.body.advance : featureSetting<boolean>(S(res), 'downtimeAdvanceClock') !== false;
-    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
-    // Travel days: on the road, only a few hours a day go to downtime (the world's downtimeTravelHours, or { hours }).
-    const travel = req.body?.travel === true || req.body?.kind === 'travel';
+    const note = typeof o.note === 'string' ? o.note.trim().slice(0, 300) : '';
+    // Travel days: on the road, only a few hours a day go to downtime.
     let dayMin: number | null = null;
-    if (travel) {
-      const h = req.body?.hours === undefined || req.body?.hours === null ? Number(featureSetting<number>(S(res), 'downtimeTravelHours') ?? 2) : Number(req.body.hours);
-      if (!Number.isInteger(h) || h < 0 || h > dayHours(S(res))) throw new HttpError(400, `hours must be a whole number from 1 to ${dayHours(S(res))}`);
-      if (h === 0) throw new HttpError(409, 'Travel days give no downtime in this world (travel hours is 0)');
-      dayMin = h * 60;
+    if (o.travel) {
+      dayMin = travelMin(res, o.hours);
+      if (dayMin === 0) throw new HttpError(409, 'Travel days give no downtime in this world (travel hours is 0)');
     }
     const before = clock.getClock(db, w);
     let entry: string | null = null;
-    if (advance) entry = clock.advance(db, hub, w, days * 1440, `${travel ? 'Travel' : 'Downtime'}: ${days} day${days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res)).id;
+    if (o.advance) entry = clock.advance(db, hub, w, days * 1440, `${o.travel ? 'Travel' : 'Downtime'}: ${days} day${days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res)).id;
     const rid = id('dtr_');
-    run(db, "INSERT INTO downtime_rounds (id, world_id, days, status, note, world_start, world_label, clock_entry, created_by, created_at, kind, day_min) VALUES (?,?,?,'open',?,?,?,?,?,?,?,?)", rid, w, days, note, before.minutes, before.label, entry, me(res), now(), travel ? 'travel' : 'downtime', dayMin);
-    audit(d, w, me(res), 'downtime.round', `${days} days`);
-    roundChanged(w, rid, 'open');
-    res.status(201).json({ round: roundView(res, roundRow(db, w, rid)) });
+    run(db, 'INSERT INTO downtime_rounds (id, world_id, days, status, note, world_start, world_label, clock_entry, created_by, created_at, kind, day_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', rid, w, days, o.status, note, before.minutes, before.label, entry, me(res), now(), o.travel ? 'travel' : 'downtime', dayMin);
+    audit(d, w, me(res), 'downtime.round', `${days} days${o.status === 'queued' ? ' (queued)' : ''}`);
+    return rid;
+  }
+  /** After a round closes: the next queued one (from a split of days) opens, and players get its popup. */
+  const openNext = (w: string) => {
+    if (openRound(db, w)) return;
+    const q = one<any>(db, "SELECT id FROM downtime_rounds WHERE world_id = ? AND status = 'queued' ORDER BY world_start, created_at, rowid LIMIT 1", w);
+    if (!q) return;
+    run(db, "UPDATE downtime_rounds SET status = 'open' WHERE id = ?", q.id);
+    roundChanged(w, q.id, 'open');
+  };
+
+  /**
+   * The GM passes several days and says what they were: { parts: [{ kind: downtime | travel | other, days, label?, hours? }], note? }.
+   * In order, each part moves the world clock (one log line each, like "Shopping: 1 day"). Downtime and travel parts
+   * become rounds: the first opens (unless one is open already), the rest wait and open one by one as the GM closes
+   * the one before. Only those days count as downtime (and so as study days for MANA); other days are only logged.
+   */
+  r.post('/days', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const b = req.body ?? {};
+    const raw: any[] = Array.isArray(b.parts) ? b.parts : [];
+    if (!raw.length || raw.length > 12) throw new HttpError(400, 'parts must list 1 to 12 kinds of days, like [{ kind: "downtime", days: 2 }, { kind: "travel", days: 3 }]');
+    const note = typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '';
+    const parts = raw.map((p, i) => {
+      const kind = ['downtime', 'travel', 'other'].includes(p?.kind) ? p.kind : typeof p?.label === 'string' && p.label.trim() ? 'other' : null;
+      if (!kind) throw new HttpError(400, `parts[${i}].kind must be downtime, travel or other`);
+      const days = Number(p?.days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, `parts[${i}].days must be a whole number from 1 to 365`);
+      const label = typeof p?.label === 'string' ? p.label.trim().slice(0, 80) : '';
+      if (kind === 'other' && !label) throw new HttpError(400, `parts[${i}] needs a label, like "Shopping"`);
+      return { kind: kind as 'downtime' | 'travel' | 'other', days, label, hours: p?.hours };
+    });
+    const total = parts.reduce((n, p) => n + p.days, 0);
+    if (total > 365) throw new HttpError(400, `At most 365 days at once (this is ${total})`);
+    // Travel with no downtime hours in this world is only logged.
+    for (const p of parts) if (p.kind === 'travel' && travelMin(res, p.hours) === 0) { p.kind = 'other'; p.label = p.label || 'Travel'; }
+    const start = clock.getClock(db, w);
+    let opened = !!openRound(db, w);
+    const out: any[] = [];
+    for (const p of parts) {
+      const at = clock.getClock(db, w).label;
+      if (p.kind === 'other') {
+        const e = clock.advance(db, hub, w, p.days * 1440, `${p.label}: ${p.days} day${p.days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res));
+        out.push({ kind: 'other', label: p.label, days: p.days, from: at, clockEntry: e.id });
+        continue;
+      }
+      const status = opened ? 'queued' : 'open';
+      const rid = newRound(res, { days: p.days, travel: p.kind === 'travel', hours: p.hours, note: p.label || note, advance: true, status });
+      if (status === 'open') { opened = true; roundChanged(w, rid, 'open'); }
+      out.push({ kind: p.kind, label: p.label, days: p.days, from: at, round: rid, status });
+    }
+    changed(w, null);
+    res.status(201).json({ days: total, from: start.label, to: clock.getClock(db, w).label, parts: out, round: openRound(db, w) ? roundView(res, openRound(db, w)) : null });
   });
 
   /**
@@ -483,15 +550,16 @@ function routes(d: Deps) {
       run(db, "UPDATE downtime_rounds SET status = 'closed', closed_at = ? WHERE id = ?", now(), round.id);
     });
     roundChanged(w, round.id, 'closed');
+    openNext(w);
     changed(w, null);
-    res.json({ round: roundView(res, roundRow(db, w, round.id)) });
+    res.json({ round: roundView(res, roundRow(db, w, round.id)), next: openRound(db, w) ? roundView(res, openRound(db, w)) : null });
   });
 
   /** The GM takes the round back: every pick is undone and the world clock goes back (when nothing moved it since). */
   r.post('/rounds/:rid/cancel', requireGM, (req, res) => {
     const w = W(res);
     const round = req.params.rid === 'current' ? openRound(db, w) : roundRow(db, w, String(req.params.rid));
-    if (!round || round.status !== 'open') throw new HttpError(404, 'No open downtime round');
+    if (!round || (round.status !== 'open' && round.status !== 'queued')) throw new HttpError(404, 'No open downtime round');
     let taken = { undone: 0, sheetKept: [] as string[] };
     tx(db, () => {
       for (const p of all<any>(db, 'SELECT account_id FROM downtime_picks WHERE round_id = ?', round.id)) undoPick(d, w, round.id, p.account_id, me(res));
@@ -502,6 +570,7 @@ function routes(d: Deps) {
     let clockBack = false;
     if (round.clock_entry) { try { clock.undo(db, hub, w, round.clock_entry, me(res)); clockBack = true; } catch { /* the clock moved since */ } }
     roundChanged(w, round.id, 'cancelled');
+    openNext(w);
     changed(w, null);
     const nm = nameMap(w);
     res.json({ ok: true, clockBack, eventsUndone: taken.undone, ...(taken.sheetKept.length ? { note: `HP and exhaustion from events stay on ${taken.sheetKept.map((a) => nm[a] ?? 'a player').join(', ')}'s sheet: change them there if you want them back` } : {}) });
@@ -780,6 +849,13 @@ const feature: Feature = {
       description: 'Press Downtime: N days pass and every player gets a popup to pick their downtime (or skip, or make a new activity). Moves the world clock unless advance is false. travel: true for days on the road, where only a few hours a day (the world\'s travel hours, or hours) go to downtime.',
       props: { days: { type: 'integer', description: 'Days of downtime (default 1)' }, travel: { type: 'boolean', description: 'Travel days: only a few hours a day' }, hours: { type: 'integer', description: 'Travel: hours a day for downtime' }, note: P('e.g. "Resting in Saltmarsh"'), advance: { type: 'boolean' } },
       call: (a) => ({ method: 'POST', path: '/downtime/rounds', body: a }),
+    },
+    {
+      name: 'downtime_days', write: true, gmOnly: true,
+      description: 'Pass several days that were different kinds, in order, e.g. 10 days = 2 downtime, 3 travel, 1 shopping, 1 stealing something, 3 other. Each part moves the world clock and is logged; downtime and travel parts become Downtime rounds (the first opens now, the rest open one by one as the GM closes each). Only downtime and travel days count as downtime (and as MANA study days).',
+      props: { parts: { type: 'array', description: 'The days in order', items: { type: 'object', properties: { kind: { type: 'string', enum: ['downtime', 'travel', 'other'] }, days: { type: 'integer' }, label: P('For other days: what they were, like "Shopping"; for downtime or travel a short note') }, required: ['kind', 'days'] } }, note: P('Optional, goes on every log line') },
+      required: ['parts'],
+      call: (a) => ({ method: 'POST', path: '/downtime/days', body: a }),
     },
     {
       name: 'downtime_close_round', write: true, gmOnly: true,

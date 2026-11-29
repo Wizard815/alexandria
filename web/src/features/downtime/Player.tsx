@@ -339,7 +339,7 @@ export function PlayerDowntime() {
   return (
     <div className="page stack">
       <style>{CSS}</style>
-      <PageHead title="Downtime" lead={`What your character does between adventures. ${o.data.now}.`}>
+      <PageHead title="Downtime" lead={`What your character does between adventures. ${o.data.now}.${(() => { const s = o.data.spent?.[me]; const n = s ? s.downtime + s.travel : 0; return n ? ` You have spent ${n} downtime day${n === 1 ? '' : 's'}${s!.travel ? ` (${s!.travel} on the road)` : ''}.` : ''; })()}`}>
         <button type="button" className="btn" onClick={() => setStarting((v) => !v)}>{starting ? 'Close' : '＋ Start an activity'}</button>
       </PageHead>
       {o.data.round && <section className="card row between" style={{ gap: 8, flexWrap: 'wrap' }}>
