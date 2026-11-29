@@ -354,6 +354,7 @@ const ARGS: Record<string, Maker> = {
   send_encounter: () => ({ accountIds: [ID.jess], templateId: 'builtin:coin' }),
   encounter_say: async () => ({ id: await encounter('say'), text: 'Lovely weather.', answers: ['It is'] }),
   end_encounter: async () => ({ id: await encounter('end') }),
+  save_event_block: () => ({ name: 'Snatch', script: { start: 'a', nodes: [{ id: 'a', text: 'Grab it.', options: [{ label: 'Pocket it', next: null }] }] } }),
   save_encounter_template: () => ({ kind: 'event', name: 'Thieving crow', places: ['woods'], script: { start: 'a', nodes: [{ id: 'a', text: 'A crow steals a button.', options: [{ label: 'Shoo it', next: null }] }] } }),
   lore_read: async () => ({ id: await lorePage('Read') }),
   biblio_read: async () => ({ id: await bibArticle('Read') }),
