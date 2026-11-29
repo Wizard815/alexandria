@@ -16,6 +16,7 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
 - Shops: towns, keeper memory, haggling (#7); trade offers and alerts (#17)
 - House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
 - DownTime activities (#20); DownTime random events, travel days, event packs (#29)
+- Initiative roll button with crits, as a house rule (#38)
 - Biblio, a world library Alexandria hosts itself (#36)
 - Compendium of every spell, weapon, item, monster and rule (#37)
 - World sources: World Anvil, Notion, Obsidian, Obsidian Portal (#18); Open5e books

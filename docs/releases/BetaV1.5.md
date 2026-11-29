@@ -13,6 +13,7 @@
 ### House rules and downtime
 - **House rules are mods.** Each world turns on the rules it wants: inspiration rerolls, spell points, spell crafting and more, plus starter templates you can import and export. Open5e books are a house rule too.
 - **DownTime:** activities from common to legendary, a Downtime button and popup for players, a log, random events, travel days and event packs, with assistant tools to rank and decide.
+- **Initiative roll button with crits**, as a house rule: players roll initiative from their sheet and the Game Master marks crits. <!-- PR #38 -->
 - **Character import** from an online character builder link, as an unofficial house rule.
 
 ### Your world
