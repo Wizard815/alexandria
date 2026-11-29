@@ -197,6 +197,14 @@ const person = () => once('person', async () => (await gm('POST', '/people', { n
 const combatant = (n: string) => once(`cb-${n}`, async () => (await gm('POST', '/live/combatants', { name: n, initiative: 10, hp: 20, maxHp: 20, ac: 12 })).id as string);
 const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1: Coverage' })).id as string);
 const encounter = (n: string) => once(`enc-${n}`, async () => (await gm('POST', '/encounters', { accountIds: [ID.tom], npcName: `Stranger ${n}`, line: 'Hello there.' }))[0].id as string);
+// Handwriting intake: on, and one GM document (a photo; with no vision model its page waits).
+const hwDoc = () => once('hw-doc', async () => {
+  await gm('PUT', '/mods/handwriting-intake/enabled', { on: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const r = await fetch(`${base}${w('/handwriting/docs')}?name=coverage.png`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${T.gm}` }, body: png });
+  if (!r.ok) throw new Error(`handwriting upload ${r.status}: ${await r.text()}`);
+  return (await r.json()).id as string;
+});
 const quickEvent = (n: string) => once(`qe-${n}`, async () => (await gm('POST', '/quick-events', { kind: 'recall', title: `Recall ${n}`, prompt: 'What do you remember?', timerS: 60 })).id as string);
 const bibArticle = (n: string) => once(`bib-${n}`, async () => (await gm('POST', '/biblio/articles', { title: `Biblio ${n}`, level: 'party', body: 'A Biblio article for the test.' })).id as string);
 const lorePage = (n: string) => once(`lore-${n}`, async () => (await gm('POST', '/worldlore/pages', { path: `Test/${n}`, title: n, markdown: `# ${n}\nA page for the test.\n`, level: 'party', by: 'the GM' })).id as string);
@@ -421,6 +429,8 @@ const ARGS: Record<string, Maker> = {
   // A small data system for the record tools: shared notes the GM keeps, a task each player owns, a prompt.
   house_rule_records: async () => ({ mod: await coverageSystem() }),
   house_rule_record_act: async () => ({ mod: await coverageSystem(), action: 'note', values: { text: 'The tide turns at dusk' }, note: 'coverage' }),
+  handwriting_list: async () => { await hwDoc(); return {}; },
+  handwriting_read: async () => ({ id: await hwDoc() }),
   house_rule_prompt: async () => ({ mod: await coverageSystem(), prompt: 'day' }),
   house_rule_my_record: async () => ({ mod: await coverageSystem(), action: 'start', values: { what: 'Mend nets' } }),
   house_rule_file: () => ({ mod: 'hero-points' }),

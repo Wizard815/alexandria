@@ -235,6 +235,20 @@ removal delete the rows they make wrong in the same step
 5. Never call a model except through `core/ai.ts`, and never import
    `app.ts` at runtime from a feature.
 
+## Handwriting
+
+- A Game Master document is GM-level until lines are shown; then the title
+  and the shown lines are party-level, the rest a GM block (marker
+  `hw_gm_line`). Its picture is served only by a short ticket, checked again
+  on every use.
+- A player's document is readable by that player only (`hw_jess_private`),
+  the Game Master included, until it is sent (`hw_jess_sent`) or shared with
+  the party. The player routes are on `PLAYER_ROUTES` and only reach the
+  player's own documents.
+- Classified documents are never sent to Oracle, and a page whose reading
+  repeats classified text is refused by `core/ai.ts`
+  (`VisionRequestNeverCarriesClassifiedText`).
+
 ## Known, by design
 
 - The whiteboard is one shared board. Everyone reads every version, so a
