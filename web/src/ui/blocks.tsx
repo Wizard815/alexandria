@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 import './blocks.css';
 
-export type Tone = 'gold' | 'teal' | 'red' | 'green' | 'muted';
+export type Tone = 'gold' | 'teal' | 'red' | 'green' | 'purple' | 'muted';
 
 /** One block: a card with a coloured left edge, an icon, its content and an optional ✕. */
 export function Block({ tone = 'gold', icon, onRemove, removeLabel = 'Remove', testid, edit = false, children }: {
@@ -178,4 +178,49 @@ export function StepCard({ num, anchor, title, badges, edit = false, testid = 'f
 /** "+ Answer  + Check  + Timer": the blocks a step can still take. */
 export function AddBar({ items, label = 'Add to this step' }: { items: { key: string; label: string; icon: string; onAdd: () => void; hidden?: boolean }[]; label?: string }) {
   return <div className="blk-add" aria-label={label}>{items.filter((i) => !i.hidden).map((i) => <button key={i.key} type="button" className="btn small" onClick={i.onAdd}><i className={`fa-solid ${i.icon}`} aria-hidden="true" /> + {i.label}</button>)}</div>;
+}
+
+/** Move one item of a list from one place to another. */
+export const moveItem = <T,>(list: T[], from: number, to: number): T[] => {
+  const out = list.slice();
+  const [x] = out.splice(from, 1);
+  out.splice(Math.max(0, Math.min(out.length, to)), 0, x);
+  return out;
+};
+
+/**
+ * A list you reorder by dragging its grip (desktop) or with ↑ ↓ (always there on touch screens). render gets the
+ * handle to put in the item's first row.
+ */
+export function Sortable<T>({ items, onMove, render, itemLabel = (_: T, i: number) => `item ${i + 1}` }: {
+  items: T[]; onMove: (from: number, to: number) => void; render: (item: T, i: number, handle: ReactNode) => ReactNode; itemLabel?: (item: T, i: number) => string;
+}) {
+  const [armed, setArmed] = useState<number | null>(null);
+  const [from, setFrom] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  if (items.length < 2) return <>{items.map((it, i) => <div key={i}>{render(it, i, null)}</div>)}</>;
+  return (
+    <div className="blk-sort">
+      {items.map((it, i) => {
+        const handle = (
+          <span className="row tight">
+            <button type="button" className="blk-grip" aria-hidden="true" tabIndex={-1} onPointerDown={() => setArmed(i)} onPointerUp={() => setArmed(null)} title="Drag to move"><i className="fa-solid fa-grip-vertical" /></button>
+            <span className="blk-move">
+              <button type="button" className="btn ghost small" aria-label={`Move ${itemLabel(it, i)} up`} disabled={i === 0} onClick={() => onMove(i, i - 1)}>↑</button>
+              <button type="button" className="btn ghost small" aria-label={`Move ${itemLabel(it, i)} down`} disabled={i === items.length - 1} onClick={() => onMove(i, i + 1)}>↓</button>
+            </span>
+          </span>
+        );
+        return (
+          <div key={i} className={`blk-sort-item${from === i ? ' dragging' : ''}${over === i && from !== null && from !== i ? ' over' : ''}`} draggable={armed === i}
+            onDragStart={(e) => { setFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); }}
+            onDragOver={(e) => { if (from !== null) { e.preventDefault(); setOver(i); } }}
+            onDrop={(e) => { e.preventDefault(); if (from !== null && from !== i) onMove(from, i); setFrom(null); setOver(null); setArmed(null); }}
+            onDragEnd={() => { setFrom(null); setOver(null); setArmed(null); }}>
+            {render(it, i, handle)}
+          </div>
+        );
+      })}
+    </div>
+  );
 }

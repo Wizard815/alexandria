@@ -100,6 +100,89 @@ model fails (it is written to the audit log). The classified guard in
 `core/ai.ts` screens every attempt, the fallback included, so classified
 text still never goes to any model.
 
+**A main model that failed rests for a minute.** After it fails, calls go to
+the fallback first, so a server that went away mid-session costs one timeout,
+not one per request. After the minute the main model is tried first again, and
+its first answer ends the rest.
+
+**The GM is told.** When a job moves to its fallback, has nothing left that
+answers, or is back, every GM with a world open gets a `models-health` event,
+and a band on every GM page names the role and model, with **Switch model**.
+It goes away when the model answers again or the GM picks another one. Test
+and Warm up (here and on the GM's page) never set it off.
+
+### The GM's model switcher (GM → Setup → Models)
+
+The GM picks the model behind each AI role (Minerva, Chat, The Broker, Squire,
+Audit, Story bible, Historian, Arbiter) and its backup from the table, without
+the admin page: **Switch models** on the Table's AI card, or the notice band.
+These are the same server-wide settings as this page, so every world uses
+them, and each change is in the audit log with the GM's world. Roles that can
+follow another one (Minerva, The Broker and Story bible follow Chat; Squire
+follows The Broker) have **Same as Chat**. Speech, voice and job options stay
+here.
+
+How far a GM may go is the admin's choice, **GMs and models** (`PUT
+/api/admin/models/gm-access { level?, cloud?, local? }`):
+
+| level | the GM may |
+|---|---|
+| `off` | see each role's model and health, and test it |
+| `switch` | pick any saved provider and model it lists, for the main model and the backup |
+| `setup` (default) | also add a provider (address and key), and let a local role fall back to a cloud one |
+
+Changes come from the GM's own sign-in only, never from an API key or a model
+calling the world's tools. Admins always have `setup`.
+
+**Which providers a GM may use.** The same card has two boxes, **Local
+providers** and **Cloud providers** (`cloud`, `local`, both on by default).
+Turning one off keeps GMs off the admin's providers of that kind. A GM with
+`setup` can still add their own provider, local or cloud, with their own key;
+it shows as "yours" on the GM page and "Added by <name> (a GM)" in Admin →
+Models. Both pages read the same settings, and a change on either one reloads
+the other (`models-changed`).
+
+The model picker is always a dropdown: the provider's own list, then the
+models the roles already use, then **Another model…** for a name it does not
+list. On a phone the page shows one square per role, green when it answers,
+amber on its backup, red when down; tapping one opens its card.
+
+**The Historian (embeddings) asks first.** Vectors from two models do not mix,
+so a new embeddings model, or a backup that is another model, is refused with
+`409 { code: "reindex" }`, on this page and in Admin → Models, until the GM or
+admin says yes. Then every world is embedded again in the background: the
+search vectors, and the story bible's fact vectors (`revectorFacts`). The story
+bible keeps its facts; no page is read again by the chat model. Embedding is
+batched and fast (minutes for a large world on a local GPU); search falls back
+to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+backup, pick the same model on another server.
+
+GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
+`POST .../models/switch/discover { providerId }`, `PUT .../models/switch { job,
+providerId, model, fallback?, follow?, confirmReindex? }`, `POST
+.../models/switch/test { job, which? }`, `POST .../models/switch/providers`. Admin: `GET`/`PUT /api/admin/models/gm-access`.
+Source: `features/models/gmswitch.ts`, web `features/models/SwitchPage.tsx`
+and `HealthBand.tsx`. Tests: `test/models-gmswitch.test.ts`,
+`web/e2e/modelswitch.mjs` (`MODELSWITCH_REAL=1` uses `tencent/hy4-flash` on
+OpenRouter as the backup).
+
+### The story bible on a small model
+
+The story bible job (`bible`) is a chat model, not an embedder: it reads each
+page into short facts as JSON, and the Historian embeds those. Unset, it uses
+the Chat model. Its prompt asks for facts in the caveman voice
+([JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman): few words,
+names, numbers and every *not*, *never*, *no*, *only* kept), and sends a JSON
+schema, so a 0.5 to 2B model can do it.
+
+A small model is known by its name (`qwen3-0.6b`, `lfm-3-1.7b`, `gemma-3-1b`)
+or by the job option `{"smallModel": true}`. It then reads a page in pieces of
+about 1,800 characters, at most 10 facts a piece, and a fact about a name the
+page never says is dropped. Run a small local model with reasoning off
+(`--reasoning off`, or the job option `{"reasoning": "off"}`): thinking spends
+the token budget before any JSON is written. A changed prompt re-reads every
+page in the background once (`PROMPT_VERSION` in `features/bible/extract.ts`).
+
 ### Warm up and status
 
 - **Warm up** sends the job's tiny request to the main provider, so an
@@ -130,15 +213,36 @@ GM records audio, has the session chat open, or has pressed **Start game
 night** (rows older than a day are ignored, so a crashed recording cannot
 hold models forever).
 
-Each job has a policy: **Keep loaded** (the default for chat, audit, audio
-and embeddings) or **Load when needed** (voice and rerank). When a session
-starts, every Keep loaded model is loaded at once and held while it runs:
-checked every minute and reloaded if the server let it go. After the last
-session ends, a grace period (10 minutes by default, so a break or a
-restarted recording does not unload anything) then each held model is
-unloaded. While no session is open and nothing is held, Alexandria sends
-the model servers nothing. A restart mid-session re-warms; a restart after
-one unloads what was left held.
+Each job has a policy:
+
+| Policy | What it does |
+| --- | --- |
+| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done |
+| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server's own idle timer unloads it |
+| **Always loaded** (`always`) | Loaded when the server starts and held at all times, session or not; never unloaded, not even by **Unload all** |
+
+While a session runs, every held model is checked every minute and reloaded
+if the server let it go. After the last session ends:
+
+1. A grace period (`graceMinutes`, 10 by default), so a break or a
+   restarted recording does not unload anything.
+2. Then each model is unloaded once its after-session work is done: nothing
+   running or waiting on it, no background job running (session notes from
+   the recording, the story bible, embeddings, an import), and no real work
+   on it for `idleMinutes` (3 by default). Test and Warm up calls do not
+   count as work.
+3. At most `maxWaitMinutes` (120 by default) after the grace period, a model
+   is unloaded busy or not, so a stuck job cannot hold the GPU all night.
+   `0` unloads everything when the grace period ends, the old behaviour.
+
+The three numbers are under **Game night** in Admin → Models (`PUT
+/api/admin/models/lifecycle { graceMinutes, idleMinutes, maxWaitMinutes,
+policies }`). The GM picks a role's policy on their Models page (`PUT
+/api/worlds/:w/models/switch/load { job, policy }`, `switch` level or
+higher); it is the same setting. While no session is open and nothing is
+held, Alexandria sends the model servers nothing. A restart mid-session
+re-warms; a restart after one unloads what was left held (but not an
+always-loaded model).
 
 What "load", "hold" and "unload" mean depends on the server, found by asking
 it once (cached; **Detect again** or pick the type by hand under **Model
@@ -654,6 +758,10 @@ to `transcribe()` from `core/ai.ts`.
 - **Hint.** Each chunk is sent a prompt of at most 150 characters: player and character names, proper nouns from pages players can read (ranked by recency and how often the table said them), and dice words (`d4 d6 d8 d10 d12 d20 nat 20 advantage disadvantage`). GM-only, broker and classified titles never go in it, and a quiet chunk gets none. World setting `transcriptHint: on|off` (default on). `transcriptContext: on|off` (default off) also sends the mic's previous words.
 - **Dropped:** segments with compression ratio above 2.4, log probability below -1.0, no-speech probability above 0.6 (unless the words are confident), known junk phrases, repeats of the prompt, and word loops. The GM sees counters in `GET /audio/status` (`dropped`). A chunk with any of these made-up segments is asked again without the hint (names the speech does not contain can pull a small model off course), and the answer with more confident words is kept; on a 10-minute real recording with base.en this cut empty chunks from several to 2 of 121 and brought word error down to that of no hint at all, for about 30% more calls on that noisy table. A chunk that still loops is asked once more with `temperature` 0.4; otherwise temperature is left to the server.
 - **Chunks.** The browser sends a chunk every 5 s that also carries the 3 s before it; the server keeps each stretch from the chunk it is most central in.
+- **Name repair.** World setting `transcriptNameFix: on|off` (default on). After the words come back (from the server's model or a device's), a run of one to four words that sounds like a name players can read is replaced by that name: "Ancelm" becomes "Anselm", "salt marsh" becomes "Saltmarsh", "Ota Bright water" becomes "Odda Brightwater". It checks every player-visible name, not just the few that fit in the hint, by a sound key plus spelling (`features/audio/soundalike.ts`). Runs of everyday words are never changed, short names need a near-exact match, and words the model was sure of are left alone. GM-only names are never used. The GM sees the count as `namesFixed` in `GET /audio/status`.
+- **Voice gate.** World setting `transcriptVoiceGate: on|off` (default on). The browser sends each chunk's share of 100 ms frames that rise well above the room's noise floor (`speech=` on the upload). Below 3% the chunk is kept (it is still in the recording) but not sent to the speech model (`dropped['no-voice']`), and a device does not run its own model on it. Below 15%, a doubtful answer is not asked for again. Hold-to-talk chunks with the key down, the first 10 s of a recording, and older apps send no share and are always transcribed. Turn it off if quiet speakers go missing.
+- **Faster whisper.cpp on short chunks.** Whisper always encodes a 30 s window, so most of the work on an 8 s chunk goes into padding. The audio job option `audioCtx: true` (env `ALX_MODEL_AUDIO_OPTIONS='{"audioCtx":true}'`, or the job's options in Admin → Models) sends whisper.cpp's `audio_ctx` sized to each live chunk (one second spare, rounded up to 64: 512 for 8 s). On CPU that cuts the encoder's work to about a third. It is off by default because some models lose a little accuracy with a smaller window, and servers other than whisper.cpp ignore it. A number sends that window as it is. The refine pass never sends it. For silence inside chunks, start `whisper-server` with `--vad --vad-model ggml-silero-v5.1.2.bin`.
+- **Reading it live.** Said names and rules terms are outlined in the transcript; hover for a preview, click to keep the card open under the transcript while it goes on streaming. With the island's background at 20% or less it is a ghost: clicks on its empty space reach the page under it, and only the header, bubbles and cards answer. The island's pop-out button opens `/w/<world>/transcript-window`, which the desktop app shows as a see-through overlay over other programs, with click-through on Ctrl+Shift+O (see `desktop/README.md`). Check with `node web/e2e/overlay.mjs`.
 - **Lines.** At most 20 s long and updated in place. A GM-only title that shows up in a line heard by one mic only makes the line GM-only. A personal mic is credited only when clearly louder than the others; otherwise the speaker is "Table".
 - **Refine pass (off).** World setting `transcriptRefine: on` plus the audio job option `refineModel` (env `ALX_MODEL_AUDIO_OPTIONS='{"refineModel":"large-v3"}'`) re-transcribes kept audio in 60 s windows after a recording stops (needs `ffmpeg` on the server). Lines keep ids; GM-only lines stay GM-only. Job options `temperatureFallback: true` lets a list of temperatures be sent.
 

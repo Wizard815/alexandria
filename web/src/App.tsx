@@ -36,10 +36,13 @@ import ConnectAI from './pages/shared/ConnectAI.tsx';
 import MapBoard from './pages/shared/MapBoard.tsx';
 import * as F from './features/registry.ts';
 import AssistantWindow from './features/agent/AssistantWindow.tsx';
+import TranscriptWindow from './features/audio/TranscriptWindow.tsx';
 import PlayerScreen from './features/playerscreen/PlayerScreen.tsx';
 import PanelRoute from './features/screens/PanelRoute.tsx';
 import SideScreen from './features/screens/SideScreen.tsx';
 import TableScreen from './features/screens/TableScreen.tsx';
+import GetApp, { AppLinkFallback } from './features/apps/GetApp.tsx';
+import SharePage from './features/apps/SharePage.tsx';
 
 export function App() {
   const { ready } = useAuth();
@@ -50,7 +53,11 @@ export function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/join" element={<Join />} />
       <Route path="/reset" element={<Reset />} />
+      <Route path="/get-app" element={<GetApp />} />
+      <Route path="/share" element={<SharePage />} />
+      <Route path="/app-link/*" element={<AppLinkFallback />} />
       <Route path="/" element={<Worlds />} />
+      <Route path="/biblio" element={<BiblioHome />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminOverview />} />
         <Route path="accounts" element={<AdminAccounts />} />
@@ -65,6 +72,7 @@ export function App() {
       </Route>
       <Route path="/w/:world" element={<WorldProvider><WorldOutlet /></WorldProvider>}>
         <Route path="assistant-window" element={<AssistantWindow />} />
+        <Route path="transcript-window" element={<TranscriptWindow />} />
         <Route path="screen/players" element={<PlayerScreen />} />
         <Route path="panel/:name" element={<PanelRoute />} />
         <Route path="screen/side" element={<SideScreen />} />
@@ -115,6 +123,27 @@ export function App() {
 }
 
 import { Outlet } from 'react-router-dom';
+
+/** /biblio (or /Biblio): your world's Biblio, as its GM (to edit) or as a player. With several worlds, pick one. */
+function BiblioHome() {
+  const { me, needsSetup } = useAuth();
+  if (needsSetup) return <Navigate to="/setup" replace />;
+  if (!me) return <Navigate to="/login" replace />;
+  const to = (w: { slug: string; role: string }) => (w.role === 'gm' ? `/w/${w.slug}/gm/biblio` : `/w/${w.slug}/biblio`);
+  if (me.worlds.length === 1) return <Navigate to={to(me.worlds[0])} replace />;
+  return (
+    <div className="t-fantasy">
+      <div className="page" style={{ maxWidth: 720 }}>
+        <h1><i className="fa-solid fa-book-atlas" aria-hidden="true" /> Biblio</h1>
+        <p className="muted">{me.worlds.length ? 'Which world’s library?' : 'You are not in a world yet.'}</p>
+        <div className="card flush"><div className="list">
+          {me.worlds.map((w) => <Link key={w.id} className="list-item" to={to(w)}><span className="grow"><strong>{w.name}</strong></span><span className="chip">{w.role === 'gm' ? 'Game Master: edit' : 'Read'}</span></Link>)}
+        </div></div>
+      </div>
+    </div>
+  );
+}
+
 /** Old GM addresses (/w/:world/dm/...) keep working: same page under /gm, query and hash kept (OAuth return links too). */
 function OldGmPath() {
   const loc = useLocation();

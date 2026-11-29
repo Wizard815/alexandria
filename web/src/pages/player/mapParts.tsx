@@ -6,6 +6,8 @@ export interface Mark {
   id: string; map_id: string; author_id: string; kind: 'pin' | 'note' | 'route' | 'stop' | 'icon';
   data: {
     x?: number; y?: number; label?: string; text?: string; icon?: string; plan?: string; n?: number; points?: Pt[]; arrow?: boolean; color?: string | null;
+    /** The page it opens (a Biblio article or library page), only when this viewer may open it. */
+    pageId?: string; page?: { id: string; title: string; articleId: string | null };
     /** A token from a linked Foundry scene (features/foundry): size is its width as a fraction of the map's; disposition 1 friendly, 0 neutral, -1 hostile. */
     token?: { scene: string; id: string; actor: string | null; account: string | null; size: number; disposition: number; player: boolean };
   };
