@@ -474,6 +474,10 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   hub.emit(W, 'downtime-day', { accountId: ID.jess, minutes: 200, link: { kind: 'spell-study', ref: eb.id } }, () => false);
   let ebs = (await ok('GET', `${SP()}/study`, T.jess)).studies.find((x: any) => x.id === eb.id);
   assert.deepEqual([ebs.banked, ebs.carryMin, ebs.status], [0, 200, 'studying']);
+  // Travel days never count as study (Wizard's rule), even with the link on.
+  hub.emit(W, 'downtime-day', { accountId: ID.jess, minutes: 900, dayKind: 'travel', travel: true, link: { kind: 'spell-study', ref: eb.id } }, () => false);
+  ebs = (await ok('GET', `${SP()}/study`, T.jess)).studies.find((x: any) => x.id === eb.id);
+  assert.deepEqual([ebs.banked, ebs.carryMin], [0, 200], 'travel adds nothing');
   hub.emit(W, 'downtime-day', { accountId: ID.jess, minutes: 300, link: { kind: 'spell-study' } }, () => false);
   ebs = (await ok('GET', `${SP()}/study`, T.jess)).studies.find((x: any) => x.id === eb.id);
   assert.deepEqual([ebs.banked, ebs.days, ebs.carryMin, ebs.status], [1, 1, 20, 'ready']);

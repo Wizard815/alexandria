@@ -94,6 +94,8 @@ function routes(d: Deps) {
   // every 8 hours of downtime is one study day, however many days pass at once; the leftover minutes carry over.
   d.hub.tap((worldId, type, data: any) => {
     if (type !== 'downtime-day' || data?.link?.kind !== 'spell-study' || !data.accountId || !(data.minutes > 0)) return;
+    // Study happens on downtime days only: a travel round's time never counts (time the GM adds outside a round does).
+    if (data.travel === true || data.dayKind === 'travel') return;
     const rules = manaRules(settingsOf(db, worldId));
     if (!rules.engine) return;
     const ref = String(data.link.ref ?? '');
