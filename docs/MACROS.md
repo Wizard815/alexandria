@@ -37,6 +37,12 @@ Example, "Combat starts": `lights.scene` Red alert, `sound.mood` x 0.9 y 0.9,
 A **macro template** (GM → Templates & guides) is a Minerva prompt with `{{blanks}}`; **Make a macro**
 turns it into a macro whose blanks are its parameters. See [TEMPLATES.md](TEMPLATES.md).
 
+**Blocks or Tree.** A macro's steps show as blocks (one per action, with its
+arguments, wait and "carry on if this fails"; drag to reorder) or as a tree:
+Run → each action → Done. In the tree, drag a step's dot onto another step
+to run that one next, and click a step to edit it. **+ Step** picks an
+action group to add from.
+
 ## Key bindings
 
 A binding is a key combination for a macro, with a scope: `web` (this web app,

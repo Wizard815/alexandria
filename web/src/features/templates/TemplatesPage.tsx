@@ -11,6 +11,8 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction, useT
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 import Chat from '../agent/Chat.tsx';
+import { Palette, Sortable, ViewToggle, moveItem, useBuilderView, type Tone } from '../../ui/blocks.tsx';
+import { NodeGraph, chainNodes, rewireChain } from '../../ui/nodegraph.tsx';
 import './templates.css';
 
 type Kind = 'guide' | 'generator' | 'macro' | 'assist' | 'shop' | 'library' | 'event' | 'spell';
@@ -454,7 +456,7 @@ function TemplateFields({ t, setT, sp }: { t: Tpl; setT: (t: Tpl) => void; sp: (
           <Field label="Save new pages in"><input value={s.folder ?? ''} onChange={(e) => sp({ folder: e.target.value })} placeholder="Places/Towns" /></Field>
         </div>
         <Field label="Instructions"><textarea rows={3} value={s.instructions ?? ''} onChange={(e) => sp({ instructions: e.target.value })} /></Field>
-        <StepsEditor steps={s.steps ?? []} onChange={(steps) => sp({ steps })} />
+        <StepsEditor steps={s.steps ?? []} onChange={(steps) => sp({ steps })} task={s.task} sections={s.sections} folder={s.folder} />
         <Field label="Sections, in order" help="One per line."><textarea rows={4} value={(s.sections ?? []).join('\n')} onChange={(e) => sp({ sections: lines(e.target.value) })} data-testid="tpl-sections" /></Field>
         <Field label="Tone"><input value={s.tone ?? ''} onChange={(e) => sp({ tone: e.target.value })} /></Field>
         <ExemplarPicker ids={s.exemplars ?? []} onChange={(exemplars) => sp({ exemplars })} />
@@ -534,25 +536,65 @@ function TemplateFields({ t, setT, sp }: { t: Tpl; setT: (t: Tpl) => void; sp: (
   );
 }
 
-function StepsEditor({ steps, onChange }: { steps: Step[]; onChange: (s: Step[]) => void }) {
+const STEP_LOOK: Record<string, { icon: string; tone: Tone }> = {
+  library: { icon: 'fa-book', tone: 'gold' }, neighbours: { icon: 'fa-map-location-dot', tone: 'teal' }, exemplars: { icon: 'fa-file-lines', tone: 'purple' },
+  web: { icon: 'fa-globe', tone: 'red' }, instruction: { icon: 'fa-list-check', tone: 'green' },
+};
+const stepLabel = (k: string) => STEP_KINDS.find(([x]) => x === k)?.[1] ?? k;
+
+/**
+ * A guide's research steps, two ways: Blocks (a stack of step blocks to drag in order) or Tree (the request coming in,
+ * each step, and the page going out, wired in order; drag a wire to put a step elsewhere, + for a new one).
+ */
+function StepsEditor({ steps, onChange, task, sections, folder }: { steps: Step[]; onChange: (s: Step[]) => void; task?: string; sections?: string[]; folder?: string }) {
+  const [view, setView] = useBuilderView('guide');
+  const [open, setOpen] = useState<number | null>(null);
   const set = (i: number, patch: Partial<Step>) => onChange(steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const block = (s: Step, i: number, handle: React.ReactNode) => {
+    const look = STEP_LOOK[s.kind] ?? STEP_LOOK.instruction;
+    return (
+      <div className={`blk blk-tone-${look.tone} edit tpl-step`} data-testid="tpl-step">
+        <div className="blk-row">
+          {handle}
+          <i className={`fa-solid ${look.icon} blk-ico blk-tone-text-${look.tone}`} aria-hidden="true" />
+          <span className="blk-num">{i + 1}</span>
+          <select className="input blk-pick" value={s.kind} aria-label={`Step ${i + 1} kind`} onChange={(e) => set(i, { kind: e.target.value })}>{STEP_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <input className="input blk-grow" value={s.text} aria-label={`Step ${i + 1}`} placeholder="What to do in this step" onChange={(e) => set(i, { text: e.target.value })} />
+          <button type="button" className="btn ghost small blk-x" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(steps.filter((_, j) => j !== i))}>✕</button>
+        </div>
+        {s.kind === 'web' && <div className="blk-row"><i className="fa-solid fa-magnifying-glass blk-ico" aria-hidden="true" /><input className="input blk-grow" value={s.query ?? ''} aria-label={`Step ${i + 1} search words`} placeholder="{reference} Japan town history" title="Only these words go out. {reference} is the real place the request names (“based on …”)." onChange={(e) => set(i, { query: e.target.value })} /></div>}
+      </div>
+    );
+  };
+  const add = <Palette label="+ Step" testid="tpl-add-step" items={STEP_KINDS.map(([k, l]) => ({ key: k, label: l, icon: STEP_LOOK[k]?.icon, make: (): Step => ({ kind: k, text: '' }) }))} onAdd={(st) => { onChange([...steps, st]); setOpen(steps.length); }} />;
+  const ids = steps.map((_, i) => `s${i}`);
+  const nodes = chainNodes(steps.map((s, i) => ({ id: ids[i], title: `${i + 1}. ${stepLabel(s.kind)}`, body: s.kind === 'web' && s.query ? `${s.text} (search: ${s.query})` : s.text || undefined, tone: STEP_LOOK[s.kind]?.tone, icon: STEP_LOOK[s.kind]?.icon })), {
+    head: { id: 'in', title: 'Request comes in', body: task ? `“${task}” and the trigger words` : 'A request with the trigger words', icon: 'fa-comment-dots', tone: 'muted' },
+    tail: { id: 'out', title: 'Write the page', body: [(sections ?? []).length ? `Sections: ${sections!.join(', ')}` : '', folder ? `in ${folder}` : ''].filter(Boolean).join(' · ') || 'Sections from the guide', icon: 'fa-file-pen', tone: 'muted' },
+  });
   return (
-    <fieldset className="tpl-steps">
-      <legend className="label">Steps the assistant takes first</legend>
-      <ol className="stack tight" data-testid="tpl-steps">
-        {steps.map((s, i) => (
-          <li key={i} className="tpl-step">
-            <select value={s.kind} aria-label={`Step ${i + 1} kind`} onChange={(e) => set(i, { kind: e.target.value })}>{STEP_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-            <input value={s.text} aria-label={`Step ${i + 1}`} onChange={(e) => set(i, { text: e.target.value })} />
-            {s.kind === 'web' && <input value={s.query ?? ''} aria-label={`Step ${i + 1} search words`} placeholder="{reference} Japan town history" title="Only these words go out. {reference} is the real place the request names (“based on …”)." onChange={(e) => set(i, { query: e.target.value })} />}
-            <span className="row tight">
-              <button type="button" className="btn small ghost" aria-label={`Move step ${i + 1} up`} disabled={!i} onClick={() => { const n = [...steps]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onChange(n); }}>↑</button>
-              <button type="button" className="btn small ghost" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(steps.filter((_, j) => j !== i))}>✕</button>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <button type="button" className="btn small" onClick={() => onChange([...steps, { kind: 'library', text: '' }])}>Add a step</button>
+    <fieldset className="tpl-steps stack tight">
+      <legend className="label row between">Steps the assistant takes first <ViewToggle value={view} onChange={setView} /></legend>
+      {view === 'tree' && <>
+        <NodeGraph nodes={nodes} start="in" selected={open !== null ? ids[open] : null} label="Guide steps"
+          onOpen={(id) => setOpen(ids.indexOf(id) >= 0 ? ids.indexOf(id) : null)}
+          onLink={(node, _port, to) => {
+            if (to === 'in' || to === 'out' || !ids.includes(to ?? '')) return;
+            const order = rewireChain(ids, node === 'in' ? null : node, to!);
+            if (node === 'out') return;
+            onChange(order.map((id) => steps[ids.indexOf(id)]));
+          }}
+          onNew={() => { onChange([...steps, { kind: 'instruction', text: '' }]); setOpen(steps.length); }} />
+        <span className="tiny faint">Drag a step&apos;s dot onto another step to run that one next; + Step adds one at the end. Click a step to edit it.</span>
+        {open !== null && steps[open] && <div data-testid="tpl-steps">{block(steps[open], open, null)}</div>}
+        {add}
+      </>}
+      {view === 'blocks' && <>
+        <div className="stack tight tpl-steps-list" data-testid="tpl-steps">
+          <Sortable items={steps} itemLabel={(_, i) => `step ${i + 1}`} onMove={(from, to) => onChange(moveItem(steps, from, to))} render={(s, i, handle) => block(s, i, handle)} />
+        </div>
+        {add}
+      </>}
     </fieldset>
   );
 }

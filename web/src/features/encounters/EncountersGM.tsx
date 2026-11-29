@@ -14,6 +14,7 @@ import { type Encounter, type EventBlock, type EncounterConfig, type EncounterKi
 import { Countdown } from './Countdown.tsx';
 import { EventFlow, StepBlocks, stepName } from './Blocks.tsx';
 import { EventTree } from './Tree.tsx';
+import { ViewToggle, useBuilderView } from '../../ui/blocks.tsx';
 import './encounters.css';
 
 type Tab = 'live' | 'events' | 'library' | 'settings';
@@ -368,7 +369,7 @@ function StoryPreview({ pick, shops, places, label, who, busy, error, fav, onSta
 }) {
   const { info } = useWorld();
   const [tweak, setTweak] = useState(false);
-  const [view, setView] = useState<'blocks' | 'tree'>(() => { try { return localStorage.getItem('alx-enc-view') === 'tree' ? 'tree' : 'blocks'; } catch { return 'blocks'; } });
+  const [view, setView] = useBuilderView('encounter');
   const t = pick.t;
   const money = (cp: number) => coins(cp, info.settings.coins);
   if (tweak) {
@@ -392,7 +393,7 @@ function StoryPreview({ pick, shops, places, label, who, busy, error, fav, onSta
           {fav !== null && <button type="button" className={`btn ghost small enc-star${fav ? ' on' : ''}`} aria-pressed={fav} onClick={onStar} aria-label={fav ? 'Unstar' : 'Star'}><i className={`fa-${fav ? 'solid' : 'regular'} fa-star`} aria-hidden="true" /> {fav ? 'Favourite' : 'Star'}</button>}
         </div>
         <span className="tiny faint">{pick.draft ? 'New draft, not saved' : t.builtin ? 'Built-in' : 'Saved'} · {(t.places ?? []).map(label).join(' · ') || 'Anywhere'}</span>
-        <Tabs label="View" value={view} onChange={(v) => { setView(v); try { localStorage.setItem('alx-enc-view', v); } catch { /* private mode */ } }} items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+        <ViewToggle value={view} onChange={setView} />
         {view === 'tree' ? <EventTree script={t.script} /> : <EventFlow script={t.script} money={money} />}
         <ErrorBox error={error} />
         <div className="row wrap">
@@ -513,8 +514,7 @@ function Editor({ start, shops, places = [], onSaved, onGone }: { start: Templat
   // The assistant fills the blanks (the whole event, or one step); what the GM wrote stays.
   const [hint, setHint] = useState('');
   // Two ways to see it: Blocks (every step as cards) or Tree (a node graph; the opened step's blocks below it).
-  const [view, setView] = useState<'blocks' | 'tree'>(() => { try { return localStorage.getItem('alx-enc-view') === 'tree' ? 'tree' : 'blocks'; } catch { return 'blocks'; } });
-  const pickView = (v: 'blocks' | 'tree') => { setView(v); try { localStorage.setItem('alx-enc-view', v); } catch { /* private mode */ } };
+  const [view, pickView] = useBuilderView('encounter');
   const [open, setOpen] = useState<string | null>(null);
   const blocks = useLoad<{ blocks: EventBlock[] }>(() => w.call('GET', `/encounters/blocks?kind=${t.kind ?? 'npc'}`), [w, t.kind], ['encounters']);
   const [saving, setSaving] = useState<{ fragment: Script; name: string; note: string } | null>(null);
@@ -563,7 +563,7 @@ function Editor({ start, shops, places = [], onSaved, onGone }: { start: Templat
         </div>
         <span className="tiny faint">The assistant fills only what is empty; what you wrote stays. Nothing is saved until you Save.</span>
       </div>
-      <Tabs label="View" value={view} onChange={pickView} items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+      <ViewToggle value={view} onChange={pickView} />
       {view === 'tree' && <>
         <EventTree script={t.script} setScript={setScript} selected={open ?? t.script.start} onOpen={setOpen} />
         <span className="tiny faint">Drag a dot onto a step to wire it there, or onto empty space for a new step. Click a step to edit its blocks below.</span>

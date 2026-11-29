@@ -64,7 +64,7 @@ try {
   await page.getByTestId('tpl-editor').waitFor({ timeout: 15000 });
   check((await page.getByTestId('tpl-name').inputValue()) === 'Towns', 'the draft should be called Towns');
   check(/town/.test(await page.getByTestId('tpl-triggers').inputValue()), 'the draft should trigger on "town"');
-  const steps = await page.getByTestId('tpl-steps').locator('li').count();
+  const steps = await page.getByTestId('tpl-steps').getByTestId('tpl-step').count();
   check(steps >= 4, `the draft should have its steps (got ${steps})`);
   check(await page.getByTestId('tpl-questions').isVisible().catch(() => false), 'the assistant should ask a few questions');
   await page.getByTestId('tpl-save').click();
