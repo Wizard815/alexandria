@@ -107,3 +107,10 @@ html.au-overlay-page, html.au-overlay-page body, html.au-overlay-page #root { ba
 .au-overlay .au-head { cursor: move; background: rgba(16, 19, 25, 0.55); border-bottom: 0; border-radius: 10px; margin: 4px; }
 .au-overlay .au-bubble { background: color-mix(in srgb, var(--au-colour, #D9B26A) 14%, rgba(16, 19, 25, 0.62)); }
 .au-overlay .au-spoken { background: rgba(28, 34, 45, 0.92); }
+
+/* Where this device's mic is turned into text. */
+.au-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.au-choice-opt { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; min-height: 44px; }
+.au-choice-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.au-choice-opt > span { display: flex; flex-direction: column; gap: 2px; }
+.au-choice-opt input { margin-top: 3px; }

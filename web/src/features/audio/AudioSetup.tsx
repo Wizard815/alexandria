@@ -6,7 +6,7 @@ import { useWorld, useLoad } from '../../lib/world.tsx';
 import { engine, healMic, useEngine, type MicSetting, type Mode } from './engine.ts';
 import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.tsx';
 import { STT_MODE_LABELS, sttCapability, sttLine, useDeviceStt, type SttMode } from './stt.ts';
-import { DeviceSttNote } from './SttStatus.tsx';
+import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -161,7 +161,7 @@ export default function AudioSetup() {
 
       <section className="card stack" aria-label="Speech to text">
         <h2 style={{ margin: 0 }}>Speech to text</h2>
-        <p className="small muted" style={{ margin: 0 }}>Where the audio is turned into text. On a device, each phone or laptop runs its own Whisper model in the browser (graphics card with WebGPU, else the CPU), so the server does not have to transcribe every mic at once. Whatever a device cannot do in time, the server transcribes, so nothing is missed. After the session every mic is synced into one final transcript.</p>
+        <p className="small muted" style={{ margin: 0 }}>Where the audio is turned into text. On a device, each phone or laptop turns its own mic into text in the browser (Whisper on a graphics card, Moonshine on a processor), so the server does not have to transcribe every mic at once. Each person can pick their own device's engine, or hand theirs to the server, on My microphone. Whatever a device cannot do in time, the server transcribes, so nothing is missed. After the session every mic is synced into one final transcript.</p>
         <div className="row wrap" role="radiogroup" aria-label="Where speech to text runs" style={{ gap: 6 }}>
           {(['server', 'device', 'auto'] as SttMode[]).map((m) => (
             <label key={m} className={`btn small${sttMode === m ? ' primary' : ''}`} style={{ cursor: 'pointer' }}>
@@ -170,10 +170,11 @@ export default function AudioSetup() {
           ))}
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>
-          {sttMode === 'server' ? 'The server’s audio model transcribes every mic.' : sttMode === 'device' ? 'Every recording device transcribes its own mic: GPU when it has one, else the CPU (slower; a slow device hands chunks to the server).' : 'Devices with a usable GPU transcribe their own mic; the rest are done by the server.'}
+          {sttMode === 'server' ? 'The server’s audio model transcribes every mic.' : sttMode === 'device' ? 'Every recording device transcribes its own mic: the graphics card when it has one, else the processor (a slow device hands chunks to the server).' : 'Devices with a usable graphics card transcribe their own mic, and so does anyone who picks their processor; the rest are done by the server.'}
           {' '}Devices pick up a change when they next start recording.
         </p>
-        <p className="tiny" style={{ margin: 0 }}>This computer: {gpu === null ? 'checking…' : gpu ? 'has a GPU the browser can use (WebGPU).' : 'no usable GPU found (the CPU can still transcribe in “On each device”).'}</p>
+        <p className="tiny" style={{ margin: 0 }}>This computer: {gpu === null ? 'checking…' : gpu ? 'has a graphics card the browser can use (WebGPU).' : 'no usable graphics card found (its processor can still do it).'}</p>
+        {sttMode !== 'server' && <SttChoicePicker mode={sttMode} gpu={gpu} />}
         <DeviceSttNote view={stt} />
       </section>
 
