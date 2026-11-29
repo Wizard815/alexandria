@@ -1,5 +1,6 @@
 // Combat tracker. HP changes by typing an amount (Enter applies damage,
 // Shift+Enter heals) or by scrolling the wheel over the HP box.
+import { ShareButton } from '../../features/sessionchat/shared.tsx';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PageHead, ErrorBox, Empty, Loading, Field, Switch, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -133,7 +134,8 @@ function Row({ x, current, mode, allNames }: { x: any; current: boolean; mode: s
         {x.is_pc && <span className="chip teal">{nameOf(x.account_id)}'s PC</span>}
         {x.hidden && <span className="chip red">Hidden from players</span>}
         {current && <span className="chip gold">Their turn</span>}
-        <label className="row small muted push" style={{ gap: 6 }}>Hidden <Switch checked={!!x.hidden} onChange={(v) => void patch({ hidden: v })} label={`Hide ${x.name}`} /></label>
+        {!x.hidden && <ShareButton type="combatant" id={x.id} title={x.name} className="btn ghost small push" label="Share" />}
+        <label className={`row small muted${x.hidden ? ' push' : ''}`} style={{ gap: 6 }}>Hidden <Switch checked={!!x.hidden} onChange={(v) => void patch({ hidden: v })} label={`Hide ${x.name}`} /></label>
         <button type="button" className="btn small ghost" aria-label={`Remove ${x.name}`} disabled={act.busy} onClick={() => void act.run(() => w.call('DELETE', `/live/combatants/${x.id}`))}>✕</button>
       </div>
       <div className="cb-hit">

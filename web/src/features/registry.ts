@@ -42,7 +42,7 @@ export interface WebFeature {
   houseRuleTabs?: { mod: string; title: string; component: ComponentType }[];
 }
 /** What a chat action sees of a message. */
-export interface ChatActionMessage { id: string; authorId: string; kind: 'text' | 'roll'; roll: { total: number; expr: string } | null }
+export interface ChatActionMessage { id: string; authorId: string; kind: 'text' | 'roll' | 'share'; roll: { total: number; expr: string } | null }
 
 const mods = import.meta.glob<{ default: WebFeature }>('./*/index.tsx', { eager: true });
 export const FEATURES: WebFeature[] = Object.keys(mods).sort().map((k) => mods[k].default).filter(Boolean);
