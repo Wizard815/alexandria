@@ -15,10 +15,12 @@ Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
   template chats (#9); story events as Blocks and Tree views (#31)
 - Shops: towns, keeper memory, haggling (#7); trade offers and alerts (#17)
 - House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
-- DownTime activities (#20); DownTime random events, travel days, event packs (#29)
+- DownTime activities (#20); DownTime random events, travel days, event packs (#29);
+  passed days split into downtime, travel and other parts (#42)
 - Initiative roll button with crits (house rule), players first, HP/AC reveal,
   ally health and mana, @mention from the turn order (#38)
 - Biblio, a world library Alexandria hosts itself (#36)
+- Handwriting intake: Oracle reads handwritten notes into the library (#41)
 - Compendium of every spell, weapon, item, monster and rule (#37)
 - World sources: World Anvil, Notion, Obsidian, Obsidian Portal (#18); Open5e books
   and the 5e SRD API (#23); refresh world job and Knowledge page (#6); fast bulk

@@ -12,12 +12,13 @@
 
 ### House rules and downtime
 - **House rules are mods.** Each world turns on the rules it wants: inspiration rerolls, spell points, spell crafting and more, plus starter templates you can import and export. Open5e books are a house rule too.
-- **DownTime:** activities from common to legendary, a Downtime button and popup for players, a log, random events, travel days and event packs, with assistant tools to rank and decide.
+- **DownTime:** activities from common to legendary, a Downtime button and popup for players, a log, random events, travel days and event packs, with assistant tools to rank and decide. Passed days split into downtime, travel and other parts. <!-- PR #42 -->
 - **Initiative and combat:** an initiative roll button with crits (a house rule), players first in the turn order, HP and AC reveals, ally health and mana, and @mentions from the turn order. <!-- PR #38 -->
 - **Character import** from an online character builder link, as an unofficial house rule.
 
 ### Your world
 - **Biblio:** a world library Alexandria hosts itself at `/biblio`, alongside LegendKeeper, Kanka, World Anvil, Notion, Obsidian and Obsidian Portal sources.
+- **Handwriting intake:** Oracle reads photos or scans of handwritten notes into library pages. <!-- PR #41 -->
 - **Compendium:** one searchable list of every spell, weapon, item, monster and rule from every source, with homebrew entries and a "Go to" from transcripts. <!-- PR #37 -->
 - **Content from Open5e** and a fresh SRD from the 5e SRD API. A whole world indexes in one fast bulk pass, and pictures from Kanka and LegendKeeper are stored locally.
 
