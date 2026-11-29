@@ -41,6 +41,8 @@ import PlayerScreen from './features/playerscreen/PlayerScreen.tsx';
 import PanelRoute from './features/screens/PanelRoute.tsx';
 import SideScreen from './features/screens/SideScreen.tsx';
 import TableScreen from './features/screens/TableScreen.tsx';
+import GetApp, { AppLinkFallback } from './features/apps/GetApp.tsx';
+import SharePage from './features/apps/SharePage.tsx';
 
 export function App() {
   const { ready } = useAuth();
@@ -51,6 +53,9 @@ export function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/join" element={<Join />} />
       <Route path="/reset" element={<Reset />} />
+      <Route path="/get-app" element={<GetApp />} />
+      <Route path="/share" element={<SharePage />} />
+      <Route path="/app-link/*" element={<AppLinkFallback />} />
       <Route path="/" element={<Worlds />} />
       <Route path="/biblio" element={<BiblioHome />} />
       <Route path="/admin" element={<AdminLayout />}>
