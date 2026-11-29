@@ -27,7 +27,7 @@ export const CSS = `
 .cp-tag.mod { border-color: color-mix(in srgb, #E8B86A 60%, transparent); color: #E8B86A; }
 .cp-tag.homebrew { border-color: color-mix(in srgb, #E89A86 60%, transparent); color: #E89A86; }
 .cp-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.cp-filters .btn[aria-pressed="true"] { font-weight: 700; border-color: var(--accent, #D9B26A); }
+.cp-filters .btn[aria-checked="true"] { font-weight: 700; border-color: var(--accent, #D9B26A); }
 .cp-src { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .cp-src:first-child { border-top: 0; }
 .cp-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -94,11 +94,11 @@ export default function CompendiumPage() {
       <div className={`cols cp-cols${sel ? ' has-sel' : ''}`}>
         <aside className="col-1 card stack cp-list" style={{ maxWidth: 460 }}>
           <label className="field"><span className="sr-only">Search the Compendium</span><input type="search" placeholder="Find a spell, weapon, monster, rule…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="cp-search" /></label>
-          <div className="cp-filters" role="group" aria-label="Kind">
+          <div className="cp-filters" role="radiogroup" aria-label="Kind">
             {KINDS.map(([k, label]) => {
               const n = k ? list.data?.counts?.[k] : undefined;
               if (k && list.data && !n) return null;
-              return <button key={k} type="button" className="btn small" aria-pressed={kind === k} onClick={() => setKind(k)}>{label}{n !== undefined && <span className="cp-count">{n}</span>}</button>;
+              return <button key={k} type="button" className="btn small" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>{label}{n !== undefined && <span className="cp-count">{n}</span>}</button>;
             })}
           </div>
           <label className="field"><span className="sr-only">Source</span>

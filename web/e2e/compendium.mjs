@@ -61,7 +61,7 @@ try {
   note('core-rules spell found');
 
   await gm.getByTestId('cp-search').fill('');
-  await gm.getByRole('button', { name: /^Weapons/ }).click();
+  await gm.getByRole('radio', { name: /^Weapons/ }).click();
   await gm.getByText('Thornspear').first().waitFor();
   await gm.getByText('Thornspear').first().click();
   await entry.getByText(/40 gp/).waitFor();
@@ -111,7 +111,7 @@ try {
   await shot(jess, '6-player-phone-spell.png');
   await jess.getByRole('button', { name: /Back to the list/ }).click();
   await jess.getByTestId('cp-search').fill('');
-  await jess.getByRole('button', { name: /^Monsters/ }).click();
+  await jess.getByRole('radio', { name: /^Monsters/ }).click();
   await jess.getByTestId('cp-row').first().waitFor();
   await shot(jess, '7-player-phone-monsters.png');
   note('player reads it once shown');
