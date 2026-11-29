@@ -4,6 +4,7 @@
 import { all, one, run, type DB } from './db.ts';
 import { isDying, tickEffects, type Effect } from './combatRules.ts';
 import { now, parseJson } from './util.ts';
+import { COMBAT_ORDER } from './combatView.ts';
 
 export interface TurnResult {
   /** Timed conditions that ended, with their creature's name. */
@@ -14,7 +15,7 @@ export interface TurnResult {
 
 /** Next creature's turn (a new round after the last). `back` goes one turn back instead, with no condition ticks. */
 export function moveTurn(db: DB, worldId: string, by: string, back = false): TurnResult {
-  const list = all<any>(db, 'SELECT id, name, account_id, is_pc, hp, death_saves, effects FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId);
+  const list = all<any>(db, `SELECT id, name, account_id, is_pc, hp, death_saves, effects FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
   const n = list.length || 1;
   const cur = one<any>(db, 'SELECT * FROM combat WHERE world_id = ?', worldId) ?? { active: 0, round: 1, turn: 0 };
   if (back) {
