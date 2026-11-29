@@ -33,13 +33,13 @@ const tools: McpTool[] = [
   { name: 'list_map_marks', description: 'Pins, notes, routes and stops on a map as you may see them (the whole world map is "world").', props: { mapId: S('Map id (default world)') }, call: (a) => ({ method: 'GET', path: `/map/${enc(a.mapId ?? 'world')}/marks` }) },
   {
     name: 'add_map_mark', write: true,
-    description: 'GM: put a mark on a map: a pin, note, icon or numbered stop at x,y (0 to 100), or a route of points. visibility: party (default), gm (only you) or me.',
+    description: 'GM: put a mark on a map: a pin, note, icon or numbered stop at x,y (0 to 100), or a route of points. A pin can open a Biblio article (articleId) or library page. visibility: party (default), gm (only you) or me.',
     props: {
       mapId: S('Map id (default world)'), kind: { type: 'string', enum: ['pin', 'note', 'route', 'stop', 'icon'] }, x: { type: 'number', description: '0 to 100' }, y: { type: 'number', description: '0 to 100' },
-      label: S('Label'), text: S('Note text (kind note)'), icon: S('Icon name (kind icon)'), points: { type: 'array', items: { type: 'object' }, description: 'Route points [{x, y}], 2 or more' }, visibility: { type: 'string', enum: ['party', 'me', 'gm'] },
+      label: S('Label'), text: S('Note text (kind note)'), icon: S('Icon name (kind icon)'), articleId: S('Biblio article the mark opens (from biblio_find)'), pageId: S('Or a library page id the mark opens'), points: { type: 'array', items: { type: 'object' }, description: 'Route points [{x, y}], 2 or more' }, visibility: { type: 'string', enum: ['party', 'me', 'gm'] },
     },
     required: ['kind'],
-    call: (a) => ({ method: 'POST', path: `/map/${enc(a.mapId ?? 'world')}/marks`, body: { kind: a.kind, x: a.x, y: a.y, label: a.label, text: a.text, icon: a.icon, points: a.points, visibility: a.visibility } }),
+    call: (a) => ({ method: 'POST', path: `/map/${enc(a.mapId ?? 'world')}/marks`, body: { kind: a.kind, x: a.x, y: a.y, label: a.label, text: a.text, icon: a.icon, points: a.points, visibility: a.visibility, articleId: a.articleId, pageId: a.pageId } }),
   },
   { name: 'hide_map_mark', write: true, description: "GM: hide or show a player's mark on a map (its author still sees it).", props: { mapId: S('Map id (default world)'), markId: S('Mark id'), hidden: { type: 'boolean' } }, required: ['markId'], call: (a) => ({ method: 'PATCH', path: `/map/${enc(a.mapId ?? 'world')}/marks/${enc(a.markId)}`, body: { hidden: a.hidden !== false } }) },
   { name: 'delete_map_mark', write: true, description: 'GM: erase a mark from a map.', props: { mapId: S('Map id (default world)'), markId: S('Mark id') }, required: ['markId'], call: (a) => ({ method: 'DELETE', path: `/map/${enc(a.mapId ?? 'world')}/marks/${enc(a.markId)}` }) },
