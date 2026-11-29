@@ -14,6 +14,7 @@ import {
   gradeFinalCheck, highestSpellLevel, isHybrid, learnGates, levelUpInsightBank, lineMastery, multiclassHighest, multiclassPool, poolFor, preview,
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
+import { bubbleOpen } from '../src/features/spells/bubbles.ts';
 
 const C = PLAN_COSTS;
 const fresh: CastState = { mana: 50, max: 50, characterLevel: 9, leveledThisTurn: 0, surgeUsed: false, echoCount: 0, highUsed: false };
@@ -480,4 +481,13 @@ test('SpellRules: silent casting is an ability the DM grants, at no extra mana',
   const quiet = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:fireball', silent: true });
   assert.deepEqual([quiet.silent, quiet.cost], [true, 5], 'the same cost as a normal cast');
   await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false });
+});
+
+test('SpellRules: a known spell opens the rest of its own bubble, even with the bubble before it unknown', () => {
+  const a = { id: 'X:1:0', school: 'X', level: 1, name: 'A bubble', parent: null, spells: ['a1', 'a2'] };
+  const b = { id: 'X:2:0', school: 'X', level: 2, name: 'B bubble', parent: 'X:1:0', spells: ['b1', 'b2'] };
+  const byId = new Map([[a.id, a], [b.id, b]]);
+  assert.equal(bubbleOpen(b, byId, new Set()), false);
+  assert.equal(bubbleOpen(b, byId, new Set(['a2'])), true, 'the bubble before it');
+  assert.equal(bubbleOpen(b, byId, new Set(['b1'])), true, 'a spell of its own, given or picked at level-up');
 });

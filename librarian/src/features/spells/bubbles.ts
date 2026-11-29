@@ -58,9 +58,13 @@ export const bubbleOf = (bubbles: Bubble[]): Map<string, Bubble> => {
   return m;
 };
 
-/** Open: the first bubbles always; any other once a spell in the bubble before it is known. */
+/**
+ * Open: the first bubbles always; any other once a spell in the bubble before
+ * it is known, or once a spell in the bubble itself is known (a spell gained
+ * some other way, a gift or a level-up pick, opens the rest of its bubble).
+ */
 export function bubbleOpen(b: Bubble, byId: Map<string, Bubble>, known: Set<string>): boolean {
-  if (!b.parent) return true;
+  if (!b.parent || b.spells.some((id) => known.has(id))) return true;
   const p = byId.get(b.parent);
   return !p || p.spells.some((id) => known.has(id));
 }

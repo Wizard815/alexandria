@@ -113,11 +113,11 @@ function layout(data: TreeData) {
   }
   const R9 = radiusOf(9) + SUBRING * 1.5;
   const pad = 260;
-  return { nodes, edges, sectors, rings: Array.from({ length: 10 }, (_, lv) => radiusOf(lv)), blobs: [] as Blob[], links: [] as Link[], box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
+  return { nodes, edges, sectors, rings: Array.from({ length: 10 }, (_, lv) => radiusOf(lv)), blobs: [] as Blob[], links: [] as Link[], inner: 0, box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
 }
 
 // ---- the bubble layout: each school's spells in bubbles of about four ----
-interface Blob { id: string; name: string; x: number; y: number; r: number; state: 'lit' | 'open' | 'shut'; sector: number }
+interface Blob { id: string; name: string; x: number; y: number; r: number; state: 'lit' | 'open' | 'shut'; sector: number; n: number; spells: string[] }
 interface Link { x1: number; y1: number; x2: number; y2: number; state: 'lit' | 'open' | 'shut'; root: boolean }
 const BUB_GAP = 26; // between bubbles along a ring
 const BUB_RING = 34; // between the rings of bubbles
@@ -181,7 +181,7 @@ function layoutBubbles(data: TreeData) {
     const p = place.get(b.id);
     if (!p) continue;
     const si = sectors.findIndex((x) => x.name === b.school);
-    blobs.push({ id: b.id, name: b.name, x: p.x, y: p.y, r: p.r, state: stateOf(b), sector: si });
+    blobs.push({ id: b.id, name: b.name, x: p.x, y: p.y, r: p.r, state: stateOf(b), sector: si, n: b.spells.length, spells: b.spells });
     const cr = clusterR(b.spells.length);
     b.spells.forEach((id, j) => {
       const s = byId.get(id)!;
@@ -190,22 +190,26 @@ function layoutBubbles(data: TreeData) {
     });
   }
   const links: Link[] = [];
+  /** Where a link meets a bubble: its rim, or the spell itself when it is alone. */
+  const edge = (b: (typeof bubbles)[number], r: number) => (b.spells.length > 1 ? r : nodeR(b.level) + 6);
   for (const b of bubbles) {
     const p = place.get(b.id);
     if (!p) continue;
     const st = stateOf(b);
-    const par = b.parent ? place.get(b.parent) : null;
     const pb = b.parent ? bubbleById.get(b.parent) : null;
+    const pp = b.parent ? place.get(b.parent) : null;
+    const par = pp && pb ? { ...pp, r: edge(pb, pp.r) } : null;
     const from = par ?? { x: 0, y: 0, r: 70 };
     const dx = p.x - from.x;
     const dy = p.y - from.y;
     const len = Math.hypot(dx, dy) || 1;
     const lit = st === 'lit' && (!pb || has(pb));
-    links.push({ x1: from.x + (dx / len) * from.r, y1: from.y + (dy / len) * from.r, x2: p.x - (dx / len) * p.r, y2: p.y - (dy / len) * p.r, state: lit ? 'lit' : st === 'shut' ? 'shut' : 'open', root: !par });
+    const pr = edge(b, p.r);
+    links.push({ x1: from.x + (dx / len) * from.r, y1: from.y + (dy / len) * from.r, x2: p.x - (dx / len) * pr, y2: p.y - (dy / len) * pr, state: lit ? 'lit' : st === 'shut' ? 'shut' : 'open', root: !par });
   }
   const R9 = Math.max(...rings) + 160;
   const pad = 260;
-  return { nodes, edges: [] as Edge[], sectors, rings, blobs, links, box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
+  return { nodes, edges: [] as Edge[], sectors, rings, blobs, links, inner: Math.max(220, Math.min(...bubbles.filter((b) => !b.parent && place.has(b.id)).map((b) => { const q = place.get(b.id)!; return Math.hypot(q.x, q.y) - q.r; })) - 14), box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
 }
 
 /** Unknown spells keep their secret on the web: no name, no glyph. */
@@ -216,6 +220,11 @@ const arc = (r: number, a0: number, a1: number) => {
   const flip = Math.sin(mid) > 0.15; // the lower half reads the other way round
   const [s, e] = flip ? [a1, a0] : [a0, a1];
   return `M${r * Math.cos(s)},${r * Math.sin(s)}A${r},${r} 0 0 ${flip ? 0 : 1} ${r * Math.cos(e)},${r * Math.sin(e)}`;
+};
+/** A spoke from the centre out along angle a, read left to right on both halves. */
+const spoke = (a: number, r0: number, r1: number) => {
+  const [s, e] = Math.cos(a) < -0.01 ? [r1, r0] : [r0, r1];
+  return `M${s * Math.cos(a)},${s * Math.sin(a)}L${e * Math.cos(a)},${e * Math.sin(a)}`;
 };
 const short = (name: string, n: number) => (name.length > n ? `${name.slice(0, n - 1)}…` : name);
 /** A gentle curve between two points, bowed around the centre like the rings. */
@@ -340,10 +349,43 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
   const labelled = (s: TreeSpell) => view.k >= 0.22 && (allLabels || sel === s.id || isKnown(s) || s.status === 'learn' || s.status === 'studying' || s.status === 'stopped');
   const R9 = L.rings[9] ?? radiusOf(9);
   // Names keep a readable size on screen when zoomed out.
-  const nameSize = 13 * Math.max(1, 0.75 / view.k);
+  const nameSize = 12.5 * Math.max(1, 1 / view.k);
+  // School names along the spoke to their first bubbles, all the same size: as big as the longest name allows.
+  const longest = Math.max(...L.sectors.map((x) => x.name.length));
+  // Never under 13px on screen: zoomed far out they run a little past the first bubbles.
+  const innerSize = Math.max(13 / view.k, Math.min(34, ((L.inner - 84) * 0.96) / (longest * 0.56)));
+  const innerEnd = Math.max(L.inner, 84 + (longest * 0.56 * innerSize) / 0.96);
   // Names that would overlap another name are left off; the picked spell, then
   // known, studying and learnable spells win. Hover or zoom in to see the rest.
+  const rankOf = (s: TreeSpell) => (s.id === sel ? 0 : isKnown(s) ? 1 : s.status === 'studying' || s.status === 'stopped' ? 2 : s.status === 'learn' ? 3 : 4);
+  // Bubbles carry the names, under the bubble: zoomed out, the one that matters most and how many more;
+  // zoomed in, every name it shows, one a line. A list that would run into another bubble or list waits for zoom.
+  const bubbleNames = useMemo(() => {
+    if (!L.blobs.length) return [];
+    const at = new Map(L.nodes.map((p) => [p.s.id, p]));
+    const lh = nameSize * 1.25;
+    const want = L.blobs.map((b) => {
+      const ss = b.spells.map((id) => at.get(id)).filter((p): p is Node => !!p && !secret(p.s));
+      const lab = ss.filter((p) => labelled(p.s)).sort((x, y) => rankOf(x.s) - rankOf(y.s));
+      if (!lab.length) return null;
+      const lines = allLabels ? lab.map((p) => ({ s: p.s, text: short(p.s.name, 20) }))
+        : [{ s: lab[0].s, text: `${short(lab[0].s.name, lab[0].s.id === sel ? 40 : 15)}${ss.length > 1 ? ` +${ss.length - 1}` : ''}` }];
+      return { b, lines, rank: Math.min(...lab.map((p) => rankOf(p.s))) };
+    }).filter((x): x is NonNullable<typeof x> => !!x).sort((x, y) => x.rank - y.rank);
+    const boxes = L.blobs.map((b) => ({ id: b.id, x1: b.x - b.r, x2: b.x + b.r, y1: b.y - b.r, y2: b.y + b.r }));
+    const out: { b: Blob; lines: { s: TreeSpell; text: string }[]; y: number }[] = [];
+    for (const w of want) {
+      const y = w.b.y + w.b.r + 4;
+      const width = Math.max(...w.lines.map((l) => l.text.length)) * nameSize * 0.56;
+      const box = { id: w.b.id, x1: w.b.x - width / 2 - 3, x2: w.b.x + width / 2 + 3, y1: y, y2: y + w.lines.length * lh };
+      if (w.rank > 1 && boxes.some((o) => o.id !== w.b.id && box.x1 < o.x2 && box.x2 > o.x1 && box.y1 < o.y2 && box.y2 > o.y1)) continue;
+      boxes.push({ ...box, id: '' });
+      out.push({ b: w.b, lines: w.lines, y });
+    }
+    return out;
+  }, [L, sel, nameSize, allLabels, view.k]);
   const shown = useMemo(() => {
+    if (L.blobs.length) return new Set<string>();
     const rank = (s: TreeSpell) => (s.id === sel ? 0 : isKnown(s) ? 1 : s.status === 'studying' || s.status === 'stopped' ? 2 : s.status === 'learn' ? 3 : 4);
     const want = L.nodes.filter((p) => !secret(p.s) && labelled(p.s)).sort((a, b) => rank(a.s) - rank(b.s));
     const boxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
@@ -379,7 +421,7 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {/* Faint level rings and the borders between schools. */}
           {L.rings.map((r, lv) => <circle key={`ring${lv}`} r={r} className="stg-ring" />)}
-          {L.sectors.map((sec) => (
+          {!L.blobs.length && L.sectors.map((sec) => (
             <line key={`b${sec.name}`} className="stg-border" x1={(RING0 - 70) * Math.cos(sec.a0 - 0.025)} y1={(RING0 - 70) * Math.sin(sec.a0 - 0.025)} x2={(R9 + 90) * Math.cos(sec.a0 - 0.025)} y2={(R9 + 90) * Math.sin(sec.a0 - 0.025)} />
           ))}
           {/* Region names. */}
@@ -390,16 +432,27 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
               <g key={`n${sec.name}`} role="group" aria-label={sec.name}>
                 <text className="stg-region" x={r * Math.cos(mid)} y={r * Math.sin(mid)} fill={sec.color} textAnchor="middle">{sec.name.toUpperCase()}</text>
                 <text className="stg-region-n" x={r * Math.cos(mid)} y={r * Math.sin(mid) + 40} textAnchor="middle">{sec.known} of {sec.spells.length}</text>
-                <path id={`stg-arc-${sec.name}`} d={arc(LABEL_R, sec.a0, sec.a1)} fill="none" />
-                <text className="stg-region-inner" fill={sec.color} dy={Math.sin(mid) > 0.15 ? 20 : 0} style={{ fontSize: Math.max(22, Math.min(36, (0.9 * LABEL_R * (sec.a1 - sec.a0)) / (sec.name.length * 0.62))) }}>
-                  <textPath href={`#stg-arc-${sec.name}`} startOffset="50%" textAnchor="middle">{sec.name}</textPath>
-                </text>
+                {L.blobs.length ? (
+                  <>
+                    <path id={`stg-arc-${sec.name}`} d={spoke(mid, 84, innerEnd)} fill="none" />
+                    <text className="stg-region-inner" fill={sec.color} dy={innerSize * 0.35} style={{ fontSize: innerSize }}>
+                      <textPath href={`#stg-arc-${sec.name}`} startOffset="50%" textAnchor="middle">{sec.name}</textPath>
+                    </text>
+                  </>
+                ) : (
+                  <>
+                    <path id={`stg-arc-${sec.name}`} d={arc(LABEL_R, sec.a0, sec.a1)} fill="none" />
+                    <text className="stg-region-inner" fill={sec.color} dy={Math.sin(mid) > 0.15 ? 20 : 0} style={{ fontSize: Math.max(22, Math.min(36, (0.9 * LABEL_R * (sec.a1 - sec.a0)) / (sec.name.length * 0.62))) }}>
+                      <textPath href={`#stg-arc-${sec.name}`} startOffset="50%" textAnchor="middle">{sec.name}</textPath>
+                    </text>
+                  </>
+                )}
               </g>
             );
           })}
           {/* Bubbles and the paths between them. */}
-          {L.links.map((e, i) => <path key={`l${i}`} className={`stg-link ${e.state}`} d={curve(e.x1, e.y1, e.x2, e.y2)} />)}
-          {L.blobs.map((b) => (
+          {L.links.map((e, i) => <path key={`l${i}`} className={`stg-link ${e.state}`} d={`M${e.x1},${e.y1}L${e.x2},${e.y2}`} />)}
+          {L.blobs.filter((b) => b.n > 1).map((b) => (
             <circle key={b.id} cx={b.x} cy={b.y} r={b.r} className={`stg-bubble ${b.state}`} style={{ stroke: b.state === 'shut' ? undefined : L.sectors[b.sector]?.color }}>
               <title>{b.name}{b.state === 'shut' ? ': learn a spell in the bubble before it to open it' : b.state === 'open' ? ': open, learn any spell in it' : ''}</title>
             </circle>
@@ -445,6 +498,11 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
               </g>
             );
           })}
+          {bubbleNames.map(({ b, lines, y }) => (
+            <text key={`bn${b.id}`} className="stg-bname" x={b.x} y={y} textAnchor="middle" style={{ fontSize: nameSize }}>
+              {lines.map((l, i) => <tspan key={l.s.id} x={b.x} dy={i ? nameSize * 1.25 : nameSize} className={`s-${l.s.status}${l.s.id === sel ? ' sel' : ''}`}>{l.text}</tspan>)}
+            </text>
+          ))}
           {/* The centre: the character. */}
           <g className="stg-root">
             <circle r={78} className="stg-root-halo" />
@@ -470,7 +528,7 @@ export const GRAPH_CSS = `
 .stg-border { stroke: rgba(255,255,255,.07); stroke-width: 1.5; stroke-dasharray: 4 10; }
 .stg-region { paint-order: stroke; stroke: #0d0812; stroke-width: 8px; font: 700 52px Georgia, "Times New Roman", serif; letter-spacing: .08em; opacity: .9; }
 .stg-region-n { fill: #d4c6e0; font: 22px system-ui, sans-serif; paint-order: stroke; stroke: #0d0812; stroke-width: 5px; }
-.stg-region-inner { font: 700 30px Georgia, serif; letter-spacing: .04em; paint-order: stroke; stroke: #120c1c; stroke-width: 7px; }
+.stg-region-inner { font: 700 30px Georgia, serif; letter-spacing: .01em; paint-order: stroke; stroke: #120c1c; stroke-width: 7px; }
 .stg-edge { fill: none; stroke: rgba(205, 180, 150, .28); stroke-width: 2; }
 .stg-edge.cross { stroke-dasharray: 2 6; stroke: rgba(205, 180, 150, .3); }
 .stg-edge.element { stroke-width: 1.6; opacity: .35; stroke-dasharray: 8 6; }
@@ -488,6 +546,11 @@ export const GRAPH_CSS = `
 .stg-hit { fill: transparent; }
 .stg-node .stg-disc { stroke-width: 3; }
 .stg-node .stg-ini { pointer-events: none; }
+.stg-bname { font: 600 12.5px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #0d0812; stroke-width: 3.5px; fill: #f4f4f8; }
+.stg-bname .s-known, .stg-bname .s-gift { fill: #ffd98a; }
+.stg-bname .s-studying, .stg-bname .s-stopped { fill: #f2e6d6; }
+.stg-bname .s-locked { fill: #a8998a; font-weight: 500; }
+.stg-bname .sel { fill: #fff; text-decoration: underline; }
 .stg-node .stg-name { font: 12.5px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #0d0812; stroke-width: 3px; }
 .stg-node.s-known .stg-disc, .stg-node.s-gift .stg-disc { fill: url(#stg-gold); }
 .stg-node.s-known .stg-ini, .stg-node.s-gift .stg-ini { color: #3b2200; }

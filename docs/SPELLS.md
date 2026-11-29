@@ -174,7 +174,8 @@ always on.
 **Bubbles.** With `learning.bubbles.on` (default), a spell no recipe teaches
 sits in a bubble of about `learning.bubbles.size` (4) spells of its school and
 level. A school's first bubbles are open from the start; any other opens once a
-spell in the bubble before it is known, and then every spell in it can be
+spell in the bubble before it is known, or once a spell in the bubble itself
+is known (a gift or a level-up pick), and then every spell in it can be
 studied. This replaces the "know 2 spells one level lower" count for school
 paths. The tree sends `bubbles` (id, school, level, name, parent, spells) and a
 `bubble` id on each spell; a study plan says `bubble: {open, parent}`.
