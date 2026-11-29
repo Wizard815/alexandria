@@ -83,9 +83,34 @@ try {
     else {
       const ap = await j('POST', `${P}/agent/actions/${card.id}`, gm, { decision: 'approve' });
       const made = (await j('GET', `${P}/mods`, gm)).x.mods.find((m) => m.homebrew && m.id !== 'hb-bonus-action-strike' && m.enabled);
+      if (ap.x.status !== 'done') console.log('  approval result: ' + JSON.stringify(ap.x).slice(0, 600) + ' args: ' + JSON.stringify(card.args).slice(0, 600));
       console.log(`  approved: ${ap.x.status}; made ${made?.id} rolls=${JSON.stringify(made?.rolls ?? [])}`);
       if (ap.x.status !== 'done' || !made) problems.push('approving make_house_rule made no house rule');
       else if (!made.rolls?.length) problems.push('the house rule Minerva made has no roll button');
+    }
+  }
+
+  // A house rule that flips a switch: the model's suggestion, then Minerva making one from words alone.
+  if (!(await spent())) {
+    await j('PUT', `${P}/mods/mana-pool/enabled`, gm, { on: true });
+    const thin = (await j('POST', `${P}/mods/homebrew`, gm, { name: 'Thin mana', text: 'Casters only get half their mana back on a long rest.' })).x;
+    const sg = (await j('POST', `${P}/mods/homebrew/${thin.id}/suggest`, gm)).x;
+    console.log(`suggest switches (${GM_MODEL}): ${sg.source} ${JSON.stringify(sg.settings)}`);
+    if (sg.source !== 'model' || !sg.settings?.some((x) => x.id === 'mana-long-rest' && x.value === 'half')) problems.push('the model did not suggest mana-long-rest = half');
+    await j('DELETE', `${P}/mods/${thin.id}`, gm);
+    t0 = Date.now();
+    const mk2 = (await j('POST', `${P}/agent/chats`, gm, {})).x;
+    await wait(P, gm, mk2.id, 'Make a house rule: casters only get a quarter of their mana back on a long rest. Have Alexandria apply it.');
+    let ch2 = (await j('GET', `${P}/agent/chats/${mk2.id}`, gm)).x;
+    let card2 = (ch2.actions ?? []).find((a) => a.status === 'pending' && a.tool === 'make_house_rule');
+    if (!card2) { await wait(P, gm, mk2.id, 'Yes, do it.'); ch2 = (await j('GET', `${P}/agent/chats/${mk2.id}`, gm)).x; card2 = (ch2.actions ?? []).find((a) => a.status === 'pending' && a.tool === 'make_house_rule'); }
+    console.log(`Minerva house rule with a switch, ${Math.round((Date.now() - t0) / 1000)} s: ${card2 ? card2.summary ?? JSON.stringify(card2.args) : 'no card'}`);
+    if (!card2) problems.push('Minerva did not propose the mana house rule');
+    else {
+      await j('POST', `${P}/agent/actions/${card2.id}`, gm, { decision: 'approve' });
+      const rest = (await j('GET', `${P}/settings`, gm)).x.spellManaRest;
+      console.log(`  world spellManaRest after approval: ${JSON.stringify(rest)}`);
+      if (rest?.long !== 'quarter') problems.push(`Minerva's house rule did not set mana-long-rest = quarter (${JSON.stringify(rest)})`);
     }
   }
 

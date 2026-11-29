@@ -6,13 +6,22 @@ import { useEffect, useRef, useState } from 'react';
 import { askAssistant } from '../agent/prefill.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Switch, useAction, useToast } from '../../ui/index.tsx';
-import { useHouseRules, type HomebrewForm, type HouseRule, type RollMode, type SheetRoll } from './shared.tsx';
+import { useHouseRules, type HomebrewForm, type HouseRule, type RollMode, type RuleSwitch, type SheetRoll } from './shared.tsx';
 
 type Roll = NonNullable<HomebrewForm['roll']>;
-interface Suggestions { source: 'model' | 'rules'; roll: (Roll & { why: string }) | null; gm: { text: string; why: string } | null; words: { list: string[]; why: string } | null }
+interface Suggestions { source: 'model' | 'rules'; roll: (Roll & { why: string }) | null; gm: { text: string; why: string } | null; words: { list: string[]; why: string } | null; settings?: { id: string; value: string; why: string }[] | null }
+
+/** The switches a house rule can flip, loaded once per page. */
+function useSwitches(): RuleSwitch[] {
+  const { w } = useWorld();
+  const [list, setList] = useState<RuleSwitch[]>([]);
+  useEffect(() => { let live = true; w.call<{ switches: RuleSwitch[] }>('GET', '/mods/switches').then((x) => { if (live) setList(x.switches); }).catch(() => {}); return () => { live = false; }; }, [w]);
+  return list;
+}
+const valueLabel = (sw: RuleSwitch | undefined, v: string | null | undefined) => sw?.values.find((x) => x.value === v)?.label ?? v ?? '';
 
 const MODES: [RollMode, string][] = [['disadvantage', 'at disadvantage'], ['advantage', 'with advantage'], ['normal', 'a plain d20']];
-const EMPTY: HomebrewForm = { name: '', text: '', gm: '', words: [], roll: null };
+const EMPTY: HomebrewForm = { name: '', text: '', gm: '', words: [], roll: null, settings: {} };
 const STARTERS: [string, string][] = [
   ['Bonus action strike', 'You can make one weapon attack with your bonus action, at disadvantage. You don\'t add your ability modifier to its damage.'],
   ['Quick potions', 'Drinking a potion yourself is a bonus action. Giving one to someone else is still an action.'],
@@ -64,6 +73,7 @@ export function showsIn(r: HouseRule): string[] {
   if (r.sheet || r.rolls?.some((x) => x.places.includes('sheet')) || r.system?.views.some((v) => v.place === 'sheet')) out.push('Sheet');
   if (r.rolls?.some((x) => x.places.includes('home'))) out.push('Home page');
   if (r.rolls?.some((x) => x.places.includes('phone'))) out.push('Phone widget');
+  if (Object.keys(r.form?.settings ?? {}).length) out.push('Alexandria settings');
   if (r.gmBand) out.push('GM bar');
   if (r.table) out.push('GM Table');
   if (r.system?.views.some((v) => v.place === 'gm') || r.system?.prompts.length) out.push('Its own GM tab');
@@ -82,6 +92,7 @@ export function MiniModCard({ r, open, onOpen, onDone, justMade }: { r: HouseRul
   const base: HomebrewForm = r.form ?? { ...EMPTY, name: r.name, text: r.rules[0]?.text ?? '' };
   const [f, setF] = useState<HomebrewForm>(base);
   const [ideas, setIdeas] = useState<Suggestions | null>(null);
+  const switches = useSwitches();
   const set = (p: Partial<HomebrewForm>) => setF({ ...f, ...p });
   const setRoll = (p: Partial<Roll>) => set({ roll: { ...f.roll!, ...p } });
   const changed = JSON.stringify(f) !== JSON.stringify(base);
@@ -147,6 +158,7 @@ export function MiniModCard({ r, open, onOpen, onDone, justMade }: { r: HouseRul
                 </label>
               </div>
             )}
+            <SwitchEditor f={f} switches={switches} onChange={(settings) => set({ settings })} />
             <details open={!!f.gm}>
               <summary className="small">A note only Minerva sees</summary>
               <input className="input" value={f.gm} maxLength={600} onChange={(e) => set({ gm: e.target.value })} placeholder="Only with a light weapon." style={{ marginTop: 6 }} />
@@ -158,17 +170,45 @@ export function MiniModCard({ r, open, onOpen, onDone, justMade }: { r: HouseRul
               <button type="button" className="btn small" disabled={act.busy} onClick={() => void remove()}>Remove</button>
             </div>
             <ErrorBox error={act.error} />
-            {ideas && <Ideas s={ideas} f={f} onTake={(p, what) => { take(p, what); setIdeas({ ...ideas, ...(p.roll ? { roll: null } : {}), ...(p.gm ? { gm: null } : {}), ...(p.words ? { words: null } : {}) }); }} />}
+            {ideas && <Ideas s={ideas} f={f} switches={switches} onTake={(p, what) => { take(p, what); setIdeas({ ...ideas, ...(p.roll ? { roll: null } : {}), ...(p.gm ? { gm: null } : {}), ...(p.words ? { words: null } : {}), ...(p.settings ? { settings: (ideas.settings ?? []).filter((x) => p.settings![x.id] !== x.value) } : {}) }); }} />}
           </div>
-          <Preview f={f} />
+          <Preview f={f} switches={switches} />
         </div>
       )}
     </section>
   );
 }
 
-export function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTake: (p: Partial<HomebrewForm>, what: string) => void }) {
-  const none = !(s.roll && !f.roll) && !s.gm && !s.words;
+/** The switches this rule flips in Alexandria: each picked one with its value, and a list to add another. */
+function SwitchEditor({ f, switches, onChange }: { f: HomebrewForm; switches: RuleSwitch[]; onChange: (s: Record<string, string>) => void }) {
+  const cur = f.settings ?? {};
+  const free = switches.filter((x) => !(x.id in cur));
+  return (
+    <div className="stack tight" aria-label="Changes in Alexandria">
+      <h4 style={{ margin: '8px 0 0' }}>Changes in Alexandria</h4>
+      <p className="tiny muted" style={{ margin: 0 }}>When the rule changes something Alexandria already does, pick it here and Alexandria does it while the rule is on. Turning the rule off puts it back.</p>
+      {Object.entries(cur).map(([id, v]) => { const sw = switches.find((y) => y.id === id); return (
+        <div key={id} className="row small" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>{sw?.label ?? id}</span>
+          <select className="input" aria-label={sw?.label ?? id} value={v} onChange={(e) => onChange({ ...cur, [id]: e.target.value })} style={{ width: 'auto' }}>
+            {(sw?.values ?? [{ value: v, label: v }]).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+          </select>
+          <button type="button" className="btn ghost small" aria-label={`Remove ${sw?.label ?? id}`} onClick={() => { const { [id]: _x, ...rest } = cur; onChange(rest); }}>×</button>
+        </div>
+      ); })}
+      {free.length > 0 && (
+        <select className="input small" aria-label="Add a change" value="" onChange={(e) => { const sw = switches.find((y) => y.id === e.target.value); if (sw) onChange({ ...cur, [sw.id]: sw.values.find((x) => x.value !== sw.now)?.value ?? sw.values[0].value }); }} style={{ width: 'auto' }}>
+          <option value="">＋ Change a setting…</option>
+          {free.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+export function Ideas({ s, f, onTake, switches = [] }: { s: Suggestions; f: HomebrewForm; onTake: (p: Partial<HomebrewForm>, what: string) => void; switches?: RuleSwitch[] }) {
+  const sets = (s.settings ?? []).filter((x) => (f.settings ?? {})[x.id] !== x.value);
+  const none = !(s.roll && !f.roll) && !s.gm && !s.words && !sets.length;
   return (
     <div className="card stack tight" aria-label="Suggested extras" style={{ background: 'var(--panel-2, transparent)' }}>
       <span className="tiny muted">{s.source === 'model' ? 'The assistant suggests' : 'Suggested from the rule’s words (no assistant model is set up)'}</span>
@@ -179,6 +219,12 @@ export function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTak
           <button type="button" className="btn small" onClick={() => onTake({ roll: { label: s.roll!.label, kind: s.roll!.kind, mode: s.roll!.mode, places: ['sheet'], word: '' } }, 'A roll button')}>Add</button>
         </div>
       )}
+      {sets.map((x) => { const sw = switches.find((y) => y.id === x.id); return (
+        <div key={x.id} className="row between" style={{ gap: 8 }}>
+          <span className="small grow"><strong>Changes in Alexandria: {sw?.label ?? x.id}: {valueLabel(sw, x.value)}</strong>{sw?.now ? <span className="muted"> (now: {valueLabel(sw, sw.now)})</span> : null}. <span className="muted">{x.why}</span></span>
+          <button type="button" className="btn small" onClick={() => onTake({ settings: { ...(f.settings ?? {}), [x.id]: x.value } }, sw?.label ?? 'The change')}>Add</button>
+        </div>
+      ); })}
       {s.gm && (
         <div className="row between" style={{ gap: 8 }}>
           <span className="small grow"><strong>Note for Minerva:</strong> “{s.gm.text}” <span className="muted">{s.gm.why}</span></span>
@@ -196,8 +242,9 @@ export function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTak
 }
 
 /** What players see, live as the Game Master edits. */
-export function Preview({ f }: { f: HomebrewForm }) {
+export function Preview({ f, switches = [] }: { f: HomebrewForm; switches?: RuleSwitch[] }) {
   const r = f.roll;
+  const sets = Object.entries(f.settings ?? {});
   return (
     <div className="stack tight" aria-label="Preview">
       <h4 style={{ margin: 0 }}>What players see</h4>
@@ -220,6 +267,14 @@ export function Preview({ f }: { f: HomebrewForm }) {
         <>
           <div className="tiny muted">Table chat{r.word ? <> (also <code>/{r.word}{r.kind === 'attack' ? ' longsword' : ' 3'}</code>)</> : ''}</div>
           <div className="card small" style={{ display: 'block' }}><strong>Jessamine</strong> rolls <span style={{ fontFamily: 'monospace' }}>{diceText(r)}{r.kind === 'attack' ? '+5' : '+3'}</span> · {r.kind === 'attack' ? 'Longsword: ' : ''}{r.label || 'Button'}{r.mode === 'normal' ? '' : ` at ${r.mode}`} ({f.name || 'Name'})</div>
+        </>
+      )}
+      {sets.length > 0 && (
+        <>
+          <div className="tiny muted">Alexandria does it for you, while the rule is on</div>
+          <div className="card stack tight small">
+            {sets.map(([id, v]) => { const sw = switches.find((y) => y.id === id); return <div key={id}><i className="fa-solid fa-gear" aria-hidden="true" /> {sw?.label ?? id}: <strong>{valueLabel(sw, v)}</strong>{sw?.needs === 'spellMana' ? <span className="tiny muted"> (while MANA or spell points are on)</span> : null}</div>; })}
+          </div>
         </>
       )}
       <div className="tiny muted">The assistants are told</div>

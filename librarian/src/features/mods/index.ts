@@ -25,6 +25,7 @@ import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessio
 import type { Feature } from '../types.ts';
 import './widgets.ts';
 import { VERSION } from '../../version.ts';
+import { SWITCHES, switchList, switchPresets, switchesOf, switchValue } from './switches.ts';
 import { SUGGEST_SYSTEM, cleanSuggestions, homebrewFile, nextVersion, rollExpr, ruleSuggestions, slugify } from './homebrew.ts';
 import { chatJson } from '../../core/ai.ts';
 import { MAX_PACKAGE, MOD_API, PERMISSIONS, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile, type SheetRoll } from './format.ts';
@@ -93,6 +94,7 @@ function homebrewForm(mod: ModFile) {
     name: mod.name, text, gm: dm.startsWith(text) ? dm.slice(text.length).trim() : '',
     words: mod.assistant?.words ?? [],
     roll: r ? { label: r.label, kind: r.kind, mode: r.mode, places: r.places, word: r.word } : null,
+    settings: switchesOf(mod.presets),
   };
 }
 
@@ -342,7 +344,15 @@ function routes(d: Deps) {
       for (let n = 2; have.some((m) => m.mod.id === id); n++) id = `${root.slice(0, 36)}-${n}`;
     }
     const words = Array.isArray(b.words) ? b.words.filter((x: unknown) => typeof x === 'string').slice(0, 24) : typeof b.words === 'string' ? b.words.split(',').slice(0, 24) : [];
-    const file = homebrewFile(id, { name, text, gm: typeof b.gm === 'string' ? b.gm : '', words, roll: b.roll && typeof b.roll === 'object' ? b.roll : null }, cur ? nextVersion(cur.mod.version) : '1.0.0');
+    // Switches it flips in Alexandria ({ "mana-long-rest": "half" }), worked out against this world's settings.
+    let sw: { presets: Record<string, unknown>; needs: string[] } = { presets: {}, needs: [] };
+    if (b.settings && typeof b.settings === 'object' && !Array.isArray(b.settings)) {
+      const picked = Object.fromEntries(Object.entries(b.settings).filter(([, v]) => typeof v === 'string' && v)) as Record<string, string>;
+      // A rule that is on already holds these settings: work from the values it put back when it goes off.
+      const baseSettings = { ...worldSettings(db, w), ...(cur?.enabled ? cur.saved : {}) };
+      try { sw = switchPresets(picked, baseSettings); } catch (e: any) { throw new HttpError(400, e.message); }
+    } else if (cur) sw = { presets: cur.mod.presets, needs: cur.mod.requires.settings.filter((k) => !(k in cur.mod.presets)) };
+    const file = homebrewFile(id, { name, text, gm: typeof b.gm === 'string' ? b.gm : '', words, roll: b.roll && typeof b.roll === 'object' ? b.roll : null, presets: sw.presets, needs: sw.needs }, cur ? nextVersion(cur.mod.version) : '1.0.0');
     const word = (file.rolls as SheetRoll[] | undefined)?.[0]?.word;
     if (word) {
       const taken = enabledMods(db, w).find((m) => m.mod.id !== id && (commandActions(m.mod).some((c) => c.word === word) || m.mod.rolls.some((x) => x.word === word)));
@@ -352,7 +362,10 @@ function routes(d: Deps) {
     audit(db, w, me(res), out.updated ? 'mods.update' : 'mods.import', `${id} (homebrew)`);
     // A new rule goes on at once (the quick form is for rules the table plays with now); an edit keeps its switch.
     const on = typeof b.on === 'boolean' ? b.on : cur ? cur.enabled : true;
-    if (on !== !!cur?.enabled) setEnabled(db, w, id, on, me(res));
+    // A rule that is on and changes its switches: off (the old values come back) and on again (the new ones apply).
+    const presetsChanged = !!cur && JSON.stringify(cur.mod.presets) !== JSON.stringify(sw.presets);
+    if (on && cur?.enabled && presetsChanged) { setEnabled(db, w, id, false, me(res)); setEnabled(db, w, id, true, me(res)); changedSettings(w); }
+    else if (on !== !!cur?.enabled) { const r2 = setEnabled(db, w, id, on, me(res)); if (r2.settingsChanged) changedSettings(w); }
     changedList(w);
     res.status(cur ? 200 : 201).json(view(getMod(db, w, id), true));
   });
@@ -368,11 +381,12 @@ function routes(d: Deps) {
       { role: 'user', content: JSON.stringify({ name: m.mod.name, rule: text }) },
     ], undefined, { maxTokens: 500 }).catch(() => null);
     const fromModel = raw ? cleanSuggestions(raw, 'model') : null;
-    const out = fromModel && (fromModel.roll || fromModel.gm || fromModel.words) ? fromModel : ruleSuggestions(m.mod.name, text);
+    const out = fromModel && (fromModel.roll || fromModel.gm || fromModel.words || fromModel.settings) ? fromModel : ruleSuggestions(m.mod.name, text);
     // Leave out what the mod already has.
     if (out.roll && m.mod.rolls.length) out.roll = null;
     const own = m.mod.homebrew ? (m.mod.assistant?.gm ?? '').slice((m.mod.rules[0]?.text ?? '').length).trim() : (m.mod.assistant?.gm ?? '');
     if (out.gm && own) out.gm = null;
+    if (out.settings) { const have = switchesOf(m.mod.presets); out.settings = out.settings.filter((x) => have[x.id] !== x.value); if (!out.settings.length) out.settings = null; }
     if (out.words) { const have = new Set(m.mod.assistant?.words ?? []); out.words.list = out.words.list.filter((w) => !have.has(w)); if (!out.words.list.length) out.words = null; }
     res.json(out);
   };
@@ -430,6 +444,11 @@ function routes(d: Deps) {
     const posted = postChat(d, w, 'table', who.accountId, who.role, line.body);
     const out = parseJson<any>(posted.roll, null);
     res.json({ id: posted.id, total: out?.total ?? null, expr: out?.expr ?? line.expr, note: line.note });
+  });
+  // The switches a house rule can flip, with this world's value of each now.
+  r.get('/switches', requireGM, (_req, res) => {
+    const s = worldSettings(db, W(res));
+    res.json({ switches: switchList().map((x) => ({ ...x, now: switchValue(SWITCHES.find((y) => y.id === x.id)!, s) })) });
   });
   r.get('/attacks', requirePlayerOrGM, (_req, res) => { res.json({ attacks: sheetAttacks(db, W(res), me(res)) }); });
 
@@ -710,16 +729,17 @@ const feature: Feature = {
     },
     {
       name: 'make_house_rule', write: true, gmOnly: true,
-      description: "Make (or change) a house rule: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). To change one, pass its id (hb-...) from house_rules.",
+      description: "Make (or change) a house rule: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). Add settings when the rule changes something Alexandria already does, e.g. half mana back on a long rest is { \"mana-long-rest\": \"half\" }. To change one, pass its id (hb-...) from house_rules.",
       props: {
         name: { type: 'string', description: 'Short name, e.g. Bonus action strike' },
         text: { type: 'string', description: 'The rule as players read it, one to three sentences' },
         gm: { type: 'string', description: 'Optional note only the GM assistant sees: how to rule edge cases' },
         roll: { type: 'object', description: 'Optional roll button: { label (at most 30 letters), kind: attack (a weapon attack) or d20 (a check or save), mode: normal, advantage or disadvantage, places: [sheet, home], word: a chat word without the slash }' },
+        settings: { type: 'object', description: `Optional switches in Alexandria the rule changes, { switchId: value }. Only when the rule really changes one: ${SWITCHES.map((w) => `${w.id} (${w.label}: ${w.values.map((v) => v.value).join('/')})`).join('; ')}` },
         id: { type: 'string', description: 'Only to change an existing house rule' },
       },
       required: ['name', 'text'],
-      call: (a) => ({ method: 'POST', path: '/mods/homebrew', body: { id: a.id, name: a.name, text: a.text, gm: a.gm, roll: a.roll } }),
+      call: (a) => ({ method: 'POST', path: '/mods/homebrew', body: { id: a.id, name: a.name, text: a.text, gm: a.gm, roll: a.roll, settings: a.settings } }),
     },
     {
       name: 'house_rule_guide', gmOnly: true,

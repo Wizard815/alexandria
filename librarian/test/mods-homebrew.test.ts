@@ -206,3 +206,38 @@ test('TestHomebrew_ChatWordAndPlacesShowUpForPlayers', async () => {
   await ok('PUT', `${M()}/inspiration-rerolls/enabled`, T.gm, { on: true });
   assert.equal((await call('POST', `${M()}/homebrew`, T.gm, { name: 'Other', text: 'x', roll: { label: 'x', word: 'reroll' } })).status, 409);
 });
+
+test('TestHomebrew_SwitchesFlipSettingsWhileOn', async () => {
+  const settings = async () => (await ok('GET', `/api/worlds/${W}`, T.gm)).settings ?? (await ok('GET', `/api/worlds/${W}/settings`, T.gm));
+  // Without a model, the words point to the switch.
+  assert.deepEqual(ruleSuggestions('Thin mana', 'Casters only get half their mana back on a long rest.').settings?.map((x) => [x.id, x.value]), [['mana-long-rest', 'half']]);
+  assert.deepEqual(ruleSuggestions('Heavy packs', 'We use encumbrance: carrying weight counts.').settings?.map((x) => [x.id, x.value]), [['carry-weight', 'on']]);
+  assert.equal(ruleSuggestions('Bonus action strike', BONUS).settings, null);
+  const sw = await ok('GET', `${M()}/switches`, T.gm);
+  assert.ok(sw.switches.some((x: any) => x.id === 'mana-long-rest' && x.values.length === 4));
+  await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: true });
+  const before = (await settings()).spellManaRest;
+  assert.equal(before.long, 'full');
+  const made = await ok('POST', `${M()}/homebrew`, T.gm, { name: 'Thin mana', text: 'Casters only get half their mana back on a long rest.', settings: { 'mana-long-rest': 'half' } });
+  assert.deepEqual(made.form.settings, { 'mana-long-rest': 'half' });
+  assert.deepEqual((await settings()).spellManaRest, { ...before, long: 'half' }, 'the short rest is kept');
+  // Suggest extras does not offer what it already has.
+  assert.equal((await ok('POST', `${M()}/homebrew/${made.id}/suggest`, T.gm)).settings, null);
+  // Changing the switch while on applies the new value; an edit without settings keeps them.
+  await ok('POST', `${M()}/homebrew`, T.gm, { id: made.id, name: 'Thin mana', text: 'Casters only get a quarter of their mana back on a long rest.', settings: { 'mana-long-rest': 'quarter' } });
+  assert.equal((await settings()).spellManaRest.long, 'quarter');
+  await ok('POST', `${M()}/homebrew`, T.gm, { id: made.id, name: 'Thin mana', text: 'Casters get a quarter of their mana back on a long rest.' });
+  assert.equal((await settings()).spellManaRest.long, 'quarter');
+  // Off: the old value comes back.
+  await ok('PUT', `${M()}/${made.id}/enabled`, T.gm, { on: false });
+  assert.equal((await settings()).spellManaRest.long, 'full');
+  assert.equal((await call('POST', `${M()}/homebrew`, T.gm, { name: 'Bad', text: 'x', settings: { 'mana-long-rest': 'double' } })).status, 400);
+  assert.equal((await call('POST', `${M()}/homebrew`, T.gm, { name: 'Bad', text: 'x', settings: { 'no-such': 'on' } })).status, 400);
+  // MANA turned on after the house rule: the house rule's change stays on top.
+  await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: false });
+  await ok('PUT', `${M()}/${made.id}/enabled`, T.gm, { on: true });
+  await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: true });
+  assert.equal((await settings()).spellManaRest.long, 'quarter');
+  await ok('DELETE', `${M()}/${made.id}`, T.gm);
+  await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: false });
+});

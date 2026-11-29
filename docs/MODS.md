@@ -75,6 +75,28 @@ A house rule is an ordinary mod file underneath (`homebrew: true`,
 `assistant.always: true`, optionally `rolls`), so Export and sharing work as
 usual. Editing keeps its id and raises the version.
 
+### Changes in Alexandria (switches)
+
+A house rule can also flip a switch Alexandria already has, so the app does the
+rule for you. "Casters only get half their mana back on a long rest" becomes
+**Mana back on a long rest: half**: while the rule is on, a **Long rest** on the
+world clock gives half. Turning the rule off puts the old value back.
+**Suggest extras** finds the switch from the rule's words (the model, or word
+rules without one); Minerva's `make_house_rule` tool takes `settings` too.
+
+The switches (`librarian/src/features/mods/switches.ts`, `GET /mods/switches`):
+mana back on a long rest and on a short rest, overdrawing mana, how long a
+long rest lasts, carrying weight, what players see of a monster's health, the
+turn order shown or hidden, and players trading without the GM. A rule whose
+words match no switch stays a rule in words; a developer adds a switch for it.
+Underneath, a switch is a `preset` on the rule file (an object setting such as
+`spellManaRest` may be given in part, `{ "long": "half" }`). A system turned on
+after the house rule keeps the house rule's change on top.
+
+What goes wrong: **Next day** on the world clock is not a rest, so it gives no
+mana back; use **Long rest**. A mana switch only matters while MANA or spell
+points are on.
+
 ### Shows up in, for every mod
 
 Every mod in the list has a **Shows up in** line (Mods page, assistants, sheet,
@@ -218,8 +240,9 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `conflicts` | Kit 2: ids of rules that cannot be on at the same time. Turning this one on turns them off, like a `group`. |
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
-| `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it. |
+| `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home, phone], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it; `phone` gives it a panel in the phone's home-screen widget. |
 | `homebrew` | `true` for a house rule (it has the House rule badge and its quick form in the Mods list). |
+| `widgets` | Up to 4 panels for the phone's home-screen widget: `{ id, title, place?: own \| character \| table, show: [...] }`. `show` lists, in order, `{ resource, label? }` (the viewer's counter, with a bar when it has a max), `{ records: kind, label? }` (how many records they have) and at most two buttons: `{ roll: rollId }` or `{ action: actionId }` (a player's own action, not a reroll). `own` is a panel of its own; `character` and `table` add its lines to those widgets. The GM's panels list every player's counters and have no buttons. See `librarian/src/core/panels.ts`. |
 | `api` | Kit 2: the mod API version a code mod was written against (data rules leave it out). |
 
 Limits: 128 KB per file, 12 resources, 24 actions, 12 triggers, 8 commands, 16
@@ -406,7 +429,7 @@ only those on), `GET /rules`, `GET /counters`, `GET /log`, `POST /check`,
 those rules, or of every rule that is on), `GET /:id/export` (a package of one), `PUT /:id/enabled { on }`,
 `PUT /:id/options { options }`, `DELETE /:id` (GM only, except the reads), and
 `POST /:id/act { action, player?, resource?, note?, rollId?, channel?, atTable? }`.
-House rules: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, on? }`
+House rules: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, settings?: { switchId: value }, on? }`
 (Game Master; no `id` makes a new rule `hb-<name>` and turns it on),
 `POST /:id/rolls/:roll { attack? (index into the Character module's attacks), bonus? }`
 `POST /:id/suggest` (Game Master; suggested extras for any of this world's own mods, also at `/homebrew/:id/suggest`),

@@ -69,6 +69,24 @@ try {
   check(rule?.enabled && rule.rolls?.[0]?.mode === 'disadvantage' && rule.rolls[0].places.includes('home') && rule.rolls[0].word === 'bastrike', `the rule is on with its roll button in both places (${JSON.stringify(rule?.rolls)})`);
   note('gm: house rule made, extras added, places picked');
 
+  // 1b. A house rule that flips a switch in Alexandria: half mana back on a long rest.
+  await api(gmLogin.token, 'PUT', '/mods/mana-pool/enabled', { on: true });
+  const thin = await api(gmLogin.token, 'POST', '/mods/homebrew', { name: 'Thin mana', text: 'Casters only get half their mana back on a long rest.' });
+  const ideas = await api(gmLogin.token, 'POST', `/mods/homebrew/${thin.id}/suggest`);
+  check(ideas.settings?.some((x) => x.id === 'mana-long-rest' && x.value === 'half'), `the words suggest the mana switch (${JSON.stringify(ideas.settings)})`);
+  await gm.reload();
+  await gm.getByRole('tab', { name: /^Mods/ }).click();
+  await gm.getByLabel('House rule Thin mana').getByRole('button', { name: /Thin mana/ }).first().click();
+  await gm.getByLabel('House rule Thin mana').getByRole('button', { name: /Suggest extras/ }).click();
+  await gm.getByLabel('Suggested extras').getByRole('button', { name: 'Add' }).first().click();
+  await gm.getByText('Alexandria does it for you, while the rule is on').waitFor({ timeout: 8000 });
+  const ws = await api(gmLogin.token, 'GET', '/settings');
+  check(ws.spellManaRest?.long === 'half', `half mana on a long rest is on (${JSON.stringify(ws.spellManaRest)})`);
+  await gm.getByLabel('Changes in Alexandria').scrollIntoViewIfNeeded();
+  await gm.getByLabel('Changes in Alexandria').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot(gm, '7-gm-house-rule-changes-mana');
+  note('gm: a house rule flips half mana on a long rest');
+
   // 2. Jess sees it and rolls it.
   await api(gmLogin.token, 'POST', '/sessionchat/sessions/start', { title: 'Homebrew night' }).catch(() => {});
   const { page: pl } = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });

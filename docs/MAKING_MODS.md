@@ -12,8 +12,9 @@ Ask yourself one question: **does the rule need to keep count of something?**
 | "You can do X" | **House rule** | A weapon attack with your bonus action, at disadvantage. Drinking a potion is a bonus action. Crits on a natural 19 for everyone. |
 | "Each player has X of these" | **Full mod** | Inspiration rerolls (tokens to grant and spend), hero points, spell points, downtime days. |
 
-A house rule is just the rule, plus an optional roll button. It never tracks
-anything. A full mod can add counters, lists, buttons, prompts and options.
+A house rule is the rule in words. It can add a roll button, and it can flip a
+switch Alexandria already has (like how much mana a long rest gives back), but
+it never keeps count of anything. A full mod can add counters, lists, buttons, prompts and options.
 
 Neither one is a code change. Both are small settings files that switch on
 pieces Alexandria already has, so a mod someone shares with you is safe to
@@ -35,6 +36,11 @@ the same mod and adds what it needs.
      weapon attack or a check, and plain, advantage or disadvantage.
    - **A chat word**, such as `/bastrike`.
    - **A note only Minerva sees**, for edge cases.
+   - **A change in Alexandria**, when the rule changes something the app
+     already does. For example, "half their mana back on a long rest" sets
+     *Mana back on a long rest: half*. Alexandria then does it on every
+     **Long rest**, and turning the rule off puts it back. You can pick one
+     yourself under **Changes in Alexandria → Change a setting**.
 4. **What players see**, beside the form, shows exactly how it will look.
 
 The roll button and **What players see** also work without an assistant
@@ -60,6 +66,13 @@ Minerva can make both sizes in chat:
   with a roll button."* Minerva proposes it, and you approve the card.
 - *"Make a mod for hero points."* Minerva writes, checks and proposes
   a full mod.
+
+## On the phone
+
+A roll button can also go on the phone's home-screen widget: tick **On the
+phone's home-screen widget**. Some mods bring their own panel, for example
+Luck points (your luck, with a Use button) and Inspiration rerolls (your
+rerolls on the Character widget).
 
 ## Who knows about your mods
 

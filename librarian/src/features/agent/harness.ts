@@ -58,6 +58,7 @@ import { setGuideNotes } from './store.ts';
 import { checkArgs, nearestToolNames, parseToolArgs } from './toolargs.ts';
 import { saveProblem } from '../mods/drafts.ts';
 import { ruleHints } from '../mods/assist.ts';
+import { switchById } from '../mods/switches.ts';
 import { alwaysNote } from '../mods/homebrew.ts';
 import { enabledModFiles } from '../mods/store.ts';
 import { heldItemFacts, itemHints } from '../shop/assist.ts';
@@ -140,7 +141,7 @@ export function describeCall(tool: string, a: any): string {
       const many = Array.isArray(m?.mods) ? m.mods.length : 0;
       return a.draft ? `Save the checked house rule ${n(String(a.draft).replace(/-[a-z0-9]{5}$/, ''))} (it starts off)` : many ? `Save ${many} house rules from the package ${n(m.name)} (they start off)` : `Save the house rule ${n(m?.name ?? m?.id)} (it starts off)`;
     }
-    case 'make_house_rule': return `${a.id ? 'Change' : 'Make'} the house rule ${n(a.name)}: ${n(a.text).slice(0, 160)}${a.roll && typeof a.roll === 'object' ? ` (with a "${n((a.roll as any).label)}" roll button)` : ''}${a.id ? '' : '. It goes on at once'}`;
+    case 'make_house_rule': return `${a.id ? 'Change' : 'Make'} the house rule ${n(a.name)}: ${n(a.text).slice(0, 160)}${a.roll && typeof a.roll === 'object' ? ` (with a "${n((a.roll as any).label)}" roll button)` : ''}${a.settings && typeof a.settings === 'object' && Object.keys(a.settings).length ? `. Changes in Alexandria: ${Object.entries(a.settings).map(([k, v]) => { const w = switchById(k); return `${w?.label ?? k}: ${w?.values.find((x) => x.value === v)?.label ?? n(v)}`; }).join('; ')}` : ''}${a.id ? '' : '. It goes on at once'}`;
     case 'house_rule_grant': return `${n(a.action ?? 'grant')} ${a.resource ? `${n(a.resource)} ` : ''}(${n(a.mod)}) for ${n(a.player)}${a.note ? `: ${n(a.note).slice(0, 80)}` : ''}`;
     case 'house_rule_record_act': return `${n(a.mod)}: ${n(a.action)}${a.recordId ? ` on ${n(a.recordId)}` : ''}${a.player ? ` for ${n(a.player)}` : ''}${a.amount !== undefined ? ` (${n(a.amount)})` : ''}${a.values ? ` ${JSON.stringify(a.values).slice(0, 80)}` : ''}`;
     case 'house_rule_prompt': return `Open ${n(a.prompt)} (${n(a.mod)}) for every player`;
