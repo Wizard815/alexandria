@@ -49,7 +49,8 @@ export function useMatches(w: WorldClient, id: string, rev: number, text: string
   return list;
 }
 
-export function Highlighted({ text, matches, onHover }: { text: string; matches: Match[]; onHover: (m: Match | null, el?: HTMLElement) => void }) {
+/** A said name or rules term, outlined in the line. Hover (or focus) previews its card; a click (or Enter) pins it beside the transcript. */
+export function Highlighted({ text, matches, onHover, onPick }: { text: string; matches: Match[]; onHover: (m: Match | null, el?: HTMLElement) => void; onPick?: (m: Match) => void }) {
   if (!matches.length) return <>{text}</>;
   const out: ReactNode[] = [];
   let at = 0;
@@ -59,7 +60,10 @@ export function Highlighted({ text, matches, onHover }: { text: string; matches:
     out.push(
       <mark key={m.start} className={`au-kw au-kw-${m.kind}`} tabIndex={0}
         onMouseEnter={(e) => onHover(m, e.currentTarget)} onMouseLeave={() => onHover(null)}
-        onFocus={(e) => onHover(m, e.currentTarget)} onBlur={() => onHover(null)}>{text.slice(m.start, m.end)}</mark>,
+        onFocus={(e) => onHover(m, e.currentTarget)} onBlur={() => onHover(null)}
+        onClick={onPick ? (e) => { e.stopPropagation(); onHover(null); onPick(m); } : undefined}
+        onKeyDown={onPick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onHover(null); onPick(m); } } : undefined}
+        role={onPick ? 'button' : undefined} title={onPick ? `${m.term}: click to keep its card open` : undefined}>{text.slice(m.start, m.end)}</mark>,
     );
     at = m.end;
   }

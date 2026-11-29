@@ -14,7 +14,8 @@ import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
 import { HttpError, id as newId, now, parseJson } from '../../core/util.ts';
 import { groupUtterances, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
 import { cleanWords, echoesPrompt, junkReason, QUIET_LEVEL, type Pw } from './clean.ts';
-import { buildHint, containsTerm, gmOnlyTerms } from './hint.ts';
+import { buildHint, containsTerm, gmOnlyTerms, visibleNames } from './hint.ts';
+import { repairNames, soundIndex, type SoundIndex } from './soundalike.ts';
 import { notifyLine } from './hooks.ts';
 import { runRecordingRetention, rewriteTranscript } from './recordings.ts';
 import { chooseOffsets, dedupeLines, tidyLines, type OffsetEstimate } from './final.ts';
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS audio_chunks (
   source TEXT,
   stt TEXT NOT NULL DEFAULT '',
   skew_ms INTEGER,
+  speech REAL,
   UNIQUE (session_id, mic_id, seq)
 );
 CREATE INDEX IF NOT EXISTS audio_chunks_time ON audio_chunks (session_id, end_ms);
@@ -115,6 +117,7 @@ export function migrateStt(db: import('../../core/db.ts').DB) {
   if (!cols.includes('source')) db.exec('ALTER TABLE audio_chunks ADD COLUMN source TEXT');
   if (!cols.includes('stt')) db.exec("ALTER TABLE audio_chunks ADD COLUMN stt TEXT NOT NULL DEFAULT ''");
   if (!cols.includes('skew_ms')) db.exec('ALTER TABLE audio_chunks ADD COLUMN skew_ms INTEGER');
+  if (!cols.includes('speech')) db.exec('ALTER TABLE audio_chunks ADD COLUMN speech REAL');
 }
 
 export const DEFAULT_CONSENT_TEXT = 'This session is recorded and turned into a text transcript so everyone can follow it. Your microphone is only used while a session is recording, and only if you turn it on. You can withdraw your consent at any time.';
@@ -150,6 +153,10 @@ const CONTEXT = 30_000;
 const CLOSE_RATIO = 1.5;
 export const TABLE = 'Table';
 const overlaps = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && a1 > b0;
+/** Share of a chunk the device heard voice in (see the web engine's voice gate) below which the chunk is not transcribed. */
+export const NO_VOICE = 0.03;
+/** ... and below which a doubtful answer is not asked for again. */
+export const RETRY_VOICE = 0.15;
 
 /** What each kind of viewer is sent for a line. Players never get sources, words or the audience field. */
 export function lineView(l: LineRow, gm: boolean, nameOf: (accountId: string) => string) {
@@ -168,8 +175,11 @@ export class Engine {
   private inflight = new Set<string>();
   private hints = new Map<string, { at: number; text: string }>();
   private terms = new Map<string, { at: number; list: string[][] }>();
-  /** Segments thrown away since the server started, by reason (hallucinations and echoes). */
+  private sounds = new Map<string, { at: number; index: SoundIndex }>();
+  /** Segments thrown away since the server started, by reason (hallucinations and echoes; 'no-voice': chunks not sent to the model). */
   dropped: Record<string, number> = {};
+  /** Misheard names put back since the server started (soundalike.ts). */
+  namesFixed = 0;
 
   constructor(d: Deps) { this.d = d; }
 
@@ -186,7 +196,18 @@ export class Engine {
     this.hints.set(worldId, { at: Date.now(), text });
     return text;
   }
-  resetHint(worldId?: string) { if (worldId) this.hints.delete(worldId); else this.hints.clear(); this.terms.clear(); }
+  resetHint(worldId?: string) { if (worldId) this.hints.delete(worldId); else this.hints.clear(); this.terms.clear(); this.sounds.clear(); }
+
+  /** Every name players may read, keyed by sound, for repairing misheard names (empty when the world turned it off). */
+  soundNames(worldId: string): SoundIndex {
+    if (this.worldSetting(worldId, 'transcriptNameFix') === 'off') return [];
+    const c = this.sounds.get(worldId);
+    if (c && Date.now() - c.at < 15_000) return c.index;
+    let index: SoundIndex = [];
+    try { index = soundIndex(visibleNames(this.d.db, worldId)); } catch (err) { console.error('audio: name list failed', err); }
+    this.sounds.set(worldId, { at: Date.now(), index });
+    return index;
+  }
 
   /** GM-only titles and aliases of a world, as token lists (cached for a short while). */
   private gmTerms(worldId: string): string[][] {
@@ -212,6 +233,13 @@ export class Engine {
     if (!ch || !ch.file || !this.d.dataDir) return 'skipped';
     this.inflight.add(chunkId);
     try {
+      // The device heard no voice in this chunk (only room noise): nothing to transcribe, and nothing for the model to make up.
+      if (typeof ch.speech === 'number' && ch.speech < NO_VOICE && this.worldSetting(ch.world_id, 'transcriptVoiceGate') !== 'off') {
+        this.dropped['no-voice'] = (this.dropped['no-voice'] ?? 0) + 1;
+        run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'server', words = '[]', attempts = attempts + 1 WHERE id = ?", chunkId);
+        await this.touch(ch.session_id, ch.start_ms, ch.end_ms);
+        return 'done';
+      }
       let bytes: Buffer;
       try { bytes = fs.readFileSync(path.join(this.d.dataDir, ch.file)); } catch { run(this.d.db, "UPDATE audio_chunks SET status = 'failed' WHERE id = ?", chunkId); return 'skipped'; }
       const hintOn = this.worldSetting(ch.world_id, 'transcriptHint') !== 'off';
@@ -224,17 +252,20 @@ export class Engine {
       const madeUp = (x: typeof t) => x.segments.filter((s) => ['compression', 'logprob'].includes(junkReason(s) ?? '')).length;
       const sure = (x: typeof t) => x.segments.filter((s) => !junkReason(s)).reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0);
       try {
-        t = await transcribe(this.d, bytes, ch.mime, { prompt });
+        const durationMs = ch.end_ms - ch.start_ms;
+        t = await transcribe(this.d, bytes, ch.mime, { prompt, durationMs });
         let asked = prompt;
+        // Little voice in the chunk: an answer with made-up text is most likely noise, not worth another pass of the model.
+        const retry = ch.level >= 0.1 && (typeof ch.speech !== 'number' || ch.speech >= RETRY_VOICE || this.worldSetting(ch.world_id, 'transcriptVoiceGate') === 'off');
         // Names the speech does not contain can pull a small model off course: on real speech
         // it wrote "grocery, Target" with the hint and "or bats, and then there's a door" without.
         // So a chunk with made-up text is asked again without the hint, and the surer answer kept.
-        if (ch.level >= 0.1 && hint && madeUp(t)) {
-          try { const alt = await transcribe(this.d, bytes, ch.mime, { prompt: context }); if (sure(alt) > sure(t)) { t = alt; asked = context; } } catch { /* keep the first answer */ }
+        if (retry && hint && madeUp(t)) {
+          try { const alt = await transcribe(this.d, bytes, ch.mime, { prompt: context, durationMs }); if (sure(alt) > sure(t)) { t = alt; asked = context; } } catch { /* keep the first answer */ }
         }
         // Still nothing but a loop or made-up text on a chunk with signal: once more, a little warmer.
-        if (ch.level >= 0.1 && t.segments.length && madeUp(t) === t.segments.length) {
-          try { t = await transcribe(this.d, bytes, ch.mime, { prompt: asked, temperature: 0.4 }); } catch { /* keep the answer we have */ }
+        if (retry && t.segments.length && madeUp(t) === t.segments.length) {
+          try { t = await transcribe(this.d, bytes, ch.mime, { prompt: asked, temperature: 0.4, durationMs }); } catch { /* keep the answer we have */ }
         }
       } catch (err) {
         if (!(err instanceof ModelUnavailable)) console.error('audio: transcription failed', err);
@@ -242,7 +273,7 @@ export class Engine {
         run(this.d.db, 'UPDATE audio_chunks SET status = ?, attempts = ? WHERE id = ?', attempts >= 60 ? 'failed' : 'pending', attempts, chunkId);
         return 'pending';
       }
-      const words = this.wordsOf(t.segments, ch.start_ms, hint);
+      const words = this.wordsOf(t.segments, ch.start_ms, hint, this.soundNames(ch.world_id));
       run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'server', words = ?, attempts = attempts + 1 WHERE id = ?", JSON.stringify(words), chunkId);
       await this.touch(ch.session_id, ch.start_ms, ch.end_ms);
       return 'done';
@@ -269,9 +300,10 @@ export class Engine {
    * when the text does not come in time, or the device gives up). Otherwise the server listens now.
    */
   async intake(chunkId: string, wait: boolean): Promise<string> {
-    const ch = one<any>(this.d.db, 'SELECT c.id, s.world_id FROM audio_chunks c JOIN audio_sessions s ON s.id = c.session_id WHERE c.id = ?', chunkId);
+    const ch = one<any>(this.d.db, 'SELECT c.id, c.speech, s.world_id FROM audio_chunks c JOIN audio_sessions s ON s.id = c.session_id WHERE c.id = ?', chunkId);
     if (!ch) return 'skipped';
-    if (wait && this.sttMode(ch.world_id) !== 'server') { run(this.d.db, "UPDATE audio_chunks SET status = 'awaiting' WHERE id = ?", chunkId); return 'awaiting'; }
+    // A chunk with no voice is settled at once (see process()); there is no text to wait for.
+    if (wait && this.sttMode(ch.world_id) !== 'server' && !(typeof ch.speech === 'number' && ch.speech < NO_VOICE && this.worldSetting(ch.world_id, 'transcriptVoiceGate') !== 'off')) { run(this.d.db, "UPDATE audio_chunks SET status = 'awaiting' WHERE id = ?", chunkId); return 'awaiting'; }
     return this.process(chunkId);
   }
 
@@ -314,7 +346,7 @@ export class Engine {
       };
     });
     const hint = this.worldSetting(ch.world_id, 'transcriptHint') !== 'off' && ch.level >= QUIET_LEVEL ? this.hint(ch.world_id) : '';
-    const words = this.wordsOf(segments, ch.start_ms, hint);
+    const words = this.wordsOf(segments, ch.start_ms, hint, this.soundNames(ch.world_id));
     const s = body?.stt ?? {};
     const info = JSON.stringify({ model: String(s.model ?? '').slice(0, 60), backend: String(s.backend ?? '').slice(0, 20), ms: Number.isFinite(Number(s.ms)) ? Math.round(Number(s.ms)) : null, rtf: Number.isFinite(Number(s.rtf)) ? Math.round(Number(s.rtf) * 100) / 100 : null });
     run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'device', stt = ?, words = ? WHERE id = ?", info, JSON.stringify(words), chunkId);
@@ -335,7 +367,7 @@ export class Engine {
   sttStatus = new Map<string, { at: number; model: string; backend: string; state: string; rtf: number | null; backlog: number; progress: number | null; note: string }>();
 
   /** Speech-model segments -> the words we keep: hallucinations, prompt echoes and loops removed, dice written the table's way. */
-  wordsOf(segments: { start: number; end: number; text: string; avgLogprob?: number; noSpeechProb?: number; compressionRatio?: number; words?: { word: string; start: number; end: number; probability?: number }[] }[], startMs: number, hint: string): Pw[] {
+  wordsOf(segments: { start: number; end: number; text: string; avgLogprob?: number; noSpeechProb?: number; compressionRatio?: number; words?: { word: string; start: number; end: number; probability?: number }[] }[], startMs: number, hint: string, names: SoundIndex = []): Pw[] {
     const words: Pw[] = [];
     const drop = (why: string) => { this.dropped[why] = (this.dropped[why] ?? 0) + 1; };
     for (const seg of segments) {
@@ -352,7 +384,10 @@ export class Engine {
     }
     const kept = cleanWords(words);
     if (kept.length < words.length) drop('repeat');
-    return kept;
+    if (!names.length) return kept;
+    const r = repairNames(kept, names);
+    this.namesFixed += r.fixes.length;
+    return r.words;
   }
 
   /** The last few words this mic said before the chunk: what the model is told came just before. */
@@ -425,7 +460,7 @@ export class Engine {
         if (!wav) return redone;
         let t;
         try { t = await transcribe(this.d, wav, 'audio/wav', { prompt: hint, ...(typeof model === 'string' && model ? { model } : {}) }); } catch (err) { if (!(err instanceof ModelUnavailable)) console.error('audio: refine failed', err); return redone; }
-        const words = this.wordsOf(t.segments, start, hint);
+        const words = this.wordsOf(t.segments, start, hint, this.soundNames(session.world_id));
         // Each word goes back to the chunk that owns that moment.
         const owned = new Map<string, Pw[]>(win.map((x) => [x.chunk.id, []]));
         for (const w of words) {

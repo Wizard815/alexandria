@@ -34,7 +34,7 @@ export function useTranscript(opts: { autoCards: boolean; wantSession?: string |
   const [view, setView] = useState<'lines' | 'sofar'>('lines');
   const [soFar, setSoFar] = useState<{ text: string; lines: number; updatedAt: string | null } | null>(null);
   // A rules term just said at the table: its card shows by itself for a while (a click keeps it).
-  const [spoken, setSpoken] = useState<{ m: Match; card: any; keep: boolean; note?: string } | null>(null);
+  const [spoken, setSpoken] = useState<{ m: Match; card: any; keep: boolean; note?: string; picked?: boolean } | null>(null);
   const shownTerms = useRef(new Map<string, number>());
   const lastSeen = useRef<string | null>(null);
   const { autoCards, wantSession } = opts;
@@ -123,11 +123,16 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
     const card = await loadCard(w, m);
     if (card) setHover({ m, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6, card });
   };
+  // A click on an outlined word keeps its card open under the transcript, which goes on streaming above it.
+  const pick = async (m: Match) => {
+    const card = await loadCard(w, m);
+    if (card) setSpoken({ m, card, keep: true, note: undefined, picked: true });
+  };
   const mark = (l: Line, audience: 'gm' | 'auto') => { void w.call('PATCH', `/audio/lines/${l.id}`, { audience }); };
 
   const ruleCard = spoken && (
     <div className="au-spoken" role="status" aria-live="polite" onClick={() => setSpoken({ ...spoken, keep: true })} data-testid="au-spoken">
-      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : "Said just now"}</span><span className="au-sp" />
+      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : spoken.picked ? 'Picked' : "Said just now"}</span><span className="au-sp" />
         {spoken.note ? <span className="muted">Rules check</span> : spoken.keep ? <span className="muted">kept</span> : <span className="muted">click to keep</span>}
         <button type="button" className="au-btn" aria-label="Close the rule card" onClick={(e) => { e.stopPropagation(); setSpoken(null); }}>×</button></div>
       {spoken.note && <p className="au-rules-note" data-testid="au-rules-note"><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> {spoken.note}</p>}
@@ -145,7 +150,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   const lineBubbles = (
     <div className="au-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {lines.length === 0 && <p className="au-empty">{st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
-      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onMark={mark} found={l.id === wantLine} />)}
+      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pick} onMark={mark} found={l.id === wantLine} />)}
     </div>
   );
   return (
@@ -157,14 +162,14 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   );
 }
 
-function Bubble({ l, isGM, onHover, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
+function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick: (m: Match) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
   const { w } = useWorld();
   const matches = useMatches(w, l.id, l.rev, l.text);
   const gmOnly = l.audience === 'gm';
   return (
     <div className={`au-bubble${gmOnly ? ' gm' : ''}${found ? ' found' : ''}`} data-line={l.id}>
       <span className="au-who">{l.speaker || 'Someone'}{gmOnly && <em className="au-tag">GM only</em>}</span>
-      <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} /></span>
+      <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} onPick={onPick} /></span>
       {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Hide this line from the players">Make GM-only</button>}
       {isGM && gmOnly && l.override === 'gm' && <button type="button" className="au-mini" onClick={() => onMark(l, 'auto')} title="Let the rules decide again">Undo</button>}
     </div>
