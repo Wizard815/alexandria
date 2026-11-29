@@ -122,6 +122,8 @@ interface Link { x1: number; y1: number; x2: number; y2: number; state: 'lit' | 
 const BUB_GAP = 26; // between bubbles along a ring
 const BUB_RING = 34; // between the rings of bubbles
 const THEME_COLOR: Record<string, string> = { ...ELEMENT_COLOR, Healing: '#6fdc8c' };
+/** A steady 0..1 from an id (the same spell always sits in the same place). */
+const jitter = (id: string) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return ((h >>> 0) % 1000) / 1000; };
 const clusterR = (n: number) => (n <= 1 ? 0 : n === 2 ? 30 : n === 3 ? 36 : n === 4 ? 42 : 50);
 
 function layoutBubbles(data: TreeData) {
@@ -169,10 +171,23 @@ function layoutBubbles(data: TreeData) {
       for (let ring = 0; ring < k; ring++) {
         const mine = list.filter((_, i) => i % k === ring);
         const rr = cursor + deep + ring * (2 * deep + BUB_RING);
+        // Each one as close as it can sit to the one it comes from, pushed apart only as much as they need,
+        // so a path's spells gather near it instead of spreading evenly round the ring.
+        const w = mine.map((b) => (2 * size(b) + BUB_GAP) / rr);
+        const want = mine.map(from);
+        const at: number[] = [];
+        mine.forEach((_, j) => { at[j] = j ? Math.max(want[j], at[j - 1] + (w[j - 1] + w[j]) / 2) : want[j]; });
+        const total = w.reduce((t, x) => t + x, 0);
+        if (total <= span) {
+          let shift = want.reduce((t, x, j) => t + x - at[j], 0) / Math.max(1, mine.length);
+          shift = Math.max(sec.a0 + w[0] / 2 - at[0], Math.min(sec.a1 - w[w.length - 1] / 2 - at[at.length - 1], shift));
+          for (let j = 0; j < at.length; j++) at[j] += shift;
+        } else mine.forEach((_, j) => { at[j] = sec.a0 + span * Math.max(0.04, Math.min(0.96, (j + 0.5 + (k > 1 ? ring / k - 0.5 + 0.5 / k : 0)) / mine.length)); });
         mine.forEach((b, j) => {
-          const t = (j + 0.5 + (k > 1 ? ring / k - 0.5 + 0.5 / k : 0)) / mine.length;
-          const ang = sec.a0 + span * Math.max(0.04, Math.min(0.96, t));
-          place.set(b.id, { x: rr * Math.cos(ang), y: rr * Math.sin(ang), a: ang, r: size(b) });
+          const ang = at[j];
+          // A little in or out, the same every time, so a level is not a perfect ring.
+          const jr = rr + (jitter(b.id) - 0.5) * Math.max(0, deep - size(b)) * 1.2;
+          place.set(b.id, { x: jr * Math.cos(ang), y: jr * Math.sin(ang), a: ang, r: size(b) });
         });
       }
     });

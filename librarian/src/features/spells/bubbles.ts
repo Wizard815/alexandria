@@ -3,7 +3,9 @@
 // bubbles and every other spell standing on its own. A spell or bubble opens
 // once the character knows a spell in the one before it on its school's path,
 // or in a spell of the same theme one level lower in another school (fire
-// evocation leads into fire conjuration; healing crosses every school). The
+// evocation leads into fire conjuration; healing crosses every school).
+// Themes: a spell's element, Healing, or for the rest what it does (moving,
+// protecting, the mind, the senses, summoning, illusions, shaping elements). The
 // lowest ones are open from the start, and a known spell opens the rest of its
 // own bubble. Pure, no imports: the Spell Tree app copies this file.
 
@@ -24,13 +26,27 @@ export interface Bubble {
 }
 
 const ELEMENT_ORDER = ['Necrotic', 'Poison', 'Acid', 'Fire', 'Lightning', 'Thunder', 'Cold', 'Force', 'Radiant', 'Psychic'];
-const THEME_ORDER = [...ELEMENT_ORDER, 'Healing'];
 const HEALING = /\b(cure|heal|healing|restoration|revivify|regenerate|resurrection|raise dead|spare the dying|reincarnate|aura of vitality|aura of life|goodberry)\b/i;
+/** Themes for spells that deal no damage, by name: the first that matches. */
+const KINDS: [string, RegExp][] = [
+  ['Elements', /\b(mold earth|shape water|control flames|gust|elementalism|control water|control winds|control weather|move earth|wall of (water|sand|stone|ice)|create or destroy water|fog cloud|stone shape|transmute rock|earthbind|wind wall|gust of wind|druidcraft|thaumaturgy)\b/i],
+  ['Movement', /\b(step|teleport\w*|blink|fly|levitate|jump|feather fall|dimension door|passwall|spider climb|expeditious retreat|longstrider|haste|freedom of movement|water walk|water breathing|wind walk|plane shift|transport via plants|tree stride|gate|word of recall|teleportation circle|arcane gate|etherealness|far step|motivational speech)\b/i],
+  ['Protection', /\b(shield|ward\w*|armor|protection|sanctuary|resistance|globe|aid|death ward|mind blank|nondetection|counterspell|dispel|blade ward|absorb elements|warding bond|beacon of hope|holy aura|antimagic|private sanctum|guardian|stoneskin|invulnerability|forcecage|resilient sphere)\b/i],
+  ['Mind', /\b(charm\w*|command|suggestion|dominate|hold (person|monster)|calm emotions|friends|enthrall|confusion|feeblemind|modify memory|geas|compulsion|sleep|hypnotic|fear|hideous laughter|bane|bless|heroism|crown of madness|mind|psychic|telepath\w*|zone of truth|detect thoughts|sending|rary)\b/i],
+  ['Senses', /\b(detect|identify|locate|see invisibility|true seeing|darkvision|scry\w*|clairvoyance|comprehend languages|tongues|find traps|find the path|legend lore|commune|augury|divination|contact other plane|foresight|speak with|guidance|arcane eye|guiding|beast sense|message|vision|alarm)\b/i],
+  ['Summons', /\b(summon|conjure|find familiar|find steed|find greater steed|animate|create undead|spiritual weapon|unseen servant|mage hand|instant summons|planar ally|planar binding|create homunculus|magic jar|simulacrum|clone)\b/i],
+  ['Illusions', /\b(illusion|image|disguise|invisibility|mirage|silent|phantasm\w*|seeming|mislead|minor illusion|dancing lights|color spray|blur|mirror|nystul|hallucinatory|dream|weird|programmed)\b/i],
+];
+const THEME_ORDER = [...ELEMENT_ORDER, 'Healing', ...KINDS.map((k) => k[0])];
 
-/** A spell's themes: its elements in a fixed order, and Healing for spells that heal or raise the dead. */
+/**
+ * A spell's themes: its elements in a fixed order, Healing for spells that heal or raise the dead, then
+ * for a spell with neither, what it does (Elements, Movement, Protection, Mind, Senses, Summons, Illusions).
+ */
 export function themesOf(s: BubbleSpell): string[] {
   const out = ELEMENT_ORDER.filter((e) => s.lines.includes(e));
   if (HEALING.test(s.name) || /regains? (a number of |\d+ )?hit points/i.test(s.text ?? '')) out.push('Healing');
+  if (!out.length) { const k = KINDS.find(([, re]) => re.test(s.name)); if (k) out.push(k[0]); }
   return out;
 }
 

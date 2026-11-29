@@ -42,8 +42,8 @@ export interface CastMemory {
   /** High-level spells cast since the last long rest. */
   highUsed: string[];
   /**
-   * What this character learns faster (learning.classDiscount), as the DM set it: class lists, schools
-   * or themes ("Wizard", "Divination", "Healing"). Null: the lists of the classes in their class text.
+   * What this character also learns faster (learning.classDiscount), besides their class lists, as the DM
+   * set it: class lists, schools or themes ("Divination" for a Sage background, "Healing"). Null: nothing more.
    */
   affinity: string[] | null;
 }

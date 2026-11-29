@@ -177,8 +177,9 @@ always on.
 
 **Paths and bubbles.** With `learning.bubbles.on` (default), a spell no
 recipe teaches sits on its school's path, level by level. Spells of a school
-and level that share a theme (an element such as Fire, or Healing for spells
-that heal or raise the dead) sit together in a bubble of up to
+and level that share a theme (an element such as Fire, Healing for spells
+that heal or raise the dead, or for the rest what they do: Elements, Movement,
+Protection, Mind, Senses, Summons, Illusions) sit together in a bubble of up to
 `learning.bubbles.size` (4); the rest stand alone. The first ones of a school
 are open from the start. Any other opens once a spell is known in the one
 before it on the path (the same theme one level lower when there is one), in a

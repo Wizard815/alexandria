@@ -280,7 +280,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
   );
 }
 
-/** What a character learns faster (25% fewer study points): their class lists, or what the Game Master sets. */
+/** What a character learns faster (25% fewer study points): their class lists, and what the Game Master adds. */
 function Affinity({ c, onChange }: { c: Character; onChange: () => void }) {
   const { w } = useWorld();
   const act = useAction();
@@ -292,17 +292,17 @@ function Affinity({ c, onChange }: { c: Character; onChange: () => void }) {
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row between">
-        <span className="tiny">Learns faster: {aff ? aff.join(', ') : c.class ? `the ${c.class} list` : 'their class list (no class set)'}</span>
-        {!edit && <button type="button" className="btn small ghost" onClick={() => { setText((aff ?? []).join(', ')); setEdit(true); }} aria-label={`Change what ${c.name} learns faster`}>Change</button>}
+        <span className="tiny">Learns faster: {[c.class ? `the ${c.class} list` : 'their class list (no class set)', ...(aff ?? [])].join(' + ')}</span>
+        {!edit && <button type="button" className="btn small ghost" onClick={() => { setText((aff ?? []).join(', ')); setEdit(true); }} aria-label={`Add to what ${c.name} learns faster`}>Add</button>}
       </div>
       {edit && (
         <div className="stack" style={{ gap: 4 }}>
-          <input aria-label={`What ${c.name} learns faster`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Wizard, Divination, Healing" />
-          <span className="tiny muted">Class lists, schools or themes (Fire, Healing...), for a background or a patron. Spells on them need 25% fewer study points. Nothing is ever blocked.</span>
+          <input aria-label={`What ${c.name} also learns faster`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Divination, Healing" />
+          <span className="tiny muted">On top of their class list: other class lists, schools or themes (Fire, Healing...), for a background or a patron. A Sage might get Divination, an Acolyte Healing. Spells on them need 25% fewer study points. Nothing is ever blocked.</span>
           <ErrorBox error={act.error} />
           <div className="row" style={{ gap: 6 }}>
             <button type="button" className="btn small" disabled={act.busy} onClick={() => void save(text.split(',').map((x) => x.trim()).filter(Boolean))}>Save</button>
-            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void save(null)}>Use their class</button>
+            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void save(null)}>Class only</button>
             <button type="button" className="btn small ghost" onClick={() => setEdit(false)}>Cancel</button>
           </div>
         </div>

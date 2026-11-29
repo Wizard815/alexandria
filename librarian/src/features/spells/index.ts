@@ -935,21 +935,23 @@ function routes(d: Deps) {
   /** Everything about studying a spell for a character: the recipe, what is missing, the points, days and gold. */
   /** A spell's school as its teacher: the known spells of the same school or of one of its lines. */
   /**
-   * Whether a character learns a spell faster: by default when it is on the class list of their class text
-   * ("Wizard", "Wizard 6 / Paladin 4": a multiclass has both lists). The DM can set the list instead
-   * (castMemory affinity): class lists, schools or themes, for a background or a patron ("Divination", "Healing").
+   * Whether a character learns a spell faster: when it is on the class list of their class text ("Wizard",
+   * "Wizard 6 / Paladin 4": a multiclass has both lists), or on what the DM adds (castMemory affinity):
+   * class lists, schools or themes, for a background or a patron ("Divination" for a Sage, "Healing").
    */
   function ownClass(res: Response, sp: WorldSpell, c: Character) {
     const aff = castMemory(db, W(res), c.accountId).affinity;
-    if (aff) {
+    const text = String(c.class ?? '').toLowerCase();
+    const onClass = !!text.trim() && (sp.classes ?? []).some((x) => { const w = String(x).toLowerCase().replace(/[^a-z ]/g, ''); return !!w && new RegExp(`\\b${w}\\b`).test(text); });
+    if (onClass) return true;
+    if (aff?.length) {
       const want = new Set(aff.map((x) => x.toLowerCase()));
       const lof = linesOfSpells(db, W(res));
       const names = new Map(lines(db, W(res)).map((l) => [l.id, l.name]));
       const th = themesOf({ id: sp.id, name: sp.name, level: sp.level, school: sp.school, lines: (lof.get(sp.id) ?? []).map((l) => names.get(l) ?? l), text: sp.text });
       return [...(sp.classes ?? []), sp.school ?? '', ...th].some((x) => want.has(String(x).toLowerCase()));
     }
-    const text = String(c.class ?? '').toLowerCase();
-    return !!text.trim() && (sp.classes ?? []).some((x) => { const w = String(x).toLowerCase().replace(/[^a-z ]/g, ''); return !!w && new RegExp(`\\b${w}\\b`).test(text); });
+    return false;
   }
   const studyRate = (res: Response, x: Study) => dailyProgress(x.source, x.lab, R(res).engine!);
 
