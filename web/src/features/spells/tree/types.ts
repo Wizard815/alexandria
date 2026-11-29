@@ -30,7 +30,7 @@ export interface TreeSpell {
 }
 
 /** A bubble of about four spells of one school and level; it opens once a spell in its parent bubble is known. */
-export interface TreeBubble { id: string; school: string; level: number; name: string; parent: string | null; spells: string[] }
+export interface TreeBubble { id: string; school: string; level: number; name: string; theme?: string | null; parent: string | null; links?: string[]; spells: string[] }
 
 export interface TreeData {
   engine: boolean;

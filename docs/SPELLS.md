@@ -171,14 +171,20 @@ rules text (`data/official-spells.json`, 188 spells, ids `book:<name>`). The
 world setting `spellBooks` turns a book off (`{"XGE": false}`); the SRD is
 always on.
 
-**Bubbles.** With `learning.bubbles.on` (default), a spell no recipe teaches
-sits in a bubble of about `learning.bubbles.size` (4) spells of its school and
-level. A school's first bubbles are open from the start; any other opens once a
-spell in the bubble before it is known, or once a spell in the bubble itself
-is known (a gift or a level-up pick), and then every spell in it can be
-studied. This replaces the "know 2 spells one level lower" count for school
-paths. The tree sends `bubbles` (id, school, level, name, parent, spells) and a
-`bubble` id on each spell; a study plan says `bubble: {open, parent}`.
+**Paths and bubbles.** With `learning.bubbles.on` (default), a spell no
+recipe teaches sits on its school's path, level by level. Spells of a school
+and level that share a theme (an element such as Fire, or Healing for spells
+that heal or raise the dead) sit together in a bubble of up to
+`learning.bubbles.size` (4); the rest stand alone. The first ones of a school
+are open from the start. Any other opens once a spell is known in the one
+before it on the path (the same theme one level lower when there is one), in a
+linked one of the same theme one level lower in another school (`links`: fire
+evocation opens fire conjuration, healing crosses every school), or in the
+bubble itself (a gift or a level-up pick). This replaces the "know 2 spells one
+level lower" count for school paths. The tree sends `bubbles` (id, school,
+level, name, theme, parent, links, spells) and a `bubble` id on each spell; a
+study plan says `bubble: {open, parent}`, where `parent` reads like "Fireball
+or a spell in the Fire Bolt bubble".
 
 **The player's Codex** shows the spells they know (cast them), the recipes they
 can learn now (all met, highlighted), the next ones with what is missing (a

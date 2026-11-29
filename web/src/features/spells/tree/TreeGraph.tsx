@@ -118,9 +118,10 @@ function layout(data: TreeData) {
 
 // ---- the bubble layout: each school's spells in bubbles of about four ----
 interface Blob { id: string; name: string; x: number; y: number; r: number; state: 'lit' | 'open' | 'shut'; sector: number; n: number; spells: string[] }
-interface Link { x1: number; y1: number; x2: number; y2: number; state: 'lit' | 'open' | 'shut'; root: boolean }
+interface Link { x1: number; y1: number; x2: number; y2: number; state: 'lit' | 'open' | 'shut'; root: boolean; color?: string }
 const BUB_GAP = 26; // between bubbles along a ring
 const BUB_RING = 34; // between the rings of bubbles
+const THEME_COLOR: Record<string, string> = { ...ELEMENT_COLOR, Healing: '#6fdc8c' };
 const clusterR = (n: number) => (n <= 1 ? 0 : n === 2 ? 30 : n === 3 ? 36 : n === 4 ? 42 : 50);
 
 function layoutBubbles(data: TreeData) {
@@ -150,7 +151,7 @@ function layoutBubbles(data: TreeData) {
   let cursor = RING0 - 40;
   for (let lv = 0; lv <= 9; lv++) {
     const per = sectors.map((sec) => bubbles.filter((b) => b.school === sec.name && b.level === lv));
-    const deep = Math.max(80, ...per.flat().map(size));
+    const deep = Math.max(50, ...per.flat().map(size));
     let k = 1;
     for (;;) {
       const r = cursor + deep + ((k - 1) * (2 * deep + BUB_RING)) / 2;
@@ -159,9 +160,12 @@ function layoutBubbles(data: TreeData) {
     }
     const mid = cursor + deep + ((k - 1) * (2 * deep + BUB_RING)) / 2;
     rings.push(mid);
-    per.forEach((list, si) => {
+    per.forEach((list0, si) => {
       const sec = sectors[si];
       const span = sec.a1 - sec.a0;
+      // In the order of the ones they come from, so the paths fan out without crossing over other spells.
+      const from = (b: (typeof bubbles)[number]): number => (b.parent ? place.get(b.parent)?.a : undefined) ?? (sec.a0 + sec.a1) / 2;
+      const list = list0.map((b, i) => ({ b, i })).sort((x, y) => from(x.b) - from(y.b) || x.i - y.i).map((x) => x.b);
       for (let ring = 0; ring < k; ring++) {
         const mine = list.filter((_, i) => i % k === ring);
         const rr = cursor + deep + ring * (2 * deep + BUB_RING);
@@ -190,6 +194,13 @@ function layoutBubbles(data: TreeData) {
     });
   }
   const links: Link[] = [];
+  // Each school's spoke: from the centre to a hub at the end of the school's name; its first spells branch from the hub.
+  const inner = Math.max(220, Math.min(...bubbles.filter((b) => !b.parent && place.has(b.id)).map((b) => { const q = place.get(b.id)!; return Math.hypot(q.x, q.y) - q.r; })) - 14);
+  const hub = sectors.map((sec) => { const m = (sec.a0 + sec.a1) / 2; return { x: inner * Math.cos(m), y: inner * Math.sin(m), r: 6 }; });
+  sectors.forEach((sec, si) => {
+    const m = (sec.a0 + sec.a1) / 2;
+    links.push({ x1: 70 * Math.cos(m), y1: 70 * Math.sin(m), x2: hub[si].x, y2: hub[si].y, state: sec.known ? 'lit' : 'open', root: true });
+  });
   /** Where a link meets a bubble: its rim, or the spell itself when it is alone. */
   const edge = (b: (typeof bubbles)[number], r: number) => (b.spells.length > 1 ? r : nodeR(b.level) + 6);
   for (const b of bubbles) {
@@ -199,7 +210,7 @@ function layoutBubbles(data: TreeData) {
     const pb = b.parent ? bubbleById.get(b.parent) : null;
     const pp = b.parent ? place.get(b.parent) : null;
     const par = pp && pb ? { ...pp, r: edge(pb, pp.r) } : null;
-    const from = par ?? { x: 0, y: 0, r: 70 };
+    const from = par ?? hub[Math.max(0, sectors.findIndex((x) => x.name === b.school))];
     const dx = p.x - from.x;
     const dy = p.y - from.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -207,9 +218,26 @@ function layoutBubbles(data: TreeData) {
     const pr = edge(b, p.r);
     links.push({ x1: from.x + (dx / len) * from.r, y1: from.y + (dy / len) * from.r, x2: p.x - (dx / len) * pr, y2: p.y - (dy / len) * pr, state: lit ? 'lit' : st === 'shut' ? 'shut' : 'open', root: !par });
   }
+  // Paths across schools: the same theme one level lower in another school, in the theme's colour.
+  for (const b of bubbles) {
+    const p = place.get(b.id);
+    if (!p) continue;
+    for (const lid of b.links ?? []) {
+      const lb = bubbleById.get(lid);
+      const q = place.get(lid);
+      if (!lb || !q) continue;
+      const dx = p.x - q.x;
+      const dy = p.y - q.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const qr = edge(lb, q.r);
+      const pr = edge(b, p.r);
+      const state: Link['state'] = has(lb) && has(b) ? 'lit' : has(lb) || has(b) ? 'open' : 'shut';
+      links.push({ x1: q.x + (dx / len) * qr, y1: q.y + (dy / len) * qr, x2: p.x - (dx / len) * pr, y2: p.y - (dy / len) * pr, state, root: false, color: THEME_COLOR[b.theme ?? ''] ?? '#cbb' });
+    }
+  }
   const R9 = Math.max(...rings) + 160;
   const pad = 260;
-  return { nodes, edges: [] as Edge[], sectors, rings, blobs, links, inner: Math.max(220, Math.min(...bubbles.filter((b) => !b.parent && place.has(b.id)).map((b) => { const q = place.get(b.id)!; return Math.hypot(q.x, q.y) - q.r; })) - 14), box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
+  return { nodes, edges: [] as Edge[], sectors, rings, blobs, links, inner, box: { x1: -R9 - pad, y1: -R9 - pad, x2: R9 + pad, y2: R9 + pad } };
 }
 
 /** Unknown spells keep their secret on the web: no name, no glyph. */
@@ -435,7 +463,7 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
                 {L.blobs.length ? (
                   <>
                     <path id={`stg-arc-${sec.name}`} d={spoke(mid, 84, innerEnd)} fill="none" />
-                    <text className="stg-region-inner" fill={sec.color} dy={innerSize * 0.35} style={{ fontSize: innerSize }}>
+                    <text className="stg-region-inner" fill={sec.color} dy={-innerSize * 0.25} style={{ fontSize: innerSize }}>
                       <textPath href={`#stg-arc-${sec.name}`} startOffset="50%" textAnchor="middle">{sec.name}</textPath>
                     </text>
                   </>
@@ -451,7 +479,8 @@ export default function TreeGraph({ data, sel, onPick, dim }: TreeGraphProps) {
             );
           })}
           {/* Bubbles and the paths between them. */}
-          {L.links.map((e, i) => <path key={`l${i}`} className={`stg-link ${e.state}`} d={`M${e.x1},${e.y1}L${e.x2},${e.y2}`} />)}
+          {L.links.filter((e) => e.color && (e.state === 'lit' || (e.state === 'open' && Math.hypot(e.x2 - e.x1, e.y2 - e.y1) < 900))).map((e, i) => <path key={`x${i}`} className={`stg-cross ${e.state}`} d={curve(e.x1, e.y1, e.x2, e.y2)} style={{ stroke: e.color }} />)}
+          {L.links.filter((e) => !e.color).map((e, i) => <path key={`l${i}`} className={`stg-link ${e.state}`} d={`M${e.x1},${e.y1}L${e.x2},${e.y2}`} />)}
           {L.blobs.filter((b) => b.n > 1).map((b) => (
             <circle key={b.id} cx={b.x} cy={b.y} r={b.r} className={`stg-bubble ${b.state}`} style={{ stroke: b.state === 'shut' ? undefined : L.sectors[b.sector]?.color }}>
               <title>{b.name}{b.state === 'shut' ? ': learn a spell in the bubble before it to open it' : b.state === 'open' ? ': open, learn any spell in it' : ''}</title>
@@ -538,9 +567,12 @@ export const GRAPH_CSS = `
 .stg-bubble.open { fill: rgba(255,255,255,.07); stroke-width: 2.5; stroke-dasharray: 6 5; }
 .stg-bubble.lit { fill: rgba(240,180,64,.10); stroke-width: 3; filter: drop-shadow(0 0 6px rgba(240,170,70,.45)); }
 .stg-bubble.shut { stroke: rgba(255,255,255,.08); }
-.stg-link { fill: none; stroke: rgba(205,180,150,.22); stroke-width: 3; }
+.stg-link { fill: none; stroke: rgba(205,180,150,.10); stroke-width: 2.5; }
 .stg-link.open { stroke: rgba(255,255,255,.6); stroke-dasharray: 8 6; }
 .stg-link.lit { stroke: #e9a94a; stroke-width: 4.5; filter: drop-shadow(0 0 4px rgba(240,170,70,.8)); }
+.stg-cross { fill: none; stroke-width: 2.2; stroke-dasharray: 3 7; opacity: .35; stroke-linecap: round; }
+.stg-cross.open { opacity: .6; stroke-width: 2.4; }
+.stg-cross.lit { opacity: 1; stroke-width: 3.4; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(255,255,255,.35)); }
 .stg-recipe { stroke: #fff; stroke-width: 2.2; stroke-dasharray: 3 6; fill: none; opacity: .9; }
 .stg-node { cursor: pointer; outline: none; }
 .stg-hit { fill: transparent; }

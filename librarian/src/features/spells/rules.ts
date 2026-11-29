@@ -81,7 +81,7 @@ export interface SpellRules {
     labBonus: number;
     /** Share of the study points taken off a spell on the character's own class list (0 turns it off). Any class may study any spell. */
     classDiscount: number;
-    /** A spell no recipe teaches sits in a bubble of about `size` spells of its school and level; a bubble opens once a spell in the one before it is known. */
+    /** A spell no recipe teaches sits on its school's path: spells sharing a theme in bubbles of up to `size`, the rest alone; one opens once a spell in the one before it (or the same theme one level lower in another school) is known. */
     bubbles: { on: boolean; size: number };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;

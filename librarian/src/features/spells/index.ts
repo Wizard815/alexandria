@@ -23,7 +23,7 @@ import { STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeS
 import { STUDY_DAY_MIN, STUDY_SCHEMA, migrateStudy, openStudy, proficiency, saveStudy, studies, studyById, studyLongRest, type Study } from './study.ts';
 import { randomInt } from 'node:crypto';
 import { STATE_SCHEMA, castMemory, normalizeCasterLevels, restMemory, saveMemory } from './castState.ts';
-import { bubbleOf, bubbleOpen, makeBubbles, type Bubble } from './bubbles.ts';
+import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, type Bubble } from './bubbles.ts';
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
@@ -912,7 +912,7 @@ function routes(d: Deps) {
       case 'source': return `study it with ${m.allowed.join(' or ')}`;
       case 'research': return 'a research project the DM approves';
       case 'mastery': return `${m.line} mastery ${m.need} (has ${m.have})`;
-      case 'bubble': return `learn a spell in the ${m.name}`;
+      case 'bubble': return `learn ${m.name}`;
     }
   };
   /** The school bubbles of this world's spells (learning.bubbles), once per request. Null when the rules have them off. */
@@ -922,7 +922,7 @@ function routes(d: Deps) {
     if (res.locals.spellBubbles) return res.locals.spellBubbles;
     const lof = linesOfSpells(db, W(res));
     const names = new Map(lines(db, W(res)).map((l) => [l.id, l.name]));
-    const list = makeBubbles(catalog(db, W(res)).map((x) => ({ id: x.id, name: x.name, level: x.level, school: x.school || 'Others', lines: (lof.get(x.id) ?? []).map((l) => names.get(l) ?? l) })), e.learning.bubbles.size);
+    const list = makeBubbles(catalog(db, W(res)).map((x) => ({ id: x.id, name: x.name, level: x.level, school: x.school || 'Others', lines: (lof.get(x.id) ?? []).map((l) => names.get(l) ?? l), text: x.text })), e.learning.bubbles.size);
     return (res.locals.spellBubbles = { list, of: bubbleOf(list), byId: new Map(list.map((b) => [b.id, b])) });
   };
 
@@ -967,7 +967,7 @@ function routes(d: Deps) {
       const b = bubs?.of.get(sp.id);
       if (!bubs || !b) return null;
       const parent = b.parent ? bubs.byId.get(b.parent) ?? null : null;
-      return { b, parent, open: bubbleOpen(b, bubs.byId, known) };
+      return { b, parent, need: parent ? bubbleNeed(b, bubs.byId) : '', open: bubbleOpen(b, bubs.byId, known) };
     })();
     const missing: string[] = [];
     let arcanaDC: number | null = null;
@@ -988,7 +988,7 @@ function routes(d: Deps) {
       const mastery = lineMastery(kr.map((k) => ({ id: k.spellId, how: k.how })), (x) => lof.get(x) ?? [], e);
       const max = poolMax(c, rules) ?? 0;
       const gates = learnGates({
-        bubble: bub ? { open: bub.open, parent: bub.parent?.name ?? '' } : undefined,
+        bubble: bub ? { open: bub.open, parent: bub.need } : undefined,
         spellLevel: sp.level, castCost: castCost(sp, sp.level, rules), knownRecipeLevels: rc ? rc.prereqs.filter((p) => known.has(p)).map((p) => spellById(db, W(res), p)?.level ?? 0) : school!.levels,
         highest: maxCastLevel(c, rules) ?? 9, casterLevel: c.level ?? 0, abilityScore: castingScore(c), poolMax: max, source, research: o.research === true, arcanaPassed: false,
         hybridMastery: hybrid ? Object.fromEntries(spellLines.map((l) => [l, mastery[l] ?? 0])) : undefined,
@@ -1002,7 +1002,7 @@ function routes(d: Deps) {
     const per = dailyProgress(source, lab, e);
     const days = Object.fromEntries(STUDY_SOURCES.map((x) => [x, studyDays(needed, 0, dailyProgress(x, lab, e))]));
     const bonus = (() => { const sc = castingScore(c); return (sc === null ? 0 : Math.floor((sc - 10) / 2)) + proficiency(c.level); })();
-    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [`a spell in the ${bub.parent.name}`] : [`${sp.school || 'Others'}: a first bubble, open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent?.name ?? null } : null, source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
+    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [bub.need] : [`${sp.school || 'Others'}: open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null, source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
   }
 
   const studyOut = (res: Response, x: Study) => ({ ...x, name: nameOf(res)(x.spellId), perDay: studyRate(res, x), daysLeft: studyDays(x.needed, x.banked, studyRate(res, x)) });
@@ -1183,8 +1183,8 @@ function routes(d: Deps) {
         missing = p.missing;
         const bubs = bubblesFor(res);
         const b = bubs?.of.get(sp.id);
-        // Bubbles: dark until the bubble before it is open (it is two steps away or more). Otherwise: nothing known in its school leads there.
-        const away = bubs && b ? !bubbleOpen(b, bubs.byId, known) && !(b.parent && bubbleOpen(bubs.byId.get(b.parent)!, bubs.byId, known)) : sp.level > 0 && schoolPath(res, sp, known).levels.length === 0;
+        // Bubbles: dark when two steps away or more (nothing that opens it is open). Otherwise: nothing known in its school leads there.
+        const away = bubs && b ? !bubbleNear(b, bubs.byId, known) : sp.level > 0 && schoolPath(res, sp, known).levels.length === 0;
         const far = sp.level > (maxCastLevel(character(db, W(res), aid), rules) ?? 9) + 1 || away;
         status = p.canStart ? 'learn' : far ? 'dark' : 'locked';
       } else if (!made.length) status = 'dark';
@@ -1194,8 +1194,8 @@ function routes(d: Deps) {
       const ln = (lof.get(sp.id) ?? []).map((l) => lineNames.get(l) ?? l);
       const x = st.get(sp.id);
       const bb = !made.length ? bubblesFor(res)?.of.get(sp.id) : undefined;
-      const bp = bb?.parent ? bubblesFor(res)!.byId.get(bb.parent) : undefined;
-      return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: ln, hybrid: ln.length >= 2, status, missing, ...(bb ? { bubble: bb.id } : {}), from: status === 'hidden' ? [] : made.length ? (seen[0]?.prereqs ?? []).map(nameOf(res)) : rules.engine && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false && status !== 'known' && status !== 'gift' ? [bb ? (bp ? `a spell in the ${bp.name}` : 'a first bubble, open from the start') : schoolPath(res, sp, known).text] : [], ...(x ? { study: { id: x.id, banked: x.banked, needed: x.needed } } : {}) };
+      const bp = bb?.parent ? bubbleNeed(bb, bubblesFor(res)!.byId) : undefined;
+      return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: ln, hybrid: ln.length >= 2, status, missing, ...(bb ? { bubble: bb.id } : {}), from: status === 'hidden' ? [] : made.length ? (seen[0]?.prereqs ?? []).map(nameOf(res)) : rules.engine && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false && status !== 'known' && status !== 'gift' ? [bb ? (bp ?? 'open from the start') : schoolPath(res, sp, known).text] : [], ...(x ? { study: { id: x.id, banked: x.banked, needed: x.needed } } : {}) };
     });
     const counts = Object.fromEntries(['known', 'gift', 'studying', 'stopped', 'learn', 'locked', 'hidden', 'dark'].map((k) => [k, out.filter((x) => x.status === k).length]));
     // ?compact=1 (the assistant): a flat, filtered list instead of the whole tree.

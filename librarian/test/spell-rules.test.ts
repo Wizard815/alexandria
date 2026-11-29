@@ -14,7 +14,7 @@ import {
   gradeFinalCheck, highestSpellLevel, isHybrid, learnGates, levelUpInsightBank, lineMastery, multiclassHighest, multiclassPool, poolFor, preview,
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
-import { bubbleOpen } from '../src/features/spells/bubbles.ts';
+import { bubbleOpen, makeBubbles } from '../src/features/spells/bubbles.ts';
 
 const C = PLAN_COSTS;
 const fresh: CastState = { mana: 50, max: 50, characterLevel: 9, leveledThisTurn: 0, surgeUsed: false, echoCount: 0, highUsed: false };
@@ -443,20 +443,21 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   const on = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
   assert.deepEqual([on.ownClass, on.classDiscount, on.needed], [true, 0.25, 4], 'a multiclass has both lists');
   await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
-  // Bubbles: a school's spells sit in bubbles of about four; one known spell in a bubble opens the next.
+  // Paths: spells of a theme bubble together, the rest stand alone; one known spell in the one before opens the next.
   const tb = await ok('GET', `${SP()}/tree`, T.jess);
   const flatT = [...tb.schools.flatMap((g: any) => g.spells), ...tb.hybrids];
   const knownT = new Set(flatT.filter((x: any) => x.status === 'known' || x.status === 'gift').map((x: any) => x.id));
   const byB = new Map(tb.bubbles.map((b: any) => [b.id, b]));
   assert.ok(tb.bubbles.length > 100 && tb.bubbles.every((b: any) => b.spells.length >= 1 && b.spells.length <= 5), `${tb.bubbles.length} bubbles`);
-  const shut = tb.bubbles.find((b: any) => b.level === 1 && b.parent && !(byB.get(b.parent) as any).spells.some((id: string) => knownT.has(id)) && !b.spells.some((id: string) => knownT.has(id)));
+  const shut = tb.bubbles.find((b: any) => b.level === 1 && b.parent && !b.links.length && !(byB.get(b.parent) as any).spells.some((id: string) => knownT.has(id)) && !b.spells.some((id: string) => knownT.has(id)));
   const par: any = byB.get(shut.parent);
+  const ask = par.spells.length > 1 ? `a spell in the ${par.name}` : par.name;
   let bp = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: shut.spells[0] });
-  assert.ok(bp.missing.includes(`learn a spell in the ${par.name}`), bp.missing.join('; '));
-  assert.deepEqual([bp.bubble.open, bp.bubble.parent], [false, par.name]);
+  assert.ok(bp.missing.includes(`learn ${ask}`), bp.missing.join('; '));
+  assert.deepEqual([bp.bubble.open, bp.bubble.parent], [false, ask]);
   await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: par.spells[0] });
   bp = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: shut.spells[0] });
-  assert.ok(bp.bubble.open && !bp.missing.some((m: string) => m.startsWith('learn a spell in')), bp.missing.join('; '));
+  assert.ok(bp.bubble.open && !bp.missing.includes(`learn ${ask}`), bp.missing.join('; '));
   await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent(par.spells[0])}`, T.dm);
   // A DownTime task linked to the study: each 8 hours worked is a study day, the rest carries over.
   const eb = await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:eldritch-blast', source: 'alone' });
@@ -484,10 +485,28 @@ test('SpellRules: silent casting is an ability the DM grants, at no extra mana',
 });
 
 test('SpellRules: a known spell opens the rest of its own bubble, even with the bubble before it unknown', () => {
-  const a = { id: 'X:1:0', school: 'X', level: 1, name: 'A bubble', parent: null, spells: ['a1', 'a2'] };
-  const b = { id: 'X:2:0', school: 'X', level: 2, name: 'B bubble', parent: 'X:1:0', spells: ['b1', 'b2'] };
+  const a = { id: 'X:1:0', school: 'X', level: 1, name: 'A bubble', theme: null, parent: null, links: [], spells: ['a1', 'a2'] };
+  const b = { id: 'X:2:0', school: 'X', level: 2, name: 'B bubble', theme: null, parent: 'X:1:0', links: [], spells: ['b1', 'b2'] };
   const byId = new Map([[a.id, a], [b.id, b]]);
   assert.equal(bubbleOpen(b, byId, new Set()), false);
   assert.equal(bubbleOpen(b, byId, new Set(['a2'])), true, 'the bubble before it');
   assert.equal(bubbleOpen(b, byId, new Set(['b1'])), true, 'a spell of its own, given or picked at level-up');
+});
+
+test('SpellRules: themed spells bubble together, the rest stand alone, and themes cross schools', () => {
+  const sp = (id: string, school: string, level: number, lines: string[] = [], name = id) => ({ id, name, level, school, lines });
+  const list = [
+    sp('fb', 'Evocation', 0, ['Fire']), sp('ps', 'Evocation', 0, ['Fire']), sp('lt', 'Evocation', 0), sp('cw', 'Evocation', 1, [], 'Cure Wounds'),
+    sp('bh', 'Evocation', 1, ['Fire']), sp('hr', 'Evocation', 1, ['Fire']), sp('al', 'Abjuration', 0), sp('ss', 'Conjuration', 1, ['Fire']),
+    sp('gb', 'Transmutation', 1, [], 'Goodberry'), sp('hw', 'Transmutation', 2, [], 'Healing Word Plus'), sp('cg', 'Conjuration', 0),
+  ];
+  const bs = makeBubbles(list);
+  const of = (id: string) => bs.find((b) => b.spells.includes(id))!;
+  assert.deepEqual(of('fb').spells, ['fb', 'ps'], 'two fire cantrips share a bubble');
+  assert.deepEqual([of('lt').spells, of('cw').spells], [['lt'], ['cw']], 'the rest stand alone');
+  assert.equal(of('bh').parent, of('fb').id, 'fire follows fire in its school');
+  assert.deepEqual(of('ss').links, [of('fb').id], 'a fire conjuration is opened by fire evocation one level lower');
+  assert.ok(of('hw').links.includes(of('cw').id), 'healing crosses schools');
+  const byId = new Map(bs.map((b) => [b.id, b]));
+  assert.equal(bubbleOpen(of('ss'), byId, new Set(['ps'])), true);
 });
