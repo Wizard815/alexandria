@@ -722,7 +722,7 @@ const PLAYER_ROUTES = [
   'POST /inventory/', 'POST /inventory/:iid/move', 'POST /inventory/coin-requests', 'POST /inventory/images', 'POST /inventory/coin/transfer', 'POST /inventory/transfers/seen',
   'POST /inventory/coin-requests/:rid/give', 'POST /inventory/coin-requests/:rid/decline', 'POST /inventory/coin-requests/:rid/cancel',
   'POST /library/pages/bulk', 'POST /live/ledger', 'POST /map/:mapId/marks', 'POST /messages/', 'POST /messages/:tid', 'POST /messages/:tid/keep', 'POST /messages/:tid/members',
-  'POST /modules/match', 'POST /quick-events/:eid/respond', 'POST /requests/', 'POST /sessionchat/chat/:channel', 'POST /sessionchat/messages/:mid/react', 'POST /sessionchat/read',
+  'POST /modules/match', 'POST /quick-events/:eid/respond', 'POST /requests/', 'POST /biblio/suggestions', 'POST /sessionchat/chat/:channel', 'POST /sessionchat/messages/:mid/react', 'POST /sessionchat/read',
   'POST /sessionchat/trades', 'POST /sessionchat/trades/:tid/accept', 'POST /sessionchat/trades/:tid/decline', 'POST /sessionchat/trades/:tid/cancel',
   'PUT /clock/prefs', 'PUT /itemcards/:itemId/page', 'PUT /live/presence', 'PUT /people/:pid/note', 'PUT /profiles/me/blocks', 'PUT /sound/me/switches', 'PUT /whiteboard/', 'POST /whiteboard/wipe',
   'POST /stage/cards/:cid/buy', 'POST /screen/media/ended',
@@ -734,7 +734,7 @@ const PLAYER_ROUTES = [
   // House rules: a player spends their own counters (the server checks who may run each action).
   'POST /mods/:id/act',
   // DownTime: a player starts, pauses and stops their own tasks, picks in a Downtime round, and asks the helper to rank or rate activities.
-  'POST /downtime/tasks', 'PATCH /downtime/tasks/:id', 'DELETE /downtime/tasks/:id', 'POST /downtime/rounds/:rid/pick', 'POST /downtime/suggest', 'POST /downtime/decide', 'POST /downtime/tasks/:id/join', 'POST /downtime/tasks/:id/leave',
+  'POST /downtime/tasks', 'PATCH /downtime/tasks/:id', 'DELETE /downtime/tasks/:id', 'POST /downtime/rounds/:rid/pick', 'POST /downtime/suggest', 'POST /downtime/decide', 'POST /downtime/tasks/:id/join', 'POST /downtime/tasks/:id/leave', 'POST /downtime/events/:id/roll',
   // Data systems: a player runs record actions the rule gives them and answers the GM's prompts (checked per action).
   'POST /mods/:id/records/:action', 'POST /mods/:id/prompts/round/:round/answer',
   // The quick helper: a question to the small model (it reads only what this player may see and changes nothing).
