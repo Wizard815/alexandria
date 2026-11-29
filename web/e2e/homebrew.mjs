@@ -1,7 +1,7 @@
-// End-to-end test of homebrew rules: the Game Master opens House rules → Homebrew, starts from the "Bonus action
-// strike" example (a roll button at disadvantage) and saves it; Jess imports nothing, sees the rule on her House
-// rules page with its Homebrew badge, and presses Roll under Homebrew rolls on her home page: the server rolls
-// 2d20kl1 plus her bonus and posts it in table chat. The Game Master then edits the rule. Screenshots go to SHOTS.
+// End-to-end test of mini-mods: the Game Master opens Mods → Make or add one, starts a New mini-mod from the "Bonus
+// action strike" example and saves it, which lands on the Mods list beside the other mods. There they ask for
+// Suggest extras, add the roll button and pick where it shows up. Jess sees it on her Mods page with its Mini-mod
+// badge, rolls it from her home page, with its chat word, and finds it on her sheet. Screenshots go to SHOTS.
 // Run from web/: npm run build && node e2e/homebrew.mjs   (HOMEBREW_PORT, default 19813)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,12 +47,15 @@ try {
   // 1. The Game Master makes a mini-mod in two fields, asks for extras, adds the roll button and picks its places.
   const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: scale });
   await gm.goto(`${W}/gm/house-rules`);
-  await gm.getByRole('tab', { name: 'Mini-mods' }).click();
-  await gm.getByRole('button', { name: 'Bonus action strike' }).click();
+  await gm.getByRole('tab', { name: 'Make or add one' }).click();
+  await gm.getByRole('button', { name: 'Bonus action strike', exact: true }).click();
   check((await gm.getByLabel('Name').inputValue()) === 'Bonus action strike', 'the starter fills the name');
   await shot(gm, '1-gm-new-minimod');
   await gm.getByRole('button', { name: 'Save and turn on' }).click();
+  // Saving lands on the Mods list, where the mini-mod sits with the other mods.
   await gm.getByRole('switch', { name: 'Bonus action strike on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 8000 });
+  check(await gm.getByRole('heading', { name: 'Table mods' }).isVisible(), 'the mini-mod is on the same page as the other mods');
+  await gm.getByLabel('Mini-mod Bonus action strike').getByRole('button', { name: /Bonus action strike/ }).first().click();
   await gm.getByRole('button', { name: /Suggest extras/ }).click();
   await gm.getByLabel('Suggested extras').waitFor({ timeout: 15000 });
   await shot(gm, '2-gm-suggested-extras');

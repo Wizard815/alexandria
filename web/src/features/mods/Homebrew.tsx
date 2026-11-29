@@ -3,6 +3,7 @@
 // chat word) with a live preview of what players see, and ask the assistant to suggest extras. A mini-mod is an
 // ordinary house rule underneath, so it exports and shares like any other. See docs/MODS.md.
 import { useState } from 'react';
+import { askAssistant } from '../agent/prefill.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Switch, useAction, useToast } from '../../ui/index.tsx';
 import { useHouseRules, type HomebrewForm, type HouseRule, type RollMode, type SheetRoll } from './shared.tsx';
@@ -19,54 +20,61 @@ const STARTERS: [string, string][] = [
 ];
 const diceText = (r: Roll | SheetRoll) => (r.mode === 'disadvantage' ? '2d20kl1' : r.mode === 'advantage' ? '2d20kh1' : '1d20');
 
-/** The Game Master's Mini-mods tab: a new one in two fields, then each one's places, preview and suggested extras. */
-export function HomebrewRules() {
+/** Make a mini-mod: a name and the rule. It is on at once; its places, preview and extras are on its card in the list. */
+export function NewMiniMod({ onMade }: { onMade?: (id: string) => void }) {
   const { w, isGM } = useWorld();
-  const { list, rules } = useHouseRules();
+  const { rules } = useHouseRules();
   const act = useAction();
   const { toast, toastNode } = useToast();
   const [name, setName] = useState('');
   const [text, setText] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
   if (!isGM) return null;
-  const mine = list.filter((r) => r.homebrew && r.source === 'imported');
   const create = () => act.run(async () => {
     const out = await w.call<HouseRule>('POST', '/mods/homebrew', { name, text });
     setName(''); setText('');
     await rules.reload();
-    setOpen(out.id);
-    toast(`${out.name} is on. Choose where else it shows up below.`);
+    toast(`${out.name} is on. Open it in the Mods list to choose where else it shows up.`);
+    onMade?.(out.id);
   });
   return (
-    <div className="stack">
-      <section className="card stack" aria-label="New mini-mod">
-        <h3>New mini-mod</h3>
-        <p className="tiny muted">A small change to the 5e rules at your table. Write it the way players should read it. Once it is saved you choose where it shows up, and the assistant can suggest what to add.</p>
-        <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <span className="muted">Start from:</span>
-          {STARTERS.map(([n, t]) => <button key={n} type="button" className="btn small" onClick={() => { setName(n); setText(t); }}>{n}</button>)}
-        </div>
-        <label className="stack tight"><span className="small">Name</span>
-          <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Bonus action strike" />
-        </label>
-        <label className="stack tight"><span className="small">The rule</span>
-          <textarea className="input" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="You can make one weapon attack with your bonus action, at disadvantage." />
-        </label>
-        <div><button type="button" className="btn small primary" disabled={act.busy || !name.trim() || !text.trim()} onClick={() => void create()}>Save and turn on</button></div>
-        <ErrorBox error={act.error} />
-      </section>
-      <section className="stack" aria-label="Your mini-mods">
-        <h3 style={{ margin: 0 }}>Your mini-mods</h3>
-        {mine.length === 0 ? <Empty>None yet. Make one above.</Empty> : mine.map((r) => (
-          <MiniModCard key={r.id} r={r} open={open === r.id} onOpen={() => setOpen(open === r.id ? null : r.id)} onDone={(t) => { toast(t); void rules.reload(); }} />
-        ))}
-      </section>
+    <section className="card stack" aria-label="New mini-mod">
+      <h3>New mini-mod</h3>
+      <p className="tiny muted">The smallest mod: one change to the 5e rules at your table, written the way players should read it. It is on as soon as you save it. Then choose where it shows up, let the assistant suggest extras, or grow it into a full mod.</p>
+      <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <span className="muted">Start from:</span>
+        {STARTERS.map(([n, t]) => <button key={n} type="button" className="btn small" onClick={() => { setName(n); setText(t); }}>{n}</button>)}
+      </div>
+      <label className="stack tight"><span className="small">Name</span>
+        <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Bonus action strike" />
+      </label>
+      <label className="stack tight"><span className="small">The rule</span>
+        <textarea className="input" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="You can make one weapon attack with your bonus action, at disadvantage." />
+      </label>
+      <div><button type="button" className="btn small primary" disabled={act.busy || !name.trim() || !text.trim()} onClick={() => void create()}>Save and turn on</button></div>
+      <ErrorBox error={act.error} />
       {toastNode}
-    </div>
+    </section>
   );
 }
 
-function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean; onOpen: () => void; onDone: (t: string) => void }) {
+/** Where a mod shows up, worked out from its parts (the same list for a mini-mod and a full mod). */
+export function showsIn(r: HouseRule): string[] {
+  const out = ['Mods page'];
+  out.push(r.always ? 'Assistants (always)' : 'Assistants (when it comes up)');
+  if (r.sheet || r.rolls?.some((x) => x.places.includes('sheet')) || r.system?.views.some((v) => v.place === 'sheet')) out.push('Sheet');
+  if (r.rolls?.some((x) => x.places.includes('home'))) out.push('Home page');
+  if (r.gmBand) out.push('GM bar');
+  if (r.table) out.push('GM Table');
+  if (r.system?.views.some((v) => v.place === 'gm') || r.system?.prompts.length) out.push('Its own GM tab');
+  for (const c of r.commands) out.push(c.split(' ')[0]);
+  for (const x of r.rolls ?? []) if (x.word) out.push(`/${x.word}`);
+  return [...new Set(out)];
+}
+
+/** A grown mini-mod: the Mod studio reads it and adds counters, records or prompts, keeping its id. */
+const grow = (r: HouseRule) => askAssistant(`Grow my mini-mod "${r.name}" (mod id ${r.id}) into a full mod. Read it with house_rule_file and house_rule_guide, keep its id, its rule text and its roll button, and add what the rule needs (counters, records, prompts, chat words). Check it with house_rule_check, tell me what changes, and save it with house_rule_save once I agree.`);
+
+export function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean; onOpen: () => void; onDone: (t: string) => void }) {
   const { w } = useWorld();
   const act = useAction();
   const base: HomebrewForm = r.form ?? { ...EMPTY, name: r.name, text: r.rules[0]?.text ?? '' };
@@ -85,12 +93,12 @@ function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean;
   const remove = () => act.run(async () => { if (!window.confirm(`Remove ${r.name} from this world?`)) return; await w.call('DELETE', `/mods/${r.id}`); onDone(`${r.name} removed`); });
   const places = f.roll?.places ?? [];
   const place = (p: 'sheet' | 'home', on: boolean) => setRoll({ places: on ? [...new Set([...places, p])] : places.filter((x) => x !== p) });
-  const shows = ['House rules page', 'Assistants', ...(r.rolls[0]?.places.includes('sheet') ? ['Sheet'] : []), ...(r.rolls[0]?.places.includes('home') ? ['Home page'] : []), ...(r.rolls[0]?.word ? [`/${r.rolls[0].word}`] : [])];
+  const shows = showsIn(r);
   return (
     <section className="card stack" aria-label={`Mini-mod ${r.name}`}>
       <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="btn ghost small" aria-expanded={open} onClick={onOpen} style={{ padding: 0 }}>
-          <strong>{r.name}</strong> <span className="tiny muted">v{r.version} · shows in {shows.join(', ')}</span>
+          <strong>{r.name}</strong> <span className="chip teal tiny">Mini-mod</span> <span className="tiny muted">v{r.version} · shows in {shows.join(', ')}</span>
         </button>
         <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => { if (!act.busy) void toggle(v); }} />
       </div>
@@ -102,7 +110,7 @@ function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean;
             <label className="stack tight"><span className="small">The rule</span><textarea className="input" rows={3} maxLength={4000} value={f.text} onChange={(e) => set({ text: e.target.value })} /></label>
             <h4 style={{ margin: '8px 0 0' }}>Shows up in</h4>
             <ul className="stack tight small" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              <li><i className="fa-solid fa-check" aria-hidden="true" /> The players’ House rules page <span className="tiny muted">(always)</span></li>
+              <li><i className="fa-solid fa-check" aria-hidden="true" /> The players’ Mods page <span className="tiny muted">(always)</span></li>
               <li><i className="fa-solid fa-check" aria-hidden="true" /> Minerva, Squire and the Broker, on every question <span className="tiny muted">(always)</span></li>
             </ul>
             <label className="row small" style={{ gap: 8 }}>
@@ -135,6 +143,7 @@ function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean;
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="btn small primary" disabled={act.busy || !changed || !f.name.trim() || !f.text.trim()} onClick={() => void save()}>Save changes</button>
               <button type="button" className="btn small" disabled={act.busy} onClick={() => void suggest()}><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> Suggest extras</button>
+              <button type="button" className="btn small" onClick={() => grow(r)} title="The Mod studio adds counters, lists or prompts">Grow into a full mod</button>
               <button type="button" className="btn small" disabled={act.busy} onClick={() => void remove()}>Remove</button>
             </div>
             <ErrorBox error={act.error} />
@@ -147,7 +156,7 @@ function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean;
   );
 }
 
-function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTake: (p: Partial<HomebrewForm>, what: string) => void }) {
+export function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTake: (p: Partial<HomebrewForm>, what: string) => void }) {
   const none = !(s.roll && !f.roll) && !s.gm && !s.words;
   return (
     <div className="card stack tight" aria-label="Suggested extras" style={{ background: 'var(--panel-2, transparent)' }}>
@@ -176,12 +185,12 @@ function Ideas({ s, f, onTake }: { s: Suggestions; f: HomebrewForm; onTake: (p: 
 }
 
 /** What players see, live as the Game Master edits. */
-function Preview({ f }: { f: HomebrewForm }) {
+export function Preview({ f }: { f: HomebrewForm }) {
   const r = f.roll;
   return (
     <div className="stack tight" aria-label="Preview">
       <h4 style={{ margin: 0 }}>What players see</h4>
-      <div className="tiny muted">House rules page</div>
+      <div className="tiny muted">Mods page</div>
       <div className="card stack tight">
         <strong>{f.name || 'Name'} <span className="chip teal tiny">Mini-mod</span></strong>
         <div className="small">{f.text || 'The rule'}</div>
@@ -255,3 +264,91 @@ export function MiniModRolls({ place, framed = true }: { place: 'sheet' | 'home'
 
 /** The home page card. */
 export const HomebrewRollsCard = () => <MiniModRolls place="home" />;
+
+/**
+ * A full mod's extras (this world's own mods): a roll button with its places and chat word, a note only Minerva
+ * sees, and Suggest extras, like a mini-mod's. A built-in mod shows where it shows up and its preview only.
+ */
+export function ModExtras({ r, onDone }: { r: HouseRule; onDone: (t: string) => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const own = r.source === 'imported';
+  const base0 = r.rolls?.find((x) => x.id === 'roll');
+  const base: Roll | null = base0 ? { label: base0.label, kind: base0.kind, mode: base0.mode, places: base0.places, word: base0.word } : null;
+  const [roll, setRoll0] = useState<Roll | null>(base);
+  const [note, setNote] = useState(r.note ?? '');
+  const [ideas, setIdeas] = useState<Suggestions | null>(null);
+  const setRoll = (p: Partial<Roll>) => setRoll0({ ...roll!, ...p });
+  const changed = JSON.stringify(roll) !== JSON.stringify(base) || note !== (r.note ?? '');
+  const save = (body: Record<string, unknown>, msg: string) => act.run(async () => { await w.call('PUT', `/mods/${r.id}/extras`, body); onDone(msg); });
+  const suggest = () => act.run(async () => setIdeas(await w.call<Suggestions>('POST', `/mods/${r.id}/suggest`)));
+  const places = roll?.places ?? [];
+  const place = (p: 'sheet' | 'home', on: boolean) => setRoll({ places: on ? [...new Set([...places, p])] : places.filter((x) => x !== p) });
+  const form: HomebrewForm = { name: r.name, text: r.rules[0]?.text ?? r.summary, gm: note, words: r.words ?? [], roll };
+  return (
+    <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+      <div className="stack tight">
+        <h4 style={{ margin: 0 }}>Shows up in</h4>
+        <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>{showsIn(r).map((x) => <span key={x} className="chip">{x}</span>)}</div>
+        {!own && <p className="tiny muted">This mod comes with Alexandria. To add a roll button or a note, export it and add it back as your own copy with a new id, or ask the assistant for a copy under Make or add one.</p>}
+        {own && (
+          <>
+            <label className="row small" style={{ gap: 8 }}>
+              <Switch label="A roll button" checked={!!roll} onChange={(v) => setRoll0(v ? { label: r.name.slice(0, 30), kind: 'attack', mode: 'normal', places: ['sheet'], word: '' } : null)} /> A roll button
+            </label>
+            {roll && (
+              <div className="stack tight" style={{ paddingLeft: 12, borderLeft: '2px solid var(--line, #8883)' }}>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+                  <label className="stack tight"><span className="tiny">Button</span><input className="input" value={roll.label} maxLength={40} onChange={(e) => setRoll({ label: e.target.value })} /></label>
+                  <label className="stack tight"><span className="tiny">Roll</span>
+                    <select className="input" value={roll.kind} onChange={(e) => setRoll({ kind: e.target.value as Roll['kind'] })}><option value="attack">A weapon attack</option><option value="d20">A check or save</option></select>
+                  </label>
+                  <label className="stack tight"><span className="tiny">Dice</span>
+                    <select className="input" value={roll.mode} onChange={(e) => setRoll({ mode: e.target.value as RollMode })}>{MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                  </label>
+                </div>
+                <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={places.includes('sheet')} onChange={(e) => place('sheet', e.target.checked)} /> On the player sheet (a Mini-mods module)</label>
+                <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={places.includes('home')} onChange={(e) => place('home', e.target.checked)} /> On the player’s home page</label>
+                <label className="row small" style={{ gap: 8, flexWrap: 'wrap' }}>A chat word <span className="muted">/</span>
+                  <input className="input" aria-label="Chat word" value={roll.word} maxLength={20} onChange={(e) => setRoll({ word: e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '') })} style={{ width: 140 }} />
+                </label>
+              </div>
+            )}
+            <label className="stack tight"><span className="small">A note only Minerva sees</span><input className="input" value={note} maxLength={1200} onChange={(e) => setNote(e.target.value)} /></label>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn small primary" disabled={act.busy || !changed} onClick={() => void save({ roll, gm: note }, `${r.name} saved`)}>Save changes</button>
+              <button type="button" className="btn small" disabled={act.busy} onClick={() => void suggest()}><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> Suggest extras</button>
+            </div>
+            <ErrorBox error={act.error} />
+            {ideas && <Ideas s={ideas} f={form} onTake={(p, what) => {
+              const body: Record<string, unknown> = {};
+              if (p.roll) { body.roll = p.roll; setRoll0(p.roll); }
+              if (p.gm) { body.gm = p.gm; setNote(p.gm); }
+              if (p.words) body.words = p.words;
+              void save(body, `${what} added to ${r.name}`);
+              setIdeas({ ...ideas, ...(p.roll ? { roll: null } : {}), ...(p.gm ? { gm: null } : {}), ...(p.words ? { words: null } : {}) });
+            }} />}
+          </>
+        )}
+      </div>
+      <ModPreview r={r} form={form} />
+    </div>
+  );
+}
+
+/** What players see of any mod: its Mods page card, sheet card counters, roll button, chat words and the assistants. */
+export function ModPreview({ r, form }: { r: HouseRule; form: HomebrewForm }) {
+  return (
+    <div className="stack tight" aria-label="Preview">
+      <Preview f={form} />
+      {r.sheet && (
+        <>
+          <div className="tiny muted">Sheet card</div>
+          <div className="card row" style={{ display: 'flex', flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}><strong className="small">{r.sheet.title}</strong>{r.resources.filter((x) => r.sheet!.resources.includes(x.id)).map((x) => <span key={x.id} className="chip"><i className={`fa-solid ${x.icon}`} aria-hidden="true" /> 0 {x.label}</span>)}</div>
+        </>
+      )}
+      {r.commands.length > 0 && <div className="tiny muted">Chat words: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}
+      {!r.always && <div className="tiny muted">The assistants read it when a message names it{(r.words ?? []).length ? ` (${(r.words ?? []).slice(0, 5).join(', ')})` : ''}.</div>}
+    </div>
+  );
+}

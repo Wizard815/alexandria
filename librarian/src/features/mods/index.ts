@@ -53,6 +53,7 @@ function view(m: Installed, gm: boolean) {
       prompts: mod.system.prompts, views: mod.system.views,
     } : null,
     ...(gm && mod.homebrew ? { form: homebrewForm(mod) } : {}),
+    ...(gm ? { note: mod.assistant?.gm ?? '', words: mod.assistant?.words ?? [] } : {}),
     ...(gm ? { presets: presetValues(mod, m.options), missing: m.missing, waiting: m.waiting, needs: m.needs, alexandria: mod.alexandria || null, api: mod.api, permissions: impliedPermissions(mod).map((k) => PERMISSIONS[k]) } : {}),
   };
 }
@@ -357,21 +358,60 @@ function routes(d: Deps) {
 
   // What could go with a saved homebrew rule: the Game Master's chat model suggests a roll button, a note for the
   // assistant and words; without a model (or when it says nothing usable) word rules suggest a roll button.
-  r.post('/homebrew/:id/suggest', requireGM, async (req, res) => {
+  const suggest = async (req: any, res: Response) => {
     const m = getMod(db, W(res), String(req.params.id));
-    if (!m.mod.homebrew) throw new HttpError(404, 'Not a homebrew rule');
-    const text = m.mod.rules[0]?.text ?? '';
+    if (m.source !== 'imported') throw new HttpError(409, 'Only this world\'s own mods can take extras; save a copy of a built-in mod first');
+    const text = ruleText(m.mod.rules, 1500) || m.mod.summary;
     const raw = await chatJson(d, 'gm', [
       { role: 'system', content: SUGGEST_SYSTEM },
       { role: 'user', content: JSON.stringify({ name: m.mod.name, rule: text }) },
     ], undefined, { maxTokens: 500 }).catch(() => null);
     const fromModel = raw ? cleanSuggestions(raw, 'model') : null;
     const out = fromModel && (fromModel.roll || fromModel.gm || fromModel.words) ? fromModel : ruleSuggestions(m.mod.name, text);
-    // Leave out what the rule already has.
+    // Leave out what the mod already has.
     if (out.roll && m.mod.rolls.length) out.roll = null;
-    if (out.gm && (m.mod.assistant?.gm ?? '').length > text.length + 2) out.gm = null;
+    const own = m.mod.homebrew ? (m.mod.assistant?.gm ?? '').slice((m.mod.rules[0]?.text ?? '').length).trim() : (m.mod.assistant?.gm ?? '');
+    if (out.gm && own) out.gm = null;
     if (out.words) { const have = new Set(m.mod.assistant?.words ?? []); out.words.list = out.words.list.filter((w) => !have.has(w)); if (!out.words.list.length) out.words = null; }
     res.json(out);
+  };
+  // What could go with a mod: the GM's chat model suggests a roll button, a note for the assistant and words; without
+  // a model (or when it says nothing usable) word rules suggest a roll button. Any of this world's own mods.
+  r.post('/:id/suggest', requireGM, suggest);
+  r.post('/homebrew/:id/suggest', requireGM, suggest);
+
+  /**
+   * Add or change the extras of one of this world's own mods (not a mini-mod: those go through POST /homebrew):
+   * { roll?: { label, kind, mode, places, word } | null, gm?: string, words?: string[] }. Raises the version.
+   */
+  r.put('/:id/extras', requireGM, (req, res) => {
+    const w = W(res);
+    const m = getMod(db, w, String(req.params.id));
+    if (m.source !== 'imported') throw new HttpError(409, 'Only this world\'s own mods can take extras; save a copy of a built-in mod first');
+    if (m.mod.homebrew) throw new HttpError(400, 'A mini-mod is changed with POST /homebrew');
+    const b = req.body ?? {};
+    const file: any = toFile(m.mod);
+    if (b.roll !== undefined) {
+      const rest = (file.rolls ?? []).filter((x: any) => x.id !== 'roll');
+      file.rolls = b.roll ? [{ id: 'roll', note: '', places: ['sheet'], word: '', ...b.roll }, ...rest].slice(0, 6) : rest;
+      if (!file.rolls.length) delete file.rolls;
+    }
+    if (b.gm !== undefined || b.words !== undefined) {
+      const a = file.assistant ?? { words: [], gm: '', player: '', tools: [] };
+      if (typeof b.gm === 'string') a.gm = b.gm.trim().slice(0, 1200);
+      if (Array.isArray(b.words)) a.words = [...new Set([...(a.words ?? []), ...b.words.filter((x: unknown) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()).filter((x: string) => x.length >= 3)])].slice(0, 24);
+      file.assistant = a;
+    }
+    const word = file.rolls?.find((x: any) => x.id === 'roll')?.word;
+    if (word) {
+      const taken = enabledMods(db, w).find((x) => x.mod.id !== m.mod.id && (commandActions(x.mod).some((c) => c.word === word) || x.mod.rolls.some((y) => y.word === word)));
+      if (taken) throw new HttpError(409, `/${word} is already used by ${taken.mod.name}; pick another chat word`);
+    }
+    file.version = nextVersion(m.mod.version);
+    importMod(db, w, file, me(res));
+    audit(db, w, me(res), 'mods.update', `${m.mod.id} (extras)`);
+    changedList(w);
+    res.json(view(getMod(db, w, m.mod.id), true));
   });
 
   /**
@@ -687,7 +727,7 @@ const feature: Feature = {
     },
     {
       name: 'house_rule_save', write: true, gmOnly: true,
-      description: "Save a checked house rule to the world (it starts off; the GM turns it on under House rules → Rules). Pass draft, the id house_rule_check gave, so exactly the checked file is saved; or the whole mod. Saving a rule with an existing id replaces it and keeps its counters. One rule or a package (several).",
+      description: "Save a checked house rule to the world (it starts off; the GM turns it on under Mods → Mods). Pass draft, the id house_rule_check gave, so exactly the checked file is saved; or the whole mod. Saving a rule with an existing id replaces it and keeps its counters. One rule or a package (several).",
       props: { draft: { type: 'string', description: 'The draft id from house_rule_check (preferred)' }, mod: { type: 'object', description: 'The mod file, or a package of several, when there is no draft' } },
       call: (a) => ({ method: 'POST', path: '/mods/import', body: a.draft ? { draft: a.draft } : { mod: a.mod } }),
     },

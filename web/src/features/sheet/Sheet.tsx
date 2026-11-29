@@ -179,7 +179,7 @@ export default function Sheet({ account, page = false }: { account: string; page
             )}
             {!editing && !m.collapsed && (
               m.type === 'character' ? (m.data?.name ? <CharacterMod c={m.data} onUpdate={ddbOn && (own || isGM) ? () => setImporting({ url: m.data.url ?? '' }) : undefined} />
-                : <span className="tiny muted">{!ddbOn ? 'The GM turns on the D&D Beyond import under House rules.' : own ? <button type="button" className="btn small" onClick={() => setImporting({ url: '' })}>Import from D&amp;D Beyond</button> : 'No character imported yet.'}</span>)
+                : <span className="tiny muted">{!ddbOn ? 'The GM turns on the D&D Beyond import under Mods.' : own ? <button type="button" className="btn small" onClick={() => setImporting({ url: '' })}>Import from D&amp;D Beyond</button> : 'No character imported yet.'}</span>)
               : m.type === 'stats' ? <StatsMod entries={m.data?.entries ?? []} readOnly={!own} onChange={(entries, wait) => update(m.id, { data: { entries } }, wait)} />
               : m.type === 'gm' ? <FromGm account={own ? me : account} notes={s.fromGm ?? []} gm={isGM && !own} onChanged={() => void sheet.reload()} />
               : m.type === 'rerolls' ? <RerollMod account={own ? 'me' : account} r={s.rerolls ?? { on: false }} gm={isGM && !own} onChanged={() => void sheet.reload()} />

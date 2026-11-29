@@ -28,6 +28,8 @@ export interface HouseRule {
   homebrew: boolean; always: boolean;
   /** Game Master only, homebrew rules: the quick form's fields, to edit it. */
   form?: HomebrewForm;
+  /** Game Master only: the note only Minerva sees, and the words that bring the mod up. */
+  note?: string; words?: string[];
   presets?: Record<string, unknown>; missing?: string[]; waiting?: string[];
   kit: number;
   targets: { builtFor: Target[]; worksWith: Target[] };

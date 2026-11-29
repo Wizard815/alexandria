@@ -24,7 +24,7 @@ const audit = (db: any, worldId: string, accountId: string, action: string, deta
 const intQ = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : d; };
 
 // Open5e and the 5e SRD API are a house rule (features/open5e): off, the world cannot pull from them.
-const OPEN5E_OFF = 'Open5e is off in this world: the GM turns it on under House rules';
+const OPEN5E_OFF = 'Open5e is off in this world: the GM turns it on under Mods';
 const open5eOn = (res: any) => featureSetting<boolean>(settings(res), 'open5e') === true;
 const needOpen5e = (req: any, res: any, next: any) => (open5eOn(res) ? next() : next(new HttpError(403, OPEN5E_OFF)));
 

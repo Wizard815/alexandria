@@ -1,20 +1,21 @@
-# House rules (mods)
+# Mods
 
-House rules are Alexandria's mods: your table's own rules, from a small one
-(inspiration as rerolls, hero points) up to a whole system (spell points, the
-MANA spell system, spell crafting). The GM runs them from **World → House
-rules**, one page with three tabs:
+Mods are your table's own rules, from a one-line mini-mod ("a bonus action
+attack at disadvantage") through rules like inspiration as rerolls, up to a
+whole system (spell points, the MANA spell system, spell crafting). The GM
+runs them from **World → Mods** (the page used to be called House rules), one
+page with these tabs:
 
 - **In play**: every player's counters (rerolls, hero points) with Grant and
   Take back, and the log of every change with its reason.
-- **Rules**: every rule this world has, the spell systems included, with its
-  switch, options and Export.
-- **Mini-mods**: change one 5e rule in a sentence, no file, and pick where it
-  shows up (see [Mini-mods](#mini-mods-homebrew-rules)).
-- **Make or add one**: describe a rule and the assistant writes it, open or
-  paste a file someone shared, and how to go further with code.
+- **Mods**: every mod this world has in one list, mini-mods and the spell
+  systems included, each with its switch, options, **Shows up in** and
+  Export. **＋ New mini-mod** at the top of the Mini-mods section makes one.
+- **Make or add one**: a **New mini-mod** (a name and a sentence) first, then
+  a full mod written with the assistant, a file someone shared, and how to go
+  further with code.
 
-The same list is also under **World settings → House rules**. Nobody has to
+The same list is also under **World settings → Mods**. Nobody has to
 touch Alexandria's code.
 
 There are two kinds, and both show up in the same place:
@@ -36,27 +37,30 @@ every world.
 
 ## Mini-mods (homebrew rules)
 
-A mini-mod is a small change to the 5e rules at your table ("you can make one
-weapon attack with your bonus action, at disadvantage"). Open **House rules →
-Mini-mods**:
+A mini-mod is the smallest kind of mod: one change to the 5e rules at your
+table ("you can make one weapon attack with your bonus action, at
+disadvantage"). It sits in the same **Mods** list as every other mod, with a
+*Mini-mod* badge.
 
-1. **New mini-mod**: a name and the rule, the way players should read it,
-   then **Save and turn on**. **Start from** fills in an example.
-2. Open it under **Your mini-mods** and press **Suggest extras**. The Game
-   Master's assistant reads the rule and suggests what could go with it: a
-   roll button, a note only Minerva sees, words players might use. Each one
-   has its own **Add**. With no assistant model set up, the rule's words
-   suggest a roll button (an attack, check or save with advantage or
-   disadvantage).
+1. **New mini-mod** (under **Make or add one**, or **＋ New mini-mod** in the
+   Mods list): a name and the rule, the way players should read it, then
+   **Save and turn on**. **Start from** fills in an example.
+2. Open it in the list and press **Suggest extras**. The Game Master's
+   assistant reads the rule and suggests what could go with it: a roll
+   button, a note only Minerva sees, words players might use. Each one has its
+   own **Add**. With no assistant model set up, the rule's words suggest a
+   roll button (an attack, check or save with advantage or disadvantage).
 3. **Shows up in** sets where players meet it, with a live **What players
    see** preview next to it:
-   - the players' House rules page, with a *Mini-mod* badge (always);
+   - the players' Mods page, with a *Mini-mod* badge (always);
    - Minerva, the player's table helper, Squire and the Broker, on every
      question, not only when a message uses the rule's words (always);
    - a roll button (a weapon attack, or a check or save) on the player sheet
      as a **Mini-mods** module, on the player's home page, or both;
    - a chat word, such as `/bastrike` (a plain roll), `/bastrike 5` (plus 5)
      or `/bastrike longsword` (that weapon's attack bonus).
+4. **Grow into a full mod** opens the Mod studio with the mini-mod loaded, so
+   the assistant can add counters, lists or prompts. It keeps the same id.
 
 The roll button and chat word roll on the server (`2d20kl1` at disadvantage,
 `2d20kh1` with advantage, plus the bonus) and post in table chat with the
@@ -64,14 +68,24 @@ mini-mod's name. For a weapon attack the player picks a weapon from their
 Character module, or types a bonus. The Mini-mods module is added to every
 sheet while a roll is placed there.
 
-A mini-mod is an ordinary rule file underneath (`homebrew: true`,
-`assistant.always: true`, optionally `rolls`), so the Rules tab, Export and
-sharing work as usual. Editing keeps its id and raises the version.
+A mini-mod is an ordinary mod file underneath (`homebrew: true`,
+`assistant.always: true`, optionally `rolls`), so Export and sharing work as
+usual. Editing keeps its id and raises the version.
+
+### Shows up in, for every mod
+
+Every mod in the list has a **Shows up in** line (Mods page, assistants, sheet,
+home page, GM bar, GM Table, its own GM tab, chat words). For a mod you added
+from a file or made with the assistant, **Shows up in and extras** also lets
+you add a roll button, its places and chat word, a note for Minerva and more
+words, or ask **Suggest extras**. Each change raises the mod's version. A mod
+that comes with Alexandria only shows where it appears: export it and add it
+back under a new id to change it.
 
 What goes wrong: a roll says *No session is running* until you start one. A
-chat word another rule already uses (like `/reroll`) is refused. Weapons only
+chat word another mod already uses (like `/reroll`) is refused. Weapons only
 show up after the player imports a character, so without one they type
-their bonus. A mini-mod that is off is left out of every assistant's context.
+their bonus. A mod that is off is left out of every assistant's context.
 
 ## What comes with Alexandria
 
@@ -128,8 +142,8 @@ simple mana pool or MANA off first. With no magic rule on, spells use slots.
 
 - **Counters** (reroll tokens, hero points) live on the server per character.
   Every change is logged with who, when, the amount and the reason. The GM sees
-  everyone's on the **House rules** page (Grant and Take back); a player sees
-  their own on their home page and the House rules page.
+  everyone's on the **Mods** page (Grant and Take back); a player sees
+  their own on their home page and the Mods page.
 - **Actions** change a counter. Each one says who may run it: `gm`, `owner`
   (only that character's player), `player` (any player, on anyone) or `any`
   (the GM or the owner). The server checks it.
@@ -147,7 +161,7 @@ simple mana pool or MANA off first. With no magic rule on, spells use slots.
 
 ![A personal reroll under a chat roll](screenshots/house-rules/3-player-reroll-button.png)
 
-![The GM's House rules page](screenshots/house-rules/5-gm-house-rules-page.png)
+![The GM's Mods page](screenshots/house-rules/5-gm-house-rules-page.png)
 
 ## The file
 
@@ -202,7 +216,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
 | `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it. |
-| `homebrew` | `true` for a mini-mod (it is listed under Mini-mods to edit). |
+| `homebrew` | `true` for a mini-mod (it has the Mini-mod badge and its quick form in the Mods list). |
 | `api` | Kit 2: the mod API version a code mod was written against (data rules leave it out). |
 
 Limits: 128 KB per file, 12 resources, 24 actions, 12 triggers, 8 commands, 16
@@ -221,7 +235,7 @@ is a whole downtime system in about 60 lines.
 | `recordActions` | `{ id, label, by, record, do: create \| set \| add \| remove }` with `ask` (fields the caller fills in), `set` (fixed values), `copy: { via, fields }` (copy from the record a ref points at), `field` + `amount` (a number or `"ask"`) for add, `where` (only records like this) and `effect` (`chat`, `gmnote`). |
 | `timers` | `{ id, record, on, where, field, add, goal, done: { set, chat } }`. `on` is a rest, a session start or end, or `prompt:<id>`. `goal` is a number, an option or another field of the record. `done` runs once when the field reaches it. |
 | `prompts` | `{ id, button, title, text, choices: [{ label, action } \| { label, skip: true }] }`. The GM presses the button and every player gets a popup. A choice runs its record action for them, and `prompt:<id>` timers move only the records of players who did not skip. |
-| `views` | `{ id, title, record, place: gm \| sheet \| player, columns, where?, actions?, groupByPlayer? }`. `gm` is a tab on the GM's House rules page, `sheet` the player's sheet and home card, `player` the player's House rules page. |
+| `views` | `{ id, title, record, place: gm \| sheet \| player, columns, where?, actions?, groupByPlayer? }`. `gm` is a tab on the GM's Mods page, `sheet` the player's sheet and home card, `player` the player's Mods page. |
 
 Chat text in a data system may use `{name}` (the record's player; on a shared record, whoever ran the action), `{note}` (the reason given),
 `{field}`, `{title}`, `{kind.field}` for the record's own field (so a field
@@ -306,7 +320,7 @@ entry (see SHOPS.md).
 
 ## Making one with the assistant (the Mod studio)
 
-Under **House rules → Make or add one**, describe the rule (or pick a starter
+Under **Mods → Make or add one**, describe the rule (or pick a starter
 idea: hero points, downtime, crafting projects, spell points...) and press
 **Ask the assistant**. Or say it in the chat in your own words ("my players
 get hero points: one per session, spend one to add 1d6 to a roll").
@@ -392,7 +406,9 @@ those rules, or of every rule that is on), `GET /:id/export` (a package of one),
 Mini-mods: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, on? }`
 (Game Master; no `id` makes a new rule `hb-<name>` and turns it on),
 `POST /:id/rolls/:roll { attack? (index into the Character module's attacks), bonus? }`
-`POST /homebrew/:id/suggest` (Game Master; suggested extras) and `GET /attacks` (my Character module's attacks).
+`POST /:id/suggest` (Game Master; suggested extras for any of this world's own mods, also at `/homebrew/:id/suggest`),
+`PUT /:id/extras { roll?: {...} | null, gm?, words? }` (Game Master; a non-mini mod's extras, raises the version)
+and `GET /attacks` (my Character module's attacks).
 Mod studio: `GET /guide?part=start|counters|data|presets|manifest` and
 `GET /:id/file` (a rule or an example as its file), both GM only; `POST /check`
 also returns `preview` (lines) and `draft`, and `POST /import { draft }` saves
@@ -420,4 +436,4 @@ editing them:
 
 On the web, a feature may add `chatActions` (buttons under a chat message)
 and `houseRuleTabs: [{ mod, title, component }]`: its own tab on the GM's
-House rules page, shown while that rule is on (DownTime's activities, say).
+Mods page, shown while that rule is on (DownTime's activities, say).

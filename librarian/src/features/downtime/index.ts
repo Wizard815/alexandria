@@ -71,7 +71,7 @@ function routes(d: Deps) {
     const nm = nameMap(W(res));
     return { ...t, memberNames: t.members.map((m) => nm[m] ?? ''), contributions: t.contributions.map((c) => ({ ...c, name: nm[c.accountId] ?? '' })) };
   };
-  const need = (res: Response) => { if (!isOn(S(res))) throw new HttpError(403, 'DownTime is off in this world: the GM turns it on under House rules'); };
+  const need = (res: Response) => { if (!isOn(S(res))) throw new HttpError(403, 'DownTime is off in this world: the GM turns it on under Mods'); };
   const guestNo = (res: Response) => { if (ctx(res).viewer.role === 'guest') throw new HttpError(403, 'Guests have no downtime'); };
   /** Whose tasks: a player always their own; the GM names one (or null for everyone). */
   const whose = (res: Response, v: unknown, gmDefault: string | null = null): string | null => (isGM(res) ? (v === undefined || v === null || v === '' ? gmDefault : findPlayer(d, W(res), v)) : me(res));

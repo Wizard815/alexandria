@@ -159,8 +159,37 @@ test('TestHomebrew_SuggestExtrasWithoutAModelUsesTheRuleWords', async () => {
   assert.equal(s1.roll.mode, 'disadvantage');
   const s2 = await ok('POST', `${M()}/homebrew/hb-bonus-action-strike/suggest`, T.gm);
   assert.equal(s2.roll, null);
-  assert.equal((await call('POST', `${M()}/homebrew/inspiration-rerolls/suggest`, T.gm)).status, 404);
+  // A built-in mod takes no extras until the GM saves a copy of it.
+  assert.equal((await call('POST', `${M()}/inspiration-rerolls/suggest`, T.gm)).status, 409);
+  assert.equal((await call('POST', `${M()}/homebrew/nope/suggest`, T.gm)).status, 404);
   await ok('DELETE', `${M()}/${fresh.id}`, T.gm);
+});
+
+test('TestHomebrew_EveryOwnModTakesExtras', async () => {
+  // A normal mod (not a mini-mod) that the GM added from a file.
+  const file = { kit: 2, id: 'cliff-climb', name: 'Cliff climb', version: '1.0.0', summary: 'Climbing a cliff takes a check.', rules: [{ term: 'Cliff climb', text: 'Climbing a sheer cliff needs a Strength (Athletics) check at disadvantage.' }] };
+  await ok('POST', `${M()}/import`, T.gm, { mod: file });
+  const s = await ok('POST', `${M()}/cliff-climb/suggest`, T.gm);
+  assert.equal(s.source, 'rules');
+  assert.equal(s.roll.kind, 'd20');
+  assert.equal(s.roll.mode, 'disadvantage');
+  const ed = await ok('PUT', `${M()}/cliff-climb/extras`, T.gm, { roll: { label: 'Climb check', kind: 'd20', mode: 'disadvantage', places: ['sheet'], word: 'climb' }, gm: 'Ropes give advantage instead.', words: ['climbing'] });
+  assert.equal(ed.version, '1.0.1');
+  assert.equal(ed.rolls[0].word, 'climb');
+  assert.ok(ed.words.includes('climbing'));
+  assert.equal(ed.note, 'Ropes give advantage instead.');
+  // Now it has them, Suggest extras offers no second roll or note.
+  const again = await ok('POST', `${M()}/cliff-climb/suggest`, T.gm);
+  assert.equal(again.roll, null);
+  assert.equal(again.gm, null);
+  // Mini-mods are changed through their own form; built-ins need a copy; players cannot.
+  assert.equal((await call('PUT', `${M()}/hb-bonus-action-strike/extras`, T.gm, { gm: 'x' })).status, 400);
+  assert.equal((await call('PUT', `${M()}/inspiration-rerolls/extras`, T.gm, { gm: 'x' })).status, 409);
+  assert.equal((await call('PUT', `${M()}/cliff-climb/extras`, T.jess, { gm: 'x' })).status, 403);
+  // Taking out the roll button.
+  const off = await ok('PUT', `${M()}/cliff-climb/extras`, T.gm, { roll: null });
+  assert.deepEqual(off.rolls, []);
+  await ok('DELETE', `${M()}/cliff-climb`, T.gm);
 });
 
 test('TestHomebrew_ChatWordAndPlacesShowUpForPlayers', async () => {
