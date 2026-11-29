@@ -351,7 +351,10 @@ engine into casting:
 With `spellRulesOn`, a character learns a spell taught by a recipe by studying
 it on downtime days. Downtime is time between adventures, not a rest: one day
 is 8 hours of study. Each day earns 1 to 3 study points: 1 alone, 2 with a
-text, 3 with a mentor (a lab adds 1). For a 3rd-level spell (13 points):
+text, 3 with a mentor (a lab adds 1). A DownTime task linked to a study
+(link kind `spell-study`) adds a study day for every 480 minutes worked, and
+keeps the rest for next time; travel rounds never count. For a 3rd-level spell
+(13 points):
 
 | How | Days | Gold |
 |---|---|---|
