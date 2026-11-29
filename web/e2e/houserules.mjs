@@ -53,7 +53,7 @@ try {
   // 1. World settings → House rules: inspiration rerolls on, then spell points (the GM confirms the settings it sets).
   const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await gm.goto(`${W}/gm/settings`);
-  await gm.getByRole('tab', { name: 'House rules' }).click();
+  await gm.getByRole('tab', { name: 'Mods' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 5000 });
   await gm.getByRole('switch', { name: 'Spell points on' }).click();
@@ -97,7 +97,7 @@ try {
   note('gm: the change log has the grant and the reroll');
 
   // 5. The same page lists every rule (spell systems too) and adds a package someone shared.
-  await gm.getByRole('tab', { name: /^Rules/ }).click();
+  await gm.getByRole('tab', { name: /^Mods/ }).click();
   await gm.getByRole('switch', { name: 'Spell points on' }).waitFor({ timeout: 8000 });
   check(await gm.getByRole('switch', { name: 'MANA spell system on' }).count() === 1, 'the Rules tab lists the MANA system');
   await shot(gm, '6-gm-house-rules-all-rules');
@@ -107,13 +107,13 @@ try {
   const pkg = { type: 'alexandria-house-rules', kit: 1, name: 'Table extras', author: 'Another GM', mods: [hero] };
   await gm.getByRole('tab', { name: 'Make or add one' }).click();
   await gm.getByRole('button', { name: 'Hero points' }).click();
-  check((await gm.getByLabel('Describe your house rule').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
-  await gm.getByLabel('House rule file').fill(JSON.stringify(pkg, null, 2));
+  check((await gm.getByLabel('Describe your mod').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
+  await gm.getByLabel('Mod file').fill(JSON.stringify(pkg, null, 2));
   await gm.getByRole('button', { name: 'Check' }).click();
   await gm.getByText(/Looks good/).waitFor({ timeout: 8000 });
   await shot(gm, '7-gm-make-or-add-a-rule');
   await gm.getByRole('button', { name: 'Save to this world' }).click();
-  await gm.getByRole('tab', { name: /^Rules/ }).click();
+  await gm.getByRole('tab', { name: /^Mods/ }).click();
   await gm.getByRole('switch', { name: 'Hero points on' }).waitFor({ timeout: 8000 });
   note('gm: rules tab lists every rule; a shared package was added');
 

@@ -162,7 +162,7 @@ function routes(d: Deps) {
     const w = W(res);
     const b = req.body ?? {};
     const gm = isGM(res);
-    if (featureSetting<boolean>(settings(res), 'sheetDdbImport') !== true) throw new HttpError(403, gm ? 'Turn on the D&D Beyond import under World → House rules first' : 'The GM has not turned on the D&D Beyond import in this world');
+    if (featureSetting<boolean>(settings(res), 'sheetDdbImport') !== true) throw new HttpError(403, gm ? 'Turn on the D&D Beyond import under World → Mods first' : 'The GM has not turned on the D&D Beyond import in this world');
     let raw: unknown;
     let url = '';
     if (b.json !== undefined && b.json !== null && b.json !== '') {

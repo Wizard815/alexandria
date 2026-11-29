@@ -165,10 +165,10 @@ World settings → Game module → Import → **Open5e** or **5e SRD API**.
 ### Open5e is a house rule
 
 Open5e and the 5e SRD API ship as a house rule, `mods/open5e.alxmod.json`.
-Each world turns it on under **House rules** (its preset sets the world
+Each world turns it on under **Mods** (its preset sets the world
 setting `open5e`). While it is off, the Open5e and 5e SRD API tabs leave
 World settings → Game module, and the `open5e` and `dnd5eapi` import types
-and `GET /modules/sources` answer 403 ("turn it on under House rules"), so
+and `GET /modules/sources` answer 403 ("turn it on under Mods"), so
 the assistant's `list_content_books` and `import_content` cannot pull either.
 The server's content library below is not a mod: books the admin keeps there
 are offered to every world under Available either way. The code is

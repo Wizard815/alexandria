@@ -34,7 +34,7 @@ How to work:
   and check again until ok is true. Read its notes too.
 - Tell the GM in plain words what the rule does: use the check's preview lines, not the JSON.
 - Save it with house_rule_save { "draft": <the draft id the check gave> } only after the GM agrees; do not type the
-  file again. If you change anything, check again and save the new draft. It starts off; the GM turns it on under House rules → Rules.
+  file again. If you change anything, check again and save the new draft. It starts off; the GM turns it on under Mods → Mods.
 - To change a rule the world has, read it with house_rule_file, edit it, keep its id and raise its version.
   A rule that comes with Alexandria keeps its id: copy it under a new id (and a new name) instead.
 Write numbers as numbers, yes/no as true/false. "$name" in place of a number or yes/no reads the option "name".
@@ -96,7 +96,7 @@ const DATA = `# Data systems: records, recordActions, timers, prompts, views
   The GM presses the button: every player gets a popup with the choices; a choice runs its record action for them.
 "views": [{ "id", "title", "record": "<kind>", "place": "gm" | "sheet" | "player", "columns": [fields],
             "where"?, "actions"?: [record action ids], "groupByPlayer"?: true }]
-  gm: a tab on the GM's House rules page. sheet: the player's sheet and home card. player: the player's House rules page.
+  gm: a tab on the GM's Mods page. sheet: the player's sheet and home card. player: the player's Mods page.
 Limits: 8 kinds, 16 fields each, 24 record actions, 8 timers, 4 prompts (6 choices), 8 views.
 Example id: downtime-lite (activities by tier, tasks with days, a Downtime day popup, GM add/take days).
 Tiers of time (common 1 day ... legendary 3 months) are just an enum field plus a days field on the activity.`;
@@ -115,6 +115,14 @@ and counters). The house rule tools are offered with it.
   to the helper ("suggest two activities that fit ...").
 - tools: other tools to offer when the rule comes up, from a feature: the Codex's my_spell_codex, read_spell,
   list_spell_recipes, draft_spell_recipe, list_spells. A tool this server does not have is left out.
+- always: true keeps the rule in every assistant's context while it is on (Minerva, Squire and the Broker), not
+  only when a message names it. Use it for a short change to the 5e rules ("a bonus action attack at disadvantage").
+
+Roll buttons on the player's sheet (part "rolls", up to 6):
+"rolls": [{ "id": "ba-attack", "label": "Bonus action attack", "kind": "attack", "mode": "disadvantage", "note": "" }]
+- kind attack: the player picks a weapon from their Character module (its attack bonus is added), or types a bonus;
+  kind d20: a d20 plus a bonus the player types (a check or save the rule changes).
+- mode: normal, advantage (2d20kh1) or disadvantage (2d20kl1). The server rolls it and posts it in table chat.
 Example ids: spell-crafting, spell-points, downtime-lite.`;
 
 const MANIFEST = `# Manifest (kit 2)
@@ -209,12 +217,14 @@ export function previewMod(mod: ModFile): string[] {
     L.push(`${when[0].toUpperCase()}${when.slice(1)}: ${signed(t.add, o)} ${t.field} on each ${kindLabel(t.record)}; done when it reaches ${typeof t.goal === 'string' && !t.goal.startsWith('$') ? `its ${t.goal}` : num(t.goal, o)}${t.done.chat ? `, then posts "${t.done.chat}"` : ''}`);
   }
   for (const p of s.prompts) L.push(`The GM gets a ${p.button} button: every player is asked "${p.text || p.title}" with ${p.choices.map((c) => c.label).join(' / ')}`);
-  for (const v of s.views) L.push(`${v.place === 'gm' ? "A tab on the GM's House rules page" : v.place === 'sheet' ? "On the player's sheet" : "On the player's House rules page"}: ${v.title} (${v.columns.join(', ')})`);
+  for (const v of s.views) L.push(`${v.place === 'gm' ? "A tab on the GM's Mods page" : v.place === 'sheet' ? "On the player's sheet" : "On the player's Mods page"}: ${v.title} (${v.columns.join(', ')})`);
   const pre = Object.entries(mod.presets);
   if (pre.length) L.push(`While on, sets: ${pre.map(([k, v]) => `${k} = ${typeof v === 'string' && v.startsWith('$') ? num(v, o) : JSON.stringify(v).slice(0, 40)}`).join('; ')}`);
   if (mod.group) L.push(`Only one rule of the ${mod.group} group is on at a time`);
   for (const [id, r] of Object.entries(mod.requires.mods)) L.push(`Needs the house rule ${id} ${r}`);
   if (mod.conflicts.length) L.push(`Turns off: ${mod.conflicts.join(', ')}`);
+  for (const r of mod.rolls) L.push(`A ${r.label} button on the player's sheet: ${r.mode === 'normal' ? 'a d20' : `a d20 with ${r.mode}`}${r.kind === 'attack' ? ' plus the weapon\'s attack bonus' : ' plus a bonus the player types'}, posted in table chat`);
+  if (mod.assistant?.always) L.push('Every assistant keeps it in mind while it is on');
   if (mod.assistant) L.push(`The assistant knows it${mod.assistant.words.length ? ` when someone says ${mod.assistant.words.slice(0, 4).join(', ')}` : ''}${mod.assistant.gm ? '; guidance for the GM' : ''}${mod.assistant.player ? '; guidance for the player helper' : ''}${mod.assistant.tools.length ? `; offers ${mod.assistant.tools.join(', ')}` : ''}`);
   if (!L.length) L.push('Does nothing in play yet: add counters (resources and actions), records or presets');
   for (const r of mod.rules) L.push(`Adds to the glossary: ${r.term}`);
