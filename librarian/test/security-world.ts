@@ -412,6 +412,16 @@ export async function seedContent(h: H, S: Seed) {
     reward: { text: mark('downtime_hidden_reward', ['gm'], 'a hidden downtime reward the player has not earned yet'), hidden: true } });
   await jess('POST', '/downtime/tasks', { activity: { name: `Letters home ${mark('downtime_jess_task', ['gm', 'jess'], "jess's own downtime activity, waiting for the GM")}`, tier: 'common' } });
 
+  // ---- tavern games: an NPC gambler's purse and tell, the GM's note on a table, a player's cheat request, the seed -----------------
+  await gm('PUT', '/mods/tavern-games/enabled', { on: true });
+  const gambler = await gm('POST', '/tavern/npcs', { name: 'Brann Duskwind', blurb: 'A dockhand with quick hands.', purseCp: markNum('tavern_npc_purse', ['gm'], "an NPC gambler's purse", 61937), temperament: 'cheat', sleight: 5,
+    tell: mark('tavern_tell', ['gm'], "an NPC gambler's tell nobody has noticed") });
+  // No buy-in, the GM runs the gambler: the game waits on people, so nothing moves the purse.
+  const tav = await gm('POST', '/tavern/tables?wait=1', { game: 'dragons-hoard', name: 'The Salty Dog', players: [ID.jess, ID.tom], npcs: [gambler.id], mode: 'gm', useModels: false, onScreen: true, start: true,
+    seed: mark('tavern_seed', [], 'the seed of a tavern table (never sent to anyone)'), changes: { buyInCp: 0 }, options: { houseBias: 20 } });
+  await jess('POST', `/tavern/tables/${tav.id}/cheat`, { bonus: 3, note: mark('tavern_cheat_jess', ['gm', 'jess'], "jess's request to cheat at the tavern table") });
+  await gm('POST', `/tavern/tables/${tav.id}/override`, { seat: tav.seats.find((x: any) => x.npcId === gambler.id).id, total: 12, note: mark('tavern_gm_note', ['gm'], "the GM's note on a tavern score override (a GM-only log line)") });
+
   // ---- source keys: a per-user key's page, a blanket key's page, the keys' own secrets ---------------------------------------------
   // jess's key sees her own private page; tom's sees his; a blanket key (tom's, claimed so) sees everything, and nothing it returns may reach a player.
   const jessKey = mark('key_secret_jess', [], "the secret of jess's source key (never returned to anyone)");

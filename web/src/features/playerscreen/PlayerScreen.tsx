@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Markdown } from '../../ui/index.tsx';
 import { Blocks, Facts, LIB_CSS, type RenderCtx } from '../../pages/library/Blocks.tsx';
+import { screenLayers } from './layers.ts';
 
 interface Combatant { id: string; name: string; is_pc: boolean; effects: { name: string; rounds?: number }[]; health: string | null }
 interface Combat { active: boolean; round: number; currentId?: string | null; combatants?: Combatant[] }
@@ -321,6 +322,7 @@ export default function PlayerScreen() {
       )}
       {!cur && (hasStage ? <Stage stage={s!.stage} /> : <div className="ps-idle"><h1>{s?.world.name ?? info.name}</h1><p>The adventure continues…</p></div>)}
       {combat && <aside className="ps-side"><Order combat={combat} monsterHealth={mh} /></aside>}
+      {screenLayers().map((L, i) => <L key={i} />)}
       {!full && document.fullscreenEnabled && (
         <button type="button" className="ps-full" onClick={() => void document.documentElement.requestFullscreen().catch(() => {})}>Fullscreen</button>
       )}
