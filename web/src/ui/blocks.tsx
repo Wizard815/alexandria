@@ -1,7 +1,7 @@
 // The block kit: small building blocks that event editors snap together, like block coding. Used by story events and
 // NPC encounters (features/encounters/Blocks.tsx) and meant for any editor of the same shape (a DownTime random event:
 // a check, then what happens on a success or a failure). Pieces are data: a feature registers its piece kinds (coin,
-// item, DM note ...) with an editor and a chip each, and the kit lays them out, adds them from a palette and removes
+// item, GM note ...) with an editor and a chip each, and the kit lays them out, adds them from a palette and removes
 // them. Styles in blocks.css (.blk-*).
 import { useState, type ReactNode } from 'react';
 import './blocks.css';
@@ -28,7 +28,7 @@ export function Chip({ tone = 'muted', icon, title, children }: { tone?: Tone; i
   return <span className={`chip blk-chip ${tone === 'muted' ? '' : tone}`} title={title}>{icon && <i className={`fa-solid ${icon}`} aria-hidden="true" />} {children}</span>;
 }
 
-/** A chip that hides its text until tapped (a DM note in a preview). */
+/** A chip that hides its text until tapped (a GM note in a preview). */
 export function FoldChip({ tone = 'teal', icon = 'fa-note-sticky', label, text }: { tone?: Tone; icon?: string; label: string; text: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -52,7 +52,7 @@ export function Palette<T>({ label = '+ Effect', items, onAdd, testid }: { label
   );
 }
 
-/** One kind of piece a feature offers (coin, item, DM note ...): how to make, edit and show it. */
+/** One kind of piece a feature offers (coin, item, GM note ...): how to make, edit and show it. */
 export interface PieceKind<P extends { kind: string }> {
   kind: P['kind']; label: string; icon: string; tone: Tone;
   make: () => P;

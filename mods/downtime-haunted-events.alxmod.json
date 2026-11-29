@@ -59,7 +59,7 @@
           "text": "The town well whispers names.",
           "check": "Arcana",
           "dc": 13,
-          "success": "You hear one you know (DM's choice).",
+          "success": "You hear one you know (GM's choice).",
           "failure": {
             "text": "You hear your own.",
             "exhaustion": 1
@@ -130,7 +130,7 @@
           "text": "The candle wax runs red.",
           "check": "Religion",
           "dc": 14,
-          "success": "You read the warning (DM's choice).",
+          "success": "You read the warning (GM's choice).",
           "failure": "It stains your hands for a week."
         }
       ],
@@ -176,7 +176,7 @@
           "check": "Investigation",
           "dc": 14,
           "success": {
-            "text": "You find what links them (DM's choice).",
+            "text": "You find what links them (GM's choice).",
             "days": 1
           },
           "failure": {

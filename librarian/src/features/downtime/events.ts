@@ -2,16 +2,16 @@
 // ("Rats in the cellar!"). The player gets a quick-time card: roll the check (Athletics, DC 12), or type
 // the total from their own dice. Success gives the event's bonus (coin, an item, days of progress, healing);
 // failure its cost (coin, lost days, damage, exhaustion). Every event, roll and result is logged and posted
-// to table chat. The DM sees each one and can cancel it or decide it before the roll.
+// to table chat. The GM sees each one and can cancel it or decide it before the roll.
 //
-// Where they come from: an activity's own `events` list (ready-made ones in the rule file, the DM's in the
+// Where they come from: an activity's own `events` list (ready-made ones in the rule file, the GM's in the
 // activity editor). How often: the activity's `eventChance` (percent per downtime day), else the world's
 // `downtimeEventChance`. At most one event per task per pick.
 import { randomInt } from 'node:crypto';
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
 import type { EventHub } from '../../core/events.ts';
-import { dmAnd, everyone } from '../../core/events.ts';
+import { gmAnd, everyone } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { changeVitals, vitalsOf } from '../sheet/vitals.ts';
@@ -29,7 +29,7 @@ export const EVENTS_SCHEMA = `
     account_id TEXT NOT NULL,        -- the character it happened to
     event TEXT NOT NULL,             -- the EventDef as it was when it happened
     status TEXT NOT NULL,            -- pending | success | failure | cancelled
-    roll INTEGER,                    -- the d20 (null when the player typed a total or the DM decided)
+    roll INTEGER,                    -- the d20 (null when the player typed a total or the GM decided)
     total INTEGER,
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -110,7 +110,7 @@ export function rollForPick(d: { db: DB; hub: EventHub }, w: string, round: any 
     writeLog(db, w, { accountId: aid, taskId: t.id, taskName: t.name, kind: 'event', roundId: rid, by: null, note: `${ev.title}${ev.check ? ` (${ev.check}, DC ${ev.dc})` : ''}` });
     made.push(eventOut(eventRow(db, w, eid)));
   }
-  if (made.length) d.hub.emit(w, 'downtime-event', { accountId: aid, ids: made.map((e) => e.id) }, dmAnd(aid));
+  if (made.length) d.hub.emit(w, 'downtime-event', { accountId: aid, ids: made.map((e) => e.id) }, gmAnd(aid));
   return made;
 }
 
@@ -124,7 +124,7 @@ export function cancelPending(db: DB, w: string, roundId: string, aid: string | 
   }
 }
 
-/** The round taken back: undo what its rolled events did to coin, items, progress and rewards. HP and exhaustion stay (the DM changes them on the sheet). */
+/** The round taken back: undo what its rolled events did to coin, items, progress and rewards. HP and exhaustion stay (the GM changes them on the sheet). */
 export function takeBackEvents(d: { db: DB; hub: EventHub }, w: string, roundId: string, by: string | null): { undone: number; sheetKept: string[] } {
   const { db } = d;
   const sheetKept: string[] = [];
@@ -165,7 +165,7 @@ function exhaust(conditions: string[], by: number): string[] {
 export interface Resolved { event: DtEvent; outcome: Outcome; changed: { coin: boolean; item: boolean; sheet: boolean; task: boolean }; finished: boolean }
 
 /**
- * Settle an event: by a roll (d20 + bonus), a total the player typed, or the DM's say-so ('success' | 'failure').
+ * Settle an event: by a roll (d20 + bonus), a total the player typed, or the GM's say-so ('success' | 'failure').
  * Applies the outcome to the character who had the event: coin to their purse, the item to their inventory,
  * days on the task, damage, healing or exhaustion on their sheet.
  */
@@ -205,7 +205,7 @@ export function resolveEvent(d: { db: DB; hub: EventHub }, w: string, eid: strin
     }
     if (outcome.item) {
       applied.itemId = id('itm_');
-      run(db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, dm_note, link, image, updated_at, updated_by, status) VALUES (?, ?, ?, ?, ?, NULL, ?, '', NULL, NULL, ?, ?, 'approved')`, applied.itemId, w, who, outcome.item, outcome.qty, `From a downtime event: ${label}`.slice(0, 300), now(), by);
+      run(db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, gm_note, link, image, updated_at, updated_by, status) VALUES (?, ?, ?, ?, ?, NULL, ?, '', NULL, NULL, ?, ?, 'approved')`, applied.itemId, w, who, outcome.item, outcome.qty, `From a downtime event: ${label}`.slice(0, 300), now(), by);
       changed.item = true;
     }
     if (outcome.days) {
@@ -228,12 +228,12 @@ export function resolveEvent(d: { db: DB; hub: EventHub }, w: string, eid: strin
       if (outcome.damage) ch.damage = outcome.damage;
       if (outcome.heal) ch.heal = outcome.heal;
       if (outcome.exhaustion) ch.conditions = exhaust(vitalsOf(db, w, who).conditions, outcome.exhaustion);
-      changeVitals(db, w, who, ch, 'dm', by, `Downtime event: ${label}`);
+      changeVitals(db, w, who, ch, 'gm', by, `Downtime event: ${label}`);
       changed.sheet = true;
       applied.sheet = true;
     }
     const res = ok ? 'success' : 'failure';
-    const said = ev.check ? (total !== null ? `${ev.check} ${total}${roll !== null ? ` (rolled ${roll})` : ''} vs DC ${ev.dc}` : 'the DM decided') : '';
+    const said = ev.check ? (total !== null ? `${ev.check} ${total}${roll !== null ? ` (rolled ${roll})` : ''} vs DC ${ev.dc}` : 'the GM decided') : '';
     const note = [said, `${ok ? 'success' : 'failure'}${hasOutcome(outcome) ? `: ${outcomeText(outcome)}` : ''}`].filter(Boolean).join(', ');
     run(db, 'UPDATE downtime_events SET status = ?, roll = ?, total = ?, note = ?, resolved_at = ?, resolved_by = ?, applied = ? WHERE id = ?', res, roll, total, note.slice(0, 400), now(), by, JSON.stringify(applied), eid);
     writeLog(db, w, { accountId: who, taskId: r.task_id, taskName: r.task_name, kind: 'event', roundId: r.round_id, by, note: `${label}: ${note}` });
@@ -244,9 +244,9 @@ export function resolveEvent(d: { db: DB; hub: EventHub }, w: string, eid: strin
 /** Tell the right people after an event was settled. */
 export function announce(hub: EventHub, w: string, r: Resolved) {
   const who = r.event.accountId;
-  if (r.changed.coin) hub.emit(w, 'coin', { owner: who }, dmAnd(who));
-  if (r.changed.item) hub.emit(w, 'item', { owner: who }, dmAnd(who));
-  if (r.changed.sheet) hub.emit(w, 'sheet', { accountId: who }, dmAnd(who));
-  hub.emit(w, 'downtime-event', { accountId: who, ids: [r.event.id] }, dmAnd(who));
-  hub.emit(w, 'downtime', { accountId: who }, r.changed.task ? everyone : dmAnd(who));
+  if (r.changed.coin) hub.emit(w, 'coin', { owner: who }, gmAnd(who));
+  if (r.changed.item) hub.emit(w, 'item', { owner: who }, gmAnd(who));
+  if (r.changed.sheet) hub.emit(w, 'sheet', { accountId: who }, gmAnd(who));
+  hub.emit(w, 'downtime-event', { accountId: who, ids: [r.event.id] }, gmAnd(who));
+  hub.emit(w, 'downtime', { accountId: who }, r.changed.task ? everyone : gmAnd(who));
 }

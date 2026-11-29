@@ -1,7 +1,7 @@
 // DownTime: the house rule switches it on, players start activities and pick
-// in a Downtime round, tiers set the length, the DM adds and takes time,
+// in a Downtime round, tiers set the length, the GM adds and takes time,
 // stops tasks midway and gives rewards, everything is logged with the world
-// date, the Codex link files a learn request, and DM-only parts stay hidden.
+// date, the Codex link files a learn request, and GM-only parts stay hidden.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,11 +46,11 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
-  ID.dm = (await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' })).account.id;
-  T.dm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
-  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Restwell', dmAccountId: ID.dm })).id;
+  ID.gm = (await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'gm password 123' })).account.id;
+  T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'gm password 123' })).token;
+  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Restwell', gmAccountId: ID.gm })).id;
   for (const name of ['jess', 'tom']) {
-    const inv = await ok('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'player' });
+    const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
     const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: name, password: 'player pass 123', characterName: name === 'jess' ? 'Jessamine' : 'Tomas' });
     T[name] = j.token;
     ID[name] = j.account.id;
@@ -62,11 +62,11 @@ after(() => { server?.close(); fs.rmSync(tmp, { recursive: true, force: true });
 test('TestDowntime_OffUntilTheHouseRuleIsOn', async () => {
   const r = await call('POST', `${D()}/tasks`, T.jess, { activityId: 'pre-work' });
   assert.equal(r.status, 403);
-  const mods = await ok('GET', `/api/worlds/${W}/mods`, T.dm);
+  const mods = await ok('GET', `/api/worlds/${W}/mods`, T.gm);
   const dt = mods.mods.find((m: any) => m.id === 'downtime');
   assert.ok(dt, 'the rule ships from mods/downtime.alxmod.json');
   assert.equal(dt.feature, 'downtime');
-  await ok('PUT', `/api/worlds/${W}/mods/downtime/enabled`, T.dm, { on: true });
+  await ok('PUT', `/api/worlds/${W}/mods/downtime/enabled`, T.gm, { on: true });
   const o = await ok('GET', D(), T.jess);
   assert.equal(o.on, true);
   assert.equal(o.dayHours, 8);
@@ -80,19 +80,19 @@ test('TestDowntime_OffUntilTheHouseRuleIsOn', async () => {
 });
 
 test('TestDowntime_RoundPickProgressAndLog', async () => {
-  const clockBefore = (await ok('GET', `/api/worlds/${W}/clock`, T.dm)).minutes;
+  const clockBefore = (await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes;
   // Jess starts research (uncommon: 3 days) herself.
   const research = await ok('POST', `${D()}/tasks`, T.jess, { activityId: 'Research lore' });
   assert.equal(research.tier, 'uncommon');
   assert.equal(research.needMin, 3 * 8 * 60);
-  // A player cannot start a round; the DM presses Downtime for 2 days.
+  // A player cannot start a round; the GM presses Downtime for 2 days.
   assert.equal((await call('POST', `${D()}/rounds`, T.jess, { days: 2 })).status, 403);
-  const { round } = await ok('POST', `${D()}/rounds`, T.dm, { days: 2, note: 'Resting in Saltmarsh' });
+  const { round } = await ok('POST', `${D()}/rounds`, T.gm, { days: 2, note: 'Resting in Saltmarsh' });
   assert.equal(round.days, 2);
   assert.equal(round.answers.length, 2);
   assert.ok(round.answers.every((a: any) => a.waiting));
-  assert.equal((await ok('GET', `/api/worlds/${W}/clock`, T.dm)).minutes, clockBefore + 2 * 1440, 'the clock moved two days');
-  assert.equal((await call('POST', `${D()}/rounds`, T.dm, { days: 1 })).status, 409, 'one round at a time');
+  assert.equal((await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes, clockBefore + 2 * 1440, 'the clock moved two days');
+  assert.equal((await call('POST', `${D()}/rounds`, T.gm, { days: 1 })).status, 409, 'one round at a time');
   // Too much work for two days is refused.
   assert.equal((await call('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: research.id, days: 3 }] })).status, 400);
   // Jess: 2 days of research plus a 1-hour daily vigil does not fit (16h + 2h > 16h)...
@@ -109,13 +109,13 @@ test('TestDowntime_RoundPickProgressAndLog', async () => {
   assert.equal((await task('jess', 'Legendary vigil')).doneMin, 0);
   // Tom skips.
   await ok('POST', `${D()}/rounds/current/pick`, T.tom, { skip: true });
-  const dmView = (await ok('GET', `${D()}/rounds/current`, T.dm)).round;
-  assert.equal(dmView.answers.find((a: any) => a.accountId === ID.tom).skipped, true);
+  const gmView = (await ok('GET', `${D()}/rounds/current`, T.gm)).round;
+  assert.equal(gmView.answers.find((a: any) => a.accountId === ID.tom).skipped, true);
   // A player sees only their own answer.
   const jv = (await ok('GET', `${D()}/rounds/current`, T.jess)).round;
   assert.equal(jv.answers, undefined);
   assert.ok(jv.mine);
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
   // The log: when (real and in-world) and how long.
   const log = (await ok('GET', `${D()}/log`, T.jess)).log;
   const work = log.find((l: any) => l.kind === 'work' && !l.undone);
@@ -128,64 +128,64 @@ test('TestDowntime_RoundPickProgressAndLog', async () => {
 
 test('TestDowntime_TimeAddedLostRemovedAndRewards', async () => {
   const r1 = await task('jess', 'Research lore');
-  // The DM sets a hidden reward and a private note.
-  await ok('PATCH', `${D()}/tasks/${r1.id}`, T.dm, { reward: { text: 'The map to the vault', gp: 5, item: 'Old map', hidden: true }, dmNote: 'SECRET-DOWNTIME-NOTE' });
+  // The GM sets a hidden reward and a private note.
+  await ok('PATCH', `${D()}/tasks/${r1.id}`, T.gm, { reward: { text: 'The map to the vault', gp: 5, item: 'Old map', hidden: true }, gmNote: 'SECRET-DOWNTIME-NOTE' });
   const seen = await task('jess', 'Research lore');
   assert.deepEqual(seen.reward, { hidden: true });
-  assert.equal(seen.dmNote, undefined);
+  assert.equal(seen.gmNote, undefined);
   assert.ok(!JSON.stringify(await ok('GET', D(), T.jess)).includes('SECRET-DOWNTIME-NOTE'));
   assert.ok(!JSON.stringify(await ok('GET', D(), T.jess)).includes('vault'));
   // Time lost, then added: finishing it.
-  await ok('POST', `${D()}/tasks/${r1.id}/time`, T.dm, { days: -1, note: 'Fever' });
+  await ok('POST', `${D()}/tasks/${r1.id}/time`, T.gm, { days: -1, note: 'Fever' });
   assert.equal((await task('jess', 'Research lore')).doneMin, 8 * 60);
   assert.equal((await call('POST', `${D()}/tasks/${r1.id}/time`, T.jess, { days: 1 })).status, 403);
-  await ok('POST', `${D()}/tasks/Research lore/time`, T.dm, { player: 'Jessamine', days: 2, note: 'A sage helped' });
+  await ok('POST', `${D()}/tasks/Research lore/time`, T.gm, { player: 'Jessamine', days: 2, note: 'A sage helped' });
   const done = await task('jess', 'Research lore');
   assert.equal(done.status, 'done');
   assert.equal(done.rewardWaiting, true);
-  // The DM gives the reward: coin and the item.
-  await ok('POST', `${D()}/tasks/${r1.id}/reward`, T.dm, {});
+  // The GM gives the reward: coin and the item.
+  await ok('POST', `${D()}/tasks/${r1.id}/reward`, T.gm, {});
   const after = await task('jess', 'Research lore');
   assert.ok(after.rewardGivenAt);
   assert.equal(after.reward.text, 'The map to the vault', 'revealed once given');
   const inv = await ok('GET', `/api/worlds/${W}/inventory`, T.jess);
   assert.ok(JSON.stringify(inv).includes('Old map'));
-  assert.equal((await call('POST', `${D()}/tasks/${r1.id}/reward`, T.dm, {})).status, 409);
+  assert.equal((await call('POST', `${D()}/tasks/${r1.id}/reward`, T.gm, {})).status, 409);
   // Tom's legendary craft (180 days) is stopped midway; the work stays in the log.
-  const sh = await ok('POST', `${D()}/tasks`, T.dm, { player: 'Tomas', activityId: 'pre-craft-legendary' });
+  const sh = await ok('POST', `${D()}/tasks`, T.gm, { player: 'Tomas', activityId: 'pre-craft-legendary' });
   assert.equal(sh.needMin, 180 * 8 * 60);
   assert.equal(sh.scope, 'personal');
-  await ok('POST', `${D()}/tasks/${sh.id}/work`, T.dm, { days: 10, note: 'Foundations' });
-  await ok('DELETE', `${D()}/tasks/${sh.id}?note=${encodeURIComponent('Ran out of gold')}`, T.dm);
-  const log = (await ok('GET', `${D()}/log?player=Tomas`, T.dm)).log;
+  await ok('POST', `${D()}/tasks/${sh.id}/work`, T.gm, { days: 10, note: 'Foundations' });
+  await ok('DELETE', `${D()}/tasks/${sh.id}?note=${encodeURIComponent('Ran out of gold')}`, T.gm);
+  const log = (await ok('GET', `${D()}/log?player=Tomas`, T.gm)).log;
   assert.deepEqual(log.slice(0, 3).map((l: any) => l.kind), ['remove', 'work', 'start']);
   assert.equal(log[1].time, '10 days');
   // Jess cannot touch Tom's task.
   assert.equal((await call('DELETE', `${D()}/tasks/${sh.id}`, T.jess)).status, 404);
 });
 
-test('TestDowntime_PlayerMadeActivityNeedsTheDm', async () => {
-  const { round } = await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+test('TestDowntime_PlayerMadeActivityNeedsTheGm', async () => {
+  const { round } = await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const p = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activity: { name: 'Forge a dragon-bone blade', summary: 'From the bones we found' } }] });
   const t = await task('tom', 'Forge a dragon-bone blade');
   assert.equal(t.status, 'proposed');
   assert.equal(t.tier, 'legendary', 'word rule: dragon');
-  assert.equal(t.doneMin, 8 * 60, 'the day counts while the DM decides');
+  assert.equal(t.doneMin, 8 * 60, 'the day counts while the GM decides');
   assert.ok(p.round.mine);
   assert.equal((await call('PATCH', `${D()}/tasks/${t.id}`, T.tom, { status: 'active' })).status, 409);
-  // The DM approves it as rare, 2 days, with a reward.
-  const a = await ok('PATCH', `${D()}/tasks/${t.id}`, T.dm, { approve: true, tier: 'rare', days: 2, reward: { item: 'Dragon-bone blade' } });
+  // The GM approves it as rare, 2 days, with a reward.
+  const a = await ok('PATCH', `${D()}/tasks/${t.id}`, T.gm, { approve: true, tier: 'rare', days: 2, reward: { item: 'Dragon-bone blade' } });
   assert.equal(a.status, 'active');
   assert.equal(a.needMin, 2 * 8 * 60);
   const acts = (await ok('GET', `${D()}/activities`, T.jess)).activities;
   assert.ok(acts.some((x: any) => x.name === 'Forge a dragon-bone blade' && x.tier === 'rare'), 'approved: on the world\'s list for everyone');
   // Cancelling the round undoes the day.
-  await ok('POST', `${D()}/rounds/${round.id}/cancel`, T.dm);
+  await ok('POST', `${D()}/rounds/${round.id}/cancel`, T.gm);
   assert.equal((await task('tom', 'Forge a dragon-bone blade')).doneMin, 0);
   // playerNew off: players cannot make new ones.
-  await ok('PUT', `/api/worlds/${W}/mods/downtime/options`, T.dm, { options: { playerNew: 'off' } });
+  await ok('PUT', `/api/worlds/${W}/mods/downtime/options`, T.gm, { options: { playerNew: 'off' } });
   assert.equal((await call('POST', `${D()}/tasks`, T.jess, { activity: { name: 'Paint a mural' } })).status, 403);
-  await ok('PUT', `/api/worlds/${W}/mods/downtime/options`, T.dm, { options: { playerNew: 'approve' } });
+  await ok('PUT', `/api/worlds/${W}/mods/downtime/options`, T.gm, { options: { playerNew: 'approve' } });
 });
 
 test('TestDowntime_SuggestAndDecideWithoutAModel', async () => {
@@ -223,12 +223,12 @@ test('TestDowntime_GroupTasksAreSharedApartFromPersonal', async () => {
   assert.ok((await ok('GET', `${D()}/tasks?scope=group`, T.tom)).tasks.every((t: any) => t.scope === 'group'));
   assert.ok((await ok('GET', `${D()}/tasks?scope=personal`, T.jess)).tasks.every((t: any) => t.scope === 'personal' && t.accountId === ID.jess));
   // Rewarded to the party; both put days in during a round, progress is pooled (uncommon: 3 days).
-  await ok('PATCH', `${D()}/tasks/${g.id}`, T.dm, { reward: { gp: 30, text: 'Drilled as one' } });
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 2, advance: false });
+  await ok('PATCH', `${D()}/tasks/${g.id}`, T.gm, { reward: { gp: 30, text: 'Drilled as one' } });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 2, advance: false });
   await ok('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: g.id, days: 2 }] });
   const p = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-group-drill', days: 1 }] });
   assert.equal(p.finished.length, 1, 'two days + one day finish a three-day task');
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
   const done = await task('tom', 'Party training regimen');
   assert.equal(done.status, 'done');
   assert.deepEqual(done.contributions.map((c: any) => [c.accountId, c.minutes]), [[ID.jess, 2 * 8 * 60], [ID.tom, 8 * 60]]);
@@ -236,31 +236,31 @@ test('TestDowntime_GroupTasksAreSharedApartFromPersonal', async () => {
   const log = (await ok('GET', `${D()}/log?task=${g.id}`, T.tom)).log;
   assert.ok(log.some((l: any) => l.kind === 'work' && l.accountId === ID.jess), 'Tom sees Jess\'s work on the shared task');
   // The reward goes to the party pouch.
-  await ok('POST', `${D()}/tasks/${g.id}/reward`, T.dm);
+  await ok('POST', `${D()}/tasks/${g.id}/reward`, T.gm);
   const led = await ok('GET', `/api/worlds/${W}/live/ledger?owner=party`, T.tom);
   assert.ok(led.entries.some((e: any) => e.note === 'Downtime: Party training regimen' && e.amount_cp === 3000), 'the party pouch gets the coin');
-  // Players leave a group task; only the DM pauses or removes it.
+  // Players leave a group task; only the GM pauses or removes it.
   const fest = await ok('POST', `${D()}/tasks`, T.jess, { activityId: 'pre-group-festival' });
   assert.equal((await call('DELETE', `${D()}/tasks/${fest.id}`, T.jess)).status, 403);
   assert.equal((await call('PATCH', `${D()}/tasks/${fest.id}`, T.jess, { status: 'paused' })).status, 403);
   assert.deepEqual((await ok('POST', `${D()}/tasks/${fest.id}/leave`, T.jess)).members, []);
   assert.deepEqual((await ok('POST', `${D()}/tasks/${fest.id}/join`, T.tom)).members, [ID.tom]);
-  // The DM gives the whole party a new group task (no player), and a personal one stays personal.
-  const camp = await ok('POST', `${D()}/tasks`, T.dm, { group: true, activity: { name: 'Fortify the camp', tier: 'common' } });
+  // The GM gives the whole party a new group task (no player), and a personal one stays personal.
+  const camp = await ok('POST', `${D()}/tasks`, T.gm, { group: true, activity: { name: 'Fortify the camp', tier: 'common' } });
   assert.equal(camp.accountId, 'party');
   assert.deepEqual(camp.members, []);
   assert.equal((await call('POST', `${D()}/tasks/${(await task('jess', 'Research lore')).id}/join`, T.jess)).status, 409, 'personal tasks have no members');
-  await ok('DELETE', `${D()}/tasks/${fest.id}`, T.dm);
+  await ok('DELETE', `${D()}/tasks/${fest.id}`, T.gm);
 });
 
 test('TestDowntime_RandomEventsAreQuickTimeChecks', async () => {
   const acts = (await ok('GET', `${D()}/activities`, T.tom)).activities;
   const cellar = acts.find((a: any) => a.id === 'pre-cellar');
   assert.ok(cellar.events.some((e: any) => e.title === 'Rats in the cellar!' && e.check === 'Athletics' && e.dc === 12));
-  // The DM gives the cellar one event only, and every downtime day has one.
-  await ok('PATCH', `${D()}/activities/pre-cellar`, T.dm, { events: [{ title: 'Rats in the cellar!', text: 'A swarm of rats.', check: 'Athletics', dc: 12, success: { text: 'Cleared out', gp: 5 }, failure: { text: 'Bitten', damage: 3, exhaustion: 1, noReward: true } }] });
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 100 });
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  // The GM gives the cellar one event only, and every downtime day has one.
+  await ok('PATCH', `${D()}/activities/pre-cellar`, T.gm, { events: [{ title: 'Rats in the cellar!', text: 'A swarm of rats.', check: 'Athletics', dc: 12, success: { text: 'Cleared out', gp: 5 }, failure: { text: 'Bitten', damage: 3, exhaustion: 1, noReward: true } }] });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 100 });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const p = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   assert.equal(p.events.length, 1);
   const ev = p.events[0];
@@ -280,74 +280,74 @@ test('TestDowntime_RandomEventsAreQuickTimeChecks', async () => {
   assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, before + 500);
   assert.equal((await call('POST', `${D()}/events/${ev2.id}/roll`, T.tom, { total: 15 })).status, 409, 'settled once');
   // A failure: damage and a level of exhaustion on his sheet.
-  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.dm, { hp: 20, maxHp: 20 });
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.gm, { hp: 20, maxHp: 20 });
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const p3 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   const f = await ok('POST', `${D()}/events/${p3.events[0].id}/roll`, T.tom, { total: 4 });
   assert.equal(f.status, 'failure');
   assert.match(f.note, /Athletics 4 vs DC 12, failure: Bitten, 3 damage, \+1 exhaustion, the job fails, no reward/);
-  const job = (await ok('GET', `${D()}/tasks?all=1`, T.dm)).tasks.find((x: any) => x.id === p3.events[0].taskId);
+  const job = (await ok('GET', `${D()}/tasks?all=1`, T.gm)).tasks.find((x: any) => x.id === p3.events[0].taskId);
   assert.equal(job.rewardWaiting, false, 'a failed job pays nothing');
   const sheet = await ok('GET', `/api/worlds/${W}/sheet/${ID.tom}`, T.tom);
   const v = sheet.vitals ?? sheet;
   assert.equal(v.hp, 17);
   assert.ok(v.conditions.includes('Exhaustion 1'), JSON.stringify(v.conditions));
-  // The DM decides or cancels the next one instead of a roll; the log has every event.
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  // The GM decides or cancels the next one instead of a roll; the log has every event.
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const p4 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   assert.equal((await call('POST', `${D()}/events/${p4.events[0].id}/decide`, T.tom, { result: 'success' })).status, 403);
-  assert.equal((await ok('POST', `${D()}/events/${p4.events[0].id}/decide`, T.dm, { result: 'cancel' })).status, 'cancelled');
-  const log = (await ok('GET', `${D()}/log?player=Tomas`, T.dm)).log.filter((l: any) => l.kind === 'event');
+  assert.equal((await ok('POST', `${D()}/events/${p4.events[0].id}/decide`, T.gm, { result: 'cancel' })).status, 'cancelled');
+  const log = (await ok('GET', `${D()}/log?player=Tomas`, T.gm)).log.filter((l: any) => l.kind === 'event');
   assert.ok(log.some((l: any) => /success/.test(l.note)) && log.some((l: any) => /failure/.test(l.note)) && log.some((l: any) => /cancelled/.test(l.note)));
   // Taking a round back cancels its unrolled events; chance 0 turns events off.
-  await ok('POST', `${D()}/rounds/current/cancel`, T.dm);
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 0 });
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 3, advance: false });
+  await ok('POST', `${D()}/rounds/current/cancel`, T.gm);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 0 });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 3, advance: false });
   assert.equal((await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] })).events.length, 0);
-  await ok('POST', `${D()}/rounds/current/cancel`, T.dm);
+  await ok('POST', `${D()}/rounds/current/cancel`, T.gm);
 });
 
 test('TestDowntime_FiveDaysAtOnceAndTravelDays', async () => {
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 0 });
-  const t = await ok('POST', `${D()}/tasks`, T.dm, { player: 'Tomas', activity: { name: 'Learn to sail', tier: 'very-rare', days: 20 } });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 0 });
+  const t = await ok('POST', `${D()}/tasks`, T.gm, { player: 'Tomas', activity: { name: 'Learn to sail', tier: 'very-rare', days: 20 } });
   // Five downtime days at once: 40 hours to spread over tasks; the clock moves five days.
-  const c0 = (await ok('GET', D(), T.dm)).now;
-  const { round } = await ok('POST', `${D()}/rounds`, T.dm, { days: 5 });
+  const c0 = (await ok('GET', D(), T.gm)).now;
+  const { round } = await ok('POST', `${D()}/rounds`, T.gm, { days: 5 });
   assert.equal(round.hours, 40);
-  assert.notEqual((await ok('GET', D(), T.dm)).now, c0, 'the world clock moved');
+  assert.notEqual((await ok('GET', D(), T.gm)).now, c0, 'the world clock moved');
   await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ taskId: t.id, days: 5 }] });
   assert.equal((await task('tom', 'Learn to sail')).doneMin, 5 * 8 * 60);
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
   // Travel days: 2 hours a day go to downtime, so 3 days on the road are 6 hours on the task.
-  const tr = (await ok('POST', `${D()}/rounds`, T.dm, { days: 3, travel: true, advance: false, note: 'On the road to Saltmarsh' })).round;
+  const tr = (await ok('POST', `${D()}/rounds`, T.gm, { days: 3, travel: true, advance: false, note: 'On the road to Saltmarsh' })).round;
   assert.equal(tr.kind, 'travel');
   assert.equal(tr.hoursPerDay, 2);
   assert.equal(tr.hours, 6);
   await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ taskId: t.id, days: 3 }] });
   assert.equal((await task('tom', 'Learn to sail')).doneMin, 5 * 8 * 60 + 3 * 2 * 60);
   assert.equal((await call('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ taskId: t.id, days: 3 }, { activityId: 'pre-pray', days: 1 }] })).status, 400, 'no time left beyond 6 hours');
-  await ok('POST', `${D()}/rounds/current/cancel`, T.dm);
+  await ok('POST', `${D()}/rounds/current/cancel`, T.gm);
   // A world with no downtime on the road.
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeTravelHours: 0 });
-  assert.equal((await call('POST', `${D()}/rounds`, T.dm, { days: 2, travel: true })).status, 409);
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeTravelHours: 2 });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeTravelHours: 0 });
+  assert.equal((await call('POST', `${D()}/rounds`, T.gm, { days: 2, travel: true })).status, 409);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeTravelHours: 2 });
 });
 
 test('TestDowntime_EventLogicHolds', async () => {
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 100, downtimeAutoReward: true });
-  await ok('PATCH', `${D()}/activities/pre-cellar`, T.dm, { events: [{ title: 'Rats', check: 'Athletics', dc: 12, success: { gp: 5 }, failure: { text: 'Bitten', noReward: true } }] });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 100, downtimeAutoReward: true });
+  await ok('PATCH', `${D()}/activities/pre-cellar`, T.gm, { events: [{ title: 'Rats', check: 'Athletics', dc: 12, success: { gp: 5 }, failure: { text: 'Bitten', noReward: true } }] });
   // 1. Changing the pick does not dodge or re-roll an event on the same task.
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 2, advance: false });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 2, advance: false });
   const a1 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   assert.equal(a1.events.length, 1);
   const cellarTask = a1.events[0].taskId;
   // 2. Auto rewards wait for a waiting event: the cellar is done but not paid yet.
-  let ct = (await ok('GET', `${D()}/tasks?all=1`, T.dm)).tasks.find((x: any) => x.id === cellarTask);
+  let ct = (await ok('GET', `${D()}/tasks?all=1`, T.gm)).tasks.find((x: any) => x.id === cellarTask);
   assert.equal(ct.status, 'done');
   assert.equal(ct.rewardGivenAt, null, 'held for the event');
-  const long = await ok('POST', `${D()}/tasks`, T.dm, { player: 'Tomas', activity: { name: 'Long study', tier: 'legendary' } });
+  const long = await ok('POST', `${D()}/tasks`, T.gm, { player: 'Tomas', activity: { name: 'Long study', tier: 'legendary' } });
   const b1 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ taskId: long.id, days: 1 }] });
   assert.equal(b1.events.length, 1, 'the general events cover a one-off task');
   const b2 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ taskId: long.id, days: 2 }] });
@@ -357,35 +357,35 @@ test('TestDowntime_EventLogicHolds', async () => {
   assert.equal(pend.filter((e: any) => e.taskId === cellarTask).length, 0, 'the cellar left the pick, so its event went with it');
   const purse0 = (await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp;
   void purse0;
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
   // A failed job pays nothing, even with auto rewards on.
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const f1 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   const purseF = (await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp;
   await ok('POST', `${D()}/events/${f1.events[0].id}/roll`, T.tom, { total: 2 });
-  ct = (await ok('GET', `${D()}/tasks?all=1`, T.dm)).tasks.find((x: any) => x.id === f1.events[0].taskId);
+  ct = (await ok('GET', `${D()}/tasks?all=1`, T.gm)).tasks.find((x: any) => x.id === f1.events[0].taskId);
   assert.equal(ct.rewardWaiting, false);
   assert.equal(ct.rewardGivenAt, null);
   assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, purseF, 'no pay');
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
   // 3. A success: the held reward is paid the moment the event is settled, with the event's bonus.
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const a2 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   const purse1 = (await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp;
   await ok('POST', `${D()}/events/${a2.events[0].id}/roll`, T.tom, { total: 20 });
   assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, purse1 + 500 + 100, '5 gp bonus and the 1 gp job');
   // 4. Taking the round back undoes the event's coin too.
-  const back = await ok('POST', `${D()}/rounds/current/cancel`, T.dm);
+  const back = await ok('POST', `${D()}/rounds/current/cancel`, T.gm);
   assert.equal(back.eventsUndone, 1);
-  assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, purse1 + 100, 'the bonus is gone; the reward paid stays the DM\'s call');
+  assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, purse1 + 100, 'the bonus is gone; the reward paid stays the GM\'s call');
   // 5. A loss never takes more than the purse holds.
-  await ok('PATCH', `${D()}/activities/pre-cellar`, T.dm, { events: [{ title: 'Fined', success: { gp: -100000 } }] });
-  await ok('POST', `${D()}/rounds`, T.dm, { days: 1, advance: false });
+  await ok('PATCH', `${D()}/activities/pre-cellar`, T.gm, { events: [{ title: 'Fined', success: { gp: -100000 } }] });
+  await ok('POST', `${D()}/rounds`, T.gm, { days: 1, advance: false });
   const a3 = await ok('POST', `${D()}/rounds/current/pick`, T.tom, { picks: [{ activityId: 'pre-cellar', days: 1 }] });
   await ok('POST', `${D()}/events/${a3.events[0].id}/roll`, T.tom, {});
   assert.equal((await ok('GET', `/api/worlds/${W}/live/ledger`, T.tom)).cp, 0);
-  await ok('POST', `${D()}/rounds/current/close`, T.dm);
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 10, downtimeAutoReward: false });
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 10, downtimeAutoReward: false });
 });
 
 test('TestDowntime_EventChanceIsPerDayAndTravelIsAShare', () => {
@@ -405,7 +405,7 @@ test('TestDowntime_EventChanceIsPerDayAndTravelIsAShare', () => {
 test('TestDowntime_EventLibraryCoversEveryActivity', async () => {
   // About 500 ready-made events: every ready-made activity has its own list, and a one-off task uses the general one.
   const lib = eventLibrary();
-  const acts = (await ok('GET', `${D()}/activities`, T.dm)).activities.filter((a: any) => a.source === 'premade');
+  const acts = (await ok('GET', `${D()}/activities`, T.gm)).activities.filter((a: any) => a.source === 'premade');
   assert.ok(acts.length >= 23);
   for (const a of acts) assert.ok(libraryEvents(a.id).length >= 20, `${a.id} has ${libraryEvents(a.id).length} events`);
   assert.ok(generalEvents().length >= 20);
@@ -425,16 +425,16 @@ test('TestDowntime_EveryLibraryEventSettlesBothWays', async () => {
   // Fire every event in the library, then settle it as a success and again as a failure: none throws, each applies.
   const db = deps.db;
   const d = { db, hub: { emit() {} } };
-  const t = await ok('POST', `${D()}/tasks`, T.dm, { player: 'Tomas', activity: { name: 'Event soak', tier: 'legendary', days: 3650 } });
-  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.dm, { hp: 500, maxHp: 500 });
-  db.prepare("INSERT INTO ledger (id, world_id, owner, amount_cp, status, note, by_id, at) VALUES ('soak-seed', ?, ?, 100000000, 'approved', 'soak', ?, ?)").run(W, ID.tom, ID.dm, new Date().toISOString());
+  const t = await ok('POST', `${D()}/tasks`, T.gm, { player: 'Tomas', activity: { name: 'Event soak', tier: 'legendary', days: 3650 } });
+  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.gm, { hp: 500, maxHp: 500 });
+  db.prepare("INSERT INTO ledger (id, world_id, owner, amount_cp, status, note, by_id, at) VALUES ('soak-seed', ?, ?, 100000000, 'approved', 'soak', ?, ?)").run(W, ID.tom, ID.gm, new Date().toISOString());
   let n = 0;
   for (const [k, list] of eventLibrary()) {
     for (const ev of list) {
       for (const result of ['success', 'failure'] as const) {
         const eid = `soak-${n++}`;
         db.prepare("INSERT INTO downtime_events (id, world_id, round_id, task_id, task_name, account_id, event, status, created_at) VALUES (?,?,NULL,?,?,?,?,'pending',?)").run(eid, W, t.id, 'Event soak', ID.tom, JSON.stringify(ev), new Date().toISOString());
-        const r = resolveEvent(d as any, W, eid, { result }, ID.dm);
+        const r = resolveEvent(d as any, W, eid, { result }, ID.gm);
         assert.equal(r.event.status, result, `${k}/${ev.id}`);
         assert.ok(r.event.note, `${k}/${ev.id} has a result line`);
       }
@@ -442,75 +442,75 @@ test('TestDowntime_EveryLibraryEventSettlesBothWays', async () => {
   }
   assert.ok(n >= 1000);
   db.prepare("DELETE FROM ledger WHERE world_id = ? AND owner = ?").run(W, ID.tom);
-  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.dm, { hp: 20, maxHp: 20, conditions: [] });
+  await ok('POST', `/api/worlds/${W}/sheet/${ID.tom}/vitals`, T.gm, { hp: 20, maxHp: 20, conditions: [] });
 });
 
 test('TestDowntime_EventPacksAndSharing', async () => {
   const M = `/api/worlds/${W}/mods`;
-  const cellar = async () => (await ok('GET', `${D()}/activities`, T.dm)).activities.find((a: any) => a.id === 'pre-cellar');
+  const cellar = async () => (await ok('GET', `${D()}/activities`, T.gm)).activities.find((a: any) => a.id === 'pre-cellar');
   const base = (await cellar()).events.filter((e: any) => !e.pack).length;
   // A bad pack is refused when checked, with the reason.
-  const bad = await ok('POST', `${M}/check`, T.dm, { mod: { kit: 2, id: 'bad-pack', name: 'Bad pack', content: { downtimeEvents: { cellar: [{ title: 'x' }], 'pre-work': [{ text: 'no title' }] } } } });
+  const bad = await ok('POST', `${M}/check`, T.gm, { mod: { kit: 2, id: 'bad-pack', name: 'Bad pack', content: { downtimeEvents: { cellar: [{ title: 'x' }], 'pre-work': [{ text: 'no title' }] } } } });
   assert.equal(bad.ok, false);
   assert.ok(bad.errors.some((e: string) => /content\.downtimeEvents: "cellar" is not a ready-made activity id/.test(e)), JSON.stringify(bad.errors));
   assert.ok(bad.errors.some((e: string) => /pre-work: .*title is needed/.test(e)), JSON.stringify(bad.errors));
   // The shipped haunted pack: its check says what it adds; on, its events join the lists, tagged with the pack.
-  const chk = await ok('POST', `${M}/check`, T.dm, { mod: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'mods', 'downtime-haunted-events.alxmod.json'), 'utf8')) });
+  const chk = await ok('POST', `${M}/check`, T.gm, { mod: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'mods', 'downtime-haunted-events.alxmod.json'), 'utf8')) });
   assert.ok(chk.preview.some((l: string) => /^Adds 12 DownTime random events to /.test(l)), JSON.stringify(chk.preview));
-  await ok('PUT', `${M}/downtime-haunted-events/enabled`, T.dm, { on: true });
+  await ok('PUT', `${M}/downtime-haunted-events/enabled`, T.gm, { on: true });
   let c = await cellar();
   const packed = c.events.filter((e: any) => e.pack === 'downtime-haunted-events');
   assert.equal(packed.length, 3);
   assert.equal(c.events.length, base + 3);
   // Saving the activity keeps the pack's events out of the world's copy.
   const mine = [{ title: 'Rats in the cellar!', check: 'Athletics', dc: 12, success: { gp: 5 }, failure: { text: 'Bitten', noReward: true } }, { title: 'A loose brick', success: { gp: 2 } }];
-  await ok('PATCH', `${D()}/activities/pre-cellar`, T.dm, { name: 'Clean out a cellar', events: [...mine, ...packed] });
+  await ok('PATCH', `${D()}/activities/pre-cellar`, T.gm, { name: 'Clean out a cellar', events: [...mine, ...packed] });
   c = await cellar();
   assert.equal(c.events.filter((e: any) => !e.pack).length, 2, 'the copy has the two own events');
   assert.equal(c.events.filter((e: any) => e.pack).length, 3, 'the pack still adds its three');
   // A one-off task's general list gets the pack's general events too: fire them all.
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 100 });
-  const odd = await ok('POST', `${D()}/tasks`, T.dm, { player: 'Tomas', activity: { name: 'Odd job', tier: 'common', days: 30 } });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 100 });
+  const odd = await ok('POST', `${D()}/tasks`, T.gm, { player: 'Tomas', activity: { name: 'Odd job', tier: 'common', days: 30 } });
   const seen = new Set<string>();
   const d = { db: deps.db, hub: { emit() {} } };
   for (let i = 0; i < 400 && seen.size < 30; i++) for (const e of rollForPick(d as any, W, null, ID.tom, [{ taskId: odd.id, days: 1 }])) seen.add(e.title);
   assert.ok(seen.has('The bell at midnight') || seen.has('The lantern man') || seen.has('A wrong reflection') || seen.has('The whispering well'), 'a pack general event came up');
   // Turned off, the pack's events go.
-  await ok('PUT', `${M}/downtime-haunted-events/enabled`, T.dm, { on: false });
+  await ok('PUT', `${M}/downtime-haunted-events/enabled`, T.gm, { on: false });
   assert.equal((await cellar()).events.filter((e: any) => e.pack).length, 0);
   // Export: the world's edited lists as an event pack, which imports back as a house rule.
-  const ex = await ok('GET', `${D()}/event-pack`, T.dm);
+  const ex = await ok('GET', `${D()}/event-pack`, T.gm);
   assert.deepEqual(Object.keys(ex.file.content.downtimeEvents), ['pre-cellar']);
   assert.equal(ex.file.content.downtimeEvents['pre-cellar'].length, 2);
   assert.equal((await call('GET', `${D()}/event-pack`, T.tom)).status, 403);
-  const imp = await ok('POST', `${M}/import`, T.dm, { mod: ex.file });
+  const imp = await ok('POST', `${M}/import`, T.gm, { mod: ex.file });
   assert.equal(imp.id, ex.file.id);
   // Import into the editor: a plain list (gp or cp), an exported file, or a pack's list for the activity.
-  const one = await ok('POST', `${D()}/event-import`, T.dm, { activity: 'pre-work', data: JSON.stringify([{ title: 'Spilled ink', check: 'Dexterity', dc: 11, success: { gp: 1 } }]) });
+  const one = await ok('POST', `${D()}/event-import`, T.gm, { activity: 'pre-work', data: JSON.stringify([{ title: 'Spilled ink', check: 'Dexterity', dc: 11, success: { gp: 1 } }]) });
   assert.equal(one.events[0].success.cp, 100);
-  const file = await ok('POST', `${D()}/event-import`, T.dm, { activity: 'pre-work', data: { type: 'alexandria-downtime-events', events: one.events } });
+  const file = await ok('POST', `${D()}/event-import`, T.gm, { activity: 'pre-work', data: { type: 'alexandria-downtime-events', events: one.events } });
   assert.equal(file.events[0].title, 'Spilled ink');
-  const fromPack = await ok('POST', `${D()}/event-import`, T.dm, { activity: 'pre-cellar', data: ex.file });
+  const fromPack = await ok('POST', `${D()}/event-import`, T.gm, { activity: 'pre-cellar', data: ex.file });
   assert.equal(fromPack.from, 'pack');
   assert.equal(fromPack.events.length, 2);
-  assert.equal((await call('POST', `${D()}/event-import`, T.dm, { activity: 'pre-work', data: ex.file })).status, 400, 'no list for that activity');
-  assert.equal((await call('POST', `${D()}/event-import`, T.dm, { data: '{nope' })).status, 400);
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { downtimeEventChance: 10 });
+  assert.equal((await call('POST', `${D()}/event-import`, T.gm, { activity: 'pre-work', data: ex.file })).status, 400, 'no list for that activity');
+  assert.equal((await call('POST', `${D()}/event-import`, T.gm, { data: '{nope' })).status, 400);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 10 });
 });
 
 test('TestDowntime_EventEditRouteForTheAssistant', async () => {
-  const one = await ok('GET', `${D()}/activities/pre-gather`, T.dm);
+  const one = await ok('GET', `${D()}/activities/pre-gather`, T.gm);
   assert.ok(one.events.length >= 21 && one.events[0].n === 1);
   assert.equal((await call('GET', `${D()}/activities/pre-gather`, T.tom)).status, 403);
-  const add = await ok('POST', `${D()}/activities/pre-gather/events`, T.dm, { add: [{ title: 'A talking fox', check: 'Nature', dc: 14, success: { gp: 3 }, failure: { text: 'It bites', damage: 2 } }] });
+  const add = await ok('POST', `${D()}/activities/pre-gather/events`, T.gm, { add: [{ title: 'A talking fox', check: 'Nature', dc: 14, success: { gp: 3 }, failure: { text: 'It bites', damage: 2 } }] });
   assert.equal(add.events, one.events.filter((e: any) => !e.pack).length + 1);
-  const set = await ok('POST', `${D()}/activities/pre-gather/events`, T.dm, { set: { event: 'a talking fox', dc: 16 }, remove: ['Wolves'], eventChance: 25 });
+  const set = await ok('POST', `${D()}/activities/pre-gather/events`, T.gm, { set: { event: 'a talking fox', dc: 16 }, remove: ['Wolves'], eventChance: 25 });
   assert.deepEqual(set.removed, ['Wolves']);
   assert.equal(set.eventChance, 25);
-  const after = await ok('GET', `${D()}/activities/pre-gather`, T.dm);
+  const after = await ok('GET', `${D()}/activities/pre-gather`, T.gm);
   assert.equal(after.events.find((e: any) => e.title === 'A talking fox').dc, 16);
   assert.ok(!after.events.some((e: any) => e.title === 'Wolves'));
-  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.dm, { remove: ['No such event'] })).status, 404);
-  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.dm, { add: [{ text: 'no title' }] })).status, 400);
+  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.gm, { remove: ['No such event'] })).status, 404);
+  assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.gm, { add: [{ text: 'no title' }] })).status, 400);
   assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.tom, { add: [{ title: 'x' }] })).status, 403);
 });

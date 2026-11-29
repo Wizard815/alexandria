@@ -1,9 +1,9 @@
 // DownTime: Wizard's downtime house rule. Characters spend downtime days on
-// activities (ready-made ones from the rule file, the DM's own, and ones
+// activities (ready-made ones from the rule file, the GM's own, and ones
 // players make), each with a tier from common to legendary that sets how
-// long it takes. When days pass at the table the DM presses Downtime: every
+// long it takes. When days pass at the table the GM presses Downtime: every
 // player gets a popup to pick what to work on, skip, or make a new activity.
-// The DM can add or take away time, stop a task midway and set a reward for
+// The GM can add or take away time, stop a task midway and set a reward for
 // the end. Every change is logged with the real time and the in-world date.
 // Ties: the world clock (a round moves it), the Codex (crafting a spell is an
 // activity), the sheet (a Downtime module), the assistant (tools) and the
@@ -11,12 +11,12 @@
 // Switched on as the house rule "downtime" (mods/downtime.alxmod.json).
 import { Router, type Response } from 'express';
 import type { Deps } from '../../app.ts';
-import { requireDM, requirePlayerOrDM } from '../../core/auth.ts';
+import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run } from '../../core/db.ts';
-import { dmAnd, everyone } from '../../core/events.ts';
+import { gmAnd, everyone } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
-import { ctx, isDM, me, memberIds, names, settings } from '../../routes/_shared.ts';
+import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import * as clock from '../clock/api.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
@@ -60,36 +60,36 @@ function routes(d: Deps) {
   const { db, hub } = d;
   const W = (res: Response) => ctx(res).world.id as string;
   const S = (res: Response) => settings(res);
-  const viewer = (res: Response) => ({ accountId: me(res), dm: isDM(res) });
+  const viewer = (res: Response) => ({ accountId: me(res), gm: isGM(res) });
   const players = (w: string) => memberIds(db, w, ['player']);
   /** Names by account id; a group task's owner is the party. */
   const nameMap = (w: string): Record<string, string> => ({ ...names(db, w), [PARTY]: 'The party' });
-  const changed = (w: string, aid: string | null) => hub.emit(w, 'downtime', { accountId: aid }, aid && aid !== PARTY ? dmAnd(aid) : everyone);
+  const changed = (w: string, aid: string | null) => hub.emit(w, 'downtime', { accountId: aid }, aid && aid !== PARTY ? gmAnd(aid) : everyone);
   const roundChanged = (w: string, rid: string, status: string) => hub.emit(w, 'downtime-round', { id: rid, status }, everyone);
   const out = (res: Response, row: any) => {
-    const t = taskOut(db, S(res), row, isDM(res));
+    const t = taskOut(db, S(res), row, isGM(res));
     if (t.scope !== 'group') return t;
     // A group task names who joined and what each put in.
     const nm = nameMap(W(res));
     return { ...t, memberNames: t.members.map((m) => nm[m] ?? ''), contributions: t.contributions.map((c) => ({ ...c, name: nm[c.accountId] ?? '' })) };
   };
-  const need = (res: Response) => { if (!isOn(S(res))) throw new HttpError(403, 'DownTime is off in this world: the DM turns it on under House rules'); };
+  const need = (res: Response) => { if (!isOn(S(res))) throw new HttpError(403, 'DownTime is off in this world: the GM turns it on under House rules'); };
   const guestNo = (res: Response) => { if (ctx(res).viewer.role === 'guest') throw new HttpError(403, 'Guests have no downtime'); };
-  /** Whose tasks: a player always their own; the DM names one (or null for everyone). */
-  const whose = (res: Response, v: unknown, dmDefault: string | null = null): string | null => (isDM(res) ? (v === undefined || v === null || v === '' ? dmDefault : findPlayer(d, W(res), v)) : me(res));
+  /** Whose tasks: a player always their own; the GM names one (or null for everyone). */
+  const whose = (res: Response, v: unknown, gmDefault: string | null = null): string | null => (isGM(res) ? (v === undefined || v === null || v === '' ? gmDefault : findPlayer(d, W(res), v)) : me(res));
 
   /** Activities one character can start: the world's (players see ones that are on, plus their own proposals) and those linked features offer. */
   function offer(res: Response, aid: string | null): (ActivityRow & { daysNeeded: number })[] {
     const s = S(res);
-    const dm = isDM(res);
-    const list: ActivityRow[] = activities(db, W(res)).filter((a) => dm || a.status === 'ok' || (a.status === 'proposed' && a.createdBy === me(res)));
+    const gm = isGM(res);
+    const list: ActivityRow[] = activities(db, W(res)).filter((a) => gm || a.status === 'ok' || (a.status === 'proposed' && a.createdBy === me(res)));
     if (aid && aid !== PARTY) for (const h of linkHandlers()) for (const a of h.activities?.(db, W(res), aid) ?? []) list.push({ ...a, source: 'premade', status: 'ok', createdBy: null, changed: false });
     return list.map((a) => ({ ...a, daysNeeded: daysFor(s, a) }));
   }
   function findActivity(res: Response, aid: string | null, ref: unknown): ActivityRow {
     const s = typeof ref === 'string' ? ref.trim() : '';
     if (!s) throw new HttpError(400, 'Say which activity');
-    const list = offer(res, aid).filter((a) => isDM(res) || a.status !== 'hidden');
+    const list = offer(res, aid).filter((a) => isGM(res) || a.status !== 'hidden');
     const hit = list.find((a) => a.id === s) ?? list.find((a) => a.name.toLowerCase() === s.toLowerCase());
     if (!hit) throw new HttpError(404, `No activity called ${s.slice(0, 60)}`);
     return hit;
@@ -114,25 +114,25 @@ function routes(d: Deps) {
   async function start(res: Response, b: any): Promise<any> {
     const w = W(res);
     const s = S(res);
-    const dm = isDM(res);
-    // A group task: the party's, shared. The DM may start one for the whole party (no player); a player starts it and joins.
+    const gm = isGM(res);
+    // A group task: the party's, shared. The GM may start one for the whole party (no player); a player starts it and joins.
     const who = b.player ?? b.accountId;
     const wantGroup = b.group === true || b.scope === 'group';
-    const aid = dm ? (wantGroup && (who === undefined || who === null || who === '' || who === PARTY) ? PARTY : findPlayer(d, w, who)) : me(res);
+    const aid = gm ? (wantGroup && (who === undefined || who === null || who === '' || who === PARTY) ? PARTY : findPlayer(d, w, who)) : me(res);
     let act: Activity;
     let status: 'active' | 'proposed' = 'active';
     if (b.activity && typeof b.activity === 'object') {
       const mode = featureSetting<string>(s, 'downtimePlayerNew');
-      if (!dm && mode === 'off') throw new HttpError(403, 'Only the DM makes new activities in this world');
+      if (!gm && mode === 'off') throw new HttpError(403, 'Only the GM makes new activities in this world');
       const raw = { ...b.activity, ...(wantGroup ? { group: true } : {}) };
-      if (!tierOf(raw.tier) && !dm) {
+      if (!tierOf(raw.tier) && !gm) {
         const dec = await decideTier(d, String(raw.name ?? ''), String(raw.summary ?? ''), tierDays(s), dayHours(s));
         Object.assign(raw, { tier: dec.tier, days: raw.days ?? dec.days, hoursPerDay: raw.hoursPerDay ?? dec.hoursPerDay });
       }
-      if (!dm) { delete raw.reward; status = mode === 'free' ? 'active' : 'proposed'; }
-      // A DM's one-off for one character stays off the list unless they say save; a player's goes on it (as a proposal).
-      if (dm && b.save !== true) act = checkActivity(raw, '');
-      else act = saveActivity(db, w, raw, me(res), dm ? 'dm' : 'player', status === 'proposed' ? 'proposed' : 'ok');
+      if (!gm) { delete raw.reward; status = mode === 'free' ? 'active' : 'proposed'; }
+      // A GM's one-off for one character stays off the list unless they say save; a player's goes on it (as a proposal).
+      if (gm && b.save !== true) act = checkActivity(raw, '');
+      else act = saveActivity(db, w, raw, me(res), gm ? 'gm' : 'player', status === 'proposed' ? 'proposed' : 'ok');
     } else {
       act = findActivity(res, aid, b.activityId ?? b.activity);
       if ((act as ActivityRow).status === 'proposed') status = 'proposed';
@@ -142,8 +142,8 @@ function routes(d: Deps) {
         if (have) return aid === PARTY ? have : setMember(db, w, have.id, aid, true, me(res));
       }
     }
-    const reward = dm && b.reward !== undefined ? checkReward(b.reward) : undefined;
-    const row = startTask(db, w, { activity: act, accountId: aid, group: wantGroup || act.group, status, reward, dmNote: dm ? b.dmNote : undefined, by: me(res), note: typeof b.note === 'string' ? b.note : undefined });
+    const reward = gm && b.reward !== undefined ? checkReward(b.reward) : undefined;
+    const row = startTask(db, w, { activity: act, accountId: aid, group: wantGroup || act.group, status, reward, gmNote: gm ? b.gmNote : undefined, by: me(res), note: typeof b.note === 'string' ? b.note : undefined });
     audit(d, w, me(res), 'downtime.start', `${aid} ${act.name}`);
     return row;
   }
@@ -153,7 +153,7 @@ function routes(d: Deps) {
   r.get('/', (req, res) => {
     const w = W(res);
     const s = S(res);
-    const dm = isDM(res);
+    const gm = isGM(res);
     const nm = nameMap(w);
     const base = {
       on: isOn(s), dayHours: dayHours(s), playerNew: featureSetting<string>(s, 'downtimePlayerNew'), advanceClock: featureSetting<boolean>(s, 'downtimeAdvanceClock'),
@@ -161,14 +161,14 @@ function routes(d: Deps) {
     };
     if (ctx(res).viewer.role === 'guest') return res.json({ ...base, round: null, tasks: [] });
     const round = openRound(db, w);
-    const aid = dm ? (req.query.player ? findPlayer(d, w, req.query.player) : null) : me(res);
+    const aid = gm ? (req.query.player ? findPlayer(d, w, req.query.player) : null) : me(res);
     const tasks = listTasks(db, w, { accountId: aid ?? undefined, withGroup: true, open: req.query.all !== '1' }).map((x) => ({ ...out(res, x), player: nm[x.account_id] ?? '' }));
     res.json({
       ...base,
       round: round ? roundOut(db, w, round, viewer(res), nm, players(w)) : null,
       tasks,
       events: all<any>(db, `SELECT * FROM downtime_events WHERE world_id = ? AND status = 'pending'${aid ? ' AND account_id = ?' : ''} ORDER BY created_at`, w, ...(aid ? [aid] : [])).map((x) => ({ ...eventOut(x), player: nm[x.account_id] ?? '' })),
-      ...(dm ? { waitingRewards: listTasks(db, w, { status: 'done' }).filter((x) => !x.reward_given_at && hasReward(checkReward(parseJson(x.reward, {})))).length, proposals: tasks.filter((t) => t.status === 'proposed').length } : {}),
+      ...(gm ? { waitingRewards: listTasks(db, w, { status: 'done' }).filter((x) => !x.reward_given_at && hasReward(checkReward(parseJson(x.reward, {})))).length, proposals: tasks.filter((t) => t.status === 'proposed').length } : {}),
     });
   });
 
@@ -176,22 +176,22 @@ function routes(d: Deps) {
 
   r.get('/activities', (req, res) => {
     if (ctx(res).viewer.role === 'guest') return res.json({ activities: [] });
-    const aid = isDM(res) ? (req.query.player ? findPlayer(d, W(res), req.query.player) : null) : me(res);
-    res.json({ activities: offer(res, aid).map((a) => ({ ...a, tierLabel: TIER_LABEL[a.tier], reward: isDM(res) || !a.reward.hidden ? a.reward : { hidden: true } })) });
+    const aid = isGM(res) ? (req.query.player ? findPlayer(d, W(res), req.query.player) : null) : me(res);
+    res.json({ activities: offer(res, aid).map((a) => ({ ...a, tierLabel: TIER_LABEL[a.tier], reward: isGM(res) || !a.reward.hidden ? a.reward : { hidden: true } })) });
   });
-  r.post('/activities', requireDM, (req, res) => {
-    const a = saveActivity(db, W(res), req.body?.activity ?? req.body, me(res), 'dm', 'ok');
+  r.post('/activities', requireGM, (req, res) => {
+    const a = saveActivity(db, W(res), req.body?.activity ?? req.body, me(res), 'gm', 'ok');
     audit(d, W(res), me(res), 'downtime.activity', a.name);
     changed(W(res), null);
     res.status(201).json(a);
   });
-  r.patch('/activities/:id', requireDM, (req, res) => {
+  r.patch('/activities/:id', requireGM, (req, res) => {
     const a = updateActivity(db, W(res), String(req.params.id), req.body ?? {});
     changed(W(res), null);
     res.json(a);
   });
   /** One activity with its random events (its own, then the ones event packs add, each with `pack`). */
-  r.get('/activities/:id', requireDM, (req, res) => {
+  r.get('/activities/:id', requireGM, (req, res) => {
     need(res);
     const a = activity(db, W(res), String(req.params.id));
     res.json({ ...a, tierLabel: TIER_LABEL[a.tier], events: a.events.map((e, i) => ({ n: i + 1, ...e })) });
@@ -200,7 +200,7 @@ function routes(d: Deps) {
    * Change an activity's own random events: add (a list), replace (the whole list), remove (titles or ids), set
    * (change fields of one event by title or id) and eventChance. Pack events are left alone.
    */
-  r.post('/activities/:id/events', requireDM, (req, res) => {
+  r.post('/activities/:id/events', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const aid = String(req.params.id);
@@ -224,7 +224,7 @@ function routes(d: Deps) {
     changed(w, null);
     res.json({ activity: a.id, name: a.name, events: a.events.filter((e) => !e.pack).length, fromPacks: a.events.filter((e) => e.pack).length, removed: gone, eventChance: a.eventChance });
   });
-  r.delete('/activities/:id', requireDM, (req, res) => {
+  r.delete('/activities/:id', requireGM, (req, res) => {
     removeActivity(db, W(res), String(req.params.id));
     changed(W(res), null);
     res.json({ ok: true });
@@ -242,22 +242,22 @@ function routes(d: Deps) {
     res.json({ tasks: listTasks(db, w, { accountId: aid ?? undefined, withGroup: true, scope, status: st, open: !st && req.query.all !== '1' }).map((x) => ({ ...out(res, x), player: nm[x.account_id] ?? '' })) });
   });
 
-  r.post('/tasks', requirePlayerOrDM, async (req, res) => {
+  r.post('/tasks', requirePlayerOrGM, async (req, res) => {
     need(res);
     const row = await start(res, req.body ?? {});
     changed(W(res), row.account_id);
     res.status(201).json(out(res, row));
   });
 
-  r.patch('/tasks/:id', requirePlayerOrDM, (req, res) => {
+  r.patch('/tasks/:id', requirePlayerOrGM, (req, res) => {
     need(res);
     const w = W(res);
     const b = req.body ?? {};
     const t = findTask(res, String(req.params.id), b.player);
     let row: any;
-    if (!isDM(res)) {
-      if (isGroup(t)) throw new HttpError(403, 'A group task is the whole party\'s: leave it, or ask the DM to pause it');
-      if (b.status !== 'paused' && b.status !== 'active') throw new HttpError(403, 'Players can pause or go back to their own tasks; the DM changes the rest');
+    if (!isGM(res)) {
+      if (isGroup(t)) throw new HttpError(403, 'A group task is the whole party\'s: leave it, or ask the GM to pause it');
+      if (b.status !== 'paused' && b.status !== 'active') throw new HttpError(403, 'Players can pause or go back to their own tasks; the GM changes the rest');
       row = setStatus(d, w, t.id, b.status, me(res));
     } else {
       row = Object.keys(b).some((k) => !['status', 'player', 'note'].includes(k)) ? editTask(d, w, t.id, b, me(res)) : t;
@@ -268,8 +268,8 @@ function routes(d: Deps) {
     res.json(out(res, row));
   });
 
-  /** The DM adds (or takes away) time: { days | hours | minutes, note }. Negative takes time away. */
-  r.post('/tasks/:id/time', requireDM, (req, res) => {
+  /** The GM adds (or takes away) time: { days | hours | minutes, note }. Negative takes time away. */
+  r.post('/tasks/:id/time', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const t = findTask(res, String(req.params.id), req.body?.player);
@@ -279,8 +279,8 @@ function routes(d: Deps) {
     res.json(out(res, p.row));
   });
 
-  /** The DM (or the assistant) logs work done outside a Downtime round: { days | hours, note }. */
-  r.post('/tasks/:id/work', requireDM, (req, res) => {
+  /** The GM (or the assistant) logs work done outside a Downtime round: { days | hours, note }. */
+  r.post('/tasks/:id/work', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const t = findTask(res, String(req.params.id), req.body?.player);
@@ -296,23 +296,23 @@ function routes(d: Deps) {
   });
 
   /** Stop a task midway: the work done stays in the log. A player stops their own. */
-  r.delete('/tasks/:id', requirePlayerOrDM, (req, res) => {
+  r.delete('/tasks/:id', requirePlayerOrGM, (req, res) => {
     need(res);
     const t = findTask(res, String(req.params.id), req.query.player);
-    if (!isDM(res) && isGroup(t)) throw new HttpError(403, 'A group task is the whole party\'s: leave it instead, and the DM can remove it');
+    if (!isGM(res) && isGroup(t)) throw new HttpError(403, 'A group task is the whole party\'s: leave it instead, and the GM can remove it');
     const row = setStatus(d, W(res), t.id, 'removed', me(res), typeof req.query.note === 'string' ? req.query.note : '');
     changed(W(res), row.account_id);
     res.json(out(res, row));
   });
 
-  /** Join or leave a group task: a player for themselves, the DM for a named player. Work already done stays in it. */
+  /** Join or leave a group task: a player for themselves, the GM for a named player. Work already done stays in it. */
   for (const verb of ['join', 'leave'] as const) {
-    r.post(`/tasks/:id/${verb}`, requirePlayerOrDM, (req, res) => {
+    r.post(`/tasks/:id/${verb}`, requirePlayerOrGM, (req, res) => {
       need(res);
       const w = W(res);
       const t = findTask(res, String(req.params.id));
       if (!isGroup(t)) throw new HttpError(409, `${t.name} is a personal task, not a group one`);
-      const aid = isDM(res) ? findPlayer(d, w, req.body?.player) : me(res);
+      const aid = isGM(res) ? findPlayer(d, w, req.body?.player) : me(res);
       const row = setMember(db, w, t.id, aid, verb === 'join', me(res));
       changed(w, PARTY);
       res.json(out(res, row));
@@ -320,7 +320,7 @@ function routes(d: Deps) {
   }
 
   /** Give a finished task's reward: coin to the purse, an item to the inventory, a line in table chat. */
-  r.post('/tasks/:id/reward', requireDM, (req, res) => {
+  r.post('/tasks/:id/reward', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const t = findTask(res, String(req.params.id), req.body?.player);
@@ -335,29 +335,29 @@ function routes(d: Deps) {
     const nm = nameMap(w)[t.account_id] ?? 'someone';
     tx(db, () => {
       if (rw.cp) run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved')`, id('led_'), w, t.account_id, rw.cp, `Downtime: ${t.name}`.slice(0, 200), by, now());
-      if (rw.item) run(db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, dm_note, link, image, updated_at, updated_by, status) VALUES (?, ?, ?, ?, ?, NULL, ?, '', NULL, NULL, ?, ?, 'approved')`, id('itm_'), w, t.account_id, rw.item, rw.qty, `From downtime: ${t.name}`.slice(0, 300), now(), by);
+      if (rw.item) run(db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, gm_note, link, image, updated_at, updated_by, status) VALUES (?, ?, ?, ?, ?, NULL, ?, '', NULL, NULL, ?, ?, 'approved')`, id('itm_'), w, t.account_id, rw.item, rw.qty, `From downtime: ${t.name}`.slice(0, 300), now(), by);
       run(db, 'UPDATE downtime_tasks SET reward_given_at = ?, updated_at = ? WHERE id = ?', now(), now(), t.id);
       writeLog(db, w, { accountId: t.account_id, taskId: t.id, taskName: t.name, kind: 'reward', by, note: [rw.text, rw.cp && `${rw.cp / 100} gp`, rw.item && `${rw.qty} × ${rw.item}`, note].filter(Boolean).join(' · ') });
     });
     // A group task's reward goes to the party pouch and stash (owner 'party'), which every player sees.
-    const aud = t.account_id === PARTY ? everyone : dmAnd(t.account_id);
+    const aud = t.account_id === PARTY ? everyone : gmAnd(t.account_id);
     if (rw.cp) hub.emit(w, 'coin', { owner: t.account_id }, aud);
     if (rw.item) hub.emit(w, 'item', { owner: t.account_id }, aud);
-    try { postChat(d, w, 'table', by, 'dm', `🏁 ${nm} finished **${t.name}**${hasReward(rw) ? `: ${[rw.text, rw.cp && `${rw.cp / 100} gp`, rw.item && `${rw.qty > 1 ? `${rw.qty} × ` : ''}${rw.item}`].filter(Boolean).join(', ')}` : ''}`); } catch { /* no session running: the log has it */ }
+    try { postChat(d, w, 'table', by, 'gm', `🏁 ${nm} finished **${t.name}**${hasReward(rw) ? `: ${[rw.text, rw.cp && `${rw.cp / 100} gp`, rw.item && `${rw.qty > 1 ? `${rw.qty} × ` : ''}${rw.item}`].filter(Boolean).join(', ')}` : ''}`); } catch { /* no session running: the log has it */ }
     changed(w, t.account_id);
     return taskRow(db, w, t.id);
   }
 
-  /** A task that just finished: with auto rewards on, give it now; tell the player and the DM. */
+  /** A task that just finished: with auto rewards on, give it now; tell the player and the GM. */
   function afterFinish(w: string, row: any) {
     if (!row || row.status !== 'done' || row.reward_given_at) return;
     const rw = checkReward(parseJson(row.reward, {}));
     // An event still waiting on the task may fail the job: the reward waits for it.
     const waiting = one(db, "SELECT 1 FROM downtime_events WHERE world_id = ? AND task_id = ? AND status = 'pending'", w, row.id);
     if (hasReward(rw) && !waiting && featureSetting<boolean>(worldSettings(db, w), 'downtimeAutoReward') === true) giveReward(w, row, row.created_by ?? me0(w), 'given at once');
-    hub.emit(w, 'downtime-done', { accountId: row.account_id, taskId: row.id, name: row.name, group: isGroup(row) }, isGroup(row) ? everyone : dmAnd(row.account_id));
+    hub.emit(w, 'downtime-done', { accountId: row.account_id, taskId: row.id, name: row.name, group: isGroup(row) }, isGroup(row) ? everyone : gmAnd(row.account_id));
   }
-  const me0 = (w: string) => one<any>(db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'dm' LIMIT 1", w)?.account_id ?? null;
+  const me0 = (w: string) => one<any>(db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'gm' LIMIT 1", w)?.account_id ?? null;
 
   // ---- the log ----
 
@@ -377,7 +377,7 @@ function routes(d: Deps) {
       log: rows.map((x) => ({
         id: x.id, at: x.at, worldDate: x.world_label, worldMinutes: x.world_minutes, accountId: x.account_id, player: nm[x.account_id] ?? '',
         taskId: x.task_id, task: x.task_name, kind: x.kind, minutes: x.minutes, time: x.minutes ? `${x.minutes < 0 ? '-' : ''}${span(Math.abs(x.minutes), hpd)}` : '',
-        by: x.by_id ? (nm[x.by_id] ?? (x.by_id === x.account_id ? 'the player' : 'the DM')) : '', note: x.note, undone: !!x.undone, roundId: x.round_id,
+        by: x.by_id ? (nm[x.by_id] ?? (x.by_id === x.account_id ? 'the player' : 'the GM')) : '', note: x.note, undone: !!x.undone, roundId: x.round_id,
       })),
     });
   });
@@ -391,13 +391,13 @@ function routes(d: Deps) {
     const round = openRound(db, W(res));
     res.json({ round: round ? roundView(res, round) : null });
   });
-  r.get('/rounds', requireDM, (req, res) => {
+  r.get('/rounds', requireGM, (req, res) => {
     const rows = all<any>(db, 'SELECT * FROM downtime_rounds WHERE world_id = ? ORDER BY created_at DESC LIMIT ?', W(res), Math.min(Number(req.query.limit) || 20, 100));
     res.json({ rounds: rows.map((x) => roundView(res, x)) });
   });
 
-  /** The DM presses Downtime: { days (default 1), note?, advance? (move the world clock; the world's setting by default) }. */
-  r.post('/rounds', requireDM, (req, res) => {
+  /** The GM presses Downtime: { days (default 1), note?, advance? (move the world clock; the world's setting by default) }. */
+  r.post('/rounds', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     if (openRound(db, w)) throw new HttpError(409, 'A downtime round is already open: close it first');
@@ -426,16 +426,16 @@ function routes(d: Deps) {
 
   /**
    * A player's pick: { skip?: true, picks: [{ taskId | activityId | activity: { name, summary, ... }, days }], note? }.
-   * The DM may pick for a player ({ player }). A new pick replaces the earlier one. Rid "current" is the open round.
+   * The GM may pick for a player ({ player }). A new pick replaces the earlier one. Rid "current" is the open round.
    */
-  r.post('/rounds/:rid/pick', requirePlayerOrDM, async (req, res) => {
+  r.post('/rounds/:rid/pick', requirePlayerOrGM, async (req, res) => {
     need(res);
     const w = W(res);
     const round = req.params.rid === 'current' ? openRound(db, w) : roundRow(db, w, String(req.params.rid));
     if (!round) throw new HttpError(404, 'No downtime round is open');
     if (round.status !== 'open') throw new HttpError(409, 'That downtime round is closed');
     const b = req.body ?? {};
-    const aid = isDM(res) ? findPlayer(d, w, b.player ?? b.accountId) : me(res);
+    const aid = isGM(res) ? findPlayer(d, w, b.player ?? b.accountId) : me(res);
     const skip = b.skip === true;
     const raw: any[] = skip ? [] : Array.isArray(b.picks) ? b.picks.slice(0, 12) : [];
     if (!skip && !raw.length) throw new HttpError(400, 'Pick at least one task, or skip');
@@ -451,7 +451,7 @@ function routes(d: Deps) {
         const act = ref.activityId ? findActivity(res, aid, ref.activityId) : null;
         const have = act ? listTasks(db, w, { accountId: act.group ? PARTY : aid, open: true }).find((x) => x.activity_id === act.id && x.status !== 'done') : null;
         if (have) tid = have.id;
-        else { const row = await start(res, isDM(res) ? ref : { activityId: ref.activityId, activity: ref.activity }); made.push(row); tid = row.id; }
+        else { const row = await start(res, isGM(res) ? ref : { activityId: ref.activityId, activity: ref.activity }); made.push(row); tid = row.id; }
       }
       picks.push({ taskId: tid!, days });
     }
@@ -472,8 +472,8 @@ function routes(d: Deps) {
     res.json({ round: roundView(res, roundRow(db, w, round.id)), finished: result.finished.map((x) => out(res, x)), events });
   });
 
-  /** The DM closes the round. Players who did not answer are logged as missed. */
-  r.post('/rounds/:rid/close', requireDM, (req, res) => {
+  /** The GM closes the round. Players who did not answer are logged as missed. */
+  r.post('/rounds/:rid/close', requireGM, (req, res) => {
     const w = W(res);
     const round = req.params.rid === 'current' ? openRound(db, w) : roundRow(db, w, String(req.params.rid));
     if (!round || round.status !== 'open') throw new HttpError(404, 'No open downtime round');
@@ -487,8 +487,8 @@ function routes(d: Deps) {
     res.json({ round: roundView(res, roundRow(db, w, round.id)) });
   });
 
-  /** The DM takes the round back: every pick is undone and the world clock goes back (when nothing moved it since). */
-  r.post('/rounds/:rid/cancel', requireDM, (req, res) => {
+  /** The GM takes the round back: every pick is undone and the world clock goes back (when nothing moved it since). */
+  r.post('/rounds/:rid/cancel', requireGM, (req, res) => {
     const w = W(res);
     const round = req.params.rid === 'current' ? openRound(db, w) : roundRow(db, w, String(req.params.rid));
     if (!round || round.status !== 'open') throw new HttpError(404, 'No open downtime round');
@@ -532,26 +532,26 @@ function routes(d: Deps) {
     const t = taskRow(db, w, r.event.taskId);
     if (t?.status === 'done' && !t.reward_given_at) afterFinish(w, t);
     const nm = nameMap(w)[r.event.accountId] ?? 'Someone';
-    try { postChat(d, w, 'table', me(res), isDM(res) ? 'dm' : 'player', `🎲 ${nm}, during **${r.event.task}**: ${r.event.title}. ${r.event.note}`); } catch { /* no session running: the log has it */ }
+    try { postChat(d, w, 'table', me(res), isGM(res) ? 'gm' : 'player', `🎲 ${nm}, during **${r.event.task}**: ${r.event.title}. ${r.event.note}`); } catch { /* no session running: the log has it */ }
     return { ...r.event, outcomeText: outcomeText(r.outcome) };
   }
 
   /** Roll a pending event: { bonus } for d20 + bonus on the server, or { total } typed from the player's own dice. */
-  r.post('/events/:id/roll', requirePlayerOrDM, (req, res) => {
+  r.post('/events/:id/roll', requirePlayerOrGM, (req, res) => {
     need(res);
     const w = W(res);
     const e = eventRow(db, w, String(req.params.id));
-    if (!e || (!isDM(res) && e.account_id !== me(res))) throw new HttpError(404, 'Event not found');
+    if (!e || (!isGM(res) && e.account_id !== me(res))) throw new HttpError(404, 'Event not found');
     const n = (v: unknown, what: string, lo: number, hi: number) => { const x = Number(v); if (!Number.isInteger(x) || x < lo || x > hi) throw new HttpError(400, `${what} must be a whole number from ${lo} to ${hi}`); return x; };
     const b = req.body ?? {};
     const how = b.total !== undefined && b.total !== null && b.total !== '' ? { total: n(b.total, 'total', -10, 60) } : { bonus: b.bonus === undefined || b.bonus === null || b.bonus === '' ? 0 : n(b.bonus, 'bonus', -10, 30) };
     res.json(settle(res, e.id, how));
   });
 
-  /** The DM decides an event without a roll, or cancels it: { result: success | failure | cancel, note? }. */
+  /** The GM decides an event without a roll, or cancels it: { result: success | failure | cancel, note? }. */
   // ---- sharing events: import a list (or a pack) into the editor, export the world's own lists as an event pack ----
   /** Check events to import: a list, { events }, an exported file, or an event pack (its list for `activity`). */
-  r.post('/event-import', requireDM, (req, res) => {
+  r.post('/event-import', requireGM, (req, res) => {
     need(res);
     let data = req.body?.data;
     const aid = typeof req.body?.activity === 'string' ? req.body.activity : '';
@@ -571,8 +571,8 @@ function routes(d: Deps) {
     if (list.length > MAX_EVENTS) throw new HttpError(400, `At most ${MAX_EVENTS} events on one activity`);
     res.json({ events: checkEvents(list.map((e: any) => { const { pack: _p, ...rest } = e ?? {}; return rest; })), from });
   });
-  /** The world's own event lists (the DM's edited ready-made activities, or one: ?activity=) as an event pack, a house rule file. */
-  r.get('/event-pack', requireDM, (req, res) => {
+  /** The world's own event lists (the GM's edited ready-made activities, or one: ?activity=) as an event pack, a house rule file. */
+  r.get('/event-pack', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const only = typeof req.query.activity === 'string' ? req.query.activity : '';
@@ -594,7 +594,7 @@ function routes(d: Deps) {
     };
     res.json({ file, events: n });
   });
-  r.post('/events/:id/decide', requireDM, (req, res) => {
+  r.post('/events/:id/decide', requireGM, (req, res) => {
     need(res);
     const w = W(res);
     const e = eventRow(db, w, String(req.params.id));
@@ -602,9 +602,9 @@ function routes(d: Deps) {
     const result = req.body?.result;
     if (result === 'cancel') {
       if (e.status !== 'pending') throw new HttpError(409, 'That event is already settled');
-      run(db, "UPDATE downtime_events SET status = 'cancelled', resolved_at = ?, resolved_by = ?, note = ? WHERE id = ?", now(), me(res), typeof req.body?.note === 'string' ? req.body.note.slice(0, 300) : 'Cancelled by the DM', e.id);
+      run(db, "UPDATE downtime_events SET status = 'cancelled', resolved_at = ?, resolved_by = ?, note = ? WHERE id = ?", now(), me(res), typeof req.body?.note === 'string' ? req.body.note.slice(0, 300) : 'Cancelled by the GM', e.id);
       writeLog(db, w, { accountId: e.account_id, taskId: e.task_id, taskName: e.task_name, kind: 'event', roundId: e.round_id, by: me(res), note: `${eventOut(e).title}: cancelled` });
-      hub.emit(w, 'downtime-event', { accountId: e.account_id, ids: [e.id] }, dmAnd(e.account_id));
+      hub.emit(w, 'downtime-event', { accountId: e.account_id, ids: [e.id] }, gmAnd(e.account_id));
       return res.json(eventOut(eventRow(db, w, e.id)));
     }
     if (result !== 'success' && result !== 'failure') throw new HttpError(400, 'result must be success, failure or cancel');
@@ -613,11 +613,11 @@ function routes(d: Deps) {
 
   // ---- the helper model: rank and decide ----
 
-  /** Rank the activities a character could start for what they want: { player? (DM), want? }. */
-  r.post('/suggest', requirePlayerOrDM, async (req, res) => {
+  /** Rank the activities a character could start for what they want: { player? (GM), want? }. */
+  r.post('/suggest', requirePlayerOrGM, async (req, res) => {
     need(res);
     const w = W(res);
-    const aid = isDM(res) ? findPlayer(d, w, req.body?.player) : me(res);
+    const aid = isGM(res) ? findPlayer(d, w, req.body?.player) : me(res);
     const mine = listTasks(db, w, { accountId: aid, open: true, withGroup: true });
     const busy = new Set(mine.map((x) => x.activity_id));
     const options = offer(res, aid).filter((a) => a.status === 'ok' && (a.repeatable || !busy.has(a.id)));
@@ -629,9 +629,9 @@ function routes(d: Deps) {
   });
 
   /** Decide a new activity's tier, days and hours a day: { name, summary }. */
-  r.post('/decide', requirePlayerOrDM, async (req, res) => {
+  r.post('/decide', requirePlayerOrGM, async (req, res) => {
     need(res);
-    if (!isDM(res) && featureSetting<string>(S(res), 'downtimePlayerNew') === 'off') throw new HttpError(403, 'Only the DM makes new activities in this world');
+    if (!isGM(res) && featureSetting<string>(S(res), 'downtimePlayerNew') === 'off') throw new HttpError(403, 'Only the GM makes new activities in this world');
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
     if (!name) throw new HttpError(400, 'name is needed');
     res.json(await decideTier(d, name, typeof req.body?.summary === 'string' ? req.body.summary.slice(0, 600) : '', tierDays(S(res)), dayHours(S(res))));
@@ -662,38 +662,38 @@ const feature: Feature = {
   houseRules: ['downtime'],
   mcpTools: [
     {
-      name: 'downtime', description: "DownTime (downtime activities): each character's personal tasks and the party's shared group tasks (scope personal|group, members, each one's share) with progress, tier, time left and reward, and the open Downtime round with who has picked. The DM sees everyone (or one player); a player sees their own.",
-      props: { player: P('DM: one player (name or id)'), all: { type: 'boolean', description: 'Include finished and removed tasks' } },
+      name: 'downtime', description: "DownTime (downtime activities): each character's personal tasks and the party's shared group tasks (scope personal|group, members, each one's share) with progress, tier, time left and reward, and the open Downtime round with who has picked. The GM sees everyone (or one player); a player sees their own.",
+      props: { player: P('GM: one player (name or id)'), all: { type: 'boolean', description: 'Include finished and removed tasks' } },
       call: (a) => ({ method: 'GET', path: `/downtime?${[a.player && `player=${enc(a.player)}`, a.all && 'all=1'].filter(Boolean).join('&')}` }),
     },
     {
       name: 'downtime_log', description: 'The downtime log: what was worked on, when (real time and in-world date), for how long, time added or lost, tasks started, stopped, finished and rewarded.',
-      props: { player: P('DM: one player'), task: P('Task id'), limit: { type: 'integer' } },
+      props: { player: P('GM: one player'), task: P('Task id'), limit: { type: 'integer' } },
       call: (a) => ({ method: 'GET', path: `/downtime/log?${[a.player && `player=${enc(a.player)}`, a.task && `task=${enc(a.task)}`, a.limit && `limit=${enc(String(a.limit))}`].filter(Boolean).join('&')}` }),
     },
     {
-      name: 'downtime_activities', description: 'Downtime activities a character can start (ready-made, the DM\'s, players\', and Codex spell crafting), each with tier (common to legendary), days and hours a day.',
-      props: { player: P('DM: whose options (adds their Codex crafts)') },
+      name: 'downtime_activities', description: 'Downtime activities a character can start (ready-made, the GM\'s, players\', and Codex spell crafting), each with tier (common to legendary), days and hours a day.',
+      props: { player: P('GM: whose options (adds their Codex crafts)') },
       call: (a) => ({ method: 'GET', path: `/downtime/activities${a.player ? `?player=${enc(a.player)}` : ''}` }),
     },
     {
       name: 'downtime_suggest', description: 'Rank downtime activities for what a character wants (e.g. "earn money", "get stronger") with the small helper model; returns the best three with a reason each.',
-      props: { player: P('DM: which player'), want: P('What they want from their downtime') },
+      props: { player: P('GM: which player'), want: P('What they want from their downtime') },
       call: (a) => ({ method: 'POST', path: '/downtime/suggest', body: { player: a.player, want: a.want } }),
     },
     {
       name: 'downtime_events', description: 'Random downtime events (quick-time checks that happened on downtime days): the event, its check and DC, what success and failure do, and the result. status pending lists the ones waiting for a roll.',
-      props: { player: P('DM: one player'), status: { type: 'string', enum: ['pending', 'success', 'failure', 'cancelled'] } },
+      props: { player: P('GM: one player'), status: { type: 'string', enum: ['pending', 'success', 'failure', 'cancelled'] } },
       call: (a) => ({ method: 'GET', path: `/downtime/events?${[a.player && `player=${enc(a.player)}`, a.status && `status=${enc(a.status)}`].filter(Boolean).join('&')}` }),
     },
     {
-      name: 'downtime_activity_events', dmOnly: true,
+      name: 'downtime_activity_events', gmOnly: true,
       description: "One downtime activity with its random events (quick-time checks that can happen on a day spent on it): each event's title, what happens, check and DC, and what success and failure do (gp, days of progress, damage, heal, exhaustion, item, noReward = the job fails). Events an event pack adds carry `pack`. Ready-made activity ids start with pre- (pre-cellar, pre-work...); see downtime_activities.",
       props: { activity: P('Activity id, e.g. pre-cellar') }, required: ['activity'],
       call: (a) => ({ method: 'GET', path: `/downtime/activities/${enc(a.activity)}` }),
     },
     {
-      name: 'downtime_event_edit', write: true, dmOnly: true,
+      name: 'downtime_event_edit', write: true, gmOnly: true,
       description: 'Add, change or remove random events on a downtime activity (only its own; event packs are separate house rules). An event: { title, text, check (a skill like Athletics, or "" for no roll), dc, success: { text, gp, days, damage, heal, exhaustion, item, qty }, failure: { ..., noReward: true to fail the job } }. add appends events; set changes fields of one ({ event: title or id, ...fields }); remove takes titles or ids; replace swaps the whole list. eventChance is the percent chance per downtime day.',
       props: {
         activity: P('Activity id, e.g. pre-cellar'),
@@ -707,8 +707,8 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: `/downtime/activities/${enc(a.activity)}/events`, body: { add: a.add, set: a.set, remove: a.remove, replace: a.replace, eventChance: a.eventChance } }),
     },
     {
-      name: 'downtime_event_pack', dmOnly: true,
-      description: "Share the world's own random events as an event pack: a house rule file (content.downtimeEvents) another DM can add under House rules. Leave activity out for every ready-made activity whose events the DM changed.",
+      name: 'downtime_event_pack', gmOnly: true,
+      description: "Share the world's own random events as an event pack: a house rule file (content.downtimeEvents) another GM can add under House rules. Leave activity out for every ready-made activity whose events the GM changed.",
       props: { activity: P('Only this activity (id)') },
       call: (a) => ({ method: 'GET', path: `/downtime/event-pack${a.activity ? `?activity=${enc(a.activity)}` : ''}` }),
     },
@@ -719,14 +719,14 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: `/downtime/events/${enc(a.event)}/roll`, body: { bonus: a.bonus, total: a.total } }),
     },
     {
-      name: 'downtime_event_decide', write: true, dmOnly: true,
+      name: 'downtime_event_decide', write: true, gmOnly: true,
       description: 'Decide a pending downtime event without a roll (success or failure, applying its outcome) or cancel it.',
       props: { event: P('Event id'), result: { type: 'string', enum: ['success', 'failure', 'cancel'] }, note: P('Why') }, required: ['event', 'result'],
       call: (a) => ({ method: 'POST', path: `/downtime/events/${enc(a.event)}/decide`, body: { result: a.result, note: a.note } }),
     },
     {
       name: 'downtime_start', playerOnly: true,
-      description: 'Start one of your own downtime tasks: an activity by id or name, or a new activity { name, summary } (its tier is decided for you; the DM may need to approve it).',
+      description: 'Start one of your own downtime tasks: an activity by id or name, or a new activity { name, summary } (its tier is decided for you; the GM may need to approve it).',
       props: { activityId: P('Activity id or name'), activity: { type: 'object', description: '{ name, summary } for a new activity' }, group: { type: 'boolean', description: 'A group activity the whole party shares (you join it)' } },
       call: (a) => ({ method: 'POST', path: '/downtime/tasks', body: { activityId: a.activityId, activity: a.activity, group: a.group } }),
     },
@@ -737,52 +737,52 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: '/downtime/rounds/current/pick', body: { picks: a.picks, skip: a.skip, note: a.note } }),
     },
     {
-      name: 'downtime_assign', write: true, dmOnly: true,
-      description: 'Give a player (or, with group: true, the whole party) a downtime task: an activity (id or name) or a new one { name, summary, tier (common|uncommon|rare|very-rare|legendary), days?, hoursPerDay? }, with an optional reward { text, gp, item, qty, hidden } and a private DM note.',
-      props: { player: P('Player name or id (leave out with group: true for the whole party)'), group: { type: 'boolean', description: 'A group task: the party shares its progress and the reward goes to the party pouch' }, activityId: P('Activity id or name'), activity: { type: 'object' }, reward: { type: 'object' }, dmNote: P('Only the DM sees it'), save: { type: 'boolean', description: 'Also add a new activity to the world\'s list' } },
+      name: 'downtime_assign', write: true, gmOnly: true,
+      description: 'Give a player (or, with group: true, the whole party) a downtime task: an activity (id or name) or a new one { name, summary, tier (common|uncommon|rare|very-rare|legendary), days?, hoursPerDay? }, with an optional reward { text, gp, item, qty, hidden } and a private GM note.',
+      props: { player: P('Player name or id (leave out with group: true for the whole party)'), group: { type: 'boolean', description: 'A group task: the party shares its progress and the reward goes to the party pouch' }, activityId: P('Activity id or name'), activity: { type: 'object' }, reward: { type: 'object' }, gmNote: P('Only the GM sees it'), save: { type: 'boolean', description: 'Also add a new activity to the world\'s list' } },
       call: (a) => ({ method: 'POST', path: '/downtime/tasks', body: a }),
     },
     {
-      name: 'downtime_time', write: true, dmOnly: true,
+      name: 'downtime_time', write: true, gmOnly: true,
       description: 'Add or take away time on a downtime task (negative takes it away), e.g. lost two days to illness. Logged with the note.',
       props: { task: P('Task id or name'), player: P('Whose task, when naming it'), days: { type: 'number' }, hours: { type: 'number' }, note: P('Why') },
       required: ['task'],
       call: (a) => ({ method: 'POST', path: `/downtime/tasks/${enc(a.task)}/time`, body: { player: a.player, days: a.days, hours: a.hours, note: a.note } }),
     },
     {
-      name: 'downtime_work', write: true, dmOnly: true,
+      name: 'downtime_work', write: true, gmOnly: true,
       description: 'Log downtime work done outside a Downtime round (e.g. "Mira spent 3 days crafting"). Finishes the task when its time is done.',
       props: { task: P('Task id or name'), player: P('Whose task'), worker: P('On a group task: the player who did the work'), days: { type: 'number' }, hours: { type: 'number' }, note: P('Note') },
       required: ['task'],
       call: (a) => ({ method: 'POST', path: `/downtime/tasks/${enc(a.task)}/work`, body: { player: a.player, worker: a.worker, days: a.days, hours: a.hours, note: a.note } }),
     },
     {
-      name: 'downtime_update', write: true, dmOnly: true,
-      description: 'Change a downtime task: name, tier, days, hoursPerDay, reward, dmNote, status paused|active, or approve: true for a player\'s new activity.',
-      props: { task: P('Task id or name'), player: P('Whose task'), name: P(''), tier: { type: 'string', enum: [...TIERS] }, days: { type: 'integer' }, hoursPerDay: { type: 'integer' }, reward: { type: 'object' }, dmNote: P(''), status: { type: 'string', enum: ['paused', 'active'] }, approve: { type: 'boolean' } },
+      name: 'downtime_update', write: true, gmOnly: true,
+      description: 'Change a downtime task: name, tier, days, hoursPerDay, reward, gmNote, status paused|active, or approve: true for a player\'s new activity.',
+      props: { task: P('Task id or name'), player: P('Whose task'), name: P(''), tier: { type: 'string', enum: [...TIERS] }, days: { type: 'integer' }, hoursPerDay: { type: 'integer' }, reward: { type: 'object' }, gmNote: P(''), status: { type: 'string', enum: ['paused', 'active'] }, approve: { type: 'boolean' } },
       required: ['task'],
       call: (a) => { const { task, ...body } = a; return { method: 'PATCH', path: `/downtime/tasks/${enc(task)}`, body }; },
     },
     {
-      name: 'downtime_remove', write: true, dmOnly: true,
+      name: 'downtime_remove', write: true, gmOnly: true,
       description: 'Stop a downtime task midway. The work done stays in the log.',
       props: { task: P('Task id or name'), player: P('Whose task'), note: P('Why') }, required: ['task'],
       call: (a) => ({ method: 'DELETE', path: `/downtime/tasks/${enc(a.task)}?${[a.player && `player=${enc(a.player)}`, a.note && `note=${enc(a.note)}`].filter(Boolean).join('&')}` }),
     },
     {
-      name: 'downtime_reward', write: true, dmOnly: true,
+      name: 'downtime_reward', write: true, gmOnly: true,
       description: "Give a finished downtime task's reward (coin to the purse, the item to the inventory, a line in table chat).",
       props: { task: P('Task id or name'), player: P('Whose task'), note: P('') }, required: ['task'],
       call: (a) => ({ method: 'POST', path: `/downtime/tasks/${enc(a.task)}/reward`, body: { player: a.player, note: a.note } }),
     },
     {
-      name: 'downtime_round', write: true, dmOnly: true,
+      name: 'downtime_round', write: true, gmOnly: true,
       description: 'Press Downtime: N days pass and every player gets a popup to pick their downtime (or skip, or make a new activity). Moves the world clock unless advance is false. travel: true for days on the road, where only a few hours a day (the world\'s travel hours, or hours) go to downtime.',
       props: { days: { type: 'integer', description: 'Days of downtime (default 1)' }, travel: { type: 'boolean', description: 'Travel days: only a few hours a day' }, hours: { type: 'integer', description: 'Travel: hours a day for downtime' }, note: P('e.g. "Resting in Saltmarsh"'), advance: { type: 'boolean' } },
       call: (a) => ({ method: 'POST', path: '/downtime/rounds', body: a }),
     },
     {
-      name: 'downtime_close_round', write: true, dmOnly: true,
+      name: 'downtime_close_round', write: true, gmOnly: true,
       description: 'Close the open Downtime round (players who did not pick are logged as missed). cancel: true undoes every pick and puts the clock back.',
       props: { cancel: { type: 'boolean' } },
       call: (a) => ({ method: 'POST', path: `/downtime/rounds/current/${a.cancel ? 'cancel' : 'close'}`, body: {} }),

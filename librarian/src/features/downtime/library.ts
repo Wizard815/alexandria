@@ -1,7 +1,7 @@
 // The ready-made event library: data/events.json, keyed by activity id ("pre-cellar": [events]), with "_general"
-// for activities that have none of their own (a player's new activity, the DM's one-off). It ships with DownTime
+// for activities that have none of their own (a player's new activity, the GM's one-off). It ships with DownTime
 // rather than in the rule file, which has a size cap. A ready-made activity with no `events` of its own uses its
-// library list; the DM's edit of the activity (Activities tab) makes its own copy. A bad entry is skipped.
+// library list; the GM's edit of the activity (Activities tab) makes its own copy. A bad entry is skipped.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ export const reloadLibrary = () => { lib = null; };
 
 // ---- event packs: a house rule (mod) with content.downtimeEvents, { "pre-cellar": [events], "_general": [...] }.
 // While the pack is on, its events join the ready-made activity's list (and the general one); turned off, they go.
-// A DM's edited copy of an activity keeps its own list, and the pack's events still join it. Each one carries
+// A GM's edited copy of an activity keeps its own list, and the pack's events still join it. Each one carries
 // `pack` (the rule's id) so the editor shows where it came from and does not save it into the copy.
 
 export const PACK_KEY = 'downtimeEvents';

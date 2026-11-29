@@ -1,4 +1,4 @@
-// The player's side of DownTime: the popup when the DM presses Downtime (pick
+// The player's side of DownTime: the popup when the GM presses Downtime (pick
 // what to spend the days on, skip, or make a new activity), the Downtime page
 // (my tasks, start one, my log) and the sheet module.
 import { useEffect, useMemo, useState } from 'react';
@@ -49,7 +49,7 @@ export function PickModal({ o, onClose, onDone, player }: { o: Overview; onClose
   const { w, me } = useWorld();
   const act = useAction();
   const r = o.round!;
-  // My own tasks, and the party's group tasks (working on one joins it). The DM paused a group task: nobody works it.
+  // My own tasks, and the party's group tasks (working on one joins it). The GM paused a group task: nobody works it.
   const mine = o.tasks.filter((t) => isOpen(t) && (t.scope === 'group' ? t.status !== 'paused' : !player || t.accountId === player));
   const split = splitScope(mine);
   const prev = r.mine?.picks ?? [];
@@ -106,7 +106,7 @@ export function PickModal({ o, onClose, onDone, player }: { o: Overview; onClose
                       <input type="checkbox" checked={!!on} onChange={() => toggle({ key: t.id, taskId: t.id, days: Math.min(r.days, t.daysLeft || 1), label: t.name, perDay: t.perDayMin / 60 })} />
                       <strong>{t.name}</strong> <TierChip tier={t.tier} label={t.tierLabel} />
                       {t.scope === 'group' && <GroupChip />}
-                      {t.status === 'proposed' && <span className="tiny muted">waiting for the DM</span>}
+                      {t.status === 'proposed' && <span className="tiny muted">waiting for the GM</span>}
                     </span>
                     <span className="tiny muted">{t.leftLabel} left{t.perDayMin / 60 < o.dayHours ? ` · ${t.perDayMin / 60}h a day` : ''}</span>
                   </label>
@@ -159,7 +159,7 @@ function EventModal({ events, onClose, onDone, onResult }: { events: DtEvent[]; 
     <div className="modal-back">
       <style>{CSS}</style>
       <div className="modal stack" role="dialog" aria-modal="true" aria-labelledby="dt-ev" data-testid="downtime-event-popup" style={{ maxWidth: 520 }}>
-        <div className="row between"><h2 id="dt-ev" style={{ margin: 0 }}><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Something happens</h2><button type="button" className="btn ghost small" onClick={onClose} title="It stays waiting: only the DM can cancel an event">Roll later</button></div>
+        <div className="row between"><h2 id="dt-ev" style={{ margin: 0 }}><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Something happens</h2><button type="button" className="btn ghost small" onClick={onClose} title="It stays waiting: only the GM can cancel an event">Roll later</button></div>
         <p className="tiny muted" style={{ margin: 0 }}>Part of the downtime you picked: it can wait, but not be skipped.</p>
         <EventCard key={events[0].id} e={events[0]} onDone={onDone} onResult={onResult} />
         {events.length > 1 && <span className="tiny muted">{events.length - 1} more after this one</span>}
@@ -169,16 +169,16 @@ function EventModal({ events, onClose, onDone, onResult }: { events: DtEvent[]; 
 }
 
 /** One quick-time event: what happens, the check, the stakes, and the roll. */
-export function EventCard({ e, onDone, onResult, dm = false }: { e: DtEvent; onDone?: () => void; onResult?: (e: DtEvent) => void; dm?: boolean }) {
+export function EventCard({ e, onDone, onResult, gm = false }: { e: DtEvent; onDone?: () => void; onResult?: (e: DtEvent) => void; gm?: boolean }) {
   const { w } = useWorld();
   const act = useAction();
   const [bonus, setBonus] = useState('');
   const [own, setOwn] = useState('');
   const [done, setDone] = useState<DtEvent | null>(null);
   const shown = done ?? e;
-  // The player sees the result first and moves on with Continue; the DM's list just updates.
+  // The player sees the result first and moves on with Continue; the GM's list just updates.
   // Held before the call: the live reload that settles it can arrive before the answer does.
-  const roll = (body: object) => act.run(async () => { onResult?.(e); const x = await w.call<DtEvent>('POST', `/downtime/events/${e.id}/roll`, body); setDone(x); if (dm) onDone?.(); });
+  const roll = (body: object) => act.run(async () => { onResult?.(e); const x = await w.call<DtEvent>('POST', `/downtime/events/${e.id}/roll`, body); setDone(x); if (gm) onDone?.(); });
   const decide = (result: string) => act.run(async () => { setDone(await w.call<DtEvent>('POST', `/downtime/events/${e.id}/decide`, { result })); onDone?.(); });
   return (
     <div className={`dt-event ${shown.status}`} data-testid="downtime-event">
@@ -193,11 +193,11 @@ export function EventCard({ e, onDone, onResult, dm = false }: { e: DtEvent; onD
       {shown.status !== 'pending' ? (
         <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="small" data-testid="downtime-event-result"><strong style={{ color: shown.status === 'success' ? '#3f9d5a' : shown.status === 'failure' ? 'var(--danger, #c33)' : undefined }}>{shown.status === 'cancelled' ? 'Cancelled' : shown.status === 'success' ? 'Success' : 'Failure'}</strong>{shown.note ? <span className="muted"> · {shown.note.replace(/,? ?(success|failure)(: )?/, (_m: string, _r: string, more?: string) => (more ? ' → ' : ''))}</span> : null}</span>
-          {!dm && done && <button type="button" className="btn small primary" onClick={() => onDone?.()} data-testid="downtime-event-continue">Continue</button>}
+          {!gm && done && <button type="button" className="btn small primary" onClick={() => onDone?.()} data-testid="downtime-event-continue">Continue</button>}
         </div>
       ) : (
         <>
-          {!dm && (e.check ? (
+          {!gm && (e.check ? (
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <label className="small">Your bonus <input className="input" type="number" min={-10} max={30} style={{ width: 64 }} value={bonus} onChange={(ev) => setBonus(ev.target.value)} aria-label={`Your ${e.check} bonus`} /></label>
               <button type="button" className="btn primary" disabled={act.busy} onClick={() => void roll({ bonus: bonus === '' ? 0 : Number(bonus) })} data-testid="downtime-event-roll"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll</button>
@@ -206,7 +206,7 @@ export function EventCard({ e, onDone, onResult, dm = false }: { e: DtEvent; onD
               <button type="button" className="btn" disabled={act.busy || own === ''} onClick={() => void roll({ total: Number(own) })}>Use it</button>
             </div>
           ) : <button type="button" className="btn primary" disabled={act.busy} onClick={() => void roll({})}>OK</button>)}
-          {dm && (
+          {gm && (
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="btn small" disabled={act.busy} onClick={() => void decide('success')}>Success</button>
               {e.check && <button type="button" className="btn small" disabled={act.busy} onClick={() => void decide('failure')}>Failure</button>}
@@ -282,7 +282,7 @@ function NewActivity({ onAdd, playerNew }: { onAdd: (a: NewAct, perDay: number) 
         <button type="button" className="btn primary" disabled={!name.trim()} onClick={() => onAdd({ name: name.trim(), summary: summary.trim(), ...(group ? { group: true } : {}) }, dec?.hoursPerDay ?? 8)}>Add to my pick</button>
       </div>
       <ErrorBox error={act.error} />
-      <span className="tiny muted">{playerNew === 'approve' ? 'The DM sets its tier and reward; the time you spend still counts.' : 'It starts right away.'}</span>
+      <span className="tiny muted">{playerNew === 'approve' ? 'The GM sets its tier and reward; the time you spend still counts.' : 'It starts right away.'}</span>
     </div>
   );
 }
@@ -295,14 +295,14 @@ export function TaskLine({ t, children }: { t: Task; children?: React.ReactNode 
         <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <strong>{t.name}</strong> <TierChip tier={t.tier} label={t.tierLabel} />
           {t.scope === 'group' && <GroupChip />}
-          {t.status !== 'active' && <span className="tiny muted">{t.status === 'proposed' ? 'waiting for the DM' : t.status}</span>}
+          {t.status !== 'active' && <span className="tiny muted">{t.status === 'proposed' ? 'waiting for the GM' : t.status}</span>}
           {t.player && t.scope !== 'group' && <span className="tiny faint">{t.player}</span>}
         </span>
         <span className="tiny muted">{t.status === 'done' ? `done in ${t.doneLabel}` : `${t.doneLabel} of ${t.needLabel}`}</span>
       </div>
       <Progress t={t} />
       {t.scope === 'group' && <span className="tiny muted" data-testid="downtime-members">{t.contributions.length ? t.contributions.map((c) => `${c.name || 'someone'} ${c.label}`).join(' · ') : t.memberNames?.length ? `${t.memberNames.join(', ')} joined` : 'Nobody on it yet'}</span>}
-      <span className="tiny muted">{rewardText(t.reward) ? `Reward: ${rewardText(t.reward)}${t.rewardGivenAt ? ' (given)' : t.rewardWaiting ? ' (waiting for the DM)' : ''}` : ''}</span>
+      <span className="tiny muted">{rewardText(t.reward) ? `Reward: ${rewardText(t.reward)}${t.rewardGivenAt ? ' (given)' : t.rewardWaiting ? ' (waiting for the GM)' : ''}` : ''}</span>
       {children}
     </div>
   );
@@ -352,7 +352,7 @@ export function PlayerDowntime() {
       <ErrorBox error={act.error ?? tasks.error} />
       <section className="card" data-testid="downtime-personal">
         <div className="card-head"><h2>My tasks</h2><label className="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Finished and stopped too</label></div>
-        {!tasks.data ? <Loading /> : !split.personal.length ? <p className="small muted">Nothing yet. Start an activity, or wait for the DM's Downtime.</p> : split.personal.map((t) => (
+        {!tasks.data ? <Loading /> : !split.personal.length ? <p className="small muted">Nothing yet. Start an activity, or wait for the GM's Downtime.</p> : split.personal.map((t) => (
           <TaskLine key={t.id} t={t}>
             {['active', 'paused'].includes(t.status) && (
               <span className="row" style={{ gap: 6 }}>
@@ -387,8 +387,8 @@ export function PlayerDowntime() {
 /** The sheet's Downtime module: my unfinished tasks and their progress. */
 export function DowntimeModule({ account }: { account: string }) {
   const { w, info } = useWorld();
-  const dm = info.role === 'dm';
-  const tasks = useLoad<{ tasks: Task[] }>(() => w.call('GET', '/downtime/tasks', undefined, dm && account !== 'me' ? { player: account } : undefined), [w, account], ['downtime', 'downtime-done']);
+  const gm = info.role === 'gm';
+  const tasks = useLoad<{ tasks: Task[] }>(() => w.call('GET', '/downtime/tasks', undefined, gm && account !== 'me' ? { player: account } : undefined), [w, account], ['downtime', 'downtime-done']);
   if ((info.settings as any).downtimeOn !== true) return <p className="tiny muted">Downtime is off in this world.</p>;
   if (!tasks.data) return <Loading />;
   return (
@@ -403,7 +403,7 @@ export function DowntimeModule({ account }: { account: string }) {
           {sp.group.slice(0, 3).map((t) => <TaskLine key={t.id} t={t} />)}
         </>;
       })()}
-      <Link className="tiny" to={dm ? `/w/${info.slug}/dm/downtime` : `/w/${info.slug}/downtime`}>All downtime</Link>
+      <Link className="tiny" to={gm ? `/w/${info.slug}/gm/downtime` : `/w/${info.slug}/downtime`}>All downtime</Link>
     </div>
   );
 }

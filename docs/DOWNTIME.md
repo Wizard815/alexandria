@@ -2,7 +2,7 @@
 
 DownTime tracks what characters do between adventures: working a job,
 research, crafting, training, a legendary vigil, building a stronghold. It is
-a house rule (`mods/downtime.alxmod.json`): the DM turns it on under
+a house rule (`mods/downtime.alxmod.json`): the GM turns it on under
 **House rules**, and its options set the length of a downtime day, whether
 players may make new activities, whether the Downtime button moves the world
 clock, and whether rewards are given at once.
@@ -12,7 +12,7 @@ clock, and whether rewards are given at once.
 ## Tiers
 
 Every activity has a tier, and the tier sets how long it takes unless the
-activity says otherwise. The DM changes the lengths on the Downtime page
+activity says otherwise. The GM changes the lengths on the Downtime page
 (Activities) or the House rules page (DownTime activities tab).
 
 | Tier | Default length |
@@ -31,23 +31,23 @@ a bigger one in the same day.
 ## Activities
 
 - **Ready-made**: about 20 come in the rule file (`presets.downtimePremade`),
-  so a DM's own copy of the rule can ship its own list. The DM can change or
+  so a GM's own copy of the rule can ship its own list. The GM can change or
   hide any of them per world.
-- **The DM's own**: added on the Activities tab, by the assistant, or as a
+- **The GM's own**: added on the Activities tab, by the assistant, or as a
   one-off when assigning.
-- **Players'**: made in the popup. With the default option (`approve`) the DM
+- **Players'**: made in the popup. With the default option (`approve`) the GM
   sets its tier and reward first, and the days a player spends on it still
-  count while it waits. `free` starts it at once; `off` leaves it to the DM.
+  count while it waits. `free` starts it at once; `off` leaves it to the GM.
 - **Codex**: with spell crafting on, every recipe a character does not know
   yet is an activity ("Craft Fire Shield"), its tier by the spell's level.
-  Finishing it files the usual learn request in the Codex, so the DM's
+  Finishing it files the usual learn request in the Codex, so the GM's
   approval, items and mana work as always. "Study a spell" is there for
   MANA's study flow, which reads downtime days from the `downtime-day` event.
 
 ## Personal and group
 
 Every activity is either **personal** or **group**, and the two are kept apart
-everywhere: the popup, the player's Downtime page, the DM's Party tab and the
+everywhere: the popup, the player's Downtime page, the GM's Party tab and the
 sheet module each show a Personal list and a Group list.
 
 - A **personal** task is one character's own. They can pause or stop it.
@@ -57,19 +57,19 @@ sheet module each show a Personal list and a Group list.
   instead of making a second one. Spending days on a group task also joins
   you to it. Each task lists who joined and how much each person put in.
 - Players can **Join** or **Leave** a group task, but they cannot pause or
-  stop it. Only the DM can do that.
+  stop it. Only the GM can do that.
 - A group task's reward goes to the **party pouch and stash**.
 - The log shows group work to every player.
 
 The rule ships group activities: Build a stronghold, Run a business together,
 Party training regimen, Throw a festival and Plan an expedition. Any activity
-becomes a group one with `"group": true`. The DM sets this with a checkbox in
+becomes a group one with `"group": true`. The GM sets this with a checkbox in
 the activity editor. A player sets it with the checkbox on a new activity.
-The DM can also assign one to "The whole party".
+The GM can also assign one to "The whole party".
 
 ## Several days at once, and travel days
 
-- **Several days at once:** the DM presses **Downtime** with the number of
+- **Several days at once:** the GM presses **Downtime** with the number of
   days that passed, for example 5. Each player gets one popup for all five
   days, with 5 × 8 = 40 hours to spread over their tasks. A daily task of an
   hour or two fits beside a bigger one. The world clock moves 5 days in one
@@ -81,7 +81,7 @@ The DM can also assign one to "The whole party".
   rule's `travelHours` option, `downtimeTravelHours`, 2 by default), and
   every task moves at that pace. Setting it to 0 turns off downtime on the
   road. The API takes `{ travel: true, hours? }`.
-- **The day cycle:** each round moves the world clock (unless the DM turns
+- **The day cycle:** each round moves the world clock (unless the GM turns
   that off). Every downtime day spent on a task sends the server event
   `downtime-day`, so features that count study days (MANA's spell study) can
   add them.
@@ -107,7 +107,7 @@ drinking contest.
   lost, unless it was already given).
   Exhaustion goes on the sheet as the condition "Exhaustion N". Coin and
   items go to the character who had the event, even on a group task.
-- **What the DM sees:** waiting events under the Downtime button. The DM can
+- **What the GM sees:** waiting events under the Downtime button. The GM can
   call **Success** or **Failure** without a roll, or **Cancel it**. A new
   pick, or **Take back**, cancels events nobody has rolled yet.
 - **Where they're edited:** in the activity editor under **Random events**,
@@ -117,12 +117,12 @@ drinking contest.
 
 DownTime ships 504 original events: 21 for each of the 23 ready-made
 activities (Clean out a cellar is a new common job), and 21 general ones for
-a player's own activity or the DM's one-off. They live in
+a player's own activity or the GM's one-off. They live in
 `librarian/src/features/downtime/data/events.json`, keyed by activity id,
 with `_general` for the rest. A Codex spell study uses the Study a spell
 list. The stakes grow with the tier: a common job risks a few coins or a
 bruise, a legendary craft risks weeks of work. A ready-made activity uses
-its library list until the DM edits its events, which makes the world's
+its library list until the GM edits its events, which makes the world's
 own copy.
 
 ### Event packs and sharing events
@@ -144,7 +144,7 @@ part with `downtimeEvents`, a list of events per ready-made activity id, and
 ```
 
 - Add it like any rule (House rules, Make or add one) and turn it on. Its
-  events join those activities' lists, even a list the DM edited, and go away
+  events join those activities' lists, even a list the GM edited, and go away
   when it is turned off. The editor lists them under "From event packs" and
   never saves them into the activity.
 - A key that isn't `_general` or a `pre-` id, or a bad event, is refused when
@@ -153,7 +153,7 @@ part with `downtimeEvents`, a list of events per ready-made activity id, and
   an example: 12 events for the cellar, temple, tavern, work, rumours and the
   general list.
 - **Share events as a pack** (Activities tab) downloads the events you changed
-  as a pack file another DM can add. `GET /downtime/event-pack?activity=`.
+  as a pack file another GM can add. `GET /downtime/event-pack?activity=`.
 - In the activity editor, **Export events** downloads one activity's list,
   and **Import events** takes a pasted or chosen file: a list of events, an
   exported file, or a pack (its list for that activity, else its general
@@ -166,33 +166,33 @@ part with `downtimeEvents`, a list of events per ready-made activity id, and
 
 ## In play
 
-1. When days pass, the DM presses **Downtime** (on the DM's home page, the
+1. When days pass, the GM presses **Downtime** (on the GM's home page, the
    Table, or the Downtime page) and says how many days. The world clock moves
-   by that much (an option, undone if the DM takes the round back).
+   by that much (an option, undone if the GM takes the round back).
 2. Every player gets a popup: their tasks with days on each, **Start
    something** (with **Suggest**, which asks the small helper model for the
    best three for what they want, and All / Personal / Group filters), **Make a new activity** (with **How big is
    it?**, which asks the helper model for the tier and length), or **Skip**.
    The hours have to fit the days. A new pick replaces the old one.
-3. The DM sees who picked what and can pick for a player. **Close** ends the
+3. The GM sees who picked what and can pick for a player. **Close** ends the
    round (anyone who did not answer is logged as "no pick"); **Take back**
    undoes every pick and puts the clock back.
 4. A task that reaches its time is done. Its reward (text, coin, an item, or
-   a surprise the player does not see yet) waits for the DM's **Give reward**,
+   a surprise the player does not see yet) waits for the GM's **Give reward**,
    which puts the coin in the purse, the item in the inventory and a line in
    table chat.
 
-The DM can add or take away time (**＋ day**, **− day**), pause a task, stop
+The GM can add or take away time (**＋ day**, **− day**), pause a task, stop
 it midway (its work stays in the log), and edit its name, tier, length, hours
 a day, reward and a private note at any time.
 
 Every change is in the **log** with the real time, the in-world date, how long
-and who did it. Players see their own; the DM sees everyone's. Players can add
+and who did it. Players see their own; the GM sees everyone's. Players can add
 a **Downtime** module to their sheet.
 
 ## The assistant
 
-The DM's assistant: `downtime` (everyone's tasks and the open round),
+The GM's assistant: `downtime` (everyone's tasks and the open round),
 `downtime_log`, `downtime_activities`, `downtime_suggest`, `downtime_events`, and with approval
 `downtime_round`, `downtime_close_round`, `downtime_assign`, `downtime_time`,
 `downtime_work`, `downtime_update`, `downtime_remove`, `downtime_reward`, `downtime_event_decide`, and for the events themselves `downtime_activity_events`, `downtime_event_edit` (add, change or remove an activity's events, set its chance) and `downtime_event_pack`. Players also get `downtime_event_roll`. A task can be named by part of its name ("stronghold") when only one open task matches.
@@ -213,7 +213,7 @@ Under `/api/worlds/:world/downtime`: `GET /`, `GET|POST /activities`,
 `POST /tasks/:id/time|work|reward|join|leave`, `GET /log`, `GET /rounds`,
 `GET /rounds/current`, `POST /rounds`, `POST /rounds/:rid/pick|close|cancel`
 (`current` for the open one), `POST /suggest`, `POST /decide`, `GET /events`, `POST /events/:id/roll` (`{ bonus }` or `{ total }`), `POST /events/:id/decide` (`{ result: success | failure | cancel }`). `POST /tasks`
-takes `group: true` (the DM may leave out `player` for the whole party);
+takes `group: true` (the GM may leave out `player` for the whole party);
 `GET /tasks?scope=personal|group` filters; `/tasks/:id/work` takes `worker`
 on a group task. Live events:
 `downtime`, `downtime-round`, `downtime-done`, and the server event
