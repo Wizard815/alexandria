@@ -3,12 +3,13 @@
 // the spell crafting recipes (by tier, drafts from the assistant, import and
 // export); and requests to learn.
 import { useMemo, useState } from 'react';
+import TreeTab from './TreeTab.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { RecipeCard, SheetButton } from './PlayerCodex.tsx';
 import { ABILITIES, ManaBar, SpellCard, SpellSearch, levelText, useSpell, type Character, type RecipeView, type Spell } from './shared.tsx';
 
-type Tab = 'spells' | 'characters' | 'recipes' | 'requests';
+type Tab = 'spells' | 'characters' | 'tree' | 'recipes' | 'requests';
 
 export default function GMCodex() {
   const { w, info } = useWorld();
@@ -18,9 +19,10 @@ export default function GMCodex() {
   return (
     <div className="page wide">
       <PageHead title="Codex" lead={`Every spell in ${info.name}: the SRD 5.2.1 list, your homebrew and imports. Players read the ones they know or you make public.`} />
-      <Tabs label="Codex" value={tab} onChange={setTab} items={[['spells', 'Spells'], ['characters', 'Characters'], ['recipes', 'Recipes'], ['requests', `Requests${pending ? ` (${pending})` : ''}`]]} />
+      <Tabs label="Codex" value={tab} onChange={setTab} items={[['spells', 'Spells'], ['characters', 'Characters'], ['tree', 'Spell tree'], ['recipes', 'Recipes'], ['requests', `Requests${pending ? ` (${pending})` : ''}`]]} />
       {tab === 'spells' && <SpellsTab />}
       {tab === 'characters' && <CharactersTab />}
+      {tab === 'tree' && <TreeTab />}
       {tab === 'recipes' && <RecipesTab />}
       {tab === 'requests' && <RequestsTab />}
     </div>
@@ -249,9 +251,10 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
   const adjust = (body: any) => act.run(async () => { await w.call('POST', `/spells/characters/${c.accountId}/mana`, body); setDelta(''); onChange(); });
   return (
     <div className="card stack" aria-label={`Character ${c.name}`}>
-      <div className="row between"><strong>{c.name}</strong><SheetButton c={c} accountId={c.accountId} gm onSaved={onChange} /></div>
+      <div className="row between"><span><strong>{c.name}</strong>{typeof (c as any).studyDays === 'number' && <span className="tiny muted"> · {(c as any).studyDays} downtime day{(c as any).studyDays === 1 ? '' : 's'} spent studying</span>}</span><SheetButton c={c} accountId={c.accountId} gm onSaved={onChange} /></div>
       <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
       <ErrorBox error={act.error} />
+      <Affinity c={c} onChange={onChange} />
       {c.mana.on && (
         <>
           <ManaBar mana={c.mana} />
@@ -274,6 +277,37 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
         <Modal title={`Add a spell to ${c.name}`} onClose={() => setAdd(false)}>
           <SpellSearch label={`Spell to add to ${c.name}`} onPick={(s) => void act.run(async () => { await w.call('POST', `/spells/characters/${c.accountId}/known`, { spellId: s.id }); setAdd(false); await full.reload(); onChange(); })} />
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/** What a character learns faster (25% fewer study points): their class lists, and what the Game Master adds. */
+function Affinity({ c, onChange }: { c: Character; onChange: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const aff: string[] | null = (c.mana as any)?.casting?.affinity ?? null;
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState('');
+  if (!(c.mana as any)?.casting) return null;
+  const save = (affinity: string[] | null) => act.run(async () => { await w.call('PUT', `/spells/characters/${c.accountId}/caster`, { affinity }); setEdit(false); onChange(); });
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row between">
+        <span className="tiny">Learns faster: {[c.class ? `the ${c.class} list` : 'their class list (no class set)', ...(aff ?? [])].join(' + ')}</span>
+        {!edit && <button type="button" className="btn small ghost" onClick={() => { setText((aff ?? []).join(', ')); setEdit(true); }} aria-label={`Add to what ${c.name} learns faster`}>Add</button>}
+      </div>
+      {edit && (
+        <div className="stack" style={{ gap: 4 }}>
+          <input aria-label={`What ${c.name} also learns faster`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Divination, Healing" />
+          <span className="tiny muted">On top of their class list: other class lists, schools or themes (Fire, Healing...), for a background or a patron. A Sage might get Divination, an Acolyte Healing. Spells on them need 25% fewer study points. Nothing is ever blocked.</span>
+          <ErrorBox error={act.error} />
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn small" disabled={act.busy} onClick={() => void save(text.split(',').map((x) => x.trim()).filter(Boolean))}>Save</button>
+            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void save(null)}>Class only</button>
+            <button type="button" className="btn small ghost" onClick={() => setEdit(false)}>Cancel</button>
+          </div>
+        </div>
       )}
     </div>
   );
