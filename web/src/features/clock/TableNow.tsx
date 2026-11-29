@@ -5,6 +5,7 @@ import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { TableCard } from '../../ui/TableCard.tsx';
 import { useClock, type LogEntry } from './shared.tsx';
 import { EventList, type Upcoming } from './TodayCard.tsx';
+import { PassDays } from '../downtime/DayPlan.tsx';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const H12_KEY = 'alx.gm.clock12';
@@ -63,6 +64,7 @@ export default function TableNow() {
         <button type="button" className={`btn small${setting ? ' on' : ''}`} aria-expanded={setting} onClick={() => setSetting(!setting)} data-testid="tb-set-time"><i className="fa-solid fa-clock" aria-hidden="true" /> Set time</button>
         {last && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void undo()} title={`Undo: ${last.reason || last.kind} (${last.beforeLabel} → ${last.afterLabel})`}><i className="fa-solid fa-rotate-left" aria-hidden="true" /> Undo</button>}
       </div>
+      <div className="row tb-moves"><PassDays onDone={() => void Promise.all([c.reload(), log.reload()])} /></div>
       {setting && <SetTime hour={d.hour} minute={d.minute} h12={h12} onSet={(hour, minute) => act.run(async () => {
         await w.call('POST', '/clock/set', { year: d.year, month: d.month, day: d.day, hour, minute, reason: `Time set to ${hm(hour, minute, h12)}` });
         setSetting(false);
