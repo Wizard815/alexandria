@@ -39,6 +39,7 @@ export const GM_NAMES: Record<string, GMName> = {
   calendar: { group: 'players', label: 'Game nights', icon: 'fa-calendar-days', desc: 'Real-life sessions: RSVPs and rescheduling.' },
 
   library: { group: 'world', label: 'Library', icon: 'fa-book', desc: 'Every page in the world, searchable. Share pages, files and folders with players.' },
+  biblio: { group: 'world', label: 'Biblio', icon: 'fa-book-atlas', desc: 'Your world’s own library, kept in Alexandria: articles, templates, timeline and history.' },
   people: { group: 'world', label: 'People', icon: 'fa-user-group', desc: 'Everyone the party has met.' },
   relations: { group: 'world', label: 'Relations', icon: 'fa-diagram-project', desc: 'Who is related to, or a member of, whom.' },
   map: { group: 'world', label: 'Map', icon: 'fa-map', desc: 'Pins and notes on the map; hide or erase any.' },
@@ -63,10 +64,12 @@ export const GM_NAMES: Record<string, GMName> = {
   screens: { group: 'setup', label: 'Screens', icon: 'fa-display', desc: 'Open the side, TV and table screens on your monitors.' },
   audio: { group: 'setup', label: 'Microphones', icon: 'fa-microphone', desc: 'Choose the mics the table transcript listens to.' },
   phone: { group: 'setup', label: 'Phone', icon: 'fa-mobile-screen', desc: 'Your pocket remote and assistant.' },
+  app: { group: 'setup', label: 'This device', icon: 'fa-mobile-screen-button', desc: 'Install the app, link the Android widget, change server.' },
   settings: { group: 'setup', label: 'Settings', icon: 'fa-gear', desc: 'Visibility, invites and options for this world.' },
   foundry: { group: 'setup', label: 'Foundry VTT', icon: 'fa-chess-rook', desc: 'Keep a Foundry world in step: maps, tokens, fog, HP and conditions.' },
   roll20: { group: 'setup', label: 'Roll20', icon: 'fa-dice-d20', desc: 'Keep a Roll20 game in step: HP, conditions, rolls and handouts.' },
   owlbear: { group: 'setup', label: 'Owlbear Rodeo', icon: 'fa-chess-board', desc: 'Play online on an Owlbear Rodeo table with your maps and fog of war.' },
+  models: { group: 'setup', label: 'Models', icon: 'fa-microchip', desc: 'The model behind each AI role and its backup; switch one on the fly when it goes down.' },
   connect: { group: 'setup', label: 'Connect AI', icon: 'fa-plug', desc: 'Make a key to link an AI app to this world.' },
 };
 

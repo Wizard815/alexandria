@@ -24,7 +24,8 @@ export async function startScript(script, args, ready, tag) {
 export const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `alx-${name}-`));
 
 export async function signIn(browser, base, user, pass, viewport, mobile, landing = /\/w\/saltreach/) {
-  const ctx = await browser.newContext({ viewport, isMobile: !!mobile, hasTouch: !!mobile });
+  // E2E_DSF=2 for screenshots a person will look at.
+  const ctx = await browser.newContext({ viewport, isMobile: !!mobile, hasTouch: !!mobile, ...(process.env.E2E_DSF ? { deviceScaleFactor: Number(process.env.E2E_DSF) } : {}) });
   const page = await ctx.newPage();
   await page.goto(base + '/login');
   await page.getByLabel(/username/i).fill(user);
@@ -34,8 +35,8 @@ export async function signIn(browser, base, user, pass, viewport, mobile, landin
   return { ctx, page };
 }
 
-export const GM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates', 'house-rules', 'downtime', 'tavern'];
-export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'ask', 'whiteboard', 'connect', 'rules', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop', 'house-rules', 'downtime', 'tavern'];
+export const GM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates', 'house-rules', 'downtime', 'app', 'tavern'];
+export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'ask', 'whiteboard', 'connect', 'rules', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop', 'house-rules', 'downtime', 'app', 'tavern'];
 
 /** Console noise that is expected: permission checks (403/404), fonts, ResizeObserver. */
 export const quiet = (t) => /Failed to load resource.*(40[34])|fonts\.g|net::ERR_|ResizeObserver/.test(t);
