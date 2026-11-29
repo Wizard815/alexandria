@@ -13,6 +13,9 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { startLifecycle, lifecycleTick, lifecycleView, resume, setManual, sessionLive, settled, warmSnapshot } from '../src/features/models/lifecycle.ts';
 import { run } from '../src/core/db.ts';
+import { embed } from '../src/core/ai.ts';
+import { jobsOf } from '../src/core/jobs.ts';
+import { unloadEverything } from '../src/features/models/lifecycle.ts';
 
 type Type = 'argos' | 'llama-swap' | 'ollama' | 'plain';
 interface Call { method: string; path: string; body: any }
@@ -183,7 +186,7 @@ test('Lifecycle_Argos_ANonZeroTtlIsRefreshedJustInsideIt', async () => {
   await f.close();
 });
 
-test('Lifecycle_LlamaSwap_PingsInsideTheTtlTheDmSetsAndUnloadsPerModel', async () => {
+test('Lifecycle_LlamaSwap_PingsInsideTheTtlTheGmSetsAndUnloadsPerModel', async () => {
   const f = await fake('llama-swap');
   await pointAt(f, 'openai-compatible', 'local', { ttl: 120 });
   setManual(deps, true);
@@ -278,6 +281,94 @@ test('Lifecycle_HostedApi_NeverCalledNotEvenToDetect', async () => {
   const v = await api('GET', `${A}/lifecycle`);
   assert.ok(v.providers.some((p: any) => p.backend === 'hosted' && /nothing to load/.test(p.summary)));
   assert.deepEqual(f.calls, []);
+  await f.close();
+});
+
+test('Lifecycle_AfterWork_AModelStaysLoadedUntilItsAfterSessionWorkIsDone', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { graceMinutes: 10, idleMinutes: 3, maxWaitMinutes: 120 });
+  setManual(deps, true);
+  await lifecycleTick(deps, T0);
+  endSession();
+  await lifecycleTick(deps, T0 + min(1)); // the grace period starts
+  // The embeddings are still being made after the session (real work, through the queue): that model waits.
+  await embed(deps, ['the session notes']);
+  clear(f);
+  await lifecycleTick(deps, T0 + min(12));
+  assert.deepEqual(sig(f).sort(), ['POST /api/models/unload/m-audit', 'POST /api/models/unload/m-chat'], 'idle models go at the end of the grace period');
+  let v = lifecycleView(deps);
+  assert.deepEqual(v.waitingFor, ['m-embed']);
+  assert.equal(v.phase, 'releasing');
+  // A background job (the story bible, an import) keeps it too, even once the model has been idle long enough.
+  await api('PUT', `${A}/lifecycle`, { idleMinutes: 0 });
+  let finish!: () => void;
+  const job = jobsOf(deps.db).track({ kind: 'test-after-work', title: 'Story bible after the session' }, () => new Promise<void>((r) => { finish = r; }));
+  clear(f);
+  await lifecycleTick(deps, T0 + min(13));
+  assert.deepEqual(f.calls.filter((c) => c.path.includes('unload')), [], 'held while a background job runs');
+  finish(); await job;
+  await lifecycleTick(deps, T0 + min(14));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')), ['POST /api/models/unload/m-embed'], 'unloaded once the work is done');
+  v = lifecycleView(deps);
+  assert.equal(v.phase, 'off');
+  assert.deepEqual(v.waitingFor, []);
+  await api('PUT', `${A}/lifecycle`, { idleMinutes: 3 });
+  await f.close();
+});
+
+test('Lifecycle_AfterWork_TheLongestWaitUnloadsABusyModelAnyway', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { graceMinutes: 10, maxWaitMinutes: 30 });
+  setManual(deps, true);
+  await lifecycleTick(deps, T0);
+  endSession();
+  await lifecycleTick(deps, T0 + min(1));
+  let finish!: () => void;
+  const job = jobsOf(deps.db).track({ kind: 'test-stuck', title: 'A job that never ends' }, () => new Promise<void>((r) => { finish = r; }));
+  clear(f);
+  await lifecycleTick(deps, T0 + min(12));
+  assert.equal(f.calls.filter((c) => c.path.includes('unload')).length, 0, 'a running job holds every model');
+  assert.equal(lifecycleView(deps).waitingFor.length, 3);
+  await lifecycleTick(deps, T0 + min(41) + 1_000);
+  assert.equal(f.calls.filter((c) => c.path.includes('unload')).length, 3, 'unloaded when the longest wait runs out');
+  finish(); await job;
+  await api('PUT', `${A}/lifecycle`, { maxWaitMinutes: 120 });
+  await f.close();
+});
+
+test('Lifecycle_AlwaysLoaded_LoadsWithoutASessionAndIsNeverUnloaded', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { policies: { extra: 'always' } });
+  await lifecycleTick(deps, T0);
+  assert.deepEqual(posts(f).map((c) => c.body?.model), ['m-embed'], 'only the always-loaded model, with no session');
+  assert.ok(f.loaded.has('m-embed'));
+  // A session comes and goes: the others are unloaded, this one stays.
+  setManual(deps, true);
+  await lifecycleTick(deps, T0 + min(1));
+  endSession();
+  await lifecycleTick(deps, T0 + min(2));
+  clear(f);
+  await lifecycleTick(deps, T0 + min(13));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')).sort(), ['POST /api/models/unload/m-audit', 'POST /api/models/unload/m-chat']);
+  assert.equal(lifecycleView(deps).phase, 'off');
+  // Dropped by the server: loaded again without a session.
+  f.loaded.delete('m-embed');
+  clear(f);
+  await lifecycleTick(deps, T0 + min(20));
+  assert.ok(f.loaded.has('m-embed'), 'reloaded');
+  // "Unload all job models now" leaves it alone.
+  const out = await unloadEverything(deps);
+  assert.ok(!out.some((r) => r.model === 'm-embed'));
+  assert.ok(f.loaded.has('m-embed'));
+  // Back to "keep loaded during a session": it is unloaded after the grace period like the rest.
+  await api('PUT', `${A}/lifecycle`, { policies: { extra: 'hold' } });
+  await lifecycleTick(deps, T0 + min(30));
+  clear(f);
+  await lifecycleTick(deps, T0 + min(41));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')), ['POST /api/models/unload/m-embed']);
   await f.close();
 });
 

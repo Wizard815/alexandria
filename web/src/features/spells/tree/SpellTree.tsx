@@ -207,16 +207,16 @@ function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { 
       {d?.text && <details><summary className="st-sub">Spell text</summary><div className="st-text">{d.text}</div></details>}
       {d && !d.text && d.book && <p className="st-sub">The description is in {d.book}.</p>}
 
-      {spell.status === 'dark' && <p className="st-note">Out of reach for now: nothing this character knows leads here yet{backend.give ? '. The DM can give it, or let them study it anyway' : '. Ask the DM, or find a text, a mentor or a scroll of it'}.</p>}
+      {spell.status === 'dark' && <p className="st-note">Out of reach for now: nothing this character knows leads here yet{backend.give ? '. The GM can give it, or let them study it anyway' : '. Ask the GM, or find a text, a mentor or a scroll of it'}.</p>}
       {spell.status === 'hidden' && <p className="st-note">A hidden recipe teaches this spell. Players see it as unknown.</p>}
-      {(spell.status === 'known' || spell.status === 'gift') && <p className="st-note">{spell.status === 'gift' ? 'Given by the DM.' : 'Learned.'} It's in the spell list.</p>}
+      {(spell.status === 'known' || spell.status === 'gift') && <p className="st-note">{spell.status === 'gift' ? 'Given by the GM.' : 'Learned.'} It's in the spell list.</p>}
       {spell.from.length > 0 && spell.status !== 'known' && <div><h4>Taught by</h4><div className="st-sub">{spell.from.join(' + ')}</div></div>}
       {(onEdit || (backend.give && spell.status !== 'known' && spell.status !== 'gift')) && (
         <div className="st-row">
           {onEdit && <button type="button" className="st-btn small" onClick={() => onEdit(spell)}>Edit requirements</button>}
           {backend.give && spell.status !== 'known' && spell.status !== 'gift' && (
-            <button type="button" className="st-btn small" disabled={busy} title="The DM hands this spell over now, whatever it needs. It shows as a gift."
-              onClick={() => act(() => backend.give!(spell.id), `${spell.name} is known now (a gift from the DM).`)}>DM: give this spell</button>
+            <button type="button" className="st-btn small" disabled={busy} title="The GM hands this spell over now, whatever it needs. It shows as a gift."
+              onClick={() => act(() => backend.give!(spell.id), `${spell.name} is known now (a gift from the GM).`)}>GM: give this spell</button>
           )}
         </div>
       )}
@@ -255,7 +255,7 @@ function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { 
           {(!study || study.status === 'stopped') && (
             <div className="st" style={{ gap: 8 }}>
               {backend.canOverride && !study && !plan.canStart && (
-                <label className="st-row" style={{ fontSize: 13 }}><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> DM: let them study it anyway (skips what's still needed and the Arcana check)</label>
+                <label className="st-row" style={{ fontSize: 13 }}><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> GM: let them study it anyway (skips what's still needed and the Arcana check)</label>
               )}
               {plan.arcanaDC !== null && !study && !anyway && (
                 <label className="st-field">Arcana check to start (DC {plan.arcanaDC})<input type="number" inputMode="numeric" value={arcana} onChange={(e) => setArcana(e.target.value)} placeholder="Total" /></label>
@@ -274,7 +274,7 @@ function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { 
           <h4>Progress</h4>
           <div className="st-progress" role="meter" aria-valuemin={0} aria-valuemax={study.needed} aria-valuenow={study.banked} aria-label="Study points"><span style={{ width: `${pct}%` }} /></div>
           <div className="st-sub">{study.banked} of {study.needed} points · {study.days} downtime day{study.days === 1 ? '' : 's'} spent · {SOURCE_LABEL[study.source]}{study.lab ? ', lab' : ''}{study.scrollHelp ? ', with a scroll' : ''}</div>
-          {study.pendingDays > 0 && <p className="st-note">{study.pendingDays} day{study.pendingDays === 1 ? '' : 's'} waiting for the DM to approve.</p>}
+          {study.pendingDays > 0 && <p className="st-note">{study.pendingDays} day{study.pendingDays === 1 ? '' : 's'} waiting for the GM to approve.</p>}
           {study.status === 'stopped' && <p className="st-note">Paused. The points are kept: pick it up again above.</p>}
           {study.status === 'studying' && (
             <div className="st-row">

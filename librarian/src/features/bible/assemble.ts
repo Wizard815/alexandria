@@ -1,7 +1,7 @@
 // The story bible for one caller: facts of the pages that caller may open now,
 // in the caller's own scope (scopes.ts), grouped by subject.
 //
-//   DM / model   the 'dm' facts (AI copy)
+//   GM / model   the 'gm' facts (AI copy)
 //   broker       the 'broker' facts
 //   player       the 'party' facts plus the 'lifted' facts of pages they may open now
 //
@@ -10,6 +10,7 @@
 import type { Deps } from '../../app.ts';
 import { all } from '../../core/db.ts';
 import { embed, hasJob, jobConfig } from '../../core/ai.ts';
+import { PROMPT_VERSION } from './extract.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { wordsOf } from '../../core/pagesearch.ts';
 import { pendingCopies } from '../search/copies.ts';
@@ -22,7 +23,7 @@ import { KINDS, normSubject } from './extract.ts';
 export interface BibleFact { text: string; kind: string; pages: { id: string; title: string; path: string }[] }
 export interface BibleSubject { subject: string; key: string; kind: string; facts: BibleFact[] }
 export interface Bible {
-  scope: 'dm' | 'broker' | 'party';
+  scope: 'gm' | 'broker' | 'party';
   total: number;
   kinds: Record<string, number>;
   subjects: BibleSubject[];
@@ -96,7 +97,7 @@ export async function assembleBible(d: Deps, worldId: string, viewer: Viewer, f:
 /** Per scope: pages with a copy, pages not yet read, facts stored. For the Models page. */
 export function bibleCoverage(d: Deps, worldId: string) {
   const cfg = jobConfig(d, 'bible');
-  const model = cfg ? `${cfg.model}|bible1` : null;
+  const model = cfg ? `${cfg.model}|${PROMPT_VERSION}` : null;
   const facts = new Map(all<any>(d.db, 'SELECT scope, count(*) AS n FROM bible_facts WHERE world_id = ? GROUP BY scope', worldId).map((r) => [r.scope, Number(r.n)]));
   const scopes = {} as Record<VecScope, { eligible: number; pending: number; indexed: number; facts: number }>;
   const cov = scopeAndPageCoverage(d, worldId, 'bible_state', model);

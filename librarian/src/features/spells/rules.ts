@@ -35,7 +35,7 @@ export interface TierGate {
   arcanaCheck: boolean;
   /** Study sources allowed at this level. */
   sources: StudySource[];
-  /** Only a research project the DM approved (or a gift) teaches it. */
+  /** Only a research project the GM approved (or a gift) teaches it. */
   researchOnly: boolean;
 }
 
@@ -58,7 +58,7 @@ export interface SpellRules {
   lowMana: { on: boolean; belowPct: number };
   dualCast: {
     on: boolean;
-    /** What unlocks it: the Dual cast ability (the DM grants it per character; nothing in play gives it yet), or a character level. */
+    /** What unlocks it: the Dual cast ability (the GM grants it per character; nothing in play gives it yet), or a character level. */
     unlock: 'ability' | 'level';
     level: number;
     empowerMultiplier: number;
@@ -515,7 +515,7 @@ export interface LearnInput {
   abilityScore: number | null;
   poolMax: number;
   source: StudySource;
-  /** The DM approved a research project for this spell. */
+  /** The GM approved a research project for this spell. */
   research: boolean;
   /** The character passed the Arcana check this gate asks for. */
   arcanaPassed: boolean;

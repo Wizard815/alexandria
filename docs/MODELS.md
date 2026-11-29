@@ -9,14 +9,23 @@ a feature.
 
 ## The jobs
 
+Each AI role has a name in the app (Admin → Models shows it next to the job):
+**Minerva** is the GM's assistant (`gm`), **Oracle** reads maps (`vision`, map
+vision), **Squire** is the players' small helper (`helper`), **Arbiter** ranks
+(`rerank`), **Historian** keeps the embeddings (`extra`) and **The Broker**
+answers what players ask (`player`). The job ids and `ALX_MODEL_*` variables
+keep their old names.
+
 | Job | Used for | Endpoint on the server |
 |---|---|---|
-| **chat** | DM agent, player Ask, broker answers, session summaries. Also the `/v1/models` and `/v1/chat/completions` passthrough. | `POST {base}/chat/completions` |
+| **chat** | GM agent, player Ask, broker answers, session summaries. Also the `/v1/models` and `/v1/chat/completions` passthrough. | `POST {base}/chat/completions` |
 | **audit** | The small model: question routing, spoiler checks, second opinions | `POST {base}/chat/completions` |
 | **audio** | Speech to text | `POST {base}/audio/transcriptions` |
 | **voice** | Text to speech (Speak menu, narration) | `POST {base}/audio/speech` |
-| **extra** | Embeddings for library search and broker matching. Also the `/v1/embeddings` passthrough. | `POST {base}/embeddings` |
-| **rerank** | Optional. Reorders the top 20 library search results and the agent's library matches. | `POST {base}/rerank` |
+| **extra** | Historian. Embeddings for library search and broker matching. Also the `/v1/embeddings` passthrough. | `POST {base}/embeddings` |
+| **rerank** | Arbiter. Optional. Reorders the top 20 library search results and the agent's library matches. | `POST {base}/rerank` |
+| **helper** | Squire. Optional. The players' quick helper: a small second model (4B or less, under about 6 GB) for rules lookups, turn options and sheet summaries. Unset: the Players model, then Chat. See [Squire, the players' quick helper](#squire-the-players-quick-helper-a-small-second-model). | `POST {base}/chat/completions` |
+| **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). Handwriting intake uses the same job to read handwritten pages ([HANDWRITING.md](HANDWRITING.md)); with no model that can see, the pages wait. | `POST {base}/chat/completions` with an `image_url` part |
 
 ### Providers
 
@@ -49,7 +58,8 @@ Each job is `{ providerId, model, options, fallback? }`:
 
 A job with nothing saved falls back to the environment:
 `ALX_MODEL_<JOB>_URL`, `ALX_MODEL_<JOB>_MODEL`, `ALX_MODEL_<JOB>_KEY`
-(`<JOB>` is `CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`, `RERANK`), then
+(`<JOB>` is `CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`, `RERANK`, or a part
+of chat with a model of its own: `GM`, `PLAYER`, `BIBLE`, `HELPER`), then
 `MODEL_BASE_URL` / `LOCAL_LLM_URL` and `MODEL_API_KEY`. With neither, the job
 has no model, and features that need it fall back or stay off. Rerank is only
 switched on by `ALX_MODEL_RERANK_URL` (not by `MODEL_BASE_URL`), because not
@@ -90,6 +100,89 @@ model fails (it is written to the audit log). The classified guard in
 `core/ai.ts` screens every attempt, the fallback included, so classified
 text still never goes to any model.
 
+**A main model that failed rests for a minute.** After it fails, calls go to
+the fallback first, so a server that went away mid-session costs one timeout,
+not one per request. After the minute the main model is tried first again, and
+its first answer ends the rest.
+
+**The GM is told.** When a job moves to its fallback, has nothing left that
+answers, or is back, every GM with a world open gets a `models-health` event,
+and a band on every GM page names the role and model, with **Switch model**.
+It goes away when the model answers again or the GM picks another one. Test
+and Warm up (here and on the GM's page) never set it off.
+
+### The GM's model switcher (GM → Setup → Models)
+
+The GM picks the model behind each AI role (Minerva, Chat, The Broker, Squire,
+Audit, Story bible, Historian, Arbiter) and its backup from the table, without
+the admin page: **Switch models** on the Table's AI card, or the notice band.
+These are the same server-wide settings as this page, so every world uses
+them, and each change is in the audit log with the GM's world. Roles that can
+follow another one (Minerva, The Broker and Story bible follow Chat; Squire
+follows The Broker) have **Same as Chat**. Speech, voice and job options stay
+here.
+
+How far a GM may go is the admin's choice, **GMs and models** (`PUT
+/api/admin/models/gm-access { level?, cloud?, local? }`):
+
+| level | the GM may |
+|---|---|
+| `off` | see each role's model and health, and test it |
+| `switch` | pick any saved provider and model it lists, for the main model and the backup |
+| `setup` (default) | also add a provider (address and key), and let a local role fall back to a cloud one |
+
+Changes come from the GM's own sign-in only, never from an API key or a model
+calling the world's tools. Admins always have `setup`.
+
+**Which providers a GM may use.** The same card has two boxes, **Local
+providers** and **Cloud providers** (`cloud`, `local`, both on by default).
+Turning one off keeps GMs off the admin's providers of that kind. A GM with
+`setup` can still add their own provider, local or cloud, with their own key;
+it shows as "yours" on the GM page and "Added by <name> (a GM)" in Admin →
+Models. Both pages read the same settings, and a change on either one reloads
+the other (`models-changed`).
+
+The model picker is always a dropdown: the provider's own list, then the
+models the roles already use, then **Another model…** for a name it does not
+list. On a phone the page shows one square per role, green when it answers,
+amber on its backup, red when down; tapping one opens its card.
+
+**The Historian (embeddings) asks first.** Vectors from two models do not mix,
+so a new embeddings model, or a backup that is another model, is refused with
+`409 { code: "reindex" }`, on this page and in Admin → Models, until the GM or
+admin says yes. Then every world is embedded again in the background: the
+search vectors, and the story bible's fact vectors (`revectorFacts`). The story
+bible keeps its facts; no page is read again by the chat model. Embedding is
+batched and fast (minutes for a large world on a local GPU); search falls back
+to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+backup, pick the same model on another server.
+
+GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
+`POST .../models/switch/discover { providerId }`, `PUT .../models/switch { job,
+providerId, model, fallback?, follow?, confirmReindex? }`, `POST
+.../models/switch/test { job, which? }`, `POST .../models/switch/providers`. Admin: `GET`/`PUT /api/admin/models/gm-access`.
+Source: `features/models/gmswitch.ts`, web `features/models/SwitchPage.tsx`
+and `HealthBand.tsx`. Tests: `test/models-gmswitch.test.ts`,
+`web/e2e/modelswitch.mjs` (`MODELSWITCH_REAL=1` uses `tencent/hy4-flash` on
+OpenRouter as the backup).
+
+### The story bible on a small model
+
+The story bible job (`bible`) is a chat model, not an embedder: it reads each
+page into short facts as JSON, and the Historian embeds those. Unset, it uses
+the Chat model. Its prompt asks for facts in the caveman voice
+([JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman): few words,
+names, numbers and every *not*, *never*, *no*, *only* kept), and sends a JSON
+schema, so a 0.5 to 2B model can do it.
+
+A small model is known by its name (`qwen3-0.6b`, `lfm-3-1.7b`, `gemma-3-1b`)
+or by the job option `{"smallModel": true}`. It then reads a page in pieces of
+about 1,800 characters, at most 10 facts a piece, and a fact about a name the
+page never says is dropped. Run a small local model with reasoning off
+(`--reasoning off`, or the job option `{"reasoning": "off"}`): thinking spends
+the token budget before any JSON is written. A changed prompt re-reads every
+page in the background once (`PROMPT_VERSION` in `features/bible/extract.ts`).
+
 ### Warm up and status
 
 - **Warm up** sends the job's tiny request to the main provider, so an
@@ -116,19 +209,40 @@ the cloud** is ticked.
 
 Admin → Models → **Game night** is one setting for the whole server (not
 per world: the GPUs are shared by every world). A session is live while a
-DM records audio, has the session chat open, or has pressed **Start game
+GM records audio, has the session chat open, or has pressed **Start game
 night** (rows older than a day are ignored, so a crashed recording cannot
 hold models forever).
 
-Each job has a policy: **Keep loaded** (the default for chat, audit, audio
-and embeddings) or **Load when needed** (voice and rerank). When a session
-starts, every Keep loaded model is loaded at once and held while it runs:
-checked every minute and reloaded if the server let it go. After the last
-session ends, a grace period (10 minutes by default, so a break or a
-restarted recording does not unload anything) then each held model is
-unloaded. While no session is open and nothing is held, Alexandria sends
-the model servers nothing. A restart mid-session re-warms; a restart after
-one unloads what was left held.
+Each job has a policy:
+
+| Policy | What it does |
+| --- | --- |
+| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done |
+| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server's own idle timer unloads it |
+| **Always loaded** (`always`) | Loaded when the server starts and held at all times, session or not; never unloaded, not even by **Unload all** |
+
+While a session runs, every held model is checked every minute and reloaded
+if the server let it go. After the last session ends:
+
+1. A grace period (`graceMinutes`, 10 by default), so a break or a
+   restarted recording does not unload anything.
+2. Then each model is unloaded once its after-session work is done: nothing
+   running or waiting on it, no background job running (session notes from
+   the recording, the story bible, embeddings, an import), and no real work
+   on it for `idleMinutes` (3 by default). Test and Warm up calls do not
+   count as work.
+3. At most `maxWaitMinutes` (120 by default) after the grace period, a model
+   is unloaded busy or not, so a stuck job cannot hold the GPU all night.
+   `0` unloads everything when the grace period ends, the old behaviour.
+
+The three numbers are under **Game night** in Admin → Models (`PUT
+/api/admin/models/lifecycle { graceMinutes, idleMinutes, maxWaitMinutes,
+policies }`). The GM picks a role's policy on their Models page (`PUT
+/api/worlds/:w/models/switch/load { job, policy }`, `switch` level or
+higher); it is the same setting. While no session is open and nothing is
+held, Alexandria sends the model servers nothing. A restart mid-session
+re-warms; a restart after one unloads what was left held (but not an
+always-loaded model).
 
 What "load", "hold" and "unload" mean depends on the server, found by asking
 it once (cached; **Detect again** or pick the type by hand under **Model
@@ -147,7 +261,7 @@ If a server keeps unloading a held model (more than three times in ten
 minutes, usually one model at a time on that server), Alexandria stops
 reloading it for ten minutes and says so instead of thrashing.
 
-The DM's table page shows a **Models ready** card while a session is live:
+The GM's table page shows a **Models ready** card while a session is live:
 `chat ✓ audit ✓ whisper … loading`. **Unload all job models now** unloads
 every job model on a server that can, whether or not it was held.
 
@@ -177,7 +291,7 @@ If the pool router is off, it says so and lists what `/running` reports.
 models stay resident. Which one to use depends on Argos's router:
 
 - **Group router** (the default): `ttl: 0` on each model (never unload on
-  idle) and a `dnd` group with `persistent: true`, `swap: false`,
+  idle) and an `alexandria` group with `persistent: true`, `swap: false`,
   `exclusive: false` and the models as members, so they all stay loaded and
   no other group can evict them.
 - **Pool router:** `ttl: 0` and a `vram:` per model, and the models under
@@ -189,7 +303,7 @@ repeat a model key.
 
 ### Rerank
 
-If the rerank job is set, library search and the DM agent's library matches
+If the rerank job is set, library search and the GM agent's library matches
 take the top 20 hits, send the query and each hit's title and snippet to
 `POST {base}/rerank` with `{ model, query, documents, top_n }`, and order by
 the returned `results[{ index, relevance_score }]`. It has a 300 ms budget:
@@ -226,7 +340,7 @@ All admin only (others get 403).
 - `POST /api/admin/models/unload-all` (returns `results` per model).
 - `GET /api/admin/models/vram`: per Argos provider, `pool`, `running`,
   `budget`, `jobModels` and the `config` snippets for both routers.
-- `GET /api/worlds/:world/models/ready` (DM only): the warm state for the
+- `GET /api/worlds/:world/models/ready` (GM only): the warm state for the
   table page card.
 - Each job in `GET /api/admin/models` has `location` and `lastChoice`
   (`{ local, cloud }`, each `{ providerId, model }` or `null`).
@@ -293,7 +407,7 @@ Providers are independent, so a job can use any of them. Typical mixes:
 - **Everything on Argos.** One provider, six jobs.
 - **Local audio, frontier chat.** Whisper and Kokoro on Argos (the table's
   audio never leaves home), chat on OpenAI or another frontier provider
-  (`cloud`). Chat sends the DM's questions and the library text it needs to a
+  (`cloud`). Chat sends the GM's questions and the library text it needs to a
   third party, so check what that provider keeps.
 - **Local with a cloud safety net.** Chat on Argos, fallback to a cloud
   model. Tick **Allow falling back to the cloud** only if you are happy for
@@ -304,6 +418,136 @@ Providers are independent, so a job can use any of them. Typical mixes:
 
 Whatever the mix, classified text is never sent to any model, cloud or
 local, main or fallback: `core/ai.ts` refuses the request before it leaves.
+
+## Squire, the players' quick helper (a small second model)
+
+Each player can name their Squire and give it a personality trait (Ask →
+Table helper → Quick help → *Your Squire*; `PUT /api/worlds/:w/helper/squire
+{ name, trait }`, up to 40 and 200 characters). The Squire answers in that
+personality. The trait changes only how it sounds: one that is blank, tries to
+change what it may say (ignore the rules, reveal secrets), would make answers
+unusable (only emojis, another language) or is unkind is not used, the card
+says why, and the Squire answers in its plain voice.
+
+The **Quick help** card sits above the table helper on a player's Ask page:
+**My turn**, **Sum up my sheet**, **What next?**, **Story so far** and a box
+for a quick rules question. It runs the **helper** job, meant for a small model on its own
+llama.cpp server next to the main chat model.
+
+How it works (`librarian/src/features/playerhelp/quick.ts`):
+
+- **No conversation.** Every tap starts fresh: one system prompt and one short
+  brief, rebuilt from what this player may see. That is their character, HP
+  and conditions (the player sheet, or their own line in the combat tracker),
+  their items, the combat as they see it, tonight's party summary and the
+  last six lines the table heard, their goals and journal, two rules passages
+  from the world's module and three library chunks shared with the party.
+  GM-only text never goes in, and every section passes the classified guard
+  first. The brief is about 1,000 to 2,000 characters, so a 4K context per
+  slot is plenty and the slots are reused call after call.
+- **What they can do.** For My turn, What next? and a sheet summary the brief
+  also lists the character's class and level, ability scores with modifiers,
+  mana, weapons they carry (with damage and properties from the module's
+  item cards), class features up to their level, known spells, and sheet
+  modules about abilities, attacks or spells. My turn answers only from that
+  list.
+- **Story so far** (`recap`) sums up the last four published session logs,
+  the chronicle arcs players can see, the player's goals and journal, goals
+  the GM gave them and broker answers they bought. Nothing unpublished or
+  GM-only goes in, and the model is told to say "not known yet" instead of
+  filling a gap.
+- **Narrow jobs.** `rules`, `turn`, `sheet`, `suggest`, `recap` and short
+  `ask` questions. It changes nothing and has no tools.
+- **Hand-offs.** Who, why, history and rumour questions go to the **broker**
+  without asking the small model, because small models invent names there.
+  Writing, changes ("add a potion to my pack") and questions over 400
+  characters go to the **table helper**, the player assistant on the main
+  model with tools. The model can also hand off by replying
+  `HANDOFF broker:` or `HANDOFF helper:`. If it is down or slow, the question
+  goes to the table helper. A hand-off puts the question in that chat's box
+  for the player to send.
+- **The broker, in the background.** When a question goes to the broker, or
+  the answer says the character does not know, the card offers **Ask the
+  broker** right there: it gets the usual quote, the player pays (or not),
+  and the answer arrives on the Broker page. **Talk to the broker instead**
+  opens the broker chat with the question in its box.
+- **Made-up names are dropped.** A line that names two or more capitalised
+  words the brief never mentions (a "Silas Blackwood" behind the council) is
+  removed. If nothing is left, the question goes to the broker.
+- One question at a time per player. A second tap while one is running gets
+  a 429.
+
+Real-model tests (`web/e2e/quickhelp.mjs` with `QUICK_HELPER_URL`, and
+`web/e2e/tablenight.mjs`) use Bonsai 2 9B on OpenRouter
+(`prism-ml/ternary-bonsai-2-9b`) for this job; the agentic jobs there use
+`tencent/hy4-flash`.
+
+Turn it off for a world with the setting `quickHelper: false`. The GM can see
+exactly what a player's helper is given at
+`GET /api/worlds/:w/helper/quick/brief?task=sheet&account=<player id>`.
+
+### Setting it up
+
+Admin → Models → **Squire (small player helper)**: a provider pointing at the
+small server, and its model name. Or use the environment:
+`ALX_MODEL_HELPER_URL`, `ALX_MODEL_HELPER_MODEL`, `ALX_MODEL_HELPER_KEY`,
+`ALX_MODEL_HELPER_OPTIONS`. Extra options that fit a small non-thinking model:
+
+```json
+{ "contextTokens": 4096, "reasoningModel": false, "maxConcurrent": 4 }
+```
+
+`contextTokens` sizes the brief (4096 gives about 10,000 characters of room,
+far more than it uses). `reasoningModel: false` sends the 400-token answer
+limit as it is, instead of the 2,000-token floor that thinking models need.
+`maxConcurrent` should match the server's `-np`.
+
+A llama-server for it, on the gfx906 ROCm fork (`Wizard815/mx-llama.cpp-Rocm10`):
+
+```bash
+llama-server -m Ternary-Bonsai-2-9B-Q2_0.gguf --port 8081 \
+  -ngl 99 -fa on -c 16384 -np 4 --jinja --reasoning off \
+  --temp 0.7 --top-p 0.8 --top-k 20 --min-p 0 --presence-penalty 1.5
+```
+
+`-c 16384 -np 4` gives four players a 4K slot each. `--reasoning off` stops
+Qwen-family models from thinking (the quick helper wants short answers). The
+sampling values are Bonsai's own non-thinking settings. For another model,
+use what its card recommends.
+
+### Which model
+
+Anything about 4B or less, or a ternary model, with a file of 6 GB at most:
+
+| Model | File | Notes |
+|---|---|---|
+| `prism-ml/Ternary-Bonsai-2-9B-gguf`, the **Q2_0** file | 2.56 GB | 9B Qwen3.5 with ternary weights. The best answers in our runs. On the fork use the `Q2_0` file: `PQ2_0` and `PTQ1_0` need PrismML's own llama.cpp, and the fork rejects them as unknown types. |
+| Ministral 3B | about 2–3 GB at Q4–Q6 | Fast and well-formatted. Pads turn options with things the character may not have. |
+| Llama 3.2 3B Instruct | about 2–3 GB at Q4–Q6 | Good rules answers. |
+| Qwen3 4B / 1.7B | about 1–3 GB | Run with `--reasoning off`. |
+| Gemma 3 4B | about 3 GB at Q4 | Weakest in our runs: stray words at the start of answers, one empty reply. |
+
+**Ternary GGUFs on the gfx906 fork.** The fork has the `Q2_0` type with HIP
+kernels (dequantize, mat-vec and the MMQ tiles for GCN), and the
+`prism.hadamard` runtime that the Bonsai weights need (the rotation folded
+into them is undone on the activations by a plain matmul). Without that
+runtime the output is silent garbage. We loaded
+`Ternary-Bonsai-2-9B-Q2_0.gguf` on a CPU build of the fork and got coherent
+answers. It was not run on a gfx906 card. The MTP and DFlash drafter files
+are for PrismML's fork. Bonsai is a hybrid model (3 linear-attention layers
+to 1 full-attention), so llama.cpp cannot roll part of a prompt back; the log
+says `refusing rollback`. That is harmless here, because every quick-helper
+call is a fresh prompt anyway.
+
+Real-model run (Nov 2026; 8 player questions against a small world with a
+fight on; OpenRouter, about $0.0003 per model): Bonsai 2 9B, Ministral 3B
+and Llama 3.2 3B gave correct Dodge and Hide rules from the module passages,
+sensible turn options and a correct sheet summary. Before the who/why rule,
+Gemma 3 4B answered "who secretly controls the council" with a merchant it
+made up; now that question goes to the broker before any model sees it.
+Qwen3 was not in this run. Every model sometimes
+invented details in "What next?" (a chest, a goal to escape a warehouse).
+Treat it as ideas for the player, not facts.
 
 ## Recommended local models (64 GB of VRAM)
 
@@ -316,6 +560,7 @@ Pick current versions when you build; these are size classes, not pins.
 | audio | Whisper large-v3 class | faster-whisper or whisper.cpp with large-v3-turbo | 3–6 GB |
 | voice | Small | Kokoro-82M | under 1 GB |
 | extra | Small | bge-m3 or similar | 1–2 GB |
+| helper (optional) | ≤4B, or ternary 9B | Ternary Bonsai 2 9B (Q2_0), Ministral 3B, Llama 3.2 3B | 2–6 GB |
 
 That is about 30–40 GB loaded together. The rest is for the chat model's
 context (long transcripts need it) and a larger model later.
@@ -391,8 +636,8 @@ config**, and Argos keeps all of this resident for the whole session.
   `deploy/examples/ollama.override.yml`.
 - **A cloud endpoint.** Its `/v1` URL, the model name and the API key.
   Remember that anything sent to chat leaves your server. Players' questions
-  never include DM-only text, but check what a provider keeps before you
-  point the DM agent at one.
+  never include GM-only text, but check what a provider keeps before you
+  point the GM agent at one.
 
 Inside Docker, use the service name (`http://whisper:8000/v1`) when the
 server is in the same Compose project, and `host.docker.internal` (see
@@ -441,7 +686,7 @@ Example, for an OpenAI reasoning model:
 
 ### Reading the timings
 
-Each assistant reply carries `timings` (shown under the message in the DM's
+Each assistant reply carries `timings` (shown under the message in the GM's
 assistant, and written to the audit log as `agent.timing`), in milliseconds:
 
 - `totalMs`: from the message arriving to the reply being finished.
@@ -510,13 +755,17 @@ to `transcribe()` from `core/ai.ts`.
 
 ## Audio: transcription tuning
 
-- **Hint.** Each chunk is sent a prompt of at most 150 characters: player and character names, proper nouns from pages players can read (ranked by recency and how often the table said them), and dice words (`d4 d6 d8 d10 d12 d20 nat 20 advantage disadvantage`). DM-only, broker and classified titles never go in it, and a quiet chunk gets none. World setting `transcriptHint: on|off` (default on). `transcriptContext: on|off` (default off) also sends the mic's previous words.
-- **Dropped:** segments with compression ratio above 2.4, log probability below -1.0, no-speech probability above 0.6 (unless the words are confident), known junk phrases, repeats of the prompt, and word loops. The DM sees counters in `GET /audio/status` (`dropped`). A chunk with any of these made-up segments is asked again without the hint (names the speech does not contain can pull a small model off course), and the answer with more confident words is kept; on a 10-minute real recording with base.en this cut empty chunks from several to 2 of 121 and brought word error down to that of no hint at all, for about 30% more calls on that noisy table. A chunk that still loops is asked once more with `temperature` 0.4; otherwise temperature is left to the server.
+- **Hint.** Each chunk is sent a prompt of at most 150 characters: player and character names, proper nouns from pages players can read (ranked by recency and how often the table said them), and dice words (`d4 d6 d8 d10 d12 d20 nat 20 advantage disadvantage`). GM-only, broker and classified titles never go in it, and a quiet chunk gets none. World setting `transcriptHint: on|off` (default on). `transcriptContext: on|off` (default off) also sends the mic's previous words.
+- **Dropped:** segments with compression ratio above 2.4, log probability below -1.0, no-speech probability above 0.6 (unless the words are confident), known junk phrases, repeats of the prompt, and word loops. The GM sees counters in `GET /audio/status` (`dropped`). A chunk with any of these made-up segments is asked again without the hint (names the speech does not contain can pull a small model off course), and the answer with more confident words is kept; on a 10-minute real recording with base.en this cut empty chunks from several to 2 of 121 and brought word error down to that of no hint at all, for about 30% more calls on that noisy table. A chunk that still loops is asked once more with `temperature` 0.4; otherwise temperature is left to the server.
 - **Chunks.** The browser sends a chunk every 5 s that also carries the 3 s before it; the server keeps each stretch from the chunk it is most central in.
-- **Lines.** At most 20 s long and updated in place. A DM-only title that shows up in a line heard by one mic only makes the line DM-only. A personal mic is credited only when clearly louder than the others; otherwise the speaker is "Table".
-- **Refine pass (off).** World setting `transcriptRefine: on` plus the audio job option `refineModel` (env `ALX_MODEL_AUDIO_OPTIONS='{"refineModel":"large-v3"}'`) re-transcribes kept audio in 60 s windows after a recording stops (needs `ffmpeg` on the server). Lines keep ids; DM-only lines stay DM-only. Job options `temperatureFallback: true` lets a list of temperatures be sent.
+- **Name repair.** World setting `transcriptNameFix: on|off` (default on). After the words come back (from the server's model or a device's), a run of one to four words that sounds like a name players can read is replaced by that name: "Ancelm" becomes "Anselm", "salt marsh" becomes "Saltmarsh", "Ota Bright water" becomes "Odda Brightwater". It checks every player-visible name, not just the few that fit in the hint, by a sound key plus spelling (`features/audio/soundalike.ts`). Runs of everyday words are never changed, short names need a near-exact match, and words the model was sure of are left alone. GM-only names are never used. The GM sees the count as `namesFixed` in `GET /audio/status`.
+- **Voice gate.** World setting `transcriptVoiceGate: on|off` (default on). The browser sends each chunk's share of 100 ms frames that rise well above the room's noise floor (`speech=` on the upload). Below 3% the chunk is kept (it is still in the recording) but not sent to the speech model (`dropped['no-voice']`), and a device does not run its own model on it. Below 15%, a doubtful answer is not asked for again. Hold-to-talk chunks with the key down, the first 10 s of a recording, and older apps send no share and are always transcribed. Turn it off if quiet speakers go missing.
+- **Faster whisper.cpp on short chunks.** Whisper always encodes a 30 s window, so most of the work on an 8 s chunk goes into padding. The audio job option `audioCtx: true` (env `ALX_MODEL_AUDIO_OPTIONS='{"audioCtx":true}'`, or the job's options in Admin → Models) sends whisper.cpp's `audio_ctx` sized to each live chunk (one second spare, rounded up to 64: 512 for 8 s). On CPU that cuts the encoder's work to about a third. It is off by default because some models lose a little accuracy with a smaller window, and servers other than whisper.cpp ignore it. A number sends that window as it is. The refine pass never sends it. For silence inside chunks, start `whisper-server` with `--vad --vad-model ggml-silero-v5.1.2.bin`.
+- **Reading it live.** Said names and rules terms are outlined in the transcript; hover for a preview, click to keep the card open under the transcript while it goes on streaming. With the island's background at 20% or less it is a ghost: clicks on its empty space reach the page under it, and only the header, bubbles and cards answer. The island's pop-out button opens `/w/<world>/transcript-window`, which the desktop app shows as a see-through overlay over other programs, with click-through on Ctrl+Shift+O (see `desktop/README.md`). Check with `node web/e2e/overlay.mjs`.
+- **Lines.** At most 20 s long and updated in place. A GM-only title that shows up in a line heard by one mic only makes the line GM-only. A personal mic is credited only when clearly louder than the others; otherwise the speaker is "Table".
+- **Refine pass (off).** World setting `transcriptRefine: on` plus the audio job option `refineModel` (env `ALX_MODEL_AUDIO_OPTIONS='{"refineModel":"large-v3"}'`) re-transcribes kept audio in 60 s windows after a recording stops (needs `ffmpeg` on the server). Lines keep ids; GM-only lines stay GM-only. Job options `temperatureFallback: true` lets a list of temperatures be sent.
 
-## What helps the DM agent (real-model ablations)
+## What helps the GM agent (real-model ablations)
 
 Measured with deepseek-v4.1-flash through OpenRouter on a made-up demo world
 (83 fresh natural requests, 32 world-knowledge questions, 57 broker questions).

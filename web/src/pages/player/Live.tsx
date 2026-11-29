@@ -1,5 +1,5 @@
 // The live session for a player: who is here, the party pouch, my coin,
-// and combat as the DM lets me see it. No health numbers, ever.
+// and combat as the GM lets me see it. No health numbers, ever.
 import '../combat.css';
 import { useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -8,6 +8,7 @@ import { ChatPanel } from '../../features/sessionchat/ChatPanel.tsx';
 import { AlertsCard, useMine } from '../broker/shared.tsx';
 import StageBoard, { useStage } from '../../features/stage/StageBoard.tsx';
 import { PageHead, Loading, ErrorBox, Empty, useAction } from '../../ui/index.tsx';
+import { CritMark, MyInitiative } from '../../features/initiative/parts.tsx';
 
 const PLACES = ['At the table', 'Discord', 'On the phone', 'Running late'];
 
@@ -21,7 +22,7 @@ export interface LiveView {
 }
 export interface CombatView {
   active: boolean; round: number; myTurn?: boolean; currentId?: string | null;
-  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null }[];
+  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null; revealedAc?: string; down?: 'down' | 'dying' | 'stable' | 'dead' | null; mana?: string }[];
 }
 
 export default function PlayerLive() {
@@ -48,7 +49,7 @@ export default function PlayerLive() {
             <StageBoard embedded />
             {!stageCombat && <CombatPanel c={d.combat} />}
             <section className="card" aria-label="Session chat"><ChatPanel /></section>
-            {d.captions && <div className="note">Live captions are in the transcript panel (the CC button at the bottom right) while the DM is recording.</div>}
+            {d.captions && <div className="note">Live captions are in the transcript panel (the CC button at the bottom right) while the GM is recording.</div>}
           </div>
           <aside className="col-1 stack loose">
             <section className="card" aria-labelledby="here-h">
@@ -72,7 +73,7 @@ export default function PlayerLive() {
                   {d.here.map((h) => (
                     <li key={h.account_id} className="row" style={{ gap: 8 }}>
                       <span className="live-dot" aria-hidden="true" />
-                      <span className="grow"><strong style={{ fontWeight: 500 }}>{h.character_name || h.display_name}</strong>{h.role === 'dm' && <span className="chip red" style={{ marginLeft: 6 }}>DM</span>}</span>
+                      <span className="grow"><strong style={{ fontWeight: 500 }}>{h.character_name || h.display_name}</strong>{h.role === 'gm' && <span className="chip red" style={{ marginLeft: 6 }}>GM</span>}</span>
                       <span className="tiny muted">{h.location}</span>
                     </li>
                   ))}
@@ -88,7 +89,7 @@ export default function PlayerLive() {
                   <ul className="stack tight small" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                     {d.purse.recent.slice(0, 8).map((e) => (
                       <li key={e.id} className="row between" style={{ gap: 6, opacity: e.status === 'pending' ? 0.7 : 1 }}>
-                        <span className="grow">{e.note || (e.amount_cp > 0 ? 'Added' : 'Spent')}{e.session_label && <span className="faint"> · {e.session_label}</span>}{e.status === 'pending' && <span className="chip teal" style={{ marginLeft: 6 }}>Waiting for the DM</span>}</span>
+                        <span className="grow">{e.note || (e.amount_cp > 0 ? 'Added' : 'Spent')}{e.session_label && <span className="faint"> · {e.session_label}</span>}{e.status === 'pending' && <span className="chip teal" style={{ marginLeft: 6 }}>Waiting for the GM</span>}</span>
                         <span style={{ color: e.amount_cp >= 0 ? 'var(--ok-text)' : 'var(--danger-text)', fontVariantNumeric: 'tabular-nums' }}>{e.amount_cp >= 0 ? '+' : ''}{coins(e.amount_cp, mode)}</span>
                       </li>
                     ))}
@@ -109,11 +110,13 @@ export default function PlayerLive() {
 
 export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: boolean }) {
   if (!c.active) {
-    return compact ? null : <section className="card"><h2>No fight right now</h2><p className="muted">When the DM starts combat, the turn order shows here.</p></section>;
+    // Before the fight starts the GM may already have added me: I can roll my initiative from here.
+    return compact ? <MyInitiative compact /> : <><MyInitiative /><section className="card"><h2>No fight right now</h2><p className="muted">When the GM starts combat, the turn order shows here.</p></section></>;
   }
   const body = (
     <>
       <span className="muted small">Round {c.round}</span>
+      <MyInitiative compact />
       {c.myTurn && (
         <div role="status" className="row" style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--accent-bg)', border: '2px solid var(--accent)' }}>
           <strong style={{ fontFamily: 'var(--font-head)', fontSize: 22, color: 'var(--accent-strong)' }}>Your turn</strong>
@@ -132,7 +135,10 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
             {c.combatants.map((x) => (
               <li key={x.id} aria-current={x.id === c.currentId ? 'step' : undefined} className={`${x.id === c.currentId ? 'current' : ''} ${x.mine ? 'mine' : ''}`}>
                 <span className="arrow" aria-hidden="true">{x.id === c.currentId ? '▶' : ''}</span>
-                <span className="who"><strong>{x.name}</strong>{x.mine && <span className="faint"> (you)</span>}
+                <span className="who"><button type="button" className="cb-ref" title="Put in the chat" aria-label={`Mention ${x.name} in the chat`} onClick={() => window.dispatchEvent(new CustomEvent('alx-chat-insert', { detail: `@${x.name}` }))}><strong>{x.name}</strong></button><CritMark crit={x.crit} />{x.mine && <span className="faint"> (you)</span>}
+                  {x.down && <span className="chip red cb-down">{x.down === 'down' ? 'Down' : x.down === 'dying' ? 'Dying' : x.down === 'stable' ? 'Stable at 0' : 'Dead'}</span>}
+                  {x.revealedAc && <span className="chip" title="Armour class, as the GM shows it">AC {x.revealedAc}</span>}
+                  {x.mana && <span className="chip teal" title="Mana">Mana {x.mana}</span>}
                   {x.effects.length > 0 && <span className="fx">{x.effects.map((e) => e.rounds ? `${e.name} (${e.rounds})` : e.name).join(', ')}</span>}
                 </span>
                 {x.health && <span className="small muted">{/^\d+$/.test(x.health) ? <HealthBar pct={Number(x.health)} /> : x.health}</span>}
@@ -140,8 +146,8 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
             ))}
           </ol>
         ) : <Empty>No one in the turn order yet.</Empty>
-      ) : <p className="muted small">The DM keeps the turn order hidden in this world. You'll see “Your turn” when it's yours.</p>}
-      {!compact && <span className="tiny faint">You see the turn order, conditions, and how hurt foes look, as far as the DM allows. Your HP stays in your sheet.</span>}
+      ) : <p className="muted small">The GM keeps the turn order hidden in this world. You'll see “Your turn” when it's yours.</p>}
+      {!compact && <span className="tiny faint">You see the turn order, conditions, and how hurt foes look, as far as the GM allows. Your HP stays in your sheet.</span>}
     </>
   );
   // On the stage the card already has a title and frame.

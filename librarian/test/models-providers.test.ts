@@ -26,7 +26,7 @@ let deps: any;
 let fake: FakeModels;
 let keyed: FakeModels;
 let adminT = '';
-let dmT = '';
+let gmT = '';
 const A = '/api/admin/models';
 
 async function call(method: string, url: string, token?: string, body?: unknown) {
@@ -53,8 +53,8 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   adminT = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
-  await ok('POST', '/api/admin/accounts', adminT, { username: 'dungeon', password: 'dm password 123' });
-  dmT = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
+  await ok('POST', '/api/admin/accounts', adminT, { username: 'dungeon', password: 'gm password 123' });
+  gmT = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'gm password 123' })).token;
 });
 
 after(async () => {
@@ -237,7 +237,7 @@ test('ModelsProviders_ValidationAndGuards', async () => {
   assert.equal((await call('DELETE', `${A}/providers/${argosId}`, adminT)).status, 409);
   // Admins only.
   for (const [m, u, b] of [['POST', `${A}/providers`, { kind: 'argos', baseUrl: 'http://x' }], ['PUT', `${A}/providers/${argosId}`, {}], ['DELETE', `${A}/providers/${argosId}`, undefined], ['POST', `${A}/discover`, {}], ['GET', `${A}/status`, undefined], ['POST', `${A}/chat/warm`, undefined], ['GET', `${A}/providers/${argosId}/voices`, undefined]] as const) {
-    assert.equal((await call(m, u, dmT, b)).status, 403, `${m} ${u}`);
+    assert.equal((await call(m, u, gmT, b)).status, 403, `${m} ${u}`);
     assert.equal((await call(m, u, undefined, b)).status, 401, `${m} ${u} signed out`);
   }
 });
@@ -325,17 +325,17 @@ test('ModelsJobs_NoFallbackOnARequestError', async () => {
   const bad = (await ok('POST', `${A}/providers`, adminT, { name: 'Strict', kind: 'openai-compatible', baseUrl: fake.baseUrl + '/nope', location: 'local' })).provider;
   // fake-models answers an unknown path with 404 "no route": a missing model, which does fall back.
   const lan = listProviders().find((p: any) => p.name === 'Spare box');
-  await ok('PUT', A, adminT, { jobs: { extra: { providerId: bad.id, model: 'm', fallback: { providerId: lan.id, model: 'fake-embed' } } } });
+  await ok('PUT', A, adminT, { jobs: { extra: { providerId: bad.id, model: 'm', fallback: { providerId: lan.id, model: 'fake-embed' } } }, confirmReindex: true });
   assert.equal((await embed(deps, ['x'])).length, 1, '404 (not found) falls back');
   const fake400 = await startRejecting();
   const strict = (await ok('POST', `${A}/providers`, adminT, { name: 'Rejects', kind: 'openai-compatible', baseUrl: fake400.url, location: 'local' })).provider;
-  await ok('PUT', A, adminT, { jobs: { extra: { providerId: strict.id, model: 'm', fallback: { providerId: lan.id, model: 'fake-embed' } } } });
+  await ok('PUT', A, adminT, { jobs: { extra: { providerId: strict.id, model: 'm', fallback: { providerId: lan.id, model: 'fake-embed' } } }, confirmReindex: true });
   fake.requests.length = 0;
   await assert.rejects(embed(deps, ['x']), (e: any) => e instanceof ModelUnavailable && e.status === 400);
   assert.equal(fake.requests.length, 0, 'a 400 about the request never falls back');
   await fake400.close();
   const fakeArgos = listProviders().find((p: any) => p.name === 'Fake Argos');
-  await ok('PUT', A, adminT, { jobs: { extra: { providerId: fakeArgos.id, model: 'fake-embed', fallback: null } } });
+  await ok('PUT', A, adminT, { jobs: { extra: { providerId: fakeArgos.id, model: 'fake-embed', fallback: null } }, confirmReindex: true });
 });
 
 const listProviders = () => all<any>(deps.db, 'SELECT * FROM models_providers');
@@ -463,7 +463,7 @@ test('ModelsGameNight_PolicyPerJobAndNoRequestWhileNoSessionIsOpen', async () =>
   assert.equal(job(v0, 'voice').gameNight, 'ondemand', 'voice loads when needed by default');
   const v = await ok('PUT', A, adminT, { jobs: { chat: { gameNight: 'ondemand' } } });
   assert.equal(job(v, 'chat').gameNight, 'ondemand');
-  assert.equal((await call('PUT', A, adminT, { jobs: { chat: { gameNight: 'always' } } })).status, 400);
+  assert.equal((await call('PUT', A, adminT, { jobs: { chat: { gameNight: 'forever' } } })).status, 400);
   // The old keepWarm switch still saves: on = keep loaded during a session.
   assert.equal(job(await ok('PUT', A, adminT, { jobs: { chat: { keepWarm: true } } }), 'chat').gameNight, 'hold');
 
@@ -495,10 +495,10 @@ test('ModelsRerank_ReordersLibrarySearchAndOnlyReadsThisViewersCopy', async () =
   try {
     run(d.db, "INSERT INTO worlds (id, slug, name, created_at) VALUES ('w_rr', 'rr', 'RR', '2025-01-01')");
     const L = d.library;
-    const DM_ONLY = 'zzsecretmarker the smuggler hides contraband';
+    const GM_ONLY = 'zzsecretmarker the smuggler hides contraband';
     L.save('w_rr', { path: 'a/one', title: 'Harbour captains', body: 'Long ago the old pier saw many ships and merchants and sailors and gulls and nets and barrels and ropes. The harbour captains rarely agree. Nobody writes these long dull stories down any more, because everybody already knows them all.', visibility: 'party' }, null);
     L.save('w_rr', { path: 'a/two', title: 'Rumour', body: 'harbour captains', visibility: 'party' }, null);
-    L.save('w_rr', { path: 'a/three', title: 'Harbour smugglers', body: `${DM_ONLY} harbour captains`, visibility: 'dm' }, null);
+    L.save('w_rr', { path: 'a/three', title: 'Harbour smugglers', body: `${GM_ONLY} harbour captains`, visibility: 'gm' }, null);
     const plain = (d.library.search('w_rr', 'harbour captains', { accountId: '', role: 'player' }, 20) as any[]);
     assert.equal(plain.length, 2, 'two shared pages match');
     const hits = await hybridPages(d, 'w_rr', 'harbour captains', 'party', 20);
@@ -510,7 +510,7 @@ test('ModelsRerank_ReordersLibrarySearchAndOnlyReadsThisViewersCopy', async () =
     assert.deepEqual(new Set(hits.map((h) => h.id)), new Set(plain.map((h) => h.id)), 'nothing added or lost');
     assert.equal(f.requests.filter((r) => r.path === '/v1/rerank').length, 1);
     const sent = JSON.stringify(f.requests.map((r) => r.body));
-    assert.ok(!sent.includes('zzsecretmarker'), 'the player search sent no DM-only text');
+    assert.ok(!sent.includes('zzsecretmarker'), 'the player search sent no GM-only text');
     assert.ok(!sent.includes('Harbour smugglers'));
     assert.equal(f.requests.find((r) => r.path === '/v1/rerank')!.body.top_n, hits.length);
   } finally { await f.close(); }

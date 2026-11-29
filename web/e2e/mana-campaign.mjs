@@ -64,9 +64,9 @@ try {
     const prov = await ok('POST', '/api/admin/models/providers', admin, { name: 'OpenRouter', kind: 'openai-compatible', baseUrl: OR, apiKey: KEY, location: 'cloud' });
     const pid = prov.provider?.id ?? prov.id;
     const job = { providerId: pid, model: MODEL, enabled: true, options: { reasoning: 'off', maxConcurrent: 2 } };
-    await ok('PUT', '/api/admin/models', admin, { jobs: { chat: job, dm: job, player: job } });
+    await ok('PUT', '/api/admin/models', admin, { jobs: { chat: job, gm: job, player: job } });
   }
-  const dm = (await ok('POST', '/api/auth/login', null, { username: 'dm', password: 'dungeon master 123' })).token;
+  const dm = (await ok('POST', '/api/auth/login', null, { username: 'gm', password: 'game master 123' })).token;
   const tok = {};
   for (const u of ['jess', 'tom', 'ana']) tok[u] = (await ok('POST', '/api/auth/login', null, { username: u, password: 'player pass 123' })).token;
   const WID = (await ok('GET', '/api/worlds', dm))[0].id;
@@ -255,8 +255,16 @@ async function askAll(n, lv, pool, hi, P, SP, t, who, short = false) {
   const tree = (await j('GET', `${SP}/tree?compact=1&status=learn&limit=100`, t)).x;
   const open = tree.spells ?? [];
   r = await ask('What spells can I start learning right now?');
-  const named = open.filter((s) => r.reply.includes(s.name));
-  const notOpen = (await j('GET', `${SP}/tree?compact=1&status=locked,dark&limit=100`, t)).x.spells?.filter((s) => r.reply.includes(s.name)).map((s) => s.name) ?? [];
+  const shut = (await j('GET', `${SP}/tree?compact=1&status=locked,dark&limit=500`, t)).x.spells ?? [];
+  // Whole names only, longest first: "Elemental Bane" and "Green-Flame Blade" are not Bane and Flame Blade.
+  const seen = new Set();
+  let rest = r.reply;
+  for (const s of [...open, ...shut].sort((a, b) => b.name.length - a.name.length)) {
+    const re = new RegExp(`(^|[^\\p{L}'’-])${s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}'’-])`, 'gu');
+    if (re.test(rest)) { seen.add(s.name); rest = rest.replace(re, '$1#'); }
+  }
+  const named = open.filter((s) => seen.has(s.name));
+  const notOpen = shut.filter((s) => seen.has(s.name) && !open.some((o) => o.name === s.name)).map((s) => s.name);
   grade('what can I learn', r, open.length === 0 ? /no|none|nothing/i.test(r.reply) : named.length > 0 && notOpen.length === 0, `named ${named.length} of ${open.length} open spells${notOpen.length ? `; also named ones that are not open: ${notOpen.slice(0, 5).join(', ')}` : ''}`);
   if (short) return;
   const target = [...open].sort((a, b) => b.level - a.level)[0];

@@ -1,6 +1,6 @@
 // Spell lines (Spell_Plan.md §5) and the spell rules profile (step 2).
 //
-// A line is a DM-defined family of spells (Fire, Frost, Healing ...) with a
+// A line is a GM-defined family of spells (Fire, Frost, Healing ...) with a
 // colour and a short theme. A spell can be in more than one line; one in two
 // or more is a hybrid. Line mastery (rules.ts) counts the known spells in a
 // line.

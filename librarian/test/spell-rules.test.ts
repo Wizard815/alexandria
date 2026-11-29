@@ -153,7 +153,7 @@ test('SpellRules: learning gates list what is missing', () => {
 
 test('SpellRules: line mastery counts gifts by default, and hybrids', () => {
   const lines: Record<string, string[]> = { bolt: ['fire'], gust: ['air'], blast: ['fire', 'air'] };
-  const known = [{ id: 'bolt', how: 'craft' }, { id: 'blast', how: 'gift' }, { id: 'gust', how: 'dm' }];
+  const known = [{ id: 'bolt', how: 'craft' }, { id: 'blast', how: 'gift' }, { id: 'gust', how: 'gm' }];
   assert.deepEqual(lineMastery(known, (id) => lines[id] ?? [], R), { fire: 2, air: 2 });
   assert.deepEqual(lineMastery(known, (id) => lines[id] ?? [], { ...R, lines: { ...R.lines, giftsCountForMastery: false } }), { fire: 1, air: 1 });
   assert.equal(isHybrid(['fire', 'air']), true);
@@ -212,10 +212,10 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await call('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).body.token;
   const dm = (await call('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' })).body.account.id;
-  T.dm = (await call('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).body.token;
-  W = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Runeholm', dmAccountId: dm })).body.id;
-  W2 = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Ashmark', dmAccountId: dm })).body.id;
-  const inv = (await call('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'player' })).body;
+  T.gm = (await call('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).body.token;
+  W = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Runeholm', gmAccountId: dm })).body.id;
+  W2 = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Ashmark', gmAccountId: dm })).body.id;
+  const inv = (await call('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' })).body;
   const j = (await call('POST', '/api/join', undefined, { code: inv.code, username: 'jess', password: 'player pass 123', characterName: 'Jessamine' })).body;
   T.jess = j.token;
   ID.jess = j.account.id;
@@ -223,50 +223,50 @@ before(async () => {
 
 after(() => { server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-test('SpellRules: the DM sets spellRules; everyone reads the merged rules and the preview', async () => {
+test('SpellRules: the GM sets spellRules; everyone reads the merged rules and the preview', async () => {
   let r = await call('GET', `/api/worlds/${W}/spells/rules`, T.jess);
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.rules, R);
   assert.deepEqual(r.body.preview.costs, PLAN_COSTS);
   assert.equal(r.body.preview.study[3].days.alone, 13);
-  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRules: { dualCast: { unlock: 'never' } } })).status, 400);
+  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { dualCast: { unlock: 'never' } } })).status, 400);
   assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.jess, { spellRules: { upcastSurcharge: 0 } })).status, 403);
-  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRules: { upcastSurcharge: 0, lines: { giftsCountForMastery: false } } })).status, 200);
+  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { upcastSurcharge: 0, lines: { giftsCountForMastery: false } } })).status, 200);
   r = await call('GET', `/api/worlds/${W}/spells/rules`, T.jess);
   assert.equal(r.body.rules.upcastSurcharge, 0);
   assert.equal(r.body.rules.lines.giftsCountForMastery, false);
   assert.equal(r.body.rules.lines.hybridMastery, 2);
 });
 
-test('SpellRules: the DM makes spell lines and tags spells; players see only spells they may read', async () => {
-  const fire = await call('POST', `${SP()}/lines`, T.dm, { name: 'Fire', color: '#e25822', theme: 'Heat and flame', spells: ['Fire Bolt', 'srd:burning-hands'] });
+test('SpellRules: the GM makes spell lines and tags spells; players see only spells they may read', async () => {
+  const fire = await call('POST', `${SP()}/lines`, T.gm, { name: 'Fire', color: '#e25822', theme: 'Heat and flame', spells: ['Fire Bolt', 'srd:burning-hands'] });
   assert.equal(fire.status, 201, JSON.stringify(fire.body));
   assert.deepEqual(fire.body.spells.sort(), ['srd:burning-hands', 'srd:fire-bolt']);
-  assert.equal((await call('POST', `${SP()}/lines`, T.dm, { name: 'fire' })).status, 409, 'names are unique, case aside');
-  assert.equal((await call('POST', `${SP()}/lines`, T.dm, { name: 'Air', color: 'blue' })).status, 400);
-  assert.match((await call('POST', `${SP()}/lines`, T.dm, { name: 'Air', spells: ['No Such Spell'] })).body.error, /Unknown spell: No Such Spell/);
+  assert.equal((await call('POST', `${SP()}/lines`, T.gm, { name: 'fire' })).status, 409, 'names are unique, case aside');
+  assert.equal((await call('POST', `${SP()}/lines`, T.gm, { name: 'Air', color: 'blue' })).status, 400);
+  assert.match((await call('POST', `${SP()}/lines`, T.gm, { name: 'Air', spells: ['No Such Spell'] })).body.error, /Unknown spell: No Such Spell/);
   assert.equal((await call('POST', `${SP()}/lines`, T.jess, { name: 'Air' })).status, 403);
-  const air = (await call('POST', `${SP()}/lines`, T.dm, { name: 'Air', color: '#8ecae6' })).body;
+  const air = (await call('POST', `${SP()}/lines`, T.gm, { name: 'Air', color: '#8ecae6' })).body;
   // A hybrid: Burning Hands in Fire and Air.
-  const tag = await call('PUT', `${SP()}/s/srd:burning-hands/lines`, T.dm, { lines: ['Fire', air.id] });
+  const tag = await call('PUT', `${SP()}/s/srd:burning-hands/lines`, T.gm, { lines: ['Fire', air.id] });
   assert.equal(tag.status, 200, JSON.stringify(tag.body));
-  assert.equal((await call('PUT', `${SP()}/s/srd:burning-hands/lines`, T.dm, { lines: ['Frost'] })).status, 400);
-  let list = (await call('GET', `${SP()}/lines`, T.dm)).body.lines;
+  assert.equal((await call('PUT', `${SP()}/s/srd:burning-hands/lines`, T.gm, { lines: ['Frost'] })).status, 400);
+  let list = (await call('GET', `${SP()}/lines`, T.gm)).body.lines;
   assert.deepEqual(list.map((l: any) => [l.name, l.spells.length]), [['Air', 1], ['Fire', 2]]);
   // The player knows neither spell and the SRD is not public: the lines show, their spells do not.
   list = (await call('GET', `${SP()}/lines`, T.jess)).body.lines;
   assert.deepEqual(list.map((l: any) => [l.name, l.spells.length]), [['Air', 0], ['Fire', 0]]);
-  const ren = await call('PUT', `${SP()}/lines/${air.id}`, T.dm, { name: 'Wind' });
+  const ren = await call('PUT', `${SP()}/lines/${air.id}`, T.gm, { name: 'Wind' });
   assert.equal(ren.body.name, 'Wind');
   assert.equal(ren.body.color, '#8ecae6', 'what is not sent is kept');
-  assert.equal((await call('PUT', `${SP()}/lines/${air.id}`, T.dm, { name: 'Fire' })).status, 409);
-  assert.equal((await call('DELETE', `${SP()}/lines/${air.id}`, T.dm)).status, 200);
-  assert.equal((await call('DELETE', `${SP()}/lines/${air.id}`, T.dm)).status, 404);
+  assert.equal((await call('PUT', `${SP()}/lines/${air.id}`, T.gm, { name: 'Fire' })).status, 409);
+  assert.equal((await call('DELETE', `${SP()}/lines/${air.id}`, T.gm)).status, 200);
+  assert.equal((await call('DELETE', `${SP()}/lines/${air.id}`, T.gm)).status, 404);
 });
 
 test('SpellRules: a profile exports by name and imports into another world with a preview', async () => {
-  await call('POST', `${SP()}/recipes`, T.dm, { result: 'Scorching Ray', prereqs: ['Fire Bolt', 'Burning Hands'] });
-  const prof = await call('GET', `${SP()}/profile/export`, T.dm);
+  await call('POST', `${SP()}/recipes`, T.gm, { result: 'Scorching Ray', prereqs: ['Fire Bolt', 'Burning Hands'] });
+  const prof = await call('GET', `${SP()}/profile/export`, T.gm);
   assert.equal(prof.status, 200);
   assert.equal((await call('GET', `${SP()}/profile/export`, T.jess)).status, 403);
   const p = prof.body;
@@ -277,47 +277,47 @@ test('SpellRules: a profile exports by name and imports into another world with 
   assert.deepEqual(p.recipes.map((x: any) => [x.result, x.prereqs]), [['Scorching Ray', ['Fire Bolt', 'Burning Hands']]]);
   // Into the other world: a spell it lacks is named, nothing changes on a preview.
   const withMissing = { ...p, lines: [...p.lines, { name: 'Shadow', spells: ['Umbral Lance'] }] };
-  const pre = await call('POST', `${SP(W2)}/profile/import/preview`, T.dm, { profile: withMissing });
+  const pre = await call('POST', `${SP(W2)}/profile/import/preview`, T.gm, { profile: withMissing });
   assert.equal(pre.status, 200, JSON.stringify(pre.body));
   assert.deepEqual(pre.body.settings, ['spellRules']);
   assert.deepEqual(pre.body.lines, { added: ['Fire', 'Shadow'], updated: [] });
   assert.deepEqual(pre.body.missingSpells, ['Shadow: Umbral Lance']);
   assert.equal(pre.body.recipes.added, 1);
-  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.dm)).body.lines, [], 'a preview writes nothing');
-  assert.equal((await call('GET', `${SP(W2)}/rules`, T.dm)).body.rules.upcastSurcharge, 1);
-  const done = await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: JSON.stringify(withMissing) });
+  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.gm)).body.lines, [], 'a preview writes nothing');
+  assert.equal((await call('GET', `${SP(W2)}/rules`, T.gm)).body.rules.upcastSurcharge, 1);
+  const done = await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: JSON.stringify(withMissing) });
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.equal((await call('GET', `${SP(W2)}/rules`, T.dm)).body.rules.upcastSurcharge, 0);
-  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.dm)).body.lines.map((l: any) => [l.name, l.spells.length]), [['Fire', 2], ['Shadow', 0]]);
-  assert.equal((await call('GET', `${SP(W2)}/recipes`, T.dm)).body.recipes.length, 1);
+  assert.equal((await call('GET', `${SP(W2)}/rules`, T.gm)).body.rules.upcastSurcharge, 0);
+  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.gm)).body.lines.map((l: any) => [l.name, l.spells.length]), [['Fire', 2], ['Shadow', 0]]);
+  assert.equal((await call('GET', `${SP(W2)}/recipes`, T.gm)).body.recipes.length, 1);
   // Again: lines update in place, the recipe is already there.
-  const again = (await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: p })).body;
+  const again = (await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: p })).body;
   assert.deepEqual([again.lines.updated, again.recipes.added, again.settings], [['Fire'], 0, []]);
   // Replace clears the lines and recipes first.
-  const rep = (await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: { ...p, lines: [], recipes: [] }, replace: true })).body;
+  const rep = (await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: { ...p, lines: [], recipes: [] }, replace: true })).body;
   assert.deepEqual([rep.lines.added, rep.recipes.added], [[], 0]);
-  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.dm)).body.lines, []);
-  assert.equal((await call('GET', `${SP(W2)}/recipes`, T.dm)).body.recipes.length, 0);
+  assert.deepEqual((await call('GET', `${SP(W2)}/lines`, T.gm)).body.lines, []);
+  assert.equal((await call('GET', `${SP(W2)}/recipes`, T.gm)).body.recipes.length, 0);
   // Refused whole: a bad setting, a key a profile does not carry, another format.
-  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: { settings: { spellRules: { dualCast: { unlock: 'never' } } } } })).status, 400);
-  assert.match((await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: { settings: { agentAuto: true } } })).body.error, /carries only/);
-  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: { format: 'alexandria-spell-recipes' } })).status, 400);
-  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.dm, { profile: { lines: [{ name: 'Bad', color: 'red' }] } })).status, 400);
-  assert.equal((await call('GET', `${SP(W2)}/lines`, T.dm)).body.lines.length, 0, 'a refused import changes nothing');
+  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: { settings: { spellRules: { dualCast: { unlock: 'never' } } } } })).status, 400);
+  assert.match((await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: { settings: { agentAuto: true } } })).body.error, /carries only/);
+  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: { format: 'alexandria-spell-recipes' } })).status, 400);
+  assert.equal((await call('POST', `${SP(W2)}/profile/import`, T.gm, { profile: { lines: [{ name: 'Bad', color: 'red' }] } })).status, 400);
+  assert.equal((await call('GET', `${SP(W2)}/lines`, T.gm)).body.lines.length, 0, 'a refused import changes nothing');
   assert.equal((await call('POST', `${SP()}/profile/import`, T.jess, { profile: p })).status, 403);
 });
 
 test('SpellRules: in play: caster levels set the pool, casts follow the limits, dual cast needs the ability, rests reset', async () => {
   const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  // Off until the DM turns the engine on.
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellMana: true, spellRules: {} });
-  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: 'srd:fireball' });
-  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: 'srd:scorching-ray' });
-  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: 'srd:fire-bolt' });
+  // Off until the GM turns the engine on.
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRules: {} });
+  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: 'srd:fireball' });
+  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: 'srd:scorching-ray' });
+  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: 'srd:fire-bolt' });
   assert.equal((await call('POST', `${SP()}/cast/quote`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'the engine is off');
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: true });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: true });
   assert.equal((await call('PUT', `${SP()}/characters/me/caster`, T.jess, { casterLevels: { full: 25 } })).status, 400);
-  assert.equal((await call('PUT', `${SP()}/characters/me/caster`, T.jess, { dualAbility: true })).status, 403, 'only the DM grants the ability');
+  assert.equal((await call('PUT', `${SP()}/characters/me/caster`, T.jess, { dualAbility: true })).status, 403, 'only the GM grants the ability');
   // Wizard 5: pool 27, 3rd-level spells.
   let me = await ok('PUT', `${SP()}/characters/me/caster`, T.jess, { casterLevels: { full: 5 } });
   assert.deepEqual([me.mana.max, me.mana.now, me.mana.maxCastLevel], [27, 27, 3]);
@@ -336,8 +336,8 @@ test('SpellRules: in play: caster levels set the pool, casts follow the limits, 
   assert.equal((await ok('POST', `${SP()}/cast/quote`, T.jess, { spellId: 'srd:fireball' })).cost, 7);
   // Dual cast needs the ability, then counts as the turn's leveled spell.
   assert.match((await ok('POST', `${SP()}/dual/quote`, T.jess, { spellA: 'srd:scorching-ray' })).reasons[0], /Dual cast ability/);
-  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { dualAbility: true });
-  await ok('POST', `/api/worlds/${W}/clock/advance`, T.dm, { preset: 'long-rest' });
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { dualAbility: true });
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   me = await ok('GET', `${SP()}/characters/me`, T.jess);
   assert.deepEqual([me.mana.now, me.mana.casting.echo, me.mana.casting.surgeUsed, me.mana.casting.dualAbility], [27, {}, false, true], 'a long rest refills and resets');
   const dq = await ok('POST', `${SP()}/dual/quote`, T.jess, { spellA: 'srd:scorching-ray', spellB: 'srd:fireball' });
@@ -348,21 +348,21 @@ test('SpellRules: in play: caster levels set the pool, casts follow the limits, 
   me = await ok('GET', `${SP()}/characters/me`, T.jess);
   assert.deepEqual([me.mana.casting.dualUsed, me.mana.casting.dualPenalty, me.mana.casting.turnLeveled], [true, 2, 1]);
   assert.match((await call('POST', `${SP()}/dual`, T.jess, { spellA: 'srd:fireball', arcana: 30 })).body.error, /used up until a short rest/);
-  await ok('POST', `/api/worlds/${W}/clock/advance`, T.dm, { preset: 'short-rest' });
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'short-rest' });
   const emp = await ok('POST', `${SP()}/dual/quote`, T.jess, { spellA: 'srd:fireball' });
   assert.deepEqual([emp.kind, emp.cost, emp.effectiveLevel, emp.dc], ['empower', 10, 5, 16], 'a short rest clears the use and the penalty');
   assert.equal((await call('POST', `${SP()}/dual/quote`, T.jess, { spellA: 'srd:fire-bolt' })).status, 400, 'not for cantrips');
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false });
 });
 
-test('SpellRules: studying a spell: the plan, days, DM approval, the final check, a long rest retry, the scroll', async () => {
+test('SpellRules: studying a spell: the plan, days, GM approval, the final check, a long rest retry, the scroll', async () => {
   const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
   assert.deepEqual((await ok('GET', `${SP()}/study`, T.jess)).studies, [], 'off: no studies');
   assert.equal((await call('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:lightning-bolt' })).status, 409, 'the engine is off');
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellMana: true, spellRulesOn: true, spellCrafting: true, spellCraftApproval: 'dm' });
-  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { level: 5, castingAbility: 'int', abilities: { int: 16 } });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true, spellCrafting: true, spellCraftApproval: 'gm' });
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { level: 5, castingAbility: 'int', abilities: { int: 16 } });
   await ok('PUT', `${SP()}/characters/me/caster`, T.jess, { casterLevels: { full: 5 } });
-  await ok('POST', `${SP()}/recipes`, T.dm, { result: 'Lightning Bolt', prereqs: ['Misty Step', 'Scorching Ray'] });
+  await ok('POST', `${SP()}/recipes`, T.gm, { result: 'Lightning Bolt', prereqs: ['Misty Step', 'Scorching Ray'] });
   // The plan: what is missing, and the plan's table for a 3rd-level spell.
   let plan = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:lightning-bolt', source: 'text' });
   assert.deepEqual(plan.missing, ['know Misty Step', "know 2 of its recipe's spells that are one level lower (knows 1)"]);
@@ -370,7 +370,7 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:lightning-bolt', source: 'mentor' })).mentorFee, 250, 'a mentor doubles the gold: 500 in all');
   assert.deepEqual(plan.gold, { alone: 250, text: 250, mentor: 500 }, 'the plan table');
   assert.match((await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:lightning-bolt', source: 'text' })).body.error, /Not yet: know Misty Step/);
-  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: 'srd:misty-step' });
+  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: 'srd:misty-step' });
   plan = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:lightning-bolt', source: 'text' });
   assert.equal(plan.canStart, true, JSON.stringify(plan.missing));
   // Start with a text: 7 days left.
@@ -379,13 +379,13 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   const sid = st.body.id;
   assert.deepEqual([st.body.status, st.body.banked, st.body.needed, st.body.daysLeft, st.body.materials], ['studying', 0, 13, 7, 250]);
   assert.equal((await call('POST', `${SP()}/study/${sid}/check`, T.jess, { d20: 20 })).status, 409, 'not complete yet');
-  // A player's days wait for the DM.
+  // A player's days wait for the GM.
   let x = await ok('POST', `${SP()}/study/${sid}/days`, T.jess, { days: 3 });
   assert.deepEqual([x.banked, x.pendingDays], [0, 3]);
   assert.equal((await call('POST', `${SP()}/study/${sid}/approve`, T.jess)).status, 403);
-  x = await ok('POST', `${SP()}/study/${sid}/approve`, T.dm);
+  x = await ok('POST', `${SP()}/study/${sid}/approve`, T.gm);
   assert.deepEqual([x.banked, x.pendingDays, x.days, x.daysLeft], [6, 0, 3, 4]);
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellCraftApproval: 'auto' });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellCraftApproval: 'auto' });
   x = await ok('POST', `${SP()}/study/${sid}/days`, T.jess, { days: 5 });
   assert.deepEqual([x.banked, x.status, x.daysLeft], [13, 'ready', 0], 'points stop at what is needed');
   assert.equal((await call('POST', `${SP()}/study/${sid}/days`, T.jess, { days: 1 })).status, 409);
@@ -398,12 +398,12 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   let chk = await ok('POST', `${SP()}/study/${sid}/check`, T.jess, { d20: 2 });
   assert.deepEqual([chk.outcome, chk.learned, chk.total, chk.study.banked, chk.study.waitLongRest], ['fail', false, 8, 13, true]);
   assert.match((await call('POST', `${SP()}/study/${sid}/check`, T.jess, { d20: 20 })).body.error, /after a long rest/);
-  await ok('POST', `/api/worlds/${W}/clock/advance`, T.dm, { preset: 'long-rest' });
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   chk = await ok('POST', `${SP()}/study/${sid}/check`, T.jess, { d20: 12 });
   assert.deepEqual([chk.outcome, chk.learned, chk.study.status, chk.study.attempts], ['success', true, 'learned', 2]);
   assert.ok((await ok('GET', `${SP()}/characters/me`, T.jess)).known.some((k: any) => (k.spellId ?? k.id) === 'srd:lightning-bolt'));
   // A scroll adds a quarter of the points and is kept; casting it first loses that help.
-  await ok('POST', `${SP()}/recipes`, T.dm, { result: 'Hypnotic Pattern', prereqs: ['Misty Step', 'Scorching Ray'] });
+  await ok('POST', `${SP()}/recipes`, T.gm, { result: 'Hypnotic Pattern', prereqs: ['Misty Step', 'Scorching Ray'] });
   const s2 = await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:hypnotic-pattern', scroll: true });
   assert.deepEqual([s2.source, s2.banked, s2.scrollHelp, s2.daysLeft], ['alone', 3, true, 10]);
   x = await ok('POST', `${SP()}/study/${s2.id}/scroll-cast`, T.jess);
@@ -415,10 +415,10 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   assert.deepEqual([x.status, x.banked], ['stopped', 2]);
   const again = await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:hypnotic-pattern', source: 'mentor' });
   assert.deepEqual([again.status, again.body.id, again.body.status, again.body.banked, again.body.daysLeft], [200, s2.id, 'studying', 2, 4]);
-  // The DM sees every study and can set the points by hand.
-  assert.equal((await ok('GET', `${SP()}/study`, T.dm)).studies.length, 2);
+  // The GM sees every study and can set the points by hand.
+  assert.equal((await ok('GET', `${SP()}/study`, T.gm)).studies.length, 2);
   assert.equal((await call('PUT', `${SP()}/study/${s2.id}`, T.jess, { banked: 13 })).status, 403);
-  assert.equal((await ok('PUT', `${SP()}/study/${s2.id}`, T.dm, { banked: 13 })).status, 'ready');
+  assert.equal((await ok('PUT', `${SP()}/study/${s2.id}`, T.gm, { banked: 13 })).status, 'ready');
   tree = await ok('GET', `${SP()}/tree`, T.jess);
   const all = [...tree.schools.flatMap((s: any) => s.spells), ...tree.hybrids];
   assert.ok(all.length > 300, `every SRD spell is on the tree (${all.length})`);
@@ -434,25 +434,25 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   assert.deepEqual(named.spells.map((s: any) => [s.name, s.status]), [['Hypnotic Pattern', 'studying']]);
   // Any class may study any spell; one on their own class list needs 25% fewer points (learning.classDiscount).
   const cls0 = (await ok('GET', `${SP()}/characters/me`, T.jess)).class ?? '';
-  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: 'Cleric' });
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { class: 'Cleric' });
   const names = (await ok('GET', `${SP()}/tree?compact=1&status=learn&limit=500`, T.jess)).spells.map((s: any) => s.name);
   assert.ok(names.includes('Eldritch Blast') && names.includes('Sacred Flame'), 'other classes\' cantrips are open too');
   const off = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
   assert.deepEqual([off.ownClass, off.needed, off.days, off.missing.filter((m: string) => /class/.test(m))], [false, 5, { alone: 5, text: 3, mentor: 2 }, []], 'no penalty off the list');
-  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: 'Paladin 4 / Wizard 6' });
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { class: 'Paladin 4 / Wizard 6' });
   const on = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
   assert.deepEqual([on.ownClass, on.classDiscount, on.needed], [true, 0.25, 4], 'a multiclass has both lists');
-  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
-  // The DM can set what a character learns faster instead (a background, a patron): classes, schools or themes.
-  assert.equal((await call('PUT', `${SP()}/characters/${ID.jess}/caster`, T.jess, { affinity: ['Conjuration'] })).status, 403, 'only the DM');
-  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: ['Conjuration'] });
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { class: cls0 });
+  // The GM can set what a character learns faster instead (a background, a patron): classes, schools or themes.
+  assert.equal((await call('PUT', `${SP()}/characters/${ID.jess}/caster`, T.jess, { affinity: ['Conjuration'] })).status, 403, 'only the GM');
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { affinity: ['Conjuration'] });
   const aff = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step', source: 'text' });
-  assert.deepEqual([aff.ownClass, aff.needed], [true, 4], 'a school the DM chose');
-  const heal = await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: ['Healing'] });
+  assert.deepEqual([aff.ownClass, aff.needed], [true, 4], 'a school the GM chose');
+  const heal = await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { affinity: ['Healing'] });
   assert.deepEqual(heal.mana.casting.affinity, ['Healing']);
   assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:cure-wounds' })).ownClass, true, 'a theme');
   assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step' })).ownClass, false);
-  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { affinity: null });
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { affinity: null });
   // Paths: spells of a theme bubble together, the rest stand alone; one known spell in the one before opens the next.
   const tb = await ok('GET', `${SP()}/tree`, T.jess);
   const flatT = [...tb.schools.flatMap((g: any) => g.spells), ...tb.hybrids];
@@ -465,10 +465,10 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   let bp = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: shut.spells[0] });
   assert.ok(bp.missing.includes(`learn ${ask}`), bp.missing.join('; '));
   assert.deepEqual([bp.bubble.open, bp.bubble.parent], [false, ask]);
-  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.dm, { spellId: par.spells[0] });
+  await ok('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: par.spells[0] });
   bp = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: shut.spells[0] });
   assert.ok(bp.bubble.open && !bp.missing.includes(`learn ${ask}`), bp.missing.join('; '));
-  await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent(par.spells[0])}`, T.dm);
+  await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent(par.spells[0])}`, T.gm);
   // A DownTime task linked to the study: each 8 hours worked is a study day, the rest carries over.
   const eb = await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:eldritch-blast', source: 'alone' });
   hub.emit(W, 'downtime-day', { accountId: ID.jess, minutes: 200, link: { kind: 'spell-study', ref: eb.id } }, () => false);
@@ -486,21 +486,21 @@ test('SpellRules: studying a spell: the plan, days, DM approval, the final check
   const fc = await call('POST', `${SP()}/study/${eb.id}/check`, T.jess, { d20: 20 });
   assert.ok(fc.status < 300, `final check on a bubble study -> ${fc.status} ${JSON.stringify(fc.body)}`);
   if (!fc.body.learned) await ok('POST', `${SP()}/study/${eb.id}/stop`, T.jess);
-  else await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent('srd:eldritch-blast')}`, T.dm);
-  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.dm, { class: cls0 });
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'dm' });
+  else await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent('srd:eldritch-blast')}`, T.gm);
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { class: cls0 });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm' });
 });
 
-test('SpellRules: silent casting is an ability the DM grants, at no extra mana', async () => {
+test('SpellRules: silent casting is an ability the GM grants, at no extra mana', async () => {
   const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellMana: true, spellRulesOn: true });
-  await ok('POST', `/api/worlds/${W}/clock/advance`, T.dm, { preset: 'long-rest' });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true });
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   assert.match((await call('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:fireball', silent: true })).body.error, /Silent casting is an ability/);
   assert.equal((await call('PUT', `${SP()}/characters/me/caster`, T.jess, { silentAbility: true })).status, 403);
-  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.dm, { silentAbility: true });
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { silentAbility: true });
   const quiet = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:fireball', silent: true });
   assert.deepEqual([quiet.silent, quiet.cost], [true, 5], 'the same cost as a normal cast');
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellRulesOn: false, spellMana: false });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false });
 });
 
 test('SpellRules: a known spell opens the rest of its own bubble, even with the bubble before it unknown', () => {

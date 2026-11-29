@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // OpenAI-compatible endpoint (Argos, Ollama, a whisper server, Kokoro, or a
 // cloud provider) and tests can fake them with Deps.fetch.
 //
-//   chat   the one chat model (DM agent and the player harness, broker
+//   chat   the one chat model (GM agent and the player harness, broker
 //          answers, summaries)
 //   audit  the small model: question routing, spoiler checks
 //   audio  speech to text  (POST {base}/audio/transcriptions)
@@ -18,6 +18,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // request itself never falls back. A local to cloud fallback needs the job's
 // explicit allowCloudFallback switch. Every attempt is screened for classified
 // text first, so the fallback path is as guarded as the main one.
+// A main provider that failed is skipped for a minute (the fallback goes first), and the GM is told when a job
+// moves to its fallback, has nothing left that answers, or is back (see "health" below).
 //
 // Where each job's settings come from: setJobResolver() (the models
 // feature stores them, set in Admin → Models). Until one is set, the
@@ -29,12 +31,17 @@ import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { recordCall } from './modelcalls.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'dm' | 'player' | 'bible';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
 /** Jobs that answer in text. */
-export type TextJob = 'chat' | 'audit' | 'dm' | 'player' | 'bible';
+export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
 export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'];
-/** Parts of the chat job that may have a model of their own: the DM's assistant, what players ask, the story bible. Unset: the chat model. */
-export const CHAT_PARTS: Job[] = ['dm', 'player', 'bible'];
+/**
+ * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
+ * the players' quick helper (a small second model, features/playerhelp/quick.ts) and map vision (a model that can
+ * see pictures, for reading maps: features/fog/vision.ts). Unset: the chat model (the quick helper: the Players
+ * model first; map vision: the GM assistant's model first).
+ */
+export const CHAT_PARTS: Job[] = ['gm', 'player', 'bible', 'helper', 'vision'];
 export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS];
 const isPart = (job: Job) => CHAT_PARTS.includes(job);
 const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job);
@@ -78,8 +85,11 @@ const locationOf = (c: JobConfig): Location => c.location ?? inferLocation(c.bas
  *   timeoutMs       give up after this long without an answer (default 120000 for chat)
  *   docPrefix       embeddings: put before every library text that is stored (nomic-embed-text: "search_document: ")
  *   queryPrefix     embeddings: put before every search question (nomic-embed-text: "search_query: ")
+ *   smallModel      true for a 0.5 to 2B model (story bible: short pieces of a page); unset: guessed from the name
+ *   audioCtx        speech to text on whisper.cpp: true sizes whisper's audio window to each chunk (see audioCtxFor), a
+ *                   number sends that window; unset sends nothing
  */
-export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix'] as const;
+export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix', 'smallModel', 'audioCtx'] as const;
 /**
  * `reasoning: 'on' | 'off'`: whether an OpenRouter model may think before it answers. The audit job (yes/no checks,
  * routing, Active mode) defaults to off: thinking made hy4-flash about three times slower there for no better answer.
@@ -106,7 +116,7 @@ export class ModelUnavailable extends Error {
 
 /**
  * The last line of defence: text about to go to a model repeats classified
- * content (a run of eight words the DM copy of a page has and no AI copy has).
+ * content (a run of eight words the GM copy of a page has and no AI copy has).
  * It is a ModelUnavailable so callers fall back the way they do without a
  * model, but the call is never made and an audit row is written.
  */
@@ -196,7 +206,7 @@ let resolver: Resolver = envResolver;
 export function setJobResolver(r: Resolver | null) { resolver = r ?? envResolver; }
 /** What is set for exactly this job. */
 export function ownJobConfig(d: Deps, job: Job): JobConfig | null { return resolver(d, job) ?? (resolver === envResolver ? null : envResolver(d, job)); }
-export function jobConfig(d: Deps, job: Job): JobConfig | null { return ownJobConfig(d, job) ?? (isPart(job) ? ownJobConfig(d, 'chat') : null); }
+export function jobConfig(d: Deps, job: Job): JobConfig | null { return ownJobConfig(d, job) ?? (job === 'helper' ? ownJobConfig(d, 'player') : null) ?? (job === 'vision' ? ownJobConfig(d, 'gm') : null) ?? (isPart(job) ? ownJobConfig(d, 'chat') : null); }
 /** Every job that has settings of its own: the six, and the parts of chat that were given another model. */
 export const activeJobs = (d: Deps): Job[] => [...JOBS, ...CHAT_PARTS.filter((j) => ownJobConfig(d, j))];
 export const hasJob = (d: Deps, job: Job) => !!jobConfig(d, job);
@@ -226,7 +236,7 @@ const LOADING = /(not loaded|unloaded|no models? (is |are )?loaded|(model|server
  * caller's own abort never fall back.
  */
 export function canFallBack(err: unknown): boolean {
-  if (err instanceof ClassifiedRefused) return false;
+  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted) return false;
   if (!(err instanceof ModelUnavailable)) return false;
   const s = err.status;
   if (s === undefined) return true;
@@ -235,70 +245,295 @@ export function canFallBack(err: unknown): boolean {
   return s >= 400 && LOADING.test(err.message);
 }
 
-/**
- * Run `fn` against the job's chain. `screen` runs before every attempt, the
- * fallback's included, and throws ClassifiedRefused for classified text.
- */
 // ---- the queue in front of each model server ------------------------------------
 //
-// The DM, every player and the background passes (summary, rules checks, Minerva) can all ask at once. A local server
+// The GM, every player and the background passes (summary, rules checks, Minerva) can all ask at once. A local server
 // with one GPU answers a couple of requests at a time per model; the rest wait here instead of piling onto it, and the most
-// urgent go first: the live transcript, then the DM and Active mode, then players, then background work. A cloud
+// urgent go first: the live transcript, then the GM and Active mode, then players, then background work. A cloud
 // server takes more at once. The job option maxConcurrent sets the limit for that server.
+//
+// "GM first" (Admin → Models → GPU & queue) makes the GM's turn come at once even when players fill every slot:
+//   preempt      a GM call that has to wait stops the newest player or background call on that model. A call that has not
+//                written anything yet goes back to the front of its line and runs again after the GM; a player answer that
+//                was already being written ends with a note saying it was paused for the GM.
+//   reserve      slots per local model that only the GM may use (players and background share the rest; one is always left).
+//   holdPlayers  while a GM call runs or waits on any local model, players and background work wait before starting on any
+//                local model (the GM's model and the players' small helper usually share one GPU).
 const gateStore = new AsyncLocalStorage<{ p: number; onWait?: (ahead: number) => void }>();
 /**
- * Run `fn` with this priority for the model calls it makes: 3 live transcript, 2 DM, 1 player (default), 0 background.
+ * Run `fn` with this priority for the model calls it makes: 3 live transcript, 2 GM, 1 player (default), 0 background.
  * `onWait` hears when one of its calls has to queue, and how many are ahead (the assistant shows "waiting for the model").
  */
 export const withPriority = <T>(p: number, fn: () => Promise<T>, onWait?: (ahead: number) => void): Promise<T> => gateStore.run({ p, onWait }, fn);
+/** The priority the calls made from here run at. */
+export const currentPriority = (): number | undefined => gateStore.getStore()?.p;
+
+/** The GM's priority: this and above may preempt, use reserved slots, and hold players. */
+export const GM_PRIORITY = 2;
+export interface GmFirst { preempt: boolean; reserve: number; holdPlayers: boolean }
+export const GM_FIRST_DEFAULTS: GmFirst = { preempt: true, reserve: 0, holdPlayers: false };
+/** A stored or sent GM-first setting, with every field checked (anything odd keeps the default). */
+export function normalizeGmFirst(v: unknown, base: GmFirst = GM_FIRST_DEFAULTS): GmFirst {
+  const o = v && typeof v === 'object' ? v as Record<string, unknown> : {};
+  const r = Number(o.reserve);
+  return {
+    preempt: typeof o.preempt === 'boolean' ? o.preempt : base.preempt,
+    reserve: o.reserve !== undefined && Number.isFinite(r) && r >= 0 ? Math.min(8, Math.round(r)) : base.reserve,
+    holdPlayers: typeof o.holdPlayers === 'boolean' ? o.holdPlayers : base.holdPlayers,
+  };
+}
+let gmFirstOf: (d: Deps) => GmFirst = () => GM_FIRST_DEFAULTS;
+/** The models feature reads the saved setting; null goes back to the defaults. */
+export function setGmFirstResolver(f: ((d: Deps) => GmFirst) | null) { gmFirstOf = f ?? (() => GM_FIRST_DEFAULTS); }
+
+/** The call was stopped part way so the GM could go first (what was written so far is kept by the caller). */
+export class ModelPreempted extends ModelUnavailable {
+  constructor(job: Job) { super(job, 'Paused so the GM could go first'); this.name = 'ModelPreempted'; }
+}
+
+/** A preempted call goes back in line at most this many times; after that it is left to finish. */
+const MAX_PREEMPTS = 3;
+const PREEMPT = Symbol('preempted for the GM');
+interface Slot { p: number; seq: number; at: number; ctl: AbortController; preemptible: boolean; stopping: boolean; gm: boolean }
+interface Waiter { p: number; seq: number; started: boolean; go: (s: Slot) => void }
+/** GM calls running or waiting on local models (holdPlayers waits for this to be 0). */
+let gmBusyLocal = 0;
+const both = (a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined => (a && b ? AbortSignal.any([a, b]) : a ?? b);
+
 class Gate {
-  active = 0;
-  queue: { p: number; seq: number; go: () => void }[] = [];
+  running = new Set<Slot>();
+  queue: Waiter[] = [];
   seq = 0;
   max: number;
-  constructor(max: number) { this.max = max; }
-  async run<T>(p: number, fn: () => Promise<T>, signal?: AbortSignal, onWait?: (ahead: number) => void): Promise<T> {
-    if (this.active >= this.max) {
-      await new Promise<void>((resolve, reject) => {
-        const w = { p, seq: this.seq++, go: resolve };
-        this.queue.push(w);
-        this.queue.sort((a, b) => b.p - a.p || a.seq - b.seq);
-        try { onWait?.(this.queue.indexOf(w) + this.active); } catch { /* a listener's problem is not the call's */ }
-        signal?.addEventListener('abort', () => { const i = this.queue.indexOf(w); if (i >= 0) { this.queue.splice(i, 1); reject(signal.reason ?? new Error('aborted')); } }, { once: true });
-      });
-      // The slot was handed over by the request that finished: active stays as it was.
-    } else this.active++;
-    try { return await fn(); } finally {
-      const next = this.queue.shift();
-      if (next) next.go(); else this.active--;
+  local: boolean;
+  policy: GmFirst = GM_FIRST_DEFAULTS;
+  /** Calls stopped for the GM since the server started (for the admin). */
+  preempted = 0;
+  /** When real work (not a Test or a Warm up) last started or finished here, ms epoch: game night unloads after it. */
+  lastUsed = 0;
+  constructor(max: number, local: boolean) { this.max = max; this.local = local; }
+  get active() { return this.running.size; }
+  /** Slots kept for the GM on this model (local only; one is always left for everyone else). */
+  get reserve() { return this.local ? Math.max(0, Math.min(this.policy.reserve, this.max - 1)) : 0; }
+  private fits(p: number): boolean {
+    if (this.running.size >= this.max) return false;
+    if (p >= GM_PRIORITY) return true;
+    if (this.running.size >= this.max - this.reserve) return false;
+    return !(this.local && this.policy.holdPlayers && gmBusyLocal > 0);
+  }
+  /** Start waiting calls, most urgent first, while they fit. (Fitting only gets harder down the line, so the head decides.) */
+  pump() {
+    while (this.queue.length && this.fits(this.queue[0].p)) {
+      const w = this.queue.shift()!;
+      w.started = true;
+      w.go(this.open(w.p, w.seq));
+    }
+  }
+  private open(p: number, seq: number): Slot {
+    const s: Slot = { p, seq, at: performance.now(), ctl: new AbortController(), preemptible: false, stopping: false, gm: p >= GM_PRIORITY && this.local };
+    this.running.add(s);
+    return s;
+  }
+  private leave(s: Slot) {
+    this.running.delete(s);
+    if (s.gm && --gmBusyLocal === 0) pumpAll();
+    this.pump();
+  }
+  /** A GM call is waiting: stop one player or background call for each GM call that has no slot coming yet. */
+  private preemptFor() {
+    if (!this.policy.preempt) return;
+    const gmWaiting = this.queue.filter((w) => w.p >= GM_PRIORITY).length;
+    const stopping = [...this.running].filter((s) => s.stopping).length;
+    if (gmWaiting <= stopping) return;
+    // The least urgent first, then the one that started last (it has done the least work).
+    const victim = [...this.running].filter((s) => s.preemptible && !s.stopping).sort((a, b) => a.p - b.p || b.at - a.at)[0];
+    if (!victim) return;
+    victim.stopping = true;
+    this.preempted++;
+    victim.ctl.abort(PREEMPT);
+  }
+  /** A slot now when one is free and nobody more urgent waits (no await: the call starts in this same tick), else a promise of one. */
+  private enter(p: number, seq: number, signal?: AbortSignal, onWait?: (ahead: number) => void): Slot | Promise<Slot> {
+    if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    if (p >= GM_PRIORITY && this.local) gmBusyLocal++;
+    if (!this.queue.some((w) => w.p >= p) && this.fits(p)) return this.open(p, seq);
+    const unbusy = () => { if (p >= GM_PRIORITY && this.local && --gmBusyLocal === 0) pumpAll(); };
+    return new Promise<Slot>((resolve, reject) => {
+      const w: Waiter = { p, seq, started: false, go: resolve };
+      this.queue.push(w);
+      this.queue.sort((a, b) => b.p - a.p || a.seq - b.seq);
+      this.pump();
+      if (w.started) return;
+      try { onWait?.(Math.max(1, this.queue.indexOf(w) + this.running.size)); } catch { /* a listener's problem is not the call's */ }
+      if (p >= GM_PRIORITY) this.preemptFor();
+      signal?.addEventListener('abort', () => {
+        const i = this.queue.indexOf(w);
+        if (i < 0) return;
+        this.queue.splice(i, 1);
+        unbusy();
+        reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    });
+  }
+  /**
+   * Run `fn` when a slot is free. `fn` gets a signal that fires when the GM takes its slot. `canRestart` says whether
+   * the call may run again from the start after that (a streamed answer that already showed text may not).
+   */
+  async run<T>(job: Job, p: number, fn: (signal: AbortSignal) => Promise<T>, o: { signal?: AbortSignal; onWait?: (ahead: number) => void; canRestart?: () => boolean } = {}): Promise<T> {
+    const seq = this.seq++;
+    for (let stops = 0; ; stops++) {
+      const e = this.enter(p, seq, o.signal, o.onWait);
+      const s = e instanceof Promise ? await e : e;
+      s.preemptible = p < GM_PRIORITY && stops < MAX_PREEMPTS;
+      try {
+        return await fn(s.ctl.signal);
+      } catch (err) {
+        if (!s.stopping || o.signal?.aborted) throw err;
+        if (o.canRestart && !o.canRestart()) throw new ModelPreempted(job);
+        // Not started yet: back in line, at the front of its own priority (same seq), behind the GM.
+      } finally { this.leave(s); }
     }
   }
 }
 const gates = new Map<string, Gate>();
+const pumpAll = () => { for (const g of gates.values()) g.pump(); };
 export function gateFor(c: JobConfig): Gate {
   const n = Number(c.options?.maxConcurrent);
-  const max = Number.isFinite(n) && n >= 1 ? Math.min(64, Math.round(n)) : locationOf(c) === 'local' ? 2 : 8;
+  const local = locationOf(c) === 'local';
+  const max = Number.isFinite(n) && n >= 1 ? Math.min(64, Math.round(n)) : local ? 2 : 8;
   // Per model on a server: Argos and LM Studio load each model on its own, so two models answer side by side.
   const key = `${c.baseUrl.replace(/\/+$/, '')}|${c.model}`;
   let g = gates.get(key);
-  if (!g) gates.set(key, (g = new Gate(max)));
+  if (!g) gates.set(key, (g = new Gate(max, local)));
   g.max = max;
+  g.local = local;
   return g;
 }
+/** Is a model on a server doing real work: calls running or waiting, and when it last did any (ms epoch, 0 = never). */
+export function modelActivity(baseUrl: string, model: string): { running: number; waiting: number; lastUsed: number } {
+  const g = gates.get(`${baseUrl.replace(/\/+$/, '')}|${model}`);
+  return g ? { running: g.active, waiting: g.queue.length, lastUsed: g.lastUsed } : { running: 0, waiting: 0, lastUsed: 0 };
+}
 /** Requests running and waiting per model (for the admin and tests). */
-export const gateStats = () => [...gates.entries()].map(([k, g]) => ({ server: k.split('|')[0], model: k.split('|').slice(1).join('|'), max: g.max, running: g.active, waiting: g.queue.length }));
+export const gateStats = () => [...gates.entries()].map(([k, g]) => ({
+  server: k.split('|')[0], model: k.split('|').slice(1).join('|'), max: g.max, running: g.active, waiting: g.queue.length,
+  local: g.local, reserve: g.reserve, gmRunning: [...g.running].filter((s) => s.p >= GM_PRIORITY).length,
+  gmWaiting: g.queue.filter((w) => w.p >= GM_PRIORITY).length, preempted: g.preempted,
+}));
 const JOB_PRIORITY: Partial<Record<Job, number>> = { audio: 3, voice: 2 };
 
-async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobConfig) => Promise<T>, mayRetry: () => boolean = () => true): Promise<T> {
-  const chain = chainFor(d, job);
-  if (!chain.length) throw new ModelUnavailable(job, `No model is set for "${job}" (Admin → Models)`);
+/**
+ * Run `fn` against the job's chain, through the queue of each provider's model. `fn` gets the caller's signal joined
+ * with the queue's own (which fires when the GM takes the slot). `mayRetry` says whether the call may still start over
+ * (on the fallback, or after the GM went first).
+ */
+async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobConfig, signal: AbortSignal | undefined) => Promise<T>, o: { mayRetry?: () => boolean; signal?: AbortSignal } = {}): Promise<T> {
+  const mayRetry = o.mayRetry ?? (() => true);
+  const planned = chainFor(d, job);
+  if (!planned.length) throw new ModelUnavailable(job, `No model is set for "${job}" (Admin → Models)`);
+  // Test and Warm up (a pinned provider) say nothing about health: they are the admin or the GM checking by hand.
+  const watched = !(d as any)[PIN];
+  // A main provider that just failed is skipped for a while (it is tried again after the fallback, and on its own after
+  // the cool-down), so a server that went away mid-session costs one timeout, not one per request.
+  const chain = watched && planned.length > 1 && isResting(planned[0]) ? [planned[1], planned[0]] : planned;
   for (let i = 0; ; i++) {
     screen();
     const c = chain[i];
     const st = gateStore.getStore();
-    try { return await gateFor(c).run(st?.p ?? JOB_PRIORITY[job] ?? 1, () => fn(c), undefined, st?.onWait); } catch (err) {
+    const g = gateFor(c);
+    g.policy = gmFirstOf(d);
+    if (watched) g.lastUsed = Date.now();
+    try {
+      const out = await g.run(job, st?.p ?? JOB_PRIORITY[job] ?? 1, (gs) => fn(c, both(o.signal, gs)), { signal: o.signal, onWait: st?.onWait, canRestart: mayRetry });
+      if (watched) noteAnswered(d, job, c, planned);
+      return out;
+    } catch (err) {
+      if (watched && canFallBack(err) && !o.signal?.aborted) noteFailed(d, job, c, planned, chain[i + 1], err);
       if (i + 1 >= chain.length || !canFallBack(err) || !mayRetry()) throw err;
+    } finally {
+      if (watched) g.lastUsed = Date.now();
     }
+  }
+}
+
+// ---- health: a job that moved to its fallback, or that nothing answers --------------------------------------------
+//
+// The GM hears about it (models feature: an event to every world's GM and a notice band on GM pages), so a model that
+// went down mid-session is a one-tap switch instead of a silent "the assistant is not answering".
+
+export interface JobHealth {
+  job: Job;
+  /** 'fallback': the main model failed and the fallback answers. 'down': nothing set for the job answered. */
+  state: 'fallback' | 'down';
+  since: string;
+  /** The model that failed (the main one). */
+  model: string;
+  /** The model answering instead, when state is 'fallback'. */
+  using?: string;
+  /** The saved providers they are on (Admin → Models), when they are saved ones. */
+  providerId?: string;
+  usingProviderId?: string;
+  error: string;
+}
+const health = new Map<Job, JobHealth>();
+/** When each main provider (url|model) last failed. */
+const resting = new Map<string, number>();
+const restKey = (c: JobConfig) => `${c.baseUrl}|${c.model}`;
+const isResting = (c: JobConfig) => { const at = resting.get(restKey(c)); return at !== undefined && at + restMs > Date.now(); };
+let restMs = 60_000;
+type HealthListener = (d: Deps, change: { job: Job; state: 'ok' | 'fallback' | 'down'; health?: JobHealth; model?: string }) => void;
+let healthListener: HealthListener | null = null;
+
+/** Jobs that are on their fallback or not answering right now. */
+export const jobHealth = (): JobHealth[] => [...health.values()];
+/** Who hears when a job moves to its fallback, goes down, or is back (the models feature tells the GMs). */
+export function setHealthListener(f: HealthListener | null) { healthListener = f; }
+/** How long a failed main provider is skipped before it is tried first again (ms). */
+export function setRestMs(ms: number) { restMs = Math.max(0, ms); }
+/** Forget what failed: the GM picked another model for this job (or every job, for tests). */
+export function clearJobHealth(d: Deps | null, job?: Job) {
+  for (const j of job ? [job] : [...health.keys()]) {
+    const was = health.get(j);
+    if (!health.delete(j)) continue;
+    if (d) { try { healthListener?.(d, { job: j, state: 'ok', model: was?.model }); } catch { /* a listener never breaks a call */ } }
+  }
+  if (!job) resting.clear();
+}
+const tell = (d: Deps, h: JobHealth | { job: Job; state: 'ok'; model?: string }) => {
+  try { healthListener?.(d, h.state === 'ok' ? h : { job: h.job, state: h.state, health: h }); } catch { /* a listener never breaks a call */ }
+};
+const errText = (err: unknown) => String((err as any)?.message ?? err).slice(0, 200);
+
+function noteFailed(d: Deps, job: Job, c: JobConfig, planned: JobConfig[], next: JobConfig | undefined, err: unknown) {
+  resting.set(restKey(c), Date.now());
+  const main = planned[0];
+  const cur = health.get(job);
+  if (next) {
+    // The main one failed and the fallback is next: say so once (the fallback answering keeps it that way).
+    if (c === main && cur?.state !== 'fallback') {
+      const h: JobHealth = { job, state: 'fallback', since: new Date().toISOString(), model: main.model, using: next.model, providerId: main.providerId, usingProviderId: next.providerId, error: errText(err) };
+      health.set(job, h); tell(d, h);
+    }
+    return;
+  }
+  // Nothing left to try.
+  if (cur?.state !== 'down') {
+    const h: JobHealth = { job, state: 'down', since: new Date().toISOString(), model: main.model, providerId: main.providerId, error: errText(err) };
+    health.set(job, h); tell(d, h);
+  }
+}
+
+function noteAnswered(d: Deps, job: Job, c: JobConfig, planned: JobConfig[]) {
+  const cur = health.get(job);
+  if (c === planned[0]) {
+    resting.delete(restKey(c));
+    if (cur) { health.delete(job); tell(d, { job, state: 'ok', model: c.model }); }
+    return;
+  }
+  // The fallback answered: a job that was 'down' (or new to this) is on its fallback.
+  if (cur?.state !== 'fallback') {
+    const h: JobHealth = { job, state: 'fallback', since: cur?.since ?? new Date().toISOString(), model: planned[0].model, using: c.model, providerId: planned[0].providerId, usingProviderId: c.providerId, error: cur?.error ?? 'The main model did not answer.' };
+    health.set(job, h); tell(d, h);
   }
 }
 
@@ -472,6 +707,8 @@ export interface ChatMessage {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;
+  /** Pictures sent with a user message, as data: URLs (only to a model that can see them; see features/fog/vision.ts). */
+  images?: string[];
 }
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 export interface ChatTool { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }
@@ -540,7 +777,8 @@ function buildBody(job: Job, c: JobConfig, req: ChatRequest, stream: boolean, l:
     const i = messages.findIndex((m) => m.role === 'system');
     messages = i >= 0 ? messages.map((m, j) => (j === i ? { ...m, content: `${m.content ?? ''}\n\n${JSON_HINT}` } : m)) : [{ role: 'system', content: JSON_HINT }, ...messages];
   }
-  body.messages = messages;
+  // A message with pictures goes as OpenAI-style content parts.
+  body.messages = messages.map(({ images, ...m }) => (images?.length ? { ...m, content: [{ type: 'text', text: m.content ?? '' }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] } : m));
   const noTemp = opt(c, 'noTemperature') === true || l.noTemp;
   if (!noTemp) body.temperature = req.temperature ?? (job === 'audit' ? 0 : 0.4);
   const budget = tokenBudget(c, req);
@@ -618,7 +856,7 @@ function normalizeToolCalls(raw: unknown): ToolCall[] {
 }
 
 export async function chat(d: Deps, job: TextJob, req: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
-  return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c) => chatOne(d, job, c, req, signal));
+  return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c, sig) => chatOne(d, job, c, req, sig), { signal });
 }
 
 async function chatOne(d: Deps, job: TextJob, c: JobConfig, req0: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
@@ -734,7 +972,7 @@ export class ChunkAssembler {
 export async function chatStream(d: Deps, job: TextJob, req: ChatRequest, onDelta: (text: string) => void, signal?: AbortSignal): Promise<ChatResult> {
   // Once text has reached the caller the answer cannot be started again somewhere else.
   let started = false;
-  return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c) => chatStreamOne(d, job, c, req, (t) => { started = true; onDelta(t); }, signal), () => !started);
+  return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c, sig) => chatStreamOne(d, job, c, req, (t) => { started = true; onDelta(t); }, sig), { mayRetry: () => !started, signal });
 }
 
 async function chatStreamOne(d: Deps, job: TextJob, c: JobConfig, req0: ChatRequest, onDelta: (text: string) => void, signal?: AbortSignal): Promise<ChatResult> {
@@ -820,10 +1058,23 @@ export interface Transcript { text: string; language?: string; segments: Transcr
  * `temperatureFallback: true`. `model` overrides the job's model (the post-session refine pass).
  */
 export async function transcribe(d: Deps, audio: Uint8Array, mime: string, opts: TranscribeOpts = {}, signal?: AbortSignal): Promise<Transcript> {
-  return viaChain(d, 'audio', () => screenOutgoing(d, 'audio', [opts.prompt]), (c) => transcribeOne(d, c, audio, mime, opts, signal));
+  return viaChain(d, 'audio', () => screenOutgoing(d, 'audio', [opts.prompt]), (c, sig) => transcribeOne(d, c, audio, mime, opts, sig), { signal });
 }
 
-export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string }
+export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string; durationMs?: number }
+
+/**
+ * whisper.cpp's `audio_ctx` for a clip: Whisper always encodes a 30 s window (1500 positions, 50 a second), so an
+ * 8 s chunk spends most of the encoder on padding. A window just bigger than the clip (one second spare, rounded up
+ * to 64) does the same work on about a third of it. `audioCtx: true` sizes it per clip (only when the clip length is
+ * known), a number is sent as it is, anything else sends nothing (the server's default: the whole 30 s).
+ */
+export function audioCtxFor(setting: unknown, durationMs?: number): number | null {
+  if (typeof setting === 'number' && Number.isFinite(setting) && setting >= 0) return Math.min(1500, Math.round(setting));
+  if (setting !== true || !durationMs || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const n = Math.ceil(((durationMs / 1000) + 1) * 50 / 64) * 64;
+  return n >= 1500 ? null : Math.max(256, n);
+}
 
 async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: string, opts: TranscribeOpts, signal?: AbortSignal): Promise<Transcript> {
   const fd = new FormData();
@@ -834,6 +1085,8 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
   fd.append('timestamp_granularities[]', 'segment');
   if (opts.prompt) fd.append('prompt', opts.prompt.slice(0, 900));
   if (opts.language) fd.append('language', opts.language);
+  const actx = audioCtxFor(opt(c, 'audioCtx'), opts.durationMs);
+  if (actx !== null) fd.append('audio_ctx', String(actx));
   if (typeof opts.temperature === 'number') fd.append('temperature', String(opts.temperature));
   else if (Array.isArray(opts.temperature) && opt(c, 'temperatureFallback') === true) fd.append('temperature', opts.temperature.join(','));
   const r = await post(d, 'audio', c, '/audio/transcriptions', fd, signal);
@@ -856,7 +1109,7 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
 // ---- voice: text to speech -------------------------------------------------
 
 export async function speak(d: Deps, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' } = {}, signal?: AbortSignal): Promise<{ audio: Uint8Array; mime: string }> {
-  return viaChain(d, 'voice', () => screenOutgoing(d, 'voice', [text]), (c) => speakOne(d, c, text, opts, signal));
+  return viaChain(d, 'voice', () => screenOutgoing(d, 'voice', [text]), (c, sig) => speakOne(d, c, text, opts, sig), { signal });
 }
 
 async function speakOne(d: Deps, c: JobConfig, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' }, signal?: AbortSignal): Promise<{ audio: Uint8Array; mime: string }> {
@@ -877,13 +1130,13 @@ export function embedPrefix(c: JobConfig | null | undefined, role?: EmbedRole): 
 }
 
 export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role?: EmbedRole): Promise<number[][]> {
-  return viaChain(d, 'extra', () => screenOutgoing(d, 'extra', texts), async (c) => {
+  return viaChain(d, 'extra', () => screenOutgoing(d, 'extra', texts), async (c, sig) => {
     // The prefix is per model (a fallback model may want none), so it is added here, after the guard read the plain texts.
     const pre = embedPrefix(c, role);
-    const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? texts.map((t) => pre + t) : texts }, signal);
+    const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? texts.map((t) => pre + t) : texts }, sig);
     const j: any = await r.json().catch(() => ({}));
     return (j.data ?? []).map((x: any) => x.embedding as number[]);
-  });
+  }, { signal });
 }
 
 // ---- rerank: put the best documents first ----------------------------------
@@ -898,8 +1151,8 @@ export interface RerankHit { index: number; score: number }
  */
 export async function rerank(d: Deps, query: string, documents: string[], opts: { topN?: number } = {}, signal?: AbortSignal): Promise<RerankHit[]> {
   const topN = Math.max(1, Math.min(opts.topN ?? documents.length, documents.length));
-  return viaChain(d, 'rerank', () => screenOutgoing(d, 'rerank', [query, ...documents]), async (c) => {
-    const r = await post(d, 'rerank', c, '/rerank', { model: c.model, query, documents, top_n: topN }, signal);
+  return viaChain(d, 'rerank', () => screenOutgoing(d, 'rerank', [query, ...documents]), async (c, sig) => {
+    const r = await post(d, 'rerank', c, '/rerank', { model: c.model, query, documents, top_n: topN }, sig);
     const j: any = await r.json().catch(() => ({}));
     const list: any[] = Array.isArray(j.results) ? j.results : Array.isArray(j.data) ? j.data : [];
     const out: RerankHit[] = [];
@@ -910,7 +1163,7 @@ export async function rerank(d: Deps, query: string, documents: string[], opts: 
     }
     if (!out.length) throw new ModelUnavailable('rerank', 'The rerank model sent no results');
     return out.sort((a, b) => b.score - a.score).slice(0, topN);
-  });
+  }, { signal });
 }
 
 /**

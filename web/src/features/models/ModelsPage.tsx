@@ -12,12 +12,12 @@ type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
 type Location = 'local' | 'cloud';
 type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable';
 
-interface Provider { id: string; name: string; kind: Kind; baseUrl: string; apiKey: string; location: Location; webUrl?: string; usedBy: string[]; backend?: { label: string; canHold: boolean; detected: string | null } }
+interface Provider { id: string; name: string; kind: Kind; baseUrl: string; apiKey: string; location: Location; webUrl?: string; usedBy: string[]; addedBy?: string | null; backend?: { label: string; canHold: boolean; detected: string | null } }
 interface FallbackView { providerId: string; model: string; options: Record<string, unknown>; allowCloud: boolean; location?: Location }
 interface Choice { providerId: string; model: string }
 interface JobView {
   job: string; uses: string; providerId: string; baseUrl: string; model: string; apiKey: string; options: Record<string, unknown>;
-  enabled: boolean; gameNight: 'hold' | 'ondemand'; fallback: FallbackView | null; fallbackBlocked: boolean;
+  enabled: boolean; gameNight: 'hold' | 'ondemand' | 'always'; fallback: FallbackView | null; fallbackBlocked: boolean;
   location: Location | null; lastChoice?: Record<Location, Choice | null>;
   source: 'saved' | 'env' | 'none' | 'chat'; effective: { baseUrl: string; model: string; hasKey: boolean; provider: string | null; location: Location; hasFallback: boolean } | null;
 }
@@ -27,8 +27,8 @@ interface TestResult { ok: boolean; ms: number; sample?: string; error?: string 
 interface Status { providers: Record<string, { ok: boolean; error?: string }>; jobs: Record<string, { primary?: Seen; fallback?: Seen }> }
 interface All { jobs: JobView[]; providers: Provider[] }
 
-const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', dm: 'DM assistant', player: 'Players', bible: 'Story bible' };
-const JOB_ORDER = ['chat', 'dm', 'player', 'bible', 'audit', 'audio', 'voice', 'extra', 'rerank'];
+const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)' };
+const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'audit', 'audio', 'voice', 'extra', 'rerank'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
 const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable' };
@@ -169,7 +169,7 @@ function ProviderCard({ p, onChanged, onFound }: { p: Provider; onChanged: () =>
         <div className="row"><h3 style={{ margin: 0 }}>{p.name}</h3><span className="chip">{KIND_NAMES[p.kind]}</span><LocChip l={p.location} />{p.backend?.detected && <span className="chip" title="What this server can do around a game session (Game night tab)" data-backend={p.backend.detected}>{p.backend.label}</span>}</div>
         {p.webUrl && <a className="small" href={p.webUrl} target="_blank" rel="noreferrer">Argos page ↗</a>}
       </div>
-      <p className="tiny muted" style={{ margin: 0 }}>{p.usedBy.length ? `Used by ${p.usedBy.join(', ')}.` : 'Not used by any job yet.'}</p>
+      <p className="tiny muted" style={{ margin: 0 }}>{p.usedBy.length ? `Used by ${p.usedBy.join(', ')}.` : 'Not used by any job yet.'}{p.addedBy ? ` Added by ${p.addedBy} (a GM).` : ''}</p>
       <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Base URL"><input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} inputMode="url" /></Field>
       <Field label="API key" help="Leave the dots to keep it; clear the box to remove it."><input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" /></Field>
@@ -247,10 +247,18 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
   const fb = providers.find((p) => p.id === fbProvider);
   const crossesToCloud = !!(hasFb && main && fb && main.location === 'local' && fb.location === 'cloud');
 
-  const save = () => a.run(async () => {
+  // A new embeddings model asks first (409 reindex): the answer is the card below.
+  const [reindex, setReindex] = useState<string | null>(null);
+  const save = (confirmReindex = false) => a.run(async () => {
     const fallback = hasFb && fbProvider ? { providerId: fbProvider, model: fbModel, allowCloud: crossesToCloud && allowCloud } : null;
-    await client.request('PUT', '/api/admin/models', { jobs: { [j.job]: { providerId, model, options: options.trim() || '{}', enabled, gameNight, fallback } } });
-    toast('Saved');
+    try {
+      await client.request('PUT', '/api/admin/models', { jobs: { [j.job]: { providerId, model, options: options.trim() || '{}', enabled, gameNight, fallback } }, ...(confirmReindex ? { confirmReindex: true } : {}) });
+    } catch (e: any) {
+      if (e?.status === 409) { setReindex(String(e.message)); return; }
+      throw e;
+    }
+    setReindex(null);
+    toast(confirmReindex ? 'Saved. Every world is being embedded again; the story bible keeps its facts.' : 'Saved');
     onSaved();
   });
   const call = (what: string, path: string) => a.run(async () => {
@@ -267,7 +275,7 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
       <p className="tiny muted" style={{ margin: 0 }}>
         {j.source === 'saved' && 'Using these saved settings.'}
         {j.source === 'env' && `Using the server's environment settings (${j.effective?.baseUrl}).`}
-        {j.source === 'chat' && `Using the Chat model${j.effective ? ` (${j.effective.model})` : ''}. Pick a provider and a model here to give this its own.`}
+        {j.source === 'chat' && `Using the ${j.job === 'helper' ? 'The Broker (or Chat)' : j.job === 'vision' ? 'Minerva (or Chat)' : 'Chat'} model${j.effective ? ` (${j.effective.model})` : ''}. Pick a provider and a model here to give this its own${j.job === 'helper' ? ': a small one, 4B or less, on its own llama.cpp server' : ''}.`}
         {j.source === 'none' && (j.job === 'rerank' ? 'Not set. Search keeps its keyword order.' : 'No model set. Features that need it fall back or stay off.')}
       </p>
 
@@ -315,17 +323,27 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
       </div>
 
       {loc === 'local' && (
-        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after. See the Game night tab for what this server can do.">
-          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand')} aria-label={`${NAMES[j.job]} during a session`}>
+        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after once its work is done. Always loaded: never unloaded. See the Game night tab for what this server can do.">
+          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand' | 'always')} aria-label={`${NAMES[j.job]} during a session`}>
             <option value="hold">Keep loaded</option>
             <option value="ondemand">Load when needed</option>
+            <option value="always">Always loaded</option>
           </select>
         </Field>
       )}
 
       <ErrorBox error={a.error} />
+      {reindex && (
+        <div className="error-box" role="alert" data-testid={`reindex-${j.job}`}>
+          {reindex}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button type="button" className="btn small primary" onClick={() => save(true)} disabled={a.busy}>Change it and re-embed every world</button>
+            <button type="button" className="btn small" onClick={() => setReindex(null)}>Keep the current model</button>
+          </div>
+        </div>
+      )}
       <div className="row">
-        <button type="button" className="btn primary" onClick={save} disabled={a.busy}>Save</button>
+        <button type="button" className="btn primary" onClick={() => save()} disabled={a.busy}>Save</button>
         <button type="button" className="btn" onClick={() => call('Test', `/api/admin/models/${j.job}/test`)} disabled={a.busy}>Test</button>
         {j.fallback && <button type="button" className="btn" onClick={() => call('Fallback test', `/api/admin/models/${j.job}/test?which=fallback`)} disabled={a.busy}>Test fallback</button>}
         <button type="button" className="btn" onClick={() => call('Warm up', `/api/admin/models/${j.job}/warm`)} disabled={a.busy} data-testid={`warm-${j.job}`}>Warm up</button>
@@ -341,7 +359,37 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
 }
 
 type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls';
-const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Embeddings'], ['calls', 'Gateway calls']];
+const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls']];
+
+// What a world's GM may do in GM → Setup → Models, and which of these providers they may pick.
+function GmAccessCard() {
+  const { client } = useAuth();
+  const [v, setV] = useState<{ level: 'off' | 'switch' | 'setup'; cloud: boolean; local: boolean } | null>(null);
+  const a = useAction();
+  useEffect(() => { void client.request<typeof v>('GET', '/api/admin/models/gm-access').then(setV).catch(() => {}); }, [client]);
+  const put = (b: Record<string, unknown>) => a.run(async () => setV(await client.request('PUT', '/api/admin/models/gm-access', b)));
+  if (!v) return null;
+  return (
+    <section className="card" aria-label="GMs and models" data-testid="gm-access">
+      <h2 style={{ margin: 0 }}>GMs and models</h2>
+      <p className="muted small" style={{ margin: 0 }}>A world’s Game Master can switch models from the table (GM → Setup → Models), for example when one goes down mid-session. Their changes are these same settings, and show here.</p>
+      <Field label="A GM may">
+        <select value={v.level} onChange={(e) => put({ level: e.target.value })} aria-label="What a GM may do">
+          <option value="off">Only look and test</option>
+          <option value="switch">Switch between the providers allowed below</option>
+          <option value="setup">Switch, and bring their own providers (local or cloud)</option>
+        </select>
+      </Field>
+      <div className="stack tight">
+        <span className="small">Providers set up here that GMs may pick:</span>
+        <label className="row small"><input type="checkbox" checked={v.local} onChange={(e) => put({ local: e.target.checked })} aria-label="GMs may use local providers" /> Local providers</label>
+        <label className="row small"><input type="checkbox" checked={v.cloud} onChange={(e) => put({ cloud: e.target.checked })} aria-label="GMs may use cloud providers" /> Cloud providers</label>
+        <span className="tiny muted">A provider a GM brought is always theirs to use.</span>
+      </div>
+      <ErrorBox error={a.error} />
+    </section>
+  );
+}
 
 export default function ModelsPage() {
   const { client } = useAuth();
@@ -393,6 +441,7 @@ export default function ModelsPage() {
               <ArgosPreset jobs={jobs} onDone={reload} />
               {providers.map((p) => <ProviderCard key={p.id + p.name + p.baseUrl + p.location + p.apiKey} p={p} onChanged={reload} onFound={remember} />)}
               <AddProvider onDone={reload} />
+              <GmAccessCard />
               <h2 style={{ marginBottom: 0 }}>Jobs</h2>
               {jobs.map((j) => <JobRow key={JSON.stringify(j) + providers.length} j={j} providers={providers} models={models} status={status?.jobs[j.job]} onSaved={reload} />)}
             </>
@@ -412,32 +461,75 @@ export default function ModelsPage() {
   );
 }
 
+interface GmFirst { preempt: boolean; reserve: number; holdPlayers: boolean }
+interface QueueRow { server: string; model: string; max: number; running: number; waiting: number; local?: boolean; reserve?: number; gmRunning?: number; gmWaiting?: number; preempted?: number }
+
 /**
  * The queue in front of each model, live: how many requests run now and how many wait. Waiting requests go in order:
- * the live transcript, then the DM and Active mode, then players, then background work. Set a job's maxConcurrent
- * option to change how many run at once (a local model takes 2, a cloud one 8).
+ * the live transcript, then the GM and Active mode, then players, then background work. Set a job's maxConcurrent
+ * option to change how many run at once (a local model takes 2, a cloud one 8). "GM first" sets how hard the GM's
+ * requests go first when players fill the model.
  */
 function QueueCard() {
   const { client } = useAuth();
-  const [rows, setRows] = useState<{ server: string; model: string; max: number; running: number; waiting: number }[] | null>(null);
+  const [rows, setRows] = useState<QueueRow[] | null>(null);
+  const [gm, setGm] = useState<GmFirst | null>(null);
+  const a = useAction();
   useEffect(() => {
     let alive = true;
-    const tick = () => client.request<{ models: any[] }>('GET', '/api/admin/models/queue').then((r) => { if (alive) setRows(r.models); }).catch(() => {});
+    const tick = () => client.request<{ models: QueueRow[]; gmFirst: GmFirst }>('GET', '/api/admin/models/queue').then((r) => { if (alive) { setRows(r.models); setGm(r.gmFirst); } }).catch(() => {});
     void tick();
     const t = setInterval(tick, 2000);
     return () => { alive = false; clearInterval(t); };
   }, [client]);
+  const save = (patch: Partial<GmFirst>) => a.run(async () => {
+    const r = await client.request<{ models: QueueRow[]; gmFirst: GmFirst }>('PUT', '/api/admin/models/gm-first', patch);
+    setGm(r.gmFirst);
+    setRows(r.models);
+  });
   const busy = (rows ?? []).filter((r) => r.running || r.waiting);
   return (
-    <div className="card" data-testid="model-queue">
-      <div className="row between"><strong>Requests to the models</strong><span className="muted small">{busy.length ? `${busy.reduce((n, r) => n + r.waiting, 0)} waiting` : 'nothing waiting'}</span></div>
-      <p className="muted small" style={{ margin: '4px 0 8px' }}>Live. When more people ask than a model takes at once, the rest wait here: the live transcript first, then the DM and Active mode, then players, then background work. A job's <code>maxConcurrent</code> option sets how many run at once (local 2, cloud 8).</p>
-      {!rows ? <p className="muted small">Loading…</p> : !rows.length ? <p className="muted small">No model has been asked anything since the server started.</p> : (
-        <table className="table">
-          <thead><tr><th>Model</th><th>Running</th><th>Waiting</th></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.server + r.model}><td>{r.model}<div className="muted small">{r.server}</div></td><td>{r.running} / {r.max}</td><td>{r.waiting ? <strong>{r.waiting}</strong> : 0}</td></tr>)}</tbody>
-        </table>
-      )}
-    </div>
+    <>
+      <div className="card" data-testid="gm-first">
+        <strong>GM first</strong>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>When players are using the models, the GM's assistant still answers first. These settings say how hard it pushes in front.</p>
+        {!gm ? <p className="muted small">Loading…</p> : (
+          <div className="stack">
+            <label className="row between">
+              <span>Stop a player's request when the GM needs the model<div className="muted small">The newest player or background request gives way at once. One that has not shown any text yet starts again after the GM; an answer already being written ends with "Paused so the GM could go first".</div></span>
+              <Switch checked={gm.preempt} onChange={(v) => void save({ preempt: v })} label="Stop a player's request when the GM needs the model" />
+            </label>
+            <label className="row between">
+              <span>Slots kept for the GM on each local model<div className="muted small">Players and background work share the rest (one is always left for them). Use it when a model takes 3 or more at once.</div></span>
+              <select value={gm.reserve} onChange={(e) => void save({ reserve: Number(e.target.value) })} aria-label="Slots kept for the GM on each local model" disabled={a.busy}>
+                {[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n === 0 ? 'None' : n}</option>)}
+              </select>
+            </label>
+            <label className="row between">
+              <span>Players wait while the GM's request runs<div className="muted small">For one GPU: while the GM's assistant is working, players and background work do not start on any local model, the players' small helper model included.</div></span>
+              <Switch checked={gm.holdPlayers} onChange={(v) => void save({ holdPlayers: v })} label="Players wait while the GM's request runs" />
+            </label>
+            <ErrorBox error={a.error} />
+          </div>
+        )}
+      </div>
+      <div className="card" data-testid="model-queue">
+        <div className="row between"><strong>Requests to the models</strong><span className="muted small">{busy.length ? `${busy.reduce((n, r) => n + r.waiting, 0)} waiting` : 'nothing waiting'}</span></div>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>Live. When more people ask than a model takes at once, the rest wait here: the live transcript first, then the GM and Active mode, then players, then background work. A job's <code>maxConcurrent</code> option sets how many run at once (local 2, cloud 8).</p>
+        {!rows ? <p className="muted small">Loading…</p> : !rows.length ? <p className="muted small">No model has been asked anything since the server started.</p> : (
+          <table className="table">
+            <thead><tr><th>Model</th><th>Running</th><th>Waiting</th><th>Gave way to the GM</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.server + r.model}>
+                <td>{r.model}<div className="muted small">{r.server}</div></td>
+                <td>{r.running} / {r.max}{r.reserve ? <div className="muted small">{r.reserve} kept for the GM</div> : null}{r.gmRunning ? <div className="muted small">{r.gmRunning} for the GM</div> : null}</td>
+                <td>{r.waiting ? <strong>{r.waiting}</strong> : 0}{r.gmWaiting ? <div className="muted small">{r.gmWaiting} for the GM</div> : null}</td>
+                <td>{r.preempted ?? 0}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </>
   );
 }

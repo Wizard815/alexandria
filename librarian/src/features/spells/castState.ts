@@ -31,7 +31,7 @@ export type CasterLevels = Partial<Record<Exclude<CasterType, 'none'>, number>>;
 export interface CastMemory {
   casterLevels: CasterLevels;
   dualAbility: boolean;
-  /** Silent casting: no verbal or somatic components, no extra mana (an ability the DM grants). */
+  /** Silent casting: no verbal or somatic components, no extra mana (an ability the GM grants). */
   silentAbility: boolean;
   turnLeveled: number;
   surgeUsed: boolean;
@@ -42,7 +42,7 @@ export interface CastMemory {
   /** High-level spells cast since the last long rest. */
   highUsed: string[];
   /**
-   * What this character also learns faster (learning.classDiscount), besides their class lists, as the DM
+   * What this character also learns faster (learning.classDiscount), besides their class lists, as the GM
    * set it: class lists, schools or themes ("Divination" for a Sage background, "Healing"). Null: nothing more.
    */
   affinity: string[] | null;

@@ -1,22 +1,23 @@
 // The players' screen: a chrome-less full-screen page for the TV facing the
-// table. It is opened on the DM's computer, so it never asks for anything but
+// table. It is opened on the GM's computer, so it never asks for anything but
 // GET /screen/players, which the server builds as the player view whoever is
-// signed in; nothing here fetches a DM endpoint. Live through the world's
+// signed in; nothing here fetches a GM endpoint. Live through the world's
 // event stream, like the player stage.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../lib/auth.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Markdown } from '../../ui/index.tsx';
+import { CritMark } from '../initiative/parts.tsx';
 import { Blocks, Facts, LIB_CSS, type RenderCtx } from '../../pages/library/Blocks.tsx';
 
-interface Combatant { id: string; name: string; is_pc: boolean; effects: { name: string; rounds?: number }[]; health: string | null }
+interface Combatant { id: string; name: string; is_pc: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null; revealedAc?: string; down?: string | null }
 interface Combat { active: boolean; round: number; currentId?: string | null; combatants?: Combatant[] }
 interface Card { id: string; kind: string; z: number; data: any }
 interface Current { id: string; kind: 'youtube' | 'image' | 'video'; embed: string | null; youtubeId: string | null; url: string | null; sound?: boolean; loop?: boolean; playSecs?: number }
 interface Media { mode: string; playing: boolean; version: number; advancedAt: number; current: Current | null }
 interface ScreenData { world: { name: string }; stage: { layout: string; spotlightId: string | null; cards: Card[]; combat: Combat | null }; media: Media }
 
-const NOOP_CTX: RenderCtx = { links: {}, isDM: false, children: [], open: () => {} };
+const NOOP_CTX: RenderCtx = { links: {}, isGM: false, children: [], open: () => {} };
 
 export const CSS = `
 .ps { position: fixed; inset: 0; overflow: hidden; background: var(--bg); color: var(--text); font-size: clamp(20px, 2.1vw, 40px); line-height: 1.35; display: flex; gap: 2vw; padding: 2vw; box-sizing: border-box; }
@@ -221,7 +222,7 @@ function Order({ combat, monsterHealth }: { combat: Combat; monsterHealth: strin
           {combat.combatants.map((x) => (
             <li key={x.id} className={x.id === combat.currentId ? 'current' : ''} aria-current={x.id === combat.currentId ? 'step' : undefined}>
               <span aria-hidden="true">{x.id === combat.currentId ? '▶' : ''}</span>
-              <span className="who">{x.name}{x.effects.length > 0 && <span className="fx">{x.effects.map((e) => (e.rounds ? `${e.name} (${e.rounds})` : e.name)).join(', ')}</span>}</span>
+              <span className="who">{x.name}<CritMark crit={x.crit} />{x.down && <span className="muted"> · {x.down === 'down' ? 'Down' : x.down === 'dying' ? 'Dying' : x.down === 'stable' ? 'Stable' : 'Dead'}</span>}{x.revealedAc && <span className="muted"> · AC {x.revealedAc}</span>}{x.effects.length > 0 && <span className="fx">{x.effects.map((e) => (e.rounds ? `${e.name} (${e.rounds})` : e.name)).join(', ')}</span>}</span>
               {x.health && (monsterHealth === 'bar' && /^\d+$/.test(x.health) ? <span className="ps-bar" role="img" aria-label={`${x.health} percent`}><span style={{ width: `${x.health}%` }} /></span> : <span className="muted">{x.health}</span>)}
             </li>
           ))}

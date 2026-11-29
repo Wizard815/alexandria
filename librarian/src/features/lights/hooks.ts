@@ -1,4 +1,4 @@
-// Event hooks: lights that follow the game. Every hook is off until the DM
+// Event hooks: lights that follow the game. Every hook is off until the GM
 // turns it on for the world.
 //
 // The hooks compare the game's own tables against what they saw last time
@@ -13,6 +13,7 @@ import { HttpError, now, parseJson } from '../../core/util.ts';
 import { scan } from '../sound/library.ts';
 import { moodColor, parseColor, toHex } from './color.ts';
 import { dispatch, flash, linksFor, runSceneQuiet } from './engine.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 export interface Hooks {
   combatStart: { on: boolean; scene: string };
@@ -128,7 +129,7 @@ const playerColour = (d: Deps, w: string, accountId: string | null, h: Hooks): s
 
 function lookCombat(d: Deps, w: string, h: Hooks, s: Seen) {
   const st = one<any>(d.db, 'SELECT * FROM combat WHERE world_id = ?', w) ?? { active: 0, round: 1, turn: 0 };
-  const list = all<any>(d.db, 'SELECT id, account_id, is_pc, hp FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', w);
+  const list = all<any>(d.db, `SELECT id, account_id, is_pc, hp FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, w);
   const current = list.length ? list[st.turn % list.length] : null;
   const now_ = { active: !!st.active, current: current?.id ?? null, round: st.round as number, hp: new Map<string, number | null>(list.map((x) => [x.id, x.hp])) };
   const prev = s.combat;

@@ -1,9 +1,10 @@
-// The floating transcript island: an overlay on every DM and player page.
+// The floating transcript island: an overlay on every GM and player page.
 // Word bubbles, newest at the bottom. Drag it, lock it to a corner, resize
-// it, change its opacity, colour and text size, or minimise it to a pill.
+// it, change its opacity, colour and text size, or minimise it to a pill. See-through (background 20% or less), the
+// empty space lets clicks through to the page below; the header, bubbles, outlined words and cards still answer.
 // On phones it is a bottom drawer. Settings are per device (localStorage).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Modal } from '../../ui/index.tsx';
 import { DockButton, DockItem, useExclusivePanel } from '../../ui/Dock.tsx';
 import { useWorld } from '../../lib/world.tsx';
@@ -18,6 +19,8 @@ const DEFAULTS: Prefs = { x: 40, y: 80, w: 340, h: 280, corner: 'br', opacity: 1
 const COLOURS: Record<string, string> = { gold: '#D9B26A', teal: '#86CFC4', rose: '#E39AA6', sky: '#8FB8E8', slate: '#A8B0BF' };
 const CORNERS: Corner[] = ['br', 'bl', 'tl', 'tr'];
 const KEY = 'alx.island.prefs';
+/** At this background or clearer the island is a ghost: the empty space between bubbles lets clicks through to the page. */
+export const GHOST = 20;
 
 function loadPrefs(): Prefs {
   try {
@@ -46,8 +49,8 @@ export default function TranscriptOverlay() {
   const [main] = useMainPrefs();
   // A guest has no transcript and no microphone: nothing here would load but 403s.
   if (info.role === 'guest') return null;
-  // The DM can keep the island off the main monitor when the transcript lives on the side screen.
-  const onSideScreen = main.hideTranscript && info.role === 'dm';
+  // The GM can keep the island off the main monitor when the transcript lives on the side screen.
+  const onSideScreen = main.hideTranscript && info.role === 'gm';
   return <><RecordingBadge /><ConsentPrompt />{!onSideScreen && <Island />}</>;
 }
 
@@ -65,13 +68,13 @@ function RecordingBadge() {
 }
 
 function ConsentPrompt() {
-  const { w, isDM } = useWorld();
+  const { w, isGM } = useWorld();
   const st = useEngine();
   const [text, setText] = useState('');
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { if (st.recording && !isDM && !st.consent) void w.call<any>('GET', '/audio/consent').then((c) => setText(c.text)).catch(() => {}); }, [st.recording, st.consent, isDM, w]);
-  if (isDM || !st.recording || st.consent || dismissed === st.sessionId) return null;
+  useEffect(() => { if (st.recording && !isGM && !st.consent) void w.call<any>('GET', '/audio/consent').then((c) => setText(c.text)).catch(() => {}); }, [st.recording, st.consent, isGM, w]);
+  if (isGM || !st.recording || st.consent || dismissed === st.sessionId) return null;
   return (
     <Modal title="This session is being recorded" onClose={() => setDismissed(st.sessionId)}>
       <p className="read">{text}</p>
@@ -95,6 +98,7 @@ function Island() {
   useExclusivePanel('transcript', phone ? prefs.drawerOpen : !prefs.min, shut);
 
   // A search result links here with ?line=<id>&session=<id>: show that session and that line.
+  const { world } = useParams();
   const [params] = useSearchParams();
   const wantLine = params.get('line');
   const wantSession = params.get('session');
@@ -188,12 +192,13 @@ function Island() {
   }
   if (prefs.min) return pill;
   return (
-    <>{pill}<div className={`au-island${prefs.corner ? ` c-${prefs.corner}` : ''}`} style={style} ref={box} role="complementary" aria-label="Live transcript">
+    <>{pill}<div className={`au-island${prefs.corner ? ` c-${prefs.corner}` : ''}${prefs.opacity <= GHOST ? ' au-ghost' : ''}`} style={style} ref={box} role="complementary" aria-label="Live transcript">
       <TranscriptView t={t} wantLine={wantLine} stick={stick} head={(viewBtn) => (
         <div className="au-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <strong>Transcript</strong>{st.recording && <span className="au-rec-dot" />}<span className="au-sp" />
           {viewBtn}<Controls p={prefs} patch={patch} />
           <button type="button" className="au-btn" aria-pressed={prefs.opacity < 100} title={prefs.opacity < 100 ? 'Make the background solid' : 'Make the background see-through'} aria-label="See-through transcript" onClick={() => patch({ opacity: prefs.opacity < 100 ? 100 : 15 })}><i className="fa-solid fa-circle-half-stroke" aria-hidden="true" /></button>
+          <button type="button" className="au-btn" title="Pop out: its own window (in the desktop app, a see-through window that stays on top of other programs)" aria-label="Pop the transcript out" data-testid="au-popout" onClick={() => { window.open(`/w/${encodeURIComponent(world ?? '')}/transcript-window`, 'alx-transcript', 'popup,width=380,height=520'); patch({ min: true }); }}><i className="fa-solid fa-up-right-from-square" aria-hidden="true" /></button>
           <button type="button" className="au-btn" onClick={() => patch({ min: true })} aria-label="Minimise the transcript">—</button>
         </div>
       )} />

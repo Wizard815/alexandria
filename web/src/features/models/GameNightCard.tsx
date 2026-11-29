@@ -1,6 +1,6 @@
 // Admin → Models → Game night: the model lifecycle tied to the game session (librarian features/models/lifecycle.ts).
 // A session (a recording, an open session chat, or "Start game night") loads every job set to "Keep loaded", holds it
-// while the session runs and releases it after a grace period. Per job it shows the model, the server type and what
+// while the session runs and releases it after a grace period, once its after-session work is done. "Always loaded" jobs are held at all times. Per job it shows the model, the server type and what
 // that server can do, whether the model is loaded now, and what happens at the start and end of a session.
 // One setting for the whole server: the GPUs are shared by every world.
 import { useCallback, useEffect, useState } from 'react';
@@ -12,7 +12,7 @@ export interface WarmEntry { state: WarmState; ms?: number; error?: string }
 export const WARM_NAMES: Record<string, string> = { chat: 'chat', audit: 'audit', audio: 'whisper', voice: 'voice', extra: 'embeddings', rerank: 'rerank' };
 
 type Backend = 'argos' | 'llama-swap' | 'ollama' | 'lmstudio' | 'generic' | 'hosted';
-type Policy = 'hold' | 'ondemand';
+type Policy = 'hold' | 'ondemand' | 'always';
 type HoldState = 'loading' | 'ready' | 'failed' | 'lost';
 type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable';
 
@@ -24,6 +24,8 @@ interface HoldView { key: string; provider: string; model: string; jobs: string[
 export interface Lifecycle {
   phase: 'off' | 'warming' | 'ready' | 'releasing'; live: boolean; reasons: ('manual' | 'recording' | 'chat')[];
   graceUntil: string | null; graceMinutes: number; progress: { ready: number; total: number };
+  /** After the grace period: models kept loaded until their after-session work is done. */
+  waitingFor: string[]; settings: { graceMinutes: number; idleMinutes: number; maxWaitMinutes: number };
   holds: HoldView[]; lastRelease: { at: string; results: { model: string; ok: boolean; note?: string; error?: string }[] } | null;
   policies: Record<string, Policy>; providers: ProviderLife[]; backends: Backend[];
 }
@@ -35,7 +37,7 @@ const BACKEND_NAMES: Record<Backend, string> = { argos: 'Argos', 'llama-swap': '
 const REASONS: Record<string, string> = { manual: 'started by hand', recording: 'a recording is running', chat: 'a session chat is open' };
 const HOLD_TEXT: Record<HoldState, string> = { loading: '… loading', ready: '✓ loaded, held', failed: '✗ failed', lost: 'reloading' };
 const SEEN_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'not loaded', unknown: 'unknown', missing: 'not on the server', unreachable: 'server not reachable' };
-const JOB_TITLES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio', voice: 'Voice', extra: 'Embeddings', rerank: 'Rerank' };
+const JOB_TITLES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio', voice: 'Voice', extra: 'Historian (embeddings)', rerank: 'Arbiter (rerank)', gm: 'Minerva', player: 'The Broker', helper: 'Squire', bible: 'Story bible', vision: 'Oracle' };
 
 export const WarmMark = ({ e }: { e?: WarmEntry }) => {
   if (!e || e.state === 'idle') return <span className="muted">not loaded yet</span>;
@@ -45,11 +47,16 @@ export const WarmMark = ({ e }: { e?: WarmEntry }) => {
 };
 
 /** What a session does to this job's model, in words, from the policy and what its server can do. */
-function plan(policy: Policy, pl: ProviderLife | undefined, cloud: boolean, grace: number): { start: string; end: string } {
+function plan(policy: Policy, pl: ProviderLife | undefined, cloud: boolean, grace: number, maxWait: number): { start: string; end: string } {
   if (cloud || pl?.hosted || pl?.backend === 'hosted') return { start: 'Nothing: a hosted API is always ready.', end: 'Nothing.' };
   const b = pl?.backend ?? 'generic';
   if (policy === 'ondemand') return { start: 'Not loaded ahead: the server loads it on first use.', end: 'Left to the server’s own idle timer.' };
-  const after = grace > 0 ? `${grace} min after the session ends` : 'when the session ends';
+  if (policy === 'always') {
+    return b === 'generic'
+      ? { start: pl && pl.pingMinutes > 0 ? `A tiny request every ${pl.pingMinutes} min, session or not.` : 'Nothing: this server cannot be told to load or keep a model.', end: 'Never unloaded.' }
+      : { start: 'Loaded when the server starts and kept loaded, session or not.', end: 'Never unloaded (not even by “Unload all”).' };
+  }
+  const after = `${grace > 0 ? `${grace} min after the session ends` : 'when the session ends'}${maxWait > 0 ? ', once its work (session notes, story bible, embeddings) is done' : ''}`;
   if (b === 'generic') {
     return pl && pl.pingMinutes > 0
       ? { start: `A tiny request every ${pl.pingMinutes} min to keep it warm.`, end: 'Pings stop. This server has nothing to unload.' }
@@ -115,12 +122,15 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
   const [err, setErr] = useState<string | null>(null);
   const [results, setResults] = useState<UnloadResult[] | null>(null);
   const [grace, setGrace] = useState('');
+  const [idle, setIdle] = useState('');
+  const [maxWait, setMaxWait] = useState('');
   const a = useAction();
   const load = useCallback(async () => {
     try { const r = await client.request<Lifecycle>('GET', '/api/admin/models/lifecycle'); setV(r); setErr(null); } catch (e: any) { setErr(String(e?.message ?? e)); }
   }, [client]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (v) setGrace(String(v.graceMinutes)); }, [v?.graceMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (v?.settings) { setIdle(String(v.settings.idleMinutes)); setMaxWait(String(v.settings.maxWaitMinutes)); } }, [v?.settings?.idleMinutes, v?.settings?.maxWaitMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = !!v && (v.phase === 'warming' || v.phase === 'releasing' || v.holds.some((h) => h.state === 'loading' || h.state === 'lost'));
   useEffect(() => {
     if (!busy) return;
@@ -135,7 +145,8 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
     setV(r); setResults(r.results); onChanged?.();
   });
   const setPolicy = (job: string, p: Policy) => a.run(async () => { setV(await client.request<Lifecycle>('PUT', '/api/admin/models/lifecycle', { policies: { [job]: p } })); });
-  const saveGrace = () => a.run(async () => { setV(await client.request<Lifecycle>('PUT', '/api/admin/models/lifecycle', { graceMinutes: Number(grace) })); });
+  const saveGrace = () => a.run(async () => { setV(await client.request<Lifecycle>('PUT', '/api/admin/models/lifecycle', { graceMinutes: Number(grace), idleMinutes: Number(idle), maxWaitMinutes: Number(maxWait) })); });
+  const waitsChanged = !!v && (grace !== String(v.graceMinutes) || idle !== String(v.settings?.idleMinutes) || maxWait !== String(v.settings?.maxWaitMinutes));
 
   const pOf = (id: string) => v?.providers.find((x) => x.id === id);
   const used = providers.filter((p) => jobs.some((j) => j.providerId === p.id && j.model));
@@ -145,7 +156,7 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
     <section className="card" aria-label="Game night" data-testid="game-night">
       <div>
         <h2 style={{ margin: 0 }}>Game night</h2>
-        <p className="muted small" style={{ margin: 0 }}>A session starts when a DM starts a recording or opens the session chat, or when you press Start below. Jobs set to <strong>Keep loaded</strong> are loaded then and held while it runs; after it ends they are unloaded. While no session is open Alexandria sends the model servers nothing.</p>
+        <p className="muted small" style={{ margin: 0 }}>A session starts when a GM starts a recording or opens the session chat, or when you press Start below. Jobs set to <strong>Keep loaded</strong> are loaded then and held while it runs; after it ends they are unloaded once their work (session notes, story bible, embeddings) is done. <strong>Always loaded</strong> jobs stay loaded, session or not. While no session is open Alexandria sends the model servers nothing.</p>
       </div>
       <ErrorBox error={err} />
       {!v ? <Loading /> : (
@@ -154,7 +165,9 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
             {v.live
               ? <><span className="chip green">Session live</span> {v.reasons.map((r) => REASONS[r]).join(', ')}. {v.progress.total ? `${v.progress.ready} of ${v.progress.total} models loaded.` : 'No model here needs holding.'}</>
               : v.phase === 'releasing' && v.graceUntil
-                ? <><span className="chip gold">Session ended</span> Models are unloaded at {new Date(v.graceUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, unless a session starts again.</>
+                ? (v.waitingFor.length && Date.parse(v.graceUntil) <= Date.now()
+                  ? <><span className="chip gold">Finishing up</span> Still working after the session: {v.waitingFor.join(', ')}. Each is unloaded when its work is done, at the latest {new Date(Date.parse(v.graceUntil) + v.settings.maxWaitMinutes * 60_000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</>
+                  : <><span className="chip gold">Session ended</span> Models are unloaded from {new Date(v.graceUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, each once its work is done, unless a session starts again.</>)
                 : <><span className="chip">No session</span> Nothing is held. No requests are made.</>}
           </p>
 
@@ -165,7 +178,7 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
               const hold = v.holds.find((h) => h.jobs.includes(j.job));
               const seen = status?.[j.job]?.primary;
               const cloud = j.effective?.location === 'cloud';
-              const what = plan(pol, pl, cloud, v.graceMinutes);
+              const what = plan(pol, pl, cloud, v.graceMinutes, v.settings?.maxWaitMinutes ?? 120);
               return (
                 <li key={j.job} className="gn-job" data-gn-job={j.job} data-policy={pol}>
                   <div className="gn-job-head">
@@ -181,6 +194,7 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
                       <select value={pol} onChange={(e) => void setPolicy(j.job, e.target.value as Policy)} aria-label={`${JOB_TITLES[j.job] ?? j.job} during a session`} disabled={a.busy}>
                         <option value="hold">Keep loaded during a session</option>
                         <option value="ondemand">Load when needed</option>
+                        <option value="always">Always loaded</option>
                       </select>
                     )}
                   </div>
@@ -207,8 +221,14 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
             <label className="row tight">Wait after a session ends (min)
               <input className="gn-num" inputMode="numeric" value={grace} onChange={(e) => setGrace(e.target.value)} aria-label="Minutes to wait before unloading" />
             </label>
-            <button type="button" className="btn small" onClick={() => void saveGrace()} disabled={a.busy || grace === String(v.graceMinutes)}>Save</button>
-            <span className="tiny muted">A break or a restarted recording does not unload anything.</span>
+            <label className="row tight">Idle before unloading (min)
+              <input className="gn-num" inputMode="numeric" value={idle} onChange={(e) => setIdle(e.target.value)} aria-label="Minutes a model must be idle before it is unloaded" />
+            </label>
+            <label className="row tight">Wait for unfinished work at most (min)
+              <input className="gn-num" inputMode="numeric" value={maxWait} onChange={(e) => setMaxWait(e.target.value)} aria-label="Longest wait for after-session work, in minutes" />
+            </label>
+            <button type="button" className="btn small" onClick={() => void saveGrace()} disabled={a.busy || !waitsChanged} data-testid="gn-save-waits">Save</button>
+            <span className="tiny muted">A break or a restarted recording does not unload anything. After the wait, each model is unloaded once its session notes, story bible and embeddings are done (0 at most: unload at once).</span>
           </div>
           {results && (
             <p className="small" role="status" style={{ margin: 0 }} data-testid="unload-results">

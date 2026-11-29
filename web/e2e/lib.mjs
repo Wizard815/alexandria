@@ -24,7 +24,8 @@ export async function startScript(script, args, ready, tag) {
 export const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `alx-${name}-`));
 
 export async function signIn(browser, base, user, pass, viewport, mobile, landing = /\/w\/saltreach/) {
-  const ctx = await browser.newContext({ viewport, isMobile: !!mobile, hasTouch: !!mobile });
+  // E2E_DSF=2 for screenshots a person will look at.
+  const ctx = await browser.newContext({ viewport, isMobile: !!mobile, hasTouch: !!mobile, ...(process.env.E2E_DSF ? { deviceScaleFactor: Number(process.env.E2E_DSF) } : {}) });
   const page = await ctx.newPage();
   await page.goto(base + '/login');
   await page.getByLabel(/username/i).fill(user);
@@ -34,8 +35,8 @@ export async function signIn(browser, base, user, pass, viewport, mobile, landin
   return { ctx, page };
 }
 
-export const DM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates'];
-export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'ask', 'whiteboard', 'connect', 'rules', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop'];
+export const GM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'compendium', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates', 'house-rules', 'downtime', 'app'];
+export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'ask', 'whiteboard', 'connect', 'rules', 'compendium', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop', 'house-rules', 'downtime', 'app'];
 
 /** Console noise that is expected: permission checks (403/404), fonts, ResizeObserver. */
 export const quiet = (t) => /Failed to load resource.*(40[34])|fonts\.g|net::ERR_|ResizeObserver/.test(t);
@@ -46,7 +47,7 @@ export const DESTRUCTIVE = /delete|remove|sign out|log ?out|wipe|unload|end (the
 export const INIT = () => {
   const SEL = 'button, a[href], [role=button], [role=tab], [role=switch], [role=menuitem], summary, input[type=checkbox], input[type=radio]';
   const visible = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const region = (e) => e.closest('#alx-dock') ? 'dock' : e.closest('[role=dialog], [aria-modal=true], .modal') ? 'overlay' : e.closest('nav, .topbar, .side, .dm-phonebar, .bottomnav, .sheet, .side-foot') ? 'shell' : 'main';
+  const region = (e) => e.closest('#alx-dock') ? 'dock' : e.closest('[role=dialog], [aria-modal=true], .modal') ? 'overlay' : e.closest('nav, .topbar, .side, .gm-phonebar, .bottomnav, .sheet, .side-foot') ? 'shell' : 'main';
   const label = (e) => (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || e.getAttribute('href') || e.getAttribute('name') || 'unnamed').trim().replace(/\s+/g, ' ').slice(0, 60);
   window.__crawl = {
     list() {

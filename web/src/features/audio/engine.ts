@@ -1,5 +1,5 @@
 // Recording in the browser. This lives outside React so it keeps running as
-// the DM or a player moves between pages; the transcript island (an overlay
+// the GM or a player moves between pages; the transcript island (an overlay
 // on every page) keeps it attached to the signed-in world.
 //
 // Each mic sends a chunk every 5 seconds. A chunk is its own MediaRecorder (so
@@ -44,9 +44,27 @@ export interface EngineState {
 /** One chunk is sent every HOP_MS and carries OVERLAP_MS of the audio before it (except the first). */
 const HOP_MS = 5000;
 const OVERLAP_MS = 3000;
+/** Level history kept for the noise floor (the voice gate): long enough that someone talking all through it still leaves pauses in it. */
+const FLOOR_MS = 30_000;
+/** Below this share of voiced 100 ms frames, this device does not run its own model on a chunk (the server skips it too). */
+const NO_VOICE = 0.03;
+
+/**
+ * The voice gate: the share of a chunk's 100 ms level frames that rise clearly above the room's noise floor (the
+ * quietest tenth of the last 30 s). Speech comes in bursts well above the floor, so a chunk of only fan hum, rain or
+ * a quiet room scores near 0 and the speech model never has to hear it (nor make up "Thank you." from it).
+ * Null (no gate) until there are 10 s of history to judge the room by.
+ */
+export function voiceShare(frames: number[], history: number[]): number | null {
+  if (!frames.length || history.length < 100) return null;
+  const sorted = [...history].sort((a, b) => a - b);
+  const floor = Math.max(0.0015, sorted.length ? sorted[Math.floor(sorted.length * 0.1)] : 0);
+  const over = Math.max(0.004, floor * 2.5);
+  return frames.filter((v) => v > over || v > 0.05).length / frames.length;
+}
 const safe = <T,>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
 
-interface Cfg { baseUrl: string; token: string; worldId: string; isDM: boolean }
+interface Cfg { baseUrl: string; token: string; worldId: string; isGM: boolean }
 
 /**
  * Open the saved microphone. Some browsers hand out new device ids from one start to the next (WebKit in the desktop
@@ -86,7 +104,7 @@ class Runner {
   seq = 0;
   timer: ReturnType<typeof setTimeout> | undefined;
   meter: ReturnType<typeof setInterval> | undefined;
-  /** Level samples (time in ms, rms), kept for the last 12 s. */
+  /** Level samples (time in ms, rms), kept for the last FLOOR_MS. */
   samples: { t: number; v: number }[] = [];
   /** Hold spans in session ms; end null while the key is down. */
   holds: { start: number; end: number | null }[] = [];
@@ -112,7 +130,7 @@ class Runner {
       const rms = Math.sqrt(sum / buf.length);
       const now = Date.now();
       this.samples.push({ t: now, v: rms });
-      while (this.samples.length && this.samples[0].t < now - 12_000) this.samples.shift();
+      while (this.samples.length && this.samples[0].t < now - FLOOR_MS) this.samples.shift();
       this.e.patchMic(this.s.serverId!, { level: Math.min(1, rms * 5) });
     }, 100);
     this.active = true;
@@ -148,8 +166,9 @@ class Runner {
       const endMs = this.e.sessionMs();
       const mine = this.samples.filter((x) => x.t >= startWall);
       const level = mine.length ? mine.reduce((a, x) => a + x.v, 0) / mine.length : 0;
+      const speech = voiceShare(mine.map((x) => x.v), this.samples.map((x) => x.v));
       const blob = new Blob(parts, { type: rec.mimeType || 'audio/webm' });
-      this.maybeSend(blob, startMs, endMs, level);
+      this.maybeSend(blob, startMs, endMs, level, speech);
       done();
     };
     this.recs.add(rec);
@@ -157,29 +176,32 @@ class Runner {
     setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, durMs);
   }
 
-  private maybeSend(blob: Blob, start: number, end: number, level: number) {
+  private maybeSend(blob: Blob, start: number, end: number, level: number, speech: number | null) {
     if (end <= start || !blob.size) return;
     // Hold to talk: nothing leaves this computer unless the key was down during the chunk.
-    if (this.s.mode === 'hold-to-talk' && !this.holds.some((h) => h.start < end && (h.end ?? Infinity) > start)) return;
+    const held = this.holds.some((h) => h.start < end && (h.end ?? Infinity) > start);
+    if (this.s.mode === 'hold-to-talk' && !held) return;
     // Complete silence is not worth sending.
     if (level < 0.0008) { this.holds = this.holds.filter((h) => h.end === null || h.end > end - 60_000); return; }
     // Unique even after a page reload mid-session: the chunk start in centiseconds.
     const seq = Math.max(0, Math.floor(start / 10));
     const lv = Math.min(1, level * 5);
-    // This device transcribes the chunk itself (in parallel with the upload) when it is keeping up.
-    const text = deviceStt.active ? deviceStt.transcribe(blob, end - start) : null;
+    // A held talk key means someone meant to speak: no voice gate then.
+    const voice = speech === null || (this.s.mode === 'hold-to-talk' && held) ? null : Math.round(speech * 1000) / 1000;
+    // This device transcribes the chunk itself (in parallel with the upload) when it is keeping up and heard a voice in it.
+    const text = deviceStt.active && (voice === null || voice >= NO_VOICE) ? deviceStt.transcribe(blob, end - start) : null;
     this.queue = this.queue.then(async () => {
-      const ok = await this.upload(blob, seq, start, end, lv, !!text);
+      const ok = await this.upload(blob, seq, start, end, lv, !!text, voice);
       if (!ok || !text) return;
       const p: Promise<void> = text.then((r) => this.sendText(seq, r)).finally(() => { this.texts.delete(p); });
       this.texts.add(p);
     });
   }
 
-  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean): Promise<boolean> {
+  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean, speech: number | null = null): Promise<boolean> {
     const sid = this.e.state.sessionId ?? this.e.lastSession;
     if (!sid || !this.s.serverId) return false;
-    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${wait ? '&wait=1' : ''}`;
+    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${speech === null ? '' : `&speech=${speech.toFixed(3)}`}${wait ? '&wait=1' : ''}`;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         // `sent`: this device's session clock as it sends, so the server can tell how far apart the devices' clocks are.
@@ -283,7 +305,7 @@ class Engine {
   saveMics(list: MicSetting[]) { safe(() => localStorage.setItem(this.key(), JSON.stringify(list)), undefined); this.asideKey = this.loadAsideKey(); }
   loadAsideKey(): string { return safe(() => localStorage.getItem(`alx.audio.asideKey.${this.cfg?.worldId}`) ?? '', ''); }
   saveAsideKey(k: string) { safe(() => localStorage.setItem(`alx.audio.asideKey.${this.cfg?.worldId}`, k), undefined); this.asideKey = k; }
-  /** One id per computer, so a DM's mics keep their names across sessions. */
+  /** One id per computer, so a GM's mics keep their names across sessions. */
   computerId(): string {
     return safe(() => { let v = localStorage.getItem('alx.audio.computer'); if (!v) { v = Math.random().toString(36).slice(2, 10); localStorage.setItem('alx.audio.computer', v); } return v; }, 'tab');
   }
@@ -310,7 +332,7 @@ class Engine {
     this.startedAt = Date.parse(startedAt);
     this.lastSession = sessionId;
     this.set({ recording: true, sessionId, error: null });
-    if (!this.state.consent && !this.cfg?.isDM) return; // starts once they agree
+    if (!this.state.consent && !this.cfg?.isGM) return; // starts once they agree
     void this.startStt();
     for (const s of this.loadMics()) if (s.enabled && s.serverId && s.mode !== 'off' && !this.runners.has(s.serverId)) {
       const r = new Runner(this, s);
@@ -359,7 +381,7 @@ class Engine {
     clearInterval(this.sttTimer);
     this.sttUnsub?.();
     if (mode !== 'server') {
-      // Every few seconds, and at once when the state changes, so the DM sees each mic's speed and a failure is taken over by the server straight away.
+      // Every few seconds, and at once when the state changes, so the GM sees each mic's speed and a failure is taken over by the server straight away.
       this.sttUnsub = deviceStt.subscribe(() => { const v = deviceStt.view; if (v.state !== this.sttLast) { this.sttLast = v.state; this.reportStt(); } });
       this.sttTimer = setInterval(() => this.reportStt(), 5000);
     }
