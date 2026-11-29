@@ -1,0 +1,27 @@
+/* The node graph (nodegraph.tsx): nodes as cards, wires as SVG curves. Scrolls inside itself, never the page. */
+.ng { position: relative; overflow: auto; max-width: 100%; max-height: 70vh; border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+  background-color: var(--bg); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; touch-action: pan-x pan-y; }
+.ng-canvas { position: relative; }
+.ng-wires { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.ng-wire { fill: none; stroke-width: 2.5; stroke: var(--accent); opacity: .85; }
+.ng-wire.drag { stroke: var(--text, #ddd); stroke-dasharray: 6 4; }
+.ng-node { position: absolute; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line-strong); border-top: 4px solid var(--line-strong); border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.ng-node.on { outline: 2px solid var(--accent); }
+.ng-node.start { box-shadow: 0 0 0 2px var(--accent-bg), 0 2px 8px rgba(0,0,0,.25); }
+.ng-in { position: absolute; left: -6px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel-2); border: 2px solid var(--line-strong); }
+.ng-head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: transparent; border: 0; color: inherit; font-weight: 600; font-size: 13px; text-align: left; cursor: pointer; min-width: 0; }
+.ng-head:disabled { cursor: default; }
+.ng-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ng-body { margin: 0 0 4px; padding: 0 8px; height: 34px; font-size: 12px; line-height: 1.35; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ng-port { position: relative; display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 14px 0 8px; font-size: 12px; border-top: 1px dashed var(--line); }
+.ng-plabel { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.ng-end { color: var(--muted); font-size: 11px; }
+.ng-plus { border: 1px solid var(--line-strong); background: transparent; color: var(--accent-strong); border-radius: 6px; width: 20px; height: 20px; padding: 0; line-height: 1; cursor: pointer; }
+.ng-out { position: absolute; right: -7px; top: 7px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel-2); border: 2px solid var(--accent); }
+.ng.edit .ng-out { cursor: crosshair; }
+.ng-out.wired { background: var(--accent); }
+.ng-tone-gold.ng-node { border-top-color: var(--accent); } .ng-wire.ng-tone-gold { stroke: var(--accent); } .ng-port.ng-tone-gold .ng-out { border-color: var(--accent); } .ng-port.ng-tone-gold .ng-out.wired { background: var(--accent); }
+.ng-tone-teal.ng-node { border-top-color: var(--teal); } .ng-wire.ng-tone-teal { stroke: var(--teal); }
+.ng-tone-green.ng-node { border-top-color: var(--ok); } .ng-wire.ng-tone-green { stroke: var(--ok); } .ng-port.ng-tone-green .ng-out { border-color: var(--ok); } .ng-port.ng-tone-green .ng-out.wired { background: var(--ok); }
+.ng-tone-red.ng-node { border-top-color: var(--danger, #d0584a); } .ng-wire.ng-tone-red { stroke: var(--danger, #d0584a); } .ng-port.ng-tone-red .ng-out { border-color: var(--danger, #d0584a); } .ng-port.ng-tone-red .ng-out.wired { background: var(--danger, #d0584a); }
+.ng-tone-purple.ng-node { border-top-color: #9b7ad8; }

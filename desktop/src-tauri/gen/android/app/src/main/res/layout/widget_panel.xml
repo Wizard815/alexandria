@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alexandria panel (PanelWidget.kt): a title, up to five lines, two buttons. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/p_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+    <TextView
+        android:id="@+id/p_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Turn order · round 3"
+        android:textColor="@color/w_accent"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+    <LinearLayout
+        android:id="@+id/p_r1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_l1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jessamine"
+            android:textColor="@color/w_text"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/p_b1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="56dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="6dp"
+            android:max="100"
+            android:progress="60"
+            android:progressDrawable="@drawable/widget_bar_hp" />
+        <TextView
+            android:id="@+id/p_v1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:maxWidth="160dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="17 / 31"
+            android:textColor="@color/w_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/p_r2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_l2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jessamine"
+            android:textColor="@color/w_text"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/p_b2"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="56dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="6dp"
+            android:max="100"
+            android:progress="60"
+            android:progressDrawable="@drawable/widget_bar_hp" />
+        <TextView
+            android:id="@+id/p_v2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:maxWidth="160dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="17 / 31"
+            android:textColor="@color/w_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/p_r3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_l3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jessamine"
+            android:textColor="@color/w_text"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/p_b3"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="56dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="6dp"
+            android:max="100"
+            android:progress="60"
+            android:progressDrawable="@drawable/widget_bar_hp" />
+        <TextView
+            android:id="@+id/p_v3"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:maxWidth="160dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="17 / 31"
+            android:textColor="@color/w_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/p_r4"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_l4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jessamine"
+            android:textColor="@color/w_text"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/p_b4"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="56dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="6dp"
+            android:max="100"
+            android:progress="60"
+            android:progressDrawable="@drawable/widget_bar_hp" />
+        <TextView
+            android:id="@+id/p_v4"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:maxWidth="160dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="17 / 31"
+            android:textColor="@color/w_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/p_r5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_l5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jessamine"
+            android:textColor="@color/w_text"
+            android:textSize="13sp" />
+        <ProgressBar
+            android:id="@+id/p_b5"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="56dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="6dp"
+            android:max="100"
+            android:progress="60"
+            android:progressDrawable="@drawable/widget_bar_hp" />
+        <TextView
+            android:id="@+id/p_v5"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:maxWidth="160dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="17 / 31"
+            android:textColor="@color/w_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_btn1"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_die"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="◀ Back"
+            android:textColor="@color/w_accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/p_btn2"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_die"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Next ▶"
+            android:textColor="@color/w_accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/p_updated"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/w_muted"
+            android:textSize="11sp" />
+        <TextView
+            android:id="@+id/p_refresh"
+            android:layout_width="36dp"
+            android:layout_height="28dp"
+            android:contentDescription="@string/widget_refresh"
+            android:gravity="center"
+            android:text="↻"
+            android:textColor="@color/w_accent"
+            android:textSize="18sp" />
+    </LinearLayout>
+</LinearLayout>
