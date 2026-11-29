@@ -19,30 +19,44 @@ import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { one } from '../../core/db.ts';
 import { gmOnly, type EventHub } from '../../core/events.ts';
-import { activeJobs, inferLocation, jobConfig, type Job } from '../../core/ai.ts';
+import { activeJobs, inferLocation, jobConfig, modelActivity, type Job } from '../../core/ai.ts';
+import { jobsOf } from '../../core/jobs.ts';
 import { getProvider, guessKind, metaGet, metaSet } from './providers.ts';
 import { backendOf, inspect, isHosted, load, ping, providerSettings, release, type ActResult, type Backend, type Target } from './backends.ts';
 
 // ---- settings -------------------------------------------------------------------------
 
-export type Policy = 'hold' | 'ondemand';
+/** hold: loaded for a session; ondemand: the server loads it on first use; always: loaded at all times, never unloaded. */
+export type Policy = 'hold' | 'ondemand' | 'always';
+export const POLICIES: Policy[] = ['hold', 'ondemand', 'always'];
 /** Defaults: the models a table actually waits on stay loaded; voice and rerank load when needed. */
 export const POLICY_DEFAULTS: Record<Job, Policy> = { chat: 'hold', audit: 'hold', audio: 'hold', extra: 'hold', voice: 'ondemand', rerank: 'ondemand', gm: 'hold', player: 'hold', bible: 'ondemand', helper: 'hold', vision: 'ondemand' };
 
 export function getPolicy(db: DB, job: Job): Policy {
   const v = metaGet(db, `policy:${job}`);
-  return v === 'hold' || v === 'ondemand' ? v : POLICY_DEFAULTS[job];
+  return (POLICIES as (string | null)[]).includes(v ?? null) ? v as Policy : POLICY_DEFAULTS[job];
 }
 export const setPolicy = (db: DB, job: Job, p: Policy) => metaSet(db, `policy:${job}`, p);
 
-export interface LifecycleSettings { graceMinutes: number }
+/**
+ * graceMinutes: the wait after a session ends. Then each model is unloaded once its work is done: nothing running or
+ * waiting on it, no background job (session notes, story bible, embeddings) running, and idle for idleMinutes. At
+ * most maxWaitMinutes after the grace period (0: unload when the grace period ends, busy or not).
+ */
+export interface LifecycleSettings { graceMinutes: number; idleMinutes: number; maxWaitMinutes: number }
+export const LIFECYCLE_DEFAULTS: LifecycleSettings = { graceMinutes: 10, idleMinutes: 3, maxWaitMinutes: 120 };
+const LIMITS: Record<keyof LifecycleSettings, number> = { graceMinutes: 240, idleMinutes: 60, maxWaitMinutes: 720 };
+const minutes = (v: unknown, max: number): number | undefined => { const n = Number(v); return v !== undefined && v !== null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n)) : undefined; };
 export function getLifecycleSettings(db: DB): LifecycleSettings {
-  try { const g = Number(JSON.parse(metaGet(db, 'lifecycle_settings') ?? '{}')?.graceMinutes); return { graceMinutes: Number.isFinite(g) && g >= 0 ? Math.min(240, g) : 10 }; } catch { return { graceMinutes: 10 }; }
+  let raw: any = {};
+  try { raw = JSON.parse(metaGet(db, 'lifecycle_settings') ?? '{}') ?? {}; } catch { /* defaults */ }
+  const out = { ...LIFECYCLE_DEFAULTS };
+  for (const k of Object.keys(LIMITS) as (keyof LifecycleSettings)[]) out[k] = minutes(raw[k], LIMITS[k]) ?? LIFECYCLE_DEFAULTS[k];
+  return out;
 }
 export function setLifecycleSettings(db: DB, patch: Record<string, unknown>): LifecycleSettings {
-  const cur = getLifecycleSettings(db);
-  const g = Number(patch.graceMinutes);
-  const next = { graceMinutes: patch.graceMinutes !== undefined && Number.isFinite(g) && g >= 0 ? Math.min(240, Math.round(g)) : cur.graceMinutes };
+  const next = getLifecycleSettings(db);
+  for (const k of Object.keys(LIMITS) as (keyof LifecycleSettings)[]) next[k] = minutes(patch[k], LIMITS[k]) ?? next[k];
   metaSet(db, 'lifecycle_settings', JSON.stringify(next));
   return next;
 }
@@ -93,10 +107,13 @@ export function localJobs(d: Deps): Job[] {
   return targetsFor(d).filter((t) => t.location === 'local').flatMap((t) => t.jobs);
 }
 
-/** Models to hold during a game night: policy "keep loaded", never hosted; a plain local server only when a ping interval is set. */
-async function holdTargets(d: Deps): Promise<{ t: Target; backend: Backend }[]> {
+/** A model one of whose jobs is "always loaded": held at all times, never released. */
+const isAlways = (d: Deps, t: Target) => t.jobs.some((j) => getPolicy(d.db, j) === 'always');
+
+/** Models to hold: policy "keep loaded" (live) or "always loaded", never hosted; a plain local server only when a ping interval is set. */
+async function holdTargets(d: Deps, live: boolean): Promise<{ t: Target; backend: Backend }[]> {
   const out: { t: Target; backend: Backend }[] = [];
-  for (const t of targetsFor(d, (j) => getPolicy(d.db, j) === 'hold')) {
+  for (const t of targetsFor(d, (j) => { const p = getPolicy(d.db, j); return p === 'always' || (live && p === 'hold'); })) {
     if (isHosted(t)) continue;
     const { backend } = await backendOf(d, t);
     if (backend === 'hosted') continue;
@@ -114,7 +131,7 @@ export interface Hold {
   t: Target; backend: Backend; state: HoldState; ms?: number; error?: string;
   /** ms epochs */ lastRequest: number; nextCheck: number; ttl?: number; unverified?: boolean; losses?: number[];
 }
-interface Mem { phase: Phase; holds: Map<string, Hold>; graceUntil?: number; busy: Promise<void> | null; again: boolean; resumed: boolean; worlds: Set<string>; lastRelease?: { at: string; results: { model: string; ok: boolean; note?: string; error?: string }[] }; pending: Set<Promise<unknown>> }
+interface Mem { phase: Phase; holds: Map<string, Hold>; graceUntil?: number; waitingFor?: string[]; busy: Promise<void> | null; again: boolean; resumed: boolean; worlds: Set<string>; lastRelease?: { at: string; results: { model: string; ok: boolean; note?: string; error?: string }[] }; pending: Set<Promise<unknown>> }
 const mems = new WeakMap<DB, Mem>();
 const memOf = (d: Deps): Mem => { let m = mems.get(d.db); if (!m) { m = { phase: 'off', holds: new Map(), busy: null, again: false, resumed: false, worlds: new Set(), pending: new Set() }; mems.set(d.db, m); } return m; };
 
@@ -142,7 +159,7 @@ export interface WarmEntry { state: WarmState; ms?: number; error?: string }
 export function warmSnapshot(d: Deps): Record<string, WarmEntry> {
   const m = memOf(d);
   const out: Record<string, WarmEntry> = {};
-  if (!m.holds.size) for (const j of localJobs(d)) if (getPolicy(d.db, j) === 'hold') out[j] = { state: 'idle' };
+  if (!m.holds.size) for (const j of localJobs(d)) if (getPolicy(d.db, j) !== 'ondemand') out[j] = { state: 'idle' };
   for (const h of m.holds.values()) for (const j of h.t.jobs) {
     if (h.t.location !== 'local') continue;
     out[j] = { state: h.state === 'ready' ? 'ready' : h.state === 'failed' ? 'failed' : 'loading', ...(h.ms !== undefined ? { ms: h.ms } : {}), ...(h.error ? { error: h.error } : {}) };
@@ -206,14 +223,26 @@ async function maintain(d: Deps, h: Hold, at: number) {
   if (ttl2 > 0 && at - h.lastRequest >= ttl2 * 0.6) settle(d, h, await ping(d, h.backend, h.t), at);
 }
 
-async function releaseAll(d: Deps) {
+/** Release the session's holds (all but "always loaded"), or just the ones given. */
+async function releaseAll(d: Deps, only?: Hold[]) {
   const m = memOf(d);
-  const holds = [...m.holds.values()];
+  const holds = only ?? [...m.holds.values()].filter((h) => !isAlways(d, h.t));
   const results = await Promise.all(holds.map(async (h) => ({ h, r: await release(d, h.backend, h.t) })));
-  m.lastRelease = { at: new Date().toISOString(), results: results.map(({ h, r }) => ({ model: h.t.model, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) })) };
-  m.holds.clear();
-  m.graceUntil = undefined;
-  m.phase = 'off';
+  if (results.length) m.lastRelease = { at: new Date().toISOString(), results: results.map(({ h, r }) => ({ model: h.t.model, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) })) };
+  for (const h of holds) m.holds.delete(h.t.key);
+  if (![...m.holds.values()].some((h) => !isAlways(d, h.t))) { m.graceUntil = undefined; m.waitingFor = undefined; m.phase = 'off'; }
+}
+
+/**
+ * Is this model still doing the session's after-work (notes from the recording, the story bible, embeddings)? Calls
+ * running or waiting on it, a background job running, or real work in the last idleMinutes.
+ */
+function stillWorking(d: Deps, h: Hold): boolean {
+  const s = getLifecycleSettings(d.db);
+  const a = modelActivity(h.t.baseUrl, h.t.model);
+  if (a.running > 0 || a.waiting > 0) return true;
+  if (jobsOf(d.db).busy() > 0) return true;
+  return a.lastUsed > 0 && Date.now() - a.lastUsed < s.idleMinutes * 60_000;
 }
 
 async function round(d: Deps, at: number) {
@@ -221,7 +250,8 @@ async function round(d: Deps, at: number) {
   const live = sessionLive(d, at);
   if (live.live) {
     m.graceUntil = undefined;
-    const want = await holdTargets(d);
+    m.waitingFor = undefined;
+    const want = await holdTargets(d, true);
     const keys = new Set(want.map((w) => w.t.key));
     for (const [k, h] of [...m.holds]) if (!keys.has(k)) { m.holds.delete(k); await release(d, h.backend, h.t); } // a job was switched to "load when needed"
     const fresh: Hold[] = [];
@@ -239,9 +269,33 @@ async function round(d: Deps, at: number) {
     emit(d);
     return;
   }
-  if (!m.holds.size) { if (m.phase !== 'off') { m.phase = 'off'; m.graceUntil = undefined; persist(d); } return; } // idle: no request at all
-  if (m.graceUntil === undefined) { m.graceUntil = at + getLifecycleSettings(d.db).graceMinutes * 60_000; m.phase = 'releasing'; persist(d); emit(d); }
-  if (at >= m.graceUntil) { await releaseAll(d); persist(d); emit(d); }
+  // Not live. "Always loaded" models are held all the same (checked and reloaded like in a session).
+  const always = await holdTargets(d, false);
+  if (always.length) {
+    const fresh: Hold[] = [];
+    for (const w of always) {
+      const cur = m.holds.get(w.t.key);
+      if (cur) { cur.t = w.t; cur.backend = w.backend; continue; }
+      const h: Hold = { t: w.t, backend: w.backend, state: 'loading', lastRequest: at, nextCheck: at };
+      m.holds.set(w.t.key, h); fresh.push(h);
+    }
+    const keep = new Set(always.map((w) => w.t.key));
+    await Promise.all([...fresh.map((h) => start(d, h, at)), ...[...m.holds.values()].filter((h) => keep.has(h.t.key) && !fresh.includes(h)).map((h) => maintain(d, h, at))]);
+    if (fresh.length) { persist(d); emit(d); }
+  }
+  const session = [...m.holds.values()].filter((h) => !isAlways(d, h.t));
+  if (!session.length) { if (m.phase !== 'off') { m.phase = 'off'; m.graceUntil = undefined; m.waitingFor = undefined; persist(d); emit(d); } return; } // nothing to unload: no request at all
+  const set = getLifecycleSettings(d.db);
+  if (m.graceUntil === undefined) { m.graceUntil = at + set.graceMinutes * 60_000; m.phase = 'releasing'; persist(d); emit(d); }
+  if (at < m.graceUntil) return;
+  // The grace period is over: unload each model once its after-session work is done, or when the longest wait runs out.
+  const overdue = at >= m.graceUntil + set.maxWaitMinutes * 60_000;
+  const done = overdue || set.maxWaitMinutes === 0 ? session : session.filter((h) => !stillWorking(d, h));
+  const waiting = session.filter((h) => !done.includes(h)).map((h) => h.t.model);
+  const changed = done.length > 0 || String(waiting) !== String(m.waitingFor ?? []);
+  m.waitingFor = waiting.length ? waiting : undefined;
+  if (done.length) await releaseAll(d, done);
+  if (changed) { persist(d); emit(d); }
 }
 
 /** One pass of the lifecycle. Calls overlap safely: one runs, a request made meanwhile runs once more after it. */
@@ -273,14 +327,14 @@ export async function unloadEverything(d: Deps): Promise<{ model: string; provid
   const m = memOf(d);
   if (m.busy) await m.busy;
   const out: { model: string; provider: string; backend: Backend; ok: boolean; note?: string; error?: string }[] = [];
-  const targets = targetsFor(d).filter((t) => !isHosted(t));
+  const targets = targetsFor(d).filter((t) => !isHosted(t) && !isAlways(d, t));
   await Promise.all(targets.map(async (t) => {
     const { backend } = await backendOf(d, t);
     if (backend === 'generic' || backend === 'hosted') return;
     const r = await release(d, backend, t);
     out.push({ model: t.model, provider: t.provider, backend, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) });
   }));
-  for (const h of m.holds.values()) h.state = 'lost';
+  for (const h of m.holds.values()) if (!isAlways(d, h.t)) h.state = 'lost';
   emit(d);
   return out;
 }
@@ -314,6 +368,8 @@ export function lifecycleView(d: Deps, at = Date.now()) {
     phase: m.phase, live: live.live, reasons: live.reasons,
     graceUntil: m.graceUntil ? new Date(m.graceUntil).toISOString() : null,
     graceMinutes: getLifecycleSettings(d.db).graceMinutes,
+    /** After the grace period: models kept loaded until their after-session work is done. */
+    waitingFor: m.waitingFor ?? [],
     progress: { ready, total: holds.length },
     holds, lastRelease: m.lastRelease ?? null,
     policies: Object.fromEntries(activeJobs(d).map((j) => [j, getPolicy(d.db, j)])),
