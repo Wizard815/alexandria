@@ -7,6 +7,8 @@ import { PageHead, ErrorBox, Empty, Loading, Field, Switch, useAction } from '..
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
 import { CHECK_KINDS, OPTION_KINDS, QUICK_KINDS, usePlayers } from './shared.tsx';
+import { Block, CheckBlock, Sortable, ViewToggle, moveItem, useBuilderView } from '../../ui/blocks.tsx';
+import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 
 export default function GMQuickEvents() {
   const { w, info } = useWorld();
@@ -87,30 +89,8 @@ function Compose() {
       <span className="tiny muted">{QUICK_KINDS.find((k) => k[0] === kind)?.[2]}</span>
       <Field label="Title"><input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The grey sails" /></Field>
       <Field label="What players see"><textarea required rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Odda mentions a ship with grey sails. Where have you heard of it?" /></Field>
-      {isCheck && (
-        <div className="grid small">
-          <Field label="Skill or save"><input value={skill} onChange={(e) => setSkill(e.target.value)} placeholder="History" /></Field>
-          <Field label="DC" help="Hidden from players"><input inputMode="numeric" value={dc} onChange={(e) => setDc(e.target.value.replace(/[^\d]/g, ''))} /></Field>
-        </div>
-      )}
-      {hasOptions && (
-        <div className="stack tight">
-          <span className="small muted">Options {kind === 'reaction' && '(optional: first answer wins)'}</span>
-          {options.map((o, i) => (
-            <div key={i} className="row">
-              <label className="sr-only" htmlFor={`opt-${i}`}>Option {i + 1}</label>
-              <input id={`opt-${i}`} className="input grow" value={o} onChange={(e) => setOptions(options.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Option ${i + 1}`} />
-              {options.length > 2 && <button type="button" className="btn small ghost" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions(options.filter((_, j) => j !== i))}>✕</button>}
-            </div>
-          ))}
-          {options.length < 8 && <button type="button" className="btn small" onClick={() => setOptions([...options, ''])}>＋ Option</button>}
-          {kind === 'vote' && <label className="row small"><Switch checked={publicVotes} onChange={setPublicVotes} label="Show the tally to players" /> Players see the tally</label>}
-        </div>
-      )}
-      <div className="grid small">
-        <Field label="On success" help="Only that player sees it, after you resolve"><textarea rows={2} value={success} onChange={(e) => setSuccess(e.target.value)} /></Field>
-        <Field label="On failure"><textarea rows={2} value={fail} onChange={(e) => setFail(e.target.value)} /></Field>
-      </div>
+      <QuickBuilder kind={kind} prompt={prompt} isCheck={isCheck} hasOptions={hasOptions} skill={skill} setSkill={setSkill} dc={dc} setDc={setDc}
+        options={options} setOptions={setOptions} success={success} setSuccess={setSuccess} fail={fail} setFail={setFail} publicVotes={publicVotes} setPublicVotes={setPublicVotes} />
       <div className="stack tight">
         <span className="small muted">Who gets it</span>
         <div className="row" role="radiogroup" aria-label="Who gets it">
@@ -208,5 +188,71 @@ function EventCard({ e }: { e: any }) {
         </>
       )}
     </article>
+  );
+}
+
+/**
+ * What happens in a quick event, two ways. Blocks: the check (skill and DC) as a C-block holding what a pass and a
+ * fail say, or the options as blocks to drag in order. Tree: what players see, wired to the check or each option, and
+ * on to the outcomes; click a node to edit it below.
+ */
+function QuickBuilder({ kind, prompt, isCheck, hasOptions, skill, setSkill, dc, setDc, options, setOptions, success, setSuccess, fail, setFail, publicVotes, setPublicVotes }: {
+  kind: string; prompt: string; isCheck: boolean; hasOptions: boolean; skill: string; setSkill: (v: string) => void; dc: string; setDc: (v: string) => void;
+  options: string[]; setOptions: (v: string[]) => void; success: string; setSuccess: (v: string) => void; fail: string; setFail: (v: string) => void; publicVotes: boolean; setPublicVotes: (v: boolean) => void;
+}) {
+  const [view, setView] = useBuilderView('quick');
+  const [open, setOpen] = useState<string | null>(null);
+  const outcome = (which: 'pass' | 'fail') => (
+    <textarea className="input" rows={2} aria-label={which === 'pass' ? 'On success' : 'On failure'} placeholder={which === 'pass' ? 'What that player learns or gets (only they see it, after you resolve)' : 'What happens if they fail'}
+      value={which === 'pass' ? success : fail} onChange={(e) => (which === 'pass' ? setSuccess : setFail)(e.target.value)} />
+  );
+  const check = isCheck && (
+    <CheckBlock skill={skill || null} dc={dc ? Number(dc) : null} range={false} testid="quick-check" help="The DC is hidden from players."
+      onChange={(v) => { setSkill(v.skill ?? ''); setDc(v.dc ? String(v.dc) : ''); }} pass={outcome('pass')} fail={outcome('fail')} />
+  );
+  const optBlock = (o: string, i: number, handle: React.ReactNode) => (
+    <div className="blk blk-tone-gold edit" data-testid="quick-option">
+      <div className="blk-row">
+        {handle}
+        <i className="fa-solid fa-comment blk-ico" aria-hidden="true" />
+        <label className="sr-only" htmlFor={`opt-${i}`}>Option {i + 1}</label>
+        <input id={`opt-${i}`} className="input blk-grow" value={o} onChange={(e) => setOptions(options.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Option ${i + 1}${kind === 'reaction' && i === 0 ? ' (wins)' : ''}`} />
+        {options.length > 2 && <button type="button" className="btn small ghost blk-x" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions(options.filter((_, j) => j !== i))}>✕</button>}
+      </div>
+    </div>
+  );
+  const opts = hasOptions && (
+    <div className="stack tight">
+      <span className="small muted">Options {kind === 'reaction' && '(optional: first answer wins)'}</span>
+      <Sortable items={options} itemLabel={(_, i) => `option ${i + 1}`} onMove={(f, t) => setOptions(moveItem(options, f, t))} render={optBlock} />
+      {options.length < 8 && <button type="button" className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => setOptions([...options, ''])}>＋ Option</button>}
+      {kind === 'vote' && <label className="row small"><Switch checked={publicVotes} onChange={setPublicVotes} label="Show the tally to players" /> Players see the tally</label>}
+    </div>
+  );
+  const plainOutcomes = !isCheck && (
+    <div className="stack tight">
+      <Block tone="green" icon="fa-check" edit><span className="small blk-label">On success</span>{outcome('pass')}</Block>
+      <Block tone="red" icon="fa-xmark" edit><span className="small blk-label">On failure</span>{outcome('fail')}</Block>
+    </div>
+  );
+  // The tree: players see → check (pass / fail) or each option → the outcomes.
+  const nodes: GraphNode[] = [
+    { id: 'see', title: 'Players see', body: prompt || 'What players see', icon: 'fa-eye', tone: 'muted', ports: isCheck ? [{ key: 'c', label: 'roll', to: 'check' }] : hasOptions ? options.map((o, i) => ({ key: `o${i}`, label: o || `Option ${i + 1}`, to: kind === 'reaction' ? (i === 0 ? 'win' : 'lose') : 'resolve' })) : [{ key: 'r', label: 'answer', to: 'resolve' }] },
+    ...(isCheck ? [{ id: 'check', title: `${skill || 'Skill'} · ${dc ? `DC ${dc}` : 'DC ?'}`, icon: 'fa-dice-d20', tone: 'teal' as const, ports: [{ key: 'p', label: '✓ Pass', tone: 'green' as const, to: 'win', required: true }, { key: 'f', label: '✗ Fail', tone: 'red' as const, to: 'lose', required: true }] }] : []),
+    ...(!isCheck && kind !== 'reaction' ? [{ id: 'resolve', title: 'You resolve it', body: 'Pass or fail each answer', icon: 'fa-gavel', tone: 'muted' as const, ports: [{ key: 'p', label: '✓ Pass', tone: 'green' as const, to: 'win', required: true }, { key: 'f', label: '✗ Fail', tone: 'red' as const, to: 'lose', required: true }] }] : []),
+    { id: 'win', title: 'On success', body: success || undefined, icon: 'fa-check', tone: 'green', ports: [] },
+    { id: 'lose', title: 'On failure', body: fail || undefined, icon: 'fa-xmark', tone: 'red', ports: [] },
+  ];
+  const editFor = (id: string | null) => id === 'check' || id === 'see' && isCheck ? check : id === 'see' ? opts : id === 'win' || id === 'lose' ? (isCheck ? check : <Block tone={id === 'win' ? 'green' : 'red'} icon={id === 'win' ? 'fa-check' : 'fa-xmark'} edit><span className="small blk-label">{id === 'win' ? 'On success' : 'On failure'}</span>{outcome(id === 'win' ? 'pass' : 'fail')}</Block>) : null;
+  return (
+    <div className="stack tight" data-testid="quick-builder">
+      <div className="row between"><span className="small muted">What happens</span><ViewToggle value={view} onChange={setView} /></div>
+      {view === 'blocks' && <>{check}{opts}{plainOutcomes}</>}
+      {view === 'tree' && <>
+        <NodeGraph nodes={nodes} start="see" selected={open} onOpen={setOpen} label="Quick event tree" />
+        <span className="tiny faint">Click a step to edit it below.</span>
+        {editFor(open ?? (isCheck ? 'check' : 'see'))}
+      </>}
+    </div>
   );
 }

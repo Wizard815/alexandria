@@ -4,6 +4,8 @@ import { Empty, ErrorBox, Field, Loading, PageHead, Tabs, useAction, useToast } 
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { captureState, comboFromEvent } from './keys.ts';
 import { CopyButton } from '../../lib/copy.tsx';
+import { Chip, Palette, Sortable, ViewToggle, moveItem, useBuilderView, type Tone } from '../../ui/blocks.tsx';
+import { NodeGraph, chainNodes, rewireChain } from '../../ui/nodegraph.tsx';
 
 interface Arg { name: string; type: string; label?: string; required?: boolean; default?: any; values?: string[] }
 interface ActionDef { id: string; title: string; group: string; description: string; roles: string[]; args: Arg[] }
@@ -80,8 +82,6 @@ function Builder() {
     toast('Saved');
   });
   const test = (id: string) => act.run(async () => { setReport(await w.call('POST', `/actions/macros/${id}/run`, {})); });
-  const move = (i: number, d: number) => edit && setEdit({ ...edit, steps: edit.steps.map((_, k, a) => a[k === i ? i + d : k === i + d ? i : k]) });
-  const setStep = (i: number, p: Partial<Step>) => edit && setEdit({ ...edit, steps: edit.steps.map((s, k) => (k === i ? { ...s, ...p } : s)) });
 
   return (
     <div className="stack">
@@ -129,30 +129,7 @@ function Builder() {
           ))}
           <button type="button" className="btn small" onClick={() => setEdit({ ...edit, params: [...edit.params, { name: '', type: 'string' }] })}>Add parameter</button>
           <h4 style={{ margin: 0 }}>Steps</h4>
-          {edit.steps.map((s, i) => {
-            const def = defs.find((d) => d.id === s.action);
-            return (
-              <div key={i} className="card stack">
-                <div className="row between">
-                  <select aria-label={`Step ${i + 1} action`} value={s.action} onChange={(e) => setStep(i, { action: e.target.value, args: {} })}>{defs.map((d) => <option key={d.id} value={d.id}>{d.group}: {d.title}</option>)}</select>
-                  <span className="row">
-                    <button type="button" className="btn small ghost" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><i className="fa-solid fa-arrow-up" aria-hidden="true" /></button>
-                    <button type="button" className="btn small ghost" aria-label="Move down" disabled={i === edit.steps.length - 1} onClick={() => move(i, 1)}><i className="fa-solid fa-arrow-down" aria-hidden="true" /></button>
-                    <button type="button" className="btn small ghost" aria-label="Remove step" onClick={() => setEdit({ ...edit, steps: edit.steps.filter((_, k) => k !== i) })}><i className="fa-solid fa-trash" aria-hidden="true" /></button>
-                  </span>
-                </div>
-                {s.action === 'minerva.run' && <MinervaStep step={s} onChange={(args) => setStep(i, { args })} />}
-                {s.action !== 'minerva.run' && <div className="row">{def?.args.map((a) => <ArgInput key={a.name} spec={a} value={s.args[a.name]} onChange={(v) => setStep(i, { args: { ...s.args, [a.name]: v } })} />)}</div>}
-                <div className="row">
-                  <Field label="Wait first (ms)"><input type="number" min={0} max={10000} value={s.delayMs} onChange={(e) => setStep(i, { delayMs: Number(e.target.value) || 0 })} /></Field>
-                  <label className="row"><input type="checkbox" checked={s.continueOnError} onChange={(e) => setStep(i, { continueOnError: e.target.checked })} /> Carry on if this fails</label>
-                </div>
-              </div>
-            );
-          })}
-          <div className="row">
-            <button type="button" className="btn small" onClick={() => setEdit({ ...edit, steps: [...edit.steps, { action: defs[0]?.id ?? '', args: {}, delayMs: 0, continueOnError: false }] })}>Add step</button>
-          </div>
+          <MacroSteps steps={edit.steps} defs={defs} onChange={(steps) => setEdit({ ...edit, steps })} />
           <div className="row">
             <button type="button" className="btn primary" disabled={act.busy} onClick={() => void save()}>Save</button>
             <button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button>
@@ -297,6 +274,66 @@ function Templates() {
         </div>
       ))}
       {toastNode}
+    </div>
+  );
+}
+
+const TONES: Tone[] = ['gold', 'teal', 'green', 'red'];
+const argText = (st: Step) => Object.entries(st.args).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ').slice(0, 140);
+
+/**
+ * A macro's steps, two ways: Blocks (each action a block to drag in order) or Tree (run → each action → done, wired in
+ * order; drag a wire to run a step next, + to add one, click one to edit it).
+ */
+function MacroSteps({ steps, defs, onChange }: { steps: Step[]; defs: ActionDef[]; onChange: (s: Step[]) => void }) {
+  const [view, setView] = useBuilderView('macro');
+  const [open, setOpen] = useState<number | null>(null);
+  const groups = [...new Set(defs.map((d) => d.group))];
+  const look = (st: Step): { tone: Tone; icon: string } => st.action === 'minerva.run' ? { tone: 'purple', icon: 'fa-wand-magic-sparkles' } : { tone: TONES[Math.max(0, groups.indexOf(defs.find((d) => d.id === st.action)?.group ?? '')) % TONES.length], icon: 'fa-bolt' };
+  const setStep = (i: number, p: Partial<Step>) => onChange(steps.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const block = (st: Step, i: number, handle: React.ReactNode) => {
+    const def = defs.find((d) => d.id === st.action);
+    const l = look(st);
+    return (
+      <div className={`blk blk-tone-${l.tone} edit`} data-testid="macro-step">
+        <div className="blk-row">
+          {handle}
+          <i className={`fa-solid ${l.icon} blk-ico blk-tone-text-${l.tone}`} aria-hidden="true" />
+          <span className="blk-num">{i + 1}</span>
+          <select className="input blk-grow" aria-label={`Step ${i + 1} action`} value={st.action} onChange={(e) => setStep(i, { action: e.target.value, args: {} })}>{defs.map((d) => <option key={d.id} value={d.id}>{d.group}: {d.title}</option>)}</select>
+          <button type="button" className="btn ghost small blk-x" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(steps.filter((_, k) => k !== i))}>✕</button>
+        </div>
+        {st.action === 'minerva.run' && <MinervaStep step={st} onChange={(args) => setStep(i, { args })} />}
+        {st.action !== 'minerva.run' && !!def?.args.length && <div className="row wrap">{def.args.map((a) => <ArgInput key={a.name} spec={a} value={st.args[a.name]} onChange={(v) => setStep(i, { args: { ...st.args, [a.name]: v } })} />)}</div>}
+        <div className="blk-row">
+          <i className="fa-solid fa-hourglass-half blk-ico" aria-hidden="true" />
+          <span className="small">Wait</span>
+          <input className="input blk-num-in" inputMode="numeric" aria-label={`Step ${i + 1} wait (ms)`} value={st.delayMs} onChange={(e) => setStep(i, { delayMs: Math.min(10000, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
+          <span className="small">ms first</span>
+          <label className="row tight small"><input type="checkbox" checked={st.continueOnError} onChange={(e) => setStep(i, { continueOnError: e.target.checked })} /> Carry on if this fails</label>
+        </div>
+      </div>
+    );
+  };
+  const add = <Palette label="+ Step" testid="macro-add-step" items={groups.map((g) => ({ key: g, label: g, make: (): Step => ({ action: defs.find((d) => d.group === g)!.id, args: {}, delayMs: 0, continueOnError: false }) }))} onAdd={(st) => { onChange([...steps, st]); setOpen(steps.length); }} />;
+  const ids = steps.map((_, i) => `m${i}`);
+  const nodes = chainNodes(steps.map((st, i) => ({
+    id: ids[i], title: `${i + 1}. ${defs.find((d) => d.id === st.action)?.title ?? st.action}`, body: argText(st) || undefined, tone: look(st).tone, icon: look(st).icon,
+    badge: <>{st.delayMs > 0 && <Chip icon="fa-hourglass-half">{st.delayMs} ms</Chip>}{st.continueOnError && <Chip tone="green" title="Carries on if it fails">↷</Chip>}</>,
+  })), { head: { id: 'run', title: 'Run', body: 'A button, a key, a trigger URL or the assistant', icon: 'fa-play', tone: 'muted' }, tail: { id: 'done', title: 'Done', icon: 'fa-flag-checkered', tone: 'muted' } });
+  return (
+    <div className="stack tight" data-testid="macro-steps">
+      <div className="row between"><h4 style={{ margin: 0 }}>Steps</h4><ViewToggle value={view} onChange={setView} /></div>
+      {view === 'tree' && <>
+        <NodeGraph nodes={nodes} start="run" selected={open !== null ? ids[open] : null} label="Macro steps"
+          onOpen={(id) => setOpen(ids.indexOf(id) >= 0 ? ids.indexOf(id) : null)}
+          onLink={(node, _p, to) => { if (!to || !ids.includes(to) || node === 'done') return; const order = rewireChain(ids, node === 'run' ? null : node, to); onChange(order.map((id) => steps[ids.indexOf(id)])); }}
+          onNew={() => { if (!defs.length) return; onChange([...steps, { action: defs[0].id, args: {}, delayMs: 0, continueOnError: false }]); setOpen(steps.length); }} />
+        <span className="tiny faint">Drag a step&apos;s dot onto another step to run that one next; + Step adds one at the end. Click a step to edit it.</span>
+        {open !== null && steps[open] && block(steps[open], open, null)}
+      </>}
+      {view === 'blocks' && <Sortable items={steps} itemLabel={(_, i) => `step ${i + 1}`} onMove={(from, to) => onChange(moveItem(steps, from, to))} render={(st, i, handle) => block(st, i, handle)} />}
+      {defs.length > 0 && add}
     </div>
   );
 }
