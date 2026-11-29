@@ -55,8 +55,7 @@ try {
   // Saving lands on the Mods list, where the mini-mod sits with the other mods.
   await gm.getByRole('switch', { name: 'Bonus action strike on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 8000 });
   check(await gm.getByRole('heading', { name: 'Table mods' }).isVisible(), 'the mini-mod is on the same page as the other mods');
-  await gm.getByLabel('Mini-mod Bonus action strike').getByRole('button', { name: /Bonus action strike/ }).first().click();
-  await gm.getByRole('button', { name: /Suggest extras/ }).click();
+  // It opens by itself with Suggest extras already asked.
   await gm.getByLabel('Suggested extras').waitFor({ timeout: 15000 });
   await shot(gm, '2-gm-suggested-extras');
   await gm.getByLabel('Suggested extras').getByRole('button', { name: 'Add' }).first().click();

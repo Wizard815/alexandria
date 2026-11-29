@@ -26,12 +26,14 @@ function saveFile(name: string, data: unknown) {
 }
 
 /** Every rule this world has (systems by group, then table rules), each with its switch, options and export. */
-export function RulesList() {
+export function RulesList({ fresh }: { fresh?: string | null } = {}) {
   const { isGM, w } = useWorld();
   const { rules, list } = useHouseRules();
   const { toastNode, toast } = useToast();
   const act = useAction();
-  const [opened, setOpened] = useState<string | null>(null);
+  // A mini-mod just made opens at once, with Suggest extras running, so the roll button and places are the next thing seen.
+  const [opened, setOpened] = useState<string | null>(fresh ?? null);
+  const [justMade, setJustMade] = useState<string | null>(fresh ?? null);
   const [making, setMaking] = useState(false);
   if (rules.loading && !rules.data) return <Loading />;
   const groups = [...new Set(list.map((r) => r.group).filter(Boolean))] as string[];
@@ -61,9 +63,9 @@ export function RulesList() {
             <h3 style={{ margin: 0 }}>Mini-mods</h3>
             <button type="button" className="btn small" aria-expanded={making} onClick={() => setMaking(!making)}>{making ? 'Close' : '＋ New mini-mod'}</button>
           </div>
-          {making && <NewMiniMod onMade={(id) => { setMaking(false); setOpened(id); }} />}
+          {making && <NewMiniMod onMade={(id) => { setMaking(false); setOpened(id); setJustMade(id); }} />}
           {minis.length === 0 && !making && <p className="tiny muted">None yet. A mini-mod is one change to the 5e rules in a sentence, like a bonus action attack at disadvantage.</p>}
-          {minis.map((r) => <MiniModCard key={r.id} r={r} open={opened === r.id} onOpen={() => setOpened(opened === r.id ? null : r.id)} onDone={done} />)}
+          {minis.map((r) => <MiniModCard key={r.id} r={r} open={opened === r.id} justMade={justMade === r.id} onOpen={() => setOpened(opened === r.id ? null : r.id)} onDone={done} />)}
         </section>
       )}
       <section className="card stack">
@@ -93,7 +95,7 @@ const IDEAS: [string, string][] = [
 ];
 
 /** Make a rule with the assistant, or add a file someone shared, plus where whole systems come from. */
-export function MakeHouseRule({ onMade }: { onMade?: () => void } = {}) {
+export function MakeHouseRule({ onMade }: { onMade?: (id?: string) => void } = {}) {
   const { isGM } = useWorld();
   const { rules } = useHouseRules();
   const { toastNode, toast } = useToast();
@@ -102,6 +104,10 @@ export function MakeHouseRule({ onMade }: { onMade?: () => void } = {}) {
   const ask = () => askAssistant(`Make a house rule for my table: ${idea.trim()}\nRead house_rule_guide first and look at a close example with house_rule_file. Write it as a house rule file, check it with house_rule_check until it has no errors, tell me what it does from the check's preview, and save it with house_rule_save once I agree.`);
   return (
     <div className="stack">
+      <p className="small muted" aria-label="Which kind">
+        Which one? If the rule is “you can do X”, make a <strong>mini-mod</strong>. If it is “each player has X of these” (tokens, points,
+        days), it needs to keep count, so make a <strong>full mod</strong>. A mini-mod can grow into a full mod later.
+      </p>
       <NewMiniMod onMade={onMade} />
       <section className="card stack">
         <h3>Make a full mod with the assistant</h3>

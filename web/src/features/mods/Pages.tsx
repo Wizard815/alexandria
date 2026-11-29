@@ -19,6 +19,7 @@ type Tab = string; // 'play' | 'rules' | 'make' | `x:<mod>:<title>` for a system
 export function GMHouseRules() {
   const { list, rules } = useHouseRules();
   const [tab, setTab] = useState<Tab | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   const on = list.filter((r) => r.enabled).length;
   const extra: { key: string; title: string; render: () => ReactNode }[] = [
     ...houseRuleTabs.filter((t) => list.some((r) => r.id === t.mod && r.enabled)).map((t) => ({ key: `x:${t.mod}:${t.title}`, title: t.title, render: () => { const C = t.component; return <C />; } })),
@@ -41,8 +42,8 @@ export function GMHouseRules() {
       ]} />
       {extra1?.render()}
       {shown === 'play' && <InPlay onRules={() => setTab('rules')} />}
-      {shown === 'rules' && <RulesList />}
-      {shown === 'make' && <MakeHouseRule onMade={() => setTab('rules')} />}
+      {shown === 'rules' && <RulesList fresh={fresh} />}
+      {shown === 'make' && <MakeHouseRule onMade={(id) => { setFresh(id ?? null); setTab('rules'); }} />}
     </div>
   );
 }

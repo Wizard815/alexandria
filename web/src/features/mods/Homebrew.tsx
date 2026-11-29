@@ -2,7 +2,7 @@
 // House rules page and the assistants always; a roll button on the sheet's Mini-mods module, a home page card, a
 // chat word) with a live preview of what players see, and ask the assistant to suggest extras. A mini-mod is an
 // ordinary house rule underneath, so it exports and shares like any other. See docs/MODS.md.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { askAssistant } from '../agent/prefill.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Switch, useAction, useToast } from '../../ui/index.tsx';
@@ -33,7 +33,7 @@ export function NewMiniMod({ onMade }: { onMade?: (id: string) => void }) {
     const out = await w.call<HouseRule>('POST', '/mods/homebrew', { name, text });
     setName(''); setText('');
     await rules.reload();
-    toast(`${out.name} is on. Open it in the Mods list to choose where else it shows up.`);
+    toast(`${out.name} is on. Next: a roll button and where it shows up.`);
     onMade?.(out.id);
   });
   return (
@@ -74,7 +74,7 @@ export function showsIn(r: HouseRule): string[] {
 /** A grown mini-mod: the Mod studio reads it and adds counters, records or prompts, keeping its id. */
 const grow = (r: HouseRule) => askAssistant(`Grow my mini-mod "${r.name}" (mod id ${r.id}) into a full mod. Read it with house_rule_file and house_rule_guide, keep its id, its rule text and its roll button, and add what the rule needs (counters, records, prompts, chat words). Check it with house_rule_check, tell me what changes, and save it with house_rule_save once I agree.`);
 
-export function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: boolean; onOpen: () => void; onDone: (t: string) => void }) {
+export function MiniModCard({ r, open, onOpen, onDone, justMade }: { r: HouseRule; open: boolean; onOpen: () => void; onDone: (t: string) => void; justMade?: boolean }) {
   const { w } = useWorld();
   const act = useAction();
   const base: HomebrewForm = r.form ?? { ...EMPTY, name: r.name, text: r.rules[0]?.text ?? '' };
@@ -89,13 +89,21 @@ export function MiniModCard({ r, open, onOpen, onDone }: { r: HouseRule; open: b
   });
   const suggest = () => act.run(async () => setIdeas(await w.call<Suggestions>('POST', `/mods/homebrew/${r.id}/suggest`)));
   const take = (p: Partial<HomebrewForm>, what: string) => { const next = { ...f, ...p }; setF(next); void save(next, `${what} added to ${f.name}`); };
+  // Just made: bring it into view and ask for extras straight away (a rule about a roll gets "Add a roll button").
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!justMade) return;
+    card.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    void suggest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [justMade]);
   const toggle = (on: boolean) => act.run(async () => { await w.call('PUT', `/mods/${r.id}/enabled`, { on }); onDone(`${r.name} is ${on ? 'on' : 'off'}`); });
   const remove = () => act.run(async () => { if (!window.confirm(`Remove ${r.name} from this world?`)) return; await w.call('DELETE', `/mods/${r.id}`); onDone(`${r.name} removed`); });
   const places = f.roll?.places ?? [];
   const place = (p: 'sheet' | 'home', on: boolean) => setRoll({ places: on ? [...new Set([...places, p])] : places.filter((x) => x !== p) });
   const shows = showsIn(r);
   return (
-    <section className="card stack" aria-label={`Mini-mod ${r.name}`}>
+    <section ref={card} className="card stack" aria-label={`Mini-mod ${r.name}`}>
       <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="btn ghost small" aria-expanded={open} onClick={onOpen} style={{ padding: 0 }}>
           <strong>{r.name}</strong> <span className="chip teal tiny">Mini-mod</span> <span className="tiny muted">v{r.version} · shows in {shows.join(', ')}</span>

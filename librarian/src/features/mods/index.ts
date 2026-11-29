@@ -708,6 +708,19 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: `/mods/${enc(a.mod)}/act`, body: { action: a.action, rollId: a.rollId, atTable: a.atTable, note: a.note } }),
     },
     {
+      name: 'make_mini_mod', write: true, gmOnly: true,
+      description: "Make (or change) a mini-mod: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). To change one, pass its id (hb-...) from house_rules.",
+      props: {
+        name: { type: 'string', description: 'Short name, e.g. Bonus action strike' },
+        text: { type: 'string', description: 'The rule as players read it, one to three sentences' },
+        gm: { type: 'string', description: 'Optional note only the GM assistant sees: how to rule edge cases' },
+        roll: { type: 'object', description: 'Optional roll button: { label (at most 30 letters), kind: attack (a weapon attack) or d20 (a check or save), mode: normal, advantage or disadvantage, places: [sheet, home], word: a chat word without the slash }' },
+        id: { type: 'string', description: 'Only to change an existing mini-mod' },
+      },
+      required: ['name', 'text'],
+      call: (a) => ({ method: 'POST', path: '/mods/homebrew', body: { id: a.id, name: a.name, text: a.text, gm: a.gm, roll: a.roll } }),
+    },
+    {
       name: 'house_rule_guide', gmOnly: true,
       description: 'How to write a house rule file (a mod): read it before making or changing one. Part start (default) says which kind fits and how to work; counters (points and tokens), data (lists, tasks, progress, a popup for each player such as downtime), presets (switch on spell points, MANA and other systems with world settings), manifest (targets, requires, conflicts) and assistant (how the GM assistant and the player helper help with the rule) give every field.',
       props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'manifest', 'assistant'], description: 'Which part (default start)' } },

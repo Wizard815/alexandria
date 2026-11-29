@@ -1,5 +1,8 @@
 # Mods
 
+New to mods? Start with the short guide, [Making mods](MAKING_MODS.md): which size fits
+your rule and how to make each.
+
 Mods are your table's own rules, from a one-line mini-mod ("a bonus action
 attack at disadvantage") through rules like inspiration as rerolls, up to a
 whole system (spell points, the MANA spell system, spell crafting). The GM

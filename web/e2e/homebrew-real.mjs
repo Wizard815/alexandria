@@ -70,6 +70,25 @@ try {
     if (!RULE.test(String(q.x.answer ?? ''))) problems.push('Squire did not use the homebrew rule');
   }
 
+  // Minerva makes a mini-mod herself from a plain request: a make_mini_mod card with a roll button, approved.
+  if (!(await spent())) {
+    t0 = Date.now();
+    const mk = (await j('POST', `${P}/agent/chats`, gm, {})).x;
+    const said = await wait(P, gm, mk.id, 'Make a mini-mod for my table: a creature can use its reaction to shove an enemy who misses it, with a Strength (Athletics) check at disadvantage. Give it a roll button.');
+    let ch = (await j('GET', `${P}/agent/chats/${mk.id}`, gm)).x;
+    let card = (ch.actions ?? []).find((a) => a.status === 'pending' && a.tool === 'make_mini_mod');
+    if (!card) { await wait(P, gm, mk.id, 'Yes, do it.'); ch = (await j('GET', `${P}/agent/chats/${mk.id}`, gm)).x; card = (ch.actions ?? []).find((a) => a.status === 'pending' && a.tool === 'make_mini_mod'); }
+    console.log(`Minerva make_mini_mod (${GM_MODEL}), ${Math.round((Date.now() - t0) / 1000)} s: ${card ? JSON.stringify(card.args ?? card.summary).slice(0, 400) : 'no card. ' + said.slice(0, 300)}`);
+    if (!card) problems.push('Minerva did not propose make_mini_mod');
+    else {
+      const ap = await j('POST', `${P}/agent/actions/${card.id}`, gm, { decision: 'approve' });
+      const made = (await j('GET', `${P}/mods`, gm)).x.mods.find((m) => m.homebrew && m.id !== 'hb-bonus-action-strike' && m.enabled);
+      console.log(`  approved: ${ap.x.status}; made ${made?.id} rolls=${JSON.stringify(made?.rolls ?? [])}`);
+      if (ap.x.status !== 'done' || !made) problems.push('approving make_mini_mod made no mini-mod');
+      else if (!made.rolls?.length) problems.push('the mini-mod Minerva made has no roll button');
+    }
+  }
+
   // The sheet button (added after the suggestion, as the Game Master would).
   const cur = (await j('GET', `${P}/mods`, gm)).x.mods.find((m) => m.id === 'hb-bonus-action-strike');
   await j('POST', `${P}/mods/homebrew`, gm, { id: cur.id, ...cur.form, roll: { label: 'Bonus action attack', kind: 'attack', mode: 'disadvantage', places: ['sheet'], word: 'bastrike' } });
