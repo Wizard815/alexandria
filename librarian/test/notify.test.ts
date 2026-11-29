@@ -70,10 +70,10 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
-  const dm = await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' });
-  T.dm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
-  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Pushland', dmAccountId: dm.account.id })).id;
-  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'player' });
+  const gm = await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' });
+  T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
+  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Pushland', gmAccountId: gm.account.id })).id;
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
   const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'jess', password: 'player pass 123', characterName: 'Jess' });
   T.jess = j.token; ID.jess = j.account.id;
 });
@@ -86,14 +86,14 @@ test('Notify_prefs: each person picks their alerts; the glance follows', async (
   const n = await ok('GET', '/api/me/notifications', T.jess);
   assert.deepEqual(n.kinds, { turn: true, quick: true, night: true, reply: true, request: true });
   assert.match(n.push.publicKey, /^[A-Za-z0-9_-]{87}$/, 'a VAPID public key');
-  await ok('POST', `/api/worlds/${W}/live/combatants`, T.dm, { name: 'Jess', accountId: ID.jess, initiative: 15, hp: 10, maxHp: 10 });
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { active: true, round: 1, turn: 0 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jess', accountId: ID.jess, initiative: 15, hp: 10, maxHp: 10 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, round: 1, turn: 0 });
   assert.ok((await ok('GET', `/api/worlds/${W}/glance`, T.jess)).alerts.some((a: any) => a.kind === 'turn'));
   const off = await ok('PUT', '/api/me/notifications', T.jess, { kinds: { turn: false, bogus: true } });
   assert.equal(off.kinds.turn, false);
   assert.ok(!('bogus' in off.kinds));
   assert.ok(!(await ok('GET', `/api/worlds/${W}/glance`, T.jess)).alerts.some((a: any) => a.kind === 'turn'), 'turned off: no turn alert');
-  assert.equal((await ok('GET', '/api/me/notifications', T.dm)).kinds.turn, true, 'one person\'s choice is theirs alone');
+  assert.equal((await ok('GET', '/api/me/notifications', T.gm)).kinds.turn, true, 'one person\'s choice is theirs alone');
   const key = await ok('POST', '/api/keys', T.jess, { scope: 'scribe', label: 'k', worldId: W });
   assert.equal((await call('PUT', '/api/me/notifications', key.key, { kinds: { turn: true } })).status, 403, 'not with a key');
   await ok('PUT', '/api/me/notifications', T.jess, { kinds: { turn: true } });
@@ -133,7 +133,7 @@ test('Notify_push: a new alert reaches each device once, encrypted and signed', 
   pushed.length = 0;
   // Her turn was already waiting when she subscribed: not pushed again.
   assert.equal(await sweep(deps), 0);
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { round: 2, turn: 0 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { round: 2, turn: 0 });
   assert.equal(await sweep(deps), 1, 'round 2, her turn again: one push');
   assert.equal(await sweep(deps), 0, 'and only once');
   const p = pushed[0];
@@ -154,7 +154,7 @@ test('Notify_push: a new alert reaches each device once, encrypted and signed', 
 
   // A device the push service says is gone is forgotten.
   pushStatus = 410;
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { round: 3, turn: 0 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { round: 3, turn: 0 });
   await sweep(deps);
   assert.equal((await ok('GET', '/api/me/notifications', T.jess)).push.devices.length, 0);
   pushStatus = 201;

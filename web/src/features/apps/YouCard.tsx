@@ -17,10 +17,10 @@ function Bar({ label, now, max, tone }: { label: string; now: number; max: numbe
 }
 
 export default function YouCard() {
-  const { w, info, isDM } = useWorld();
+  const { w, info, isGM } = useWorld();
   const g = useLoad<Glance>(() => w.call('GET', '/glance'), [w], GLANCE_EVENTS);
   const d = g.data;
-  if (isDM || !d) return null;
+  if (isGM || !d) return null;
   const me = d.combat.me;
   const hasHp = me && me.hp !== null;
   const hasMana = d.mana && d.mana.now !== null;

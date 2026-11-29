@@ -19,7 +19,7 @@ const LABELS: Record<keyof Kinds, string> = {
   request: 'A new request from a player',
 };
 
-export default function NotificationsCard({ isDM, linkPhone }: { isDM: boolean; linkPhone?: () => void }) {
+export default function NotificationsCard({ isGM, linkPhone }: { isGM: boolean; linkPhone?: () => void }) {
   const { client } = useAuth();
   const act = useAction();
   const [p, setP] = useState<Prefs | null>(null);
@@ -33,7 +33,7 @@ export default function NotificationsCard({ isDM, linkPhone }: { isDM: boolean; 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void act.run(load); }, []);
 
-  const kinds = (isDM ? ['night', 'request', 'turn'] : ['turn', 'quick', 'night', 'reply']) as (keyof Kinds)[];
+  const kinds = (isGM ? ['night', 'request', 'turn'] : ['turn', 'quick', 'night', 'reply']) as (keyof Kinds)[];
   const toggle = (k: keyof Kinds, on: boolean) => {
     setP((x) => (x ? { ...x, kinds: { ...x.kinds, [k]: on } } : x)); // at once; the server's answer follows
     return act.run(async () => { setP(await client.request<Prefs>('PUT', '/api/me/notifications', { kinds: { [k]: on } })); });

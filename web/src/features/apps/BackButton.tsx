@@ -8,7 +8,7 @@ export default function BackButton() {
   const nav = useNavigate();
   const loc = useLocation(); // re-render on every navigation, so the button follows history
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-  if (!isStandalone() || !isIOS() || idx < 1 || /^\/w\/[^/]+(\/dm)?\/?$/.test(loc.pathname)) return null;
+  if (!isStandalone() || !isIOS() || idx < 1 || /^\/w\/[^/]+(\/gm)?\/?$/.test(loc.pathname)) return null;
   return (
     <button type="button" className="icon-btn ios-back" aria-label="Back" onClick={() => nav(-1)} data-testid="ios-back">
       <i className="fa-solid fa-chevron-left" aria-hidden="true" />

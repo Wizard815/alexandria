@@ -16,7 +16,7 @@ import java.security.SecureRandom
 /**
  * Dice (4x1): tap a die to roll it. With the widget linked (the same link as the other
  * widgets) the roll goes to the server, POST /api/worlds/<world>/glance/roll, which puts it in
- * the table chat when a session is running, so the DM sees it. With no link or no connection it
+ * the table chat when a session is running, so the GM sees it. With no link or no connection it
  * is rolled on the phone, and the widget says only you saw it.
  */
 class DiceWidget : AppWidgetProvider() {

@@ -1,6 +1,6 @@
 // At a glance (features/glance): the widget and phone-home read. A player sees
 // their own HP, conditions, mana, session and quick events meant for them;
-// the DM sees the turn and the queues. A widget key opens only this read.
+// the GM sees the turn and the queues. A widget key opens only this read.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,16 +41,16 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
-  const dm = await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' });
-  ID.dm = dm.account.id;
-  T.dm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
-  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Glanceland', dmAccountId: ID.dm })).id;
-  W2 = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Otherland', dmAccountId: ID.dm })).id;
-  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'player' });
+  const gm = await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' });
+  ID.gm = gm.account.id;
+  T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).token;
+  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Glanceland', gmAccountId: ID.gm })).id;
+  W2 = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Otherland', gmAccountId: ID.gm })).id;
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
   const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'jess', password: 'player pass 123', characterName: 'Jess' });
   T.jess = j.token;
   ID.jess = j.account.id;
-  const inv2 = await ok('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'player' });
+  const inv2 = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
   const k = await ok('POST', '/api/join', undefined, { code: inv2.code, username: 'kip', password: 'player pass 456', characterName: 'Kip' });
   T.kip = k.token;
   ID.kip = k.account.id;
@@ -75,11 +75,11 @@ test('Glance_quiet: no fight, no session, the date and the character name', asyn
 });
 
 test('Glance_fight: a player sees their own HP and conditions, not anyone else', async () => {
-  await ok('POST', `/api/worlds/${W}/live/combatants`, T.dm, { name: 'Jess', accountId: ID.jess, initiative: 15, hp: 23, maxHp: 40, tempHp: 5 });
-  const kip = await ok('POST', `/api/worlds/${W}/live/combatants`, T.dm, { name: 'Kip', accountId: ID.kip, initiative: 12, hp: 9, maxHp: 30 });
-  await ok('POST', `/api/worlds/${W}/live/combatants`, T.dm, { name: 'Lurker', initiative: 20, hp: 50, maxHp: 50, hidden: true });
-  await ok('PATCH', `/api/worlds/${W}/live/combatants/${kip.id ?? kip.combatant?.id ?? ''}`, T.dm, { effects: [{ name: 'Poisoned', rounds: 3 }] }).catch(() => {});
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { active: true, round: 2, turn: 0 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jess', accountId: ID.jess, initiative: 15, hp: 23, maxHp: 40, tempHp: 5 });
+  const kip = await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Kip', accountId: ID.kip, initiative: 12, hp: 9, maxHp: 30 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Lurker', initiative: 20, hp: 50, maxHp: 50, hidden: true });
+  await ok('PATCH', `/api/worlds/${W}/live/combatants/${kip.id ?? kip.combatant?.id ?? ''}`, T.gm, { effects: [{ name: 'Poisoned', rounds: 3 }] }).catch(() => {});
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, round: 2, turn: 0 });
 
   const g = await ok('GET', G(), T.jess);
   assert.equal(g.combat.active, true);
@@ -90,33 +90,33 @@ test('Glance_fight: a player sees their own HP and conditions, not anyone else',
   assert.ok(!JSON.stringify(g).includes('Lurker'));
   assert.ok(!JSON.stringify(g).includes('"hp":9'), "another player's HP is not in a player's glance");
 
-  const d = await ok('GET', G(), T.dm);
-  assert.equal(d.role, 'dm');
+  const d = await ok('GET', G(), T.gm);
+  assert.equal(d.role, 'gm');
   assert.equal(d.combat.turnName, 'Lurker');
   assert.ok('approvals' in d.waiting && 'requests' in d.waiting);
 
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { turn: 1 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { turn: 1 });
   const g2 = await ok('GET', G(), T.jess);
   assert.equal(g2.combat.myTurn, true);
   assert.equal(g2.combat.turnName, 'Jess');
   assert.equal(g2.session.live, true, 'a running fight counts as a live session');
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { active: false });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: false });
 });
 
 test('Glance_mana: shown when the world uses mana', async () => {
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellMana: true });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true });
   await ok('PUT', `/api/worlds/${W}/spells/characters/${ID.jess}`, T.jess, { level: 3, castingAbility: 'int', abilities: { int: 16 } });
   const g = await ok('GET', G(), T.jess);
   assert.ok(g.mana, 'mana is on');
   assert.equal(g.mana.max, 3 * 4 + 3, 'the default formula: level * 4 + mod');
   assert.equal(g.mana.now, g.mana.max, 'a full pool before any casting');
-  const d = await ok('GET', G(), T.dm);
-  assert.equal(d.mana, null, 'the DM has no pool of their own');
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.dm, { spellMana: false });
+  const d = await ok('GET', G(), T.gm);
+  assert.equal(d.mana, null, 'the GM has no pool of their own');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
 });
 
 test('Glance_quick: open quick events reach only their audience', async () => {
-  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.dm, { kind: 'notice', title: 'Something moves', prompt: 'Roll Perception', audience: [ID.jess], timerS: 60 });
+  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'notice', title: 'Something moves', prompt: 'Roll Perception', audience: [ID.jess], timerS: 60 });
   const g = await ok('GET', G(), T.jess);
   assert.equal(g.quick.length, 1);
   assert.equal(g.quick[0].title, 'Something moves');
@@ -124,9 +124,9 @@ test('Glance_quick: open quick events reach only their audience', async () => {
   assert.ok(!('dc' in g.quick[0]));
   const k = await ok('GET', G(), T.kip);
   assert.equal(k.quick.length, 0, 'Kip was not asked');
-  const d = await ok('GET', G(), T.dm);
+  const d = await ok('GET', G(), T.gm);
   assert.deepEqual({ answers: d.quick[0].answers, of: d.quick[0].of }, { answers: 0, of: 1 });
-  await ok('POST', `/api/worlds/${W}/quick-events/${ev.id}/cancel`, T.dm).catch(() => {});
+  await ok('POST', `/api/worlds/${W}/quick-events/${ev.id}/cancel`, T.gm).catch(() => {});
 });
 
 test('Glance_session: the next game night and my answer', async () => {
@@ -168,7 +168,7 @@ test('Glance_widgetKey: opens only GET glance for its own world', async () => {
 });
 
 test('Glance_widgetLink: only from a signed-in session, and old widget keys retire', async () => {
-  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.dm, { role: 'guest' });
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'guest' });
   const guest = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'gwen', password: 'guest pass 789' });
   assert.equal((await call('POST', `${G()}/link`, guest.token)).status, 403, 'a guest makes no widget key');
   assert.equal((await call('GET', G(), guest.token)).status, 200, 'but may read the glance in the app');
@@ -184,8 +184,8 @@ test('Glance_widgetLink: only from a signed-in session, and old widget keys reti
 });
 
 test('Glance_alerts: each person gets their own alerts, with stable ids', async () => {
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { active: true, round: 4, turn: 1 });
-  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.dm, { kind: 'notice', title: 'A noise upstairs', prompt: 'Roll Perception', audience: [ID.kip], timerS: 60 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, round: 4, turn: 1 });
+  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'notice', title: 'A noise upstairs', prompt: 'Roll Perception', audience: [ID.kip], timerS: 60 });
   const soon = new Date(Date.now() + 30 * 60000).toISOString();
   deps.db.prepare(`INSERT INTO cal_sessions (id, world_id, title, starts_at, ends_at, location, status, updated_at) VALUES ('cs_alert', ?, 'Session 9', ?, ?, 'Kitchen', 'scheduled', ?)`).run(W, soon, new Date(Date.now() + 5 * 36e5).toISOString(), soon);
   const ids = (g: any) => g.alerts.map((a: any) => a.kind);
@@ -202,21 +202,21 @@ test('Glance_alerts: each person gets their own alerts, with stable ids', async 
   assert.ok(!ids(k).includes('turn'), 'not Kip\'s turn');
   assert.ok(k.alerts.some((a: any) => a.id === `quick:${ev.id}`), 'Kip: the quick event for him');
 
-  const d = await ok('GET', G(), T.dm);
+  const d = await ok('GET', G(), T.gm);
   assert.ok(!ids(d).includes('quick') && !ids(d).includes('turn'));
-  assert.ok(d.alerts.find((a: any) => a.kind === 'night').path.includes('/dm/calendar'));
+  assert.ok(d.alerts.find((a: any) => a.kind === 'night').path.includes('/gm/calendar'));
   // A widget key reads the alerts too (the Android background check uses it).
   const key = (await ok('POST', `${G()}/link`, T.jess)).key;
   assert.ok((await ok('GET', G(), key)).alerts.some((a: any) => a.kind === 'turn'));
 
-  await ok('PUT', `/api/worlds/${W}/live/combat`, T.dm, { active: false });
-  await ok('POST', `/api/worlds/${W}/quick-events/${ev.id}/cancel`, T.dm).catch(() => {});
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: false });
+  await ok('POST', `/api/worlds/${W}/quick-events/${ev.id}/cancel`, T.gm).catch(() => {});
   deps.db.prepare(`DELETE FROM cal_sessions WHERE id = 'cs_alert'`).run();
 });
 
 test('Glance_answer: a widget key answers a quick event from a notification, and nothing more', async () => {
-  const roll = await ok('POST', `/api/worlds/${W}/quick-events`, T.dm, { kind: 'notice', title: 'Listen', prompt: 'Roll Perception', audience: [ID.jess], timerS: 120 });
-  const vote = await ok('POST', `/api/worlds/${W}/quick-events`, T.dm, { kind: 'vote', title: 'Which way?', prompt: 'Pick', options: ['North', 'South'], audience: 'party', timerS: 120 });
+  const roll = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'notice', title: 'Listen', prompt: 'Roll Perception', audience: [ID.jess], timerS: 120 });
+  const vote = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'vote', title: 'Which way?', prompt: 'Pick', options: ['North', 'South'], audience: 'party', timerS: 120 });
   const key = (await ok('POST', `${G()}/link`, T.jess)).key;
   const g = await ok('GET', G(), key);
   const a = g.alerts.find((x: any) => x.id === `quick:${roll.id}`);
@@ -225,7 +225,7 @@ test('Glance_answer: a widget key answers a quick event from a notification, and
 
   assert.equal((await call('POST', `${G()}/answer/${roll.id}`, key, { action: 'roll' })).status, 200);
   assert.equal((await call('POST', `${G()}/answer/${vote.id}`, key, { action: 'choice:1' })).status, 200);
-  const dmView = await ok('GET', `/api/worlds/${W}/quick-events`, T.dm);
+  const dmView = await ok('GET', `/api/worlds/${W}/quick-events`, T.gm);
   const list = Array.isArray(dmView) ? dmView : dmView.events ?? dmView.items ?? [];
   const r1 = list.find((e: any) => e.id === roll.id).responses.find((x: any) => x.account_id === ID.jess);
   assert.ok(r1.roll >= 1 && r1.roll <= 20, 'rolled a d20');
@@ -239,7 +239,7 @@ test('Glance_answer: a widget key answers a quick event from a notification, and
   assert.equal((await call('POST', `/api/worlds/${W2}/glance/answer/${vote.id}`, key, { action: 'choice:0' })).status, 403, 'not in another world');
   const kipVote = await call('POST', `${G()}/answer/${roll.id}`, (await ok('POST', `${G()}/link`, T.kip)).key, { action: 'roll' });
   assert.equal(kipVote.status, 404, 'Kip was not asked');
-  for (const e of [roll, vote]) await ok('POST', `/api/worlds/${W}/quick-events/${e.id}/cancel`, T.dm).catch(() => {});
+  for (const e of [roll, vote]) await ok('POST', `/api/worlds/${W}/quick-events/${e.id}/cancel`, T.gm).catch(() => {});
 });
 
 test('Glance_roll: the dice widget rolls at the table, with a widget key, and nothing else', async () => {
@@ -248,18 +248,18 @@ test('Glance_roll: the dice widget rolls at the table, with a widget key, and no
   assert.equal(solo.posted, false, 'no session: rolled for Jess only');
   assert.ok(solo.roll.total >= 1 && solo.roll.total <= 20);
 
-  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/start`, T.dm, { title: 'Dice night' });
+  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/start`, T.gm, { title: 'Dice night' });
   const r = await ok('POST', `${G()}/roll`, key, { dice: '2d6+3' });
   assert.equal(r.posted, true);
   assert.ok(r.roll.total >= 5 && r.roll.total <= 15);
-  const chat = await ok('GET', `/api/worlds/${W}/sessionchat/chat/table`, T.dm);
+  const chat = await ok('GET', `/api/worlds/${W}/sessionchat/chat/table`, T.gm);
   const mine = chat.messages.filter((m: any) => m.kind === 'roll' && JSON.stringify(m).includes(ID.jess));
-  assert.equal(mine.length, 1, 'the DM sees it in the table chat');
+  assert.equal(mine.length, 1, 'the GM sees it in the table chat');
   assert.match(JSON.stringify(mine[0]), /dice widget/);
 
   assert.equal((await call('POST', `${G()}/roll`, key, { dice: 'rm -rf /' })).status, 400);
   assert.equal((await call('POST', `${G()}/roll`, key, { dice: 'd20; drop' })).status, 400);
   assert.equal((await call('POST', `/api/worlds/${W2}/glance/roll`, key, { dice: 'd20' })).status, 403, 'not in another world');
   assert.equal((await call('POST', `/api/worlds/${W}/sessionchat/chat/table`, key, { body: 'hi' })).status, 401, 'the chat itself still refuses a widget key');
-  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/end`, T.dm).catch(() => {});
+  await ok('POST', `/api/worlds/${W}/sessionchat/sessions/end`, T.gm).catch(() => {});
 });

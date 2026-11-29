@@ -1,11 +1,11 @@
 // "At a glance": one small read for a home-screen widget (the Android app)
 // and the phone home page. The player's own HP and conditions in a fight,
 // their mana, the world date, whether a session is running, the next game
-// night, open quick events meant for them and what waits for them. The DM
+// night, open quick events meant for them and what waits for them. The GM
 // gets the turn, the session and the queues instead.
 //
 // GET  /api/worlds/:world/glance        (any member; also a widget key, see below)
-// POST /api/worlds/:world/glance/link   (a player or the DM, signed in) makes a widget key
+// POST /api/worlds/:world/glance/link   (a player or the GM, signed in) makes a widget key
 // POST /api/worlds/:world/glance/roll   {dice: "d20" | "2d6+3"} the dice widget: rolled in the
 //                                       table chat when a session runs, else just for this person
 //
@@ -17,11 +17,11 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
 import { all, one, run } from '../../core/db.ts';
-import { createKey, requirePlayerOrDM, WIDGET_PREFIX, type Auth } from '../../core/auth.ts';
+import { createKey, requirePlayerOrGM, WIDGET_PREFIX, type Auth } from '../../core/auth.ts';
 import { combatViewFor } from '../../core/combatView.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, now, parseJson } from '../../core/util.ts';
-import { ctx, isDM, me, memberIds, settings } from '../../routes/_shared.ts';
+import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { getClock } from '../clock/api.ts';
 import { character } from '../spells/store.ts';
 import { DEFAULT_POOL, poolMax, poolNow } from '../spells/mana.ts';
@@ -49,7 +49,7 @@ export function glance(d: Deps, res: any) {
   const c = ctx(res);
   const w = c.world.id;
   const s = settings(res);
-  const dm = isDM(res);
+  const gm = isGM(res);
   const self = me(res);
   const member = one<any>(d.db, 'SELECT m.character_name, a.display_name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.account_id = ?', w, self);
   const clock = safe(() => getClock(d.db, w), null);
@@ -64,19 +64,19 @@ export function glance(d: Deps, res: any) {
     active: !!st.active,
     round: st.active ? st.round : null,
     myTurn: !!cur && cur.account_id === self,
-    // Whose turn: the DM always; players only when the turn order is shown and it is not a hidden foe.
-    turnName: cur && (dm || (s.initiativeVisible && !cur.hidden)) ? cur.name : null,
+    // Whose turn: the GM always; players only when the turn order is shown and it is not a hidden foe.
+    turnName: cur && (gm || (s.initiativeVisible && !cur.hidden)) ? cur.name : null,
     // Your own character in the fight: your own numbers are yours to see.
     me: mine ? {
       name: mine.name, hp: mine.hp ?? null, maxHp: mine.max_hp ?? null, tempHp: mine.temp_hp ?? 0,
       conditions: parseJson<any[]>(mine.effects, []).map((e) => (typeof e === 'string' ? e : String(e?.name ?? ''))).filter(Boolean).slice(0, 6),
     } : null,
-    ...(dm ? { total: cv.combatants?.length ?? order.length } : {}),
+    ...(gm ? { total: cv.combatants?.length ?? order.length } : {}),
   };
 
   // ---- mana (only when the world uses it) ----
   let mana: { now: number | null; max: number | null } | null = null;
-  if (!dm && featureSetting<boolean>(s, 'spellMana') === true) {
+  if (!gm && featureSetting<boolean>(s, 'spellMana') === true) {
     mana = safe(() => {
       const ch = character(d.db, w, self);
       const rules: any = { on: true, pool: (featureSetting<any>(s, 'spellManaPool') ?? DEFAULT_POOL) };
@@ -105,20 +105,20 @@ export function glance(d: Deps, res: any) {
     here,
   };
 
-  // ---- quick events: open ones for me (the DM sees every open one and how many answered) ----
+  // ---- quick events: open ones for me (the GM sees every open one and how many answered) ----
   const players = memberIds(d.db, w, ['player']);
   const open = all<QuickRow & { options: string }>(d.db, `SELECT id, kind, title, audience, options, closes_at, created_at FROM quick_events WHERE world_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 20`, w);
   const quick = open.map((ev) => {
     const aud = parseJson<string[] | 'party'>(ev.audience, []);
     const ids = aud === 'party' ? players : aud;
     const answered = all<{ account_id: string }>(d.db, 'SELECT account_id FROM quick_responses WHERE event_id = ?', ev.id).map((r) => r.account_id);
-    if (dm) return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: ev.closes_at, answers: answered.filter((a) => ids.includes(a)).length, of: ids.length };
+    if (gm) return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: ev.closes_at, answers: answered.filter((a) => ids.includes(a)).length, of: ids.length };
     if (!ids.includes(self)) return null;
     return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: ev.closes_at, answered: answered.includes(self), options: parseJson<string[]>(ev.options, []) };
   }).filter(Boolean).slice(0, 5);
 
   // ---- what waits for me ----
-  const waiting: Record<string, number> = dm ? {
+  const waiting: Record<string, number> = gm ? {
     requests: count(d, `SELECT COUNT(*) AS n FROM requests WHERE world_id = ? AND status = 'open'`, w),
     approvals: count(d, `SELECT COUNT(*) AS n FROM ledger WHERE world_id = ? AND status = 'pending' AND id NOT IN (SELECT ledger_id FROM shop_orders WHERE ledger_id IS NOT NULL)`, w)
       + count(d, `SELECT COUNT(*) AS n FROM item_changes WHERE world_id = ? AND status IN ('pending', 'disputed')`, w)
@@ -132,21 +132,21 @@ export function glance(d: Deps, res: any) {
 
   // ---- alerts: what is worth a notification right now. Each has a stable id, so an app shows
   // it once however often it asks (the Android background check, the page, web push). ----
-  const base = `/w/${c.world.slug}${dm ? '/dm' : ''}`;
+  const base = `/w/${c.world.slug}${gm ? '/gm' : ''}`;
   const alerts: Alert[] = [];
-  if (combat.myTurn && cur) alerts.push({ id: `turn:${w}:${st.round}:${cur.id}`, kind: 'turn', title: 'Your turn', body: `Round ${st.round} in ${c.world.name}${mine ? `: ${mine.name}` : ''}`, path: `${base}/${dm ? 'combat' : 'live'}`, ...(buzzFor(d.db, self) ? { buzz: true } : {}) });
+  if (combat.myTurn && cur) alerts.push({ id: `turn:${w}:${st.round}:${cur.id}`, kind: 'turn', title: 'Your turn', body: `Round ${st.round} in ${c.world.name}${mine ? `: ${mine.name}` : ''}`, path: `${base}/${gm ? 'combat' : 'live'}`, ...(buzzFor(d.db, self) ? { buzz: true } : {}) });
   for (const q of quick as any[]) {
-    if (dm || q.answered) continue;
+    if (gm || q.answered) continue;
     // Buttons for an Android notification: roll, or the first three choices.
     const actions = isCheck(q.kind) ? [{ id: 'roll', label: 'Roll for me' }] : (q.options as string[]).slice(0, 3).map((o, i) => ({ id: `choice:${i}`, label: String(o).slice(0, 30) }));
-    alerts.push({ id: `quick:${q.id}`, kind: 'quick', title: q.title || 'Quick event', body: `${c.world.name}: your DM is asking you`, path: `/w/${c.world.slug}/`, actions });
+    alerts.push({ id: `quick:${q.id}`, kind: 'quick', title: q.title || 'Quick event', body: `${c.world.name}: your GM is asking you`, path: `/w/${c.world.slug}/`, actions });
   }
   if (next && !next.happening) {
     const mins = (Date.parse(next.startsAt) - Date.now()) / 60000;
     if (mins > 0 && mins <= 60) alerts.push({ id: `night:${nextRow.id}`, kind: 'night', title: `${next.title} starts soon`, body: `${c.world.name}, in ${Math.max(1, Math.round(mins))} minutes${next.location ? ` at ${next.location}` : ''}`, path: `${base}/calendar` });
   }
   const since = new Date(Date.now() - 864e5).toISOString();
-  if (dm) {
+  if (gm) {
     for (const r of safe(() => all<any>(d.db, `SELECT id, title FROM requests WHERE world_id = ? AND status = 'open' AND created_at > ? ORDER BY created_at DESC LIMIT 5`, w, since), [])) {
       alerts.push({ id: `request:${r.id}`, kind: 'request', title: 'New request', body: `${c.world.name}: ${r.title}`, path: `${base}/inbox?tab=requests` });
     }
@@ -182,7 +182,7 @@ const feature: Feature = {
 
     // Answer a quick event from an Android notification's button: { action: 'roll' | 'choice:N' }.
     // A write a widget key can make (core/auth.ts isGlanceWrite); a session may use it too.
-    r.post('/answer/:eid', requirePlayerOrDM, (req, res) => {
+    r.post('/answer/:eid', requirePlayerOrGM, (req, res) => {
       const c = ctx(res);
       const a = String(req.body?.action ?? '');
       const m = /^choice:(\d)$/.exec(a);
@@ -191,9 +191,9 @@ const feature: Feature = {
       res.json({ ok: true });
     });
 
-    // The dice widget (Android home screen): roll at the table like /roll in the chat, so the DM
+    // The dice widget (Android home screen): roll at the table like /roll in the chat, so the GM
     // sees it. With no session running it is rolled for this person only and not kept.
-    r.post('/roll', requirePlayerOrDM, (req, res) => {
+    r.post('/roll', requirePlayerOrGM, (req, res) => {
       const c = ctx(res);
       const dice = String(req.body?.dice ?? '').trim();
       if (!/^[0-9dDkKhHlL+\- ]{1,40}$/.test(dice)) throw new HttpError(400, 'dice must look like d20 or 2d6+3');
@@ -209,7 +209,7 @@ const feature: Feature = {
     });
 
     // Made from the app (More, Home-screen widget): a widget key for this world, shown once.
-    r.post('/link', requirePlayerOrDM, (_req, res) => {
+    r.post('/link', requirePlayerOrGM, (_req, res) => {
       const auth = res.locals.auth as Auth;
       if (auth.via !== 'session') throw new HttpError(403, 'Link the widget from a signed-in session, not with a key');
       const c = ctx(res);

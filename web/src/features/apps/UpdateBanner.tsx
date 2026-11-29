@@ -15,7 +15,7 @@ export default function UpdateBanner() {
 }
 
 function Banner() {
-  const { info, isDM } = useWorld();
+  const { info, isGM } = useWorld();
   const b = useBuilds();
   const ev = useUpdateEvents();
   const [hidden, setHidden] = useState(false);
@@ -39,7 +39,7 @@ function Banner() {
   return (
     <div className="update-banner" role="status" data-testid="update-banner">
       <span className="grow">Alexandria {next.version} is ready on this server.</span>
-      <Link to={`/w/${info.slug}${isDM ? '/dm' : ''}/app`} className="btn small" onClick={() => setHidden(true)}>Update</Link>
+      <Link to={`/w/${info.slug}${isGM ? '/gm' : ''}/app`} className="btn small" onClick={() => setHidden(true)}>Update</Link>
       <button type="button" className="icon-btn" aria-label="Not now" onClick={() => setHidden(true)}><i className="fa-solid fa-xmark" aria-hidden="true" /></button>
     </div>
   );

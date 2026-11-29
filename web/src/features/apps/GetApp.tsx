@@ -1,4 +1,4 @@
-// /get-app: where to download the apps and how to install each. Needs no sign-in, so the DM
+// /get-app: where to download the apps and how to install each. Needs no sign-in, so the GM
 // can send the link to a new player. The download address comes from the server
 // (ALX_APP_DOWNLOADS, the GitHub releases page by default).
 import { useEffect, useState } from 'react';

@@ -112,11 +112,11 @@ object Glance {
     return null
   }
 
-  fun isDM(o: JSONObject) = o.optString("role") == "dm"
+  fun isGM(o: JSONObject) = o.optString("role") == "gm"
 
   fun worldPath(o: JSONObject, page: String = ""): String {
     val slug = o.optJSONObject("world")?.optString("slug").orEmpty()
-    val base = if (isDM(o)) "/w/$slug/dm" else "/w/$slug"
+    val base = if (isGM(o)) "/w/$slug/gm" else "/w/$slug"
     return if (page.isEmpty()) base else "$base/$page"
   }
 
@@ -164,26 +164,26 @@ object Glance {
     val whenText = str(next, "startsAt")?.let { iso ->
       parseIso(iso)?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it) }
     }
-    val rsvp = when (str(next, "rsvp")) { "yes" -> "going"; "maybe" -> "maybe"; "no" -> "not going"; else -> if (isDM(o)) "${next.optInt("going")} going" else "answer in the app" }
+    val rsvp = when (str(next, "rsvp")) { "yes" -> "going"; "maybe" -> "maybe"; "no" -> "not going"; else -> if (isGM(o)) "${next.optInt("going")} going" else "answer in the app" }
     return listOfNotNull("Next", whenText, str(next, "title"), rsvp).joinToString(" · ")
   }
 
   /** "Quick event: Something moves", "2 quick events", or null. */
   fun quickLine(o: JSONObject): String? {
     val q = o.optJSONArray("quick") ?: return null
-    val open = (0 until q.length()).map { q.getJSONObject(it) }.filter { isDM(o) || !it.optBoolean("answered") }
+    val open = (0 until q.length()).map { q.getJSONObject(it) }.filter { isGM(o) || !it.optBoolean("answered") }
     if (open.isEmpty()) return null
-    if (isDM(o)) {
+    if (isGM(o)) {
       val e = open[0]
       return "Quick event: ${e.optString("title")} (${e.optInt("answers")}/${e.optInt("of")} answered)" + if (open.size > 1) " +${open.size - 1}" else ""
     }
     return if (open.size == 1) "Quick event: ${open[0].optString("title")}, answer now" else "${open.size} quick events waiting"
   }
 
-  /** "2 offers · 1 reply" (players) or "3 approvals · 1 request" (DM). */
+  /** "2 offers · 1 reply" (players) or "3 approvals · 1 request" (GM). */
   fun waitingLine(o: JSONObject): String? {
     val w = o.optJSONObject("waiting") ?: return null
-    val label = mapOf("offers" to "offer", "replies" to "reply from the DM", "approvals" to "approval", "requests" to "request", "broker" to "broker question")
+    val label = mapOf("offers" to "offer", "replies" to "reply from the GM", "approvals" to "approval", "requests" to "request", "broker" to "broker question")
     val parts = w.keys().asSequence().mapNotNull { k ->
       val n = w.optInt(k)
       if (n <= 0) null else "$n ${label[k] ?: k}${if (n == 1 || k == "replies") "" else "s"}"

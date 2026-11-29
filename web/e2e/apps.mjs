@@ -30,15 +30,15 @@ const api = async (method, p, tok, body) => {
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 const login = async (u, p) => (await api('POST', '/api/auth/login', null, { username: u, password: p })).body.token;
-const tokDM = await login('dm', 'dungeon master 123');
+const tokGM = await login('gm', 'game master 123');
 const tokJess = await login('jess', 'player pass 123');
-const W = (await api('GET', '/api/worlds', tokDM)).body[0];
+const W = (await api('GET', '/api/worlds', tokGM)).body[0];
 const jessId = (await api('GET', '/api/me', tokJess)).body.account.id;
 
 // Jess is in a fight and it is her turn.
-await api('POST', `/api/worlds/${W.id}/live/combatants`, tokDM, { name: 'Jessamine', accountId: jessId, initiative: 20, hp: 17, maxHp: 31, tempHp: 4 });
-await api('POST', `/api/worlds/${W.id}/live/combatants`, tokDM, { name: 'Goblin boss', initiative: 10, hp: 21, maxHp: 21 });
-await api('PUT', `/api/worlds/${W.id}/live/combat`, tokDM, { active: true, round: 3, turn: 0 });
+await api('POST', `/api/worlds/${W.id}/live/combatants`, tokGM, { name: 'Jessamine', accountId: jessId, initiative: 20, hp: 17, maxHp: 31, tempHp: 4 });
+await api('POST', `/api/worlds/${W.id}/live/combatants`, tokGM, { name: 'Goblin boss', initiative: 10, hp: 21, maxHp: 21 });
+await api('PUT', `/api/worlds/${W.id}/live/combat`, tokGM, { active: true, round: 3, turn: 0 });
 
 // Two app builds on the server (the demo wipes its data folder on start, so after it).
 const APK = Buffer.from('fake apk ' + 'x'.repeat(5000));
@@ -194,7 +194,7 @@ try {
     await page.waitForTimeout(400);
     await page.evaluate(() => { window.__hide = true; });
     const go = page.waitForURL(/\/app-link\/notify/, { timeout: 15000 });
-    await api('POST', `/api/worlds/${W.id}/quick-events`, tokDM, { kind: 'notice', title: 'Footsteps behind you', prompt: 'Roll Perception', audience: [jessId], timerS: 120 });
+    await api('POST', `/api/worlds/${W.id}/quick-events`, tokGM, { kind: 'notice', title: 'Footsteps behind you', prompt: 'Roll Perception', audience: [jessId], timerS: 120 });
     const got = await go.then(() => true, () => false);
     check(got, 'in the background, a new quick event goes to the app as a notification');
     if (got) {
@@ -209,8 +209,8 @@ try {
 
   // Close the quick events opened above, so their pop-up does not cover the page.
   {
-    const qe = (await api('GET', `/api/worlds/${W.id}/quick-events`, tokDM)).body;
-    for (const e of (Array.isArray(qe) ? qe : qe.events ?? qe.items ?? [])) if (e.status === 'open' || !e.closed_at) await api('POST', `/api/worlds/${W.id}/quick-events/${e.id}/cancel`, tokDM).catch(() => {});
+    const qe = (await api('GET', `/api/worlds/${W.id}/quick-events`, tokGM)).body;
+    for (const e of (Array.isArray(qe) ? qe : qe.events ?? qe.items ?? [])) if (e.status === 'open' || !e.closed_at) await api('POST', `/api/worlds/${W.id}/quick-events/${e.id}/cancel`, tokGM).catch(() => {});
   }
 
   console.log('Buzz on your turn, in the Android app');
@@ -230,13 +230,13 @@ try {
     await box.check();
     await page.waitForTimeout(600);
     // A new round with Jess up: the open app buzzes (no notification, the app is in view).
-    const live = (await api('GET', `/api/worlds/${W.id}/live/combat`, tokDM)).body;
+    const live = (await api('GET', `/api/worlds/${W.id}/live/combat`, tokGM)).body;
     const st = live.state ?? live;
     await page.waitForTimeout(1500);
-    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokDM, { active: true, round: Number(st.round ?? 1) + 5, turn: Number(st.turn ?? 0) });
+    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokGM, { active: true, round: Number(st.round ?? 1) + 5, turn: Number(st.turn ?? 0) });
     const buzzed = await page.waitForFunction(() => window.__buzz.length > 0, null, { timeout: 15000 }).then(() => true, () => false);
     check(buzzed, `her turn buzzes the phone (${JSON.stringify(await page.evaluate(() => window.__buzz))})`);
-    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokDM, { round: Number(st.round ?? 1), turn: Number(st.turn ?? 0) });
+    await api('PUT', `/api/worlds/${W.id}/live/combat`, tokGM, { round: Number(st.round ?? 1), turn: Number(st.turn ?? 0) });
     check(!errors.length, `no console errors (${errors.join(' | ')})`);
     await ctx.close();
   }
@@ -274,7 +274,7 @@ try {
   console.log('Share to Alexandria, from the Android app');
   {
     const { ctx, page, errors } = await open(ANDROID, () => { window.__TAURI_INTERNALS__ = {}; });
-    await api('POST', `/api/worlds/${W.id}/sessionchat/sessions/start`, tokDM, {}).catch(() => {});
+    await api('POST', `/api/worlds/${W.id}/sessionchat/sessions/start`, tokGM, {}).catch(() => {});
     await page.goto(`${base}/share`);
     await page.getByTestId('share-page').waitFor();
     // What MainActivity.shareIntoPage does once the page is ready.
@@ -294,7 +294,7 @@ try {
 
   console.log('Invites: QR code and opening in the app');
   {
-    const inv = await api('POST', `/api/worlds/${W.id}/invites`, tokDM, { role: 'player' });
+    const inv = await api('POST', `/api/worlds/${W.id}/invites`, tokGM, { role: 'player' });
     const ctx = await browser.newContext(ANDROID);
     const page = await ctx.newPage();
     await page.goto(`${base}/join?code=${inv.body.code}`);
@@ -311,18 +311,18 @@ try {
     await p2.getByRole('heading', { name: 'Join a world' }).waitFor();
     check(!(await p2.getByTestId('open-in-app').count()), 'not inside the app itself');
     await app.close();
-    // The DM makes an invite: a QR code of the link, for phones at the table.
+    // The GM makes an invite: a QR code of the link, for phones at the table.
     const dmCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const dp = await dmCtx.newPage();
     await dp.goto(base + '/login');
-    await dp.getByLabel(/username/i).fill('dm');
-    await dp.getByLabel(/password/i).fill('dungeon master 123');
+    await dp.getByLabel(/username/i).fill('gm');
+    await dp.getByLabel(/password/i).fill('game master 123');
     await dp.getByRole('button', { name: /sign in|log in/i }).click();
     await dp.waitForURL(/\/w\//, { timeout: 15000 });
-    await dp.goto(`${base}/w/${W.slug}/dm/sharing?tab=invite`);
+    await dp.goto(`${base}/w/${W.slug}/gm/sharing?tab=invite`);
     await dp.getByRole('button', { name: 'Make an invite code' }).click();
     check(await dp.getByTestId('qr').waitFor({ timeout: 8000 }).then(() => true, () => false), 'a new invite shows a QR code of its link');
-    await shot(dp, 'dm-invite-qr');
+    await shot(dp, 'gm-invite-qr');
     await dmCtx.close();
   }
 

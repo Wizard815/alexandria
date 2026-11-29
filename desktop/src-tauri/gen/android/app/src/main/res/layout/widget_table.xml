@@ -137,7 +137,7 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="1 offer · 1 reply from the DM"
+        android:text="1 offer · 1 reply from the GM"
         android:textColor="@color/w_muted"
         android:textSize="12sp" />
     <LinearLayout

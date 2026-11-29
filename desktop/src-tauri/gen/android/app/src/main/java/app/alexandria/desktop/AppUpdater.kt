@@ -107,7 +107,7 @@ class AppUpdater(private val activity: Activity) {
       // instead of letting the installer fail with "App not installed".
       if (!sameSigner(out)) {
         out.delete()
-        throw Refused("This update was signed with a different key than the app you have, so Android would refuse it. Uninstall Alexandria, then install the new version (you will pick the server again). Ask your DM to sign every build with the same key.")
+        throw Refused("This update was signed with a different key than the app you have, so Android would refuse it. Uninstall Alexandria, then install the new version (you will pick the server again). Ask your GM to sign every build with the same key.")
       }
       main.post {
         ready = out

@@ -152,7 +152,7 @@ object Notifications {
           val code = c.responseCode
           c.disconnect()
           when (code) {
-            200 -> if (act == "roll") "Rolled. Your DM sees the result." else "Answered."
+            200 -> if (act == "roll") "Rolled. Your GM sees the result." else "Answered."
             409 -> "Too late: this one is closed."
             else -> "Could not answer ($code). Open the app to answer."
           }

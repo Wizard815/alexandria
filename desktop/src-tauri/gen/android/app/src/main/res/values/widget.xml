@@ -13,7 +13,7 @@
     <color name="w_danger">#FFF0A096</color>
 
     <string name="widget_character_name">Alexandria: character</string>
-    <string name="widget_character_desc">Your HP, mana and conditions. For the DM, whose turn it is.</string>
+    <string name="widget_character_desc">Your HP, mana and conditions. For the GM, whose turn it is.</string>
     <string name="widget_table_name">Alexandria: table</string>
     <string name="widget_table_desc">World date, the session, quick events, your HP and mana and what waits for you.</string>
     <string name="widget_not_linked">Open Alexandria, then More, Home-screen widget, to link this widget.</string>

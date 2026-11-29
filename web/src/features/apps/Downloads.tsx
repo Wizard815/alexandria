@@ -60,7 +60,7 @@ export function Downloads() {
   return (
     <section className="card" aria-labelledby="dl-h" data-testid="downloads">
       <h2 id="dl-h">Download from this server</h2>
-      <p className="small muted">The apps, straight from your DM's server. {isIOS() ? 'On iPhone, install from Safari instead (above).' : ''}</p>
+      <p className="small muted">The apps, straight from your GM's server. {isIOS() ? 'On iPhone, install from Safari instead (above).' : ''}</p>
       <ErrorBox error={act.error ?? b.error} />
       <ul className="dl-list">
         {list.map((x) => (

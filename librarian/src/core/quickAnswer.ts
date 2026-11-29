@@ -21,7 +21,7 @@ export function viewOf(d: D, ev: any, v: Viewer, worldId: string) {
   const audienceIds = (e: any, w: string) => audienceOf(d, e, w);
   const responses = all<any>(db, 'SELECT * FROM quick_responses WHERE event_id = ? ORDER BY at', ev.id);
   const base = { id: ev.id, kind: ev.kind, title: ev.title, prompt: ev.prompt, options: parseJson(ev.options, []), skill: ev.skill, timer_s: ev.timer_s, closes_at: ev.closes_at, status: ev.status, created_at: ev.created_at };
-  if (v.role === 'dm') return { ...base, audience: audienceIds(ev, worldId), dc: ev.dc, success_text: ev.success_text, fail_text: ev.fail_text, public_votes: !!ev.public_votes, responses };
+  if (v.role === 'gm') return { ...base, audience: audienceIds(ev, worldId), dc: ev.dc, success_text: ev.success_text, fail_text: ev.fail_text, public_votes: !!ev.public_votes, responses };
   if (!audienceIds(ev, worldId).includes(v.accountId)) return null;
   const mine = responses.find((x) => x.account_id === v.accountId) ?? null;
   const out: any = { ...base, mine: mine && { choice: mine.choice, roll: mine.roll, total: mine.total, result: ev.status === 'resolved' ? mine.result : null } };

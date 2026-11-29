@@ -7,7 +7,7 @@ with the same account as in a browser; nothing here bypasses the server's auth.
 
 What it adds over the browser:
 
-- **Assistant window.** A separate window that shows the DM assistant
+- **Assistant window.** A separate window that shows the GM assistant
   (`/w/<world>/assistant-window`) for the world open in the main window. The
   assistant's pop-out button opens it too.
 - **Always on top.** Menu: Alexandria, "Assistant always on top". Remembered.
@@ -88,7 +88,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   `ANDROID_STORE_PASSWORD` secrets.
 - **Change server:** More, This device, Change server (or clear the app's data in system settings).
 - **Home-screen widgets** (`gen/android/.../widget/`): *Alexandria: character* (2x1: your HP, temp
-  HP, mana and conditions; for the DM, whose turn it is) and *Alexandria: table* (4x2: world date,
+  HP, mana and conditions; for the GM, whose turn it is) and *Alexandria: table* (4x2: world date,
   the fight or session or next game night, quick events, the bars, and what waits for you). Link
   them in the app: More, This device, Home-screen widget. That makes a widget key on the server
   (`alx_wdg_`, read-only, opens only `GET /api/worlds/<world>/glance`) and hands it to the app
@@ -99,7 +99,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   opens the app at the right page (Live in a fight, the quick event, the calendar).
   *Alexandria: dice* (4x1, `DiceWidget.kt`): a button per die, d4 to d100, and the last roll. With
   the widget link it rolls through `POST /api/worlds/<world>/glance/roll` (the table chat while a
-  session runs, so the DM sees it); with no link or no connection it rolls on the phone and says so.
+  session runs, so the GM sees it); with no link or no connection it rolls on the phone and says so.
 - **Updates from your own server** (`src/update.rs`, `gen/android/.../AppUpdater.kt`): the server
   keeps the app builds in `ALX_APPS_DIR` (see docs/HOSTING.md). The page knows the app's
   version from `window.__ALEXANDRIA_APP__` (set by an initialization script). When the server has
@@ -114,7 +114,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   update's signing key with its own and, if they differ, tells the person to uninstall and
   reinstall instead of letting Android fail with "App not installed".
 - **Notifications** (`Notifications.kt`, `notify_os` in `src/lib.rs`): the alerts of the glance (your
-  turn, a quick event for you, game night within the hour, an answer to your request; for the DM,
+  turn, a quick event for you, game night within the hour, an answer to your request; for the GM,
   a new request), filtered by what the person picked on This device. While the app runs, the page
   sends each new one through `/app-link/notify#i=&t=&b=&p=`: Android posts it (a tap opens the
   page), the desktop apps use the notification plugin. With the widget link in place, Android also
@@ -137,7 +137,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   window is closed, Start with the computer (autostart plugin, starts in the tray), Quit.
 - **Invites open in the app:** `alexandria://join?server=<origin>&code=<code>` (deep-link plugin; one
   running copy on Windows and Linux via single-instance). The Join page offers "Open in the
-  Alexandria app" for an invite link, and the DM's invite shows a QR code of the link. An invite for
+  Alexandria app" for an invite link, and the GM's invite shows a QR code of the link. An invite for
   another server goes to the first-run screen first, with the address filled in.
 - **Recording with the screen locked** (Android, `Recording.kt`): while this phone records as a table
   mic, the page sends `/app-link/recording#on=1`; a microphone foreground service (with its
@@ -145,7 +145,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   running when the screen goes off.
 - **Share to Alexandria** (Android): text, links and pictures from any app's Share menu open
   `/share`, where the person picks the world and where it goes: the table or party chat, or for the
-  DM the library's files or the stage. Pictures up to 12 MB in all.
+  GM the library's files or the stage. Pictures up to 12 MB in all.
 - **Getting builds onto the server:** Admin, App builds. "Fetch the latest release" copies every
   platform's build from GitHub (the release workflow builds macOS on GitHub's own Macs, so no Mac
   is needed); "Upload a build" takes a file from any computer, for example a macOS build someone

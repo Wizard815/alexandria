@@ -44,7 +44,7 @@ export default function OfflineCard() {
     <section className="card stack tight" aria-labelledby="offline-h" data-testid="offline">
       <h2 id="offline-h">Offline</h2>
       <p className="small">
-        Alexandria keeps a copy of {info.name} on this device as you use it: {info.role === 'dm' ? 'the screens you use' : 'your sheet, inventory and spells'}, every library page you can see, the calendar, people and the map pins.
+        Alexandria keeps a copy of {info.name} on this device as you use it: {info.role === 'gm' ? 'the screens you use' : 'your sheet, inventory and spells'}, every library page you can see, the calendar, people and the map pins.
         {' '}With no signal you can read all of it; changes wait until you are back online.
       </p>
       <ErrorBox error={act.error} />
@@ -62,7 +62,7 @@ export default function OfflineCard() {
       {kept === false && <p className="tiny faint">This device may clear the copy if it runs low on space. Installing Alexandria (or the app) makes that less likely.</p>}
       {!opensOffline() && (
         <p className="tiny faint" data-testid="offline-http">
-          This server's address is not https, so Alexandria can't open from scratch with no signal here: the copy shows only while the app is already open. Ask your DM to put the server behind https (see Hosting) to open it offline too.
+          This server's address is not https, so Alexandria can't open from scratch with no signal here: the copy shows only while the app is already open. Ask your GM to put the server behind https (see Hosting) to open it offline too.
         </p>
       )}
     </section>

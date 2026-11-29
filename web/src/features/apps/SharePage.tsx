@@ -1,6 +1,6 @@
 // /share: what someone shared to Alexandria from another Android app (a photo, a link, some
 // text). The app hands it to this page (desktop/.../MainActivity.kt, shareIntoPage); the person
-// picks the world and where it goes. Players: the table or party chat. The DM also: the
+// picks the world and where it goes. Players: the table or party chat. The GM also: the
 // library's files, or the stage.
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -42,8 +42,8 @@ export default function SharePage() {
 
   const files = useMemo(() => (got?.files ?? []).map(fromB64), [got]);
   const pics = files.filter((f) => f.type.startsWith('image/'));
-  const isDM = worlds.find((w) => w.slug === world)?.role === 'dm';
-  const dests: [Dest, string][] = [['table', 'Table chat'], ['party', 'Party chat'], ...(isDM && files.length ? [['files', 'Library files'], ...(pics.length ? [['stage', 'The stage']] : [])] as [Dest, string][] : [])];
+  const isGM = worlds.find((w) => w.slug === world)?.role === 'gm';
+  const dests: [Dest, string][] = [['table', 'Table chat'], ['party', 'Party chat'], ...(isGM && files.length ? [['files', 'Library files'], ...(pics.length ? [['stage', 'The stage']] : [])] as [Dest, string][] : [])];
   useEffect(() => { if (!dests.some(([d]) => d === dest)) setDest('table'); }, [dests.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!me) return <div className="page"><h1>Share to Alexandria</h1><p>Sign in first, then share again.</p><Link className="btn" to="/login">Sign in</Link></div>;
@@ -59,11 +59,11 @@ export default function SharePage() {
       setDone(`${pics.length} picture${pics.length === 1 ? '' : 's'} added to the stage's pictures.`);
     } else {
       for (const f of files) {
-        const q = new URLSearchParams({ name: f.name, kind: f.type.startsWith('image/') ? 'handout' : 'other', level: 'dm', folder: 'Shared', title: f.name });
+        const q = new URLSearchParams({ name: f.name, kind: f.type.startsWith('image/') ? 'handout' : 'other', level: 'gm', folder: 'Shared', title: f.name });
         const r = await fetch(`${client.baseUrl}${w.path('/files')}?${q}`, { method: 'POST', headers: { Authorization: `Bearer ${client.token}`, 'Content-Type': 'application/octet-stream' }, body: f });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Upload failed (${r.status})`);
       }
-      setDone(`${files.length} file${files.length === 1 ? '' : 's'} added to the library (folder "Shared", DM only).`);
+      setDone(`${files.length} file${files.length === 1 ? '' : 's'} added to the library (folder "Shared", GM only).`);
     }
   });
 
@@ -85,7 +85,7 @@ export default function SharePage() {
           </div>
           <ErrorBox error={act.error} />
           {done ? (
-            <div className="ok-box stack tight" role="status" data-testid="share-done"><span>{done}</span><button type="button" className="btn small" onClick={() => nav(`/w/${world}${isDM ? '/dm' : ''}`)}>Open {worlds.find((w) => w.slug === world)?.name}</button></div>
+            <div className="ok-box stack tight" role="status" data-testid="share-done"><span>{done}</span><button type="button" className="btn small" onClick={() => nav(`/w/${world}${isGM ? '/gm' : ''}`)}>Open {worlds.find((w) => w.slug === world)?.name}</button></div>
           ) : (
             <div className="row"><button type="button" className="btn primary" disabled={act.busy || !world} onClick={() => void send()} data-testid="share-send">Send</button></div>
           )}

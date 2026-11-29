@@ -1,7 +1,7 @@
 // The glance (librarian/src/features/glance): what the home-screen widget and the "You" card show.
 export interface Glance {
   world: { slug: string; name: string };
-  role: 'dm' | 'player' | 'guest';
+  role: 'gm' | 'player' | 'guest';
   name: string;
   date: string | null;
   combat: {

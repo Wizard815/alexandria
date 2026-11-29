@@ -1,5 +1,5 @@
 // "This device": install the web app, the Android app's home-screen widget, the desktop
-// app's extras, change server, and where to get the apps. One page for players and the DM.
+// app's extras, change server, and where to get the apps. One page for players and the GM.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
@@ -12,7 +12,7 @@ import NotificationsCard from './NotificationsCard.tsx';
 import OfflineCard from './OfflineCard.tsx';
 
 export default function AppPage() {
-  const { w, info, isDM } = useWorld();
+  const { w, info, isGM } = useWorld();
   const act = useAction();
   const [linked, setLinked] = useState<'yes' | 'no' | null>(null);
   const android = inAndroidApp();
@@ -37,10 +37,10 @@ export default function AppPage() {
         <section className="card" aria-labelledby="widget-h">
           <h2 id="widget-h">Home-screen widgets</h2>
           <p className="small">
-            {isDM ? 'Whose turn it is, the session, open quick events and what waits for you, on your home screen.' : 'Your HP and mana, the session, quick events for you and what waits for you, on your home screen.'}
+            {isGM ? 'Whose turn it is, the session, open quick events and what waits for you, on your home screen.' : 'Your HP and mana, the session, quick events for you and what waits for you, on your home screen.'}
             {' '}The widget can only read that summary for {info.name}; it can't open the library or change anything.
           </p>
-          <p className="small">The <strong>dice</strong> widget rolls a d4 to a d100 with one tap. Linked, your roll shows in the table chat while a session runs, so the DM sees it. With no connection it rolls on the phone.</p>
+          <p className="small">The <strong>dice</strong> widget rolls a d4 to a d100 with one tap. Linked, your roll shows in the table chat while a session runs, so the GM sees it. With no connection it rolls on the phone.</p>
           {linked === 'yes' ? (
             <p className="small" role="status"><strong>Linked.</strong> Now long-press your home screen, pick Widgets, then Alexandria. A widget that was already there updates when you leave the app.</p>
           ) : linked === 'no' ? <p className="small" role="status">Unlinked. The widget shows how to link it again.</p> : null}
@@ -57,7 +57,7 @@ export default function AppPage() {
           <h2 id="desk-h">Desktop app</h2>
           <ul className="small">
             <li><strong>Ctrl+Shift+Space</strong> (Cmd+Shift+Space on a Mac) shows or hides the Assistant window from any program.</li>
-            {isDM && <li>The Alexandria menu opens the players' screen in its own window, for a TV or second monitor.</li>}
+            {isGM && <li>The Alexandria menu opens the players' screen in its own window, for a TV or second monitor.</li>}
             <li>Assistant always on top is in the Alexandria menu too.</li>
           </ul>
         </section>
@@ -88,14 +88,14 @@ export default function AppPage() {
         </section>
       )}
 
-      <NotificationsCard isDM={isDM} linkPhone={android && info.role !== 'guest' ? () => void link() : undefined} />
+      <NotificationsCard isGM={isGM} linkPhone={android && info.role !== 'guest' ? () => void link() : undefined} />
       {info.role !== 'guest' && <OfflineCard />}
       <UpdateCard />
       <Downloads />
 
       <section className="card" aria-labelledby="get-h">
         <h2 id="get-h">Get the apps</h2>
-        <p className="small">The Android app (with widgets) and the Windows, macOS and Linux apps, for players and the DM. They sign in to this same server.</p>
+        <p className="small">The Android app (with widgets) and the Windows, macOS and Linux apps, for players and the GM. They sign in to this same server.</p>
         <Link to="/get-app" className="btn">Get the app</Link>
       </section>
     </div>

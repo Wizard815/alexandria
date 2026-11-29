@@ -74,7 +74,7 @@ abstract class GlanceWidget : AppWidgetProvider() {
   }
 }
 
-/** Small (2x1 and up): your HP, mana and conditions, or whose turn it is for the DM. */
+/** Small (2x1 and up): your HP, mana and conditions, or whose turn it is for the GM. */
 class CharacterWidget : GlanceWidget() {
   override val layout = R.layout.widget_character
 
@@ -84,11 +84,11 @@ class CharacterWidget : GlanceWidget() {
     bars(v, o)
     val me = o.optJSONObject("combat")?.optJSONObject("me")
     val hasNumbers = Glance.hpText(me) != null || o.optJSONObject("mana")?.isNull("now") == false
-    // Nothing to show as a bar (no fight and no mana, or the DM): the session line instead.
+    // Nothing to show as a bar (no fight and no mana, or the GM): the session line instead.
     Glance.show(v, R.id.w_line, if (hasNumbers && o.optJSONObject("combat")?.optBoolean("myTurn") != true) null else Glance.sessionLine(o))
     common(ctx, v, o, stale, ids)
     val inFight = o.optJSONObject("combat")?.optBoolean("active") == true
-    v.setOnClickPendingIntent(R.id.w_root, Glance.openApp(ctx, Glance.worldPath(o, if (inFight) (if (Glance.isDM(o)) "combat" else "live") else ""), 2))
+    v.setOnClickPendingIntent(R.id.w_root, Glance.openApp(ctx, Glance.worldPath(o, if (inFight) (if (Glance.isGM(o)) "combat" else "live") else ""), 2))
     return v
   }
 }
@@ -108,8 +108,8 @@ class TableWidget : GlanceWidget() {
     common(ctx, v, o, stale, ids)
     v.setOnClickPendingIntent(R.id.w_root, Glance.openApp(ctx, Glance.worldPath(o), 3))
     val inFight = o.optJSONObject("combat")?.optBoolean("active") == true
-    v.setOnClickPendingIntent(R.id.w_session, Glance.openApp(ctx, Glance.worldPath(o, if (inFight) (if (Glance.isDM(o)) "combat" else "live") else if (Glance.isDM(o)) "" else "calendar"), 4))
-    v.setOnClickPendingIntent(R.id.w_quick, Glance.openApp(ctx, Glance.worldPath(o, if (Glance.isDM(o)) "quick" else ""), 5))
+    v.setOnClickPendingIntent(R.id.w_session, Glance.openApp(ctx, Glance.worldPath(o, if (inFight) (if (Glance.isGM(o)) "combat" else "live") else if (Glance.isGM(o)) "" else "calendar"), 4))
+    v.setOnClickPendingIntent(R.id.w_quick, Glance.openApp(ctx, Glance.worldPath(o, if (Glance.isGM(o)) "quick" else ""), 5))
     return v
   }
 }

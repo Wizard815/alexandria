@@ -1,5 +1,5 @@
 // Notifications: each person picks which alerts they get (your turn, a quick event for
-// them, game night soon, a reply to their request, a new request for the DM). The alerts
+// them, game night soon, a reply to their request, a new request for the GM). The alerts
 // themselves come from the glance (features/glance), so every app agrees on them:
 // - the page shows them as system notifications while the app runs (web/src/features/apps/Notifier.tsx),
 // - the Android app checks the glance in the background every 15 minutes (NotifyWorker.kt),

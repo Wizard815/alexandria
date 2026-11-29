@@ -1,17 +1,17 @@
 // Quick events (recall, notice, saving throw, timed choice, party vote,
-// reaction...). The DM sends one, the chosen players get a prompt with a
-// timer, answer, and the DM resolves it. Players never see the DC or the
+// reaction...). The GM sends one, the chosen players get a prompt with a
+// timer, answer, and the GM resolves it. Players never see the DC or the
 // success/fail text until it is resolved, and then only their own outcome.
 import { Router } from 'express';
 import { randomInt } from 'node:crypto';
 import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
-import { requireDM, requirePlayerOrDM } from '../core/auth.ts';
-import { dmAnd } from '../core/events.ts';
+import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
+import { gmAnd } from '../core/events.ts';
 import type { Viewer } from '../core/policy.ts';
 import { HttpError, id, int, now, oneOf, parseJson, str } from '../core/util.ts';
-import { ctx, isDM, me, memberIds, settings } from './_shared.ts';
+import { ctx, isGM, me, memberIds, settings } from './_shared.ts';
 import { answerQuick, audienceOf, CHECKS, viewOf } from '../core/quickAnswer.ts';
 export { answerQuick, isCheck } from '../core/quickAnswer.ts';
 
@@ -35,7 +35,7 @@ export default function quickRoutes(d: Deps) {
     res.json(rows.map((ev) => view(ev, c.viewer, c.world.id)).filter(Boolean));
   });
 
-  r.post('/', requireDM, (req, res) => {
+  r.post('/', requireGM, (req, res) => {
     const c = ctx(res);
     const b = req.body ?? {};
     const kind = oneOf(b.kind, 'kind', KINDS);
@@ -65,15 +65,15 @@ export default function quickRoutes(d: Deps) {
   // A player answers. { choice } for choices/votes/reactions, { roll?, modifier? }
   // for checks: send the roll from real dice, or leave it out and the
   // librarian rolls a d20.
-  r.post('/:eid/respond', requirePlayerOrDM, (req, res) => {
+  r.post('/:eid/respond', requirePlayerOrGM, (req, res) => {
     const c = ctx(res);
     const ev = answerQuick(d, c.world.id, me(res), String(req.params.eid), req.body);
     res.json(view(ev, c.viewer, c.world.id));
   });
 
-  // DM resolves. Results default to total >= DC for checks, first answer for
+  // GM resolves. Results default to total >= DC for checks, first answer for
   // reactions, and the top option for votes. { results: { accountId: 'success'|'fail' } } overrides.
-  r.post('/:eid/resolve', requireDM, (req, res) => {
+  r.post('/:eid/resolve', requireGM, (req, res) => {
     const c = ctx(res);
     const ev = load(res, String(req.params.eid));
     if (ev.status !== 'open') throw new HttpError(409, 'Already closed');
@@ -94,12 +94,12 @@ export default function quickRoutes(d: Deps) {
     res.json(view(done, c.viewer, c.world.id));
   });
 
-  r.post('/:eid/cancel', requireDM, (req, res) => {
+  r.post('/:eid/cancel', requireGM, (req, res) => {
     const c = ctx(res);
     const ev = load(res, String(req.params.eid));
     run(db, `UPDATE quick_events SET status = 'cancelled' WHERE id = ?`, ev.id);
-    d.hub.emit(c.world.id, 'quick-event-cancelled', { id: ev.id }, dmAnd(...audienceIds(ev, c.world.id)));
-    res.json({ ok: true, dm: isDM(res) });
+    d.hub.emit(c.world.id, 'quick-event-cancelled', { id: ev.id }, gmAnd(...audienceIds(ev, c.world.id)));
+    res.json({ ok: true, gm: isGM(res) });
   });
 
   return r;

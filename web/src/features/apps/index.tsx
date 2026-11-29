@@ -14,9 +14,9 @@ import './apps.css';
 
 const feature: WebFeature = {
   id: 'apps',
-  dmRoutes: [{ path: 'app', element: <AppPage /> }],
+  gmRoutes: [{ path: 'app', element: <AppPage /> }],
   playerRoutes: [{ path: 'app', element: <AppPage /> }],
-  dmNav: [{ to: 'app' }],
+  gmNav: [{ to: 'app' }],
   playerNav: [{ to: 'app', label: 'This device', icon: 'fa-mobile-screen-button' }],
   adminRoutes: [{ path: 'apps', element: <AdminApps /> }],
   adminNav: [{ to: 'apps', label: 'App builds' }],
