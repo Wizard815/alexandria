@@ -263,3 +263,55 @@ test('Glance_roll: the dice widget rolls at the table, with a widget key, and no
   assert.equal((await call('POST', `/api/worlds/${W}/sessionchat/chat/table`, key, { body: 'hi' })).status, 401, 'the chat itself still refuses a widget key');
   await ok('POST', `/api/worlds/${W}/sessionchat/sessions/end`, T.gm).catch(() => {});
 });
+
+test('Glance_panels: home-screen panels show what each person may see, and their buttons do what they may do', async () => {
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jess', accountId: ID.jess, initiative: 18, hp: 12, maxHp: 20 });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Shadow thing', initiative: 15, hp: 30, maxHp: 30, hidden: true });
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Kip', accountId: ID.kip, initiative: 9, hp: 8, maxHp: 14 });
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, round: 2, turn: 0 });
+  const jessKey = (await ok('POST', `${G()}/link`, T.jess)).key;
+  const gmKey = (await ok('POST', `${G()}/link`, T.gm)).key;
+  const panel = async (tok: string, id: string) => (await ok('GET', `${G()}?panels=1`, tok)).panels.find((p: any) => p.id === id);
+
+  assert.equal((await ok('GET', G(), T.jess)).panels, undefined, 'only when asked for');
+  const jt = await panel(jessKey, 'turn-order');
+  const names = jt.lines.map((l: any) => l.label).join('|');
+  assert.ok(!/Shadow thing/.test(names), `a hidden foe never shows to a player (${names})`);
+  assert.ok(/Jess \(you\)/.test(names));
+  assert.ok(!jt.lines.some((l: any) => /Kip/.test(l.label) && l.max), "no one else's HP for a player");
+  assert.deepEqual(jt.buttons.map((b: any) => b.id), ['open:live']);
+  const gt = await panel(gmKey, 'turn-order');
+  assert.ok(/Shadow thing/.test(gt.lines.map((l: any) => l.label).join('|')), 'the GM sees everyone');
+  assert.deepEqual(gt.buttons.map((b: any) => b.id), ['back', 'next']);
+  assert.ok(await panel(gmKey, 'party-hp'), 'party HP for the GM');
+  assert.equal(await panel(jessKey, 'party-hp'), undefined, 'not for players');
+
+  const press = (tok: string, p: string, b: string) => ok('POST', `${G()}/panels/${encodeURIComponent(p)}/${encodeURIComponent(b)}`, tok);
+  assert.equal((await press(jessKey, 'turn-order', 'next')).ok, false, 'a player cannot move the turn');
+  const nx = await press(gmKey, 'turn-order', 'next');
+  assert.equal(nx.ok, true, nx.text);
+  assert.equal((await ok('GET', `/api/worlds/${W}/live/combat`, T.gm)).turn ?? (await ok('GET', `/api/worlds/${W}/live/combat`, T.gm)).state?.turn, 1);
+  assert.equal((await press(gmKey, 'turn-order', 'back')).ok, true);
+
+  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'notice', title: 'A creak', prompt: 'Roll Perception', audience: [ID.jess], timerS: 120 });
+  const q = await panel(jessKey, 'quick');
+  assert.deepEqual(q.buttons.map((b: any) => b.id), [`roll:${ev.id}`]);
+  assert.equal((await press(T.kip, 'quick', `roll:${ev.id}`)).ok, false, 'Kip was not asked');
+  const r = await press(jessKey, 'quick', `roll:${ev.id}`);
+  assert.equal(r.ok, true, r.text);
+  assert.match((await panel(jessKey, 'quick')).lines[0].label, /Nothing to answer/);
+
+  const soon = new Date(Date.now() + 3 * 36e5).toISOString();
+  deps.db.prepare(`INSERT INTO cal_sessions (id, world_id, title, starts_at, ends_at, location, status, updated_at) VALUES ('cs_panel', ?, 'Session 12', ?, ?, 'Den', 'scheduled', ?)`).run(W, soon, new Date(Date.now() + 6 * 36e5).toISOString(), soon);
+  assert.equal((await press(jessKey, 'game-night', 'yes')).ok, true);
+  assert.ok((await panel(jessKey, 'game-night')).lines.some((l: any) => l.label === 'You' && l.value === 'going'));
+
+  for (const id of ['chat', 'record', 'inventory', 'transcript']) assert.ok(await panel(jessKey, id), `${id} panel`);
+  assert.equal((await press(jessKey, 'nope', 'x')).ok, false, 'unknown panel');
+  assert.equal((await call('POST', `${G()}/panels/chat/open%3Achat`, jessKey)).status, 400, 'open buttons are not presses');
+  assert.equal((await call('POST', `/api/worlds/${W2}/glance/panels/quick/x`, jessKey)).status, 403, 'not in another world');
+  assert.equal((await call('POST', `/api/worlds/${W}/live/combat/next`, gmKey)).status, 401, 'the tracker route still refuses a widget key');
+
+  await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: false });
+  deps.db.prepare(`DELETE FROM cal_sessions WHERE id = 'cs_panel'`).run();
+});

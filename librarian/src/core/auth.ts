@@ -159,8 +159,8 @@ const gateOf = (req: Request) => req.app.locals.adminGate as AdminGate | undefin
 const isAdminPath = (req: Request) => /^\/api\/admin(-auth)?(\/|\?|$)/.test(req.originalUrl);
 /** The one route a widget key opens: reading a world's glance. */
 const isGlanceRead = (req: Request) => req.method === 'GET' && /^\/api\/worlds\/[^/?#]+\/glance\/?(\?|$)/.test(req.originalUrl);
-/** The two writes a widget key may make: answering a quick event from an Android notification's button, and the dice widget's roll. */
-const isGlanceWrite = (req: Request) => req.method === 'POST' && /^\/api\/worlds\/[^/?#]+\/glance\/(answer\/[A-Za-z0-9_-]+|roll)\/?(\?|$)/.test(req.originalUrl);
+/** The writes a widget key may make: answering a quick event from an Android notification's button, the dice widget's roll, and a home-screen panel's button (each press checks the viewer again: features/glance/panels.ts, core/panels.ts). */
+const isGlanceWrite = (req: Request) => req.method === 'POST' && /^\/api\/worlds\/[^/?#]+\/glance\/(answer\/[A-Za-z0-9_-]+|roll|panels\/[^/?#]+\/[^/?#]+)\/?(\?|$)/.test(req.originalUrl);
 
 export function authenticate(db: DB) {
   return (req: Request, res: Response, next: NextFunction) => {

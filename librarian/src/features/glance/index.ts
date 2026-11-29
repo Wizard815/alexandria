@@ -6,6 +6,8 @@
 //
 // GET  /api/worlds/:world/glance        (any member; also a widget key, see below)
 // POST /api/worlds/:world/glance/link   (a player or the GM, signed in) makes a widget key
+// GET  /api/worlds/:world/glance?panels=1 also returns panels: the home-screen panels (core/panels.ts)
+// POST /api/worlds/:world/glance/panels/:panel/:button   a panel's button: {ok, text}
 // POST /api/worlds/:world/glance/roll   {dice: "d20" | "2d6+3"} the dice widget: rolled in the
 //                                       table chat when a session runs, else just for this person
 //
@@ -28,6 +30,10 @@ import { DEFAULT_POOL, poolMax, poolNow } from '../spells/mana.ts';
 import { kindsFor } from '../notify/store.ts';
 import { answerQuick, isCheck } from '../../core/quickAnswer.ts';
 import { buzzFor } from '../notify/store.ts';
+import { panelsFor, pressPanel } from '../../core/panels.ts';
+import { registerBuiltInPanels } from './panels.ts';
+
+registerBuiltInPanels();
 import { currentSession } from '../sessionchat/chat.ts';
 import { parseRoll, type Roll } from '../sessionchat/dice.ts';
 import { postChat } from '../sessionchat/hooks.ts';
@@ -178,7 +184,23 @@ const feature: Feature = {
   worldMount: 'glance',
   worldRoutes: (d: Deps) => {
     const r = Router({ mergeParams: true });
-    r.get('/', (_req, res) => { res.json(glance(d, res)); });
+    r.get('/', (req, res) => {
+      const g: any = glance(d, res);
+      // The Android widgets ask for the panels too (built-in and mods'); the page's notifier does not.
+      if (req.query.panels === '1') { const c = ctx(res); g.panels = panelsFor(d, c.world.id, me(res), isGM(res)); }
+      res.json(g);
+    });
+
+    // A home-screen panel's button. Always 200 with {ok, text}, so the widget shows the reason.
+    r.post('/panels/:panel/:button', requirePlayerOrGM, (req, res) => {
+      const c = ctx(res);
+      const panel = String(req.params.panel).slice(0, 120);
+      const button = String(req.params.button).slice(0, 120);
+      if (button.startsWith('open:')) throw new HttpError(400, 'That button opens the app');
+      let out;
+      try { out = pressPanel(d, c.world.id, me(res), panel, button, isGM(res)); } catch { out = { ok: false, text: 'That did not work' }; }
+      res.json({ ok: !!out.ok, text: String(out.text ?? '').slice(0, 200) });
+    });
 
     // Answer a quick event from an Android notification's button: { action: 'roll' | 'choice:N' }.
     // A write a widget key can make (core/auth.ts isGlanceWrite); a session may use it too.
