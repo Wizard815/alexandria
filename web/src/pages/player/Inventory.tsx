@@ -113,7 +113,7 @@ export default function PlayerInventory() {
         </aside>
       </div>
       {!weight && <p className="tiny faint">Weight tracking is off for this world. Your GM can turn it on in World settings.</p>}
-      {moving && <MoveItemModal item={moving} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); toast(m); void inv.reload(); }} />}
+      {moving && <MoveItemModal key={moving.id} item={moving} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); toast(m); void inv.reload(); }} />}
       {viewing && <ImageViewer item={viewing} onClose={() => setViewing(null)} />}
       {edit && <ItemModal item={edit} owner={tab} weight={weight} onClose={() => setEdit(null)} onSaved={async (pending) => { setEdit(null); await Promise.all([inv.reload(), mine.reload()]); toast(pending ? 'Sent to the GM to approve' : 'Saved'); }} />}
       {toastNode}

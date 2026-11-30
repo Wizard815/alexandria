@@ -154,7 +154,7 @@ function Items({ owner, onDecided }: { owner: string; onDecided: () => Promise<v
           </table>
         </div>
       ) : <Empty>Nothing carried.</Empty>}
-      {moving && <MoveItemModal item={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); void inv.reload(); }} />}
+      {moving && <MoveItemModal key={moving.id} item={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); void inv.reload(); }} />}
       {viewing && <ImageViewer item={viewing} onClose={() => setViewing(null)} />}
       {!readOnly && (
         <form className="stack" onSubmit={(e) => void add(e)} style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>

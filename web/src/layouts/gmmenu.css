@@ -64,8 +64,9 @@
 .player .topnav .pl-more:hover { color: var(--text); }
 /* On a desktop the More menu drops down under the bar instead of sliding up from the bottom. */
 @media (min-width: 761px) and (hover: hover) {
-  .player .sheet-backdrop { background: rgba(0, 0, 0, 0.25); }
-  .player .sheet-backdrop .sheet.more { top: calc(var(--top-h, 56px) + 6px); bottom: auto; left: auto; right: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(var(--vh100, 100vh) - var(--top-h, 56px) - 24px); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+  /* The bar stays usable while it is open: More again closes it, a tab goes straight there. */
+  .player .sheet-backdrop:has(.sheet.more) { top: var(--top-h, 56px); background: rgba(0, 0, 0, 0.25); }
+  .player .sheet-backdrop .sheet.more { top: 6px; bottom: auto; left: auto; right: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(var(--vh100, 100vh) - var(--top-h, 56px) - 18px); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
   .player .sheet.more .sheet-handle { display: none; }
 }
 @media (max-width: 1100px) { .dmx-search span, .dmx-search kbd { display: none; } .dmx-search { flex: 0 0 auto; } }
