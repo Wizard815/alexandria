@@ -96,6 +96,11 @@ const feature: WebFeature = {
 export default feature;
 ```
 
+- **Keep the menu short.** A GM area's strip shows only its everyday pages (`GM_EVERYDAY` in `web/src/lib/gmnames.ts`, about
+  five per area); every other page sits under that area's **More** button, with its one-line description. Add your page to
+  `GM_EVERYDAY` only if a GM uses it in most sessions. A starred page, the page you are on and a page with something waiting
+  always get a tab. Players see the same few tabs on every device (`tabsFor`/`desktopTabs` in `lib/playerNav.ts`) and the
+  rest under More, so file a new player page in a group there (`put(...)`), or it lands in the catch-all "More" group.
 - Call your endpoints with `const { w } = useWorld(); w.call('GET', '/clock')`.
 - Use `useLoad(fn, deps, ['event-type'])` so screens update live.
 - UI pieces are in `web/src/ui/index.tsx`.

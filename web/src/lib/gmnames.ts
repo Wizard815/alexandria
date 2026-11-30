@@ -30,7 +30,7 @@ export const GM_NAMES: Record<string, GMName> = {
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
   sharing: { group: 'players', label: 'Sharing & keys', icon: 'fa-share-nodes', desc: 'Share pages with players, invite people, and give out API and AI keys.' },
   sheets: { group: 'players', label: 'Player sheets', icon: 'fa-id-card', desc: 'Each player’s quick sheet, and every HP and mana change.' },
-  party: { group: 'players', label: 'Players', icon: 'fa-sack-dollar', desc: 'Each player’s gold and pack, then the party’s: give or take in one tap.' },
+  party: { group: 'players', label: 'Party', icon: 'fa-sack-dollar', desc: 'Each player’s gold and pack, then the party’s: give or take in one tap.' },
   broker: { group: 'players', label: 'Broker', icon: 'fa-scale-balanced', desc: 'Information players can buy, and your price tiers.' },
   shops: { group: 'players', label: 'Shops', icon: 'fa-store', desc: 'Shops players can buy from: open, close, stock and price them, and approve purchases.' },
   encounters: { group: 'players', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
@@ -72,6 +72,19 @@ export const GM_NAMES: Record<string, GMName> = {
   models: { group: 'setup', label: 'Models', icon: 'fa-microchip', desc: 'The model behind each AI role and its backup; switch one on the fly when it goes down.' },
   connect: { group: 'setup', label: 'Connect AI', icon: 'fa-plug', desc: 'Make a key to link an AI app to this world.' },
 };
+
+/**
+ * The pages a Game Master uses most, about five per area. Only these sit on an area's strip of tabs; the rest of the area is
+ * one tap away under its More button (and in the search box). A starred page, the page you are on and a page with something
+ * waiting always get a tab as well, so nothing you need is hidden.
+ */
+export const GM_EVERYDAY = new Set<string>([
+  '', 'combat', 'downtime', 'quick', 'scenes', 'sound',
+  'inbox', 'party', 'sheets', 'chat', 'shops',
+  'library', 'compendium', 'map', 'people', 'house-rules',
+  'generators', 'sculpt', 'sessionlog', 'templates',
+  'settings', 'models', 'screens', 'app',
+]);
 
 /** The page's name, for a page header or a picker: the same words as the menu. */
 export const gmLabel = (route: string): string => GM_NAMES[route]?.label ?? route;

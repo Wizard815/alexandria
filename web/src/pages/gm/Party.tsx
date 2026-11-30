@@ -36,7 +36,7 @@ export default function GMParty() {
   const [tab, setTab] = useState<'cards' | 'details' | 'log'>('cards');
   return (
     <div className="page wide">
-      <PageHead title="Players" lead={info.settings.gmEditsInventory ? 'Each player’s gold and pack, then the party’s. Your changes are logged and players see them.' : 'Each player’s gold and pack, then the party’s. GM edits to packs are off in Settings.'} />
+      <PageHead title="Party" lead={info.settings.gmEditsInventory ? 'Each player’s gold and pack, then the party’s. Your changes are logged and players see them.' : 'Each player’s gold and pack, then the party’s. GM edits to packs are off in Settings.'} />
       <Tabs label="Players page" value={tab} onChange={setTab} items={[['cards', 'Players and party'], ['details', 'Details and approvals'], ['log', 'Gives and moves']]} />
       {tab === 'cards' && <PlayersCards />}
       {tab === 'details' && <PartyDetails />}
