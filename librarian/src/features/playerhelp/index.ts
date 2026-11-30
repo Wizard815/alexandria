@@ -9,7 +9,8 @@
 //   GET  /helper/quick          is it on, which model answers, and this player's Squire (name, trait)
 //   PUT  /helper/squire         { name?, trait? } this player names their Squire and gives it a personality trait
 //   GET  /helper/quick/brief    what the small model is given for a task (?task=&q=; the GM: &account=)
-//   POST /helper/quick          { task: ask|rules|turn|sheet|suggest, question? } -> an answer or a handoff
+//   POST /helper/quick          { task: ask|rules|turn|sheet|suggest|recap, question? } -> an answer or a handoff
+//                               { task: hp|items|coin|slots|spells|stats } -> a scripted answer from the sheet (no model)
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { all } from '../../core/db.ts';
@@ -18,13 +19,16 @@ import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
-import { QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type QuickTask } from './quick.ts';
+import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
-const taskOf = (v: unknown): QuickTask => {
+const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
   const t = typeof v === 'string' && v ? v : 'ask';
-  if (!(QUICK_TASKS as readonly string[]).includes(t)) throw new HttpError(400, `task must be one of ${QUICK_TASKS.join(', ')}`);
-  return t as QuickTask;
+  if (!(list as readonly string[]).includes(t)) throw new HttpError(400, `task must be one of ${list.join(', ')}`);
+  return t as T;
 };
+const taskOf = taskIn<QuickTask>(QUICK_TASKS);
+// The lookups (hp, items, coin, slots, spells, stats) are answered by scripts from the sheet, with no model.
+const anyTaskOf = taskIn<AnyTask>(ALL_TASKS);
 const questionOf = (v: unknown): string => {
   const q = typeof v === 'string' ? v.trim() : '';
   if (q.length > 2000) throw new HttpError(400, 'question must be at most 2000 characters');
@@ -103,7 +107,7 @@ const feature: Feature = {
       if (!quickOn(res)) throw new HttpError(403, 'The GM has turned the Squire off');
       const c = ctx(res);
       try {
-        res.json(await askQuick(d, { worldId: c.world.id, worldName: c.world.name, accountId: me(res), settings: settings(res), task: taskOf(req.body?.task), question: questionOf(req.body?.question) }));
+        res.json(await askQuick(d, { worldId: c.world.id, worldName: c.world.name, accountId: me(res), settings: settings(res), task: anyTaskOf(req.body?.task), question: questionOf(req.body?.question) }));
       } catch (e: any) {
         if (e?.status === 429) throw new HttpError(429, e.message);
         throw e;

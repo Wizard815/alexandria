@@ -69,6 +69,21 @@
 .quick-help input.grow { flex: 1; min-width: 0; width: auto; }
 .quick-answer, .quick-handoff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .quick-link { min-height: 0; padding: 0 4px; text-decoration: underline; }
+/* Squire's instant lookups: a tidy grid of six, three a row on phones. */
+.quick-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px; }
+.quick-grid .btn { justify-content: center; gap: 6px; min-width: 0; }
+.quick-row { flex-wrap: wrap; }
+.quick-trait { font-weight: 400; }
+/* Squire in the dock: a panel above the dock button, a bottom sheet on phones. */
+.squire-panel { z-index: 811; width: min(440px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 170px)); overflow-y: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.squire-panel .squire-close { position: absolute; top: 6px; right: 6px; z-index: 1; }
+.squire-panel .quick-help > .row.between { padding-right: 34px; }
+.squire-btn { color: var(--accent-strong); }
+@media (max-width: 640px) {
+  .squire-panel.dock-panel { right: 8px; left: 8px; width: auto; max-height: min(70vh, calc(100vh - 150px)); }
+  .quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .quick-grid .btn { min-height: 44px; }
+}
 .ag-entry-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
 .ag-entry { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2, #232A37); max-height: 260px; overflow: auto; }
 .ag-entry .md { font-size: 13px; }

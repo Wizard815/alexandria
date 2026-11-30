@@ -97,6 +97,11 @@ them up themselves. Font Awesome Free's icons are
 CC-BY-4.0 and its fonts are OFL-1.1; the credit comments in its files must be
 kept.
 
+Squire's terse answer style is adapted from the rules of the caveman skill
+([github.com/JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman),
+Copyright 2026 Julius Brussee, Apache-2.0). No caveman code is included; the
+credit comments in `librarian/src/features/playerhelp/quick.ts` must be kept.
+
 ## Contributing
 
 Pull requests are welcome. Because the maker may offer Alexandria as a paid
