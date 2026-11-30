@@ -9,7 +9,8 @@ import { createApp } from '../src/app.ts';
 import { all } from '../src/core/db.ts';
 import { embeddingCoverage, semanticPages, syncEmbeddings } from '../src/features/search/embeddings.ts';
 import { forgetRefusals } from '../src/features/search/copies.ts';
-import { syncBible } from '../src/features/bible/extract.ts';
+import { revectorFacts, syncBible } from '../src/features/bible/extract.ts';
+import { forgetBulkCooldown, startBulkIfBacklog } from '../src/features/search/bulkbuild.ts';
 import { bibleCoverage } from '../src/features/bible/assemble.ts';
 import { pool } from '../src/features/search/batching.ts';
 
@@ -28,6 +29,7 @@ const fake = (async (url: any, init?: any) => {
   const body = JSON.parse(init?.body ?? '{}');
   if (u.endsWith('/embeddings')) {
     stats.embedCalls++;
+    if (u.includes('//bulk-down/')) return new Response('{"error":"loading"}', { status: 503 });
     stats.embedInputs += body.input.length;
     sentInputs.push(...body.input);
     embedIn++;
@@ -233,4 +235,80 @@ test('TestBulk_DocumentAndQueryPrefixesFromTheModelOptions', async () => {
   const state = all<any>(h.deps.db, 'SELECT DISTINCT model FROM search_chunk_state WHERE world_id = ?', h.world).map((x) => x.model);
   assert.equal(state.length, 1);
   assert.match(state[0], /^fake-embed\|p:[0-9a-f]{8}\|lv1$/);
+});
+
+const waitBuild = async (h: { deps: any; world: string }) => {
+  for (let i = 0; i < 500 && h.deps.jobs.running('index-build', h.world); i++) await sleep(20);
+  assert.equal(h.deps.jobs.running('index-build', h.world), false, 'the build ended');
+  return h.deps.jobs.list().find((j: any) => j.kind === 'index-build' && j.worldId === h.world);
+};
+
+test('TestBulk_BigBacklogBecomesOneBulkBuildOnItsOwn', async () => {
+  forgetBulkCooldown();
+  const h = await boot('bulk-auto', { ALX_EMBED_BATCH: '16', ALX_EMBED_BULK_AT: '10' });
+  await seed(h, 30);
+  reset();
+  // What the background tick does per world: 30 waiting, at least 10 is a backlog, so one bulk build (a job) reads it.
+  assert.equal(startBulkIfBacklog(h.deps, h.world), true);
+  assert.equal(startBulkIfBacklog(h.deps, h.world), true, 'already running: the tick leaves the world to it');
+  const job = await waitBuild(h);
+  assert.equal(job.status, 'done', job.error ?? '');
+  assert.equal(job.progress.done, 30, 'the job counted every page for its progress bar');
+  assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
+  assert.equal(stats.embedInputs, 30);
+  assert.ok(stats.embedCalls <= 3, `30 pages in a few requests (${stats.embedCalls})`);
+  // A couple of edits afterwards are not a backlog: the tick's small pass reads them, one request.
+  await h.put('Places/Place 2', '# Place 2\n\nPlace 2 has a new well.\n');
+  await h.put('Places/Place 5', '# Place 5\n\nPlace 5 has a new gate.\n');
+  assert.equal(startBulkIfBacklog(h.deps, h.world), false);
+  reset();
+  const r = await syncEmbeddings(h.deps, { worldId: h.world, maxPages: 40 });
+  assert.equal(r.pages, 2);
+  assert.equal(stats.embedCalls, 1);
+});
+
+test('TestBulk_FirstEmbeddingsModelReadsEveryWorldInOneBuild', async () => {
+  forgetBulkCooldown();
+  // No embeddings model yet: the library has pages but nothing is embedded.
+  const h = await boot('bulk-first', { ALX_MODEL_EXTRA_URL: '', ALX_MODEL_EXTRA_MODEL: '', ALX_EMBED_BATCH: '32', ALX_EMBED_BULK_AT: '10' });
+  await seed(h, 25);
+  reset();
+  await h.ok('PUT', '/api/admin/models', { jobs: { extra: { baseUrl: 'http://bulk-first/v1', model: 'fake-embed' } } });
+  assert.equal(h.deps.jobs.running('index-build', h.world), true, 'setting the model started the build right away');
+  const job = await waitBuild(h);
+  assert.equal(job.status, 'done', job.error ?? '');
+  assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
+  assert.ok(stats.embedCalls <= 2, `25 pages in a request or two (${stats.embedCalls})`);
+});
+
+test('TestBulk_FactVectorsCarryOnWhereTheyStopped', async () => {
+  const h = await boot('bulk-facts', { ALX_EMBED_BATCH: '64' });
+  await seed(h, 6);
+  await syncEmbeddings(h.deps, { worldId: h.world, maxPages: 1_000_000 });
+  await syncBible(h.deps, { worldId: h.world, maxPages: 1_000_000 });
+  // A new embeddings model dropped every fact's vector, and a restart came half way through making them again.
+  const ids = all<any>(h.deps.db, 'SELECT id FROM bible_facts WHERE world_id = ? ORDER BY id', h.world).map((r) => r.id);
+  assert.equal(ids.length, 12);
+  h.deps.db.prepare(`UPDATE bible_facts SET vec = NULL WHERE id IN (${ids.slice(0, 5).join(',')})`).run();
+  reset();
+  const n = await revectorFacts(h.deps, h.world);
+  assert.equal(n, 5, 'only the facts still without a vector');
+  assert.equal(stats.embedInputs, 5);
+  const left = all<any>(h.deps.db, 'SELECT count(*) AS n FROM bible_facts WHERE world_id = ? AND vec IS NULL', h.world)[0];
+  assert.equal(Number(left.n), 0);
+});
+
+test('TestBulk_AFailedBuildIsNotStartedAgainEveryTick', async () => {
+  forgetBulkCooldown();
+  const h = await boot('bulk-down', { ALX_EMBED_BULK_AT: '5' });
+  await seed(h, 10);
+  assert.equal(startBulkIfBacklog(h.deps, h.world), true);
+  await waitBuild(h);
+  await sleep(20);
+  assert.ok(embeddingCoverage(h.deps, h.world).progress.pending > 0, 'the model was down: nothing embedded');
+  // The next ticks wait (1 minute, doubling) instead of starting a build that fails again at once.
+  reset();
+  assert.equal(startBulkIfBacklog(h.deps, h.world), false);
+  assert.equal(stats.embedCalls, 0);
+  forgetBulkCooldown();
 });

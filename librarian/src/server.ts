@@ -45,7 +45,7 @@ export async function resumeJobs(d: Deps) {
       if (j.kind === 'crawl' && j.params?.worldId) startCrawl(d, j.params.worldId, { mode: j.params.mode, sourceIds: j.params.sourceIds, by: null, full: !!j.params.full });
       else if (j.kind === 'sync' && j.params?.sourceId) void runSync({ db: d.db, library: d.library, dataDir: d.dataDir, vaultsDir: d.vaultsDir, fetch: d.fetch, env: d.env, mcp: d.testMcp }, j.params.sourceId, null, { tiered: !!j.params.tiered, full: !!j.params.full }).catch(() => {});
       else if (j.kind === REFRESH_KIND && j.params?.worldId) startRefresh(d, j.params.worldId, { by: null, full: !!j.params.full });
-      else if (j.kind === BULK_KIND && j.params?.worldId) startBulkBuild(d, j.params.worldId, { embeddings: !!j.params.embeddings, bible: !!j.params.bible });
+      else if (j.kind === BULK_KIND && j.params?.worldId) startBulkBuild(d, j.params.worldId, { embeddings: !!j.params.embeddings, bible: !!j.params.bible, bibleVectors: !!j.params.bibleVectors });
       else if (j.kind === 'rebuild' && j.params?.worldId) void d.library.rebuildPlayerCopiesAsync(j.params.worldId).catch(() => {});
       else continue;
       console.log(`Resumed: ${j.title}`);

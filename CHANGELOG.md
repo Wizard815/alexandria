@@ -3,6 +3,14 @@
 Each release has fuller notes in [docs/releases/](docs/releases/). Versions follow
 semver; a version with a `-` is a pre-release.
 
+## Unreleased
+
+### Changed
+- Embeddings for a new world, an import or a first embeddings model run as one
+  bulk build per world (big batched requests, a progress bar, resumable)
+  instead of a few pages every 20 seconds; story bible fact vectors carry on
+  where they stopped after a restart
+
 ## 1.5.0-beta.1 (BetaV1.5)
 
 Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)

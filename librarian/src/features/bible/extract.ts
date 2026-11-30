@@ -339,12 +339,15 @@ async function extract(d: Deps, r: Pending, signal?: AbortSignal): Promise<Fact[
 }
 
 /**
- * The Historian got a new embeddings model: make every fact's vector again with it, keeping the facts themselves (no
- * page is read again by the chat model). Calls `onDone` as batches finish. Returns how many facts got a new vector.
+ * Give every fact without a vector one (after the Historian got a new embeddings model, or facts read before any was
+ * set), keeping the facts themselves (no page is read again by the chat model). Calls `onDone` as batches finish.
+ * Returns how many facts got a vector.
  */
 export async function revectorFacts(d: Deps, worldId: string, signal?: AbortSignal, onDone?: (done: number, total: number) => void): Promise<number> {
   if (!hasJob(d, 'extra')) return 0;
-  const rows = d.db.prepare('SELECT id, subject, kind, fact FROM bible_facts WHERE world_id = ? ORDER BY id').all(worldId) as { id: number; subject: string; kind: FactKind; fact: string }[];
+  // Only facts with no vector: a new embeddings model clears them first (dropFactVectors), so a build stopped half way
+  // (a restart, Stop) carries on from where it was instead of embedding every fact again.
+  const rows = d.db.prepare('SELECT id, subject, kind, fact FROM bible_facts WHERE world_id = ? AND vec IS NULL ORDER BY id').all(worldId) as { id: number; subject: string; kind: FactKind; fact: string }[];
   const batch = embedBatch(d);
   let done = 0;
   for (let i = 0; i < rows.length && !signal?.aborted; i += batch) {
@@ -356,6 +359,11 @@ export async function revectorFacts(d: Deps, worldId: string, signal?: AbortSign
     onDone?.(done, rows.length);
   }
   return done;
+}
+
+/** A new embeddings model: the facts' vectors no longer match it, so they are dropped (the facts are kept) for revectorFacts to make again. */
+export function dropFactVectors(d: Deps, worldId: string) {
+  run(d.db, 'UPDATE bible_facts SET vec = NULL WHERE world_id = ?', worldId);
 }
 
 /** Vectors of the facts for searching by meaning, `batch` facts a request; null when there is no embeddings model or it fails. */

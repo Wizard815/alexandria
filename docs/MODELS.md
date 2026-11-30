@@ -154,7 +154,10 @@ admin says yes. Then every world is embedded again in the background: the
 search vectors, and the story bible's fact vectors (`revectorFacts`). The story
 bible keeps its facts; no page is read again by the chat model. Embedding is
 batched and fast (minutes for a large world on a local GPU); search falls back
-to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+to keywords until it is done. The first embeddings model ever set needs no
+question: every world is read right away in one bulk build per world, with a
+progress bar in Admin > Models (docs/MEMORY.md, "Bulk builds", also has the
+llama.cpp flags that make it quick). Keep it on `nomic-embed-text-v1.5`; for a
 backup, pick the same model on another server.
 
 GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
