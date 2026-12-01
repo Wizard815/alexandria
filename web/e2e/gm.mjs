@@ -109,7 +109,7 @@ try {
       await page.waitForTimeout(250);
       gmLinks.push(...(await strip.locator('.dmx-tabwrap a.dmx-tab').evaluateAll((as) => as.map((x) => x.getAttribute('href').replace(/\/$/, '')))));
       const tabsHere = await strip.locator('.dmx-tabwrap a.dmx-tab').count();
-      check(tabsHere <= 7, `${label} ${g}: the strip has ${tabsHere} tabs, more than the everyday few`);
+      check(tabsHere <= 12, `${label} ${g}: the strip has ${tabsHere} tabs`);
       if (await strip.getByTestId('gm-more').count()) {
         await strip.getByTestId('gm-more').click();
         gmLinks.push(...(await page.getByTestId('gm-more-menu').locator('a.dmx-more-item').evaluateAll((as) => as.map((x) => x.getAttribute('href').replace(/\/$/, '')))));

@@ -1,12 +1,12 @@
-// The GM's navigation: five areas on a rail that never moves, and the everyday pages of the area you are in as a strip of tabs
-// above the page. The area's other pages are one tap away under its More button. Up to eight starred pages show on the strip
+// The GM's navigation: five areas on a rail that never moves, and the pages of the area you are in as a strip of tabs above the
+// page. Only the area's small settings-like pages are one tap further, under its More button. Up to eight starred pages show on the strip
 // wherever you are, and starring a More page gives it a tab. Names, icons and descriptions come from lib/gmnames.ts;
 // the search box (features/search) lists every page too.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import * as F from '../features/registry.ts';
 import './gmmenu.css';
-import { GM_EVERYDAY, GM_GROUPS, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
+import { GM_GROUPS, GM_MORE, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
 import { LAYOUTS_EVENT, PAGE_MIME, PRESETS, layoutDef, loadSaved, normalize, openBeside, openIn, pageOfRoute, parse, recWorkspace, routeOfPage, workspaceHidden, wsPath, type LayoutRec, type Workspace } from '../lib/workspace.ts';
 
 export interface MenuEntry { to: string; label: string; icon: string; desc: string; group: GMGroupId }
@@ -126,10 +126,10 @@ export function GMTabs({ base, badges }: { base: string; badges: Record<string, 
   };
   // A starred page of this area already has its tab.
   const elsewhere = pins.map((p) => entries.find((e) => e.to === p)).filter((e): e is MenuEntry => !!e && e.group !== area);
-  // The area's everyday pages get tabs, and so do the page you are on, a starred page, a page open in a pane and a page with
-  // something waiting. The rest are under More.
+  // Every page of the area gets a tab except its small settings-like pages (GM_MORE), which wait under More, unless one is the
+  // page you are on, starred, open in a pane or has something waiting.
   const inArea = entries.filter((e) => e.group === area);
-  const shown = (e: MenuEntry) => GM_EVERYDAY.has(e.to) || e.to === entry.to || pins.includes(e.to) || (badges[e.to] ?? 0) > 0 || (!!ws && ws.p.includes(pageOfRoute(e.to)));
+  const shown = (e: MenuEntry) => !GM_MORE.has(e.to) || e.to === entry.to || pins.includes(e.to) || (badges[e.to] ?? 0) > 0 || (!!ws && ws.p.includes(pageOfRoute(e.to)));
   const rest = inArea.filter((e) => !shown(e));
   // In the workspace a pick opens the page in the focused pane, like a tab does.
   const pick = ws ? (e: MenuEntry) => nav(wsPath(base, openIn(ws, ws.f, pageOfRoute(e.to)))) : null;

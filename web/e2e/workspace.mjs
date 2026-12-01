@@ -129,9 +129,9 @@ try {
   check((await pages()).includes('inbox') && (await pages()).length === 3, '"open beside" adds a pane');
   // middle-click
   await area('run');
-  await strip.getByRole('link', { name: /^Downtime/ }).click({ button: 'middle' });
+  await strip.getByRole('link', { name: /^Table chat/ }).click({ button: 'middle' });
   await sleep(500);
-  check((await pages()).includes('downtime') && (await pages()).length === 4, 'middle-click opens beside too');
+  check((await pages()).includes('chat') && (await pages()).length === 4, 'middle-click opens beside too');
   await strip.getByRole('link', { name: /^Quick events/ }).dragTo(pane(3));
   await sleep(500);
   check((await pages())[3] === 'quick', 'dragging a menu row onto a pane opens it there');

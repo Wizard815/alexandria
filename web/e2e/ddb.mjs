@@ -70,10 +70,13 @@ const closeQuick = async (page) => { const c = page.locator('.modal[role=dialog]
 try {
   // 1. A player on a phone opens Import: the warning is the first thing in it.
   const { page: pl } = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  await pl.goto(`${W}/sheet`);
+  // The player brings their own character in: a card on their home opens the import on their sheet in one tap.
+  await pl.goto(W);
   await closeQuick(pl);
+  const card = pl.getByTestId('ddb-home');
+  check(await card.waitFor({ timeout: 10000 }).then(() => true, () => false), 'the player home has no "Bring your character in" card');
+  await card.getByRole('link', { name: /Import from D&D Beyond/ }).click();
   await pl.getByTestId('sheet').waitFor({ timeout: 10000 });
-  await pl.getByTestId('sheet-import').click();
   const box = pl.getByTestId('ddb-import');
   await box.waitFor({ timeout: 5000 });
   check(/no official API/.test(await box.getByTestId('ddb-warning').innerText()), 'the import shows the unofficial-API warning');

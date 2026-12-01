@@ -42,7 +42,7 @@ export default feature;
   them from your spec.
 - **House rules:** a system a GM may switch on (a variant rule, a whole
   subsystem) puts a rule file in the repo's `mods/` folder and claims it by
-  id in `houseRules`, so it shows under World → House rules next to the GMs'
+  id in `houseRules`, so it shows under World → Mods & rules next to the GMs'
   own. See [MODS.md](MODS.md).
 - **Live updates:** `d.hub.emit(worldId, 'type', payload, filter)`. Use a
   filter for anything not everyone may see.
@@ -96,10 +96,11 @@ const feature: WebFeature = {
 export default feature;
 ```
 
-- **Keep the menu short.** A GM area's strip shows only its everyday pages (`GM_EVERYDAY` in `web/src/lib/gmnames.ts`, about
-  five per area); every other page sits under that area's **More** button, with its one-line description. Add your page to
-  `GM_EVERYDAY` only if a GM uses it in most sessions. A starred page, the page you are on and a page with something waiting
-  always get a tab. Players see the same few tabs on every device (`tabsFor`/`desktopTabs` in `lib/playerNav.ts`) and the
+- **Keep the menu shallow.** After a GM picks an area on the rail, every page of it is one tab away on the strip (the strip may
+  scroll); only small settings-like pages go one tap further, under that area's **More** button (`GM_MORE` in
+  `web/src/lib/gmnames.ts`). Put your page in the area that matches when it is used: Play (live at the table), Players (the
+  people and their things), World (lore and rules), Prep (before and after a session), Setup (devices and settings). Inside a
+  page, keep the things people use on the page or one tab down, and only small settings a level deeper. Players see the same few tabs on every device (`tabsFor`/`desktopTabs` in `lib/playerNav.ts`) and the
   rest under More, so file a new player page in a group there (`put(...)`), or it lands in the catch-all "More" group.
 - Call your endpoints with `const { w } = useWorld(); w.call('GET', '/clock')`.
 - Use `useLoad(fn, deps, ['event-type'])` so screens update live.
