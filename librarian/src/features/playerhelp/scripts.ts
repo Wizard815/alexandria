@@ -11,6 +11,8 @@ import { balance, money } from '../../core/coin.ts';
 import { parseJson } from '../../core/util.ts';
 import { character, knownRows, spellById } from '../spells/store.ts';
 import { ABILITIES } from '../spells/format.ts';
+import { manaRules } from '../spells/index.ts';
+import { poolMax, poolNow } from '../spells/mana.ts';
 
 /** The lookups a button (or a matching question) runs without a model. */
 export const SCRIPT_TASKS = ['hp', 'items', 'coin', 'slots', 'spells', 'stats'] as const;
@@ -116,42 +118,75 @@ function coinScript(d: Deps, w: string, a: string, s: any): string {
   return L.join('\n');
 }
 
-function slotsScript(d: Deps, w: string, a: string): string | null {
+/** "Spell slots L1" / "Pact slots (L3)": the counters an import makes for slots, which the player ticks in play. */
+export const SLOT_COUNTER = /^(spell slots L\d|pact slots)/i;
+
+function slotsScript(d: Deps, w: string, a: string, settings: any): string | null {
   const s = sheetOf(d, w, a);
   const ch = moduleOf(s, 'character')?.data;
   const L: string[] = [];
-  const slots = Array.isArray(ch?.slots) ? ch.slots.filter((x: any) => x.max > 0) : [];
-  if (slots.length) L.push(`**Spell slots left:** ${slots.map((x: any) => `L${x.level} ${Math.max(0, x.max - x.used)}/${x.max}`).join(' · ')}.`);
-  if (ch?.pact?.max) L.push(`Pact slots (level ${ch.pact.level}): ${Math.max(0, ch.pact.max - ch.pact.used)}/${ch.pact.max}.`);
-  try {
-    const c = character(d.db, w, a);
-    if (c.manaMax !== null) L.push(`**Mana: ${c.mana ?? '?'} / ${c.manaMax}.**`);
-  } catch { /* no spells feature */ }
-  const uses = Array.isArray(ch?.uses) ? ch.uses : [];
+  const counters = (moduleOf(s, 'counters')?.data?.entries ?? []) as { label: string; value: number; max?: number | null }[];
+  const show = (c: { label: string; value: number; max?: number | null }) => `${c.label} ${c.value}${c.max ? `/${c.max}` : ''}`;
+  const imported = (Array.isArray(ch?.slots) ? ch.slots : []).filter((x: any) => x.max > 0);
+  const rules = (() => { try { return manaRules(settings); } catch { return null; } })();
+  if (rules?.on) {
+    // A MANA world: mana replaces spell slots. The pool comes from the level (or the GM's own maximum).
+    try {
+      const c = character(d.db, w, a);
+      const max = poolMax(c, rules);
+      L.push(max === null ? 'Mana: no pool yet. Set your class and level first.' : `**Mana: ${poolNow(c, max)} / ${max}.**`);
+    } catch { /* no spells feature */ }
+    if (imported.length || ch?.pact?.max) L.push('This world uses mana, not spell slots.');
+  } else {
+    // Slots the player ticks on the sheet (made by the import) are live; the Character module's are as imported.
+    const live = counters.filter((c) => SLOT_COUNTER.test(c.label));
+    if (live.length) L.push(`**Spell slots left:** ${live.map((c) => show({ ...c, label: c.label.replace(/^spell slots /i, '') })).join(' · ')}.`);
+    else {
+      if (imported.length) L.push(`**Spell slots left** (as imported): ${imported.map((x: any) => `L${x.level} ${Math.max(0, x.max - x.used)}/${x.max}`).join(' · ')}.`);
+      if (ch?.pact?.max) L.push(`Pact slots (level ${ch.pact.level}): ${Math.max(0, ch.pact.max - ch.pact.used)}/${ch.pact.max}.`);
+    }
+  }
+  // Limited uses and the player's own counters (Ki, Rage, Luck...): the counters are live, so they win over the
+  // Character module's copy of the same use. Hit dice are shown with HP.
+  const others = counters.filter((c) => !SLOT_COUNTER.test(c.label) && !/^hit dice/i.test(String(c.label)));
+  const have = new Set(others.map((c) => String(c.label).toLowerCase()));
+  const uses = (Array.isArray(ch?.uses) ? ch.uses : []).filter((u: any) => !have.has(String(u.name).toLowerCase()));
   if (uses.length) L.push(`Uses: ${uses.slice(0, 10).map((u: any) => `${u.name} ${Math.max(0, u.max - u.used)}/${u.max}${u.reset ? ` (${u.reset})` : ''}`).join(' · ')}.`);
-  // Counters the player keeps by hand on their own sheet (Ki, Rage, "Level 1 slots"...).
-  // (An import also copies its uses and hit dice there: those are shown once, above or under HP.)
-  const seen = new Set(uses.map((u: any) => String(u.name).toLowerCase()));
-  const counters = ((moduleOf(s, 'counters')?.data?.entries ?? []) as { label: string; value: number; max?: number | null }[])
-    .filter((c) => !seen.has(String(c.label).toLowerCase()) && !/^hit dice/i.test(String(c.label)));
-  if (counters.length) L.push(`Counters: ${counters.slice(0, 12).map((c) => `${c.label} ${c.value}${c.max ? `/${c.max}` : ''}`).join(' · ')}.`);
+  if (others.length) L.push(`Counters: ${others.slice(0, 12).map(show).join(' · ')}.`);
   return L.length ? L.join('\n') : null;
 }
 
-function spellsScript(d: Deps, w: string, a: string): string | null {
+function spellsScript(d: Deps, w: string, a: string, settings: any): string | null {
+  const rules = (() => { try { return manaRules(settings); } catch { return null; } })();
+  const mana = !!rules?.on;
   const byLevel = new Map<number, string[]>();
-  const add = (lv: number, name: string) => { const l = byLevel.get(lv) ?? []; if (!l.includes(name)) l.push(name); byLevel.set(lv, l); };
+  const add = (map: Map<number, string[]>, lv: number, name: string) => { const l = map.get(lv) ?? []; if (!l.includes(name)) l.push(name); map.set(lv, l); };
+  const known = new Set<string>();
   try {
-    for (const k of knownRows(d.db, w, a)) { const sp = spellById(d.db, w, k.spellId); if (sp) add(sp.level, sp.name + (sp.concentration ? ' (C)' : '')); }
+    for (const k of knownRows(d.db, w, a)) {
+      const sp = spellById(d.db, w, k.spellId);
+      if (!sp) continue;
+      known.add(sp.name.toLowerCase());
+      // In a MANA world each spell shows what it costs (the GM's own cost, the spell's, or the level's).
+      const cost = mana && sp.level > 0 ? (sp.manaOverride ?? sp.manaCost ?? rules!.costs[sp.level] ?? null) : null;
+      add(byLevel, sp.level, `${sp.name}${sp.concentration ? ' (C)' : ''}${cost !== null ? ` ${cost} mana` : ''}`);
+    }
   } catch { /* no spells feature */ }
+  // A D&D Beyond import lists the character's spells. With mana on, spells are learned here (the codex), so the
+  // imported ones the codex does not have yet are listed apart instead of counting as known.
   const ch = moduleOf(sheetOf(d, w, a), 'character')?.data;
-  for (const sp of (Array.isArray(ch?.spells) ? ch.spells : []) as { name: string; level: number }[]) add(sp.level, sp.name);
-  if (!byLevel.size) return null;
-  const L = ['**Spells:**'];
-  for (const lv of [...byLevel.keys()].sort((x, y) => x - y)) {
-    const names = byLevel.get(lv)!;
-    L.push(`- ${lv === 0 ? 'Cantrips' : `Level ${lv}`}: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` +${names.length - 20} more` : ''}`);
+  const fromDdb = new Map<number, string[]>();
+  for (const sp of (Array.isArray(ch?.spells) ? ch.spells : []) as { name: string; level: number }[]) {
+    if (known.has(sp.name.toLowerCase())) continue;
+    add(mana ? fromDdb : byLevel, sp.level, sp.name);
   }
+  if (!byLevel.size && !fromDdb.size) return null;
+  const list = (m: Map<number, string[]>) => [...m.keys()].sort((x, y) => x - y).map((lv) => {
+    const names = m.get(lv)!;
+    return `- ${lv === 0 ? 'Cantrips' : `Level ${lv}`}: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` +${names.length - 20} more` : ''}`;
+  });
+  const L = byLevel.size ? ['**Spells:**', ...list(byLevel)] : ['No spells learned here yet.'];
+  if (fromDdb.size) L.push('', '**On D&D Beyond, not learned here yet** (ask the GM, or study them):', ...list(fromDdb));
   if (ch?.spellDc || ch?.spellAttack !== null && ch?.spellAttack !== undefined) L.push('', `Spell DC ${ch.spellDc ?? '?'}, attack ${ch.spellAttack !== null && ch.spellAttack !== undefined ? signed(ch.spellAttack) : '?'}.`);
   return L.join('\n');
 }
@@ -212,8 +247,8 @@ export function runScript(d: Deps, task: ScriptTask, worldId: string, accountId:
       case 'hp': return hpScript(d, worldId, accountId);
       case 'items': return itemsScript(d, worldId, accountId);
       case 'coin': return coinScript(d, worldId, accountId, settings);
-      case 'slots': return slotsScript(d, worldId, accountId);
-      case 'spells': return spellsScript(d, worldId, accountId);
+      case 'slots': return slotsScript(d, worldId, accountId, settings);
+      case 'spells': return spellsScript(d, worldId, accountId, settings);
       case 'stats': return statsScript(d, worldId, accountId);
     }
   })();

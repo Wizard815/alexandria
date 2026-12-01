@@ -50,6 +50,8 @@ export function DdbWarning({ short = false }: { short?: boolean }) {
 
 /** The Character module: the imported summary, read-only, with Update for the owner and the GM. */
 export function CharacterMod({ c, onUpdate }: { c: DdbCharacter; onUpdate?: () => void }) {
+  // A MANA world casts with mana: the imported slots are only for reference there.
+  const manaOn = (useWorld().info?.settings as any)?.spellMana === true;
   if (!c?.name) return <span className="tiny muted">No character imported yet.</span>;
   const spellsBy = c.spells.reduce<Record<number, string[]>>((o, s) => { (o[s.level] ??= []).push(s.name); return o; }, {});
   const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).filter((k) => c.coins[k]).map((k) => `${c.coins[k]} ${k}`).join(', ');
@@ -78,7 +80,7 @@ export function CharacterMod({ c, onUpdate }: { c: DdbCharacter; onUpdate?: () =
       {(c.hitDice?.length ?? 0) > 0 && <div className="tiny"><span className="faint">Hit dice </span>{c.hitDice!.map((h) => `${h.total - h.used}/${h.total} d${h.die}`).join(', ')}</div>}
       {((c.slots?.length ?? 0) > 0 || c.pact) && (
         <div className="stack tight tiny" aria-label="Spell slots">
-          <span className="faint">Spell slots (when imported)</span>
+          <span className="faint">{manaOn ? 'Spell slots on D&D Beyond (this world uses mana instead)' : 'Spell slots (when imported; tick them under Counters)'}</span>
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
             {c.slots!.map((x) => <span key={x.level} className="row" style={{ gap: 4 }}>{ORD[x.level]} <Dots max={x.max} used={x.used} label={`${ORD[x.level]} level slots`} /></span>)}
             {c.pact && <span className="row" style={{ gap: 4 }}>Pact ({ORD[c.pact.level]}) <Dots max={c.pact.max} used={c.pact.used} label="Pact slots" /></span>}

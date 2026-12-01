@@ -11,6 +11,7 @@ import { createApp } from '../src/app.ts';
 import { run } from '../src/core/db.ts';
 import { parseHandoff, routeFirst, noBriefTalk, stripThinking, briefBudget, groundAnswer, squireTrait, quickSystem } from '../src/features/playerhelp/quick.ts';
 import { matchScript } from '../src/features/playerhelp/scripts.ts';
+import { saveCharacter } from '../src/features/spells/store.ts';
 
 let base = '';
 let server: any;
@@ -393,4 +394,29 @@ test('TestQuickHelper_CavemanVoiceKeepsTheSquiresPersonality', () => {
   assert.match(pip, /You are Pip, the Squire/);
   assert.match(pip, /smart caveman/);
   assert.match(pip, /a nervous halfling who loves pies[\s\S]*personality beats the terse voice/);
+});
+
+// A MANA world: mana replaces spell slots, and spells are the ones learned in the codex.
+test('TestQuickHelper_ManaWorldShowsManaNotSlots', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true });
+  try {
+    saveCharacter(deps.db, W, ID.jess, { class: 'Wizard', level: 5 });
+    sent.length = 0;
+    const slots = await ok('POST', Q(), T.jess, { task: 'slots' });
+    assert.match(slots.answer, /\*\*Mana: \d+ \/ \d+\.\*\*/);
+    assert.match(slots.answer, /uses mana, not spell slots/);
+    assert.ok(!/L1 /.test(slots.answer), 'no slot line in a mana world');
+    const spells = await ok('POST', Q(), T.jess, { task: 'spells' });
+    assert.match(spells.answer, /\*\*Spells:\*\*[\s\S]*Minor Illusion/, 'the codex spells');
+    assert.match(spells.answer, /On D&D Beyond, not learned here yet[\s\S]*Cure Wounds/, 'imported spells the codex lacks are listed apart');
+    assert.equal(sent.length, 0);
+  } finally {
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
+  }
+  // Slots ticked on the sheet (the import's counters) win over the imported snapshot.
+  const sheet = await ok('GET', `/api/worlds/${W}/sheet/me`, T.jess);
+  const mods = sheet.modules.map((m: any) => (m.type === 'counters' ? { ...m, data: { entries: [...m.data.entries, { id: 's1', label: 'Spell slots L1', value: 1, max: 4 }] } } : m));
+  await ok('PUT', `/api/worlds/${W}/sheet/me/modules`, T.jess, { modules: mods });
+  const live = await ok('POST', Q(), T.jess, { task: 'slots' });
+  assert.match(live.answer, /Spell slots left:\*\* L1 1\/4/);
 });

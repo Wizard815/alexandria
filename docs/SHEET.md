@@ -45,11 +45,17 @@ screen and the Character module both say so.
   they were when imported, attacks with worn weapons (an estimate assuming proficiency), class features and racial
   traits, limited uses, skills, languages, feats, spells, items, coin, personality and backstory) is always written; the
   rest is chosen: the **Stats** module's rows (AC, initiative, speed, passives, spell DC and attack; the player's own rows
-  stay), limited uses (Rage, Ki, Second Wind…) and hit dice as **Counters** (an entry with the same name is
-  updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
+  stay), spell slots (*Spell slots L1*…, *Pact slots*), limited uses (Rage, Ki, Second Wind…) and hit dice as
+  **Counters** the player ticks in play (an entry with the same name is updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
   class, level and ability scores for spells and mana (skipped for a player when the GM keeps them, `spellPlayerStats`),
   items sent to **Inventory** (a player's wait for the GM's approval as usual; names already there are skipped) and, for
   the GM only, known spells that match the world's spell list.
+- **In a world with mana** (the MANA house rule, `spellMana`): mana takes the place of spell slots, so no slot
+  counters are made and the import says so. The imported slots stay on the Character module, marked as D&D Beyond's,
+  for reference only. The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
+  a character can cast are the ones in their codex: a player's import lists their D&D Beyond spells on the Character
+  module only, and the GM adds them (the import's known-spells option, or by hand) or the player studies them. Squire's
+  **Spells** button lists the codex spells with their mana cost, and the imported ones not learned yet apart.
 - **Update** on the Character module imports the same character again; the module is replaced, never doubled.
 - It only goes one way. Nothing updates by itself, and nothing changed in Alexandria is written back to D&D Beyond (its
   unofficial data is read-only). Item quantities and items removed on D&D Beyond are not changed in Inventory.

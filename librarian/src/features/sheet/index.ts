@@ -180,6 +180,10 @@ function routes(d: Deps) {
     const applied: string[] = [];
     const notes: string[] = [];
     const s = settings(res);
+    // A MANA world: mana takes the place of spell slots, and spells are learned in the world (the codex).
+    const manaOn = manaRules(s).on;
+    if (manaOn && (ch.slots.length || ch.pact?.max)) notes.push("This world uses mana instead of spell slots. Your D&D Beyond slots stay on the Character module for reference; your mana comes from your class and level.");
+    if (manaOn && !gm && ch.spells.length) notes.push('Spells you can cast here are the ones in your codex. Your D&D Beyond spells are listed on the Character module; the GM can add them, or you can study them.');
     const out = tx(db, () => {
       // The Character module: replaced in place, or put first on the sheet.
       const mods = modulesOf(w, aid);
@@ -188,7 +192,10 @@ function routes(d: Deps) {
       let list = at >= 0 ? mods.map((m, i) => (i === at ? { ...m, data: ch } : m)) : [mod, ...mods];
       // Limited uses (Rage, Ki…) and hit dice as counters: an entry with the same name is updated, others are added.
       if (want.counters) {
-        const wanted = [...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used })),
+        // Spell slots too, so the player ticks them in play, unless the world uses mana instead of slots.
+        const slots = manaOn ? [] : [...ch.slots.map((x) => ({ label: `Spell slots L${x.level}`, max: x.max, value: x.max - x.used })),
+          ...(ch.pact && ch.pact.max ? [{ label: `Pact slots (L${ch.pact.level})`, max: ch.pact.max, value: ch.pact.max - ch.pact.used }] : [])];
+        const wanted = [...slots, ...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used })),
           ...ch.hitDice.map((h) => ({ label: `Hit dice (d${h.die})`, max: h.total, value: h.total - h.used }))].map((e) => ({ ...e, label: e.label.slice(0, 40) }));
         if (wanted.length) {
           const ci = list.findIndex((m) => m.type === 'counters');
