@@ -150,7 +150,9 @@ OpenRouter (`librarian/scripts/embed-real.ts`, `EMBED_REAL=1`):
   reader's default is 40 calls a minute, and it reads only pages people open or
   link to unless "Fetch everything now" is on. For a first sync, set the
   source's Budget to 160 and press "Fetch everything now" (Admin > Worlds > the
-  world > Sources).
+  world > Sources). Faster still: **Upload export (.lk)** on the same source
+  (docs/CONNECTORS.md). The Game Master had all 875 pages 2.7 seconds after the
+  upload, and players had theirs 8.2 minutes later in 1,014 calls.
 - 1, 25 and 310 changed pages: embedded as they arrive, in 1, 9 and 73 requests.
 
 ### How fast the story bible reads

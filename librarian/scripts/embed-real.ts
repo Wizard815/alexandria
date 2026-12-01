@@ -8,6 +8,8 @@
 //   session   a session ends: the recap and a few notes land in the library through the API, no sync; the background
 //             tick picks them up
 //   first     a world synced with no embeddings model, then the first model is set (Admin > Models)
+//   export    a new world from the .lk file itself (upload on the source): the GM has every page at once, then every page is
+//             read through the API for its permissions, with no blocks call for documents the export already has
 //
 // Skipped unless EMBED_REAL=1 (it calls a paid model; a whole run is about $0.02 with bge-base). From librarian/:
 //   EMBED_REAL=1 NODE_USE_ENV_PROXY=1 node --experimental-strip-types scripts/embed-real.ts --lk world.lk[.gz] [--out dir]
@@ -111,7 +113,7 @@ function lk(u: URL): Response {
   if (m) {
     const r = resources.find((q) => q.id === m![1]);
     if (!r) return json({ code: 'NOT_FOUND' }, 404);
-    return json({ ...item(r), permissions: { MEMBER: 5, ADMIN: 3, OWNER: 3 }, ancestors: [], properties: [], documents: r.documents.map((d: any) => ({ id: d.id, name: d.name, type: d.type, isHidden: !!d.isHidden, rank: String(d.pos ?? 'a') })) });
+    return json({ ...item(r), permissions: { MEMBER: 5, ADMIN: 3, OWNER: 3 }, ancestors: [], properties: [], documents: r.documents.map((d: any) => ({ id: d.id, name: d.name, type: d.type, isHidden: !!d.isHidden, rank: String(d.pos ?? 'a'), updatedAt: d.updatedAt })) });
   }
   return json({ code: 'NOT_FOUND' }, 404);
 }
@@ -263,6 +265,29 @@ try {
       await put('Minerva/Campaign status', `# Campaign status\n\n${lorem('Thread')}`);
       for (const n of ['Ferryman Oda', 'Watch captain Ren', 'Salt merchant Ivo']) await put(`People/${n}`, `# ${n}\n\n${lorem(n)}`);
       return { tickEveryS: Number(env.ALX_SEARCH_EMBED_MS) / 1000, waitedS: Math.round((await untilEmbedded(w)) / 100) / 10 };
+    });
+  }
+  if (runs('export')) {
+    const w3 = await newWorld('BloodEarth (from the export)');
+    const sid = sourceOf.get(w3)!;
+    await call('PATCH', `/api/admin/connections/tiers/${sid}`, T, { budget: Number(arg('lkbudget', '160')) });
+    let gmAt = 0;
+    await measure('world from its .lk export: upload, GM has every page', async () => {
+      const lk0 = spend.lk;
+      const r = await realFetch(`${base}/api/admin/connections/tiers/${sid}/lk-export`, { method: 'POST', headers: { Authorization: `Bearer ${T}`, 'Content-Type': 'application/octet-stream' }, body: raw });
+      const j: any = await r.json();
+      if (!r.ok) throw new Error(`upload -> ${r.status} ${JSON.stringify(j)}`);
+      gmAt = Date.now();
+      const gmPages = Number(deps.db.prepare("SELECT count(*) AS n FROM pages WHERE world_id = ? AND depth <> 'index'").get(w3).n);
+      const partyPages = Number(deps.db.prepare("SELECT count(*) AS n FROM pages WHERE world_id = ? AND visibility = 'party'").get(w3).n);
+      return { pages: j.pages, gmPages, partyPages, lkCalls: spend.lk - lk0 };
+    });
+    await measure('world from its .lk export: every page checked through the API (players get them)', async () => {
+      const lk0 = spend.lk;
+      const readMs = await readAll(w3);
+      await untilEmbedded(w3);
+      const partyPages = Number(deps.db.prepare("SELECT count(*) AS n FROM pages WHERE world_id = ? AND visibility = 'party'").get(w3).n);
+      return { readAllS: Math.round(readMs / 100) / 10, sinceUploadS: Math.round((Date.now() - gmAt) / 100) / 10, lkCalls: spend.lk - lk0, partyPages };
     });
   }
   if (runs('first')) {

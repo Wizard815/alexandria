@@ -5,6 +5,11 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- LegendKeeper: upload the project's export (.lk) on the source. The Game
+  Master has every page in seconds; players get each page once LegendKeeper's
+  API has said who may see it, and that check reads no text the export has
+
 ### Changed
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
