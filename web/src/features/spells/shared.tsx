@@ -185,6 +185,9 @@ export const CSS = `
 .spl-recipe.draft { border-style: dashed; border-color: var(--accent); }
 .spl-plus { color: var(--muted); }
 .spl-miss { margin: 0; padding-left: 18px; color: var(--danger-text); font-size: 14px; }
+.spl-picks { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.spl-picks li { padding: 4px 2px; border-bottom: 1px solid var(--line); gap: 8px; }
+.spl-grant { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .spl-tiers { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; align-items: flex-start; }
 .spl-tier { flex: 0 0 240px; display: flex; flex-direction: column; gap: 8px; }
 .spl-abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }

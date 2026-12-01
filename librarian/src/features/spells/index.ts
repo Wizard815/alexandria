@@ -27,8 +27,8 @@ import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, ty
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
-import { changeRoutes } from './changes.ts';
-import { DEFAULT_PICKS, EDIT_MODES, GAIN_SCHEMA, checkPicks } from './gain.ts';
+import { changeRoutes, studyRoom } from './changes.ts';
+import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit } from './gain.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
 
@@ -1060,6 +1060,11 @@ function routes(d: Deps) {
     const plan = studyPlan(res, aid, sp, { recipeId: b.recipeId, source: b.source, lab: b.lab, research: isGM(res) && b.research === true });
     if (!plan.canStart) throw new HttpError(409, `Not yet: ${plan.missing.join('; ')}`);
     const cur = openStudy(db, W(res), aid, sp.id);
+    // A new study needs room: a character studies only so many spells at once (spellStudyLimit). A stopped one picked up counts again.
+    if ((!cur || cur.status === 'stopped') && !isGM(res)) {
+      const room = studyRoom(db, W(res), S(res), aid);
+      if (room.full) throw new HttpError(409, `You can study ${room.limit} spell${room.limit === 1 ? '' : 's'} at once (${room.how}): finish or stop one first`);
+    }
     if (plan.arcanaDC !== null && !cur) {
       const roll = Number(b.arcana);
       if (!Number.isFinite(roll)) throw new HttpError(400, `Starting needs an Arcana check, DC ${plan.arcanaDC}: send its total as arcana`);
@@ -1369,6 +1374,8 @@ const feature: Feature = {
     // Players gain spells by themselves: picks per level up to a cap (gain.ts), and how their imports and edits go.
     spellPicks: { type: 'json', default: DEFAULT_PICKS, validate: checkPicks },
     spellPlayerEdits: { type: 'enum', values: [...EDIT_MODES], default: 'approve' },
+    // How many spells a character studies at once (proficiency + INT modifier by default).
+    spellStudyLimit: { type: 'json', default: DEFAULT_STUDY_LIMIT, validate: checkStudyLimit },
   },
   worldMount: 'spells',
   worldRoutes: routes,

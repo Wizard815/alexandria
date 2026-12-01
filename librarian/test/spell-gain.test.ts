@@ -211,3 +211,48 @@ test('SpellGain: edits are off, need the GM, or free; the GM lets one player edi
   const log = await ok('GET', `${SP()}/log?accountId=${ID.bo}`, T.gm);
   assert.ok(JSON.stringify(log).includes('Removed (an edit): Light'));
 });
+
+// ---- free spells the GM bestows, and the studies-at-once limit -------------------------------------------
+
+test('SpellGain: the GM bestows free spells, free to cast or free to learn; studies at once are limited', async () => {
+  await settings({ spellRulesOn: true, spellPicks: { on: false } });
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
+  const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'cy', password: 'player pass 123', characterName: 'cy' });
+  T.cy = j.token; ID.cy = j.account.id;
+  await ok('PUT', `${SP()}/characters/me`, T.cy, { level: 1, class: 'Wizard', abilities: { int: 10 } });
+  assert.equal((await call('POST', `${SP()}/characters/${ID.cy}/grants`, T.cy, { type: 'unlock' })).status, 403, 'only the GM bestows');
+  await ok('POST', `${SP()}/characters/${ID.cy}/grants`, T.gm, { type: 'unlock', cap: 1, note: 'for saving the mayor' });
+  await ok('POST', `${SP()}/characters/${ID.cy}/grants`, T.gm, { type: 'study', count: 2 });
+  let g = await ok('GET', `${SP()}/gain`, T.cy);
+  assert.equal(g.grants.length, 3);
+  const unlock = g.grants.find((x: any) => x.type === 'unlock');
+  assert.ok(unlock.options.every((s: any) => s.level <= 1));
+  assert.equal((await call('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:fireball', grantId: unlock.id })).status, 409, 'over its cap');
+  assert.equal((await ok('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:shield', grantId: unlock.id })).status, 'approved');
+  assert.deepEqual(await known('cy'), ['Shield'], 'free to cast: known at once');
+  assert.equal((await call('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:sleep', grantId: unlock.id })).status, 404, 'spent');
+  // Free to learn: the study starts at once, nothing banked, no materials, even past the gates.
+  const [s1, s2] = (await ok('GET', `${SP()}/gain`, T.cy)).grants;
+  await ok('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:sleep', grantId: s1.id });
+  const st = (await ok('GET', `${SP()}/study`, T.cy)).studies.find((x: any) => x.spellId === 'srd:sleep');
+  assert.deepEqual([st.status, st.banked, st.materials], ['studying', 0, 0]);
+  // Level 1, INT 10: proficiency 2 + 0 = 2 studies at once.
+  g = await ok('GET', `${SP()}/gain`, T.cy);
+  assert.deepEqual([g.studies.limit, g.studies.open, g.studies.full], [2, 1, false]);
+  await ok('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:magic-missile', grantId: s2.id });
+  assert.equal((await ok('GET', `${SP()}/gain`, T.cy)).studies.full, true);
+  const plan = (await ok('GET', `${SP()}/tree?compact=1&status=learn&limit=5`, T.cy)).spells[0];
+  if (plan) {
+    const r = await call('POST', `${SP()}/study`, T.cy, { spellId: plan.id });
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /2 spells at once/);
+  }
+  // The GM revokes an unused free spell; the GM can switch the limit off.
+  const g2 = await ok('POST', `${SP()}/characters/${ID.cy}/grants`, T.gm, { type: 'unlock' });
+  await ok('DELETE', `${SP()}/characters/${ID.cy}/grants/${g2.grants[0].id}`, T.gm);
+  assert.equal((await ok('GET', `${SP()}/gain`, T.cy)).grants.length, 0);
+  await settings({ spellStudyLimit: { mode: 'off' } });
+  assert.equal((await ok('GET', `${SP()}/gain`, T.cy)).studies.limit, null);
+  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellStudyLimit: { mode: 'wis' } })).status, 400);
+  await settings({ spellRulesOn: false, spellStudyLimit: { mode: 'int' } });
+});

@@ -1,0 +1,170 @@
+// End-to-end test of players gaining spells: the Game Master gives Jess a free spell to cast and one to learn from
+// her card on Codex → Characters; Jess, on a phone, opens New spells, takes Shield (known at once) and starts
+// learning Sleep (a study with nothing banked); she pastes a spell list from another sheet, which goes to the
+// Game Master; the Game Master approves part of it on the Requests tab and Jess sees the result. Also the
+// "Can edit freely" switch and the studies-at-once line. Screenshots go to SPELLGAIN_SHOTS when set.
+// Run from web/: npm run build && node e2e/spellgain.mjs   (SPELLGAIN_PORT, default 19817)
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium, root, startScript, tmpDir, quiet } from './lib.mjs';
+
+const PORT = Number(process.env.SPELLGAIN_PORT || 19817);
+const SHOTS = process.env.SPELLGAIN_SHOTS || '';
+const base = `http://127.0.0.1:${PORT}`;
+const W = `${base}/w/saltreach`;
+const problems = [];
+const note = (m) => console.log('  ' + m);
+const check = (ok, msg) => { if (!ok) problems.push(msg); return ok; };
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false }); };
+
+const { srv } = await startScript('librarian/scripts/demo.ts', ['--port', String(PORT), '--data', path.join(tmpDir('spellgain'), 'data'), '--web', path.join(root, 'web/dist')], 'Alexandria demo is running', 'demo');
+const login = async (u, p) => (await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })).json());
+const gmLogin = await login('gm', 'game master 123');
+const jessLogin = await login('jess', 'player pass 123');
+const WID = (await (await fetch(base + '/api/worlds', { headers: { Authorization: 'Bearer ' + gmLogin.token } })).json())[0].id;
+const api = async (token, method, p, body) => {
+  const r = await fetch(`${base}/api/worlds/${WID}${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`${method} ${p} -> ${r.status} ${JSON.stringify(j)}`);
+  return j;
+};
+const jessId = jessLogin.account.id;
+const knownNames = async () => (await api(gmLogin.token, 'GET', `/spells/characters/${jessId}`)).known.map((s) => s.name);
+
+await api(gmLogin.token, 'PATCH', '/settings', { spellMana: true, spellRulesOn: true });
+await api(jessLogin.token, 'PUT', '/spells/characters/me', { class: 'Wizard', level: 3, abilities: { int: 14 }, castingAbility: 'int' });
+await api(gmLogin.token, 'POST', `/spells/characters/${jessId}/known`, { spellId: 'srd:fire-bolt' });
+
+const browser = await chromium.launch();
+function watch(page, who) {
+  page.on('pageerror', (e) => problems.push(`${who} page error on ${page.url()}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text()) && !/409/.test(m.text())) problems.push(`${who} console on ${page.url()}: ${m.text()}`); });
+}
+async function signIn(user, pass, opts) {
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  watch(page, user);
+  page.on('dialog', (d) => void d.accept('Not in this campaign'));
+  await page.goto(base + '/login');
+  await page.getByLabel(/username/i).fill(user);
+  await page.getByLabel(/password/i).fill(pass);
+  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  await page.waitForURL(/\/w\/saltreach/, { timeout: 15000 });
+  return { ctx, page };
+}
+const closeQuick = async (page) => { const c = page.locator('.modal[role=dialog]').getByRole('button', { name: 'Close' }); if (await c.waitFor({ timeout: 1200 }).then(() => true, () => false)) await c.click(); };
+
+try {
+  // 1. World settings: the new section is there, studies at once default to proficiency + INT.
+  const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+  await closeQuick(gm);
+  await gm.goto(`${W}/gm/settings`);
+  await gm.getByRole('tab', { name: 'Spells & mana' }).click();
+  const sec = gm.getByRole('region', { name: 'Players gain spells' }).or(gm.locator('section[aria-label="Players gain spells"]'));
+  await sec.first().scrollIntoViewIfNeeded();
+  check(/Proficiency bonus \+ Intelligence modifier/.test(await sec.first().innerText()), 'studies at once default to proficiency + INT');
+  await shot(gm, '1-gm-settings');
+  note('settings: Players gain spells section');
+
+  // 2. The GM gives Jess a free spell to cast (up to level 1) and one to learn.
+  await gm.goto(`${W}/gm/codex`);
+  await gm.getByRole('tab', { name: 'Characters' }).click();
+  const jessName = (await api(gmLogin.token, 'GET', '/spells/characters')).characters.find((c) => c.accountId === jessId).name;
+  const jessCard = gm.getByLabel(`Character ${jessName}`, { exact: true });
+  await jessCard.scrollIntoViewIfNeeded();
+  const give = jessCard.getByRole('button', { name: /^Give .* a free spell$/ });
+  await give.click();
+  let dlg = gm.getByRole('dialog');
+  await dlg.getByLabel('Up to').selectOption('1');
+  await dlg.getByLabel('Why (they see this)').fill('For saving the lighthouse keeper');
+  await shot(gm, '2-gm-give-free-to-cast');
+  await dlg.getByRole('button', { name: 'Give', exact: true }).click();
+  await dlg.waitFor({ state: 'detached', timeout: 5000 });
+  await give.click();
+  dlg = gm.getByRole('dialog');
+  await dlg.getByRole('radio', { name: 'Free to learn' }).click();
+  await shot(gm, '3-gm-give-free-to-learn');
+  await dlg.getByRole('button', { name: 'Give', exact: true }).click();
+  await dlg.waitFor({ state: 'detached', timeout: 5000 });
+  const g = await api(jessLogin.token, 'GET', '/spells/gain?options=0');
+  check(g.grants.length === 2, `Jess has 2 free spells (${g.grants.length})`);
+  note('GM gave a free spell to cast and one to learn');
+
+  // 3. Jess on a phone: New spells, take Shield, learn Sleep.
+  const { page: pl } = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 2 : 1 });
+  await closeQuick(pl);
+  await pl.goto(`${W}/codex`);
+  await pl.getByRole('tab', { name: /New spells \(2 free\)/ }).click();
+  const castCard = pl.locator('section[aria-label="Free spell to cast"]');
+  await castCard.waitFor({ timeout: 8000 });
+  check(/lighthouse keeper/.test(await castCard.innerText()), 'the reason shows on the free spell');
+  await shot(pl, '4-player-free-spells');
+  await castCard.getByRole('button', { name: 'Choose a spell' }).click();
+  await castCard.getByLabel(/Find a spell/).fill('shield');
+  await shot(pl, '5-player-choose-shield');
+  await castCard.getByRole('button', { name: 'Take Shield', exact: true }).click();
+  await castCard.waitFor({ state: 'detached', timeout: 8000 });
+  check((await knownNames()).includes('Shield'), 'Shield is known at once');
+  const learnCard = pl.locator('section[aria-label="Free spell to learn"]');
+  await learnCard.getByRole('button', { name: 'Choose a spell' }).click();
+  await learnCard.getByLabel(/Find a spell/).fill('sleep');
+  await learnCard.getByRole('button', { name: 'Learn Sleep', exact: true }).click();
+  await learnCard.waitFor({ state: 'detached', timeout: 8000 });
+  const st = (await api(jessLogin.token, 'GET', '/spells/study')).studies.find((x) => x.spellId === 'srd:sleep');
+  check(st && st.status === 'studying' && st.banked === 0 && st.materials === 0, `Sleep's study started free (${JSON.stringify(st && { s: st.status, b: st.banked, m: st.materials })})`);
+  const room = pl.getByLabel('Studies at once');
+  await room.waitFor({ timeout: 5000 });
+  check(/Studying 1 of 4/.test(await room.innerText()), `studies at once: ${await room.innerText()}`);
+  note('player took Shield and started learning Sleep; studies 1 of 4 (prof 2 + INT 2)');
+
+  // 4. Jess pastes her list from another sheet: it goes to the GM.
+  const imp = pl.locator('section[aria-label="Import spells"]');
+  await imp.scrollIntoViewIfNeeded();
+  await imp.getByLabel('Spell names').fill('Cantrips: Fire Bolt, Light, Mage Hand\n1st level: Shield, Magic Misile, Feather Fall\nBigby Smash');
+  await imp.getByRole('button', { name: 'Find spells' }).click();
+  await imp.getByLabel('Spells found').waitFor({ timeout: 5000 });
+  const found = await imp.getByLabel('Spells found').innerText();
+  check(/Magic Missile/.test(found) && /read as “Magic Misile”/.test(found) && /Bigby Smash/.test(found) && /already known/.test(found), `the import preview (${found.replace(/\n/g, ' | ')})`);
+  await shot(pl, '6-player-import-preview');
+  await imp.getByRole('button', { name: /Send 4 spells to the Game Master/ }).click();
+  await pl.locator('section[aria-label="My spell requests"]').waitFor({ timeout: 5000 });
+  await shot(pl, '7-player-request-waiting');
+  note('player sent 4 spells to the GM');
+
+  // 5. The GM approves all but Feather Fall.
+  await gm.goto(`${W}/gm/codex`);
+  await gm.getByRole('tab', { name: /Requests \(1\)/ }).click();
+  const req = gm.getByLabel(/Spell request from/).first();
+  await req.waitFor({ timeout: 5000 });
+  check(/Bigby Smash/.test(await req.innerText()), 'the GM sees the unmatched name');
+  await req.getByLabel('Approve Feather Fall').uncheck();
+  await shot(gm, '8-gm-approve-some');
+  await req.getByRole('button', { name: 'Approve 3' }).click();
+  await gm.waitForTimeout(500);
+  const k = await knownNames();
+  check(['Light', 'Mage Hand', 'Magic Missile'].every((n) => k.includes(n)) && !k.includes('Feather Fall'), `known after approval: ${k.join(', ')}`);
+  note('GM approved 3 of 4');
+
+  // 6. Free edit for Jess: her next edit goes straight in.
+  await gm.getByRole('tab', { name: 'Characters' }).click();
+  await jessCard.getByRole('switch', { name: /can edit their spells freely/ }).click();
+  await jessCard.scrollIntoViewIfNeeded();
+  await gm.waitForTimeout(400);
+  await shot(gm, '9-gm-character-card');
+  await pl.reload();
+  await pl.getByRole('tab', { name: /New spells/ }).click();
+  const rm = pl.locator('section[aria-label="Remove a spell"]');
+  await rm.getByLabel('Spell to remove').selectOption({ label: 'Light (Cantrip)' });
+  await rm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await pl.waitForTimeout(500);
+  check(!(await knownNames()).includes('Light'), 'free edit: Light removed at once');
+  note('free edit works');
+} catch (e) {
+  problems.push(`crashed: ${e.stack || e}`);
+} finally {
+  await browser.close();
+  srv.kill();
+}
+if (problems.length) { console.log('PROBLEMS:\n' + problems.map((p) => ' - ' + p).join('\n')); process.exit(1); }
+console.log('spellgain e2e: all good');

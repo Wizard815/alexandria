@@ -29,6 +29,14 @@ export default function SpellSettings() {
     </div>
   );
   const rest = s.spellManaRest ?? { long: 'full', short: 'none' };
+  const picks = { on: false, first: 2, perLevel: 1, cantrips: 2, cap: 'castable', from: 'any', mode: 'learn', headStart: 0.5, approval: 'auto', ...(s.spellPicks ?? {}) };
+  const limit = { mode: 'int', fixed: 2, ...(s.spellStudyLimit ?? {}) };
+  const sw2 = (label: string, help: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <div className="row between" style={{ gap: 10 }}>
+      <span className="stack tight"><span>{label}</span><span className="tiny muted">{help}</span></span>
+      <Switch checked={checked} label={label} onChange={onChange} />
+    </div>
+  );
   return (
     <div className="stack">
       <ErrorBox error={act.error} />
@@ -96,6 +104,45 @@ export default function SpellSettings() {
             <Field label="Learning a spell"><select value={s.spellCraftApproval ?? 'gm'} onChange={(e) => void save({ spellCraftApproval: e.target.value })}><option value="gm">Waits for my approval</option><option value="auto">Happens at once</option></select></Field>
             <Field label="Recipes I hide"><select value={s.spellCraftHidden ?? 'mystery'} onChange={(e) => void save({ spellCraftHidden: e.target.value })}><option value="mystery">Show as ???</option><option value="hide">Do not show at all</option></select></Field>
           </div>
+        )}
+      </section>
+      <section className="card stack" aria-label="Players gain spells">
+        <h3>Players gain spells</h3>
+        <p className="tiny muted">Give a player a free spell (free to cast or free to learn) from their card on Codex → Characters. Everything here is for this world only.</p>
+        <Field label="Players' own changes to their spells" help="Imports (from their Character module, a pasted list or a handwritten page) and removing a spell. You can let one player edit freely on their card.">
+          <select value={s.spellPlayerEdits ?? 'approve'} onChange={(e) => void save({ spellPlayerEdits: e.target.value })}>
+            <option value="approve">Wait for my approval</option>
+            <option value="free">Happen at once</option>
+            <option value="off">Not allowed (I keep their spell lists)</option>
+          </select>
+        </Field>
+        <Field label="Spells studied at once" help="How many spells a character may be studying at the same time.">
+          <div className="row" style={{ gap: 6 }}>
+            <select value={limit.mode} onChange={(e) => void save({ spellStudyLimit: { ...limit, mode: e.target.value } })}>
+              <option value="int">Proficiency bonus + Intelligence modifier</option>
+              <option value="casting">Proficiency bonus + spellcasting modifier</option>
+              <option value="fixed">A set number</option>
+              <option value="off">No limit</option>
+            </select>
+            {limit.mode === 'fixed' && <input type="number" min={1} max={20} aria-label="Spells studied at once" defaultValue={limit.fixed} onBlur={(e) => void save({ spellStudyLimit: { ...limit, fixed: Number(e.target.value) || 1 } })} style={{ width: 70 }} />}
+          </div>
+        </Field>
+        {sw2('Spell picks by level', 'Free picks as characters level up, like the usual 5e spells known. Off by default: in the Codex players mostly learn.', picks.on, (v) => void save({ spellPicks: { ...picks, on: v } }))}
+        {picks.on && (
+          <>
+            <div className="row" style={{ gap: 10 }}>
+              <Field label="At level 1"><input type="number" min={0} max={50} defaultValue={picks.first} onBlur={(e) => void save({ spellPicks: { ...picks, first: Number(e.target.value) || 0 } })} style={{ width: 70 }} /></Field>
+              <Field label="Each level after"><input type="number" min={0} max={50} defaultValue={picks.perLevel} onBlur={(e) => void save({ spellPicks: { ...picks, perLevel: Number(e.target.value) || 0 } })} style={{ width: 70 }} /></Field>
+              <Field label="Cantrips"><input type="number" min={0} max={50} defaultValue={picks.cantrips} onBlur={(e) => void save({ spellPicks: { ...picks, cantrips: Number(e.target.value) || 0 } })} style={{ width: 70 }} /></Field>
+            </div>
+            <div className="row" style={{ gap: 10 }}>
+              <Field label="Up to"><select value={String(picks.cap)} onChange={(e) => void save({ spellPicks: { ...picks, cap: e.target.value === 'castable' ? 'castable' : Number(e.target.value) } })}><option value="castable">What they can cast</option>{Array.from({ length: 10 }, (_, i) => <option key={i} value={i}>{levelText(i)}</option>)}</select></Field>
+              <Field label="From"><select value={picks.from} onChange={(e) => void save({ spellPicks: { ...picks, from: e.target.value } })}><option value="any">Any spell</option><option value="tree">What is open on their tree</option></select></Field>
+              <Field label="A pick"><select value={picks.mode} onChange={(e) => void save({ spellPicks: { ...picks, mode: e.target.value } })}><option value="learn">Is learned at once</option><option value="study" disabled={!s.spellRulesOn}>Starts a study, part done</option></select></Field>
+              {picks.mode === 'study' && <Field label="Already done"><select value={String(picks.headStart)} onChange={(e) => void save({ spellPicks: { ...picks, headStart: Number(e.target.value) } })}>{[0.25, 0.5, 0.75].map((x) => <option key={x} value={x}>{x * 100}%</option>)}</select></Field>}
+              <Field label="Picks"><select value={picks.approval} onChange={(e) => void save({ spellPicks: { ...picks, approval: e.target.value } })}><option value="auto">Happen at once</option><option value="gm">Wait for my approval</option></select></Field>
+            </div>
+          </>
         )}
       </section>
       {toastNode}

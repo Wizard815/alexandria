@@ -43,7 +43,54 @@ CREATE TABLE IF NOT EXISTS spells_changes (
   decided_by TEXT
 );
 CREATE INDEX IF NOT EXISTS spells_changes_world ON spells_changes(world_id, status);
+CREATE TABLE IF NOT EXISTS spells_grants (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  cap INTEGER,
+  pick_from TEXT NOT NULL DEFAULT 'any',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  spell_id TEXT,
+  by_id TEXT,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS spells_grants_who ON spells_grants(world_id, account_id, status);
 `;
+
+// ---- free spells the GM bestows ---------------------------------------------------------------------------
+
+/**
+ * A free spell the GM gives one player, to spend on a spell of their choice: 'unlock' (free to cast: learned
+ * at once) or 'study' (free to learn: the study starts at once, no gates, no materials). Optionally up to a
+ * level (`cap`, else what they can cast) and only from their tree.
+ */
+export interface Grant { id: string; accountId: string; type: 'unlock' | 'study'; cap: number | null; from: 'any' | 'tree'; note: string; status: 'open' | 'used' | 'revoked'; spellId: string | null; createdAt: string; usedAt: string | null }
+export const GRANT_TYPES = ['unlock', 'study'] as const;
+export const grantOut = (r: any): Grant => ({ id: r.id, accountId: r.account_id, type: r.type, cap: r.cap ?? null, from: r.pick_from === 'tree' ? 'tree' : 'any', note: r.note ?? '', status: r.status, spellId: r.spell_id ?? null, createdAt: r.created_at, usedAt: r.used_at ?? null });
+
+// ---- how many spells a character studies at once ----------------------------------------------------------
+
+/** Studies open at once: proficiency + INT modifier (the default), + spellcasting modifier, a fixed number, or no limit. */
+export interface StudyLimit { mode: 'off' | 'int' | 'casting' | 'fixed'; fixed: number }
+export const DEFAULT_STUDY_LIMIT: StudyLimit = { mode: 'int', fixed: 2 };
+export function checkStudyLimit(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('spellStudyLimit must be an object');
+  const o = v as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (k !== 'mode' && k !== 'fixed') throw new Error(`spellStudyLimit: unknown key ${k.slice(0, 30)}`);
+  if (o.mode !== undefined && !['off', 'int', 'casting', 'fixed'].includes(String(o.mode))) throw new Error("spellStudyLimit.mode must be 'off', 'int', 'casting' or 'fixed'");
+  if (o.fixed !== undefined && !intIn(o.fixed, 1, 20)) throw new Error('spellStudyLimit.fixed must be 1 to 20');
+}
+/** The limit for a character, at least 1; null when there is none. */
+export function studyLimitFor(l: StudyLimit, prof: number, intScore: number | null, castScore: number | null): number | null {
+  const mod = (x: number | null) => (x === null ? 0 : Math.floor((x - 10) / 2));
+  if (l.mode === 'off') return null;
+  if (l.mode === 'fixed') return Math.max(1, l.fixed);
+  return Math.max(1, prof + mod(l.mode === 'int' ? intScore : castScore));
+}
+export const STUDY_LIMIT_TEXT: Record<StudyLimit['mode'], string> = { off: 'no limit', int: 'proficiency bonus + Intelligence modifier', casting: 'proficiency bonus + spellcasting modifier', fixed: 'set by the GM' };
 
 // ---- settings --------------------------------------------------------------------------------------------
 
