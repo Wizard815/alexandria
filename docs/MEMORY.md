@@ -136,6 +136,22 @@ make sure the server's batch size takes `ALX_EMBED_BATCH` inputs of about 500
 characters each. A page the classified guard refuses is sent on its own, so it
 never holds back the pages around it.
 
+### How fast, on a real world
+
+Measured on an 875 page LegendKeeper world with `baai/bge-base-en-v1.5` on
+OpenRouter (`librarian/scripts/embed-real.ts`, `EMBED_REAL=1`):
+
+- The whole world (2,317 copies, 7,509 chunks) embeds in about 10 seconds at
+  `ALX_EMBED_BATCH` 64 or 128. At 32 it took 75 to 160 seconds.
+- A fresh LegendKeeper sync took 14.5 minutes, and reading the pages was all of
+  it. Embeddings finished 1.6 seconds after the last page arrived. LegendKeeper
+  allows about 160 calls a minute and a page takes about 2. The background
+  reader's default is 40 calls a minute, and it reads only pages people open or
+  link to unless "Fetch everything now" is on. For a first sync, set the
+  source's Budget to 160 and press "Fetch everything now" (Admin > Worlds > the
+  world > Sources).
+- 1, 25 and 310 changed pages: embedded as they arrive, in 1, 9 and 73 requests.
+
 ### llama.cpp for the Historian (nomic-embed-text-v1.5)
 
 One request carries up to `ALX_EMBED_BATCH` chunks. llama-server spreads the

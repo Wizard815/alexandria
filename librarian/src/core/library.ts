@@ -519,11 +519,24 @@ export class Library {
       };
       if (json) { try { walk(JSON.parse(json)); } catch { out.push(json); } }
     };
-    for (const p of all<any>(this.db, 'SELECT id, world_id, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter FROM pages')) {
-      const a: string[] = [p.body ?? ''];
+    for (const p of all<any>(this.db, 'SELECT id, world_id, visibility, origin, blocks, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter FROM pages')) {
+      // A page read from a source: both sides are made here from its blocks, the same way, with every link as its
+      // placeholder. The stored GM body was written when the page was saved, often before the pages it links to were
+      // known, so its links read differently from the AI copy's and every run around them looked classified.
+      const fromBlocks = (() => {
+        if (p.origin === 'markdown' || !p.blocks) return null;
+        try {
+          const bl = JSON.parse(p.blocks) as Block[];
+          if (!Array.isArray(bl) || !bl.length) return null;
+          const gmText = blocksToMarkdown(bl, () => null);
+          const aiText = canSeeLevel(normLevel(p.visibility), 'ai') ? redactMarkdown(blocksToMarkdown(blocksFor(bl, 'ai', () => false), () => null), 'ai') : '';
+          return { gmText, aiText };
+        } catch { return null; }
+      })();
+      const a: string[] = [fromBlocks?.gmText ?? p.body ?? ''];
       leaves(p.properties, a); leaves(p.frontmatter, a);
       for (const g of levelWords(a.join('\n'))) if (!gm.has(g)) gm.set(g, `${p.world_id}|${p.id}`);
-      const b: string[] = [p.ai_body ?? ''];
+      const b: string[] = [p.ai_body ?? '', ...(fromBlocks ? [fromBlocks.aiText] : [])];
       leaves(p.ai_properties, b); leaves(p.ai_frontmatter, b);
       for (const g of levelWords(b.join('\n'))) ai.add(g);
     }

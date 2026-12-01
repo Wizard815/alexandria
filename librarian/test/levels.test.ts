@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { Library } from '../src/core/library.ts';
-import { canSeeLevel, copyFor, normLevel, pageLevel } from '../src/core/levels.ts';
+import { canSeeLevel, classifiedMatch, copyFor, levelWords, normLevel, pageLevel } from '../src/core/levels.ts';
 import { redactMarkdown } from '../src/core/policy.ts';
 import { blocksToMarkdown, markdownToBlocks } from '../src/intake/model.ts';
 import { blocksFor } from '../src/intake/player.ts';
@@ -471,4 +471,36 @@ test('TestLevels_MigrationRebuildsOldPagesOnceOnStart', () => {
   new Library(deps.db, null);
   assert.equal(one<any>(deps.db, 'SELECT ai_body FROM pages WHERE id = ?', P.harbor).ai_body, 'sentinel');
   deps.library.rebuildPlayerCopies(W);
+});
+
+test('TestLevels_HiddenLinkPlaceholderIsNeverClassifiedText', () => {
+  // The GM copy was written before the linked pages were known ("(hidden)"), the AI copy has their names: the runs of
+  // placeholders are not classified words, so the player copy with the same runs is still sent to the embeddings model.
+  const gm = levelWords('Hokkaido: (hidden) (Matsunami seat), (hidden), (hidden), (hidden), (hidden), (hidden) and the rest of the coast');
+  const ai = levelWords('Hokkaido: [[Hakodate]] (Matsunami seat), [[Sapporo]], [[Kushiro]], [[Tomakomai]], [[Obihiro]], [[Hombestu]] and the rest of the coast');
+  const classified = new Set([...gm].filter((g) => !ai.has(g)));
+  assert.equal(classifiedMatch('Hokkaido: (hidden) (Matsunami seat), (hidden), (hidden), (hidden), (hidden), (hidden) and the rest of the coast', classified), null);
+  // Real classified words are still caught.
+  const secret = levelWords('The regent poisoned the old shogun with river bloom tea at the spring festival');
+  assert.ok(classifiedMatch('rumour: the regent poisoned the old shogun with river bloom tea at the spring festival', secret));
+});
+
+test('TestLevels_LinksSavedBeforeTheirPagesDoNotLookClassified', () => {
+  // A page read from a source before the pages it links to: its stored GM body says "(hidden)" where the AI copy, made
+  // again later, has the names. The towns are GM-only, so the player copy says "(hidden)" there too. Only the classified secret counts as classified, not the runs around links.
+  run(deps.db, `INSERT OR IGNORE INTO sources (id, world_id, kind, name, config, default_visibility) VALUES ('s_lk2', ?, 'api', 'LK2', '{}', 'party')`, W);
+  const m = (ref: string) => ({ mention: { ref } });
+  const blocks = lkBlocks([]).concat([
+    { kind: 'paragraph', content: [{ text: 'Hokkaido towns under the shogunate: ' }, m('t1'), { text: ', ' }, m('t2'), { text: ', ' }, m('t3'), { text: ' and ' }, m('t4'), { text: ' along the cold northern coast road.' }] },
+    { kind: 'secret', level: 'classified', children: [{ kind: 'paragraph', content: [{ text: 'The regent poisoned the old shogun with river bloom tea at the spring festival.' }] }] },
+  ] as any);
+  const pg = deps.library.saveEntry(W, 's_lk2', 'lk', { externalId: 'fronts', title: 'Fronts LK2', visibility: 'party', tags: [], blocks }, null);
+  for (const t of ['t1', 't2', 't3', 't4']) deps.library.saveEntry(W, 's_lk2', 'lk', { externalId: t, title: `Town ${t}`, visibility: 'gm', tags: [], blocks: [{ kind: 'paragraph', content: [{ text: `Town ${t}.` }] }] as any }, null);
+  deps.library.rebuildPlayerCopies(W);
+  const row = one<any>(deps.db, 'SELECT player_body, ai_body FROM pages WHERE id = ?', pg.id);
+  assert.match(row.ai_body, /\[\[Town t1\]\]/);
+  const refused = (t: string) => classifiedMatch(t, deps.library.classifiedGrams()) !== null;
+  assert.equal(refused(row.player_body), false, 'the player copy is not refused');
+  assert.equal(refused(row.ai_body), false, 'the AI copy is not refused');
+  assert.equal(refused('they say the regent poisoned the old shogun with river bloom tea at the spring festival'), true, 'the classified secret still is');
 });
