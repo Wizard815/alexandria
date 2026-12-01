@@ -27,6 +27,8 @@ import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, ty
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
+import { changeRoutes } from './changes.ts';
+import { DEFAULT_PICKS, EDIT_MODES, GAIN_SCHEMA, checkPicks } from './gain.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
 
@@ -1177,9 +1179,9 @@ function routes(d: Deps) {
   });
 
   // ---- the spell tree: every spell, by school, hybrids between schools, Others ----
-  r.get('/tree', (req, res) => {
+  /** Every spell this viewer sees on a character's tree, with its status (known, learn, locked, dark...). */
+  function treeRows(res: Response, aid: string) {
     const rules = R(res);
-    const aid = who(res, req.query.accountId ?? 'me');
     const dm = isGM(res);
     const list = catalog(db, W(res), publicSrd(S(res)));
     const kr = new Map(knownRows(db, W(res), aid).map((k) => [k.spellId, k.how]));
@@ -1219,6 +1221,14 @@ function routes(d: Deps) {
       const bp = bb?.parent ? bubbleNeed(bb, bubblesFor(res)!.byId) : undefined;
       return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: ln, hybrid: ln.length >= 2, status, missing, ...(bb ? { bubble: bb.id } : {}), from: status === 'hidden' ? [] : made.length ? (seen[0]?.prereqs ?? []).map(nameOf(res)) : rules.engine && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false && status !== 'known' && status !== 'gift' ? [bb ? (bp ?? 'open from the start') : schoolPath(res, sp, known).text] : [], ...(x ? { study: { id: x.id, banked: x.banked, needed: x.needed } } : {}) };
     });
+    return out;
+  }
+
+  r.get('/tree', (req, res) => {
+    const rules = R(res);
+    const aid = who(res, req.query.accountId ?? 'me');
+    const dm = isGM(res);
+    const out = treeRows(res, aid);
     const counts = Object.fromEntries(['known', 'gift', 'studying', 'stopped', 'learn', 'locked', 'hidden', 'dark'].map((k) => [k, out.filter((x) => x.status === k).length]));
     // ?compact=1 (the assistant): a flat, filtered list instead of the whole tree.
     if (req.query.compact) {
@@ -1312,6 +1322,12 @@ function routes(d: Deps) {
     res.json(learnOut(res, row));
   });
 
+  // ---- players gain and import spells (picks, imports, edits the GM approves): changes.ts ----
+  changeRoutes(r, d, {
+    W, S, R, who, treeRows, emitChar: (w, aid) => emitChar(d, w, aid), audit: (w, aid, action, detail) => audit(db, w, aid, action, detail),
+    studyPlan: (res, aid, sp, o) => studyPlan(res, aid, sp, o),
+  });
+
   return r;
 }
 
@@ -1330,7 +1346,7 @@ const qs = (a: Record<string, unknown>) => Object.entries(a).filter(([, v]) => v
 
 const feature: Feature = {
   id: 'spells',
-  schema: SCHEMA + LINES_SCHEMA + STATE_SCHEMA + STUDY_SCHEMA,
+  schema: SCHEMA + LINES_SCHEMA + STATE_SCHEMA + STUDY_SCHEMA + GAIN_SCHEMA,
   migrate: (db) => { migrateStudy(db); migrateState(db); },
   settings: {
     spellMana: { type: 'boolean', default: false },
@@ -1350,6 +1366,9 @@ const feature: Feature = {
     spellPlayerStats: { type: 'boolean', default: true },
     spellsPublicSrd: { type: 'boolean', default: false },
     spellSchoolPaths: { type: 'boolean', default: true },
+    // Players gain spells by themselves: picks per level up to a cap (gain.ts), and how their imports and edits go.
+    spellPicks: { type: 'json', default: DEFAULT_PICKS, validate: checkPicks },
+    spellPlayerEdits: { type: 'enum', values: [...EDIT_MODES], default: 'approve' },
   },
   worldMount: 'spells',
   worldRoutes: routes,
