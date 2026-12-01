@@ -125,7 +125,8 @@ How wide it goes (`features/search/batching.ts`):
 | --- | --- | --- |
 | `ALX_EMBED_BATCH` | 64 | Chunks (or story bible facts) per embeddings request. Chunks of many pages share a request; each request's pages are written in one transaction. |
 | `ALX_EMBED_PARALLEL` | the model's `maxConcurrent` | Embeddings requests in flight at once. |
-| `ALX_BIBLE_PARALLEL` | the model's `maxConcurrent` | Pages the story bible reads at once. |
+| `ALX_BIBLE_PARALLEL` | the model's `maxConcurrent` | Story bible calls in flight at once. |
+| `ALX_BIBLE_PACK` | 8 | Short pages the story bible reads in one call (up to 6,000 characters together, one scope a call; lifted pages and small models always one page a call). 1 turns it off. |
 | `ALX_EMBED_BULK_AT` | 40 | Waiting copies (or facts without a vector) that make the background tick start a bulk build instead of reading a few pages itself. |
 
 The model queue still has the last word: a local model takes 2 calls at a time
@@ -151,6 +152,40 @@ OpenRouter (`librarian/scripts/embed-real.ts`, `EMBED_REAL=1`):
   source's Budget to 160 and press "Fetch everything now" (Admin > Worlds > the
   world > Sources).
 - 1, 25 and 310 changed pages: embedded as they arrive, in 1, 9 and 73 requests.
+
+### How fast the story bible reads
+
+The story bible is the slow part of a new world: every page copy is a chat call,
+not an embedding. Measured on a 146 page slice of the same world (388 copies)
+with `tencent/hy4-flash` on OpenRouter (`librarian/scripts/bible-real.ts`,
+`BIBLE_REAL=1`):
+
+| | Copies read | Time | Chat calls | Cost |
+| --- | --- | --- | --- | --- |
+| Before (one page a call, model thinking) | 101 (stopped at the $0.03 cap) | 200 s | 90 | $0.034 |
+| Now (short pages packed, no thinking) | all 388 | 127 s | 70 | $0.029 |
+
+About 6 times as many copies a second at a quarter of the cost a copy; the
+whole 875 page world is about 13 minutes and $0.17. What changed:
+
+- **No thinking.** 83% of hy4-flash's output was hidden thinking before each
+  answer. The story bible now asks OpenRouter models not to think (like the
+  audit job). Job option `reasoning: on` brings it back. A local thinking model
+  (Qwen3 and the like) is not told: start its llama-server with
+  `--reasoning-budget 0`, or set the job option `reasoning: off` if the server
+  takes OpenRouter's `reasoning` field.
+- **Short pages share a call.** Half of the world's pages are under 640
+  characters, and each call pays the same instructions and the same wait. Up
+  to `ALX_BIBLE_PACK` pages of one scope go together; each fact names its page,
+  a fact under a page number the call did not have is dropped, and a page of 400
+  characters or more that got no fact is read again on its own. Facts per copy
+  stayed about the same (910 against 1,010 on the copies both runs read).
+- **The background reader keeps every slot busy.** It took 3 pages a pass and
+  waited up to 30 seconds between passes; now a pass is `ALX_BIBLE_PARALLEL`
+  times `ALX_BIBLE_PACK` copies, and it carries on at once while pages are
+  waiting (still only when "When it reads" allows).
+- Copies with the same text in several scopes are still read once (191 of the
+  388 needed no call).
 
 ### llama.cpp for the Historian (nomic-embed-text-v1.5)
 

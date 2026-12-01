@@ -93,11 +93,13 @@ export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', '
 /**
  * `reasoning: 'on' | 'off'`: whether an OpenRouter model may think before it answers. The audit job (yes/no checks,
  * routing, Active mode) defaults to off: thinking made hy4-flash about three times slower there for no better answer.
+ * So does the story bible (facts copied out of a page): on BloodEarth 83% of hy4-flash's output there was thinking.
  * The chat job leaves it to the model unless set.
  */
+const THINK_OFF: TextJob[] = ['audit', 'bible'];
 const reasoningFor = (job: TextJob, c: JobConfig, req: ChatRequest): ChatRequest => {
   const o = opt(c, 'reasoning');
-  return o === 'off' || (job === 'audit' && o !== 'on') ? { ...req, reasoningOff: true } : req;
+  return o === 'off' || (THINK_OFF.includes(job) && o !== 'on') ? { ...req, reasoningOff: true } : req;
 };
 /**
  * Output-token floor per job. A reasoning model spends part of the budget on thinking, so a small max_tokens

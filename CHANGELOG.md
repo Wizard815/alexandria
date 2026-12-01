@@ -10,6 +10,9 @@ semver; a version with a `-` is a pre-release.
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on
   where they stopped after a restart
+- The story bible reads a world about 6 times faster at a quarter of the cost:
+  short pages share a chat call, OpenRouter models are asked not to think, and
+  the background reader keeps every model slot busy (`ALX_BIBLE_PACK`)
 
 ## 1.5.0-beta.1 (BetaV1.5)
 

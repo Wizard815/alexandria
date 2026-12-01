@@ -17,9 +17,11 @@ import { pool } from '../src/features/search/batching.ts';
 const cleanups: (() => void)[] = [];
 after(() => { for (const c of cleanups) c(); });
 
-const stats = { embedCalls: 0, embedInputs: 0, chatCalls: 0, inFlight: 0, maxEmbedInFlight: 0, maxChatInFlight: 0 };
-const reset = () => Object.assign(stats, { embedCalls: 0, embedInputs: 0, chatCalls: 0, inFlight: 0, maxEmbedInFlight: 0, maxChatInFlight: 0 });
+const stats = { embedCalls: 0, embedInputs: 0, chatCalls: 0, pagesAsked: 0, inFlight: 0, maxEmbedInFlight: 0, maxChatInFlight: 0 };
+const reset = () => Object.assign(stats, { embedCalls: 0, embedInputs: 0, chatCalls: 0, pagesAsked: 0, inFlight: 0, maxEmbedInFlight: 0, maxChatInFlight: 0 });
 let chatIn = 0;
+/** The page titles of each chat call. */
+const packs: string[][] = [];
 const sentInputs: string[] = [];
 let embedIn = 0;
 const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -44,8 +46,19 @@ const fake = (async (url: any, init?: any) => {
     stats.maxChatInFlight = Math.max(stats.maxChatInFlight, chatIn);
     await sleep(20);
     chatIn--;
-    const title = /^Page: (.*)$/m.exec(String(body.messages.at(-1).content))?.[1] ?? 'Page';
-    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts: [{ subject: title, kind: 'place', fact: `${title} stands by the harbour.` }, { subject: title, kind: 'lore', fact: `${title} is old.` }] }) } }] });
+    const u = `${url}\n${String(body.messages.at(-1).content)}`;
+    const two = (title: string, page?: number) => [{ page, subject: title, kind: 'place', fact: `${title} stands by the harbour.` }, { page, subject: title, kind: 'lore', fact: `${title} is old.` }];
+    // Several pages in one call ("### Page 2: Title" headings): each page's facts carry its number.
+    const heads = [...u.matchAll(/^### Page (\d+): (.*)$/gm)];
+    stats.pagesAsked += heads.length || 1;
+    packs.push(heads.map((m) => m[2]));
+    // Host packmix: Place 0's facts come back under a page number the pack does not have, and the Long page gets none.
+    const facts = heads.length ? heads.flatMap((m) => {
+      if (u.includes('//packmix/') && m[2] === 'Place 0') return two(m[2], 99);
+      if (u.includes('//packmix/') && m[2] === 'Long') return [];
+      return two(m[2], Number(m[1]));
+    }) : two(/^Page: (.*)$/m.exec(u)?.[1] ?? 'Page');
+    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts }) } }] });
   }
   return new Response('{}', { status: 404 });
 }) as typeof fetch;
@@ -121,8 +134,10 @@ test('TestBulk_BibleReadsSeveralPagesAtOnceAndEmbedsFactsTogether', async () => 
   assert.equal(r.pages, 12);
   assert.equal(r.facts, 24);
   assert.equal(r.remaining, false);
-  assert.equal(stats.chatCalls, 12, 'one chat call a page');
-  assert.ok(stats.maxChatInFlight >= 2, `pages read at once: ${stats.maxChatInFlight}`);
+  assert.equal(stats.pagesAsked, 12, 'each page asked about once');
+  // Short pages go several to a call (eight at most), and the calls run at once.
+  assert.ok(stats.chatCalls <= 4, `chat calls: ${stats.chatCalls}`);
+  assert.ok(stats.maxChatInFlight >= 2, `calls at once: ${stats.maxChatInFlight}`);
   // 24 facts: embedded in a few requests, not one per page.
   assert.ok(stats.embedCalls < 12, `fact embedding requests: ${stats.embedCalls}`);
   const withVec = all<any>(h.deps.db, 'SELECT count(*) AS n, sum(vec IS NOT NULL) AS v FROM bible_facts WHERE world_id = ?', h.world)[0];
@@ -152,7 +167,7 @@ test('TestBulk_BuildEndpointIndexesTheWholeWorldAsOneJob', async () => {
   assert.equal(job.status, 'done', job.error ?? '');
   assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0, 'every page embedded');
   assert.equal(bibleCoverage(h.deps, h.world).progress.pending, 0, 'every page read into the story bible');
-  assert.ok(stats.chatCalls >= 20);
+  assert.ok(stats.pagesAsked >= 20);
   // The GM-only endpoint.
   const player = await h.call('POST', `/api/worlds/${h.world}/search/build`, null, {});
   assert.ok(player.status >= 400);
@@ -213,13 +228,56 @@ test('TestBulk_IdenticalCopiesOfAPageAreReadOnce', async () => {
   reset();
   const b = await syncBible(h.deps, { worldId: h.world, maxPages: 1_000_000 });
   assert.ok((b.reused ?? 0) >= 10, `facts reused for the twin copies (${b.reused})`);
-  assert.equal(stats.chatCalls, 20, 'one chat call per distinct text');
+  assert.equal(stats.pagesAsked, 20, 'each distinct text asked about once');
   assert.equal(bibleCoverage(h.deps, h.world).progress.pending, 0, 'every copy has its facts');
   // An edit that changes one copy only: that copy alone is read again, the others keep theirs.
   await h.put('Open/Open 3', '# Open 3\n\nThe ferry landing burned down.\n', 'party');
   reset();
   await syncEmbeddings(h.deps, { worldId: h.world });
   assert.equal(stats.embedInputs, 1, 'one new text, embedded once for all its copies');
+});
+
+test('TestBulk_ShortPagesShareACallButNeverAcrossScopes', async () => {
+  const h = await boot('bulk-pack', { ALX_BIBLE_PARALLEL: '2' });
+  await seed(h, 6);
+  for (let i = 0; i < 6; i++) await h.put(`Open/Open ${i}`, `# Open ${i}\n\nOpen ${i} is a ferry landing where everyone may go, with tar barrels and gulls.\n`, 'party');
+  await syncEmbeddings(h.deps, { worldId: h.world, maxPages: 1_000_000 });
+  reset();
+  packs.length = 0;
+  const b = await syncBible(h.deps, { worldId: h.world, maxPages: 1_000_000 });
+  assert.equal(b.skipped, undefined);
+  assert.equal(bibleCoverage(h.deps, h.world).progress.pending, 0);
+  assert.ok(packs.some((p) => p.length > 1), `some calls hold several pages: ${JSON.stringify(packs)}`);
+  // The party's pages (Open) and the GM-only ones (Place) are never in the same call.
+  for (const p of packs) assert.ok(!(p.some((t) => t.startsWith('Open')) && p.some((t) => t.startsWith('Place'))), JSON.stringify(p));
+  // Each page's facts are its own.
+  const wrong = all<any>(h.deps.db, `SELECT p.title, f.subject FROM bible_facts f JOIN pages p ON p.id = f.page_id WHERE f.world_id = ? AND f.subject <> p.title`, h.world);
+  assert.deepEqual(wrong, []);
+  // ALX_BIBLE_PACK=1: one page a call, as before.
+  const one = await boot('bulk-pack-off', { ALX_BIBLE_PARALLEL: '2', ALX_BIBLE_PACK: '1' });
+  await seed(one, 5);
+  reset();
+  await syncBible(one.deps, { worldId: one.world, maxPages: 1_000_000 });
+  assert.equal(stats.chatCalls, 5);
+});
+
+test('TestBulk_PackedFactsUnderAWrongPageAreDroppedAndAnEmptyLongPageIsReadAlone', async () => {
+  const h = await boot('packmix', { ALX_BIBLE_PARALLEL: '1', ALX_BIBLE_PACK: '4' });
+  await h.put('Long/Long', `# Long\n\n${'The long road runs past the old mill and the river ford. '.repeat(10)}\n`);
+  for (let i = 0; i < 3; i++) await h.put(`Places/Place ${i}`, `# Place ${i}\n\nPlace ${i} is a small town by the grey harbour.\n`);
+  reset();
+  packs.length = 0;
+  const b = await syncBible(h.deps, { worldId: h.world, maxPages: 1_000_000 });
+  assert.equal(b.skipped, undefined);
+  assert.equal(b.pages, 4);
+  // Place 0's facts said "page 99": dropped, so that page has none (it is short); nothing landed on another page.
+  const wrong = all<any>(h.deps.db, `SELECT p.title, f.subject FROM bible_facts f JOIN pages p ON p.id = f.page_id WHERE f.world_id = ? AND f.subject <> p.title`, h.world);
+  assert.deepEqual(wrong, []);
+  assert.equal(all<any>(h.deps.db, `SELECT 1 FROM bible_facts f JOIN pages p ON p.id = f.page_id WHERE p.title = 'Place 0'`).length, 0);
+  // The long page that got nothing in the pack was asked about again on its own, and has its facts.
+  assert.deepEqual(packs.map((p) => p.length), [4, 0], JSON.stringify(packs));
+  assert.ok(packs.slice(1).some((p) => p.length === 0), 'a call for one page alone');
+  assert.equal(all<any>(h.deps.db, `SELECT 1 FROM bible_facts f JOIN pages p ON p.id = f.page_id WHERE p.title = 'Long'`).length, 2);
 });
 
 test('TestBulk_DocumentAndQueryPrefixesFromTheModelOptions', async () => {
