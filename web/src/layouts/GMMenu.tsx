@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import * as F from '../features/registry.ts';
 import './gmmenu.css';
-import { GM_GROUPS, GM_MORE, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
+import { GM_GROUPS, GM_HUB, GM_MORE, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
 import { LAYOUTS_EVENT, PAGE_MIME, PRESETS, layoutDef, loadSaved, normalize, openBeside, openIn, pageOfRoute, parse, recWorkspace, routeOfPage, workspaceHidden, wsPath, type LayoutRec, type Workspace } from '../lib/workspace.ts';
 
 export interface MenuEntry { to: string; label: string; icon: string; desc: string; group: GMGroupId }
@@ -78,7 +78,8 @@ export function GMRail({ base, badges }: { base: string; badges: Record<string, 
       {GM_GROUPS.map((g) => {
         const list = entries.filter((e) => e.group === g.id);
         if (!list.length) return null;
-        const to = list.find((e) => e.to === last[g.id])?.to ?? list[0].to;
+        const hub = GM_HUB[g.id];
+        const to = (hub !== undefined && list.some((e) => e.to === hub) ? hub : undefined) ?? list.find((e) => e.to === last[g.id])?.to ?? list[0].to;
         const waiting = list.reduce((s, e) => s + (badges[e.to] ?? 0), 0);
         return (
           <NavLink key={g.id} to={`${base}/${to}`} className={`dmx-area${area === g.id ? ' on' : ''}`} data-group={g.id} aria-current={area === g.id ? 'true' : undefined}

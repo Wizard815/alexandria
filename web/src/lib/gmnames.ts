@@ -14,6 +14,9 @@ export const GM_GROUPS: { id: GMGroupId; label: string; icon: string }[] = [
   { id: 'setup', label: 'Setup', icon: 'fa-gear' },
 ];
 
+/** An area with a home page opens on it, not on the page last open there: Players opens on the Crew. */
+export const GM_HUB: Partial<Record<GMGroupId, string>> = { players: 'crew' };
+
 /** Keyed by the route under /w/:world/gm/ ('' is the table). The key order is the menu order inside a group. */
 export const GM_NAMES: Record<string, GMName> = {
   '': { group: 'run', label: 'Table', icon: 'fa-table-cells-large', desc: 'Everything live in the world, at a glance.' },
@@ -28,6 +31,7 @@ export const GM_NAMES: Record<string, GMName> = {
   clock: { group: 'run', label: 'Clock', icon: 'fa-moon', desc: 'The in-world date and time.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 
+  crew: { group: 'players', label: 'Crew', icon: 'fa-people-group', desc: 'Everyone in the party at a glance: players, pets, companions and mounts, then the party’s pouch and links.' },
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
   party: { group: 'players', label: 'Party', icon: 'fa-sack-dollar', desc: 'Each player’s gold and pack, then the party’s: give or take in one tap.' },
   sheets: { group: 'players', label: 'Player sheets', icon: 'fa-id-card', desc: 'Each player’s quick sheet, and every HP and mana change.' },
