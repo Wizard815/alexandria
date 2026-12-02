@@ -48,7 +48,10 @@ try {
   await add('mount', 'Old Clover', null, 19, 10);
   await gm.getByTestId('crew-mates').getByText('Old Clover').waitFor({ timeout: 8000 });
   check(await gm.getByTestId('crew-players').getByText('Biscuit').count() === 1, 'the pet shows on its owner\'s card');
+  await gm.evaluate(() => window.scrollTo(0, 0));
   await shot(gm, 'crew-gm');
+  await gm.getByTestId('crew-party').scrollIntoViewIfNeeded();
+  await shot(gm, 'crew-gm-party');
   // Edit: the pet takes a hit.
   await gm.getByTestId('crew-mates').locator('.crew-card', { hasText: 'Biscuit' }).getByTestId('crew-edit').click();
   await gm.getByTestId('crew-form').getByLabel('HP', { exact: true }).fill('2');

@@ -8,7 +8,7 @@ const feature: WebFeature = {
   id: 'handwriting',
   gmRoutes: [{ path: 'handwriting', element: <HandwritingPage /> }, { path: 'handwriting/:id', element: <HandwritingDoc /> }],
   playerRoutes: [{ path: 'handwriting', element: <HandwritingPage /> }, { path: 'handwriting/:id', element: <HandwritingDoc /> }],
-  gmNav: [{ to: 'handwriting', group: 'players', label: 'Handwriting', icon: 'fa-pen-nib', desc: 'Handwritten notes read in by Oracle: check each page next to its picture, then save it to the library.' }],
+  gmNav: [{ to: 'handwriting' }],
   playerNav: [{ to: 'handwriting', label: 'Handwriting', icon: 'fa-pen-nib' }],
   gmTable: [{ id: 'handwriting', label: 'Handwriting', zone: 'side', order: 60, component: HandwritingTable }],
 };

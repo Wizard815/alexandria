@@ -2,6 +2,7 @@
 // goals and what they know, and what the whole party knows. Nothing here says
 // who else is involved; the GM's side is a different page.
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
@@ -12,7 +13,7 @@ const heatTone = (h?: string) => (h === 'on' ? 'gold' : h === 'ongoing' ? 'teal'
 const bodyOf = (v: View) => v.body.replace(/^#\s.*\n+/, '');
 
 export default function Journal() {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
   const [tab, setTab] = useState<Tab>('journal');
   const mine = useLoad<Mine | null>(() => w.call<Mine>('GET', '/minerva/me').catch(() => null), [w], ['settings']);
   // The broker is who keeps it for them: their own name and title.
@@ -21,7 +22,10 @@ export default function Journal() {
   const m = mine.data;
   return (
     <div className="page">
-      <PageHead title="My journal" lead={`Your notes, goals and what you have worked out. Kept for you by ${name}.`} />
+      <PageHead title="My journal" lead={`Your notes, goals and what you have worked out. Kept for you by ${name}.`}>
+        {/* Handwritten pages are notes too: one tap from the journal. */}
+        <Link className="btn" to={`/w/${info.slug}/handwriting`} data-testid="journal-handwriting"><i className="fa-solid fa-pen-nib" aria-hidden="true" /> Handwritten pages</Link>
+      </PageHead>
       <ErrorBox error={mine.error} />
       {mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>

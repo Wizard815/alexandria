@@ -14,6 +14,8 @@ import { HpBar, type PartyRow, CSS as SHEET_CSS } from '../sheet/shared.tsx';
 
 type Kind = 'pet' | 'companion' | 'mount' | 'npc';
 interface Mate { id: string; kind: Kind; name: string; owner: string; note: string; hp: number | null; maxHp: number | null; ac: number | null }
+interface MnPlayer { accountId: string; goals: { rel: string; title: string; heat: string }[]; notes: string }
+interface Minerva { enabled: boolean; arc?: { title: string } | null; threads?: { rel: string; title: string; heat: string; kind: 'hook' | 'goal' }[]; players?: MnPlayer[] }
 interface Overview { coins: 'gsc' | 'all' | 'gold'; players: { id: string; cp: number | null; items: unknown[]; waiting: number }[]; party: { items: unknown[]; waiting: number } }
 
 const KIND: Record<Kind, { label: string; icon: string }> = {
@@ -24,7 +26,7 @@ const KIND: Record<Kind, { label: string; icon: string }> = {
 };
 
 /** The party's other pages, for the links under the cards. */
-const PLAYER_LINKS = ['inventory', 'sheet', 'messages', 'calendar', 'downtime', 'whiteboard', 'people'];
+const PLAYER_LINKS = ['journal', 'inventory', 'sheet', 'messages', 'calendar', 'downtime', 'whiteboard', 'people'];
 
 function CrewPage() {
   const { w, isGM, members, nameOf, info } = useWorld();
@@ -33,6 +35,9 @@ function CrewPage() {
   const live = useLoad<any>(() => w.live(), [w], ['presence', 'coin']);
   const vitals = useLoad<{ players: PartyRow[] }>(() => (isGM ? w.call('GET', '/sheet/party') : Promise.resolve({ players: [] })), [w, isGM], ['sheet', 'combat', 'member']);
   const packs = useLoad<Overview | null>(() => (isGM ? w.call('GET', '/inventory/overview') : Promise.resolve(null)), [w, isGM], ['item', 'item-moved', 'item-removed', 'coin', 'approval']);
+  // The campaign memory: each player's goals (their quests) and the GM's notes on them, the arc and the open threads. GM only.
+  const mn = useLoad<Minerva | null>(() => (isGM ? w.call<Minerva>('GET', '/minerva').catch(() => null) : Promise.resolve(null)), [w, isGM], ['minerva', 'member']);
+  const story = mn.data?.enabled ? mn.data : null;
   const [editing, setEditing] = useState<Mate | 'new' | null>(null);
 
   const players = members.filter((m) => m.role === 'player');
@@ -57,6 +62,8 @@ function CrewPage() {
             const v = vitals.data?.players.find((r) => r.accountId === p.id);
             const pack = packs.data?.players.find((r) => r.id === p.id);
             const theirs = mates.filter((m) => m.owner === p.id);
+            const mp = story?.players?.find((r) => r.accountId === p.id);
+            const firstNote = (mp?.notes ?? '').split('\n').filter((l) => !l.trim().startsWith('#')).map((l) => l.replace(/^[>*\-\s]+/, '').trim()).find(Boolean) ?? '';
             return (
               <article key={p.id} className="card crew-card" data-testid={`crew-player-${p.id}`}>
                 <header>
@@ -73,7 +80,9 @@ function CrewPage() {
                 </>}
                 {pack && <div className="small">{pack.cp === null ? '' : `${fmt(pack.cp)} · `}{pack.items.length} {pack.items.length === 1 ? 'item' : 'items'}{pack.waiting ? ` · ${pack.waiting} waiting` : ''}</div>}
                 {theirs.length > 0 && <div className="crew-with small">With: {theirs.map((m) => <span key={m.id}><i className={`fa-solid ${KIND[m.kind].icon}`} aria-hidden="true" /> {m.name}</span>)}</div>}
-                {isGM && <div className="crew-links small"><Link to={`${base}/sheets?player=${p.id}`}>Sheet</Link><Link to={`${base}/party`}>Pack</Link></div>}
+                {mp && <div className="crew-goals small" data-testid="crew-goals"><span className="muted">Goals:</span> {mp.goals.length ? mp.goals.slice(0, 3).map((g) => g.title).join(' · ') : 'none yet'}</div>}
+                {firstNote && <div className="crew-note small muted" title={mp?.notes}><span>Your notes:</span> {firstNote.length > 110 ? `${firstNote.slice(0, 110)}…` : firstNote}</div>}
+                {isGM && <div className="crew-links small"><Link to={`${base}/sheets?player=${p.id}`}>Sheet</Link><Link to={`${base}/party`}>Pack</Link>{story && <Link to={`${base}/minerva?tab=players`}>Notes and goals</Link>}</div>}
               </article>
             );
           })}
@@ -111,13 +120,22 @@ function CrewPage() {
       <h2 className="crew-h">The party</h2>
       <div className="crew-grid">
         <article className="card crew-card" data-testid="crew-party">
-          <header><i className="fa-solid fa-sack-dollar crew-icon" aria-hidden="true" /><div><strong>Party pouch and pack</strong><div className="muted small">Shared by everyone</div></div></header>
+          <header><i className="fa-solid fa-sack-dollar crew-icon" aria-hidden="true" /><div><strong>Party stash</strong><div className="muted small">The coin and gear everyone shares</div></div></header>
           <div className="small">
             {live.data?.purse ? fmt(live.data.purse.cp) : 'The shared pouch is off'}
             {packs.data ? ` · ${packs.data.party.items.length} ${packs.data.party.items.length === 1 ? 'item' : 'items'}${packs.data.party.waiting ? ` · ${packs.data.party.waiting} waiting` : ''}` : ''}
           </div>
           <div className="crew-links small"><Link to={`${base}/${isGM ? 'party' : 'inventory'}`}>Open</Link></div>
         </article>
+        {story && (
+          <article className="card crew-card" data-testid="crew-story">
+            <header><i className="fa-solid fa-scroll crew-icon" aria-hidden="true" /><div><strong>Quests and threads</strong><div className="muted small">{story.arc ? `Arc: ${story.arc.title}` : 'No arc open'}</div></div></header>
+            {(story.threads ?? []).length ? (
+              <ul className="crew-threads small">{(story.threads ?? []).slice(0, 6).map((t) => <li key={t.rel}>{t.title} <span className="muted">· {t.kind === 'hook' ? 'hook' : 'player goal'}, {t.heat}</span></li>)}</ul>
+            ) : <div className="small muted">No open threads yet.</div>}
+            <div className="crew-links small"><Link to={`${base}/minerva`}>Open in Minerva</Link></div>
+          </article>
+        )}
       </div>
       <nav className="crew-tiles" aria-label="Party pages" data-testid="crew-tiles">
         {links.map((l) => (
@@ -183,6 +201,7 @@ const CREW_CSS = `
 .crew-with { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .crew-links { display: flex; gap: 12px; }
 .crew-note { margin: 0; white-space: pre-wrap; }
+.crew-threads { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .crew-add { align-items: center; justify-content: center; min-height: 90px; flex-direction: row; cursor: pointer; border-style: dashed; font: inherit; color: inherit; }
 .crew-form { margin-top: 12px; max-width: 720px; }
 .crew-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
