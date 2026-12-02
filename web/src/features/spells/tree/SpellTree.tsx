@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR, TREE_CSS } from './treeCss.ts';
 import TreeGraph, { GRAPH_CSS, STATUS_LABEL } from './TreeGraph.tsx';
+import WeaveBench from './WeaveBench.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
 import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
 
@@ -38,7 +39,7 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [sel, setSel] = useState<string | null>(null);
-  const [view, setView] = useState<'tree' | 'list'>('tree');
+  const [view, setView] = useState<'tree' | 'list' | 'bench'>('tree');
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -66,6 +67,10 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
   const pairs = new Map<string, TreeSpell[]>();
   for (const s of data.hybrids) { const k = [...new Set(s.lines)].sort().slice(0, 3).join(' + '); pairs.set(k, [...(pairs.get(k) ?? []), s]); }
   const total = all.length;
+  // With the Weaving bench the tree is the character's own map: what they know, study or found, not every spell.
+  const onMap = (s: TreeSpell) => s.status === 'known' || s.status === 'gift' || s.status === 'studying' || s.status === 'stopped' || s.from.length > 0;
+  const mapData = data.weave ? { ...data, schools: data.schools.map((g) => ({ ...g, spells: g.spells.filter(onMap) })).filter((g) => g.spells.length), hybrids: data.hybrids.filter(onMap) } : data;
+  const listShow = (s: TreeSpell) => show(s) && (!data.weave || s.status !== 'dark');
   const c = data.counts;
 
   return (
@@ -75,6 +80,7 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
         <div className="st-chips" role="group" aria-label="View">
           <button type="button" className="st-chip" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>Tree</button>
           <button type="button" className="st-chip" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+          {backend.bench && data.engine && <button type="button" className="st-chip" aria-pressed={view === 'bench'} onClick={() => setView('bench')}>Weaving bench</button>}
         </div>
         <input className="st-search" type="search" placeholder={`Search ${total} spells (Enter opens it)`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search spells"
           onKeyDown={(e) => { if (e.key === 'Enter' && ql) { const hit = all.find((x) => x.name.toLowerCase() === ql) ?? all.find(show); if (hit) setSel(hit.id); } }} />
@@ -104,15 +110,16 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       </div>
       {!data.engine && <p className="st-note">The spell rules are off, so studying is not available. The tree still shows what is known.</p>}
       <div className={`st-layout${picked ? ' open' : ''}`}>
-        {view === 'tree' ? <TreeGraph data={data} sel={sel} onPick={setSel} dim={(s) => !show(s)} /> : <div className="st" style={{ gap: 10 }}>
-          {schools.map((g) => <Group key={g.name} title={g.name} color={SCHOOL_COLOR[g.name] ?? SCHOOL_COLOR.Others} spells={g.spells.filter(show)} all={g.spells} sel={sel} onPick={setSel} />)}
+        {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} />
+        : view === 'tree' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
+          {schools.map((g) => <Group key={g.name} title={g.name} color={SCHOOL_COLOR[g.name] ?? SCHOOL_COLOR.Others} spells={g.spells.filter(listShow)} all={g.spells} sel={sel} onPick={setSel} />)}
           {[...pairs].sort((a, b) => b[1].length - a[1].length).map(([k, list]) => {
             const [a, b] = k.split(' + ');
-            return <Group key={k} title={k} hint="spells where these lines meet" hybrid colorA={ELEMENT_COLOR[a]} colorB={ELEMENT_COLOR[b]} spells={list.filter(show)} all={list} sel={sel} onPick={setSel} />;
+            return <Group key={k} title={k} hint="spells where these lines meet" hybrid colorA={ELEMENT_COLOR[a]} colorB={ELEMENT_COLOR[b]} spells={list.filter(listShow)} all={list} sel={sel} onPick={setSel} />;
           })}
-          {others && <Group title="Others" color={SCHOOL_COLOR.Others} spells={others.spells.filter(show)} all={others.spells} sel={sel} onPick={setSel} />}
+          {others && <Group title="Others" color={SCHOOL_COLOR.Others} spells={others.spells.filter(listShow)} all={others.spells} sel={sel} onPick={setSel} />}
         </div>}
-        {picked && <Panel key={picked.id} backend={backend} spell={picked} engine={data.engine} study={studies.find((x) => x.spellId === picked.id && x.status !== 'learned') ?? null} onClose={() => setSel(null)} onChanged={changed} onEdit={onEditRequirements} />}
+        {picked && <Panel key={picked.id} backend={backend} spell={picked} engine={data.engine} weave={!!data.weave} study={studies.find((x) => x.spellId === picked.id && x.status !== 'learned') ?? null} onClose={() => setSel(null)} onChanged={changed} onEdit={onEditRequirements} />}
       </div>
     </div>
   );
@@ -147,7 +154,7 @@ function Group({ title, hint, color, hybrid, colorA, colorB, spells, all, sel, o
   );
 }
 
-function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { backend: TreeBackend; spell: TreeSpell; engine: boolean; study: Study | null; onClose: () => void; onChanged: () => void; onEdit?: (s: TreeSpell) => void }) {
+function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdit }: { backend: TreeBackend; spell: TreeSpell; engine: boolean; weave?: boolean; study: Study | null; onClose: () => void; onChanged: () => void; onEdit?: (s: TreeSpell) => void }) {
   const [detail, setDetail] = useState<SpellDetail | null>(null);
   const [source, setSource] = useState<StudySource>(study?.source ?? 'text');
   const [lab, setLab] = useState(study?.lab ?? false);
@@ -207,7 +214,8 @@ function Panel({ backend, spell, engine, study, onClose, onChanged, onEdit }: { 
       {d?.text && <details><summary className="st-sub">Spell text</summary><div className="st-text">{d.text}</div></details>}
       {d && !d.text && d.book && <p className="st-sub">The description is in {d.book}.</p>}
 
-      {spell.status === 'dark' && <p className="st-note">Out of reach for now: nothing this character knows leads here yet{backend.give ? '. The GM can give it, or let them study it anyway' : '. Ask the GM, or find a text, a mentor or a scroll of it'}.</p>}
+      {spell.status === 'dark' && weave && <p className="st-note">Not found yet: weave two spells you know on the Weaving bench to find its recipe.</p>}
+      {spell.status === 'dark' && !weave && <p className="st-note">Out of reach for now: nothing this character knows leads here yet{backend.give ? '. The GM can give it, or let them study it anyway' : '. Ask the GM, or find a text, a mentor or a scroll of it'}.</p>}
       {spell.status === 'hidden' && <p className="st-note">A hidden recipe teaches this spell. Players see it as unknown.</p>}
       {(spell.status === 'known' || spell.status === 'gift') && <p className="st-note">{spell.status === 'gift' ? 'Given by the GM.' : 'Learned.'} It's in the spell list.</p>}
       {spell.from.length > 0 && spell.status !== 'known' && <div><h4>Taught by</h4><div className="st-sub">{spell.from.join(' + ')}</div></div>}

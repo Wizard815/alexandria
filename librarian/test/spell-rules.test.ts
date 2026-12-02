@@ -14,7 +14,8 @@ import {
   gradeFinalCheck, highestSpellLevel, isHybrid, learnGates, levelUpInsightBank, lineMastery, multiclassHighest, multiclassPool, poolFor, preview,
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
-import { bubbleOpen, makeBubbles } from '../src/features/spells/bubbles.ts';
+import { bubbleOpen, makeBubbles, themesOf } from '../src/features/spells/bubbles.ts';
+import { waysIn, weave } from '../src/features/spells/weave.ts';
 
 const C = PLAN_COSTS;
 const fresh: CastState = { mana: 50, max: 50, characterLevel: 9, leveledThisTurn: 0, surgeUsed: false, echoCount: 0, highUsed: false };
@@ -453,7 +454,8 @@ test('SpellRules: studying a spell: the plan, days, GM approval, the final check
   assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:cure-wounds' })).ownClass, true, 'a theme');
   assert.equal((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:misty-step' })).ownClass, false);
   await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { affinity: null });
-  // Paths: spells of a theme bubble together, the rest stand alone; one known spell in the one before opens the next.
+  // Paths (the Weaving bench off): spells of a theme bubble together, the rest stand alone; one known spell in the one before opens the next.
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { learning: { weave: { on: false } } } });
   const tb = await ok('GET', `${SP()}/tree`, T.jess);
   const flatT = [...tb.schools.flatMap((g: any) => g.spells), ...tb.hybrids];
   const knownT = new Set(flatT.filter((x: any) => x.status === 'known' || x.status === 'gift').map((x: any) => x.id));
@@ -488,7 +490,7 @@ test('SpellRules: studying a spell: the plan, days, GM approval, the final check
   if (!fc.body.learned) await ok('POST', `${SP()}/study/${eb.id}/stop`, T.jess);
   else await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent('srd:eldritch-blast')}`, T.gm);
   await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { class: cls0 });
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm' });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm', spellRules: {} });
 });
 
 test('SpellRules: silent casting is an ability the GM grants, at no extra mana', async () => {
@@ -528,4 +530,64 @@ test('SpellRules: themed spells bubble together, the rest stand alone, and theme
   assert.ok(of('hw').links.includes(of('cw').id), 'healing crosses schools');
   const byId = new Map(bs.map((b) => [b.id, b]));
   assert.equal(bubbleOpen(of('ss'), byId, new Set(['ps'])), true);
+});
+
+test('SpellRules: the Weaving bench weaves from tags, the same each time, with a hint on a miss', () => {
+  const sp = (id: string, name: string, level: number, school: string, lines: string[] = []) => ({ id, name, level, school, lines });
+  const bolt = sp('bolt', 'Fire Bolt', 0, 'Evocation', ['Fire']);
+  const wave = sp('wave', 'Thunderwave', 1, 'Evocation', ['Thunder']);
+  const pool = [sp('ray', 'Scorching Ray', 2, 'Evocation', ['Fire']), sp('ball', 'Fireball', 3, 'Evocation', ['Fire']), sp('heat', 'Heat Metal', 2, 'Transmutation', ['Fire']), sp('cure', 'Cure Wounds', 1, 'Abjuration')];
+  const one = weave(bolt, wave, pool, 9, { step: 1 });
+  assert.equal(one.result?.id, 'ray', 'one level up at most: Fireball is two above Thunderwave');
+  assert.equal(weave(wave, bolt, pool, 9, { step: 1 }).result?.id, 'ray', 'either way round');
+  assert.equal(weave(bolt, wave, pool, 1, { step: 1 }).result, undefined, 'no higher than they can cast');
+  const shield = sp('sh', 'Shield', 1, 'Abjuration');
+  assert.equal(weave(bolt, shield, [pool[2]], 9, { step: 1 }).hint, 'Close: something Fire stirs at level 2, but it wants a Transmutation spell beside it.');
+  assert.match(weave(sp('l', 'Light', 0, 'Evocation'), shield, [pool[2]], 9, { step: 1 }).hint ?? '', /^Nothing stirs/);
+  assert.equal(weave(bolt, bolt, pool, 9, { step: 1 }).hint, 'A spell cannot be woven with itself.');
+  assert.deepEqual(waysIn(pool[0], [bolt, wave, sp('c', 'Glow', 1, 'Evocation')], { step: 1 }).map(([a, b]) => [a.id, b.id]), [['bolt', 'wave'], ['bolt', 'c']]);
+  // A spell's name says what it does before a line of its text: Find Steed is a summons, not healing.
+  assert.deepEqual(themesOf({ id: 'fs', name: 'Find Steed', level: 2, school: 'Conjuration', lines: [], text: 'The steed regains 10 hit points.' }), ['Summons']);
+});
+
+test('SpellRules: a player weaves two known spells, finds a recipe, studies it, and runs out of weaves until a long rest', async () => {
+  const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true, spellCraftApproval: 'auto', spellRules: { learning: { weave: { perRest: 2 } } } });
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { casterLevels: { full: 5 } });
+  for (const s of ['srd:fire-bolt', 'srd:thunderwave', 'srd:cure-wounds']) await call('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: s });
+  const bench0 = await ok('GET', `${SP()}/weave`, T.jess);
+  assert.deepEqual([bench0.on, bench0.perRest, bench0.cap], [true, 2, 3]);
+  // Before weaving: a level 2 spell no recipe teaches is dark; a cantrip or a 1st-level spell is open.
+  const flat = async () => { const t = await ok('GET', `${SP()}/tree`, T.jess); return new Map([...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].map((x: any) => [x.id, x])); };
+  let tree = await flat();
+  assert.equal(tree.get('srd:magic-missile').status, 'learn', 'level 1 needs no weave');
+  assert.match((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:shatter' })).missing.join(';'), /weave it first/);
+  assert.equal((await call('POST', `${SP()}/weave`, T.jess, { a: 'Fire Bolt', b: 'Meteor Swarm' })).status, 400, 'only spells they know');
+  assert.equal((await call('POST', `${SP()}/weave`, T.jess, { a: 'Fire Bolt', b: 'Thunderwave', accountId: 'acc_someone_else' })).status, 404, 'only their own');
+  const w = await ok('POST', `${SP()}/weave`, T.jess, { a: 'Fire Bolt', b: 'thunderwave' });
+  assert.ok(w.result && w.result.level === 2, JSON.stringify(w));
+  assert.equal(w.bench.left, 1);
+  assert.match(w.plan.recipe.id, /^weave:/);
+  assert.deepEqual(w.plan.recipe.prereqs, ['Fire Bolt + Thunderwave']);
+  tree = await flat();
+  assert.equal(tree.get(w.result.spellId).status, 'learn', 'a found recipe can be studied');
+  assert.deepEqual(tree.get(w.result.spellId).from, ['Fire Bolt', 'Thunderwave']);
+  const again = await ok('POST', `${SP()}/weave`, T.jess, { a: 'Thunderwave', b: 'Fire Bolt' });
+  assert.deepEqual([again.again, again.result.spellId, again.bench.left], [true, w.result.spellId, 1], 'a pair weaves once and costs nothing again');
+  await ok('POST', `${SP()}/weave`, T.jess, { a: 'Cure Wounds', b: 'Fire Bolt' });
+  assert.match((await call('POST', `${SP()}/weave`, T.jess, { a: 'Cure Wounds', b: 'Thunderwave' })).body.error, /No weaves left/);
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).left, 2, 'a long rest gives them back');
+  // Study the found spell through to the final check (its recipe id is the weave, not a recipe).
+  const st = await ok('POST', `${SP()}/study`, T.jess, { spellId: w.result.spellId, source: 'mentor' });
+  await ok('POST', `${SP()}/study/${st.id}/days`, T.jess, { days: st.daysLeft });
+  const fc = await call('POST', `${SP()}/study/${st.id}/check`, T.jess, { d20: 20 });
+  assert.ok(fc.status < 300 && fc.body.learned, JSON.stringify(fc.body));
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).found[0].learned, true);
+  // The GM takes a found recipe back.
+  assert.equal((await call('DELETE', `${SP()}/weave/${w.weave}`, T.jess)).status, 403);
+  await ok('DELETE', `${SP()}/weave/${w.weave}`, T.gm);
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).found.length, 0);
+  await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent(w.result.spellId)}`, T.gm);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm', spellRules: {} });
 });

@@ -175,7 +175,27 @@ rules text (`data/official-spells.json`, 188 spells, ids `book:<name>`). The
 world setting `spellBooks` turns a book off (`{"XGE": false}`); the SRD is
 always on.
 
-**Paths and bubbles.** With `learning.bubbles.on` (default), a spell no
+**The Weaving bench.** With `learning.weave.on` (default) a spell no GM
+recipe teaches is found, not walked to: the player lays two spells they know on
+the bench (Codex → Spell tree → Weaving bench) and weaves. One of the two must
+share the new spell's school and the other its theme (its first theme, as the
+bubbles read them: an element, Healing, or Movement, Mind and the rest); a spell
+with no theme takes two of its school. The result is the highest-level spell the
+pair weaves, at most `learning.weave.step` (1) levels above the higher of the
+two and no higher than the caster can cast; among several of that level the pair
+always picks the same one. A found recipe is kept (weaving that pair again
+shows it and costs nothing) and is learned by study as usual (days, gold, the
+final check); its study recipe id is `weave:<id>`. A miss gives a hint ("Close:
+something Fire stirs at level 2, but it wants a Transmutation spell beside it")
+and may be tried again once the caster knows or casts more. A character has
+`learning.weave.perRest` (4) weaves a long rest (0 for no limit). Cantrips and
+spells up to `learning.weave.openLevel` (1) need no weave and never come out of
+one. GM recipes come first: a spell a recipe teaches is never woven. The tree
+then shows each character their own map: what they know, study and found
+(`from` holds the pair), with `weave: true` and no bubbles. Turning weave off
+goes back to paths and bubbles below.
+
+**Paths and bubbles.** With weave off and `learning.bubbles.on` (default), a spell no
 recipe teaches sits on its school's path, level by level. Spells of a school
 and level that share a theme (an element such as Fire, Healing for spells
 that heal or raise the dead, or for the rest what they do: Elements, Movement,
@@ -236,6 +256,11 @@ skips one that is already there (same result and prerequisites).
 | GET | `/codex` | player, GM (`?account=`) | Learned, ready, next, mystery, requests |
 | GET, POST | `/learn` | player, GM | Requests; ask to learn |
 | POST | `/learn/:lid/approve`, `/reject`, `/cancel` | GM; the player cancels their own | `approve {force?}`, `reject {reason}` |
+| GET | `/weave` (`?accountId=` GM) | player, GM | The bench: `on`, `perRest`, `used`, `left`, `step`, `openLevel`, `cap`, `found`, `tried` |
+| POST | `/weave` | player, GM | `{a, b, accountId? (GM)}`: `{again, result {spellId, name, level} \| null, hint, plan, bench}`; 409 when off or out of weaves |
+| GET | `/weave/ways?spell=&accountId=` | GM | Which known pairs would weave a spell |
+| POST | `/weave/rest` | GM | `{accountId}`: give the weaves back now (a long rest does it) |
+| DELETE | `/weave/:wid` | GM | Take a found recipe or a tried pair back |
 
 Live events: `spells` (the list changed), `spells-recipes`, `spells-char`
 (`{accountId}`, to that player and the GM), `spells-learn` (likewise). None

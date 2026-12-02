@@ -719,6 +719,8 @@ const PLAYER_ROUTES = [
   'POST /spells/characters/:aid/mana',
   // Studying their own spells: plan, start, log days, the final check, a scroll cast, stop (approve and adjust stay GM-only).
   'POST /spells/study', 'POST /spells/study/plan', 'POST /spells/study/:sid/days', 'POST /spells/study/:sid/check', 'POST /spells/study/:sid/scroll-cast', 'POST /spells/study/:sid/stop',
+  // The Weaving bench: a player weaves two of their own known spells (each only their own; GM rest, ways in and take-back stay GM-only).
+  'POST /spells/weave',
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
   'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).

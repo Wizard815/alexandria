@@ -40,13 +40,17 @@ const KINDS: [string, RegExp][] = [
 const THEME_ORDER = [...ELEMENT_ORDER, 'Healing', ...KINDS.map((k) => k[0])];
 
 /**
- * A spell's themes: its elements in a fixed order, Healing for spells that heal or raise the dead, then
- * for a spell with neither, what it does (Elements, Movement, Protection, Mind, Senses, Summons, Illusions).
+ * A spell's themes: its elements in a fixed order, Healing for spells named for healing or raising the dead,
+ * then for a spell with neither, what its name says it does (Elements, Movement, Protection, Mind, Senses,
+ * Summons, Illusions), and only then Healing for one whose text has a creature regain hit points.
  */
 export function themesOf(s: BubbleSpell): string[] {
   const out = ELEMENT_ORDER.filter((e) => s.lines.includes(e));
-  if (HEALING.test(s.name) || /regains? (a number of |\d+ )?hit points/i.test(s.text ?? '')) out.push('Healing');
-  if (!out.length) { const k = KINDS.find(([, re]) => re.test(s.name)); if (k) out.push(k[0]); }
+  if (HEALING.test(s.name)) out.push('Healing');
+  // What its name says it does wins over a line of its text: Find Steed summons a steed that may regain hit points.
+  const k = out.length ? undefined : KINDS.find(([, re]) => re.test(s.name));
+  if (k) return [k[0]];
+  if (!out.includes('Healing') && /regains? (a number of |\d+ )?hit points/i.test(s.text ?? '')) out.push('Healing');
   return out;
 }
 

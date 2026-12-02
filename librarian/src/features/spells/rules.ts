@@ -83,6 +83,12 @@ export interface SpellRules {
     classDiscount: number;
     /** A spell no recipe teaches sits on its school's path: spells sharing a theme in bubbles of up to `size`, the rest alone; one opens once a spell in the one before it (or the same theme one level lower in another school) is known. */
     bubbles: { on: boolean; size: number };
+    /**
+     * The Weaving bench (weave.ts): two known spells weave the recipe of a new one (one shares its school, the other its
+     * theme), at most `step` levels above the higher of the two. Spells up to `openLevel` need no weave. `perRest` weaves
+     * a long rest (0: no limit). On, it takes the place of the school paths and bubbles for spells no recipe teaches.
+     */
+    weave: { on: boolean; perRest: number; step: number; openLevel: number };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -142,6 +148,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
+    weave: { on: true, perRest: 4, step: 1, openLevel: 1 },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],
