@@ -121,11 +121,17 @@ try {
   // 4. Jess pastes her list from another sheet: it goes to the GM.
   const imp = pl.locator('section[aria-label="Import spells"]');
   await imp.scrollIntoViewIfNeeded();
+  // Typing ahead from the world's spells adds a name to the list.
+  await imp.getByLabel('Add a spell by name').fill('Feather Fall');
+  check(/Feather Fall/.test(await imp.getByLabel('Spell names').inputValue()), 'typing a spell name adds it to the list');
   await imp.getByLabel('Spell names').fill('Cantrips: Fire Bolt, Light, Mage Hand\n1st level: Shield, Magic Misile, Feather Fall\nBigby Smash');
   await imp.getByRole('button', { name: 'Find spells' }).click();
   await imp.getByLabel('Spells found').waitFor({ timeout: 5000 });
   const found = await imp.getByLabel('Spells found').innerText();
   check(/Magic Missile/.test(found) && /read as “Magic Misile”/.test(found) && /Bigby Smash/.test(found) && /already known/.test(found), `the import preview (${found.replace(/\n/g, ' | ')})`);
+  await imp.getByRole('button', { name: 'Select none' }).click();
+  check(await imp.getByRole('button', { name: /Send 0 spells/ }).count() === 1, 'Select none unticks every spell');
+  await imp.getByRole('button', { name: 'Select all' }).click();
   await shot(pl, '6-player-import-preview');
   await imp.getByRole('button', { name: /Send 4 spells to the Game Master/ }).click();
   await pl.locator('section[aria-label="My spell requests"]').waitFor({ timeout: 5000 });

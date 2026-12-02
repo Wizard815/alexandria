@@ -147,6 +147,15 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
   const [docId, setDocId] = useState('');
   const [pv, setPv] = useState<Preview | null>(null);
   const [skip, setSkip] = useState<Set<string>>(new Set());
+  const names = useLoad<{ spells: { id: string; name: string; level: number; known: boolean }[] }>(() => (source === 'list' ? w.call('GET', '/spells/changes/names') : Promise.resolve({ spells: [] })), [w, source], ['spells-char']);
+  const [typed, setTyped] = useState('');
+  const addName = (v: string) => {
+    const hit = (names.data?.spells ?? []).find((s) => s.name.toLowerCase() === v.trim().toLowerCase());
+    if (!hit) return false;
+    setText((t) => (t.split(/\n/).some((l) => l.trim().toLowerCase() === hit.name.toLowerCase()) ? t : `${t.trim() ? `${t.replace(/\s+$/, '')}\n` : ''}${hit.name}`));
+    setTyped('');
+    return true;
+  };
   const docs = useLoad<any[]>(() => (hwOn && source === 'paper' ? w.call('GET', '/handwriting/docs') : Promise.resolve([])), [w, hwOn, source], ['handwriting']);
   const look = () => act.run(async () => {
     const out: Preview = await w.call('POST', '/spells/changes/preview', { source, text, docId });
@@ -170,6 +179,14 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
         ))}
       </div>
       {source === 'list' && (
+        <Field label="Add a spell by name" help="Start typing and pick from this world's spells; each one goes on the list below.">
+          <input list="spl-import-names" value={typed} placeholder="Magic Missile" onChange={(e) => { setTyped(e.target.value); addName(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addName(typed); } }} />
+        </Field>
+      )}
+      {source === 'list' && (
+        <datalist id="spl-import-names">{(names.data?.spells ?? []).filter((s) => !s.known).map((s) => <option key={s.id} value={s.name}>{levelText(s.level)}</option>)}</datalist>
+      )}
+      {source === 'list' && (
         <Field label="Spell names" help="One per line or separated by commas. Copy the spell list from any sheet or app: headings, levels and checkboxes are ignored.">
           <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Cantrips: Fire Bolt, Light\n1st level: Shield, Magic Missile'} />
         </Field>
@@ -186,6 +203,12 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
       <div className="row end"><button type="button" className="btn" disabled={act.busy || (source === 'list' && !text.trim()) || (source === 'paper' && !docId)} onClick={() => void look()}>Find spells</button></div>
       {pv && (
         <div className="stack" aria-label="Spells found">
+          {pv.matched.some((m) => !m.known) && (
+            <div className="row" style={{ gap: 6 }}>
+              <button type="button" className="btn small ghost" onClick={() => setSkip(new Set(pv.matched.filter((m) => m.known).map((m) => m.id)))}>Select all</button>
+              <button type="button" className="btn small ghost" onClick={() => setSkip(new Set(pv.matched.map((m) => m.id)))}>Select none</button>
+            </div>
+          )}
           {pv.matched.length === 0 ? <p className="muted">No spells found in that.</p> : (
             <ul className="spl-picks">
               {pv.matched.map((m) => (

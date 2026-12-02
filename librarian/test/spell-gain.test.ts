@@ -256,3 +256,10 @@ test('SpellGain: the GM bestows free spells, learn instantly or start learning; 
   assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellStudyLimit: { mode: 'wis' } })).status, 400);
   await settings({ spellRulesOn: false, spellStudyLimit: { mode: 'int' } });
 });
+
+test('SpellGain: the type-ahead names are what the player could see, never hidden homebrew', async () => {
+  const names = (await ok('GET', `${SP()}/changes/names`, T.ann)).spells.map((s: any) => s.name);
+  assert.ok(names.includes('Fireball'));
+  assert.ok(!names.includes('Gloom Lance'), 'hidden homebrew stays hidden');
+  assert.ok((await ok('GET', `${SP()}/changes/names?accountId=${ID.ann}`, T.gm)).spells.some((s: any) => s.name === 'Gloom Lance'));
+});

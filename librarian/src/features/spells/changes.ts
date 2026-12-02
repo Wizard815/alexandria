@@ -250,6 +250,14 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
 
   const editMode = (res: Response, aid: string): EditMode => (isGM(res) ? 'free' : editModeFor(editModeOf(S(res)), rightsOf(db, W(res), aid)));
 
+  /** The spell names this player may import (for typing ahead): the ones their tree shows, with the known ones marked. */
+  r.get('/changes/names', (req, res) => {
+    if (ctx(res).viewer.role === 'guest') return res.json({ spells: [] });
+    const aid = who(res, isGM(res) ? req.query.accountId ?? 'me' : 'me');
+    const known = knownIds(db, W(res), aid);
+    res.json({ spells: nameable(res, aid).map((s) => ({ id: s.id, name: s.name, level: s.level, known: known.has(s.id) })).sort((a, b) => a.name.localeCompare(b.name)) });
+  });
+
   r.post('/changes/preview', requirePlayerOrGM, (req, res) => {
     const b = req.body ?? {};
     const aid = who(res, isGM(res) ? b.accountId : 'me');
