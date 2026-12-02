@@ -31,7 +31,8 @@ try {
   const WID = (Array.isArray(worlds) ? worlds : worlds.worlds).find((w) => w.slug === 'saltreach').id;
   await api('PATCH', `/api/worlds/${WID}/settings`, gm, { sheetDdbImport: true });
   const fixture = JSON.parse(fs.readFileSync(path.join(root, 'web/e2e/fixtures/ddb-character.json'), 'utf8'));
-  await api('POST', `/api/worlds/${WID}/sheet/me/import/ddb`, jess, { json: fixture });
+  const imp = await api('POST', `/api/worlds/${WID}/sheet/me/import/ddb`, jess, { json: fixture });
+  check(!imp.notes.some((n) => /mana/.test(n)), 'a slots world says nothing about mana');
 
   // ---- desktop: the Squire button on the home page, one tap ----
   const { page } = await signIn(browser, base, 'jess', 'player pass 123', { width: 1280, height: 860 });
@@ -52,7 +53,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-testid="dock-squire"]')?.getAttribute('aria-label') === 'Pip', null, { timeout: 8000 })
     .catch(() => problems.push('the dock button did not take the new name'));
   // The lookups: no model, instant.
-  for (const [task, want] of [['hp', /HP \d+/], ['slots', /Spell slots left/], ['items', /Pack|Coin/], ['spells', /Spells/], ['stats', /AC \d+/]]) {
+  for (const [task, want] of [['hp', /HP \d+/], ['slots', /Spell slots left:\s*L1 \d\/\d/], ['items', /Pack|Coin/], ['spells', /Spells/], ['stats', /AC \d+/]]) {
     await panel.getByTestId(`quick-${task}`).click();
     await panel.getByTestId('quick-scripted').waitFor({ timeout: 8000 }).catch(() => problems.push(`${task}: no instant answer`));
     const text = await panel.getByTestId('quick-answer').innerText().catch(() => '');
@@ -95,6 +96,29 @@ try {
   await ph.page.waitForTimeout(400);
   await ph.page.screenshot({ path: path.join(out, '6-phone-squire-pack.png') });
   note('phone: one tap to Squire, the panel fits the screen');
+
+  // ---- a world with mana: slots give way to mana, spells come from the codex ----
+  await api('PATCH', `/api/worlds/${WID}/settings`, gm, { spellMana: true });
+  const imp2 = await api('POST', `/api/worlds/${WID}/sheet/me/import/ddb`, jess, { json: fixture });
+  check(imp2.notes.some((n) => /uses mana instead of spell slots/.test(n)), `mana world: the import should say mana replaces slots (${imp2.notes.join(' | ')})`);
+  check(imp2.notes.some((n) => /ones in your codex/.test(n)), 'mana world: the import should say spells come from the codex');
+  await ph.page.goto(`${W}/sheet`);
+  await ph.page.getByText('this world uses mana instead').first().waitFor({ timeout: 10000 }).catch(() => problems.push('the Character module does not mark its slots as reference only'));
+  await ph.page.getByText('this world uses mana instead').first().scrollIntoViewIfNeeded().catch(() => {});
+  await ph.page.screenshot({ path: path.join(out, '7-phone-mana-world-character.png') });
+  await ph.page.getByTestId('dock-squire').click();
+  const mp = ph.page.getByTestId('squire-panel');
+  await mp.getByTestId('quick-slots').click();
+  await mp.getByTestId('quick-scripted').waitFor({ timeout: 8000 }).catch(() => problems.push('mana world: no instant slots answer'));
+  const ms = await mp.getByTestId('quick-answer').innerText().catch(() => '');
+  check(/Mana: \d+ \/ \d+/.test(ms) && /uses mana, not spell slots/.test(ms) && !/L1 \d/.test(ms), `mana world Slots: ${ms.slice(0, 160)}`);
+  await ph.page.screenshot({ path: path.join(out, '8-phone-mana-world-slots.png') });
+  await mp.getByTestId('quick-spells').click();
+  await ph.page.waitForFunction(() => /not learned here yet/.test(document.querySelector('[data-testid="quick-answer"]')?.textContent ?? ''), null, { timeout: 8000 })
+    .catch(() => problems.push('mana world Spells: imported spells are not listed apart'));
+  await ph.page.screenshot({ path: path.join(out, '9-phone-mana-world-spells.png') });
+  note('mana world: mana instead of slots, imported spells listed as not learned yet');
+  await api('PATCH', `/api/worlds/${WID}/settings`, gm, { spellMana: false });
 
   // The GM has no Squire button.
   const g = await signIn(browser, base, 'gm', 'game master 123', { width: 1280, height: 860 }, false, /\/w\/saltreach\/gm/);
