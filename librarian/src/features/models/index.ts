@@ -178,7 +178,12 @@ const parseLocation = (v: unknown): Location => {
 
 // ---- status: is the model loaded? ---------------------------------------------
 
-type Seen = ModelStatus | 'missing' | 'unreachable';
+type Seen = ModelStatus | 'missing' | 'unreachable' | 'embedding';
+
+/** A job that writes text (the Game Master assistant, yes/no checks, the story bible...): an embeddings model there answers with garbage. */
+const TEXT_JOBS: Job[] = ['chat', 'audit', ...CHAT_PARTS];
+/** Names embeddings models go by (qwen3-embedding, nomic-embed-text, bge-m3, e5, gte...). */
+export const looksLikeEmbedding = (model: string) => /embed|(^|[/_-])(bge|e5|gte)([-_.]|$)/i.test(String(model ?? ''));
 
 async function statusOf(d: Deps) {
   const rows = all<Row>(d.db, 'SELECT * FROM models_jobs WHERE enabled = 1 AND provider_id <> ?', '');
@@ -191,7 +196,8 @@ async function statusOf(d: Deps) {
     try { providers[pid] = { ok: true, models: (await listModels(d, { baseUrl: p.base_url, apiKey: p.api_key || undefined })).map((m) => ({ id: m.id, status: m.status })) }; }
     catch (err: any) { providers[pid] = { ok: false, error: String(err?.message ?? err).slice(0, 200), models: [] }; }
   }));
-  const seen = (pid: string, model: string): Seen => {
+  const seen = (pid: string, model: string, job?: Job): Seen => {
+    if (job && TEXT_JOBS.includes(job) && looksLikeEmbedding(model)) return 'embedding';
     const s = providers[pid];
     if (!s) return 'unreachable';
     if (!s.ok) return 'unreachable';
@@ -199,8 +205,8 @@ async function statusOf(d: Deps) {
   };
   const jobs: Record<string, { primary?: Seen; fallback?: Seen }> = {};
   for (const r of rows) {
-    jobs[r.job] = { primary: seen(r.provider_id, r.model) };
-    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model);
+    jobs[r.job] = { primary: seen(r.provider_id, r.model, r.job as Job) };
+    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model, r.job as Job);
   }
   return { providers, jobs };
 }
@@ -270,7 +276,10 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
         else step.setKeyOn = { id: here.id, key };
       } else row.api_key = String(b.apiKey).trim().slice(0, 500);
     }
-    if (b.model !== undefined) row.model = String(b.model).trim().slice(0, 200);
+    if (b.model !== undefined) {
+      row.model = String(b.model).trim().slice(0, 200);
+      if (TEXT_JOBS.includes(job) && looksLikeEmbedding(row.model)) throw new HttpError(400, `${row.model} is an embeddings model: it can't write text. Pick a chat model for ${job}, and use it for search (Historian) instead.`);
+    }
     if (b.options !== undefined) row.options = parseOpts(b.options);
     if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
     if (b.gameNight !== undefined) {

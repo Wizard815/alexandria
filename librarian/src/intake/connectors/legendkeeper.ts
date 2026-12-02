@@ -352,6 +352,16 @@ export function lkPageDocs(r: any): any[] {
   return blank ? [blank] : [];
 }
 
+/**
+ * A page's title. The first page of a resource carries the resource's id, so a link to the resource lands on it: it has the
+ * resource's own name ("Timeline"), the way LegendKeeper shows it. Only the other tabs add theirs ("Timeline · Event Notes").
+ * A tab title on the first page made every link to the resource read differently in the AI copy ([[Timeline · Notes|Timeline]]),
+ * and the leak guard took the words around it for classified text.
+ */
+export function lkTitle(r: any, pages: any[], d: any): string {
+  return pages.length > 1 && d !== pages[0] && d.name && d.name !== 'Main' ? `${r.name} · ${d.name}` : String(r.name);
+}
+
 /** A page's external id, title and parent: the same from a list item and from a detail. */
 function lkIdentity(r: any, pages: any[], d: any) {
   const multi = pages.length > 1;
@@ -359,7 +369,7 @@ function lkIdentity(r: any, pages: any[], d: any) {
   return {
     externalId: multi && !first ? `${r.id}#${d.id}` : String(r.id),
     parentExternalId: multi && !first ? String(r.id) : r.parentId ? String(r.parentId) : null,
-    title: multi && d.name && d.name !== 'Main' ? `${r.name} · ${d.name}` : String(r.name),
+    title: lkTitle(r, pages, d),
     first, multi,
   };
 }
