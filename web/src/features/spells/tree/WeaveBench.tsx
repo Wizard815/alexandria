@@ -19,6 +19,7 @@ export const WEAVE_CSS = `
 .wb-ring.on { border-style: solid; border-color: var(--rc, #b9b1d6); background: color-mix(in srgb, var(--rc, #b9b1d6) 14%, #120f26); }
 .wb-ring.won { border: 4px solid #f2c14e; box-shadow: 0 0 18px rgba(242,193,78,.45); }
 .wb-plus { color: #b9b1d6; font-size: 20px; }
+.wb-bench .st-btn:not(.primary) { color: #efe8d6; background: rgba(255,255,255,.06); border-color: #6a63a0; }
 .wb-msg { text-align: center; color: #cfc8e6; margin: 0; min-height: 2.6em; }
 .wb-msg b { color: #f2c14e; }
 .wb-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
