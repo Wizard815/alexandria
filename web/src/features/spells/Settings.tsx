@@ -108,7 +108,7 @@ export default function SpellSettings() {
       </section>
       <section className="card stack" aria-label="Players gain spells">
         <h3>Players gain spells</h3>
-        <p className="tiny muted">Give a player a free spell (free to cast or free to learn) from their card on Codex → Characters. Everything here is for this world only.</p>
+        <p className="tiny muted">Give a player a free spell (learn instantly or start learning) from their card on Codex → Characters. Everything here is for this world only.</p>
         <Field label="Players' own changes to their spells" help="Imports (from their Character module, a pasted list or a handwritten page) and removing a spell. You can let one player edit freely on their card.">
           <select value={s.spellPlayerEdits ?? 'approve'} onChange={(e) => void save({ spellPlayerEdits: e.target.value })}>
             <option value="approve">Wait for my approval</option>

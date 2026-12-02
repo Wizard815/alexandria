@@ -84,26 +84,26 @@ function OptionList({ options, cap, label, button, onPick, busy, empty }: { opti
   );
 }
 
-/** A free spell the Game Master bestowed: free to cast (known at once) or free to learn (the study starts now). */
+/** A free spell the Game Master bestowed: learn instantly (known at once) or start learning (the study starts now). */
 function GrantCard({ gr, act, toast, onDone }: { gr: Gain['grants'][number]; act: Act; toast: (t: string) => void; onDone: () => Promise<void> }) {
   const { w } = useWorld();
   const [open, setOpen] = useState(false);
   const cast = gr.type === 'unlock';
   const pick = (s: Option) => act.run(async () => {
     await w.call('POST', '/spells/picks', { spellId: s.id, grantId: gr.id });
-    toast(cast ? `You can cast ${s.name} now` : `You started learning ${s.name}`);
+    toast(cast ? `You learned ${s.name}` : `You have the recipe for ${s.name}: master it to cast it`);
     await onDone();
   });
   return (
-    <section className="card stack spl-grant" aria-label={cast ? 'Free spell to cast' : 'Free spell to learn'}>
+    <section className="card stack spl-grant" aria-label={cast ? 'Spell to learn instantly' : 'Spell to start learning'}>
       <div className="row between">
         <span className="stack tight">
-          <strong>{cast ? 'A free spell to cast' : 'A free spell to learn'}</strong>
-          <span className="tiny muted">From the Game Master{gr.note ? `: “${gr.note}”` : ''}. {cast ? 'The spell you choose is yours at once, ready to cast.' : 'Choose a spell and you start studying it now, with no requirements and no materials to buy.'} Up to {capText(gr.cap)}{gr.from === 'tree' ? ', from what is open on your spell tree' : ''}.</span>
+          <strong>{cast ? 'A spell to learn instantly' : 'A spell to start learning'}</strong>
+          <span className="tiny muted">From the Game Master{gr.note ? `: “${gr.note}”` : ''}. {cast ? 'You learn the spell you choose right away: no study, no check. It is in your spells, ready to use.' : 'Choose a spell and you get its recipe, how to cast it, and start studying it now: no requirements, no materials to buy. You can cast it once you master it (finish the study days and pass the final check).'} Up to {capText(gr.cap)}{gr.from === 'tree' ? ', from what is open on your spell tree' : ''}.</span>
         </span>
-        <span className={`chip ${cast ? 'gold' : 'teal'}`}>{cast ? 'Free to cast' : 'Free to learn'}</span>
+        <span className={`chip ${cast ? 'gold' : 'teal'}`}>{cast ? 'Learn instantly' : 'Start learning'}</span>
       </div>
-      {open ? <OptionList options={gr.options} cap={gr.cap} label={cast ? 'Spells you can take' : 'Spells you can start learning'} button={cast ? 'Take' : 'Learn'} onPick={(s) => void pick(s)} busy={act.busy} empty={gr.from === 'tree' ? 'Nothing is open on your tree yet.' : 'Nothing to choose.'} />
+      {open ? <OptionList options={gr.options} cap={gr.cap} label={cast ? 'Spells you can learn instantly' : 'Spells you can start learning'} button={cast ? 'Learn' : 'Start'} onPick={(s) => void pick(s)} busy={act.busy} empty={gr.from === 'tree' ? 'Nothing is open on your tree yet.' : 'Nothing to choose.'} />
         : <div className="row end"><button type="button" className="btn primary" onClick={() => setOpen(true)}>Choose a spell</button></div>}
     </section>
   );

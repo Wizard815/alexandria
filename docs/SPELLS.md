@@ -422,11 +422,12 @@ spells** tab of their Codex. Code: `librarian/src/features/spells/gain.ts`
 **Free spells the Game Master bestows.** On a character's card, **Give a free
 spell**. Each one is either:
 
-- **Free to cast**: a full unlock. The spell the player chooses is known at
-  once, ready to cast.
-- **Free to learn**: the study of the spell they choose starts at once, with
-  no requirements (gates) and no materials to buy. They still put in the
-  study days and roll the final check. Needs the spell rules (studying) on.
+- **Learn instantly**: the player learns the spell they choose right away,
+  with no study days and no final check.
+- **Start learning**: they get the spell's recipe (how to cast it) and its
+  study starts at once, with
+  no requirements (gates) and no materials to buy. They can cast it once they
+  master it: the study days and the final check. Needs the spell rules (studying) on.
 
 A free spell can be capped at a spell level (default: what they can cast) and
 limited to what is open on their spell tree, and can carry a reason the

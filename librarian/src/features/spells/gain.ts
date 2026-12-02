@@ -63,8 +63,8 @@ CREATE INDEX IF NOT EXISTS spells_grants_who ON spells_grants(world_id, account_
 // ---- free spells the GM bestows ---------------------------------------------------------------------------
 
 /**
- * A free spell the GM gives one player, to spend on a spell of their choice: 'unlock' (free to cast: learned
- * at once) or 'study' (free to learn: the study starts at once, no gates, no materials). Optionally up to a
+ * A free spell the GM gives one player, to spend on a spell of their choice: 'unlock' (learn instantly: learned
+ * at once) or 'study' (start learning: the study starts at once, no gates, no materials). Optionally up to a
  * level (`cap`, else what they can cast) and only from their tree.
  */
 export interface Grant { id: string; accountId: string; type: 'unlock' | 'study'; cap: number | null; from: 'any' | 'tree'; note: string; status: 'open' | 'used' | 'revoked'; spellId: string | null; createdAt: string; usedAt: string | null }

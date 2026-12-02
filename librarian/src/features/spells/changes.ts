@@ -146,7 +146,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
         if (cur) saveStudy(db, w, cur.id, { banked: Math.max(cur.banked, head), status: Math.max(cur.banked, head) >= cur.needed ? 'ready' : 'studying' });
         else run(db, 'INSERT INTO spells_study (id, world_id, account_id, spell_id, recipe_id, source, lab, research, needed, banked, materials, mentor_fee, scroll_help, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           id('stu_'), w, aid, sp.id, plan.recipe?.id ?? `school:${sp.school || 'Others'}`, 'alone', 0, 0, plan.needed, head, s.grant ? 0 : plan.materials, 0, 0, head >= plan.needed ? 'ready' : 'studying', now(), now());
-        logEntry(db, w, aid, 'study', by, { spellId: sp.id, note: s.grant ? `Free to learn (from the GM): started studying ${sp.name}` : `Spell pick: ${sp.name}, study started with ${head} of ${plan.needed} points done` });
+        logEntry(db, w, aid, 'study', by, { spellId: sp.id, note: s.grant ? `Start learning (from the GM): started studying ${sp.name}` : `Spell pick: ${sp.name}, study started with ${head} of ${plan.needed} points done` });
         d.hub.emit(w, 'spells-study', { accountId: aid }, gmAnd(aid));
         out.push({ ...s, done: true });
         continue;
@@ -157,7 +157,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
         // A pick of a spell they were studying finishes the study.
         const st = openStudy(db, w, aid, sp.id);
         if (st) saveStudy(db, w, st.id, { status: 'learned' });
-        logEntry(db, w, aid, 'learn', by, { spellId: sp.id, note: s.grant ? `Free to cast (from the GM): ${sp.name}` : x.kind === 'pick' ? `Spell pick: ${sp.name}` : `Added from ${SOURCE_TEXT[x.source as Source] ?? 'an edit'}: ${sp.name}` });
+        logEntry(db, w, aid, 'learn', by, { spellId: sp.id, note: s.grant ? `Learn instantly (from the GM): ${sp.name}` : x.kind === 'pick' ? `Spell pick: ${sp.name}` : `Added from ${SOURCE_TEXT[x.source as Source] ?? 'an edit'}: ${sp.name}` });
       }
       out.push({ ...s, done: added });
     }
@@ -324,13 +324,13 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
     res.json(changeOut(one<any>(db, 'SELECT * FROM spells_changes WHERE id = ?', x.id)));
   });
 
-  // ---- free spells the GM bestows: { type: 'unlock' (free to cast) | 'study' (free to learn), cap?, from?, note?, count? } ----
+  // ---- free spells the GM bestows: { type: 'unlock' (learn instantly) | 'study' (start learning), cap?, from?, note?, count? } ----
 
   r.post('/characters/:aid/grants', requireGM, (req, res) => {
     const aid = who(res, req.params.aid);
     const b = req.body ?? {};
-    if (!(GRANT_TYPES as readonly string[]).includes(b.type)) throw new HttpError(400, "type must be 'unlock' (free to cast) or 'study' (free to learn)");
-    if (b.type === 'study' && !R(res).engine) throw new HttpError(409, 'Free to learn needs the spell rules (studying) on in this world');
+    if (!(GRANT_TYPES as readonly string[]).includes(b.type)) throw new HttpError(400, "type must be 'unlock' (learn instantly) or 'study' (start learning)");
+    if (b.type === 'study' && !R(res).engine) throw new HttpError(409, 'Start learning needs the spell rules (studying) on in this world');
     const cap = b.cap === undefined || b.cap === null || b.cap === '' ? null : Number(b.cap);
     if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 9)) throw new HttpError(400, 'cap must be a spell level 0 to 9, or empty for what they can cast');
     const from = b.from === 'tree' ? 'tree' : 'any';

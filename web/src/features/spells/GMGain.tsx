@@ -1,4 +1,4 @@
-// The Game Master's side of players gaining spells: bestow a free spell (free to cast or free to learn), the
+// The Game Master's side of players gaining spells: bestow a free spell (learn instantly or start learning), the
 // per-player "Can edit freely" switch and bonus picks (on each character card), and the players' imports,
 // edits and picks waiting for approval (the Requests tab). Server: librarian/src/features/spells/changes.ts.
 import { useState } from 'react';
@@ -31,7 +31,7 @@ export function PlayerGain({ accountId, name }: { accountId: string; name: strin
       </div>
       {g.grants.map((x) => (
         <div key={x.id} className="row between tiny">
-          <span>{x.type === 'unlock' ? 'Free to cast' : 'Free to learn'} · up to {levelText(x.cap)}{x.from === 'tree' ? ' · from the tree' : ''}{x.note ? ` · “${x.note}”` : ''}</span>
+          <span>{x.type === 'unlock' ? 'Learn instantly' : 'Start learning'} · up to {levelText(x.cap)}{x.from === 'tree' ? ' · from the tree' : ''}{x.note ? ` · “${x.note}”` : ''}</span>
           <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void revoke(x.id)} aria-label={`Take back a free spell from ${name}`}>✕</button>
         </div>
       ))}
@@ -69,10 +69,10 @@ function GiveModal({ accountId, name, studyOn, onClose, onDone }: { accountId: s
         <ErrorBox error={act.error} />
         <p className="tiny muted">{name} chooses the spell. You decide what kind of gift it is.</p>
         <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Kind of free spell">
-          <button type="button" role="radio" aria-checked={f.type === 'unlock'} className={`btn small${f.type === 'unlock' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'unlock' })}>Free to cast</button>
-          <button type="button" role="radio" aria-checked={f.type === 'study'} disabled={!studyOn} className={`btn small${f.type === 'study' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'study' })}>Free to learn</button>
+          <button type="button" role="radio" aria-checked={f.type === 'unlock'} className={`btn small${f.type === 'unlock' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'unlock' })}>Learn instantly</button>
+          <button type="button" role="radio" aria-checked={f.type === 'study'} disabled={!studyOn} className={`btn small${f.type === 'study' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'study' })}>Start learning</button>
         </div>
-        <p className="tiny">{f.type === 'unlock' ? 'Full unlock: the spell is known at once and ready to cast.' : 'They start studying it right away: no requirements to meet and no materials to buy. They still put in the study days and roll the final check.'}{!studyOn ? ' (Free to learn needs studying on: World settings → Spells.)' : ''}</p>
+        <p className="tiny">{f.type === 'unlock' ? 'They learn the spell they choose right away: no study days, no final check.' : 'They get the recipe and start studying it right away: no requirements to meet and no materials to buy. They can cast it once they master it: the study days and the final check.'}{!studyOn ? ' (Start learning needs studying on: World settings → Spells.)' : ''}</p>
         <div className="row" style={{ gap: 10 }}>
           <Field label="Up to"><select value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })}><option value="">What they can cast</option>{Array.from({ length: 10 }, (_, i) => <option key={i} value={i}>{levelText(i)}</option>)}</select></Field>
           <Field label="From"><select value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="any">Any spell</option><option value="tree">What is open on their tree</option></select></Field>

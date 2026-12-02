@@ -1,4 +1,4 @@
-// End-to-end test of players gaining spells: the Game Master gives Jess a free spell to cast and one to learn from
+// End-to-end test of players gaining spells: the Game Master gives Jess a spell to learn instantly and one to start learning from
 // her card on Codex → Characters; Jess, on a phone, opens New spells, takes Shield (known at once) and starts
 // learning Sleep (a study with nothing banked); she pastes a spell list from another sheet, which goes to the
 // Game Master; the Game Master approves part of it on the Requests tab and Jess sees the result. Also the
@@ -67,7 +67,7 @@ try {
   await shot(gm, '1-gm-settings');
   note('settings: Players gain spells section');
 
-  // 2. The GM gives Jess a free spell to cast (up to level 1) and one to learn.
+  // 2. The GM gives Jess a spell to learn instantly (up to level 1) and one to start learning.
   await gm.goto(`${W}/gm/codex`);
   await gm.getByRole('tab', { name: 'Characters' }).click();
   const jessName = (await api(gmLogin.token, 'GET', '/spells/characters')).characters.find((c) => c.accountId === jessId).name;
@@ -83,33 +83,33 @@ try {
   await dlg.waitFor({ state: 'detached', timeout: 5000 });
   await give.click();
   dlg = gm.getByRole('dialog');
-  await dlg.getByRole('radio', { name: 'Free to learn' }).click();
+  await dlg.getByRole('radio', { name: 'Start learning' }).click();
   await shot(gm, '3-gm-give-free-to-learn');
   await dlg.getByRole('button', { name: 'Give', exact: true }).click();
   await dlg.waitFor({ state: 'detached', timeout: 5000 });
   const g = await api(jessLogin.token, 'GET', '/spells/gain?options=0');
   check(g.grants.length === 2, `Jess has 2 free spells (${g.grants.length})`);
-  note('GM gave a free spell to cast and one to learn');
+  note('GM gave a spell to learn instantly and one to start learning');
 
   // 3. Jess on a phone: New spells, take Shield, learn Sleep.
   const { page: pl } = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 2 : 1 });
   await closeQuick(pl);
   await pl.goto(`${W}/codex`);
   await pl.getByRole('tab', { name: /New spells \(2 free\)/ }).click();
-  const castCard = pl.locator('section[aria-label="Free spell to cast"]');
+  const castCard = pl.locator('section[aria-label="Spell to learn instantly"]');
   await castCard.waitFor({ timeout: 8000 });
   check(/lighthouse keeper/.test(await castCard.innerText()), 'the reason shows on the free spell');
   await shot(pl, '4-player-free-spells');
   await castCard.getByRole('button', { name: 'Choose a spell' }).click();
   await castCard.getByLabel(/Find a spell/).fill('shield');
   await shot(pl, '5-player-choose-shield');
-  await castCard.getByRole('button', { name: 'Take Shield', exact: true }).click();
+  await castCard.getByRole('button', { name: 'Learn Shield', exact: true }).click();
   await castCard.waitFor({ state: 'detached', timeout: 8000 });
   check((await knownNames()).includes('Shield'), 'Shield is known at once');
-  const learnCard = pl.locator('section[aria-label="Free spell to learn"]');
+  const learnCard = pl.locator('section[aria-label="Spell to start learning"]');
   await learnCard.getByRole('button', { name: 'Choose a spell' }).click();
   await learnCard.getByLabel(/Find a spell/).fill('sleep');
-  await learnCard.getByRole('button', { name: 'Learn Sleep', exact: true }).click();
+  await learnCard.getByRole('button', { name: 'Start Sleep', exact: true }).click();
   await learnCard.waitFor({ state: 'detached', timeout: 8000 });
   const st = (await api(jessLogin.token, 'GET', '/spells/study')).studies.find((x) => x.spellId === 'srd:sleep');
   check(st && st.status === 'studying' && st.banked === 0 && st.materials === 0, `Sleep's study started free (${JSON.stringify(st && { s: st.status, b: st.banked, m: st.materials })})`);

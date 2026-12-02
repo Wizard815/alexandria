@@ -214,7 +214,7 @@ test('SpellGain: edits are off, need the GM, or free; the GM lets one player edi
 
 // ---- free spells the GM bestows, and the studies-at-once limit -------------------------------------------
 
-test('SpellGain: the GM bestows free spells, free to cast or free to learn; studies at once are limited', async () => {
+test('SpellGain: the GM bestows free spells, learn instantly or start learning; studies at once are limited', async () => {
   await settings({ spellRulesOn: true, spellPicks: { on: false } });
   const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
   const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'cy', password: 'player pass 123', characterName: 'cy' });
@@ -229,9 +229,9 @@ test('SpellGain: the GM bestows free spells, free to cast or free to learn; stud
   assert.ok(unlock.options.every((s: any) => s.level <= 1));
   assert.equal((await call('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:fireball', grantId: unlock.id })).status, 409, 'over its cap');
   assert.equal((await ok('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:shield', grantId: unlock.id })).status, 'approved');
-  assert.deepEqual(await known('cy'), ['Shield'], 'free to cast: known at once');
+  assert.deepEqual(await known('cy'), ['Shield'], 'learn instantly: known at once');
   assert.equal((await call('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:sleep', grantId: unlock.id })).status, 404, 'spent');
-  // Free to learn: the study starts at once, nothing banked, no materials, even past the gates.
+  // Start learning: the study starts at once, nothing banked, no materials, even past the gates.
   const [s1, s2] = (await ok('GET', `${SP()}/gain`, T.cy)).grants;
   await ok('POST', `${SP()}/picks`, T.cy, { spellId: 'srd:sleep', grantId: s1.id });
   const st = (await ok('GET', `${SP()}/study`, T.cy)).studies.find((x: any) => x.spellId === 'srd:sleep');
