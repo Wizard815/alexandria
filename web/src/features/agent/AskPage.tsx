@@ -2,11 +2,12 @@
 // answers are checked for leaks. Two voices: the broker (in the world, for what your character could learn) and your
 // table helper (out of character: your character, items, the rules, what the party learned tonight). The GM can turn
 // the helper off (setting agentPlayerHelper).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PageHead } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import Chat from './Chat.tsx';
 import QuickHelp, { type QuickHandoff } from './QuickHelp.tsx';
+import { SQUIRE_HANDOFF } from './SquireDock.tsx';
 import './agent.css';
 
 const KEY = 'alx-ask-mode';
@@ -26,6 +27,18 @@ export default function AskPage() {
     pick(to);
     setPrefill((p) => ({ text: h.question, n: (p?.n ?? 0) + 1 }));
   };
+  // A hand-off from the Squire in the dock (on another page, or this one).
+  useEffect(() => {
+    const take = () => {
+      let h: QuickHandoff | null = null;
+      try { h = JSON.parse(sessionStorage.getItem(SQUIRE_HANDOFF) || 'null'); sessionStorage.removeItem(SQUIRE_HANDOFF); } catch { /* private window */ }
+      if (h) handoff(h);
+    };
+    take();
+    window.addEventListener(SQUIRE_HANDOFF, take);
+    return () => window.removeEventListener(SQUIRE_HANDOFF, take);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div className="page">
       <PageHead title="Ask" lead={m === 'helper' ? 'Your table helper: your character, your items, the rules and what the party learned tonight. Out of character; it cannot change anything.' : 'Ask about what your character knows: places, people, what happened and your items. It cannot change anything.'} />

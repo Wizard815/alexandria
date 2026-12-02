@@ -49,7 +49,7 @@ export function DdbWarning({ short = false }: { short?: boolean }) {
 }
 
 /** The Character module: the imported summary, read-only, with Update for the owner and the GM. */
-export function CharacterMod({ c, onUpdate }: { c: DdbCharacter; onUpdate?: () => void }) {
+export function CharacterMod({ c, onUpdate, mana = null }: { c: DdbCharacter; onUpdate?: () => void; /** The world uses mana: shown in place of the imported spell slots. */ mana?: { name: string; now: number | null; max: number | null } | null }) {
   if (!c?.name) return <span className="tiny muted">No character imported yet.</span>;
   const spellsBy = c.spells.reduce<Record<number, string[]>>((o, s) => { (o[s.level] ??= []).push(s.name); return o; }, {});
   const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).filter((k) => c.coins[k]).map((k) => `${c.coins[k]} ${k}`).join(', ');
@@ -76,9 +76,13 @@ export function CharacterMod({ c, onUpdate }: { c: DdbCharacter; onUpdate?: () =
         {c.inspiration && <span className="chip teal">Inspiration</span>}
       </div>
       {(c.hitDice?.length ?? 0) > 0 && <div className="tiny"><span className="faint">Hit dice </span>{c.hitDice!.map((h) => `${h.total - h.used}/${h.total} d${h.die}`).join(', ')}</div>}
-      {((c.slots?.length ?? 0) > 0 || c.pact) && (
+      {mana ? (
+        // A world with mana casts with mana, not spell slots: the pool takes the slots' place.
+        <div className="tiny" aria-label={mana.name} data-testid="ddb-mana"><span className="faint">{mana.name} </span>
+          <strong>{mana.max === null ? 'no pool yet (set the class and level)' : `${mana.now ?? mana.max} / ${mana.max}`}</strong></div>
+      ) : ((c.slots?.length ?? 0) > 0 || c.pact) && (
         <div className="stack tight tiny" aria-label="Spell slots">
-          <span className="faint">Spell slots (when imported)</span>
+          <span className="faint">Spell slots (when imported; tick them under Counters)</span>
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
             {c.slots!.map((x) => <span key={x.level} className="row" style={{ gap: 4 }}>{ORD[x.level]} <Dots max={x.max} used={x.used} label={`${ORD[x.level]} level slots`} /></span>)}
             {c.pact && <span className="row" style={{ gap: 4 }}>Pact ({ORD[c.pact.level]}) <Dots max={c.pact.max} used={c.pact.used} label="Pact slots" /></span>}
