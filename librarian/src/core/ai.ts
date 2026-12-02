@@ -94,12 +94,16 @@ export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', '
  * `reasoning: 'on' | 'off'`: whether an OpenRouter model may think before it answers. The audit job (yes/no checks,
  * routing, Active mode) defaults to off: thinking made hy4-flash about three times slower there for no better answer.
  * So does the story bible (facts copied out of a page): on BloodEarth 83% of hy4-flash's output there was thinking.
- * The chat job leaves it to the model unless set.
+ * The chat job leaves it to the model unless set, except for requests marked `noThink` (rewriting or summing up
+ * text it is given, or filling a fixed JSON shape: the session summary, the session log, template, encounter and spell
+ * drafts): there hy4-flash spent 85-90% of its output
+ * thinking and the session summary's first try often came back empty, for the same summary without it.
+ * A job set to reasoning 'on' thinks for those too.
  */
 const THINK_OFF: TextJob[] = ['audit', 'bible'];
 const reasoningFor = (job: TextJob, c: JobConfig, req: ChatRequest): ChatRequest => {
   const o = opt(c, 'reasoning');
-  return o === 'off' || (THINK_OFF.includes(job) && o !== 'on') ? { ...req, reasoningOff: true } : req;
+  return o === 'off' || ((THINK_OFF.includes(job) || req.noThink) && o !== 'on') ? { ...req, reasoningOff: true } : req;
 };
 /**
  * Output-token floor per job. A reasoning model spends part of the budget on thinking, so a small max_tokens
@@ -729,6 +733,8 @@ export interface ChatRequest {
   jsonSchema?: { name: string; schema: Record<string, unknown>; strict?: boolean };
   /** Ask the provider not to think first, where it can be told to (OpenRouter `reasoning: {enabled: false}`). Set by the retry after an empty answer cut off by the budget. */
   reasoningOff?: boolean;
+  /** A task that needs no thinking (summing up or rewriting given text): asked not to think unless the job's reasoning option is 'on'. */
+  noThink?: boolean;
   /** Send maxTokens as given, below the job's floor (the readiness probe's tiny request). */
   noFloor?: boolean;
 }
@@ -1034,9 +1040,9 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
 }
 
 /** A JSON answer from a chat job, or null if the model is missing or its reply isn't JSON. Never throws for a model problem. */
-export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number } = {}): Promise<T | null> {
+export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean } = {}): Promise<T | null> {
   try {
-    const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0 }, signal);
+    const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0, noThink: opts.noThink }, signal);
     const t = r.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
     const s = t.indexOf('{');
     const e = t.lastIndexOf('}');
