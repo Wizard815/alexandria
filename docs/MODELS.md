@@ -446,7 +446,9 @@ The card has two rows of buttons and a box for a quick question:
   coin; spell slots (the slot counters the player ticks, else the imported
   ones), or mana instead in a world with mana, limited uses and counters;
   known spells by level with spell DC and attack (with mana on: each spell's
-  mana cost, and imported spells not in the codex yet listed apart; each
+  mana cost; imported D&D Beyond spells the codex does not have are only
+  counted, not listed as theirs, and the card offers **Import** into the codex
+  under the GM's rules for player imports; each
   name links to its Compendium entry when the player may read one there, and
   a link opens the codex); AC, speed, initiative,
   passives, the Stats module and ability scores. A typed question that is

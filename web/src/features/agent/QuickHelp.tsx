@@ -16,7 +16,7 @@ import { coins } from '../../lib/format.ts';
 export type LookupTask = 'hp' | 'items' | 'coin' | 'slots' | 'spells' | 'stats';
 export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap' | LookupTask;
 export interface QuickHandoff { to: 'broker' | 'helper'; reason: string; question: string }
-interface Answer { task: QuickTask; answer: string; scripted?: boolean; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] } }
+interface Answer { task: QuickTask; answer: string; scripted?: boolean; offer?: { importSpells: number }; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] } }
 
 /** Answered from the sheet by a script: no model, so instant and free. */
 const LOOKUPS: { task: LookupTask; label: string; icon: string }[] = [
@@ -121,6 +121,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
   const [busy, setBusy] = useState<QuickTask | null>(null);
   const [res, setRes] = useState<Answer | null>(null);
   const [error, setError] = useState('');
+  const [imported, setImported] = useState('');
   const brokerOn = (info?.settings as any)?.brokerEnabled !== false;
   const settingOn = (info?.settings as any)?.quickHelper !== false;
   const navigate = useNavigate();
@@ -137,11 +138,30 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
   const squire = status.squire ?? null;
 
   const run = async (task: QuickTask, question = '') => {
-    setBusy(task); setError(''); setRes(null);
+    setBusy(task); setError(''); setRes(null); setImported('');
     try { setRes(await w.call<Answer>('POST', '/helper/quick', { task, question })); }
     catch (e: any) { setError(e?.message ?? String(e)); }
     finally { setBusy(null); }
   };
+  // A world with mana: the D&D Beyond spells the codex does not have can be imported from here (the GM's rules for
+  // player imports apply: added at once, on trial, or waiting for the GM). Then the Spells lookup runs again.
+  const importSpells = async () => {
+    setBusy('spells'); setError(''); setImported('');
+    try {
+      const p = await w.call<{ matched: { id: string; known: boolean }[]; unmatched: string[] }>('POST', '/spells/changes/preview', { source: 'sheet' });
+      const add = p.matched.filter((m) => !m.known).map((m) => m.id);
+      const c = await w.call<{ status: string; applied: boolean; spells: unknown[]; unmatched: string[] }>('POST', '/spells/changes', { kind: 'import', source: 'sheet', add, unmatched: p.unmatched });
+      const n = c.spells.length;
+      const left = c.unmatched.length ? ` ${c.unmatched.length} not found here went to your GM.` : '';
+      setBusy(null);
+      await run('spells');
+      setImported(c.status === 'approved' ? `Added ${n} to your codex.${left}` : c.applied ? `Added ${n} to your codex; your GM can keep or take them back.${left}` : `Sent to your GM to approve.${left}`);
+    } catch (e: any) {
+      setBusy(null);
+      setError(e?.status === 404 ? 'Importing spells is not set up in this world yet: ask your GM to add them to your codex.' : e?.message ?? 'Could not import them');
+    }
+  };
+
   const ask = (e: React.FormEvent) => {
     e.preventDefault();
     const t = q.trim();
@@ -181,7 +201,14 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
       {error && <p className="error small" role="alert">{error}</p>}
       {res && res.answer && (
         <div className="quick-answer" data-testid="quick-answer" onClick={goLink}>
+          {imported && <p className="small" role="status" data-testid="quick-imported" style={{ margin: '0 0 6px', fontWeight: 600 }}>{imported}</p>}
           <Markdown text={res.answer} linkTo={linkTo} />
+          {res.offer?.importSpells ? (
+            <p className="row small" style={{ gap: 6, margin: '0 0 6px' }}>
+              <span>Import {res.offer.importSpells === 1 ? 'it' : 'them'} into your codex?</span>
+              <button type="button" className="btn small primary" disabled={!!busy} onClick={() => void importSpells()} data-testid="quick-import-spells">Import</button>
+            </p>
+          ) : null}
           <p className="muted small" style={{ margin: 0 }}>
             {res.scripted
               ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>

@@ -38,7 +38,7 @@ import { entry as compendiumEntry, ownNamesIn } from '../compendium/store.ts';
 import { character, knownRows, spellById } from '../spells/store.ts';
 import { ABILITIES } from '../spells/format.ts';
 import { playerView } from '../minerva/player.ts';
-import { SCRIPT_QUESTION, SCRIPT_TASKS, isScriptTask, matchScript, runScript, type ScriptTask } from './scripts.ts';
+import { SCRIPT_QUESTION, SCRIPT_TASKS, ddbMissing, isScriptTask, matchScript, runScript, type ScriptTask } from './scripts.ts';
 
 export const QUICK_TASKS = ['ask', 'rules', 'turn', 'sheet', 'suggest', 'recap'] as const;
 export type QuickTask = (typeof QUICK_TASKS)[number];
@@ -55,6 +55,8 @@ export interface QuickAnswer {
   answer: string;
   /** Answered by a script from the sheet, with no model (scripts.ts). */
   scripted: boolean;
+  /** A script's follow-up the card offers: import the D&D Beyond spells the codex does not have (a world with mana). */
+  offer?: { importSpells: number };
   handoff: { to: HandoffTo; reason: string; question: string } | null;
   model: string | null;
   ms: number;
@@ -515,7 +517,10 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
   const script: ScriptTask | null = isScriptTask(opts.task) ? opts.task : (opts.task === 'ask' || opts.task === 'rules') && typed ? matchScript(typed) : null;
   if (script) {
     const text = runScript(d, script, opts.worldId, opts.accountId, opts.settings);
-    if (text) return { task: opts.task, answer: text, scripted: true, handoff: null, model: null, ms: Date.now() - t0, brief: { chars: 0, sections: ['Your sheet'] } };
+    if (text) {
+      const missing = script === 'spells' ? ddbMissing(d, opts.worldId, opts.accountId, opts.settings).length : 0;
+      return { task: opts.task, answer: text, scripted: true, ...(missing ? { offer: { importSpells: missing } } : {}), handoff: null, model: null, ms: Date.now() - t0, brief: { chars: 0, sections: ['Your sheet'] } };
+    }
   }
   const task: QuickTask = isScriptTask(opts.task) ? 'ask' : opts.task;
   const question = (typed || (isScriptTask(opts.task) ? SCRIPT_QUESTION[opts.task] : DEFAULT_Q[task])).trim();

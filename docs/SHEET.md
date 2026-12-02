@@ -55,7 +55,9 @@ screen and the Character module both say so.
   (the import keeps D&D Beyond's slot numbers in its data, unused). The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
   a character can cast are the ones in their codex: a player's import lists their D&D Beyond spells on the Character
   module only, and the GM adds them (the import's known-spells option, or by hand) or the player studies them. Squire's
-  **Spells** button lists the codex spells with their mana cost, and the imported ones not learned yet apart.
+  **Spells** button lists the codex spells with their mana cost and counts the imported ones the codex does not
+  have, with an **Import** button that sends them into the codex under the GM's rules for player imports. A mana-world
+  import also removes slot counters an earlier import made.
 - **Update** on the Character module imports the same character again; the module is replaced, never doubled.
 - It only goes one way. Nothing updates by itself, and nothing changed in Alexandria is written back to D&D Beyond (its
   unofficial data is read-only). Item quantities and items removed on D&D Beyond are not changed in Inventory.

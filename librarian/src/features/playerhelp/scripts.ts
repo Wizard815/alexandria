@@ -137,7 +137,6 @@ function slotsScript(d: Deps, w: string, a: string, settings: any): string | nul
       const max = poolMax(c, rules);
       L.push(max === null ? 'Mana: no pool yet. Set your class and level first.' : `**Mana: ${poolNow(c, max)} / ${max}.**`);
     } catch { /* no spells feature */ }
-    if (imported.length || ch?.pact?.max) L.push('This world uses mana, not spell slots.');
   } else {
     // Slots the player ticks on the sheet (made by the import) are live; the Character module's are as imported.
     const live = counters.filter((c) => SLOT_COUNTER.test(c.label));
@@ -181,23 +180,33 @@ function spellsScript(d: Deps, w: string, a: string, settings: any): string | nu
     }
   } catch { /* no spells feature */ }
   // A D&D Beyond import lists the character's spells. With mana on, spells are learned here (the codex), so the
-  // imported ones the codex does not have yet are listed apart instead of counting as known.
+  // imported ones the codex does not have are not theirs: only a count, and the card offers to import them.
   const ch = moduleOf(sheetOf(d, w, a), 'character')?.data;
-  const fromDdb = new Map<number, string[]>();
-  for (const sp of (Array.isArray(ch?.spells) ? ch.spells : []) as { name: string; level: number }[]) {
-    if (known.has(sp.name.toLowerCase())) continue;
-    add(mana ? fromDdb : byLevel, sp.level, linked(sp.name));
+  const missing = mana ? ddbMissing(d, w, a, settings).length : 0;
+  if (!mana) for (const sp of (Array.isArray(ch?.spells) ? ch.spells : []) as { name: string; level: number }[]) {
+    if (!known.has(sp.name.toLowerCase())) add(byLevel, sp.level, linked(sp.name));
   }
-  if (!byLevel.size && !fromDdb.size) return null;
+  if (!byLevel.size && !missing) return null;
   const list = (m: Map<number, string[]>) => [...m.keys()].sort((x, y) => x - y).map((lv) => {
     const names = m.get(lv)!;
     return `- ${lv === 0 ? 'Cantrips' : `Level ${lv}`}: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` +${names.length - 20} more` : ''}`;
   });
-  const L = byLevel.size ? ['**Spells:**', ...list(byLevel)] : ['No spells learned here yet.'];
-  if (fromDdb.size) L.push('', '**On D&D Beyond, not learned here yet** (ask the GM, or study them):', ...list(fromDdb));
+  const L = byLevel.size ? ['**Spells:**', ...list(byLevel)] : ['No spells in your codex yet.'];
+  if (missing) L.push('', `${missing} ${missing === 1 ? 'spell' : 'spells'} from your D&D Beyond import ${missing === 1 ? 'is' : 'are'} not in your codex.`);
   if (known.size) L.push('', `Open your [[codex|codex]] to cast or study spells${mana ? ' and check mana' : ''}.`);
   if (ch?.spellDc || ch?.spellAttack !== null && ch?.spellAttack !== undefined) L.push('', `Spell DC ${ch.spellDc ?? '?'}, attack ${ch.spellAttack !== null && ch.spellAttack !== undefined ? signed(ch.spellAttack) : '?'}.`);
   return L.join('\n');
+}
+
+/** In a world with mana: the D&D Beyond spells on the Character module that the codex does not have (the card offers to import them). */
+export function ddbMissing(d: Deps, w: string, a: string, settings: any): string[] {
+  const on = (() => { try { return manaRules(settings).on; } catch { return false; } })();
+  if (!on) return [];
+  const known = new Set<string>();
+  try { for (const k of knownRows(d.db, w, a)) { const sp = spellById(d.db, w, k.spellId); if (sp) known.add(nameKey(sp.name)); } } catch { /* no spells feature */ }
+  const ch = moduleOf(sheetOf(d, w, a), 'character')?.data;
+  const names = ((Array.isArray(ch?.spells) ? ch.spells : []) as { name: string }[]).map((s) => String(s?.name ?? '')).filter((n) => n && !known.has(nameKey(n)));
+  return [...new Set(names)];
 }
 
 function statsScript(d: Deps, w: string, a: string): string | null {

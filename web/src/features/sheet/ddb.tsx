@@ -79,8 +79,7 @@ export function CharacterMod({ c, onUpdate, mana = null }: { c: DdbCharacter; on
       {mana ? (
         // A world with mana casts with mana, not spell slots: the pool takes the slots' place.
         <div className="tiny" aria-label={mana.name} data-testid="ddb-mana"><span className="faint">{mana.name} </span>
-          <strong>{mana.max === null ? 'no pool yet (set the class and level)' : `${mana.now ?? mana.max} / ${mana.max}`}</strong>
-          <span className="faint"> · this world uses {mana.name.toLowerCase()} instead of spell slots</span></div>
+          <strong>{mana.max === null ? 'no pool yet (set the class and level)' : `${mana.now ?? mana.max} / ${mana.max}`}</strong></div>
       ) : ((c.slots?.length ?? 0) > 0 || c.pact) && (
         <div className="stack tight tiny" aria-label="Spell slots">
           <span className="faint">Spell slots (when imported; tick them under Counters)</span>

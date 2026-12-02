@@ -62,6 +62,21 @@ try {
     if (task === 'stats') await page.screenshot({ path: path.join(out, '2-desktop-squire-stats.png') });
   }
   note('the five lookups answer from the sheet with no model');
+  // A spell name in the Spells answer is a link, like a highlighted word in the transcript: it opens the Compendium.
+  await panel.getByTestId('quick-spells').click();
+  const link = panel.getByTestId('quick-answer').locator('a.wikilink').first();
+  const linkName = (await link.innerText().catch(() => '')).trim();
+  check(!!linkName, 'Spells: the spell names are not links');
+  if (linkName) {
+    await link.click();
+    await page.waitForURL(/\/compendium\?entry=/, { timeout: 8000 }).catch(() => problems.push(`clicking ${linkName} did not open the Compendium`));
+    await page.getByText(linkName).first().waitFor({ timeout: 8000 }).catch(() => problems.push(`the Compendium did not show ${linkName}`));
+    await page.getByTestId('squire-panel').waitFor({ state: 'detached', timeout: 5000 }).catch(() => problems.push('desktop: the Squire panel stays open over the Compendium'));
+    note(`a spell name (${linkName}) opens its Compendium entry`);
+    await page.goto(W);
+    await btn.click();
+    await panel.waitFor({ timeout: 8000 });
+  }
   // A typed lookup is a script too.
   await panel.getByLabel('Quick question').fill("what's in my pack?");
   await panel.getByRole('button', { name: 'Ask', exact: true }).click();
@@ -112,25 +127,41 @@ try {
   await mp.getByTestId('quick-slots').click();
   await mp.getByTestId('quick-scripted').waitFor({ timeout: 8000 }).catch(() => problems.push('mana world: no instant slots answer'));
   const ms = await mp.getByTestId('quick-answer').innerText().catch(() => '');
-  check(/Mana: \d+ \/ \d+/.test(ms) && /uses mana, not spell slots/.test(ms) && !/L1 \d/.test(ms), `mana world Slots: ${ms.slice(0, 160)}`);
+  check(/Mana: \d+ \/ \d+/.test(ms) && !/not spell slots/.test(ms) && !/L1 \d/.test(ms), `mana world Slots: ${ms.slice(0, 160)}`);
+  await ph.page.mouse.move(0, 0);
   await ph.page.screenshot({ path: path.join(out, '8-phone-mana-world-slots.png') });
   await mp.getByTestId('quick-spells').click();
-  await ph.page.waitForFunction(() => /not learned here yet/.test(document.querySelector('[data-testid="quick-answer"]')?.textContent ?? ''), null, { timeout: 8000 })
-    .catch(() => problems.push('mana world Spells: imported spells are not listed apart'));
+  await ph.page.waitForFunction(() => /from your D&D Beyond import (is|are) not in your codex/.test(document.querySelector('[data-testid="quick-answer"]')?.textContent ?? ''), null, { timeout: 8000 })
+    .catch(() => problems.push('mana world Spells: imported spells are not counted apart'));
+  check(!/Magic Missile/.test(await mp.getByTestId('quick-answer').innerText().catch(() => '')), 'mana world Spells: imported spells listed as if learned');
+  await ph.page.mouse.move(0, 0);
   await ph.page.screenshot({ path: path.join(out, '9-phone-mana-world-spells.png') });
-  note('mana world: mana instead of slots, imported spells listed as not learned yet');
-  // A spell name in the answer is a link, like a highlighted word in the transcript: it opens the Compendium entry.
-  const spellLink = mp.getByTestId('quick-answer').locator('a.wikilink').filter({ hasNotText: /^codex$/ }).first();
-  const spellName = (await spellLink.innerText().catch(() => '')).trim();
-  check(!!spellName, 'mana world Spells: the spell names are not links');
-  if (spellName) {
-    await spellLink.click();
-    await ph.page.waitForURL(/\/compendium\?entry=/, { timeout: 8000 }).catch(() => problems.push(`clicking ${spellName} did not open the Compendium`));
-    await ph.page.getByText(spellName).first().waitFor({ timeout: 8000 }).catch(() => problems.push(`the Compendium did not show ${spellName}`));
-    check(!(await ph.page.getByTestId('squire-panel').count()), 'the Squire panel stays open over the Compendium');
-    await ph.page.waitForTimeout(500);
-    await ph.page.screenshot({ path: path.join(out, '10-phone-spell-link-compendium.png') });
-    note(`a spell name (${spellName}) opens its Compendium entry`);
+  note('mana world: mana instead of slots, imported spells only counted, with an Import offer');
+  // Import them into the codex from the card. The player-import route comes with the spell gain work; without it
+  // the card says to ask the GM.
+  await mp.getByTestId('quick-import-spells').click();
+  const outcome = await Promise.race([
+    mp.getByTestId('quick-imported').waitFor({ timeout: 10000 }).then(() => 'imported'),
+    mp.getByText(/ask your GM to add them/).waitFor({ timeout: 10000 }).then(() => 'no-route'),
+  ]).catch(() => 'nothing');
+  check(outcome !== 'nothing', 'Import did nothing');
+  await ph.page.mouse.move(0, 0);
+  await ph.page.screenshot({ path: path.join(out, '10-phone-mana-world-import.png') });
+  note(`Import from the Squire card: ${outcome}`);
+  if (outcome === 'imported') {
+    // A spell name in the answer is a link, like a highlighted word in the transcript: it opens the Compendium entry.
+    const spellLink = mp.getByTestId('quick-answer').locator('a.wikilink').filter({ hasNotText: /^codex$/ }).first();
+    const spellName = (await spellLink.innerText().catch(() => '')).trim();
+    check(!!spellName, 'mana world Spells: the spell names are not links');
+    if (spellName) {
+      await spellLink.click();
+      await ph.page.waitForURL(/\/compendium\?entry=/, { timeout: 8000 }).catch(() => problems.push(`clicking ${spellName} did not open the Compendium`));
+      await ph.page.getByText(spellName).first().waitFor({ timeout: 8000 }).catch(() => problems.push(`the Compendium did not show ${spellName}`));
+      await ph.page.getByTestId('squire-panel').waitFor({ state: 'detached', timeout: 5000 }).catch(() => problems.push('phone: the Squire panel stays open over the Compendium'));
+      await ph.page.waitForTimeout(500);
+      await ph.page.screenshot({ path: path.join(out, '11-phone-spell-link-compendium.png') });
+      note(`a spell name (${spellName}) opens its Compendium entry`);
+    }
   }
   await api('PATCH', `/api/worlds/${WID}/settings`, gm, { spellMana: false });
 

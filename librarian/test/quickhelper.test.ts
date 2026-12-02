@@ -404,11 +404,13 @@ test('TestQuickHelper_ManaWorldShowsManaNotSlots', async () => {
     sent.length = 0;
     const slots = await ok('POST', Q(), T.jess, { task: 'slots' });
     assert.match(slots.answer, /\*\*Mana: \d+ \/ \d+\.\*\*/);
-    assert.match(slots.answer, /uses mana, not spell slots/);
+    assert.ok(!/not spell slots/.test(slots.answer), 'no reminder that mana replaces slots on every answer');
     assert.ok(!/L1 /.test(slots.answer), 'no slot line in a mana world');
     const spells = await ok('POST', Q(), T.jess, { task: 'spells' });
     assert.match(spells.answer, /\*\*Spells:\*\*[\s\S]*Minor Illusion/, 'the codex spells');
-    assert.match(spells.answer, /On D&D Beyond, not learned here yet[\s\S]*Cure Wounds/, 'imported spells the codex lacks are listed apart');
+    assert.match(spells.answer, /\d+ spells? from your D&D Beyond import (is|are) not in your codex/, 'imported spells the codex lacks are only counted');
+    assert.ok(!/Cure Wounds/.test(spells.answer), 'and not listed as theirs');
+    assert.ok(spells.offer?.importSpells > 0, 'the card offers to import them');
     assert.equal(sent.length, 0);
   } finally {
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
