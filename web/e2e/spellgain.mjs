@@ -135,6 +135,15 @@ try {
   // 4. Jess pastes her list from another sheet: it goes to the GM.
   const imp = pl.locator('section[aria-label="Import spells"]');
   await imp.scrollIntoViewIfNeeded();
+  // Browse all spells: search, filter by level, tick.
+  const br = imp.getByLabel('Browse all spells');
+  await br.getByLabel('Search spells').fill('fall');
+  await br.getByLabel('Level').selectOption('1');
+  await br.getByLabel('Import Feather Fall').check();
+  check(await br.getByRole('button', { name: 'Send 1 spell to the Game Master' }).count() === 1, 'browse: ticking a spell offers to send it');
+  await shot(pl, '6b-player-browse-spells');
+  await br.getByRole('button', { name: 'Clear' }).click();
+  await imp.getByRole('radio', { name: 'Type or paste' }).click();
   // Typing ahead from the world's spells adds a name to the list.
   await imp.getByLabel('Add a spell by name').fill('Feather Fall');
   check(/Feather Fall/.test(await imp.getByLabel('Spell names').inputValue()), 'typing a spell name adds it to the list');

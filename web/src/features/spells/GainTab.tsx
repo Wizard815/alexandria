@@ -63,8 +63,8 @@ function OptionList({ options, cap, label, button, onPick, busy, empty }: { opti
   return (
     <>
       <div className="row" style={{ gap: 8 }}>
-        <input aria-label={`Find a spell: ${label}`} placeholder="Find a spell" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
-        <select aria-label={`Spell level: ${label}`} value={lvl} onChange={(e) => setLvl(e.target.value)}>
+        <input className="input" aria-label={`Find a spell: ${label}`} placeholder="Find a spell" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+        <select className="input" style={{ width: 'auto' }} aria-label={`Spell level: ${label}`} value={lvl} onChange={(e) => setLvl(e.target.value)}>
           <option value="">Any level</option>
           {Array.from({ length: cap + 1 }, (_, i) => <option key={i} value={i}>{levelText(i)}</option>)}
         </select>
@@ -142,12 +142,13 @@ function Picks({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: string
 function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: string) => void; onDone: () => Promise<void> }) {
   const { w, info } = useWorld();
   const hwOn = (info.settings as any)?.handwritingOn === true;
-  const [source, setSource] = useState<'sheet' | 'list' | 'paper'>('list');
+  const [source, setSource] = useState<'browse' | 'sheet' | 'list' | 'paper'>('browse');
+  const [find, setFind] = useState('');
   const [text, setText] = useState('');
   const [docId, setDocId] = useState('');
   const [pv, setPv] = useState<Preview | null>(null);
   const [skip, setSkip] = useState<Set<string>>(new Set());
-  const names = useLoad<{ spells: { id: string; name: string; level: number; known: boolean }[] }>(() => (source === 'list' ? w.call('GET', '/spells/changes/names') : Promise.resolve({ spells: [] })), [w, source], ['spells-char']);
+  const names = useLoad<{ spells: { id: string; name: string; level: number; school: string; known: boolean }[] }>(() => (source === 'list' || source === 'browse' ? w.call('GET', '/spells/changes/names') : Promise.resolve({ spells: [] })), [w, source], ['spells-char']);
   const [typed, setTyped] = useState('');
   const addName = (v: string) => {
     const hit = (names.data?.spells ?? []).find((s) => s.name.toLowerCase() === v.trim().toLowerCase());
@@ -174,10 +175,11 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
       <h3>Import spells</h3>
       <p className="tiny muted">Bring in the spells you already have: from another sheet, an app, or paper. {g.edits === 'free' ? 'They go straight into your Codex.' : 'The Game Master approves them first.'}</p>
       <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Import from">
-        {([['list', 'Type or paste'], ['sheet', 'My Character module'], ...(hwOn ? [['paper', 'A handwritten page']] : [])] as [typeof source, string][]).map(([k, t]) => (
-          <button key={k} type="button" role="radio" aria-checked={source === k} className={`btn small${source === k ? ' primary' : ' ghost'}`} onClick={() => { setSource(k); setPv(null); }}>{t}</button>
+        {([['browse', 'Browse all spells'], ['list', 'Type or paste'], ['sheet', 'My Character module'], ...(hwOn ? [['paper', 'A handwritten page']] : [])] as [typeof source, string][]).map(([k, t]) => (
+          <button key={k} type="button" role="radio" aria-checked={source === k} className={`btn small${source === k ? ' primary' : ' ghost'}`} onClick={() => { setSource(k); setPv(null); setFind(''); }}>{t}</button>
         ))}
       </div>
+      {source === 'browse' && <Browse spells={names.data?.spells ?? []} g={g} act={act} toast={toast} onDone={onDone} />}
       {source === 'list' && (
         <Field label="Add a spell by name" help="Start typing and pick from this world's spells; each one goes on the list below.">
           <input list="spl-import-names" value={typed} placeholder="Magic Missile" onChange={(e) => { setTyped(e.target.value); addName(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addName(typed); } }} />
@@ -200,7 +202,7 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
           </select>
         </Field>
       )}
-      <div className="row end"><button type="button" className="btn" disabled={act.busy || (source === 'list' && !text.trim()) || (source === 'paper' && !docId)} onClick={() => void look()}>Find spells</button></div>
+      {source !== 'browse' && <div className="row end"><button type="button" className="btn" disabled={act.busy || (source === 'list' && !text.trim()) || (source === 'paper' && !docId)} onClick={() => void look()}>Find spells</button></div>}
       {pv && (
         <div className="stack" aria-label="Spells found">
           {pv.matched.some((m) => !m.known) && (
@@ -209,9 +211,10 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
               <button type="button" className="btn small ghost" onClick={() => setSkip(new Set(pv.matched.map((m) => m.id)))}>Select none</button>
             </div>
           )}
+          {pv.matched.length > 10 && <input className="input" aria-label="Filter the spells found" placeholder={`Filter ${pv.matched.length} spells`} value={find} onChange={(e) => setFind(e.target.value)} />}
           {pv.matched.length === 0 ? <p className="muted">No spells found in that.</p> : (
             <ul className="spl-picks">
-              {pv.matched.map((m) => (
+              {pv.matched.filter((m) => !find || m.name.toLowerCase().includes(find.toLowerCase())).map((m) => (
                 <li key={m.id} className="row between">
                   <label className="row" style={{ gap: 6 }}>
                     <input type="checkbox" disabled={m.known} checked={!m.known && !skip.has(m.id)} onChange={(e) => { const n = new Set(skip); if (e.target.checked) n.delete(m.id); else n.add(m.id); setSkip(n); }} aria-label={`Import ${m.name}`} />
@@ -230,6 +233,59 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
   );
 }
 
+const SCHOOLS_ORDER = (xs: string[]) => [...new Set(xs)].sort((a, b) => (a === 'Others' ? 1 : b === 'Others' ? -1 : a.localeCompare(b)));
+
+/** Every spell this player may import, searchable by name and filtered by level and school, ticked and sent in one go. */
+function Browse({ spells, g, act, toast, onDone }: { spells: { id: string; name: string; level: number; school: string; known: boolean }[]; g: Gain; act: Act; toast: (t: string) => void; onDone: () => Promise<void> }) {
+  const { w } = useWorld();
+  const [q, setQ] = useState('');
+  const [lvl, setLvl] = useState('');
+  const [school, setSchool] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [limit, setLimit] = useState(80);
+  const list = useMemo(() => spells.filter((s) => (!q || s.name.toLowerCase().includes(q.toLowerCase())) && (lvl === '' || s.level === Number(lvl)) && (!school || s.school === school))
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells, q, lvl, school]);
+  const open = list.filter((s) => !s.known);
+  const send = () => act.run(async () => {
+    const out: ChangeView = await w.call('POST', '/spells/changes', { kind: 'import', source: 'manual', add: [...picked] });
+    toast(out.status === 'approved' ? `Added ${picked.size} spell${picked.size === 1 ? '' : 's'}` : 'Sent to the Game Master');
+    setPicked(new Set());
+    await onDone();
+  });
+  const toggle = (id: string, on: boolean) => { const n = new Set(picked); if (on) n.add(id); else n.delete(id); setPicked(n); };
+  return (
+    <div className="stack" aria-label="Browse all spells">
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <input className="input" aria-label="Search spells" placeholder={`Search ${spells.length} spells`} value={q} onChange={(e) => { setQ(e.target.value); setLimit(80); }} style={{ flex: '1 1 160px' }} />
+        <select className="input" style={{ width: 'auto' }} aria-label="Level" value={lvl} onChange={(e) => setLvl(e.target.value)}><option value="">Any level</option>{Array.from({ length: 10 }, (_, i) => <option key={i} value={i}>{levelText(i)}</option>)}</select>
+        <select className="input" style={{ width: 'auto' }} aria-label="School" value={school} onChange={(e) => setSchool(e.target.value)}><option value="">Any school</option>{SCHOOLS_ORDER(spells.map((s) => s.school)).map((x) => <option key={x} value={x}>{x}</option>)}</select>
+      </div>
+      <div className="row between">
+        <span className="tiny muted">{list.length} spell{list.length === 1 ? '' : 's'}{picked.size ? ` · ${picked.size} ticked` : ''}</span>
+        <span className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small ghost" disabled={!open.length} onClick={() => setPicked(new Set([...picked, ...open.map((s) => s.id)]))}>Tick all shown</button>
+          <button type="button" className="btn small ghost" disabled={!picked.size} onClick={() => setPicked(new Set())}>Clear</button>
+        </span>
+      </div>
+      {list.length === 0 ? <p className="muted">No spell matches.</p> : (
+        <ul className="spl-picks" aria-label="Spells to import">
+          {list.slice(0, limit).map((s) => (
+            <li key={s.id} className="row between">
+              <label className="row" style={{ gap: 6 }}>
+                <input type="checkbox" disabled={s.known} checked={s.known || picked.has(s.id)} onChange={(e) => toggle(s.id, e.target.checked)} aria-label={`Import ${s.name}`} />
+                <span>{s.name} <span className="tiny muted">{levelText(s.level)} · {s.school}</span></span>
+              </label>
+              {s.known && <span className="tiny muted">known</span>}
+            </li>
+          ))}
+          {list.length > limit && <li><button type="button" className="btn small ghost" onClick={() => setLimit(limit + 200)}>Show {Math.min(200, list.length - limit)} more</button></li>}
+        </ul>
+      )}
+      <div className="row end"><button type="button" className="btn primary" disabled={act.busy || !picked.size} onClick={() => void send()}>{g.edits === 'free' ? `Add ${picked.size} spell${picked.size === 1 ? '' : 's'}` : `Send ${picked.size} spell${picked.size === 1 ? '' : 's'} to the Game Master`}</button></div>
+    </div>
+  );
+}
+
 function Remove({ g, known, act, toast, onDone }: { g: Gain; known: { id: string; name: string; level: number }[]; act: Act; toast: (t: string) => void; onDone: () => Promise<void> }) {
   const { w } = useWorld();
   const [sid, setSid] = useState('');
@@ -243,7 +299,7 @@ function Remove({ g, known, act, toast, onDone }: { g: Gain; known: { id: string
     <section className="card stack" aria-label="Remove a spell">
       <h3>Remove a spell</h3>
       <div className="row" style={{ gap: 8 }}>
-        <select aria-label="Spell to remove" value={sid} onChange={(e) => setSid(e.target.value)} style={{ flex: 1 }}>
+        <select className="input" aria-label="Spell to remove" value={sid} onChange={(e) => setSid(e.target.value)} style={{ flex: 1 }}>
           <option value="">Choose a spell you know</option>
           {known.map((s) => <option key={s.id} value={s.id}>{s.name} ({levelText(s.level)})</option>)}
         </select>

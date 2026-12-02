@@ -256,7 +256,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
     if (ctx(res).viewer.role === 'guest') return res.json({ spells: [] });
     const aid = who(res, isGM(res) ? req.query.accountId ?? 'me' : 'me');
     const known = knownIds(db, W(res), aid);
-    res.json({ spells: nameable(res, aid).map((s) => ({ id: s.id, name: s.name, level: s.level, known: known.has(s.id) })).sort((a, b) => a.name.localeCompare(b.name)) });
+    res.json({ spells: nameable(res, aid).map((s) => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', known: known.has(s.id) })).sort((a, b) => a.name.localeCompare(b.name)) });
   });
 
   r.post('/changes/preview', requirePlayerOrGM, (req, res) => {
