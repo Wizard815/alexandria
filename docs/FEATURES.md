@@ -102,6 +102,8 @@ export default feature;
   people and their things), World (lore and rules), Prep (before and after a session), Setup (devices and settings). Inside a
   page, keep the things people use on the page or one tab down, and only small settings a level deeper. Players see the same few tabs on every device (`tabsFor`/`desktopTabs` in `lib/playerNav.ts`) and the
   rest under More, so file a new player page in a group there (`put(...)`), or it lands in the catch-all "More" group.
+- **The clue board** (`features/clueboard`, Prep): the GM's session notes as a cork board, cards tied with red string. A
+  feature can pin its own things up by calling `POST /clueboard/cards`; GM only.
 - **An area can open on a home page.** `GM_HUB` in `lib/gmnames.ts` names it (Players opens on the Crew: a card per
   player, pet, companion and mount, the party pouch, then a tile for every other page in the area). The tabs stay; the home
   page is the overview and the way in for someone who does not know the tab names yet.

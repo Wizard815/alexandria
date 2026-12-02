@@ -133,7 +133,7 @@ function CrewPage() {
             {(story.threads ?? []).length ? (
               <ul className="crew-threads small">{(story.threads ?? []).slice(0, 6).map((t) => <li key={t.rel}>{t.title} <span className="muted">· {t.kind === 'hook' ? 'hook' : 'player goal'}, {t.heat}</span></li>)}</ul>
             ) : <div className="small muted">No open threads yet.</div>}
-            <div className="crew-links small"><Link to={`${base}/minerva`}>Open in Minerva</Link></div>
+            <div className="crew-links small"><Link to={`${base}/clueboard`}>Clue board</Link><Link to={`${base}/minerva`}>Open in Minerva</Link></div>
           </article>
         )}
       </div>

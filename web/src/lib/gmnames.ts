@@ -55,6 +55,7 @@ export const GM_NAMES: Record<string, GMName> = {
   generators: { group: 'prep', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
   sculpt: { group: 'prep', label: 'Sculpting', icon: 'fa-wand-magic-sparkles', desc: 'Fill a few blanks; the rest is made to fit your world.' },
   sessionlog: { group: 'prep', label: 'Recaps', icon: 'fa-clock-rotate-left', desc: 'What happened, session by session; draft and publish summaries.' },
+  clueboard: { group: 'prep', label: 'Clue board', icon: 'fa-thumbtack', desc: 'Session notes on a cork board: cards for threads, clues, people and places, tied together with red string.' },
   handwriting: { group: 'prep', label: 'Handwritten notes', icon: 'fa-pen-nib', desc: 'Handwritten notes read in by Oracle: check each page next to its picture, then save it to the library.' },
   templates: { group: 'prep', label: 'Templates & guides', icon: 'fa-compass-drafting', desc: 'Guides the assistant follows for a kind of task, and templates for generators, macros, panels, shops and pages.' },
   recordings: { group: 'prep', label: 'Recordings', icon: 'fa-record-vinyl', desc: 'Play, download and clear each session’s audio and transcript.' },

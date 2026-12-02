@@ -412,6 +412,11 @@ export async function seedContent(h: H, S: Seed) {
     reward: { text: mark('downtime_hidden_reward', ['gm'], 'a hidden downtime reward the player has not earned yet'), hidden: true } });
   await jess('POST', '/downtime/tasks', { activity: { name: `Letters home ${mark('downtime_jess_task', ['gm', 'jess'], "jess's own downtime activity, waiting for the GM")}`, tier: 'common' } });
 
+  // ---- the GM's clue board: cards and string labels are the GM's plans -----------------------------------------------
+  const clueA = await gm('POST', '/clueboard/cards', { kind: 'clue', title: `Clue ${mark('clue_title', ['gm'], "a card title on the GM's clue board")}`, text: `Who did it: ${mark('clue_text', ['gm'], "a card's text on the GM's clue board")}` });
+  const clueB = await gm('POST', '/clueboard/cards', { kind: 'person', title: 'The keeper' });
+  await gm('POST', '/clueboard/strings', { a: clueA.id, b: clueB.id, label: mark('clue_string', ['gm'], "a string's label on the GM's clue board") });
+
   // ---- handwriting: a GM's page (one line shown to players, the rest GM-only); jess's own notes (hers alone, the GM
   // included); and notes jess sent to the GM (the GM and jess) ---------------------------------------------------------
   await gm('PUT', '/mods/handwriting-intake/enabled', { on: true });
