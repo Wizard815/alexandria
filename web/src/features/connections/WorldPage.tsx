@@ -20,6 +20,8 @@ interface Overview {
   sources: Source[]; levels: { party: number; broker: number; gm: number; classified: number }; pages: number;
   embeddings: { configured: boolean; model: string | null; location: string | null; gmChunks: number; partyChunks: number; chunks: number; pages: { eligible: number; indexed: number; pending: number }; scopes?: Record<string, { eligible: number; indexed: number; pending: number; chunks: number }> };
   crawl: Crawl | null; crawling: boolean; status?: WorldStatus;
+  /** Pages left by sources that were removed without their pages: no sync updates them any more. */
+  leftovers?: { pages: number; shared: number; folders: string[] };
 }
 
 const LEVELS: [keyof Overview['levels'], string, string][] = [['party', 'Party', 'teal'], ['broker', 'Broker', 'gold'], ['gm', 'GM only', 'red'], ['classified', 'Classified', 'red']];
@@ -37,6 +39,7 @@ export default function WorldPage() {
   const [audienceFor, setAudienceFor] = useState<Source | null>(null);
   const [removing, setRemoving] = useState<Source | null>(null);
   const [log, setLog] = useState<{ title: string; text: string } | null>(null);
+  const [sureLeftovers, setSureLeftovers] = useState(false);
   const { toast, toastNode } = useToast();
   const a = useAction();
 
@@ -55,6 +58,7 @@ export default function WorldPage() {
   const crawl = () => a.run(async () => { await api('POST', `/worlds/${id}/crawl`); toast('Crawl started'); await ov.reload(); });
   const reindex = () => a.run(async () => { await api('POST', `/worlds/${id}/reindex`); toast('Re-index started'); await ov.reload(); });
   const cancel = () => a.run(async () => { await api('POST', `/worlds/${id}/crawl/stop`); await ov.reload(); });
+  const dropLeftovers = () => a.run(async () => { const r = await api<{ removed: number }>('DELETE', `/worlds/${id}/leftovers`); setSureLeftovers(false); toast(`Removed ${r.removed} old page${r.removed === 1 ? '' : 's'}`); await ov.reload(); });
   const showLog = (c: Crawl) => a.run(async () => { const r = await api<{ log: string }>('GET', `/crawls/${c.id}`); setLog({ title: `Crawl log · ${when(c.started_at)}`, text: r.log || 'No log lines.' }); });
 
   if (ov.loading && !d) return <div className="page"><Loading /></div>;
@@ -76,6 +80,16 @@ export default function WorldPage() {
           {LEVELS.map(([k, label, tone]) => <span key={k} className={`chip ${tone}`}>{label}: <strong>{d.levels[k]}</strong></span>)}
         </div>
         <StatusBanner status={d.status ?? null} />
+        {!!d.leftovers?.pages && (
+          <div className="note stack tight" role="status" data-testid="leftovers" style={{ borderStyle: 'solid', borderColor: 'var(--accent)', color: 'var(--text)' }}>
+            <span className="small"><strong>{d.leftovers.pages} page{d.leftovers.pages === 1 ? '' : 's'}</strong> are left from a source that was removed{d.leftovers.folders.length ? <> (in {d.leftovers.folders.join(', ')})</> : null}. Nothing updates them any more{d.leftovers.shared ? `, and ${d.leftovers.shared} of them are shown to players` : ''}.</span>
+            <div className="row wrap">
+              {sureLeftovers
+                ? <><button type="button" className="btn danger" disabled={a.busy} onClick={() => void dropLeftovers()}>Yes, remove {d.leftovers.pages} page{d.leftovers.pages === 1 ? '' : 's'}</button><button type="button" className="btn" onClick={() => setSureLeftovers(false)}>Keep them</button></>
+                : <button type="button" className="btn" disabled={a.busy} onClick={() => setSureLeftovers(true)}>Remove old pages</button>}
+            </div>
+          </div>
+        )}
         <EmbeddingsBox e={d.embeddings} />
         <div className="row wrap">
           {d.crawling
@@ -264,13 +278,14 @@ function AudienceDialog({ s, onClose, onDone }: { s: Source; onClose: () => void
 
 function RemoveSource({ s, onClose, onDone }: { s: Source; onClose: () => void; onDone: () => void }) {
   const { client } = useAuth();
-  const [pages, setPages] = useState(false);
+  // Kept pages are frozen copies nothing updates, so removing them too is the default.
+  const [pages, setPages] = useState(true);
   const a = useAction();
   return (
     <Modal title={`Remove ${s.name}?`} onClose={onClose}>
       <div className="stack">
         <p>The librarian stops reading from this source. Nothing in the source itself changes, and its connection stays for other sources.</p>
-        <label className="row small"><Switch checked={pages} onChange={setPages} label="Also delete its pages" /> Also delete the {s.pages} page{s.pages === 1 ? '' : 's'} it imported. Off: they stay in the library as they are.</label>
+        <label className="row small"><Switch checked={pages} onChange={setPages} label="Also delete its pages" /> Also delete the {s.pages} page{s.pages === 1 ? '' : 's'} it imported. Off: they stay in the library as they are, and no sync updates them again.</label>
         <ErrorBox error={a.error} />
         <div className="row end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn danger" disabled={a.busy} onClick={() => void a.run(async () => { await client.request('DELETE', `/api/admin/sources/${s.id}${pages ? '?pages=1' : ''}`); onDone(); })}>Remove source</button></div>
       </div>

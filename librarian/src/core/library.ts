@@ -391,6 +391,28 @@ export class Library {
   /** After a full listing: remove this source's pages that the source no longer has. */
   removeMissing(worldId: string, sourceId: string, seen: Set<string>) {
     const gone = all<any>(this.db, 'SELECT id, path, external_id FROM pages WHERE world_id = ? AND source_id = ? AND external_id IS NOT NULL', worldId, sourceId).filter((r) => !seen.has(r.external_id));
+    return this.dropPages(worldId, gone);
+  }
+
+  /**
+   * Pages a removed source left behind (it was removed without its pages): read from a source (they have its id for them) but
+   * with no source any more, so no sync updates them. Pages made in Alexandria have neither.
+   */
+  leftovers(worldId: string): { pages: number; shared: number; folders: string[] } {
+    const rows = all<any>(this.db, 'SELECT path, visibility FROM pages WHERE world_id = ? AND source_id IS NULL AND external_id IS NOT NULL', worldId);
+    const folders = [...new Set(rows.map((r) => String(r.path).split('/')[0]).filter((f) => !/\.md$/i.test(f)))].sort();
+    return { pages: rows.length, shared: rows.filter((r) => r.visibility === 'party').length, folders };
+  }
+
+  /** Remove the pages removed sources left behind (see leftovers). */
+  removeLeftovers(worldId: string): number {
+    const gone = all<any>(this.db, 'SELECT id, path, external_id FROM pages WHERE world_id = ? AND source_id IS NULL AND external_id IS NOT NULL', worldId);
+    const n = this.dropPages(worldId, gone);
+    if (n) this.rebuildPlayerCopies(worldId);
+    return n;
+  }
+
+  private dropPages(worldId: string, gone: { id: string; path: string }[]) {
     tx(this.db, () => {
       for (const g of gone) {
         for (const s of ALL_SCOPES) unindexPage(this.db, s, g.id);
@@ -519,11 +541,24 @@ export class Library {
       };
       if (json) { try { walk(JSON.parse(json)); } catch { out.push(json); } }
     };
-    for (const p of all<any>(this.db, 'SELECT id, world_id, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter FROM pages')) {
-      const a: string[] = [p.body ?? ''];
+    for (const p of all<any>(this.db, 'SELECT id, world_id, visibility, origin, blocks, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter FROM pages')) {
+      // A page read from a source: both sides are made here from its blocks, the same way, with every link as its
+      // placeholder. The stored GM body was written when the page was saved, often before the pages it links to were
+      // known, so its links read differently from the AI copy's and every run around them looked classified.
+      const fromBlocks = (() => {
+        if (p.origin === 'markdown' || !p.blocks) return null;
+        try {
+          const bl = JSON.parse(p.blocks) as Block[];
+          if (!Array.isArray(bl) || !bl.length) return null;
+          const gmText = blocksToMarkdown(bl, () => null);
+          const aiText = canSeeLevel(normLevel(p.visibility), 'ai') ? redactMarkdown(blocksToMarkdown(blocksFor(bl, 'ai', () => false), () => null), 'ai') : '';
+          return { gmText, aiText };
+        } catch { return null; }
+      })();
+      const a: string[] = [fromBlocks?.gmText ?? p.body ?? ''];
       leaves(p.properties, a); leaves(p.frontmatter, a);
       for (const g of levelWords(a.join('\n'))) if (!gm.has(g)) gm.set(g, `${p.world_id}|${p.id}`);
-      const b: string[] = [p.ai_body ?? ''];
+      const b: string[] = [p.ai_body ?? '', ...(fromBlocks ? [fromBlocks.aiText] : [])];
       leaves(p.ai_properties, b); leaves(p.ai_frontmatter, b);
       for (const g of levelWords(b.join('\n'))) ai.add(g);
     }
@@ -577,6 +612,9 @@ export class Library {
     }
     for (const r of rows) {
       if (!/\.md$/i.test(r.path)) continue;
+      // File names are how Obsidian links. A page read from a connector keeps the file name it was first saved under while its
+      // title follows the source (a renamed tab), so that old name would answer for a page that no longer has it.
+      if (r.origin !== 'markdown') continue;
       const noExt = String(r.path).replace(/\.md$/i, '');
       put(noExt.split('/').pop()!, r, true);
       put(noExt, r, true);
