@@ -22,7 +22,7 @@ import { canRead, pagesOf, textOf, type Doc } from '../handwriting/store.ts';
 import { type ManaRules, maxCastLevel } from './mana.ts';
 import { DEFAULT_STUDY_LIMIT, EDIT_MODES, GRANT_TYPES, STUDY_LIMIT_TEXT, editModeFor, grantOut, matchNames, namesIn, pickBudget, pickCap, resolvePicks, rightsOf, saveRights, studyLimitFor, type EditMode, type Grant, type Picks, type StudyLimit } from './gain.ts';
 import { openStudy, proficiency, saveStudy, studies } from './study.ts';
-import { addKnown, catalog, character, knownIds, logEntry, spellById, type WorldSpell } from './store.ts';
+import { addKnown, catalog, character, knownIds, logEntry, playerIds, spellById, type WorldSpell } from './store.ts';
 
 export interface GainHelpers {
   W: (res: Response) => string;
@@ -61,6 +61,7 @@ export const editModeOf = (s: WorldSettings): EditMode => {
 export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
   const { db } = d;
   const { W, S, R, who } = h;
+  const playerIdsOf = (res: Response) => playerIds(db, W(res));
   const changed = (res: Response, aid: string, cid: string, status: string) => d.hub.emit(W(res), 'spells-change', { id: cid, accountId: aid, status }, gmAnd(aid));
 
   /** The spells this viewer may name: everything for the GM; for a player what their tree shows (SRD, books, public, their own). */
@@ -146,7 +147,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
         if (cur) saveStudy(db, w, cur.id, { banked: Math.max(cur.banked, head), status: Math.max(cur.banked, head) >= cur.needed ? 'ready' : 'studying' });
         else run(db, 'INSERT INTO spells_study (id, world_id, account_id, spell_id, recipe_id, source, lab, research, needed, banked, materials, mentor_fee, scroll_help, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           id('stu_'), w, aid, sp.id, plan.recipe?.id ?? `school:${sp.school || 'Others'}`, 'alone', 0, 0, plan.needed, head, s.grant ? 0 : plan.materials, 0, 0, head >= plan.needed ? 'ready' : 'studying', now(), now());
-        logEntry(db, w, aid, 'study', by, { spellId: sp.id, note: s.grant ? `Start learning (from the GM): started studying ${sp.name}` : `Spell pick: ${sp.name}, study started with ${head} of ${plan.needed} points done` });
+        logEntry(db, w, aid, 'study', by, { spellId: sp.id, note: s.grant ? `Start learning (a gift from the GM): has the recipe for ${sp.name}, studying it to master it` : `Spell pick: ${sp.name}, study started with ${head} of ${plan.needed} points done` });
         d.hub.emit(w, 'spells-study', { accountId: aid }, gmAnd(aid));
         out.push({ ...s, done: true });
         continue;
@@ -157,7 +158,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
         // A pick of a spell they were studying finishes the study.
         const st = openStudy(db, w, aid, sp.id);
         if (st) saveStudy(db, w, st.id, { status: 'learned' });
-        logEntry(db, w, aid, 'learn', by, { spellId: sp.id, note: s.grant ? `Learn instantly (from the GM): ${sp.name}` : x.kind === 'pick' ? `Spell pick: ${sp.name}` : `Added from ${SOURCE_TEXT[x.source as Source] ?? 'an edit'}: ${sp.name}` });
+        logEntry(db, w, aid, 'learn', by, { spellId: sp.id, note: s.grant ? `Learn instantly (a gift from the GM): ${sp.name}` : x.kind === 'pick' ? `Spell pick: ${sp.name}` : `Added from ${SOURCE_TEXT[x.source as Source] ?? 'an edit'}: ${sp.name}` });
       }
       out.push({ ...s, done: added });
     }
@@ -334,21 +335,56 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
 
   // ---- free spells the GM bestows: { type: 'unlock' (learn instantly) | 'study' (start learning), cap?, from?, note?, count? } ----
 
-  r.post('/characters/:aid/grants', requireGM, (req, res) => {
-    const aid = who(res, req.params.aid);
-    const b = req.body ?? {};
-    if (!(GRANT_TYPES as readonly string[]).includes(b.type)) throw new HttpError(400, "type must be 'unlock' (learn instantly) or 'study' (start learning)");
+  type GiftIn = { type: 'unlock' | 'study'; cap: number | null; from: 'any' | 'tree'; count: number; note: string; spellId: string | null };
+  const kindText = (t: string) => (t === 'study' ? 'start learning' : 'learn instantly');
+  function giftOf(res: Response, b: any, note0 = ''): GiftIn {
+    if (!(GRANT_TYPES as readonly string[]).includes(b?.type)) throw new HttpError(400, "type must be 'unlock' (learn instantly) or 'study' (start learning)");
     if (b.type === 'study' && !R(res).engine) throw new HttpError(409, 'Start learning needs the spell rules (studying) on in this world');
     const cap = b.cap === undefined || b.cap === null || b.cap === '' ? null : Number(b.cap);
     if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 9)) throw new HttpError(400, 'cap must be a spell level 0 to 9, or empty for what they can cast');
-    const from = b.from === 'tree' ? 'tree' : 'any';
     const n = b.count === undefined ? 1 : Number(b.count);
     if (!Number.isInteger(n) || n < 1 || n > 20) throw new HttpError(400, 'count must be 1 to 20');
-    for (let i = 0; i < n; i++) run(db, 'INSERT INTO spells_grants (id, world_id, account_id, type, cap, pick_from, note, status, by_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)', id('grt_'), W(res), aid, b.type, cap, from, String(b.note ?? '').slice(0, 300), 'open', me(res), now());
-    logEntry(db, W(res), aid, 'grant', me(res), { note: `The GM gave ${n} free spell${n === 1 ? '' : 's'} to ${b.type === 'study' ? 'learn' : 'cast'}${cap !== null ? ` (up to ${cap === 0 ? 'cantrips' : `level ${cap}`})` : ''}${from === 'tree' ? ', from the spell tree' : ''}${b.note ? `: ${String(b.note).slice(0, 100)}` : ''}` });
-    h.audit(W(res), me(res), 'spells.grant', `${aid} ${n} × ${b.type}`);
+    let spellId: string | null = null;
+    if (b.spellId) { const sp = spellById(db, W(res), String(b.spellId)) ?? catalog(db, W(res)).find((x) => x.name.toLowerCase() === String(b.spellId).toLowerCase()); if (!sp) throw new HttpError(404, `Spell not found: ${String(b.spellId).slice(0, 60)}`); spellId = sp.id; }
+    return { type: b.type, cap, from: b.from === 'tree' ? 'tree' : 'any', count: n, note: String(b.note ?? note0 ?? '').slice(0, 300), spellId };
+  }
+  /** One gift to one player: a named spell is applied now; "they choose" becomes open free spells. What happened, for the reply. */
+  function give(res: Response, aid: string, g: GiftIn): { spell?: string; skipped?: string; choices?: number } {
+    if (g.spellId) {
+      const sp = spellById(db, W(res), g.spellId)!;
+      if (knownIds(db, W(res), aid).has(sp.id)) return { skipped: sp.name };
+      if (g.type === 'study' && openStudy(db, W(res), aid, sp.id)?.status === 'studying') return { skipped: sp.name };
+      submit(res, aid, 'pick', 'pick', [{ id: sp.id, name: sp.name, level: sp.level, op: 'add', mode: g.type === 'study' ? 'study' : 'learn', grant: 'gm' }], [], g.note, true);
+      return { spell: sp.name };
+    }
+    for (let i = 0; i < g.count; i++) run(db, 'INSERT INTO spells_grants (id, world_id, account_id, type, cap, pick_from, note, status, by_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)', id('grt_'), W(res), aid, g.type, g.cap, g.from, g.note, 'open', me(res), now());
+    logEntry(db, W(res), aid, 'grant', me(res), { note: `The GM gave ${g.count} free spell${g.count === 1 ? '' : 's'} to ${kindText(g.type)}${g.cap !== null ? ` (up to ${g.cap === 0 ? 'cantrips' : `level ${g.cap}`})` : ''}${g.from === 'tree' ? ', from the spell tree' : ''}${g.note ? `: ${g.note.slice(0, 100)}` : ''}` });
+    h.audit(W(res), me(res), 'spells.grant', `${aid} ${g.count} × ${g.type}`);
     d.hub.emit(W(res), 'spells-change', { accountId: aid }, gmAnd(aid));
+    return { choices: g.count };
+  }
+
+  r.post('/characters/:aid/grants', requireGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    give(res, aid, giftOf(res, req.body ?? {}));
     res.status(201).json({ grants: grantsOf(res, aid) });
+  });
+
+  /**
+   * Gift spells to several players at once: { accountIds: [ids] or 'all', note?, gifts: [{ type, spellId? (a named spell,
+   * given now) or cap?/from?/count? (they choose), note? }] }. A player who knows a named spell already is skipped for it.
+   */
+  r.post('/gifts', requireGM, (req, res) => {
+    const b = req.body ?? {};
+    const ids = b.accountIds === 'all' ? playerIdsOf(res) : Array.isArray(b.accountIds) ? b.accountIds.slice(0, 50).map((x: unknown) => who(res, x)) : [];
+    if (!ids.length) throw new HttpError(400, 'Choose at least one player');
+    if (!Array.isArray(b.gifts) || !b.gifts.length || b.gifts.length > 50) throw new HttpError(400, 'Add 1 to 50 gifts');
+    const gifts = b.gifts.map((x: unknown) => giftOf(res, x, String(b.note ?? '')));
+    const out = ids.map((aid: string) => {
+      const r0 = gifts.map((g: GiftIn) => give(res, aid, g));
+      return { accountId: aid, spells: r0.flatMap((x: any) => (x.spell ? [x.spell] : [])), skipped: r0.flatMap((x: any) => (x.skipped ? [x.skipped] : [])), choices: r0.reduce((t: number, x: any) => t + (x.choices ?? 0), 0) };
+    });
+    res.status(201).json({ given: out });
   });
 
   r.delete('/characters/:aid/grants/:gid', requireGM, (req, res) => {

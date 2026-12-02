@@ -27,7 +27,7 @@ export function PlayerGain({ accountId, name }: { accountId: string; name: strin
           {g.grants.length ? `${g.grants.length} free spell${g.grants.length === 1 ? '' : 's'} waiting (${g.grants.map((x) => (x.type === 'unlock' ? 'cast' : 'learn')).join(', ')})` : 'No free spells waiting'}
           {g.studies.limit !== null ? ` · studying ${g.studies.open} of ${g.studies.limit}` : ''}
         </span>
-        <button type="button" className="btn small" onClick={() => setGive(true)} aria-label={`Give ${name} a free spell`}>Give a free spell</button>
+        <button type="button" className="btn small" onClick={() => setGive(true)} aria-label={`Gift spells to ${name}`}>Gift spells</button>
       </div>
       {g.grants.map((x) => (
         <div key={x.id} className="row between tiny">
@@ -49,37 +49,113 @@ export function PlayerGain({ accountId, name }: { accountId: string; name: strin
           <input type="number" min={-50} max={50} aria-label={`Bonus cantrip picks for ${name}`} defaultValue={g.rights.bonusCantrips} onBlur={(e) => Number(e.target.value) !== g.rights.bonusCantrips && void rights({ bonusCantrips: Number(e.target.value) })} style={{ width: 64 }} />
         </div>
       )}
-      {give && <GiveModal accountId={accountId} name={name} studyOn={!!s.spellRulesOn} onClose={() => setGive(false)} onDone={() => void gain.reload()} />}
+      {give && <GiftModal preselect={[accountId]} onClose={() => setGive(false)} onDone={() => void gain.reload()} />}
     </div>
   );
 }
 
-function GiveModal({ accountId, name, studyOn, onClose, onDone }: { accountId: string; name: string; studyOn: boolean; onClose: () => void; onDone: () => void }) {
-  const { w } = useWorld();
+type GiftRow = { key: number; type: 'unlock' | 'study'; what: 'spell' | 'choose'; spell: string; cap: string; from: 'any' | 'tree'; count: number; skip: string[] };
+let rowKey = 0;
+const newRow = (type: GiftRow['type'] = 'unlock'): GiftRow => ({ key: ++rowKey, type, what: 'spell', spell: '', cap: '', from: 'any', count: 1, skip: [] });
+
+/**
+ * Gift spells, all in one menu: tick the players, then add gifts. Each gift is a named spell (given now) or a free
+ * choice (they pick later, up to a level, from anything or their tree), and each is Learn instantly or Start learning.
+ */
+export function GiftModal({ preselect, onClose, onDone }: { preselect?: string[]; onClose: () => void; onDone?: () => void }) {
+  const { w, info } = useWorld();
+  const studyOn = !!(info.settings as any)?.spellRulesOn;
   const act = useAction();
-  const [f, setF] = useState({ type: 'unlock', cap: '', from: 'any', note: '', count: 1 });
-  const save = () => act.run(async () => {
-    await w.call('POST', `/spells/characters/${accountId}/grants`, { type: f.type, cap: f.cap === '' ? null : Number(f.cap), from: f.from, note: f.note, count: f.count });
-    onDone();
-    onClose();
+  const chars = useLoad<{ characters: { accountId: string; name: string }[] }>(() => w.call('GET', '/spells/characters'), [w], []);
+  const names = useLoad<{ spells: { id: string; name: string; level: number }[] }>(() => w.call('GET', '/spells/changes/names'), [w], []);
+  const [who, setWho] = useState<Set<string>>(new Set(preselect ?? []));
+  const [rows, setRows] = useState<GiftRow[]>([newRow()]);
+  const [note, setNote] = useState('');
+  const [done, setDone] = useState<string | null>(null);
+  const people = chars.data?.characters ?? [];
+  const byName = new Map((names.data?.spells ?? []).map((x) => [x.name.toLowerCase(), x]));
+  const set = (k: number, patch: Partial<GiftRow>) => setRows(rows.map((r) => (r.key === k ? { ...r, ...patch } : r)));
+  const ready = rows.filter((r) => (r.what === 'choose' ? true : byName.has(r.spell.trim().toLowerCase())));
+  const give = () => act.run(async () => {
+    const gift = (r: GiftRow) => (r.what === 'spell' ? { type: r.type, spellId: byName.get(r.spell.trim().toLowerCase())!.id } : { type: r.type, cap: r.cap === '' ? null : Number(r.cap), from: r.from, count: r.count });
+    // Who gets what: each gift goes to the ticked players minus the ones unticked on that gift, one call per group.
+    const groups = new Map<string, { ids: string[]; gifts: any[] }>();
+    for (const r of ready) {
+      const ids = [...who].filter((x) => !r.skip.includes(x));
+      if (!ids.length) continue;
+      const k = ids.sort().join(',');
+      if (!groups.has(k)) groups.set(k, { ids, gifts: [] });
+      groups.get(k)!.gifts.push(gift(r));
+    }
+    const given: any[] = [];
+    for (const g of groups.values()) given.push(...(await w.call('POST', '/spells/gifts', { accountIds: g.ids, gifts: g.gifts, note })).given);
+    const merged = new Map<string, any>();
+    for (const g of given) { const m = merged.get(g.accountId) ?? { accountId: g.accountId, spells: [], skipped: [], choices: 0 }; m.spells.push(...g.spells); m.skipped.push(...g.skipped); m.choices += g.choices; merged.set(g.accountId, m); }
+    const out = { given: [...merged.values()] };
+    const nameOf = (id: string) => people.find((p) => p.accountId === id)?.name ?? 'Player';
+    setDone(out.given.map((g: any) => `${nameOf(g.accountId)}: ${[...g.spells, ...(g.choices ? [`${g.choices} to choose`] : [])].join(', ') || 'nothing new'}${g.skipped.length ? ` (already had ${g.skipped.join(', ')})` : ''}`).join(' · '));
+    onDone?.();
   });
   return (
-    <Modal title={`A free spell for ${name}`} onClose={onClose}>
+    <Modal title="Gift spells" onClose={onClose}>
       <div className="stack">
-        <ErrorBox error={act.error} />
-        <p className="tiny muted">{name} chooses the spell. You decide what kind of gift it is.</p>
-        <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Kind of free spell">
-          <button type="button" role="radio" aria-checked={f.type === 'unlock'} className={`btn small${f.type === 'unlock' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'unlock' })}>Learn instantly</button>
-          <button type="button" role="radio" aria-checked={f.type === 'study'} disabled={!studyOn} className={`btn small${f.type === 'study' ? ' primary' : ' ghost'}`} onClick={() => setF({ ...f, type: 'study' })}>Start learning</button>
+        <ErrorBox error={act.error ?? chars.error} />
+        <div className="stack tight">
+          <span className="label">Who</span>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Players to gift">
+            <button type="button" className="btn small ghost" onClick={() => setWho(who.size === people.length ? new Set() : new Set(people.map((p) => p.accountId)))}>{who.size === people.length && people.length ? 'Nobody' : 'Everyone'}</button>
+            {people.map((p) => (
+              <label key={p.accountId} className={`chip${who.has(p.accountId) ? ' gold' : ''}`} style={{ cursor: 'pointer' }}>
+                <input type="checkbox" checked={who.has(p.accountId)} onChange={(e) => { const n = new Set(who); if (e.target.checked) n.add(p.accountId); else n.delete(p.accountId); setWho(n); }} aria-label={`Gift ${p.name}`} /> {p.name}
+              </label>
+            ))}
+          </div>
         </div>
-        <p className="tiny">{f.type === 'unlock' ? 'They learn the spell they choose right away: no study days, no final check.' : 'They get the recipe and start studying it right away: no requirements to meet and no materials to buy. They can cast it once they master it: the study days and the final check.'}{!studyOn ? ' (Start learning needs studying on: World settings → Spells.)' : ''}</p>
-        <div className="row" style={{ gap: 10 }}>
-          <Field label="Up to"><select value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })}><option value="">What they can cast</option>{Array.from({ length: 10 }, (_, i) => <option key={i} value={i}>{levelText(i)}</option>)}</select></Field>
-          <Field label="From"><select value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="any">Any spell</option><option value="tree">What is open on their tree</option></select></Field>
-          <Field label="How many"><input type="number" min={1} max={20} value={f.count} onChange={(e) => setF({ ...f, count: Number(e.target.value) || 1 })} style={{ width: 70 }} /></Field>
+        <datalist id="spl-gift-names">{(names.data?.spells ?? []).map((x) => <option key={x.id} value={x.name}>{levelText(x.level)}</option>)}</datalist>
+        {rows.map((r, i) => (
+          <div key={r.key} className="card stack tight" aria-label={`Gift ${i + 1}`}>
+            <div className="row between">
+              <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label={`Gift ${i + 1}: kind`}>
+                <button type="button" role="radio" aria-checked={r.type === 'unlock'} className={`btn small${r.type === 'unlock' ? ' primary' : ' ghost'}`} onClick={() => set(r.key, { type: 'unlock' })}>Learn instantly</button>
+                <button type="button" role="radio" aria-checked={r.type === 'study'} disabled={!studyOn} className={`btn small${r.type === 'study' ? ' primary' : ' ghost'}`} onClick={() => set(r.key, { type: 'study' })}>Start learning</button>
+              </div>
+              {rows.length > 1 && <button type="button" className="btn small ghost" aria-label={`Drop gift ${i + 1}`} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>✕</button>}
+            </div>
+            <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label={`Gift ${i + 1}: what`}>
+              <button type="button" role="radio" aria-checked={r.what === 'spell'} className={`btn small${r.what === 'spell' ? ' primary' : ' ghost'}`} onClick={() => set(r.key, { what: 'spell' })}>A spell I pick</button>
+              <button type="button" role="radio" aria-checked={r.what === 'choose'} className={`btn small${r.what === 'choose' ? ' primary' : ' ghost'}`} onClick={() => set(r.key, { what: 'choose' })}>They choose</button>
+            </div>
+            {r.what === 'spell' ? (
+              <Field label="Spell"><input list="spl-gift-names" aria-label={`Gift ${i + 1}: spell`} placeholder="Type a spell name" value={r.spell} onChange={(e) => set(r.key, { spell: e.target.value })} /></Field>
+            ) : (
+              <div className="row" style={{ gap: 8 }}>
+                <Field label="Up to"><select value={r.cap} onChange={(e) => set(r.key, { cap: e.target.value })}><option value="">What they can cast</option>{Array.from({ length: 10 }, (_, j) => <option key={j} value={j}>{levelText(j)}</option>)}</select></Field>
+                <Field label="From"><select value={r.from} onChange={(e) => set(r.key, { from: e.target.value as GiftRow['from'] })}><option value="any">Any spell</option><option value="tree">Open on their tree</option></select></Field>
+                <Field label="How many"><input type="number" min={1} max={20} value={r.count} onChange={(e) => set(r.key, { count: Number(e.target.value) || 1 })} style={{ width: 64 }} /></Field>
+              </div>
+            )}
+            {who.size > 1 && (
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="group" aria-label={`Gift ${i + 1}: for`}>
+                <span className="tiny">For</span>
+                {people.filter((p) => who.has(p.accountId)).map((p) => (
+                  <label key={p.accountId} className={`chip${r.skip.includes(p.accountId) ? '' : ' gold'}`} style={{ cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!r.skip.includes(p.accountId)} aria-label={`Gift ${i + 1} for ${p.name}`} onChange={(e) => set(r.key, { skip: e.target.checked ? r.skip.filter((x) => x !== p.accountId) : [...r.skip, p.accountId] })} /> {p.name}
+                  </label>
+                ))}
+              </div>
+            )}
+            <span className="tiny muted">{r.type === 'unlock' ? 'Learned right away: no study days, no final check.' : 'They get the recipe and start studying now (no requirements, no materials); they can cast it once they master it.'}</span>
+          </div>
+        ))}
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small" onClick={() => setRows([...rows, newRow(rows[rows.length - 1]?.type)])}>Add another gift</button>
         </div>
-        <Field label="Why (they see this)"><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="For saving the archmage's tower" /></Field>
-        <div className="row end"><button type="button" className="btn primary" disabled={act.busy} onClick={() => void save()}>Give</button></div>
+        <Field label="Why (they see this)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="For saving the archmage's tower" /></Field>
+        {done && <p className="tiny" role="status">Given. {done}</p>}
+        <div className="row end" style={{ gap: 6 }}>
+          {done ? <button type="button" className="btn primary" onClick={onClose}>Done</button>
+            : <button type="button" className="btn primary" disabled={act.busy || !who.size || !ready.length} onClick={() => void give()}>Give {ready.length} gift{ready.length === 1 ? '' : 's'} to {who.size} player{who.size === 1 ? '' : 's'}</button>}
+        </div>
       </div>
     </Modal>
   );

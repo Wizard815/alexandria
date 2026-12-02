@@ -263,3 +263,21 @@ test('SpellGain: the type-ahead names are what the player could see, never hidde
   assert.ok(!names.includes('Gloom Lance'), 'hidden homebrew stays hidden');
   assert.ok((await ok('GET', `${SP()}/changes/names?accountId=${ID.ann}`, T.gm)).spells.some((s: any) => s.name === 'Gloom Lance'));
 });
+
+test('SpellGain: gift spells to several players at once, named spells now and choices for later', async () => {
+  await settings({ spellRulesOn: true });
+  assert.equal((await call('POST', `${SP()}/gifts`, T.ann, { accountIds: 'all', gifts: [{ type: 'unlock', spellId: 'srd:light' }] })).status, 403);
+  const out = await ok('POST', `${SP()}/gifts`, T.gm, { accountIds: [ID.ann, ID.bo], note: 'midwinter', gifts: [
+    { type: 'unlock', spellId: 'Mending' }, { type: 'study', spellId: 'srd:web' }, { type: 'unlock', cap: 1, count: 2 },
+  ] });
+  const ann = out.given.find((g: any) => g.accountId === ID.ann);
+  assert.deepEqual([ann.spells, ann.choices], [['Mending', 'Web'], 2]);
+  assert.ok((await known('bo')).includes('Mending'));
+  const st = (await ok('GET', `${SP()}/study?accountId=${ID.ann}`, T.gm)).studies.find((x: any) => x.spellId === 'srd:web');
+  assert.deepEqual([st.status, st.banked, st.materials], ['studying', 0, 0]);
+  // Again: a known spell is skipped, not doubled.
+  const again = await ok('POST', `${SP()}/gifts`, T.gm, { accountIds: [ID.ann], gifts: [{ type: 'unlock', spellId: 'Mending' }] });
+  assert.deepEqual(again.given[0].skipped, ['Mending']);
+  assert.equal((await call('POST', `${SP()}/gifts`, T.gm, { accountIds: [], gifts: [{ type: 'unlock' }] })).status, 400);
+  await settings({ spellRulesOn: false });
+});

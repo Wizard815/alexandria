@@ -419,10 +419,14 @@ or per player (their card on Codex → Characters). Players use the **New
 spells** tab of their Codex. Code: `librarian/src/features/spells/gain.ts`
 (rules) and `changes.ts` (routes); web `GainTab.tsx` and `GMGain.tsx`.
 
-**Free spells the Game Master bestows.** On a character's card, **Give a free
-spell**. Each one is either:
+**Gift spells.** Codex → **Gift spells** (or the button on a character's
+card) is one menu for every gift: tick the players, then add gifts. Each gift
+is either **a spell you pick** (given now; a player who knows it already is
+skipped) or **they choose** (an open free spell they spend later, up to a
+level and optionally only from their tree, with a count), and each gift can be
+unticked for some of the players. Each gift is one of:
 
-- **Learn instantly**: the player learns the spell they choose right away,
+- **Learn instantly**: the player learns the spell right away,
   with no study days and no final check.
 - **Start learning**: they get the spell's recipe (how to cast it) and its
   study starts at once, with
@@ -473,6 +477,7 @@ denies it with a reason. Every change is in the spell log.
 Routes: `GET /spells/gain`, `POST /spells/picks` (`grantId` to spend a free
 spell), `POST /spells/changes/preview`, `POST /spells/changes`,
 `GET /spells/changes`, `POST /spells/changes/:id/approve|reject|cancel`,
+`POST /spells/gifts`, `GET /spells/changes/names`,
 `POST|DELETE /spells/characters/:aid/grants[/:gid]`,
 `PUT /spells/characters/:aid/rights`.
 

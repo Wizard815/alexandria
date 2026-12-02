@@ -4,7 +4,7 @@
 // export); and requests to learn.
 import { useMemo, useState } from 'react';
 import TreeTab from './TreeTab.tsx';
-import { ChangeRequests, PlayerGain } from './GMGain.tsx';
+import { ChangeRequests, GiftModal, PlayerGain } from './GMGain.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { RecipeCard, SheetButton } from './PlayerCodex.tsx';
@@ -15,12 +15,15 @@ type Tab = 'spells' | 'characters' | 'tree' | 'recipes' | 'requests';
 export default function GMCodex() {
   const { w, info } = useWorld();
   const [tab, setTab] = useState<Tab>('spells');
+  const [gift, setGift] = useState(false);
   const reqs = useLoad<any>(() => w.call('GET', '/spells/learn?status=pending'), [w], ['spells-learn']);
   const changes = useLoad<any>(() => w.call('GET', '/spells/changes?status=pending'), [w], ['spells-change']);
   const pending = (reqs.data?.requests ?? []).length + (changes.data?.changes ?? []).length;
   return (
     <div className="page wide">
       <PageHead title="Codex" lead={`Every spell in ${info.name}: the SRD 5.2.1 list, your homebrew and imports. Players read the ones they know or you make public.`} />
+      <div className="row end"><button type="button" className="btn" onClick={() => setGift(true)}>Gift spells</button></div>
+      {gift && <GiftModal onClose={() => setGift(false)} />}
       <Tabs label="Codex" value={tab} onChange={setTab} items={[['spells', 'Spells'], ['characters', 'Characters'], ['tree', 'Spell tree'], ['recipes', 'Recipes'], ['requests', `Requests${pending ? ` (${pending})` : ''}`]]} />
       {tab === 'spells' && <SpellsTab />}
       {tab === 'characters' && <CharactersTab />}

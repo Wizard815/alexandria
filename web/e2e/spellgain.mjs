@@ -73,20 +73,34 @@ try {
   const jessName = (await api(gmLogin.token, 'GET', '/spells/characters')).characters.find((c) => c.accountId === jessId).name;
   const jessCard = gm.getByLabel(`Character ${jessName}`, { exact: true });
   await jessCard.scrollIntoViewIfNeeded();
-  const give = jessCard.getByRole('button', { name: /^Give .* a free spell$/ });
-  await give.click();
-  let dlg = gm.getByRole('dialog');
-  await dlg.getByLabel('Up to').selectOption('1');
+  // One menu: Jess (ticked from her card) and Tomas; three gifts: a choice to learn instantly up to level 1, a choice to
+  // start learning, and Mending picked by the GM for both.
+  await jessCard.getByRole('button', { name: /^Gift spells to / }).click();
+  const dlg = gm.getByRole('dialog', { name: 'Gift spells' });
+  const tomas = (await api(gmLogin.token, 'GET', '/spells/characters')).characters.find((c) => /tom/i.test(c.name));
+  await dlg.getByLabel(`Gift ${tomas.name}`).check();
+  const g1 = dlg.getByLabel('Gift 1', { exact: true });
+  await g1.getByRole('radio', { name: 'They choose' }).click();
+  await g1.getByLabel('Up to').selectOption('1');
+  await dlg.getByRole('button', { name: 'Add another gift' }).click();
+  const g2 = dlg.getByLabel('Gift 2', { exact: true });
+  await g2.getByRole('radio', { name: 'Start learning' }).click();
+  await g2.getByRole('radio', { name: 'They choose' }).click();
+  await dlg.getByRole('button', { name: 'Add another gift' }).click();
+  const g3 = dlg.getByLabel('Gift 3', { exact: true });
+  await g3.getByRole('radio', { name: 'Learn instantly' }).click();
+  await g3.getByLabel('Gift 3: spell').fill('Mending');
+  // Who gets what: the second gift only for Jess.
+  await g2.getByLabel(`Gift 2 for ${tomas.name}`).uncheck();
   await dlg.getByLabel('Why (they see this)').fill('For saving the lighthouse keeper');
-  await shot(gm, '2-gm-give-free-to-cast');
-  await dlg.getByRole('button', { name: 'Give', exact: true }).click();
-  await dlg.waitFor({ state: 'detached', timeout: 5000 });
-  await give.click();
-  dlg = gm.getByRole('dialog');
-  await dlg.getByRole('radio', { name: 'Start learning' }).click();
-  await shot(gm, '3-gm-give-free-to-learn');
-  await dlg.getByRole('button', { name: 'Give', exact: true }).click();
-  await dlg.waitFor({ state: 'detached', timeout: 5000 });
+  await shot(gm, '3-gm-gift-spells');
+  await dlg.getByRole('button', { name: 'Give 3 gifts to 2 players' }).click();
+  await dlg.getByRole('status').waitFor({ timeout: 5000 });
+  check(/Mending/.test(await dlg.getByRole('status').innerText()), 'the summary names the gifted spell');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  check((await knownNames()).includes('Mending'), 'Mending is known at once');
+  check((await api(gmLogin.token, 'GET', `/spells/characters/${tomas.accountId}`)).known.some((s) => s.name === 'Mending'), 'Tomas got Mending too');
+  check((await api(gmLogin.token, 'GET', `/spells/gain?accountId=${tomas.accountId}&options=0`)).grants.length === 1, 'Tomas has 1 choice (the second gift was only for Jess)');
   const g = await api(jessLogin.token, 'GET', '/spells/gain?options=0');
   check(g.grants.length === 2, `Jess has 2 free spells (${g.grants.length})`);
   note('GM gave a spell to learn instantly and one to start learning');
