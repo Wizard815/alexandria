@@ -33,6 +33,8 @@ export interface Character {
 
 export const ABILITIES: [string, string][] = [['str', 'STR'], ['dex', 'DEX'], ['con', 'CON'], ['int', 'INT'], ['wis', 'WIS'], ['cha', 'CHA']];
 export const ABILITY_NAME: Record<string, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+/** For searching names: capitals, spaces, apostrophes, quotes and accents don't count. */
+export const loose = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 export const levelText = (n: number) => (n === 0 ? 'Cantrip' : `Level ${n}`);
 
 export function missingText(m: Missing): string {

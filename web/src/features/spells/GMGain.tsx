@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Empty, ErrorBox, Field, Modal, Switch, useAction } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { levelText } from './shared.tsx';
+import { levelText, loose } from './shared.tsx';
 import { SOURCE_NAMES, type ChangeView, type Gain } from './GainTab.tsx';
 
 /** On a character card: free spells to give, what they have open, free edit, bonus picks, studies at once. */
@@ -18,7 +18,7 @@ export function PlayerGain({ accountId, name }: { accountId: string; name: strin
   if (!g) return null;
   const rights = (patch: Record<string, unknown>) => act.run(async () => { await w.call('PUT', `/spells/characters/${accountId}/rights`, patch); await gain.reload(); });
   const revoke = (gid: string) => act.run(async () => { await w.call('DELETE', `/spells/characters/${accountId}/grants/${gid}`); await gain.reload(); });
-  const editsOn = (s.spellPlayerEdits ?? 'approve') !== 'free';
+  const editsOn = (s.spellPlayerEdits ?? 'trial') !== 'free';
   return (
     <div className="stack" style={{ gap: 6 }} aria-label={`New spells for ${name}`}>
       <ErrorBox error={act.error} />
@@ -73,11 +73,11 @@ export function GiftModal({ preselect, onClose, onDone }: { preselect?: string[]
   const [note, setNote] = useState('');
   const [done, setDone] = useState<string | null>(null);
   const people = chars.data?.characters ?? [];
-  const byName = new Map((names.data?.spells ?? []).map((x) => [x.name.toLowerCase(), x]));
+  const byId = new Map((names.data?.spells ?? []).map((x) => [x.id, x]));
   const set = (k: number, patch: Partial<GiftRow>) => setRows(rows.map((r) => (r.key === k ? { ...r, ...patch } : r)));
-  const ready = rows.filter((r) => (r.what === 'choose' ? true : byName.has(r.spell.trim().toLowerCase())));
+  const ready = rows.filter((r) => (r.what === 'choose' ? true : byId.has(r.spell)));
   const give = () => act.run(async () => {
-    const gift = (r: GiftRow) => (r.what === 'spell' ? { type: r.type, spellId: byName.get(r.spell.trim().toLowerCase())!.id } : { type: r.type, cap: r.cap === '' ? null : Number(r.cap), from: r.from, count: r.count });
+    const gift = (r: GiftRow) => (r.what === 'spell' ? { type: r.type, spellId: r.spell } : { type: r.type, cap: r.cap === '' ? null : Number(r.cap), from: r.from, count: r.count });
     // Who gets what: each gift goes to the ticked players minus the ones unticked on that gift, one call per group.
     const groups = new Map<string, { ids: string[]; gifts: any[] }>();
     for (const r of ready) {
@@ -111,7 +111,6 @@ export function GiftModal({ preselect, onClose, onDone }: { preselect?: string[]
             ))}
           </div>
         </div>
-        <datalist id="spl-gift-names">{(names.data?.spells ?? []).map((x) => <option key={x.id} value={x.name}>{levelText(x.level)}</option>)}</datalist>
         {rows.map((r, i) => (
           <div key={r.key} className="card stack tight" aria-label={`Gift ${i + 1}`}>
             <div className="row between">
@@ -126,7 +125,7 @@ export function GiftModal({ preselect, onClose, onDone }: { preselect?: string[]
               <button type="button" role="radio" aria-checked={r.what === 'choose'} className={`btn small${r.what === 'choose' ? ' primary' : ' ghost'}`} onClick={() => set(r.key, { what: 'choose' })}>They choose</button>
             </div>
             {r.what === 'spell' ? (
-              <Field label="Spell"><input list="spl-gift-names" aria-label={`Gift ${i + 1}: spell`} placeholder="Type a spell name" value={r.spell} onChange={(e) => set(r.key, { spell: e.target.value })} /></Field>
+              <SpellPick label={`Gift ${i + 1}: spell`} spells={names.data?.spells ?? []} value={r.spell} onChange={(id) => set(r.key, { spell: id })} />
             ) : (
               <div className="row" style={{ gap: 8 }}>
                 <Field label="Up to"><select value={r.cap} onChange={(e) => set(r.key, { cap: e.target.value })}><option value="">What they can cast</option>{Array.from({ length: 10 }, (_, j) => <option key={j} value={j}>{levelText(j)}</option>)}</select></Field>
@@ -161,6 +160,29 @@ export function GiftModal({ preselect, onClose, onDone }: { preselect?: string[]
   );
 }
 
+/** Pick one spell from the list: search (capitals, spaces and apostrophes don't matter), then tap it. No exact typing. */
+function SpellPick({ label, spells, value, onChange }: { label: string; spells: { id: string; name: string; level: number }[]; value: string; onChange: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const picked = spells.find((x) => x.id === value);
+  if (picked) return (
+    <div className="row" style={{ gap: 8 }} aria-label={label}>
+      <span className="chip gold">{picked.name} · {levelText(picked.level)}</span>
+      <button type="button" className="btn small ghost" onClick={() => onChange('')}>Change</button>
+    </div>
+  );
+  const hits = q ? spells.filter((x) => loose(x.name).includes(loose(q))).slice(0, 8) : [];
+  return (
+    <div className="stack tight">
+      <input className="input" aria-label={label} placeholder="Search spells: fire, cure, misty…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {q && (hits.length === 0 ? <span className="tiny muted">No spell matches.</span> : (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="listbox" aria-label={`${label}: matches`}>
+          {hits.map((x) => <button key={x.id} type="button" role="option" aria-selected={false} className="btn small ghost" onClick={() => { onChange(x.id); setQ(''); }}>{x.name} <span className="tiny muted">{levelText(x.level)}</span></button>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The players' imports, edits and picks: approve all or some of the spells, or deny with a reason. */
 export function ChangeRequests() {
   const { w, nameOf } = useWorld();
@@ -185,7 +207,7 @@ export function ChangeRequests() {
           <div key={x.id} className="card stack tight" aria-label={`Spell request from ${nameOf(x.accountId)}`}>
             <div className="row between">
               <strong>{nameOf(x.accountId)}: {x.kind === 'import' ? 'import' : x.kind === 'pick' ? 'spell pick' : 'edit'} ({SOURCE_NAMES[x.source] ?? x.source})</strong>
-              <span className="tiny muted">{new Date(x.at).toLocaleString()} · {x.status}{x.reason ? ` · ${x.reason}` : ''}</span>
+              <span className="tiny muted">{x.applied && x.status === 'pending' ? 'In use now · ' : ''}{new Date(x.at).toLocaleString()} · {x.status}{x.reason ? ` · ${x.reason}` : ''}</span>
             </div>
             <ul className="spl-picks">
               {x.spells.map((s) => (
@@ -199,8 +221,8 @@ export function ChangeRequests() {
             {x.note && <span className="tiny muted">“{x.note}”</span>}
             {x.status === 'pending' && (
               <div className="row end" style={{ gap: 6 }}>
-                <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decide(x, 'approve')}>{sk.size ? `Approve ${x.spells.length - sk.size}` : 'Approve'}</button>
-                <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void decide(x, 'reject')}>Deny</button>
+                <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decide(x, 'approve')}>{x.applied ? (sk.size ? `Keep ${x.spells.length - sk.size}` : 'Keep') : sk.size ? `Approve ${x.spells.length - sk.size}` : 'Approve'}</button>
+                <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void decide(x, 'reject')}>{x.applied ? 'Deny and take back' : 'Deny'}</button>
               </div>
             )}
           </div>

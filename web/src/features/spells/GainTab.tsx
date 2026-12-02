@@ -4,15 +4,15 @@
 import { useMemo, useState } from 'react';
 import { Empty, ErrorBox, Field, Loading, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { levelText } from './shared.tsx';
+import { levelText, loose } from './shared.tsx';
 
 export interface Gain {
   picks: { on: boolean; spells: Budget; cantrips: Budget; cap: number; from: 'any' | 'tree'; mode: 'learn' | 'study'; headStart: number; approval: 'auto' | 'gm' };
   grants: { id: string; type: 'unlock' | 'study'; cap: number; from: 'any' | 'tree'; note: string; options: Option[] }[];
   studies: { limit: number | null; open: number; how: string; full: boolean };
-  edits: 'off' | 'approve' | 'free';
+  edits: 'off' | 'approve' | 'trial' | 'free';
   rights: { freeEdit: boolean; bonusPicks: number; bonusCantrips: number };
-  world: { edits: 'off' | 'approve' | 'free' };
+  world: { edits: 'off' | 'approve' | 'trial' | 'free' };
   options: Option[];
 }
 const capText = (n: number) => (n === 0 ? 'cantrips' : `level ${n} spells`);
@@ -20,7 +20,7 @@ type Option = { id: string; name: string; level: number; school: string };
 interface Budget { total: number; used: number; pending: number; left: number }
 export interface ChangeView {
   id: string; accountId: string; kind: 'pick' | 'import' | 'edit'; source: string; status: string; note: string; reason: string; at: string;
-  spells: { id: string; name: string; level: number; op: 'add' | 'remove'; done?: boolean }[]; unmatched: string[];
+  spells: { id: string; name: string; level: number; op: 'add' | 'remove'; done?: boolean }[]; unmatched: string[]; applied?: boolean;
 }
 interface Preview { matched: { written: string; close: boolean; known: boolean; id: string; name: string; level: number; school: string }[]; unmatched: string[]; edits: string }
 
@@ -59,7 +59,7 @@ type Act = ReturnType<typeof useAction>;
 function OptionList({ options, cap, label, button, onPick, busy, empty }: { options: Option[]; cap: number; label: string; button: string; onPick: (s: Option) => void; busy: boolean; empty: string }) {
   const [q, setQ] = useState('');
   const [lvl, setLvl] = useState<string>('');
-  const list = useMemo(() => options.filter((s) => (!q || s.name.toLowerCase().includes(q.toLowerCase())) && (lvl === '' || s.level === Number(lvl))).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [options, q, lvl]);
+  const list = useMemo(() => options.filter((s) => (!q || loose(s.name).includes(loose(q))) && (lvl === '' || s.level === Number(lvl))).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [options, q, lvl]);
   return (
     <>
       <div className="row" style={{ gap: 8 }}>
@@ -151,7 +151,7 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
   const names = useLoad<{ spells: { id: string; name: string; level: number; school: string; known: boolean }[] }>(() => (source === 'list' || source === 'browse' ? w.call('GET', '/spells/changes/names') : Promise.resolve({ spells: [] })), [w, source], ['spells-char']);
   const [typed, setTyped] = useState('');
   const addName = (v: string) => {
-    const hit = (names.data?.spells ?? []).find((s) => s.name.toLowerCase() === v.trim().toLowerCase());
+    const hit = (names.data?.spells ?? []).find((s) => loose(s.name) === loose(v));
     if (!hit) return false;
     setText((t) => (t.split(/\n/).some((l) => l.trim().toLowerCase() === hit.name.toLowerCase()) ? t : `${t.trim() ? `${t.replace(/\s+$/, '')}\n` : ''}${hit.name}`));
     setTyped('');
@@ -166,28 +166,34 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
   const fresh = (pv?.matched ?? []).filter((m) => !m.known && !skip.has(m.id));
   const send = () => act.run(async () => {
     const out: ChangeView = await w.call('POST', '/spells/changes', { kind: 'import', source, add: fresh.map((m) => m.id), unmatched: pv?.unmatched ?? [] });
-    toast(out.status === 'approved' ? `Added ${fresh.length} spell${fresh.length === 1 ? '' : 's'}` : 'Sent to the Game Master');
+    toast(out.status === 'approved' ? `Added ${fresh.length} spell${fresh.length === 1 ? '' : 's'}` : out.applied ? `Added ${fresh.length}: the Game Master will review them` : 'Sent to the Game Master');
     setPv(null); setText('');
     await onDone();
   });
   return (
     <section className="card stack" aria-label="Import spells">
       <h3>Import spells</h3>
-      <p className="tiny muted">Bring in the spells you already have: from another sheet, an app, or paper. {g.edits === 'free' ? 'They go straight into your Codex.' : 'The Game Master approves them first.'}</p>
+      <p className="tiny muted">Bring in the spells you already have: from another sheet, an app, or paper. {g.edits === 'free' ? 'They go straight into your Codex.' : g.edits === 'trial' ? 'You can use them right away; the Game Master reviews them and can take them back.' : 'The Game Master approves them first.'}</p>
       <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Import from">
         {([['browse', 'Browse all spells'], ['list', 'Type or paste'], ['sheet', 'My Character module'], ...(hwOn ? [['paper', 'A handwritten page']] : [])] as [typeof source, string][]).map(([k, t]) => (
           <button key={k} type="button" role="radio" aria-checked={source === k} className={`btn small${source === k ? ' primary' : ' ghost'}`} onClick={() => { setSource(k); setPv(null); setFind(''); }}>{t}</button>
         ))}
       </div>
       {source === 'browse' && <Browse spells={names.data?.spells ?? []} g={g} act={act} toast={toast} onDone={onDone} />}
-      {source === 'list' && (
-        <Field label="Add a spell by name" help="Start typing and pick from this world's spells; each one goes on the list below.">
-          <input list="spl-import-names" value={typed} placeholder="Magic Missile" onChange={(e) => { setTyped(e.target.value); addName(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addName(typed); } }} />
-        </Field>
-      )}
-      {source === 'list' && (
-        <datalist id="spl-import-names">{(names.data?.spells ?? []).filter((s) => !s.known).map((s) => <option key={s.id} value={s.name}>{levelText(s.level)}</option>)}</datalist>
-      )}
+      {source === 'list' && (() => {
+        const hits = typed.trim() ? (names.data?.spells ?? []).filter((s) => !s.known && loose(s.name).includes(loose(typed))).slice(0, 8) : [];
+        return (
+          <div className="stack tight">
+            <input className="input" aria-label="Add a spell by name" placeholder="Search this world's spells: fire, cure, misty…" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            {typed.trim() && (hits.length === 0 ? <span className="tiny muted">No spell matches.</span> : (
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="listbox" aria-label="Spells to add">
+                {hits.map((x) => <button key={x.id} type="button" role="option" aria-selected={false} className="btn small ghost" onClick={() => addName(x.name)}>{x.name} <span className="tiny muted">{levelText(x.level)}</span></button>)}
+              </div>
+            ))}
+            <span className="tiny muted">Search, then tap a spell to put it on the list below. Capitals, spaces and apostrophes don't matter.</span>
+          </div>
+        );
+      })()}
       {source === 'list' && (
         <Field label="Spell names" help="One per line or separated by commas. Copy the spell list from any sheet or app: headings, levels and checkboxes are ignored.">
           <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Cantrips: Fire Bolt, Light\n1st level: Shield, Magic Missile'} />
@@ -226,7 +232,7 @@ function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: strin
             </ul>
           )}
           {pv.unmatched.length > 0 && <p className="tiny">Not in this world's spells: {pv.unmatched.join(', ')}. {g.edits === 'free' ? '' : 'The Game Master sees these and can add them as homebrew.'}</p>}
-          <div className="row end"><button type="button" className="btn primary" disabled={act.busy || (fresh.length === 0 && pv.unmatched.length === 0)} onClick={() => void send()}>{g.edits === 'free' ? `Add ${fresh.length} spell${fresh.length === 1 ? '' : 's'}` : `Send ${fresh.length} spell${fresh.length === 1 ? '' : 's'} to the Game Master`}</button></div>
+          <div className="row end"><button type="button" className="btn primary" disabled={act.busy || (fresh.length === 0 && pv.unmatched.length === 0)} onClick={() => void send()}>{g.edits === 'free' || g.edits === 'trial' ? `Add ${fresh.length} spell${fresh.length === 1 ? '' : 's'}` : `Send ${fresh.length} spell${fresh.length === 1 ? '' : 's'} to the Game Master`}</button></div>
         </div>
       )}
     </section>
@@ -243,12 +249,12 @@ function Browse({ spells, g, act, toast, onDone }: { spells: { id: string; name:
   const [school, setSchool] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(80);
-  const list = useMemo(() => spells.filter((s) => (!q || s.name.toLowerCase().includes(q.toLowerCase())) && (lvl === '' || s.level === Number(lvl)) && (!school || s.school === school))
+  const list = useMemo(() => spells.filter((s) => (!q || loose(s.name).includes(loose(q))) && (lvl === '' || s.level === Number(lvl)) && (!school || s.school === school))
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells, q, lvl, school]);
   const open = list.filter((s) => !s.known);
   const send = () => act.run(async () => {
     const out: ChangeView = await w.call('POST', '/spells/changes', { kind: 'import', source: 'manual', add: [...picked] });
-    toast(out.status === 'approved' ? `Added ${picked.size} spell${picked.size === 1 ? '' : 's'}` : 'Sent to the Game Master');
+    toast(out.status === 'approved' ? `Added ${picked.size} spell${picked.size === 1 ? '' : 's'}` : out.applied ? `Added ${picked.size}: the Game Master will review them` : 'Sent to the Game Master');
     setPicked(new Set());
     await onDone();
   });
@@ -281,7 +287,7 @@ function Browse({ spells, g, act, toast, onDone }: { spells: { id: string; name:
           {list.length > limit && <li><button type="button" className="btn small ghost" onClick={() => setLimit(limit + 200)}>Show {Math.min(200, list.length - limit)} more</button></li>}
         </ul>
       )}
-      <div className="row end"><button type="button" className="btn primary" disabled={act.busy || !picked.size} onClick={() => void send()}>{g.edits === 'free' ? `Add ${picked.size} spell${picked.size === 1 ? '' : 's'}` : `Send ${picked.size} spell${picked.size === 1 ? '' : 's'} to the Game Master`}</button></div>
+      <div className="row end"><button type="button" className="btn primary" disabled={act.busy || !picked.size} onClick={() => void send()}>{g.edits === 'free' || g.edits === 'trial' ? `Add ${picked.size} spell${picked.size === 1 ? '' : 's'}` : `Send ${picked.size} spell${picked.size === 1 ? '' : 's'} to the Game Master`}</button></div>
     </div>
   );
 }
@@ -291,7 +297,7 @@ function Remove({ g, known, act, toast, onDone }: { g: Gain; known: { id: string
   const [sid, setSid] = useState('');
   const go = () => act.run(async () => {
     const out: ChangeView = await w.call('POST', '/spells/changes', { kind: 'edit', remove: [sid] });
-    toast(out.status === 'approved' ? 'Removed' : 'Sent to the Game Master');
+    toast(out.status === 'approved' || out.applied ? 'Removed' : 'Sent to the Game Master');
     setSid('');
     await onDone();
   });
@@ -303,7 +309,7 @@ function Remove({ g, known, act, toast, onDone }: { g: Gain; known: { id: string
           <option value="">Choose a spell you know</option>
           {known.map((s) => <option key={s.id} value={s.id}>{s.name} ({levelText(s.level)})</option>)}
         </select>
-        <button type="button" className="btn small" disabled={act.busy || !sid} onClick={() => void go()}>{g.edits === 'free' ? 'Remove' : 'Ask to remove'}</button>
+        <button type="button" className="btn small" disabled={act.busy || !sid} onClick={() => void go()}>{g.edits === 'free' || g.edits === 'trial' ? 'Remove' : 'Ask to remove'}</button>
       </div>
     </section>
   );
@@ -320,9 +326,9 @@ function Requests({ list, act, onDone }: { list: ChangeView[]; act: Act; onDone:
         <div key={x.id} className="row between">
           <span className="stack tight">
             <span>{SOURCE_NAMES[x.source] ?? x.source}: {x.spells.map((s) => `${s.op === 'remove' ? 'remove ' : ''}${s.name}${x.status === 'approved' && s.done === false ? ' (not added)' : ''}`).join(', ') || 'no spells'}</span>
-            <span className="tiny muted">{x.status === 'pending' ? 'Waiting for the Game Master' : x.status}{x.reason ? `: ${x.reason}` : ''}</span>
+            <span className="tiny muted">{x.status === 'pending' ? (x.applied ? 'In use; the Game Master is reviewing it' : 'Waiting for the Game Master') : x.status === 'rejected' && x.applied ? 'denied and taken back' : x.status}{x.reason ? `: ${x.reason}` : ''}</span>
           </span>
-          {x.status === 'pending' && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/spells/changes/${x.id}/cancel`); await onDone(); })}>Take back</button>}
+          {x.status === 'pending' && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/spells/changes/${x.id}/cancel`); await onDone(); })}>{x.applied ? 'Undo' : 'Take back'}</button>}
         </div>
       ))}
     </section>

@@ -36,7 +36,7 @@ export interface GainHelpers {
 }
 
 type Op = 'add' | 'remove';
-interface ChangeSpell { id: string; name: string; level: number; op: Op; done?: boolean; mode?: 'learn' | 'study'; grant?: string }
+interface ChangeSpell { id: string; name: string; level: number; op: Op; done?: boolean; was?: string; mode?: 'learn' | 'study'; grant?: string }
 const SOURCES = ['sheet', 'list', 'paper', 'manual', 'pick'] as const;
 type Source = (typeof SOURCES)[number];
 const SOURCE_TEXT: Record<Source, string> = { sheet: 'the Character module', list: 'a pasted list', paper: 'a handwritten page', manual: 'an edit', pick: 'a spell pick' };
@@ -74,7 +74,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
 
   const changeOut = (x: any) => ({
     id: x.id, accountId: x.account_id, kind: x.kind, source: x.source, spells: parseJson<ChangeSpell[]>(x.spells, []), unmatched: parseJson<string[]>(x.unmatched, []),
-    note: x.note, status: x.status, reason: x.reason, at: x.at, decidedAt: x.decided_at,
+    note: x.note, status: x.status, applied: !!x.applied, reason: x.reason, at: x.at, decidedAt: x.decided_at,
   });
 
   // ---- picks ----
@@ -134,9 +134,10 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
       const sp = spellById(db, w, s.id);
       if (!sp) { out.push({ ...s, done: false }); continue; }
       if (s.op === 'remove') {
+        const was = one<any>(db, 'SELECT how FROM spells_known WHERE world_id = ? AND account_id = ? AND spell_id = ?', w, aid, sp.id)?.how ?? undefined;
         const gone = run(db, 'DELETE FROM spells_known WHERE world_id = ? AND account_id = ? AND spell_id = ?', w, aid, sp.id) > 0;
         if (gone) logEntry(db, w, aid, 'forget', by, { spellId: sp.id, note: `Removed (${SOURCE_TEXT[x.source as Source] ?? 'an edit'}): ${sp.name}` });
-        out.push({ ...s, done: gone });
+        out.push({ ...s, done: gone, ...(was ? { was } : {}) });
         continue;
       }
       if (x.kind === 'pick' && (s.mode ?? g.picks.mode) === 'study' && R(res).engine) {
@@ -166,7 +167,17 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
   }
 
   /** Record a change and, when it needs nobody's approval, apply it at once. */
-  function submit(res: Response, aid: string, kind: 'pick' | 'import' | 'edit', source: Source, list: ChangeSpell[], unmatched: string[], note: string, auto: boolean, also?: () => void) {
+  /** Take back what a change did (a denied or withdrawn change that was in use): added spells go, removed ones come back. */
+  function undo(res: Response, aid: string, list: ChangeSpell[], by: string, why: string) {
+    for (const s of list) {
+      if (!s.done) continue;
+      if (s.op === 'add') {
+        if (run(db, "DELETE FROM spells_known WHERE world_id = ? AND account_id = ? AND spell_id = ? AND how IN ('import', 'player')", W(res), aid, s.id)) logEntry(db, W(res), aid, 'forget', by, { spellId: s.id, note: `${why}: ${s.name} taken back` });
+      } else if (addKnown(db, W(res), aid, s.id, s.was ?? 'player')) logEntry(db, W(res), aid, 'learn', by, { spellId: s.id, note: `${why}: ${s.name} given back` });
+    }
+  }
+
+  function submit(res: Response, aid: string, kind: 'pick' | 'import' | 'edit', source: Source, list: ChangeSpell[], unmatched: string[], note: string, auto: boolean, also?: () => void, trial = false) {
     const cid = id('spc_');
     const row = tx(db, () => {
       run(db, 'INSERT INTO spells_changes (id, world_id, account_id, kind, source, spells, unmatched, note, status, at) VALUES (?,?,?,?,?,?,?,?,?,?)',
@@ -174,13 +185,17 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
       if (auto) {
         const done = apply(res, { account_id: aid, kind, source }, list, me(res));
         run(db, "UPDATE spells_changes SET status = 'approved', spells = ?, decided_at = ?, decided_by = ? WHERE id = ?", JSON.stringify(done), now(), me(res), cid);
+      } else if (trial) {
+        // In use now; the GM reviews it later, and a denial takes it back.
+        const done = apply(res, { account_id: aid, kind, source }, list, me(res));
+        run(db, 'UPDATE spells_changes SET applied = 1, spells = ? WHERE id = ?', JSON.stringify(done), cid);
       }
       also?.();
       return one<any>(db, 'SELECT * FROM spells_changes WHERE id = ?', cid);
     });
     h.audit(W(res), me(res), `spells.${kind}${auto ? '' : '.request'}`, `${aid} ${list.map((s) => `${s.op === 'remove' ? '-' : '+'}${s.name}`).join(', ')}`.slice(0, 300));
     changed(res, aid, cid, row.status);
-    if (auto) h.emitChar(W(res), aid);
+    if (auto || trial) h.emitChar(W(res), aid);
     return changeOut(row);
   }
 
@@ -282,7 +297,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
     for (const sid of ids(b.remove)) { if (!known.has(sid)) continue; const s = spellById(db, W(res), sid); if (s && !list.some((x) => x.id === sid)) list.push({ id: s.id, name: s.name, level: s.level, op: 'remove' }); }
     const unmatched = ids(b.unmatched).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean);
     if (!list.length && !unmatched.length) throw new HttpError(400, 'Nothing to change: every spell is known already');
-    res.json(submit(res, aid, kind, source, list, unmatched, String(b.note ?? ''), mode === 'free'));
+    res.json(submit(res, aid, kind, source, list, unmatched, String(b.note ?? ''), mode === 'free', undefined, mode === 'trial'));
   });
 
   r.get('/changes', (req, res) => {
@@ -307,7 +322,9 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
     const list = parseJson<ChangeSpell[]>(x.spells, []);
     const want = Array.isArray(req.body?.spellIds) ? new Set((req.body.spellIds as unknown[]).map(String)) : null;
     const row = tx(db, () => {
-      const done = apply(res, x, list.filter((s) => !want || want.has(s.id)), me(res));
+      // In use already: keep what is approved, take back the rest. Otherwise apply what is approved now.
+      const done = x.applied ? list.filter((s) => !want || want.has(s.id)) : apply(res, x, list.filter((s) => !want || want.has(s.id)), me(res));
+      if (x.applied) undo(res, x.account_id, list.filter((s) => want && !want.has(s.id)), me(res), 'Not approved by the GM');
       const left = list.filter((s) => want && !want.has(s.id)).map((s) => ({ ...s, done: false }));
       run(db, "UPDATE spells_changes SET status = 'approved', spells = ?, reason = ?, decided_at = ?, decided_by = ? WHERE id = ?", JSON.stringify([...done, ...left]), String(req.body?.reason ?? '').slice(0, 300), now(), me(res), x.id);
       return one<any>(db, 'SELECT * FROM spells_changes WHERE id = ?', x.id);
@@ -320,6 +337,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
 
   r.post('/changes/:cid/reject', requireGM, (req, res) => {
     const x = pending(res, String(req.params.cid));
+    if (x.applied) { undo(res, x.account_id, parseJson<ChangeSpell[]>(x.spells, []), me(res), 'Denied by the GM'); h.emitChar(W(res), x.account_id); }
     run(db, "UPDATE spells_changes SET status = 'rejected', reason = ?, decided_at = ?, decided_by = ? WHERE id = ?", String(req.body?.reason ?? '').slice(0, 300), now(), me(res), x.id);
     h.audit(W(res), me(res), `spells.${x.kind}.reject`, `${x.account_id} ${x.id}`);
     changed(res, x.account_id, x.id, 'rejected');
@@ -328,6 +346,7 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
 
   r.post('/changes/:cid/cancel', requirePlayerOrGM, (req, res) => {
     const x = pending(res, String(req.params.cid));
+    if (x.applied) { undo(res, x.account_id, parseJson<ChangeSpell[]>(x.spells, []), me(res), 'Taken back'); h.emitChar(W(res), x.account_id); }
     run(db, "UPDATE spells_changes SET status = 'cancelled', decided_at = ? WHERE id = ?", now(), x.id);
     changed(res, x.account_id, x.id, 'cancelled');
     res.json(changeOut(one<any>(db, 'SELECT * FROM spells_changes WHERE id = ?', x.id)));

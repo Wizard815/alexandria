@@ -28,7 +28,7 @@ import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpell
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
 import { changeRoutes, studyRoom } from './changes.ts';
-import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit } from './gain.ts';
+import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit, migrateGain } from './gain.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
 
@@ -1352,7 +1352,7 @@ const qs = (a: Record<string, unknown>) => Object.entries(a).filter(([, v]) => v
 const feature: Feature = {
   id: 'spells',
   schema: SCHEMA + LINES_SCHEMA + STATE_SCHEMA + STUDY_SCHEMA + GAIN_SCHEMA,
-  migrate: (db) => { migrateStudy(db); migrateState(db); },
+  migrate: (db) => { migrateStudy(db); migrateState(db); migrateGain(db); },
   settings: {
     spellMana: { type: 'boolean', default: false },
     spellManaCosts: { type: 'json', default: DEFAULT_COSTS, validate: checkCosts },
@@ -1373,7 +1373,7 @@ const feature: Feature = {
     spellSchoolPaths: { type: 'boolean', default: true },
     // Players gain spells by themselves: picks per level up to a cap (gain.ts), and how their imports and edits go.
     spellPicks: { type: 'json', default: DEFAULT_PICKS, validate: checkPicks },
-    spellPlayerEdits: { type: 'enum', values: [...EDIT_MODES], default: 'approve' },
+    spellPlayerEdits: { type: 'enum', values: [...EDIT_MODES], default: 'trial' },
     // How many spells a character studies at once (proficiency + INT modifier by default).
     spellStudyLimit: { type: 'json', default: DEFAULT_STUDY_LIMIT, validate: checkStudyLimit },
   },

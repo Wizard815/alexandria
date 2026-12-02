@@ -13,7 +13,7 @@
 //
 // This file is the pure part (settings, the pick budget, reading names from
 // text) plus the two tables; the routes are in changes.ts.
-import { type DB, one, run } from '../../core/db.ts';
+import { type DB, all, one, run } from '../../core/db.ts';
 import { now } from '../../core/util.ts';
 import { nameKey } from './format.ts';
 
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS spells_changes (
   unmatched TEXT NOT NULL DEFAULT '[]',
   note TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL,
+  applied INTEGER NOT NULL DEFAULT 0,
   reason TEXT NOT NULL DEFAULT '',
   at TEXT NOT NULL,
   decided_at TEXT,
@@ -135,8 +136,9 @@ export function checkPicks(v: unknown) {
   if (o.approval !== undefined && o.approval !== 'auto' && o.approval !== 'gm') throw new Error("spellPicks.approval must be 'auto' or 'gm'");
 }
 
-export type EditMode = 'off' | 'approve' | 'free';
-export const EDIT_MODES: readonly EditMode[] = ['off', 'approve', 'free'];
+/** Players' imports and edits: not allowed, wait for the GM, work at once while the GM reviews (a denial takes them back), or free. */
+export type EditMode = 'off' | 'approve' | 'trial' | 'free';
+export const EDIT_MODES: readonly EditMode[] = ['off', 'approve', 'trial', 'free'];
 
 // ---- per-player rights ------------------------------------------------------------------------------------
 
@@ -266,4 +268,10 @@ export function matchNames<T extends Named>(names: string[], spells: T[]): { mat
     matched.push({ written: w, spell: hit, close });
   }
   return { matched, unmatched };
+}
+
+/** Adds columns that came after the first spells_changes table. */
+export function migrateGain(db: DB) {
+  const cols = all<any>(db, 'PRAGMA table_info(spells_changes)').map((c) => c.name);
+  if (cols.length && !cols.includes('applied')) db.exec('ALTER TABLE spells_changes ADD COLUMN applied INTEGER NOT NULL DEFAULT 0');
 }

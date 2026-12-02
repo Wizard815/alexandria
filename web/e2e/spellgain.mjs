@@ -89,7 +89,10 @@ try {
   await dlg.getByRole('button', { name: 'Add another gift' }).click();
   const g3 = dlg.getByLabel('Gift 3', { exact: true });
   await g3.getByRole('radio', { name: 'Learn instantly' }).click();
-  await g3.getByLabel('Gift 3: spell').fill('Mending');
+  // Search, then tap: capitals and spaces don't matter.
+  await g3.getByLabel('Gift 3: spell').fill('MEND ing');
+  await g3.getByRole('option', { name: /^Mending/ }).click();
+  check(/Mending/.test(await g3.innerText()), 'the gift spell is picked from the list');
   // Who gets what: the second gift only for Jess.
   await g2.getByLabel(`Gift 2 for ${tomas.name}`).uncheck();
   await dlg.getByLabel('Why (they see this)').fill('For saving the lighthouse keeper');
@@ -132,7 +135,7 @@ try {
   check(/Studying 1 of 4/.test(await room.innerText()), `studies at once: ${await room.innerText()}`);
   note('player took Shield and started learning Sleep; studies 1 of 4 (prof 2 + INT 2)');
 
-  // 4. Jess pastes her list from another sheet: it goes to the GM.
+  // 4. Jess pastes her list from another sheet: usable now, the GM reviews it.
   const imp = pl.locator('section[aria-label="Import spells"]');
   await imp.scrollIntoViewIfNeeded();
   // Browse all spells: search, filter by level, tick.
@@ -140,28 +143,31 @@ try {
   await br.getByLabel('Search spells').fill('fall');
   await br.getByLabel('Level').selectOption('1');
   await br.getByLabel('Import Feather Fall').check();
-  check(await br.getByRole('button', { name: 'Send 1 spell to the Game Master' }).count() === 1, 'browse: ticking a spell offers to send it');
+  check(await br.getByRole('button', { name: 'Add 1 spell' }).count() === 1, 'browse: ticking a spell offers to add it');
   await shot(pl, '6b-player-browse-spells');
   await br.getByRole('button', { name: 'Clear' }).click();
   await imp.getByRole('radio', { name: 'Type or paste' }).click();
   // Typing ahead from the world's spells adds a name to the list.
-  await imp.getByLabel('Add a spell by name').fill('Feather Fall');
-  check(/Feather Fall/.test(await imp.getByLabel('Spell names').inputValue()), 'typing a spell name adds it to the list');
+  await imp.getByLabel('Add a spell by name').fill('featherfall');
+  await imp.getByRole('option', { name: /^Feather Fall/ }).click();
+  check(/Feather Fall/.test(await imp.getByLabel('Spell names').inputValue()), 'searching and tapping a spell adds it to the list');
   await imp.getByLabel('Spell names').fill('Cantrips: Fire Bolt, Light, Mage Hand\n1st level: Shield, Magic Misile, Feather Fall\nBigby Smash');
   await imp.getByRole('button', { name: 'Find spells' }).click();
   await imp.getByLabel('Spells found').waitFor({ timeout: 5000 });
   const found = await imp.getByLabel('Spells found').innerText();
   check(/Magic Missile/.test(found) && /read as “Magic Misile”/.test(found) && /Bigby Smash/.test(found) && /already known/.test(found), `the import preview (${found.replace(/\n/g, ' | ')})`);
   await imp.getByRole('button', { name: 'Select none' }).click();
-  check(await imp.getByRole('button', { name: /Send 0 spells/ }).count() === 1, 'Select none unticks every spell');
+  check(await imp.getByRole('button', { name: /Add 0 spells/ }).count() === 1, 'Select none unticks every spell');
   await imp.getByRole('button', { name: 'Select all' }).click();
   await shot(pl, '6-player-import-preview');
-  await imp.getByRole('button', { name: /Send 4 spells to the Game Master/ }).click();
+  await imp.getByRole('button', { name: 'Add 4 spells' }).click();
   await pl.locator('section[aria-label="My spell requests"]').waitFor({ timeout: 5000 });
   await shot(pl, '7-player-request-waiting');
-  note('player sent 4 spells to the GM');
+  const now = await knownNames();
+  check(['Light', 'Mage Hand', 'Magic Missile', 'Feather Fall'].every((n) => now.includes(n)), `imported spells work at once: ${now.join(', ')}`);
+  note('player added 4 spells; usable now while the GM reviews');
 
-  // 5. The GM approves all but Feather Fall.
+  // 5. The GM keeps all but Feather Fall, which goes away.
   await gm.goto(`${W}/gm/codex`);
   await gm.getByRole('tab', { name: /Requests \(1\)/ }).click();
   const req = gm.getByLabel(/Spell request from/).first();
@@ -169,11 +175,11 @@ try {
   check(/Bigby Smash/.test(await req.innerText()), 'the GM sees the unmatched name');
   await req.getByLabel('Approve Feather Fall').uncheck();
   await shot(gm, '8-gm-approve-some');
-  await req.getByRole('button', { name: 'Approve 3' }).click();
+  await req.getByRole('button', { name: 'Keep 3' }).click();
   await gm.waitForTimeout(500);
   const k = await knownNames();
-  check(['Light', 'Mage Hand', 'Magic Missile'].every((n) => k.includes(n)) && !k.includes('Feather Fall'), `known after approval: ${k.join(', ')}`);
-  note('GM approved 3 of 4');
+  check(['Light', 'Mage Hand', 'Magic Missile'].every((n) => k.includes(n)) && !k.includes('Feather Fall'), `known after keeping 3: ${k.join(', ')}`);
+  note('GM kept 3 of 4; Feather Fall taken back');
 
   // 6. Free edit for Jess: her next edit goes straight in.
   await gm.getByRole('tab', { name: 'Characters' }).click();

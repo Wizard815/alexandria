@@ -149,6 +149,7 @@ test('SpellGain: a pick can start a study with a head start, and tree-only picks
 // ---- imports and edits --------------------------------------------------------------------------------
 
 test('SpellGain: imports from a list, the Character module and a handwritten page go to the GM to approve', async () => {
+  await settings({ spellPlayerEdits: 'approve' });
   // A pasted list from any other sheet.
   const pv = await ok('POST', `${SP()}/changes/preview`, T.bo, { source: 'list', text: 'Cantrips: Light, Prestidigitation\n1st: Sleep, Charm Persn\nSecret Homebrew Bolt' });
   assert.deepEqual(pv.matched.map((m: any) => m.name).sort(), ['Charm Person', 'Light', 'Prestidigitation', 'Sleep']);
@@ -210,6 +211,33 @@ test('SpellGain: edits are off, need the GM, or free; the GM lets one player edi
   // Every change is in the spell log.
   const log = await ok('GET', `${SP()}/log?accountId=${ID.bo}`, T.gm);
   assert.ok(JSON.stringify(log).includes('Removed (an edit): Light'));
+});
+
+test('SpellGain: in trial mode a change works at once; keep holds it, deny takes it back', async () => {
+  await settings({ spellPlayerEdits: 'trial' });
+  await ok('PUT', `${SP()}/characters/${ID.bo}/rights`, T.gm, { freeEdit: false });
+  const before = await known('bo');
+  assert.ok(before.includes('Shield') && !before.includes('Feather Fall'));
+  // Usable now, still waiting for the GM.
+  const t = await ok('POST', `${SP()}/changes`, T.bo, { kind: 'import', source: 'manual', add: ['srd:feather-fall', 'srd:mage-armor'], remove: ['srd:shield'] });
+  assert.equal(t.status, 'pending');
+  assert.equal(t.applied, true);
+  let now = await known('bo');
+  assert.ok(now.includes('Feather Fall') && now.includes('Mage Armor') && !now.includes('Shield'), 'applied at once');
+  // The GM keeps Feather Fall only: Mage Armor goes away, Shield comes back.
+  await ok('POST', `${SP()}/changes/${t.id}/approve`, T.gm, { spellIds: ['srd:feather-fall'] });
+  now = await known('bo');
+  assert.ok(now.includes('Feather Fall') && !now.includes('Mage Armor') && now.includes('Shield'));
+  // Deny takes it all back.
+  const d = await ok('POST', `${SP()}/changes`, T.bo, { kind: 'edit', add: ['srd:mage-armor'], remove: ['srd:feather-fall'] });
+  assert.ok((await known('bo')).includes('Mage Armor'));
+  await ok('POST', `${SP()}/changes/${d.id}/reject`, T.gm, { reason: 'Not yet' });
+  assert.deepEqual(await known('bo'), now);
+  // The player can take back their own trial too.
+  const c = await ok('POST', `${SP()}/changes`, T.bo, { kind: 'edit', add: ['srd:mage-armor'] });
+  await ok('POST', `${SP()}/changes/${c.id}/cancel`, T.bo);
+  assert.deepEqual(await known('bo'), now);
+  await settings({ spellPlayerEdits: 'free' });
 });
 
 // ---- free spells the GM bestows, and the studies-at-once limit -------------------------------------------
