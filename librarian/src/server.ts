@@ -96,7 +96,9 @@ export async function startServer(opts: StartOptions): Promise<{ app: ReturnType
   server.keepAliveTimeout = 65_000;
   if (!quiet) {
     console.log(`Alexandria librarian on :${port} (data in ${opts.dataDir ?? 'memory'})`);
-    console.log('First run? POST /api/setup with {username, password} to create the admin.');
+    let hasAccount = true;
+    try { hasAccount = !!deps.db.prepare('SELECT 1 FROM accounts LIMIT 1').get(); } catch { /* no accounts table yet */ }
+    if (!hasAccount) console.log('First run: POST /api/setup with {username, password} to create the admin.');
   }
   onListening?.();
   startMemoryGuard(deps);

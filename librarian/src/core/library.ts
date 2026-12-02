@@ -394,6 +394,28 @@ export class Library {
   /** After a full listing: remove this source's pages that the source no longer has. */
   removeMissing(worldId: string, sourceId: string, seen: Set<string>) {
     const gone = all<any>(this.db, 'SELECT id, path, external_id FROM pages WHERE world_id = ? AND source_id = ? AND external_id IS NOT NULL', worldId, sourceId).filter((r) => !seen.has(r.external_id));
+    return this.dropPages(worldId, gone);
+  }
+
+  /**
+   * Pages a removed source left behind (it was removed without its pages): read from a source (they have its id for them) but
+   * with no source any more, so no sync updates them. Pages made in Alexandria have neither.
+   */
+  leftovers(worldId: string): { pages: number; shared: number; folders: string[] } {
+    const rows = all<any>(this.db, 'SELECT path, visibility FROM pages WHERE world_id = ? AND source_id IS NULL AND external_id IS NOT NULL', worldId);
+    const folders = [...new Set(rows.map((r) => String(r.path).split('/')[0]).filter((f) => !/\.md$/i.test(f)))].sort();
+    return { pages: rows.length, shared: rows.filter((r) => r.visibility === 'party').length, folders };
+  }
+
+  /** Remove the pages removed sources left behind (see leftovers). */
+  removeLeftovers(worldId: string): number {
+    const gone = all<any>(this.db, 'SELECT id, path, external_id FROM pages WHERE world_id = ? AND source_id IS NULL AND external_id IS NOT NULL', worldId);
+    const n = this.dropPages(worldId, gone);
+    if (n) this.rebuildPlayerCopies(worldId);
+    return n;
+  }
+
+  private dropPages(worldId: string, gone: { id: string; path: string }[]) {
     tx(this.db, () => {
       for (const g of gone) {
         for (const s of ALL_SCOPES) unindexPage(this.db, s, g.id);
@@ -664,6 +686,9 @@ export class Library {
     }
     for (const r of rows) {
       if (!/\.md$/i.test(r.path)) continue;
+      // File names are how Obsidian links. A page read from a connector keeps the file name it was first saved under while its
+      // title follows the source (a renamed tab), so that old name would answer for a page that no longer has it.
+      if (r.origin !== 'markdown') continue;
       const noExt = String(r.path).replace(/\.md$/i, '');
       put(noExt.split('/').pop()!, r, true);
       put(noExt, r, true);

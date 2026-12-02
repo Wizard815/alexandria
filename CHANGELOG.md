@@ -27,6 +27,19 @@ semver; a version with a `-` is a pre-release.
 
 ### Fixed
 - Changing a page's aliases now updates the links other pages make to it
+- The leak guard no longer refuses pages whose links read differently in the
+  Game Master and AI copies ("[[Timeline]]" and "[[Timeline · Notes|Timeline]]"),
+  and pages it refused under the old rule are tried again after the update
+- LegendKeeper: the first page of a resource has the resource's name
+  ("Timeline", not "Timeline · Notes"), so links to it keep their text
+- Links by name no longer find a source page by the file name it was first
+  saved under after its title changed
+- Admin → Worlds shows pages left by a removed source and removes them on
+  request; removing a source now removes its pages by default
+- New sources sync every hour by default
+- Admin → Models refuses an embeddings model for a job that writes text
+  (Minerva, yes/no checks, story bible...) and flags one already set
+- The "First run?" hint is printed only while there is no account
 
 ## 1.5.0-beta.1 (BetaV1.5)
 
