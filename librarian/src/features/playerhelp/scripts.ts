@@ -10,7 +10,8 @@ import { all, one } from '../../core/db.ts';
 import { balance, money } from '../../core/coin.ts';
 import { parseJson } from '../../core/util.ts';
 import { character, knownRows, spellById } from '../spells/store.ts';
-import { ABILITIES } from '../spells/format.ts';
+import { ABILITIES, nameKey } from '../spells/format.ts';
+import { entries as compendiumEntries } from '../compendium/store.ts';
 import { manaRules } from '../spells/index.ts';
 import { poolMax, poolNow } from '../spells/mana.ts';
 
@@ -162,6 +163,13 @@ function spellsScript(d: Deps, w: string, a: string, settings: any): string | nu
   const byLevel = new Map<number, string[]>();
   const add = (map: Map<number, string[]>, lv: number, name: string) => { const l = map.get(lv) ?? []; if (!l.includes(name)) l.push(name); map.set(lv, l); };
   const known = new Set<string>();
+  // Each spell name links to its Compendium entry ([[id|Name]], the Markdown wiki link), when this player may read
+  // one there: the same entries the Compendium page lists for them.
+  const entryOf = new Map<string, string>();
+  try {
+    for (const e of compendiumEntries(d.db, w, { gm: false, accountId: a, settings })) if (e.kind === 'spell' && !entryOf.has(nameKey(e.name))) entryOf.set(nameKey(e.name), e.id);
+  } catch { /* no Compendium */ }
+  const linked = (name: string) => { const id = entryOf.get(nameKey(name)); return id && !/[\]|]/.test(name) ? `[[${id}|${name}]]` : name; };
   try {
     for (const k of knownRows(d.db, w, a)) {
       const sp = spellById(d.db, w, k.spellId);
@@ -169,7 +177,7 @@ function spellsScript(d: Deps, w: string, a: string, settings: any): string | nu
       known.add(sp.name.toLowerCase());
       // In a MANA world each spell shows what it costs (the GM's own cost, the spell's, or the level's).
       const cost = mana && sp.level > 0 ? (sp.manaOverride ?? sp.manaCost ?? rules!.costs[sp.level] ?? null) : null;
-      add(byLevel, sp.level, `${sp.name}${sp.concentration ? ' (C)' : ''}${cost !== null ? ` ${cost} mana` : ''}`);
+      add(byLevel, sp.level, `${linked(sp.name)}${sp.concentration ? ' (C)' : ''}${cost !== null ? ` ${cost} mana` : ''}`);
     }
   } catch { /* no spells feature */ }
   // A D&D Beyond import lists the character's spells. With mana on, spells are learned here (the codex), so the
@@ -178,7 +186,7 @@ function spellsScript(d: Deps, w: string, a: string, settings: any): string | nu
   const fromDdb = new Map<number, string[]>();
   for (const sp of (Array.isArray(ch?.spells) ? ch.spells : []) as { name: string; level: number }[]) {
     if (known.has(sp.name.toLowerCase())) continue;
-    add(mana ? fromDdb : byLevel, sp.level, sp.name);
+    add(mana ? fromDdb : byLevel, sp.level, linked(sp.name));
   }
   if (!byLevel.size && !fromDdb.size) return null;
   const list = (m: Map<number, string[]>) => [...m.keys()].sort((x, y) => x - y).map((lv) => {
@@ -187,6 +195,7 @@ function spellsScript(d: Deps, w: string, a: string, settings: any): string | nu
   });
   const L = byLevel.size ? ['**Spells:**', ...list(byLevel)] : ['No spells learned here yet.'];
   if (fromDdb.size) L.push('', '**On D&D Beyond, not learned here yet** (ask the GM, or study them):', ...list(fromDdb));
+  if (known.size) L.push('', `Open your [[codex|codex]] to cast or study spells${mana ? ' and check mana' : ''}.`);
   if (ch?.spellDc || ch?.spellAttack !== null && ch?.spellAttack !== undefined) L.push('', `Spell DC ${ch.spellDc ?? '?'}, attack ${ch.spellAttack !== null && ch.spellAttack !== undefined ? signed(ch.spellAttack) : '?'}.`);
   return L.join('\n');
 }
@@ -266,3 +275,6 @@ export const SCRIPT_QUESTION: Record<ScriptTask, string> = {
   spells: 'What spells do I know?',
   stats: 'What are my AC, speed, initiative and ability scores?',
 };
+
+/** Script answers link names as [[id|Name]]; where links cannot be followed (Discord), the name alone. */
+export const plainLinks = (text: string) => text.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]|]+)\]\]/g, '$1');

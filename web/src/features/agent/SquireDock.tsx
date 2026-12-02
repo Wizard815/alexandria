@@ -29,6 +29,8 @@ function Dock() {
   const load = useCallback(() => { w.call<QuickStatus>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w]);
   useEffect(() => { load(); }, [load, open]);
   useEffect(() => { window.addEventListener(SQUIRE_CHANGED, load); return () => window.removeEventListener(SQUIRE_CHANGED, load); }, [load]);
+  // A link in an answer (a spell's Compendium entry, the codex) goes to another page: the panel closes behind it.
+  useEffect(() => { setOpen(false); }, [loc.pathname, loc.search]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };

@@ -51,8 +51,8 @@ screen and the Character module both say so.
   items sent to **Inventory** (a player's wait for the GM's approval as usual; names already there are skipped) and, for
   the GM only, known spells that match the world's spell list.
 - **In a world with mana** (the MANA house rule, `spellMana`): mana takes the place of spell slots, so no slot
-  counters are made and the import says so. The imported slots stay on the Character module, marked as D&D Beyond's,
-  for reference only. The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
+  counters are made and the import says so. The Character module shows the mana pool where the slots would be
+  (the import keeps D&D Beyond's slot numbers in its data, unused). The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
   a character can cast are the ones in their codex: a player's import lists their D&D Beyond spells on the Character
   module only, and the GM adds them (the import's known-spells option, or by hand) or the player studies them. Squire's
   **Spells** button lists the codex spells with their mana cost, and the imported ones not learned yet apart.

@@ -7,7 +7,8 @@
 // what it may say is not used, and the card says so.
 // The lookups (HP, pack, coin, slots, spells, stats) are answered by scripts from the sheet, with no model: instant.
 // The same card sits in the dock on every player page (SquireDock.tsx) and on the Ask page.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { coins } from '../../lib/format.ts';
@@ -122,6 +123,13 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
   const [error, setError] = useState('');
   const brokerOn = (info?.settings as any)?.brokerEnabled !== false;
   const settingOn = (info?.settings as any)?.quickHelper !== false;
+  const navigate = useNavigate();
+  // A lookup's spell names link to their Compendium entries ([[id|Name]]), "codex" to the player's codex.
+  const linkTo = useCallback((id: string) => (id === 'codex' ? `/w/${info.slug}/codex` : `/w/${info.slug}/compendium?entry=${encodeURIComponent(id)}`), [info.slug]);
+  const goLink = (e: React.MouseEvent) => {
+    const href = ((e.target as HTMLElement).closest?.('a.wikilink') as HTMLAnchorElement | null)?.getAttribute('href');
+    if (href?.startsWith('/')) { e.preventDefault(); navigate(href); }
+  };
 
   useEffect(() => { w.call<any>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w, settingOn]);
   // With no small model set up, the lookups still work (they need none); the rest hands off to the table helper.
@@ -172,8 +180,8 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
       </form>
       {error && <p className="error small" role="alert">{error}</p>}
       {res && res.answer && (
-        <div className="quick-answer" data-testid="quick-answer">
-          <Markdown text={res.answer} />
+        <div className="quick-answer" data-testid="quick-answer" onClick={goLink}>
+          <Markdown text={res.answer} linkTo={linkTo} />
           <p className="muted small" style={{ margin: 0 }}>
             {res.scripted
               ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>

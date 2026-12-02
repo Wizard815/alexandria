@@ -103,8 +103,9 @@ try {
   check(imp2.notes.some((n) => /uses mana instead of spell slots/.test(n)), `mana world: the import should say mana replaces slots (${imp2.notes.join(' | ')})`);
   check(imp2.notes.some((n) => /ones in your codex/.test(n)), 'mana world: the import should say spells come from the codex');
   await ph.page.goto(`${W}/sheet`);
-  await ph.page.getByText('this world uses mana instead').first().waitFor({ timeout: 10000 }).catch(() => problems.push('the Character module does not mark its slots as reference only'));
-  await ph.page.getByText('this world uses mana instead').first().scrollIntoViewIfNeeded().catch(() => {});
+  await ph.page.getByTestId('ddb-mana').waitFor({ timeout: 10000 }).catch(() => problems.push('the Character module does not show mana in place of slots'));
+  check(!(await ph.page.getByLabel('Spell slots', { exact: true }).count()), 'mana world: the Character module still shows spell slots');
+  await ph.page.getByTestId('ddb-mana').scrollIntoViewIfNeeded().catch(() => {});
   await ph.page.screenshot({ path: path.join(out, '7-phone-mana-world-character.png') });
   await ph.page.getByTestId('dock-squire').click();
   const mp = ph.page.getByTestId('squire-panel');
@@ -118,6 +119,19 @@ try {
     .catch(() => problems.push('mana world Spells: imported spells are not listed apart'));
   await ph.page.screenshot({ path: path.join(out, '9-phone-mana-world-spells.png') });
   note('mana world: mana instead of slots, imported spells listed as not learned yet');
+  // A spell name in the answer is a link, like a highlighted word in the transcript: it opens the Compendium entry.
+  const spellLink = mp.getByTestId('quick-answer').locator('a.wikilink').filter({ hasNotText: /^codex$/ }).first();
+  const spellName = (await spellLink.innerText().catch(() => '')).trim();
+  check(!!spellName, 'mana world Spells: the spell names are not links');
+  if (spellName) {
+    await spellLink.click();
+    await ph.page.waitForURL(/\/compendium\?entry=/, { timeout: 8000 }).catch(() => problems.push(`clicking ${spellName} did not open the Compendium`));
+    await ph.page.getByText(spellName).first().waitFor({ timeout: 8000 }).catch(() => problems.push(`the Compendium did not show ${spellName}`));
+    check(!(await ph.page.getByTestId('squire-panel').count()), 'the Squire panel stays open over the Compendium');
+    await ph.page.waitForTimeout(500);
+    await ph.page.screenshot({ path: path.join(out, '10-phone-spell-link-compendium.png') });
+    note(`a spell name (${spellName}) opens its Compendium entry`);
+  }
   await api('PATCH', `/api/worlds/${WID}/settings`, gm, { spellMana: false });
 
   // The GM has no Squire button.

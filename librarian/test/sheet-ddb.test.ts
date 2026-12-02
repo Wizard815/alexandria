@@ -355,7 +355,7 @@ test('SheetDdb_GmKeepsStats: with spellPlayerStats off a player import leaves cl
   }
 });
 
-test('SheetDdb_ManaWorld: with mana on, slots are not made into counters and the import says mana replaces them', async () => {
+test('SheetDdb_ManaWorld: with mana on, slot counters are not made (earlier ones go) and the import says mana replaces them', async () => {
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true });
   fakeDdb(() => ({ status: 200, body: ddbJson() }));
   try {
@@ -365,7 +365,8 @@ test('SheetDdb_ManaWorld: with mana on, slots are not made into counters and the
     assert.ok(out.notes.some((n: string) => /ones in your codex/.test(n)));
     const sheet = await ok('GET', `${SH()}/me`, T.tom);
     const after = (sheet.modules.find((m: any) => m.type === 'counters')?.data.entries ?? []).filter((e: any) => /^Spell slots/.test(e.label)).length;
-    assert.equal(after, before, 'no slot counters in a mana world');
+    assert.ok(before > 0, 'the earlier slots-world import left slot counters');
+    assert.equal(after, 0, 'a mana-world import removes slot counters');
     assert.ok(sheet.modules[0].data.slots.length > 0, 'the Character module still lists them for reference');
   } finally {
     deps.fetch = realFetch;

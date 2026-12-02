@@ -182,7 +182,7 @@ function routes(d: Deps) {
     const s = settings(res);
     // A MANA world: mana takes the place of spell slots, and spells are learned in the world (the codex).
     const manaOn = manaRules(s).on;
-    if (manaOn && (ch.slots.length || ch.pact?.max)) notes.push("This world uses mana instead of spell slots. Your D&D Beyond slots stay on the Character module for reference; your mana comes from your class and level.");
+    if (manaOn && (ch.slots.length || ch.pact?.max)) notes.push("This world uses mana instead of spell slots, so your D&D Beyond slots are not used. Your mana comes from your class and level, and the Character module shows it where the slots were.");
     if (manaOn && !gm && ch.spells.length) notes.push('Spells you can cast here are the ones in your codex. Your D&D Beyond spells are listed on the Character module; the GM can add them, or you can study them.');
     const out = tx(db, () => {
       // The Character module: replaced in place, or put first on the sheet.
@@ -197,9 +197,13 @@ function routes(d: Deps) {
           ...(ch.pact && ch.pact.max ? [{ label: `Pact slots (L${ch.pact.level})`, max: ch.pact.max, value: ch.pact.max - ch.pact.used }] : [])];
         const wanted = [...slots, ...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used })),
           ...ch.hitDice.map((h) => ({ label: `Hit dice (d${h.die})`, max: h.total, value: h.total - h.used }))].map((e) => ({ ...e, label: e.label.slice(0, 40) }));
-        if (wanted.length) {
-          const ci = list.findIndex((m) => m.type === 'counters');
-          const entries: any[] = ci >= 0 ? [...(list[ci].data?.entries ?? [])] : [];
+        const ci0 = list.findIndex((m) => m.type === 'counters');
+        // A mana world: slot counters from an earlier import go, so the sheet shows mana only.
+        const stale = manaOn && ci0 >= 0 && (list[ci0].data?.entries ?? []).some((x: any) => /^(spell slots L\d|pact slots)/i.test(String(x.label)));
+        if (wanted.length || stale) {
+          const ci = ci0;
+          const entries: any[] = (ci >= 0 ? [...(list[ci].data?.entries ?? [])] : [])
+            .filter((x: any) => !(manaOn && /^(spell slots L\d|pact slots)/i.test(String(x.label))));
           for (const e of wanted) {
             const j = entries.findIndex((x) => String(x.label).toLowerCase() === e.label.toLowerCase());
             if (j >= 0) entries[j] = { ...entries[j], value: e.value, max: e.max };

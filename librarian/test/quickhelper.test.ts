@@ -340,7 +340,7 @@ test('TestQuickHelper_ScriptsAnswerLookupsWithoutTheModel', async () => {
   assert.match(slots.answer, /Luck 2\/3/);
   const spells = await ok('POST', Q(), T.jess, { task: 'spells' });
   assert.match(spells.answer, /Cantrips: .*Guidance/);
-  assert.match(spells.answer, /Level 1: Cure Wounds/);
+  assert.match(spells.answer, /Level 1: \[\[dnd-2024:spell-cure-wounds\|Cure Wounds\]\]/, 'each spell links to its Compendium entry');
   assert.match(spells.answer, /Spell DC 13, attack \+5/);
   const stats = await ok('POST', Q(), T.jess, { task: 'stats' });
   assert.match(stats.answer, /AC 15, speed 30 ft, initiative \+2/);
@@ -419,4 +419,9 @@ test('TestQuickHelper_ManaWorldShowsManaNotSlots', async () => {
   await ok('PUT', `/api/worlds/${W}/sheet/me/modules`, T.jess, { modules: mods });
   const live = await ok('POST', Q(), T.jess, { task: 'slots' });
   assert.match(live.answer, /Spell slots left:\*\* L1 1\/4/);
+});
+
+test('TestQuickHelper_PlainLinksForDiscord', async () => {
+  const { plainLinks } = await import('../src/features/playerhelp/scripts.ts');
+  assert.equal(plainLinks('- Level 1: [[spell:abc|Cure Wounds]], [[codex]]'), '- Level 1: Cure Wounds, codex');
 });

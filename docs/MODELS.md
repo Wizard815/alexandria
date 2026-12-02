@@ -446,7 +446,9 @@ The card has two rows of buttons and a box for a quick question:
   coin; spell slots (the slot counters the player ticks, else the imported
   ones), or mana instead in a world with mana, limited uses and counters;
   known spells by level with spell DC and attack (with mana on: each spell's
-  mana cost, and imported spells not in the codex yet listed apart); AC, speed, initiative,
+  mana cost, and imported spells not in the codex yet listed apart; each
+  name links to its Compendium entry when the player may read one there, and
+  a link opens the codex); AC, speed, initiative,
   passives, the Stats module and ability scores. A typed question that is
   only a lookup ("what's in my pack?", "spell slots left?", "how much HP?")
   runs the same script. A script never reads another player's rows, an
