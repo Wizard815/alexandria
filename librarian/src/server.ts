@@ -66,6 +66,7 @@ export async function warmUp(d: Deps) {
     await resumeJobs(d);
     phase('caches');
     // The classified-text index and the vector rows are built on first use; building them now, between requests, keeps the first search quick.
+    await d.library.warmClassified();
     for (const w of all<{ id: string }>(d.db, 'SELECT id FROM worlds')) {
       d.library.containsClassified(w.id, 'warm up the classified text index');
       await tick();

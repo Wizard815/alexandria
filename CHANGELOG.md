@@ -18,6 +18,15 @@ semver; a version with a `-` is a pre-release.
 - The story bible reads a world about 6 times faster at a quarter of the cost:
   short pages share a chat call, OpenRouter models are asked not to think, and
   the background reader keeps every model slot busy (`ALX_BIBLE_PACK`)
+- No more multi-second freezes on big worlds (measured on 3,700 pages): the
+  classified-text guard keeps its index per page instead of remaking it
+  before every model request, and warms it in small steps after a sync;
+  saving or uploading a page rebuilds only the player copies of pages that
+  name it; the library tree no longer slows down with the square of its size.
+  `scripts/route-times.ts` times every page of the app on a copy of a database
+
+### Fixed
+- Changing a page's aliases now updates the links other pages make to it
 
 ## 1.5.0-beta.1 (BetaV1.5)
 

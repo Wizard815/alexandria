@@ -237,7 +237,7 @@ export class Library {
     const visibility: Level = pageLevel({ visibility: input.visibility ?? fm.visibility ?? null, tags: [...tags, ...bodyTags], frontmatter: fm });
     const aliases = Array.isArray(fm.aliases) ? fm.aliases.map(String) : [];
     const k = String(fm.knowledge ?? '').toLowerCase();
-    const existing = one<any>(this.db, 'SELECT id, title, visibility FROM pages WHERE world_id = ? AND path = ?', worldId, p);
+    const existing = one<any>(this.db, 'SELECT id, title, visibility, aliases, external_id FROM pages WHERE world_id = ? AND path = ?', worldId, p);
     const pid = existing?.id ?? id('pg_');
     tx(this.db, () => {
       if (existing) {
@@ -254,9 +254,12 @@ export class Library {
     });
     this.changed(worldId, [pid]);
     if (!opts.batch) {
-      // Hiding or renaming a page changes what other pages may say about it.
-      const linksChanged = !existing || existing.title !== title || existing.visibility !== visibility;
-      this.rebuildPlayerCopies(worldId, linksChanged ? undefined : [pid]);
+      // A new page, or hiding, renaming or re-aliasing one, changes what other pages may say about it. Only pages that name it
+      // (by its old or new title, an alias, its file name or id) can come out different, so only those are rebuilt, not the whole world.
+      const linksChanged = !existing || existing.title !== title || existing.visibility !== visibility || (existing.aliases || '[]') !== JSON.stringify(aliases);
+      this.rebuildPlayerCopies(worldId, linksChanged ? [...this.pagesNaming(worldId, [pid], existing ? [{ ...existing, path: p }] : [])] : [pid]);
+      // The stores (chunks, facts, shares, lifted rows) are still checked for the whole world, as before: a level change can reach past these pages.
+      if (linksChanged) this.changed(worldId);
     }
     this.touchClassified();
     return { id: pid, path: p, title, visibility };
@@ -506,11 +509,29 @@ export class Library {
   /** Call after anything that changes pages or their copies. */
   touchClassified() { this.cgVersion++; this.pagesRev++; }
 
-  classifiedGrams(): ClassifiedIndex {
-    if (this.cgBuilt === this.cgVersion) return this.cg;
-    const built = this.cgVersion;
-    const gm = new Map<string, string>();
-    const ai = new Set<string>();
+  /**
+   * Per page, what it adds to the classified index: its AI-side runs (each counted in `cgAi`) and its candidates (GM-side runs its
+   * own AI side does not have). Kept between rebuilds and redone only for pages whose stored text changed: a rebuild after one
+   * page changed used to redo every page of every world (seconds on a big library, and it runs before every model request).
+   */
+  private cgPages = new Map<string, { sig: string; where: string; ai: string[]; cand: string[] }>();
+  private cgAi = new Map<string, number>();
+
+  private static CG_COLS = 'id, world_id, visibility, origin, blocks, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter';
+
+  private cgAddAi(gs: string[], k: 1 | -1) {
+    for (const g of gs) {
+      const n = (this.cgAi.get(g) ?? 0) + k;
+      if (n > 0) this.cgAi.set(g, n); else this.cgAi.delete(g);
+    }
+  }
+
+  /** Bring one page's runs up to date (nothing to do when its text is what it was). */
+  private cgPage(p: any) {
+    // Everything the runs below are made from: the same text gives the same runs.
+    const sig = createHash('sha1').update([p.world_id, p.visibility, p.origin, p.blocks, p.body, p.properties, p.frontmatter, p.ai_body, p.ai_properties, p.ai_frontmatter].map((x) => (x == null ? '\u0000' : String(x))).join('\u0001')).digest('base64');
+    const had = this.cgPages.get(p.id);
+    if (had?.sig === sig) return;
     const leaves = (json: string | null, out: string[]) => {
       const walk = (v: unknown) => {
         if (typeof v === 'string') out.push(v);
@@ -519,32 +540,85 @@ export class Library {
       };
       if (json) { try { walk(JSON.parse(json)); } catch { out.push(json); } }
     };
-    for (const p of all<any>(this.db, 'SELECT id, world_id, visibility, origin, blocks, body, properties, frontmatter, ai_body, ai_properties, ai_frontmatter FROM pages')) {
-      // A page read from a source: both sides are made here from its blocks, the same way, with every link as its
-      // placeholder. The stored GM body was written when the page was saved, often before the pages it links to were
-      // known, so its links read differently from the AI copy's and every run around them looked classified.
-      const fromBlocks = (() => {
-        if (p.origin === 'markdown' || !p.blocks) return null;
-        try {
-          const bl = JSON.parse(p.blocks) as Block[];
-          if (!Array.isArray(bl) || !bl.length) return null;
-          const gmText = blocksToMarkdown(bl, () => null);
-          const aiText = canSeeLevel(normLevel(p.visibility), 'ai') ? redactMarkdown(blocksToMarkdown(blocksFor(bl, 'ai', () => false), () => null), 'ai') : '';
-          return { gmText, aiText };
-        } catch { return null; }
-      })();
-      const a: string[] = [fromBlocks?.gmText ?? p.body ?? ''];
-      leaves(p.properties, a); leaves(p.frontmatter, a);
-      for (const g of levelWords(a.join('\n'))) if (!gm.has(g)) gm.set(g, `${p.world_id}|${p.id}`);
-      const b: string[] = [p.ai_body ?? '', ...(fromBlocks ? [fromBlocks.aiText] : [])];
-      leaves(p.ai_properties, b); leaves(p.ai_frontmatter, b);
-      for (const g of levelWords(b.join('\n'))) ai.add(g);
-    }
+    // A page read from a source: both sides are made here from its blocks, the same way, with every link as its
+    // placeholder. The stored GM body was written when the page was saved, often before the pages it links to were
+    // known, so its links read differently from the AI copy's and every run around them looked classified.
+    const fromBlocks = (() => {
+      if (p.origin === 'markdown' || !p.blocks) return null;
+      try {
+        const bl = JSON.parse(p.blocks) as Block[];
+        if (!Array.isArray(bl) || !bl.length) return null;
+        const gmText = blocksToMarkdown(bl, () => null);
+        const aiText = canSeeLevel(normLevel(p.visibility), 'ai') ? redactMarkdown(blocksToMarkdown(blocksFor(bl, 'ai', () => false), () => null), 'ai') : '';
+        return { gmText, aiText };
+      } catch { return null; }
+    })();
+    const a: string[] = [fromBlocks?.gmText ?? p.body ?? ''];
+    leaves(p.properties, a); leaves(p.frontmatter, a);
+    const b: string[] = [p.ai_body ?? '', ...(fromBlocks ? [fromBlocks.aiText] : [])];
+    leaves(p.ai_properties, b); leaves(p.ai_frontmatter, b);
+    const ai = levelWords(b.join('\n'));
+    const cand = [...levelWords(a.join('\n'))].filter((g) => !ai.has(g));
+    if (had) this.cgAddAi(had.ai, -1);
+    const aiList = [...ai];
+    this.cgAddAi(aiList, 1);
+    this.cgPages.set(p.id, { sig, where: `${p.world_id}|${p.id}`, ai: aiList, cand });
+  }
+
+  /** Drop the pages that are gone and make the index from what is kept. `order`: every page id, in the order the pages table gives them. */
+  private cgFinish(order: string[], built: number): ClassifiedIndex {
+    const seen = new Set(order);
+    // Pages that are gone take their runs with them.
+    for (const [id, had] of this.cgPages) if (!seen.has(id)) { this.cgAddAi(had.ai, -1); this.cgPages.delete(id); }
+    // A run is classified when some page's GM side has it and no page's AI side does; it is put down to the first such page.
     const idx = new ClassifiedIndex();
-    for (const [g, where] of gm) if (!ai.has(g)) idx.put(g, where);
+    for (const id of order) {
+      const pg = this.cgPages.get(id)!;
+      for (const g of pg.cand) if (!this.cgAi.has(g) && !idx.has(g)) idx.put(g, pg.where);
+    }
     this.cg = idx;
     this.cgBuilt = built;
     return idx;
+  }
+
+  classifiedGrams(): ClassifiedIndex {
+    if (this.cgBuilt === this.cgVersion) return this.cg;
+    const built = this.cgVersion;
+    const order: string[] = [];
+    for (const p of all<any>(this.db, `SELECT ${Library.CG_COLS} FROM pages ORDER BY rowid`)) { order.push(p.id); this.cgPage(p); }
+    return this.cgFinish(order, built);
+  }
+
+  private cgWarming: Promise<void> | null = null;
+  /**
+   * Bring the classified index up to date in short steps with the event loop free between them, so the first model
+   * request after a sync or an import (every page changed) does not hold the server for seconds making it.
+   * Safe beside classifiedGrams: each step reads its pages and does them at once, and a change meanwhile only means
+   * the next classifiedGrams call redoes the pages that changed.
+   */
+  warmClassified(sliceMs = 20): Promise<void> {
+    if (this.cgWarming) return this.cgWarming;
+    const go = async () => {
+      try {
+        const built = this.cgVersion;
+        if (this.cgBuilt === built) return;
+        const order = all<{ id: string }>(this.db, 'SELECT id FROM pages ORDER BY rowid').map((r) => r.id);
+        for (let i = 0; i < order.length;) {
+          const t0 = performance.now();
+          do {
+            const take = order.slice(i, i + 10);
+            i += take.length;
+            for (const p of all<any>(this.db, `SELECT ${Library.CG_COLS} FROM pages WHERE id IN (${take.map(() => '?').join(',')})`, ...take)) this.cgPage(p);
+          } while (i < order.length && performance.now() - t0 < sliceMs);
+          await new Promise<void>((r) => setImmediate(r));
+          if (this.cgBuilt === this.cgVersion) return; // made meanwhile by a model request
+        }
+        if (this.cgVersion === built) this.cgFinish(order, built);
+      } catch { /* the library was closed: the next classifiedGrams call makes it */ }
+      finally { this.cgWarming = null; }
+    };
+    this.cgWarming = go();
+    return this.cgWarming;
   }
 
   /** Does the page at this path hold anything classified (the whole page, a block, a facts group or a frontmatter key)? */
@@ -737,6 +811,7 @@ export class Library {
     const copyCols = COPY_AUDS.flatMap((a) => ['frontmatter', 'body', 'blocks', 'properties'].map((c) => `${COPY_PREFIX[a]}${c}`)).join(', ');
     const big = !opts.only?.length || opts.only.length > 50;
     const body = async (ctx?: { progress(done: number, total: number, message?: string): void }) => {
+      let ids0 = 0;
       try {
         do {
           slot.again = false;
@@ -745,6 +820,7 @@ export class Library {
           slot.all = false;
           slot.ids = new Set();
           const ids = !everything && only.length ? only : all<{ id: string }>(this.db, 'SELECT id FROM pages WHERE world_id = ? ORDER BY path', worldId).map((r) => r.id);
+          ids0 = Math.max(ids0, ids.length);
           const many = ids.length >= 40;
           let held: Record<CopyAud, Map<string, IndexRow>> | null = null;
           let gen = -1;
@@ -778,6 +854,8 @@ export class Library {
           this.changed(worldId, !everything && only.length ? only : undefined);
           this.touchClassified();
         } while (slot.again && !opts.signal?.aborted);
+        // Many pages changed: the classified index is made again now in short steps, not all at once by the next model request.
+        if (ids0 >= 40) void this.warmClassified();
       } finally { this.rebuilding.delete(worldId); }
     };
     // A whole-world pass is a job the admin page lists; it cannot be cancelled (a page left without its copy would be hidden from players).
@@ -791,23 +869,39 @@ export class Library {
    */
   async rebuildAround(worldId: string, ids: string[], also: string[] = []): Promise<void> {
     if (!ids.length) return;
+    const near = this.pagesNaming(worldId, ids);
+    for (const x of also) near.add(x);
+    await this.rebuildPlayerCopiesAsync(worldId, { only: [...near] });
+  }
+
+  /**
+   * The given pages and every page whose text could name one of them: any mention of a title, alias, file name or external id
+   * (`was`: names the pages had before an edit). These are the only pages whose copies can change when those pages are added,
+   * renamed or change level: links resolve by those names, and hidden titles are scrubbed by them. Over-approximates.
+   */
+  pagesNaming(worldId: string, ids: string[], was: { title?: string; aliases?: string; path?: string; external_id?: string | null }[] = []): Set<string> {
+    const near = new Set(ids);
+    if (!ids.length) return near;
     const marks = ids.map(() => '?').join(',');
     const terms = new Set<string>();
-    for (const p of all<any>(this.db, `SELECT title, aliases, path, external_id FROM pages WHERE world_id = ? AND id IN (${marks})`, worldId, ...ids)) {
-      const noExt = String(p.path).replace(/\.md$/i, '');
-      for (const t of [p.title, ...JSON.parse(p.aliases || '[]'), noExt, noExt.split('/').pop(), p.external_id, String(p.external_id ?? '').split('#')[0]]) {
+    const add = (p: { title?: string; aliases?: string; path?: string; external_id?: string | null }) => {
+      const noExt = p.path ? String(p.path).replace(/\.md$/i, '') : '';
+      let aliases: unknown[] = [];
+      try { aliases = JSON.parse(p.aliases || '[]'); } catch { /* none */ }
+      for (const t of [p.title, ...aliases, noExt, noExt.split('/').pop(), p.external_id, String(p.external_id ?? '').split('#')[0]]) {
         const k = String(t ?? '').trim().toLowerCase();
         if (k.length > 1) { terms.add(k); terms.add(JSON.stringify(k).slice(1, -1)); }
       }
-    }
+    };
+    for (const p of all<any>(this.db, `SELECT title, aliases, path, external_id FROM pages WHERE world_id = ? AND id IN (${marks})`, worldId, ...ids)) add(p);
+    for (const p of was) add(p);
     const list = [...terms];
-    const near = new Set([...ids, ...also]);
     for (const r of all<any>(this.db, 'SELECT id, title, body, blocks, properties, frontmatter, aliases FROM pages WHERE world_id = ?', worldId)) {
       if (near.has(r.id)) continue;
       const hay = `${r.title}\n${r.body}\n${r.blocks}\n${r.properties}\n${r.frontmatter}\n${r.aliases}`.toLowerCase();
       if (list.some((t) => hay.includes(t))) near.add(r.id);
     }
-    await this.rebuildPlayerCopiesAsync(worldId, { only: [...near] });
+    return near;
   }
 
   /**
@@ -891,9 +985,11 @@ export class Library {
         rows.push(...all<any>(this.db, `SELECT ${cols} FROM pages p LEFT JOIN sources s ON s.id = p.source_id WHERE p.world_id = ? AND p.id IN (${[...lifted.keys()].map(() => '?').join(',')}) ORDER BY p.path`, worldId, ...lifted.keys()).filter((r) => !have.has(r.id)));
       }
     }
-    const shown = new Set(rows.map((r) => `${r.source_id}|${r.external_id}`));
+    // Each shown page by its source and external id (the first one, as before), so a parent is found in one look-up, not a scan of the world.
+    const byExternal = new Map<string, string>();
+    for (const r of rows) { const k = `${r.source_id}|${r.external_id}`; if (!byExternal.has(k)) byExternal.set(k, r.id); }
     return rows.map((r) => {
-      const parent = r.parent_external && shown.has(`${r.source_id}|${r.parent_external}`) ? rows.find((x) => x.source_id === r.source_id && x.external_id === r.parent_external)?.id ?? null : null;
+      const parent = r.parent_external ? byExternal.get(`${r.source_id}|${r.parent_external}`) ?? null : null;
       const out: any = { id: r.id, path: r.path, title: r.title, kind: r.kind, tags: JSON.parse(r.tags || '[]'), folder: JSON.parse(r.folder || '[]'), icon: r.icon ? JSON.parse(r.icon) : null, parentId: parent, source: r.source_name ?? null, ...(aud !== 'player' ? { sourceId: r.source_id ?? '', sourceKind: r.source_kind ?? null } : {}), position: r.position ?? null, updated_at: r.updated_at };
       if (aud !== 'player') out.visibility = r.visibility;
       else if (lifted.has(r.id)) { out.via = lifted.get(r.id); out.sharedWithMe = lifted.get(r.id) !== 'key'; }
