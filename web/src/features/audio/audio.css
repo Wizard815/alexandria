@@ -116,3 +116,10 @@ html.au-overlay-page, html.au-overlay-page body, html.au-overlay-page #root { ba
 .au-choice-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .au-choice-opt > span { display: flex; flex-direction: column; gap: 2px; }
 .au-choice-opt input { margin-top: 3px; }
+
+/* Live words: this device's own speech before its line arrives. */
+.au-bubble.au-live { opacity: 0.85; border-style: dashed; }
+.au-bubble.au-live:not(.done) .au-text { font-style: italic; }
+.au-live-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent, #D9B26A); animation: au-live-pulse 1.2s ease-in-out infinite; vertical-align: middle; }
+@keyframes au-live-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .au-live-dot { animation: none; } }

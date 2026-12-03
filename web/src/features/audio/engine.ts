@@ -62,6 +62,23 @@ export function voiceShare(frames: number[], history: number[]): number | null {
   const over = Math.max(0.004, floor * 2.5);
   return frames.filter((v) => v > over || v > 0.05).length / frames.length;
 }
+/**
+ * Live words: an audio worklet (web/public/audio-tap.worklet.js) hands the mic's raw samples over about every 100 ms (the recorder's
+ * chunks are compressed and come every 5 s), turned into 16 kHz for the device's speech model (deviceStt.feedLive).
+ */
+/** Samples at `rate` as 16 kHz (linear; plenty for speech, and the model's own filters do the rest). */
+export function to16k(x: Float32Array, rate: number): Float32Array {
+  if (rate === 16000) return x;
+  const n = Math.floor((x.length * 16000) / rate);
+  const out = new Float32Array(n);
+  const step = rate / 16000;
+  for (let i = 0; i < n; i++) {
+    const p = i * step; const k = Math.floor(p); const f = p - k;
+    out[i] = x[k] * (1 - f) + (x[Math.min(x.length - 1, k + 1)] ?? 0) * f;
+  }
+  return out;
+}
+
 const safe = <T,>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
 
 interface Cfg { baseUrl: string; token: string; worldId: string; isGM: boolean }
@@ -112,6 +129,8 @@ class Runner {
   stopped: Promise<void>[] = [];
   /** Chunk texts this device is still making and sending. */
   texts = new Set<Promise<void>>();
+  /** The live-words tap (an audio worklet), when this browser has one. */
+  tap: AudioWorkletNode | null = null;
 
   constructor(e: Engine, s: MicSetting) { this.e = e; this.s = s; }
 
@@ -121,7 +140,9 @@ class Runner {
     this.ctxA = new AC();
     const an = this.ctxA!.createAnalyser();
     an.fftSize = 1024;
-    this.ctxA!.createMediaStreamSource(this.stream).connect(an);
+    const src = this.ctxA!.createMediaStreamSource(this.stream);
+    src.connect(an);
+    void this.tapLive(src);
     const buf = new Float32Array(an.fftSize);
     this.meter = setInterval(() => {
       an.getFloatTimeDomainData(buf);
@@ -136,6 +157,31 @@ class Runner {
     this.active = true;
     this.begin(HOP_MS);
     this.timer = setTimeout(() => this.tick(), HOP_MS - OVERLAP_MS);
+  }
+
+  /** Would this mic's speech be transcribed right now (live words follow the same rule as the chunks)? */
+  private liveOk() {
+    const down = this.holds.some((h) => h.end === null);
+    return this.s.mode === 'always' || (this.s.mode === 'hold-to-talk' && down) || (this.s.mode === 'hold-to-mute' && !down);
+  }
+
+  private async tapLive(src: MediaStreamAudioSourceNode) {
+    const ac = this.ctxA;
+    if (!ac?.audioWorklet || typeof AudioWorkletNode !== 'function') return;
+    try { await ac.audioWorklet.addModule('/audio-tap.worklet.js'); } catch { return; }
+    if (!this.active || this.ctxA !== ac) return;
+    const node = new AudioWorkletNode(ac, 'alx-tap');
+    const quiet = ac.createGain();
+    quiet.gain.value = 0;
+    src.connect(node);
+    node.connect(quiet).connect(ac.destination);
+    const id = this.s.serverId ?? this.s.deviceId;
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+      if (!this.active) return;
+      if (!this.liveOk()) { deviceStt.releaseLive(id); return; }
+      deviceStt.feedLive(id, to16k(e.data, ac.sampleRate));
+    };
+    this.tap = node;
   }
 
   /** Every hop, a recorder that covers the hop and the OVERLAP_MS before it. */
@@ -247,6 +293,8 @@ class Runner {
     this.active = false;
     clearTimeout(this.timer);
     clearInterval(this.meter);
+    if (this.tap) { this.tap.port.onmessage = null; this.tap.disconnect(); this.tap = null; }
+    deviceStt.releaseLive(this.s.serverId ?? this.s.deviceId);
     for (const r of this.recs) if (r.state !== 'inactive') r.stop();
     await Promise.all(this.stopped);
     await this.queue;

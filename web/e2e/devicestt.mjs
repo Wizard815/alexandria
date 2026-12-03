@@ -183,6 +183,8 @@ try {
   if ((await use.getAttribute('aria-checked')) !== 'true') await use.click();
 
   await gmStart(gm, 'E2E device session');
+  // The transcript island open on the phone, so live words can be seen.
+  await tom.evaluate(() => localStorage.setItem('alx.island.prefs', JSON.stringify({ min: false, drawerOpen: true })));
   await tom.reload();
   const on = tom.locator('.au-stt-note.on');
   await on.waitFor({ timeout: REAL ? 240000 : 30000 });
@@ -193,7 +195,14 @@ try {
   await gm.locator('.au-stt-note.on').waitFor({ timeout: 30000 });
   check(true, 'the GM computer transcribes its own mic too');
   console.log('  recording for 22 s with two fake mics...');
-  await sleep(22000);
+  const t0 = Date.now();
+  // Live words: while a burst plays, the device's own guess shows as a "You · speaking" bubble before the line arrives.
+  if (!REAL || WAV) {
+    const seen = await tom.getByTestId('au-live').first().waitFor({ timeout: 20000 }).then(() => tom.getByTestId('au-live').first().innerText()).catch(() => '');
+    await tom.screenshot({ path: path.join(SHOTS, '2-phone-live-words.png') });
+    check(/You/.test(seen) && /\w+\s+\w+/.test(seen.replace(/^You.*\n?/, '')), `live words show while speaking ("${seen.replace(/\s+/g, ' ').slice(0, 80)}")`);
+  }
+  await sleep(Math.max(0, 22000 - (Date.now() - t0)));
   await tom.screenshot({ path: path.join(SHOTS, '2-phone-transcribing.png'), fullPage: true });
   const ms = await micsGM();
   const devMics = ms.filter((m) => m.stt?.chunks?.device > 0);

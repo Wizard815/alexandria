@@ -1,5 +1,6 @@
 // What this device's own speech to text is doing, for the GM's setup page and the player's mic page.
 import { useState } from 'react';
+import { Switch } from '../../ui/index.tsx';
 import { deviceStt, STT_CHOICE_LABELS, type SttChoice, type SttMode, type SttView } from './stt.ts';
 
 const speed = (rtf: number | null) => (rtf === null ? '' : rtf <= 0 ? '' : `${(1 / Math.max(0.01, rtf)).toFixed(rtf > 0.5 ? 1 : 0)}× faster than real time`);
@@ -42,6 +43,7 @@ export function DeviceSttNote({ view: v, player }: { view: SttView; player?: boo
  */
 export function SttChoicePicker({ mode, gpu, player }: { mode: SttMode; gpu: boolean | null; player?: boolean }) {
   const [choice, setChoice] = useState<SttChoice>(() => deviceStt.choice);
+  const [liveWords, setLiveWords] = useState(() => deviceStt.liveWords);
   const help: Record<SttChoice, string> = {
     auto: mode === 'auto' ? 'The graphics card when this device has one the browser can use, else the server' : 'The graphics card when there is one, else the processor',
     gpu: gpu === false ? 'No graphics card the browser can use was found here: the server will do it' : 'Whisper on the graphics card: the best words, light on the processor',
@@ -59,6 +61,12 @@ export function SttChoicePicker({ mode, gpu, player }: { mode: SttMode; gpu: boo
           </label>
         ))}
       </div>
+      {choice !== 'off' && (
+        <label className="row" style={{ gap: 10, marginTop: 10, flexWrap: 'nowrap', alignItems: 'center' }}>
+          <Switch checked={liveWords} onChange={(v) => { setLiveWords(v); deviceStt.setLiveWords(v); }} label="Show my words as I say them" />
+          <span className="small">Show {player ? 'my' : 'this mic’s'} words as {player ? 'I say' : 'they are said'} them <span className="tiny faint">(on this device only, before the line comes in)</span></span>
+        </label>
+      )}
     </div>
   );
 }
