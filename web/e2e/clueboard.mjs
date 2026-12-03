@@ -1,5 +1,5 @@
-// End-to-end test of the GM's clue board: pin up the open threads, add cards, tie red string between two pins, drag a
-// card, cut a string; a player cannot open it.
+// End-to-end test of the clue boards: the GM pins up the open threads, adds cards, ties red string between two pins,
+// drags a card and cuts a string; a player keeps their own board and the party's on My journal; the GM reads theirs.
 // Run from web/: npm run build && node e2e/clueboard.mjs   (CB_PORT, default 19823). CB_SHOTS=<dir> saves screenshots.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,10 +71,37 @@ try {
   await ph.locator('.cb-card').first().waitFor({ timeout: 8000 });
   await shot(ph, 'clueboard-phone');
 
-  const { page: pl } = await signIn(browser, base, 'jess', 'player pass 123', { width: 1280, height: 800 });
-  await pl.goto(`${W}/gm/clueboard`);
-  check(await pl.locator('.cb-card').count() === 0, 'a player never sees the board');
-  note('Player: no board');
+  // A player: their own board and the party's, on My journal.
+  const { page: pl } = await signIn(browser, base, 'jess', 'player pass 123', { width: 1280, height: 900 });
+  await pl.goto(`${W}/journal`);
+  await closeQuick(pl);
+  await pl.getByRole('tab', { name: 'Clue board' }).click();
+  await pl.getByTestId('journal-clueboard').waitFor({ timeout: 8000 });
+  check(await pl.locator('.cb-card', { hasText: 'Old Hennet' }).count() === 0, "a player never sees the GM's cards");
+  const padd = async (title) => {
+    await pl.getByTestId('cb-add').click();
+    const f = pl.getByTestId('cb-form');
+    await f.getByRole('textbox', { name: 'Title' }).fill(title);
+    await f.getByRole('button', { name: 'Pin it up' }).click();
+    await f.waitFor({ state: 'detached', timeout: 8000 });
+  };
+  await pl.getByTestId('cb-pin-threads').click();
+  await pl.locator('.cb-card').first().waitFor({ timeout: 8000 });
+  await padd('The keeper is lying');
+  check(await pl.locator('.cb-card', { hasText: 'The keeper is lying' }).count() === 1, 'a player pins a card on their own board');
+  await shot(pl, 'clueboard-player');
+  await pl.getByRole('tab', { name: 'Party board' }).click();
+  await padd('Ask the harbourmaster');
+  check(await pl.locator('.cb-card', { hasText: 'Ask the harbourmaster' }).count() === 1, 'a player pins a card on the party board');
+  note('Player: own board and party board on My journal');
+
+  // The GM reads jess's board, and sees the party's.
+  await gm.getByRole('tab', { name: /Jessamine/ }).click();
+  await gm.locator('.cb-card', { hasText: 'The keeper is lying' }).waitFor({ timeout: 8000 });
+  check(await gm.getByTestId('cb-readonly').count() === 1 && await gm.getByTestId('cb-add').count() === 0, "the GM reads a player's board without changing it");
+  await gm.getByRole('tab', { name: 'Party board' }).click();
+  check(await gm.locator('.cb-card', { hasText: 'Ask the harbourmaster' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'the GM sees the party board');
+  note("GM: reads jess's board, sees the party board");
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

@@ -416,6 +416,11 @@ export async function seedContent(h: H, S: Seed) {
   const clueA = await gm('POST', '/clueboard/cards', { kind: 'clue', title: `Clue ${mark('clue_title', ['gm'], "a card title on the GM's clue board")}`, text: `Who did it: ${mark('clue_text', ['gm'], "a card's text on the GM's clue board")}` });
   const clueB = await gm('POST', '/clueboard/cards', { kind: 'person', title: 'The keeper' });
   await gm('POST', '/clueboard/strings', { a: clueA.id, b: clueB.id, label: mark('clue_string', ['gm'], "a string's label on the GM's clue board") });
+  // jess's own board (she and the GM read it, tom never) and the party's (everyone at the table).
+  const jessCard = await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.jess, { board: 'me', kind: 'clue', title: `Hunch ${mark('clue_jess', ['gm', 'jess'], "a card on jess's own clue board")}` });
+  const jessCard2 = await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.jess, { board: 'me', title: 'The keeper' });
+  await h.ok('POST', `/api/worlds/${W}/clueboard/strings`, T.jess, { a: jessCard.id, b: jessCard2.id, label: mark('clue_jess_string', ['gm', 'jess'], "a string label on jess's own clue board") });
+  await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.tom, { board: 'party', title: `Party lead ${mark('clue_party', ['gm', 'jess', 'tom'], 'a card on the party clue board')}` });
 
   // ---- handwriting: a GM's page (one line shown to players, the rest GM-only); jess's own notes (hers alone, the GM
   // included); and notes jess sent to the GM (the GM and jess) ---------------------------------------------------------

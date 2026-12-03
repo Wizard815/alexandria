@@ -1,15 +1,16 @@
-// The clue board: the GM's session notes as a detective's cork board. Drag cards anywhere, tap one pin and then another
-// to tie red string between them, tap a string's knot to cut it. A thread needs no arc: it branches by string.
-// GM only. See librarian/src/features/clueboard.
+// Clue boards: notes as a detective's cork board. Drag cards anywhere, tap one pin and then another to tie red string
+// between them, tap a string's knot to cut it. A thread needs no arc: it branches by string.
+// The GM has their own board (Prep → Clue board), and reads each player's; every player has their own board and the
+// party's shared one, on My journal (ClueBoard, exported for it). See librarian/src/features/clueboard.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { ErrorBox, Field, Loading, PageHead, useAction } from '../../ui/index.tsx';
+import { ErrorBox, Field, Loading, PageHead, Tabs, useAction } from '../../ui/index.tsx';
 
 type Kind = 'note' | 'thread' | 'clue' | 'person' | 'place' | 'session';
 interface Card { id: string; kind: Kind; title: string; text: string; ref: string | null; x: number; y: number }
 interface Str { id: string; a: string; b: string; label: string }
-interface Board { cards: Card[]; strings: Str[]; board: { w: number; h: number } }
+interface Board { cards: Card[]; strings: Str[]; board: { w: number; h: number }; canWrite: boolean; which: 'gm' | 'party' | 'player' }
 
 const KIND: Record<Kind, { label: string; icon: string }> = {
   note: { label: 'Note', icon: 'fa-note-sticky' },
@@ -29,9 +30,24 @@ const sag = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   return { d: `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`, knot: { x: (a.x + 2 * mx + b.x) / 4, y: (a.y + 2 * my + b.y) / 4 } };
 };
 
+/** The GM's page: their own board, the party's, and each player's (to read). */
 function ClueBoardPage() {
+  const { members } = useWorld();
+  const players = members.filter((m) => m.role === 'player');
+  const [which, setWhich] = useState('gm');
+  return (
+    <div className="page wide cb-page">
+      <PageHead title="Clue board" lead="Session notes on a cork board. Drag cards anywhere. Tap a card’s pin, then another’s, to tie red string between them; tap a knot to cut it. A thread needs no arc: let it branch." />
+      <Tabs label="Board" value={which} onChange={setWhich} items={[['gm', 'My board'], ['party', 'Party board'], ...players.map((p) => [p.id, `${p.character_name || p.display_name}’s`] as [string, string])]} />
+      <ClueBoard key={which} board={which} />
+    </div>
+  );
+}
+
+/** One board. `board`: 'gm', 'party', 'me' or (for the GM) a player's account id. */
+export function ClueBoard({ board }: { board: string }) {
   const { w } = useWorld();
-  const data = useLoad<Board>(() => w.call('GET', '/clueboard'), [w], ['clueboard']);
+  const data = useLoad<Board>(() => w.call('GET', `/clueboard?board=${encodeURIComponent(board)}`), [w, board], ['clueboard']);
   const act = useAction();
   const [cards, setCards] = useState<Card[]>([]);
   const [tying, setTying] = useState<string | null>(null);
@@ -41,9 +57,10 @@ function ClueBoardPage() {
   const drag = useRef<{ id: string; dx: number; dy: number; moved: boolean } | null>(null);
   useEffect(() => { if (data.data && !drag.current) setCards(data.data.cards); }, [data.data]);
 
-  if (data.error && !data.data) return <div className="page"><ErrorBox error={data.error} /></div>;
-  if (!data.data) return <div className="page"><Loading what="the board" /></div>;
+  if (data.error && !data.data) return <ErrorBox error={data.error} />;
+  if (!data.data) return <Loading what="the board" />;
   const size = data.data.board;
+  const canWrite = data.data.canWrite;
   const strings = data.data.strings;
   const byId = new Map(cards.map((c) => [c.id, c]));
 
@@ -52,7 +69,7 @@ function ClueBoardPage() {
     return { x: e.clientX - r.left + wrap.current!.scrollLeft, y: e.clientY - r.top + wrap.current!.scrollTop };
   };
   const down = (e: RPointerEvent, c: Card) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if (!canWrite || (e.target as HTMLElement).closest('button')) return;
     const p = at(e);
     drag.current = { id: c.id, dx: p.x - c.x, dy: p.y - c.y, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -75,6 +92,7 @@ function ClueBoardPage() {
     if (now) void act.run(() => w.call('PATCH', `/clueboard/cards/${c.id}`, { x: now.x, y: now.y }));
   };
   const tapPin = (c: Card) => {
+    if (!canWrite) return;
     if (!tying) { setTying(c.id); setNote(`Now tap the pin on the card to tie “${c.title}” to.`); return; }
     if (tying === c.id) { setTying(null); setNote(''); return; }
     const a = tying;
@@ -82,12 +100,13 @@ function ClueBoardPage() {
     void act.run(async () => { await w.call('POST', '/clueboard/strings', { a, b: c.id }); await data.reload(); });
   };
   const cut = (s: Str) => {
-    if (!window.confirm('Cut this string?')) return;
+    if (!canWrite || !window.confirm('Cut this string?')) return;
     void act.run(async () => { await w.call('DELETE', `/clueboard/strings/${s.id}`); await data.reload(); });
   };
   const pinThreads = () => void act.run(async () => {
-    const r = await w.call<{ added: number }>('POST', '/clueboard/pin-threads');
-    setNote(r.added ? `Pinned up ${r.added} ${r.added === 1 ? 'thread' : 'threads'} from the campaign memory.` : 'Every open thread is already on the board.');
+    const r = await w.call<{ added: number }>('POST', '/clueboard/pin-threads', { board });
+    const mineOnly = data.data?.which !== 'gm';
+    setNote(r.added ? `Pinned up ${r.added} ${mineOnly ? (r.added === 1 ? 'goal' : 'goals') : r.added === 1 ? 'thread' : 'threads'}.` : mineOnly ? 'Every goal of yours is already on the board.' : 'Every open thread is already on the board.');
     await data.reload();
   });
   /** A new card lands in the middle of what is on screen. */
@@ -98,12 +117,14 @@ function ClueBoardPage() {
   };
 
   return (
-    <div className="page wide cb-page">
+    <div className="cb-one">
       <style>{CSS}</style>
-      <PageHead title="Clue board" lead="Your session notes on a cork board. Drag cards anywhere. Tap a card’s pin, then another’s, to tie red string between them; tap a knot to cut it. A thread needs no arc: let it branch." />
       <div className="row cb-tools">
-        <button type="button" className="primary" onClick={() => setOpen('new')} data-testid="cb-add"><i className="fa-solid fa-plus" aria-hidden="true" /> Add a card</button>
-        <button type="button" onClick={pinThreads} disabled={act.busy} data-testid="cb-pin-threads"><i className="fa-solid fa-thumbtack" aria-hidden="true" /> Pin up open threads</button>
+        {canWrite ? <>
+          <button type="button" className="primary" onClick={() => setOpen('new')} data-testid="cb-add"><i className="fa-solid fa-plus" aria-hidden="true" /> Add a card</button>
+          {data.data.which !== 'party' && <button type="button" onClick={pinThreads} disabled={act.busy} data-testid="cb-pin-threads"><i className="fa-solid fa-thumbtack" aria-hidden="true" /> {data.data.which === 'gm' ? 'Pin up open threads' : 'Pin up my goals'}</button>}
+        </> : <span className="small muted" data-testid="cb-readonly">Their own board: you can look, not change it.</span>}
+        {data.data.which === 'party' && <span className="small muted">Everyone at the table can add to this one.</span>}
         {tying && <button type="button" onClick={() => { setTying(null); setNote(''); }}>Stop tying</button>}
         {note && <span className="small muted" role="status">{note}</span>}
       </div>
@@ -111,7 +132,7 @@ function ClueBoardPage() {
       <div className="cb-wrap" ref={wrap} data-testid="cb-board">
         <div className="cb-board" style={{ width: size.w, height: size.h }}>
           {cards.map((c) => (
-            <article key={c.id} className={`cb-card k-${c.kind}${tying === c.id ? ' tying' : ''}`} style={{ left: c.x, top: c.y, width: CARD_W }}
+            <article key={c.id} className={`cb-card k-${c.kind}${tying === c.id ? ' tying' : ''}${canWrite ? '' : ' ro'}`} style={{ left: c.x, top: c.y, width: CARD_W }}
               data-testid={`cb-card-${c.id}`} onPointerDown={(e) => down(e, c)} onPointerMove={move} onPointerUp={() => up(c)}>
               <button type="button" className="cb-pin" aria-label={tying ? `Tie string to ${c.title}` : `Tie string from ${c.title}`} onClick={() => tapPin(c)} data-testid="cb-pin" />
               <div className="cb-kind"><i className={`fa-solid ${KIND[c.kind].icon}`} aria-hidden="true" /> {KIND[c.kind].label}</div>
@@ -136,12 +157,13 @@ function ClueBoardPage() {
           </svg>
         </div>
       </div>
-      {open && <CardForm key={open === 'new' ? 'new' : open.id} card={open === 'new' ? null : open} spot={spot} onDone={() => { setOpen(null); void data.reload(); }} />}
+      {!cards.length && <p className="small muted cb-empty">{canWrite ? 'Nothing pinned up yet. Add a card for a clue, a person or a hunch.' : 'Nothing pinned up yet.'}</p>}
+      {open && canWrite && <CardForm key={open === 'new' ? 'new' : open.id} board={board} card={open === 'new' ? null : open} spot={spot} onDone={() => { setOpen(null); void data.reload(); }} />}
     </div>
   );
 }
 
-function CardForm({ card, spot, onDone }: { card: Card | null; spot: () => { x: number; y: number }; onDone: () => void }) {
+function CardForm({ board, card, spot, onDone }: { board: string; card: Card | null; spot: () => { x: number; y: number }; onDone: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   const [kind, setKind] = useState<Kind>(card?.kind ?? 'note');
@@ -149,7 +171,7 @@ function CardForm({ card, spot, onDone }: { card: Card | null; spot: () => { x: 
   const [text, setText] = useState(card?.text ?? '');
   const save = (e: FormEvent) => { e.preventDefault(); void act.run(async () => {
     if (card) await w.call('PATCH', `/clueboard/cards/${card.id}`, { kind, title: title.trim(), text });
-    else await w.call('POST', '/clueboard/cards', { kind, title: title.trim(), text, ...spot() });
+    else await w.call('POST', '/clueboard/cards', { board, kind, title: title.trim(), text, ...spot() });
     onDone();
   }); };
   const remove = () => { if (card && window.confirm(`Take “${card.title}” off the board? Its strings go too.`)) void act.run(async () => { await w.call('DELETE', `/clueboard/cards/${card.id}`); onDone(); }); };
@@ -179,6 +201,9 @@ const CSS = `
   background-size: 7px 7px, 11px 11px; background-position: 0 0, 3px 5px; }
 .cb-card { position: absolute; padding: 22px 12px 12px; color: #2b2116; background: #fbf6ec; box-shadow: 0 3px 8px rgba(0,0,0,.35); cursor: grab; user-select: none; touch-action: none; border-radius: 2px; }
 .cb-card:active { cursor: grabbing; }
+.cb-card.ro { cursor: default; }
+.cb-one { margin-top: 10px; }
+.cb-empty { margin: 6px 0 0; }
 .cb-card:nth-child(3n) { transform: rotate(-1.5deg); } .cb-card:nth-child(3n+1) { transform: rotate(1.2deg); }
 .cb-card.k-clue { background: #fbe9a6; } .cb-card.k-thread { background: #f6e7cf; } .cb-card.k-person { background: #fff; border: 8px solid #fff; border-bottom-width: 22px; padding-top: 14px; }
 .cb-card.k-place { background: #e3edf2; } .cb-card.k-session { background: #eadfcd; }
