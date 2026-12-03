@@ -29,7 +29,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Deps } from '../app.ts';
 import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
-import { recordCall } from './modelcalls.ts';
+import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
 export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
 /** Jobs that answer in text. */
@@ -120,6 +120,11 @@ export class ModelUnavailable extends Error {
  * It is a ModelUnavailable so callers fall back the way they do without a
  * model, but the call is never made and an audit row is written.
  */
+/** Model calls are switched off: nothing was sent. Callers fall back the way they do without a model; no fallback model is tried. */
+export class ModelCallsOff extends ModelUnavailable {
+  constructor(job: Job) { super(job, MODEL_CALLS_OFF, 503); this.name = 'ModelCallsOff'; }
+}
+
 export class ClassifiedRefused extends ModelUnavailable {
   constructor(job: Job) { super(job, 'Refused: this request repeats classified content, which is never sent to any model.'); this.name = 'ClassifiedRefused'; }
 }
@@ -236,7 +241,7 @@ const LOADING = /(not loaded|unloaded|no models? (is |are )?loaded|(model|server
  * caller's own abort never fall back.
  */
 export function canFallBack(err: unknown): boolean {
-  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted) return false;
+  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted || err instanceof ModelCallsOff) return false;
   if (!(err instanceof ModelUnavailable)) return false;
   const s = err.status;
   if (s === undefined) return true;
@@ -431,6 +436,7 @@ async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobCon
   const mayRetry = o.mayRetry ?? (() => true);
   const planned = chainFor(d, job);
   if (!planned.length) throw new ModelUnavailable(job, `No model is set for "${job}" (Admin → Models)`);
+  if (!modelCallsOn(d.db)) throw new ModelCallsOff(job);
   // Test and Warm up (a pinned provider) say nothing about health: they are the admin or the GM checking by hand.
   const watched = !(d as any)[PIN];
   // A main provider that just failed is skipped for a while (it is tried again after the fallback, and on its own after
@@ -650,6 +656,7 @@ interface Sent { r: globalThis.Response; guard: Guard; attempts: number; ttfbMs:
  * caller clears it when the body is done (streams touch() it per chunk).
  */
 async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Sent> {
+  if (!modelCallsOn(d.db)) throw new ModelCallsOff(job);
   const headers: Record<string, string> = {};
   if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;

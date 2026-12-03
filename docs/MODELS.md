@@ -311,6 +311,18 @@ slower, failing or returning nonsense, the keyword order stands. The
 snippets come from the same viewer's copy of each page (a player's search
 sends only what a player may read), and the classified guard applies.
 
+### Switching model calls off
+
+The **Model calls** switch at the top of Admin → Models stops every model call
+Alexandria makes (every job, the `/v1` gateway, OpenRouter web research), local
+or cloud, without stopping the server. Nothing leaves for a model; features
+carry on the way they do without one (search by keywords, no assistant
+answers), and no fallback model is tried. It is saved, so it stays off after a
+restart, and the audit log says who flipped it. `GET /api/admin/model-calls`
+gives `{ on }`; `PUT` it with `{ "on": false }` (admin only).
+`ALX_MODEL_CALLS=off` starts the server with it off. Argos can block
+Alexandria too, but only this switch stops a cloud provider set up here.
+
 ### Admin API
 
 All admin only (others get 403).

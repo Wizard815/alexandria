@@ -12,7 +12,7 @@ import { type Auth, bearer } from '../core/auth.ts';
 import { HttpError, sha256 } from '../core/util.ts';
 import { one } from '../core/db.ts';
 import { ClassifiedRefused, jobConfig, leafStrings, screenOutgoing, type Job } from '../core/ai.ts';
-import { allowanceOf, recordCall, secondsToMidnightUtc, tokensOf, usedToday, type Allowance } from '../core/modelcalls.ts';
+import { MODEL_CALLS_OFF, allowanceOf, modelCallsOn, recordCall, secondsToMidnightUtc, tokensOf, usedToday, type Allowance } from '../core/modelcalls.ts';
 
 export default function modelRoutes(d: Deps) {
   const r = Router();
@@ -58,6 +58,7 @@ export default function modelRoutes(d: Deps) {
     const auth = res.locals.auth as Auth;
     const c = jobConfig(d, job);
     if (!c) throw new HttpError(503, `No model endpoint set for "${job}": Admin → Models, or MODEL_BASE_URL (or OPENAI_BASE_URL / LOCAL_LLM_URL)`);
+    if (!modelCallsOn(d.db)) throw new HttpError(503, MODEL_CALLS_OFF);
     // The gateway is a way to a model like any other: classified text never goes through it.
     if (method === 'POST') {
       try { screenOutgoing(d, job, leafStrings(req.body)); } catch (err) { if (err instanceof ClassifiedRefused) throw new HttpError(422, err.message); throw err; }

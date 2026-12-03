@@ -4,6 +4,7 @@
 import type { Deps } from '../../app.ts';
 import { jobConfig, screenOutgoing, wouldBeRefused } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
+import { MODEL_CALLS_OFF, modelCallsOn } from '../../core/modelcalls.ts';
 import { HttpError, now, parseJson } from '../../core/util.ts';
 import { webConfig, type WebConfig } from './store.ts';
 
@@ -133,6 +134,7 @@ async function searchOne(d: Deps, cfg: WebConfig, q: string): Promise<WebResult[
     return (Array.isArray(j?.results) ? j.results : []).map((x: any) => ({ title: stripTags(String(x?.title ?? '')).slice(0, 200), url: httpUrl(x?.url), snippet: stripTags(String(x?.content ?? '')).slice(0, 400), query: q }))
       .filter((x: WebResult) => x.url).slice(0, cfg.maxResults);
   }
+  if (!modelCallsOn(d.db)) throw new HttpError(503, MODEL_CALLS_OFF);
   const t = await openRouterTarget(d, cfg);
   // The query is the only world text in the request; the classified guard looks at it once more.
   screenOutgoing(d, 'chat', [q]);
