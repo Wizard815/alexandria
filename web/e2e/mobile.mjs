@@ -188,13 +188,12 @@ for (const profile of PROFILES) {
   await dpage.getByRole('button', { name: /sign in|log in/i }).click();
   await dpage.waitForURL(/\/w\/saltreach/);
   await dpage.waitForSelector('.topnav');
-  // The desktop bar: areas, then the pages of the area you are in. Every area is visited.
-  const topLinks = [];
-  for (const href of await dpage.$$eval('.pl-area', (els) => els.map((e) => e.getAttribute('href')))) {
-    await dpage.goto(base + href);
-    await dpage.waitForSelector('.topnav a');
-    topLinks.push(...(await dpage.$$eval('.topnav a', (els) => els.map((e) => e.getAttribute('href')))).map(toRoute));
-  }
+  // The desktop bar: one row with the phone's tabs and a few more, then More with every page in groups (the same menu as the phone).
+  const topLinks = (await dpage.$$eval('.topnav a', (els) => els.map((e) => e.getAttribute('href')))).map(toRoute);
+  check(topLinks.length <= 7, `desktop bar has ${topLinks.length} links, more than one tidy row`);
+  await dpage.getByTestId('more-btn-desktop').dispatchEvent('click'); // a quick event from an earlier step may still be up
+  await dpage.getByTestId('more-sheet').waitFor();
+  topLinks.push(...(await dpage.$$eval('[data-more]', (els) => els.map((e) => e.getAttribute('data-more')))));
   const dTabs = await dpage.$$eval('.bottomnav', (e) => getComputedStyle(e[0]).display);
   check(dTabs === 'none', 'bottom bar shows on desktop');
   for (const l of topLinks) check(inGroups.includes(l), `nav item "/${l}" is not in any More group`);

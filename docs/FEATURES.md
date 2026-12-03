@@ -42,7 +42,7 @@ export default feature;
   them from your spec.
 - **House rules:** a system a GM may switch on (a variant rule, a whole
   subsystem) puts a rule file in the repo's `mods/` folder and claims it by
-  id in `houseRules`, so it shows under World → House rules next to the GMs'
+  id in `houseRules`, so it shows under World → Mods & rules next to the GMs'
   own. See [MODS.md](MODS.md).
 - **Live updates:** `d.hub.emit(worldId, 'type', payload, filter)`. Use a
   filter for anything not everyone may see.
@@ -96,6 +96,18 @@ const feature: WebFeature = {
 export default feature;
 ```
 
+- **Keep the menu shallow.** After a GM picks an area on the rail, every page of it is one tab away on the strip (the strip may
+  scroll); only small settings-like pages go one tap further, under that area's **More** button (`GM_MORE` in
+  `web/src/lib/gmnames.ts`). Put your page in the area that matches when it is used: Play (live at the table), Players (the
+  people and their things), World (lore and rules), Prep (before and after a session), Setup (devices and settings). Inside a
+  page, keep the things people use on the page or one tab down, and only small settings a level deeper. Players see the same few tabs on every device (`tabsFor`/`desktopTabs` in `lib/playerNav.ts`) and the
+  rest under More, so file a new player page in a group there (`put(...)`), or it lands in the catch-all "More" group.
+- **Clue boards** (`features/clueboard`): notes as a cork board, cards tied with red string. Boards: `gm` (Prep → Clue
+  board, GM only), `party` (everyone at the table) and each player's own (My journal → Clue board; the GM reads it, nobody
+  else does). Pass `board` to every call.
+- **An area can open on a home page.** `GM_HUB` in `lib/gmnames.ts` names it (Players opens on the Crew: a card per
+  player, pet, companion and mount, the party pouch, then a tile for every other page in the area). The tabs stay; the home
+  page is the overview and the way in for someone who does not know the tab names yet.
 - Call your endpoints with `const { w } = useWorld(); w.call('GET', '/clock')`.
 - Use `useLoad(fn, deps, ['event-type'])` so screens update live.
 - UI pieces are in `web/src/ui/index.tsx`.

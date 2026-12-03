@@ -17,3 +17,10 @@
 .mn-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mn-write { display: grid; gap: 8px; }
 .mn-pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 0; }
+
+/* The Players tab: vault pages read as short notes, not as documents. */
+.mn-compact { margin-top: 6px; font-size: .92rem; }
+.mn-compact .md { font-family: inherit; font-size: .92rem; line-height: 1.45; }
+.mn-compact .md h1, .mn-compact .md h2, .mn-compact .md h3, .mn-compact h1, .mn-compact h2, .mn-compact h3, .mn-compact h4 { font-size: .95rem; margin: 8px 0 2px; font-variant: normal; letter-spacing: 0; text-transform: none; }
+.mn-compact p { margin: 2px 0 6px; }
+.mn-compact ul { margin: 2px 0 6px; padding-left: 18px; }

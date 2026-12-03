@@ -1,0 +1,113 @@
+// Clue boards: the GM's own, the party's shared one and each player's own. Cards, red string between them, pinning up
+// threads from the campaign memory, and who may read and change which board.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createApp } from '../src/app.ts';
+
+let base = '';
+let server: any;
+let tmp = '';
+const T: Record<string, string> = {};
+let W = '';
+const B = () => `/api/worlds/${W}/clueboard`;
+
+async function call(method: string, url: string, token?: string, body?: unknown) {
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let json: any = null;
+  try { json = JSON.parse(text); } catch { json = text; }
+  return { status: r.status, body: json };
+}
+const ok = async (method: string, url: string, token?: string, body?: unknown) => {
+  const r = await call(method, url, token, body);
+  assert.ok(r.status < 300, `${method} ${url} -> ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+
+before(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-clue-'));
+  const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  server = made.app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
+  const gmId = (await ok('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'gm password 123' })).account.id;
+  T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'gm password 123' })).token;
+  W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Clueholm', gmAccountId: gmId })).id;
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
+  const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'jess', password: 'player pass 123', characterName: 'Jessamine' });
+  T.jess = j.token;
+  T.jessId = j.account.id;
+  const inv2 = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
+  T.tom = (await ok('POST', '/api/join', undefined, { code: inv2.code, username: 'tom', password: 'player pass 123', characterName: 'Tomas' })).token;
+});
+after(() => { server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test('ClueBoard_CardsAndStrings: pin cards, tie string, move a card, cut the string, take a card down', async () => {
+  const a = await ok('POST', `${B()}/cards`, T.gm, { kind: 'thread', title: 'Who darkened the lamp?', x: 100, y: 80 });
+  const b = await ok('POST', `${B()}/cards`, T.gm, { kind: 'person', title: 'Old Hennet', text: 'Afraid to say why', x: 500, y: 300 });
+  const c = await ok('POST', `${B()}/cards`, T.gm, { title: 'A ledger page' });
+  assert.equal(c.kind, 'note');
+  const s1 = await ok('POST', `${B()}/strings`, T.gm, { a: a.id, b: b.id, label: 'suspect' });
+  await ok('POST', `${B()}/strings`, T.gm, { a: a.id, b: c.id });
+  assert.equal((await call('POST', `${B()}/strings`, T.gm, { a: b.id, b: a.id })).status, 400, 'no second string between the same two');
+  assert.equal((await call('POST', `${B()}/strings`, T.gm, { a: a.id, b: a.id })).status, 400);
+  assert.equal((await call('PATCH', `${B()}/cards/${b.id}`, T.gm, { x: 999999 })).status, 400, 'off the board');
+  const moved = await ok('PATCH', `${B()}/cards/${b.id}`, T.gm, { x: 640, y: 10 });
+  assert.deepEqual([moved.x, moved.y, moved.title], [640, 10, 'Old Hennet']);
+  let board = await ok('GET', B(), T.gm);
+  assert.equal(board.cards.length, 3);
+  assert.equal(board.strings.length, 2);
+  await ok('DELETE', `${B()}/strings/${s1.id}`, T.gm);
+  await ok('DELETE', `${B()}/cards/${a.id}`, T.gm);
+  board = await ok('GET', B(), T.gm);
+  assert.equal(board.cards.length, 2);
+  assert.equal(board.strings.length, 0, "taking a card down cuts its strings");
+});
+
+test('ClueBoard_Bounds: cards stay on the board', async () => {
+  assert.equal((await call('POST', `${B()}/cards`, T.gm, { title: 'Far away', x: 999999 })).status, 400);
+  assert.equal((await call('POST', `${B()}/cards`, T.gm, { kind: 'dragon', title: 'X' })).status, 400);
+  assert.equal((await call('POST', `${B()}/cards`, T.gm, { title: ' ' })).status, 400);
+});
+
+test('ClueBoard_Boards: the GM board is the GM\'s, a player\'s board is theirs (the GM reads it), the party board is everyone\'s', async () => {
+  assert.equal((await call('GET', `${B()}?board=gm`, T.jess)).status, 403, 'a player never reads the GM board');
+  assert.equal((await call('POST', `${B()}/cards`, T.jess, { board: 'gm', title: 'Peek' })).status, 403);
+  const gmCard = (await ok('GET', B(), T.gm)).cards[0];
+  assert.equal((await call('PATCH', `${B()}/cards/${gmCard.id}`, T.jess, { title: 'Changed' })).status, 404, 'a GM card is not there for a player');
+  // jess's own board.
+  const mine = await ok('POST', `${B()}/cards`, T.jess, { title: 'The keeper is lying', kind: 'clue' });
+  const mine2 = await ok('POST', `${B()}/cards`, T.jess, { board: 'me', title: 'Oil on his hands' });
+  await ok('POST', `${B()}/strings`, T.jess, { a: mine.id, b: mine2.id, label: 'because' });
+  const hers = await ok('GET', B(), T.jess);
+  assert.deepEqual(hers.cards.map((c: any) => c.title).sort(), ['Oil on his hands', 'The keeper is lying']);
+  assert.equal(hers.canWrite, true);
+  assert.equal((await call('GET', `${B()}?board=${T.jessId}`, T.tom)).status, 403, 'tom never reads jess\'s board');
+  assert.equal((await ok('GET', B(), T.tom)).cards.length, 0, 'tom has his own, empty board');
+  assert.equal((await call('PATCH', `${B()}/cards/${mine.id}`, T.tom, { title: 'Ha' })).status, 404);
+  const seen = await ok('GET', `${B()}?board=${T.jessId}`, T.gm);
+  assert.equal(seen.cards.length, 2, 'the GM reads a player\'s board');
+  assert.equal(seen.canWrite, false);
+  assert.equal((await call('PATCH', `${B()}/cards/${mine.id}`, T.gm, { title: 'GM edit' })).status, 403, 'but does not change it');
+  // Strings stay on one board.
+  assert.equal((await call('POST', `${B()}/strings`, T.gm, { a: gmCard.id, b: mine.id })).status, 403);
+  // The party board: anyone at the table.
+  const lead = await ok('POST', `${B()}/cards`, T.tom, { board: 'party', title: 'Ask the harbourmaster' });
+  await ok('PATCH', `${B()}/cards/${lead.id}`, T.jess, { x: 300 });
+  await ok('POST', `${B()}/cards`, T.gm, { board: 'party', title: 'A note from the GM' });
+  assert.equal((await ok('GET', `${B()}?board=party`, T.jess)).cards.length, 2);
+  assert.equal((await call('POST', `${B()}/pin-threads`, T.jess, { board: 'party' })).status, 400);
+});
+
+test('ClueBoard_PinThreads: open hooks come onto the board once', async () => {
+  await ok('POST', `/api/worlds/${W}/minerva/enable`, T.gm, {});
+  const first = await ok('POST', `${B()}/pin-threads`, T.gm);
+  const again = await ok('POST', `${B()}/pin-threads`, T.gm);
+  assert.equal(again.added, 0, 'a thread already on the board is not pinned twice');
+  assert.ok(first.added >= 0);
+});

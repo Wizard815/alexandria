@@ -128,7 +128,7 @@ test('SheetDdb_IsAHouseRule: off until the GM turns on the D&D Beyond import hou
   const off = await call('POST', `${SH()}/me/import/ddb`, T.jess, { json: JSON.stringify(ddbJson()), dryRun: true });
   assert.equal(off.status, 403);
   assert.match(off.body.error, /GM has not turned on/);
-  assert.match((await call('POST', `${SH()}/me/import/ddb`, T.gm, { json: '{}', dryRun: true })).body.error, /House rules/);
+  assert.match((await call('POST', `${SH()}/me/import/ddb`, T.gm, { json: '{}', dryRun: true })).body.error, /Mods & rules/);
   await ok('PUT', `/api/worlds/${W}/mods/dndbeyond-import/enabled`, T.gm, { on: true });
   const s = await ok('GET', `/api/worlds/${W}/settings`, T.gm);
   assert.equal(s.sheetDdbImport, true);

@@ -97,7 +97,7 @@ try {
       check(!/something went wrong|cannot read prop|undefined is not/i.test(text), `${label}: /gm/${r} shows a crash message`);
       if (['', 'stage', 'sculpt', 'broker'].includes(r)) await dockCheck(page, `${label} /gm/${r}`);
     }
-    // The rail has five areas, and every page of an area is on its strip: nothing is folded away.
+    // The rail has five areas; every page of an area is on its strip or under the area's More button: nothing is lost.
     await go(page, '');
     const rail = page.locator('nav[aria-label="GM"]');
     const strip = page.getByTestId('gm-tabs');
@@ -108,6 +108,13 @@ try {
       await rail.locator(`a[data-group=${g}]`).click();
       await page.waitForTimeout(250);
       gmLinks.push(...(await strip.locator('.dmx-tabwrap a.dmx-tab').evaluateAll((as) => as.map((x) => x.getAttribute('href').replace(/\/$/, '')))));
+      const tabsHere = await strip.locator('.dmx-tabwrap a.dmx-tab').count();
+      check(tabsHere <= 12, `${label} ${g}: the strip has ${tabsHere} tabs`);
+      if (await strip.getByTestId('gm-more').count()) {
+        await strip.getByTestId('gm-more').click();
+        gmLinks.push(...(await page.getByTestId('gm-more-menu').locator('a.dmx-more-item').evaluateAll((as) => as.map((x) => x.getAttribute('href').replace(/\/$/, '')))));
+        await page.keyboard.press('Escape');
+      }
     }
     check(new Set(gmLinks).size === gmLinks.length, `${label} tabs: a page is listed twice: ` + gmLinks.filter((h, i) => gmLinks.indexOf(h) !== i).join(', '));
     for (const r of ROUTES.filter((x) => !(x in REDIRECTS))) check(gmLinks.includes(`/w/saltreach/gm${r ? '/' + r : ''}`), `${label} tabs: no link to /gm/${r}`);

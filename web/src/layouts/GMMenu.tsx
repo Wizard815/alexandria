@@ -1,11 +1,12 @@
-// The GM's navigation: five areas on a rail that never moves, and every page of the area you are in as a strip of tabs above the page.
-// Nothing folds away. Up to eight starred pages show on the strip wherever you are. Names, icons and descriptions come from lib/gmnames.ts;
+// The GM's navigation: five areas on a rail that never moves, and the pages of the area you are in as a strip of tabs above the
+// page. Only the area's small settings-like pages are one tap further, under its More button. Up to eight starred pages show on the strip
+// wherever you are, and starring a More page gives it a tab. Names, icons and descriptions come from lib/gmnames.ts;
 // the search box (features/search) lists every page too.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import * as F from '../features/registry.ts';
 import './gmmenu.css';
-import { GM_GROUPS, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
+import { GM_GROUPS, GM_HUB, GM_MORE, GM_NAMES, type GMGroupId } from '../lib/gmnames.ts';
 import { LAYOUTS_EVENT, PAGE_MIME, PRESETS, layoutDef, loadSaved, normalize, openBeside, openIn, pageOfRoute, parse, recWorkspace, routeOfPage, workspaceHidden, wsPath, type LayoutRec, type Workspace } from '../lib/workspace.ts';
 
 export interface MenuEntry { to: string; label: string; icon: string; desc: string; group: GMGroupId }
@@ -77,7 +78,8 @@ export function GMRail({ base, badges }: { base: string; badges: Record<string, 
       {GM_GROUPS.map((g) => {
         const list = entries.filter((e) => e.group === g.id);
         if (!list.length) return null;
-        const to = list.find((e) => e.to === last[g.id])?.to ?? list[0].to;
+        const hub = GM_HUB[g.id];
+        const to = (hub !== undefined && list.some((e) => e.to === hub) ? hub : undefined) ?? list.find((e) => e.to === last[g.id])?.to ?? list[0].to;
         const waiting = list.reduce((s, e) => s + (badges[e.to] ?? 0), 0);
         return (
           <NavLink key={g.id} to={`${base}/${to}`} className={`dmx-area${area === g.id ? ' on' : ''}`} data-group={g.id} aria-current={area === g.id ? 'true' : undefined}
@@ -125,9 +127,17 @@ export function GMTabs({ base, badges }: { base: string; badges: Record<string, 
   };
   // A starred page of this area already has its tab.
   const elsewhere = pins.map((p) => entries.find((e) => e.to === p)).filter((e): e is MenuEntry => !!e && e.group !== area);
+  // Every page of the area gets a tab except its small settings-like pages (GM_MORE), which wait under More, unless one is the
+  // page you are on, starred, open in a pane or has something waiting.
+  const inArea = entries.filter((e) => e.group === area);
+  const shown = (e: MenuEntry) => !GM_MORE.has(e.to) || e.to === entry.to || pins.includes(e.to) || (badges[e.to] ?? 0) > 0 || (!!ws && ws.p.includes(pageOfRoute(e.to)));
+  const rest = inArea.filter((e) => !shown(e));
+  // In the workspace a pick opens the page in the focused pane, like a tab does.
+  const pick = ws ? (e: MenuEntry) => nav(wsPath(base, openIn(ws, ws.f, pageOfRoute(e.to)))) : null;
   return (
     <nav className="dmx-tabs" aria-label={`${GM_GROUPS.find((g) => g.id === area)?.label ?? ''} pages`} data-testid="gm-tabs">
-      {entries.filter((e) => e.group === area).map((e) => tab(e))}
+      {inArea.filter(shown).map((e) => tab(e))}
+      {rest.length > 0 && <AreaMore base={base} list={rest} onPick={pick} areaLabel={GM_GROUPS.find((g) => g.id === area)?.label ?? ''} />}
       {elsewhere.length > 0 && <span className="dmx-pins" data-testid="gm-pins">{elsewhere.map((e) => tab(e, true))}</span>}
       <span className="dmx-tools">
       <WorkspaceMenu base={base} inWs={inWs} />
@@ -137,6 +147,51 @@ export function GMTabs({ base, badges }: { base: string; badges: Record<string, 
       </button>
       </span>
     </nav>
+  );
+}
+
+/** The rest of an area's pages: a list with a line on what each one does. It is placed on the screen (fixed), so a strip that
+ *  scrolls sideways on a phone or a foldable does not clip it. */
+function AreaMore({ base, list, onPick, areaLabel }: { base: string; list: MenuEntry[]; onPick: ((e: MenuEntry) => void) | null; areaLabel: string }) {
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const loc = useLocation();
+  useEffect(() => setAt(null), [loc.pathname, loc.search]);
+  useEffect(() => {
+    if (!at) return;
+    const out = (e: Event) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setAt(null); btn.current?.focus(); } };
+    const away = () => setAt(null);
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc); window.addEventListener('resize', away);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); window.removeEventListener('resize', away); };
+  }, [at]);
+  const toggle = () => {
+    if (at) { setAt(null); return; }
+    const r = btn.current!.getBoundingClientRect();
+    const w = Math.min(340, window.innerWidth - 24);
+    setAt({ top: r.bottom + 6, left: Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) });
+  };
+  return (
+    <span className="dmx-more">
+      <button type="button" ref={btn} className={`dmx-tab dmx-more-btn${at ? ' active' : ''}`} aria-haspopup="menu" aria-expanded={!!at} data-testid="gm-more"
+        title={list.map((e) => e.label).join(' · ')} onClick={toggle}>
+        <i className="fa-solid fa-ellipsis" aria-hidden="true" /><span>More</span><span className="dmx-more-n">{list.length}</span>
+      </button>
+      {at && (
+        <div className="dmx-pop dmx-menu dmx-more-pop" role="menu" aria-label={`More ${areaLabel} pages`} ref={box} style={{ top: at.top, left: at.left }} data-testid="gm-more-menu">
+          {list.map((e) => (
+            <NavLink key={e.to} role="menuitem" to={`${base}/${e.to}`} className="dmx-more-item" data-testid={`more-${pageOfRoute(e.to)}`} data-route={e.to}
+              draggable onDragStart={(ev) => { ev.dataTransfer.setData(PAGE_MIME, pageOfRoute(e.to)); ev.dataTransfer.effectAllowed = 'copyMove'; }}
+              onClick={(ev) => { setAt(null); if (onPick && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) { ev.preventDefault(); onPick(e); } }}>
+              <i className={`fa-solid ${e.icon}`} aria-hidden="true" />
+              <span><b>{e.label}</b><small>{e.desc}</small></span>
+            </NavLink>
+          ))}
+          <span className="tiny faint dmx-more-tip"><i className="fa-regular fa-star" aria-hidden="true" /> Star a page to keep its tab on the strip.</span>
+        </div>
+      )}
+    </span>
   );
 }
 

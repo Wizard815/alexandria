@@ -2,17 +2,19 @@
 // goals and what they know, and what the whole party knows. Nothing here says
 // who else is involved; the GM's side is a different page.
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
+import { ClueBoard } from '../clueboard/index.tsx';
 import { HEATS, type Mine, type View } from './shared.ts';
 
-type Tab = 'journal' | 'goals' | 'know' | 'party' | 'add';
+type Tab = 'journal' | 'goals' | 'know' | 'party' | 'board' | 'add';
 const heatTone = (h?: string) => (h === 'on' ? 'gold' : h === 'ongoing' ? 'teal' : h === 'sleeping' ? 'red' : '');
 const bodyOf = (v: View) => v.body.replace(/^#\s.*\n+/, '');
 
 export default function Journal() {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
   const [tab, setTab] = useState<Tab>('journal');
   const mine = useLoad<Mine | null>(() => w.call<Mine>('GET', '/minerva/me').catch(() => null), [w], ['settings']);
   // The broker is who keeps it for them: their own name and title.
@@ -21,11 +23,15 @@ export default function Journal() {
   const m = mine.data;
   return (
     <div className="page">
-      <PageHead title="My journal" lead={`Your notes, goals and what you have worked out. Kept for you by ${name}.`} />
+      <PageHead title="My journal" lead={`Your notes, goals and what you have worked out. Kept for you by ${name}.`}>
+        {/* Handwritten pages are notes too: one tap from the journal. */}
+        <Link className="btn" to={`/w/${info.slug}/handwriting`} data-testid="journal-handwriting"><i className="fa-solid fa-pen-nib" aria-hidden="true" /> Handwritten pages</Link>
+      </PageHead>
       <ErrorBox error={mine.error} />
-      {mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
+      {/* The clue board works with or without anything on file: it is the player's own. */}
+      <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ['board', 'Clue board'], ['add', 'Write']]} /></div>
+      {tab === 'board' ? <Boards /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>
-          <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ['add', 'Write']]} /></div>
           {tab === 'journal' && (m.journal.length ? <div className="stack">{[...m.journal].reverse().map((j) => <article key={j.key} className="card"><h2 style={{ margin: 0 }}>{j.title}</h2><Markdown text={bodyOf(j)} /></article>)}</div> : <Empty>No journal entries yet. Ask {name} to write something down, or add a line under Write.</Empty>)}
           {tab === 'goals' && (m.goals.length ? <div className="card flush">{m.goals.map((g) => <div key={g.key} className="list-item" style={{ alignItems: 'flex-start' }}><span className={`chip mn-heat ${heatTone(g.heat)}`}>{g.heat ?? 'ongoing'}</span><span className="stack tight grow"><strong style={{ fontWeight: 500 }}>{g.title}</strong><Markdown text={bodyOf(g)} /></span></div>)}</div> : <Empty>No goals yet. What does your character want?</Empty>)}
           {tab === 'know' && (
@@ -44,6 +50,17 @@ export default function Journal() {
           {tab === 'add' && <Write session={m.session} name={name} done={() => void mine.reload()} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** My own clue board, or the party's (everyone at the table can add to that one). */
+function Boards() {
+  const [which, setWhich] = useState<'me' | 'party'>('me');
+  return (
+    <div className="stack" data-testid="journal-clueboard">
+      <Tabs<'me' | 'party'> label="Board" value={which} onChange={setWhich} items={[['me', 'My board'], ['party', 'Party board']]} />
+      <ClueBoard key={which} board={which} />
     </div>
   );
 }
