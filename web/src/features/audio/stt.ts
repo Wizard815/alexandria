@@ -28,9 +28,14 @@ export interface SttView {
   done: number;
   handed: number;
   note: string;
+  /** Live words: what this device's mic is saying right now, before its transcript line arrives (null: none). */
+  live: { text: string; done: boolean; at: number } | null;
 }
 
 const CHOICE = 'alx.audio.sttLocal';
+const LIVE_WORDS = 'alx.audio.liveWords';
+/** How long the last live words stay up after a pause, unless the line itself comes in first. */
+export const LIVE_HOLD_MS = 9000;
 /** This device's own choice: automatic (the GM's mode decides), the graphics card, the processor, or the server. */
 export type SttChoice = 'auto' | 'gpu' | 'cpu' | 'off';
 export const STT_CHOICE_LABELS: Record<SttChoice, string> = { auto: 'Automatic', gpu: 'My graphics card', cpu: 'My processor', off: 'Let the server do it' };
@@ -68,7 +73,9 @@ interface Job { id: number; blob: Blob; durMs: number; resolve: (r: Result) => v
 type Result = { ok: true; words?: { word: string; start: number; end: number }[]; segments?: { text: string; start: number; end: number }[]; ms: number } | { ok: false; error: string };
 
 class DeviceStt {
-  view: SttView = { mode: 'server', state: 'off', backend: '', model: '', progress: null, rtf: null, backlog: 0, done: 0, handed: 0, note: '' };
+  view: SttView = { mode: 'server', state: 'off', backend: '', model: '', progress: null, rtf: null, backlog: 0, done: 0, handed: 0, note: '', live: null };
+  private liveOwner: string | null = null;
+  private liveClear: ReturnType<typeof setTimeout> | undefined;
   private subs = new Set<() => void>();
   private worker: Worker | null = null;
   private ready: Promise<boolean> | null = null;
@@ -98,6 +105,50 @@ class DeviceStt {
   /** Kept for older callers: anything but 'off'. */
   get allowed() { return this.choice !== 'off'; }
   setAllowed(v: boolean) { void this.setChoice(v ? 'auto' : 'off'); }
+
+  /** Live words on (this device's own setting, on unless turned off). */
+  get liveWords(): boolean { return safe(() => localStorage.getItem(LIVE_WORDS) !== '0', true); }
+  setLiveWords(v: boolean) {
+    safe(() => localStorage.setItem(LIVE_WORDS, v ? '1' : '0'), undefined);
+    if (!v) { this.worker?.postMessage({ type: 'live-reset' }); this.setLive(null); }
+    for (const f of this.subs) f();
+  }
+  /**
+   * One mic on this device feeds live words (the first to ask, until it lets go). `audio` is 16 kHz mono, about
+   * 100 ms at a time, and only while that mic is being transcribed (not muted, and the key held for hold-to-talk).
+   */
+  feedLive(owner: string, audio: Float32Array) {
+    if (this.liveOwner && this.liveOwner !== owner) return;
+    if (!this.worker || !this.liveWords || !this.active) return;
+    this.liveOwner = owner;
+    this.worker.postMessage({ type: 'live', audio }, [audio.buffer]);
+  }
+  /** That mic stopped or went quiet on purpose (muted, key let go): drop what was half heard. */
+  releaseLive(owner: string) {
+    if (this.liveOwner !== owner) return;
+    this.liveOwner = null;
+    this.worker?.postMessage({ type: 'live-reset' });
+    if (this.view.live && !this.view.live.done) this.setLive(null);
+  }
+  /** A transcript line from this device's own speaker arrived: the live words it stood for can go. */
+  lineArrived() { if (this.view.live?.done) this.setLive(null); }
+  private onLive(text: string, done: boolean) {
+    clearTimeout(this.liveClear);
+    if (!text && done) { this.setLive(null); return; }
+    this.setLive({ text, done, at: Date.now() });
+    if (done) this.liveClear = setTimeout(() => { if (this.view.live?.done) this.setLive(null); }, LIVE_HOLD_MS);
+  }
+  /**
+   * Live words also go to this browser's other windows of the app (the desktop app's see-through overlay is its own
+   * window, and only the main window records), never off this device.
+   */
+  private bc: BroadcastChannel | null = (() => {
+    if (typeof BroadcastChannel !== 'function') return null;
+    const c = new BroadcastChannel('alx-live-words');
+    c.onmessage = (e) => { if (!this.worker) this.set({ live: e.data ?? null }); };
+    return c;
+  })();
+  private setLive(live: SttView['live']) { this.set({ live }); try { this.bc?.postMessage(live); } catch { /* closed */ } }
 
   /** Is this device transcribing right now (a chunk taken now would wait for this device's text)? */
   get active() { return (this.view.state === 'ready' || this.view.state === 'running') && !this.behind; }
@@ -133,6 +184,7 @@ class DeviceStt {
           if (m.type === 'progress') this.set({ progress: Math.max(0, Math.min(1, m.pct)) });
           else if (m.type === 'ready') { this.set({ state: 'ready', progress: null }); resolve(true); }
           else if (m.type === 'error') { this.fail(`The speech model did not load: ${m.message}`); resolve(false); }
+          else if (m.type === 'live') this.onLive(String(m.text ?? ''), !!m.done);
           else if (m.type === 'result') { const f = this.waiting.get(m.id); this.waiting.delete(m.id); f?.(m.ok ? { ok: true, words: m.words, segments: m.segments, ms: m.ms } : { ok: false, error: m.error ?? 'failed' }); }
         };
         w.onerror = (e) => { e.preventDefault?.(); this.fail('The speech model stopped working'); resolve(false); };
@@ -148,7 +200,8 @@ class DeviceStt {
     for (const f of this.waiting.values()) f({ ok: false, error: note });
     this.waiting.clear();
     for (const j of this.queue.splice(0)) j.resolve({ ok: false, error: note });
-    this.set({ state: 'error', note, progress: null, backlog: 0 });
+    this.liveOwner = null;
+    this.set({ state: 'error', note, progress: null, backlog: 0, live: null });
   }
 
   /** The session stopped (or the mode is server): free the model. */
@@ -163,7 +216,9 @@ class DeviceStt {
     this.waiting.clear();
     for (const j of this.queue.splice(0)) j.resolve({ ok: false, error: 'stopped' });
     this.running = false;
-    this.set({ state, note, progress: null, backlog: 0, ...(state === 'off' || state === 'unsupported' ? { backend: '', model: '' } : {}) });
+    clearTimeout(this.liveClear);
+    this.liveOwner = null;
+    this.set({ state, note, progress: null, backlog: 0, live: null, ...(state === 'off' || state === 'unsupported' ? { backend: '', model: '' } : {}) });
   }
 
   /** Transcribe one chunk (resolves with its words, or not ok: the caller then hands it to the server). */

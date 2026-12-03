@@ -8,6 +8,7 @@ import { useWorld } from '../../lib/world.tsx';
 import { engine, useEngine } from './engine.ts';
 import { CardView, Highlighted, loadCard, matchText, useMatches, type Match } from './keywords.tsx';
 import { useAttach } from './shared.tsx';
+import { deviceStt, useDeviceStt } from './stt.ts';
 
 const MINE_KEY = 'alx.transcript.mine';
 
@@ -115,6 +116,11 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   const [mine, setMine] = useState(() => { try { return localStorage.getItem(MINE_KEY) === '1'; } catch { return false; } });
   const toggleMine = () => setMine((v) => { try { localStorage.setItem(MINE_KEY, v ? '0' : '1'); } catch { /* private window */ } return !v; });
   const lines = mine ? all.filter((l) => l.speakerId === me) : all;
+  // Live words: this device's own speech as it is said, until its transcript line comes in.
+  const { live } = useDeviceStt();
+  const lastMine = [...all].reverse().find((l) => l.speakerId === me)?.id;
+  const seenMine = useRef(lastMine);
+  useEffect(() => { if (lastMine && lastMine !== seenMine.current) { seenMine.current = lastMine; deviceStt.lineArrived(); } }, [lastMine]);
   const [hover, setHover] = useState<{ m: Match; x: number; y: number; card: any } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const own = useRef(true);
@@ -159,6 +165,7 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
     <div className="au-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {lines.length === 0 && <p className="au-empty">{mine && all.length ? 'Nothing from you yet. Press All to see everyone.' : st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
       {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pick} onMark={mark} found={l.id === wantLine} />)}
+      {live && <LiveBubble text={live.text} done={live.done} onHover={showCard} onPick={pick} />}
     </div>
   );
   return (
@@ -167,6 +174,18 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
       {view === 'sofar' ? sofarView : lineBubbles}{ruleCard}
       {hover && <div className="au-pop" style={{ left: hover.x, top: hover.y }}><CardView card={hover.card} m={hover.m} /></div>}
     </>
+  );
+}
+
+/** What this device's mic is saying right now (a guess that firms up), with its terms outlined like any line. */
+function LiveBubble({ text, done, onHover, onPick }: { text: string; done: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick: (m: Match) => void }) {
+  const { w } = useWorld();
+  const matches = useMatches(w, `live:${text}`, 0, text);
+  return (
+    <div className={`au-bubble au-live${done ? ' done' : ''}`} data-testid="au-live" aria-live="off" title="Your words as you say them, on this device only. The transcript line follows.">
+      <span className="au-who">You{!done && <span className="au-live-dot" aria-hidden="true" />}<em className="au-tag">{done ? 'just said' : 'speaking'}</em></span>
+      <span className="au-text"><Highlighted text={text || '…'} matches={text ? matches : []} onHover={onHover} onPick={onPick} /></span>
+    </div>
   );
 }
 
