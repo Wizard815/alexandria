@@ -26,6 +26,9 @@ export const GM_NAMES: Record<string, GMName> = {
   sound: { group: 'run', label: 'Sound', icon: 'fa-music', desc: 'Music, ambience and sound effects.' },
   scenes: { group: 'run', label: 'Scenes', icon: 'fa-clapperboard', desc: 'One button sets the TV, sound, lights and map.' },
   encounters: { group: 'run', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
+  generators: { group: 'run', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
+  macros: { group: 'run', label: 'Macros', icon: 'fa-bolt-lightning', desc: 'Named sequences of actions, run from a button or key.' },
+  recordings: { group: 'run', label: 'Recordings', icon: 'fa-record-vinyl', desc: 'Play, download and clear each session’s audio and transcript.' },
   stage: { group: 'run', label: 'Stage', icon: 'fa-image', desc: 'Prepare cards, then show them to the table.' },
   'screen-players': { group: 'run', label: 'Players’ TV', icon: 'fa-tv', desc: 'What the TV facing the players shows; queue videos and pictures.' },
   clock: { group: 'run', label: 'Clock', icon: 'fa-moon', desc: 'The in-world date and time.' },
@@ -52,18 +55,15 @@ export const GM_NAMES: Record<string, GMName> = {
   codex: { group: 'world', label: 'Codex', icon: 'fa-book-journal-whills', desc: 'Every spell, mana, and spells players learn by combining others.' },
   biblio: { group: 'world', label: 'Biblio', icon: 'fa-book-atlas', desc: 'Your world’s own library, kept in Alexandria: articles, templates, timeline and history.' },
 
-  generators: { group: 'prep', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
   sculpt: { group: 'prep', label: 'Sculpting', icon: 'fa-wand-magic-sparkles', desc: 'Fill a few blanks; the rest is made to fit your world.' },
   sessionlog: { group: 'prep', label: 'Recaps', icon: 'fa-clock-rotate-left', desc: 'What happened, session by session; draft and publish summaries.' },
   clueboard: { group: 'prep', label: 'Clue board', icon: 'fa-thumbtack', desc: 'Session notes on a cork board: cards for threads, clues, people and places, tied together with red string.' },
   handwriting: { group: 'prep', label: 'Handwritten notes', icon: 'fa-pen-nib', desc: 'Handwritten notes read in by Oracle: check each page next to its picture, then save it to the library.' },
   templates: { group: 'prep', label: 'Templates & guides', icon: 'fa-compass-drafting', desc: 'Guides the assistant follows for a kind of task, and templates for generators, macros, panels, shops and pages.' },
-  recordings: { group: 'prep', label: 'Recordings', icon: 'fa-record-vinyl', desc: 'Play, download and clear each session’s audio and transcript.' },
   bible: { group: 'prep', label: 'Story bible', icon: 'fa-book-open', desc: 'What the library says about the world, as facts.' },
   minerva: { group: 'prep', label: 'Minerva', icon: 'fa-brain', desc: 'The campaign’s memory: status, arc, who knows what.' },
   worldlore: { group: 'prep', label: 'WorldLore', icon: 'fa-feather-pointed', desc: 'The AI’s own wiki for this world.' },
   knowledge: { group: 'prep', label: 'Knowledge', icon: 'fa-arrows-rotate', desc: 'How current the AI’s knowledge of the world is; refresh it all in one step.' },
-  macros: { group: 'prep', label: 'Macros', icon: 'fa-bolt-lightning', desc: 'Named sequences of actions, run from a button or key.' },
 
   settings: { group: 'setup', label: 'Settings', icon: 'fa-gear', desc: 'Visibility, invites and options for this world.' },
   sharing: { group: 'setup', label: 'Sharing & keys', icon: 'fa-share-nodes', desc: 'Share pages with players, invite people, and give out API and AI keys.' },
@@ -85,7 +85,7 @@ export const GM_NAMES: Record<string, GMName> = {
  * starred page always get a tab, so nothing you need is hidden.
  */
 export const GM_MORE = new Set<string>([
-  'clock', 'active',
+  'clock', 'active', 'stage', 'screen-players',
   'knowledge',
   'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord',
 ]);
