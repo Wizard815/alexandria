@@ -25,8 +25,11 @@ import { mintTicket, readTicket } from '../sound/ticket.ts';
 
 export const STT_LIB_VERSION = '3.8.1';
 const LIB_FILES = new Set(['transformers.min.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']);
-/** Whisper models that carry word timestamps (cross-attention heads), in the sizes a device can run. */
-export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped'];
+/**
+ * Whisper models that carry word timestamps (cross-attention heads), in the sizes a device can run, for a graphics card;
+ * and Moonshine (MIT, English) for a processor: its work grows with the speech, not a padded 30 s window.
+ */
+export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped', 'onnx-community/moonshine-tiny-ONNX', 'onnx-community/moonshine-base-ONNX'];
 const MODEL_FILE = /^(?:[a-z_]+\.json|onnx\/(?:encoder_model|decoder_model_merged)(?:_(?:fp16|q4|q4f16|int8|uint8|quantized|bnb4))?\.onnx(?:_data)?)$/;
 const MAX_BYTES = 400 * 1024 * 1024;
 

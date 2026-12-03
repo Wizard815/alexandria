@@ -9,6 +9,8 @@ import { engine, useEngine } from './engine.ts';
 import { CardView, Highlighted, loadCard, matchText, useMatches, type Match } from './keywords.tsx';
 import { useAttach } from './shared.tsx';
 
+const MINE_KEY = 'alx.transcript.mine';
+
 export interface Line { id: string; rev: number; start: number; end: number; speaker: string; speakerId?: string | null; text: string; audience?: 'players' | 'gm'; override?: 'players' | 'gm' | null }
 
 /** Keeps the engine in step with the world: status on load, and whenever recording starts or stops. */
@@ -107,8 +109,12 @@ export type Transcript = ReturnType<typeof useTranscript>;
  * (the island's is a drag handle). `stick` is the caller's "follow the newest line" flag, so a link can switch it off.
  */
 export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wantLine?: string | null; stick?: React.MutableRefObject<boolean>; head?: (viewBtn: React.ReactNode) => React.ReactNode }) {
-  const { w, isGM } = useWorld();
-  const { st, lines, sid, view, setView, soFar, loadSoFar, spoken, setSpoken } = t;
+  const { w, isGM, me } = useWorld();
+  const { st, lines: all, sid, view, setView, soFar, loadSoFar, spoken, setSpoken } = t;
+  // Everyone (the one merged transcript) or only what this person said, by the line's speaker. Kept on this device.
+  const [mine, setMine] = useState(() => { try { return localStorage.getItem(MINE_KEY) === '1'; } catch { return false; } });
+  const toggleMine = () => setMine((v) => { try { localStorage.setItem(MINE_KEY, v ? '0' : '1'); } catch { /* private window */ } return !v; });
+  const lines = mine ? all.filter((l) => l.speakerId === me) : all;
   const [hover, setHover] = useState<{ m: Match; x: number; y: number; card: any } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const own = useRef(true);
@@ -147,10 +153,11 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
       {isGM && sid && <button type="button" className="btn small" onClick={() => { void w.call('POST', `/audio/sessions/${sid}/summary/refresh`).then(loadSoFar).catch(() => {}); }}>Update now</button>}
     </div>
   );
-  const viewBtn = <button type="button" className={`au-btn${view === 'sofar' ? ' on' : ''}`} aria-pressed={view === 'sofar'} title="So far: the running summary of the session" onClick={() => setView((v) => (v === 'sofar' ? 'lines' : 'sofar'))} data-testid="au-sofar-btn">So far</button>;
+  const mineBtn = <button type="button" className={`au-btn${mine ? ' on' : ''}`} aria-pressed={mine} title={mine ? 'Showing only what you said: show everyone' : 'Show only what you said'} onClick={toggleMine} data-testid="au-mine-btn">{mine ? 'Mine' : 'All'}</button>;
+  const viewBtn = <>{mineBtn}<button type="button" className={`au-btn${view === 'sofar' ? ' on' : ''}`} aria-pressed={view === 'sofar'} title="So far: the running summary of the session" onClick={() => setView((v) => (v === 'sofar' ? 'lines' : 'sofar'))} data-testid="au-sofar-btn">So far</button></>;
   const lineBubbles = (
     <div className="au-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      {lines.length === 0 && <p className="au-empty">{st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
+      {lines.length === 0 && <p className="au-empty">{mine && all.length ? 'Nothing from you yet. Press All to see everyone.' : st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
       {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pick} onMark={mark} found={l.id === wantLine} />)}
     </div>
   );

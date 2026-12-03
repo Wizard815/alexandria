@@ -48,6 +48,13 @@ export async function pipeline(task, model, opts = {}) {
   return async (audio, o = {}) => {
     const secs = audio.length / 16000;
     if (secs < 2) return { text: '', chunks: [] };
+    // Moonshine (the processor model) gets one stretch of speech at a time and gives text only: the stretch's
+    // loudness picks the sentence, so the same burst of the stand-in mic is the same sentence in every chunk.
+    if (String(model).includes('moonshine')) {
+      let s = 0; for (let i = 0; i < audio.length; i++) s += audio[i] * audio[i];
+      await new Promise((r) => setTimeout(r, 60));
+      return { text: SENTENCES[Math.round(Math.sqrt(s / audio.length) * 40) % SENTENCES.length] };
+    }
     const words = SENTENCES[Math.floor(Date.now() / 5000) % SENTENCES.length].split(' ');
     const step = Math.min(0.35, (secs - 0.6) / words.length);
     await new Promise((r) => setTimeout(r, 120));
@@ -78,7 +85,16 @@ const tokTom = await login('tom', 'player pass 123');
 const WID = (await (await fetch(base + '/api/worlds', { headers: { Authorization: 'Bearer ' + tokGM } })).json())[0].id;
 const api = async (tok, method, p, body) => { const r = await fetch(`${base}/api/worlds/${WID}${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 
-const WAV = REAL && process.env.DSTT_WAV ? path.resolve(process.env.DSTT_WAV) : '';
+// The stand-in mic talks in bursts: 3 s of tone, each at its own loudness, then 0.6 s of quiet, as speech has pauses.
+// (Chromium's own fake mic only beeps, which a pause-cutting model rightly hears as nothing.)
+function burstWav() {
+  const file = path.join(tmpDir('dstt-wav'), 'bursts.wav');
+  const parts = [0.12, 0.2, 0.28, 0.36, 0.44, 0.52].map((v, i) => `sine=frequency=${300 + i * 60}:duration=3,volume=${v}[t${i}];anullsrc=r=48000:cl=mono,atrim=duration=0.6[q${i}]`);
+  const chain = [0, 1, 2, 3, 4, 5].map((i) => `[t${i}][q${i}]`).join('');
+  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-filter_complex', `${parts.join(';')};${chain}concat=n=12:v=0:a=1,aformat=sample_rates=48000:channel_layouts=mono`, file]);
+  return r.status === 0 ? file : '';
+}
+const WAV = REAL && process.env.DSTT_WAV ? path.resolve(process.env.DSTT_WAV) : !REAL && ffmpeg ? burstWav() : '';
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(WAV ? [`--use-file-for-fake-audio-capture=${WAV}`] : [])] });
 const watch = (page, who) => {
   page.on('pageerror', (e) => problems.push(`${who} page error: ${e.message}`));
