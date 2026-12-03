@@ -36,6 +36,14 @@ semver; a version with a `-` is a pre-release.
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- The live session summary no longer loses its "Right now" and "Open threads"
+  sections on a long night: it is told when it nears its length limit, and a
+  summary still too long is cut inside "So far"
+- The rules check no longer flags a rule that was only named ("roll
+  initiative") over a mistake about another rule: a bare mention is not sent to
+  the model, and the model judges only the named rule (12 of 12 right on
+  hy4-flash, was 10; every real mistake still caught).
+  `scripts/session-sim.ts` counts a recorded session's model calls per hour
 - Changing a page's aliases now updates the links other pages make to it
 - An encounter draft is no longer thrown away over one coin amount or
   quantity out of range
