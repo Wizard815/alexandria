@@ -4,6 +4,7 @@
 // export); and requests to learn.
 import { useMemo, useState } from 'react';
 import TreeTab from './TreeTab.tsx';
+import { ChangeRequests, GiftModal, PlayerGain } from './GMGain.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { RecipeCard, SheetButton } from './PlayerCodex.tsx';
@@ -14,11 +15,15 @@ type Tab = 'spells' | 'characters' | 'tree' | 'recipes' | 'requests';
 export default function GMCodex() {
   const { w, info } = useWorld();
   const [tab, setTab] = useState<Tab>('spells');
+  const [gift, setGift] = useState(false);
   const reqs = useLoad<any>(() => w.call('GET', '/spells/learn?status=pending'), [w], ['spells-learn']);
-  const pending = (reqs.data?.requests ?? []).length;
+  const changes = useLoad<any>(() => w.call('GET', '/spells/changes?status=pending'), [w], ['spells-change']);
+  const pending = (reqs.data?.requests ?? []).length + (changes.data?.changes ?? []).length;
   return (
     <div className="page wide">
       <PageHead title="Codex" lead={`Every spell in ${info.name}: the SRD 5.2.1 list, your homebrew and imports. Players read the ones they know or you make public.`} />
+      <div className="row end"><button type="button" className="btn" onClick={() => setGift(true)}>Gift spells</button></div>
+      {gift && <GiftModal onClose={() => setGift(false)} />}
       <Tabs label="Codex" value={tab} onChange={setTab} items={[['spells', 'Spells'], ['characters', 'Characters'], ['tree', 'Spell tree'], ['recipes', 'Recipes'], ['requests', `Requests${pending ? ` (${pending})` : ''}`]]} />
       {tab === 'spells' && <SpellsTab />}
       {tab === 'characters' && <CharactersTab />}
@@ -255,6 +260,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
       <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
       <ErrorBox error={act.error} />
       <Affinity c={c} onChange={onChange} />
+      <PlayerGain accountId={c.accountId} name={c.name} />
       {c.mana.on && (
         <>
           <ManaBar mana={c.mana} />
@@ -270,7 +276,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
         <button type="button" className="btn small" onClick={() => setAdd(true)}>Add a spell</button>
       </div>
       {show && (full.data?.known ?? []).map((s: Spell) => (
-        <div key={s.id} className="row between"><span>{s.name} <span className="tiny muted">{levelText(s.level)}{s.how === 'crafted' ? ' · crafted' : ''}</span></span>
+        <div key={s.id} className="row between"><span>{s.name} <span className="tiny muted">{levelText(s.level)}{s.how && s.how !== 'gm' ? ` · ${s.how === 'pick' ? 'picked' : s.how === 'player' ? 'added by the player' : s.how === 'import' ? 'imported' : s.how}` : ''}</span></span>
           <button type="button" className="btn small ghost" disabled={act.busy} aria-label={`Remove ${s.name} from ${c.name}`} onClick={() => void act.run(async () => { await w.call('DELETE', `/spells/characters/${c.accountId}/known/${encodeURIComponent(s.id)}`); await full.reload(); onChange(); })}>✕</button></div>
       ))}
       {add && (
@@ -473,6 +479,9 @@ function RequestsTab() {
   const rows: any[] = list.data?.requests ?? [];
   return (
     <div className="stack">
+      <h3>Imports, edits and picks</h3>
+      <ChangeRequests />
+      <h3>Learning by recipe</h3>
       <ErrorBox error={list.error ?? act.error} />
       {rows.length === 0 ? <Empty>No requests to learn a spell yet.</Empty> : rows.map((x) => (
         <div key={x.id} className="card row between" aria-label={`Request from ${nameOf(x.accountId)} for ${x.spell}`}>

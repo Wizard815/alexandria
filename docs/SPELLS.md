@@ -411,6 +411,85 @@ a world and show its tree; the server must list the app's address in
 
 Not yet: the fuse insight toward recipes, and the cast panel.
 
+## Players gain and import spells
+
+Players get new spells without the Game Master handing out each one. Every
+option is per world (World settings → Spells & mana → **Players gain spells**)
+or per player (their card on Codex → Characters). Players use the **New
+spells** tab of their Codex. Code: `librarian/src/features/spells/gain.ts`
+(rules) and `changes.ts` (routes); web `GainTab.tsx` and `GMGain.tsx`.
+
+**Gift spells.** Codex → **Gift spells** (or the button on a character's
+card) is one menu for every gift: tick the players, then add gifts. Each gift
+is either **a spell you pick** (given now; a player who knows it already is
+skipped) or **they choose** (an open free spell they spend later, up to a
+level and optionally only from their tree, with a count), and each gift can be
+unticked for some of the players. A named spell is found by searching
+(capitals, spaces and apostrophes don't matter) and tapping it; nothing needs
+exact typing. Each gift is one of:
+
+- **Learn instantly**: the player learns the spell right away,
+  with no study days and no final check.
+- **Start learning**: they get the spell's recipe (how to cast it) and its
+  study starts at once, with
+  no requirements (gates) and no materials to buy. They can cast it once they
+  master it: the study days and the final check. Needs the spell rules (studying) on.
+
+A free spell can be capped at a spell level (default: what they can cast) and
+limited to what is open on their spell tree, and can carry a reason the
+player sees. The player chooses when to spend it. The Game Master can take
+back one that is not spent.
+
+**Studies at once** (`spellStudyLimit`). A character may be studying only so
+many spells at the same time: proficiency bonus + Intelligence modifier by
+default (at least 1), or + spellcasting modifier, a set number, or no limit.
+Starting a new study past it fails with a message; free-to-learn spells from
+the Game Master don't check it. The Game Master is never stopped.
+
+**Spell picks by level** (`spellPicks`, off by default). Like 5e's spells
+known: `first` picks at level 1, `perLevel` more each level after, `cantrips`
+apart, plus the bonus picks the Game Master sets per player. Up to a cap (what
+they can cast, or a set level), from any spell or only open ones on the tree.
+A pick is learned at once or starts a study already part done (`mode`,
+`headStart`), and happens at once or waits for approval (`approval`).
+
+**Importing spells.** A player brings in the spells they already have from:
+
+- **browsing all spells**: search, filter by level and school, tick,
+
+- **their Character module** (filled by the 5e character import on the sheet,
+  for a character brought in from an online 5e character builder),
+- **a pasted list** from any other sheet or app (headings like "1st level:",
+  checkboxes, page numbers and "(R)" marks are ignored), or spells found by
+  searching and tapped onto the list,
+- **a handwritten page** they photographed on the Handwriting page, once
+  Oracle has read it.
+
+Names are matched to the world's spells: exact names first, then without the
+owner ("Tasha's Hideous Laughter" is Hideous Laughter in the SRD), then a
+close spelling when only one spell is that close (shown as "read as …"). A
+player only matches spells their tree shows them (SRD, the official books,
+public and their own spells), so an import never reveals hidden homebrew.
+Names not found are listed for the Game Master to add as homebrew.
+
+**Player changes** (`spellPlayerEdits`): imports and removing a spell
+**work at once while the Game Master reviews them** (`trial`, default),
+**wait for approval** (`approve`), **happen at once** with no review (`free`),
+or are **not allowed** (`off`). The per-player **Can edit their spells
+freely** switch makes one player's changes happen at once whatever the world
+setting. On the Requests tab the Game Master keeps (or approves) all of a
+request, unticks some spells and keeps the rest, or denies it with a reason.
+In `trial` mode, unticked or denied spells are taken back (added ones removed,
+removed ones restored), and the player can undo their own change while it is
+under review. Every change is in the spell log.
+
+Routes: `GET /spells/gain`, `POST /spells/picks` (`grantId` to spend a free
+spell), `POST /spells/changes/preview`, `POST /spells/changes`,
+`GET /spells/changes`, `POST /spells/changes/:id/approve|reject|cancel`,
+`POST /spells/gifts`, `GET /spells/changes/names`,
+`POST|DELETE /spells/characters/:aid/grants[/:gid]`,
+`PUT /spells/characters/:aid/rights`.
+
 ## Settings
 
 | Key | Default | |
@@ -428,6 +507,9 @@ Not yet: the fuse insight toward recipes, and the cast panel.
 | `spellCrafting` | false | |
 | `spellCraftApproval` | `gm` | or `auto` |
 | `spellCraftHidden` | `mystery` | or `hide` |
+| `spellPlayerEdits` | `trial` | or `approve`, `free`, `off`: players' imports and edits |
+| `spellStudyLimit` | `{mode: int, fixed: 2}` | Studies at once: `int`, `casting`, `fixed` or `off` |
+| `spellPicks` | `{on: false, first: 2, perLevel: 1, cantrips: 2, cap: castable, from: any, mode: learn, headStart: 0.5, approval: auto}` | Spell picks by level |
 
 ## Tests
 
@@ -437,4 +519,6 @@ security seeds in `librarian/test/security-world.ts` (crawled by
 `security-crawl.test.ts` and `web/e2e/leaks.mjs`), and `web/e2e/spells.mjs`
 (the GM turns everything on and makes Fire Bolt + Burning Hands → Scorching
 Ray with INT 13; a player on a phone sees it locked, meets it, asks; the GM
-approves; the player casts it with mana).
+approves; the player casts it with mana). `librarian/test/spell-gain.test.ts`
+and `web/e2e/spellgain.mjs` cover free spells, studies at once, picks,
+imports and approval.
