@@ -154,7 +154,10 @@ admin says yes. Then every world is embedded again in the background: the
 search vectors, and the story bible's fact vectors (`revectorFacts`). The story
 bible keeps its facts; no page is read again by the chat model. Embedding is
 batched and fast (minutes for a large world on a local GPU); search falls back
-to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+to keywords until it is done. The first embeddings model ever set needs no
+question: every world is read right away in one bulk build per world, with a
+progress bar in Admin > Models (docs/MEMORY.md, "Bulk builds", also has the
+llama.cpp flags that make it quick). Keep it on `nomic-embed-text-v1.5`; for a
 backup, pick the same model on another server.
 
 GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
@@ -678,6 +681,7 @@ options is sent as is (`top_k`, `chat_template_kwargs`, ...).
 | `timeoutMs` | milliseconds; default `120000` for chat and audit, `300000` for the rest | Give up when the server has not answered, or (for a streamed reply) has sent nothing, for this long. A slow local model on a long prompt may need more. |
 | `minOutputTokens` | a number; default `2000` for chat and audit | The least `max_tokens` a chat or audit request asks for. A reasoning model spends part of the limit thinking, so a small limit can come back empty; the floor stops that. If an answer still comes back empty because the limit cut it off, Alexandria asks once more with twice the limit (and, on OpenRouter, with `reasoning: {enabled: false}`). |
 | `reasoningModel` | `false` to switch the floor off | Set `false` for a model that does not think, to send the small limits as they are. |
+| `reasoning` | `"on"` / `"off"` / unset | Whether the model may think first (sent as OpenRouter's `reasoning: {enabled: false}`; a plain server gets it only when set to `"off"`). Unset: audit and story bible jobs don't think, and on the chat job neither do the tasks that sum up or reshape given text (session summary, session log, arc and status drafts, template, encounter and spell drafts); Minerva's chats and the player chat still may. On hy4-flash that made those tasks 3-9x faster with the same output: thinking took 85-90% of their tokens, and an encounter draft's thinking used up its whole limit, so it always needed a second call. `"on"` lets every task on that job think; `"off"` stops all of them. |
 
 Example, for an OpenAI reasoning model:
 

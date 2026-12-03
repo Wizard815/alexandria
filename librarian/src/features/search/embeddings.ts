@@ -312,6 +312,23 @@ export async function syncEmbeddings(d: Deps, opts: { maxPages?: number; worldId
   return res;
 }
 
+/**
+ * How many copies of one world wait for the embeddings model, counting at most
+ * `cap` (a few small queries, no model call). Copies the guard or the model
+ * keeps refusing are left out, so they never start a bulk pass on their own.
+ */
+export function embeddingBacklog(d: Deps, worldId: string, cap: number): number {
+  const cfg = jobConfig(d, 'extra');
+  if (!cfg) return 0;
+  const model = tagged(cfg);
+  let n = 0;
+  for (const s of ORDER) {
+    if (n >= cap) break;
+    n += pendingCopies(d, s, 'search_chunk_state', model, cap - n + backedOffCount(), worldId).filter((r) => !isBackedOff(r)).length;
+  }
+  return Math.min(n, cap);
+}
+
 export type ScopeCount = { eligible: number; indexed: number; pending: number; chunks: number };
 
 /** Per scope: pages that have this copy, pages whose chunks are current, pages waiting, and the chunk count. */

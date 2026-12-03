@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all } from '../src/core/db.ts';
-import { isSmallModel, piecesOf, revectorFacts, syncBible } from '../src/features/bible/extract.ts';
+import { isSmallModel, piecesOf, dropFactVectors, revectorFacts, syncBible } from '../src/features/bible/extract.ts';
 
 const cleanups: (() => void)[] = [];
 after(() => { for (const c of cleanups) c(); });
@@ -99,6 +99,8 @@ test('TestBible_NewEmbedderRemakesFactVectorsAndKeepsTheFacts', async () => {
   assert.ok(before.length > 0);
   seen.length = 0;
   embedSeed = 3;
+  // What the Historian's switch does (reindexAll): drop the old vectors, then make them again in the bulk build.
+  dropFactVectors(h.deps, h.world);
   const n = await revectorFacts(h.deps, h.world);
   assert.equal(n, before.length);
   const after = all<any>(h.deps.db, 'SELECT id, fact, vec FROM bible_facts WHERE world_id = ? ORDER BY id', h.world);

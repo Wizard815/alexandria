@@ -5,7 +5,7 @@
 //
 //   ALX_EMBED_BATCH     chunks per embeddings request (default 64, 1 to 1024)
 //   ALX_EMBED_PARALLEL  embeddings requests in flight (default: the model's maxConcurrent)
-//   ALX_BIBLE_PARALLEL  pages the story bible reads at once (default: the model's maxConcurrent)
+//   ALX_BIBLE_PARALLEL  story bible calls in flight at once (default: the model's maxConcurrent); ALX_BIBLE_PACK short pages a call
 //
 // The model queue (core/ai.ts, the job option maxConcurrent) still has the last
 // word: asking for more at once than a model takes only queues the rest there,
