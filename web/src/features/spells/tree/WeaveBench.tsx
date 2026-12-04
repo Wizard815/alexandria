@@ -36,6 +36,11 @@ export const WEAVE_CSS = `
 .wb-found > div { border-top: 1px solid var(--line); padding-top: 8px; display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .wb-found > div:first-child { border-top: 0; padding-top: 0; }
 .wb-found small { color: var(--muted); display: block; }
+.wb-cat { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 13px; color: #cfc8e6; }
+.wb-cat select { font: inherit; font-size: 14px; color: #efe8d6; background: #120f26; border: 1px solid #6a63a0; border-radius: 8px; padding: 6px 8px; max-width: 100%; }
+.wb-cost { font-size: 13px; color: #cfc8e6; text-align: center; margin: 0; }
+.wb-cost b { color: #f2c14e; }
+.wb-cost.low b { color: #ff8a7a; }
 `;
 
 const colorOf = (s: TreeSpell) => ELEMENT_COLOR[s.lines[0]] ?? SCHOOL_COLOR[s.school] ?? SCHOOL_COLOR.Others;
@@ -48,6 +53,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
   const [out, setOut] = useState<WeaveOutcome | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cat, setCat] = useState('');
   useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend]);
 
   const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
@@ -62,7 +68,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
   const doWeave = async () => {
     if (!a || !b || !backend.weave) return;
     setBusy(true); setErr('');
-    try { const o = await backend.weave(a.id, b.id); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await backend.weave(a.id, b.id, cat || null); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
     <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
@@ -73,6 +79,11 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
   if (!backend.bench) return null;
   if (bench && !bench.on) return <p className="st-note">The Weaving bench is off in this world.</p>;
   const left = bench?.left;
+  // What this weave costs: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
+  const reach = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + Math.max(1, bench.step)) : 0;
+  const price = bench?.mana && reach > (bench.openLevel ?? 0) ? bench.costs?.[reach] ?? 0 : 0;
+  const short = !!price && bench?.manaNow !== null && bench?.manaNow !== undefined && bench.manaNow < price;
+  const items = bench?.items ?? [];
   return (
     <div className="wb">
       <style>{WEAVE_CSS}</style>
@@ -87,13 +98,23 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
             : out ? out.hint
             : pick.length < 2 ? 'Pick two spells you know.' : 'Ready to weave.'}
         </p>
+        {bench?.catalyst && (
+          <label className="wb-cat">Catalyst
+            <select value={cat} onChange={(e) => { setCat(e.target.value); setOut(null); }} aria-label="Catalyst: an item laid on the bench">
+              <option value="">None</option>
+              {items.map((it) => <option key={it.id} value={it.id}>{it.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</option>)}
+            </select>
+            <span>{items.length ? 'kept, not used up' : 'carry an item (a diamond...) for spells with a costly component'}</span>
+          </label>
+        )}
+        {pick.length === 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
         <div className="wb-row">
-          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0} onClick={doWeave}>Weave</button>
+          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short} onClick={doWeave}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left <b>{left}</b> of {bench.perRest} until a long rest</>}</span>}
         </div>
-        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>A weave makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}. {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
+        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>A weave makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">
         <input className="st-search" type="search" placeholder={`Search your ${known.length} spells`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your spells" />

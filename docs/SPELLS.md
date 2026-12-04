@@ -190,7 +190,16 @@ something Fire stirs at level 2, but it wants a Transmutation spell beside it")
 and may be tried again once the caster knows or casts more. A character has
 `learning.weave.perRest` (4) weaves a long rest (0 for no limit). Cantrips and
 spells up to `learning.weave.openLevel` (1) need no weave and never come out of
-one. GM recipes come first: a spell a recipe teaches is never woven. The tree
+one. A weave costs mana (`learning.weave.mana`): the price of casting a spell of
+the level it reaches (two 2nd-level spells weaving toward 3rd cost 5), paid even
+on a miss, so weaving waits for a rest day. A spell with a gold-cost component
+(`learning.weave.catalyst`; Revivify's diamond worth 300+ GP) is woven only with
+a matching item from the character's inventory laid on the bench as a catalyst
+(`catalyst: <item id>`); the item is kept. An item matches when its name holds
+the component's word ("Diamond", "Diamond (300 gp)") and, if it states a worth,
+that worth is enough. Casting such a spell (`components.costly`, on by default)
+needs the item too and uses one up when the spell consumes it; mana never stands
+in for it. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven. The tree
 then shows each character their own map: what they know, study and found
 (`from` holds the pair), with `weave: true` and no bubbles. Turning weave off
 goes back to paths and bubbles below.
@@ -257,7 +266,7 @@ skips one that is already there (same result and prerequisites).
 | GET, POST | `/learn` | player, GM | Requests; ask to learn |
 | POST | `/learn/:lid/approve`, `/reject`, `/cancel` | GM; the player cancels their own | `approve {force?}`, `reject {reason}` |
 | GET | `/weave` (`?accountId=` GM) | player, GM | The bench: `on`, `perRest`, `used`, `left`, `step`, `openLevel`, `cap`, `found`, `tried` |
-| POST | `/weave` | player, GM | `{a, b, accountId? (GM)}`: `{again, result {spellId, name, level} \| null, hint, plan, bench}`; 409 when off or out of weaves |
+| POST | `/weave` | player, GM | `{a, b, catalyst? (item id), accountId? (GM)}`: `{again, mana, result {spellId, name, level} \| null, hint, plan, bench}`; 409 when off, out of weaves or out of mana |
 | GET | `/weave/ways?spell=&accountId=` | GM | Which known pairs would weave a spell |
 | POST | `/weave/rest` | GM | `{accountId}`: give the weaves back now (a long rest does it) |
 | DELETE | `/weave/:wid` | GM | Take a found recipe or a tried pair back |

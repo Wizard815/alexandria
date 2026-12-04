@@ -58,9 +58,18 @@ export interface BenchState {
   cap: number;
   found: { id: string; a: string; b: string; spellId: string; name: string; level: number; learned: boolean }[];
   tried: { id: string; a: string; b: string; hint: string }[];
+  /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
+  mana?: boolean;
+  manaNow?: number | null;
+  costs?: number[];
+  /** Whether a spell with a gold-cost component takes a catalyst, and the items the character may lay on the bench. */
+  catalyst?: boolean;
+  items?: { id: string; name: string; qty: number; note?: string }[];
 }
 
 export interface WeaveOutcome {
+  /** The mana the weave cost. */
+  mana?: number;
   /** This pair was woven before: the same result, and no weave used. */
   again: boolean;
   result: { spellId: string; name: string; level?: number } | null;
@@ -166,7 +175,7 @@ export interface TreeBackend {
   stop(sid: string): Promise<Study>;
   /** The Weaving bench, when the rules have it. */
   bench?(): Promise<BenchState>;
-  weave?(a: string, b: string): Promise<WeaveOutcome>;
+  weave?(a: string, b: string, catalyst?: string | null): Promise<WeaveOutcome>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */

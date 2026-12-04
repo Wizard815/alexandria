@@ -7,11 +7,54 @@
 // A pair that found a recipe keeps it; a miss says what is close and may be
 // tried again once the caster knows or casts more. Learning the spell is
 // still a study (days, gold, final check).
+// A spell with a costly component (Revivify's diamond worth 300+ GP) is only
+// woven with a matching item laid on the bench as a catalyst; the catalyst is
+// kept. Casting such a spell uses the component (see `componentOf`).
 // Pure, no imports beyond bubbles.ts: the Spell Tree app copies this file.
 import { themesOf, type BubbleSpell } from './bubbles.ts';
 
-export interface WeaveSpell extends BubbleSpell {}
-export interface WeaveRules { on: boolean; perRest: number; step: number; openLevel: number }
+export interface WeaveSpell extends BubbleSpell {
+  /** The costly component, if the spell has one (`componentOf`). */
+  cost?: Component | null;
+}
+/** A component with a gold cost: what it is (its words), the least it is worth, whether the spell uses it up. */
+export interface Component { what: string; words: string[]; gp: number; consumed: boolean }
+/** An item laid on the bench or carried: its name (and note), which may say what it is worth ("Diamond (300 gp)"). */
+export interface Catalyst { name: string; note?: string }
+
+const SKIP = new Set(['a', 'an', 'the', 'one', 'some', 'pinch', 'flask', 'pair', 'set', 'powder', 'crushed', 'specially', 'marked', 'other', 'such', 'rare', 'each', 'worth', 'which', 'that', 'spell', 'for', 'and', 'with', 'from', 'made', 'constructed', 'materials', 'material', 'tiny', 'dust', 'powdered', 'black', 'miniature', 'encrusted', 'burning', 'metal', 'object', 'image', 'engraved', 'yourself', 'target', 'focus', 'focu', 'either', 'hearing', 'seeing', 'filled', 'water', 'forked', 'attuned', 'plane', 'existence']);
+const stem = (w: string) => { const x = w.toLowerCase().replace(/[^a-z]/g, ''); return x.length > 4 && /[^s]s$/.test(x) && !/(us|ss)$/.test(x) ? x.slice(0, -1) : x; };
+/**
+ * The costly component in a spell's material text: the first "X worth N+ GP" (or "one N+ GP X"). Null when none.
+ * Its words are the ones an item's name must hold to stand for it ("diamond", "dust"...).
+ */
+export function componentOf(material: string | null | undefined, consumed = false): Component | null {
+  const m = String(material ?? '');
+  let what = '', gp = 0;
+  const a = /([^,;:]*?)\s*worth\s+([\d,]+)\+?\s*gp/i.exec(m);
+  const b = /\b([\d,]+)\+?\s*gp\s+([^,;.]+?)(?:\s+for\b|[,;.]|$)/i.exec(m);
+  if (a) { what = a[1]; gp = Number(a[2].replace(/,/g, '')); } else if (b) { what = b[2]; gp = Number(b[1].replace(/,/g, '')); } else return null;
+  what = what.replace(/^.*?\bone\s+/i, '').replace(/^(a|an|the)\s+/i, '').replace(/[—–-]+$/, '').trim();
+  // A focus may be one of several things, named after it ("a focus worth 1,000+ GP, such as a crystal ball, mirror...").
+  const named = /^focus\b/i.test(what) ? m.slice(m.search(/worth/i)) : '';
+  const words = [...new Set(`${what} ${named}`.split(/[^A-Za-z]+/).map(stem).filter((w) => w.length >= 3 && !SKIP.has(w)))];
+  return gp > 0 && words.length ? { what, words, gp, consumed: !!consumed || /consume/i.test(m) } : null;
+}
+/** What an item says it is worth, in gold ("Diamond (300 gp)", "worth 1,000 GP"); null when it does not say. */
+export const worthOf = (it: Catalyst): number | null => { const x = /([\d,]+)\s*gp\b/i.exec(`${it.name} ${it.note ?? ''}`); return x ? Number(x[1].replace(/,/g, '')) : null; };
+/** Whether an item stands for a component: its name holds one of the component's words, and it is worth enough when it says. */
+export function fitsComponent(c: Component, it: Catalyst | null | undefined): boolean {
+  if (!it) return false;
+  const have = new Set(String(it.name).split(/[^A-Za-z]+/).map(stem).filter(Boolean));
+  if (!c.words.some((w) => have.has(w))) return false;
+  const v = worthOf(it);
+  return v === null || v >= c.gp;
+}
+const gpText = (c: Component) => `${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP`;
+export interface WeaveRules { on: boolean; perRest: number; step: number; openLevel: number; mana?: boolean; catalyst?: boolean }
+
+/** The highest level a pair can weave toward: `step` above the higher of the two, no higher than the caster casts. */
+export const weaveReach = (a: { level: number }, b: { level: number }, cap: number, r: Pick<WeaveRules, 'step'>) => Math.min(cap, Math.max(a.level, b.level) + Math.max(1, r.step));
 export type WeaveOut = { result: WeaveSpell; hint?: undefined } | { result?: undefined; hint: string };
 
 /** The tags a weave reads: the spell's school, and its first theme (or none). */
@@ -32,15 +75,19 @@ const pairHash = (a: string, b: string) => { let h = 7; for (const c of [a, b].s
  * already, and ones the viewer may not see); `cap` is the highest level the caster can cast. The result is the
  * highest-level spell the pair weaves; among several of that level the pair always picks the same one.
  */
-export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>): WeaveOut {
+export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>, catalyst: Catalyst | null = null): WeaveOut {
   if (a.id === b.id) return { hint: 'A spell cannot be woven with itself.' };
-  const top = Math.min(cap, Math.max(a.level, b.level) + Math.max(1, r.step));
+  const top = weaveReach(a, b, cap, r);
   const reach = pool.filter((t) => t.id !== a.id && t.id !== b.id && t.level >= 1 && t.level <= top);
   const ok = reach.filter((t) => weaves(a, b, t));
   if (ok.length) {
     const hi = Math.max(...ok.map((t) => t.level));
-    const best = ok.filter((t) => t.level === hi).sort((x, y) => x.name.localeCompare(y.name));
-    return { result: best[pairHash(a.id, b.id) % best.length] };
+    const all = ok.filter((t) => t.level === hi).sort((x, y) => x.name.localeCompare(y.name));
+    // A spell with a costly component takes a matching catalyst; without one, a spell of the same level that needs none.
+    const best = all.filter((t) => !t.cost || fitsComponent(t.cost, catalyst));
+    if (best.length) return { result: best[pairHash(a.id, b.id) % best.length] };
+    const want = all[pairHash(a.id, b.id) % all.length].cost!;
+    return { hint: catalyst ? `Close: a level ${hi} spell stirs, but ${catalyst.name} will not hold it. It wants ${gpText(want)} on the bench.` : `Close: a level ${hi} spell stirs, but it wants a catalyst: ${gpText(want)} on the bench.` };
   }
   // A near miss: something shares a tag with one of them; say what the other one would need to be.
   const [ta, tb] = [weaveTags(a), weaveTags(b)];

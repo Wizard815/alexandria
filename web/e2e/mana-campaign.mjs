@@ -124,6 +124,8 @@ try {
   // The Weaving bench: weave pairs of known spells (highest levels first, pairs not tried yet) until the weaves run out.
   const tried = { jess: new Set(), tom: new Set() };
   const weaveAll = async (who, t, hi) => {
+    // Weaving happens on a rest day: they start it with full mana.
+    await ok('POST', `${SP}/characters/${id[who]}/mana`, dm, { full: true, note: 'a rest day for weaving' });
     const me = await ok('GET', `${SP}/characters/me`, t);
     const k = me.known.map((x) => ({ id: x.id, name: x.name, level: x.level })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
     const found = [];
@@ -132,7 +134,11 @@ try {
       const key = [k[i].id, k[jj].id].sort().join('+') + '@' + hi + '/' + k.length;
       if (tried[who].has(key)) continue;
       tried[who].add(key);
-      const w = await ok('POST', `${SP}/weave`, t, { a: k[i].id, b: k[jj].id });
+      const r = await j('POST', `${SP}/weave`, t, { a: k[i].id, b: k[jj].id });
+      // A weave costs mana: out of it, the weaving waits for the next rest day.
+      if (r.s === 409 && /Not enough mana/.test(r.x.error ?? '')) { tried[who].delete(key); return found; }
+      if (r.s >= 300) throw new Error(`POST weave -> ${r.s} ${JSON.stringify(r.x)}`);
+      const w = r.x;
       bench = w.bench;
       if (process.env.WDEBUG && who === 'tom') console.log('  tom', hi, k[i].name, '+', k[jj].name, '->', w.again ? 'again ' : '', w.result?.name ?? w.hint, 'left', w.bench.left);
       if (w.result && !w.again) { found.push(w.result.name); check(w.result.level <= hi, `${who}: wove ${w.result.name} (level ${w.result.level}) above level ${hi}`); }
