@@ -1,0 +1,152 @@
+// Copied from Wizard815/DND-Spell-Tree src/tree/WeaveBench.tsx by scripts/sync-alexandria.sh: change it there.
+// The Weaving bench: lay two spells the character knows side by side and
+// weave. If they fit, the recipe of a new spell is found and it can be
+// studied like any other (days, gold, the final check); if not, a hint says
+// what is close. Each pair weaves once; a long rest gives the weaves back.
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
+import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome } from './types.ts';
+
+export const WEAVE_CSS = `
+.wb { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+@media (max-width: 820px) { .wb { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .wb-ring { padding: 4px; font-size: 11px; } .wb-ring b { font-size: 12px; } .wb-ring small { font-size: 10px; } .wb-rings { gap: 2px; } }
+.wb-bench { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: radial-gradient(120% 90% at 50% 35%, #2a2360, #15122f 72%); color: #efe8d6; display: flex; flex-direction: column; gap: 12px; }
+.wb-rings { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 6px; }
+.wb-ring { aspect-ratio: 1; border-radius: 50%; border: 3px dashed #3a3470; display: grid; place-items: center; text-align: center; padding: 8px; font-size: 13px; background: #120f26; min-width: 0; }
+.wb-ring b { display: block; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.wb-ring small { display: block; color: #b9b1d6; font-size: 12px; }
+.wb-ring.on { border-style: solid; border-color: var(--rc, #b9b1d6); background: color-mix(in srgb, var(--rc, #b9b1d6) 14%, #120f26); }
+.wb-ring.won { border: 4px solid #f2c14e; box-shadow: 0 0 18px rgba(242,193,78,.45); }
+.wb-plus { color: #b9b1d6; font-size: 20px; }
+.wb-bench .st-btn:not(.primary) { color: #efe8d6; background: rgba(255,255,255,.06); border-color: #6a63a0; }
+.wb-msg { text-align: center; color: #cfc8e6; margin: 0; min-height: 2.6em; }
+.wb-msg b { color: #f2c14e; }
+.wb-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.wb-left { font-size: 13px; color: #cfc8e6; }
+.wb-left b { color: #f2c14e; }
+.wb-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wb-side > .st-search { flex: none; height: auto; min-height: 40px; }
+.wb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; min-height: 32px; }
+.wb-chip i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.wb-chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.wb-lv { font-size: 12px; color: var(--muted); margin: 6px 0 2px; }
+.wb-found { display: grid; gap: 8px; }
+.wb-found > div { border-top: 1px solid var(--line); padding-top: 8px; display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.wb-found > div:first-child { border-top: 0; padding-top: 0; }
+.wb-found small { color: var(--muted); display: block; }
+.wb-cat { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 13px; color: #cfc8e6; }
+.wb-cat select { font: inherit; font-size: 14px; color: #efe8d6; background: #120f26; border: 1px solid #6a63a0; border-radius: 8px; padding: 6px 8px; max-width: 100%; }
+.wb-cost { font-size: 13px; color: #cfc8e6; text-align: center; margin: 0; }
+.wb-cost b { color: #f2c14e; }
+.wb-cost.low b { color: #ff8a7a; }
+`;
+
+const colorOf = (s: TreeSpell) => ELEMENT_COLOR[s.lines[0]] ?? SCHOOL_COLOR[s.school] ?? SCHOOL_COLOR.Others;
+const levelName = (n: number) => (n === 0 ? 'Cantrips' : `Level ${n}`);
+
+export default function WeaveBench({ backend, spells, onOpen, onChanged }: { backend: TreeBackend; spells: TreeSpell[]; onOpen: (spellId: string) => void; onChanged: () => void }) {
+  const [bench, setBench] = useState<BenchState | null>(null);
+  const [pick, setPick] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const [out, setOut] = useState<WeaveOutcome | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [cat, setCat] = useState('');
+  useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend]);
+
+  const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
+  const byId = useMemo(() => new Map(spells.map((s) => [s.id, s])), [spells]);
+  const ql = q.trim().toLowerCase();
+  const shown = known.filter((s) => !ql || s.name.toLowerCase().includes(ql));
+  const levels = [...new Set(shown.map((s) => s.level))];
+  const [a, b] = pick.map((id) => byId.get(id));
+  const won = out?.result ? byId.get(out.result.spellId) ?? null : null;
+
+  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2))); };
+  const doWeave = async () => {
+    if (!a || !b || !backend.weave) return;
+    setBusy(true); setErr('');
+    try { const o = await backend.weave(a.id, b.id, cat || null); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+  };
+  const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
+    <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
+      {s ? <div><b>{s.name}</b><small>{s.level ? `Level ${s.level}` : 'Cantrip'} · {s.school}</small>{s.lines[0] && <small style={{ color: colorOf(s) }}>{s.lines[0]}</small>}</div> : <span>{label}</span>}
+    </div>
+  );
+
+  if (!backend.bench) return null;
+  if (bench && !bench.on) return <p className="st-note">The Weaving bench is off in this world.</p>;
+  const left = bench?.left;
+  // What this weave costs: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
+  const reach = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + Math.max(1, bench.step)) : 0;
+  const price = bench?.mana && reach > (bench.openLevel ?? 0) ? bench.costs?.[reach] ?? 0 : 0;
+  const short = !!price && bench?.manaNow !== null && bench?.manaNow !== undefined && bench.manaNow < price;
+  const items = bench?.items ?? [];
+  return (
+    <div className="wb">
+      <style>{WEAVE_CSS}</style>
+      <section className="wb-bench" aria-label="Weaving bench">
+        <div className="wb-rings">
+          {ring(a, 'Spell one')}<span className="wb-plus" aria-hidden="true">+</span>{ring(b, 'Spell two')}<span className="wb-plus" aria-hidden="true">=</span>
+          {won ? ring(won, '', 'won') : <div className="wb-ring"><span>{out?.result ? out.result.name : '?'}</span></div>}
+        </div>
+        <p className="wb-msg" role="status">
+          {err ? <span role="alert">{err}</span>
+            : out?.result ? <><b>{out.result.name}</b>{out.again ? ': you wove these two before.' : ': you found its recipe. Study it to learn it.'}</>
+            : out ? out.hint
+            : pick.length < 2 ? 'Pick two spells you know.' : 'Ready to weave.'}
+        </p>
+        {bench?.catalyst && (
+          <label className="wb-cat">Catalyst
+            <select value={cat} onChange={(e) => { setCat(e.target.value); setOut(null); }} aria-label="Catalyst: an item laid on the bench">
+              <option value="">None</option>
+              {items.map((it) => <option key={it.id} value={it.id}>{it.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</option>)}
+            </select>
+            <span>{items.length ? 'kept, not used up' : 'carry an item (a diamond...) for spells with a costly component'}</span>
+          </label>
+        )}
+        {pick.length === 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
+        <div className="wb-row">
+          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short} onClick={doWeave}>Weave</button>
+          {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
+          {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
+          {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
+        </div>
+        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>A weave makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
+      </section>
+      <div className="wb-side">
+        <input className="st-search" type="search" placeholder={`Search your ${known.length} spells`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your spells" />
+        {!known.length && <p className="st-empty">No spells known yet. Learn a cantrip or a 1st-level spell first, then weave them.</p>}
+        <div>
+          {levels.map((l) => (
+            <div key={l}>
+              <div className="wb-lv">{levelName(l)}</div>
+              <div className="wb-chips">
+                {shown.filter((s) => s.level === l).map((s) => (
+                  <button key={s.id} type="button" className="wb-chip" aria-pressed={pick.includes(s.id)} onClick={() => toggle(s.id)}>
+                    <i style={{ background: colorOf(s) }} />{s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        {bench && bench.found.length > 0 && (
+          <section aria-label="Recipes you found">
+            <h4 style={{ margin: '4px 0 6px' }}>Recipes you found</h4>
+            <div className="wb-found">
+              {[...bench.found].reverse().map((f) => (
+                <div key={f.id}>
+                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.learned ? ' · learned' : ''}</small></span>
+                  {!f.learned && <button type="button" className="st-btn small" onClick={() => onOpen(f.spellId)}>Study</button>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

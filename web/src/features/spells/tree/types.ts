@@ -41,6 +41,43 @@ export interface TreeData {
   counts: Record<string, number>;
   /** Downtime days this character has spent studying spells, all studies together (travel days never count). */
   studyDays?: number;
+  /** The Weaving bench is on: the tree is this character's own map (known, studying and found spells). */
+  weave?: boolean;
+}
+
+/** The Weaving bench for one character: weaves left until a long rest, recipes found and pairs tried. */
+export interface BenchState {
+  on: boolean;
+  /** Weaves a day (back on a long rest): the Intelligence modifier + 1, or the world's fixed number. */
+  perRest: number;
+  /** 'int': Intelligence modifier + 1 (at least 1); 'fixed': the same number for everyone. */
+  limit?: 'int' | 'fixed';
+  used: number;
+  /** null: no limit. */
+  left: number | null;
+  step: number;
+  openLevel: number;
+  /** The highest level the character can cast: nothing woven goes above it. */
+  cap: number;
+  found: { id: string; a: string; b: string; spellId: string; name: string; level: number; learned: boolean }[];
+  tried: { id: string; a: string; b: string; hint: string }[];
+  /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
+  mana?: boolean;
+  manaNow?: number | null;
+  costs?: number[];
+  /** Whether a spell with a gold-cost component takes a catalyst, and the items the character may lay on the bench. */
+  catalyst?: boolean;
+  items?: { id: string; name: string; qty: number; note?: string }[];
+}
+
+export interface WeaveOutcome {
+  /** The mana the weave cost. */
+  mana?: number;
+  /** This pair was woven before: the same result, and no weave used. */
+  again: boolean;
+  result: { spellId: string; name: string; level?: number } | null;
+  hint: string;
+  bench: BenchState;
 }
 
 export interface StudyPlan {
@@ -67,6 +104,8 @@ export interface StudyPlan {
   scrollPoints: number;
   /** Its school bubble, when bubbles teach it. */
   bubble?: { id: string; name: string; open: boolean; parent: string | null } | null;
+  /** With the Weaving bench: whether its recipe is found (and from which two), or it is open at its level. */
+  weave?: { found: boolean; from: string[]; open: boolean };
 }
 
 export type StudyStatus = 'studying' | 'ready' | 'learned' | 'stopped';
@@ -137,6 +176,9 @@ export interface TreeBackend {
   check(sid: string, d20?: number): Promise<CheckOut>;
   scrollCast(sid: string): Promise<Study>;
   stop(sid: string): Promise<Study>;
+  /** The Weaving bench, when the rules have it. */
+  bench?(): Promise<BenchState>;
+  weave?(a: string, b: string, catalyst?: string | null): Promise<WeaveOutcome>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */

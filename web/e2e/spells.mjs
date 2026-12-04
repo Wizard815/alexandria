@@ -130,7 +130,7 @@ try {
   const pc = await pl.content();
   check(!pc.includes('ZQX-E2E-RECIPENOTE'), 'still no GM note on the player page');
 
-  // 7. The spell tree (spell rules on): every spell by school, studying from the panel.
+  // 7. The spell tree (spell rules on, the Weaving bench by default): the character's own map, the bench, studying from the panel.
   await api(gmLogin.token, 'PATCH', '/settings', { spellRulesOn: true, spellCraftApproval: 'auto' });
   await api(gmLogin.token, 'PUT', `/spells/characters/${jessId}/caster`, { casterLevels: { full: 3 } });
   await api(gmLogin.token, 'POST', '/spells/recipes', { result: 'Shatter', prereqs: ['Burning Hands', 'Magic Missile'] });
@@ -138,10 +138,22 @@ try {
   await pl.getByRole('tab', { name: 'Spell tree' }).click();
   await pl.getByRole('group', { name: 'Evocation' }).waitFor({ timeout: 8000 });
   const nodes = await pl.locator('.stg-node').count();
-  check(nodes > 300, `every SRD spell is on the tree (${nodes})`);
+  check(nodes > 0 && nodes < 40, `the map shows only what Jess knows, studies or found (${nodes})`);
   check(await pl.getByRole('button', { name: 'Scorching Ray, Level 2, Known' }).count() === 1, 'Scorching Ray shows as known');
-  check(await pl.getByRole('button', { name: 'Unknown spell, Level 9' }).count() > 0, 'unknown level 9 spells show no name');
-  check(await pl.getByRole('button', { name: 'Shatter, Level 2, Can learn' }).count() === 1, 'Shatter can be learned');
+  check(await pl.getByRole('button', { name: 'Shatter, Level 2, Can learn' }).count() === 1, 'Shatter can be learned (a GM recipe teaches it)');
+  // The Weaving bench: two known spells, one weave.
+  await pl.getByRole('button', { name: 'Weaving bench' }).click();
+  const bench = pl.getByRole('region', { name: 'Weaving bench' });
+  await bench.getByText(/Weaves left today 2 of 2 \(INT mod \+ 1\)/).waitFor({ timeout: 8000 });
+  await pl.getByRole('button', { name: 'Magic Missile', exact: true }).click();
+  await pl.getByRole('button', { name: 'Scorching Ray', exact: true }).click();
+  await bench.getByRole('button', { name: 'Weave' }).click();
+  await bench.getByText(/Weaves left today 1 of 2/).waitFor({ timeout: 8000 });
+  const said = (await bench.getByRole('status').textContent()) ?? '';
+  check(/found its recipe|stirs/.test(said), `the bench says what the weave made: ${said}`);
+  note(`player: wove Magic Missile + Scorching Ray: ${said.trim()}`);
+  if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
+  await pl.getByRole('button', { name: 'Tree', exact: true }).click();
   await pl.getByLabel('Search spells').fill('Shatter');
   await pl.getByLabel('Search spells').press('Enter');
   const panel = pl.getByRole('complementary', { name: 'Shatter details' });
