@@ -112,7 +112,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
           <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short} onClick={doWeave}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
-          {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left <b>{left}</b> of {bench.perRest} until a long rest</>}</span>}
+          {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
         {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>A weave makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>

@@ -27,7 +27,7 @@ import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, ty
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
-import { componentOf, fitsComponent, weave as weaveSpells, weaveReach, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
+import { costlyOf, matchComponents, weavesPerDay, weave as weaveSpells, weaveReach, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
 import { WEAVE_SCHEMA, deleteWeave, foundRecipe, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
@@ -943,7 +943,7 @@ function routes(d: Deps) {
   const weaveSpell = (res: Response, sp: WorldSpell): WeaveSpell => {
     const lof = (res.locals.spellLof ??= linesOfSpells(db, W(res))) as Map<string, string[]>;
     const names = (res.locals.spellLineNames ??= new Map(lines(db, W(res)).map((l) => [l.id, l.name]))) as Map<string, string>;
-    const cost = weaveRules(res)?.catalyst !== false && sp.materialCost ? componentOf(sp.material, sp.materialConsumed) : null;
+    const cost = weaveRules(res)?.catalyst !== false && sp.materialCost ? costlyOf(sp.material, sp.materialConsumed, R(res).engine?.components?.minGp)[0] ?? null : null;
     return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: [...new Set([...(lof.get(sp.id) ?? []).map((l) => names.get(l) ?? l), ...(sp.damageTypes ?? [])])], text: sp.text, cost };
   };
   /** The character's own approved items: what they may lay on the bench or spend on a component. */
@@ -960,18 +960,21 @@ function routes(d: Deps) {
     else d.hub.emit(W(res), 'item', { id: row.id, owner: aid, name: row.name, qty: after, note: row.note, link: row.link, image: row.image ?? null, status: 'approved' }, gmAnd(aid));
   };
   /**
-   * A gold-cost component for casting (rules.components.costly): the caster must carry a matching item, and a spell that
-   * consumes it uses one up. Returns what was used, or null when the spell needs none. Throws 409 when it is missing.
+   * The gold-cost components for casting (rules.components.costly, worth minGp+): the caster must carry a matching item
+   * for each one (Clone: the diamond and the vessel), and each one the spell consumes uses one up. Returns what was used
+   * (names joined), or null when the spell needs none. Throws 409 naming the first one missing.
    */
   const castComponent = (res: Response, aid: string, sp: WorldSpell, force: boolean): { name: string; used: boolean } | null => {
     const e = R(res).engine;
     if (!e?.components?.costly || !sp.materialCost || force) return null;
-    const c = componentOf(sp.material, sp.materialConsumed);
-    if (!c) return null;
-    const row = ownItems(res, aid).find((x) => (Number(x.qty) || 0) > 0 && fitsComponent(c, { name: x.name, note: x.note }));
-    if (!row) throw new HttpError(409, `${sp.name} needs ${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP to cast (mana does not stand in for it)`);
-    if (c.consumed) useItem(res, aid, row, 1, `Used up casting ${sp.name}`);
-    return { name: row.name, used: c.consumed };
+    const cs = costlyOf(sp.material, sp.materialConsumed, e.components.minGp);
+    if (!cs.length) return null;
+    const m = matchComponents(cs, ownItems(res, aid).map((x) => ({ row: x, name: x.name, note: x.note, qty: Number(x.qty) || 0 })));
+    if (!m.ok) throw new HttpError(409, `${sp.name} needs ${m.missing.what} worth ${m.missing.gp.toLocaleString('en-US')}+ GP to cast (mana does not stand in for it)`);
+    const used = m.picks.filter((p) => p.c.consumed);
+    // One item may stand for two consumed components (two diamonds): use each row up once per component, freshly read.
+    for (const p of used) { const row = ownItems(res, aid).find((x) => x.id === p.item.row.id); if (row) useItem(res, aid, row, 1, `Used up casting ${sp.name}`); }
+    return { name: (used.length ? used : m.picks).map((p) => p.item.name).join(', '), used: used.length > 0 };
   };
 
   /** Everything about studying a spell for a character: the recipe, what is missing, the points, days and gold. */
@@ -1229,11 +1232,12 @@ function routes(d: Deps) {
   function benchState(res: Response, aid: string) {
     const w = weaveRules(res);
     const used = weavesUsed(db, W(res), aid);
+    const perDay = w ? weavesPerDay(w, character(db, W(res), aid)?.abilities?.int) : 0;
     const list = weaves(db, W(res), aid);
     const known = knownIds(db, W(res), aid);
     const nm = nameOf(res);
     return {
-      on: !!w, perRest: w?.perRest ?? 0, used, left: w ? (w.perRest > 0 ? Math.max(0, w.perRest - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
+      on: !!w, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
       cap: maxCastLevel(character(db, W(res), aid), R(res)) ?? 9,
       found: list.filter((x) => x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at })),
       tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint, at: x.at })),
@@ -1266,8 +1270,9 @@ function routes(d: Deps) {
     if (a.id === c.id) throw new HttpError(400, 'Lay two different spells on the bench');
     const before = triedPair(db, W(res), aid, a.id, c.id);
     if (before?.resultId) return res.json({ again: true, result: { spellId: before.resultId, name: nameOf(res)(before.resultId), level: spellById(db, W(res), before.resultId)?.level ?? 0 }, hint: before.hint, bench: benchState(res, aid) });
-    if (w.perRest > 0 && weavesUsed(db, W(res), aid) >= w.perRest) throw new HttpError(409, `No weaves left: ${w.perRest} a long rest`);
     const ch = character(db, W(res), aid);
+    const perDay = weavesPerDay(w, ch?.abilities?.int);
+    if (perDay && weavesUsed(db, W(res), aid) >= perDay) throw new HttpError(409, `No weaves left today: ${perDay} a day${w.limit !== 'fixed' && typeof ch?.abilities?.int === 'number' ? ' (Intelligence modifier + 1)' : ''}, back on a long rest`);
     const cap = maxCastLevel(ch, R(res)) ?? 9;
     // A catalyst: one of the character's own items, laid on the bench (kept).
     let catalyst: Catalyst | null = null;

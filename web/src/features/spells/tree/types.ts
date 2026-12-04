@@ -48,7 +48,10 @@ export interface TreeData {
 /** The Weaving bench for one character: weaves left until a long rest, recipes found and pairs tried. */
 export interface BenchState {
   on: boolean;
+  /** Weaves a day (back on a long rest): the Intelligence modifier + 1, or the world's fixed number. */
   perRest: number;
+  /** 'int': Intelligence modifier + 1 (at least 1); 'fixed': the same number for everyone. */
+  limit?: 'int' | 'fixed';
   used: number;
   /** null: no limit. */
   left: number | null;

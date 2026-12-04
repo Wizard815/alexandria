@@ -56,8 +56,12 @@ export interface SpellRules {
   overchannel: { on: boolean; dcBase: number; fatigue: number };
   /** Below this share of the pool: disadvantage on concentration saves. */
   lowMana: { on: boolean; belowPct: number };
-  /** A spell with a gold-cost component (a diamond worth 300+ GP) is cast only with a matching item in the caster's inventory, used up when the spell consumes it. Mana never stands in for it. */
-  components: { costly: boolean };
+  /**
+   * A spell with a gold-cost component (a diamond worth 300+ GP) is cast only with a matching item in the caster's
+   * inventory for each such component, used up when the spell consumes it. Mana never stands in for it. A component
+   * worth less than `minGp` counts as an ordinary material (a focus covers it), so 10 lets Bless's 5 GP holy symbol go.
+   */
+  components: { costly: boolean; minGp: number };
   dualCast: {
     on: boolean;
     /** What unlocks it: the Dual cast ability (the GM grants it per character; nothing in play gives it yet), or a character level. */
@@ -87,12 +91,13 @@ export interface SpellRules {
     bubbles: { on: boolean; size: number };
     /**
      * The Weaving bench (weave.ts): two known spells weave the recipe of a new one (one shares its school, the other its
-     * theme), at most `step` levels above the higher of the two. Spells up to `openLevel` need no weave. `perRest` weaves
-     * a long rest (0: no limit). On, it takes the place of the school paths and bubbles for spells no recipe teaches.
+     * theme), at most `step` levels above the higher of the two. Spells up to `openLevel` need no weave. Weaves a day
+     * (they come back on a long rest): `limit` 'int' gives the character's Intelligence modifier + 1 (at least 1; `perRest`
+     * when no Intelligence score is set), 'fixed' gives `perRest` (0: no limit). On, it takes the place of the school paths and bubbles for spells no recipe teaches.
      * `mana`: a weave costs the mana of casting a spell of the level it reaches (so weaving waits for a rest day).
      * `catalyst`: a spell with a gold-cost component is woven only with a matching item on the bench (kept).
      */
-    weave: { on: boolean; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean };
+    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -142,7 +147,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
   highLevelLimit: { on: true, fromLevel: 6 },
   overchannel: { on: true, dcBase: 10, fatigue: 1 },
   lowMana: { on: false, belowPct: 25 },
-  components: { costly: true },
+  components: { costly: true, minGp: 1 },
   dualCast: { on: true, unlock: 'ability', level: 5, empowerMultiplier: 2, empowerLevels: 2, fuseMultiplier: 1.5, dcBase: 10, failPenalty: 2, insightPoints: 1 },
   learning: {
     pointsDivisor: 2,
@@ -153,7 +158,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
-    weave: { on: true, perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],
@@ -190,7 +195,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
 
 // ---- the setting: a partial object laid over the defaults ------------------------------------------------
 
-const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'] };
+const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'], 'learning.weave.limit': ['int', 'fixed'] };
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Check `v` against the shape of `def`; throws a plain reason naming the key. Numbers are 0 to 100000. */

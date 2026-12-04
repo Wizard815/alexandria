@@ -188,7 +188,10 @@ shows it and costs nothing) and is learned by study as usual (days, gold, the
 final check); its study recipe id is `weave:<id>`. A miss gives a hint ("Close:
 something Fire stirs at level 2, but it wants a Transmutation spell beside it")
 and may be tried again once the caster knows or casts more. A character has
-`learning.weave.perRest` (4) weaves a long rest (0 for no limit). Cantrips and
+weaves a day, back on a long rest: their Intelligence modifier + 1, at least 1
+(`learning.weave.limit` `int`, the default; INT 16 gives 4, INT 8 gives 1). With
+`limit` `fixed`, or no Intelligence score on the sheet, it is
+`learning.weave.perRest` (4; 0 for no limit). Cantrips and
 spells up to `learning.weave.openLevel` (1) need no weave and never come out of
 one. A weave costs mana (`learning.weave.mana`): the price of casting a spell of
 the level it reaches (two 2nd-level spells weaving toward 3rd cost 5), paid even
@@ -198,8 +201,13 @@ a matching item from the character's inventory laid on the bench as a catalyst
 (`catalyst: <item id>`); the item is kept. An item matches when its name holds
 the component's word ("Diamond", "Diamond (300 gp)") and, if it states a worth,
 that worth is enough. Casting such a spell (`components.costly`, on by default)
-needs the item too and uses one up when the spell consumes it; mana never stands
-in for it. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven. The tree
+needs an item for every costly component (Clone: the diamond and the vessel) and
+uses up each one the spell consumes; mana never stands in for it. Components are
+read from the spell's material text ("X worth N+ GP", "which the spell
+consumes", "all of which the spell consumes"); a spell with no material text
+(official-book facts) has none until the GM writes one. Any stated worth counts
+as costly; `components.minGp` (1) raises the line, so 10 lets Bless's 5 GP holy
+symbol be covered by a focus as an ordinary material. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven. The tree
 then shows each character their own map: what they know, study and found
 (`from` holds the pair), with `weave: true` and no bubbles. Turning weave off
 goes back to paths and bubbles below.

@@ -144,11 +144,11 @@ try {
   // The Weaving bench: two known spells, one weave.
   await pl.getByRole('button', { name: 'Weaving bench' }).click();
   const bench = pl.getByRole('region', { name: 'Weaving bench' });
-  await bench.getByText(/Weaves left 4 of 4/).waitFor({ timeout: 8000 });
+  await bench.getByText(/Weaves left today 2 of 2 \(INT mod \+ 1\)/).waitFor({ timeout: 8000 });
   await pl.getByRole('button', { name: 'Magic Missile', exact: true }).click();
   await pl.getByRole('button', { name: 'Scorching Ray', exact: true }).click();
   await bench.getByRole('button', { name: 'Weave' }).click();
-  await bench.getByText(/Weaves left 3 of 4/).waitFor({ timeout: 8000 });
+  await bench.getByText(/Weaves left today 1 of 2/).waitFor({ timeout: 8000 });
   const said = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs/.test(said), `the bench says what the weave made: ${said}`);
   note(`player: wove Magic Missile + Scorching Ray: ${said.trim()}`);

@@ -15,7 +15,7 @@ import {
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
 import { bubbleOpen, makeBubbles, themesOf } from '../src/features/spells/bubbles.ts';
-import { componentOf, fitsComponent, waysIn, weave } from '../src/features/spells/weave.ts';
+import { componentOf, componentsOf, costlyOf, fitsComponent, matchComponents, waysIn, weave, weavesPerDay } from '../src/features/spells/weave.ts';
 
 const C = PLAN_COSTS;
 const fresh: CastState = { mana: 50, max: 50, characterLevel: 9, leveledThisTurn: 0, surgeUsed: false, echoCount: 0, highUsed: false };
@@ -524,6 +524,11 @@ test('SpellRules: a weave needs mana, a catalyst lies on the bench, and casting 
   const no = await call('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:revivify' });
   assert.equal(no.status, 409);
   assert.match(no.body.error, /Revivify needs diamond worth 300\+ GP to cast/);
+  // A table may count only dearer components as costly: worth 400+ GP, Revivify's 300 GP diamond is an ordinary material.
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { components: { costly: true, minGp: 400 } } });
+  assert.equal((await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:revivify' })).component, null);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { components: { costly: true, minGp: 1 } } });
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   // The GM may cast for them anyway, and a world may turn components off.
   assert.ok((await call('POST', `${SP()}/cast`, T.gm, { spellId: 'srd:revivify', accountId: ID.jess, force: true })).status < 300);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { components: { costly: false } } });
@@ -592,6 +597,25 @@ test('SpellRules: the Weaving bench weaves from tags, the same each time, with a
   assert.deepEqual([dia.what, dia.words, dia.gp, dia.consumed], ['diamond', ['diamond'], 300, true]);
   assert.deepEqual(componentOf('a focus worth 1,000+ GP, such as a crystal ball, mirror, or water-filled font')!.words, ['crystal', 'ball', 'mirror', 'font']);
   assert.equal(componentOf('a sprig of mistletoe'), null);
+  // Several costly components: each one its own words, worth and consumed flag (Clone, Legend Lore, Astral Projection).
+  const clone = componentsOf('a diamond worth 1,000+ GP, which the spell consumes, and a sealable vessel worth 2,000+ GP that is large enough to hold the creature being cloned');
+  assert.deepEqual(clone.map((c) => [c.words.join('/'), c.gp, c.consumed]), [['vessel', 2000, false], ['diamond', 1000, true]]);
+  const lore = componentsOf('incense worth 250+ GP, which the spell consumes, and four ivory strips worth 50+ GP each');
+  assert.deepEqual(lore.map((c) => [c.words.join('/'), c.gp, c.consumed]), [['incense', 250, true], ['ivory/strip', 50, false]]);
+  const astral = componentsOf('for each of the spell’s targets, one jacinth worth 1,000+ GP and one silver bar worth 100+ GP, all of which the spell consumes');
+  assert.deepEqual(astral.map((c) => [c.words.join('/'), c.consumed]), [['jacinth', true], ['silver/bar', true]]);
+  // minGp: a cheaper component is an ordinary material (Bless's 5 GP holy symbol at 10).
+  assert.equal(costlyOf('a Holy Symbol worth 5+ GP', false, 10).length, 0);
+  assert.equal(costlyOf('a Holy Symbol worth 5+ GP', false, 1).length, 1);
+  // Every component needs its own item; one item unit stands for one component.
+  const items = [{ name: 'Diamond (1,000 gp)', qty: 1 }, { name: 'Sealable vessel', note: 'worth 2000 gp', qty: 1 }];
+  assert.equal(matchComponents(clone, items).ok, true);
+  const miss = matchComponents(clone, items.slice(0, 1));
+  assert.ok(!miss.ok && miss.missing.what.includes('vessel'));
+  // Weaves a day: INT modifier + 1, at least 1; fixed, or no INT score: perRest (0: no limit).
+  assert.deepEqual([18, 13, 10, 6].map((i) => weavesPerDay({ limit: 'int', perRest: 4 }, i)), [5, 2, 1, 1]);
+  assert.equal(weavesPerDay({ limit: 'int', perRest: 4 }, null), 4);
+  assert.equal(weavesPerDay({ limit: 'fixed', perRest: 0 }, 18), null);
   assert.deepEqual([{ name: 'Diamond' }, { name: 'Diamonds (300 gp)' }, { name: 'Small diamond', note: 'worth 50 gp' }, { name: 'Ruby' }].map((it) => fitsComponent(dia, it)), [true, true, false, false]);
   const rev = { ...sp('rev', 'Revivify', 3, 'Necromancy', ['Healing']), cost: dia };
   const nec = sp('nec', 'Gentle Repose', 2, 'Necromancy');
@@ -607,8 +631,16 @@ test('SpellRules: the Weaving bench weaves from tags, the same each time, with a
 
 test('SpellRules: a player weaves two known spells, finds a recipe, studies it, and runs out of weaves until a long rest', async () => {
   const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true, spellCraftApproval: 'auto', spellRules: { learning: { weave: { perRest: 2 } } } });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true, spellCraftApproval: 'auto' });
   await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { casterLevels: { full: 5 } });
+  // Weaves a day: Intelligence modifier + 1 (INT 16: 4), at least 1 (INT 8: 1).
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { abilities: { int: 16 } });
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).perRest, 4);
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { abilities: { int: 8 } });
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).perRest, 1);
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { abilities: { int: 16 } });
+  // A fixed number instead, the same for everyone.
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { learning: { weave: { limit: 'fixed', perRest: 2 } } } });
   for (const s of ['srd:fire-bolt', 'srd:thunderwave', 'srd:cure-wounds']) await call('POST', `${SP()}/characters/${ID.jess}/known`, T.gm, { spellId: s });
   const bench0 = await ok('GET', `${SP()}/weave`, T.jess);
   assert.deepEqual([bench0.on, bench0.perRest, bench0.cap], [true, 2, 3]);
