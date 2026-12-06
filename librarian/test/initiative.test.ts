@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { run } from '../src/core/db.ts';
+import { one, run } from '../src/core/db.ts';
 import { dice } from '../src/features/initiative/index.ts';
 import { EDGE_HIGH, EDGE_LOW, asksAfterRoll, edgeEffects, parseMod, rankFor, rollInit, sortOrder } from '../src/features/initiative/roll.ts';
 
@@ -244,6 +244,23 @@ test('TestInitiative_PlayerRollsOnlyForTheirOwnCharacter', async () => {
   // A hidden character is not shown to its player either.
   await ok('PATCH', `/api/worlds/${W}/live/combatants/${tomC}`, T.gm, { hidden: true });
   assert.deepEqual(await ok('GET', `${I()}/mine`, T.tom), { combatant: null, canRoll: false });
+  await clear();
+});
+
+test('TestInitiative_PlayerTapsTheTableRoll', async () => {
+  await clear();
+  run(deps.db, `INSERT INTO sheets (world_id, account_id, conditions, modules, updated_at) VALUES (?, ?, '[]', ?, ?)
+    ON CONFLICT (world_id, account_id) DO UPDATE SET modules = excluded.modules`, W, ID.jess, JSON.stringify([{ id: 'stats', type: 'stats', title: 'Stats', wide: false, private: false, collapsed: false, data: { entries: [{ id: 's1', label: 'Initiative', value: '+3' }] } }]), new Date().toISOString());
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jessamine', accountId: ID.jess, initiative: 0 });
+  assert.equal((await ok('GET', `${I()}/mine`, T.jess)).mod, 3, 'the bonus shows before the roll');
+  assert.equal((await call('POST', `${I()}/mine/roll`, T.jess, { d20: 21 })).status, 400);
+  const r = await ok('POST', `${I()}/mine/roll`, T.jess, { d20: 17 });
+  assert.equal(r.text, '20 (d20 17 +3)', 'the face rolled at the table plus the sheet bonus');
+  // A one-off on top (a potion): the player's own bonus wins and the log says the sheet's.
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Tomas', accountId: ID.tom, initiative: 0 });
+  const t = await ok('POST', `${I()}/mine/roll`, T.tom, { d20: 10, bonus: 5 });
+  assert.equal(t.text, '15 (d20 10 +5)');
+  assert.match(String(one<any>(deps.db, "SELECT detail FROM audit WHERE action = 'initiative.player_roll' ORDER BY rowid DESC LIMIT 1")?.detail), /sheet says/);
   await clear();
 });
 

@@ -399,9 +399,24 @@ test('SheetDdb_Rests: a short rest refills short-rest uses and asks for hit dice
   const die = me.rest.dice.find((x: any) => x.left > 0);
   const spent = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 3 });
   assert.equal(spent.heal, Math.max(0, 3 + spent.con));
-  assert.equal(spent.hp, 10 + spent.heal);
+  assert.equal(spent.hp, Math.min(40, 10 + spent.heal));
   assert.equal(spent.left, die.left - 1);
   assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 99 })).status, 400, 'a roll the die cannot make');
+  // Several dice at once, as rolled at the table: each heals its roll + CON.
+  if (spent.left >= 2) {
+    const two = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, rolls: [2, 1] });
+    assert.equal(two.heal, Math.max(0, 2 + two.con) + Math.max(0, 1 + two.con));
+    assert.equal(two.left, spent.left - 2);
+  }
+  // A big pool as one typed total: CON is added once per die.
+  const now_ = (await ok('GET', `${SH()}/me`, T.tom)).rest.dice.find((x: any) => x.id === die.id);
+  if (now_.left >= 1) {
+    assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, sum: 99, count: 1 })).status, 400, 'a total the dice cannot make');
+    const s1 = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, sum: 1, count: 1 });
+    assert.equal(s1.heal, Math.max(0, 1 + s1.con));
+    assert.equal(s1.sum, 1);
+  }
+  assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, count: 19 })).status, 409, 'more dice than are left');
   await ok('POST', `${SH()}/me/rest/done`, T.tom);
   assert.equal((await ok('GET', `${SH()}/me`, T.tom)).rest, null);
 

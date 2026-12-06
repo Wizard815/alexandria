@@ -47,13 +47,13 @@ try {
   await term.hover();
   await page.getByTestId('sheet-term-card').waitFor({ timeout: 8000 }).catch(() => problems.push('hovering Dagger shows no card'));
   check(!(await page.getByTestId('au-goto').count()), 'a hover card has no Go to (it cannot be clicked)');
-  check(await page.getByTestId('sheet-term-card').getByText(/Click the name to keep this open/).count() > 0, 'the hover card does not say how to get to the Compendium');
+  check(await page.getByTestId('sheet-term-link').count() > 0, 'the hover card has no Compendium link');
   await page.screenshot({ path: path.join(out, '1-desktop-hover-dagger.png') });
-  await term.click();
-  await page.getByTestId('au-goto').waitFor({ timeout: 8000 }).catch(() => problems.push('clicking Dagger does not keep the card with Go to'));
-  await page.getByTestId('au-goto').click();
+  // Move onto the hover card and follow its Compendium link.
+  await page.getByTestId('sheet-term-link').hover();
+  await page.getByTestId('sheet-term-link').click();
   await page.waitForURL(/\/compendium\?entry=/, { timeout: 8000 }).catch(() => problems.push('Go to did not open the Compendium'));
-  note('desktop: hover shows the card, a click keeps it, Go to opens the Compendium');
+  note('desktop: hover shows the card; its Compendium link opens the entry');
 
   // ---- phone: press and hold ----
   const ph = await signIn(browser, base, 'jess', 'player pass 123', { width: 390, height: 844 }, true);
@@ -81,15 +81,18 @@ try {
   const prompt = ph.page.getByTestId('rest-prompt');
   await prompt.waitFor({ timeout: 10000 }).catch(() => problems.push('the short rest card did not show on the home page'));
   await ph.page.screenshot({ path: path.join(out, '3-phone-short-rest-card.png') });
-  const typedBtn = prompt.locator('[data-testid^="rest-typed-d"]').first();
-  const die = Number((await typedBtn.getAttribute('data-testid')).replace('rest-typed-d', ''));
-  await typedBtn.click();
-  await prompt.getByTestId('rest-face-4').waitFor({ timeout: 5000 }).catch(() => problems.push('no number buttons after "I rolled at the table"'));
+  const d6 = prompt.getByTestId('rest-d6');
+  // Two d6 rolled at the table: tap 4, then 2, then Use.
+  await d6.getByTestId('rest-d6-table').click();
+  await d6.getByTestId('rest-d6-face-4').click();
+  await d6.getByTestId('rest-d6-face-2').click();
   await ph.page.screenshot({ path: path.join(out, '3b-phone-short-rest-pick-roll.png') });
-  await prompt.getByTestId('rest-face-4').click();
-  await prompt.getByTestId('rest-results').waitFor({ timeout: 8000 }).catch(() => problems.push('no result after using a typed roll'));
-  await prompt.locator('[data-testid^="rest-roll-d"]').first().click();
+  await d6.getByTestId('rest-d6-use').click();
+  await prompt.getByTestId('rest-results').waitFor({ timeout: 8000 }).catch(() => problems.push('no result after using table rolls'));
+  // One more rolled here.
+  await d6.getByTestId('rest-d6-here').click();
   await ph.page.waitForFunction(() => document.querySelectorAll('[data-testid="rest-results"] li').length >= 2, null, { timeout: 8000 }).catch(() => problems.push('rolling here did not add a line'));
+  const die = 6;
   await ph.page.screenshot({ path: path.join(out, '4-phone-short-rest-spent.png') });
   const mid = await api('GET', `${A}/sheet/me`, jess);
   check(mid.hp > before.hp, `HP did not go up on the short rest (${before.hp} -> ${mid.hp})`);
@@ -97,7 +100,7 @@ try {
   check(sw && sw.value === sw.max, 'Second Wind did not come back on the short rest');
   await prompt.getByTestId('rest-done').click();
   await prompt.waitFor({ state: 'detached', timeout: 8000 }).catch(() => problems.push('Done did not close the card'));
-  note(`short rest: card on the home page, d${die} picked (4) and one rolled here, HP ${before.hp} -> ${mid.hp}, Second Wind back`);
+  note(`short rest: card on the home page, 2d6 tapped (4, 2) and one rolled here, HP ${before.hp} -> ${mid.hp}, Second Wind back`);
 
   // ---- a long rest: everything back ----
   await api('POST', `${A}/clock/advance`, gm, { preset: 'long-rest' });

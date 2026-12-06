@@ -11,8 +11,10 @@ import { CHECK_KINDS, OPTION_KINDS, QUICK_KINDS, usePlayers } from './shared.tsx
 export default function GMQuickEvents() {
   const { w, info } = useWorld();
   const events = useLoad<any[]>(() => w.quickEvents(), [w], ['quick-event', 'quick-event-cancelled']);
-  const open = (events.data ?? []).filter((e) => e.status === 'open');
-  const past = (events.data ?? []).filter((e) => e.status !== 'open');
+  // A passive check is settled when sent: it stays up top for a while so the GM sees who noticed.
+  const fresh = (e: any) => e.status === 'open' || (e.kind === 'passive' && Date.now() - Date.parse(e.created_at) < 15 * 60_000);
+  const open = (events.data ?? []).filter(fresh);
+  const past = (events.data ?? []).filter((e) => !fresh(e));
   return (
     <div className="page wide">
       <PageHead title="Quick events" lead="Timed prompts on players' screens; answers appear here." />
@@ -54,13 +56,15 @@ function Compose() {
   const [who, setWho] = useState<string[]>([]);
   const [timer, setTimer] = useState<string>(info.settings.quickEventTimer ? String(info.settings.quickEventTimer) : '');
   const [publicVotes, setPublicVotes] = useState(true);
-  const isCheck = CHECK_KINDS.includes(kind);
+  const passive = kind === 'passive';
+  const isCheck = CHECK_KINDS.includes(kind) || passive;
   const hasOptions = OPTION_KINDS.includes(kind);
 
   const submit = (e: FormEvent) => act.run(async () => {
     e.preventDefault();
     const opts = options.map((o) => o.trim()).filter(Boolean);
     if ((kind === 'choice' || kind === 'vote') && opts.length < 2) throw new Error('Give at least two options');
+    if (passive && !dc) throw new Error('A passive check needs a DC');
     if (!everyone && !who.length) throw new Error('Pick at least one player, or send to the whole party');
     await w.sendQuickEvent({
       kind, title: title.trim(), prompt: prompt.trim(),
@@ -68,7 +72,7 @@ function Compose() {
       ...(isCheck && skill.trim() ? { skill: skill.trim() } : {}),
       ...(isCheck && dc ? { dc: parseInt(dc, 10) } : {}),
       ...(success.trim() ? { successText: success.trim() } : {}),
-      ...(fail.trim() ? { failText: fail.trim() } : {}),
+      ...(fail.trim() && !passive ? { failText: fail.trim() } : {}),
       ...(everyone ? {} : { audience: who }),
       timerS: timer ? parseInt(timer, 10) : null,
       ...(kind === 'vote' ? { publicVotes } : {}),
@@ -86,10 +90,10 @@ function Compose() {
       </div>
       <span className="tiny muted">{QUICK_KINDS.find((k) => k[0] === kind)?.[2]}</span>
       <Field label="Title"><input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The grey sails" /></Field>
-      <Field label="What players see"><textarea required rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Odda mentions a ship with grey sails. Where have you heard of it?" /></Field>
+      <Field label={passive ? 'What they notice' : 'What players see'}><textarea required rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={passive ? 'A glint of steel in the reeds: someone is waiting.' : 'Odda mentions a ship with grey sails. Where have you heard of it?'} /></Field>
       {isCheck && (
         <div className="grid small">
-          <Field label="Skill or save"><input value={skill} onChange={(e) => setSkill(e.target.value)} placeholder="History" /></Field>
+          <Field label={passive ? 'Passive skill' : 'Skill or save'}><input value={skill} onChange={(e) => setSkill(e.target.value)} placeholder={passive ? 'Perception' : 'History'} /></Field>
           <Field label="DC" help="Hidden from players"><input inputMode="numeric" value={dc} onChange={(e) => setDc(e.target.value.replace(/[^\d]/g, ''))} /></Field>
         </div>
       )}
@@ -107,10 +111,10 @@ function Compose() {
           {kind === 'vote' && <label className="row small"><Switch checked={publicVotes} onChange={setPublicVotes} label="Show the tally to players" /> Players see the tally</label>}
         </div>
       )}
-      <div className="grid small">
+      {!passive && <div className="grid small">
         <Field label="On success" help="Only that player sees it, after you resolve"><textarea rows={2} value={success} onChange={(e) => setSuccess(e.target.value)} /></Field>
         <Field label="On failure"><textarea rows={2} value={fail} onChange={(e) => setFail(e.target.value)} /></Field>
-      </div>
+      </div>}
       <div className="stack tight">
         <span className="small muted">Who gets it</span>
         <div className="row" role="radiogroup" aria-label="Who gets it">
@@ -126,7 +130,8 @@ function Compose() {
           </div>
         )}
       </div>
-      <Field label="Timer (seconds)" help="Empty for no timer"><input inputMode="numeric" value={timer} onChange={(e) => setTimer(e.target.value.replace(/[^\d]/g, ''))} /></Field>
+      {passive && <span className="tiny muted">No one rolls. It is settled when you send it: players whose passive score on their sheet is at least the DC see it, the rest never know. A sheet with no passive score for that skill is listed with no score.</span>}
+      {!passive && <Field label="Timer (seconds)" help="Empty for no timer"><input inputMode="numeric" value={timer} onChange={(e) => setTimer(e.target.value.replace(/[^\d]/g, ''))} /></Field>}
       <ErrorBox error={act.error} />
       <button type="submit" className="btn primary" disabled={act.busy}>{act.busy && !act.offline ? 'Sending…' : 'Send now'}</button>
     </form>
@@ -181,7 +186,7 @@ function EventCard({ e }: { e: any }) {
               return (
                 <tr key={r.account_id}>
                   <td>{nameOf(r.account_id)}</td>
-                  <td>{r.total !== null ? `${r.total} (rolled ${r.roll})` : r.choice !== null ? opt(r.choice) : 'Passed'}</td>
+                  <td>{e.kind === 'passive' ? (r.total !== null ? `passive ${r.total}` : 'no score on the sheet') : r.total !== null ? `${r.total} (rolled ${r.roll})` : r.choice !== null ? opt(r.choice) : 'Passed'}</td>
                   <td>
                     {open ? (
                       <div className="row" role="radiogroup" aria-label={`Result for ${nameOf(r.account_id)}`}>
@@ -189,7 +194,7 @@ function EventCard({ e }: { e: any }) {
                           <button key={k} type="button" role="radio" aria-checked={res === k} className={`btn small${res === k ? ' on' : ''}`} onClick={() => setOverride({ ...override, [r.account_id]: k })}>{k === 'success' ? 'Success' : 'Fail'}</button>
                         ))}
                       </div>
-                    ) : <span className={`chip ${r.result === 'success' ? 'green' : r.result === 'fail' ? 'red' : ''}`}>{r.result ?? '—'}</span>}
+                    ) : <span className={`chip ${r.result === 'success' ? 'green' : r.result === 'fail' ? 'red' : ''}`}>{e.kind === 'passive' ? (r.result === 'success' ? 'noticed' : r.result === 'fail' ? 'missed it' : '—') : r.result ?? '—'}</span>}
                   </td>
                 </tr>
               );

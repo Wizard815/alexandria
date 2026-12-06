@@ -47,7 +47,16 @@ The saved address lives in `settings.json` in the app's config folder
 Needs Node 22+, Rust (stable, 1.77+) and the Tauri system libraries for your
 OS: <https://tauri.app/start/prerequisites/>. On Debian/Ubuntu that is
 `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`
-plus a C toolchain.
+plus a C toolchain. The built-in speech engine (whisper.cpp, `src/stt.rs`) also
+needs CMake and Clang (`cmake clang libclang-dev` on Debian/Ubuntu; Visual Studio's
+C++ tools and CMake on Windows).
+
+Speech to text: the app has its own engine, used for this computer's mic instead
+of the browser's. It runs on the processor, on Metal on a Mac, and on Vulkan when
+built with `npx tauri build -- --features gpu-vulkan` (needs the Vulkan SDK). The
+model file comes from the table's server on first use and stays in the app's data
+folder. To measure it on recorded lines:
+`cargo run --release --example stt_bench -- <model.bin> <clips/truth.json>`.
 
 ```bash
 cd desktop

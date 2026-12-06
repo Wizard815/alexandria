@@ -257,6 +257,7 @@ const ARGS: Record<string, Maker> = {
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),
+  cache_drop: async () => ({ id: (await gm('POST', '/cache', { title: `Coverage ${Math.random()}`, text: 'A note to drop.' })).id }),
   foundry_send_handout: () => ({ page: ID.saltmarsh }),
   foundry_send_map: async () => ({ pic: await foundryPic(), name: 'Cove' }),
   foundry_move_token: async () => ({ token: await foundryToken(), x: 40, y: 60 }),
@@ -357,6 +358,9 @@ const ARGS: Record<string, Maker> = {
   send_session_prep: async () => ({ ids: [(await gm('POST', '/prep', { accountIds: [ID.jess] })).preps[0].id] }),
   // The D&D Beyond import house rule is off by default: switched on the first time, and the character pasted as JSON (no network).
   import_ddb_character: async () => { await once('ddb-on', () => gm('PATCH', '/settings', { sheetDdbImport: true })); return { accountId: 'tom', json: fs.readFileSync(path.join(import.meta.dirname, '../../web/e2e/fixtures/ddb-character.json'), 'utf8') }; },
+  add_sheet_bonus: () => ({ accountId: 'jess', target: 'Stealth', amount: 1, source: 'effect', label: 'Coverage blessing' }),
+  remove_sheet_bonus: async () => ({ accountId: 'jess', bonusId: (await gm('POST', `/sheet/${ID.jess}/bonuses`, { target: 'all', amount: 1, label: 'to remove' })).id }),
+  set_sheet_proficiency: () => ({ accountId: 'jess', key: 'Stealth', mark: 'prof' }),
   add_sheet_note: () => ({ accountId: 'jess', kind: 'goal', text: 'Find out who darkened the lighthouse.' }),
   update_sheet_note: async () => ({ accountId: 'jess', noteId: await sheetNote(), done: true }),
   // Mana is off by default: the first time a mana tool runs, it is switched on and Jessamine gets a pool.
@@ -487,6 +491,7 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['import Tomas from D&D Beyond', ['import_ddb_character']],
     ["what's my armor class?", ['read_sheet']],
     ['start recording the session', ['start_recording', 'start_game_session']],
+    ['run the pre-flight, get everything ready for tonight', ['preflight_run', 'preflight_status']],
     ['publish the session log', ['publish_session_log']],
     ['approve the coin request', ['decide_approval']],
     ['add a pin on the map', ['add_map_mark']],

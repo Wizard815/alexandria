@@ -50,7 +50,7 @@ export interface ChatContext { label: string; get: () => Promise<string | undefi
 
 export interface ChatProps {
   harness: 'gm' | 'player'; page?: string; placeholder?: string;
-  /** A player's table helper instead of the broker. */
+  /** A player's Squire chat instead of the broker. */
   mode?: 'helper';
   /** Chats about one template (its id): created with it and listed apart from the main chats. */
   template?: string;

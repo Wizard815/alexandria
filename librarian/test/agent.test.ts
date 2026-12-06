@@ -215,7 +215,9 @@ test('Agent: the player harness never lists or calls write tools', async () => {
 test('Agent: a player never gets GM text in the model input or in a tool result', async () => {
   const e = env;
   e.model.seen.length = 0;
-  e.model.queue.push(() => toolCall('read_page', { page: e.ID.velmira }), () => toolCall('search_library', { query: 'smuggler queen Velmira' }, 'c2'), () => toolCall('read_page', { page: e.ID.saltmarsh }, 'c3'), () => toolCall('search_transcript', { query: 'vault code' }, 'c4'), () => say('I do not know about that.'));
+  // A player's chat gets three rounds of tools (MAX_PLAYER_ROUNDS), so the last two reads go in one round.
+  const two = { role: 'assistant', content: null, tool_calls: [toolCall('read_page', { page: e.ID.saltmarsh }, 'c3').tool_calls[0], toolCall('search_transcript', { query: 'vault code' }, 'c4').tool_calls[0]] };
+  e.model.queue.push(() => toolCall('read_page', { page: e.ID.velmira }), () => toolCall('search_library', { query: 'smuggler queen Velmira' }, 'c2'), () => two, () => say('I do not know about that.'));
   const { reply } = await ask(e, e.T.jess, 'Who is the smuggler queen Velmira, and what happened at Saltmarsh?');
   assert.equal(reply.text, 'I do not know about that.');
   const everything = JSON.stringify(e.model.seen.map((r) => r.messages));
@@ -823,23 +825,79 @@ test('Agent: a reply whose stream stops after a word with no finish is asked for
   assert.equal(reply.text, 'The vote is out to the table.');
 });
 
-test('Agent: a player\'s table helper is out of character, knows whose helper it is, reads only, and the GM can turn it off', async () => {
+test('Agent: a player\'s Squire chat is out of character, knows whose helper it is, reads only, and the GM can turn it off', async () => {
   const e = env;
   const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  await e.ok('POST', `/api/worlds/${e.W}/helper/notes`, e.T.jess, { text: 'Remind me: Shield costs my reaction' });
   assert.equal((await e.ok('POST', `${A(e)}/chats`, e.T.gm, { mode: 'helper' })).id ? true : false, true, 'a GM chat ignores the mode');
   e.model.seen.length = 0;
   e.model.queue.push(() => say('Shield is a reaction: +5 AC until the start of your next turn.'));
   const r = await ask(e, e.T.jess, 'What does Shield do?', {}, h.id);
   assert.match(r.reply.text, /reaction/);
   const sys = e.model.seen[0].messages[0].content;
-  assert.match(sys, /table helper/);
+  assert.match(sys, /the Squire of one player/);
+  assert.match(sys, /caveman/i, 'the same voice as the quick answers');
   assert.ok(!/broker/i.test(sys.split('\n')[0]), 'not the broker voice');
   assert.match(e.model.seen[0].messages.at(-1).content, /You are helping/);
+  assert.match(e.model.seen[0].messages.at(-1).content, /Your notebook for this player[^\n]*\n- Remind me: Shield costs my reaction/, 'the Squire\'s notebook rides along');
   assert.ok(toolNames(e.model.seen[0]).every((t: string) => !/^(add_|damage_|set_|save_page|send_)/.test(t)), 'read tools only');
+  // A small model answers "Already saved." without the call: one more go with the call required, and it is kept.
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Already saved.'), () => toolCall('squire_remember', { text: 'Go in through the cellar at low tide.', title: 'Heist plan', folder: 'Plans' }), () => say('Kept: Heist plan.'));
+  const k = await ask(e, e.T.jess, 'Keep our heist plan as a page in Plans: go in through the cellar at low tide.', {}, h.id);
+  assert.equal(k.reply.text, 'Kept: Heist plan.');
+  assert.equal(e.model.seen[1].tool_choice, 'required', 'the retry requires the call');
+  assert.ok((await e.ok('GET', `/api/worlds/${e.W}/helper/notes`, e.T.jess)).some((n: any) => n.title === 'Heist plan'));
+  // A plain question is not retried.
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Shield lasts until your next turn.'));
+  await ask(e, e.T.jess, 'How long does Shield last?', {}, h.id);
+  assert.equal(e.model.seen.length, 1);
   await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { agentPlayerHelper: false });
   assert.equal((await e.call('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' })).status, 403);
   assert.equal((await e.call('POST', `${A(e)}/chats/${h.id}/messages`, e.T.jess, { text: 'hi' })).status, 403, 'an old helper chat stops too');
   await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { agentPlayerHelper: true });
+});
+
+test('Agent: a player\'s helper gets its coin and the rules passages up front, answers after three tool rounds, and never runs the same call twice', async () => {
+  const e = env;
+  const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  e.model.seen.length = 0;
+  // The same search twice, then three rounds of tools (all a player gets): the fourth request has no tools and must answer.
+  const same = () => toolCall('search_library', { query: 'harbour' }, `c${Math.random()}`);
+  e.model.queue.push(same, same, () => toolCall('world_info', {}, 'w1'), () => ({ ...toolCall('world_info', {}, 'w2'), content: 'The harbour.' }));
+  const r = await ask(e, e.T.jess, 'What does the Grappled condition do, and how much coin do I have?', {}, h.id);
+  assert.equal(r.reply.status, 'done');
+  assert.equal(e.model.seen.length, 4, 'three rounds of tools, then the answer');
+  assert.equal(r.reply.text, 'The harbour.', 'a tool call in the last round is not run: its words are the answer');
+  assert.ok(!e.model.seen[3].tools, 'the last round offers no tools');
+  const ctx = e.model.seen[0].messages.at(-1).content;
+  assert.match(ctx, /Coin: this player has \d+ cp/);
+  const second = e.model.seen[2].messages.filter((m: any) => m.role === 'tool').at(-1).content;
+  assert.match(second, /Already called in round 1/);
+  assert.equal(r.reply.timings.steps.length, 4, 'each round is in the timings');
+  assert.deepEqual(r.reply.timings.steps[0].tools, ['search_library']);
+});
+
+test('Agent: a page the answer quoted goes into the session cache, and the next message starts with it', async () => {
+  const e = env;
+  const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  e.model.seen.length = 0;
+  e.model.queue.push(() => toolCall('read_page', { page: e.ID.saltmarsh }), () => say('Saltmarsh is run by the harbour council [Saltmarsh].'));
+  await ask(e, e.T.jess, 'Who runs the town?', {}, h.id);
+  const shelf = (await e.ok('GET', `/api/worlds/${e.W}/cache`, e.T.jess)).notes;
+  const note = shelf.find((n: any) => n.title === 'Saltmarsh');
+  assert.ok(note && note.by === 'auto' && note.source === `page:${e.ID.saltmarsh}`, 'the quoted page is cached on its own');
+  e.model.queue.push(() => say('The harbour council.'));
+  await ask(e, e.T.jess, 'Remind me who runs it?', {}, h.id);
+  assert.match(e.model.seen.at(-1).messages.at(-1).content, /Your session cache[\s\S]*\[Saltmarsh\]/);
+  // A player's shelf: theirs and the GM's to read; the GM cannot change it, and a player only ever gets their own.
+  const jessId = all<{ id: string }>(e.deps.db, "SELECT id FROM accounts WHERE username = 'jess'")[0].id;
+  assert.ok((await e.ok('GET', `/api/worlds/${e.W}/cache?account=${jessId}`, e.T.gm)).notes.some((n: any) => n.id === note.id), 'the GM reads it');
+  assert.equal((await e.call('PUT', `/api/worlds/${e.W}/cache/${note.id}?account=${jessId}`, e.T.gm, { text: 'x' })).status, 403, 'but does not change it');
+  const gmOwn = (await e.ok('GET', `/api/worlds/${e.W}/cache`, e.T.gm)).notes;
+  assert.ok(!gmOwn.some((n: any) => n.id === note.id), "the GM's own shelf is separate");
+  assert.equal((await e.ok('GET', `/api/worlds/${e.W}/cache?account=gm`, e.T.jess)).account !== 'gm', true, 'a player asking for the GM shelf gets their own');
 });
 
 // ---- Auto mode and the approve path --------------------------------------------------------------------------------
