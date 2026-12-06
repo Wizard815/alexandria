@@ -3,12 +3,22 @@
 // The GM has their own board (Prep → Clue board), and reads each player's; every player has their own board and the
 // party's shared one, on My journal (ClueBoard, exported for it). See librarian/src/features/clueboard.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { ErrorBox, Field, Loading, PageHead, Tabs, useAction } from '../../ui/index.tsx';
+import { ErrorBox, Field, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 
 type Kind = 'note' | 'thread' | 'clue' | 'person' | 'place' | 'session';
-interface Card { id: string; kind: Kind; title: string; text: string; ref: string | null; x: number; y: number }
+/** What a card is about: a library page (Biblio articles too) or a Compendium entry. Hidden when this viewer cannot read it. */
+export type CardLink = { kind: 'page' | 'compendium'; id: string; title: string } | { kind: 'page' | 'compendium'; hidden: true } | null;
+interface Card { id: string; kind: Kind; title: string; text: string; ref: string | null; link: CardLink; x: number; y: number }
+
+/** Where a link opens, for the GM or a player. */
+export function useLinkHref() {
+  const { info, isGM } = useWorld();
+  const base = `/w/${info.slug}${isGM ? '/gm' : ''}`;
+  return (l: { kind: string; id: string }) => (l.kind === 'page' ? `${base}/library?page=${encodeURIComponent(l.id)}` : `${base}/compendium?entry=${encodeURIComponent(l.id)}`);
+}
 interface Str { id: string; a: string; b: string; label: string }
 interface Board { cards: Card[]; strings: Str[]; board: { w: number; h: number }; canWrite: boolean; which: 'gm' | 'party' | 'player' }
 
@@ -49,6 +59,7 @@ export function ClueBoard({ board }: { board: string }) {
   const { w } = useWorld();
   const data = useLoad<Board>(() => w.call('GET', `/clueboard?board=${encodeURIComponent(board)}`), [w, board], ['clueboard']);
   const act = useAction();
+  const href = useLinkHref();
   const [cards, setCards] = useState<Card[]>([]);
   const [tying, setTying] = useState<string | null>(null);
   const [open, setOpen] = useState<Card | 'new' | null>(null);
@@ -138,6 +149,9 @@ export function ClueBoard({ board }: { board: string }) {
               <div className="cb-kind"><i className={`fa-solid ${KIND[c.kind].icon}`} aria-hidden="true" /> {KIND[c.kind].label}</div>
               <strong className="cb-title">{c.title}</strong>
               {c.text && <p className="cb-text">{c.text}</p>}
+              {c.link && ('hidden' in c.link
+                ? <span className="cb-link hidden" data-testid="cb-link"><i className="fa-solid fa-lock" aria-hidden="true" /> A linked page you can’t see</span>
+                : <Link className="cb-link" to={href(c.link)} data-testid="cb-link" onPointerDown={(e) => e.stopPropagation()}><i className={`fa-solid ${c.link.kind === 'page' ? 'fa-book' : 'fa-book-atlas'}`} aria-hidden="true" /> {c.link.title === c.title ? (c.link.kind === 'page' ? 'Open the page' : 'Open in the Compendium') : c.link.title}</Link>)}
             </article>
           ))}
           <svg className="cb-strings" width={size.w} height={size.h} aria-hidden="false">
@@ -169,9 +183,13 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
   const [kind, setKind] = useState<Kind>(card?.kind ?? 'note');
   const [title, setTitle] = useState(card?.title ?? '');
   const [text, setText] = useState(card?.text ?? '');
+  const [link, setLink] = useState<CardLink>(card?.link ?? null);
+  const linkBody = link && !('hidden' in link) ? { kind: link.kind, id: link.id } : null;
   const save = (e: FormEvent) => { e.preventDefault(); void act.run(async () => {
-    if (card) await w.call('PATCH', `/clueboard/cards/${card.id}`, { kind, title: title.trim(), text });
-    else await w.call('POST', '/clueboard/cards', { board, kind, title: title.trim(), text, ...spot() });
+    // A hidden link (the GM's, on the party board) is kept as it is: leave it out so the server keeps it.
+    const keep = link && 'hidden' in link ? {} : { link: linkBody };
+    if (card) await w.call('PATCH', `/clueboard/cards/${card.id}`, { kind, title: title.trim(), text, ...keep });
+    else await w.call('POST', '/clueboard/cards', { board, kind, title: title.trim(), text, ...spot(), ...(linkBody ? { link: linkBody } : {}) });
     onDone();
   }); };
   const remove = () => { if (card && window.confirm(`Take “${card.title}” off the board? Its strings go too.`)) void act.run(async () => { await w.call('DELETE', `/clueboard/cards/${card.id}`); onDone(); }); };
@@ -183,6 +201,7 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
         <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required /></Field>
       </div>
       <Field label="Note"><textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} /></Field>
+      <LinkPicker value={link} onChange={(l) => { setLink(l); if (l && !('hidden' in l) && !title.trim()) setTitle(l.title); }} />
       <ErrorBox error={act.error} />
       <div className="row">
         <button type="submit" className="primary" disabled={act.busy || !title.trim()}>{card ? 'Save' : 'Pin it up'}</button>
@@ -190,6 +209,84 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
         {card && <button type="button" className="danger" onClick={remove} disabled={act.busy}>Take it down</button>}
       </div>
     </form>
+  );
+}
+
+/** Find a library page or Compendium entry to tie a card to. */
+function LinkPicker({ value, onChange }: { value: CardLink; onChange: (l: CardLink) => void }) {
+  const { w } = useWorld();
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<{ kind: 'page' | 'compendium'; id: string; title: string; sub: string }[]>([]);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2) { setHits([]); return; }
+    let live = true;
+    const timer = setTimeout(() => {
+      void Promise.all([
+        w.call<any[]>('GET', `/library/search?q=${encodeURIComponent(t)}`).catch(() => []),
+        w.call<{ entries: any[] }>('GET', `/compendium?q=${encodeURIComponent(t)}&limit=6`).catch(() => ({ entries: [] })),
+      ]).then(([pages, comp]) => {
+        if (!live) return;
+        setHits([
+          ...(Array.isArray(pages) ? pages : []).slice(0, 6).map((p: any) => ({ kind: 'page' as const, id: String(p.id), title: String(p.title), sub: 'Library' })),
+          ...(comp.entries ?? []).slice(0, 6).map((e: any) => ({ kind: 'compendium' as const, id: String(e.id), title: String(e.name), sub: `Compendium · ${e.kind}` })),
+        ]);
+      });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [q, w]);
+  if (value) {
+    return (
+      <div className="cb-linked row">
+        <span className="small"><i className="fa-solid fa-link" aria-hidden="true" /> Linked: {'hidden' in value ? 'a page you can’t see' : value.title}</span>
+        {!('hidden' in value) && <button type="button" className="btn small" onClick={() => onChange(null)} data-testid="cb-unlink">Remove link</button>}
+      </div>
+    );
+  }
+  return (
+    <div className="cb-picker">
+      <Field label="Link to a page" help="A library page, Biblio article or Compendium entry. Tap the card’s link to open it."><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the library and Compendium" data-testid="cb-link-search" /></Field>
+      {hits.length > 0 && (
+        <ul className="cb-hits" role="listbox" aria-label="Pages to link">
+          {hits.map((h) => (
+            <li key={`${h.kind}:${h.id}`}><button type="button" className="cb-hit" onClick={() => { onChange({ kind: h.kind, id: h.id, title: h.title }); setQ(''); }} data-testid="cb-hit">
+              <strong>{h.title}</strong> <span className="tiny muted">{h.sub}</span>
+            </button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Pin to clue board" for a library page or Compendium entry: drops a linked card on your own board or the party's.
+ * The GM's own board is "My board" for the GM; for a player it is theirs.
+ */
+export function PinButton({ link, title, text = '', kind = 'clue' }: { link?: { kind: 'page' | 'compendium'; id: string }; title: string; text?: string; kind?: Kind }) {
+  const { w, isGM, info } = useWorld();
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const [open, setOpen] = useState(false);
+  if (info.role === 'guest') return null;
+  const pin = (board: string) => void act.run(async () => {
+    await w.call('POST', '/clueboard/cards', { board, kind, title: title.slice(0, 120), text: text.slice(0, 4000), ...(link ? { link } : {}), x: 40 + Math.round(Math.random() * 600), y: 40 + Math.round(Math.random() * 300) });
+    setOpen(false);
+    toast(board === 'party' ? 'Pinned to the party board' : 'Pinned to your clue board');
+  });
+  return (
+    <span className="cb-pinbtn">
+      <style>{'.cb-pinbtn{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}.cb-pinmenu{display:inline-flex;gap:6px}'}</style>
+      <button type="button" className="btn small" onClick={() => setOpen((o) => !o)} aria-expanded={open} data-testid="pin-to-board"><i className="fa-solid fa-thumbtack" aria-hidden="true" /> Pin to clue board</button>
+      {open && (
+        <span className="cb-pinmenu" role="group" aria-label="Which board">
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => pin(isGM ? 'gm' : 'me')} data-testid="pin-mine">My board</button>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => pin('party')} data-testid="pin-party">Party board</button>
+        </span>
+      )}
+      {act.error && <ErrorBox error={act.error} />}
+      {toastNode}
+    </span>
   );
 }
 
@@ -211,6 +308,14 @@ const CSS = `
 .cb-pin { position: absolute; top: 4px; left: 50%; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; border: 0; padding: 0; background: radial-gradient(circle at 35% 35%, #ff7a7a, #c0262d 60%, #7a1015); box-shadow: 0 2px 3px rgba(0,0,0,.4); cursor: crosshair; min-height: 0; }
 .cb-pin::after { content: ''; position: absolute; inset: -12px; }
 .cb-kind { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; opacity: .65; }
+.cb-link { display: inline-flex; gap: 5px; align-items: center; margin-top: 6px; font-size: .82rem; color: #7a1f12; text-decoration: underline; }
+.cb-link.hidden { color: #6b5a48; text-decoration: none; font-style: italic; }
+.cb-linked { gap: 10px; align-items: center; flex-wrap: wrap; }
+.cb-hits { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 240px; overflow: auto; }
+.cb-hit { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
+.cb-hit:hover, .cb-hit:focus { background: var(--panel-2); }
+.cb-pinbtn { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cb-pinmenu { display: inline-flex; gap: 6px; }
 .cb-title { display: block; margin: 2px 0 4px; font-size: 1rem; line-height: 1.25; }
 .cb-text { margin: 0; font-size: .86rem; white-space: pre-wrap; max-height: 9em; overflow: hidden; }
 .cb-strings { position: absolute; inset: 0; pointer-events: none; overflow: visible; }

@@ -111,3 +111,33 @@ test('ClueBoard_PinThreads: open hooks come onto the board once', async () => {
   assert.equal(again.added, 0, 'a thread already on the board is not pinned twice');
   assert.ok(first.added >= 0);
 });
+
+test('ClueBoard_Links: a card links a library page or Compendium entry; who cannot read it sees only that it is hidden', async () => {
+  const pub = await ok('PUT', `/api/worlds/${W}/library/pages`, T.gm, { path: 'Harbour Ledger', visibility: 'party', markdown: '# Harbour Ledger\nWho paid whom.\n' });
+  const secret = await ok('PUT', `/api/worlds/${W}/library/pages`, T.gm, { path: 'gm/Keeper Payroll', visibility: 'gm', markdown: '# Keeper Payroll\nVelmira pays him.\n' });
+  const pubId = pub.id ?? pub.page?.id;
+  const secretId = secret.id ?? secret.page?.id;
+  assert.ok(pubId && secretId, 'library pages made');
+  // A player links a page they can read, and cannot link one they cannot.
+  const c = await ok('POST', `${B()}/cards`, T.jess, { board: 'party', title: 'The ledger', link: { kind: 'page', id: pubId } });
+  assert.deepEqual(c.link, { kind: 'page', id: pubId, title: 'Harbour Ledger' });
+  assert.equal((await call('POST', `${B()}/cards`, T.jess, { title: 'Peek', link: { kind: 'page', id: secretId } })).status, 400);
+  assert.equal((await call('POST', `${B()}/cards`, T.jess, { title: 'Bad', link: { kind: 'map', id: 'x' } })).status, 400);
+  // The GM ties a GM-only page to a party card: players see a hidden link, not the page's name or id.
+  const g = await ok('POST', `${B()}/cards`, T.gm, { board: 'party', title: 'Follow the money', link: { kind: 'page', id: secretId } });
+  assert.equal(g.link.title, 'Keeper Payroll');
+  const seen = (await ok('GET', `${B()}?board=party`, T.jess)).cards.find((x: any) => x.id === g.id);
+  assert.deepEqual(seen.link, { kind: 'page', hidden: true });
+  assert.ok(!JSON.stringify(seen).includes(secretId));
+  // A Compendium entry, and clearing a link.
+  const comp = await ok('GET', `/api/worlds/${W}/compendium?limit=1`, T.jess);
+  const entry = (comp.entries ?? comp.items ?? comp.results ?? [])[0];
+  assert.ok(entry, 'the Compendium has an entry to link');
+  {
+    const e = await ok('PATCH', `${B()}/cards/${c.id}`, T.jess, { link: { kind: 'compendium', id: entry.id } });
+    assert.equal(e.link.title, entry.name);
+  }
+  const cleared = await ok('PATCH', `${B()}/cards/${c.id}`, T.jess, { link: null });
+  assert.equal(cleared.link, null);
+  assert.equal((await ok('PATCH', `${B()}/cards/${g.id}`, T.gm, { x: 10 })).link.title, 'Keeper Payroll', 'moving keeps the link');
+});

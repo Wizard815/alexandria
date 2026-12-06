@@ -5,6 +5,7 @@
 // own home (the world spell list, the item database), so the Codex, the shop,
 // the spell tree and the assistants all read the same thing.
 import { ShareButton } from '../sessionchat/shared.tsx';
+import { PinButton } from '../clueboard/index.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Loading, Markdown, PageHead, Switch, useAction, useToast } from '../../ui/index.tsx';
@@ -163,13 +164,14 @@ function EntryView({ e, onChanged }: { e: Entry & { text: string; data: any; att
       <Markdown text={e.text} />
       {isGM && e.data?.gmNotes && <p className="tiny muted"><strong>Your notes:</strong> {e.data.gmNotes}</p>}
       {e.attribution && <p className="tiny faint">{e.attribution}</p>}
-      {!isGM && <div className="row"><ShareButton type="compendium" id={e.id} title={e.name} /></div>}
+      {!isGM && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><ShareButton type="compendium" id={e.id} title={e.name} /><PinButton link={{ kind: 'compendium', id: e.id }} title={e.name} /></div>}
       {isGM && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <ErrorBox error={act.error} />
           {spellId && <button type="button" className="btn small" onClick={() => setEditing(true)}>Edit spell</button>}
           {spellId && <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('PUT', `/spells/s/${encodeURIComponent(spellId)}/meta`, { public: !e.public }); onChanged(e.public ? 'Hidden from players' : 'Players can read it now'); })}>{e.public ? 'Hide from players' : 'Show to players'}</button>}
           {e.public !== false && e.editable !== 'item' && <ShareButton type="compendium" id={e.id} title={e.name} />}
+          <PinButton link={{ kind: 'compendium', id: e.id }} title={e.name} />
           {e.kind === 'spell' && <Link className="btn small ghost" to="../codex">Open the Codex</Link>}
           {e.editable === 'item' && <Link className="btn small ghost" to="../items">Open the item database</Link>}
         </div>

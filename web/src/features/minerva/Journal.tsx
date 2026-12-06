@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
-import { ClueBoard } from '../clueboard/index.tsx';
+import { ClueBoard, PinButton } from '../clueboard/index.tsx';
 import { HEATS, type Mine, type View } from './shared.ts';
 
 type Tab = 'journal' | 'goals' | 'know' | 'party' | 'board' | 'add';
@@ -32,7 +32,7 @@ export default function Journal() {
       <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ['board', 'Clue board'], ['add', 'Write']]} /></div>
       {tab === 'board' ? <Boards /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>
-          {tab === 'journal' && (m.journal.length ? <div className="stack">{[...m.journal].reverse().map((j) => <article key={j.key} className="card"><h2 style={{ margin: 0 }}>{j.title}</h2><Markdown text={bodyOf(j)} /></article>)}</div> : <Empty>No journal entries yet. Ask {name} to write something down, or add a line under Write.</Empty>)}
+          {tab === 'journal' && (m.journal.length ? <div className="stack">{[...m.journal].reverse().map((j) => <article key={j.key} className="card"><h2 style={{ margin: 0 }}>{j.title}</h2><Markdown text={bodyOf(j)} /><div className="row"><PinButton title={j.title} text={bodyOf(j).replace(/[#*_>`]/g, '').trim()} kind="note" /></div></article>)}</div> : <Empty>No journal entries yet. Ask {name} to write something down, or add a line under Write.</Empty>)}
           {tab === 'goals' && (m.goals.length ? <div className="card flush">{m.goals.map((g) => <div key={g.key} className="list-item" style={{ alignItems: 'flex-start' }}><span className={`chip mn-heat ${heatTone(g.heat)}`}>{g.heat ?? 'ongoing'}</span><span className="stack tight grow"><strong style={{ fontWeight: 500 }}>{g.title}</strong><Markdown text={bodyOf(g)} /></span></div>)}</div> : <Empty>No goals yet. What does your character want?</Empty>)}
           {tab === 'know' && (
             <div className="stack">
