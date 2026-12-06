@@ -1,7 +1,7 @@
 // Squire in the dock: one button on every player page (kept visible on phones, where the rest of the dock folds), with
 // the player's Squire's name on it. It opens the Squire card above the dock: the instant lookups (HP, pack, coin,
 // slots, spells, stats), the small model's quick jobs and a question box. A hand-off opens the Ask page with the
-// question waiting in the table helper's or The Broker's box.
+// question waiting in the Squire's full chat box or The Broker's.
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';

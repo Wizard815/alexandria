@@ -167,8 +167,8 @@ try {
   await shot(pl, '9-player-event-phone');
   const evp = pl.getByTestId('downtime-event-popup');
   const title = await evp.getByTestId('downtime-event').locator('strong').first().innerText();
-  await evp.locator('input[type=number]').first().fill('3');
-  await evp.getByTestId('downtime-event-roll').click();
+  await evp.getByTestId('downtime-event-dice-bonus').fill('3');
+  await evp.getByTestId('downtime-event-dice-here').click();
   await evp.getByTestId('downtime-event-result').waitFor({ timeout: 8000 });
   await shot(pl, '10-player-event-result');
   const result = await evp.getByTestId('downtime-event-result').innerText();

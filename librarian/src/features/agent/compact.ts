@@ -44,3 +44,62 @@ export function compactForModel(text: string): string {
   if (!t.startsWith('{') && !t.startsWith('[')) return text;
   try { return JSON.stringify(shrink(JSON.parse(text))); } catch { return text; }
 }
+
+/**
+ * A tool's answer cut to fit `max` characters while staying readable JSON: cutting the text at `max` used to end it in
+ * the middle of a passage with the closing brackets gone, and a model that sees half a list asks again. Here the
+ * longest text values are shortened first (each ends with "…"), then the last items of the longest lists go, with a
+ * note of how many were left out. Anything that is not JSON is cut at `max` as before.
+ */
+export function fitForModel(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const t = text.trimStart();
+  if (!t.startsWith('{') && !t.startsWith('[')) return cut(text, max);
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { return cut(text, max); }
+  // Shorten long strings: every string over the cap is clipped, the cap halving until the whole fits or reaches 160.
+  let out = JSON.stringify(v);
+  for (let cap = 2000; out.length > max && cap >= 160; cap = Math.floor(cap * 0.7)) {
+    v = clipStrings(v, cap);
+    out = JSON.stringify(v);
+  }
+  // Then drop list items from the end of the longest list, one at a time.
+  for (let guard = 0; out.length > max && guard < 500; guard++) {
+    const arr = longestList(v);
+    if (!arr || arr.list.length <= 1) break;
+    arr.list.pop();
+    arr.dropped(1);
+    out = JSON.stringify(v);
+  }
+  return out.length > max ? cut(out, max) : out;
+}
+
+const cut = (s: string, max: number) => `${s.slice(0, Math.max(0, max - 30))} …(cut to fit)`;
+
+function clipStrings(v: unknown, cap: number, depth = 0): unknown {
+  if (depth > 40) return v;
+  if (typeof v === 'string') return v.length > cap ? `${v.slice(0, cap)}…` : v;
+  if (Array.isArray(v)) return v.map((x) => clipStrings(x, cap, depth + 1));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, clipStrings(x, cap, depth + 1)]));
+  return v;
+}
+
+/** The longest list in the value (by its JSON length), and a way to note on its parent how many items were dropped. */
+function longestList(v: unknown): { list: unknown[]; dropped: (n: number) => void } | null {
+  let best: { list: unknown[]; dropped: (n: number) => void; size: number } | null = null;
+  const walk = (x: unknown, parent: Record<string, unknown> | null, key: string, depth: number) => {
+    if (depth > 40 || !x || typeof x !== 'object') return;
+    if (Array.isArray(x)) {
+      const size = JSON.stringify(x).length;
+      if (x.length > 1 && (!best || size > best.size)) {
+        const note = `${key || 'items'}Omitted`;
+        best = { list: x, size, dropped: (n) => { if (parent) parent[note] = (Number(parent[note]) || 0) + n; } };
+      }
+      x.forEach((y) => walk(y, null, '', depth + 1));
+      return;
+    }
+    for (const [k, y] of Object.entries(x as Record<string, unknown>)) walk(y, x as Record<string, unknown>, k, depth + 1);
+  };
+  walk(v, null, '', 0);
+  return best;
+}

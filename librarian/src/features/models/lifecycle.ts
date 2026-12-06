@@ -69,16 +69,37 @@ export interface Live { live: boolean; reasons: ('manual' | 'recording' | 'chat'
 export function sessionLive(d: Deps, at = Date.now()): Live {
   const since = new Date(at - DAY).toISOString();
   const reasons: Live['reasons'] = [];
-  try { const m = JSON.parse(metaGet(d.db, 'gamenight') ?? 'null'); if (m?.on === true && Date.now() - Date.parse(m.at) < DAY) reasons.push('manual'); } catch { /* none */ }
+  try { if (manualOn(d)) reasons.push('manual'); } catch { /* none */ }
   try { if (one(d.db, 'SELECT 1 FROM audio_sessions WHERE stopped_at IS NULL AND started_at > ?', since)) reasons.push('recording'); } catch { /* no audio feature */ }
   try { if (one(d.db, 'SELECT 1 FROM sessionchat_sessions WHERE ended_at IS NULL AND started_at > ?', since)) reasons.push('chat'); } catch { /* no session chat */ }
   return { live: reasons.length > 0, reasons };
 }
 export const gameSessionRunning = (d: Deps) => sessionLive(d).live;
 
-export function setManual(d: Deps, on: boolean): void {
-  metaSet(d.db, 'gamenight', JSON.stringify({ on, at: new Date().toISOString() }));
+interface Manual { on: boolean; at: string; by?: string; until?: string }
+const manualOf = (d: Deps): Manual | null => { try { return JSON.parse(metaGet(d.db, 'gamenight') ?? 'null'); } catch { return null; } };
+/** "Start game night" (or a pre-flight) is on: until its own end time if it set one, else for a day. */
+// Wall-clock time, not the tick's `at`: the switch is stamped with the real time when it is pressed.
+function manualOn(d: Deps): boolean {
+  const m = manualOf(d);
+  if (m?.on !== true) return false;
+  const t = Date.now();
+  return m.until ? t < Date.parse(m.until) : t - Date.parse(m.at) < DAY;
 }
+
+/**
+ * Turn game night on or off by hand. `by` names who asked (the pre-flight check sets 'preflight' so it can hand over to
+ * the real session) and `hours` ends it by itself if nobody starts or ends anything.
+ */
+export function setManual(d: Deps, on: boolean, opts: { by?: string; hours?: number } = {}): void {
+  const at = new Date();
+  const until = on && opts.hours ? new Date(at.getTime() + opts.hours * 3_600_000).toISOString() : undefined;
+  metaSet(d.db, 'gamenight', JSON.stringify({ on, at: at.toISOString(), ...(opts.by ? { by: opts.by } : {}), ...(until ? { until } : {}) }));
+}
+/** Who turned game night on by hand ('preflight', or undefined for the Game night button), when it is on now. */
+export const manualBy = (d: Deps): string | undefined => (manualOn(d) ? manualOf(d)?.by ?? 'manual' : undefined);
+/** Send this world the models' warm-up news (models-warm) from now on. */
+export const watchWorld = (d: Deps, worldId: string) => { memOf(d).worlds.add(worldId); };
 
 // ---- targets ------------------------------------------------------------------------------------
 

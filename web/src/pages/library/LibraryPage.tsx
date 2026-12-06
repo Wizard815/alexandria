@@ -466,7 +466,7 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
 
 const hasCollection = (bs: any[] = []): boolean => bs.some((b) => b.kind === 'collection' || hasCollection(b.children));
 
-const SHELL_CSS = `
+export const SHELL_CSS = `
 .lib-shell { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .lib-side { min-width: 0; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .lib-main { min-width: 0; }

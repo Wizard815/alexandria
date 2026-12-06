@@ -1,6 +1,7 @@
 // The player's side of DownTime: the popup when the GM presses Downtime (pick
 // what to spend the days on, skip, or make a new activity), the Downtime page
 // (my tasks, start one, my log) and the sheet module.
+import { DiceRoll, checkTotal } from '../../ui/DiceRoll.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { timeShort } from '../../lib/format.ts';
@@ -172,8 +173,6 @@ function EventModal({ events, onClose, onDone, onResult }: { events: DtEvent[]; 
 export function EventCard({ e, onDone, onResult, gm = false }: { e: DtEvent; onDone?: () => void; onResult?: (e: DtEvent) => void; gm?: boolean }) {
   const { w } = useWorld();
   const act = useAction();
-  const [bonus, setBonus] = useState('');
-  const [own, setOwn] = useState('');
   const [done, setDone] = useState<DtEvent | null>(null);
   const shown = done ?? e;
   // The player sees the result first and moves on with Continue; the GM's list just updates.
@@ -198,13 +197,8 @@ export function EventCard({ e, onDone, onResult, gm = false }: { e: DtEvent; onD
       ) : (
         <>
           {!gm && (e.check ? (
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <label className="small">Your bonus <input className="input" type="number" min={-10} max={30} style={{ width: 64 }} value={bonus} onChange={(ev) => setBonus(ev.target.value)} aria-label={`Your ${e.check} bonus`} /></label>
-              <button type="button" className="btn primary" disabled={act.busy} onClick={() => void roll({ bonus: bonus === '' ? 0 : Number(bonus) })} data-testid="downtime-event-roll"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll</button>
-              <span className="tiny muted">or my own dice:</span>
-              <input className="input" type="number" min={-10} max={60} style={{ width: 64 }} value={own} onChange={(ev) => setOwn(ev.target.value)} aria-label="Total from my own dice" />
-              <button type="button" className="btn" disabled={act.busy || own === ''} onClick={() => void roll({ total: Number(own) })}>Use it</button>
-            </div>
+            <DiceRoll die={20} label={e.check} editBonus bonusLabel={`${e.check} bonus`} busy={act.busy} testid="downtime-event-dice"
+              onRoll={(x) => void roll('rolls' in x ? { total: checkTotal(x) } : { bonus: x.bonus ?? 0 })} />
           ) : <button type="button" className="btn primary" disabled={act.busy} onClick={() => void roll({})}>OK</button>)}
           {gm && (
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

@@ -465,7 +465,7 @@ local, main or fallback: `core/ai.ts` refuses the request before it leaves.
 Squire's name on wide screens) sits in the dock on every player page. On a
 phone it stays out while the rest of the dock folds, so it is always one tap
 away. It opens the Squire card above the dock; the same card is still on the
-Ask page under Table helper. A hand-off from the dock opens the Ask page with
+Ask page under the Squire tab. A hand-off from the dock opens the Ask page with
 the question waiting in the right box.
 
 Each player can name their Squire and give it a personality trait (the
@@ -542,10 +542,10 @@ How it works (`librarian/src/features/playerhelp/quick.ts`):
 - **Hand-offs.** Who, why, history and rumour questions go to the **broker**
   without asking the small model, because small models invent names there.
   Writing, changes ("add a potion to my pack") and questions over 400
-  characters go to the **table helper**, the player assistant on the main
+  characters go to the **Squire's full chat**, the player assistant on the main
   model with tools. The model can also hand off by replying
   `HANDOFF broker:` or `HANDOFF helper:`. If it is down or slow, the question
-  goes to the table helper. A hand-off puts the question in that chat's box
+  goes to the Squire's full chat. A hand-off puts the question in that chat's box
   for the player to send.
 - **The broker, in the background.** When a question goes to the broker, or
   the answer says the character does not know, the card offers **Ask the
@@ -629,6 +629,22 @@ made up; now that question goes to the broker before any model sees it.
 Qwen3 was not in this run. Every model sometimes
 invented details in "What next?" (a chest, a goal to escape a warehouse).
 Treat it as ideas for the player, not facts.
+
+### The Squire notebook (a small wiki per player)
+
+The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled
+**pages** in folders ("Plans", "People/Saltmarsh"). It saves them itself with `squire_remember` (no approval: the
+player's own memory, not a fact about the world); `squire_search`, `squire_read` and `squire_forget` find, open and
+drop entries. Only that player and the GM read a notebook; the GM's view (Players → Squire notebooks) is read only. Minerva reads them for the GM too, with the read-only `player_notebook` tool: one player by character name, or a search across every player ("what are they planning?"). She never writes or deletes there.
+Players browse and edit theirs on **Squire notebook** (My character), laid out like the library, and the Squire's
+settings card links to it.
+
+The quick answers (the brief's "Your notes for them") and the full chat (its context block) both get the entries that
+match the question, so a new chat still knows. Matching is by words and, with an embeddings model (the `extra` job),
+by meaning through hidden vectors (`squire_vectors`, machine data nobody browses). Those follow the batch rule: an
+entry saved during a game session is embedded right away; otherwise it waits for the session's end (or a catch-up
+batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
+/helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
 
 ## Recommended local models (64 GB of VRAM)
 
@@ -787,12 +803,79 @@ assistant, and written to the audit log as `agent.timing`), in milliseconds:
 - `toolsOffered`, `snippets`: how many tools and library matches went to the
   model. `fast: true` means a rule answered (dice, the date, next turn, add
   creatures) and no model was called.
+- `steps`: one entry per model round: its time (`ms`, `firstByteMs`,
+  `firstTextMs`), the tokens the provider reported (`inTok`, `outTok`, and
+  `thinkTok` of those spent thinking), its `cost` where the provider sends one
+  (OpenRouter does), and the `tools` it called with `toolMs` and `toolChars`
+  (how much their answers added to the next request).
 
 Reading it: a high `firstTokenMs` with a low `gatewayMs` is the model or its
 server (a bigger prompt, a cold model, a slow disk): try a smaller or
 quantized model, keep it loaded, and check that prompt caching is on. A high
 `toolMs` is a slow tool. A high `rounds` means the model keeps calling tools
-because the matches did not answer it.
+because the matches did not answer it. A step with a large `thinkTok` and a
+long `ms` is the model thinking, not searching.
+
+### A player's chat (the table helper and the broker)
+
+A player's chat is tuned to answer in one round from what comes with the
+question (measure it with `web/e2e/helper-speed.mjs`):
+
+- The context block carries their sheet, items, coin and the party purse, the
+  library matches, and for the table helper the rules passages that name what
+  the question is about and the people, session log and transcript lines it
+  matches (what `lookup_rule`, `search_world` and `get_live` used to be called
+  for).
+- It answers without thinking first, except for a question that needs working
+  out (buying, prices, totals, splitting): on Hy4 Flash thinking was 70-90% of
+  the output. A player job set to `reasoning: "on"` always thinks; `"off"`
+  never does. This only reaches OpenRouter, or a server whose job sets
+  `reasoning`; a local llama.cpp model still thinks unless started with
+  reasoning off.
+- It gets at most three rounds of tool calls, then answers (with no
+  thinking) from what it has. The same call twice in one answer (same tool,
+  same arguments) is not run again.
+- Tool answers share what is left of the context window, and a long answer is
+  shortened as JSON (long text clipped, the last list items dropped and
+  counted) rather than cut off in the middle, so a small window (4,096) no
+  longer drops earlier results and makes the model search again.
+
+### The session cache
+
+Each assistant keeps a shelf of short notes for itself (`features/sessioncache`):
+one for Minerva and one per player (their Squire chat; the player and the GM can
+read it, only the player and their assistant change it). The live shelf comes
+first in every message's context block (about a tenth of the window), so a page
+it already read needs no second search. A library page, rule or compendium
+entry the assistant read in full and named in its answer is kept on its own;
+the tools `cache_keep`, `cache_lookup` (past sessions too) and `cache_drop` are
+offered when a message talks about the cache or earlier sessions.
+
+When a session ends (recording stopped, or the table chat's session ended) the
+shelf is saved under that session, notes unused for two sessions leave the live
+shelf (`keep` ones never do; the saved copies stay searchable), each player's
+Squire gets its prep for next time, and once the after-session batch is done the
+notes get their hidden search vectors. No chat model is called for any of that.
+Before a session the GM presses **Review before the session** (Run → Session
+cache, or `POST /cache/review`): notes that came from a library page are checked
+against the page now; a copied note is refreshed, a note the assistant wrote is
+rewritten by the chat model (one call per changed note, at most 20), and a page
+that is gone marks it. `sessionCache: false` in the world settings turns it off.
+`web/e2e/cache-real.mjs` checks it with a real model.
+
+On OpenRouter, the same model is served by several providers at very
+different speeds (on Hy4 Flash, 40 to 200 tokens a second). Any job option
+that is not one of Alexandria's own goes into the request as it is, so
+`{"provider": {"sort": "throughput"}}` in the player job's options asks
+OpenRouter for the fastest one.
+
+Measured with Hy4 Flash on OpenRouter (five questions, each asked twice, the
+demo world):
+
+| | before | after, 4,096 window | after, fastest provider |
+|---|---|---|---|
+| a lookup or rules question | 1.9-39.7 s (2-9 rounds) | 1.5-2.8 s (1 round) | 1.2-2.4 s (1 round) |
+| a shopping sum (thinks) | 11.6-16.7 s (5-6 rounds) | 7.3-8.0 s (2 rounds) | 6.3-6.5 s (2 rounds) |
 
 ## The fake models server
 

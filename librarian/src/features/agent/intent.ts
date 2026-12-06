@@ -15,6 +15,8 @@ interface Category { re: RegExp; tools: string[] }
 // Most specific first: when the cap is reached, the categories at the end are the ones left out.
 // A message may match several. Each list is in order of usefulness.
 const CATEGORIES: Category[] = [
+  // The assistant's session cache (features/sessioncache): its live notes come with every message.
+  { re: /\b(cache|cached|last (session|time|week)|earlier sessions?|(you|we) (noted|kept|found) (before|earlier))\b/i, tools: ['cache_lookup', 'cache_drop', 'cache_keep'] },
   { re: /\b(d&d ?beyond|dnd ?beyond|dndbeyond\.com|ddb|import (my|his|her|their|a|the) (character|sheet))\b/i, tools: ['import_ddb_character', 'read_sheet'] },
   { re: /\b(npc voices?|voices? (for|of) (the )?(npcs?|encounters?)|give .{1,40} an? \b.{0,20}voice|(npcs?|encounters?|quick events?) .{0,30}(aloud|voiced?|speak|talk out loud)|sounds? like)\b/i, tools: ['list_npc_voices', 'set_npc_voice', 'set_npc_voices', 'list_voice_presets'] },
   { re: /\b(session prep|prep (for|notes?|messages?)|before (the|our) next session|(send|write|draft) .{0,30}\bprep|recap for each player|catch (them|everyone|the players) up)\b/i, tools: ['draft_session_prep', 'list_session_prep', 'edit_session_prep', 'send_session_prep'] },
@@ -115,6 +117,9 @@ const CATEGORIES: Category[] = [
   { re: /\b(session|last (time|session|game)|recap|happened|said|told|heard|remember|earlier|yesterday|we (met|found|fought|saw|decided))\b/i, tools: ['search_transcript', 'list_session_log'] },
   { re: /\b(biblio|world library|our (own )?library|articles?|infobox|timeline)\b/i, tools: ['biblio_find', 'biblio_read', 'biblio_list', 'biblio_write', 'biblio_timeline', 'biblio_templates', 'biblio_move', 'biblio_trash', 'biblio_suggest'] },
   { re: /\b(world ?lore|llm wiki|your (own )?wiki|workspace)\b/i, tools: ['lore_write', 'lore_list', 'lore_read', 'lore_move', 'lore_delete'] },
+  // The Squire's own notebook (a player's helper chat): keep, recall or drop a note.
+  { re: /\b(notebooks?|squire notes?|(player|their|his|her|party'?s?) (notes|plans?|pages?)|planning|what (are|is) .{0,30} (planning|plotting|up to)|session prep|prep (the|for) )/i, tools: ['player_notebook'] },
+  { re: /\b(remember|remind me|don'?t forget|keep (a )?note|note (that|this)|i owe|owes me|forget (that|it|this)|never ?mind (that|it)|done with (that|it)|what did i (tell|ask) you|notebook|my (notes|pages?)|squire notes?|(keep|save|store|file|jot) (this|that|it|our|my|a|the)\b|as a (note|page)|(our|my|the) plan)\b/i, tools: ['squire_remember', 'squire_forget', 'squire_search', 'squire_read'] },
   { re: /\b(my (goals?|journal|notes?|knowledge|clues?|bonds?)|write (this |that )?down|jot|remember (this|that)|what do i know|what have i (learned|found))\b/i, tools: ['my_context', 'my_goal_update', 'my_memory_log', 'my_memory_capture', 'my_who_is'] },
   { re: /\b(who is|who was)\b/i, tools: ['who_is', 'context_for', 'story_bible'] },
   { re: /\b(pages?|save|write|draft|create|make a note|note|lore|wiki|library|folder|rewrite|edit|update|summari[sz]e|summary|outline)\b/i, tools: ['save_page', 'list_pages', 'list_relations'] },
@@ -127,6 +132,7 @@ const CATEGORIES: Category[] = [
   { re: /\b(set the scene|describe (the|a) (scene|room|place|tavern|shop)|read[- ]aloud|boxed text|rumou?rs? table|travel event|riddle|monologue|prep checklist|loot hoard|handout)\b/i, tools: ['sculpt', 'send_scene', 'sculpt_templates', 'list_templates', 'speak', 'show_on_stage', 'send_table_chat'] },
   { re: /\b(speak|say (it )?aloud|voice|narrat\w*|read aloud|aloud)\b/i, tools: ['speak', 'list_voice_presets'] },
   { re: /\b(chat|tell the (table|players|party)|message the (table|players|party)|announce|post to)\b/i, tools: ['send_table_chat', 'read_table_chat', 'read_party_chat', 'get_game_session'] },
+  { re: /\b(pre-?flight|get (the table |everything |us )?ready|ready for (tonight|the session|game night)|warm (up )?the models|is everything ready)\b/i, tools: ['preflight_run', 'preflight_status'] },
   { re: /\b(record(ing)?|start (the |a )?(session|game|game night)|end (the |a )?(session|game|game night)|open the table|close the table|game session)\b/i, tools: ['start_recording', 'stop_recording', 'recording_status', 'start_game_session', 'end_game_session', 'get_game_session'] },
   { re: /\b(macros?|hotkeys?|shortcuts?|trigger)\b/i, tools: ['list_macros', 'run_macro'] },
   { re: /\b(map|pins?|marks?|markers?|route|waypoints?)\b/i, tools: ['list_map_marks', 'add_map_mark', 'hide_map_mark', 'delete_map_mark'] },

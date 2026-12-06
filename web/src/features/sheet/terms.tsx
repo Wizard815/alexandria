@@ -50,6 +50,8 @@ export function Term({ name, terms, children }: { name: string; terms: Map<strin
   const el = useRef<HTMLSpanElement>(null);
   const [card, setCard] = useState<{ c: any; keep: boolean; x: number; y: number } | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // A hover card stays while the pointer moves onto it, so its Compendium link can be clicked.
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (!card?.keep) return;
     const off = (e: Event) => { if (!(e.target as HTMLElement).closest?.('.sht-pop') && e.target !== el.current) setCard(null); };
@@ -67,13 +69,14 @@ export function Term({ name, terms, children }: { name: string; terms: Map<strin
     const x = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     const below = r.bottom + 6;
     const y = below + 270 > window.innerHeight ? Math.max(8, r.top - 276) : below;
+    clearTimeout(closing.current);
     setCard((cur) => (cur?.keep && !keep ? cur : { c, keep, x, y }));
   };
   return (
     <>
       <span ref={el} className="sht-term" tabIndex={0} role="button" data-testid="sheet-term" title={`${m.term}: tap to see its card`}
         onMouseEnter={(e) => { if ((e.nativeEvent as any).sourceCapabilities?.firesTouchEvents) return; void show(false); }}
-        onMouseLeave={() => setCard((cur) => (cur?.keep ? cur : null))}
+        onMouseLeave={() => { closing.current = setTimeout(() => setCard((cur) => (cur?.keep ? cur : null)), 300); }}
         onFocus={() => void show(false)} onBlur={() => setCard((cur) => (cur?.keep ? cur : null))}
         onClick={(e) => { e.stopPropagation(); e.preventDefault(); void show(true); }}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void show(true); } }}
@@ -81,13 +84,14 @@ export function Term({ name, terms, children }: { name: string; terms: Map<strin
         onTouchEnd={() => clearTimeout(hold.current)} onTouchMove={() => clearTimeout(hold.current)}
         onContextMenu={(e) => e.preventDefault()}>{children ?? name}</span>
       {card && createPortal(
-        <div className="sht-pop" style={{ left: card.x, top: card.y }} role={card.keep ? 'dialog' : 'tooltip'} aria-label={m.term} data-testid="sheet-term-card">
+        <div className="sht-pop" style={{ left: card.x, top: card.y }}
+          onMouseEnter={() => clearTimeout(closing.current)} onMouseLeave={() => setCard((cur) => (cur?.keep ? cur : null))} role={card.keep ? 'dialog' : 'tooltip'} aria-label={m.term} data-testid="sheet-term-card">
           {card.keep && <button type="button" className="btn ghost small sht-pop-x" aria-label="Close" onClick={() => setCard(null)}>✕</button>}
           <CardView card={card.c} m={m} goTo={card.keep} />
           {String(card.c?.markdown ?? card.c?.text ?? card.c?.summary ?? card.c?.body ?? card.c?.description ?? '').length > 900 && (
             card.keep ? <Link className="tiny" to={goTo(m)} data-testid="sheet-term-more">Read the rest in the Compendium <i className="fa-solid fa-arrow-right" aria-hidden="true" /></Link>
               : <p className="tiny muted" style={{ margin: '6px 0 0' }}>The card shows the start; the Compendium has it all.</p>)}
-          {!card.keep && <p className="tiny muted" style={{ margin: '6px 0 0' }}><i className="fa-solid fa-hand-pointer" aria-hidden="true" /> Click the name to keep this open and go to the Compendium.</p>}
+          {!card.keep && <Link className="tiny" to={goTo(m)} onClick={() => setCard(null)} data-testid="sheet-term-link">Compendium <i className="fa-solid fa-arrow-right" aria-hidden="true" /></Link>}
         </div>, document.body)}
     </>
   );

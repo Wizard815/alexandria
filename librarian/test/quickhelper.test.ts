@@ -175,7 +175,7 @@ test('TestQuickHelper_ModelDownHandsOff', async () => {
   try {
     const r = await ok('POST', Q(), T.jess, { task: 'sheet' });
     assert.equal(r.handoff.to, 'helper');
-    assert.match(r.handoff.reason, /not answering/);
+    assert.match(r.handoff.reason, /slow right now/);
   } finally { down = false; }
 });
 
@@ -455,4 +455,46 @@ test('TestQuickHelper_KitReadsTheImportedAttacks', async () => {
   assert.match(kit, /Attacks \(their sheet\): Warhammer \+4 to hit, 1d8\+2 bludgeoning/);
   assert.match(kit, /Limited uses left: Channel Divinity 1\/1 \(short rest\)/);
   assert.match(kit, /Features and feats: Lucky/);
+});
+
+test('TestQuickHelper_SquireNotebookIsPrivateAndInTheBrief', async () => {
+  const N = `/api/worlds/${W}/helper/notes`;
+  const n = await ok('POST', N, T.jess, { text: '  I owe Marrow   5 gold  ' });
+  assert.equal(n.text, 'I owe Marrow 5 gold');
+  assert.equal((await ok('POST', N, T.jess, { text: 'i owe marrow 5 gold' })).id, n.id, 'the same note is kept once');
+  assert.equal((await call('POST', N, T.jess, { text: 'x'.repeat(301) })).status, 400);
+  assert.equal((await call('POST', N, T.gm, { text: 'GM note' })).status, 403, 'the GM does not write a player notebook');
+  assert.equal((await ok('GET', N, T.tom)).length, 0, 'Tom has his own, empty');
+  assert.equal((await call('DELETE', `${N}/${n.id}`, T.tom)).status, 404, 'Tom cannot drop Jess\'s note');
+  assert.equal((await ok('GET', `${N}?account=${ID.jess}`, T.gm))[0].text, 'I owe Marrow 5 gold', 'the GM can read it');
+  // The Squire's brief carries it, matched to the question.
+  const b = await ok('GET', `/api/worlds/${W}/helper/quick/brief?task=ask&q=${encodeURIComponent('how much do I owe Marrow?')}`, T.jess);
+  assert.ok(b.sections.some((s: any) => s.label === 'Your notes for them' && /Marrow 5 gold/.test(s.text)));
+  // A page: titled, in a folder, editable; the same title again updates it.
+  assert.equal((await call('POST', N, T.jess, { kind: 'page', text: 'no title' })).status, 400);
+  const pg = await ok('POST', N, T.jess, { kind: 'page', title: 'Heist plan', folder: ' Plans / Saltmarsh ', text: 'Go in through the lighthouse cellar at low tide.' });
+  assert.equal(pg.folder, 'Plans/Saltmarsh');
+  const again = await ok('POST', `${N}?by=squire`, T.jess, { kind: 'page', title: 'heist plan', folder: 'Plans/Saltmarsh', text: 'Go in at low tide. Bring rope.' });
+  assert.equal(again.id, pg.id, 'same title, same page');
+  assert.match((await ok('GET', `${N}/${pg.id}`, T.jess)).text, /Bring rope/);
+  await ok('PUT', `${N}/${pg.id}`, T.jess, { title: 'Lighthouse heist' });
+  assert.equal((await call('PUT', `${N}/${pg.id}`, T.gm, { title: 'x' })).status, 403);
+  const found = await ok('GET', `${N}/search?q=${encodeURIComponent('when do we go to the lighthouse?')}`, T.jess);
+  assert.equal(found[0].id, pg.id, 'words find the page first');
+  // The GM (and Minerva's player_notebook) reads by character name, or searches every player at once; never writes or deletes.
+  assert.equal((await ok('GET', `${N}?account=Brindle`, T.gm)).length, 2, 'by character name');
+  const everyone = await ok('GET', `${N}/search?q=${encodeURIComponent('lighthouse')}`, T.gm);
+  assert.equal(everyone[0].id, pg.id);
+  assert.equal(everyone[0].player, 'Brindle', 'each hit says whose notebook');
+  assert.equal((await call('GET', `${N}?account=Nobody`, T.gm)).status, 400);
+  assert.equal((await call('DELETE', `${N}/${pg.id}`, T.gm)).status, 403, 'the GM only reads');
+  const { setSessionCache } = await import('../src/features/playerhelp/notebook.ts');
+  assert.equal(await ok('GET', `${N}/prep`, T.jess), null, 'no prep yet');
+  setSessionCache(deps.db, W, ID.jess, 'after:ses_x', 'Open: pay Marrow.');
+  assert.equal((await ok('GET', `${N}/prep`, T.jess)).text, 'Open: pay Marrow.', 'the player sees their prep');
+  assert.equal((await ok('GET', `${N}/prep?account=Brindle`, T.gm)).text, 'Open: pay Marrow.', 'the GM reads it');
+  assert.equal(await ok('GET', `${N}/prep`, T.tom), null, 'not Tom\'s');
+  await ok('DELETE', `${N}/${pg.id}`, T.jess);
+  await ok('DELETE', `${N}/${n.id}`, T.jess);
+  assert.equal((await ok('GET', N, T.jess)).length, 0);
 });
