@@ -37,11 +37,14 @@
 .mn-jnav { position: sticky; top: 70px; display: flex; flex-direction: column; padding: 6px; max-height: 75vh; overflow: auto; }
 .mn-jlink { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
 .mn-jlink:hover, .mn-jlink:focus-visible { background: var(--panel-2); }
-.mn-jselect { display: none; }
+.mn-jgrid > .mn-jphone { display: none; gap: 8px; }
+.mn-jnew { margin: 4px 4px 8px; align-self: flex-start; }
 @media (max-width: 760px) {
   .mn-jgrid { grid-template-columns: 1fr; }
   .mn-jgrid .mn-jnav.card { display: none; }
-  .mn-jselect { display: block; width: 100%; }
+  .mn-jgrid > .mn-jphone { display: flex; }
+  .mn-jphone .mn-jnew { margin: 0; flex: 0 0 auto; }
+  .mn-jselect { flex: 1 1 auto; min-width: 0; }
 }
 .mn-goals-head { padding: 10px 12px; border-bottom: 1px solid var(--line); gap: 8px; flex-wrap: wrap; align-items: center; }
 .mn-goal.sub { margin-left: 26px; border-left: 2px solid var(--line); }
@@ -51,3 +54,11 @@
 .mn-goal-acts { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .mn-goal-notes summary { cursor: pointer; }
 @media (max-width: 760px) { .mn-goal-row { flex-wrap: wrap; } .mn-goal-acts { justify-content: flex-start; width: 100%; } }
+
+.mn-heat-pick { font: inherit; font-size: 12px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+.mn-heat-pick.gold { border-color: var(--gold, #d4a94f); color: var(--gold, #d4a94f); }
+.mn-heat-pick.teal { border-color: var(--teal); color: var(--teal); }
+.mn-heat-pick.red { border-color: var(--red, #d96a6a); color: var(--red, #d96a6a); }
+.mn-goal-form { margin-top: 6px; }
+.mn-goal-form .row { align-items: flex-start; }
+.mn-goal-form .row > .field { flex: 1 1 160px; }

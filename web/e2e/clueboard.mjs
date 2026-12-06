@@ -205,10 +205,18 @@ try {
   const goals = pl.getByTestId('goal');
   if (check(await goals.first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'the player has goals to branch from')) {
     await pl.getByTestId('goal-branch').first().click();
-    check((await pl.getByTestId('goal-parent').inputValue()) !== '', 'Branch off fills in the goal it branches from');
-    await pl.getByRole('textbox', { name: 'What your character is after' }).fill('Ask at the docks');
-    await pl.getByRole('button', { name: 'Save the goal' }).click();
-    await pl.waitForTimeout(800);
+    const gf = pl.getByTestId('goal-form');
+    check((await gf.getByTestId('goal-parent').inputValue()) !== '', 'Branch off fills in the goal it branches from');
+    await gf.getByTestId('goal-title').fill('Ask at the docks');
+    await gf.getByTestId('goal-due').fill('before the new moon');
+    await shot(pl, 'goal-form');
+    await gf.getByTestId('goal-save').click();
+    await gf.waitFor({ state: 'detached', timeout: 8000 });
+    // A new goal of its own from the list's New goal button.
+    await pl.getByTestId('goal-new').click();
+    await pl.getByTestId('goal-form').getByTestId('goal-title').fill('Pay the ferryman');
+    await pl.getByTestId('goal-form').getByTestId('goal-save').click();
+    await pl.getByTestId('goal-form').waitFor({ state: 'detached', timeout: 8000 });
   }
   await api(gmTok, 'POST', '/minerva/review/approve-all', {});
   await pl.reload();
@@ -223,10 +231,42 @@ try {
     await res.click();
     check(await pl.locator('.mn-focus').waitFor({ timeout: 8000 }).then(() => true, () => false), 'a search hit opens the note');
   }
+  await pl.getByTestId('journal-search').fill('');
+  await pl.getByTestId('journal-new-note').first().click();
+  const nf = pl.getByTestId('journal-note-form');
+  await nf.getByTestId('note-title').fill('Scratch');
+  await nf.getByTestId('note-text').fill('To be changed.');
+  await nf.getByRole('button', { name: 'Save the note' }).click();
+  await nf.waitFor({ state: 'detached', timeout: 8000 });
+  await api(gmTok, 'POST', '/minerva/review/approve-all', {});
+  await pl.reload();
+  await closeQuick(pl);
+  const scratch = pl.getByTestId('journal-entry').filter({ hasText: 'Scratch' });
+  if (check(await scratch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'New note in the journal list adds a note')) {
+    await scratch.getByTestId('note-edit').click();
+    await scratch.getByTestId('note-edit-text').fill('Changed.');
+    await scratch.getByTestId('note-edit-save').click();
+    await scratch.getByTestId('note-editing').waitFor({ state: 'detached', timeout: 8000 });
+    await api(gmTok, 'POST', '/minerva/review/approve-all', {});
+    await pl.reload();
+    await closeQuick(pl);
+    check(await scratch.getByText('Changed.').waitFor({ timeout: 8000 }).then(() => true, () => false), 'Edit changes a note');
+    pl.once('dialog', (d) => d.accept());
+    await scratch.getByTestId('note-delete').click();
+    check(await scratch.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'Delete takes a note away');
+  }
   const wiki = pl.locator('[data-testid=journal-entry] a.wikilink').first();
   check(await wiki.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tagged page is a link in the journal');
   await pl.getByRole('tab', { name: 'Goals' }).click();
   const branch = pl.getByTestId('goal').filter({ hasText: 'Ask at the docks' });
+  const ferry = pl.getByTestId('goal').filter({ hasText: 'Pay the ferryman' });
+  check(await ferry.waitFor({ timeout: 8000 }).then(() => true, () => false), 'New goal adds a goal');
+  check(await branch.getByText('by before the new moon').count() === 1, 'a goal shows its by-when');
+  await ferry.getByTestId('goal-status').selectOption('sleeping');
+  await pl.getByText(/once the GM|Saved/).first().waitFor({ timeout: 8000 }).catch(() => problems.push('no note after changing a status'));
+  pl.once('dialog', (d) => d.accept());
+  await ferry.getByTestId('note-delete').click();
+  check(await ferry.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'Delete takes a goal away');
   check(await branch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the branch shows up after the GM approves');
   check(await branch.locator('.fa-code-branch').count() >= 1, 'the branch sits under the goal it grew from');
   await shot(pl, 'journal-goals-tree');

@@ -53,14 +53,51 @@ function ShareNote({ title, body }: { title: string; body: string }) {
 }
 
 /** One journal entry or note: its text, then pin it up or share it. `focus`: opened from a link (?note=). */
-function Entry({ v, focus, kind = 'note' }: { v: View; focus: boolean; kind?: 'note' | 'thread' }) {
+/** The text under a page's heading (what Edit changes): the body without its "## Notes" line. */
+const sectionText = (body: string) => body.replace(/^\s*##\s+.*\n+/, '').trim();
+
+/** Edit (the GM looks it over) and Delete (at once) for a note, session page or goal of my own. */
+function EditDelete({ v, reload, onEdit }: { v: View; reload: () => void; onEdit: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  if (!v.rel) return null;
+  const del = () => { if (window.confirm(`Delete “${v.title}”? This cannot be undone.`)) void act.run(async () => { await w.call('DELETE', `/minerva/me/note?rel=${encodeURIComponent(v.rel!)}`); reload(); }); };
+  return (
+    <>
+      <button type="button" className="btn small" onClick={onEdit} data-testid="note-edit"><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>
+      <button type="button" className="btn small danger" onClick={del} disabled={act.busy} data-testid="note-delete"><i className="fa-solid fa-trash" aria-hidden="true" /> Delete</button>
+      {act.error && <ErrorBox error={act.error} />}
+    </>
+  );
+}
+
+/** Rewrite a note's text in place. Saving sends it to the GM to look over, like every write. */
+function EditNote({ v, done }: { v: View; done: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const [text, setText] = useState(() => sectionText(bodyOf(v)));
+  const save = () => void act.run(async () => { const r = await w.call<{ note: string }>('PUT', '/minerva/me/note', { rel: v.rel, text }); toast(r.note); setTimeout(done, 900); });
+  return (
+    <div className="stack tight" data-testid="note-editing">
+      {toastNode}
+      <NoteEditor value={text} onChange={setText} rows={6} label={`Edit ${v.title}`} testid="note-edit-text" />
+      <ErrorBox error={act.error} />
+      <div className="row"><button type="button" className="btn primary small" onClick={save} disabled={act.busy || !text.trim()} data-testid="note-edit-save">Save</button><button type="button" className="btn small" onClick={done}>Cancel</button><span className="tiny muted">The GM looks the change over before it shows.</span></div>
+    </div>
+  );
+}
+
+function Entry({ v, focus, kind = 'note', reload }: { v: View; focus: boolean; kind?: 'note' | 'thread'; reload: () => void }) {
   const body = bodyOf(v);
+  const [editing, setEditing] = useState(false);
   useEffect(() => { if (focus) document.getElementById(`note-${v.key}`)?.scrollIntoView({ block: 'center' }); }, [focus, v.key]);
   return (
     <article id={`note-${v.key}`} className={`card${focus ? ' mn-focus' : ''}`} data-testid="journal-entry">
       <h2 style={{ margin: 0 }}>{v.title}</h2>
-      <NoteText text={body} />
+      {editing ? <EditNote v={v} done={() => setEditing(false)} /> : <NoteText text={body} />}
       <div className="row" style={{ flexWrap: 'wrap' }}>
+        {!editing && <EditDelete v={v} reload={reload} onEdit={() => setEditing(true)} />}
         <PinButton title={v.title} text={body.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, b) => b ?? a).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*_>`]/g, '').trim()} kind={kind} link={v.rel ? { kind: 'note', id: v.rel } : undefined} />
         <ShareNote title={v.title} body={body} />
       </div>
@@ -81,7 +118,51 @@ type GoalSort = 'heat' | 'recent' | 'name';
  * Goals as a branch list (like a code host's list of branches): one row each with its heat, when it last moved and how
  * many branches grew out of it; a branch sits under the goal it came from, so quests spider out.
  */
-function GoalTree({ goals, focus, branch }: { goals: View[]; focus: string; branch: (g: View) => void }) {
+const HEAT_LABEL: Record<string, string> = { on: 'on now', ongoing: 'ongoing', simmering: 'simmering', sleeping: 'paused' };
+
+/** A new goal, or a change to one: name, status, by when, what it branches from, a note. Goes to the GM to look over. */
+function GoalForm({ goals, goal, parent: startParent = '', done }: { goals: View[]; goal?: View; parent?: string; done: (saved: boolean) => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const [title, setTitle] = useState(goal?.title ?? '');
+  const [heat, setHeat] = useState<string>(goal?.heat ?? 'ongoing');
+  const [due, setDue] = useState(goal?.due ?? '');
+  const [parent, setParent] = useState(goal ? goal.parent ?? '' : startParent);
+  const [text, setText] = useState('');
+  const save = () => void act.run(async () => {
+    const r = await w.call<{ note: string }>('POST', '/minerva/me/goals', {
+      goal: title.trim(), heat, ...(text.trim() ? { text } : {}),
+      ...(!goal || (goal.due ?? '') !== due ? { due } : {}),
+      ...(!goal ? (parent ? { parent } : {}) : (goal.parent ?? '') !== parent ? { parent } : {}),
+    });
+    toast(r.note);
+    setTimeout(() => done(true), 900);
+  });
+  return (
+    <div className="card stack tight mn-goal-form" data-testid="goal-form">
+      {toastNode}
+      <h3 style={{ margin: 0 }}>{goal ? `Change “${goal.title}”` : 'A new goal'}</h3>
+      {!goal && <Field label="What your character is after"><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Find my brother" maxLength={80} data-testid="goal-title" /></Field>}
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <Field label="Status"><select value={heat} onChange={(e) => setHeat(e.target.value)} data-testid="goal-heat">{HEATS.map((h) => <option key={h} value={h}>{HEAT_LABEL[h] ?? h}</option>)}</select></Field>
+        <Field label="By when (optional)"><input value={due} onChange={(e) => setDue(e.target.value)} maxLength={40} placeholder="A date, or “before the new moon”" data-testid="goal-due" /></Field>
+        {goals.length > 0 && <Field label="Branches from"><select value={parent} onChange={(e) => setParent(e.target.value)} data-testid="goal-parent"><option value="">Nothing: a goal of its own</option>{goals.filter((g) => g.rel !== goal?.rel).map((g) => <option key={g.key} value={g.rel}>{g.title}</option>)}</select></Field>}
+      </div>
+      <div className="field"><span className="label">{goal ? 'Add a note (optional)' : 'A note (optional)'}</span><NoteEditor value={text} onChange={setText} rows={2} label="Goal note" placeholder="Link people, places and pages with [[" /></div>
+      <ErrorBox error={act.error} />
+      <div className="row"><button type="button" className="btn primary small" onClick={save} disabled={act.busy || !title.trim()} data-testid="goal-save">Save</button><button type="button" className="btn small" onClick={() => done(false)}>Cancel</button><span className="tiny muted">The GM looks it over first.</span></div>
+    </div>
+  );
+}
+
+function GoalTree({ goals, focus, reload }: { goals: View[]; focus: string; reload: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const [form, setForm] = useState<{ goal?: View; parent?: string } | null>(null);
+  const [editing, setEditing] = useState('');
+  const setStatus = (g: View, heat: string) => void act.run(async () => { const r = await w.call<{ note: string }>('POST', '/minerva/me/goals', { goal: g.title, heat }); toast(r.note); });
   const [sort, setSort] = useState<GoalSort>('heat');
   const [heat, setHeat] = useState('');
   const rels = new Set(goals.map((g) => g.rel));
@@ -102,13 +183,18 @@ function GoalTree({ goals, focus, branch }: { goals: View[]; focus: string; bran
           <span className="stack tight grow">
             <span className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
               <strong className="mn-goal-title">{g.title}</strong>
-              <span className={`chip mn-heat ${heatTone(g.heat)}`}>{g.heat ?? 'ongoing'}</span>
+              <select className={`mn-heat-pick ${heatTone(g.heat)}`} value={g.heat ?? 'ongoing'} onChange={(e) => setStatus(g, e.target.value)} aria-label={`Status of ${g.title}`} data-testid="goal-status">{HEATS.map((h) => <option key={h} value={h}>{HEAT_LABEL[h] ?? h}</option>)}</select>
             </span>
-            <span className="tiny muted">Updated {ago(g.updatedAt)}{n ? ` · ${n} branch${n === 1 ? '' : 'es'}` : ''}</span>
-            {hasText(bodyOf(g)) && <details className="mn-goal-notes"><summary className="small">Notes</summary><NoteText text={bodyOf(g)} /></details>}
+            <span className="tiny muted">Updated {ago(g.updatedAt)}{g.due ? ` · by ${g.due}` : ''}{n ? ` · ${n} branch${n === 1 ? '' : 'es'}` : ''}</span>
+            {hasText(bodyOf(g)) && editing !== g.rel && <details className="mn-goal-notes"><summary className="small">Notes</summary><NoteText text={bodyOf(g)} /></details>}
+            {editing === g.rel && <EditNote v={g} done={() => setEditing('')} />}
+            {form?.goal?.rel === g.rel && <GoalForm goals={goals} goal={g} done={(ok) => { setForm(null); if (ok) reload(); }} />}
+            {form?.parent === g.rel && !form?.goal && <GoalForm goals={goals} parent={g.rel} done={(ok) => { setForm(null); if (ok) reload(); }} />}
           </span>
           <span className="row mn-goal-acts">
-            <button type="button" className="btn small" onClick={() => branch(g)} data-testid="goal-branch" title="Start a goal that grows out of this one"><i className="fa-solid fa-code-branch" aria-hidden="true" /> Branch off</button>
+            <button type="button" className="btn small" onClick={() => setForm({ parent: g.rel })} data-testid="goal-branch" title="Start a goal that grows out of this one"><i className="fa-solid fa-code-branch" aria-hidden="true" /> Branch off</button>
+            {hasText(bodyOf(g)) && <button type="button" className="btn small" onClick={() => setEditing(g.rel ?? '')} data-testid="goal-edit-notes"><i className="fa-solid fa-pen" aria-hidden="true" /> Edit notes</button>}
+            <EditDelete v={g} reload={reload} onEdit={() => setForm({ goal: g })} />
             <PinButton title={g.title} text={`My goal, ${g.heat ?? 'ongoing'}.`} kind="thread" link={g.rel ? { kind: 'note', id: g.rel } : undefined} />
             <ShareNote title={`Goal: ${g.title}`} body={bodyOf(g)} />
           </span>
@@ -119,13 +205,18 @@ function GoalTree({ goals, focus, branch }: { goals: View[]; focus: string; bran
   };
   return (
     <div className="card flush mn-goals" data-testid="goal-list">
+      {toastNode}
+      {act.error && <ErrorBox error={act.error} />}
       <div className="mn-goals-head row">
+        <button type="button" className="btn small primary" onClick={() => setForm({})} data-testid="goal-new"><i className="fa-solid fa-plus" aria-hidden="true" /> New goal</button>
         <span className="row" role="group" aria-label="Show" style={{ gap: 4, flexWrap: 'wrap' }}>
           <button type="button" className={`btn small${heat ? '' : ' on'}`} aria-pressed={!heat} onClick={() => setHeat('')}>All {goals.length}</button>
           {counts.filter(([, c]) => c).map(([h, c]) => <button key={h} type="button" className={`btn small${heat === h ? ' on' : ''}`} aria-pressed={heat === h} onClick={() => setHeat(heat === h ? '' : h)}>{h} {c}</button>)}
         </span>
         <label className="row small" style={{ gap: 6, marginLeft: 'auto' }}>Sort <select value={sort} onChange={(e) => setSort(e.target.value as GoalSort)} data-testid="goal-sort" className="input" style={{ width: "auto" }}><option value="heat">Hottest first</option><option value="recent">Recently updated</option><option value="name">A to Z</option></select></label>
       </div>
+      {form && !form.goal && !form.parent && <div style={{ padding: 12 }}><GoalForm goals={goals} done={(ok) => { setForm(null); if (ok) reload(); }} /></div>}
+      {!goals.length && !form && <p className="small muted" style={{ padding: 12 }}>No goals yet. What does your character want?</p>}
       {kids(undefined).map((g) => one(g, 0))}
     </div>
   );
@@ -160,26 +251,50 @@ function Search({ m, q, open }: { m: Mine; q: string; open: (v: View, tab: Tab) 
 }
 
 /** The journal: a list of every session and note down the side (a drop-down on a phone), the entries beside it. */
-function JournalList({ m, focus, name }: { m: Mine; focus: string; name: string }) {
+/** A note with a title and free text. Same title again adds to that note. */
+function NewNote({ done }: { done: (saved: boolean) => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const save = () => void act.run(async () => { const r = await w.call<{ note: string }>('POST', '/minerva/me/note', { title, text }); toast(r.note); setTitle(''); setText(''); setTimeout(() => done(true), 900); });
+  return (
+    <form className="card stack tight" onSubmit={(e) => { e.preventDefault(); if (title.trim() && text.trim()) save(); }} data-testid="journal-note-form">
+      {toastNode}
+      <h2 style={{ margin: 0 }}>A note of your own</h2>
+      <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="What we know about the Harbour Council" data-testid="note-title" /></Field>
+      <div className="field"><span className="label">Note</span><NoteEditor value={text} onChange={setText} rows={6} label="Note" placeholder="Write as much as you like. Paragraphs are fine." testid="note-text" /><span className="tiny muted">Same title again adds to that note. The GM looks it over first.</span></div>
+      <ErrorBox error={act.error} />
+      <div className="row"><button type="submit" className="btn primary" disabled={act.busy || !title.trim() || !text.trim()}>Save the note</button><button type="button" className="btn" onClick={() => done(false)}>Cancel</button></div>
+    </form>
+  );
+}
+
+function JournalList({ m, focus, name, reload }: { m: Mine; focus: string; name: string; reload: () => void }) {
   const sessions = [...m.journal].reverse();
+  const [adding, setAdding] = useState(false);
   const go = (key: string) => document.getElementById(`note-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  if (!sessions.length && !m.notes.length) return <Empty>No journal entries yet. Ask {name} to write something down, or add a line or a note under Write.</Empty>;
+  const add = <button type="button" className="btn primary small mn-jnew" onClick={() => setAdding(true)} data-testid="journal-new-note"><i className="fa-solid fa-plus" aria-hidden="true" /> New note</button>;
+  if (!sessions.length && !m.notes.length && !adding) return <div className="stack">{add}<Empty>No journal entries yet. Ask {name} to write something down, or start a note.</Empty></div>;
   return (
     <div className="mn-jgrid">
       <nav className="card mn-jnav" aria-label="Journal pages" data-testid="journal-nav">
+        {add}
         {sessions.length > 0 && <div className="tiny muted mn-res-head">Sessions</div>}
         {sessions.map((j) => <button key={j.key} type="button" className="mn-jlink" onClick={() => go(j.key)}>{j.title}</button>)}
         {m.notes.length > 0 && <div className="tiny muted mn-res-head">My notes</div>}
         {m.notes.map((n) => <button key={n.key} type="button" className="mn-jlink" onClick={() => go(n.key)}>{n.title}</button>)}
       </nav>
-      <select className="input mn-jselect" aria-label="Go to" value="" onChange={(e) => e.target.value && go(e.target.value)} data-testid="journal-jump">
+ <div className="mn-jphone row">{add}<select className="input mn-jselect" aria-label="Go to" value="" onChange={(e) => e.target.value && go(e.target.value)} data-testid="journal-jump">
         <option value="">Go to a session or note…</option>
         {sessions.length > 0 && <optgroup label="Sessions">{sessions.map((j) => <option key={j.key} value={j.key}>{j.title}</option>)}</optgroup>}
         {m.notes.length > 0 && <optgroup label="My notes">{m.notes.map((n) => <option key={n.key} value={n.key}>{n.title}</option>)}</optgroup>}
-      </select>
+      </select></div>
       <div className="stack">
-        {sessions.map((j) => <Entry key={j.key} v={j} focus={focus === j.rel} />)}
-        {m.notes.map((n) => <Entry key={n.key} v={n} focus={focus === n.rel} />)}
+        {adding && <NewNote done={(ok) => { setAdding(false); if (ok) reload(); }} />}
+        {sessions.map((j) => <Entry key={j.key} v={j} focus={focus === j.rel} reload={reload} />)}
+        {m.notes.map((n) => <Entry key={n.key} v={n} focus={focus === n.rel} reload={reload} />)}
       </div>
     </div>
   );
@@ -213,8 +328,8 @@ export default function Journal() {
       {tab !== 'board' && tab !== 'add' && m && <input type="search" className="input mn-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search my journal, notes and goals" aria-label="Search my journal" data-testid="journal-search" />}
       {tab === 'board' ? <Boards /> : m && q.trim().length >= 2 && tab !== 'add' ? <Search m={m} q={q} open={(v, t) => { setQ(''); if (v.rel) setParams({ note: v.rel }); else setTab(t); }} /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>
-          {tab === 'journal' && <JournalList m={m} focus={focus} name={name} />}
-          {tab === 'goals' && (m.goals.length ? <GoalTree goals={m.goals} focus={focus} branch={(g) => { setBranchFrom(g.rel ?? ''); setTab('add'); }} /> : <Empty>No goals yet. What does your character want?</Empty>)}
+          {tab === 'journal' && <JournalList m={m} focus={focus} name={name} reload={() => void mine.reload()} />}
+          {tab === 'goals' && <GoalTree goals={m.goals} focus={focus} reload={() => void mine.reload()} />}
           {tab === 'know' && (
             <div className="stack">
               {m.knowledge ? <article className="card"><NoteText text={bodyOf(m.knowledge)} /></article> : <Empty>Nothing yet.</Empty>}

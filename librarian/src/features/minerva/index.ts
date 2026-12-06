@@ -10,7 +10,7 @@ import { hasJob, withPriority } from '../../core/ai.ts';
 import { CALLER_HEADER, CALLER_MODEL } from '../../core/levels.ts';
 import { requireGM } from '../../core/auth.ts';
 import { all, one } from '../../core/db.ts';
-import { gmOnly } from '../../core/events.ts';
+import { gmAnd, gmOnly } from '../../core/events.ts';
 import { HttpError, int, oneOf, str } from '../../core/util.ts';
 import { ctx, me, settings } from '../../routes/_shared.ts';
 import { closeArc, conversationLog, fileSession, memoryLog, startArc } from './after.ts';
@@ -19,7 +19,7 @@ import { codexUpsert, promotionCandidates, promotionDraft, upsertTarget, whoIs }
 import { contextFor, threadsOf } from './context.ts';
 import { describeMinerva, MINERVA_TOOLS } from './describe.ts';
 import { applyOp, decideDraft, listDrafts, previewOp, type Op } from './ops.ts';
-import { playerCapture, playerGoal, playerNote, playerLog, playerShare, playerView, playerWhoIs, goalOp, parentOf } from './player.ts';
+import { playerCapture, playerDelete, playerEdit, playerGoal, playerNote, playerLog, playerShare, playerView, playerWhoIs, goalOp, parentOf } from './player.ts';
 import { createMystery, findMystery, listMysteries, markRevelation, rebuildKnowledge, resolvePlayer } from './revelations.ts';
 import { enable, ensurePlayers, refreshHome } from './seed.ts';
 import { SCHEMA, agentName, audit, listArcs, openArc, requireEnabled, setEnabled, stateOf } from './store.ts';
@@ -52,9 +52,11 @@ function routes(d: import('../../app.ts').Deps) {
   mine.get('/who', (req, res) => res.json({ matches: playerWhoIs(d, W(res), me(res), String(req.query.name ?? '')) }));
   mine.post('/journal', (req, res) => res.status(202).json(playerLog(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
   mine.post('/capture', (req, res) => res.status(202).json(playerCapture(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
+  mine.put('/note', (req, res) => res.status(202).json(playerEdit(d, W(res), me(res), { rel: req.body?.rel, text: String(req.body?.text ?? '') })));
+  mine.delete('/note', (req, res) => { const out = playerDelete(d, W(res), me(res), req.query.rel); d.hub.emit(W(res), 'minerva', { player: me(res) }, gmAnd(me(res))); res.json(out); });
   mine.post('/note', (req, res) => res.status(202).json(playerNote(d, W(res), me(res), { title: String(req.body?.title ?? ''), text: String(req.body?.text ?? '') })));
   mine.post('/share', (req, res) => res.status(202).json(playerShare(d, W(res), me(res), { text: String(req.body?.text ?? '') })));
-  mine.post('/goals', (req, res) => res.status(202).json(playerGoal(d, W(res), me(res), { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text, parent: req.body?.parent })));
+  mine.post('/goals', (req, res) => res.status(202).json(playerGoal(d, W(res), me(res), { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text, parent: req.body?.parent, due: req.body?.due })));
   r.use('/me', mine);
 
   // ---- the GM's side ------------------------------------------------------------------------
