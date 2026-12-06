@@ -12,6 +12,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
+import { rememberMapIds } from '../../lib/mapTabs.ts';
 
 interface ImportedMap { id: string; name: string; url: string; page: { id: string; title: string } | null }
 type Tool = 'select' | 'ruler' | 'pin' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog';
@@ -44,6 +45,12 @@ export default function MapBoard() {
   const [maps, setMaps] = store<string[]>(`alx.maps.${info.id}`, ['world']);
   const [mapId, setMapId] = store<string>(`alx.map.${info.id}`, maps[0] ?? 'world');
   const [bgs, setBgs] = store<Record<string, string>>(`alx.mapbg.${info.id}`, {});
+  // Maps this world already has on the server (another device, or before a reinstall) join the tabs.
+  useEffect(() => {
+    let on = true;
+    w.mapIds().then((r) => { if (on) { const merged = rememberMapIds(info.id, r.ids ?? []); if (merged) setMaps(merged); } }).catch(() => {});
+    return () => { on = false; };
+  }, [w, info.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Maps uploaded to the library (kind "map") that this viewer may see. A chosen one is kept as lib:<file id> and its ticket is looked up fresh.
   const libMaps = useLoad<{ id: string; name: string; url: string; pageTitle?: string }[]>(() => w.call('GET', '/files/maps').catch(() => []), [w], ['libfile']);
   // Maps imported from the world's sources (Kanka, LegendKeeper, a JSON API): the list the viewer may open, each with a fresh signed address.
