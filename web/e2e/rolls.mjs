@@ -53,12 +53,13 @@ try {
   const close = page.getByRole('button', { name: 'Close' });
   if (await close.count()) await close.first().click().catch(() => {});
 
-  // ---- a passive Perception check: Jess's passive meets DC 5, so she sees it at once; one far over it reaches nobody ----
-  const pv = await api('POST', `${A}/quick-events`, gmL.token, { kind: 'passive', title: 'Glint in the reeds', prompt: 'A glint of steel in the reeds: someone is waiting.', dc: 5 });
-  check(pv.audience.includes(jessL.account.id), `Jess's passive did not meet DC 5 (${JSON.stringify(pv.responses)})`);
+  // ---- a passive Perception check: Jess's passive meets DC 1, so she sees it at once; one far over it reaches nobody ----
+  // (DC 1: the imported sheet is Poisoned with Exhaustion, and Skills and bonuses takes 5 off a passive with disadvantage.)
+  const pv = await api('POST', `${A}/quick-events`, gmL.token, { kind: 'passive', title: 'Glint in the reeds', prompt: 'A glint of steel in the reeds: someone is waiting.', dc: 1 });
+  check(pv.audience.includes(jessL.account.id), `Jess's passive did not meet DC 1 (${JSON.stringify(pv.responses)})`);
   await page.getByTestId('qe-passive').waitFor({ timeout: 10000 });
   await shot('3a-passive-noticed');
-  note(`passive Perception DC 5: Jess notices (${pv.responses.map((r) => r.total).join(', ')})`);
+  note(`passive Perception DC 1: Jess notices (${pv.responses.map((r) => r.total).join(', ')})`);
   await page.getByRole('button', { name: 'Close' }).first().click();
   const hi = await api('POST', `${A}/quick-events`, gmL.token, { kind: 'passive', title: 'Hidden door', prompt: 'A seam in the stone.', dc: 40 });
   check(hi.audience.length === 0, 'DC 40 reached someone');
