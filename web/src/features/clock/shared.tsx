@@ -23,6 +23,7 @@ export interface WEvent {
   createdBy: string | null; createdByName: string | null;
   /** Private events: who else may see it (account ids, 'gm' for the GMs). */
   sharedWith: string[];
+  tags: string[];
   mine?: boolean; canEdit?: boolean; canDelete?: boolean;
 }
 export interface LogEntry {

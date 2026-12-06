@@ -17,7 +17,7 @@
 .wcal-daytop { gap: 4px; align-items: center; }
 .wcal-num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .wcal-moons { display: inline-flex; gap: 2px; }
-.wcal-chip { display: block; font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--line-strong); background: var(--panel-2); }
+.wcal-chip { display: block; font-size: 12px; line-height: 1.3; padding: 1px 5px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--line-strong); background: var(--panel-2); }
 .wcal-chip.party, .wcal-event.party { border-left-color: var(--ok); }
 .wcal-chip.gm, .wcal-event.gm { border-left-color: var(--danger); }
 .wcal-chip.private, .wcal-event.private { border-left-color: var(--teal); }
@@ -33,13 +33,49 @@
 .moon-icon .moon-dark { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1; }
 .moon-icon .moon-lit { fill: #f1e7c4; }
 @media (max-width: 600px) {
-  /* Ten narrow columns on a phone: the app's 44px tap minimum would push the week off screen; a cell is still 56px tall. */
-  .player .world-cal .wcal-grid button.wcal-day { min-width: 0; }
-  .wcal-grid { gap: 2px; }
+  /* Ten columns on a phone: each day keeps a 40px tap target and the grid scrolls sideways inside its own box. */
+  .wcal-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .wcal-grid { gap: 2px; --wcal-min: 40px; }
+  .player .world-cal .wcal-grid button.wcal-day { min-width: 40px; }
   .wcal-grid .wcal-daytop { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .wcal-wd { font-size: 11px; }
   .wcal-day, .wcal-pad { min-height: 56px; padding: 2px 3px; }
-  .wcal-chip { font-size: 0; height: 4px; padding: 0; border-left-width: 0; }
-  .wcal-chip.party { background: var(--ok); } .wcal-chip.gm { background: var(--danger); } .wcal-chip.private { background: var(--teal); }
+  .wcal-grid .wcal-chip { color: transparent; height: 4px; line-height: 4px; padding: 0; border-left-width: 0; overflow: hidden; }
+  .wcal-grid .wcal-chip.party { background: var(--ok); } .wcal-grid .wcal-chip.gm { background: var(--danger); } .wcal-grid .wcal-chip.private { background: var(--teal); } .wcal-grid .wcal-chip.log { background: var(--accent); }
   .wcal-moons .moon-icon:nth-child(n+2) { display: none; }
+}
+.wcal-search { margin-bottom: 12px; gap: 6px; flex-wrap: wrap; }
+.wcal-tag { cursor: pointer; font: inherit; font-size: 12px; background: transparent; border-color: var(--teal); color: var(--teal); }
+.wcal-search .input { width: auto; }
+.wcal-chip.log { border-left-color: var(--accent); background: transparent; color: var(--muted); }
+.wcal-logmark { color: var(--accent-strong); }
+.wcal-logline { border-left: 3px solid var(--accent); padding-left: 8px; list-style: none; }
+.wcal-logline .fa-solid, .wcal-chip.log .fa-solid { color: var(--accent-strong); width: 1.1em; }
+.wcal-day.tall { min-height: 180px; }
+/* Day view: one row per hour. */
+.wcal-dayview { display: flex; flex-direction: column; }
+.wcal-allday { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.wcal-hours { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.wcal-hour { display: flex; gap: 8px; align-items: flex-start; min-height: 34px; border-bottom: 1px solid var(--line); padding: 3px 0; }
+.wcal-hour.busy { background: var(--panel); }
+.wcal-hourlabel { all: unset; cursor: pointer; flex: 0 0 52px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 4px; }
+.wcal-hourlabel:hover, .wcal-hourlabel:focus-visible { background: var(--accent-bg); color: var(--text); }
+.wcal-hourbody { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wcal-hourbody .wcal-chip { font-size: 13px; white-space: normal; }
+/* Year view: a small grid per month. */
+.wcal-year { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.wcal-mini { padding: 8px 10px; }
+.wcal-mini-head { all: unset; cursor: pointer; font-weight: 600; display: block; margin-bottom: 4px; }
+.wcal-mini-grid { display: grid; gap: 2px; }
+.wcal-mini-day { all: unset; cursor: pointer; text-align: center; font-size: 11px; line-height: 20px; border-radius: 4px; color: var(--muted); position: relative; font-variant-numeric: tabular-nums; }
+.wcal-mini-day:hover { background: var(--panel-2); color: var(--text); }
+.wcal-mini-day.has { color: var(--text); font-weight: 600; background: var(--teal-bg); }
+.wcal-mini-day.logged { box-shadow: inset 0 -2px 0 var(--accent); }
+.wcal-mini-day.full::after { content: ''; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: #f1e7c4; }
+.wcal-mini-day.today { outline: 2px solid var(--accent); }
+.linkish { all: unset; cursor: pointer; color: var(--text); }
+.linkish:hover, .linkish:focus-visible { text-decoration: underline; }
+@media (max-width: 600px) {
+  .wcal-day.tall { min-height: 120px; }
+  .wcal-grid.week .wcal-chip { color: transparent; height: 4px; line-height: 4px; padding: 0; overflow: hidden; }
+  .wcal-year { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }

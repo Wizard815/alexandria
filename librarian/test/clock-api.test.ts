@@ -488,3 +488,43 @@ test('TestClock_MigrationWidensOldEventTables', async () => {
   assert.deepEqual([row.title, row.visibility, row.shared_with], ['Old feast', 'party', '[]']);
   db.prepare("INSERT INTO clock_events (id, world_id, title, start_minutes, visibility, created_at) VALUES ('evt_new', 'w1', 'Mine', 5, 'private', 'x')").run();
 });
+
+test('TestClock_TagsSearchAndDayRanges', async () => {
+  await ok('PUT', C() + '/calendar', T.gm, { builtin: 'harptos' });
+  await ok('POST', C() + '/set', T.gm, { year: 1492, month: 8, day: 1, hour: 8, minute: 0 });
+  const cult = await ok('POST', C() + '/events', T.gm, { title: 'Cult gathers', description: 'Under the old mill', start: { year: 1492, month: 8, day: 3, hour: 22 }, visibility: 'gm', tags: ['Cult', '#mill', 'cult'] });
+  assert.deepEqual(cult.tags, ['cult', 'mill'], 'lower-cased, # dropped, no repeats');
+  const fair = await ok('POST', C() + '/events', T.gm, { title: 'Mill fair', start: { year: 1492, month: 8, day: 5 }, visibility: 'party', tags: 'mill, fair', kind: 'holiday' });
+  assert.deepEqual(fair.tags, ['mill', 'fair']);
+  const mine = await ok('POST', C() + '/events', T.jess, { title: 'Spy on the mill', start: { year: 1492, month: 8, day: 3 }, tags: ['mill', 'cult'] });
+  assert.equal((await call('POST', C() + '/events', T.gm, { title: 'x', start: 0, tags: Array.from({ length: 13 }, (_, i) => `t${i}`) })).status, 400);
+  assert.equal((await call('POST', C() + '/events', T.gm, { title: 'x', start: 0, tags: [5] })).status, 400);
+  // Search sees only what each person may.
+  const titles = (r: any) => r.events.map((e: any) => e.title).sort();
+  assert.deepEqual(titles(await ok('GET', C() + '/search?tag=mill', T.gm)), ['Cult gathers', 'Mill fair']);
+  assert.deepEqual(titles(await ok('GET', C() + '/search?tag=mill', T.jess)), ['Mill fair', 'Spy on the mill']);
+  assert.deepEqual(titles(await ok('GET', C() + '/search?tag=mill', T.tom)), ['Mill fair']);
+  assert.deepEqual(titles(await ok('GET', C() + '/search?q=old mill', T.gm)), ['Cult gathers'], 'words match details too');
+  assert.deepEqual(titles(await ok('GET', C() + '/search?q=cult', T.tom)), []);
+  assert.deepEqual(titles(await ok('GET', C() + '/search?kind=holiday&q=mill', T.tom)), ['Mill fair']);
+  assert.equal((await call('GET', C() + '/search', T.tom)).status, 400);
+  assert.deepEqual((await ok('GET', C() + '/tags', T.tom)), [{ tag: 'fair', count: 1 }, { tag: 'mill', count: 1 }]);
+  assert.deepEqual((await ok('GET', C() + '/tags', T.jess)).map((t: any) => t.tag), ['mill', 'cult', 'fair']);
+  // A week, a day, a year.
+  const wk = await ok('GET', C() + '/days?from=1492-8-1&days=10', T.tom);
+  assert.equal(wk.days.length, 10);
+  assert.deepEqual([wk.days[0].day, wk.days[0].monthName, wk.days[0].weekdayIndex, wk.days[0].today], [1, 'Harvest', 0, true]);
+  assert.deepEqual(wk.events.map((e: any) => e.title), ['Mill fair']);
+  const day = await ok('GET', C() + '/days?from=1492-8-3&days=1', T.jess);
+  assert.deepEqual(day.events.map((e: any) => e.title), ['Spy on the mill']);
+  const yr = await ok('GET', C() + '/days?year=1493', T.tom);
+  assert.equal(yr.days.length, 360);
+  assert.deepEqual([yr.days[0].year, yr.days[359].month, yr.days[359].day], [1493, 12, 30]);
+  assert.equal((await call('GET', C() + '/days?days=900', T.tom)).status, 400);
+  assert.equal((await ok('GET', C() + '/days', T.tom)).days.length, 7, 'default: a week from today');
+  // Editing tags.
+  const upd = await ok('PATCH', `${C()}/events/${fair.id}`, T.gm, { tags: [] });
+  assert.deepEqual(upd.tags, []);
+  for (const e of [cult, fair]) await ok('DELETE', `${C()}/events/${e.id}`, T.gm);
+  await ok('DELETE', `${C()}/events/${mine.id}`, T.jess);
+});

@@ -17,6 +17,7 @@ const S = (description: string) => ({ type: 'string', description });
 const N = (description: string) => ({ type: 'integer', description });
 const DATE = { type: 'object', description: 'In-world date: { year, month (1-based), day, hour?, minute? }', properties: { year: { type: 'integer' }, month: { type: 'integer' }, day: { type: 'integer' }, hour: { type: 'integer' }, minute: { type: 'integer' } }, required: ['year', 'month', 'day'] };
 const AFTER = { type: 'object', description: 'Instead of start: how long from now, e.g. { amount: 3, unit: "months" }', properties: { amount: { type: 'integer' }, unit: { type: 'string', enum: ['days', 'weeks', 'months'] } }, required: ['amount', 'unit'] };
+const TAGS = { type: 'array', items: { type: 'string' }, description: 'Labels to find it by later, e.g. ["cult", "harbour"]' };
 const SHARED = { type: 'array', items: { type: 'string' }, description: "For private events: account ids of who else may see it (from list_members), and 'gm' for the GM" };
 const role = (res: any) => ctx(res).viewer.role as clock.Role;
 /** The person asking, for the event visibility rules (private events, who may change what). */
@@ -91,7 +92,8 @@ const feature: Feature = {
       kind TEXT NOT NULL DEFAULT 'custom',
       created_by TEXT,
       created_at TEXT NOT NULL,
-      shared_with TEXT NOT NULL DEFAULT '[]'
+      shared_with TEXT NOT NULL DEFAULT '[]',
+      tags TEXT NOT NULL DEFAULT '[]'
     );
     CREATE INDEX IF NOT EXISTS clock_events_world ON clock_events(world_id, start_minutes);
     CREATE TABLE IF NOT EXISTS clock_someday (
@@ -111,6 +113,7 @@ const feature: Feature = {
   // Before private events, visibility allowed only 'gm' and 'party': rebuild the table once to widen the check.
   migrate: (db) => {
     const sql = one<{ sql: string }>(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'clock_events'")?.sql ?? '';
+    if (sql && sql.includes("'private'") && !sql.includes('tags')) db.exec("ALTER TABLE clock_events ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
     if (!sql || sql.includes("'private'")) return;
     tx(db, () => db.exec(`
       ALTER TABLE clock_events RENAME TO clock_events_old;
@@ -126,7 +129,8 @@ const feature: Feature = {
         kind TEXT NOT NULL DEFAULT 'custom',
         created_by TEXT,
         created_at TEXT NOT NULL,
-        shared_with TEXT NOT NULL DEFAULT '[]'
+        shared_with TEXT NOT NULL DEFAULT '[]',
+        tags TEXT NOT NULL DEFAULT '[]'
       );
       INSERT INTO clock_events (id, world_id, title, description, start_minutes, end_minutes, visibility, repeat_rule, kind, created_by, created_at)
         SELECT id, world_id, title, description, start_minutes, end_minutes, visibility, repeat_rule, kind, created_by, created_at FROM clock_events_old;
@@ -238,6 +242,21 @@ const feature: Feature = {
       };
       res.json(clock.monthView(db, wid(res), who(res), num(req.query.year, now.year, 'year'), num(req.query.month, now.month, 'month')));
     });
+    // Any run of days, for the year, week and day views: from (minutes or year-month-day; default today) and days.
+    r.get('/days', (req, res) => {
+      const def = clock.getCalendar(db, wid(res)).definition;
+      const nowMin = clock.getClock(db, wid(res)).minutes;
+      const year = req.query.year === undefined ? null : Number(req.query.year);
+      if (year !== null && !Number.isInteger(year)) throw new HttpError(400, 'year must be a whole number');
+      const from = year !== null ? clock.yearStart(db, wid(res), year) : queryWhen(req.query.from, def, 'from') ?? nowMin;
+      const days = req.query.days === undefined ? (year !== null ? def.months.reduce((n, m) => n + m.days, 0) : 7) : Number(req.query.days);
+      res.json(clock.daysView(db, wid(res), who(res), from, days));
+    });
+    r.get('/search', (req, res) => {
+      const lim = req.query.limit === undefined ? undefined : Number(req.query.limit);
+      res.json(clock.searchCalendar(db, wid(res), who(res), { q: req.query.q as string | undefined, tag: req.query.tag as string | undefined, kind: (req.query.kind as string) || undefined, limit: lim }));
+    });
+    r.get('/tags', (_req, res) => res.json(clock.listTags(db, wid(res), who(res))));
     r.get('/moons', (req, res) => {
       const n = req.query.count === undefined ? 4 : Number(req.query.count);
       if (!Number.isInteger(n) || n < 1 || n > 24) throw new HttpError(400, 'count must be a whole number from 1 to 24');
@@ -285,6 +304,19 @@ const feature: Feature = {
       call: (a) => ({ method: 'GET', path: `/clock/month?${[a.year !== undefined && `year=${enc(String(a.year))}`, a.month !== undefined && `month=${enc(String(a.month))}`].filter(Boolean).join('&')}` }),
     },
     {
+      name: 'world_calendar_days',
+      description: "A run of days on the world calendar (a week, a day, a whole year): each day's date, weekday and moons, the events the caller may see, and log (what the party did each day, from published session logs). Give year for a whole year, or from (year-month-day) and days (default 7).",
+      props: { year: N('A whole year'), from: S('First day: year-month-day'), days: N('How many days (1-800)') },
+      call: (a) => ({ method: 'GET', path: `/clock/days?${[a.year !== undefined && `year=${enc(String(a.year))}`, a.from && `from=${enc(String(a.from))}`, a.days !== undefined && `days=${enc(String(a.days))}`].filter(Boolean).join('&')}` }),
+    },
+    {
+      name: 'search_world_events',
+      description: 'Find world calendar events by words (title, details, tags), by tag or by kind, and lines of published session logs that match the words (where the party went, what they did). Only what the caller may see.',
+      props: { q: S('Words to find'), tag: S('A tag, e.g. "cult"'), kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
+      call: (a) => ({ method: 'GET', path: `/clock/search?${[a.q && `q=${enc(String(a.q))}`, a.tag && `tag=${enc(String(a.tag))}`, a.kind && `kind=${enc(String(a.kind))}`].filter(Boolean).join('&')}` }),
+    },
+    { name: 'list_event_tags', description: 'The tags used on world calendar events the caller may see, with counts.', props: {}, call: () => ({ method: 'GET', path: '/clock/tags' }) },
+    {
       name: 'next_moon_phases',
       description: 'Each moon now, and the dates of its next new moon, first quarter, full moon and last quarter. Use for "when is the next full moon".',
       props: { count: N('Phases per moon (default 4)') },
@@ -299,14 +331,14 @@ const feature: Feature = {
     {
       name: 'add_world_event', write: true,
       description: "Put an event on the world calendar, at start or after an amount of days, weeks or months from now. visibility: gm (GMs only, the default), party (everyone), or private with sharedWith (account ids from list_members, for a secret only some players know). Use kind quest for a quest's deadline or start.",
-      props: { title: S('Title'), description: S('Details'), start: DATE, after: AFTER, end: DATE, durationMinutes: N('Alternative to end'), visibility: { type: 'string', enum: ['gm', 'party', 'private'] }, sharedWith: SHARED, repeat: { type: 'string', enum: ['yearly'] }, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
+      props: { title: S('Title'), description: S('Details'), start: DATE, after: AFTER, end: DATE, durationMinutes: N('Alternative to end'), visibility: { type: 'string', enum: ['gm', 'party', 'private'] }, sharedWith: SHARED, tags: TAGS, repeat: { type: 'string', enum: ['yearly'] }, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
       required: ['title'],
       call: (a) => ({ method: 'POST', path: '/clock/events', body: a }),
     },
     {
       name: 'update_world_event', write: true,
       description: 'Change a world event (title, details, date, who sees it). A GM may change any event a player did not make; only the maker changes a player\'s event.',
-      props: { id: S('Event id (evt_...)'), title: S('Title'), description: S('Details'), start: DATE, end: DATE, durationMinutes: N('Alternative to end'), visibility: { type: 'string', enum: ['gm', 'party', 'private'] }, sharedWith: SHARED, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
+      props: { id: S('Event id (evt_...)'), title: S('Title'), description: S('Details'), start: DATE, end: DATE, durationMinutes: N('Alternative to end'), visibility: { type: 'string', enum: ['gm', 'party', 'private'] }, sharedWith: SHARED, tags: TAGS, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
       required: ['id'],
       call: ({ id: eid, ...rest }) => ({ method: 'PATCH', path: `/clock/events/${enc(String(eid))}`, body: rest }),
     },
@@ -320,14 +352,14 @@ const feature: Feature = {
     {
       name: 'my_add_calendar_event', playerOnly: true, selfAction: true,
       description: "Put the player's own event on the world calendar when they ask (a plan, a reminder, a quest deadline). visibility private (default: only them, plus anyone in sharedWith; add 'gm' to let the GM see it) or party (everyone).",
-      props: { title: S('Title'), description: S('Details'), start: DATE, after: AFTER, durationMinutes: N('How long, in minutes'), visibility: { type: 'string', enum: ['private', 'party'] }, sharedWith: SHARED, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
+      props: { title: S('Title'), description: S('Details'), start: DATE, after: AFTER, durationMinutes: N('How long, in minutes'), visibility: { type: 'string', enum: ['private', 'party'] }, sharedWith: SHARED, tags: TAGS, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
       required: ['title'],
       call: (a) => ({ method: 'POST', path: '/clock/events', body: { visibility: 'private', ...a } }),
     },
     {
       name: 'my_update_calendar_event', playerOnly: true, selfAction: true,
       description: "Change one of the player's own calendar events (mine: true in list_world_events), e.g. move it or share it.",
-      props: { id: S('Event id (evt_...)'), title: S('Title'), description: S('Details'), start: DATE, durationMinutes: N('How long, in minutes'), visibility: { type: 'string', enum: ['private', 'party'] }, sharedWith: SHARED, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
+      props: { id: S('Event id (evt_...)'), title: S('Title'), description: S('Details'), start: DATE, durationMinutes: N('How long, in minutes'), visibility: { type: 'string', enum: ['private', 'party'] }, sharedWith: SHARED, tags: TAGS, kind: { type: 'string', enum: [...clock.EVENT_KINDS] } },
       required: ['id'],
       call: ({ id: eid, ...rest }) => ({ method: 'PATCH', path: `/clock/events/${enc(String(eid))}`, body: rest }),
     },

@@ -110,6 +110,63 @@ try {
   await gm.getByRole('gridcell', { name: new RegExp(`^${Math.min(now.day + 1, 30)}[,]`) }).click();
   await shot(gm, '6-gm-sees-shared-player-event');
   note('GM got the shared event live');
+
+  // Tags and search: the GM tags a GM-only event; the search box finds it by #tag, the player's does not.
+  await api(gmL.token, 'POST', '/clock/events', { title: 'Cult meets at the mill', start: on(now.day + 6, 22), visibility: 'gm', kind: 'deadline', tags: ['cult', 'mill'] });
+  await api(gmL.token, 'POST', '/clock/events', { title: 'Mill fair', start: on(now.day + 7, 10), visibility: 'party', kind: 'holiday', tags: ['mill'] });
+  await gm.getByLabel('Search events').fill('#cult');
+  await gm.getByRole('button', { name: 'Search', exact: true }).click();
+  await gm.getByRole('region', { name: 'Search results' }).getByText('Cult meets at the mill').waitFor({ timeout: 8000 });
+  await shot(gm, '7-gm-search-tag');
+  await jess.goto(`${W}/world-calendar`);
+  await jess.getByLabel('Search events').fill('mill');
+  await jess.getByRole('button', { name: 'Search', exact: true }).click();
+  const res = jess.getByRole('region', { name: 'Search results' });
+  await res.getByText('Mill fair').waitFor({ timeout: 8000 });
+  check(await res.getByText('Cult meets').count() === 0, 'a player search never finds a GM-only event');
+  note('tags and search ok');
+
+  // Year, week and day views.
+  await gm.getByRole('button', { name: 'Close' }).click();
+  await gm.getByRole('tab', { name: 'Year' }).click();
+  check(await gm.waitForFunction(() => document.querySelectorAll('.wcal-mini').length === 12, null, { timeout: 8000 }).then(() => true, () => false), 'the year shows twelve months');
+  await shot(gm, '8-gm-year');
+  await gm.getByRole('tab', { name: 'Week' }).click();
+  check(await gm.waitForFunction(() => document.querySelectorAll('.wcal-grid.week [role=gridcell]').length === 10, null, { timeout: 8000 }).then(() => true, () => false), 'a week of this calendar has ten days');
+  await shot(gm, '9-gm-week');
+  await gm.getByRole('tab', { name: 'Day' }).click();
+  await gm.locator('.wcal-hour').first().waitFor({ timeout: 8000 });
+  check(await gm.locator('.wcal-hour').count() === 24, 'the day has 24 hours');
+  note('year, week and day views ok');
+
+  // A session: time passes with reasons, the GM edits the day-by-day log and publishes; players see it on the calendar.
+  const t0 = new Date().toISOString();
+  await api(gmL.token, 'POST', '/clock/advance', { minutes: 300, reason: 'Travelled to the Sunken Abbey' });
+  await api(gmL.token, 'POST', '/clock/advance', { minutes: 90, reason: 'Searched the crypt for the relic' });
+  const dr = await api(gmL.token, 'POST', '/sessionlog/drafts', { from: t0, title: 'The abbey' });
+  check(dr.timeline.some((l) => l.text === 'Travelled to the Sunken Abbey' && l.kind === 'went'), 'the draft lists where the party went');
+  await gm.goto(`${W}/gm/sessionlog?draft=${dr.id}`);
+  const dbd = gm.getByRole('region', { name: 'Day by day' }).or(gm.locator('[aria-label="Day by day"]'));
+  await dbd.first().waitFor({ timeout: 8000 });
+  await dbd.first().getByRole('button', { name: 'Add a line' }).click();
+  await dbd.first().locator('input[maxlength="300"]').last().fill('Jessamine bargained with the abbey ghost');
+  await dbd.first().locator('select').last().selectOption({ label: 'Jessamine' }).catch(() => dbd.first().locator('select').last().selectOption({ index: 1 }));
+  await dbd.first().getByRole('button', { name: 'Save day by day' }).click();
+  await gm.waitForTimeout(500);
+  await dbd.first().scrollIntoViewIfNeeded();
+  await shot(gm, '10-gm-day-by-day');
+  const before = await api(jessL.token, 'GET', `/clock/days?from=${dr.worldStart}&days=2`);
+  check(before.log.length === 0, 'nothing on the calendar before the GM publishes');
+  await api(gmL.token, 'POST', `/sessionlog/drafts/${dr.id}/publish`, { force: true });
+  await jess.goto(`${W}/world-calendar`);
+  await jess.getByRole('tab', { name: 'Day' }).click();
+  await jess.getByText('Searched the crypt for the relic').first().waitFor({ timeout: 8000 });
+  check(await jess.getByText('Jessamine bargained with the abbey ghost').count() > 0, 'the GM\'s added line is on the calendar');
+  await shot(jess, '11-player-day-what-happened', true);
+  await jess.getByLabel('Search events').fill('abbey');
+  await jess.getByRole('button', { name: 'Search', exact: true }).click();
+  await jess.getByRole('region', { name: 'Search results' }).getByText('Travelled to the Sunken Abbey').waitFor({ timeout: 8000 });
+  note('day-by-day log ok');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

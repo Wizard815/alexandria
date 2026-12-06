@@ -50,6 +50,8 @@ export interface WorldEvent {
   createdByName: string | null;
   /** For 'private' events: the account ids it is shared with, and 'gm' when every GM may see it. */
   sharedWith: string[];
+  /** Lower-case labels for finding events, e.g. "harbour", "cult". */
+  tags: string[];
   /** Set when a viewer is known: is it theirs, and may they change or remove it? */
   mine?: boolean; canEdit?: boolean; canDelete?: boolean;
 }
@@ -228,6 +230,7 @@ export function undo(db: DB, hub: EventHub | null, worldId: string, logId: strin
 
 // ---- Events ----
 
+const tagsOf = (r: any): string[] => { const v = parseJson<unknown>(r.tags ?? '[]', []); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; };
 const shares = (r: any): string[] => { const v = parseJson<unknown>(r.shared_with ?? '[]', []); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; };
 
 function creatorRole(db: DB, worldId: string, r: any): Role | null {
@@ -264,7 +267,7 @@ function eventOut(db: DB, worldId: string, def: CalendarDef, r: any, who?: Who):
     id: r.id, title: r.title, description: r.description, start: r.start_minutes, end: r.end_minutes, visibility: r.visibility,
     repeat: r.repeat_rule ?? null, kind: r.kind, startLabel: formatDate(def, r.start_minutes), endLabel: r.end_minutes === null ? null : formatDate(def, r.end_minutes),
     startDate: minutesToDate(def, r.start_minutes), endDate: r.end_minutes === null ? null : minutesToDate(def, r.end_minutes), createdBy: r.created_by,
-    createdByName: name, sharedWith: r.visibility === 'private' ? shares(r) : [],
+    createdByName: name, sharedWith: r.visibility === 'private' ? shares(r) : [], tags: tagsOf(r),
   };
   if (who) Object.assign(out, { mine: !!who.accountId && r.created_by === who.accountId }, rights(db, worldId, who, r));
   return out;
@@ -282,6 +285,8 @@ export interface EventInput {
   title?: unknown; description?: unknown; start?: unknown; end?: unknown; visibility?: unknown; repeat?: unknown; kind?: unknown;
   /** For 'private' events: account ids in this world, and 'gm' for every GM. */
   sharedWith?: unknown;
+  /** Labels to find it by (up to 12, each up to 40 characters). */
+  tags?: unknown;
   /** Alternative to end: minutes after start. */
   durationMinutes?: unknown;
 }
@@ -339,6 +344,14 @@ function cleanEvent(db: DB, worldId: string, def: CalendarDef, body: EventInput,
     for (const x of list) if (x !== 'gm' && !members.has(x)) throw new HttpError(400, `sharedWith: ${x} is not in this world`);
     out.shared_with = JSON.stringify(list);
   }
+  if (has('tags')) {
+    const raw = body.tags === null ? [] : typeof body.tags === 'string' ? body.tags.split(',') : body.tags;
+    if (!Array.isArray(raw) || !raw.every((x) => typeof x === 'string')) throw new HttpError(400, 'tags must be a list of words');
+    const list = [...new Set((raw as string[]).map((t) => t.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, ' ')).filter(Boolean))];
+    if (list.length > 12) throw new HttpError(400, 'Up to 12 tags');
+    if (list.some((t) => t.length > 40)) throw new HttpError(400, 'A tag is at most 40 characters');
+    out.tags = JSON.stringify(list);
+  }
   if (has('repeat')) {
     if (body.repeat !== null && body.repeat !== 'yearly' && body.repeat !== 'none') throw new HttpError(400, "repeat must be 'yearly' or empty");
     out.repeat_rule = body.repeat === 'yearly' ? 'yearly' : null;
@@ -368,8 +381,8 @@ export function addEvent(db: DB, hub: EventHub | null, worldId: string, body: Ev
   const def = getCalendar(db, worldId).definition;
   const e = cleanEvent(db, worldId, def, body, null, who);
   const eid = id('evt_');
-  run(db, 'INSERT INTO clock_events (id, world_id, title, description, start_minutes, end_minutes, visibility, repeat_rule, kind, created_by, created_at, shared_with) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    eid, worldId, e.title, e.description ?? '', e.start_minutes, e.end_minutes ?? null, e.visibility, e.repeat_rule ?? null, e.kind, by, now(), e.shared_with ?? '[]');
+  run(db, 'INSERT INTO clock_events (id, world_id, title, description, start_minutes, end_minutes, visibility, repeat_rule, kind, created_by, created_at, shared_with, tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    eid, worldId, e.title, e.description ?? '', e.start_minutes, e.end_minutes ?? null, e.visibility, e.repeat_rule ?? null, e.kind, by, now(), e.shared_with ?? '[]', e.tags ?? '[]');
   const row = one<any>(db, 'SELECT * FROM clock_events WHERE id = ?', eid);
   announceEvent(db, hub, worldId, def, row, null, true);
   return eventOut(db, worldId, def, row, who ?? undefined);
@@ -444,6 +457,8 @@ export interface MonthView {
   /** Weekday column (0-based) of day 1; null for festival days outside the week. */
   firstWeekday: number | null;
   days: MonthDay[]; events: Occurrence[];
+  /** What happened, from published session logs, on these days. */
+  log: LogLine[];
   prev: { year: number; month: number }; next: { year: number; month: number };
   today: { year: number; month: number; day: number };
 }
@@ -472,8 +487,108 @@ export function monthView(db: DB, worldId: string, viewer: Role | Who, year: num
   return {
     calendarName: def.name, year, yearLabel: def.yearSuffix ? `${year} ${def.yearSuffix}` : String(year), month, monthName: m.name, intercalary: !!m.intercalary, startMinutes: start,
     weekdays: def.weekdays, firstWeekday: first === null ? null : def.weekdays.indexOf(first), days,
-    events: listEvents(db, worldId, viewer, start, end), prev, next, today: { year: t.year, month: t.month, day: t.day },
+    events: listEvents(db, worldId, viewer, start, end), log: sessionLogLines(db, worldId, start, end), prev, next, today: { year: t.year, month: t.month, day: t.day },
   };
+}
+
+// ---- What happened (published session logs) ----
+
+export interface LogLine {
+  id: string; minutes: number; label: string; kind: string; text: string; who: string | null; whoName: string | null;
+  entryId: string; session: number; sessionTitle: string;
+}
+
+/**
+ * The day-by-day lines of published session logs between two world minutes. Only published entries count: the GM
+ * approves a session log before any of it reaches the calendar. Published entries are for everyone in the world.
+ */
+export function sessionLogLines(db: DB, worldId: string, from: number, to: number): LogLine[] {
+  let rows: any[] = [];
+  try {
+    rows = all<any>(db, 'SELECT id, number, title, timeline FROM sessionlog_entries WHERE world_id = ? AND unpublished_at IS NULL AND world_to_minutes >= ? - 525600 AND world_from_minutes <= ? + 525600', worldId, from, to);
+  } catch { return []; /* no session log table */ }
+  const def = getCalendar(db, worldId).definition;
+  const nm = new Map(all<any>(db, 'SELECT a.id, COALESCE(m.character_name, a.display_name) AS n FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ?', worldId).map((r) => [r.id as string, r.n as string]));
+  const out: LogLine[] = [];
+  for (const r of rows) {
+    for (const x of parseJson<any[]>(r.timeline ?? '[]', [])) {
+      if (!x || !Number.isInteger(x.minutes) || x.minutes < from || x.minutes > to) continue;
+      out.push({ id: String(x.id), minutes: x.minutes, label: formatDate(def, x.minutes), kind: String(x.kind), text: String(x.text), who: x.who ?? null, whoName: x.who ? nm.get(x.who) ?? null : null, entryId: r.id, session: r.number, sessionTitle: r.title });
+    }
+  }
+  return out.sort((a, b) => a.minutes - b.minutes);
+}
+
+// ---- Any run of days (year, week and day views) ----
+
+export interface RangeDay extends MonthDay { year: number; month: number; monthName: string; start: number; intercalary: boolean; weekdayIndex: number | null }
+export const MAX_RANGE_DAYS = 800;
+
+/** `count` days from the day holding `from` (world minutes): each day with its moons, and the events and log lines in them. */
+export function daysView(db: DB, worldId: string, viewer: Role | Who, from: number, count: number) {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_RANGE_DAYS) throw new HttpError(400, `days must be a whole number from 1 to ${MAX_RANGE_DAYS}`);
+  if (!Number.isInteger(from) || Math.abs(from) > MAX_MINUTES) throw new HttpError(400, 'from is out of range');
+  const def = getCalendar(db, worldId).definition;
+  const nowMin = ensure(db, worldId).minutes as number;
+  const todayNo = Math.floor(nowMin / MINUTES_PER_DAY);
+  const first = Math.floor(from / MINUTES_PER_DAY) * MINUTES_PER_DAY;
+  const days: RangeDay[] = [];
+  for (let i = 0; i < count; i++) {
+    const at = first + i * MINUTES_PER_DAY;
+    const p = minutesToDate(def, at);
+    const dayNo = at / MINUTES_PER_DAY;
+    days.push({
+      day: p.day, month: p.month, year: p.year, monthName: p.monthName, start: at, intercalary: p.intercalary, weekday: p.weekday,
+      weekdayIndex: p.weekday === null ? null : def.weekdays.indexOf(p.weekday), season: p.season, today: dayNo === todayNo, past: dayNo < todayNo,
+      moons: (def.moons ?? []).map((mo) => moonPhase(mo, at + 12 * 60)),
+    });
+  }
+  const end = first + count * MINUTES_PER_DAY - 1;
+  return {
+    calendarName: def.name, weekdays: def.weekdays, months: def.months.map((m) => ({ name: m.name, days: m.days, intercalary: !!m.intercalary })), yearSuffix: def.yearSuffix ?? null,
+    from: first, to: end, days, events: listEvents(db, worldId, viewer, first, end, 2000), log: sessionLogLines(db, worldId, first, end), now: nowMin,
+  };
+}
+
+/** World minutes at 00:00 of day 1 of a year. */
+export function yearStart(db: DB, worldId: string, year: number): number {
+  try { return dateToMinutes(getCalendar(db, worldId).definition, { year, month: 1, day: 1 }); } catch (e: any) { throw new HttpError(400, e.message); }
+}
+
+// ---- Search ----
+
+/**
+ * Events this viewer may see whose title, details or tags match `q` (all words), or that carry `tag`, and published
+ * session log lines that match. Repeating events are listed once, at their first date.
+ */
+export function searchCalendar(db: DB, worldId: string, viewer: Role | Who, opts: { q?: string; tag?: string; kind?: string; limit?: number }) {
+  const who = whoOf(viewer);
+  const words = String(opts.q ?? '').toLowerCase().split(/\s+/).map((w) => w.replace(/^#/, '')).filter(Boolean).slice(0, 8);
+  const tag = String(opts.tag ?? '').trim().toLowerCase().replace(/^#/, '');
+  if (!words.length && !tag && !opts.kind) throw new HttpError(400, 'Give q (words), tag or kind');
+  if (opts.kind && !(EVENT_KINDS as readonly unknown[]).includes(opts.kind)) throw new HttpError(400, `kind must be one of: ${EVENT_KINDS.join(', ')}`);
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const def = getCalendar(db, worldId).definition;
+  const today = Math.floor((ensure(db, worldId).minutes as number) / MINUTES_PER_DAY);
+  const rows = all<any>(db, 'SELECT * FROM clock_events WHERE world_id = ? ORDER BY start_minutes', worldId).filter((r) => canSeeEvent(who, r));
+  const hay = (r: any) => `${r.title} ${r.description} ${tagsOf(r).join(' ')}`.toLowerCase();
+  const events = rows.filter((r) => (!tag || tagsOf(r).includes(tag)) && (!opts.kind || r.kind === opts.kind) && words.every((w) => hay(r).includes(w)))
+    .slice(0, limit).map((r) => ({ ...eventOut(db, worldId, def, r, who.accountId ? who : undefined), daysAway: Math.floor(r.start_minutes / MINUTES_PER_DAY) - today }));
+  const log = words.length && !tag && !opts.kind
+    ? sessionLogLines(db, worldId, -MAX_MINUTES, MAX_MINUTES).filter((l) => words.every((w) => `${l.text} ${l.whoName ?? ''}`.toLowerCase().includes(w))).slice(0, limit)
+    : [];
+  return { events, log };
+}
+
+/** Every tag on events this viewer may see, with how many events carry it. */
+export function listTags(db: DB, worldId: string, viewer: Role | Who): { tag: string; count: number }[] {
+  const who = whoOf(viewer);
+  const n = new Map<string, number>();
+  for (const r of all<any>(db, "SELECT visibility, created_by, shared_with, tags FROM clock_events WHERE world_id = ? AND tags != '[]'", worldId)) {
+    if (!canSeeEvent(who, r)) continue;
+    for (const t of tagsOf(r)) n.set(t, (n.get(t) ?? 0) + 1);
+  }
+  return [...n].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
 /** The next new, quarter and full moons of every moon, with their dates. */
