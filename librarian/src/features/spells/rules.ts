@@ -56,6 +56,12 @@ export interface SpellRules {
   overchannel: { on: boolean; dcBase: number; fatigue: number };
   /** Below this share of the pool: disadvantage on concentration saves. */
   lowMana: { on: boolean; belowPct: number };
+  /**
+   * A spell with a gold-cost component (a diamond worth 300+ GP) is cast only with a matching item in the caster's
+   * inventory for each such component, used up when the spell consumes it. Mana never stands in for it. A component
+   * worth less than `minGp` counts as an ordinary material (a focus covers it), so 10 lets Bless's 5 GP holy symbol go.
+   */
+  components: { costly: boolean; minGp: number };
   dualCast: {
     on: boolean;
     /** What unlocks it: the Dual cast ability (the GM grants it per character; nothing in play gives it yet), or a character level. */
@@ -83,6 +89,29 @@ export interface SpellRules {
     classDiscount: number;
     /** A spell no recipe teaches sits on its school's path: spells sharing a theme in bubbles of up to `size`, the rest alone; one opens once a spell in the one before it (or the same theme one level lower in another school) is known. */
     bubbles: { on: boolean; size: number };
+    /**
+     * The Weaving bench (weave.ts): two known spells weave the recipe of a new one (one shares its school, the other its
+     * theme), at most `step` levels above the higher of the two. Spells up to `openLevel` need no weave. Weaves a day
+     * (they come back on a long rest): `limit` 'int' gives the character's Intelligence modifier + 1 (at least 1; `perRest`
+     * when no Intelligence score is set), 'fixed' gives `perRest` (0: no limit). On, it takes the place of the school paths and bubbles for spells no recipe teaches.
+     * `mana`: a weave costs the mana of casting a spell of the level it reaches (so weaving waits for a rest day).
+     * `catalyst`: a spell with a gold-cost component is woven only with a matching item on the bench (kept).
+     * `sideways`: the bench also offers Branch sideways (a spell at the level of the higher of the two, not above it).
+     * `lore`: a miss is read with an Arcana check (d20 + INT modifier + proficiency if proficient in Arcana); `dcs` are the
+     * totals to glimpse the level, read what is missing, know the whole hint, and (for a catalyst) its worth. A catalyst
+     * is read a step at a time: something, its kind (a gem), the thing (a diamond), its worth (300+ GP).
+     * `mighty`: spells of `from` level and up (and with `names`, the Power Words, Mass spells, Wish...) need a third
+     * spell on the bench sharing their school or theme. `cost`: a try toward `twoFrom` and up uses 2 weaves; toward
+     * `oncePerDayFrom` and up, one such try a day.
+     * `picks`: each level gained gives `perLevel` free recipes (none at level 1; `atStart` more on top). `mode` is the
+     * GM's per world: 'pick' (any spell they can cast), 'theme' (a school or theme: a random spell in it), 'random'.
+     * A spell with a gold-cost component still needs its catalyst (kept). The recipe is studied as usual. `from`:
+     * 'near' (default, Wizard 2026-12-06) offers only spells sharing a school or theme with one they know; 'any' every spell.
+     * `maxLevel` caps a pick's level (0: the highest level they can cast). `check` (mode 'pick'): the day's Arcana roll (the
+     * same one the weave uses, one a day) shows a few spells, not all: counts[tier] by the lore DCs (under 10: 2 ... 25+:
+     * 8). The list stays until a pick is taken from it; then the next weave draws a new one.
+     */
+    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean; lore: { on: boolean; dcs: number[] }; mighty: { on: boolean; from: number; names: boolean }; cost: { twoFrom: number; oncePerDayFrom: number }; picks: { on: boolean; perLevel: number; atStart: number; mode: 'pick' | 'theme' | 'random'; from: 'near' | 'any'; maxLevel: number; check: { on: boolean; counts: number[] } } };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -106,8 +135,13 @@ export interface SpellRules {
     levelUpInsightBank: number;
     /** A memory of learning a spell (taken whole, e.g. by a memory spell): learn it at once. With `save` on, a WIS save first. */
     memory: { save: boolean; dcBase: number; dcPerLevel: number; bankOnFail: number; exhaustion: number };
-    /** A scroll is a study aid, never the spell itself: decoding it adds study points; the spell is still studied and checked. */
-    scroll: { hoursPerLevel: number; bank: number };
+    /**
+     * A scroll is a study aid, never the spell itself: decoding it adds study points; the spell is still studied and checked.
+     * `opens` (Weaving bench on): a scroll of the spell in the character's inventory lets them study it with no weave or
+     * recipe, connected to nothing; the level gate still holds (a level 1 wizard can't read Wish until they cast 9th).
+     * `arcana`: starting from a scroll alone takes an Arcana check, DC 10 + the spell's level (5e's scroll rule).
+     */
+    scroll: { hoursPerLevel: number; bank: number; opens: boolean; arcana: boolean };
   };
   lines: { giftsCountForMastery: boolean; hybridMastery: number };
   /** Non-casters with gifted leveled spells: casts of each per long rest (cantrips are at will). */
@@ -132,6 +166,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
   highLevelLimit: { on: true, fromLevel: 6 },
   overchannel: { on: true, dcBase: 10, fatigue: 1 },
   lowMana: { on: false, belowPct: 25 },
+  components: { costly: true, minGp: 1 },
   dualCast: { on: true, unlock: 'ability', level: 5, empowerMultiplier: 2, empowerLevels: 2, fuseMultiplier: 1.5, dcBase: 10, failPenalty: 2, insightPoints: 1 },
   learning: {
     pointsDivisor: 2,
@@ -142,6 +177,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20, 25] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 }, picks: { on: true, perLevel: 1, atStart: 0, mode: 'pick', from: 'near', maxLevel: 0, check: { on: true, counts: [2, 3, 4, 6, 8] } } },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],
@@ -169,7 +205,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     ],
     levelUpInsightBank: 0.5,
     memory: { save: false, dcBase: 10, dcPerLevel: 2, bankOnFail: 0.25, exhaustion: 1 },
-    scroll: { hoursPerLevel: 1, bank: 0.25 },
+    scroll: { hoursPerLevel: 1, bank: 0.25, opens: true, arcana: true },
   },
   lines: { giftsCountForMastery: true, hybridMastery: 2 },
   giftedLeveledPerLongRest: 1,
@@ -178,7 +214,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
 
 // ---- the setting: a partial object laid over the defaults ------------------------------------------------
 
-const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'] };
+const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'], 'learning.weave.limit': ['int', 'fixed'], 'learning.weave.picks.mode': ['pick', 'theme', 'random'], 'learning.weave.picks.from': ['near', 'any'] };
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Check `v` against the shape of `def`; throws a plain reason naming the key. Numbers are 0 to 100000. */

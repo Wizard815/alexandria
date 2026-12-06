@@ -169,7 +169,7 @@ export function EventsEditor({ activity, name, events, packed, chance, onChange 
       </div>
       {packed.length > 0 && (
         <div className="stack tight">
-          <span className="tiny muted">From event packs (turn a pack off under House rules to remove its events):</span>
+          <span className="tiny muted">From event packs (turn a pack off under Mods &amp; rules to remove its events):</span>
           {packed.map((e, i) => <div key={i} className="tiny"><strong>{e.title}</strong>{e.check ? ` · ${e.check} DC ${e.dc}` : ''} <span className="muted">({e.pack})</span></div>)}
         </div>
       )}

@@ -6,6 +6,7 @@ import type { WebFeature } from '../registry.ts';
 import { useWorld } from '../../lib/world.tsx';
 import { Empty, PageHead, Tabs } from '../../ui/index.tsx';
 import Sheet from './Sheet.tsx';
+import DdbHomeCard from './DdbHomeCard.tsx';
 import RestPrompt from './RestPrompt.tsx';
 import PartyStatusBar from './StatusBar.tsx';
 import { SheetSettings } from './rerolls.tsx';
@@ -52,5 +53,6 @@ const feature: WebFeature = {
   gmBand: Band,
   overlay: () => <RestPrompt />,
   settings: { title: 'Player sheets', component: SheetSettings },
+  playerHome: [DdbHomeCard],
 };
 export default feature;

@@ -6,11 +6,21 @@
 //!
 //! - Android: the link is written to `update.json` next to `settings.json`; the Kotlin side
 //!   (`AppUpdater.kt`) downloads the APK and opens Android's installer, which asks the person.
-//! - Windows: the setup .exe runs in passive mode (a progress bar, no questions), and the app
-//!   quits so the installer can replace it; start Alexandria again afterwards.
+//! - Windows: the setup .exe runs in passive mode (a progress bar, no questions) as an update
+//!   (`/P /UPDATE /R`, what Tauri's own updater passes): the app quits, the installer replaces it,
+//!   keeps the shortcuts and "Start with the computer", and starts the new version.
 //! - Linux: the .tar.gz is unpacked and its `install.sh` run (to ~/.local), then the new copy
-//!   starts. An .AppImage replaces the running one. A .deb opens in the system's installer.
-//! - macOS: the .dmg opens; drag Alexandria into Applications.
+//!   starts once this one has quit, so the single-instance plugin can never hand the new copy to
+//!   the old one on its way out. An .AppImage is written beside the running one and renamed over
+//!   it (copying onto a running file fails with "Text file busy"). A .deb opens in the system's
+//!   installer.
+//! - macOS: the .dmg is mounted and the app inside replaces this copy (Applications or wherever it
+//!   was), then the new version opens. When that is not allowed (no write access), the .dmg opens
+//!   to drag Alexandria into Applications.
+//!
+//! Downloads go to `<temp>/alexandria-update`, which is emptied before each download and when the
+//! app starts, so old installers do not pile up. The person's data (server address, sign-in,
+//! offline copy, widget link) lives in the app's own data folders, which no update touches.
 //!
 //! Progress goes to the page as a `alexandria-update` DOM event: {state, message}.
 
@@ -57,10 +67,41 @@ pub fn start(app: &AppHandle, src: Url, file: String, sha: String) {
 }
 
 #[cfg(not(target_os = "android"))]
+fn download_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("alexandria-update")
+}
+
+/// At start-up: an update that finished (or failed) left its installer behind; remove it.
+/// A Windows installer that still runs keeps its file locked, so it stays until next time.
+#[cfg(not(target_os = "android"))]
+pub fn cleanup() {
+    let _ = std::fs::remove_dir_all(download_dir());
+}
+
+#[cfg(target_os = "android")]
+pub fn cleanup() {}
+
+/// Start `bin` once this process has quit (see the Linux note at the top).
+#[cfg(all(unix, not(target_os = "android")))]
+fn relaunch_after_exit(bin: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new("sh")
+        .arg("-c")
+        .arg(r#"i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; exec "$2""#)
+        .arg("alexandria-relaunch")
+        .arg(std::process::id().to_string())
+        .arg(bin)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
 fn download(src: &Url, file: &str, sha: &str) -> Result<std::path::PathBuf, String> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
-    let dir = std::env::temp_dir().join("alexandria-update");
+    let dir = download_dir();
+    // Only the newest download is kept: older installers and unpacked copies go.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(file);
     let resp = ureq::get(src.as_str()).call().map_err(|e| format!("the server said {e}"))?;
@@ -93,11 +134,12 @@ fn install(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
         if !(name.ends_with(".exe") || name.ends_with(".msi")) {
             return Err("this is not a Windows installer".into());
         }
-        notify(app, "installing", "Installing. Alexandria closes now; open it again when the installer finishes.");
+        notify(app, "installing", "Installing. Alexandria closes now and opens again when the installer finishes.");
         if name.ends_with(".msi") {
             Command::new("msiexec").arg("/i").arg(path).arg("/passive").spawn().map_err(|e| e.to_string())?;
         } else {
-            Command::new(path).arg("/P").spawn().map_err(|e| e.to_string())?;
+            // As Tauri's own updater: passive, an update (keeps shortcuts and autostart), restart after.
+            Command::new(path).args(["/P", "/UPDATE", "/R"]).spawn().map_err(|e| e.to_string())?;
         }
         std::thread::sleep(std::time::Duration::from_millis(800));
         app.exit(0);
@@ -106,6 +148,24 @@ fn install(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         if !name.ends_with(".dmg") {
             return Err("this is not a macOS disk image".into());
+        }
+        #[cfg(target_os = "macos")]
+        match replace_mac_app(path) {
+            Ok(bundle) => {
+                notify(app, "restarting", "Installed. Restarting Alexandria…");
+                // `open -n` once this copy has quit, so macOS starts the new bundle, not this one.
+                Command::new("sh")
+                    .arg("-c")
+                    .arg(r#"i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; exec open -n "$2""#)
+                    .arg("alexandria-relaunch")
+                    .arg(std::process::id().to_string())
+                    .arg(&bundle)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                app.exit(0);
+                return Ok(());
+            }
+            Err(e) => eprintln!("could not replace the app in place ({e}); opening the disk image"),
         }
         Command::new("open").arg(path).spawn().map_err(|e| e.to_string())?;
         notify(app, "ready", "The new version opened in Finder: drag Alexandria into Applications, replace the old one, then reopen it.");
@@ -134,15 +194,25 @@ fn install(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
         let home = std::env::var("HOME").map_err(|_| "no HOME")?;
         let bin = std::path::Path::new(&home).join(".local/bin/alexandria");
         notify(app, "restarting", "Installed. Restarting Alexandria…");
-        Command::new(&bin).spawn().map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        relaunch_after_exit(&bin)?;
         app.exit(0);
         return Ok(());
     }
     if name.ends_with(".appimage") {
         let current = std::env::var("APPIMAGE").map_err(|_| "this copy was not started from an AppImage")?;
-        std::fs::copy(path, &current).map_err(|e| e.to_string())?;
+        // Written next to it, then renamed over it: the running file is never half-written.
+        let next = format!("{current}.new");
+        std::fs::copy(path, &next).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755));
+        }
+        std::fs::rename(&next, &current).map_err(|e| e.to_string())?;
         notify(app, "restarting", "Installed. Restarting Alexandria…");
-        Command::new(&current).spawn().map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        relaunch_after_exit(std::path::Path::new(&current))?;
         app.exit(0);
         return Ok(());
     }
@@ -152,4 +222,47 @@ fn install(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
         return Ok(());
     }
     Err("this is not a Linux build".into())
+}
+
+/// macOS: mount the .dmg, copy the app in it next to this one, swap them, unmount. Returns the
+/// bundle path. This copy keeps running from the old files until it quits.
+#[cfg(target_os = "macos")]
+fn replace_mac_app(dmg: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use std::process::Command;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // .../Alexandria.app/Contents/MacOS/alexandria-desktop
+    let bundle = exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|x| x == "app")).ok_or("not running from an .app bundle")?.to_path_buf();
+    let parent = bundle.parent().ok_or("no folder above the app")?;
+    let mount = dmg.with_extension("mount");
+    let _ = std::fs::create_dir_all(&mount);
+    let ok = Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-mountpoint"]).arg(&mount).arg(dmg).status().map_err(|e| e.to_string())?;
+    if !ok.success() {
+        return Err("could not open the disk image".into());
+    }
+    let result = (|| {
+        let app = std::fs::read_dir(&mount)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "app"))
+            .ok_or("the disk image has no app")?;
+        let staged = parent.join(".Alexandria-update.app");
+        let old = parent.join(".Alexandria-old.app");
+        let _ = std::fs::remove_dir_all(&staged);
+        let _ = std::fs::remove_dir_all(&old);
+        if !Command::new("ditto").arg(&app).arg(&staged).status().map_err(|e| e.to_string())?.success() {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err("could not copy the new app (no write access to its folder?)".to_string());
+        }
+        std::fs::rename(&bundle, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::rename(&staged, &bundle) {
+            let _ = std::fs::rename(&old, &bundle);
+            return Err(e.to_string());
+        }
+        let _ = std::fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    let _ = Command::new("hdiutil").args(["detach", "-quiet"]).arg(&mount).status();
+    let _ = std::fs::remove_dir(&mount);
+    result.map(|_| bundle)
 }

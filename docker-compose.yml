@@ -5,8 +5,8 @@ services:
       context: .
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
-        ALX_VERSION: ${ALX_VERSION:-1.5.0-beta.1}
-        ALX_RELEASE: ${ALX_RELEASE:-BetaV1.5}
+        ALX_VERSION: ${ALX_VERSION:-1.5.0-beta.2}
+        ALX_RELEASE: ${ALX_RELEASE:-BetaV1.5.2}
     ports:
       - "${LIBRARIAN_PORT:-8090}:8090"
     env_file:
