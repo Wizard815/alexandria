@@ -82,7 +82,9 @@ export function growLayout(roots: TreeSpell[], found: { aId?: string; bId?: stri
 export default function GrowMap({ spells, bench, sel, onPick, dim }: { spells: TreeSpell[]; bench: BenchState | null; sel: string | null; onPick: (id: string) => void; dim?: (s: TreeSpell) => boolean }) {
   const byId = useMemo(() => new Map(spells.map((s) => [s.id, s])), [spells]);
   const found = useMemo(() => (bench?.found ?? []).filter((f) => byId.has(f.spellId)), [bench, byId]);
-  const woven = useMemo(() => new Set(found.map((f) => f.spellId)), [found]);
+  const woven = useMemo(() => new Set(found.filter((f) => f.aId).map((f) => f.spellId)), [found]);
+  // A level-up recipe grew from no spell: it sits with the roots, dashed, until it is learned.
+  const picked = useMemo(() => new Set(found.filter((f) => f.pick).map((f) => f.spellId)), [found]);
   // A spell a GM recipe teaches sprouts from the known spells the recipe names, the same way a woven one does.
   const taught = useMemo(() => {
     const byName = new Map(spells.map((s) => [s.name.toLowerCase(), s]));
@@ -94,15 +96,15 @@ export default function GrowMap({ spells, bench, sel, onPick, dim }: { spells: T
     }
     return out;
   }, [spells, woven]);
-  const sprouts = useMemo(() => [...found, ...taught], [found, taught]);
+  const sprouts = useMemo(() => [...found.filter((f) => f.aId), ...taught], [found, taught]);
   // Roots: what the character has that nothing on the map grew (their first spells, gifts), by school then level.
   const roots = useMemo(() => {
     const grown = new Set(taught.map((t) => t.spellId));
     // A spell a scroll opens connects to nothing yet: it sits with the roots, dashed, until it is learned.
     const scroll = (s: TreeSpell) => (s.status === 'learn' || s.status === 'locked') && /^Scroll: /.test(s.from[0] ?? '');
-    return spells.filter((s) => (s.status === 'known' || s.status === 'gift' || s.status === 'studying' || s.status === 'stopped' || scroll(s)) && !woven.has(s.id) && !grown.has(s.id))
+    return spells.filter((s) => (s.status === 'known' || s.status === 'gift' || s.status === 'studying' || s.status === 'stopped' || scroll(s) || picked.has(s.id)) && !woven.has(s.id) && !grown.has(s.id))
       .sort((a, b) => a.school.localeCompare(b.school) || a.level - b.level || a.name.localeCompare(b.name));
-  }, [spells, woven, taught]);
+  }, [spells, woven, taught, picked]);
   const { nodes, edges, R0 } = useMemo(() => growLayout(roots, sprouts), [roots, sprouts]);
   const [zoom, setZoom] = useState(1);
   const box = useRef<HTMLDivElement>(null);

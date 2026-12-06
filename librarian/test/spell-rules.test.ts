@@ -734,5 +734,18 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 15 });
   const bench = await ok('GET', `${SP()}/weave`, T.jess);
   assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20], 9, 6], 'INT 18, not proficient: +4');
+  // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.
+  assert.deepEqual([bench.picks.mode, bench.picks.earned, bench.picks.left], ['pick', 2, 2]);
+  assert.equal((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'only a spell they can cast');
+  // Any level 2 spell still dark for Jess (earlier tests found or learned some).
+  const darkL2 = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:')).id;
+  const p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: darkL2 });
+  assert.equal(p1.result.spellId, darkL2);
+  assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));
+  assert.ok(p1.bench.found.some((f: any) => f.pick && f.spellId === darkL2));
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { learning: { weave: { picks: { mode: 'theme' } } } } });
+  const p2 = await ok('POST', `${SP()}/weave/pick`, T.jess, { tag: 'Evocation' });
+  assert.ok(p2.result.level >= 2 && p2.result.level <= 2, JSON.stringify(p2.result));
+  assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { tag: 'Evocation' })).body.error, /No level-up recipes left/);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm', spellRules: {} });
 });

@@ -236,6 +236,16 @@ slipped; 10+ the level that stirred; 15+ what kind of thing is missing (a third
 spell, another school, a costly material) but not the catalyst's worth; 20+ the
 whole hint. The told hint is the one kept.
 
+*Level-up recipes.* `learning.weave.picks` {on, perLevel 1, atStart 0, mode}:
+each level gained (caster level past 1) gives a free recipe, taken on the bench
+(`POST /spells/weave/pick`). The GM sets `mode` per world: `pick` (the player
+picks any spell they can cast, above the open levels, not known or found yet;
+`spellId`), `theme` (they pick a school or theme, `tag`, and get a random spell
+in it), or `random`. A spell with a gold-cost component still needs its
+catalyst on the bench (kept). The recipe is kept like a woven one (`a` is
+`pick`) and learned by study as usual; the tree shows it dashed on the
+starting ring. The bench state carries `picks` {earned, used, left}.
+
 *Scrolls.* With the bench on, a scroll of a spell in the character's inventory
 (an item named like "Spell scroll (Wish)" or "Scroll of Fireball") opens that
 spell for study with no weave (`learning.scroll.opens`), connected to nothing:

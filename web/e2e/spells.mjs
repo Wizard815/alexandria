@@ -166,6 +166,16 @@ try {
   const side = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs|Nothing/.test(side), `the sideways weave says what it made: ${side}`);
   note(`player: wove them sideways: ${side.trim()}`);
+  // A level-up recipe: Jess is a level 3 caster, so 2 to take; picking Misty Step opens it to study.
+  const picks = pl.getByRole('region', { name: 'Level-up recipes' });
+  await picks.getByText(/Level-up recipe: 2 to take/).waitFor({ timeout: 8000 });
+  await picks.getByLabel('Search a spell to pick').fill('Misty');
+  await picks.getByRole('button', { name: /^Misty Step/ }).click();
+  await pl.getByRole('complementary', { name: 'Misty Step details' }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
+  await picks.getByText(/Level-up recipe: 1 to take/).waitFor({ timeout: 8000 });
+  note('player: took Misty Step as a level-up recipe');
+  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); }
+  await pl.getByRole('button', { name: 'Close' }).click();
   const wv = await api(jessLogin.token, 'GET', '/spells/weave');
   check(wv.found.concat(wv.tried).some((x) => x.way === 'side'), 'the server kept the sideways try');
   if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
