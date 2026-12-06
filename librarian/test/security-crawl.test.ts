@@ -155,6 +155,8 @@ function queries(p: string): string[] {
   if (/\/minerva\/(context|who)$/.test(p)) return ['harbour', 'Jessamine', 'Tomas', 'jess', 'smuggler', 'Harbour Warden', 'Who rang the sunken bell?'].flatMap((x) => [`?who=${encodeURIComponent(x)}&name=${encodeURIComponent(x)}`]);
   if (/\/spells\/list$/.test(p)) return ['?full=1&limit=500', '?known=1&full=1', '?public=0&full=1&limit=500', '?q=zqx&text=1&full=1'];
   if (/\/spells\/(codex|log)$/.test(p)) return [S.ID.jess, S.ID.tom].map((a) => `?account=${a}`);
+  // Every board by name: the GM's, the party's, each player's (a player asking for another's must be refused).
+  if (/\/clueboard\/?$/.test(p)) return ['gm', 'party', 'me', S.ID.jess, S.ID.tom, S.ID.gm].map((b) => `?board=${b}`);
   if (/\/quickgen\/items$/.test(p)) return ['?rarity=rare&count=30', '?type=weapon&count=30'];
   return [];
 }
@@ -725,6 +727,8 @@ const PLAYER_ROUTES = [
   'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
   'POST /sheet/:aid/import/ddb',
+  // Clue boards: a player's own board and the party's shared one (the board itself decides; the GM's stays GM-only).
+  'POST /clueboard/cards', 'PATCH /clueboard/cards/:id', 'DELETE /clueboard/cards/:id', 'POST /clueboard/strings', 'DELETE /clueboard/strings/:id', 'POST /clueboard/pin-threads',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',
   'POST /approvals/:id/ack', 'POST /approvals/:id/dispute',
   'POST /audio/consent', 'POST /audio/mics', 'POST /audio/sessions/:sid/chunks', 'POST /audio/sessions/:sid/holds', 'DELETE /audio/mics/:id', 'POST /audio/sessions/:sid/chunks/:seq/text', 'POST /audio/mics/:id/stt',

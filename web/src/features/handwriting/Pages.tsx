@@ -14,7 +14,7 @@ const on = (s: any) => s?.handwritingOn === true;
 
 function Off({ gm }: { gm: boolean }) {
   const { info } = useWorld();
-  return <Empty>Handwriting intake is off in this world.{gm ? <> Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</> : ' The Game Master can turn it on.'}</Empty>;
+  return <Empty>Handwriting intake is off in this world.{gm ? <> Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods &amp; rules</Link>.</> : ' The Game Master can turn it on.'}</Empty>;
 }
 
 const base = (gm: boolean, slug: string) => (gm ? `/w/${slug}/gm/handwriting` : `/w/${slug}/handwriting`);

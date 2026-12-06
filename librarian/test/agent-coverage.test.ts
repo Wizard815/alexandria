@@ -333,6 +333,7 @@ const ARGS: Record<string, Maker> = {
   queue_media: () => ({ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Tavern theme' }),
   show_media: () => ({ action: 'queue' }),
   decide_approval: async () => ({ id: await pendingCoin(), action: 'approve' }),
+  tie_clue_cards: async () => ({ a: (await gm('POST', '/clueboard/cards', { title: 'Coverage A' })).id, b: (await gm('POST', '/clueboard/cards', { title: 'Coverage B' })).id, label: 'coverage' }),
   move_item: async () => ({ itemId: await movableItem(), to: 'party', reason: 'Stashed for the road' }),
   add_map_mark: () => ({ kind: 'pin', x: 40, y: 50, label: 'The dark lighthouse' }),
   hide_map_mark: async () => ({ markId: await mark('A'), hidden: true }),

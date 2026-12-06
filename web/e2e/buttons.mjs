@@ -38,9 +38,23 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   let here = '';
   const bad = (m) => problems.push(`${tag} ${here}: ${m}`);
   page.on('pageerror', (e) => bad(`page error: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text())) bad(`console: ${m.text().slice(0, 200)}`); });
+  // The GM crawl runs at the same time and moves Jess's items (Party page). A Give / split form Jess opened a moment before can
+  // then send a move the server rightly refuses ("It is already there"); the form closes on its own once the list catches up.
+  // That refusal is a conflict between the two crawlers, not a bug, so it is noted and not counted.
+  const conflict = (r) => r.status() === 400 && r.request().method() === 'POST' && /\/inventory\/[^/]+\/move$/.test(r.url());
+  const conflictUrls = new Set();
+  page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text()) && !(/status of 400/.test(m.text()) && conflictUrls.has(m.location()?.url))) bad(`console: ${m.text().slice(0, 200)}`); });
   page.on('request', (r) => { if (['fetch', 'xhr', 'document'].includes(r.resourceType()) && !r.url().includes('/events')) reqs++; });
-  page.on('response', (r) => { const s = r.status(); if (s >= 400 && s !== 403 && s !== 404 && !r.url().includes('fonts.g')) bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`); });
+  page.on('response', async (r) => {
+    const s = r.status();
+    if (s < 400 || s === 403 || s === 404 || r.url().includes('fonts.g')) return;
+    if (user !== 'gm' && conflict(r)) {
+      conflictUrls.add(r.url());
+      const body = await r.text().catch(() => '');
+      if (/already there/.test(body)) { console.log(`  note: ${tag} ${here}: a move raced the GM crawl (${body.slice(0, 60)})`); return; }
+    }
+    bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`);
+  });
   page.on('requestfailed', (r) => { const f = r.failure()?.errorText ?? ''; if (!/ABORTED/.test(f) && !r.url().includes('fonts.g') && !r.url().includes('/events')) bad(`request failed (${f}) ${r.url().replace(base, '')}`); });
   page.on('dialog', (d) => { dialogs++; void d.dismiss().catch(() => {}); });
   page.on('download', () => { downloads++; });

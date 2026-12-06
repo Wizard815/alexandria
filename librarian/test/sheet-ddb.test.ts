@@ -128,7 +128,7 @@ test('SheetDdb_IsAHouseRule: off until the GM turns on the D&D Beyond import hou
   const off = await call('POST', `${SH()}/me/import/ddb`, T.jess, { json: JSON.stringify(ddbJson()), dryRun: true });
   assert.equal(off.status, 403);
   assert.match(off.body.error, /GM has not turned on/);
-  assert.match((await call('POST', `${SH()}/me/import/ddb`, T.gm, { json: '{}', dryRun: true })).body.error, /House rules/);
+  assert.match((await call('POST', `${SH()}/me/import/ddb`, T.gm, { json: '{}', dryRun: true })).body.error, /Mods & rules/);
   await ok('PUT', `/api/worlds/${W}/mods/dndbeyond-import/enabled`, T.gm, { on: true });
   const s = await ok('GET', `/api/worlds/${W}/settings`, T.gm);
   assert.equal(s.sheetDdbImport, true);
@@ -276,6 +276,10 @@ test('SheetDdb_PlayerImport: Character module first, HP and conditions logged as
     const counters = sheet.modules.find((m: any) => m.type === 'counters').data.entries;
     assert.deepEqual(counters.filter((e: any) => /Arcane|Second|Lucky|Hit dice/.test(e.label)).map((e: any) => [e.label, e.value, e.max]),
       [['Arcane Recovery', 1, 1], ['Second Wind', 0, 1], ['Lucky', 2, 3], ['Hit dice (d6)', 3, 4], ['Hit dice (d10)', 1, 1]]);
+    // Spell slots become counters too, so the player can tick them in play.
+    const slots = counters.filter((e: any) => /^Spell slots L\d$/.test(e.label));
+    assert.ok(slots.length > 0, 'slot counters');
+    assert.deepEqual(slots.map((e: any) => [e.label, e.value, e.max]), sheet.modules[0].data.slots.map((x: any) => [`Spell slots L${x.level}`, x.max - x.used, x.max]));
     assert.equal(sheet.name, 'Brindle Ashvale');
     assert.deepEqual([sheet.hp, sheet.maxHp, sheet.tempHp], [40, 47, 3]);
     assert.deepEqual(sheet.conditions, ['Poisoned', 'Exhaustion 2']);
@@ -348,5 +352,24 @@ test('SheetDdb_GmKeepsStats: with spellPlayerStats off a player import leaves cl
   } finally {
     deps.fetch = realFetch;
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellPlayerStats: true });
+  }
+});
+
+test('SheetDdb_ManaWorld: with mana on, slot counters are not made (earlier ones go) and the import says mana replaces them', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true });
+  fakeDdb(() => ({ status: 200, body: ddbJson() }));
+  try {
+    const before = ((await ok('GET', `${SH()}/me`, T.tom)).modules.find((m: any) => m.type === 'counters')?.data.entries ?? []).filter((e: any) => /^Spell slots/.test(e.label)).length;
+    const out = await ok('POST', `${SH()}/me/import/ddb`, T.tom, { url: '87654321', apply: { name: false } });
+    assert.ok(out.notes.some((n: string) => /uses mana instead of spell slots/.test(n)));
+    assert.ok(out.notes.some((n: string) => /ones in your codex/.test(n)));
+    const sheet = await ok('GET', `${SH()}/me`, T.tom);
+    const after = (sheet.modules.find((m: any) => m.type === 'counters')?.data.entries ?? []).filter((e: any) => /^Spell slots/.test(e.label)).length;
+    assert.ok(before > 0, 'the earlier slots-world import left slot counters');
+    assert.equal(after, 0, 'a mana-world import removes slot counters');
+    assert.ok(sheet.modules[0].data.slots.length > 0, 'the Character module still lists them for reference');
+  } finally {
+    deps.fetch = realFetch;
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
   }
 });
