@@ -22,7 +22,7 @@ const GROUP_OF: Record<string, string> = {};
 const put = (g: (typeof GROUPS)[number], ...ids: string[]) => ids.forEach((id) => { GROUP_OF[id] = g; });
 put('At the table', '', 'live', 'assistant', 'stage', 'chat', 'rules', 'whiteboard', 'map', 'ask');
 put('My character', 'sheet', 'me', 'inventory', 'codex', 'downtime', 'journal');
-put('World', 'library', 'people', 'encounters', 'calendar', 'bible', 'log', 'broker', 'shop', 'messages');
+put('World', 'library', 'people', 'encounters', 'world-calendar', 'calendar', 'bible', 'log', 'broker', 'shop', 'messages');
 // Device and table setup: the phone as a microphone, its recordings, and the colour the room lights show on your turn.
 put('Settings & account', 'audio', 'recordings', 'lights', 'app', 'discord', 'my-keys', 'connect');
 /** A page nobody has filed yet lands in "More", so a new feature never goes missing. */

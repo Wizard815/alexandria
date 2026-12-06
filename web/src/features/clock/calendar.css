@@ -1,0 +1,45 @@
+/* World calendar page (features/clock/WorldCalendar.tsx). */
+.world-cal .wcal-head { margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+.wcal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .wcal-layout { grid-template-columns: 1fr; } }
+.wcal-grid { display: grid; gap: 4px; }
+.wcal-wd { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wcal-pad { min-height: 84px; }
+.wcal-list { display: flex; flex-direction: column; gap: 4px; }
+.wcal-day { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-height: 84px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; min-width: 0; }
+.wcal-day.wide { min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wcal-day.wide .wcal-daytop { flex: 0 0 160px; }
+.wcal-day:hover { border-color: var(--line-strong); }
+.wcal-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wcal-day.past { opacity: 0.7; }
+.wcal-day.today { border-color: var(--accent); border-width: 2px; background: var(--accent-bg); }
+.wcal-day.on { box-shadow: 0 0 0 2px var(--accent-strong) inset; }
+.wcal-daytop { gap: 4px; align-items: center; }
+.wcal-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.wcal-moons { display: inline-flex; gap: 2px; }
+.wcal-chip { display: block; font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--line-strong); background: var(--panel-2); }
+.wcal-chip.party, .wcal-event.party { border-left-color: var(--ok); }
+.wcal-chip.gm, .wcal-event.gm { border-left-color: var(--danger); }
+.wcal-chip.private, .wcal-event.private { border-left-color: var(--teal); }
+.wcal-events { list-style: none; margin: 0; padding: 0; }
+.wcal-event { border-left: 3px solid var(--line-strong); padding-left: 8px; }
+.wcal-legend { gap: 14px; margin-top: 8px; }
+.wcal-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.wcal-dot.party { background: var(--ok); }
+.wcal-dot.gm { background: var(--danger); }
+.wcal-dot.private { background: var(--teal); }
+.wcal-share { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 0; }
+.moon-icon { flex: 0 0 auto; vertical-align: middle; }
+.moon-icon .moon-dark { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1; }
+.moon-icon .moon-lit { fill: #f1e7c4; }
+@media (max-width: 600px) {
+  /* Ten narrow columns on a phone: the app's 44px tap minimum would push the week off screen; a cell is still 56px tall. */
+  .player .world-cal .wcal-grid button.wcal-day { min-width: 0; }
+  .wcal-grid { gap: 2px; }
+  .wcal-grid .wcal-daytop { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .wcal-wd { font-size: 11px; }
+  .wcal-day, .wcal-pad { min-height: 56px; padding: 2px 3px; }
+  .wcal-chip { font-size: 0; height: 4px; padding: 0; border-left-width: 0; }
+  .wcal-chip.party { background: var(--ok); } .wcal-chip.gm { background: var(--danger); } .wcal-chip.private { background: var(--teal); }
+  .wcal-moons .moon-icon:nth-child(n+2) { display: none; }
+}
