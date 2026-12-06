@@ -749,18 +749,39 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   const shT = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.id === 'srd:shatter');
   assert.deepEqual([shT.status, shT.from], ['learn', ['Scroll: Spell scroll (Shatter)']]);
   assert.equal((await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 8 })).status, 409, 'the Arcana check to read it');
-  await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 15 });
+  // The face rolled at the table: the server adds the Arcana bonus (+4), as for hit dice.
+  const low = await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, d20: 7 });
+  assert.equal(low.status, 409);
+  assert.match(low.body.error, /d20 7 \+ 4 = 11 vs DC 12/);
+  await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, d20: 9 });
   const bench = await ok('GET', `${SP()}/weave`, T.jess);
   assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20, 25], 9, 6], 'INT 18, not proficient: +4');
   // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.
   assert.deepEqual([bench.picks.mode, bench.picks.earned, bench.picks.left], ['pick', 2, 2]);
   assert.equal((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'only a spell they can cast');
-  // Any level 2 spell still dark for Jess (earlier tests found or learned some).
-  const darkL2 = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:')).id;
+  // A level-up list comes from the day's Arcana roll (the same one the weave uses, one a day): a few spells, not all.
+  // Jess wove in an earlier test, so that weave already drew her list.
+  assert.deepEqual([bench.picks.from, bench.picks.cap], ['near', 2]);
+  // (When nothing on that list is left to take, the card draws again with the same day roll.)
+  const pb = bench.picks.check.offer ? bench : (await ok('POST', `${SP()}/weave/pick/roll`, T.jess, { d20: 12 })).bench;
+  const today = pb.lore.today;
+  assert.ok(pb.picks.check.offer, 'a roll drew the list');
+  // A list stays past a long rest; a list drawn today used today's roll.
+  if (today && pb !== bench) assert.equal(pb.picks.check.offer.total, today.total, 'one Arcana roll a day for the whole bench');
+  assert.ok(pb.picks.options.length >= 1 && pb.picks.options.length <= 8);
+  assert.match((await call('POST', `${SP()}/weave/pick/roll`, T.jess, { d20: 20 })).body.error, /Pick from the spells/);
+  const notOffered = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:') && !pb.picks.options.includes(x.id));
+  if (notOffered) assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: notOffered.id })).body.error, /not on the list/);
+  const want = pb.picks.options.length;
+  const darkL2 = pb.picks.options[0];
   const p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: darkL2 });
   assert.equal(p1.result.spellId, darkL2);
   assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));
   assert.ok(p1.bench.found.some((f: any) => f.pick && f.spellId === darkL2));
+  if (want > 1) {
+    assert.deepEqual(p1.bench.picks.options.length, want - 1, 'the rest of the list stays for the next pick');
+    assert.match((await call('POST', `${SP()}/weave/pick/roll`, T.jess, {})).body.error, /Weave to draw a new list/);
+  }
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRules: { learning: { weave: { picks: { mode: 'theme' } } } } });
   const p2 = await ok('POST', `${SP()}/weave/pick`, T.jess, { tag: 'Evocation' });
   assert.ok(p2.result.level >= 2 && p2.result.level <= 2, JSON.stringify(p2.result));

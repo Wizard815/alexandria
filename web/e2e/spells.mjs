@@ -149,6 +149,11 @@ try {
   check(nodes > 0 && nodes < 40, `the map shows only what Jess knows, studies or found (${nodes})`);
   // The Weaving bench: two known spells, one weave.
   await pl.getByRole('button', { name: 'Weaving bench' }).click();
+  // The bench opens on the day's Arcana roll, like the hit dice prompt: tap the face rolled at the table.
+  const gate = pl.getByRole('region', { name: "Today's Arcana roll" });
+  await gate.getByTestId('day-arcana-table').click();
+  if (process.env.SHOT_DIR) { await pl.screenshot({ path: `${process.env.SHOT_DIR}/arcana-roll.png` }); }
+  await gate.getByTestId('day-arcana-face-17').click();
   const bench = pl.getByRole('region', { name: 'Weaving bench' });
   await bench.getByText(/Weaves left today 2 of 2 \(INT mod \+ 1\)/).waitFor({ timeout: 8000 });
   await pl.getByRole('button', { name: 'Magic Missile', exact: true }).click();
@@ -162,25 +167,35 @@ try {
   await bench.getByRole('button', { name: 'Branch sideways' }).click();
   await bench.getByText(/Ready to branch sideways: a new level 2 spell/).waitFor({ timeout: 8000 });
   await bench.getByRole('button', { name: 'Weave' }).click();
+  // One Arcana roll a day: the second weave asks for none.
+  check(await pl.getByTestId('day-arcana').count() === 0, 'no new roll for the rest of the day');
+  await bench.getByTestId('arcana-today').getByText(/d20 17 \+ \d+ = \d+/).waitFor({ timeout: 8000 });
   await bench.getByText(/Weaves left today 0 of 2/).waitFor({ timeout: 8000 });
   const side = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs|Nothing/.test(side), `the sideways weave says what it made: ${side}`);
   note(`player: wove them sideways: ${side.trim()}`);
-  // A level-up recipe: Jess is a level 3 caster, so 2 to take; picking Misty Step opens it to study.
+  // A level-up recipe: Jess is a level 3 caster, so 2 to take; the one picked opens to study.
   const picks = pl.getByRole('region', { name: 'Level-up recipes' });
-  await picks.getByText(/Level-up recipe: 2 to take/).waitFor({ timeout: 8000 });
-  await picks.getByLabel('Search a spell to pick').fill('Misty');
-  await picks.getByRole('button', { name: /^Misty Step/ }).click();
-  await pl.getByRole('complementary', { name: 'Misty Step details' }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
-  await picks.getByText(/Level-up recipe: 1 to take/).waitFor({ timeout: 8000 });
-  note('player: took Misty Step as a level-up recipe');
-  // The spell's details panel can sit over the bench on narrower layouts: close it first, as a player would.
-  const det = pl.getByRole('complementary', { name: 'Misty Step details' });
-  if (await det.isVisible().catch(() => false)) await det.getByRole('button', { name: /close/i }).first().click().catch(() => pl.keyboard.press('Escape'));
+  await picks.getByText(/Level-up recipe: 2 left to take/).waitFor({ timeout: 8000 });
+  // The day's Arcana roll (from the weave) already drew the list: a few of the spells they could take, not all.
+  await picks.getByText(/came to mind\. Pick one\./).waitFor({ timeout: 8000 });
+  const shownN = await picks.locator('.wb-chip').count();
+  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); }
+  check(shownN > 0 && shownN <= 8, `the roll shows a few spells, not all (${shownN})`);
+  const firstChip = picks.locator('.wb-chip').first();
+  const pickedName = ((await firstChip.textContent()) ?? '').replace(/\s*L\d+\s*$/, '').trim();
+  await firstChip.click();
+  await picks.getByText(new RegExp(`Take the recipe of ${pickedName}`)).waitFor({ timeout: 8000 });
+  await picks.getByRole('button', { name: 'Take it' }).click();
+  await pl.getByRole('complementary', { name: `${pickedName} details` }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
+  await picks.getByText(/Level-up recipe: 1 left to take/).waitFor({ timeout: 8000 });
+  check(await picks.getByText(/Your next weave draws a new list/).count() === 1, 'the rest of the list stays until the next weave');
+  note(`player: today's Arcana roll drew ${shownN} spells, took ${pickedName}`);
+  // The spell panel can sit over the list on narrower layouts: close it first.
+  await pl.getByRole('button', { name: 'Close' }).click();
   await pl.getByText('Your attempts').click();
   check(await pl.locator('.wb-tries > div').count() >= 2, 'the attempts list shows each combo tried');
-  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); await pl.locator('.wb-tries').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/attempts.png` }); }
-  if (await det.isVisible().catch(() => false)) await pl.getByRole('button', { name: 'Close' }).click();
+  if (process.env.SHOT_DIR) { await pl.locator('.wb-tries').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/attempts.png` }); }
   const wv = await api(jessLogin.token, 'GET', '/spells/weave');
   check(wv.found.concat(wv.tried).some((x) => x.way === 'side'), 'the server kept the sideways try');
   if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
@@ -194,8 +209,8 @@ try {
   await panel.getByRole('button', { name: 'Start learning' }).click();
   await panel.getByLabel('Downtime days').fill('3');
   await panel.getByRole('button', { name: 'Log study days' }).click();
-  await panel.getByLabel('d20 (empty: roll)').fill('18');
-  await panel.getByRole('button', { name: 'Roll the final check' }).click();
+  await panel.getByTestId('final-check-table').click();
+  await panel.getByTestId('final-check-face-18').click();
   await panel.getByText(/Shatter is learned!/).waitFor({ timeout: 8000 });
   note('player: studied Shatter on the spell tree and learned it');
   await gm.getByRole('tab', { name: 'Spell tree' }).click();
@@ -203,6 +218,20 @@ try {
   await gm.getByRole('button', { name: 'Shatter, Level 2, Known' }).waitFor({ timeout: 8000 });
   if (process.env.SHOT_DIR) { await gm.locator('.gm').scrollIntoViewIfNeeded(); await gm.screenshot({ path: `${process.env.SHOT_DIR}/your-tree-gm.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.getByRole('button', { name: 'Weaving bench' }).click(); await pl.getByRole('region', { name: 'Weaving bench' }).scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/bench-sideways-phone.png` }); }
   note('GM: sees the same tree for Jess');
+
+  // Versions: an add-on Fireball is an alternative of the 2024 one; the GM allows it.
+  await api(gmLogin.token, 'POST', '/spells/import', { type: 'json', json: [{ name: 'Fireball', level: 3, school: 'Evocation', text: 'An add-on take.' }], source: 'Some Add-on' });
+  await gm.goto(`${W}/gm/codex`);
+  await gm.getByLabel('Find a spell').fill('Fireball');
+  await gm.getByRole('listitem').filter({ hasText: 'Fireball' }).first().click();
+  const fb = gm.getByRole('article', { name: 'Fireball' });
+  await fb.getByRole('button', { name: 'Alternatives (1)' }).click();
+  const alts = fb.getByRole('list', { name: 'Other versions of Fireball' });
+  check(/Some Add-on/.test(await alts.innerText()) && /Not in use \(the GM may allow it\)/.test(await alts.innerText()), 'the add-on Fireball is an alternative, not in use');
+  if (process.env.SHOT_DIR) await gm.screenshot({ path: `${process.env.SHOT_DIR}/alternatives-gm.png` });
+  await alts.getByRole('button', { name: 'Allow too' }).click();
+  await alts.getByText('Allowed by the GM').waitFor({ timeout: 8000 });
+  note('GM: an alternative Fireball, allowed');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

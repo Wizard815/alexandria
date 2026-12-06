@@ -29,7 +29,9 @@ export default function TreeTab() {
       scrollCast: (sid) => w.call('POST', `/spells/study/${sid}/scroll-cast`),
       stop: (sid) => w.call('POST', `/spells/study/${sid}/stop`),
       bench: () => w.call('GET', `/spells/weave${q}`),
-      weave: (a, b, catalyst, way, c, arcana) => w.call('POST', '/spells/weave', { a, b, ...(c ? { c } : {}), ...(catalyst ? { catalyst } : {}), ...(way === 'side' ? { way } : {}), ...(typeof arcana === 'number' && Number.isFinite(arcana) ? { arcana } : {}), ...acc }),
+      weave: (a, b, catalyst, way, c, d20, bonus) => w.call('POST', '/spells/weave', { a, b, ...(c ? { c } : {}), ...(catalyst ? { catalyst } : {}), ...(way === 'side' ? { way } : {}), ...(typeof d20 === 'number' && Number.isFinite(d20) ? { d20 } : {}), ...(typeof bonus === 'number' && Number.isFinite(bonus) ? { bonus } : {}), ...acc }),
+      dayArcana: (o: { d20?: number | null; bonus?: number | null }) => w.call('POST', '/spells/weave/arcana', { ...(typeof o.d20 === 'number' ? { d20: o.d20 } : {}), ...(typeof o.bonus === 'number' ? { bonus: o.bonus } : {}), ...acc }),
+      pickRoll: (o: { d20?: number | null; bonus?: number | null }) => w.call('POST', '/spells/weave/pick/roll', { ...(typeof o.d20 === 'number' ? { d20: o.d20 } : {}), ...(typeof o.bonus === 'number' ? { bonus: o.bonus } : {}), ...acc }),
       pick: (o: { spellId?: string; tag?: string; catalyst?: string | null }) => w.call('POST', '/spells/weave/pick', { ...o, ...(o.catalyst ? {} : { catalyst: undefined }), ...acc }),
       ...(isGM ? { give: (spellId: string) => w.call('POST', `/spells/characters/${encodeURIComponent(who)}/known`, { spellId }) } : {}),
     } as TreeBackend;

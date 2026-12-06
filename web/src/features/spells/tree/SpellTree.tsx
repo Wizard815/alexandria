@@ -10,6 +10,8 @@ import { ELEMENT_COLOR, SCHOOL_COLOR, TREE_CSS } from './treeCss.ts';
 import TreeGraph, { GRAPH_CSS, STATUS_LABEL } from './TreeGraph.tsx';
 import WeaveBench from './WeaveBench.tsx';
 import GrowMap from './GrowMap.tsx';
+// Alexandria's shared roll prompt (as for hit dice): Roll here, or tap the face rolled at the table.
+import { DiceRoll } from '../../../ui/DiceRoll.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
 import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type BenchState, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
 
@@ -165,13 +167,11 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
   const [source, setSource] = useState<StudySource>(study?.source ?? 'text');
   const [lab, setLab] = useState(study?.lab ?? false);
   const [scroll, setScroll] = useState(false);
-  const [arcana, setArcana] = useState('');
   const [plan, setPlan] = useState<StudyPlan | null>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState('1');
-  const [d20, setD20] = useState('');
   const [last, setLast] = useState<CheckOut | null>(null);
   const [anyway, setAnyway] = useState(false);
   const canPlan = engine && spell.status !== 'known' && spell.status !== 'gift' && ((spell.status !== 'dark' && spell.status !== 'hidden') || !!backend.canOverride);
@@ -274,13 +274,18 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
               {backend.canOverride && !study && !plan.canStart && (
                 <label className="st-row" style={{ fontSize: 13 }}><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> GM: let them study it anyway (skips what's still needed and the Arcana check)</label>
               )}
-              {plan.arcanaDC !== null && !study && !anyway && (
-                <label className="st-field">Arcana check to start (DC {plan.arcanaDC})<input type="number" inputMode="numeric" value={arcana} onChange={(e) => setArcana(e.target.value)} placeholder="Total" /></label>
+              {plan.arcanaDC !== null && !study && !anyway ? (
+                <div className="st-field" role="group" aria-label={`Arcana check to start, DC ${plan.arcanaDC}`}>
+                  <span>Start learning: an Arcana check, DC {plan.arcanaDC}</span>
+                  <DiceRoll die={20} label="Arcana" bonus={plan.arcanaBonus ?? 0} editBonus bonusLabel="Arcana +" busy={busy} disabled={!plan.canStart} testid="start-arcana"
+                    onRoll={(r) => act(() => backend.start(spell.id, { source, lab, scroll, ...('rolls' in r ? { d20: r.rolls[0] } : { roll: true }), ...(r.bonus !== undefined ? { bonus: r.bonus } : {}) }), 'Studying started.')} />
+                </div>
+              ) : (
+                <button type="button" className="st-btn primary" disabled={busy || (!study && !anyway && !plan.canStart)}
+                  onClick={() => act(() => backend.start(spell.id, { source, lab, scroll, ...(anyway ? { anyway: true } : {}) }), 'Studying started.')}>
+                  {spell.status === 'stopped' ? 'Pick up studying' : 'Start learning'}
+                </button>
               )}
-              <button type="button" className="st-btn primary" disabled={busy || (!study && !anyway && (!plan.canStart || (plan.arcanaDC !== null && arcana === '')))}
-                onClick={() => act(() => backend.start(spell.id, { source, lab, scroll, ...(anyway ? { anyway: true } : {}), ...(arcana !== '' && !anyway ? { arcana: Number(arcana) } : {}) }), 'Studying started.')}>
-                {spell.status === 'stopped' ? 'Pick up studying' : 'Start learning'}
-              </button>
             </div>
           )}
         </>
@@ -303,9 +308,10 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
             study.waitLongRest
               ? <p className="st-note">The last final check failed. Try again after a long rest.</p>
               : (
-                <div className="st-row">
-                  <label className="st-field">d20 (empty: roll)<input type="number" min={1} max={20} value={d20} onChange={(e) => setD20(e.target.value)} /></label>
-                  <button type="button" className="st-btn primary" disabled={busy} onClick={() => act(async () => { const r = await backend.check(study.id, d20 === '' ? undefined : Number(d20)); setLast(r); })}>Roll the final check</button>
+                <div className="st-field" role="group" aria-label="Final check">
+                  <span>Final check{plan ? `: d20 + ${plan.checkBonus} against DC ${plan.finalDC}` : ''}</span>
+                  <DiceRoll die={20} label="the final check" busy={busy} testid="final-check"
+                    onRoll={(r) => act(async () => { const o = await backend.check(study.id, 'rolls' in r ? r.rolls[0] : undefined); setLast(o); })} />
                 </div>
               )
           )}

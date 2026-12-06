@@ -171,7 +171,7 @@ background or a patron. `null` goes back to their class lists.
 
 **Spell books.** Besides the 339 SRD 5.2.1 spells, every official book's
 spells ship as facts only: name, level, school, class lists and book, with no
-rules text (`data/official-spells.json`, 188 spells, ids `book:<name>`). The
+rules text (`data/official-spells.json`, 187 spells, ids `book:<name>`). The
 world setting `spellBooks` turns a book off (`{"XGE": false}`); the SRD is
 always on.
 
@@ -231,8 +231,11 @@ uses 2 weaves (a character with only 1 a day spends it), and toward 8 and up
 only one such try a day; both come back on a long rest.
 
 *Arcana reads a miss.* `learning.weave.lore` {on, dcs [10, 15, 20]}: a miss is
-read with an Arcana check, the total the player sends (`arcana`) or d20 + their
-bonus rolled by the server. The bonus is an "Arcana" row on the sheet's Stats,
+read with an Arcana check. The bench asks for it like the hit dice prompt
+(`web/src/ui/DiceRoll.tsx`): Roll Arcana (the server rolls d20 + bonus) or "I
+rolled at the table…" and tap the d20 face (`d20`, bonus added by the server). A
+whole total (`arcana`) still works over the API. The study's Arcana check to
+start (`d20`, `roll: true` or `arcana`) and the final check use the same prompt. The bonus is an "Arcana" row on the sheet's Stats,
 else the Intelligence modifier plus proficiency when the sheet's Character
 (the D&D Beyond import) lists Arcana. Under 10 they learn only that the threads
 slipped; 10+ the level that stirred; 15+ what kind of thing is missing (a third
@@ -244,6 +247,21 @@ kept, with the catalyst laid and the Arcana total, and the bench lists every
 attempt (Your attempts): the spells, the way, the catalyst, and what it made or
 said. The third ring shows only when the two laid reach the mighty level, a
 miss asked for a third (read at 15+), or the player adds it.
+
+*Level-up picks: what they can take* (Wizard, 2026-12-06). `learning.weave.picks`
+`from` 'near' (default) offers only spells sharing a school or theme with a spell
+they know; 'any' offers every spell. `maxLevel` caps a pick's level (0: the
+highest level they can cast). `check` {on, counts [2, 3, 4, 6, 8]}: in mode
+'pick' only counts[tier] spells come to mind, by the day's Arcana roll against the
+lore DCs (under 10: 2, 10+: 3, 15+: 4, 20+: 6, 25+: 8), drawn at random. The list
+stays after a pick; the next weave draws a new one (POST /spells/weave/pick/roll
+draws only when there is no list or nothing on it is left).
+
+*One Arcana roll a day.* The bench takes one Arcana roll a day (the first weave,
+or the level-up card, asks for it; `spells_weave_use.arcana_*`, cleared on a long
+rest). Every weave that day and the level-up list use it. A changed bonus (an
+item, Guidance) is sent as `bonus` and noted in the log.
+
 
 *Level-up recipes.* `learning.weave.picks` {on, perLevel 1, atStart 0, mode}:
 each level gained (caster level past 1) gives a free recipe, taken on the bench
