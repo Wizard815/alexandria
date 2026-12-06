@@ -839,6 +839,18 @@ test('Agent: a player\'s Squire chat is out of character, knows whose helper it 
   assert.match(e.model.seen[0].messages.at(-1).content, /You are helping/);
   assert.match(e.model.seen[0].messages.at(-1).content, /Your notebook for this player[^\n]*\n- Remind me: Shield costs my reaction/, 'the Squire\'s notebook rides along');
   assert.ok(toolNames(e.model.seen[0]).every((t: string) => !/^(add_|damage_|set_|save_page|send_)/.test(t)), 'read tools only');
+  // A small model answers "Already saved." without the call: one more go with the call required, and it is kept.
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Already saved.'), () => toolCall('squire_remember', { text: 'Go in through the cellar at low tide.', title: 'Heist plan', folder: 'Plans' }), () => say('Kept: Heist plan.'));
+  const k = await ask(e, e.T.jess, 'Keep our heist plan as a page in Plans: go in through the cellar at low tide.', {}, h.id);
+  assert.equal(k.reply.text, 'Kept: Heist plan.');
+  assert.equal(e.model.seen[1].tool_choice, 'required', 'the retry requires the call');
+  assert.ok((await e.ok('GET', `/api/worlds/${e.W}/helper/notes`, e.T.jess)).some((n: any) => n.title === 'Heist plan'));
+  // A plain question is not retried.
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Shield lasts until your next turn.'));
+  await ask(e, e.T.jess, 'How long does Shield last?', {}, h.id);
+  assert.equal(e.model.seen.length, 1);
   await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { agentPlayerHelper: false });
   assert.equal((await e.call('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' })).status, 403);
   assert.equal((await e.call('POST', `${A(e)}/chats/${h.id}/messages`, e.T.jess, { text: 'hi' })).status, 403, 'an old helper chat stops too');

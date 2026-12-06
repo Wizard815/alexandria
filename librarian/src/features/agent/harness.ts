@@ -64,6 +64,9 @@ import { heldItemFacts, itemHints } from '../shop/assist.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
 
 export const MAX_TOOL_ROUNDS = 8;
+/** A player asking their Squire to keep something, and a reply that says it was kept. */
+const ASKS_TO_KEEP = /\b(remember|don'?t forget|remind me|(keep|save|store|jot|note|file) (this|that|it|our|my|a|the|down)\b|as a (note|page))/i;
+const CLAIMS_KEPT = /\b(already (saved|noted|kept)|(saved|noted|kept|stored|added)\b.{0,25}\b(notebook|as a page|in plans|a note))/i;
 /** Tool calls one message may make; past it the model must answer from what it has. */
 export const MAX_TOOL_CALLS = 12;
 export { HISTORY_WINDOW };
@@ -958,6 +961,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     let retried = false;
     let cutRetried = false;
     let mustCall = false;
+    let kept = false;
+    let emptyRetried = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS + 1 && !done; round++) {
       const last = round === MAX_TOOL_ROUNDS || T.toolCalls >= MAX_TOOL_CALLS;
       if (last) messages.push({ role: 'user', content: 'You have used all your tool calls. Give your final answer now from what you have.' });
@@ -979,6 +984,13 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       }
       if (!r.toolCalls.length || last) {
         reply = r.content;
+        // An empty answer after the tools ran (small models sometimes stop there): ask once for the answer itself.
+        if (!last && !reply.trim() && !emptyRetried && messages.some((m) => m.role === 'tool')) {
+          emptyRetried = true;
+          live.reset();
+          messages.push({ role: 'user', content: 'You gave no answer. Answer my last message now, in a few lines, from the tool results above.' });
+          continue;
+        }
         // The reply says something was proposed or changed but no write tool ran: give the model the tools for that area and one more go.
         if (gmHarness && !last && !retried && !wrote && claimsChange(reply, toolText(messages))) {
           retried = true;
@@ -990,9 +1002,20 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
           messages.push({ role: 'assistant', content: reply }, { role: 'user', content: 'For my last message you said something was proposed or changed, but you made no write tool call. Call the write tool for my last message only, now. Do not repeat changes from earlier messages: those are already handled.' });
           continue;
         }
+        // The Squire said it kept something (or was clearly asked to) but never called squire_remember: small models
+        // answer "Already saved." from the notebook in context. One more go, with the call required.
+        if (c.mode === 'helper' && !last && !retried && !kept && byName.has('squire_remember') && (ASKS_TO_KEEP.test(input.text) || CLAIMS_KEPT.test(reply))) {
+          retried = true;
+          live.reset();
+          picked.add('squire_remember');
+          mustCall = true;
+          messages.push({ role: 'assistant', content: reply }, { role: 'user', content: 'You did not call squire_remember, so nothing from my last message is saved yet. Call squire_remember now for my last message (a plan or list I want kept: a page with a title and folder).' });
+          continue;
+        }
         done = true;
         break;
       }
+      if (r.toolCalls.some((tc) => tc.function?.name === 'squire_remember')) kept = true;
       // The model wants tools: whatever it said so far is not the answer.
       live.reset();
       gate = null;
