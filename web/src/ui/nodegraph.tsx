@@ -124,3 +124,25 @@ export function NodeGraph({ nodes, start, selected, onOpen, onLink, onNew, label
     </div>
   );
 }
+
+/** One item of a straight line of steps, for chainNodes. */
+export interface ChainItem { id: string; title: string; body?: string; tone?: Tone; icon?: string; badge?: ReactNode }
+
+/**
+ * A straight line of steps (a guide's research steps, a macro's actions) as graph nodes: each has one "then" port
+ * wired to the next, and the last one's port is open (onNew adds a step there). head and tail are fixed nodes at
+ * the ends (the request coming in, the page going out).
+ */
+export function chainNodes(items: ChainItem[], o: { head?: ChainItem; tail?: ChainItem; then?: string } = {}): GraphNode[] {
+  const all = [...(o.head ? [o.head] : []), ...items, ...(o.tail ? [o.tail] : [])];
+  return all.map((it, i) => ({ ...it, ports: it === o.tail ? [] : [{ key: 'next', label: o.then ?? 'then', tone: it.tone && it.tone !== 'muted' ? it.tone : 'gold', to: all[i + 1]?.id ?? null }] }));
+}
+
+/** Rewiring a chain: wiring "a then b" moves b to right after a. Returns the new order of the item ids. */
+export function rewireChain(ids: string[], after: string | null, moved: string): string[] {
+  if (after === moved) return ids;
+  const rest = ids.filter((x) => x !== moved);
+  const at = after === null ? 0 : rest.indexOf(after) + 1;
+  if (after !== null && at === 0) return ids; // wired from the head or tail: nothing to move
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+}
