@@ -424,6 +424,7 @@ class Engine {
     let mode: SttMode = 'server';
     let assets: { lib: string; models: string } | null = null;
     try { const r = await this.api<any>('GET', '/stt/assets'); mode = r.mode; assets = r.assets; } catch { /* older server: server mode */ }
+    if (mode !== 'server') void this.api<{ hint: string }>('GET', '/hint').then((h) => deviceStt.setHint(String(h?.hint ?? ''))).catch(() => {});
     if (!this.state.recording) return;
     this.sttApplied = mode;
     clearInterval(this.sttTimer);

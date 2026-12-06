@@ -62,7 +62,7 @@ function RecordingBadge() {
   const here = stt.state === 'ready' || stt.state === 'running' || stt.state === 'behind';
   return (
     <DockItem order={1} keep>
-      <span className="au-badge" role="status" aria-live="polite"><span className="au-rec-dot" /> Recording{here && <span className="au-badge-stt" title={`Transcribing on this device: ${stt.model}, ${stt.backend === 'webgpu' ? 'graphics card' : 'processor'}`}> · <i className="fa-solid fa-microchip" aria-hidden="true" /> transcribing on this device</span>}</span>
+      <span className="au-badge" role="status" aria-live="polite"><span className="au-rec-dot" /> Recording{here && <span className="au-badge-stt" title={`Transcribing on this device: ${stt.model}, ${stt.backend === 'native' ? 'the app’s own engine' : stt.backend === 'webgpu' ? 'graphics card' : 'processor'}`}> · <i className="fa-solid fa-microchip" aria-hidden="true" /> transcribing on this device</span>}</span>
     </DockItem>
   );
 }

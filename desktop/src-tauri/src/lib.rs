@@ -9,6 +9,7 @@
 //! app's own, exactly as in a browser.
 
 #[cfg(desktop)]
+pub mod stt;
 mod tray;
 mod update;
 
@@ -83,6 +84,27 @@ impl State {
 fn local_url(path: &str) -> Url {
     let base = if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost/" } else { "tauri://localhost/" };
     Url::parse(base).and_then(|b| b.join(path)).expect("valid local url")
+}
+
+/// The user's own server (scheme, host and port only).
+pub(crate) fn server_origin(app: &AppHandle) -> Option<Url> {
+    server_url(app).and_then(|u| Url::parse(&u.origin().ascii_serialization()).ok())
+}
+
+/// The app's own windows on the user's own server may use this computer's speech engine (three commands, nothing else).
+fn grant_native_stt(app: &AppHandle) {
+    if let Some(server) = server_origin(app) {
+        let origin = server.origin().ascii_serialization();
+        let _ = app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("native-stt")
+                .remote(format!("{origin}/*"))
+                .window("main")
+                .window("overlay")
+                .permission("allow-native-stt-info")
+                .permission("allow-native-stt-load")
+                .permission("allow-native-stt-run"),
+        );
+    }
 }
 
 fn server_url(app: &AppHandle) -> Option<Url> {
@@ -611,6 +633,7 @@ async fn set_server(app: AppHandle, url: String, code: Option<String>) -> Result
         target.set_path("/join");
         target.set_query(Some(&format!("code={c}")));
     }
+    grant_native_stt(&app);
     let main = app.get_webview_window("main").ok_or("The main window is gone.")?;
     main.navigate(target).map_err(|e| e.to_string())
 }
@@ -711,7 +734,7 @@ pub fn run() {
             }
         });
     builder
-        .invoke_handler(tauri::generate_handler![get_server, set_server])
+        .invoke_handler(tauri::generate_handler![get_server, set_server, stt::native_stt_info, stt::native_stt_load, stt::native_stt_run])
         .setup(|app| {
             let handle = app.handle().clone();
             let state = State::load(app.path().app_config_dir()?.join("settings.json"));
@@ -727,6 +750,9 @@ pub fn run() {
                 handle.set_menu(menu)?;
             }
 
+            #[cfg(desktop)]
+            app.manage(stt::Engine::default());
+            grant_native_stt(&handle);
             let main = create_main(&handle)?;
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
