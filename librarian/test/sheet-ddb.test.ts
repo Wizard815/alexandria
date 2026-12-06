@@ -373,3 +373,43 @@ test('SheetDdb_ManaWorld: with mana on, slot counters are not made (earlier ones
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
   }
 });
+
+test('SheetDdb_Rests: a short rest refills short-rest uses and asks for hit dice; a long rest refills everything', async () => {
+  fakeDdb(() => ({ status: 200, body: ddbJson() }));
+  try {
+    await ok('POST', `${SH()}/me/import/ddb`, T.tom, { url: '87654321', apply: { name: false } });
+  } finally { deps.fetch = realFetch; }
+  const counters = async () => Object.fromEntries(((await ok('GET', `${SH()}/me`, T.tom)).modules.find((m: any) => m.type === 'counters')?.data.entries ?? []).map((e: any) => [e.label, e]));
+  let c = await counters();
+  assert.equal(c['Second Wind'].reset, 'short');
+  assert.equal(c['Arcane Recovery'].reset, 'long');
+  // Hurt, a used slot, a used Arcane Recovery, Exhaustion 2.
+  await ok('POST', `${SH()}/me/vitals`, T.tom, { maxHp: 40, hp: 10, conditions: ['Poisoned', 'Exhaustion 2'] });
+  const sheet = await ok('GET', `${SH()}/me`, T.tom);
+  const mods = sheet.modules.map((m: any) => (m.type === 'counters' ? { ...m, data: { entries: m.data.entries.map((e: any) => (e.label === 'Arcane Recovery' ? { ...e, value: 0 } : e)) } } : m));
+  await ok('PUT', `${SH()}/me/modules`, T.tom, { modules: mods });
+
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'short-rest' });
+  c = await counters();
+  assert.equal(c['Second Wind'].value, c['Second Wind'].max, 'short-rest use back');
+  assert.equal(c['Arcane Recovery'].value, 0, 'long-rest use not back on a short rest');
+  let me = await ok('GET', `${SH()}/me`, T.tom);
+  assert.equal(me.hp, 10, 'a short rest gives no HP by itself');
+  assert.ok(me.rest && me.rest.dice.length > 0, 'the player is asked to spend hit dice');
+  const die = me.rest.dice.find((x: any) => x.left > 0);
+  const spent = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 3 });
+  assert.equal(spent.heal, Math.max(0, 3 + spent.con));
+  assert.equal(spent.hp, 10 + spent.heal);
+  assert.equal(spent.left, die.left - 1);
+  assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 99 })).status, 400, 'a roll the die cannot make');
+  await ok('POST', `${SH()}/me/rest/done`, T.tom);
+  assert.equal((await ok('GET', `${SH()}/me`, T.tom)).rest, null);
+
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
+  me = await ok('GET', `${SH()}/me`, T.tom);
+  assert.equal(me.hp, 40, 'full HP');
+  assert.deepEqual(me.conditions, ['Poisoned', 'Exhaustion 1'], 'one level of Exhaustion off');
+  c = await counters();
+  for (const [label, e] of Object.entries<any>(c)) if (/Arcane|Second Wind|Spell slots|Hit dice/.test(label)) assert.equal(e.value, e.max, `${label} back on a long rest`);
+  assert.ok(me.modules[0].data.slots.every((s: any) => s.used === 0), 'the Character module shows the slots unused');
+});

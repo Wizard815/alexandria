@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { dateLong } from '../../lib/format.ts';
 import { ErrorBox, Modal, useAction } from '../../ui/index.tsx';
+import { Term, useTerms } from './terms.tsx';
 
 export const DDB_WARNING = 'D&D Beyond has no official API. This import reads the character data the D&D Beyond site uses for itself, so it can break or change without notice. Check the numbers after importing.';
 const AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
@@ -50,6 +51,8 @@ export function DdbWarning({ short = false }: { short?: boolean }) {
 
 /** The Character module: the imported summary, read-only, with Update for the owner and the GM. */
 export function CharacterMod({ c, onUpdate, mana = null }: { c: DdbCharacter; onUpdate?: () => void; /** The world uses mana: shown in place of the imported spell slots. */ mana?: { name: string; now: number | null; max: number | null } | null }) {
+  // Hooks first: a module with no character yet still asks for nothing.
+  const terms = useTerms(c?.name ? [...(c.attacks ?? []).map((a) => a.name), ...(c.uses ?? []).map((u) => u.name), ...c.feats, ...(c.features ?? []).map((f) => f.name), ...c.skills.map((s) => s.name), ...c.spells.map((s) => s.name), ...c.conditions] : []);
   if (!c?.name) return <span className="tiny muted">No character imported yet.</span>;
   const spellsBy = c.spells.reduce<Record<number, string[]>>((o, s) => { (o[s.level] ??= []).push(s.name); return o; }, {});
   const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).filter((k) => c.coins[k]).map((k) => `${c.coins[k]} ${k}`).join(', ');
@@ -92,26 +95,26 @@ export function CharacterMod({ c, onUpdate, mana = null }: { c: DdbCharacter; on
       {(c.attacks?.length ?? 0) > 0 && (
         <div className="stack tight tiny">
           <span className="faint" title="Worked out from worn weapons, assuming proficiency; check it on D&D Beyond">Attacks</span>
-          <ul className="sht-list">{c.attacks!.map((a, i) => <li key={i}><span className="grow">{a.name}{a.range && <span className="faint"> · {a.range}</span>}</span><strong>{sign(a.hit)}</strong><span className="muted">{a.damage}</span></li>)}</ul>
+          <ul className="sht-list">{c.attacks!.map((a, i) => <li key={i}><span className="grow"><Term name={a.name} terms={terms} />{a.range && <span className="faint"> · {a.range}</span>}</span><strong>{sign(a.hit)}</strong><span className="muted">{a.damage}</span></li>)}</ul>
         </div>
       )}
       {(c.uses?.length ?? 0) > 0 && (
         <div className="stack tight tiny">
           <span className="faint">Limited uses (when imported; they are counters on your sheet)</span>
-          <ul className="sht-list">{c.uses!.map((u) => <li key={u.name}><span className="grow">{u.name}{u.reset && <span className="faint"> · {u.reset}</span>}</span><Dots max={u.max} used={u.used} label={u.name} /></li>)}</ul>
+          <ul className="sht-list">{c.uses!.map((u) => <li key={u.name}><span className="grow"><Term name={u.name} terms={terms} />{u.reset && <span className="faint"> · {u.reset}</span>}</span><Dots max={u.max} used={u.used} label={u.name} /></li>)}</ul>
         </div>
       )}
-      {c.skills.length > 0 && <div className="tiny"><span className="faint">Skills </span>{c.skills.map((s) => s.name + (s.expertise ? ' (expertise)' : '')).join(', ')}</div>}
+      {c.skills.length > 0 && <div className="tiny"><span className="faint">Skills </span>{c.skills.map((s, i) => <span key={s.name}>{i ? ', ' : ''}<Term name={s.name} terms={terms} />{s.expertise ? ' (expertise)' : ''}</span>)}</div>}
       {c.languages.length > 0 && <div className="tiny"><span className="faint">Languages </span>{c.languages.join(', ')}</div>}
-      {c.feats.length > 0 && <div className="tiny"><span className="faint">Feats </span>{c.feats.join(', ')}</div>}
+      {c.feats.length > 0 && <div className="tiny"><span className="faint">Feats </span>{c.feats.map((f, i) => <span key={f}>{i ? ', ' : ''}<Term name={f} terms={terms} /></span>)}</div>}
       {(c.features?.length ?? 0) > 0 && (
         <details className="tiny"><summary>Features and traits ({c.features!.length})</summary>
-          <ul className="sht-list">{c.features!.map((f) => <li key={f.name}><span className="grow">{f.name}</span><span className="faint">{f.from}</span></li>)}</ul>
+          <ul className="sht-list">{c.features!.map((f) => <li key={f.name}><span className="grow"><Term name={f.name} terms={terms} /></span><span className="faint">{f.from}</span></li>)}</ul>
         </details>
       )}
       {c.spells.length > 0 && (
         <details className="tiny"><summary>Spells ({c.spells.length})</summary>
-          <ul className="sht-list">{Object.entries(spellsBy).map(([lvl, names]) => <li key={lvl} style={{ alignItems: 'flex-start' }}><span className="faint" style={{ minWidth: 52 }}>{lvl === '0' ? 'Cantrips' : `Level ${lvl}`}</span><span className="grow" style={{ whiteSpace: 'normal' }}>{names.join(', ')}</span></li>)}</ul>
+          <ul className="sht-list">{Object.entries(spellsBy).map(([lvl, names]) => <li key={lvl} style={{ alignItems: 'flex-start' }}><span className="faint" style={{ minWidth: 52 }}>{lvl === '0' ? 'Cantrips' : `Level ${lvl}`}</span><span className="grow" style={{ whiteSpace: 'normal' }}>{names.map((n, i) => <span key={n}>{i ? ', ' : ''}<Term name={n} terms={terms} /></span>)}</span></li>)}</ul>
         </details>
       )}
       {(c.items.length > 0 || coins) && (

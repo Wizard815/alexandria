@@ -164,3 +164,11 @@ test('TestCompendium_assistant tools search it for GM and players', () => {
   const r = f.mcpTools!.find((t) => t.name === 'read_compendium_entry')!;
   assert.equal(r.call({ id: 'spell:w:1' }).path, '/compendium/entry/spell%3Aw%3A1');
 });
+
+test('TestCompendium_match as a list: a common one-word name (Dagger) counts on the sheet, not in speech', async () => {
+  const text = 'Dagger\nLight Crossbow\nSecond Wind';
+  const spoken = (await ok('POST', `/api/worlds/${W}/compendium/match`, T.jess, { text, spoken: true })).matches.map((m: any) => m.term);
+  const list = (await ok('POST', `/api/worlds/${W}/compendium/match`, T.jess, { text, list: true })).matches.map((m: any) => m.term);
+  assert.ok(!spoken.includes('Dagger'), 'a transcript does not outline "dagger"');
+  assert.ok(list.includes('Dagger') && list.includes('Light Crossbow'), `as a list: ${list.join(', ')}`);
+});

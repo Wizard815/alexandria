@@ -317,6 +317,20 @@ export function kitPart(d: Deps, worldId: string, accountId: string): string {
     weapons.push(`${it.name}: ${plain(dmg)}${props ? `; ${plain(props)}` : ''}${mastery ? `; mastery ${plain(mastery)}` : ''}`);
   }
   if (weapons.length) L.push(`Weapons: ${weapons.join(' | ')}.`);
+  // The Character module (a D&D Beyond import): attacks with their numbers, limited uses and features.
+  if (tableExists(d, 'sheets')) {
+    const mods = parseJson<any[]>(one<any>(d.db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []) ?? [];
+    const c = mods.find((m) => m?.type === 'character')?.data;
+    if (c) {
+      const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
+      const atk = (Array.isArray(c.attacks) ? c.attacks : []).slice(0, 8).map((a: any) => `${clip(flat(String(a.name)), 40)} ${sign(Number(a.hit) || 0)} to hit, ${clip(flat(String(a.damage ?? '')), 40)}${a.range ? `, ${clip(flat(String(a.range)), 20)}` : ''}`);
+      if (atk.length) L.push(`Attacks (their sheet): ${atk.join(' | ')}.`);
+      const uses = (Array.isArray(c.uses) ? c.uses : []).slice(0, 10).map((u: any) => `${clip(flat(String(u.name)), 40)} ${Math.max(0, (u.max ?? 0) - (u.used ?? 0))}/${u.max ?? '?'}${u.reset ? ` (${u.reset})` : ''}`);
+      if (uses.length) L.push(`Limited uses left: ${uses.join(', ')}.`);
+      const feats = [...(Array.isArray(c.feats) ? c.feats : []), ...(Array.isArray(c.features) ? c.features.map((f: any) => f?.name) : [])].filter(Boolean).slice(0, 16).map((x: any) => clip(flat(String(x)), 40));
+      if (feats.length) L.push(`Features and feats: ${feats.join(', ')}.`);
+    }
+  }
   // Class features up to their level, from the module ("Rogue feature ...", data.class / data.level).
   if (ch?.class && ch.level) {
     const cls = ch.class.toLowerCase().split(/[\s/,]+/)[0];
