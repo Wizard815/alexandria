@@ -370,3 +370,56 @@ test('TestBulk_AFailedBuildIsNotStartedAgainEveryTick', async () => {
   assert.equal(stats.embedCalls, 0);
   forgetBulkCooldown();
 });
+
+test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
+  forgetBulkCooldown();
+  const { mayEmbed, catchUp, dailyDue, startSchedule, embedRuns } = await import('../src/features/search/schedule.ts');
+  const h = await boot('bulk-sched', { ALX_EMBED_BATCH: '64' });
+  const stop = startSchedule(h.deps);
+  cleanups.push(stop);
+  await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { bibleRuns: 'off' });
+  await seed(h, 5);
+  assert.equal(embedRuns(h.deps.db, h.world), 'session', 'the default');
+  assert.equal(mayEmbed(h.deps.db, h.world), false, 'no session: the tick leaves the pages waiting');
+  reset();
+  // "Update now": one batch of what waits, then it stops.
+  const r = catchUp(h.deps, h.world, 'manual');
+  assert.equal(r.started, true);
+  assert.equal(r.waiting.embeddings, 5);
+  await waitBuild(h);
+  assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
+  assert.equal(stats.embedCalls, 1, 'five pages, one request');
+  reset();
+  const again = catchUp(h.deps, h.world, 'manual');
+  assert.equal(again.started, false);
+  assert.equal(stats.embedCalls + stats.chatCalls, 0, 'nothing waiting: not one call');
+  const sched = (await h.ok('GET', `/api/worlds/${h.world}/search/schedule`)).body;
+  assert.equal(sched.last.reason, 'manual');
+  assert.equal(sched.daily, '04:00');
+  // A session: the tick may embed while it runs; when it ends, what waits goes in one batch.
+  await h.ok('POST', `/api/worlds/${h.world}/sessionchat/sessions/start`, {});
+  assert.equal(mayEmbed(h.deps.db, h.world), true);
+  await h.put('Places/Place 1', '# Place 1\n\nPlace 1 has a new bridge.\n');
+  await h.put('Places/Place 3', '# Place 3\n\nPlace 3 has a new tower.\n');
+  reset();
+  await h.ok('POST', `/api/worlds/${h.world}/sessionchat/sessions/end`, {});
+  assert.equal(mayEmbed(h.deps.db, h.world), false);
+  assert.equal(h.deps.jobs.running('index-build', h.world), true, 'the session ending started the batch');
+  await waitBuild(h);
+  assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
+  assert.equal(stats.embedCalls, 1);
+  assert.equal((await h.ok('GET', `/api/worlds/${h.world}/search/schedule`)).body.last.reason, 'session ended');
+  // The daily batch: due once its time has passed, and once a day.
+  await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { modelsDaily: '03:30' });
+  assert.equal(dailyDue(h.deps.db, h.world, new Date(2026, 11, 6, 3, 0)), false, 'not yet');
+  assert.equal(dailyDue(h.deps.db, h.world, new Date(2026, 11, 6, 3, 31)), true);
+  h.deps.db.prepare("UPDATE model_batches SET last_daily = '2026-12-06' WHERE world_id = ?").run(h.world);
+  assert.equal(dailyDue(h.deps.db, h.world, new Date(2026, 11, 6, 9, 0)), false, 'ran today');
+  assert.equal(dailyDue(h.deps.db, h.world, new Date(2026, 11, 7, 3, 31)), true, 'tomorrow again');
+  await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { modelsDaily: 'off' });
+  assert.equal(dailyDue(h.deps.db, h.world, new Date(2026, 11, 7, 23, 0)), false, 'off');
+  assert.equal((await h.call('PATCH', `/api/worlds/${h.world}/settings`, (await h.ok('POST', '/api/auth/login', { username: 'wizard', password: 'correct horse battery' })).body.token, { modelsDaily: 'noon' })).status, 400);
+  // embedRuns always: the old behaviour.
+  await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { embedRuns: 'always' });
+  assert.equal(mayEmbed(h.deps.db, h.world), true);
+});

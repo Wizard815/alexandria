@@ -21,10 +21,12 @@ import { jobConfig } from '../../core/ai.ts';
 import { all, run } from '../../core/db.ts';
 import { bibleCoverage } from '../bible/assemble.ts';
 import { bulkAt, bulkRunning, startBulkBuild, startBulkIfBacklog } from './bulkbuild.ts';
+import { EMBED_RUNS, SCHEDULE_SCHEMA, catchUp, mayEmbed, scheduleStatus, startSchedule } from './schedule.ts';
 
 const feature: Feature = {
   id: 'search',
-  schema: SCHEMA,
+  schema: SCHEMA + SCHEDULE_SCHEMA,
+  settings: { embedRuns: { type: 'enum', default: 'session', values: EMBED_RUNS }, modelsDaily: { type: 'json', default: '04:00', validate: (v) => { if (typeof v !== 'string' || !/^(off|([01]?\d|2[0-3]):[0-5]\d)$/i.test(v.trim())) throw new Error('modelsDaily must be "HH:MM" (24-hour, server time) or "off"'); } } },
   migrate: migrateSearch,
   worldMount: 'search',
   worldRoutes: (d: Deps) => {
@@ -45,6 +47,11 @@ const feature: Feature = {
       const semantic = hasJob(d, 'extra');
       res.json({ semantic, ...(c.viewer.role === 'gm' ? embeddingCoverage(d, c.world.id) : {}) });
     });
+
+    // GM: when background model work runs (embedRuns, the daily batch), what waits, the last batch.
+    r.get('/schedule', requireGM, (_req, res) => { res.json(scheduleStatus(d, ctx(res).world.id)); });
+    // GM: send what waits now, as one batch that stops when it is done ("Update now").
+    r.post('/catch-up', requireGM, (_req, res) => { res.json(catchUp(d, ctx(res).world.id, 'manual')); });
 
     r.post('/reindex', requireGM, async (_req, res) => {
       res.json(await syncEmbeddings(d, { maxPages: 200 }));
@@ -148,6 +155,8 @@ const feature: Feature = {
         const small = Math.max(25, bulkAt(d));
         for (const w of all<{ id: string }>(d.db, 'SELECT id FROM worlds')) {
           if (d.jobs.pressure) break;
+          // Outside a session (embedRuns 'session') pages wait for the batch when it ends, the daily one, or "Update now" (schedule.ts).
+          if (!mayEmbed(d.db, w.id)) continue;
           if (startBulkIfBacklog(d, w.id)) continue;
           const r = await syncEmbeddings(d, { worldId: w.id, maxPages: small });
           if (r.error) { error = true; break; }
@@ -159,7 +168,8 @@ const feature: Feature = {
     const t = setInterval(() => void tick(), every);
     first.unref?.();
     t.unref?.();
-    return () => { clearTimeout(first); clearInterval(t); };
+    const stopSchedule = startSchedule(d);
+    return () => { clearTimeout(first); clearInterval(t); stopSchedule(); };
   },
 };
 export default feature;

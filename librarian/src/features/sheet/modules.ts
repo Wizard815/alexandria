@@ -80,7 +80,7 @@ function cleanData(type: ModuleType, data: any, at: string): any {
       entries: list(d.entries, `${at}.entries`, 30).map((e: any, i: number) => {
         const label = txt(e?.label, `${at}.entries[${i}].label`, 40).trim();
         if (!label) throw new HttpError(400, `${at}.entries[${i}] needs a label`);
-        return { id: eid(e?.id, i), label, value: whole(e?.value ?? 0, `${at}.entries[${i}].value`, -9999, 99999), max: whole(e?.max, `${at}.entries[${i}].max`, 0, 99999, true) };
+        return { id: eid(e?.id, i), label, value: whole(e?.value ?? 0, `${at}.entries[${i}].value`, -9999, 99999), max: whole(e?.max, `${at}.entries[${i}].max`, 0, 99999, true), ...(e?.reset === 'short' || e?.reset === 'long' ? { reset: e.reset } : {}) };
       }),
     };
     case 'stats': return {
