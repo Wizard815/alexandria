@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import { CardView, loadCard, useGoTo, type Match } from '../audio/keywords.tsx';
 
 /** What to look up for a shown name: "Light Crossbow +1" is a Light Crossbow, "Arcana (expertise)" is Arcana. */
-const plain = (n: string) => n.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*[+-]\d+\s*$/, '').trim();
+export const plain = (n: string) => n.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*[+-]\d+\s*$/, '').trim();
 
 const cache = new Map<string, Match[]>();
 

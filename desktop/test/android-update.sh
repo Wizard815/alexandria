@@ -23,7 +23,7 @@ tap() {
 version() { adb shell dumpsys package "$PKG" | grep -m1 versionName | sed 's/.*versionName=//' | tr -d '\r'; }
 
 adb reverse tcp:8877 tcp:8877
-node desktop/test/update-harness.mjs --build "$new" --want "$NEW" --out update-result.json --timeout 1200 &
+node desktop/test/update-harness.mjs --build "$new" --want "$NEW" --out update-result.json --timeout 1200 --stall 360 &
 H=$!
 sleep 2
 

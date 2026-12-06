@@ -3,7 +3,8 @@
 // a small game when the NPC offers one. "Later" folds it into a chip in the
 // corner. A finished talk stays up until I close it, with a button to the
 // shop when the NPC showed me one. Also the "Wander" card on the home page.
-import { DiceRoll, checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
@@ -112,7 +113,7 @@ function Talk({ e, onClose, onFold, onChanged }: { e: Encounter; onClose: () => 
             {g.kind === 'check' && (
               <div className="stack tight" data-testid="enc-roll">
                 <span className="small"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll a d20{g.skill ? ` for ${g.skill}` : ''}. A natural 20 passes and a natural 1 fails, whatever the total.</span>
-                <DiceRoll die={20} label={g.skill || 'd20'} editBonus bonusLabel={g.skill ? `${g.skill} bonus` : 'Your bonus'} busy={act.busy} testid="enc-dice"
+                <SheetDiceRoll check={g.skill} die={20} label={g.skill || 'd20'} editBonus bonusLabel={g.skill ? `${g.skill} bonus` : 'Your bonus'} busy={act.busy} testid="enc-dice"
                   tableOnly={e.kind === 'event'}
                   onRoll={(x) => {
                     const nat = naturalOf(x);
