@@ -42,6 +42,7 @@ function Book({ account, readOnly }: { account: string; readOnly: boolean }) {
   const { w, info } = useWorld();
   const q_ = account === 'me' ? '' : `?account=${encodeURIComponent(account)}`;
   const list = useLoad<Entry[]>(() => w.call('GET', `/helper/notes${q_}`), [w, account]);
+  const prep = useLoad<{ text: string; updatedAt: string } | null>(() => w.call('GET', `/helper/notes/prep${q_}`), [w, account]);
   const act = useAction();
   const [sel, setSel] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -84,6 +85,12 @@ function Book({ account, readOnly }: { account: string; readOnly: boolean }) {
         )}
         <label className="field"><span className="sr-only">Search the notebook</span><input type="search" placeholder="Search notes and pages…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <select className="input" aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="recent">Recent</option><option value="title">A–Z</option></select>
+        {prep.data?.text && (
+          <button type="button" className={`list-item${sel === 'prep' ? ' active' : ''}`} onClick={() => { setSel('prep'); setEditing(null); }} data-testid="nb-prep">
+            <i className="fa-solid fa-scroll lib-ico" aria-hidden="true" />
+            <span className="stack tight grow" style={{ minWidth: 0 }}><strong>Prepared for this session</strong><span className="tiny faint">Squire · {when(prep.data.updatedAt)}</span></span>
+          </button>
+        )}
         {list.loading && !rows.length ? <Loading what="notes" /> : !rows.length ? (
           <span className="small muted">Nothing yet. {readOnly ? '' : 'Tell your Squire “remember that…”, or add a note.'}</span>
         ) : (
@@ -104,6 +111,12 @@ function Book({ account, readOnly }: { account: string; readOnly: boolean }) {
         {editing ? (
           <Editor entry={typeof editing === 'string' ? null : editing} kind={typeof editing === 'string' ? editing : editing.kind}
             onDone={async (id) => { setEditing(null); await list.reload(); if (id) setSel(id); }} />
+        ) : sel === 'prep' && prep.data?.text ? (
+          <article className="stack tight" data-testid="nb-prep-page">
+            <h2 style={{ margin: 0 }}>Prepared for this session</h2>
+            <span className="tiny faint">Written by the Squire when the last session ended, refreshed before the next · {when(prep.data.updatedAt)} · read only</span>
+            <p className="read" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{prep.data.text}</p>
+          </article>
         ) : open ? (
           <article className="stack tight">
             <div className="row between" style={{ alignItems: 'flex-start' }}>

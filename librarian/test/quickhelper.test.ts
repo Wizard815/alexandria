@@ -469,6 +469,12 @@ test('TestQuickHelper_SquireNotebookIsPrivateAndInTheBrief', async () => {
   assert.equal(everyone[0].player, 'Brindle', 'each hit says whose notebook');
   assert.equal((await call('GET', `${N}?account=Nobody`, T.gm)).status, 400);
   assert.equal((await call('DELETE', `${N}/${pg.id}`, T.gm)).status, 403, 'the GM only reads');
+  const { setSessionCache } = await import('../src/features/playerhelp/notebook.ts');
+  assert.equal(await ok('GET', `${N}/prep`, T.jess), null, 'no prep yet');
+  setSessionCache(deps.db, W, ID.jess, 'after:ses_x', 'Open: pay Marrow.');
+  assert.equal((await ok('GET', `${N}/prep`, T.jess)).text, 'Open: pay Marrow.', 'the player sees their prep');
+  assert.equal((await ok('GET', `${N}/prep?account=Brindle`, T.gm)).text, 'Open: pay Marrow.', 'the GM reads it');
+  assert.equal(await ok('GET', `${N}/prep`, T.tom), null, 'not Tom\'s');
   await ok('DELETE', `${N}/${pg.id}`, T.jess);
   await ok('DELETE', `${N}/${n.id}`, T.jess);
   assert.equal((await ok('GET', N, T.jess)).length, 0);
