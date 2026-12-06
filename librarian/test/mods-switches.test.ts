@@ -304,3 +304,29 @@ test('TestModAudience_GmOnlyPlayerOnlyAndTable', async () => {
   r = await roll('jess', '/roll d20 attack');
   assert.equal(r.total, r.terms[0].dice[0], 'the GM turning it off stops it for everyone');
 });
+
+test('TestModEditor_EditingAShippedRuleMakesTheWorldsCopy', async () => {
+  await on('gritty-rests');
+  const f = (await ok('GET', `${M()}/gritty-rests/file`, T.gm)).file;
+  // Only the short rest is gritty now: the editor's switch changes the preset; the copy takes the original's place.
+  const saved = await ok('PUT', `${M()}/gritty-rests/file`, T.gm, { mod: { ...f, hooks: [{ id: 'camp', on: 'roll', if: { word: 'camp' }, do: [{ chat: '{name} sets up camp' }] }] } });
+  assert.equal(saved.id, 'gritty-rests-edit');
+  assert.equal(saved.copiedFrom, 'gritty-rests');
+  assert.equal(saved.name, 'Gritty realism rests (edited)');
+  const list = (await ok('GET', M(), T.gm)).mods;
+  assert.equal(list.find((m: any) => m.id === 'gritty-rests').enabled, false);
+  assert.equal(list.find((m: any) => m.id === 'gritty-rests-edit').enabled, true);
+  assert.equal((await settings()).restLength, 'gritty', 'the copy carries the switch');
+  // Editing the copy again replaces it in place; a new switch value applies at once.
+  const again = await ok('PUT', `${M()}/gritty-rests-edit/file`, T.gm, { mod: { ...f, id: 'gritty-rests-edit', name: 'My rests', presets: { restLength: 'standard' } } });
+  assert.equal(again.id, 'gritty-rests-edit');
+  assert.equal((await settings()).restLength, 'standard');
+  assert.equal((await call('PUT', `${M()}/gritty-rests-edit/file`, T.gm, { mod: { ...f, id: 'other-id' } })).status, 400);
+  assert.equal((await call('PUT', `${M()}/gritty-rests-edit/file`, T.gm, { mod: { ...f, id: 'gritty-rests-edit', hooks: [{ id: 'x', on: 'nope', do: [] }] } })).status, 400);
+  assert.equal((await call('PUT', `${M()}/gritty-rests-edit/file`, T.jess, { mod: f })).status, 403);
+  await ok('DELETE', `${M()}/gritty-rests-edit`, T.gm);
+  // No chat model in tests: the assistant says so plainly.
+  const ask = await call('POST', `${M()}/bloodied/ask`, T.gm, { request: 'also tag Bloodied for 2 rounds' });
+  assert.equal(ask.status, 409);
+  assert.match(JSON.stringify(ask.body), /No chat model/);
+});

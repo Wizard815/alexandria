@@ -21,6 +21,7 @@ import { ruleText } from './assist.ts';
 import { switchChanges, switchList, switchValue, SWITCHES } from './switches.ts';
 import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
 import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
+import { chatJson, hasJob } from '../../core/ai.ts';
 import { randomInt } from 'node:crypto';
 import { satisfies } from './semver.ts';
 import { canRead, type Channel } from '../sessionchat/chat.ts';
@@ -28,7 +29,7 @@ import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openP
 import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
 import { VERSION } from '../../version.ts';
-import { MAX_PACKAGE, MOD_API, PERMISSIONS, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
+import { MAX_PACKAGE, MOD_API, PERMISSIONS, checkMod, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
 import {
   MAX_OWN, SCHEMA, act, appliesTo, hookCounter, playersOn, setPlayerOn, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
   type Actor, type Installed,
@@ -356,6 +357,60 @@ function routes(d: Deps) {
     throw new HttpError(404, `No house rule or example ${id.slice(0, 40)}; examples: ${exampleIds().join(', ')}`);
   });
 
+  // ---- the mod editor (web Editor.tsx): save an edited rule, ask the assistant for a change ----
+
+  // Save an edited rule. A world's own rule is replaced (and switched off and on again so new switches apply); a rule
+  // that comes with Alexandria is protected: the edit is saved as this world's own copy (id "<id>-edit"), which takes
+  // the original's place (the original goes off, the copy on, when the original was on).
+  r.put('/:id/file', requireGM, (req, res) => {
+    const w = W(res);
+    const cur = getMod(db, w, String(req.params.id));
+    const { mods, errors } = unpack(req.body?.mod);
+    if (mods.length !== 1) throw new HttpError(400, errors.length ? `This house rule has problems: ${errors.join('; ')}` : 'Send one house rule');
+    let next = mods[0];
+    const shipped = cur.source === 'shipped';
+    if (shipped) {
+      const copyId = `${cur.mod.id}-edit`.slice(0, 40);
+      next = { ...next, id: copyId, name: next.name === cur.mod.name ? `${cur.mod.name} (edited)`.slice(0, 60) : next.name };
+      const taken = listMods(db, w).find((m) => m.mod.id === copyId);
+      if (taken && taken.source === 'shipped') throw new HttpError(409, `${copyId} is taken by a rule that comes with Alexandria`);
+      if (!taken && roomFor(db, w) < 1) throw new HttpError(409, `A world holds at most ${MAX_OWN} imported house rules`);
+    } else if (next.id !== cur.mod.id) throw new HttpError(400, 'Keep the id when you edit a rule (to make a new one, import it)');
+    const target = shipped ? next.id : cur.mod.id;
+    const wasOn = shipped ? cur.enabled || !!listMods(db, w).find((m) => m.mod.id === target)?.enabled : cur.enabled;
+    storeTx(db, () => {
+      const had = listMods(db, w).find((m) => m.mod.id === target);
+      if (had?.enabled) setEnabled(db, w, target, false, me(res));
+      if (shipped && cur.enabled) setEnabled(db, w, cur.mod.id, false, me(res));
+      importMod(db, w, toFile(next), me(res));
+      if (wasOn) setEnabled(db, w, target, true, me(res));
+    });
+    audit(db, w, me(res), 'mods.edit', `${cur.mod.id}${shipped ? ` -> ${target}` : ''}`);
+    changedList(w);
+    changedSettings(w);
+    res.json({ ...view(getMod(db, w, target), true), copiedFrom: shipped ? cur.mod.id : null });
+  });
+
+  // The assistant changes a rule file as the GM asks ("make flanking +1 and only for melee"); returns the new file and
+  // its problems for the editor to show. Nothing is saved: the GM looks, then saves.
+  r.post('/:id/ask', requireGM, async (req, res) => {
+    const cur = getMod(db, W(res), String(req.params.id));
+    const request = String(req.body?.request ?? '').trim().slice(0, 1000);
+    if (!request) throw new HttpError(400, 'Say what to change');
+    const file = req.body?.file && typeof req.body.file === 'object' ? req.body.file : toFile(cur.mod);
+    if (!hasJob(d, 'chat')) throw new HttpError(409, 'No chat model is set up on this server, so the assistant cannot edit rules. Edit the blocks by hand.');
+    const sys = [
+      'You edit one house rule file (a mod) for Alexandria, a tabletop role-playing game app. Answer with the whole changed file as one JSON object and nothing else.',
+      'Keep the id. Change only what the Game Master asks; keep everything else as it is. Raise the patch version.',
+      guideText('hooks', DEFAULT_SETTINGS as any, []),
+      `Switches (set them in "presets" with the setting name): ${JSON.stringify(switchList().map((s) => ({ setting: s.setting, field: s.field, values: s.values.map((v) => v.value), label: s.label })))}`,
+    ].join('\n\n');
+    const out: any = await chatJson(d, 'chat', [{ role: 'system', content: sys }, { role: 'user', content: `The file:\n${JSON.stringify(file)}\n\nThe change: ${request}` }], undefined, { maxTokens: 3000, noThink: true }).catch(() => null);
+    if (!out || typeof out !== 'object') throw new HttpError(502, 'The assistant did not answer with a rule file. Try again, or edit the blocks by hand.');
+    const checked = checkMod({ ...out, id: cur.mod.id });
+    res.json({ file: checked.mod ? toFile(checked.mod) : out, errors: checked.errors });
+  });
+
   // ---- the GM: check, import, export, turn on and off, options, remove ----
 
   r.post('/check', requireGM, (req, res) => {
@@ -649,7 +704,7 @@ const feature: Feature = {
     {
       name: 'house_rule_guide', gmOnly: true,
       description: 'How to write a house rule file (a mod): read it before making or changing one. Part start (default) says which kind fits and how to work; counters (points and tokens), data (lists, tasks, progress, a popup for each player such as downtime), presets (switch on spell points, MANA and other systems with world settings), manifest (targets, requires, conflicts) and assistant (how the GM assistant and the player helper help with the rule) give every field.',
-      props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'manifest', 'assistant'], description: 'Which part (default start)' } },
+      props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'], description: 'Which part (default start)' } },
       call: (a) => ({ method: 'GET', path: `/mods/guide${a.part ? `?part=${enc(a.part)}` : ''}` }),
     },
     {

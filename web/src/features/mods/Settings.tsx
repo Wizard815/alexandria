@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 import { ErrorBox, Loading, Switch, useAction, useToast } from '../../ui/index.tsx';
+import ModEditor from './Editor.tsx';
 import { GROUP_LABEL, useHouseRules, type HouseRule, type OptionSpec } from './shared.tsx';
 
 export default function HouseRulesSettings() {
@@ -118,6 +119,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
   const { w } = useWorld();
   const act = useAction();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const needs = r.needs ?? r.missing ?? [];
   const blocked = needs.length > 0;
   const nameOf = (id: string) => all.find((x) => x.id === id)?.name ?? id;
@@ -168,11 +170,13 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
       {gm && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {(Object.keys(r.optionSpecs).length > 0 || Object.keys(r.presets ?? {}).length > 0 || r.rules.length > 0) && <button type="button" className="btn small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide details' : 'Options and details'}</button>}
+          <button type="button" className="btn small" onClick={() => setEditing(true)} data-testid={`edit-${r.id}`}><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>
           <button type="button" className="btn small" disabled={act.busy} onClick={() => void download()}>Export</button>
           {r.source === 'imported' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void remove()}>Remove</button>}
         </div>
       )}
       {open && gm && <Details r={r} onDone={onDone} />}
+      {editing && gm && <ModEditor id={r.id} onClose={() => setEditing(false)} onSaved={onDone} />}
     </div>
   );
 }

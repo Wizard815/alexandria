@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { ModFile } from './format.ts';
 import { MODS_DIR } from './catalog.ts';
 
-export const GUIDE_PARTS = ['start', 'counters', 'data', 'presets', 'manifest', 'assistant'] as const;
+export const GUIDE_PARTS = ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'] as const;
 export type GuidePart = typeof GUIDE_PARTS[number];
 
 const START = `# Making a house rule
@@ -21,7 +21,13 @@ A house rule is one JSON file (kit 2). Pick the smallest kind that does the job:
    Parts: records, recordActions, timers, prompts, views. Read part "data". A rule may use counters and data together.
 3. Presets: switch on a system Alexandria already has (spell points, the MANA spell system, spell crafting) with
    your own values. Parts: presets, options, requires, group. Read part "presets".
-If none of these can do it, it needs code: say so plainly and offer the closest rule you can make.
+4. Hooks: step in on rolls in chat and damage in the combat tracker (a bonus, critical damage, a chat line, a GM
+   note, a tag, a counter). Part: hooks. Read part "hooks". Switches (presets) change rests, death saves, monster health.
+If none of these can do it, it needs a code mod (installed by the server admin): say so plainly and offer the closest
+rule you can make.
+
+"audience": "table" (default, the GM turns it on for everyone), "gm" (for the GM alone; no sheet, chat words or
+player actions) or "player" (each player turns it on for themselves; no presets or group).
 
 Every file has: "kit": 2, "id" (lowercase-with-dashes), "name", "version" ("1.0.0"), "author", "summary"
 (one sentence a GM reads), and "rules": [{ "term", "text" }] with the rule in plain words for the glossary.
@@ -150,9 +156,25 @@ Settings on this server and their defaults:
 ${lines.join('\n')}`;
 }
 
+const HOOKS = `# Hooks: when, if, do
+
+"hooks": [{ "id": "flank", "label": "Flanking", "on": "roll", "if": { "kind": ["attack"], "word": "flank" }, "do": [{ "bonus": "$bonus" }] }]
+
+on "roll" (a /roll in session chat). if: kind (list of attack, damage, check, save, initiative, death, other: from the
+roll's words), natural (list of d20 faces), totalAtLeast (number or "$option"), word (a word in the roll's note),
+who (pc = a player's roll, monster = the GM's, any).
+on "damage" (damage in the combat tracker). if: who, amountAtLeast (number or "half" of max HP), crossedHalf (true:
+went to half HP or below), dropped (true: went to 0 HP), crit (true: the GM marked a critical hit).
+on "foesHalfDown" (the fall that brings half the foes down). if: {}.
+do (a list, each one thing): { "bonus": 2 | "$option" } (roll only), { "critDamage": "double" | "maxPlusRoll" | "max" }
+(roll only, damage dice), { "chat": "text" } (table chat, as the GM), { "gmnote": "text" } (only the GM sees it),
+{ "tag": { "name": "Bloodied", "rounds": 2 } } (damage only: a condition on the creature),
+{ "counter": { "resource": "<one of this rule's resources>", "add": 1 } } (roll or damage of a player character).
+Text fills {name} {total} {natural} {amount} {overflow} and option names. At most 16 hooks, 6 do each.`;
+
 export function guideText(part: string | undefined, defaults: Record<string, unknown>, exampleIds: string[]): string {
   const p = (GUIDE_PARTS as readonly string[]).includes(part ?? '') ? part as GuidePart : 'start';
-  const body = p === 'counters' ? COUNTERS : p === 'data' ? DATA : p === 'manifest' ? MANIFEST : p === 'assistant' ? ASSISTANT : p === 'presets' ? presetsPart(defaults) : START;
+  const body = p === 'counters' ? COUNTERS : p === 'data' ? DATA : p === 'manifest' ? MANIFEST : p === 'assistant' ? ASSISTANT : p === 'presets' ? presetsPart(defaults) : p === 'hooks' ? HOOKS : START;
   const more = p === 'start' ? `\n\nParts: ${GUIDE_PARTS.join(', ')}. Example ids: ${exampleIds.join(', ')}.` : '';
   return body + more;
 }
