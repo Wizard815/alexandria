@@ -174,10 +174,13 @@ try {
   await pl.getByRole('complementary', { name: 'Misty Step details' }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
   await picks.getByText(/Level-up recipe: 1 to take/).waitFor({ timeout: 8000 });
   note('player: took Misty Step as a level-up recipe');
+  // The spell's details panel can sit over the bench on narrower layouts: close it first, as a player would.
+  const det = pl.getByRole('complementary', { name: 'Misty Step details' });
+  if (await det.isVisible().catch(() => false)) await det.getByRole('button', { name: /close/i }).first().click().catch(() => pl.keyboard.press('Escape'));
   await pl.getByText('Your attempts').click();
   check(await pl.locator('.wb-tries > div').count() >= 2, 'the attempts list shows each combo tried');
   if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); await pl.locator('.wb-tries').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/attempts.png` }); }
-  await pl.getByRole('button', { name: 'Close' }).click();
+  if (await det.isVisible().catch(() => false)) await pl.getByRole('button', { name: 'Close' }).click();
   const wv = await api(jessLogin.token, 'GET', '/spells/weave');
   check(wv.found.concat(wv.tried).some((x) => x.way === 'side'), 'the server kept the sideways try');
   if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
