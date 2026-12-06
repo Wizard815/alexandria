@@ -83,7 +83,7 @@ function Book({ account, readOnly }: { account: string; readOnly: boolean }) {
           </div>
         )}
         <label className="field"><span className="sr-only">Search the notebook</span><input type="search" placeholder="Search notes and pages…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <select aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="recent">Recent</option><option value="title">A–Z</option></select>
+        <select className="input" aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="recent">Recent</option><option value="title">A–Z</option></select>
         {list.loading && !rows.length ? <Loading what="notes" /> : !rows.length ? (
           <span className="small muted">Nothing yet. {readOnly ? '' : 'Tell your Squire “remember that…”, or add a note.'}</span>
         ) : (

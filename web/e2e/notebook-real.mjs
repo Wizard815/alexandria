@@ -1,0 +1,60 @@
+// The Squire notebook with a REAL model (OpenRouter): Jess tells her Squire's full chat to remember a debt and a plan,
+// the Squire saves them itself (squire_remember, no approval), then a NEW chat and the dock's quick answer both use them.
+// Run from web/ with NOTEBOOK_REAL=1 (NODE_USE_ENV_PROXY=1 behind a proxy). Models: PLAYER (full chat) tencent/hy4-flash,
+// HELPER (quick answers) prism-ml/ternary-bonsai-2-9b. A few tenths of a cent a run.
+import path from 'node:path';
+import { root, startScript, tmpDir } from './lib.mjs';
+
+if (!process.env.NOTEBOOK_REAL) { console.log('notebook-real: set NOTEBOOK_REAL=1 to run with real models'); process.exit(0); }
+const PORT = Number(process.env.NOTEBOOK_REAL_PORT || 19857);
+const base = `http://127.0.0.1:${PORT}`;
+const KEY = process.env.OPENROUTER_API_KEY || 'sk-or-v1-proxy';
+for (const [job, model] of [['HELPER', process.env.SQUIRE_MODEL || 'prism-ml/ternary-bonsai-2-9b'], ['PLAYER', process.env.CHAT_MODEL || 'tencent/hy4-flash']]) {
+  process.env[`ALX_MODEL_${job}_URL`] = 'https://openrouter.ai/api/v1';
+  process.env[`ALX_MODEL_${job}_MODEL`] = model;
+  process.env[`ALX_MODEL_${job}_KEY`] = KEY;
+  process.env[`ALX_MODEL_${job}_OPTIONS`] = '{"contextTokens":8192,"reasoningModel":false}';
+}
+const problems = [];
+const check = (ok, msg) => { if (!ok) problems.push(msg); return ok; };
+const { srv } = await startScript('librarian/scripts/demo.ts', ['--port', String(PORT), '--data', path.join(tmpDir('notebook-real-data'), 'data'), '--web', path.join(root, 'web/dist')], 'Alexandria demo is running', 'demo');
+const api = async (method, url, token, body) => {
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
+  if (r.status >= 300) throw new Error(`${method} ${url} -> ${r.status} ${t.slice(0, 200)}`);
+  return j;
+};
+try {
+  const jess = (await api('POST', '/api/auth/login', undefined, { username: 'jess', password: 'player pass 123' })).token;
+  const worlds = await api('GET', '/api/worlds', jess);
+  const A = `/api/worlds/${(Array.isArray(worlds) ? worlds : worlds.worlds).find((w) => w.slug === 'saltreach').id}`;
+  const say = async (chat, text) => {
+    const t0 = Date.now();
+    await api('POST', `${A}/agent/chats/${chat}/messages`, jess, { text });
+    for (let i = 0; i < 600; i++) {
+      const c = await api('GET', `${A}/agent/chats/${chat}`, jess);
+      if (!c.busy) { const m = c.messages.filter((x) => x.role === 'assistant').at(-1); console.log(`\n> ${text}\n${m?.content ?? m?.text ?? JSON.stringify(m).slice(0, 400)}\n(${((Date.now() - t0) / 1000).toFixed(1)} s)`); return m; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('no answer');
+  };
+  const c1 = (await api('POST', `${A}/agent/chats`, jess, { mode: 'helper' })).id;
+  await say(c1, 'Remember that I owe Marrow 5 gold from the dice game at the Gull.');
+  await say(c1, 'Also keep our heist plan as a page in Plans: go in through the lighthouse cellar at low tide, bring the rope of climbing, Tomas keeps watch.');
+  const notes = await api('GET', `${A}/helper/notes`, jess);
+  console.log(`\nnotebook now: ${notes.map((n) => `${n.kind}${n.title ? ` "${n.title}"` : ''}: ${n.text.slice(0, 80)} [by ${n.by}]`).join(' | ')}`);
+  check(notes.some((n) => /marrow/i.test(n.text) && /5/.test(n.text)), 'the debt was not kept');
+  check(notes.some((n) => n.kind === 'page' && /cellar|tide/i.test(n.text)), 'the plan was not kept as a page');
+  check(notes.every((n) => n.by === 'squire'), 'notes not marked as kept by the Squire');
+  const c2 = (await api('POST', `${A}/agent/chats`, jess, { mode: 'helper' })).id;
+  const a2 = await say(c2, 'How much do I owe Marrow, and what was our plan for the lighthouse?');
+  const t2 = String(a2?.content ?? a2?.text ?? '');
+  check(/5/.test(t2) && /(cellar|tide)/i.test(t2), `a new chat did not use the notebook: ${t2.slice(0, 300)}`);
+  const q = await api('POST', `${A}/helper/quick`, jess, { task: 'ask', question: 'how much gold do I owe Marrow?' });
+  console.log(`\n> (dock) how much gold do I owe Marrow?\n${q.answer || JSON.stringify(q.handoff)}`);
+  check(/5/.test(q.answer ?? ''), `the dock's quick answer did not use the notebook: ${JSON.stringify(q).slice(0, 300)}`);
+} catch (e) {
+  problems.push(String(e?.stack ?? e));
+} finally { srv.kill(); }
+if (problems.length) { console.error(problems.map((p) => `  ✗ ${p}`).join('\n')); process.exit(1); }
+console.log('\nnotebook-real: ok');

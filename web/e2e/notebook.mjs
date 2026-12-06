@@ -45,6 +45,7 @@ try {
   await page.getByLabel('Page text (Markdown)').fill('## The plan\n1. Low tide\n2. Cellar door\n3. Rope of climbing');
   await page.getByTestId('nb-save').click();
   await page.getByText('Low tide').first().waitFor({ timeout: 8000 });
+  await page.getByTestId('nb-tree').getByText('Plans (1)').waitFor({ timeout: 8000 });
   const tree = await page.getByTestId('nb-tree').innerText();
   check(/Notes \(2\)/.test(tree) && /People \(1\)/.test(tree) && /Plans \(1\)/.test(tree), `the tree is not sorted into Notes and folders: ${tree}`);
   await page.getByTestId('nb-item').filter({ hasText: 'Marrow' }).last().click();
