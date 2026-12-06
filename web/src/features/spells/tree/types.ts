@@ -184,7 +184,7 @@ export interface SpellDetail {
   book?: string;
 }
 
-export interface StartOptions { source: StudySource; lab: boolean; scroll: boolean; arcana?: number; /** GM: start even though requirements are missing. */ anyway?: boolean }
+export interface StartOptions { source: StudySource; lab: boolean; scroll: boolean; arcana?: number; /** The Arcana check: the face their d20 showed at the table (their bonus is added), or roll it in the app. */ d20?: number; roll?: boolean; /** GM: start even though requirements are missing. */ anyway?: boolean }
 
 /** Where the tree's data comes from. Every call may throw an Error with a message to show. */
 export interface TreeBackend {
@@ -199,7 +199,8 @@ export interface TreeBackend {
   stop(sid: string): Promise<Study>;
   /** The Weaving bench, when the rules have it. */
   bench?(): Promise<BenchState>;
-  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, arcana?: number | null): Promise<WeaveOutcome>;
+  /** d20: the face the player's die showed at the table (the server adds their Arcana bonus); null rolls it in the app. */
+  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, d20?: number | null): Promise<WeaveOutcome>;
   /** Take a level-up recipe (the Weaving bench's picks). */
   pick?(o: { spellId?: string; tag?: string; catalyst?: string | null }): Promise<{ result: { spellId: string; name: string; level: number }; bench: BenchState }>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */

@@ -154,6 +154,8 @@ try {
   await pl.getByRole('button', { name: 'Magic Missile', exact: true }).click();
   await pl.getByRole('button', { name: 'Scorching Ray', exact: true }).click();
   await bench.getByRole('button', { name: 'Weave' }).click();
+  // The Arcana check asks for a roll, like the hit dice: Roll here.
+  await bench.getByTestId('weave-arcana-here').click();
   await bench.getByText(/Weaves left today 1 of 2/).waitFor({ timeout: 8000 });
   const said = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs/.test(said), `the bench says what the weave made: ${said}`);
@@ -162,17 +164,28 @@ try {
   await bench.getByRole('button', { name: 'Branch sideways' }).click();
   await bench.getByText(/Ready to branch sideways: a new level 2 spell/).waitFor({ timeout: 8000 });
   await bench.getByRole('button', { name: 'Weave' }).click();
+  // ...or tap the face rolled at the table.
+  await bench.getByTestId('weave-arcana-table').click();
+  if (process.env.SHOT_DIR) { await bench.getByTestId('weave-arcana').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/arcana-roll.png` }); }
+  await bench.getByTestId('weave-arcana-face-17').click();
   await bench.getByText(/Weaves left today 0 of 2/).waitFor({ timeout: 8000 });
   const side = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs|Nothing/.test(side), `the sideways weave says what it made: ${side}`);
   note(`player: wove them sideways: ${side.trim()}`);
   // A level-up recipe: Jess is a level 3 caster, so 2 to take; picking Misty Step opens it to study.
   const picks = pl.getByRole('region', { name: 'Level-up recipes' });
-  await picks.getByText(/Level-up recipe: 2 to take/).waitFor({ timeout: 8000 });
-  await picks.getByLabel('Search a spell to pick').fill('Misty');
+  await picks.getByText(/Level-up recipe: 2 left to take/).waitFor({ timeout: 8000 });
+  check(await picks.locator('.wb-chip').count() > 5, 'the pick card lists spells to pick before any typing');
+  await picks.getByLabel('Filter the spells you can pick').fill('Misty');
   await picks.getByRole('button', { name: /^Misty Step/ }).click();
+  await picks.getByText(/Take the recipe of Misty Step/).waitFor({ timeout: 8000 });
+  await picks.getByRole('button', { name: 'Take it' }).click();
   await pl.getByRole('complementary', { name: 'Misty Step details' }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
-  await picks.getByText(/Level-up recipe: 1 to take/).waitFor({ timeout: 8000 });
+  await picks.getByText(/Level-up recipe: 1 left to take/).waitFor({ timeout: 8000 });
+  check(await picks.getByLabel('Filter the spells you can pick').inputValue() === '', 'the filter clears after a pick');
+  await picks.getByLabel('Filter the spells you can pick').fill('Misty');
+  await picks.getByText(/Misty Step: you already have its recipe/).waitFor({ timeout: 8000 });
+  await picks.getByLabel('Filter the spells you can pick').fill('');
   note('player: took Misty Step as a level-up recipe');
   await pl.getByText('Your attempts').click();
   check(await pl.locator('.wb-tries > div').count() >= 2, 'the attempts list shows each combo tried');
@@ -191,8 +204,8 @@ try {
   await panel.getByRole('button', { name: 'Start learning' }).click();
   await panel.getByLabel('Downtime days').fill('3');
   await panel.getByRole('button', { name: 'Log study days' }).click();
-  await panel.getByLabel('d20 (empty: roll)').fill('18');
-  await panel.getByRole('button', { name: 'Roll the final check' }).click();
+  await panel.getByTestId('final-check-table').click();
+  await panel.getByTestId('final-check-face-18').click();
   await panel.getByText(/Shatter is learned!/).waitFor({ timeout: 8000 });
   note('player: studied Shatter on the spell tree and learned it');
   await gm.getByRole('tab', { name: 'Spell tree' }).click();

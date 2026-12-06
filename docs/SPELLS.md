@@ -231,8 +231,11 @@ uses 2 weaves (a character with only 1 a day spends it), and toward 8 and up
 only one such try a day; both come back on a long rest.
 
 *Arcana reads a miss.* `learning.weave.lore` {on, dcs [10, 15, 20]}: a miss is
-read with an Arcana check, the total the player sends (`arcana`) or d20 + their
-bonus rolled by the server. The bonus is an "Arcana" row on the sheet's Stats,
+read with an Arcana check. The bench asks for it like the hit dice prompt
+(`web/src/ui/DiceRoll.tsx`): Roll Arcana (the server rolls d20 + bonus) or "I
+rolled at the table…" and tap the d20 face (`d20`, bonus added by the server). A
+whole total (`arcana`) still works over the API. The study's Arcana check to
+start (`d20`, `roll: true` or `arcana`) and the final check use the same prompt. The bonus is an "Arcana" row on the sheet's Stats,
 else the Intelligence modifier plus proficiency when the sheet's Character
 (the D&D Beyond import) lists Arcana. Under 10 they learn only that the threads
 slipped; 10+ the level that stirred; 15+ what kind of thing is missing (a third

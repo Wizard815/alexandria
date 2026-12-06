@@ -7,6 +7,8 @@
 // once each way; a long rest gives the weaves back.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
+// Alexandria's shared roll prompt (the short-rest hit dice use it too): Roll here, or tap the face rolled at the table.
+import { DiceRoll } from '../../../ui/DiceRoll.tsx';
 import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome, WeaveWay } from './types.ts';
 
 export const WEAVE_CSS = `
@@ -17,8 +19,7 @@ export const WEAVE_CSS = `
 .wb-rings { display: flex; align-items: center; gap: 6px; }
 .wb-rings > .wb-ring { flex: 1 1 0; }
 .wb-ring.third { border-style: dotted; opacity: .8; }
-.wb-arc { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 13px; color: #cfc8e6; }
-.wb-arc input { width: 90px; font: inherit; font-size: 14px; color: #efe8d6; background: #120f26; border: 1px solid #6a63a0; border-radius: 8px; padding: 6px 8px; }
+.wb-arc { display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; font-size: 13px; color: #cfc8e6; padding: 10px; border: 1px solid #6a63a0; border-radius: 10px; background: #120f26; }
 .wb-ring { aspect-ratio: 1; border-radius: 50%; border: 3px dashed #3a3470; display: grid; place-items: center; text-align: center; padding: 8px; font-size: 13px; background: #120f26; min-width: 0; }
 .wb-ring b { display: block; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
 .wb-ring small { display: block; color: #b9b1d6; font-size: 12px; }
@@ -71,7 +72,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [cat, setCat] = useState('');
-  const [arc, setArc] = useState('');
+  const [rolling, setRolling] = useState(false);
   useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend, reloadKey]);
 
   const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
@@ -87,11 +88,12 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const aimTop = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + (way === 'side' && bench.sideways !== false ? 0 : Math.max(1, bench.step))) : 0;
   const thirdOn = !!bench?.mighty && (third || !!c3 || aimTop >= bench.mighty.from);
 
-  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(thirdOn ? -3 : -2))); };
-  const doWeave = async () => {
+  const toggle = (id: string) => { setOut(null); setErr(''); setRolling(false); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(thirdOn ? -3 : -2))); };
+  // d20: the face their die showed at the table; null rolls it (on the server, with their Arcana bonus).
+  const doWeave = async (d20: number | null = null) => {
     if (!a || !b || !backend.weave) return;
-    setBusy(true); setErr('');
-    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, arc.trim() === '' ? null : Number(arc)); setOut(o); setArc(''); if (o.wantsThird) setThird(true); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    setBusy(true); setErr(''); setRolling(false);
+    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, d20); setOut(o); if (o.wantsThird) setThird(true); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
     <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
@@ -143,20 +145,20 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             <span>{items.length ? 'kept, not used up' : 'carry an item (a diamond...) for spells with a costly component'}</span>
           </label>
         )}
-        {bench?.lore && (
-          <label className="wb-arc">Arcana roll (empty: rolled for you)
-            <input type="number" inputMode="numeric" value={arc} onChange={(e) => setArc(e.target.value)} placeholder={`d20${bench.lore.bonus >= 0 ? '+' : ''}${bench.lore.bonus}`} aria-label="Arcana check total, empty rolls for you" />
-            <span>Arcana {bench.lore.bonus >= 0 ? '+' : ''}{bench.lore.bonus}{bench.lore.proficient ? ', proficient' : ''}. The better the roll, the more a miss tells you.</span>
-          </label>
-        )}
         {pick.length >= 2 && spend > 1 && <p className="wb-cost">Toward level {reach} a weave takes <b>{spend} weaves</b>{highOnce ? ', and only one try that high a day' : ''}.</p>}
         {pick.length >= 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
         <div className="wb-row">
-          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={doWeave}>Weave</button>
+          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={() => (bench?.lore ? setRolling((r) => !r) : doWeave())} aria-expanded={bench?.lore ? rolling : undefined}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); setThird(false); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
+        {rolling && bench?.lore && (
+          <div className="wb-arc" role="group" aria-label="Arcana check">
+            <span>Arcana check (d20 {bench.lore.bonus >= 0 ? '+' : '−'} {Math.abs(bench.lore.bonus)}{bench.lore.proficient ? ', proficient' : ''}). If the weave misses, the better the roll, the more you can tell.</span>
+            <DiceRoll die={20} label="Arcana" bonus={bench.lore.bonus} busy={busy} onRoll={(r) => doWeave('rolls' in r ? r.rolls[0] : null)} testid="weave-arcana" />
+          </div>
+        )}
         {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.mighty ? ' Mighty spells need a third spell.' : ''}{bench.cost ? ` From level ${bench.cost.twoFrom} a weave takes 2 tries; from level ${bench.cost.oncePerDayFrom}, one try a day.` : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">
@@ -220,19 +222,37 @@ function PickCard({ bench, spells, cat, pick, onTaken }: { bench: BenchState; sp
   // What a pick may give: a spell they can cast, above the open levels, not known or found yet.
   const open = spells.filter((s) => s.status === 'dark' && s.level > bench.openLevel && s.level <= bench.cap);
   const tags = [...new Set([...open.map((s) => s.school), ...open.map((s) => s.lines[0]).filter((x): x is string => !!x)])].sort();
+  const [chosen, setChosen] = useState<TreeSpell | null>(null);
+  const [more, setMore] = useState(false);
   const ql = q.trim().toLowerCase();
-  const hits = ql ? open.filter((s) => s.name.toLowerCase().includes(ql)).slice(0, 12) : [];
+  const hits = open.filter((s) => !ql || s.name.toLowerCase().includes(ql)).sort((x, y) => x.level - y.level || x.name.localeCompare(y.name));
+  const shown = ql || more ? hits : hits.slice(0, 24);
+  // A search that finds nothing to pick says why: they already know it, already have its recipe, or it is out of reach.
+  const why = ql && !hits.length ? spells.filter((s) => s.name.toLowerCase().includes(ql)).slice(0, 3).map((s) =>
+    `${s.name}: ${s.status === 'known' || s.status === 'gift' ? 'you know it' : s.status !== 'dark' && s.status !== 'hidden' ? 'you already have its recipe' : s.level > bench.cap ? `level ${s.level}, above what you can cast (${bench.cap})` : s.level <= bench.openLevel ? 'open already, no recipe needed' : 'not on offer'}`) : [];
   const take = async (o: { spellId?: string; tag?: string }) => {
     setBusy(true); setErr('');
-    try { const r = await pick({ ...o, catalyst: cat || null }); onTaken(r.bench, r.result.spellId); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const r = await pick({ ...o, catalyst: cat || null }); setQ(''); setChosen(null); onTaken(r.bench, r.result.spellId); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   return (
     <section className="wb-pick" aria-label="Level-up recipes">
-      <h4>Level-up recipe: {p.left} to take</h4>
-      <small className="st-sub">One for each level gained ({p.earned} by level {p.level}). The recipe is free; learning it is still a study. A spell with a gold-cost component wants its catalyst on the bench.</small>
+      <h4>Level-up recipe: {p.left} left to take</h4>
+      <small className="st-sub">You earn one for each level gained ({p.earned} by level {p.level}). Taking one gives you that spell's recipe for free, as if you'd found it by weaving. Learning it is still a study. A spell with a gold-cost component needs its catalyst on the bench.</small>
       {p.mode === 'pick' && (<>
-        <input type="search" placeholder={`Search ${open.length} spells up to level ${bench.cap}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search a spell to pick" />
-        <div className="wb-chips">{hits.map((s) => <button key={s.id} type="button" className="wb-chip" disabled={busy} onClick={() => take({ spellId: s.id })}>{s.name} <small>L{s.level}</small></button>)}</div>
+        <input type="search" placeholder={`Filter ${open.length} spells, ${bench.cap > bench.openLevel + 1 ? `levels ${bench.openLevel + 1} to ${bench.cap}` : `level ${bench.cap}`}`} value={q} onChange={(e) => { setQ(e.target.value); setChosen(null); }} aria-label="Filter the spells you can pick" />
+        {why.length > 0 && <p className="wb-left" role="status" style={{ margin: 0 }}>Not on this list: {why.join('; ')}.</p>}
+        {chosen ? (
+          <div className="wb-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Confirm the pick">
+            <span>Take the recipe of <b>{chosen.name}</b> (level {chosen.level}, {chosen.school})?</span>
+            <button type="button" className="st-btn primary" disabled={busy} onClick={() => take({ spellId: chosen.id })}>Take it</button>
+            <button type="button" className="st-btn" disabled={busy} onClick={() => setChosen(null)}>Back</button>
+          </div>
+        ) : (
+          <div className="wb-chips" style={{ maxHeight: 240, overflowY: 'auto' }}>
+            {shown.map((s) => <button key={s.id} type="button" className="wb-chip" disabled={busy} onClick={() => setChosen(s)}>{s.name} <small>L{s.level}</small></button>)}
+            {!ql && !more && hits.length > shown.length && <button type="button" className="st-btn small" onClick={() => setMore(true)}>Show all {hits.length}</button>}
+          </div>
+        )}
       </>)}
       {p.mode === 'theme' && (
         <div className="wb-row" style={{ justifyContent: 'flex-start' }}>

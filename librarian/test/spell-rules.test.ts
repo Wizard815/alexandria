@@ -749,7 +749,11 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   const shT = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.id === 'srd:shatter');
   assert.deepEqual([shT.status, shT.from], ['learn', ['Scroll: Spell scroll (Shatter)']]);
   assert.equal((await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 8 })).status, 409, 'the Arcana check to read it');
-  await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 15 });
+  // The face rolled at the table: the server adds the Arcana bonus (+4), as for hit dice.
+  const low = await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, d20: 7 });
+  assert.equal(low.status, 409);
+  assert.match(low.body.error, /d20 7 \+ 4 = 11 vs DC 12/);
+  await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, d20: 9 });
   const bench = await ok('GET', `${SP()}/weave`, T.jess);
   assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20, 25], 9, 6], 'INT 18, not proficient: +4');
   // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.

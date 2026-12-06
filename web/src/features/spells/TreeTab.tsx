@@ -29,7 +29,7 @@ export default function TreeTab() {
       scrollCast: (sid) => w.call('POST', `/spells/study/${sid}/scroll-cast`),
       stop: (sid) => w.call('POST', `/spells/study/${sid}/stop`),
       bench: () => w.call('GET', `/spells/weave${q}`),
-      weave: (a, b, catalyst, way, c, arcana) => w.call('POST', '/spells/weave', { a, b, ...(c ? { c } : {}), ...(catalyst ? { catalyst } : {}), ...(way === 'side' ? { way } : {}), ...(typeof arcana === 'number' && Number.isFinite(arcana) ? { arcana } : {}), ...acc }),
+      weave: (a, b, catalyst, way, c, d20) => w.call('POST', '/spells/weave', { a, b, ...(c ? { c } : {}), ...(catalyst ? { catalyst } : {}), ...(way === 'side' ? { way } : {}), ...(typeof d20 === 'number' && Number.isFinite(d20) ? { d20 } : {}), ...acc }),
       pick: (o: { spellId?: string; tag?: string; catalyst?: string | null }) => w.call('POST', '/spells/weave/pick', { ...o, ...(o.catalyst ? {} : { catalyst: undefined }), ...acc }),
       ...(isGM ? { give: (spellId: string) => w.call('POST', `/spells/characters/${encodeURIComponent(who)}/known`, { spellId }) } : {}),
     } as TreeBackend;

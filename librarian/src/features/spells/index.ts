@@ -1136,11 +1136,16 @@ function routes(d: Deps) {
     if (!plan.canStart) throw new HttpError(409, `Not yet: ${plan.missing.join('; ')}`);
     const cur = openStudy(db, W(res), aid, sp.id);
     if (plan.arcanaDC !== null && !cur) {
-      const roll = Number(b.arcana);
-      if (!Number.isFinite(roll)) throw new HttpError(400, `Starting needs an Arcana check, DC ${plan.arcanaDC}: send its total as arcana`);
+      // The check: a total (arcana), the face their die showed (d20, bonus added here), or roll: true to roll it here.
+      const face = Number(b.d20);
+      const bonus = arcanaOf(res, aid).bonus;
+      const d20 = Number.isInteger(face) && face >= 1 && face <= 20 ? face : b.roll === true ? randomInt(1, 21) : null;
+      const roll = d20 !== null ? d20 + bonus : Number(b.arcana);
+      if (!Number.isFinite(roll)) throw new HttpError(400, `Starting needs an Arcana check, DC ${plan.arcanaDC}: send the die face as d20, roll: true, or the total as arcana`);
+      const shown = d20 !== null ? `d20 ${d20} + ${bonus} = ${roll}` : `${roll}`;
       if (roll < plan.arcanaDC) {
-        logEntry(db, W(res), aid, 'study', me(res), { spellId: sp.id, note: `Arcana ${roll} vs ${plan.arcanaDC}: not yet able to study ${sp.name}` });
-        throw new HttpError(409, `The Arcana check failed (${roll} vs DC ${plan.arcanaDC}); try again after a long rest`);
+        logEntry(db, W(res), aid, 'study', me(res), { spellId: sp.id, note: `Arcana ${shown} vs ${plan.arcanaDC}: not yet able to study ${sp.name}` });
+        throw new HttpError(409, `The Arcana check failed (${shown} vs DC ${plan.arcanaDC}); try again after a long rest`);
       }
     }
     const scrollHelp = b.scroll === true;
@@ -1336,8 +1341,13 @@ function routes(d: Deps) {
     let lore: { d20: number | null; bonus: number; total: number; tier: number } | null = null;
     if (!out.result && w.lore?.on !== false) {
       const ab = arcanaOf(res, aid);
+      // The player's die face at the table (d20), or a whole total (arcana), else rolled here.
+      const face = Number(b.d20);
       const sent = Number(b.arcana);
-      const d20 = Number.isFinite(sent) && b.arcana !== null && b.arcana !== '' ? null : randomInt(1, 21);
+      const hasFace = b.d20 !== undefined && b.d20 !== null && Number.isInteger(face) && face >= 1 && face <= 20;
+      if (b.d20 !== undefined && b.d20 !== null && !hasFace) throw new HttpError(400, 'd20 must be the face the die showed, 1 to 20');
+      const hasTotal = !hasFace && Number.isFinite(sent) && b.arcana !== null && b.arcana !== undefined && b.arcana !== '';
+      const d20 = hasTotal ? null : hasFace ? face : randomInt(1, 21);
       const total = d20 === null ? Math.round(sent) : d20 + ab.bonus;
       const told = loreHint(out.hint, out.near, total, w.lore?.dcs ?? [10, 15, 20, 25]);
       lore = { d20, bonus: ab.bonus, total, tier: told.tier };
