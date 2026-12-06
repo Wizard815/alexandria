@@ -47,20 +47,20 @@ export function MoreMenu({ items, label, testid = 'more-menu', children }: { ite
   if (!list.length) return null;
   const inside = list.filter((it) => !it.outside);
   return (
-    <span className={`more${inside.length ? '' : ' more-all-out'}`} ref={box}>
+    <span className={`xmore${inside.length ? '' : ' xmore-all-out'}`} ref={box}>
       {children}
       {list.filter((it) => it.outside).map((it) => (
-        <button key={it.label} type="button" className={`btn small more-out${it.tone ? ` ${it.tone}` : ''}`} disabled={it.disabled} onClick={it.run} data-testid={it.testid}>
+        <button key={it.label} type="button" className={`btn small xmore-out${it.tone ? ` ${it.tone}` : ''}`} disabled={it.disabled} onClick={it.run} data-testid={it.testid}>
           {it.icon && <i className={`fa-solid ${it.icon}`} aria-hidden="true" />} {it.short ?? it.label}
         </button>
       ))}
-      <button ref={btn} type="button" className="btn small more-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${label}`} title="More" onClick={() => setOpen((o) => !o)} data-testid={testid}>
+      <button ref={btn} type="button" className="btn small xmore-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${label}`} title="More" onClick={() => setOpen((o) => !o)} data-testid={testid}>
         <i className="fa-solid fa-ellipsis" aria-hidden="true" />
       </button>
       {open && (
-        <span className="more-list" role="menu" aria-label={`More for ${label}`} style={pos ? { top: pos.top, right: pos.right, transform: pos.up ? 'translateY(-100%)' : undefined } : { visibility: 'hidden' }}>
+        <span className="xmore-list" role="menu" aria-label={`More for ${label}`} style={pos ? { top: pos.top, right: pos.right, transform: pos.up ? 'translateY(-100%)' : undefined } : { visibility: 'hidden' }}>
           {list.map((it) => (
-            <button key={it.label} type="button" role="menuitem" disabled={it.disabled} className={`more-item${it.danger ? ' danger' : ''}${it.outside ? ' more-phone-only' : ''}`} onClick={() => { setOpen(false); it.run(); }} data-testid={it.testid ? (it.outside ? `${it.testid}-m` : it.testid) : undefined}>
+            <button key={it.label} type="button" role="menuitem" disabled={it.disabled} className={`xmore-item${it.danger ? ' danger' : ''}${it.outside ? ' xmore-phone-only' : ''}`} onClick={() => { setOpen(false); it.run(); }} data-testid={it.testid ? (it.outside ? `${it.testid}-m` : it.testid) : undefined}>
               {it.icon && <i className={`fa-solid ${it.icon}`} aria-hidden="true" />} {it.label}
             </button>
           ))}
