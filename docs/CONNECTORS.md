@@ -393,6 +393,21 @@ the details.
    `{budget, paused, fetchAll}`; `GET /api/admin/connections/tiers/world/:world`.
    The GM's Library page shows a badge on pages not yet read in full
    (`GET /api/worlds/:world/world-sources/depths`).
+   - **Upload export (.lk)** (LegendKeeper sources): the file LegendKeeper
+     makes under Project settings, Export. Every page of it is in the library
+     in seconds, GM-only (depth `summary`): the GM, Minerva, search and the
+     story bible have it at once. The export says nothing about who may read a
+     page, so players get nothing from it: "Fetch everything" is switched on
+     and the background reader reads each page through the API as usual, which
+     applies hidden flags and permissions. That read skips the blocks call for
+     a document whose `updatedAt` matches the export's, so it is one call a
+     resource instead of about two. A page already read in full keeps what the
+     API said. The file is kept in the data folder (`lk-exports/`), never
+     served. `POST /api/admin/connections/tiers/:source/lk-export` with the
+     file as the body (`application/octet-stream`, gzip or JSON, up to 200 MB).
+     On BloodEarth (875 pages): the GM had every page 2.7 seconds after the
+     upload; players had all 721 of theirs 8.2 minutes later, in 1,014 calls,
+     where a fresh sync takes 14.5 minutes and 1,863 calls.
 4. *One read per page.* The background reader, a page being opened and a search
    hit share one read of a page: the second caller waits for the first and uses
    what it saved, so a page is never fetched twice at once.

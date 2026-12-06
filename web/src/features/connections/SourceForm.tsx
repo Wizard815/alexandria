@@ -27,7 +27,8 @@ function fresh(kind: string, connectors: Connector[], connections: Connection[],
   const mine = connections.filter((x) => x.kind === kind);
   return {
     kind, preset, connectionId: mine[0]?.id ?? '', newName: '', connValues: { ...defaultsFor(c, 'connection'), ...(preset?.config ?? {}) }, values: defaultsFor(c, 'source'),
-    name: '', schedule: '', audience: 'auto', confirm: false, share: false,
+    // A new source keeps itself current (BetaV1.5: a source with no schedule had synced once, eight days before).
+    name: '', schedule: '60', audience: 'auto', confirm: false, share: false,
   };
 }
 
@@ -52,7 +53,7 @@ export async function saveDraft(client: AlexandriaClient, worldId: string, d: Dr
   if (!c.hasConnection) own = pickConfig(c, { ...d.connValues, ...d.values }, 'source');
   return client.request<Source>('POST', `/api/admin/worlds/${worldId}/sources`, {
     ...(connectionId ? { connectionId } : { kind: c.id }), name: d.name.trim(), config: own, defaultVisibility: d.audience === 'auto' && d.share ? 'party' : 'gm',
-    scheduleMinutes: d.schedule ? Number(d.schedule) : null, audience: d.audience, ...(d.audience === 'party' ? { confirmParty: true } : {}),
+    scheduleMinutes: d.schedule && !c.push ? Number(d.schedule) : null, audience: d.audience, ...(d.audience === 'party' ? { confirmParty: true } : {}),
   });
 }
 

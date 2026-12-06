@@ -15,8 +15,8 @@ import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
 import sourceRoutes from './routes/sources.ts';
 import jobRoutes from './routes/jobs.ts';
-import { accessRoutes, activityRoutes } from './routes/modelaccess.ts';
-import { ensureModelSchema, pruneCalls } from './core/modelcalls.ts';
+import { accessRoutes, activityRoutes, modelCallsRoutes } from './routes/modelaccess.ts';
+import { ensureModelSchema, pruneCalls, setModelCalls } from './core/modelcalls.ts';
 import { startScheduler } from './intake/sync.ts';
 import type { McpClient } from './core/mcp.ts';
 import worldRoutes, { listMyWorlds } from './routes/world.ts';
@@ -89,6 +89,8 @@ export function createApp(opts: AppOptions = {}) {
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
   };
+  // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
+  if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
 
   const app = express();
   app.disable('x-powered-by');
@@ -155,6 +157,7 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/admin', authenticate(db), requireAdmin, sourceRoutes(deps));
   app.use('/api/admin/jobs', authenticate(db), requireAdmin, jobRoutes(deps));
   app.use('/api/admin/models/activity', authenticate(db), requireAdmin, activityRoutes(deps));
+  app.use('/api/admin/model-calls', authenticate(db), requireAdmin, modelCallsRoutes(deps));
   app.use('/api/admin/models/access', authenticate(db), requireAdmin, accessRoutes(deps));
   for (const f of FEATURES) if (f.adminRoutes) app.use(`/api/admin/${f.adminMount ?? f.id}`, authenticate(db), requireAdmin, f.adminRoutes(deps));
 

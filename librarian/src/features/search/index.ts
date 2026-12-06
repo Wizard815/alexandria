@@ -20,7 +20,7 @@ import { vectorStore } from './vectorstore.ts';
 import { jobConfig } from '../../core/ai.ts';
 import { all, run } from '../../core/db.ts';
 import { bibleCoverage } from '../bible/assemble.ts';
-import { bulkRunning, startBulkBuild } from './bulkbuild.ts';
+import { bulkAt, bulkRunning, startBulkBuild, startBulkIfBacklog } from './bulkbuild.ts';
 
 const feature: Feature = {
   id: 'search',
@@ -141,22 +141,18 @@ const feature: Feature = {
       if (busy || !hasJob(d, 'extra') || d.jobs.pressure || Date.now() < notBefore) return;
       busy = true;
       try {
-        // While there is a backlog (a re-embed), keep going for a while instead of one small batch every tick.
-        // Nothing to read is a few small queries and no model call; reading is a job the admin page shows.
-        const until = Date.now() + 45_000;
-        let r = await syncEmbeddings(d);
-        if (r.pages > 0 && r.remaining && !r.error) {
-          await d.jobs.track({ kind: 'embeddings', title: 'Reading new and changed pages (embeddings)', cancellable: true }, async (job) => {
-            let pages = r.pages;
-            while (!job.signal.aborted && !d.jobs.pressure) {
-              job.progress(pages, pages, `${pages} pages read`);
-              if (!r.remaining || r.error || r.pages === 0 || Date.now() > until) break;
-              r = await syncEmbeddings(d, { signal: job.signal });
-              pages += r.pages;
-            }
-          });
+        // World by world: a big backlog (a new world, the first embeddings model, a big import) becomes one bulk build,
+        // a job with a progress bar that packs many chunks into each request (bulkbuild.ts). What is left is small: a
+        // few edited pages, read here in one short pass. A world with a bulk build running is left to it.
+        let error = false;
+        const small = Math.max(25, bulkAt(d));
+        for (const w of all<{ id: string }>(d.db, 'SELECT id FROM worlds')) {
+          if (d.jobs.pressure) break;
+          if (startBulkIfBacklog(d, w.id)) continue;
+          const r = await syncEmbeddings(d, { worldId: w.id, maxPages: small });
+          if (r.error) { error = true; break; }
         }
-        if (r.error) { failures++; notBefore = Date.now() + Math.min(30 * 60_000, every * 2 ** Math.min(failures, 7)); } else { failures = 0; notBefore = 0; }
+        if (error) { failures++; notBefore = Date.now() + Math.min(30 * 60_000, every * 2 ** Math.min(failures, 7)); } else { failures = 0; notBefore = 0; }
       } catch { /* retried next time */ } finally { busy = false; }
     };
     const first = setTimeout(() => void tick(), 5000);

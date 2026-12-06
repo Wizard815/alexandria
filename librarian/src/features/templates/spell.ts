@@ -40,7 +40,7 @@ export async function draftSpell(d: Deps, t: Template, prompt: string, worldName
     { role: 'system', content: guideText(t).slice(0, 4000) },
     { role: 'user', content: `World: ${worldName.slice(0, 100)}\nThe GM wants:\n${prompt.slice(0, 3000)}` },
   ];
-  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2000 }).catch(() => null);
+  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2000, noThink: true }).catch(() => null);
   if (!j || typeof j !== 'object') return { spell: base, lines: spec.lines.slice(0, 1), usedModel: false, note: 'The model gave no usable answer, so this is a skeleton to fill in.' };
   try {
     const spell = normalizeSpell({ ...j, source: 'Homebrew' }, 'Homebrew');

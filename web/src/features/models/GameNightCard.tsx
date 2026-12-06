@@ -14,7 +14,7 @@ export const WARM_NAMES: Record<string, string> = { chat: 'chat', audit: 'audit'
 type Backend = 'argos' | 'llama-swap' | 'ollama' | 'lmstudio' | 'generic' | 'hosted';
 type Policy = 'hold' | 'ondemand' | 'always';
 type HoldState = 'loading' | 'ready' | 'failed' | 'lost';
-type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable';
+type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable' | 'embedding';
 
 interface ProviderLife {
   id: string; backend: Backend; detected: Backend | null; auto: boolean; override: Backend | 'auto'; ttl: number; pingMinutes: number;
@@ -36,7 +36,7 @@ interface ProviderLite { id: string; name: string; location: 'local' | 'cloud' }
 const BACKEND_NAMES: Record<Backend, string> = { argos: 'Argos', 'llama-swap': 'llama-swap', ollama: 'Ollama', lmstudio: 'LM Studio', generic: 'OpenAI-compatible (no load control)', hosted: 'Hosted API' };
 const REASONS: Record<string, string> = { manual: 'started by hand', recording: 'a recording is running', chat: 'a session chat is open' };
 const HOLD_TEXT: Record<HoldState, string> = { loading: '… loading', ready: '✓ loaded, held', failed: '✗ failed', lost: 'reloading' };
-const SEEN_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'not loaded', unknown: 'unknown', missing: 'not on the server', unreachable: 'server not reachable' };
+const SEEN_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'not loaded', unknown: 'unknown', missing: 'not on the server', unreachable: 'server not reachable', embedding: 'not a chat model' };
 const JOB_TITLES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio', voice: 'Voice', extra: 'Historian (embeddings)', rerank: 'Arbiter (rerank)', gm: 'Minerva', player: 'The Broker', helper: 'Squire', bible: 'Story bible', vision: 'Oracle' };
 
 export const WarmMark = ({ e }: { e?: WarmEntry }) => {
@@ -189,7 +189,7 @@ export default function GameNightCard({ jobs, providers, status, onChanged }: {
                   <div className="row small gn-job-now">
                     <span>Now: {hold
                       ? <span className={`chip ${hold.state === 'ready' ? 'green' : hold.state === 'failed' ? 'red' : 'gold'}`} data-hold={hold.state} title={hold.error}>{HOLD_TEXT[hold.state]}{hold.ms !== undefined && hold.state === 'ready' ? ` (${hold.ms} ms)` : ''}</span>
-                      : seen ? <span className={`chip${seen === 'loaded' ? ' green' : seen === 'unreachable' || seen === 'missing' ? ' red' : ''}`} data-seen={seen}>{SEEN_TEXT[seen]}</span> : <span className="muted">-</span>}</span>
+                      : seen ? <span className={`chip${seen === 'loaded' ? ' green' : seen === 'unreachable' || seen === 'missing' || seen === 'embedding' ? ' red' : ''}`} data-seen={seen}>{SEEN_TEXT[seen]}</span> : <span className="muted">-</span>}</span>
                     {!cloud && (
                       <select value={pol} onChange={(e) => void setPolicy(j.job, e.target.value as Policy)} aria-label={`${JOB_TITLES[j.job] ?? j.job} during a session`} disabled={a.busy}>
                         <option value="hold">Keep loaded during a session</option>
