@@ -61,7 +61,7 @@ try {
 
   // The player rolls her own initiative on her phone.
   await jess.goto(`${W}/live`);
-  await jess.getByTestId('my-roll').first().click();
+  await jess.getByTestId('my-roll-here').first().click();
   const txt = await jess.getByTestId('my-roll-text').first().textContent({ timeout: 8000 });
   check(/^\d+ \(d20 \d+ \+3\)$/.test(txt ?? ''), `the player's roll reads like "13 (d20 10 +3)": ${txt}`);
   check(await jess.getByTestId('my-roll').count() === 0, 'she can roll only once');

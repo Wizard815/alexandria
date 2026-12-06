@@ -22,7 +22,7 @@ function Prompt({ w }: { w: ReturnType<typeof useWorld>['w'] }) {
   if (!rest || !rest.dice.some((d) => d.left > 0 || said.length)) return null;
   const spend = (id: string, x: DiceSpend) => act.run(async () => {
     const out = await w.call<any>('POST', '/sheet/me/hitdice', { counterId: id, ...x });
-    setSaid((s) => [...s, `${out.rolled.length}d${out.die}: ${out.rolled.join(', ')}${out.con ? ` (${out.con > 0 ? '+' : '−'} ${Math.abs(out.con)} each)` : ''} = +${out.heal} HP${out.hp !== null ? ` (now ${out.hp}${out.maxHp !== null ? ` / ${out.maxHp}` : ''})` : ''}`]);
+    setSaid((s) => [...s, `${out.n}d${out.die}: ${out.sum !== undefined ? `total ${out.sum}` : out.rolled.join(', ')}${out.con ? ` (${out.con > 0 ? '+' : '−'} ${Math.abs(out.con)} each)` : ''} = +${out.heal} HP${out.hp !== null ? ` (now ${out.hp}${out.maxHp !== null ? ` / ${out.maxHp}` : ''})` : ''}`]);
     await sheet.reload();
   });
   const done = () => act.run(async () => { await w.call('POST', '/sheet/me/rest/done'); setSaid([]); await sheet.reload(); });

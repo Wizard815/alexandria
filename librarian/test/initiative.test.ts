@@ -247,6 +247,18 @@ test('TestInitiative_PlayerRollsOnlyForTheirOwnCharacter', async () => {
   await clear();
 });
 
+test('TestInitiative_PlayerTapsTheTableRoll', async () => {
+  await clear();
+  run(deps.db, `INSERT INTO sheets (world_id, account_id, conditions, modules, updated_at) VALUES (?, ?, '[]', ?, ?)
+    ON CONFLICT (world_id, account_id) DO UPDATE SET modules = excluded.modules`, W, ID.jess, JSON.stringify([{ id: 'stats', type: 'stats', title: 'Stats', wide: false, private: false, collapsed: false, data: { entries: [{ id: 's1', label: 'Initiative', value: '+3' }] } }]), new Date().toISOString());
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Jessamine', accountId: ID.jess, initiative: 0 });
+  assert.equal((await ok('GET', `${I()}/mine`, T.jess)).mod, 3, 'the bonus shows before the roll');
+  assert.equal((await call('POST', `${I()}/mine/roll`, T.jess, { d20: 21 })).status, 400);
+  const r = await ok('POST', `${I()}/mine/roll`, T.jess, { d20: 17 });
+  assert.equal(r.text, '20 (d20 17 +3)', 'the face rolled at the table plus the sheet bonus');
+  await clear();
+});
+
 test('TestInitiative_PlayersFirstOption', async () => {
   await clear();
   await add('Ogre', { initiative: 15 });

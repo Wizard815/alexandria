@@ -425,7 +425,7 @@ local, main or fallback: `core/ai.ts` refuses the request before it leaves.
 Squire's name on wide screens) sits in the dock on every player page. On a
 phone it stays out while the rest of the dock folds, so it is always one tap
 away. It opens the Squire card above the dock; the same card is still on the
-Ask page under Table helper. A hand-off from the dock opens the Ask page with
+Ask page under the Squire tab. A hand-off from the dock opens the Ask page with
 the question waiting in the right box.
 
 Each player can name their Squire and give it a personality trait (the
@@ -502,10 +502,10 @@ How it works (`librarian/src/features/playerhelp/quick.ts`):
 - **Hand-offs.** Who, why, history and rumour questions go to the **broker**
   without asking the small model, because small models invent names there.
   Writing, changes ("add a potion to my pack") and questions over 400
-  characters go to the **table helper**, the player assistant on the main
+  characters go to the **Squire's full chat**, the player assistant on the main
   model with tools. The model can also hand off by replying
   `HANDOFF broker:` or `HANDOFF helper:`. If it is down or slow, the question
-  goes to the table helper. A hand-off puts the question in that chat's box
+  goes to the Squire's full chat. A hand-off puts the question in that chat's box
   for the player to send.
 - **The broker, in the background.** When a question goes to the broker, or
   the answer says the character does not know, the card offers **Ask the

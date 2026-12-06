@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
+import { DiceRoll } from '../../ui/DiceRoll.tsx';
 import './initiative.css';
 
 export type Crit = 'high' | 'low';
@@ -149,7 +150,7 @@ export function useAddFormRoll() {
 export function MyInitiative({ compact = false }: { compact?: boolean }) {
   const { w, info } = useWorld();
   const act = useAction();
-  const mine = useLoad<{ combatant: any; canRoll: boolean }>(() => w.call('GET', '/initiative/mine'), [w], ['combat']);
+  const mine = useLoad<{ combatant: any; canRoll: boolean; mod?: number | null }>(() => w.call('GET', '/initiative/mine'), [w], ['combat']);
   if (info.role !== 'player' || !mine.data?.combatant) return null;
   const c = mine.data.combatant;
   return (
@@ -157,9 +158,8 @@ export function MyInitiative({ compact = false }: { compact?: boolean }) {
       <div className="row between">
         <span><b>Initiative</b>{c.name ? <span className="muted small"> · {c.name}</span> : null}</span>
         {mine.data.canRoll ? (
-          <button type="button" className="btn primary init-big" disabled={act.busy} data-testid="my-roll" onClick={() => void act.run(async () => { await w.call('POST', '/initiative/mine/roll'); await mine.reload(); })}>
-            <i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll initiative
-          </button>
+          <DiceRoll die={20} label="initiative" bonus={mine.data.mod ?? undefined} busy={act.busy} testid="my-roll"
+            onRoll={(x) => void act.run(async () => { await w.call('POST', '/initiative/mine/roll', 'rolls' in x ? { d20: x.rolls[0] } : {}); await mine.reload(); })} />
         ) : (
           <span className="row" style={{ gap: 8 }}>
             <InitChip value={c.initiative} crit={c.crit} big />

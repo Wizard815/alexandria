@@ -164,17 +164,23 @@ function routes(d: Deps) {
     const x = one<any>(db, 'SELECT * FROM combatants WHERE world_id = ? AND account_id = ?', W(res), me(res));
     // A character the GM hid from players stays hidden from its own player too, like the turn order.
     if (!x || x.hidden) return res.json({ combatant: null, canRoll: false });
-    res.json({ combatant: rollOut(x), canRoll: x.init_d20 === null || x.init_d20 === undefined });
+    const canRoll = x.init_d20 === null || x.init_d20 === undefined;
+    // The bonus the roll adds (from the sheet), so a d20 rolled at the table shows what it comes to.
+    res.json({ combatant: rollOut(x), canRoll, mod: canRoll ? pcModifier(db, W(res), me(res)) : null });
   });
 
   // A player rolls once for their own character: the server picks the character, so nobody rolls for anyone else.
-  r.post('/mine/roll', requirePlayerOrGM, (_req, res) => {
+  // { d20 } is the face of a die rolled at the table; without it the server rolls.
+  r.post('/mine/roll', requirePlayerOrGM, (req, res) => {
     if (isGM(res)) throw new HttpError(400, 'The GM rolls with POST /initiative/roll');
     const w = W(res);
     const x = one<any>(db, 'SELECT * FROM combatants WHERE world_id = ? AND account_id = ?', w, me(res));
     if (!x || x.hidden) throw new HttpError(404, 'Your character is not in the fight yet');
     if (x.init_d20 !== null && x.init_d20 !== undefined) throw new HttpError(409, 'Initiative is already rolled for your character. Ask the GM to roll again.');
-    const roll = rollInit(pcModifier(db, w, me(res)), dice.rng);
+    const mod = pcModifier(db, w, me(res));
+    const face = req.body?.d20;
+    if (face !== undefined && face !== null && (!Number.isInteger(face) || face < 1 || face > 20)) throw new HttpError(400, 'A d20 rolls 1 to 20');
+    const roll: InitRoll = face === undefined || face === null ? rollInit(mod, dice.rng) : rollInit(mod, () => (face - 1) / 20);
     const saved = saveRoll(w, x, roll, 'player', settings(res));
     audit(db, w, me(res), 'initiative.player_roll', `${x.name} ${roll.text}`);
     push(res);

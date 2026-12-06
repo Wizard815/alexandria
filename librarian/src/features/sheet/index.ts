@@ -88,8 +88,8 @@ function routes(d: Deps) {
   r.post('/:aid/hitdice', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
     const b = req.body ?? {};
-    // { counterId, rolls: [4, 2] } as rolled at the table, or { counterId, count: 2 } to roll here (count 1 by default).
-    const spend = Array.isArray(b.rolls) ? { rolls: b.rolls.map(Number) } : b.roll !== undefined && b.roll !== null && b.roll !== '' ? { rolls: [Number(b.roll)] } : { count: b.count === undefined ? 1 : Number(b.count) };
+    // { counterId, rolls: [4, 2] } as rolled at the table, or { counterId, count: 2 } to roll here (count 1 by default), or { counterId, sum: 23, count: 6 } for a big pool.
+    const spend = b.sum !== undefined && b.sum !== null && b.sum !== '' ? { sum: Number(b.sum), count: Number(b.count) } : Array.isArray(b.rolls) ? { rolls: b.rolls.map(Number) } : b.roll !== undefined && b.roll !== null && b.roll !== '' ? { rolls: [Number(b.roll)] } : { count: b.count === undefined ? 1 : Number(b.count) };
     const out = spendHitDice(db, W(res), aid, String(b.counterId ?? ''), spend, me(res));
     changed(W(res), aid, out.combat);
     res.json({ ...out, rest: pendingRest(db, W(res), aid) });

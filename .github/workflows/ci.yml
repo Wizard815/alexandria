@@ -51,6 +51,7 @@ jobs:
           node e2e/sheet.mjs
           node e2e/ddb.mjs
           node e2e/rests.mjs
+          node e2e/rolls.mjs
           node e2e/foundry.mjs
           node e2e/roll20.mjs
           node e2e/trades.mjs

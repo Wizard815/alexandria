@@ -119,7 +119,7 @@ export function pendingRest(db: DB, w: string, a: string): { id: string; kind: '
  * Spend hit dice of one size: `rolls` are the dice as rolled at the table (one number per die), or `count` dice are
  * rolled here. Each die heals its roll + CON (at least 0 each), as the rules have it.
  */
-export function spendHitDice(db: DB, w: string, a: string, counterId: string, spend: { rolls: number[] } | { count: number }, by: string | null) {
+export function spendHitDice(db: DB, w: string, a: string, counterId: string, spend: { rolls: number[] } | { count: number } | { sum: number; count: number }, by: string | null) {
   return tx(db, () => {
     const mods = modulesOf(db, w, a);
     const ci = mods.findIndex((m) => m.type === 'counters');
@@ -128,13 +128,16 @@ export function spendHitDice(db: DB, w: string, a: string, counterId: string, sp
     if (j < 0) throw new HttpError(404, 'No such hit die on your sheet');
     const die = Number(HIT_DIE.exec(entries[j].label)![1]);
     const table = 'rolls' in spend;
+    const summed = 'sum' in spend;
     const n = table ? spend.rolls.length : spend.count;
     if (!Number.isInteger(n) || n < 1 || n > 20) throw new HttpError(400, 'Spend 1 to 20 hit dice at a time');
     if (entries[j].value < n) throw new HttpError(409, entries[j].value > 0 ? `Only ${entries[j].value} d${die} hit ${entries[j].value === 1 ? 'die' : 'dice'} left` : `No d${die} hit dice left`);
     if (table && spend.rolls.some((r) => !Number.isInteger(r) || r < 1 || r > die)) throw new HttpError(400, `A d${die} rolls 1 to ${die}`);
-    const rolled = table ? spend.rolls : Array.from({ length: n }, () => 1 + Math.floor(Math.random() * die));
+    if (summed && (!Number.isInteger(spend.sum) || spend.sum < n || spend.sum > n * die)) throw new HttpError(400, `${n}d${die} total ${n} to ${n * die}`);
+    // A big pool rolled at the table may come as one total: the dice are not known one by one, so CON is added n times.
+    const rolled = table ? spend.rolls : summed ? [] : Array.from({ length: n }, () => 1 + Math.floor(Math.random() * die));
     const con = conMod(mods);
-    const heal = rolled.reduce((t, r) => t + Math.max(0, r + con), 0);
+    const heal = summed ? Math.max(0, spend.sum + n * con) : rolled.reduce((t, r) => t + Math.max(0, r + con), 0);
     entries[j] = { ...entries[j], value: entries[j].value - n };
     const out = mods.map((m, i) => {
       if (i === ci) return { ...m, data: { ...m.data, entries } };
@@ -146,8 +149,8 @@ export function spendHitDice(db: DB, w: string, a: string, counterId: string, sp
     });
     saveModules(db, w, a, out);
     const conText = con ? ` ${con > 0 ? '+' : '−'} ${Math.abs(con)} CON each` : '';
-    const v = changeVitals(db, w, a, { heal }, 'sheet', by, `Short rest: ${n}d${die} (${table ? 'rolled at the table' : 'rolled here'}: ${rolled.join(', ')}${conText})`);
-    return { die, rolled, con, heal, hp: v.after.hp, maxHp: v.after.maxHp, left: entries[j].value, combat: v.combat };
+    const v = changeVitals(db, w, a, { heal }, 'sheet', by, `Short rest: ${n}d${die} (${summed ? `rolled at the table: total ${spend.sum}` : `${table ? 'rolled at the table' : 'rolled here'}: ${rolled.join(', ')}`}${conText})`);
+    return { die, n, rolled, ...(summed ? { sum: spend.sum } : {}), con, heal, hp: v.after.hp, maxHp: v.after.maxHp, left: entries[j].value, combat: v.combat };
   });
 }
 

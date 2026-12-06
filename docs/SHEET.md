@@ -70,15 +70,25 @@ When the Game Master takes a rest on the world clock (**Short rest** or **Long r
 
 - **Short rest:** counters that come back on a short rest refill (an imported use marked "short rest", such as Second
   Wind, and pact slots). Each player who has hit dice left gets a **Short rest** card on whatever page they are on:
-  **Roll d6** rolls in the app, or they tap **I rolled at the table…** and pick the number the die showed. Each die heals
-  the roll plus the Constitution modifier (at least 0) and is ticked off the hit dice counter. **Done** closes it.
+  set how many with − / + and **Roll 2d6** in the app, or tap **I rolled at the table…** and tap each die's number
+  (then **Use 2 dice**; a big pool can be typed as one total). Each die heals the roll plus the Constitution modifier
+  (at least 0) and is ticked off the hit dice counter. **Done** closes it.
 - **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
   slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
   (Settings, Player sheets: **Hit dice back on a long rest**, `sheetHitDiceLong`).
 - Mana refills by the world's mana rules as before. Counters a player made by hand have no reset and are left alone;
   an imported counter keeps its reset (`reset: short | long` on the entry).
 - API: `GET /sheet/:aid` has `rest` (the waiting short rest and the dice left); `POST /sheet/:aid/hitdice`
-  `{ counterId, roll? }`; `POST /sheet/:aid/rest/done`.
+  `{ counterId, rolls: [4, 2] }` (tapped), `{ counterId, count }` (rolled here) or `{ counterId, sum, count }`;
+  `POST /sheet/:aid/rest/done`.
+
+### One roll prompt
+
+Every place that asks a player for a roll uses the same prompt (`web/src/ui/DiceRoll.tsx`): a **Roll** button that
+rolls in the app, and **I rolled at the table…**, which opens the die's faces to tap. Where the app does not know the
+bonus, a bonus box sits in front and is added to the face. A tapped natural 20 or 1 counts as a crit wherever the rule
+cares. Used by hit dice, quick-time checks, encounter checks (a story event shows only the faces: players roll real
+dice there), downtime events, initiative on the phone (`POST /initiative/mine/roll { d20 }`), and the weave's checks.
 
 ## Compendium cards on the Character module
 
