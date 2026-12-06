@@ -3,17 +3,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { PageHead, ErrorBox, Empty, Loading, Field, Tabs, VisibilityPicker, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { PassDays } from '../downtime/DayPlan.tsx';
+import WorldCalendar from './WorldCalendar.tsx';
 import { KINDS, useClock, type Calendar, type ClockState, type LogEntry, type WEvent } from './shared.tsx';
 
 export default function ClockPage() {
   const clock = useClock();
-  const [tab, setTab] = useState<'now' | 'events' | 'calendar'>('now');
+  const [tab, setTab] = useState<'now' | 'month' | 'events' | 'calendar'>('now');
   return (
     <div className="page wide">
       <PageHead title="Clock" lead={clock.data ? `${clock.data.label} · ${clock.data.calendar.name}` : 'The in-world date and time.'} />
       <ErrorBox error={clock.error} />
-      <Tabs label="World clock section" value={tab} onChange={setTab} items={[['now', 'Date and log'], ['events', 'Events'], ['calendar', 'Calendar']]} />
-      {!clock.data ? <Loading /> : tab === 'now' ? <Now c={clock.data} reload={clock.reload} /> : tab === 'events' ? <Events c={clock.data} /> : <CalendarEditor c={clock.data} reload={clock.reload} />}
+      <Tabs label="World clock section" value={tab} onChange={setTab} items={[['now', 'Date and log'], ['month', 'Calendar'], ['events', 'All events'], ['calendar', 'Calendar setup']]} />
+      {!clock.data ? <Loading /> : tab === 'now' ? <Now c={clock.data} reload={clock.reload} /> : tab === 'month' ? <WorldCalendar embedded /> : tab === 'events' ? <Events c={clock.data} /> : <CalendarEditor c={clock.data} reload={clock.reload} />}
     </div>
   );
 }
@@ -87,7 +88,7 @@ function Now({ c, reload }: { c: ClockState; reload: () => Promise<void> }) {
 
 interface Draft {
   id?: string; title: string; description: string; year: number; month: number; day: number; hour: number; minute: number;
-  lasts: string; unit: 'hours' | 'days'; visibility: 'gm' | 'party'; repeat: boolean; kind: string;
+  lasts: string; unit: 'hours' | 'days'; visibility: 'gm' | 'party' | 'private'; repeat: boolean; kind: string;
 }
 
 function draftFrom(c: ClockState, e?: WEvent): Draft {
@@ -144,7 +145,7 @@ function Events({ c }: { c: ClockState }) {
               <Field label="Kind"><select value={draft.kind} onChange={(e) => set('kind', e.target.value)}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select></Field>
             </div>
             <label className="row"><input type="checkbox" checked={draft.repeat} onChange={(e) => set('repeat', e.target.checked)} /> Repeats every year</label>
-            <Field label="Who sees it"><VisibilityPicker value={draft.visibility} onChange={(v) => set('visibility', v)} labels={{ gm: 'Only me', party: 'The party' }} /></Field>
+            <Field label="Who sees it"><VisibilityPicker value={draft.visibility} onChange={(v) => set('visibility', v)} options={draft.visibility === 'private' ? ['gm', 'party', 'private'] : ['gm', 'party']} labels={{ gm: 'GMs only', party: 'The party', private: 'Picked people' }} /></Field>
             <div className="row"><button className="btn primary" type="submit" disabled={act.busy}>Save</button><button className="btn" type="button" onClick={() => setDraft(null)}>Cancel</button></div>
           </form>
         ) : <button className="btn primary" onClick={() => setDraft(draftFrom(c))}>Add an event</button>}
@@ -158,11 +159,11 @@ function Events({ c }: { c: ClockState }) {
             {events.map((e) => (
               <div key={e.id} className="row between" style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)' }}>
                 <div style={{ flex: '1 1 240px' }}>
-                  <strong style={{ fontWeight: 500 }}>{e.title}</strong> <span className="chip">{e.kind}</span> <span className="chip">{e.visibility === 'party' ? 'party' : 'GM only'}</span>{e.repeat && <span className="chip">yearly</span>}
+                  <strong style={{ fontWeight: 500 }}>{e.title}</strong> <span className="chip">{e.kind}</span> <span className="chip">{e.visibility === 'party' ? 'party' : e.visibility === 'gm' ? 'GM only' : e.mine ? 'private' : `from ${e.createdByName ?? 'a player'}`}</span>{e.repeat && <span className="chip">yearly</span>}
                   <div className="tiny muted">{e.startLabel}</div>
                   {e.description && <div className="small muted">{e.description}</div>}
                 </div>
-                <div className="row"><button className="btn small" onClick={() => setDraft(draftFrom(c, e))}>Edit</button><button className="btn small danger" disabled={act.busy} onClick={() => void remove(e.id)}>Delete</button></div>
+                <div className="row">{e.canEdit !== false && <button className="btn small" onClick={() => setDraft(draftFrom(c, e))}>Edit</button>}{e.canDelete !== false && <button className="btn small danger" disabled={act.busy} onClick={() => void remove(e.id)}>Delete</button>}</div>
               </div>
             ))}
           </div>

@@ -6,7 +6,7 @@ import { all, one } from '../../core/db.ts';
 import { chat, chatJson, ModelUnavailable, type ChatMessage } from '../../core/ai.ts';
 import { HttpError, parseJson } from '../../core/util.ts';
 import { names } from '../../routes/_shared.ts';
-import { getClock } from '../clock/api.ts';
+import { formatDate, getCalendar, getClock } from '../clock/api.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { lineIsAside } from './leak.ts';
 import { handwrittenForLog } from '../handwriting/feed.ts';
@@ -206,6 +206,14 @@ export async function reviseSummary(d: Deps, markdown: string, instruction: stri
 
 // ---- shapes ----------------------------------------------------------------
 
+/** The day-by-day lines with their in-world date written out. */
+function labelled(db: DB, worldId: string, raw: unknown) {
+  const items = parseJson<any[]>(typeof raw === 'string' ? raw : '[]', []);
+  if (!items.length) return [];
+  const def = getCalendar(db, worldId).definition;
+  return items.map((x) => ({ ...x, label: Number.isInteger(x?.minutes) ? formatDate(def, x.minutes) : '' }));
+}
+
 export function draftOut(db: DB, r: any, withVersions = false) {
   const cur = one<any>(db, 'SELECT * FROM sessionlog_versions WHERE draft_id = ? AND n = ?', r.id, r.current_version);
   const base = {
@@ -213,6 +221,7 @@ export function draftOut(db: DB, r: any, withVersions = false) {
     version: r.current_version, markdown: cur?.markdown ?? '', gmNotes: r.gm_notes, usedModel: r.used_model === 1,
     proposal: parseJson<DateProposal | null>(r.proposal, null), dateStatus: r.date_status as string,
     dateApplied: parseJson<any>(r.date_applied, null), entryId: r.entry_id as string | null,
+    timeline: labelled(db, r.world_id, r.timeline), worldStart: r.world_start_minutes as number,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
   if (!withVersions) return base;
@@ -226,5 +235,6 @@ export function entryOut(r: any) {
     id: r.id, number: r.number, title: r.title, summary: r.summary, sessionAt: r.session_at,
     worldFrom: r.world_from_label, worldTo: r.world_to_label, worldFromMinutes: r.world_from_minutes, worldToMinutes: r.world_to_minutes,
     publishedAt: r.published_at, published: r.unpublished_at === null,
+    timeline: parseJson<unknown[]>(r.timeline ?? '[]', []),
   };
 }
