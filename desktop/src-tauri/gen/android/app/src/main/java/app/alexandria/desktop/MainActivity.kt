@@ -17,8 +17,12 @@ import app.alexandria.desktop.widget.Glance
 
 class MainActivity : TauriActivity() {
   private val updater by lazy { AppUpdater(this) }
-  private var notifyWatch: android.os.FileObserver? = null
-  private var recWatch: android.os.FileObserver? = null
+  /**
+   * One watcher on the config folder for every file Rust hands over (update.json, notify.json,
+   * recording.on). Android's FileObserver gives a folder's events only to the last observer made
+   * for that folder, so three observers on it left the first two deaf.
+   */
+  private var dirWatch: android.os.FileObserver? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // The app is dark: transparent bars with light icons, over the same colour as the web app's top and bottom bars
@@ -42,8 +46,17 @@ class MainActivity : TauriActivity() {
     openFromWidget(intent)
     shareIntoPage(intent)
     updater.start()
-    notifyWatch = Notifications.watch(this)
-    recWatch = RecordingService.watch(this)
+    val onNotify = Notifications.watcher(this)
+    val onRecording = RecordingService.watcher(this)
+    val dir = java.io.File(dataDir, packageName).apply { mkdirs() }
+    @Suppress("DEPRECATION")
+    dirWatch = object : android.os.FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO or DELETE) {
+      override fun onEvent(event: Int, path: String?) {
+        updater.onFile(path)
+        onNotify(path)
+        onRecording(path)
+      }
+    }.also { it.startWatching() }
     Notifications.schedule(this)
   }
 
@@ -60,9 +73,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
-    updater.stop()
-    notifyWatch?.stopWatching()
-    recWatch?.stopWatching()
+    dirWatch?.stopWatching()
     stopService(android.content.Intent(this, RecordingService::class.java))
     super.onDestroy()
   }

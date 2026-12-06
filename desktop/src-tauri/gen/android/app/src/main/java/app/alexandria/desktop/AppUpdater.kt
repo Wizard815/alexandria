@@ -6,7 +6,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -33,26 +32,27 @@ private class Refused(message: String) : Exception(message)
 class AppUpdater(private val activity: Activity) {
   private val dir = File(activity.dataDir, activity.packageName)
   private val main = Handler(Looper.getMainLooper())
-  private var observer: FileObserver? = null
   /** A checked APK waiting for "Install unknown apps" to be allowed. */
   private var ready: File? = null
   @Volatile private var running = false
 
   fun start() {
     dir.mkdirs()
-    @Suppress("DEPRECATION")
-    observer = object : FileObserver(dir.absolutePath, MOVED_TO or CLOSE_WRITE) {
-      override fun onEvent(event: Int, path: String?) {
-        if (path == "update.json") main.post { check() }
-      }
-    }.also { it.startWatching() }
     check() // one left from before (the app was closed mid-way)
   }
 
-  fun stop() { observer?.stopWatching(); observer = null }
+  /**
+   * A file in the config folder changed (MainActivity's one watcher on that folder: Android's
+   * FileObserver delivers a folder's events to only the last observer made for it, so the
+   * updater, notifications and recording share one).
+   */
+  fun onFile(path: String?) { if (path == "update.json") main.post { check() } }
 
   /** Back from the "Install unknown apps" setting: install what is ready. */
-  fun resume() { ready?.let { if (canInstall()) install(it) } }
+  fun resume() {
+    ready?.let { if (canInstall()) install(it) }
+    check() // a link that came while a watcher event was missed
+  }
 
   private fun check() {
     val f = File(dir, "update.json")
@@ -63,7 +63,7 @@ class AppUpdater(private val activity: Activity) {
     val url = o.optString("url")
     val file = o.optString("file")
     val sha = o.optString("sha256").lowercase()
-    val server = serverOrigin() ?: return
+    val server = serverOrigin() ?: run { notify("failed", "This app has no saved server to update from."); return }
     // Only the saved server, only a file name like the server's, only a real checksum.
     if (!url.startsWith("$server/api/apps/file/") || !Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*\\.apk$").matches(file) || !Regex("^[0-9a-f]{64}$").matches(sha)) {
       notify("failed", "That update link was not for this app's server.")
