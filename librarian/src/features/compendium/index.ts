@@ -85,7 +85,7 @@ const feature: Feature = {
     },
     {
       name: 'read_compendium_entry',
-      description: 'Read one Compendium entry in full (Markdown text, structured data such as a statblock, its source and attribution) by the id search_compendium returned.',
+      description: 'Read one Compendium entry in full (Markdown text, structured data such as a statblock, its source and attribution) by the id search_compendium returned. One version of each name is in use (the newest book unless the GM picked another); `alternatives` lists the other versions, not in use unless the GM allows them.',
       props: { id: { type: 'string', description: 'Entry id, like dnd-2024:spell-fireball or spell:w:abc' } },
       required: ['id'],
       call: (a) => ({ method: 'GET', path: `/compendium/entry/${enc(String(a.id ?? ''))}` }),

@@ -214,6 +214,7 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await call('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).body.token;
   const dm = (await call('POST', '/api/admin/accounts', T.admin, { username: 'dungeon', password: 'dm password 123' })).body.account.id;
+  ID.gm = dm;
   T.gm = (await call('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'dm password 123' })).body.token;
   W = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Runeholm', gmAccountId: dm })).body.id;
   W2 = (await call('POST', '/api/admin/worlds', T.admin, { name: 'Ashmark', gmAccountId: dm })).body.id;
@@ -536,6 +537,11 @@ test('SpellRules: a weave needs mana, a catalyst lies on the bench, and casting 
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   assert.ok((await call('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:revivify' })).status < 300);
   for (const s of ['srd:revivify', 'srd:identify']) await call('DELETE', `${SP()}/characters/${ID.jess}/known/${s}`, T.gm);
+  // The GM's assistant names the character: the bench reads the same by name as by account id; a player cannot read another's.
+  const byName = await ok('GET', `${SP()}/weave?accountId=jessamine`, T.gm);
+  assert.deepEqual(byName.found.map((f: any) => f.name), (await ok('GET', `${SP()}/weave?accountId=${ID.jess}`, T.gm)).found.map((f: any) => f.name));
+  assert.ok(byName.found.length > 0);
+  assert.equal((await call('GET', `${SP()}/weave?accountId=${ID.gm}`, T.jess)).status, 404);
   for (const f of (await ok('GET', `${SP()}/weave?accountId=${ID.jess}`, T.gm)).found) await ok('DELETE', `${SP()}/weave/${f.id}`, T.gm);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellRules: {} });
 });
