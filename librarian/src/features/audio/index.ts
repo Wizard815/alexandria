@@ -18,6 +18,7 @@ import { SUMMARY_SCHEMA, getSummary, recordingSessions, updateBoth } from './sum
 import { RULES_SCHEMA, ruleNotes, rulesPass } from './rulescheck.ts';
 import { sttAssetRoutes, sttAssetsFor } from './sttassets.ts';
 import { HANDOFF_SCHEMA, afterRecording, decideHandoff, handoffView, watchFinals } from './handoff.ts';
+import { LEVELS_RE } from './merge.ts';
 import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
@@ -299,6 +300,9 @@ const feature: Feature = {
       const sp = req.query.speech === undefined || req.query.speech === '' ? null : Number(req.query.speech);
       if (sp !== null && !Number.isFinite(sp)) throw new HttpError(400, 'speech must be a number from 0 to 1');
       const speech = sp === null ? null : Math.max(0, Math.min(1, sp));
+      // `lv`: the chunk's loudness every 100 ms (merge.ts encodeLevels), so the merge can tell a speaker's own mic from one across the room.
+      const levels = typeof req.query.lv === 'string' && req.query.lv ? req.query.lv : null;
+      if (levels !== null && !LEVELS_RE.test(levels)) throw new HttpError(400, 'lv must be level frames');
       const body = req.body;
       if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send the audio (audio/webm, audio/ogg or audio/wav) as the request body');
       const fmt = sniff(body);
@@ -317,7 +321,7 @@ const feature: Feature = {
       fs.mkdirSync(path.dirname(path.join(d.dataDir, rel)), { recursive: true });
       fs.writeFileSync(path.join(d.dataDir, rel), body);
       const cid = id('chk_');
-      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms, speech) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew, speech);
+      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms, speech, levels) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew, speech, levels);
       const outcome = await eng.intake(cid, wait);
       res.status(201).json({ id: cid, status: one<any>(db, 'SELECT status FROM audio_chunks WHERE id = ?', cid)!.status, outcome });
     });

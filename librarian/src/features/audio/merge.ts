@@ -215,3 +215,114 @@ export function mergeGroup(g: Group): MergedLine {
     stats,
   };
 }
+
+// ---- loudness over time, and voices one mic only overheard ----
+
+/** 100 ms level frames, one character each (0..63 on a square-root scale of the 0..1 level). Devices send them per chunk. */
+export const FRAME_MS = 100;
+const LV = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+export const LEVELS_RE = /^[0-9A-Za-z_-]{1,600}$/;
+export const encodeLevels = (levels: number[]) => levels.map((v) => LV[Math.round(Math.sqrt(Math.max(0, Math.min(1, v))) * 63)]).join('');
+export const decodeLevels = (s: string): number[] => [...s].map((ch) => { const q = LV.indexOf(ch); return q < 0 ? 0 : (q / 63) ** 2; });
+
+/** One mic's level frames on the session clock (from its chunks; where chunks overlap, the later chunk's frames win). */
+export class LevelTrack {
+  private frames = new Map<number, number>();
+  add(startMs: number, levels: number[]) { const k0 = Math.round(startMs / FRAME_MS); levels.forEach((v, i) => this.frames.set(k0 + i, v)); }
+  get size() { return this.frames.size; }
+  /** The frames from s to e (ms), null where none was sent. */
+  span(s: number, e: number): (number | null)[] { const out: (number | null)[] = []; for (let k = Math.floor(s / FRAME_MS); k <= Math.ceil(e / FRAME_MS); k++) out.push(this.frames.get(k) ?? null); return out; }
+  mean(s: number, e: number): number | null { const v = this.span(s, e).filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+}
+
+function corr(a: number[], b: number[]): number {
+  const n = a.length;
+  const ma = a.reduce((x, y) => x + y, 0) / n, mb = b.reduce((x, y) => x + y, 0) / n;
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < n; i++) { ab += (a[i] - ma) * (b[i] - mb); aa += (a[i] - ma) ** 2; bb += (b[i] - mb) ** 2; }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+}
+/** Two-frame (200 ms) averages, so a little clock difference between devices does not hide the same voice. */
+const smooth = (x: number[]) => x.map((_, i) => (x[i] + (x[i + 1] ?? x[i])) / 2);
+
+/**
+ * How closely mic a's loudness follows mic b's from s to e, at the best shift of up to `lagFrames` 100 ms frames (two
+ * devices' clocks can differ by a few hundred ms). Null when there are too few frames to tell.
+ */
+function follows(a: LevelTrack, b: LevelTrack, s: number, e: number, lagFrames = 3): number | null {
+  const x = a.span(s, e);
+  let best: number | null = null;
+  for (let lag = -lagFrames; lag <= lagFrames; lag++) {
+    const y = b.span(s + lag * FRAME_MS, e + lag * FRAME_MS);
+    const pa: number[] = [], pb: number[] = [];
+    x.forEach((v, i) => { if (v !== null && y[i] !== null && y[i] !== undefined) { pa.push(v); pb.push(y[i]!); } });
+    if (pa.length < 6) continue;
+    const c = corr(smooth(pa), smooth(pb));
+    if (best === null || c > best) best = c;
+  }
+  return best;
+}
+
+/**
+ * Lines that only one mic made and that are another mic's speaker heard from across the room. Different mics rarely
+ * write overheard speech the same way, so grouping by words misses them and the transcript gets the line twice. A line
+ * goes when, over the time it shares with a line of another mic, its mic was much quieter (under `ratio`) AND its
+ * loudness rose and fell with that other mic's (correlation >= `minCorr`): the same voice, only farther away. Two
+ * people talking at once into their own mics rise and fall separately, so both lines stay.
+ */
+export function dropOverheard(groups: Group[], tracks: Map<string, LevelTrack>, opts: { ratio?: number; minCorr?: number; minMs?: number } = {}): { kept: Group[]; dropped: Group[] } {
+  const ratio = opts.ratio ?? 0.45;
+  const minCorr = opts.minCorr ?? 0.5;
+  const minMs = opts.minMs ?? 800;
+  const dropped = new Set<Group>();
+  for (const g of groups) {
+    if (g.members.length !== 1) continue;
+    const m = g.members[0].mic;
+    const tm = tracks.get(m);
+    if (!tm?.size) continue;
+    for (const h of groups) {
+      if (h === g || dropped.has(h)) continue;
+      const s = Math.max(g.start, h.start), e = Math.min(g.end, h.end);
+      if (e - s < Math.min(minMs, (g.end - g.start) * 0.5)) continue;
+      // h's loudest mic other than m: its speaker's own mic.
+      let best: { mic: string; lv: number } | null = null;
+      for (const u of h.members) { if (u.mic === m) continue; const lv = tracks.get(u.mic)?.mean(s, e); if (lv !== null && lv !== undefined && (!best || lv > best.lv)) best = { mic: u.mic, lv }; }
+      const mine = tm.mean(s, e);
+      if (!best || mine === null || mine >= best.lv * ratio) continue;
+      const c = follows(tm, tracks.get(best.mic)!, s, e);
+      if (c !== null && c >= minCorr) { dropped.add(g); break; }
+    }
+  }
+  return { kept: groups.filter((g) => !dropped.has(g)), dropped: [...dropped] };
+}
+
+/**
+ * The same test word by word, before grouping: a mic's words spoken while another mic was much louder and its loudness
+ * rose and fell with that mic's (over a second around the word) were overheard, so they go. This splits a mic's line
+ * that mixes its own speaker with someone across the room (a speech model writes both into one line).
+ */
+export function dropOverheardWords(byMic: Map<string, Word[]>, tracks: Map<string, LevelTrack>, opts: { ratio?: number; minCorr?: number; reachMs?: number } = {}): { words: Map<string, Word[]>; dropped: number } {
+  const ratio = opts.ratio ?? 0.45;
+  const minCorr = opts.minCorr ?? 0.5;
+  const reach = opts.reachMs ?? 600;
+  const out = new Map<string, Word[]>();
+  let dropped = 0;
+  for (const [m, words] of byMic) {
+    const tm = tracks.get(m);
+    if (!tm?.size || tracks.size < 2) { out.set(m, words); continue; }
+    out.set(m, words.filter((w) => {
+      const mid = (w.s + w.e) / 2, s = mid - reach, e = mid + reach;
+      const mine = tm.mean(s, e);
+      if (mine === null) return true;
+      for (const [n, tn] of tracks) {
+        if (n === m) continue;
+        const theirs = tn.mean(s, e);
+        if (theirs === null || mine >= theirs * ratio) continue;
+        const c = follows(tm, tn, s, e);
+        if (c !== null && c >= minCorr) { dropped++; return false; }
+      }
+      return true;
+    }));
+  }
+  return { words: out, dropped };
+}

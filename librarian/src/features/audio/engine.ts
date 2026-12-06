@@ -12,7 +12,7 @@ import { all, one, run } from '../../core/db.ts';
 import { everyone, type Audience } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
 import { HttpError, id as newId, now, parseJson } from '../../core/util.ts';
-import { groupUtterances, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
+import { decodeLevels, dropOverheard, dropOverheardWords, groupUtterances, LevelTrack, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
 import { cleanWords, echoesPrompt, junkReason, QUIET_LEVEL, type Pw } from './clean.ts';
 import { buildHint, containsTerm, gmOnlyTerms, visibleNames } from './hint.ts';
 import { bannedTerms, saysBanned } from './banned.ts';
@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS audio_chunks (
   stt TEXT NOT NULL DEFAULT '',
   skew_ms INTEGER,
   speech REAL,
+  levels TEXT,
   UNIQUE (session_id, mic_id, seq)
 );
 CREATE INDEX IF NOT EXISTS audio_chunks_time ON audio_chunks (session_id, end_ms);
@@ -119,6 +120,7 @@ export function migrateStt(db: import('../../core/db.ts').DB) {
   if (!cols.includes('stt')) db.exec("ALTER TABLE audio_chunks ADD COLUMN stt TEXT NOT NULL DEFAULT ''");
   if (!cols.includes('skew_ms')) db.exec('ALTER TABLE audio_chunks ADD COLUMN skew_ms INTEGER');
   if (!cols.includes('speech')) db.exec('ALTER TABLE audio_chunks ADD COLUMN speech REAL');
+  if (!cols.includes('levels')) db.exec('ALTER TABLE audio_chunks ADD COLUMN levels TEXT');
 }
 
 export const DEFAULT_CONSENT_TEXT = 'This session is recorded and turned into a text transcript so everyone can follow it. Your microphone is only used while a session is recording, and only if you turn it on. You can withdraw your consent at any time.';
@@ -697,7 +699,7 @@ export class Engine {
     const hi = to + CONTEXT + pad;
     const mics = new Map(all<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ?', session.world_id).map((m) => [m.id, m]));
     const roles = new Map(all<any>(db, 'SELECT account_id, role FROM members WHERE world_id = ?', session.world_id).map((m) => [m.account_id, m.role as string]));
-    const chunks = all<any>(db, "SELECT mic_id, level, words, start_ms, end_ms FROM audio_chunks WHERE session_id = ? AND status = 'done' AND end_ms >= ? AND start_ms <= ?", sessionId, lo, hi);
+    const chunks = all<any>(db, "SELECT mic_id, level, levels, words, start_ms, end_ms FROM audio_chunks WHERE session_id = ? AND status = 'done' AND end_ms >= ? AND start_ms <= ?", sessionId, lo, hi);
     const holds = all<any>(db, 'SELECT mic_id, kind, start_ms, end_ms FROM audio_holds WHERE session_id = ? AND end_ms >= ? AND start_ms <= ?', sessionId, lo, hi);
     // The final pass puts every device's times on the reference clock.
     for (const c of chunks) { const o = offs.get(c.mic_id) ?? 0; c.off = o; c.start_ms += o; c.end_ms += o; }
@@ -708,6 +710,9 @@ export class Engine {
     const raw = new Map<string, Word[]>();
     const spans = new Map<string, { s: number; e: number }[]>();
     for (const c of chunks) { const l = spans.get(c.mic_id) ?? []; l.push({ s: c.start_ms, e: c.end_ms }); spans.set(c.mic_id, l); }
+    // Each mic's loudness over time (devices send it with every chunk): a word's level is its own stretch's, not the chunk's.
+    const tracks = new Map<string, LevelTrack>();
+    for (const c of [...chunks].sort((a, b) => a.start_ms - b.start_ms)) if (c.levels) { const t = tracks.get(c.mic_id) ?? new LevelTrack(); t.add(c.start_ms, decodeLevels(c.levels)); tracks.set(c.mic_id, t); }
     for (const c of chunks) {
       const list = raw.get(c.mic_id) ?? [];
       const mine = spans.get(c.mic_id)!;
@@ -718,7 +723,7 @@ export class Engine {
         const mid = (s + e) / 2;
         const own = edge({ s: c.start_ms, e: c.end_ms }, mid);
         if (mine.some((x) => (x.s !== c.start_ms || x.e !== c.end_ms) && mid >= x.s && mid <= x.e && (edge(x, mid) > own || (edge(x, mid) === own && x.s < c.start_ms)))) continue;
-        list.push({ w, s, e, c: p, l: Math.max(0.02, Math.min(1, c.level)) });
+        list.push({ w, s, e, c: p, l: Math.max(0.02, Math.min(1, tracks.get(c.mic_id)?.mean(s, e) ?? c.level)) });
       }
       raw.set(c.mic_id, list);
     }
@@ -743,9 +748,12 @@ export class Engine {
     // splices them together (the whole line then turns GM-only).
     const cuts = [...new Set(aside.flatMap(([a, b]) => [a, b]))].sort((x, y) => x - y);
 
+    // Words a mic only overheard (another mic's speaker, from across the room) go before anything is grouped.
+    const heard = dropOverheardWords(raw, tracks);
+    if (heard.dropped) this.dropped['overheard-words'] = (this.dropped['overheard-words'] ?? 0) + heard.dropped;
     // Per mic: apply its mode and hold windows, then split into utterances.
     const utts = [];
-    for (const [micId, words] of raw) {
+    for (const [micId, words] of heard.words) {
       const m = mics.get(micId);
       if (!m || m.mode === 'off') continue;
       const talk = holds.filter((h) => h.mic_id === micId && h.kind === 'talk');
@@ -759,7 +767,9 @@ export class Engine {
       utts.push(...utterances(micId, kept, 700, MAX_UTTERANCE_MS).flatMap((u) => splitAt(u, cuts)));
     }
 
-    let merged = groupUtterances(utts).map(mergeGroup).filter((l) => l.words.length);
+    const { kept, dropped } = dropOverheard(groupUtterances(utts), tracks);
+    if (dropped.length) this.dropped.overheard = (this.dropped.overheard ?? 0) + dropped.length;
+    let merged = kept.map(mergeGroup).filter((l) => l.words.length);
     if (opts.final) merged = tidyLines(dedupeLines(merged), cuts);
     const lines = merged.filter((l) => l.end >= from && l.start <= to);
     // Lines already stored are looked for over what was produced, not just the chunk's own range: a line that began in an

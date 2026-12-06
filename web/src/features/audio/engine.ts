@@ -50,6 +50,25 @@ const FLOOR_MS = 30_000;
 const NO_VOICE = 0.03;
 
 /**
+ * The chunk's loudness every 100 ms, one character a frame (the server's merge.ts decodes it): the merge uses it to tell
+ * a speaker's own mic from a mic that overheard them across the room, and two people talking at once from one echo.
+ */
+const LV = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+export function levelFrames(samples: { t: number; v: number }[], startWall: number, durMs: number): string {
+  const n = Math.min(600, Math.max(0, Math.round(durMs / 100)));
+  if (!samples.length || !n) return '';
+  let out = '';
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const t = startWall + k * 100 + 50;
+    while (j + 1 < samples.length && Math.abs(samples[j + 1].t - t) <= Math.abs(samples[j].t - t)) j++;
+    const v = Math.min(1, samples[j].v * 5);
+    out += LV[Math.round(Math.sqrt(v) * 63)];
+  }
+  return out;
+}
+
+/**
  * The voice gate: the share of a chunk's 100 ms level frames that rise clearly above the room's noise floor (the
  * quietest tenth of the last 30 s). Speech comes in bursts well above the floor, so a chunk of only fan hum, rain or
  * a quiet room scores near 0 and the speech model never has to hear it (nor make up "Thank you." from it).
@@ -139,7 +158,8 @@ class Runner {
     const AC = window.AudioContext ?? (window as any).webkitAudioContext;
     this.ctxA = new AC();
     const an = this.ctxA!.createAnalyser();
-    an.fftSize = 1024;
+    // About 85 ms of a 100 ms frame (at 48 kHz), so the level frames sent with each chunk follow the voice closely.
+    an.fftSize = 4096;
     const src = this.ctxA!.createMediaStreamSource(this.stream);
     src.connect(an);
     void this.tapLive(src);
@@ -214,7 +234,7 @@ class Runner {
       const level = mine.length ? mine.reduce((a, x) => a + x.v, 0) / mine.length : 0;
       const speech = voiceShare(mine.map((x) => x.v), this.samples.map((x) => x.v));
       const blob = new Blob(parts, { type: rec.mimeType || 'audio/webm' });
-      this.maybeSend(blob, startMs, endMs, level, speech);
+      this.maybeSend(blob, startMs, endMs, level, speech, levelFrames(mine, startWall, endMs - startMs));
       done();
     };
     this.recs.add(rec);
@@ -222,7 +242,7 @@ class Runner {
     setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, durMs);
   }
 
-  private maybeSend(blob: Blob, start: number, end: number, level: number, speech: number | null) {
+  private maybeSend(blob: Blob, start: number, end: number, level: number, speech: number | null, frames = '') {
     if (end <= start || !blob.size) return;
     // Hold to talk: nothing leaves this computer unless the key was down during the chunk.
     const held = this.holds.some((h) => h.start < end && (h.end ?? Infinity) > start);
@@ -237,17 +257,17 @@ class Runner {
     // This device transcribes the chunk itself (in parallel with the upload) when it is keeping up and heard a voice in it.
     const text = deviceStt.active && (voice === null || voice >= NO_VOICE) ? deviceStt.transcribe(blob, end - start) : null;
     this.queue = this.queue.then(async () => {
-      const ok = await this.upload(blob, seq, start, end, lv, !!text, voice);
+      const ok = await this.upload(blob, seq, start, end, lv, !!text, voice, frames);
       if (!ok || !text) return;
       const p: Promise<void> = text.then((r) => this.sendText(seq, r)).finally(() => { this.texts.delete(p); });
       this.texts.add(p);
     });
   }
 
-  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean, speech: number | null = null): Promise<boolean> {
+  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean, speech: number | null = null, frames = ''): Promise<boolean> {
     const sid = this.e.state.sessionId ?? this.e.lastSession;
     if (!sid || !this.s.serverId) return false;
-    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${speech === null ? '' : `&speech=${speech.toFixed(3)}`}${wait ? '&wait=1' : ''}`;
+    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${speech === null ? '' : `&speech=${speech.toFixed(3)}`}${frames ? `&lv=${frames}` : ''}${wait ? '&wait=1' : ''}`;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         // `sent`: this device's session clock as it sends, so the server can tell how far apart the devices' clocks are.
