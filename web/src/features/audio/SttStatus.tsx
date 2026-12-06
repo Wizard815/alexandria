@@ -1,5 +1,6 @@
 // What this device's own speech to text is doing, for the GM's setup page and the player's mic page.
-import type { SttView } from './stt.ts';
+import { useState } from 'react';
+import { deviceStt, STT_CHOICE_LABELS, type SttChoice, type SttMode, type SttView } from './stt.ts';
 
 const speed = (rtf: number | null) => (rtf === null ? '' : rtf <= 0 ? '' : `${(1 / Math.max(0.01, rtf)).toFixed(rtf > 0.5 ? 1 : 0)}× faster than real time`);
 
@@ -30,6 +31,34 @@ export function DeviceSttNote({ view: v, player }: { view: SttView; player?: boo
     <div className="au-stt-note server" role="status" data-stt-state={v.state}>
       <strong><i className="fa-solid fa-server" aria-hidden="true" /> The server transcribes {player ? 'your' : 'this computer’s'} mic</strong>
       {v.note && <span className="tiny">{v.note}</span>}
+    </div>
+  );
+}
+
+/**
+ * Where this device's own mic is turned into text: automatic (the GM's mode decides), the graphics card, the processor,
+ * or the server. Kept on this device. A session that is recording switches at once. Whichever is picked, every mic
+ * still ends up in the one merged transcript.
+ */
+export function SttChoicePicker({ mode, gpu, player }: { mode: SttMode; gpu: boolean | null; player?: boolean }) {
+  const [choice, setChoice] = useState<SttChoice>(() => deviceStt.choice);
+  const help: Record<SttChoice, string> = {
+    auto: mode === 'auto' ? 'The graphics card when this device has one the browser can use, else the server' : 'The graphics card when there is one, else the processor',
+    gpu: gpu === false ? 'No graphics card the browser can use was found here: the server will do it' : 'Whisper on the graphics card: the best words, light on the processor',
+    cpu: 'Moonshine on the processor: made for processors, several times faster there than Whisper. Uses battery on a phone',
+    off: `The server turns ${player ? 'your' : 'this'} mic into text. Nothing runs here`,
+  };
+  return (
+    <div className="field" role="radiogroup" aria-label="Where this device's mic is turned into text">
+      <span className="label">Turn {player ? 'my' : 'this computer’s'} mic into text with</span>
+      <div className="au-choice">
+        {(['auto', 'gpu', 'cpu', 'off'] as SttChoice[]).map((c) => (
+          <label key={c} className={`au-choice-opt${choice === c ? ' on' : ''}`}>
+            <input type="radio" name="alx-stt-choice" checked={choice === c} onChange={() => { setChoice(c); void deviceStt.setChoice(c); }} />
+            <span><strong>{STT_CHOICE_LABELS[c]}</strong><span className="tiny faint">{help[c]}</span></span>
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

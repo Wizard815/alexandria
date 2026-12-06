@@ -31,10 +31,11 @@ import type { Deps } from '../../app.ts'; // type only: a runtime import would d
 import { all, one, run, type DB } from '../../core/db.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { ALL_JOBS, CHAT_PARTS, clearJobHealth, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
+import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
 import { argosWebUrl, discover, fetchVoices, listModels, type ModelStatus } from './argos.ts';
 import { testJob } from './probe.ts';
 import { attachHealthNotices, gmAccessAdminRoutes, gmSwitchRoutes, reindexAll, tellChanged } from './gmswitch.ts';
+import { startBulkIfBacklog } from '../search/bulkbuild.ts';
 import { argosSnippets, budgetFor, readArgos } from './pool.ts';
 import { attachSessionEvents, getLifecycleSettings, getPolicy, lifecycleTick, lifecycleView, localJobs, releaseNow, setLifecycleSettings, setManual, setPolicy, startLifecycle, targetsFor, unloadEverything, warmSnapshot, POLICY_DEFAULTS, POLICIES, sessionLive, type Policy } from './lifecycle.ts';
 import { BACKENDS, backendOf, cachedBackend, describeBackend, isHosted, providerSettings, setProviderSettings } from './backends.ts';
@@ -330,6 +331,8 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
   // The GM's switcher shows the same settings: it loads them again.
   tellChanged(d);
   if (embedChanges) { reindexAll(d); auditIn(d, worldId, accountId, 'models.reindex', `embeddings ${embedBefore} -> ${embedAfter}: every world embedded again`); }
+  // The first embeddings model ever set: every world is waiting for it, so each one is read in one bulk build now, not a few pages a tick.
+  else if (!embedBefore && embedAfter && hasJob(d, 'extra')) for (const w of d.db.prepare('SELECT id FROM worlds').all() as { id: string }[]) startBulkIfBacklog(d, w.id);
   return plan.map((p) => p.job);
 }
 

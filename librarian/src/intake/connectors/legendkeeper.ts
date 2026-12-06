@@ -8,6 +8,7 @@ import { type Block, type Entry, type Inline, type PropertyGroup, indexBlocks } 
 import { jsonOf } from '../../core/mcp.ts';
 import { pictureRecord } from '../images.ts';
 import { levelOfWord } from '../../core/levels.ts';
+import { lkExportDoc } from './lkexport.ts';
 
 /** Where LegendKeeper's own files live: a map picture from here is fetched like any other site (never from a private address). */
 const LK_ORIGIN = 'https://www.legendkeeper.com';
@@ -338,7 +339,7 @@ async function lkListResources(t: Transport, ctx: ConnectorContext): Promise<any
 }
 
 const LK_TYPE_TAGS = ['pc', 'npc', 'town', 'city', 'region', 'item', 'session', 'creature', 'kaiju', 'lore', 'group', 'heart'];
-const lkType = (r: any, d: any) => (d.type === 'map' ? 'map' : (r.tags ?? []).find((x: string) => LK_TYPE_TAGS.includes(x)) ?? 'page');
+export const lkType = (r: any, d: any) => (d.type === 'map' ? 'map' : (r.tags ?? []).find((x: string) => LK_TYPE_TAGS.includes(x)) ?? 'page');
 
 /**
  * The documents of a resource that become pages: its pages and maps. A resource that has only blank documents (an empty folder-like entry
@@ -363,7 +364,7 @@ export function lkTitle(r: any, pages: any[], d: any): string {
 }
 
 /** A page's external id, title and parent: the same from a list item and from a detail. */
-function lkIdentity(r: any, pages: any[], d: any) {
+export function lkIdentity(r: any, pages: any[], d: any) {
   const multi = pages.length > 1;
   const first = d === pages[0];
   return {
@@ -479,8 +480,10 @@ function lkSession(t: Transport, ctx: ConnectorContext, cfg: Record<string, any>
         blocks = [];
       } else {
         let doc: any;
+        // The source's uploaded export (.lk) has this very version of the document: no blocks call.
+        const fromExport = lkExportDoc(ctx, String(d.id), dd.updatedAt);
         try {
-          doc = await t.get(`/resources/${r.id}/docs/${d.id}/blocks`);
+          doc = fromExport ? { blocks: fromExport } : await t.get(`/resources/${r.id}/docs/${d.id}/blocks`);
         } catch (err: any) {
           // The key is not accepted for page content at all: say so (every page would be skipped the same way, silently), instead of logging a skip.
           if (/answered 401\b/.test(String(err?.message))) throw new Error('LegendKeeper refused this key for page content (401). Check the key and its role.');

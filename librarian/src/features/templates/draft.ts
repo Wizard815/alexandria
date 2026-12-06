@@ -132,7 +132,7 @@ export async function draftTemplate(d: Deps, kind: Kind, description: string, an
     { role: 'system', content: SYSTEM(kind) },
     { role: 'user', content: `The GM wants:\n${description.slice(0, 4000)}${answers.length ? `\n\nTheir answers:\n${answers.map((x) => `- ${x.q} ${x.a}`).join('\n').slice(0, 3000)}` : ''}\n\nStarting draft:\n${JSON.stringify({ name: base.template.name, triggers: base.template.triggers, spec: base.template.spec }).slice(0, 4000)}` },
   ];
-  const j: any = await chatJson(d, 'chat', msgs).catch(() => null);
+  const j: any = await chatJson(d, 'chat', msgs, undefined, { noThink: true }).catch(() => null);
   if (!j || typeof j !== 'object') return base;
   const t = base.template;
   const spec = j.spec && typeof j.spec === 'object' ? cleanSpec(kind, mergeSpec(kind, t.spec, j.spec)) : t.spec;
@@ -232,7 +232,7 @@ export async function deriveGuide(d: Deps, worldId: string, viewer: Viewer, page
     const j: any = await chatJson(d, 'chat', [
       { role: 'system', content: 'You derive a writing guide from example pages of a tabletop campaign wiki. Describe how the pages are written, not what they say. Return JSON: {"instructions": "2-4 sentences on how a new page of this kind is written", "tone": "one sentence on voice and tone"}.' },
       { role: 'user', content: outline.slice(0, 6000) },
-    ]).catch(() => null);
+    ], undefined, { noThink: true }).catch(() => null);
     if (j && typeof j === 'object') {
       if (typeof j.instructions === 'string' && j.instructions.trim()) { instructions = j.instructions.trim(); usedModel = true; }
       if (typeof j.tone === 'string' && j.tone.trim()) { tone = j.tone.trim(); usedModel = true; }

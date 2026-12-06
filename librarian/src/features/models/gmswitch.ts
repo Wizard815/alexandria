@@ -28,6 +28,7 @@ import { HttpError } from '../../core/util.ts';
 import { ALL_JOBS, chainFor, inferLocation, jobConfig, jobHealth as rawHealth, ownJobConfig, pinned, setHealthListener, type Job, type JobConfig } from '../../core/ai.ts';
 import { listModels } from './argos.ts';
 import { startBulkBuild } from '../search/bulkbuild.ts';
+import { dropFactVectors } from '../bible/extract.ts';
 import { getPolicy, POLICIES, setPolicy, type Policy } from './lifecycle.ts';
 import { vectorStore } from '../search/vectorstore.ts';
 import { testJob } from './probe.ts';
@@ -263,6 +264,7 @@ export function gmAccessAdminRoutes(d: Deps, r: Router, audit: (accountId: strin
 export function reindexAll(d: Deps) {
   for (const w of d.db.prepare('SELECT id FROM worlds').all() as { id: string }[]) {
     vectorStore(d.db).deleteWorld(w.id);
+    dropFactVectors(d, w.id);
     d.library.changed(w.id);
     startBulkBuild(d, w.id, { embeddings: true, bibleVectors: true });
   }

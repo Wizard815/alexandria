@@ -362,6 +362,28 @@ type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls';
 const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls']];
 
 // What a world's GM may do in GM → Setup → Models, and which of these providers they may pick.
+/** The "Model calls" switch: off stops every model call Alexandria makes (local or cloud), not the server. */
+function ModelCallsCard() {
+  const { client } = useAuth();
+  const [on, setOn] = useState<boolean | null>(null);
+  const a = useAction();
+  useEffect(() => { void client.request<{ on: boolean }>('GET', '/api/admin/model-calls').then((r) => setOn(r.on)).catch(() => {}); }, [client]);
+  if (on === null) return null;
+  return (
+    <section className="card" aria-label="Model calls" data-testid="model-calls">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>Model calls</h2>
+        <Switch checked={on} label="Model calls" onChange={(v) => a.run(async () => setOn((await client.request<{ on: boolean }>('PUT', '/api/admin/model-calls', { on: v })).on))} />
+      </div>
+      <p className="muted small" style={{ margin: 0 }} role="status" aria-live="polite">
+        {on ? 'On. Off stops every model call (every job, the /v1 gateway and web research, local or cloud) without stopping Alexandria. Features carry on the way they do without a model, and it stays off after a restart.'
+          : 'Off: nothing goes to a model. Features carry on the way they do without one until you turn this back on.'}
+      </p>
+      <ErrorBox error={a.error} />
+    </section>
+  );
+}
+
 function GmAccessCard() {
   const { client } = useAuth();
   const [v, setV] = useState<{ level: 'off' | 'switch' | 'setup'; cloud: boolean; local: boolean } | null>(null);
@@ -429,6 +451,7 @@ export default function ModelsPage() {
       <PageHead title="Models" lead="Which model does each job, and what happens to the models around a game session.">
         <button type="button" className="btn small" onClick={() => void refreshStatus()}>Refresh status</button>
       </PageHead>
+      <ModelCallsCard />
       <Tabs label="Models sections" value={tab} onChange={pick} items={TABS} />
       <ErrorBox error={data.error} />
       <ErrorBox error={statusError} />

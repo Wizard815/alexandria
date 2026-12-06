@@ -1,5 +1,7 @@
 // Admin > Models: the embeddings job, and how much of each world it (and the
-// story bible) has read, per scope. "Index all now" reads everything waiting
+// story bible) has read, per scope, with a bar while a world is being read. A
+// big backlog (a new world, the first embeddings model) starts a bulk pass on
+// its own within a tick. "Index all now" reads everything waiting
 // in one bulk pass (a job); "Re-embed world" forgets one world's vectors and
 // facts and makes them again the same way.
 import { useCallback, useEffect, useState } from 'react';
@@ -16,6 +18,10 @@ export function progressText(p: Progress | undefined): string {
   if (!p || !p.pending) return '';
   const eta = p.etaSeconds === null ? 'working it out…' : p.etaSeconds < 90 ? 'about a minute left' : `about ${Math.round(p.etaSeconds / 60)} min left`;
   return `Indexing ${p.indexed} of ${p.eligible} · ${eta}`;
+}
+/** How much of a world is read, as a bar (the numbers are in the text beside it). */
+function ProgressBar({ p, label }: { p: Progress; label: string }) {
+  return <progress value={p.indexed} max={Math.max(1, p.eligible)} aria-label={label} style={{ width: '100%', display: 'block' }} />;
 }
 interface Cov { configured: boolean; model: string | null; location: string | null; chat: boolean; worlds: WorldCov[] }
 const SCOPES: [string, string][] = [['gm', 'GM copy'], ['broker', 'Broker copy'], ['party', 'Party copy'], ['lifted', 'Shared with some']];
@@ -48,8 +54,8 @@ export default function EmbeddingsCard() {
           </div>
           {(wd.embeddings.progress?.pending || wd.bible.progress?.pending) ? (
             <div className="small" role="status" data-testid="embed-progress">
-              {wd.embeddings.progress?.pending ? <div><strong>Embeddings:</strong> {progressText(wd.embeddings.progress)}{wd.embeddings.progress.refused ? ` · ${wd.embeddings.progress.refused} held back by the guard` : ''}</div> : null}
-              {wd.bible.progress?.pending ? <div><strong>Story bible:</strong> {progressText(wd.bible.progress)}</div> : null}
+              {wd.embeddings.progress?.pending ? <div><strong>Embeddings:</strong> {progressText(wd.embeddings.progress)}{wd.embeddings.progress.refused ? ` · ${wd.embeddings.progress.refused} held back by the guard` : ''}<ProgressBar p={wd.embeddings.progress} label={`Embeddings for ${wd.name}`} /></div> : null}
+              {wd.bible.progress?.pending ? <div><strong>Story bible:</strong> {progressText(wd.bible.progress)}<ProgressBar p={wd.bible.progress} label={`Story bible for ${wd.name}`} /></div> : null}
             </div>
           ) : null}
           <div className="emb-grid">
