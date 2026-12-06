@@ -75,6 +75,31 @@ export default function mapRoutes(d: Deps) {
     res.json({ read, left: Number(left) });
   });
 
+  // Every map this world already has, so a device that never opened one (a new phone, a reinstalled app, the app after the
+  // server moved address) still lists it: the map tabs themselves are only remembered on each device. A map exists once it
+  // has a mark, a fog layer or is on the table screen. Players get the maps that have a mark they can see; the GM every one.
+  r.get('/ids', (_req, res) => {
+    const w = ctx(res).world.id;
+    const gm = isGM(res);
+    const gmRows = () => {
+      try {
+        return all<any>(db, `SELECT map_id, MIN(at) AS at FROM (
+          SELECT map_id, created_at AS at FROM map_marks WHERE world_id = ?
+          UNION ALL SELECT map_id, updated_at AS at FROM fog_layers WHERE world_id = ?
+          UNION ALL SELECT map_id, updated_at AS at FROM table_display WHERE world_id = ? AND map_id IS NOT NULL
+        ) GROUP BY map_id ORDER BY at`, w, w, w);
+      } catch { // no fog feature tables
+        return all<any>(db, 'SELECT map_id, MIN(created_at) AS at FROM map_marks WHERE world_id = ? GROUP BY map_id ORDER BY at', w);
+      }
+    };
+    const rows = gm
+      ? gmRows()
+      : all<any>(db, `SELECT map_id, MIN(created_at) AS at FROM map_marks WHERE world_id = ?
+          AND ((visibility = 'party' AND hidden_by_gm = 0) OR (visibility = 'me' AND author_id = ?)) GROUP BY map_id ORDER BY at`, w, me(res));
+    const ids = ['world', ...rows.map((r) => String(r.map_id))].filter((m, i, a) => /^[\w:.-]{1,60}$/.test(m) && a.indexOf(m) === i);
+    res.json({ ids });
+  });
+
   r.get('/:mapId/marks', (req, res) => {
     res.json(visibleMarks(d, ctx(res).world.id, readerFor(req, res), String(req.params.mapId)));
   });

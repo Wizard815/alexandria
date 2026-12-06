@@ -142,14 +142,21 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], events: string
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
+  // Only the newest load may land: a live event and an explicit reload can overlap, and an older answer arriving last would
+  // put stale rows back on screen (an item still shown in your pack after it went to the party stash).
+  const seq = useRef(0);
   const reload = useCallback(async () => {
+    const mine = ++seq.current;
     try {
-      setData(await fnRef.current());
+      const next = await fnRef.current();
+      if (mine !== seq.current) return;
+      setData(next);
       setError(null);
     } catch (e: any) {
+      if (mine !== seq.current) return;
       setError(e.message ?? String(e));
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, []);
 

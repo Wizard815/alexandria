@@ -21,6 +21,7 @@ import { addMessage, currentSession } from '../sessionchat/chat.ts';
 import { parseRoll, type Roll } from '../sessionchat/dice.ts';
 import { fanoutChat } from '../sessionchat/index.ts';
 import { askQuick, QUICK_TASKS, type QuickTask } from '../playerhelp/quick.ts';
+import { plainLinks } from '../playerhelp/scripts.ts';
 
 const EPHEMERAL = 64;
 /** View Channel + Send Messages + Embed Links + Read Message History. */
@@ -257,7 +258,7 @@ class Bot {
 function helperText(d: Deps, worldId: string, question: string, a: { answer: string; handoff: { to: string; reason: string } | null }): string {
   const lines: string[] = [];
   if (question.trim()) lines.push(`> ${md(question.trim().slice(0, 300))}`);
-  if (a.answer) lines.push(a.answer);
+  if (a.answer) lines.push(plainLinks(a.answer));
   if (a.handoff) {
     const where = a.handoff.to === 'broker' ? 'broker' : 'assistant';
     const url = appUrl(d, `/w/${slugOf(d, worldId)}/${where}`);

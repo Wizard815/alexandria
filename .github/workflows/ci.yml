@@ -7,7 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,6 +42,8 @@ jobs:
           node e2e/table.mjs
           node e2e/gmphone.mjs
           node e2e/fold.mjs
+          node e2e/gmmobile.mjs
+          node e2e/mobile.mjs
           node e2e/zoom.mjs
           node e2e/sculpt.mjs
           node e2e/buttons.mjs
@@ -50,8 +52,10 @@ jobs:
           node e2e/apps.mjs
           node e2e/sheet.mjs
           node e2e/ddb.mjs
+          node e2e/rests.mjs
           node e2e/foundry.mjs
           node e2e/roll20.mjs
           node e2e/trades.mjs
           node e2e/owlbear.mjs
           node e2e/banned.mjs
+          node e2e/spellgain.mjs

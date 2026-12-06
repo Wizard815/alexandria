@@ -10,7 +10,7 @@ import type { Feature } from '../types.ts';
 import { HttpError, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { findMatches } from '../modules/match.ts';
-import { KINDS, entries, entry, ownNamesIn, search, sources, type Viewer } from './store.ts';
+import { KINDS, SCHEMA, entries, entry, ownNamesIn, search, setEntryVersion, sources, type Viewer } from './store.ts';
 
 const intQ = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : d; };
 const word = (v: unknown, max = 120) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -38,10 +38,22 @@ function routes(d: Deps) {
     res.json(e);
   });
 
+  /** The GM's say on a version of an entry: 'main' shows it instead of the newest, 'allowed' lists it too, null hides it again. */
+  r.put('/entry/:id/version', (req, res) => {
+    if (!isGM(res)) throw new HttpError(403, 'Only the GM picks which version the world uses');
+    const e = entries(d.db, W(res), V(res), { all: true }).find((x) => x.id === String(req.params.id));
+    if (!e) throw new HttpError(404, 'Not in this world’s Compendium');
+    const role = req.body?.role ?? null;
+    if (role !== null && role !== 'main' && role !== 'allowed') throw new HttpError(400, "role must be 'main', 'allowed' or null");
+    setEntryVersion(d.db, W(res), e, role);
+    d.hub.emit(W(res), 'spells', {}, () => true);
+    res.json(entry(d.db, W(res), e.id, V(res)));
+  });
+
   // Highlights for a transcript or chat line: the modules' terms and library pages, plus the world's own spells and items.
   r.post('/match', (req, res) => {
     const text = str(req.body?.text, 'text', { max: 200_000, optional: true }) ?? '';
-    const base = findMatches(d.db, W(res), ctx(res).viewer, text, { spoken: req.body?.spoken === true });
+    const base = findMatches(d.db, W(res), ctx(res).viewer, text, { spoken: req.body?.spoken === true, list: req.body?.list === true });
     const own = ownNamesIn(d.db, W(res), V(res), text).filter((m) => !base.some((b) => m.start < b.end && m.end > b.start));
     res.json({ matches: [...base, ...own].sort((a, b) => a.start - b.start) });
   });
@@ -56,6 +68,7 @@ const feature: Feature = {
   id: 'compendium',
   worldMount: 'compendium',
   worldRoutes: routes,
+  schema: SCHEMA,
   mcpTools: [
     {
       name: 'search_compendium',
@@ -72,7 +85,7 @@ const feature: Feature = {
     },
     {
       name: 'read_compendium_entry',
-      description: 'Read one Compendium entry in full (Markdown text, structured data such as a statblock, its source and attribution) by the id search_compendium returned.',
+      description: 'Read one Compendium entry in full (Markdown text, structured data such as a statblock, its source and attribution) by the id search_compendium returned. One version of each name is in use (the newest book unless the GM picked another); `alternatives` lists the other versions, not in use unless the GM allows them.',
       props: { id: { type: 'string', description: 'Entry id, like dnd-2024:spell-fireball or spell:w:abc' } },
       required: ['id'],
       call: (a) => ({ method: 'GET', path: `/compendium/entry/${enc(String(a.id ?? ''))}` }),

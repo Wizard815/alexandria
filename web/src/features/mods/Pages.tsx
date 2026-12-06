@@ -31,8 +31,8 @@ export function GMHouseRules() {
   const extra1 = extra.find((t) => t.key === shown);
   return (
     <div className="stack">
-      <PageHead title="House rules" lead="Your table’s own rules, from a reroll token to a whole spell system. Turn them on, reward players, or make your own." />
-      <Tabs<Tab> label="House rules" value={shown} onChange={setTab} items={[
+      <PageHead title="Mods &amp; rules" lead="Your table’s own rules, from a reroll token to a whole spell system. Turn them on, reward players, or make your own." />
+      <Tabs<Tab> label="Mods and rules" value={shown} onChange={setTab} items={[
         ['play', 'In play'],
         ['rules', rules.data ? `Rules (${on} on of ${list.length})` : 'Rules'],
         ...extra.map((t) => [t.key, t.title] as [Tab, string]),
@@ -131,7 +131,7 @@ export function MyHouseRulesCard() {
     toast('Used');
   });
   return (
-    <section className="card stack" aria-label="House rules">
+    <section className="card stack" aria-label="Mods and rules">
       {rules.map((r) => (
         <div key={r.id} className="stack tight">
           <div className="card-head"><h2>{r.sheet!.title}</h2></div>
@@ -156,7 +156,7 @@ export function PlayerHouseRules() {
   const { list, rules } = useHouseRules();
   return (
     <div className="stack">
-      <PageHead title="House rules" lead="The rules your table plays with on top of the game module." />
+      <PageHead title="Mods &amp; rules" lead="The rules your table plays with on top of the game module." />
       <ErrorBox error={rules.error} />
       <MyHouseRulesCard />
       <ViewsFor place="sheet" />

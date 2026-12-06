@@ -33,7 +33,12 @@ const SHORTCUT: &str = "CommandOrControl+Shift+Space";
 #[cfg(desktop)]
 const OVERLAY_SHORTCUT: &str = "CommandOrControl+Shift+O";
 
+/// Saved in settings.json in the app's config folder, which updates never touch. Every field has a
+/// default (`serde(default)` on the struct), so a file written by an older or newer version still
+/// loads: a field this version does not know is ignored, a missing one takes its default. Without
+/// that, one new setting made an update forget the server address, so the person looked signed out.
 #[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct Settings {
     /// Origin of the Alexandria server, e.g. "https://alexandria.example.com".
     server: Option<String>,
@@ -388,8 +393,11 @@ fn app_info_script(app: &AppHandle) -> String {
 }
 
 fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    // With a saved server, the bundled start-up screen checks it answers first and then opens it
+    // (ui/launch.js); when it does not (down, offline, moved) it offers Try again, the saved copy
+    // or another address, instead of a browser error page with no way out.
     let url = match server_url(app) {
-        Some(u) => WebviewUrl::External(u),
+        Some(_) => WebviewUrl::App("launch.html".into()),
         None => WebviewUrl::App("index.html".into()),
     };
     let (nav, new, perm) = (app.clone(), app.clone(), app.clone());
@@ -741,6 +749,8 @@ pub fn run() {
             #[cfg(desktop)]
             let on_top = state.get().assistant_on_top;
             app.manage(state);
+            // Installers left by an earlier update (see update.rs).
+            std::thread::spawn(update::cleanup);
 
             #[cfg(desktop)]
             {

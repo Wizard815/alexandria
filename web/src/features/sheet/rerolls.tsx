@@ -78,6 +78,16 @@ export function SheetSettings() {
           </Field>
         )}
       </section>
+      <section className="card stack">
+        <h3>Rests</h3>
+        <p className="tiny muted" style={{ margin: 0 }}>A short rest on the clock refills uses that come back on a short rest and asks each player to spend hit dice. A long rest gives full HP, takes one level of Exhaustion off and refills uses, spell slots and hit dice.</p>
+        <Field label="Hit dice back on a long rest">
+          <select value={s.sheetHitDiceLong === 'half' ? 'half' : 'all'} onChange={(e) => void save({ sheetHitDiceLong: e.target.value })} aria-label="Hit dice back on a long rest">
+            <option value="all">All of them (5e 2024)</option>
+            <option value="half">Half the total (older rule)</option>
+          </select>
+        </Field>
+      </section>
       {toastNode}
     </div>
   );
