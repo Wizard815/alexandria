@@ -488,6 +488,7 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['import Tomas from D&D Beyond', ['import_ddb_character']],
     ["what's my armor class?", ['read_sheet']],
     ['start recording the session', ['start_recording', 'start_game_session']],
+    ['run the pre-flight, get everything ready for tonight', ['preflight_run', 'preflight_status']],
     ['publish the session log', ['publish_session_log']],
     ['approve the coin request', ['decide_approval']],
     ['add a pin on the map', ['add_map_mark']],
