@@ -20,7 +20,7 @@ import { repairNames, soundIndex, type SoundIndex } from './soundalike.ts';
 import { notifyLine } from './hooks.ts';
 import { runRecordingRetention, rewriteTranscript } from './recordings.ts';
 import { chooseOffsets, dedupeLines, tidyLines, type OffsetEstimate } from './final.ts';
-import { decodePrint, learn, matchPrint, parseVoices, profiles, splitByVoice, unit, VOICE_WIN_MS, type Print } from './voices.ts';
+import { addToVoice, decodePrint, isNewVoice, MAX_VOICES, meanPrint, parseVoices, sessionVoices, splitByVoice, UNKNOWN, VOICE_WIN_MS, type Print } from './voices.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS audio_consent (
@@ -714,8 +714,8 @@ export class Engine {
     return Math.max((r.ready ?? 0) - this.settleMax, r.waiting);
   }
   private settled = new Map<string, number>();
-  /** Voice prints already added to a profile, per session (each print counts once). */
-  private learned = new Map<string, Set<string>>();
+  /** Voice prints already counted toward a session's voices (each print counts once). */
+  private voicePrints = new Map<string, Set<string>>();
   /** Each mic's loud level over the last ten minutes of a session (the splicer scales every mic by it). */
   private loudLevels(sessionId: string, upTo: number): Map<string, number> {
     const by = new Map<string, number[]>();
@@ -847,7 +847,7 @@ export class Engine {
     const terms = this.gmTerms(session.world_id);
     const banned = this.banned(session.world_id);
 
-    // Voice profiles: every mic's prints in the window, on the same clock as its words.
+    // Voices on the table mic: every mic's prints in the window, on the same clock as its words.
     const voicesOn = this.worldSetting(session.world_id, 'transcriptVoices') === 'on';
     const prints: Print[] = [];
     if (voicesOn) for (const c of chunks) for (const [t, e] of parseJson<[number, string][]>(c.voices, [])) {
@@ -855,12 +855,13 @@ export class Engine {
       const at = t + (c.off ?? 0);
       if (v) prints.push({ t: at, mic: c.mic_id, v, l: tracks.get(c.mic_id)?.mean(at, at + VOICE_WIN_MS) ?? c.level });
     }
-    const profs = voicesOn ? profiles(db, session.world_id) : [];
-    const learned = this.learned.get(sessionId) ?? new Set<string>();
-    this.learned.set(sessionId, learned);
-    const toLearn = new Map<string, Float32Array[]>();
+    const voices = voicesOn ? sessionVoices(db, sessionId) : [];
+    const counted = this.voicePrints.get(sessionId) ?? new Set<string>();
+    this.voicePrints.set(sessionId, counted);
+    const keyOf = (p: Print) => `${p.mic}:${p.t}`;
+    let newVoice = false;
 
-    const spoken: { l: MergedLine; speakerAccount: string | null; speakerLabel: string; voice: boolean; overheard?: boolean }[] = [];
+    const spoken: { l: MergedLine; speakerAccount: string | null; speakerLabel: string }[] = [];
     for (const l of lines) {
       // Speaker: a personal mic is credited only when it is clearly the close one; otherwise it is the table.
       const heard = Object.entries(l.stats).map(([id, st]) => ({ id, m: mics.get(id), level: st.level, conf: st.conf })).filter((x) => x.m);
@@ -871,43 +872,27 @@ export class Engine {
         const top = personal[0];
         const rest = Math.max(0, ...heard.filter((x) => x !== top).map((x) => x.level));
         if (top.level >= rest * CLOSE_RATIO) { speakerAccount = top.m!.account_id; speakerLabel = top.m!.label; }
-        // Their own mic, but the voice on it is clearly someone else's (both known): it overheard that person.
-        if (speakerAccount && profs.some((p) => p.account === speakerAccount)) {
-          const own = prints.filter((p) => p.mic === top.id && p.t >= l.start - 300 && p.t + VOICE_WIN_MS <= l.end + 300);
-          if (own.length) {
-            const avg = new Float32Array(own[0].v.length);
-            for (const p of own) for (let i = 0; i < avg.length; i++) avg[i] += p.v[i];
-            const other = matchPrint(profs, unit(avg));
-            if (other && other.account !== speakerAccount) { spoken.push({ l, speakerAccount: other.account, speakerLabel: TABLE, voice: true, overheard: true }); continue; }
-          }
-        }
-        // Their own mic, clearly closest: its prints over this line are this person's voice (learned once each).
-        if (speakerAccount && voicesOn && !opts.final) for (const p of prints) {
-          if (p.mic !== top.id || p.t < l.start - 300 || p.t + VOICE_WIN_MS > l.end + 300) continue;
-          const k = `${p.mic}:${p.t}`;
-          if (learned.has(k)) continue;
-          if (prints.some((q) => q.mic !== p.mic && Math.abs(q.t - p.t) < VOICE_WIN_MS / 2 && q.l > p.l * 0.8)) continue;
-          learned.add(k);
-          toLearn.set(speakerAccount, [...(toLearn.get(speakerAccount) ?? []), p.v]);
-        }
       }
-      if (!speakerAccount && voicesOn && profs.length) {
-        // People whose own mic was on and did not hear this line up close are not who said it (their mic would be the
-        // close one): their profiles still count, so a voice nearest theirs is nobody's rather than the next best.
-        const away = new Set<string>();
-        for (const [id, m] of mics) if (!m.room && m.account_id && id !== personal[0]?.id && tracks.get(id)?.mean(l.start, l.end) != null) away.add(m.account_id);
-        if (personal[0]) away.delete(personal[0].m!.account_id);
-        for (const part of splitByVoice(l, prints, profs, away)) spoken.push({ l: part.line, speakerAccount: part.account, speakerLabel: TABLE, voice: !!part.account });
-      } else spoken.push({ l, speakerAccount, speakerLabel, voice: false });
-    }
-    for (const [acc, ps] of toLearn) learn(db, session.world_id, acc, ps);
-    // An overheard line that another line already carries (the speaker's own, at the same time) is a copy: it goes.
-    // Alone, it is the only record of what was said, so it stays, under the voice's owner.
-    for (let i = spoken.length - 1; i >= 0; i--) {
-      const x = spoken[i];
-      if (!x.overheard) continue;
-      const len = Math.max(1, x.l.end - x.l.start);
-      if (spoken.some((y) => y !== x && !y.overheard && Math.min(y.l.end, x.l.end) - Math.max(y.l.start, x.l.start) > 0.5 * len)) spoken.splice(i, 1);
+      // The table's line, and devices send prints: Voice 1 to 9 for the session, or Unknown. Each print counts once
+      // toward its voice; the final pass only reads the voices.
+      if (!speakerAccount && voicesOn && prints.some((p) => l.mics.includes(p.mic) || heard.some((h) => h.id === p.mic))) {
+        for (const part of splitByVoice(l, prints, voices)) {
+          let v = part.voice;
+          const fresh = part.prints.filter((p) => !counted.has(keyOf(p)));
+          if (!v && !opts.final && voices.length < MAX_VOICES && isNewVoice(voices, part.prints.map((p) => p.v))) {
+            const idx = voices.length + 1;
+            addToVoice(db, sessionId, idx, part.prints.map((p) => p.v));
+            v = { label: `Voice ${idx}`, idx, vec: meanPrint(part.prints.map((p) => p.v)), n: part.prints.length };
+            voices.push(v);
+            newVoice = true;
+            for (const p of part.prints) counted.add(keyOf(p));
+          } else if (v && !opts.final && fresh.length) {
+            addToVoice(db, sessionId, v.idx, fresh.map((p) => p.v));
+            for (const p of fresh) counted.add(keyOf(p));
+          }
+          spoken.push({ l: part.line, speakerAccount: null, speakerLabel: v ? v.label : UNKNOWN });
+        }
+      } else spoken.push({ l, speakerAccount, speakerLabel });
     }
 
     for (const { l, speakerAccount, speakerLabel } of spoken) {
@@ -948,6 +933,11 @@ export class Engine {
       if (!inRange && !lines.some((l) => Math.min(l.end, old.end_ms) - Math.max(l.start, old.start_ms) > 0.3 * len)) continue;
       run(db, 'DELETE FROM audio_lines WHERE id = ?', old.id);
       this.emitLine({ ...old, rev: old.rev + 1 }, old.audience, nm, true);
+    }
+    // A voice first heard now may be who said earlier Unknown lines (too little of them to start a voice then).
+    if (newVoice && !opts.final) {
+      const unk = one<any>(db, 'SELECT MIN(start_ms) AS a, MAX(end_ms) AS b FROM audio_lines WHERE session_id = ? AND speaker_label = ? AND speaker_account IS NULL AND end_ms < ? AND end_ms > ?', sessionId, UNKNOWN, from, from - 180_000);
+      if (unk?.a != null) this.merge(sessionId, unk.a, unk.b, keepGm, opts);
     }
   }
 

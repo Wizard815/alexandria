@@ -12,6 +12,9 @@ import { createApp } from '../src/app.ts';
 import { all, run } from '../src/core/db.ts';
 import { engine } from '../src/features/audio/engine.ts';
 import { SPLICE, setSplice, VOTE } from '../src/features/audio/merge.ts';
+import { VOICE } from '../src/features/audio/voices.ts';
+// VOICE_JSON='{"min":0.55}' to try other voice thresholds.
+if (process.env.VOICE_JSON) Object.assign(VOICE, JSON.parse(process.env.VOICE_JSON));
 
 // VOTE=floor,power,heard(0/1) to try other weights.
 // SPLICE=0 for the older grouping by words; SPLICE_JSON='{"active":0.7}' to try other splicer settings.
@@ -36,6 +39,7 @@ if (process.env.VOICES === 'off') for (const w of all<any>(db, 'SELECT id, setti
 // Live: chunks in the order they arrived, each merged as it came in.
 run(db, 'DELETE FROM audio_lines WHERE session_id = ?', sid);
 run(db, 'DELETE FROM audio_final WHERE session_id = ?', sid);
+run(db, 'DELETE FROM audio_session_voices WHERE session_id = ?', sid);
 // Each chunk counts as arrived only when its turn comes (the others are set aside as 'replay'); the one before it in
 // arrival order was still being transcribed meanwhile ('awaiting'), as the server saw them live.
 const chunks = all<any>(db, "SELECT id, start_ms, end_ms, status FROM audio_chunks WHERE session_id = ? AND status = 'done' ORDER BY created_at, start_ms", sid);
@@ -57,7 +61,9 @@ for (const c of all<any>(db, "SELECT mic_id, words FROM audio_chunks WHERE sessi
 const rawWords = [...rawText.values()].map((ws) => words(ws.join(' ')));
 const users = new Map(all<any>(db, 'SELECT id, username FROM accounts').map((a) => [a.id, a.username]));
 // A line nobody is credited with (the table) counts as the GM's, unless STRICT_WHO=1 (voice profiles should name the GM).
-const who = (l: any) => String(users.get(l.speaker_account) ?? (process.env.STRICT_WHO === '1' ? 'table' : 'gm'));
+// "Voice N" lines count as whoever said most of the script lines they carry (the score sets voiceMap).
+let voiceMap = new Map<string, string>();
+const who = (l: any) => String(users.get(l.speaker_account) ?? voiceMap.get(l.speaker_label) ?? (/^Voice \d/.test(l.speaker_label) ? l.speaker_label : process.env.STRICT_WHO === '1' ? 'table' : 'gm'));
 
 console.log(JSON.stringify({ chunks: chunks.length, live: score(live), final: score(fin) }));
 if (showText) for (const [k, ls] of [['live', live], ['final', fin]] as const) { console.log(`-- ${k}`); for (const l of ls) console.log(`${(l.start_ms / 1000).toFixed(1)}-${(l.end_ms / 1000).toFixed(1)} [${who(l)}] ${l.text}`); }
@@ -78,6 +84,20 @@ function dist(a: string[], b: string[]) {
  */
 function score(lines: any[]) {
   const ls = lines.map((l) => ({ ...l, w: words(l.text) }));
+  voiceMap = new Map();
+  const votes = new Map<string, Map<string, number>>();
+  for (const s of script.lines) {
+    const t = words(s.text);
+    for (const l of ls) if (/^Voice \d/.test(l.speaker_label) && !l.speaker_account) {
+      const hit = l.w.filter((x: string) => t.includes(x)).length;
+      if (hit < 2) continue;
+      const m = votes.get(l.speaker_label) ?? new Map<string, number>();
+      m.set(s.who, (m.get(s.who) ?? 0) + hit);
+      votes.set(l.speaker_label, m);
+    }
+  }
+  const speakerOf0: Record<string, string> = { gm: 'gm', p1: 'jess', p2: 'tom', p3: 'ana' };
+  for (const [lab, m] of votes) voiceMap.set(lab, speakerOf0[[...m].sort((a, b) => b[1] - a[1])[0][0]]);
   const allw = ls.flatMap((l) => l.w);
   let err = 0, total = 0, twice = 0, missing = 0, rightSpeaker = 0, lost = 0;
   const NAMES = ['Anselm', 'Saltmarsh', 'Odda Brightwater', 'Thessaly Vane', 'Gloomwood', 'Aldermere', 'Kethra', 'Sea Ghost', 'Ulric', 'Whispering Crypt'];

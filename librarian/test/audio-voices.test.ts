@@ -1,6 +1,6 @@
-// Voice profiles (features/audio/voices.ts): prints sent with a device's text, profiles learned from a person's own
-// mic or taught, lines only the table mic heard given to the voice they sound like, cut where the voice changes, and
-// the transcript files (each person by line, the word log). Prints here are made-up vectors, one direction per person.
+// Voices on the table mic (features/audio/voices.ts): prints sent with a device's text, table-mic lines shown as
+// Voice 1 to 9 for the session (or Unknown), cut where the voice changes, and the transcript files (each person by
+// line, the word log). Prints here are made-up vectors, one direction per person.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { engine } from '../src/features/audio/engine.ts';
-import { cosine, decodePrint, encodePrint, matchPrint, splitByVoice, unit, VOICE_DIM, type Profile } from '../src/features/audio/voices.ts';
+import { cosine, decodePrint, encodePrint, isNewVoice, matchPrint, splitByVoice, unit, VOICE_DIM, type Voice } from '../src/features/audio/voices.ts';
 
 let base = '';
 let server: any;
@@ -134,82 +134,78 @@ test('Voices_prints: a print survives the trip (int8, base64) and points the sam
   assert.ok(cosine(decodePrint(printOf('jess'))!, VOICES.tom) < 0.3);
 });
 
-test('Voices_match: closest clearly, never someone whose own mic was not close, nobody when unsure', () => {
-  const ps: Profile[] = ['jess', 'tom', 'kim'].map((a) => ({ account: a, vec: VOICES[a], n: 10, taught: false }));
-  assert.equal(matchPrint(ps, decodePrint(printOf('kim'))!)?.account, 'kim');
-  assert.equal(matchPrint(ps, decodePrint(printOf('kim'))!, new Set(['kim'])), null, 'away: nobody rather than the next best');
-  assert.equal(matchPrint(ps, decodePrint(printOf('gm'))!), null, 'an unknown voice is nobody');
-  const mid = unit(VOICES.jess.map((x, i) => x + VOICES.tom[i]));
-  assert.equal(matchPrint(ps, mid), null, 'halfway between two voices is nobody');
+const V = (who: string, idx: number): Voice => ({ label: `Voice ${idx}`, idx, vec: VOICES[who], n: 10 });
+
+test('Voices_match: closest clearly, nobody when unsure; a clearly different voice is new', () => {
+  const vs = [V('jess', 1), V('tom', 2)];
+  assert.equal(matchPrint(vs, decodePrint(printOf('tom'))!)?.voice.label, 'Voice 2');
+  assert.equal(matchPrint(vs, decodePrint(printOf('kim'))!), null, 'an unheard voice is nobody');
+  assert.equal(matchPrint(vs, unit(VOICES.jess.map((x, i) => x + VOICES.tom[i]))), null, 'halfway between two voices is nobody');
+  assert.equal(isNewVoice(vs, [decodePrint(printOf('kim'))!, decodePrint(printOf('kim'))!]), true);
+  assert.equal(isNewVoice(vs, [decodePrint(printOf('kim'))!]), false, 'one print is not enough to start a voice');
+  assert.equal(isNewVoice(vs, [decodePrint(printOf('kim'))!, decodePrint(printOf('gm'))!]), false, 'a mix is not a voice');
+  assert.equal(isNewVoice(vs, [decodePrint(printOf('jess'))!, decodePrint(printOf('jess'))!]), false);
 });
 
 test('Voices_split: a line with two voices is cut where the voice changes', () => {
-  const ps: Profile[] = ['gm', 'kim'].map((a) => ({ account: a, vec: VOICES[a], n: 10, taught: false }));
+  const vs = [V('gm', 1), V('kim', 2)];
   const words = 'roll for initiative everyone now I attack the goblin with my axe'.split(' ').map((w, i) => ({ w, s: i * 500, e: i * 500 + 400, c: 0.9, mic: 'table' }));
   const line = { start: 0, end: 6000, words, text: words.map((w) => w.w).join(' '), mics: ['table'], stats: {} };
   const prints = [0, 1500, 3000, 4500].map((t) => ({ t, mic: 'table', v: decodePrint(printOf(t < 2500 ? 'gm' : 'kim'))!, l: 0.5 }));
-  const parts = splitByVoice(line, prints, ps);
-  assert.deepEqual(parts.map((p) => p.account), ['gm', 'kim']);
+  const parts = splitByVoice(line, prints, vs);
+  assert.deepEqual(parts.map((p) => p.voice?.label), ['Voice 1', 'Voice 2']);
   assert.match(parts[0].line.text, /^roll for initiative/);
   assert.match(parts[1].line.text, /axe$/);
 });
 
-test('Voices_api: off by default; on, people teach their voice, see and forget it; the GM sees everyone\'s', async () => {
-  assert.equal((await ok('GET', `${A()}/voices/me`, T.kim)).on, false);
-  assert.equal((await call('POST', `${A()}/voices/me`, T.kim, { prints: printsFor('kim', 9).map((p) => p.e) })).status, 409);
+test('Voices_lines: table-mic lines become Voice 1, 2... for the session, Unknown when unclear; a mixed line is cut; own mics keep names', async () => {
   await setting('transcriptVoices', 'on');
   assert.equal((await ok('GET', `${A()}/status`, T.kim)).transcription.voices, 'on');
-  assert.equal((await call('POST', `${A()}/voices/me`, T.kim, { prints: [printOf('kim')] })).status, 400, 'too short to learn from');
-  const r = await ok('POST', `${A()}/voices/me`, T.kim, { prints: printsFor('kim', 12).map((p) => p.e) });
-  assert.equal(r.profile.taught, true);
-  assert.equal(r.profile.n, 8);
-  await ok('POST', `${A()}/voices/me`, T.gm, { prints: printsFor('gm', 12).map((p) => p.e) });
-  const list = (await ok('GET', `${A()}/voices`, T.gm)).voices;
-  assert.deepEqual(list.map((v: any) => v.name).sort(), ['dungeon', 'kim']);
-  assert.equal((await call('GET', `${A()}/voices`, T.kim)).status, 403);
-  await ok('DELETE', `${A()}/voices/me`, T.tom);
-  assert.equal((await ok('GET', `${A()}/voices/me`, T.kim)).profile.n, 8, 'forgetting your own leaves others alone');
-});
-
-test('Voices_lines: learned from a person\'s own mic; table-mic lines go to the voice; a mixed line is cut in two', async () => {
-  await setting('transcriptVoices', 'on');
   await setting('speechToText', 'device');
   const sid = await newSession('Voices');
-  // Jess talks into her own phone: her prints are learned (nobody taught hers).
+  // Jess on her own phone: named by her mic, as before.
   await upload('jess', sid, 'jess', 0, '', { wait: true, end: 10000 });
-  assert.equal((await sendText('jess', sid, 'jess', 0, { ...deviceText('we should head back to Saltmarsh before nightfall the road is long and dark', 0, 600), voices: printsFor('jess', 9.5) })).status, 200);
-  await engine(deps).flush?.(sid);
-  const jessProf = one<any>(deps.db, 'SELECT n FROM audio_voices WHERE world_id = ? AND account_id = ?', W, ID.jess);
-  assert.ok(jessProf && jessProf.n >= 5, `jess learned from her own mic: ${JSON.stringify(jessProf)}`);
-  // Only the table mic hears Kimber (no device of her own), then the GM and Kimber in one breath.
+  await sendText('jess', sid, 'jess', 0, { ...deviceText('we should head back to Saltmarsh before nightfall', 0, 600), voices: printsFor('jess', 6) });
+  // Only the table mic: the GM, then Kimber, then the GM and Kimber in one breath, then a voice too short to tell.
   await upload('gm', sid, 'table', 20000, '', { wait: true, end: 26000 });
-  await sendText('gm', sid, 'table', 20000, { ...deviceText('I want to persuade the captain of the Sea Ghost to take us', 0, 450), voices: printsFor('kim', 6) });
+  await sendText('gm', sid, 'table', 20000, { ...deviceText('the gate creaks open and a cold wind blows', 0, 500), voices: printsFor('gm', 6) });
+  await upload('gm', sid, 'table', 30000, '', { wait: true, end: 36000 });
+  await sendText('gm', sid, 'table', 30000, { ...deviceText('I want to persuade the captain of the Sea Ghost to take us', 0, 450), voices: printsFor('kim', 6) });
   await upload('gm', sid, 'table', 40000, '', { wait: true, end: 47000 });
   await sendText('gm', sid, 'table', 40000, { ...deviceText('roll a dexterity saving throw difficulty fifteen I rolled a natural twenty', 0, 500), voices: printsFor((t) => (t < 3 ? 'gm' : 'kim'), 7) });
-  await engine(deps).flush?.(sid);
+  await upload('gm', sid, 'table', 50000, '', { wait: true, end: 52000 });
+  await sendText('gm', sid, 'table', 50000, { ...deviceText('what', 0, 500), voices: [{ t: 0, e: printOf('tom') }] });
   const ls = await lines('gm', sid);
   const by = (re: RegExp) => ls.filter((l) => re.test(l.text));
-  assert.equal(by(/Sea Ghost/)[0]?.speaker, 'Kimber', JSON.stringify(ls.map((l) => [l.speaker, l.text])));
+  const show = JSON.stringify(ls.map((l) => [l.speaker, l.text]));
+  assert.equal(by(/Saltmarsh/)[0]?.speaker, 'Jessamine', show);
+  assert.equal(by(/cold wind/)[0]?.speaker, 'Voice 1', show);
+  assert.equal(by(/Sea Ghost/)[0]?.speaker, 'Voice 2', show);
   const dex = by(/dexterity/)[0], nat = by(/nat 20|natural twenty/)[0];
-  assert.ok(dex && nat && dex.id !== nat.id, 'cut where the voice changes: ' + JSON.stringify(ls.map((l) => [l.speaker, l.start, l.text])));
-  assert.equal(dex.speakerId, ID.gm);
-  assert.equal(nat.speaker, 'Kimber');
+  assert.ok(dex && nat && dex.id !== nat.id, 'cut where the voice changes: ' + show);
+  assert.deepEqual([dex.speaker, nat.speaker], ['Voice 1', 'Voice 2']);
+  assert.equal(by(/^what$/i)[0]?.speaker, 'Unknown', show);
+  // The final pass keeps the numbers.
+  await ok('POST', `${A()}/sessions/${sid}/stop`, T.gm);
+  await ok('POST', `${A()}/sessions/${sid}/final`, T.gm, {});
+  for (let i = 0; i < 50 && (await ok('GET', `${A()}/sessions/${sid}/final`, T.gm)).status !== 'done'; i++) await new Promise((r) => setTimeout(r, 100));
+  const fin = await lines('gm', sid);
+  assert.equal(fin.find((l) => /Sea Ghost/.test(l.text))?.speaker, 'Voice 2', JSON.stringify(fin.map((l) => [l.speaker, l.text])));
   // Each person by line, and every word with its time and speaker.
   const txt = (await ok('GET', `${A()}/sessions/${sid}/transcript`, T.gm)).text as string;
-  assert.match(txt, /\[0:00:20\] Kimber: I want to persuade/);
+  assert.match(txt, /\[0:00:30\] Voice 2: I want to persuade/);
   const csv = (await ok('GET', `${A()}/sessions/${sid}/transcript?format=csv`, T.jess)).text as string;
   assert.match(csv.split('\n')[0], /^start_s,end_s,speaker,word/);
-  assert.ok(csv.includes(',Kimber,Ghost,'), csv.slice(0, 400));
+  assert.ok(csv.includes(',Voice 2,Ghost,'), csv.slice(0, 400));
   assert.ok(!csv.includes('gm_only'), 'players get no GM column');
   await setting('transcriptVoices', 'off');
 });
 
-test('Voices_off: with voice profiles off, prints are not kept and the table mic stays Table', async () => {
+test('Voices_off: off by default; prints are not kept and the table mic stays Table', async () => {
   await setting('speechToText', 'device');
   const sid = await newSession('No voices');
   await upload('gm', sid, 'table', 0, '', { wait: true, end: 6000 });
   await sendText('gm', sid, 'table', 0, { ...deviceText('Brother Ulric warned us about the Whispering Crypt', 0, 500), voices: printsFor('kim', 6) });
-  await engine(deps).flush?.(sid);
   assert.equal(one<any>(deps.db, 'SELECT voices FROM audio_chunks WHERE session_id = ?', sid).voices, null);
   assert.equal((await lines('gm', sid))[0]?.speaker, 'Table');
 });

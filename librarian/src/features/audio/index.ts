@@ -19,7 +19,7 @@ import { RULES_SCHEMA, ruleNotes, rulesPass } from './rulescheck.ts';
 import { sttAssetRoutes, sttAssetsFor, VOICE_MODEL } from './sttassets.ts';
 import { HANDOFF_SCHEMA, afterRecording, decideHandoff, handoffView, watchFinals } from './handoff.ts';
 import { LEVELS_RE } from './merge.ts';
-import { decodePrint, forget, learn, migrateVoices, profileOf } from './voices.ts';
+import { migrateVoices } from './voices.ts';
 import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
@@ -66,7 +66,7 @@ const feature: Feature = {
     transcriptNameFix: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // Chunks a device heard no voice in (only room noise) are not sent to the speech model.
     transcriptVoiceGate: { type: 'enum', values: ['on', 'off'], default: 'on' },
-    // Voice profiles (voices.ts): devices send voice prints, lines a shared mic heard get the person whose voice it is.
+    // Voices on the table mic (voices.ts): devices send voice prints, table-mic lines become Voice 1-9 or Unknown.
     transcriptVoices: { type: 'enum', values: ['on', 'off'], default: 'off' },
     // Minerva's quiet rules checks while recording (features/audio/rulescheck.ts).
     rulesCheck: { type: 'enum', values: ['on', 'off'], default: 'on' },
@@ -120,26 +120,7 @@ const feature: Feature = {
     // with a fraction (a monotonic clock: microseconds, and no jumps when the system clock is adjusted).
     r.get('/clock', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ t: performance.timeOrigin + performance.now() }); });
 
-    // ---- voice profiles (voices.ts): a person's own, and the GM's view of everyone's ----------
     const voicesOn = (res: Response) => featureSetting(settings(res), 'transcriptVoices') === 'on';
-    r.get('/voices/me', (_req, res) => { res.json({ on: voicesOn(res), profile: profileOf(db, ctx(res).world.id, me(res)) }); });
-    r.post('/voices/me', express.json({ limit: '64kb' }), (req, res) => {
-      const c = ctx(res);
-      if (!voicesOn(res)) throw new HttpError(409, 'Voice profiles are off in this world');
-      if (!isGM(res) && !consentOf(c.world.id, me(res))) throw new HttpError(403, 'Agree to recording first');
-      const list = Array.isArray(req.body?.prints) ? req.body.prints.slice(0, 40) : [];
-      const prints = list.map((x: unknown) => decodePrint(String(x))).filter((x: Float32Array | null): x is Float32Array => !!x);
-      if (prints.length < 3) throw new HttpError(400, 'Read a little longer: at least 5 seconds of speech is needed');
-      learn(db, c.world.id, me(res), prints, true);
-      res.json({ profile: profileOf(db, c.world.id, me(res)) });
-    });
-    r.delete('/voices/me', (_req, res) => { forget(db, ctx(res).world.id, me(res)); res.json({ profile: null }); });
-    r.get('/voices', requireGM, (_req, res) => {
-      const c = ctx(res);
-      res.json({ on: voicesOn(res), voices: all<any>(db, 'SELECT v.account_id, v.n, v.taught, v.updated_at, a.display_name FROM audio_voices v LEFT JOIN accounts a ON a.id = v.account_id WHERE v.world_id = ? ORDER BY a.display_name', c.world.id)
-        .map((v) => ({ account: v.account_id, name: v.display_name ?? v.account_id, n: v.n, taught: !!v.taught, updatedAt: v.updated_at })) });
-    });
-    r.delete('/voices/:account', requireGM, (req, res) => { forget(db, ctx(res).world.id, String(req.params.account)); res.json({ ok: true }); });
 
     // ---- status -----------------------------------------------------------
     r.get('/status', (req, res) => {
@@ -155,7 +136,6 @@ const feature: Feature = {
         consent: { text: String(featureSetting(settings(res), 'recordingConsentText') ?? ''), agreed: gm || consentOf(c.world.id, me(res)), required: !gm },
         retentionDays: featureSetting(settings(res), 'audioRetentionDays'),
         transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine'), nameFix: featureSetting(settings(res), 'transcriptNameFix'), voiceGate: featureSetting(settings(res), 'transcriptVoiceGate'), voices: featureSetting(settings(res), 'transcriptVoices') },
-        myVoice: profileOf(db, c.world.id, me(res)),
         ...(gm ? { dropped: eng.dropped, namesFixed: eng.namesFixed } : {}),
       });
     });

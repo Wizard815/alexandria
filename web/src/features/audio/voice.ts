@@ -1,5 +1,5 @@
-// Voice prints on this device (voice.worker.ts), for voice profiles: sent with each chunk's text while the world has
-// them on, and read from a short sample for "Teach my voice". One worker per page, loaded on first use.
+// Voice prints on this device (voice.worker.ts), sent with each chunk's text while the world tells voices apart on the
+// table mic (Voice 1 to 9). One worker per page, loaded on first use.
 
 export interface VoicePrint { t: number; e: string }
 

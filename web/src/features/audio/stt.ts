@@ -324,7 +324,7 @@ export async function nativeInfo(): Promise<NativeInfo | null> {
 }
 const nativeName = (file: string) => file.replace(/^ggml-/, '').replace(/\.bin$/, '').replace(/-q\d_\d$/, '');
 
-export async function decode16k(blob: Blob): Promise<Float32Array> {
+async function decode16k(blob: Blob): Promise<Float32Array> {
   const OAC = window.OfflineAudioContext ?? (window as any).webkitOfflineAudioContext;
   const ctx = new OAC(1, 16000, 16000);
   const buf: AudioBuffer = await ctx.decodeAudioData(await blob.arrayBuffer());

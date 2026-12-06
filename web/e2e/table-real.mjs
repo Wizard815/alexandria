@@ -57,13 +57,9 @@ if (CHAT_URL) {
 const set = await call(admin, 'PUT', '/api/admin/models', { jobs });
 console.log(`gateway: speech ${AUDIO_URL ? 'whisper.cpp base.en' : 'none'}, chat ${CHAT_URL ? CHAT_MODEL : 'none'} (${set.status})`);
 await call(gmTok, 'PATCH', `${A}/settings`, { speechToText: 'device' });
-// TABLE_VOICES=1: voice profiles on; the GM (whose mic is the table's) and Anselm's player (ana, no device in the
-// session) teach their voices first, from <gm|p3>-teach.wav; Jess and Tom are learned from their own mics.
+// TABLE_VOICES=1: the table mic's lines are told apart by voice (Voice 1 to 9, or Unknown).
 const VOICES = process.env.TABLE_VOICES === '1';
-if (VOICES) {
-  await call(gmTok, 'PATCH', `${A}/settings`, { transcriptVoices: 'on' });
-  await call(await tok('ana', 'player pass 123'), 'POST', `${A}/audio/consent`, { agree: true });
-}
+if (VOICES) await call(gmTok, 'PATCH', `${A}/settings`, { transcriptVoices: 'on' });
 
 // ---- three browsers, one per computer; each mic plays its track from one shared start time ----
 const tap = (file) => () => {
@@ -110,17 +106,6 @@ async function computer(user, pass, track, choice = 'cpu', skew = 0) {
 }
 const report = { voices: VOICES, skew: SKEW.filter(Number.isFinite), run: AUDIO_URL || CHAT_URL ? 'gateway' : 'devices-only', gateway: { speech: !!AUDIO_URL, chat: CHAT_URL ? CHAT_MODEL : null } };
 try {
-  if (VOICES) for (const [user, pass, file, page] of [['gm', 'game master 123', 'gm-teach.wav', 'gm/audio'], ['ana', 'player pass 123', 'p3-teach.wav', 'audio']]) {
-    const p = await computer(user, pass, file);
-    await p.goto(`${base}/w/saltreach/${page}`);
-    const t0 = Date.now();
-    await p.getByRole('button', { name: /Teach my voice/ }).click();
-    await p.waitForFunction(() => typeof window.__startAt === 'function', null, { timeout: 30000 });
-    await p.evaluate(() => window.__startAt(Date.now()));
-    await p.getByText(/Known from your reading/).waitFor({ timeout: 300000 });
-    console.log(`  ${user}: taught a voice (${((Date.now() - t0) / 1000).toFixed(0)} s, model download included)`);
-    await p.context().browser().close();
-  }
   const gm = await computer('gm', 'game master 123', 'gm.wav', 'cpu', SKEW[0] || 0);
   const jess = await computer('jess', 'player pass 123', 'p1.wav', 'cpu', SKEW[1] || 0);
   const tom = await computer('tom', 'player pass 123', 'p2.wav', 'cpu', SKEW[2] || 0);

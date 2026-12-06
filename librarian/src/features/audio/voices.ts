@@ -1,34 +1,36 @@
-// Voice profiles: which person a voice is, for lines a shared mic heard (the table's mic, a phone in the middle).
+// Voices on a shared mic: lines only the table mic heard are told apart by voice, as "Voice 1" to "Voice 9" for the
+// session, and "Unknown" when the voice is unclear (too short, a mix, background).
 //
 // A device that records turns each ~1.5 s of speech into a voice print (256 numbers from a small speaker model,
 // WeSpeaker ResNet34, run in the browser like the speech model) and sends the prints with its text. The server keeps
-// one profile per person per world: the average of their prints. It learns a profile by itself from a person's own
-// mic while the splicer says that mic's owner is talking (no setup), or from "Teach my voice" (a short reading on the
-// audio page) for someone with no mic of their own. A line only a shared mic made is then given to the person whose
-// profile its prints are closest to, and a line that holds two voices is cut where the voice changes.
-//
-// Prints are numbers, not sound: they cannot be played back. A person can forget their profile at any time; the GM
-// turns the whole thing on or off (transcriptVoices, off by default).
+// up to nine voices per session (table audio_session_voices): the average print of each. A table-mic line goes to the
+// voice its prints are closest to, a voice clearly unlike all of them starts the next number, and a line that holds
+// two voices is cut where the voice changes. No names and nothing kept beyond the session. People with their own mic
+// are still named by their mic, as before. The GM turns it on (transcriptVoices, off by default).
+// Named profiles (learn a person, Teach my voice) are planned for 1.5.3, on branch claude/voice-profiles-1.5.3.
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
-import { now } from '../../core/util.ts';
 import type { MergedLine } from './merge.ts';
 
 export const VOICE_DIM = 256;
-/** A print is this long (ms) at most; the device sends one per stretch of speech this long. */
+/** A print covers this long (ms); the device sends one per stretch of speech this long. */
 export const VOICE_WIN_MS = 1500;
-/** Tuned on the recorded rooms (see docs/MODELS.md): closer than this to a profile, and clearly closer than to the next. */
-export const VOICE = { min: 0.42, margin: 0.05, learnCap: 400, minLearned: 6 };
+export const MAX_VOICES = 9;
+export const UNKNOWN = 'Unknown';
+/**
+ * Tuned on the recorded rooms (see docs/MODELS.md). `min`/`margin`: a stretch is a voice when it is this close to it
+ * and clearly closer than to the next. `fresh`: farther than this from every voice (on two prints or more) starts a
+ * new one.
+ */
+export const VOICE = { min: 0.55, margin: 0.05, fresh: 0.5, agree: 0.3 };
 
 export const VOICES_SCHEMA = `
-CREATE TABLE IF NOT EXISTS audio_voices (
-  world_id TEXT NOT NULL,
-  account_id TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS audio_session_voices (
+  session_id TEXT NOT NULL REFERENCES audio_sessions(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
   vec TEXT NOT NULL,
   n INTEGER NOT NULL DEFAULT 0,
-  taught INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (world_id, account_id)
+  PRIMARY KEY (session_id, idx)
 );
 `;
 export function migrateVoices(db: DB) {
@@ -43,7 +45,7 @@ export function decodePrint(b64: string): Float32Array | null {
   const b = Buffer.from(b64, 'base64');
   if (b.length !== VOICE_DIM) return null;
   const v = new Float32Array(VOICE_DIM);
-  for (let i = 0; i < VOICE_DIM; i++) v[i] = (b.readInt8(i)) / 127;
+  for (let i = 0; i < VOICE_DIM; i++) v[i] = b.readInt8(i) / 127;
   return unit(v);
 }
 export function encodePrint(v: ArrayLike<number>): string {
@@ -60,6 +62,7 @@ export function unit(v: Float32Array): Float32Array {
   return v.map((x) => x / n);
 }
 export const cosine = (a: Float32Array, b: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+export const meanPrint = (vs: Float32Array[]) => { const m = new Float32Array(VOICE_DIM); for (const v of vs) for (let i = 0; i < VOICE_DIM; i++) m[i] += v[i]; return unit(m); };
 
 /** What a device sent with a chunk's text: [{ t: seconds into the chunk, e: print }] → [[ms since session start, print]]. */
 export function parseVoices(body: unknown, chunkStart: number, spanSec: number): [number, string][] | null {
@@ -74,84 +77,79 @@ export function parseVoices(body: unknown, chunkStart: number, spanSec: number):
   return out.length ? out : null;
 }
 
-export interface Profile { account: string; vec: Float32Array; n: number; taught: boolean }
-export function profiles(db: DB, worldId: string): Profile[] {
-  return all<any>(db, 'SELECT account_id, vec, n, taught FROM audio_voices WHERE world_id = ?', worldId)
-    .map((r) => ({ account: r.account_id, vec: unit(Float32Array.from(JSON.parse(r.vec))), n: r.n, taught: !!r.taught }))
-    .filter((p) => p.n >= VOICE.minLearned || p.taught);
+export interface Voice { label: string; idx: number; vec: Float32Array; n: number }
+export function sessionVoices(db: DB, sessionId: string): Voice[] {
+  return all<any>(db, 'SELECT idx, vec, n FROM audio_session_voices WHERE session_id = ? ORDER BY idx', sessionId)
+    .map((r) => ({ label: `Voice ${r.idx}`, idx: r.idx, vec: unit(Float32Array.from(JSON.parse(r.vec))), n: r.n }));
 }
-export function profileOf(db: DB, worldId: string, account: string): { n: number; taught: boolean; updatedAt: string } | null {
-  const r = one<any>(db, 'SELECT n, taught, updated_at FROM audio_voices WHERE world_id = ? AND account_id = ?', worldId, account);
-  return r ? { n: r.n, taught: !!r.taught, updatedAt: r.updated_at } : null;
-}
-
-/** Adds prints to a person's profile (a running average, newer prints count more once it is full). */
-export function learn(db: DB, worldId: string, account: string, prints: Float32Array[], taught = false) {
+/** Adds prints to a voice (a running average), or starts voice `idx`. */
+export function addToVoice(db: DB, sessionId: string, idx: number, prints: Float32Array[]) {
   if (!prints.length) return;
-  const r = one<any>(db, 'SELECT vec, n, taught FROM audio_voices WHERE world_id = ? AND account_id = ?', worldId, account);
+  const r = one<any>(db, 'SELECT vec, n FROM audio_session_voices WHERE session_id = ? AND idx = ?', sessionId, idx);
   const sum = r ? Float32Array.from(JSON.parse(r.vec)) : new Float32Array(VOICE_DIM);
   let n = r?.n ?? 0;
-  // Prints read on purpose weigh as much as a few minutes of play, so a few seconds of a noisy table do not undo them.
-  for (const p of prints) {
-    const w = Math.min(n, VOICE.learnCap);
-    for (let i = 0; i < VOICE_DIM; i++) sum[i] = (sum[i] * w + p[i]) / (w + 1);
-    n++;
-  }
+  for (const p of prints) { for (let i = 0; i < VOICE_DIM; i++) sum[i] = (sum[i] * n + p[i]) / (n + 1); n++; }
   const vec = JSON.stringify(Array.from(unit(sum), (x) => Math.round(x * 1e5) / 1e5));
-  if (r) run(db, 'UPDATE audio_voices SET vec = ?, n = ?, taught = ?, updated_at = ? WHERE world_id = ? AND account_id = ?', vec, n, r.taught || taught ? 1 : 0, now(), worldId, account);
-  else run(db, 'INSERT INTO audio_voices (world_id, account_id, vec, n, taught, updated_at) VALUES (?, ?, ?, ?, ?, ?)', worldId, account, vec, n, taught ? 1 : 0, now());
+  if (r) run(db, 'UPDATE audio_session_voices SET vec = ?, n = ? WHERE session_id = ? AND idx = ?', vec, n, sessionId, idx);
+  else run(db, 'INSERT INTO audio_session_voices (session_id, idx, vec, n) VALUES (?, ?, ?, ?)', sessionId, idx, vec, n);
 }
-export function forget(db: DB, worldId: string, account: string) { run(db, 'DELETE FROM audio_voices WHERE world_id = ? AND account_id = ?', worldId, account); }
 
-/** The person a print (or the average of a few) is, or null when no profile is clearly closest. */
-export function matchPrint(ps: Profile[], v: Float32Array, away?: Set<string>): { account: string; score: number } | null {
-  if (!ps.length) return null;
-  const sc = ps.map((p) => ({ account: p.account, score: cosine(v, p.vec) })).sort((a, b) => b.score - a.score);
+/** The voice a print (or the average of a few) is, or null when none is clearly closest. */
+export function matchPrint(vs: Voice[], v: Float32Array): { voice: Voice; score: number } | null {
+  if (!vs.length) return null;
+  const sc = vs.map((x) => ({ voice: x, score: cosine(v, x.vec) })).sort((a, b) => b.score - a.score);
   const [a, b] = sc;
-  if (a.score < VOICE.min || away?.has(a.account)) return null;
+  if (a.score < VOICE.min) return null;
   if (b && a.score - b.score < VOICE.margin) return null;
   return a;
 }
+/** True when prints are clearly nobody heard so far: a new voice. They must agree with each other (one voice, not a mix). */
+export function isNewVoice(vs: Voice[], prints: Float32Array[]): boolean {
+  if (prints.length < 2) return false;
+  const m = meanPrint(prints);
+  if (prints.some((p) => cosine(p, m) < 0.55)) return false;
+  for (let i = 0; i < prints.length; i++) for (let j = i + 1; j < prints.length; j++) if (cosine(prints[i], prints[j]) < VOICE.agree) return false;
+  return vs.every((x) => cosine(m, x.vec) < VOICE.fresh);
+}
 
 export interface Print { t: number; mic: string; v: Float32Array; l: number }
-
-/**
- * A line a shared mic made, cut where the voice changes, each part with its person (null: nobody clearly).
- * Each word takes the voice of the print nearest it in time (the loudest mic's print for that stretch); a voice must
- * hold for two words or more to start a part of its own. `away`: people who cannot have said it (their own mic was on
- * and not close); a voice nearest one of theirs is nobody's.
- */
-export function splitByVoice(l: MergedLine, prints: Print[], ps: Profile[], away?: Set<string>): { line: MergedLine; account: string | null }[] {
-  const near = prints.filter((p) => p.t + VOICE_WIN_MS >= l.start - 200 && p.t <= l.end + 200);
-  if (!near.length || !ps.length) return [{ line: l, account: null }];
-  // One print per stretch: the loudest mic's.
+/** One print per stretch of a line (the loudest mic's), in time order. */
+export function linePrints(l: { start: number; end: number }, prints: Print[]): Print[] {
   const byT = new Map<number, Print>();
-  for (const p of near) { const k = Math.round(p.t / 500); const o = byT.get(k); if (!o || p.l > o.l) byT.set(k, p); }
-  const best = [...byT.values()].sort((a, b) => a.t - b.t).map((p) => ({ ...p, who: matchPrint(ps, p.v, away)?.account ?? null }));
-  const whoAt = (t: number) => {
-    let pick = best[0];
-    for (const p of best) if (Math.abs(p.t + VOICE_WIN_MS / 2 - t) < Math.abs(pick.t + VOICE_WIN_MS / 2 - t)) pick = p;
-    return pick.who;
-  };
-  const tags = l.words.map((w) => whoAt((w.s + w.e) / 2));
-  // Unknown words take the voice before them (or after, at the start).
+  for (const p of prints) {
+    if (p.t + VOICE_WIN_MS < l.start - 200 || p.t > l.end + 200) continue;
+    const k = Math.round(p.t / 500);
+    const o = byT.get(k);
+    if (!o || p.l > o.l) byT.set(k, p);
+  }
+  return [...byT.values()].sort((a, b) => a.t - b.t);
+}
+
+export interface VoicePart { line: MergedLine; voice: Voice | null; prints: Print[] }
+/**
+ * A line a shared mic made, cut where the voice changes, each part with its voice (null: none clearly) and its prints.
+ * Each word takes the voice of the print nearest it in time; a voice must hold for two words or more.
+ */
+export function splitByVoice(l: MergedLine, prints: Print[], vs: Voice[]): VoicePart[] {
+  const best = linePrints(l, prints).map((p) => ({ p, who: matchPrint(vs, p.v)?.voice ?? null }));
+  if (!best.length) return [{ line: l, voice: null, prints: [] }];
+  const mid = (x: Print) => x.t + VOICE_WIN_MS / 2;
+  const near = (t: number) => { let pick = best[0]; for (const b of best) if (Math.abs(mid(b.p) - t) < Math.abs(mid(pick.p) - t)) pick = b; return pick; };
+  const tags = l.words.map((w) => near((w.s + w.e) / 2).who);
   for (let i = 1; i < tags.length; i++) if (tags[i] === null) tags[i] = tags[i - 1];
   for (let i = tags.length - 2; i >= 0; i--) if (tags[i] === null) tags[i] = tags[i + 1];
-  // A one-word voice in the middle of another is noise.
   for (let i = 1; i < tags.length - 1; i++) if (tags[i] !== tags[i - 1] && tags[i] !== tags[i + 1] && tags[i - 1] === tags[i + 1]) tags[i] = tags[i - 1];
-  // The whole line's prints together, when its words do not split: steadier than any one print.
-  if (new Set(tags).size <= 1) {
-    const avg = new Float32Array(VOICE_DIM);
-    for (const p of best) for (let i = 0; i < VOICE_DIM; i++) avg[i] += p.v[i];
-    return [{ line: l, account: matchPrint(ps, unit(avg), away)?.account ?? tags[0] ?? null }];
-  }
-  const out: { line: MergedLine; account: string | null }[] = [];
+  const all = best.map((b) => b.p);
+  // One voice throughout (or none): the whole line's prints together are steadier than any one.
+  if (new Set(tags).size <= 1) return [{ line: l, voice: matchPrint(vs, meanPrint(all.map((p) => p.v)))?.voice ?? tags[0] ?? null, prints: all }];
+  const out: VoicePart[] = [];
   let i = 0;
   while (i < l.words.length) {
     let j = i;
     while (j + 1 < l.words.length && tags[j + 1] === tags[i]) j++;
     const words = l.words.slice(i, j + 1);
-    out.push({ line: { ...l, start: words[0].s, end: words[words.length - 1].e, words, text: words.map((w) => w.w).join(' ') }, account: tags[i] });
+    const part = { ...l, start: words[0].s, end: words[words.length - 1].e, words, text: words.map((w) => w.w).join(' ') };
+    out.push({ line: part, voice: tags[i], prints: all.filter((p) => mid(p) >= part.start - 300 && mid(p) <= part.end + 300) });
     i = j + 1;
   }
   return out;

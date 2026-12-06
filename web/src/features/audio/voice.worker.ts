@@ -1,5 +1,5 @@
-// Voice prints on this device, for voice profiles (librarian features/audio/voices.ts). The model (WeSpeaker
-// ResNet34, about 26 MB) comes from the librarian like the speech model, and only when the world has voice profiles on.
+// Voice prints on this device, for telling voices apart on the table mic (librarian features/audio/voices.ts). The
+// model (WeSpeaker ResNet34, about 26 MB) comes from the librarian like the speech model, and only when that is on.
 //
 // Messages in:  { type: 'load', lib, models, model }   { type: 'prints', id, audio: Float32Array (16 kHz) }
 // Messages out: { type: 'ready', ms }  { type: 'error', message }  { type: 'prints', id, prints: { t, e }[], ms }

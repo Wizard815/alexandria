@@ -7,7 +7,6 @@ import { engine, healMic, useEngine, type MicSetting, type Mode } from './engine
 import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.tsx';
 import { sttCapability, useDeviceStt } from './stt.ts';
 import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
-import { MyVoice } from './VoiceProfiles.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -118,8 +117,6 @@ export default function PlayerAudio() {
           {ms?.recording ? <DeviceSttNote view={stt} player /> : <p className="tiny faint" style={{ margin: 0 }}>Starts with the recording. Your words join everyone else's in one transcript.</p>}
         </section>
       )}
-
-      {consent?.agreed && <MyVoice deviceId={mic?.deviceId} />}
     </div>
   );
 }
