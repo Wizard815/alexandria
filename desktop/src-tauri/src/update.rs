@@ -42,7 +42,8 @@ pub fn start(app: &AppHandle, src: Url, file: String, sha: String) {
     // Written whole, then renamed, so the Kotlin side never reads half a file.
     let tmp = dir.join("update.json.tmp");
     if std::fs::write(&tmp, body.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, dir.join("update.json"));
+        let moved = std::fs::rename(&tmp, dir.join("update.json"));
+        eprintln!("alexandria update: wrote {} ({moved:?})", dir.join("update.json").display());
         notify(app, "downloading", "Downloading the update…");
     }
 }

@@ -52,6 +52,7 @@ class MainActivity : TauriActivity() {
     @Suppress("DEPRECATION")
     dirWatch = object : android.os.FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO or DELETE) {
       override fun onEvent(event: Int, path: String?) {
+        android.util.Log.i("AlexUpdate", "dir event $event $path")
         updater.onFile(path)
         onNotify(path)
         onRecording(path)
@@ -74,6 +75,7 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     dirWatch?.stopWatching()
+    updater.stop()
     stopService(android.content.Intent(this, RecordingService::class.java))
     super.onDestroy()
   }

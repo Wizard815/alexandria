@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -29,6 +30,8 @@ import java.security.MessageDigest
 /** An update that downloaded fine but must not be installed; the message says why. */
 private class Refused(message: String) : Exception(message)
 
+private const val TAG = "AlexUpdate"
+
 class AppUpdater(private val activity: Activity) {
   private val dir = File(activity.dataDir, activity.packageName)
   private val main = Handler(Looper.getMainLooper())
@@ -38,15 +41,30 @@ class AppUpdater(private val activity: Activity) {
 
   fun start() {
     dir.mkdirs()
+    Log.i(TAG, "watching ${dir.absolutePath}")
     check() // one left from before (the app was closed mid-way)
+    main.postDelayed(poll, 2000)
   }
+
+  /** A slow look every 2 s as well, in case the folder watcher misses the file. */
+  private val poll = object : Runnable {
+    override fun run() {
+      if (File(dir, "update.json").exists()) { Log.i(TAG, "poll: found update.json"); check() }
+      main.postDelayed(this, 2000)
+    }
+  }
+
+  fun stop() { main.removeCallbacks(poll) }
 
   /**
    * A file in the config folder changed (MainActivity's one watcher on that folder: Android's
    * FileObserver delivers a folder's events to only the last observer made for it, so the
    * updater, notifications and recording share one).
    */
-  fun onFile(path: String?) { if (path == "update.json") main.post { check() } }
+  fun onFile(path: String?) {
+    if (path == "update.json" || path == "update.json.tmp") Log.i(TAG, "folder event: $path")
+    if (path == "update.json") main.post { check() }
+  }
 
   /** Back from the "Install unknown apps" setting: install what is ready. */
   fun resume() {
@@ -56,7 +74,8 @@ class AppUpdater(private val activity: Activity) {
 
   private fun check() {
     val f = File(dir, "update.json")
-    if (!f.exists() || running) return
+    if (!f.exists() || running) { if (running) Log.i(TAG, "check: already running"); return }
+    Log.i(TAG, "check: found ${f.absolutePath}")
     val o = try { JSONObject(f.readText()) } catch (_: Exception) { null }
     f.delete()
     o ?: return
@@ -65,6 +84,7 @@ class AppUpdater(private val activity: Activity) {
     val sha = o.optString("sha256").lowercase()
     val server = serverOrigin() ?: run { notify("failed", "This app has no saved server to update from."); return }
     // Only the saved server, only a file name like the server's, only a real checksum.
+    Log.i(TAG, "check: server=$server url=$url file=$file")
     if (!url.startsWith("$server/api/apps/file/") || !Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*\\.apk$").matches(file) || !Regex("^[0-9a-f]{64}$").matches(sha)) {
       notify("failed", "That update link was not for this app's server.")
       return
@@ -82,6 +102,7 @@ class AppUpdater(private val activity: Activity) {
       c.readTimeout = 30000
       val md = MessageDigest.getInstance("SHA-256")
       try {
+        Log.i(TAG, "download: HTTP ${c.responseCode}")
         if (c.responseCode != 200) throw Exception("the server said ${c.responseCode}")
         val total = c.contentLengthLong
         var done = 0L
@@ -163,6 +184,7 @@ class AppUpdater(private val activity: Activity) {
 
   /** The same `alexandria-update` event the desktop app sends, for the page to show. */
   private fun notify(state: String, message: String) {
+    Log.i(TAG, "notify $state: $message")
     val detail = JSONObject().put("state", state).put("message", message).toString()
     main.post { findWebView(activity.findViewById(android.R.id.content))?.evaluateJavascript("window.dispatchEvent(new CustomEvent('alexandria-update', { detail: $detail }))", null) }
   }
