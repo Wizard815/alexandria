@@ -4,7 +4,10 @@
 // transcript never has a gap. Nothing here loads until a session actually records with on-device speech to text.
 //
 // Which engine: WebGPU when the browser has a usable GPU (Whisper base; tiny on phones), else WebAssembly on the CPU
-// (Whisper tiny, 'device' mode only). 'auto' uses the device only with WebGPU.
+// (Moonshine tiny: its work grows with the length of the speech, where Whisper always encodes a padded 30 s window, so
+// on a processor it runs several times faster for the same words). The world's mode says what the GM allows ('auto'
+// uses a device only with WebGPU); each person picks, for their own device, the graphics card, the processor, the
+// server, or automatic (SttChoice). A device only ever transcribes its own mic.
 import { useSyncExternalStore } from 'react';
 
 export type SttMode = 'server' | 'device' | 'auto';
@@ -27,7 +30,25 @@ export interface SttView {
   note: string;
 }
 
-const OPT_OUT = 'alx.audio.sttLocal';
+const CHOICE = 'alx.audio.sttLocal';
+/** This device's own choice: automatic (the GM's mode decides), the graphics card, the processor, or the server. */
+export type SttChoice = 'auto' | 'gpu' | 'cpu' | 'off';
+export const STT_CHOICE_LABELS: Record<SttChoice, string> = { auto: 'Automatic', gpu: 'My graphics card', cpu: 'My processor', off: 'Let the server do it' };
+/** The models by engine. Moonshine gives no word times: the worker cuts its audio at pauses instead (see stt.worker.ts). */
+export const DEVICE_MODELS = {
+  gpu: { id: 'onnx-community/whisper-base_timestamped', small: 'onnx-community/whisper-tiny_timestamped', words: true },
+  cpu: { id: 'onnx-community/moonshine-tiny-ONNX', small: 'onnx-community/moonshine-tiny-ONNX', words: false },
+} as const;
+/** Which engine a device uses for a world mode, its own choice and what it has: null means the server does its mic. */
+export function pickEngine(mode: SttMode, choice: SttChoice, cap: { webgpu: boolean; wasm: boolean }): { backend: 'webgpu' | 'wasm' } | { none: string } {
+  if (mode === 'server') return { none: '' };
+  if (choice === 'off') return { none: 'This device is set to let the server transcribe' };
+  if (choice === 'gpu') return cap.webgpu ? { backend: 'webgpu' } : { none: 'No graphics card the browser can use, so the server transcribes this mic' };
+  if (choice === 'cpu') return cap.wasm ? { backend: 'wasm' } : { none: 'This browser cannot run a speech model' };
+  if (cap.webgpu) return { backend: 'webgpu' };
+  if (mode === 'device' && cap.wasm) return { backend: 'wasm' };
+  return { none: mode === 'auto' ? 'No usable GPU here, so the server transcribes this mic (pick My processor to do it here)' : 'This browser cannot run a speech model' };
+}
 const BEHIND = 3;
 const safe = <T,>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
 
@@ -62,9 +83,21 @@ class DeviceStt {
   getView = () => this.view;
   private set(p: Partial<SttView>) { this.view = { ...this.view, ...p }; for (const f of this.subs) f(); }
 
-  /** This device's own choice (players can keep their phone's battery): on unless turned off here. */
-  get allowed() { return safe(() => localStorage.getItem(OPT_OUT) !== 'off', true); }
-  setAllowed(v: boolean) { safe(() => localStorage.setItem(OPT_OUT, v ? 'on' : 'off'), undefined); if (!v) this.stop('This device is set not to transcribe'); }
+  /** This device's own choice (players can keep their phone's battery). 'on' (from before the choice had four values) is automatic. */
+  get choice(): SttChoice { return safe(() => { const v = localStorage.getItem(CHOICE); return v === 'gpu' || v === 'cpu' || v === 'off' ? v : 'auto'; }, 'auto'); }
+  /** Change it: a session that is recording switches now (frees or loads the model). */
+  async setChoice(v: SttChoice) {
+    safe(() => localStorage.setItem(CHOICE, v), undefined);
+    const mode = this.view.mode;
+    const live = this.lastAssets !== undefined && mode !== 'server';
+    const assets = this.lastAssets ?? null;
+    this.halt(v === 'off' ? 'This device is set to let the server transcribe' : '', 'off');
+    if (live) await this.start(mode, assets);
+  }
+  private lastAssets: { lib: string; models: string } | null | undefined = undefined;
+  /** Kept for older callers: anything but 'off'. */
+  get allowed() { return this.choice !== 'off'; }
+  setAllowed(v: boolean) { void this.setChoice(v ? 'auto' : 'off'); }
 
   /** Is this device transcribing right now (a chunk taken now would wait for this device's text)? */
   get active() { return (this.view.state === 'ready' || this.view.state === 'running') && !this.behind; }
@@ -76,20 +109,21 @@ class DeviceStt {
   async start(mode: SttMode, assets: { lib: string; models: string } | null) {
     this.set({ mode, done: 0, handed: 0, backlog: 0, note: '' });
     this.behind = false;
-    if (mode === 'server') return this.stop('', 'off');
-    if (!this.allowed) return this.stop('This device is set not to transcribe', 'off');
+    this.lastAssets = assets;
+    if (mode === 'server') return this.halt('', 'off');
+    if (this.choice === 'off') return this.halt('This device is set to let the server transcribe', 'off');
     if (this.ready) { await this.ready; return; }
     const cap = await sttCapability();
-    if (!assets) return this.stop('This server does not serve speech models', 'unsupported');
-    if (!cap.workers) return this.stop('This browser cannot run a speech model', 'unsupported');
-    let backend: 'webgpu' | 'wasm';
-    if (cap.webgpu) backend = 'webgpu';
-    else if (mode === 'device' && cap.wasm) backend = 'wasm';
-    else return this.stop(mode === 'auto' ? 'No usable GPU here, so the server transcribes this mic' : 'This browser cannot run a speech model', 'unsupported');
-    const small = backend === 'wasm' || cap.mobile;
-    const model = `onnx-community/whisper-${small ? 'tiny' : 'base'}_timestamped`;
+    if (!assets) return this.halt('This server does not serve speech models', 'unsupported');
+    if (!cap.workers) return this.halt('This browser cannot run a speech model', 'unsupported');
+    const picked = pickEngine(mode, this.choice, cap);
+    if ('none' in picked) return this.halt(picked.none, 'unsupported');
+    const backend = picked.backend;
+    const kind = DEVICE_MODELS[backend === 'webgpu' ? 'gpu' : 'cpu'];
+    const model = cap.mobile ? kind.small : kind.id;
+    const name = model.replace(/^onnx-community\//, '').replace(/(_timestamped|-ONNX)$/, '');
     const dtype = backend === 'wasm' ? 'q8' : cap.f16 ? { encoder_model: 'fp16', decoder_model_merged: 'q4f16' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' };
-    this.set({ state: 'loading', backend, model: `whisper-${small ? 'tiny' : 'base'}`, progress: 0, note: '' });
+    this.set({ state: 'loading', backend, model: name, progress: 0, note: '' });
     this.ready = new Promise<boolean>((resolve) => {
       try {
         const w = new Worker(new URL('./stt.worker.ts', import.meta.url), { type: 'module' });
@@ -102,7 +136,7 @@ class DeviceStt {
           else if (m.type === 'result') { const f = this.waiting.get(m.id); this.waiting.delete(m.id); f?.(m.ok ? { ok: true, words: m.words, segments: m.segments, ms: m.ms } : { ok: false, error: m.error ?? 'failed' }); }
         };
         w.onerror = (e) => { e.preventDefault?.(); this.fail('The speech model stopped working'); resolve(false); };
-        w.postMessage({ type: 'load', lib: assets.lib, models: assets.models, model, device: backend, dtype });
+        w.postMessage({ type: 'load', lib: assets.lib, models: assets.models, model, device: backend, dtype, words: kind.words });
       } catch (err: any) { this.fail(String(err?.message ?? err)); resolve(false); }
     });
     await this.ready;
@@ -118,7 +152,10 @@ class DeviceStt {
   }
 
   /** The session stopped (or the mode is server): free the model. */
-  stop(note = '', state: SttState = 'off') {
+  stop(note = '', state: SttState = 'off') { this.lastAssets = undefined; this.halt(note, state); }
+
+  /** Free the model but stay ready to start again (a changed choice mid-session). */
+  private halt(note = '', state: SttState = 'off') {
     this.worker?.terminate();
     this.worker = null;
     this.ready = null;

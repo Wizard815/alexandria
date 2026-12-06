@@ -106,7 +106,7 @@ export async function updateSummary(d: Deps, worldId: string, sessionId: string,
       while (i < fresh.length && step.length < STEP_LINES && chars < STEP_CHARS) { step.push(fresh[i]); chars += fresh[i].text.length + 20; i++; }
       let out = '';
       try {
-        const r = await withPriority(0, () => chat(d, 'chat', { messages: [{ role: 'system', content: system(audience) }, { role: 'user', content: `Summary so far:\n${text || '(nothing yet: the session just started)'}\n\nNew transcript lines (oldest first):\n${step.map(lineText).join('\n')}` }], maxTokens: 900, temperature: 0.2 }));
+        const r = await withPriority(0, () => chat(d, 'chat', { messages: [{ role: 'system', content: system(audience) }, { role: 'user', content: `Summary so far:\n${text || '(nothing yet: the session just started)'}\n\nNew transcript lines (oldest first):\n${step.map(lineText).join('\n')}` }], maxTokens: 900, temperature: 0.2, noThink: true }));
         out = r.content.trim().replace(/^```(?:markdown)?\s*|```$/g, '').trim();
       } catch (e) {
         if (!(e instanceof ModelUnavailable)) console.error('audio: session summary failed', (e as any)?.message ?? e);

@@ -10,7 +10,7 @@ import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
 
 type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
 type Location = 'local' | 'cloud';
-type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable';
+type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable' | 'embedding';
 
 interface Provider { id: string; name: string; kind: Kind; baseUrl: string; apiKey: string; location: Location; webUrl?: string; usedBy: string[]; addedBy?: string | null; backend?: { label: string; canHold: boolean; detected: string | null } }
 interface FallbackView { providerId: string; model: string; options: Record<string, unknown>; allowCloud: boolean; location?: Location }
@@ -31,7 +31,7 @@ const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Au
 const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'audit', 'audio', 'voice', 'extra', 'rerank'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
-const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable' };
+const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable', embedding: 'embeddings model: it cannot write text' };
 
 const StatusChip = ({ s }: { s?: Seen }) => (s ? <span className={`chip ${s === 'loaded' ? 'green' : s === 'unloaded' ? 'gold' : s === 'unknown' ? '' : 'red'}`} data-status={s}>{STATUS_TEXT[s]}</span> : null);
 const WhereChip = ({ l }: { l: Location }) => <span className={`chip ${l === 'cloud' ? 'red' : 'green'}`} data-where={l}>{l === 'cloud' ? 'Cloud' : 'Local'}</span>;
@@ -362,6 +362,28 @@ type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls';
 const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls']];
 
 // What a world's GM may do in GM → Setup → Models, and which of these providers they may pick.
+/** The "Model calls" switch: off stops every model call Alexandria makes (local or cloud), not the server. */
+function ModelCallsCard() {
+  const { client } = useAuth();
+  const [on, setOn] = useState<boolean | null>(null);
+  const a = useAction();
+  useEffect(() => { void client.request<{ on: boolean }>('GET', '/api/admin/model-calls').then((r) => setOn(r.on)).catch(() => {}); }, [client]);
+  if (on === null) return null;
+  return (
+    <section className="card" aria-label="Model calls" data-testid="model-calls">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>Model calls</h2>
+        <Switch checked={on} label="Model calls" onChange={(v) => a.run(async () => setOn((await client.request<{ on: boolean }>('PUT', '/api/admin/model-calls', { on: v })).on))} />
+      </div>
+      <p className="muted small" style={{ margin: 0 }} role="status" aria-live="polite">
+        {on ? 'On. Off stops every model call (every job, the /v1 gateway and web research, local or cloud) without stopping Alexandria. Features carry on the way they do without a model, and it stays off after a restart.'
+          : 'Off: nothing goes to a model. Features carry on the way they do without one until you turn this back on.'}
+      </p>
+      <ErrorBox error={a.error} />
+    </section>
+  );
+}
+
 function GmAccessCard() {
   const { client } = useAuth();
   const [v, setV] = useState<{ level: 'off' | 'switch' | 'setup'; cloud: boolean; local: boolean } | null>(null);
@@ -429,6 +451,7 @@ export default function ModelsPage() {
       <PageHead title="Models" lead="Which model does each job, and what happens to the models around a game session.">
         <button type="button" className="btn small" onClick={() => void refreshStatus()}>Refresh status</button>
       </PageHead>
+      <ModelCallsCard />
       <Tabs label="Models sections" value={tab} onChange={pick} items={TABS} />
       <ErrorBox error={data.error} />
       <ErrorBox error={statusError} />

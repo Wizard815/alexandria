@@ -273,3 +273,13 @@ test('TestEncounters_RepairFixesAModelsLooseLinks', async () => {
   assert.equal(s.nodes[0].options[1].next, null);
   assert.equal(s.nodes[1].game!.win, 'Greeting');
 });
+
+test('TestEncounters_RepairFixesAModelsLooseAmounts', async () => {
+  const { repair } = await import('../src/features/encounters/draft.ts');
+  const fixed = repair({ start: 'a', nodes: [{ id: 'a', text: 'Hi', options: [{ label: 'Take it', next: null, effects: [
+    { kind: 'gold', cp: '5' }, { kind: 'pay', cp: 2.6 }, { kind: 'item', name: 'Rope', qty: 'some' },
+  ] }, { label: 'Rich', next: null, effects: [{ kind: 'gold', cp: 250000 }, { kind: 'lose', cp: 'a lot' }, { kind: 'item', name: 'Gems', qty: 50 }] }] }] });
+  const s = parseScript(fixed);
+  assert.deepEqual(s.nodes[0].options[0].effects, [{ kind: 'gold', cp: 5 }, { kind: 'pay', cp: 3 }, { kind: 'item', name: 'Rope', qty: 1 }]);
+  assert.deepEqual(s.nodes[0].options[1].effects, [{ kind: 'gold', cp: 100_000 }, { kind: 'item', name: 'Gems', qty: 20 }], 'clamped, and coin that is no number dropped');
+});

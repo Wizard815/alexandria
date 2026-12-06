@@ -11,11 +11,54 @@ const ctx = self as unknown as Ctx;
 let pipe: ((audio: Float32Array, opts: Record<string, unknown>) => Promise<any>) | null = null;
 /** Whether the model gives word times; when it fails once, segments are asked for instead. */
 let wordTimes = true;
+/** The model gives no times at all: run it per stretch of speech. */
+let spansOnly = false;
+
+/**
+ * Stretches of speech in 16 kHz audio, cut at pauses of 0.3 s or more (20 ms frames well under the loudest part).
+ * A model without word times (Moonshine) is run on each stretch: its text then carries real start and end times, and
+ * silence is never run through the model at all.
+ */
+export function speechSpans(audio: Float32Array, rate = 16000): [number, number][] {
+  const frame = Math.round(rate * 0.02);
+  const n = Math.floor(audio.length / frame);
+  if (n < 5) return audio.length ? [[0, audio.length]] : [];
+  const rms: number[] = [];
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = i * frame; k < (i + 1) * frame; k++) s += audio[k] * audio[k]; rms.push(Math.sqrt(s / frame)); }
+  const sorted = [...rms].sort((a, b) => a - b);
+  const floor = sorted[Math.floor(n * 0.1)];
+  const peak = sorted[Math.floor(n * 0.95)];
+  if (peak < 0.003) return [];
+  const on = Math.max(0.0025, floor * 2.5, peak * 0.08);
+  const spans: [number, number][] = [];
+  let start = -1; let quiet = 0;
+  for (let i = 0; i < n; i++) {
+    if (rms[i] > on) { if (start < 0) start = i; quiet = 0; }
+    else if (start >= 0 && ++quiet >= 15) { spans.push([start, i - quiet + 1]); start = -1; quiet = 0; }
+  }
+  if (start >= 0) spans.push([start, n]);
+  // Loud all through with no pause to measure against (someone talking without a break, or a steady sound): one
+  // stretch, and the model and the server's filters decide. The recording's own voice gate already left out chunks
+  // of plain room noise.
+  if (!spans.length) return [[0, audio.length]];
+  // A little air either side, short blips out, neighbours closer than the pad joined, none longer than 25 s.
+  const pad = 10;
+  const out: [number, number][] = [];
+  for (const [a, b] of spans) {
+    if (b - a < 8) continue;
+    const s0 = Math.max(0, a - pad); const e0 = Math.min(n, b + pad);
+    const last = out[out.length - 1];
+    if (last && s0 <= last[1] && e0 - last[0] <= 1250) last[1] = e0; else out.push([s0, e0]);
+  }
+  return out.map(([a, b]) => [a * frame, Math.min(audio.length, b * frame)]);
+}
 
 /** Model-file requests carry a ticket in their path: the cache key leaves it out, so a new ticket does not mean a new download. */
 const norm = (r: RequestInfo | URL) => String(typeof r === 'string' || r instanceof URL ? r : r.url).replace(/\/api\/stt\/[^/]+\/models\//, '/api/stt/_/models/');
 
-async function load(m: { lib: string; models: string; model: string; device: string; dtype: unknown }) {
+async function load(m: { lib: string; models: string; model: string; device: string; dtype: unknown; words?: boolean }) {
+  wordTimes = m.words !== false;
+  spansOnly = m.words === false;
   const origin = ctx.location.origin;
   const libUrl = new URL(`${m.lib}transformers.min.js`, origin).href;
   const T: any = await import(/* @vite-ignore */ libUrl);
@@ -64,6 +107,16 @@ ctx.onmessage = async (e: MessageEvent) => {
     if (!pipe) { ctx.postMessage({ type: 'result', id: m.id, ok: false, error: 'not loaded', ms: 0 }); return; }
     try {
       let out: any = null;
+      if (spansOnly) {
+        const segments: { text: string; start: number; end: number }[] = [];
+        for (const [a, b] of speechSpans(m.audio)) {
+          const r = await pipe(m.audio.subarray(a, b), {});
+          const text = String(r?.text ?? '').trim();
+          if (text) segments.push({ text, start: a / 16000, end: b / 16000 });
+        }
+        ctx.postMessage({ type: 'result', id: m.id, ok: true, segments, ms: Math.round(performance.now() - t0) });
+        return;
+      }
       if (wordTimes) {
         try { out = await pipe(m.audio, { return_timestamps: 'word', chunk_length_s: 30 }); } catch { wordTimes = false; }
       }

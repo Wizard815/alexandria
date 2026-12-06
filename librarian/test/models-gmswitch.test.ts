@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
+import { looksLikeEmbedding } from '../src/features/models/index.ts';
 import { chat, clearJobHealth, jobHealth, setRestMs } from '../src/core/ai.ts';
 import { startFakeModels, type FakeModels } from '../scripts/fake-models.ts';
 
@@ -239,4 +240,19 @@ test('ModelsGmSwitch_NoBackupSaysDownThenBackWhenItAnswers', async () => {
   assert.equal(heard.at(-1).state, 'ok');
   await ok('PUT', `${S()}/switch`, T.gm, { job: 'player', providerId: good.id, model: 'fake-chat' });
   setRestMs(60_000);
+});
+
+test('ModelsGmSwitch_EmbeddingModelIsRefusedForATextJob', async () => {
+  // BetaV1.5 audit: the yes/no checks (audit) were set to qwen3-embedding-0.6b, which answers chat requests with garbage.
+  const p = (await ok('GET', `${S()}/switch`, T.gm)).providers[0];
+  for (const job of ['audit', 'chat', 'bible']) {
+    const r = await call('PUT', '/api/admin/models', T.admin, { jobs: { [job]: { providerId: p.id, model: 'qwen3-embedding-0.6b-q8_0-gpu' } } });
+    assert.equal(r.status, 400, job);
+    assert.match(r.body.error, /embeddings model/);
+  }
+  // The Historian (search) is where it belongs.
+  assert.equal(looksLikeEmbedding('nomic-embed-text-v1.5'), true);
+  assert.equal(looksLikeEmbedding('BAAI/bge-m3'), true);
+  assert.equal(looksLikeEmbedding('ternary-bonsai-2.5-27b-q2_0-mtp'), false);
+  assert.equal(looksLikeEmbedding('tencent/hy4-flash'), false);
 });

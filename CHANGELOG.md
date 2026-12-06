@@ -3,6 +3,56 @@
 Each release has fuller notes in [docs/releases/](docs/releases/). Versions follow
 semver; a version with a `-` is a pre-release.
 
+## Unreleased
+
+### Added
+- LegendKeeper: upload the project's export (.lk) on the source. The Game
+  Master has every page in seconds; players get each page once LegendKeeper's
+  API has said who may see it, and that check reads no text the export has
+
+### Changed
+- Embeddings for a new world, an import or a first embeddings model run as one
+  bulk build per world (big batched requests, a progress bar, resumable)
+  instead of a few pages every 20 seconds; story bible fact vectors carry on
+  where they stopped after a restart
+- The story bible reads a world about 6 times faster at a quarter of the cost:
+  short pages share a chat call, OpenRouter models are asked not to think, and
+  the background reader keeps every model slot busy (`ALX_BIBLE_PACK`)
+- No more multi-second freezes on big worlds (measured on 3,700 pages): the
+  classified-text guard keeps its index per page instead of remaking it
+  before every model request, and warms it in small steps after a sync;
+  saving or uploading a page rebuilds only the player copies of pages that
+  name it; the library tree no longer slows down with the square of its size.
+  `scripts/route-times.ts` times every page of the app on a copy of a database
+
+- Model tasks that sum up or reshape given text (session summary, session log,
+  template, encounter and spell drafts, arc and status notes) no longer ask the
+  model to think first unless the job's `reasoning` option is `on`: 3-9x faster
+  on hy4-flash with the same output, and the encounter draft no longer needs a
+  second call after its thinking used up the limit
+- Minerva reads pages as text: tool answers lose editor blocks, HTML copies of
+  snippets and empty fields before they reach the model (45-60% smaller; a
+  question that took 7 model calls and 128k tokens took 5 and 66k)
+- `scripts/models-real.ts` times every model feature against real models
+
+### Fixed
+- Changing a page's aliases now updates the links other pages make to it
+- An encounter draft is no longer thrown away over one coin amount or
+  quantity out of range
+- The leak guard no longer refuses pages whose links read differently in the
+  Game Master and AI copies ("[[Timeline]]" and "[[Timeline · Notes|Timeline]]"),
+  and pages it refused under the old rule are tried again after the update
+- LegendKeeper: the first page of a resource has the resource's name
+  ("Timeline", not "Timeline · Notes"), so links to it keep their text
+- Links by name no longer find a source page by the file name it was first
+  saved under after its title changed
+- Admin → Worlds shows pages left by a removed source and removes them on
+  request; removing a source now removes its pages by default
+- New sources sync every hour by default
+- Admin → Models refuses an embeddings model for a job that writes text
+  (Minerva, yes/no checks, story bible...) and flags one already set
+- The "First run?" hint is printed only while there is no account
+
 ## 1.5.0-beta.1 (BetaV1.5)
 
 Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)

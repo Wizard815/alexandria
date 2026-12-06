@@ -176,7 +176,7 @@ export async function draftSummary(d: Deps, g: Gathered): Promise<Drafted> {
   let markdown = '';
   let usedModel = false;
   try {
-    const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: mat }], temperature: 0.3 });
+    const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: mat }], temperature: 0.3, noThink: true });
     if (r.content.trim()) { markdown = r.content.trim() + '\n'; usedModel = true; }
   } catch (e) {
     if (!(e instanceof ModelUnavailable)) throw e;
@@ -186,7 +186,7 @@ export async function draftSummary(d: Deps, g: Gathered): Promise<Drafted> {
     { role: 'system', content: 'From this session material, propose how much in-world time passed. Answer with JSON only: {"minutes": whole number of minutes, "reason": short text, "travel": {"from": place, "to": place, "days": number, "route": text} (only if the party travelled), "rests": [{"kind": "short" or "long", "minutesIn": minutes from the start}] (only if they rested)}. If you cannot tell, answer {"minutes": 0}.' },
     { role: 'user', content: mat },
   ];
-  const proposal = cleanProposal(await chatJson(d, 'chat', msgs));
+  const proposal = cleanProposal(await chatJson(d, 'chat', msgs, undefined, { noThink: true }));
   return { markdown, proposal, usedModel };
 }
 
@@ -195,7 +195,7 @@ export async function reviseSummary(d: Deps, markdown: string, instruction: stri
     const r = await chat(d, 'chat', { messages: [
       { role: 'system', content: `${SYSTEM} You are given a draft and an instruction from the GM. Return the full revised summary only.` },
       { role: 'user', content: `DRAFT:\n${markdown}\n\nINSTRUCTION:\n${instruction}` },
-    ], temperature: 0.3 });
+    ], temperature: 0.3, noThink: true });
     if (!r.content.trim()) throw new HttpError(502, 'The model sent an empty answer');
     return r.content.trim() + '\n';
   } catch (e) {
