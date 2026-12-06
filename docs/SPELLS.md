@@ -171,7 +171,7 @@ background or a patron. `null` goes back to their class lists.
 
 **Spell books.** Besides the 339 SRD 5.2.1 spells, every official book's
 spells ship as facts only: name, level, school, class lists and book, with no
-rules text (`data/official-spells.json`, 188 spells, ids `book:<name>`). The
+rules text (`data/official-spells.json`, 187 spells, ids `book:<name>`). The
 world setting `spellBooks` turns a book off (`{"XGE": false}`); the SRD is
 always on.
 

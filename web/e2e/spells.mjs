@@ -168,6 +168,20 @@ try {
   await gm.locator('.stack > label select').first().selectOption(jessId);
   await gm.getByRole('button', { name: 'Shatter, Level 2, Known' }).waitFor({ timeout: 8000 });
   note('GM: sees the same tree for Jess');
+
+  // Versions: an add-on Fireball is an alternative of the 2024 one; the GM allows it.
+  await api(gmLogin.token, 'POST', '/spells/import', { type: 'json', json: [{ name: 'Fireball', level: 3, school: 'Evocation', text: 'An add-on take.' }], source: 'Some Add-on' });
+  await gm.goto(`${W}/gm/codex`);
+  await gm.getByLabel('Find a spell').fill('Fireball');
+  await gm.getByRole('listitem').filter({ hasText: 'Fireball' }).first().click();
+  const fb = gm.getByRole('article', { name: 'Fireball' });
+  await fb.getByRole('button', { name: 'Alternatives (1)' }).click();
+  const alts = fb.getByRole('list', { name: 'Other versions of Fireball' });
+  check(/Some Add-on/.test(await alts.innerText()) && /Not in use \(the GM may allow it\)/.test(await alts.innerText()), 'the add-on Fireball is an alternative, not in use');
+  if (process.env.SHOT_DIR) await gm.screenshot({ path: `${process.env.SHOT_DIR}/alternatives-gm.png` });
+  await alts.getByRole('button', { name: 'Allow too' }).click();
+  await alts.getByText('Allowed by the GM').waitFor({ timeout: 8000 });
+  note('GM: an alternative Fireball, allowed');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {
