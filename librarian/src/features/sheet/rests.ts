@@ -1,6 +1,6 @@
 // Rests on the sheet. When the GM takes a rest on the world clock (features/clock emits `rest` to server listeners):
 //   short rest: counters that come back on a short rest refill (Second Wind, pact slots...), and each player gets a
-//               "spend hit dice" card: roll in the app or type a roll made at the table, and the HP is added.
+//               "spend hit dice" card: roll in the app or tap the rolls made at the table (several dice at once), and the HP is added.
 //   long rest:  full HP, one level of Exhaustion off, every counter that comes back on a rest refills (spell slots,
 //               uses), and hit dice come back: all of them (5e 2024) or half the total (the older rule, sheetHitDiceLong).
 // Mana is the spells feature's own (it listens to the same event). Counters the player made by hand without a reset
@@ -115,8 +115,11 @@ export function pendingRest(db: DB, w: string, a: string): { id: string; kind: '
   return { id: r.id, kind: 'short', at: r.at, dice, con: conMod(mods) };
 }
 
-/** Spend one hit die: `roll` is the die as rolled at the table, or none to roll here. Heals the roll + CON (at least 0). */
-export function spendHitDie(db: DB, w: string, a: string, counterId: string, roll: number | null, by: string | null) {
+/**
+ * Spend hit dice of one size: `rolls` are the dice as rolled at the table (one number per die), or `count` dice are
+ * rolled here. Each die heals its roll + CON (at least 0 each), as the rules have it.
+ */
+export function spendHitDice(db: DB, w: string, a: string, counterId: string, spend: { rolls: number[] } | { count: number } | { sum: number; count: number }, by: string | null) {
   return tx(db, () => {
     const mods = modulesOf(db, w, a);
     const ci = mods.findIndex((m) => m.type === 'counters');
@@ -124,23 +127,30 @@ export function spendHitDie(db: DB, w: string, a: string, counterId: string, rol
     const j = entries.findIndex((e) => e.id === counterId && resetOf(e) === 'hitdice');
     if (j < 0) throw new HttpError(404, 'No such hit die on your sheet');
     const die = Number(HIT_DIE.exec(entries[j].label)![1]);
-    if (entries[j].value <= 0) throw new HttpError(409, `No d${die} hit dice left`);
-    if (roll !== null && (!Number.isInteger(roll) || roll < 1 || roll > die)) throw new HttpError(400, `A d${die} rolls 1 to ${die}`);
-    const rolled = roll ?? 1 + Math.floor(Math.random() * die);
+    const table = 'rolls' in spend;
+    const summed = 'sum' in spend;
+    const n = table ? spend.rolls.length : spend.count;
+    if (!Number.isInteger(n) || n < 1 || n > 20) throw new HttpError(400, 'Spend 1 to 20 hit dice at a time');
+    if (entries[j].value < n) throw new HttpError(409, entries[j].value > 0 ? `Only ${entries[j].value} d${die} hit ${entries[j].value === 1 ? 'die' : 'dice'} left` : `No d${die} hit dice left`);
+    if (table && spend.rolls.some((r) => !Number.isInteger(r) || r < 1 || r > die)) throw new HttpError(400, `A d${die} rolls 1 to ${die}`);
+    if (summed && (!Number.isInteger(spend.sum) || spend.sum < n || spend.sum > n * die)) throw new HttpError(400, `${n}d${die} total ${n} to ${n * die}`);
+    // A big pool rolled at the table may come as one total: the dice are not known one by one, so CON is added n times.
+    const rolled = table ? spend.rolls : summed ? [] : Array.from({ length: n }, () => 1 + Math.floor(Math.random() * die));
     const con = conMod(mods);
-    const heal = Math.max(0, rolled + con);
-    entries[j] = { ...entries[j], value: entries[j].value - 1 };
+    const heal = summed ? Math.max(0, spend.sum + n * con) : rolled.reduce((t, r) => t + Math.max(0, r + con), 0);
+    entries[j] = { ...entries[j], value: entries[j].value - n };
     const out = mods.map((m, i) => {
       if (i === ci) return { ...m, data: { ...m.data, entries } };
       if (m.type === 'character' && m.data?.hitDice) {
-        let done = false;
-        return { ...m, data: { ...m.data, hitDice: m.data.hitDice.map((h: any) => (!done && h.die === die && h.used < h.total ? ((done = true), { ...h, used: h.used + 1 }) : h)) } };
+        let more = n;
+        return { ...m, data: { ...m.data, hitDice: m.data.hitDice.map((h: any) => { if (h.die !== die || more < 1) return h; const k = Math.min(more, h.total - h.used); more -= k; return { ...h, used: h.used + k }; }) } };
       }
       return m;
     });
     saveModules(db, w, a, out);
-    const v = changeVitals(db, w, a, { heal }, 'sheet', by, `Short rest: hit die d${die} (${roll === null ? 'rolled here' : 'rolled at the table'}: ${rolled}${con ? ` ${con > 0 ? '+' : '−'} ${Math.abs(con)} CON` : ''})`);
-    return { die, rolled, con, heal, hp: v.after.hp, maxHp: v.after.maxHp, left: entries[j].value, combat: v.combat };
+    const conText = con ? ` ${con > 0 ? '+' : '−'} ${Math.abs(con)} CON each` : '';
+    const v = changeVitals(db, w, a, { heal }, 'sheet', by, `Short rest: ${n}d${die} (${summed ? `rolled at the table: total ${spend.sum}` : `${table ? 'rolled at the table' : 'rolled here'}: ${rolled.join(', ')}`}${conText})`);
+    return { die, n, rolled, ...(summed ? { sum: spend.sum } : {}), con, heal, hp: v.after.hp, maxHp: v.after.maxHp, left: entries[j].value, combat: v.combat };
   });
 }
 

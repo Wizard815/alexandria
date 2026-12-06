@@ -5,6 +5,7 @@ import { ErrorBox, Field, Switch, useAction } from '../ui/index.tsx';
 import { useWorld, useLoad } from '../lib/world.tsx';
 import { engine, type MicSetting } from '../features/audio/engine.ts';
 import { useAttach, useInputs } from '../features/audio/shared.tsx';
+import { PreflightInstead } from '../features/preflight/Preflight.tsx';
 
 const usable = (l: MicSetting[]) => l.some((s) => s.enabled && s.mode !== 'off');
 const since = (iso: string) => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -88,7 +89,7 @@ function Start({ reload, onDone }: { reload: () => Promise<void>; onDone: () => 
           {devError && <span className="tiny faint">{devError}</span>}
           <Link to={`/w/${info.slug}/gm/audio`} className="tiny" onClick={onDone}>Modes, hold keys and consent →</Link>
         </div>)}
-      <button type="submit" className="btn primary" disabled={act.busy}>Start</button>
+      <div className="row between"><button type="submit" className="btn primary" disabled={act.busy}>Start</button><PreflightInstead onDone={onDone} /></div>
     </form>
   );
 }

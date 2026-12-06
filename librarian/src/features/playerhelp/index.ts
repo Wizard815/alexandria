@@ -10,6 +10,11 @@
 //   PUT  /helper/squire         { name?, trait? } this player names their Squire and gives it a personality trait
 //   GET  /helper/quick/brief    what the small model is given for a task (?task=&q=; the GM: &account=)
 //   POST /helper/quick          { task: ask|rules|turn|sheet|suggest|recap, question? } -> an answer or a handoff
+//   GET  /helper/notes          the Squire's notebook (notes and pages) for this player (the GM: ?account= id or name; none = per-player counts)
+//   GET  /helper/notes/search   ?q= entries by words and meaning (hidden vectors), best first
+//   POST /helper/notes          { text, kind?: note|page, title?, folder? } keep a note or add a page (?by=squire from its tools)
+//   GET  /helper/notes/prep     the Squire's prep for the coming session (null if none; the GM: ?account=)
+//   PUT  /helper/notes/:id      { text?, title?, folder? }; DELETE /helper/notes/:id drops one
 //                               { task: hp|items|coin|slots|spells|stats } -> a scripted answer from the sheet (no model)
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
@@ -19,6 +24,7 @@ import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
+import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, sessionCache, startNotebookEmbedding, updateNote } from './notebook.ts';
 import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
 const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
@@ -39,12 +45,14 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 
 const feature: Feature = {
   id: 'playerhelp',
-  schema: SQUIRE_SCHEMA,
+  schema: SQUIRE_SCHEMA + NOTES_SCHEMA,
   settings: {
-    // Squire, the players' quick helper (a small second model). Off: players only have the table helper and the broker.
+    // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
   },
   worldMount: 'helper',
+  // After a session ends, the notebook's hidden vectors catch up in one batch (no model calls all day).
+  start: (d) => startNotebookEmbedding(d),
   worldRoutes: (d) => {
     const r = Router({ mergeParams: true });
     r.use(requirePlayerOrGM);
@@ -90,6 +98,60 @@ const feature: Feature = {
       res.json(setSquire(d.db, ctx(res).world.id, me(res), { name: b.name, trait: b.trait }));
     });
 
+    // The Squire's notebook: the player's own, private to them and the GM, no approval.
+    // The GM (and Minerva) read any player's notebook, named by account id, character or display name.
+    const notesOf = (req: any, res: any): string => {
+      if (!isGM(res)) return me(res);
+      const w = ctx(res).world.id;
+      const raw = typeof req.query.account === 'string' ? req.query.account.trim() : '';
+      if (memberIds(d.db, w, ['player']).includes(raw)) return raw;
+      const n = raw.toLowerCase();
+      const hits = n ? all<any>(d.db, "SELECT m.account_id, m.character_name, a.display_name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.role = 'player'", w)
+        .filter((m) => [m.character_name, m.display_name].some((x) => typeof x === 'string' && x.trim().toLowerCase() === n)) : [];
+      if (hits.length !== 1) throw new HttpError(400, 'Pick a player (account id or character name)');
+      return hits[0].account_id;
+    };
+    const playersOf = (w: string) => all<any>(d.db, "SELECT m.account_id, COALESCE(NULLIF(m.character_name, ''), a.display_name) AS name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.role = 'player'", w);
+    r.get('/notes', (req, res) => {
+      const w = ctx(res).world.id;
+      // GM with no player named: who keeps a notebook, and how much is in it.
+      if (isGM(res) && !req.query.account) {
+        return void res.json(playersOf(w).map((p) => {
+          const l = listNotes(d.db, w, p.account_id);
+          return { accountId: p.account_id, player: p.name, notes: l.filter((x: any) => x.kind === 'note').length, pages: l.filter((x: any) => x.kind === 'page').length };
+        }));
+      }
+      res.json(listNotes(d.db, w, notesOf(req, res)));
+    });
+    r.get('/notes/search', async (req, res) => {
+      const w = ctx(res).world.id, q = String(req.query.q ?? '').slice(0, 500);
+      // GM with no player named: every player's notebook, each hit says whose it is.
+      if (isGM(res) && !req.query.account) {
+        const hits = (await Promise.all(playersOf(w).map(async (p) => (await findNotes(d, w, p.account_id, q, 5)).map((x: any) => ({ ...x, accountId: p.account_id, player: p.name }))))).flat();
+        return void res.json(hits.slice(0, 12));
+      }
+      res.json(await findNotes(d, w, notesOf(req, res), q, 10));
+    });
+    // The Squire's prep for the coming session (written at session end and by the GM's Review), read only.
+    r.get('/notes/prep', (req, res) => {
+      const p = sessionCache(d.db, ctx(res).world.id, notesOf(req, res));
+      res.json(p ? { text: p.text, session: p.session_id, updatedAt: p.updated_at } : null);
+    });
+    r.get('/notes/:id', (req, res) => { res.json(getNote(d.db, ctx(res).world.id, notesOf(req, res), String(req.params.id))); });
+    r.post('/notes', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Each player keeps their own Squire notes');
+      res.status(201).json(addNote(d, ctx(res).world.id, me(res), req.body ?? {}, req.query.by === 'squire' ? 'squire' : 'player'));
+    });
+    r.put('/notes/:id', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Each player keeps their own Squire notes');
+      res.json(updateNote(d, ctx(res).world.id, me(res), String(req.params.id), req.body ?? {}));
+    });
+    r.delete('/notes/:id', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Each player keeps their own Squire notes');
+      deleteNote(d.db, ctx(res).world.id, me(res), String(req.params.id));
+      res.json({ ok: true });
+    });
+
     r.get('/quick/brief', async (req, res) => {
       const c = ctx(res);
       let aid = me(res);
@@ -117,6 +179,11 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'my_journal_draft', playerOnly: true, description: "Draft this player's journal for a session from the table transcript (what they said, what the table heard). Show it to them; to keep it, save it with my_memory_log.", props: { session: { type: 'string', description: 'Audio session id (default: the latest)' } }, call: (a) => ({ method: 'GET', path: `/helper/journal-draft${a.session ? `?session=${encodeURIComponent(String(a.session))}` : ''}` }) },
+    { name: 'squire_remember', playerOnly: true, selfAction: true, description: "Keep something in this player's Squire notebook (private to them and the GM, no approval): what they asked you to remember or will need later, like a debt, a plan, a reminder or how they like answers. A short fact is a note (just text). Longer material they want kept together (a plan, a list, notes on a person) is a page: give a title and, if it fits, a folder like People or Plans; a page with the same title is updated.", props: { text: { type: 'string', description: 'The note (at most 300 characters) or the page in Markdown' }, title: { type: 'string', description: 'Only for a page' }, folder: { type: 'string', description: 'Only for a page, e.g. Plans or People/Saltmarsh' } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/helper/notes?by=squire', body: { text: a.text, ...(a.title ? { kind: 'page', title: a.title, folder: a.folder } : {}) } }) },
+    { name: 'squire_search', playerOnly: true, description: "Search this player's Squire notebook (their notes and pages) by words and meaning. The context block already has the best few; use this for more, or squire_read for a whole page.", props: { q: { type: 'string', description: 'What to look for' } }, required: ['q'], call: (a) => ({ method: 'GET', path: `/helper/notes/search?q=${encodeURIComponent(String(a.q))}` }) },
+    { name: 'squire_read', playerOnly: true, description: "Read one whole entry of this player's Squire notebook (a page or a note) by its id (sqn_...).", props: { id: { type: 'string', description: 'Entry id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
+    { name: 'squire_forget', playerOnly: true, selfAction: true, description: "Drop a note from this player's Squire notebook when they say it is done or wrong (the note id is in the context block).", props: { id: { type: 'string', description: 'Note id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'DELETE', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
+    { name: 'player_notebook', gmOnly: true, description: "GM only, read only: the players' Squire notebooks (what each player asked their Squire to keep: plans, debts, people, reminders). With q, search by words and meaning, in one player's notebook or (player left out) every player's. Without q, list one player's notes and pages (no player: who has a notebook and how much is in it); read a whole entry with id; prep:true shows what their Squire prepared for the next session. Use it to prep the session or to see what a player is planning; never quote it to other players.", props: { player: { type: 'string', description: "A player's character name, display name or account id (leave out with q to search everyone)" }, q: { type: 'string', description: 'What to look for' }, id: { type: 'string', description: 'One entry id (sqn_...) to read in full; needs player' }, prep: { type: 'boolean', description: "true: what this player's Squire has prepared for the coming session (needs player)" } }, call: (a) => { const acc = a.player ? `account=${encodeURIComponent(String(a.player))}` : ''; if (a.prep) return { method: 'GET', path: `/helper/notes/prep?${acc}` }; if (a.id) return { method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}?${acc}` }; if (a.q) return { method: 'GET', path: `/helper/notes/search?q=${encodeURIComponent(String(a.q))}${acc ? `&${acc}` : ''}` }; return { method: 'GET', path: `/helper/notes?${acc}` }; } },
     { name: 'my_recap', playerOnly: true, description: 'What happened in the last sessions, from the published session log (party-level only). Use it for "what happened last time" and "catch me up".', props: {}, call: () => ({ method: 'GET', path: '/helper/recap' }) },
   ],
 };

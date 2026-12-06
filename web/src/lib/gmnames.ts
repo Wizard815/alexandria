@@ -32,10 +32,12 @@ export const GM_NAMES: Record<string, GMName> = {
   stage: { group: 'run', label: 'Stage', icon: 'fa-image', desc: 'Prepare cards, then show them to the table.' },
   'screen-players': { group: 'run', label: 'Players’ TV', icon: 'fa-tv', desc: 'What the TV facing the players shows; queue videos and pictures.' },
   clock: { group: 'run', label: 'Clock', icon: 'fa-moon', desc: 'The in-world date and time.' },
+  'session-cache': { group: 'run', label: 'Session cache', icon: 'fa-box-archive', desc: 'What the assistants keep for themselves between questions, saved with each session. Review it before a session.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 
   crew: { group: 'players', label: 'Crew', icon: 'fa-people-group', desc: 'Everyone in the party at a glance: players, pets, companions and mounts, then the party’s pouch and links.' },
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
+  'squire-notebook': { group: 'players', label: 'Squire notebooks', icon: 'fa-book-bookmark', desc: 'What each player’s Squire remembers for them: their notes and pages (read only).' },
   party: { group: 'players', label: 'Party', icon: 'fa-sack-dollar', desc: 'Each player’s gold and pack, then the party’s: give or take in one tap.' },
   sheets: { group: 'players', label: 'Player sheets', icon: 'fa-id-card', desc: 'Each player’s quick sheet, and every HP and mana change.' },
   downtime: { group: 'players', label: 'Downtime', icon: 'fa-hourglass-half', desc: 'Downtime activities: press Downtime when days pass, track tasks from common to legendary, give rewards.' },

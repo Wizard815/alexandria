@@ -16,6 +16,7 @@ import { featureSetting, type WorldSettings } from '../../core/policy.ts';
 import { HttpError, now, parseJson, str } from '../../core/util.ts';
 import type { Effect } from '../../core/combatRules.ts';
 import { dexModifier, findMonster } from '../modules/search.ts';
+import { bonusOf } from '../sheet/bonuses.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
 import { CRIT_EFFECTS, CRIT_MODES, asksAfterRoll, edgeEffects, parseMod, rankFor, rollInit, rollText, type Crit, type CritEffect, type CritMode, type InitRoll } from './roll.ts';
@@ -32,14 +33,10 @@ export function rulesOf(s: WorldSettings): Rules {
   return { on, mode: on && CRIT_MODES.includes(mode) ? mode : 'off', effect: on && CRIT_EFFECTS.includes(effect) ? effect : 'mark' };
 }
 
-/** A player's initiative modifier from their sheet: the Stats module's Initiative row, else the imported character's. */
+/** A player's initiative modifier from their sheet's Skills and bonuses (the Stats module's Initiative row, the import's, or
+ *  Dexterity + proficiency, with items, effects and conditions), or null when the sheet does not know it. */
 export function pcModifier(db: DB, worldId: string, accountId: string): number | null {
-  const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
-  if (!Array.isArray(mods)) return null;
-  const row = mods.find((m) => m?.type === 'stats')?.data?.entries?.find((e: any) => String(e?.label ?? '').trim().toLowerCase() === 'initiative');
-  const fromStats = parseMod(row?.value);
-  if (fromStats !== null) return fromStats;
-  return parseMod(mods.find((m) => m?.type === 'character')?.data?.initiative);
+  try { return bonusOf(db, worldId, accountId, 'initiative')?.total ?? null; } catch { return null; }
 }
 
 /** A creature's modifier: a player's from their sheet, a monster's Dexterity from its rules statblock, else unknown. */
@@ -164,19 +161,29 @@ function routes(d: Deps) {
     const x = one<any>(db, 'SELECT * FROM combatants WHERE world_id = ? AND account_id = ?', W(res), me(res));
     // A character the GM hid from players stays hidden from its own player too, like the turn order.
     if (!x || x.hidden) return res.json({ combatant: null, canRoll: false });
-    res.json({ combatant: rollOut(x), canRoll: x.init_d20 === null || x.init_d20 === undefined });
+    const canRoll = x.init_d20 === null || x.init_d20 === undefined;
+    // The bonus the roll adds (from the sheet), so a d20 rolled at the table shows what it comes to.
+    res.json({ combatant: rollOut(x), canRoll, mod: canRoll ? pcModifier(db, W(res), me(res)) : null });
   });
 
   // A player rolls once for their own character: the server picks the character, so nobody rolls for anyone else.
-  r.post('/mine/roll', requirePlayerOrGM, (_req, res) => {
+  // { d20 } is the face of a die rolled at the table; without it the server rolls.
+  r.post('/mine/roll', requirePlayerOrGM, (req, res) => {
     if (isGM(res)) throw new HttpError(400, 'The GM rolls with POST /initiative/roll');
     const w = W(res);
     const x = one<any>(db, 'SELECT * FROM combatants WHERE world_id = ? AND account_id = ?', w, me(res));
     if (!x || x.hidden) throw new HttpError(404, 'Your character is not in the fight yet');
     if (x.init_d20 !== null && x.init_d20 !== undefined) throw new HttpError(409, 'Initiative is already rolled for your character. Ask the GM to roll again.');
-    const roll = rollInit(pcModifier(db, w, me(res)), dice.rng);
+    // { bonus } is the player's own: the sheet's number with a one-off added (a potion, an item). Logged when changed.
+    const sheetMod = pcModifier(db, w, me(res));
+    const bonus = req.body?.bonus;
+    if (bonus !== undefined && bonus !== null && (!Number.isInteger(bonus) || bonus < -10 || bonus > 30)) throw new HttpError(400, 'The bonus must be a whole number from -10 to 30');
+    const mod: number | null = bonus === undefined || bonus === null ? sheetMod : bonus;
+    const face = req.body?.d20;
+    if (face !== undefined && face !== null && (!Number.isInteger(face) || face < 1 || face > 20)) throw new HttpError(400, 'A d20 rolls 1 to 20');
+    const roll: InitRoll = face === undefined || face === null ? rollInit(mod, dice.rng) : rollInit(mod, () => (face - 1) / 20);
     const saved = saveRoll(w, x, roll, 'player', settings(res));
-    audit(db, w, me(res), 'initiative.player_roll', `${x.name} ${roll.text}`);
+    audit(db, w, me(res), 'initiative.player_roll', `${x.name} ${roll.text}${mod !== sheetMod ? ` (own bonus; sheet says ${sheetMod === null ? 'nothing' : sheetMod >= 0 ? `+${sheetMod}` : sheetMod})` : ''}`);
     push(res);
     res.json({ ...roll, combatant: rollOut(saved) });
   });

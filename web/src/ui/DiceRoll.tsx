@@ -6,8 +6,9 @@
 // every spend carries it as `bonus`. Used by: hit dice on a short rest (features/sheet/RestPrompt.tsx), quick-time
 // checks (pages/player/QuickPrompt.tsx), encounter checks (features/encounters/PlayerEncounter.tsx), downtime events
 // (features/downtime/Player.tsx), initiative on the phone (features/initiative/parts.tsx) and the weave's checks.
+// The bonus a check starts from comes from the sheet's Skills and bonuses (features/sheet/bonuses.tsx useSheetBonus).
 // New props stay optional, so every caller keeps working.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export type DiceSpend = ({ count: number } | { rolls: number[] } | { sum: number; count: number }) & { bonus?: number };
 
@@ -16,7 +17,7 @@ export const checkTotal = (s: DiceSpend): number | null => ('rolls' in s ? s.rol
 /** A natural 20 or 1 on a tapped d20. */
 export const naturalOf = (s: DiceSpend): 'high' | 'low' | null => ('rolls' in s && s.rolls.length === 1 ? (s.rolls[0] === 20 ? 'high' : s.rolls[0] === 1 ? 'low' : null) : null);
 
-export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, editBonus = false, bonusLabel, sumAbove = 4, hint, extra, tableOnly = false, onRoll, testid = `roll-d${die}` }: {
+export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, editBonus = false, bonusLabel, sumAbove = 4, hint, extra, tableOnly = false, advantage = null, onRoll, testid = `roll-d${die}` }: {
   die: number;
   /** Most dice this roll may use (1 for a single check). */
   max?: number;
@@ -39,6 +40,8 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   tableOnly?: boolean;
   /** More buttons on the same row (e.g. Pass). */
   extra?: ReactNode;
+  /** The sheet says this roll has advantage or disadvantage (or fails): shown as a reminder, the player rolls the dice. */
+  advantage?: 'adv' | 'dis' | 'fail' | null;
   onRoll: (s: DiceSpend) => void;
   testid?: string;
 }) {
@@ -46,6 +49,10 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   const [picking, setPicking] = useState(tableOnly);
   const [picked, setPicked] = useState<number[]>([]);
   const [b, setB] = useState(bonus === undefined ? '' : String(bonus));
+  // The sheet's bonus can arrive after the prompt opens (Skills and bonuses loads on its own): fill the box with it,
+  // unless the player already typed their own.
+  const typed = useRef(false);
+  useEffect(() => { if (!typed.current && bonus !== undefined) setB(String(bonus)); }, [bonus]);
   const [sum, setSum] = useState('');
   const n = Math.max(1, Math.min(count, max));
   const off = busy || disabled || max < 1;
@@ -65,7 +72,7 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
         {editBonus && (
           <label className="small row" style={{ gap: 4, alignItems: 'center' }}>{bonusLabel ?? 'Bonus'}
             <input className="input" inputMode="numeric" style={{ width: 56 }} value={b} placeholder="0" disabled={off}
-              onChange={(e) => setB(e.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 3))} data-testid={`${testid}-bonus`} />
+              onChange={(e) => { typed.current = true; setB(e.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 3)); }} data-testid={`${testid}-bonus`} />
             {/* Prefilled from the sheet and changed: say so, so the player sees it (the server logs the bonus used). */}
             {bonus !== undefined && bonusNow !== bonus && <span className="tiny muted" data-testid={`${testid}-bonus-changed`}>sheet says {sign(bonus)}</span>}
           </label>
@@ -83,6 +90,9 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
         {!tableOnly && <button type="button" className={`btn small${picking ? ' on' : ''}`} aria-expanded={picking} disabled={off} onClick={() => { setPicking((p) => !p); setPicked([]); }} data-testid={`${testid}-table`}>I rolled at the table…</button>}
         {extra}
       </div>
+      {advantage && <span className={`tiny ${advantage === 'adv' ? 'ok' : 'muted'}`} data-testid={`${testid}-adv`}>
+        {advantage === 'adv' ? 'Your sheet gives advantage: roll two d20 and use the higher.' : advantage === 'dis' ? 'Your sheet gives disadvantage: roll two d20 and use the lower.' : 'Your sheet says this fails on its own (a condition). Ask your GM.'}
+      </span>}
       {picking && (
         <div className="stack tight">
           <span className="tiny muted">{hint ?? (max > 1 ? `Tap each d${die} you rolled (up to ${max}).` : `What did the d${die} show?`)}{bonusNow ? ` Your bonus (${sign(bonusNow)}) is added.` : ''}</span>

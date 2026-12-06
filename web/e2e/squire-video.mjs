@@ -165,15 +165,15 @@ try {
   await ask('how many spell slots left?');
   await ask('how much gold do I have');
 
-  // 3. Answered by logic, then handed up: "Ask the table helper instead" sends it to the bigger model.
+  // 3. Answered by logic, then handed up: "Ask in the full chat instead" sends it to the bigger model.
   await caption('3 · Answered by logic, then handed up to the table helper (bigger model)', 'up');
   await pause(2000);
   await ask('how much hp do I have');
-  await caption('Tap “Ask the table helper instead”: the Ask page opens with the question in the box', 'up');
+  await caption('Tap “Ask in the full chat instead”: the Ask page opens with the question in the box', 'up');
   await pause(1500);
   // A fuller question for the table helper, so it has something to add over the number.
   await both(async ({ page }) => {
-    await panel(page).getByRole('button', { name: 'Ask the table helper instead' }).click();
+    await panel(page).getByRole('button', { name: 'Ask in the full chat instead' }).click();
     await page.waitForURL(/\/assistant$/, { timeout: 10000 });
     const box = page.locator('textarea').first();
     await box.waitFor({ timeout: 10000 });

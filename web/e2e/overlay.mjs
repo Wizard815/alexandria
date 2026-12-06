@@ -44,9 +44,11 @@ try {
   // See-through island, open, bottom-right.
   await page.evaluate(() => localStorage.setItem('alx.island.prefs', JSON.stringify({ min: false, opacity: 10, corner: 'br', w: 380, h: 420 })));
   await page.reload();
-  await page.waitForSelector('.au-island .au-bubble', { timeout: 15000 });
+  await page.waitForSelector('.au-island .au-bubble', { timeout: 30000 });
   check(await page.locator('.au-island.au-ghost').count() === 1, 'a see-through island is a ghost');
   const kw = page.locator('.au-island mark.au-kw').first();
+  // The terms list loads after the lines: give it a moment.
+  await kw.waitFor({ timeout: 8000 }).catch(() => {});
   if (check(await kw.count() === 1, 'a said term is outlined')) {
     const outline = await kw.evaluate((el) => getComputedStyle(el).outlineStyle);
     check(outline === 'solid', `outlined, not underlined (${outline})`);

@@ -64,7 +64,7 @@
 .ag-tree-menu { padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
 .ag-tree-menu > button, .ag-tree-menu > button.b { justify-content: flex-start; width: 100%; }
 
-/* The quick helper (a small second model) above the table helper's chat. */
+/* The quick helper (a small second model) above the Squire's full chat. */
 .quick-help { margin-bottom: 8px; }
 .quick-help input.grow { flex: 1; min-width: 0; width: auto; }
 .quick-answer, .quick-handoff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
