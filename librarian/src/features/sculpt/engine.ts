@@ -242,7 +242,7 @@ function notesFor(d: Deps, worldId: string, tpl: Tpl, values: Values, viewer: Vi
   const out: string[] = [];
   for (const f of tpl.fields) {
     if ((f.type !== 'page' && f.type !== 'pageLink') || !values[f.key]) continue;
-    const id = one<any>(d.db, `SELECT id FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ? OR path = ?)`, worldId, values[f.key].trim(), values[f.key].trim(), values[f.key].trim(), `${values[f.key].trim()}.md`)?.id;
+    const id = one<any>(d.db, `SELECT id FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ? OR path = ?) ORDER BY updated_at DESC LIMIT 1`, worldId, values[f.key].trim(), values[f.key].trim(), values[f.key].trim(), `${values[f.key].trim()}.md`)?.id;
     if (!id) continue;
     try {
       const pg: any = d.library.get(worldId, id, viewer);
