@@ -22,6 +22,9 @@ export interface HookRunner {
   foesHalfDown?(worldId: string): (() => void)[];
 }
 
+/** What code hooks may say: a line in the running session's table chat (as the GM), or a note only the GM sees. */
+export interface HookKit { chat(worldId: string, text: string): void; gmNote(worldId: string, text: string): void }
+
 const RUNNERS = new WeakMap<object, HookRunner[]>();
 export function addHookRunner(db: DB, r: HookRunner) { const l = RUNNERS.get(db) ?? []; l.push(r); RUNNERS.set(db, l); }
 const runners = (db: DB) => RUNNERS.get(db) ?? [];

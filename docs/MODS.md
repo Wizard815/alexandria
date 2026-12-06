@@ -53,24 +53,25 @@ helper how it works:
 | Rule | Kind | What it does |
 | --- | --- | --- |
 | Potions as a bonus action | rule text | Drinking a potion yourself is a bonus action; giving one is an action. |
-| Flanking: +2, not advantage | rule text, option | Allies on opposite sides each get a bonus to hit (option, default +2). |
-| Criticals on ability checks | rule text | A natural 20 is the best result the task allows; a natural 1 adds a complication. |
-| Hidden death saves | rule text | The GM rolls death saves in secret; Medicine DC 10 shows stable or not. |
+| Flanking: +2, not advantage | hook, option | Allies on opposite sides each get a bonus to hit (option, default +2). |
+| Criticals on ability checks | hook | A natural 20 is the best result the task allows; a natural 1 adds a complication. |
+| Hidden death saves | switch | The GM rolls death saves in secret; Medicine DC 10 shows stable or not. |
 | Hit points: roll, keep the better | rule text | On level up, the Hit Die roll or the average, whichever is higher. |
-| Gritty realism rests | rule text | Short rest 8 hours, long rest 7 days. The assistant advances the clock to match. |
+| Gritty realism rests | switch | Short rest 8 hours, long rest 7 days: the clock's rest buttons move that far. |
 | Party inspiration pool | data system | One shared pool (up to 10). The GM adds points; any player draws one for advantage. Turns inspiration rerolls off. |
-| Lingering injuries | data system | The GM gives an injury on a crit or a drop to 0 HP. Each long rest counts toward healing; 0 days means magic only. |
-| Brutal critical hits | rule text | A crit deals the dice's maximum plus one normal roll. |
-| Critical fumbles | rule text | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. |
+| Lingering injuries | data system, hook | The GM gives an injury on a crit or a drop to 0 HP. Each long rest counts toward healing; 0 days means magic only. |
+| Brutal critical hits | hook | A crit deals the dice's maximum plus one normal roll. |
+| Critical fumbles | hook | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. |
 | A free feat at 1st level | rule text | Every character starts with one extra feat. |
-| Full hit dice on a long rest | rule text | A long rest gives back all spent hit dice. |
-| Massive damage | rule text | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. |
-| Morale | rule text | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
-| Cleaving through creatures | rule text | Leftover melee damage carries to another creature in reach. |
+| Full hit dice on a long rest | switch | A long rest gives back all spent hit dice on every sheet. |
+| Long rests heal by themselves | switch | The clock's Long rest gives every player all HP and half their hit dice back. |
+| Massive damage | hook | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. |
+| Morale | hook | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
+| Cleaving through creatures | hook | Leftover melee damage carries to another creature in reach. |
 | Side initiative | rule text | Each side rolls one initiative and acts together. |
 | Initiative crits | system, options | A natural 20 or 1 on initiative is a crit the GM confirms: a gold or red mark, first or last in the order, or advantage on the first attack / off guard. See below. |
 | Slot inventory | rule text | Carry items equal to your Strength score; bulky ones take 2 slots. |
-| Bloodied | rule text | The GM says when a creature is at half HP or less. |
+| Bloodied | switch, hook | The GM says when a creature is at half HP or less. |
 | Potions heal fully as an action | rule text | Drinking a healing potion with your action heals its maximum. |
 | Climbing onto big creatures | rule text | Climb a creature two sizes larger and attack it with advantage. |
 | Luck points | counters | Reroll a d20 after seeing it; refills each session. Chat word /luck. |
@@ -84,6 +85,83 @@ helper how it works:
 
 Rules in the same **group** are exclusive: turning on spell points turns the
 simple mana pool or MANA off first. With no magic rule on, spells use slots.
+
+## Rules that change Alexandria itself
+
+A rule can do more than tell the assistants a rule. Three parts let it change
+how Alexandria plays while it is on. Each rule lists what it changes on its card
+(**Mods** page), to the GM and to players.
+
+### Switches
+
+A rule's `presets` can flip Alexandria's own settings. The ones a GM is most
+likely to want have names and words (`librarian/src/features/mods/switches.ts`,
+listed at `GET /mods/switches` with this world's value):
+
+| Switch | Setting | Values | Used by |
+| --- | --- | --- | --- |
+| How long rests take | `restLength` | `standard`, `gritty` (short rest 8 h, long rest 7 days) | Gritty realism rests |
+| Hit points back on a long rest | `restRefillHp` | `none` (by hand), `all` | Long rests heal by themselves |
+| Hit dice back on a long rest | `restRefillHitDice` | `none`, `half`, `all` | Long rests heal, Full hit dice |
+| Death saving throws | `deathSavesHidden` | `true` (players see only *down*) | Hidden death saves |
+| Monster health for players | `monsterHealth` | `none`, `words`, `bar`, `exact` | Bloodied |
+
+Others: mana on a long or short rest, overdrawing mana, long rest length,
+carrying weight, the turn order shown or hidden, players trading. Turning the
+rule off puts every setting back as it was. Refills happen when the GM presses
+**Long rest** on the clock: HP to its max and hit dice on the sheet's Counters
+(entries named "Hit dice (d8)"). The clock's **Next day** also runs a rule's
+`triggers` and `timers` with `"on": "nextDay"`.
+
+### Hooks
+
+`hooks` step in on things that happen at the table. Each hook is **when**,
+**if** and **do**, from a fixed menu, so a rule from anyone stays safe:
+
+```json
+"hooks": [{ "id": "flank", "label": "Flanking", "on": "roll",
+  "if": { "kind": ["attack"], "word": "flank" },
+  "do": [{ "bonus": "$bonus" }] }]
+```
+
+| `on` | when | `if` can check |
+| --- | --- | --- |
+| `roll` | a `/roll` in session chat | `kind` (attack, damage, check, save, initiative, death, other; from the roll's words), `natural` (the d20's face), `totalAtLeast`, `word`, `who` (pc, monster: the GM's rolls) |
+| `damage` | damage in the combat tracker | `who`, `amountAtLeast` (a number or `"half"` of max HP), `crossedHalf`, `dropped` (to 0 HP), `crit` |
+| `foesHalfDown` | the fall that brings half the foes down | nothing |
+
+`do` (one or more, in order): `bonus` (add to a roll's total), `critDamage`
+(`double`, `maxPlusRoll`, `max`: a damage roll's dice), `chat` (a line in the
+table chat, as the GM), `gmnote` (only the GM sees it), `tag` (a condition on the
+creature, `{ "name", "rounds"? }`), `counter` (`{ "resource", "add" }` on one
+of the rule's own counters). Lines fill in `{name}`, `{total}`, `{natural}`,
+`{amount}`, `{overflow}` and the rule's options.
+
+Shipped rules that use them: Flanking (`/roll d20+5 attack flank`), Brutal
+crits (`/roll 2d6+3 damage crit`), Critical fumbles, Criticals on ability
+checks, Massive damage, Cleave, Bloodied, Morale and Lingering injuries.
+
+What goes wrong: a roll's kind comes from its words, so `/roll d20+5` with no
+words counts as a check, not an attack. Hooks see chat rolls and the combat
+tracker; damage typed on a player's sheet outside a fight does not run them.
+
+### Who a rule is for
+
+`audience` says who a rule is for:
+
+- `table` (the default): the GM turns it on for everyone.
+- `gm`: for the GM alone. Players never see it, its rule text or its notes,
+  and the player helper never hears of it. It cannot have a sheet card, chat
+  words or actions players take.
+- `player`: the GM allows it in the world, then **each player turns it on for
+  themselves** on their House rules page (`PUT /mods/:id/mine`). Its hooks and
+  helper notes reach only those players. It cannot have presets or a group,
+  which change the whole world.
+
+### Code mods
+
+For anything the menu above cannot do, the server admin can install a code
+mod: see [CODE_MODS.md](CODE_MODS.md).
 
 ## Initiative rolls and crits
 

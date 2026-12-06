@@ -43,6 +43,8 @@ COPY librarian/package.json librarian/tsconfig.json ./librarian/
 COPY librarian/src ./librarian/src
 # Built-in house rules (rule files); a server adds its own with ALX_MODS_DIR.
 COPY mods ./mods
+# Example code mods (never loaded from here; a server keeps its own in /data/code-mods, docs/CODE_MODS.md).
+COPY code-mods ./code-mods
 COPY templates ./templates
 COPY --from=web /src/web/dist ./web/dist
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

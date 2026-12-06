@@ -1,0 +1,9 @@
+{
+  "id": "wild-surge",
+  "name": "Wild magic surges",
+  "version": "1.0.0",
+  "api": 1,
+  "entry": "index.mjs",
+  "author": "Alexandria",
+  "summary": "An example code mod: a natural 1 on a spell attack rolls on a wild magic table and posts the result, and the GM gets a page listing the table."
+}
