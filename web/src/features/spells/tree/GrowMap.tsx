@@ -30,7 +30,7 @@ const esc = (t: string) => (t.length > 22 ? `${t.slice(0, 21)}…` : t);
 interface Node { id: string; x: number; y: number; d: number; root: boolean }
 
 /** Lay out the growing tree: roots on a ring around (0, 0), each woven spell one step past its further parent, between the two. */
-export function growLayout(roots: TreeSpell[], found: { aId?: string; bId?: string; spellId: string }[]) {
+export function growLayout(roots: TreeSpell[], found: { aId?: string; bId?: string; cId?: string; spellId: string }[]) {
   const R0 = Math.max(130, (roots.length * 62) / (2 * Math.PI));
   const STEP = 105;
   const P = new Map<string, Node>();
@@ -49,6 +49,7 @@ export function growLayout(roots: TreeSpell[], found: { aId?: string; bId?: stri
       if (!pa || !pb) { next.push(f); continue; }
       edges.push({ from: f.aId!, to: f.spellId });
       if (f.bId !== f.aId) edges.push({ from: f.bId!, to: f.spellId });
+      if (f.cId && P.has(f.cId)) edges.push({ from: f.cId, to: f.spellId });
       if (P.has(f.spellId)) continue;
       let mx = pa.x / pa.d + pb.x / pb.d, my = pa.y / pa.d + pb.y / pb.d;
       let len = Math.hypot(mx, my);
@@ -97,7 +98,9 @@ export default function GrowMap({ spells, bench, sel, onPick, dim }: { spells: T
   // Roots: what the character has that nothing on the map grew (their first spells, gifts), by school then level.
   const roots = useMemo(() => {
     const grown = new Set(taught.map((t) => t.spellId));
-    return spells.filter((s) => (s.status === 'known' || s.status === 'gift' || s.status === 'studying' || s.status === 'stopped') && !woven.has(s.id) && !grown.has(s.id))
+    // A spell a scroll opens connects to nothing yet: it sits with the roots, dashed, until it is learned.
+    const scroll = (s: TreeSpell) => (s.status === 'learn' || s.status === 'locked') && /^Scroll: /.test(s.from[0] ?? '');
+    return spells.filter((s) => (s.status === 'known' || s.status === 'gift' || s.status === 'studying' || s.status === 'stopped' || scroll(s)) && !woven.has(s.id) && !grown.has(s.id))
       .sort((a, b) => a.school.localeCompare(b.school) || a.level - b.level || a.name.localeCompare(b.name));
   }, [spells, woven, taught]);
   const { nodes, edges, R0 } = useMemo(() => growLayout(roots, sprouts), [roots, sprouts]);
@@ -182,7 +185,7 @@ export default function GrowMap({ spells, bench, sel, onPick, dim }: { spells: T
       <div className="gm-key" aria-hidden="true">
         <span><i style={{ background: '#3a3470', border: '2px solid #b9b1d6' }} />Where you started</span>
         <span><i style={{ background: '#f2c14e' }} />Woven and learned</span>
-        <span><i style={{ border: '2px dashed #b9b1d6' }} />Recipe found, not learned</span>
+        <span><i style={{ border: '2px dashed #b9b1d6' }} />Recipe or scroll found, not learned</span>
       </div>
     </div>
   );

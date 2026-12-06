@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS spells_weaves (
   pair TEXT NOT NULL,
   a TEXT NOT NULL,
   b TEXT NOT NULL,
+  c TEXT,
   result_id TEXT,
   hint TEXT NOT NULL DEFAULT '',
   at TEXT NOT NULL,
@@ -22,21 +23,29 @@ CREATE TABLE IF NOT EXISTS spells_weave_use (
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   used INTEGER NOT NULL DEFAULT 0,
+  high INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (world_id, account_id)
 );
 `;
 
-export interface Weave { id: string; accountId: string; a: string; b: string; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
-const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at, way: String(x.pair).endsWith('@side') ? 'side' : 'up' });
+export interface Weave { id: string; accountId: string; a: string; b: string; c: string | null; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
+const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, c: x.c ?? null, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at, way: String(x.pair).endsWith('@side') ? 'side' : 'up' });
 
 /** The same key whichever way round the two are laid; a sideways weave of the pair is a pair of its own ("@side"). */
-export const pairKey = (a: string, b: string, way: 'up' | 'side' = 'up') => [a, b].sort().join('+') + (way === 'side' ? '@side' : '');
+export const pairKey = (a: string, b: string, way: 'up' | 'side' = 'up', c: string | null = null) => [a, b, ...(c ? [c] : [])].sort().join('+') + (way === 'side' ? '@side' : '');
+
+/** Older worlds: the third spell's column and the count of high tries today. */
+export function migrateWeave(db: DB) {
+  const cols = (t: string) => all<any>(db, `PRAGMA table_info(${t})`).map((x) => x.name);
+  if (!cols('spells_weaves').includes('c')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN c TEXT');
+  if (!cols('spells_weave_use').includes('high')) run(db, 'ALTER TABLE spells_weave_use ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
+}
 
 export const weaves = (db: DB, worldId: string, accountId: string): Weave[] =>
   all<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? ORDER BY at, rowid', worldId, accountId).map(row);
 
-export function triedPair(db: DB, worldId: string, accountId: string, a: string, b: string, way: 'up' | 'side' = 'up'): Weave | null {
-  const x = one<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? AND pair = ?', worldId, accountId, pairKey(a, b, way));
+export function triedPair(db: DB, worldId: string, accountId: string, a: string, b: string, way: 'up' | 'side' = 'up', c: string | null = null): Weave | null {
+  const x = one<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? AND pair = ?', worldId, accountId, pairKey(a, b, way, c));
   return x ? row(x) : null;
 }
 
@@ -46,12 +55,12 @@ export function foundRecipe(db: DB, worldId: string, accountId: string, spellId:
   return x ? row(x) : null;
 }
 
-export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string, way: 'up' | 'side' = 'up'): Weave {
-  const w: Weave = { id: id('wv_'), accountId, a, b, resultId, hint, at: now(), way };
+export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string, way: 'up' | 'side' = 'up', c: string | null = null): Weave {
+  const w: Weave = { id: id('wv_'), accountId, a, b, c, resultId, hint, at: now(), way };
   // A pair that made nothing may be tried again later (a higher casting level, more spells known): it replaces the miss.
-  run(db, `INSERT INTO spells_weaves (id, world_id, account_id, pair, a, b, result_id, hint, at) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at`, w.id, worldId, accountId, pairKey(a, b, way), a, b, resultId, hint, w.at);
-  return triedPair(db, worldId, accountId, a, b, way) ?? w;
+  run(db, `INSERT INTO spells_weaves (id, world_id, account_id, pair, a, b, c, result_id, hint, at) VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at`, w.id, worldId, accountId, pairKey(a, b, way, c), a, b, c, resultId, hint, w.at);
+  return triedPair(db, worldId, accountId, a, b, way, c) ?? w;
 }
 
 /** The GM takes a found recipe (or a tried pair) back. */
@@ -60,9 +69,12 @@ export const deleteWeave = (db: DB, worldId: string, wid: string) => run(db, 'DE
 export const weavesUsed = (db: DB, worldId: string, accountId: string): number =>
   one<any>(db, 'SELECT used FROM spells_weave_use WHERE world_id = ? AND account_id = ?', worldId, accountId)?.used ?? 0;
 
-export function useWeave(db: DB, worldId: string, accountId: string) {
-  run(db, 'INSERT INTO spells_weave_use (world_id, account_id, used) VALUES (?,?,1) ON CONFLICT(world_id, account_id) DO UPDATE SET used = used + 1', worldId, accountId);
+/** Spend `n` weaves (a high try also counts toward the once-a-day limit). */
+export function useWeave(db: DB, worldId: string, accountId: string, n = 1, high = false) {
+  run(db, 'INSERT INTO spells_weave_use (world_id, account_id, used, high) VALUES (?,?,?,?) ON CONFLICT(world_id, account_id) DO UPDATE SET used = used + excluded.used, high = high + excluded.high', worldId, accountId, n, high ? 1 : 0);
 }
+export const highUsed = (db: DB, worldId: string, accountId: string): number =>
+  one<any>(db, 'SELECT high FROM spells_weave_use WHERE world_id = ? AND account_id = ?', worldId, accountId)?.high ?? 0;
 
 /** A long rest gives the weaves back. */
-export const weaveLongRest = (db: DB, worldId: string, accountId: string) => run(db, 'UPDATE spells_weave_use SET used = 0 WHERE world_id = ? AND account_id = ?', worldId, accountId);
+export const weaveLongRest = (db: DB, worldId: string, accountId: string) => run(db, 'UPDATE spells_weave_use SET used = 0, high = 0 WHERE world_id = ? AND account_id = ?', worldId, accountId);

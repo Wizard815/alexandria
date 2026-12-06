@@ -97,8 +97,13 @@ export interface SpellRules {
      * `mana`: a weave costs the mana of casting a spell of the level it reaches (so weaving waits for a rest day).
      * `catalyst`: a spell with a gold-cost component is woven only with a matching item on the bench (kept).
      * `sideways`: the bench also offers Branch sideways (a spell at the level of the higher of the two, not above it).
+     * `lore`: a miss is read with an Arcana check (d20 + INT modifier + proficiency if proficient in Arcana); `dcs` are the
+     * totals to glimpse the level, read what is missing, and know the whole hint (catalyst and worth included).
+     * `mighty`: spells of `from` level and up (and with `names`, the Power Words, Mass spells, Wish...) need a third
+     * spell on the bench sharing their school or theme. `cost`: a try toward `twoFrom` and up uses 2 weaves; toward
+     * `oncePerDayFrom` and up, one such try a day.
      */
-    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean };
+    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean; lore: { on: boolean; dcs: number[] }; mighty: { on: boolean; from: number; names: boolean }; cost: { twoFrom: number; oncePerDayFrom: number } };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -122,8 +127,13 @@ export interface SpellRules {
     levelUpInsightBank: number;
     /** A memory of learning a spell (taken whole, e.g. by a memory spell): learn it at once. With `save` on, a WIS save first. */
     memory: { save: boolean; dcBase: number; dcPerLevel: number; bankOnFail: number; exhaustion: number };
-    /** A scroll is a study aid, never the spell itself: decoding it adds study points; the spell is still studied and checked. */
-    scroll: { hoursPerLevel: number; bank: number };
+    /**
+     * A scroll is a study aid, never the spell itself: decoding it adds study points; the spell is still studied and checked.
+     * `opens` (Weaving bench on): a scroll of the spell in the character's inventory lets them study it with no weave or
+     * recipe, connected to nothing; the level gate still holds (a level 1 wizard can't read Wish until they cast 9th).
+     * `arcana`: starting from a scroll alone takes an Arcana check, DC 10 + the spell's level (5e's scroll rule).
+     */
+    scroll: { hoursPerLevel: number; bank: number; opens: boolean; arcana: boolean };
   };
   lines: { giftsCountForMastery: boolean; hybridMastery: number };
   /** Non-casters with gifted leveled spells: casts of each per long rest (cantrips are at will). */
@@ -159,7 +169,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
-    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 } },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],
@@ -187,7 +197,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     ],
     levelUpInsightBank: 0.5,
     memory: { save: false, dcBase: 10, dcPerLevel: 2, bankOnFail: 0.25, exhaustion: 1 },
-    scroll: { hoursPerLevel: 1, bank: 0.25 },
+    scroll: { hoursPerLevel: 1, bank: 0.25, opens: true, arcana: true },
   },
   lines: { giftsCountForMastery: true, hybridMastery: 2 },
   giftedLeveledPerLongRest: 1,
