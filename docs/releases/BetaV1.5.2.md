@@ -19,7 +19,7 @@
 ### Sheets and notes
 - **Rests refill the sheet:** a short rest refills short-rest uses and asks each player to spend hit dice (rolled in the app or typed from the table); a long rest gives full HP, takes one Exhaustion level off and refills slots, uses and hit dice. <!-- PR #48 -->
 - **Compendium cards on the Character module:** hover or tap an attack, feat or spell to see its card. Squire reads imported attacks and uses. <!-- PR #48 -->
-- **Clue boards and the journal:** cards link library pages, Compendium entries, notes and map pins; the journal tags pages, shares notes, and goals can branch from each other. <!-- PR #49 -->
+- **Clue boards and the journal:** cards link library pages, Compendium entries, notes and map pins; the journal links pages while you type, has search, a notes list and titled notes, shares notes, and goals can branch from each other. <!-- PR #49 -->
 
 ### Live transcription
 - **Transcription V2:** each person picks where their own mic is turned into text (graphics card, processor or server), Moonshine runs on the processor, and an All / Mine switch shows the merged transcript or only your own lines. <!-- PR #44 -->
