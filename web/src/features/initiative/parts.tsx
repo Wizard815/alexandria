@@ -158,8 +158,8 @@ export function MyInitiative({ compact = false }: { compact?: boolean }) {
       <div className="row between">
         <span><b>Initiative</b>{c.name ? <span className="muted small"> · {c.name}</span> : null}</span>
         {mine.data.canRoll ? (
-          <DiceRoll die={20} label="initiative" bonus={mine.data.mod ?? undefined} busy={act.busy} testid="my-roll"
-            onRoll={(x) => void act.run(async () => { await w.call('POST', '/initiative/mine/roll', 'rolls' in x ? { d20: x.rolls[0] } : {}); await mine.reload(); })} />
+          <DiceRoll die={20} label="initiative" bonus={mine.data.mod ?? 0} editBonus bonusLabel="Bonus" busy={act.busy} testid="my-roll"
+            onRoll={(x) => void act.run(async () => { await w.call('POST', '/initiative/mine/roll', { ...('rolls' in x ? { d20: x.rolls[0] } : {}), ...(x.bonus !== undefined && x.bonus !== (mine.data?.mod ?? 0) ? { bonus: x.bonus } : {}) }); await mine.reload(); })} />
         ) : (
           <span className="row" style={{ gap: 8 }}>
             <InitChip value={c.initiative} crit={c.crit} big />

@@ -10,7 +10,7 @@ import { useAction, ErrorBox } from '../../ui/index.tsx';
 const CHECKS = ['recall', 'notice', 'save', 'read', 'group', 'contest'];
 const KIND_LABEL: Record<string, string> = {
   recall: 'Recall', notice: 'Notice', save: 'Saving throw', read: 'Read a person', group: 'Group check', contest: 'Contest',
-  choice: 'Timed choice', vote: 'Party vote', reaction: 'Reaction', twist: 'Twist of fate',
+  choice: 'Timed choice', vote: 'Party vote', reaction: 'Reaction', twist: 'Twist of fate', passive: 'Passive check',
 };
 
 /** "Perception check", "Dexterity saving throw". */
@@ -89,7 +89,9 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
         <style>{QE_CSS}</style>
         <div className="row between" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
           {/* What to roll is the first thing to read, big: a timer leaves no time to hunt for it. */}
-          {isCheck && ev.skill
+          {ev.kind === 'passive'
+            ? <span className="qe-check" data-testid="qe-passive"><i className="fa-solid fa-eye" aria-hidden="true" /> Passive {ev.skill ?? 'Perception'}</span>
+            : isCheck && ev.skill
             ? <span className="qe-check" data-testid="qe-check"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> {checkName(ev)}</span>
             : <span className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--accent)' }}>{KIND_LABEL[ev.kind] ?? ev.kind}{ev.skill ? ` · ${ev.skill}` : ''}</span>}
           {left !== null && !answered && (
@@ -144,7 +146,7 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
 
         {resolved && (
           <div className={ev.mine?.result === 'success' ? 'ok-box' : 'note'} role="status">
-            <strong>{!isCheck && ev.kind !== 'reaction' ? 'The GM has decided' : ev.mine?.result === 'success' ? (ev.kind === 'reaction' ? 'You were first' : 'It works') : ev.mine?.result === 'fail' ? 'Not this time' : 'Resolved'}</strong>
+            <strong>{ev.kind === 'passive' ? 'You notice it' : !isCheck && ev.kind !== 'reaction' ? 'The GM has decided' : ev.mine?.result === 'success' ? (ev.kind === 'reaction' ? 'You were first' : 'It works') : ev.mine?.result === 'fail' ? 'Not this time' : 'Resolved'}</strong>
             {ev.outcome && <p className="read" style={{ marginTop: 6 }}>{ev.outcome}</p>}
           </div>
         )}

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { run } from '../src/core/db.ts';
+import { one, run } from '../src/core/db.ts';
 import { dice } from '../src/features/initiative/index.ts';
 import { EDGE_HIGH, EDGE_LOW, asksAfterRoll, edgeEffects, parseMod, rankFor, rollInit, sortOrder } from '../src/features/initiative/roll.ts';
 
@@ -256,6 +256,11 @@ test('TestInitiative_PlayerTapsTheTableRoll', async () => {
   assert.equal((await call('POST', `${I()}/mine/roll`, T.jess, { d20: 21 })).status, 400);
   const r = await ok('POST', `${I()}/mine/roll`, T.jess, { d20: 17 });
   assert.equal(r.text, '20 (d20 17 +3)', 'the face rolled at the table plus the sheet bonus');
+  // A one-off on top (a potion): the player's own bonus wins and the log says the sheet's.
+  await ok('POST', `/api/worlds/${W}/live/combatants`, T.gm, { name: 'Tomas', accountId: ID.tom, initiative: 0 });
+  const t = await ok('POST', `${I()}/mine/roll`, T.tom, { d20: 10, bonus: 5 });
+  assert.equal(t.text, '15 (d20 10 +5)');
+  assert.match(String(one<any>(deps.db, "SELECT detail FROM audit WHERE action = 'initiative.player_roll' ORDER BY rowid DESC LIMIT 1")?.detail), /sheet says/);
   await clear();
 });
 

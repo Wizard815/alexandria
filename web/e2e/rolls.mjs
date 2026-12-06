@@ -1,5 +1,6 @@
 // One roll prompt everywhere (web/src/ui/DiceRoll.tsx): on a phone the player answers a quick-time check by tapping the
-// d20 they rolled at the table (the bonus box adds to it), and rolls initiative the same way. Screenshots of each.
+// d20 they rolled at the table (the bonus box adds to it), and rolls initiative the same way (sheet bonus, changeable).
+// A passive Perception check reaches only the players whose passive score meets the DC. Screenshots of each.
 // Run from web/: npm run build && node e2e/rolls.mjs   (ROLLS_PORT, default 19853; E2E_DSF=2 for screenshots)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,9 @@ try {
   const jessL = await api('POST', '/api/auth/login', undefined, { username: 'jess', password: 'player pass 123' });
   const worlds = await api('GET', '/api/worlds', gmL.token);
   const A = `/api/worlds/${(Array.isArray(worlds) ? worlds : worlds.worlds).find((w) => w.slug === 'saltreach').id}`;
+  // Jess gets an imported character: Initiative and Passive Perception on her sheet.
+  await api('PATCH', `${A}/settings`, gmL.token, { sheetDdbImport: true });
+  await api('POST', `${A}/sheet/me/import/ddb`, jessL.token, { json: JSON.parse(fs.readFileSync(path.join(root, 'web/e2e/fixtures/ddb-character.json'), 'utf8')) });
   const { page } = await signIn(browser, base, 'jess', 'player pass 123', { width: 390, height: 844 });
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   const shot = (n) => page.screenshot({ path: path.join(out, `${n}.png`) }).catch(() => {});
@@ -49,15 +53,35 @@ try {
   const close = page.getByRole('button', { name: 'Close' });
   if (await close.count()) await close.first().click().catch(() => {});
 
-  // ---- initiative, tapped ----
+  // ---- a passive Perception check: Jess's passive meets DC 5, so she sees it at once; one far over it reaches nobody ----
+  const pv = await api('POST', `${A}/quick-events`, gmL.token, { kind: 'passive', title: 'Glint in the reeds', prompt: 'A glint of steel in the reeds: someone is waiting.', dc: 5 });
+  check(pv.audience.includes(jessL.account.id), `Jess's passive did not meet DC 5 (${JSON.stringify(pv.responses)})`);
+  await page.getByTestId('qe-passive').waitFor({ timeout: 10000 });
+  await shot('3a-passive-noticed');
+  note(`passive Perception DC 5: Jess notices (${pv.responses.map((r) => r.total).join(', ')})`);
+  await page.getByRole('button', { name: 'Close' }).first().click();
+  const hi = await api('POST', `${A}/quick-events`, gmL.token, { kind: 'passive', title: 'Hidden door', prompt: 'A seam in the stone.', dc: 40 });
+  check(hi.audience.length === 0, 'DC 40 reached someone');
+  await page.waitForTimeout(800);
+  check(!(await page.getByTestId('qe-passive').count()), 'a passive nobody met still popped up');
+  const gmP = (await signIn(browser, base, 'gm', 'game master 123', { width: 1280, height: 860 })).page;
+  await gmP.goto(`${W}/gm/quick`);
+  await gmP.getByText('Glint in the reeds').first().waitFor({ timeout: 10000 });
+  await gmP.screenshot({ path: path.join(out, '3b-gm-passive.png') }).catch(() => {});
+  note('passive DC 40: nobody sees it; the GM sees every score');
+
+  // ---- initiative, tapped, with a potion on top of the sheet bonus ----
   for (const x of (await api('GET', `${A}/live/combat`, gmL.token)).combatants ?? []) await api('DELETE', `${A}/live/combatants/${x.id}`, gmL.token);
   await api('POST', `${A}/live/combatants`, gmL.token, { name: 'Jessamine', accountId: jessL.account.id, initiative: 0 });
   await page.goto(`${W}/live`);
+  const sheetBonus = await page.getByTestId('my-roll-bonus').first().inputValue({ timeout: 10000 });
+  await page.getByTestId('my-roll-bonus').first().fill(String(Number(sheetBonus) + 5));
+  check(await page.getByTestId('my-roll-bonus-changed').count() > 0, 'no "sheet says" note after changing the bonus');
   await page.getByTestId('my-roll-table').first().click({ timeout: 10000 });
   await shot('3-initiative-faces');
   await page.getByTestId('my-roll-face-12').first().click();
   const txt = await page.getByTestId('my-roll-text').first().textContent({ timeout: 8000 });
-  if (check(/d20 12\b/.test(txt ?? ''), `initiative did not use the tapped 12 (${txt})`)) note(`initiative tapped: ${txt}`);
+  if (check(new RegExp(`d20 12 \\+${Number(sheetBonus) + 5}\\b`).test(txt ?? ''), `initiative did not use the tapped 12 + changed bonus (${txt})`)) note(`initiative tapped with sheet ${sheetBonus} + 5: ${txt}`);
   await shot('4-initiative-done');
 } catch (e) {
   problems.push(String(e?.stack ?? e));

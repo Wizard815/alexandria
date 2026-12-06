@@ -88,7 +88,15 @@ Every place that asks a player for a roll uses the same prompt (`web/src/ui/Dice
 rolls in the app, and **I rolled at the table…**, which opens the die's faces to tap. Where the app does not know the
 bonus, a bonus box sits in front and is added to the face. A tapped natural 20 or 1 counts as a crit wherever the rule
 cares. Used by hit dice, quick-time checks, encounter checks (a story event shows only the faces: players roll real
-dice there), downtime events, initiative on the phone (`POST /initiative/mine/roll { d20 }`), and the weave's checks.
+dice there), downtime events, initiative on the phone (`POST /initiative/mine/roll { d20?, bonus? }`: the bonus box starts
+at the sheet's Initiative; a changed one, say for a potion, is logged with what the sheet says), and the weave's checks.
+
+### Passive checks
+
+A quick event of kind **Passive check** (`kind: passive`, `skill` default Perception, `dc`) has no roll. It is settled
+when sent: each player's passive score is read from their sheet (the Stats module's "Passive Perception" entry, else
+the imported character's), and only those at or over the DC get the prompt ("You notice it"). The rest never see it.
+The GM sees every score, "noticed" or "missed it", and "no score on the sheet" for a sheet without one.
 
 ## Compendium cards on the Character module
 

@@ -177,12 +177,16 @@ function routes(d: Deps) {
     const x = one<any>(db, 'SELECT * FROM combatants WHERE world_id = ? AND account_id = ?', w, me(res));
     if (!x || x.hidden) throw new HttpError(404, 'Your character is not in the fight yet');
     if (x.init_d20 !== null && x.init_d20 !== undefined) throw new HttpError(409, 'Initiative is already rolled for your character. Ask the GM to roll again.');
-    const mod = pcModifier(db, w, me(res));
+    // { bonus } is the player's own: the sheet's number with a one-off added (a potion, an item). Logged when changed.
+    const sheetMod = pcModifier(db, w, me(res));
+    const bonus = req.body?.bonus;
+    if (bonus !== undefined && bonus !== null && (!Number.isInteger(bonus) || bonus < -10 || bonus > 30)) throw new HttpError(400, 'The bonus must be a whole number from -10 to 30');
+    const mod: number | null = bonus === undefined || bonus === null ? sheetMod : bonus;
     const face = req.body?.d20;
     if (face !== undefined && face !== null && (!Number.isInteger(face) || face < 1 || face > 20)) throw new HttpError(400, 'A d20 rolls 1 to 20');
     const roll: InitRoll = face === undefined || face === null ? rollInit(mod, dice.rng) : rollInit(mod, () => (face - 1) / 20);
     const saved = saveRoll(w, x, roll, 'player', settings(res));
-    audit(db, w, me(res), 'initiative.player_roll', `${x.name} ${roll.text}`);
+    audit(db, w, me(res), 'initiative.player_roll', `${x.name} ${roll.text}${mod !== sheetMod ? ` (own bonus; sheet says ${sheetMod === null ? 'nothing' : sheetMod >= 0 ? `+${sheetMod}` : sheetMod})` : ''}`);
     push(res);
     res.json({ ...roll, combatant: rollOut(saved) });
   });
