@@ -1,0 +1,259 @@
+name: App update test
+
+# Builds each app twice (an "old" and a "new" version with a different icon), installs the old
+# one, points it at a stand-in server (desktop/test/update-harness.mjs) and lets the old app
+# update itself exactly as it does from a real server: the web page's /app-link/update, the
+# download with its checksum, the platform's installer, the restart. Passes when the new
+# version opens with the old sign-in (localStorage) still there, then checks the files:
+# binary, icon, launcher/shortcuts, autostart, no installers left behind.
+#
+# Runs by hand, and on pull requests that change the apps.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/src-tauri/**'
+      - 'desktop/ui/**'
+      - 'desktop/test/**'
+      - 'scripts/package-linux.sh'
+      - '.github/workflows/app-update-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-update-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLD: 1.5.0-test.1
+  NEW: 1.5.0-test.2
+  NODE_VERSION: '24'
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            kind: linux
+          - os: windows-latest
+            kind: windows
+          - os: macos-latest
+            kind: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Linux libraries
+        if: matrix.kind == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf xvfb imagemagick
+      - name: Install
+        run: cd desktop && npm install --no-audit --no-fund
+
+      - name: Build the old and the new version
+        run: |
+          set -euo pipefail
+          setver() { node -e "const f='desktop/src-tauri/tauri.conf.json',c=JSON.parse(require('fs').readFileSync(f,'utf8'));c.version='$1';require('fs').writeFileSync(f,JSON.stringify(c,null,2)+'\n')"; }
+          build() { # $1 = old|new
+            mkdir -p "dist/$1"
+            case "${{ matrix.kind }}" in
+              linux)
+                (cd desktop && npx tauri build --no-bundle)
+                echo "$2" > RELEASE_NAME
+                scripts/package-linux.sh "dist/$1"
+                git checkout RELEASE_NAME ;;
+              windows)
+                (cd desktop && npx tauri build --bundles nsis)
+                cp desktop/src-tauri/target/release/bundle/nsis/*-setup.exe "dist/$1/Alexandria-$2-windows-x64-setup.exe"
+                rm -f desktop/src-tauri/target/release/bundle/nsis/*-setup.exe ;;
+              macos)
+                (cd desktop && npx tauri build --bundles dmg)
+                cp desktop/src-tauri/target/release/bundle/dmg/*.dmg "dist/$1/Alexandria-$2-macos.dmg"
+                rm -f desktop/src-tauri/target/release/bundle/dmg/*.dmg ;;
+            esac
+          }
+          setver "$OLD"; build old TestOld
+          # The new version has another icon, to see the launcher and shortcuts pick it up.
+          (cd desktop && npx tauri icon test/new-icon.png >/dev/null)
+          setver "$NEW"; build new TestNew
+          ls -lR dist
+
+      - name: Install the old version, as a person would have it
+        run: |
+          set -euo pipefail
+          case "${{ matrix.kind }}" in
+            linux)
+              mkdir -p /tmp/old && tar -xzf dist/old/*.tar.gz -C /tmp/old && sh /tmp/old/*/install.sh
+              cfg="$HOME/.config/app.alexandria.desktop" ;;
+            windows)
+              ./dist/old/*-setup.exe //S
+              sleep 5
+              # "Start with the computer" on, to see the update keeps it.
+              reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' //v Alexandria //t REG_SZ //d "\"$LOCALAPPDATA\\Alexandria\\alexandria-desktop.exe\" --minimized" //f
+              cfg="$APPDATA/app.alexandria.desktop" ;;
+            macos)
+              hdiutil attach -nobrowse -mountpoint /tmp/oldmnt dist/old/*.dmg
+              ditto /tmp/oldmnt/Alexandria.app /Applications/Alexandria.app
+              hdiutil detach /tmp/oldmnt
+              cfg="$HOME/Library/Application Support/app.alexandria.desktop" ;;
+          esac
+          mkdir -p "$cfg"
+          echo '{"server":"http://127.0.0.1:8877"}' > "$cfg/settings.json"
+          # An installer an earlier update left behind: the update must clean it up.
+          tmp="$(node -p 'require("os").tmpdir()')/alexandria-update"
+          mkdir -p "$tmp" && echo old > "$tmp/Alexandria-0.9.0-leftover.bin"
+
+      - name: Run the old app and let it update itself
+        run: |
+          set -euo pipefail
+          new="$(ls dist/new/* | head -n1)"
+          node desktop/test/update-harness.mjs --build "$new" --want "$NEW" --out update-result.json --timeout 600 &
+          sleep 2
+          case "${{ matrix.kind }}" in
+            linux)
+              Xvfb :99 -screen 0 1280x900x24 >/dev/null 2>&1 &
+              sleep 1
+              DISPLAY=:99 nohup "$HOME/.local/bin/alexandria" > app.log 2>&1 & ;;
+            windows)
+              nohup "$LOCALAPPDATA/Alexandria/alexandria-desktop.exe" > app.log 2>&1 & ;;
+            macos)
+              open /Applications/Alexandria.app ;;
+          esac
+          wait %1 && echo "harness passed" || { echo "::error::update did not finish: $(node -p 'require("./update-result.json").why' 2>/dev/null)"; exit 1; }
+
+      - name: Check the files after the update
+        run: |
+          set -uo pipefail
+          bad=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "BAD  $1"; bad=1; fi; }
+          sleep 5
+          tmp="$(node -p 'require("os").tmpdir()')/alexandria-update"
+          case "${{ matrix.kind }}" in
+            linux)
+              want="$(tar -xzOf dist/new/*.tar.gz --wildcards '*/alexandria' | sha256sum | cut -c1-64)"
+              check "the binary is the new one" '[ "$(sha256sum ~/.local/bin/alexandria | cut -c1-64)" = "$want" ]'
+              wanticon="$(tar -xzOf dist/new/*.tar.gz --wildcards '*/alexandria.png' | sha256sum | cut -c1-64)"
+              check "the launcher icon is the new one" '[ "$(sha256sum ~/.local/share/icons/alexandria.png | cut -c1-64)" = "$wanticon" ]'
+              check "the launcher points at the binary" 'grep -q "Exec=$HOME/.local/bin/alexandria" ~/.local/share/applications/alexandria.desktop'
+              check "one copy running" '[ "$(pgrep -c -f .local/bin/alexandria)" = 1 ]'
+              check "no installers left behind" '[ ! -e "$tmp" ]' ;;
+            windows)
+              exe="$LOCALAPPDATA/Alexandria/alexandria-desktop.exe"
+              ver="$(powershell -NoProfile -Command "(Get-Item '$exe').VersionInfo.ProductVersion")"
+              echo "exe version: $ver"
+              check "the program is the new version" '[[ "$ver" == 1.5.0* ]] && [ "$(powershell -NoProfile -Command "(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Alexandria).DisplayVersion")" = "$NEW" ]'
+              check "Start menu shortcut kept" '[ -e "$APPDATA/Microsoft/Windows/Start Menu/Programs/Alexandria.lnk" ]'
+              check "Start with the computer kept" 'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" //v Alexandria >/dev/null 2>&1'
+              check "the new version is running" 'tasklist | grep -qi alexandria-desktop.exe'
+              check "the old leftover installer is gone" '[ ! -e "$tmp/Alexandria-0.9.0-leftover.bin" ]'
+              powershell -NoProfile -Command "Get-ChildItem -Recurse '$LOCALAPPDATA/Alexandria' | Select-Object FullName, Length, LastWriteTime | Format-Table -AutoSize" ;;
+            macos)
+              plist=/Applications/Alexandria.app/Contents/Info.plist
+              check "the app is the new version" '[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" $plist)" = "$NEW" ]'
+              hdiutil attach -nobrowse -mountpoint /tmp/newmnt dist/new/*.dmg >/dev/null
+              check "the icon is the new one" 'cmp -s /tmp/newmnt/Alexandria.app/Contents/Resources/icon.icns /Applications/Alexandria.app/Contents/Resources/icon.icns'
+              hdiutil detach /tmp/newmnt >/dev/null
+              check "no old copy left beside it" '[ ! -e /Applications/.Alexandria-old.app ] && [ ! -e /Applications/.Alexandria-update.app ]'
+              check "the new version is running" 'pgrep -f Alexandria.app/Contents/MacOS >/dev/null'
+              check "no installers left behind" '[ ! -e "$tmp/Alexandria-0.9.0-leftover.bin" ]' ;;
+          esac
+          exit $bad
+
+      - name: Screenshot (Linux)
+        if: always() && matrix.kind == 'linux'
+        run: DISPLAY=:99 import -window root screen.png || true
+      - name: Screenshot (macOS)
+        if: always() && matrix.kind == 'macos'
+        run: screencapture -x screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-test-${{ matrix.kind }}
+          path: |
+            update-result.json
+            app.log
+            screen.png
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Android platform, build tools and NDK
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Install
+        run: cd desktop && npm install --no-audit --no-fund
+      - name: Build the old and the new APK (one test signing key for both, as a real release needs)
+        run: |
+          set -euo pipefail
+          dir=desktop/src-tauri/gen/android
+          keytool -genkeypair -keystore "$dir/release.keystore" -storepass update-test -keypass update-test \
+            -alias update-test -keyalg RSA -keysize 2048 -validity 1000 -dname "CN=Alexandria update test"
+          printf 'storeFile=%s\nstorePassword=update-test\nkeyAlias=update-test\nkeyPassword=update-test\n' "$PWD/$dir/release.keystore" > "$dir/keystore.properties"
+          setver() { node -e "const f='desktop/src-tauri/tauri.conf.json',c=JSON.parse(require('fs').readFileSync(f,'utf8'));c.version='$1';require('fs').writeFileSync(f,JSON.stringify(c,null,2)+'\n')"; }
+          build() {
+            (cd desktop && npx tauri android build --apk --target x86_64)
+            mkdir -p "dist/$1"
+            cp "$(find $dir/app/build/outputs/apk -name '*release*.apk' | head -n1)" "dist/$1/Alexandria-$2-android.apk"
+            find $dir/app/build/outputs/apk -name '*.apk' -delete
+          }
+          setver "$OLD"; build old TestOld
+          (cd desktop && npx tauri icon test/new-icon.png >/dev/null)
+          setver "$NEW"; build new TestNew
+          ls -lR dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Update on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash desktop/test/android-update.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-test-android
+          path: |
+            update-result.json
+            android-*.png
+            android-*.xml
+            logcat.txt
+          if-no-files-found: ignore
