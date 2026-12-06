@@ -166,7 +166,7 @@ export default function WorldCalendar({ embedded }: { embedded?: boolean } = {})
             {VIEWS.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn small${view === v ? ' on' : ''}`} onClick={() => setView(v)}>{l}</button>)}
           </div>
           <button className="btn" onClick={() => step(-1)} aria-label={`Previous ${view}`}>‹</button>
-          <button className="btn" onClick={() => { setAnchor(null); setSelected(null); }} aria-label="Today" title="Today"><i className="fa-solid fa-calendar-day" aria-hidden="true" /><span className="wcal-today-word"> Today</span></button>
+          <button className="btn" disabled={!anchor && !selected} onClick={() => { setAnchor(null); setSelected(null); }} aria-label="Today" title="Today"><i className="fa-solid fa-calendar-day" aria-hidden="true" /><span className="wcal-today-word"> Today</span></button>
           <button className="btn" onClick={() => step(1)} aria-label={`Next ${view}`}>›</button>
         </div>
       </div>
