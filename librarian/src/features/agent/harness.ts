@@ -66,7 +66,7 @@ import { think, took, type ThoughtSource } from '../active/thoughts.ts';
 
 export const MAX_TOOL_ROUNDS = 8;
 /** A player asking their Squire to keep something, and a reply that says it was kept. */
-const ASKS_TO_KEEP = /\b(remember|don'?t forget|remind me (to|that|on|next)|(keep|save|store|jot|note|file) (this|that|it|our|my|a|the|down)\b|as a (note|page))/i;
+const ASKS_TO_KEEP = /\b((?<!\b(do|did|can|could) (you|we) )remember|don'?t forget|remind me (to|that|on|next)|(keep|save|store|jot|note|file) (this|that|it|our|my|a|the|down)\b|as a (note|page))/i;
 const CLAIMS_KEPT = /\b(already (saved|noted|kept)|(saved|noted|kept|stored|added)\b.{0,25}\b(notebook|as a page|in plans|a note))/i;
 /** Tool calls one message may make; past it the model must answer from what it has. */
 export const MAX_TOOL_CALLS = 12;
