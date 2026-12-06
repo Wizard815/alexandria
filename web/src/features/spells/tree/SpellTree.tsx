@@ -9,8 +9,9 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { ELEMENT_COLOR, SCHOOL_COLOR, TREE_CSS } from './treeCss.ts';
 import TreeGraph, { GRAPH_CSS, STATUS_LABEL } from './TreeGraph.tsx';
 import WeaveBench from './WeaveBench.tsx';
+import GrowMap from './GrowMap.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
-import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
+import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type BenchState, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
 
 const FILTERS: { key: string; label: string; has: (s: TreeSpell) => boolean }[] = [
   { key: 'all', label: 'All', has: () => true },
@@ -39,14 +40,17 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [sel, setSel] = useState<string | null>(null);
-  const [view, setView] = useState<'tree' | 'list' | 'bench'>('tree');
+  const [view, setView] = useState<'tree' | 'schools' | 'list' | 'bench'>('tree');
   const [tick, setTick] = useState(0);
+  const [bench, setBench] = useState<BenchState | null>(null);
 
   useEffect(() => {
     let live = true;
     Promise.all([backend.tree(), backend.studies().catch(() => [] as Study[])])
       .then(([t, s]) => { if (live) { setData(t); setStudies(s); setErr(''); } })
       .catch((e) => live && setErr(String(e?.message ?? e)));
+    // The Weaving bench's found recipes are what the growing tree is drawn from.
+    backend.bench?.().then((b) => live && setBench(b)).catch(() => live && setBench(null));
     return () => { live = false; };
   }, [backend, reloadKey, tick]);
 
@@ -78,7 +82,8 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       <style>{TREE_CSS + GRAPH_CSS}</style>
       <div className="st-bar">
         <div className="st-chips" role="group" aria-label="View">
-          <button type="button" className="st-chip" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>Tree</button>
+          <button type="button" className="st-chip" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>{data.weave ? 'Your tree' : 'Tree'}</button>
+          {data.weave && <button type="button" className="st-chip" aria-pressed={view === 'schools'} onClick={() => setView('schools')}>By school</button>}
           <button type="button" className="st-chip" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
           {backend.bench && data.engine && <button type="button" className="st-chip" aria-pressed={view === 'bench'} onClick={() => setView('bench')}>Weaving bench</button>}
         </div>
@@ -110,8 +115,9 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       </div>
       {!data.engine && <p className="st-note">The spell rules are off, so studying is not available. The tree still shows what is known.</p>}
       <div className={`st-layout${picked ? ' open' : ''}`}>
-        {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} />
-        : view === 'tree' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
+        {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} reloadKey={reloadKey} />
+        : view === 'tree' && data.weave ? <GrowMap spells={all} bench={bench} sel={sel} onPick={setSel} dim={(s) => !show(s)} />
+        : view === 'tree' || view === 'schools' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
           {schools.map((g) => <Group key={g.name} title={g.name} color={SCHOOL_COLOR[g.name] ?? SCHOOL_COLOR.Others} spells={g.spells.filter(listShow)} all={g.spells} sel={sel} onPick={setSel} />)}
           {[...pairs].sort((a, b) => b[1].length - a[1].length).map(([k, list]) => {
             const [a, b] = k.split(' + ');

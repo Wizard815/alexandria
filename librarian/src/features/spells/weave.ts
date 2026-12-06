@@ -91,10 +91,17 @@ export function fitsComponent(c: Component, it: Catalyst | null | undefined): bo
   return v === null || v >= c.gp;
 }
 const gpText = (c: Component) => `${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP`;
-export interface WeaveRules { on: boolean; limit?: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana?: boolean; catalyst?: boolean }
+export interface WeaveRules { on: boolean; limit?: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana?: boolean; catalyst?: boolean; sideways?: boolean }
+/**
+ * Which way a weave grows the character's tree: 'up' (Reach higher) makes a spell up to `step` levels above the higher
+ * of the two; 'side' (Branch sideways) stays at the level of the higher one, for a wider tree instead of a taller one.
+ * A pair may be woven once each way.
+ */
+export type WeaveWay = 'up' | 'side';
+export const weaveWay = (v: unknown): WeaveWay => (v === 'side' ? 'side' : 'up');
 
-/** The highest level a pair can weave toward: `step` above the higher of the two, no higher than the caster casts. */
-export const weaveReach = (a: { level: number }, b: { level: number }, cap: number, r: Pick<WeaveRules, 'step'>) => Math.min(cap, Math.max(a.level, b.level) + Math.max(1, r.step));
+/** The highest level a pair can weave toward: `step` above the higher of the two (sideways: the higher one's level), no higher than the caster casts. */
+export const weaveReach = (a: { level: number }, b: { level: number }, cap: number, r: Pick<WeaveRules, 'step'>, way: WeaveWay = 'up') => Math.min(cap, Math.max(a.level, b.level) + (way === 'side' ? 0 : Math.max(1, r.step)));
 export type WeaveOut = { result: WeaveSpell; hint?: undefined } | { result?: undefined; hint: string };
 
 /** The tags a weave reads: the spell's school, and its first theme (or none). */
@@ -115,10 +122,13 @@ const pairHash = (a: string, b: string) => { let h = 7; for (const c of [a, b].s
  * already, and ones the viewer may not see); `cap` is the highest level the caster can cast. The result is the
  * highest-level spell the pair weaves; among several of that level the pair always picks the same one.
  */
-export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>, catalyst: Catalyst | null = null): WeaveOut {
+export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>, catalyst: Catalyst | null = null, way: WeaveWay = 'up'): WeaveOut {
   if (a.id === b.id) return { hint: 'A spell cannot be woven with itself.' };
-  const top = weaveReach(a, b, cap, r);
-  const reach = pool.filter((t) => t.id !== a.id && t.id !== b.id && t.level >= 1 && t.level <= top);
+  const hi = Math.max(a.level, b.level);
+  const top = weaveReach(a, b, cap, r, way);
+  // Sideways stays at the higher one's level: nothing below it.
+  const low = way === 'side' ? Math.max(1, hi) : 1;
+  const reach = pool.filter((t) => t.id !== a.id && t.id !== b.id && t.level >= low && t.level <= top);
   const ok = reach.filter((t) => weaves(a, b, t));
   if (ok.length) {
     const hi = Math.max(...ok.map((t) => t.level));
@@ -134,7 +144,7 @@ export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: num
   const near = reach.map((t) => ({ t, g: weaveTags(t) }))
     .filter(({ g }) => g.school === ta.school || g.school === tb.school || (!!g.theme && (g.theme === ta.theme || g.theme === tb.theme)))
     .sort((x, y) => y.t.level - x.t.level || x.t.name.localeCompare(y.t.name))[0];
-  if (!near) return { hint: top < Math.max(a.level, b.level) + 1 ? 'Nothing stirs that you could cast yet.' : 'Nothing stirs: these two share nothing a spell could grow from.' };
+  if (!near) return { hint: way === 'side' ? (top < hi ? 'Nothing stirs that you could cast yet.' : 'Nothing stirs at this level. Try reaching higher.') : top < hi + 1 ? 'Nothing stirs that you could cast yet.' : 'Nothing stirs: these two share nothing a spell could grow from.' };
   const { g, t } = near;
   if (!g.theme) return { hint: `Close: a level ${t.level} ${g.school} spell stirs, but it wants two ${g.school} spells.` };
   const hasSchool = ta.school === g.school || tb.school === g.school;

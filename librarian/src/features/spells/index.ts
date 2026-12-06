@@ -27,7 +27,7 @@ import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, ty
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
-import { costlyOf, matchComponents, weavesPerDay, weave as weaveSpells, weaveReach, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
+import { costlyOf, matchComponents, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
 import { WEAVE_SCHEMA, deleteWeave, foundRecipe, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
@@ -1237,10 +1237,10 @@ function routes(d: Deps) {
     const known = knownIds(db, W(res), aid);
     const nm = nameOf(res);
     return {
-      on: !!w, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
+      on: !!w, sideways: w?.sideways !== false, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
       cap: maxCastLevel(character(db, W(res), aid), R(res)) ?? 9,
-      found: list.filter((x) => x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at })),
-      tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint, at: x.at })),
+      found: list.filter((x) => x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way })),
+      tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint, at: x.at, way: x.way })),
       // What a weave costs: the mana of casting a spell of the level it reaches (`mana` on), and the items that may sit on the bench.
       mana: !!w?.mana && !!R(res).on, manaNow: (() => { const c = character(db, W(res), aid); const max = poolMax(c, R(res)); return max === null ? null : poolNow(c, max) ?? max; })(),
       costs: R(res).costs,
@@ -1268,8 +1268,10 @@ function routes(d: Deps) {
     };
     const [a, c] = [pick(b.a), pick(b.b)];
     if (a.id === c.id) throw new HttpError(400, 'Lay two different spells on the bench');
-    const before = triedPair(db, W(res), aid, a.id, c.id);
-    if (before?.resultId) return res.json({ again: true, result: { spellId: before.resultId, name: nameOf(res)(before.resultId), level: spellById(db, W(res), before.resultId)?.level ?? 0 }, hint: before.hint, bench: benchState(res, aid) });
+    // Reach higher (the default) or Branch sideways: each way is its own try of the pair.
+    const way = w.sideways === false ? 'up' : weaveWay(b.way);
+    const before = triedPair(db, W(res), aid, a.id, c.id, way);
+    if (before?.resultId) return res.json({ again: true, way, result: { spellId: before.resultId, name: nameOf(res)(before.resultId), level: spellById(db, W(res), before.resultId)?.level ?? 0 }, hint: before.hint, bench: benchState(res, aid) });
     const ch = character(db, W(res), aid);
     const perDay = weavesPerDay(w, ch?.abilities?.int);
     if (perDay && weavesUsed(db, W(res), aid) >= perDay) throw new HttpError(409, `No weaves left today: ${perDay} a day${w.limit !== 'fixed' && typeof ch?.abilities?.int === 'number' ? ' (Intelligence modifier + 1)' : ''}, back on a long rest`);
@@ -1282,7 +1284,7 @@ function routes(d: Deps) {
       catalyst = { name: row.name, note: row.note ?? '' };
     }
     // The weave's price: the mana of casting a spell of the level it reaches. Nothing to reach (open levels only): no price.
-    const reach = weaveReach(a, c, cap, w);
+    const reach = weaveReach(a, c, cap, w, way);
     const price = w.mana && R(res).on && reach > w.openLevel ? (R(res).costs[reach] ?? 0) : 0;
     const max = poolMax(ch, R(res));
     const have = max === null ? null : poolNow(ch, max) ?? max;
@@ -1290,15 +1292,15 @@ function routes(d: Deps) {
     // Open levels need no weave, so a weave never spends itself on one.
     const seenAlready = new Set([...known, ...weaves(db, W(res), aid).map((x) => x.resultId).filter((x): x is string => !!x)]);
     const pool = catalog(db, W(res), publicSrd(S(res))).filter((sp) => sp.level > w.openLevel && !seenAlready.has(sp.id) && (sp.kind === 'srd' || sp.public) && !recipes(db, W(res)).some((x) => x.resultId === sp.id && !x.draft)).map((sp) => weaveSpell(res, sp));
-    const out = weaveSpells(weaveSpell(res, a), weaveSpell(res, c), pool, cap, w, catalyst);
-    const saved = tx(db, () => { useWeave(db, W(res), aid); if (price && have !== null) saveCharacter(db, W(res), aid, { mana: have - price }); return saveWeave(db, W(res), aid, a.id, c.id, out.result?.id ?? null, out.hint ?? ''); });
-    logEntry(db, W(res), aid, 'weave', me(res), { spellId: out.result?.id, amount: price ? -price : undefined, note: `${out.result ? `Wove ${a.name} + ${c.name}${catalyst ? ` with ${catalyst.name}` : ''}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${c.name}${catalyst ? ` with ${catalyst.name}` : ''}: nothing (${out.hint})`}${price ? ` (${price} mana)` : ''}` });
+    const out = weaveSpells(weaveSpell(res, a), weaveSpell(res, c), pool, cap, w, catalyst, way);
+    const saved = tx(db, () => { useWeave(db, W(res), aid); if (price && have !== null) saveCharacter(db, W(res), aid, { mana: have - price }); return saveWeave(db, W(res), aid, a.id, c.id, out.result?.id ?? null, out.hint ?? '', way); });
+    logEntry(db, W(res), aid, 'weave', me(res), { spellId: out.result?.id, amount: price ? -price : undefined, note: `${way === 'side' ? '(sideways) ' : ''}${out.result ? `Wove ${a.name} + ${c.name}${catalyst ? ` with ${catalyst.name}` : ''}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${c.name}${catalyst ? ` with ${catalyst.name}` : ''}: nothing (${out.hint})`}${price ? ` (${price} mana)` : ''}` });
     if (price) emitChar(d, W(res), aid);
     audit(db, W(res), me(res), 'spells.weave', `${aid} ${a.id}+${c.id} -> ${out.result?.id ?? 'nothing'}`);
     d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
     let plan = null;
     if (out.result) { const sp = spellById(db, W(res), out.result.id); if (sp) plan = studyPlan(res, aid, sp, { source: 'text' }); }
-    res.json({ again: false, weave: saved.id, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', plan, bench: benchState(res, aid) });
+    res.json({ again: false, way, weave: saved.id, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', plan, bench: benchState(res, aid) });
   });
 
   /** GM: take a found recipe or a tried pair back (the pair may be woven again). */

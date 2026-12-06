@@ -2,10 +2,12 @@
 // The Weaving bench: lay two spells the character knows side by side and
 // weave. If they fit, the recipe of a new spell is found and it can be
 // studied like any other (days, gold, the final check); if not, a hint says
-// what is close. Each pair weaves once; a long rest gives the weaves back.
+// what is close. Reach higher makes a spell a level above the higher of the
+// two; Branch sideways stays at its level, for a wider tree. Each pair weaves
+// once each way; a long rest gives the weaves back.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
-import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome } from './types.ts';
+import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome, WeaveWay } from './types.ts';
 
 export const WEAVE_CSS = `
 .wb { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
@@ -41,20 +43,23 @@ export const WEAVE_CSS = `
 .wb-cost { font-size: 13px; color: #cfc8e6; text-align: center; margin: 0; }
 .wb-cost b { color: #f2c14e; }
 .wb-cost.low b { color: #ff8a7a; }
+.wb-way .st-btn { min-height: 40px; }
+.wb-bench .wb-way .st-btn.primary { background: #f2c14e; color: #1b1533; border-color: #f2c14e; }
 `;
 
 const colorOf = (s: TreeSpell) => ELEMENT_COLOR[s.lines[0]] ?? SCHOOL_COLOR[s.school] ?? SCHOOL_COLOR.Others;
 const levelName = (n: number) => (n === 0 ? 'Cantrips' : `Level ${n}`);
 
-export default function WeaveBench({ backend, spells, onOpen, onChanged }: { backend: TreeBackend; spells: TreeSpell[]; onOpen: (spellId: string) => void; onChanged: () => void }) {
+export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadKey }: { backend: TreeBackend; spells: TreeSpell[]; onOpen: (spellId: string) => void; onChanged: () => void; reloadKey?: unknown }) {
   const [bench, setBench] = useState<BenchState | null>(null);
+  const [way, setWay] = useState<WeaveWay>('up');
   const [pick, setPick] = useState<string[]>([]);
   const [q, setQ] = useState('');
   const [out, setOut] = useState<WeaveOutcome | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [cat, setCat] = useState('');
-  useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend]);
+  useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend, reloadKey]);
 
   const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
   const byId = useMemo(() => new Map(spells.map((s) => [s.id, s])), [spells]);
@@ -68,7 +73,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
   const doWeave = async () => {
     if (!a || !b || !backend.weave) return;
     setBusy(true); setErr('');
-    try { const o = await backend.weave(a.id, b.id, cat || null); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up'); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
     <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
@@ -79,8 +84,9 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
   if (!backend.bench) return null;
   if (bench && !bench.on) return <p className="st-note">The Weaving bench is off in this world.</p>;
   const left = bench?.left;
+  const side = way === 'side' && bench?.sideways !== false;
   // What this weave costs: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
-  const reach = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + Math.max(1, bench.step)) : 0;
+  const reach = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + (side ? 0 : Math.max(1, bench.step))) : 0;
   const price = bench?.mana && reach > (bench.openLevel ?? 0) ? bench.costs?.[reach] ?? 0 : 0;
   const short = !!price && bench?.manaNow !== null && bench?.manaNow !== undefined && bench.manaNow < price;
   const items = bench?.items ?? [];
@@ -94,10 +100,16 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
         </div>
         <p className="wb-msg" role="status">
           {err ? <span role="alert">{err}</span>
-            : out?.result ? <><b>{out.result.name}</b>{out.again ? ': you wove these two before.' : ': you found its recipe. Study it to learn it.'}</>
+            : out?.result ? <><b>{out.result.name}</b>{out.again ? `: you wove these two ${side ? 'sideways' : 'upward'} before.` : ': you found its recipe. Study it to learn it.'}</>
             : out ? out.hint
-            : pick.length < 2 ? 'Pick two spells you know.' : 'Ready to weave.'}
+            : pick.length < 2 ? 'Pick two spells you know.' : side ? `Ready to branch sideways: a new level ${reach} spell.` : `Ready to reach higher: up to level ${reach}.`}
         </p>
+        {bench?.sideways !== false && (
+          <div className="wb-row wb-way" role="group" aria-label="Which way to grow">
+            <button type="button" className={`st-btn${!side ? ' primary' : ''}`} aria-pressed={!side} onClick={() => { setWay('up'); setOut(null); }}>Reach higher</button>
+            <button type="button" className={`st-btn${side ? ' primary' : ''}`} aria-pressed={side} onClick={() => { setWay('side'); setOut(null); }}>Branch sideways</button>
+          </div>
+        )}
         {bench?.catalyst && (
           <label className="wb-cat">Catalyst
             <select value={cat} onChange={(e) => { setCat(e.target.value); setOut(null); }} aria-label="Catalyst: an item laid on the bench">
@@ -114,7 +126,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
-        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>A weave makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
+        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">
         <input className="st-search" type="search" placeholder={`Search your ${known.length} spells`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your spells" />
@@ -139,7 +151,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged }: { bac
             <div className="wb-found">
               {[...bench.found].reverse().map((f) => (
                 <div key={f.id}>
-                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.learned ? ' · learned' : ''}</small></span>
+                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.way === 'side' ? ' · sideways' : ''}{f.learned ? ' · learned' : ''}</small></span>
                   {!f.learned && <button type="button" className="st-btn small" onClick={() => onOpen(f.spellId)}>Study</button>}
                 </div>
               ))}

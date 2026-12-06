@@ -45,9 +45,14 @@ export interface TreeData {
   weave?: boolean;
 }
 
+/** Which way a weave grows the tree: 'up' reaches a level higher, 'side' stays at the level of the higher of the two. */
+export type WeaveWay = 'up' | 'side';
+
 /** The Weaving bench for one character: weaves left until a long rest, recipes found and pairs tried. */
 export interface BenchState {
   on: boolean;
+  /** The bench offers Branch sideways (a spell at the level of the higher of the two) as well as Reach higher. */
+  sideways?: boolean;
   /** Weaves a day (back on a long rest): the Intelligence modifier + 1, or the world's fixed number. */
   perRest: number;
   /** 'int': Intelligence modifier + 1 (at least 1); 'fixed': the same number for everyone. */
@@ -59,8 +64,8 @@ export interface BenchState {
   openLevel: number;
   /** The highest level the character can cast: nothing woven goes above it. */
   cap: number;
-  found: { id: string; a: string; b: string; spellId: string; name: string; level: number; learned: boolean }[];
-  tried: { id: string; a: string; b: string; hint: string }[];
+  found: { id: string; a: string; b: string; aId?: string; bId?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
+  tried: { id: string; a: string; b: string; hint: string; way?: WeaveWay }[];
   /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
   mana?: boolean;
   manaNow?: number | null;
@@ -73,8 +78,9 @@ export interface BenchState {
 export interface WeaveOutcome {
   /** The mana the weave cost. */
   mana?: number;
-  /** This pair was woven before: the same result, and no weave used. */
+  /** This pair was woven before (this way): the same result, and no weave used. */
   again: boolean;
+  way?: WeaveWay;
   result: { spellId: string; name: string; level?: number } | null;
   hint: string;
   bench: BenchState;
@@ -178,7 +184,7 @@ export interface TreeBackend {
   stop(sid: string): Promise<Study>;
   /** The Weaving bench, when the rules have it. */
   bench?(): Promise<BenchState>;
-  weave?(a: string, b: string, catalyst?: string | null): Promise<WeaveOutcome>;
+  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay): Promise<WeaveOutcome>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */

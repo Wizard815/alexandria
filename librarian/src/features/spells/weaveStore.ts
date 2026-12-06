@@ -26,17 +26,17 @@ CREATE TABLE IF NOT EXISTS spells_weave_use (
 );
 `;
 
-export interface Weave { id: string; accountId: string; a: string; b: string; resultId: string | null; hint: string; at: string }
-const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at });
+export interface Weave { id: string; accountId: string; a: string; b: string; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
+const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at, way: String(x.pair).endsWith('@side') ? 'side' : 'up' });
 
-/** The same key whichever way round the two are laid. */
-export const pairKey = (a: string, b: string) => [a, b].sort().join('+');
+/** The same key whichever way round the two are laid; a sideways weave of the pair is a pair of its own ("@side"). */
+export const pairKey = (a: string, b: string, way: 'up' | 'side' = 'up') => [a, b].sort().join('+') + (way === 'side' ? '@side' : '');
 
 export const weaves = (db: DB, worldId: string, accountId: string): Weave[] =>
   all<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? ORDER BY at, rowid', worldId, accountId).map(row);
 
-export function triedPair(db: DB, worldId: string, accountId: string, a: string, b: string): Weave | null {
-  const x = one<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? AND pair = ?', worldId, accountId, pairKey(a, b));
+export function triedPair(db: DB, worldId: string, accountId: string, a: string, b: string, way: 'up' | 'side' = 'up'): Weave | null {
+  const x = one<any>(db, 'SELECT * FROM spells_weaves WHERE world_id = ? AND account_id = ? AND pair = ?', worldId, accountId, pairKey(a, b, way));
   return x ? row(x) : null;
 }
 
@@ -46,12 +46,12 @@ export function foundRecipe(db: DB, worldId: string, accountId: string, spellId:
   return x ? row(x) : null;
 }
 
-export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string): Weave {
-  const w: Weave = { id: id('wv_'), accountId, a, b, resultId, hint, at: now() };
+export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string, way: 'up' | 'side' = 'up'): Weave {
+  const w: Weave = { id: id('wv_'), accountId, a, b, resultId, hint, at: now(), way };
   // A pair that made nothing may be tried again later (a higher casting level, more spells known): it replaces the miss.
   run(db, `INSERT INTO spells_weaves (id, world_id, account_id, pair, a, b, result_id, hint, at) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at`, w.id, worldId, accountId, pairKey(a, b), a, b, resultId, hint, w.at);
-  return triedPair(db, worldId, accountId, a, b) ?? w;
+    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at`, w.id, worldId, accountId, pairKey(a, b, way), a, b, resultId, hint, w.at);
+  return triedPair(db, worldId, accountId, a, b, way) ?? w;
 }
 
 /** The GM takes a found recipe (or a tried pair) back. */

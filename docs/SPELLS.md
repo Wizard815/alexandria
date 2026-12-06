@@ -207,10 +207,26 @@ read from the spell's material text ("X worth N+ GP", "which the spell
 consumes", "all of which the spell consumes"); a spell with no material text
 (official-book facts) has none until the GM writes one. Any stated worth counts
 as costly; `components.minGp` (1) raises the line, so 10 lets Bless's 5 GP holy
-symbol be covered by a focus as an ordinary material. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven. The tree
-then shows each character their own map: what they know, study and found
-(`from` holds the pair), with `weave: true` and no bubbles. Turning weave off
-goes back to paths and bubbles below.
+symbol be covered by a focus as an ordinary material. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven.
+
+*Reach higher or branch sideways.* The bench has two ways to weave
+(`way: 'up' | 'side'` on `POST /spells/weave`). Reach higher (the default) is
+the rule above. Branch sideways stays at the level of the higher of the two
+(Thunderwave + Scorching Ray finds another 2nd-level spell), for a wider tree
+instead of a taller one; it costs the mana of that level. A pair may be woven
+once each way (the sideways try is stored as its own pair, `a+b@side`; found
+and tried entries carry `way`). `learning.weave.sideways` (true) turns the
+sideways choice off.
+
+*Your tree.* The Spell tree's first view (Your tree) grows from the character:
+they sit at the centre with the spells they started with (and gifts) on a ring
+around them, grouped by school. Each spell they wove sprouts between the two
+spells that made it, one step further out, and a spell a GM recipe teaches
+sprouts from the known spells the recipe names, so every character grows a
+different shape. A found recipe not learned yet shows dashed; a study in
+progress shows its share as a gold arc. By school keeps the old map of what
+they know, study and found (`from` holds the pair), with `weave: true` and no
+bubbles. Turning weave off goes back to paths and bubbles below.
 
 **Paths and bubbles.** With weave off and `learning.bubbles.on` (default), a spell no
 recipe teaches sits on its school's path, level by level. Spells of a school

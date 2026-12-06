@@ -96,8 +96,9 @@ export interface SpellRules {
      * when no Intelligence score is set), 'fixed' gives `perRest` (0: no limit). On, it takes the place of the school paths and bubbles for spells no recipe teaches.
      * `mana`: a weave costs the mana of casting a spell of the level it reaches (so weaving waits for a rest day).
      * `catalyst`: a spell with a gold-cost component is woven only with a matching item on the bench (kept).
+     * `sideways`: the bench also offers Branch sideways (a spell at the level of the higher of the two, not above it).
      */
-    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean };
+    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -158,7 +159,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
-    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],

@@ -591,6 +591,12 @@ test('SpellRules: the Weaving bench weaves from tags, the same each time, with a
   assert.equal(weave(bolt, shield, [pool[2]], 9, { step: 1 }).hint, 'Close: something Fire stirs at level 2, but it wants a Transmutation spell beside it.');
   assert.match(weave(sp('l', 'Light', 0, 'Evocation'), shield, [pool[2]], 9, { step: 1 }).hint ?? '', /^Nothing stirs/);
   assert.equal(weave(bolt, bolt, pool, 9, { step: 1 }).hint, 'A spell cannot be woven with itself.');
+  // Branch sideways: the new spell stays at the level of the higher of the two, for a wider tree.
+  const ray = pool[0];
+  const side = [sp('wall', 'Flame Wall', 2, 'Evocation', ['Fire']), sp('bolt3', 'Firebolt Storm', 3, 'Evocation', ['Fire']), sp('glow1', 'Ember', 1, 'Evocation', ['Fire'])];
+  assert.equal(weave(ray, wave, side, 9, { step: 1 }, null, 'up').result?.id, 'bolt3', 'reach higher: one level up');
+  assert.equal(weave(ray, wave, side, 9, { step: 1 }, null, 'side').result?.id, 'wall', 'sideways: the same level as the higher one, never below');
+  assert.equal(weave(ray, wave, [side[2]], 9, { step: 1 }, null, 'side').hint, 'Nothing stirs at this level. Try reaching higher.');
   assert.deepEqual(waysIn(pool[0], [bolt, wave, sp('c', 'Glow', 1, 'Evocation')], { step: 1 }).map(([a, b]) => [a.id, b.id]), [['bolt', 'wave'], ['bolt', 'c']]);
   // A gold-cost component takes a catalyst on the bench: without it the weave says what it wants, a weaker item will not hold it.
   const dia = componentOf('a diamond worth 300+ GP, which the spell consumes')!;
@@ -662,7 +668,10 @@ test('SpellRules: a player weaves two known spells, finds a recipe, studies it, 
   assert.deepEqual(tree.get(w.result.spellId).from, ['Fire Bolt', 'Thunderwave']);
   const again = await ok('POST', `${SP()}/weave`, T.jess, { a: 'Thunderwave', b: 'Fire Bolt' });
   assert.deepEqual([again.again, again.result.spellId, again.bench.left], [true, w.result.spellId, 1], 'a pair weaves once and costs nothing again');
-  await ok('POST', `${SP()}/weave`, T.jess, { a: 'Cure Wounds', b: 'Fire Bolt' });
+  // The same pair sideways is a try of its own (it stays at level 1, an open level: no mana spent).
+  const sw = await ok('POST', `${SP()}/weave`, T.jess, { a: 'Thunderwave', b: 'Fire Bolt', way: 'side' });
+  assert.deepEqual([sw.again, sw.way, sw.mana, sw.bench.left], [false, 'side', 0, 0]);
+  assert.equal(sw.bench.sideways, true);
   assert.match((await call('POST', `${SP()}/weave`, T.jess, { a: 'Cure Wounds', b: 'Thunderwave' })).body.error, /No weaves left/);
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).left, 2, 'a long rest gives them back');
