@@ -182,7 +182,7 @@ test('Spells: players read only spells they know or the GM made public; GM notes
   assert.deepEqual(mine.spells.map((s: any) => s.name), ['Fire Bolt']);
   // The world switch opens every SRD spell.
   await settings({ spellsPublicSrd: true });
-  assert.equal((await ok('GET', `${SP()}/list?limit=1`, T.tom)).total, 527, 'the SRD and the official books (facts only)');
+  assert.equal((await ok('GET', `${SP()}/list?limit=1`, T.tom)).total, 526, 'the SRD and the official books (facts only)');
   // A world can turn books off.
   await settings({ spellBooks: { PHB: false, PHB24: false, XGE: false, TCE: false, FTD: false, EGW: false, SCC: false, AI: false, AAG: false, BMT: false } });
   assert.equal((await ok('GET', `${SP()}/list?limit=1`, T.tom)).total, 339);
@@ -234,9 +234,11 @@ test('Spells: homebrew, import from JSON, CSV, a game module and library pages, 
   // A game module's spells (the SRD 5.1 module ships with the app).
   const mod = await ok('POST', `${SP()}/import`, T.gm, { type: 'module', moduleId: 'dnd-2014' });
   assert.ok(mod.added.length > 250);
-  const old = (await ok('GET', `${SP()}/list?q=magic%20missile&source=${encodeURIComponent('5e 2014 (SRD 5.1)')}`, T.gm));
-  assert.equal(old.total, 1);
-  assert.match(old.spells[0].attribution, /5\.1/);
+  // The 2014 copy is an alternative of the 2024 one (newest wins), read through it.
+  const mm = (await ok('GET', `${SP()}/list?q=magic%20missile`, T.gm)).spells.filter((x: any) => x.name === 'Magic Missile');
+  assert.deepEqual(mm.map((x: any) => x.id), ['srd:magic-missile']);
+  const oldId = mm[0].alternatives.find((a: any) => a.source === '5e 2014 (SRD 5.1)').id;
+  assert.match((await ok('GET', `${SP()}/s/${oldId}`, T.gm)).attribution, /5\.1/);
   assert.equal((await ok('POST', `${SP()}/import`, T.gm, { type: 'module', moduleId: 'dnd-2014' })).added.length, 0);
 
   // Library pages: frontmatter gives the fields; GM-only parts and classified pages stay out.
@@ -458,4 +460,31 @@ test('Spells: the assistant tools are listed and a suggested recipe lands as a d
   const pc = await rpc(pkey, 'tools/call', { name: 'my_spell_codex', arguments: {} });
   assert.match(JSON.stringify(pc), /Scorching Ray/);
   assert.ok(!JSON.stringify(pc).includes('cold theme'));
+});
+
+test('Spells: one version per name, newest first; the others are alternatives the GM may allow or use instead', async () => {
+  // The 2014 SRD module is in (an earlier test); an add-on brings a third Fireball.
+  await ok('POST', `${SP()}/import`, T.gm, { type: 'json', json: [{ name: 'Fireball', level: 3, school: 'Evocation', text: 'An add-on take.' }], source: 'Some Add-on' });
+  const fires = async (t: string) => (await ok('GET', `${SP()}/list?q=fireball&limit=50`, t)).spells.filter((x: any) => x.name === 'Fireball');
+  // One Fireball in the lists: the 2024 SRD one, with two alternatives not in use.
+  let gmList = await fires(T.gm);
+  assert.equal(gmList.length, 1);
+  assert.equal(gmList[0].id, 'srd:fireball');
+  assert.deepEqual(gmList[0].alternatives.map((a: any) => [a.source, a.inUse]).sort(), [['5e 2014 (SRD 5.1)', false], ['Some Add-on', false]]);
+  const old = gmList[0].alternatives.find((a: any) => a.source === '5e 2014 (SRD 5.1)').id;
+  // Anyone who may read Fireball may read its alternatives (marked not in use).
+  await settings({ spellsPublicSrd: true });
+  const alt = await ok('GET', `${SP()}/s/${old}`, T.jess);
+  assert.equal(alt.inUse, false);
+  // The GM allows the 2014 one too: both in lists. Then makes it the one in use: the 2024 one becomes the alternative.
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: 'allowed' });
+  assert.equal((await fires(T.gm)).length, 2);
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: null });
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: 'main' });
+  gmList = await fires(T.gm);
+  assert.deepEqual(gmList.map((x: any) => x.id), [old]);
+  assert.equal((await call('PUT', `${SP()}/s/${old}/version`, T.jess, { role: 'main' })).status, 403);
+  await ok('PUT', `${SP()}/s/srd:fireball/version`, T.gm, { role: 'main' });
+  assert.equal((await fires(T.gm))[0].id, 'srd:fireball');
+  await settings({ spellsPublicSrd: false });
 });

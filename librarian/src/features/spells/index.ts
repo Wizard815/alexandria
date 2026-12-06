@@ -30,7 +30,7 @@ import { readImport, saveImport } from './importers.ts';
 import { costlyOf, fitsComponent, loreHint, matchComponents, weaveTags, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
 import { WEAVE_SCHEMA, deleteWeave, foundRecipe, highUsed, migrateWeave, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
-import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
+import { SCHEMA, addKnown, catalog, setVersion, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
 
 // (app.ts imports the feature registry, so features write the audit row themselves.)
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
@@ -59,6 +59,8 @@ function spellOut(s: WorldSpell, gm: boolean, r: ManaRules, known = false) {
     components: s.components, componentsText: componentsText(s), material: s.material, materialCost: s.materialCost, materialConsumed: s.materialConsumed,
     duration: s.duration, concentration: s.concentration, damageTypes: s.damageTypes, saves: s.saves, attack: s.attack, text: s.text,
     source: s.source, book: (s as { book?: string }).book, builtin: s.builtin, attribution: s.attribution, line: spellLine(s), manaCost: castCost(s, s.level, r), known,
+    // Other versions of this spell (same name): in use or not (the GM may allow one).
+    alternatives: s.alternatives ?? [], inUse: !s.hiddenBy,
   };
   return gm ? { ...base, kind: s.kind, public: s.public, manaOverride: s.manaOverride, gmNotes: s.gmNotes } : base;
 }
@@ -147,10 +149,11 @@ function routes(d: Deps) {
 
   /** What a viewer may read of the catalog: all for the GM; for anyone else, the spells they know and the public ones. */
   function visibleCatalog(res: Response): { list: WorldSpell[]; known: Set<string> } {
-    const list = catalog(db, W(res), publicSrd(S(res)));
-    if (isGM(res)) return { list, known: new Set() };
+    const list = catalog(db, W(res), publicSrd(S(res)), { all: true });
+    // Alternatives not in use stay out of lists (the Alternatives button shows them), unless already known.
+    if (isGM(res)) return { list: list.filter((s) => !s.hiddenBy), known: new Set() };
     const known = knownIds(db, W(res), me(res));
-    return { list: list.filter((s) => s.public || known.has(s.id)), known };
+    return { list: list.filter((s) => (s.public || known.has(s.id)) && (!s.hiddenBy || known.has(s.id))), known };
   }
 
   r.get('/', (_req, res) => {
@@ -199,11 +202,32 @@ function routes(d: Deps) {
   r.get('/facets', (_req, res) => res.json(facets(visibleCatalog(res).list)));
 
   r.get('/s/:id', (req, res) => {
-    const s = spellById(db, W(res), String(req.params.id), publicSrd(S(res)));
+    const sid = String(req.params.id);
+    const every = catalog(db, W(res), publicSrd(S(res)), { all: true });
+    const s = every.find((x) => x.id === sid) ?? spellById(db, W(res), sid, publicSrd(S(res)));
     if (!s) throw new HttpError(404, 'Spell not found');
-    const known = !isGM(res) && knownIds(db, W(res), me(res)).has(s.id);
-    if (!isGM(res) && !s.public && !known) throw new HttpError(404, 'Spell not found');
+    const mine = isGM(res) ? new Set<string>() : knownIds(db, W(res), me(res));
+    const known = mine.has(s.id);
+    // A player reads an alternative version when they may read the copy in use (the Alternatives button).
+    const main = s.hiddenBy ? every.find((x) => x.id === s.hiddenBy) : null;
+    const readable = (x: WorldSpell | null | undefined) => !!x && (x.public || mine.has(x.id));
+    if (!isGM(res) && !readable(s) && !readable(main)) throw new HttpError(404, 'Spell not found');
     res.json(spellOut(s, isGM(res), R(res), known));
+  });
+
+  /**
+   * The GM's say on a version of a spell (another copy with the same name): 'main' shows it instead of the newest,
+   * 'allowed' lets players use it beside the main one, null puts it back to an alternative not in use.
+   */
+  r.put('/s/:id/version', requireGM, (req, res) => {
+    const s = catalog(db, W(res), publicSrd(S(res)), { all: true }).find((x) => x.id === String(req.params.id));
+    if (!s) throw new HttpError(404, 'Spell not found');
+    const role = req.body?.role ?? null;
+    if (role !== null && role !== 'main' && role !== 'allowed') throw new HttpError(400, "role must be 'main', 'allowed' or null");
+    setVersion(db, W(res), s.name, s.id, role);
+    changed(res);
+    const after = catalog(db, W(res), publicSrd(S(res)), { all: true }).find((x) => x.id === s.id)!;
+    res.json(spellOut(after, true, R(res)));
   });
 
   // ---- the GM's own spells, settings per spell, import and export ----
