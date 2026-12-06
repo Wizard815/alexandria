@@ -367,7 +367,18 @@ unchanged. Then the after-session work runs, once:
 - each player's Squire notebook gets its search vectors.
 
 With no chat model answering, the draft is built from the recorded data
-instead. The daily batch still runs while a session is ending.
+instead.
+
+**Add a note** on the card (or Prep → **Session wrap-up**, opened with
+**Open**) leaves a note for the next sessions: for Minerva, for every player,
+or for one player. It goes into the session cache (that shelf, or each
+player's Squire shelf), so the assistants read it from the next session on. A
+note leaves after two sessions nobody used it; **Always (world note)** keeps
+it. The wrap-up page also shows the recap, the table chat, the recording, the
+day-by-day log and links to them. API (GM): `GET /sessionlog/wrapup`, `POST
+/sessionlog/wrapup/notes` (`text`, `title`, `for`: `gm` | `players` | account
+id, `keep`), `DELETE /sessionlog/wrapup/notes?key=`. Tools `session_wrapup`,
+`add_next_session_note`. The daily batch still runs while a session is ending.
 
 | World setting | Values | Default |
 |---|---|---|

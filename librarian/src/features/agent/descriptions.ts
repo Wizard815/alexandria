@@ -133,6 +133,8 @@ export const CONCISE: Record<string, string> = {
   decide_session_date: 'Use to accept or decline the date change a draft proposes (only when its dateStatus is pending; never make one up). Example: "reject the clock change the recap wants".',
   publish_session_log: 'Use to publish a draft to the players. Example: "release the recap to the group".',
   approve_session_recap: 'Use when the GM signs off a recap without publishing it; it finishes a session that is ending. Example: "approve the recap, the night is done".',
+  session_wrapup: 'Use to see the session that just ended in one view (recap, chat, recording, notes). Example: "wrap up tonight\'s session".',
+  add_next_session_note: 'Use when the GM wants something remembered next session. Example: "note for next session: the players owe Vex 50 gold".',
   session_closing_state: 'Use to check whether the last session is still ending (waiting for its recap). Example: "is the session still open?"',
   list_session_log: 'Use to read published session summaries. Example: "what recaps have gone out already".',
   draft_session_summary: 'Use to draft a summary of a session for review. Example: "put together a first-pass recap of tonight".',

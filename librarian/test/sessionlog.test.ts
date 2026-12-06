@@ -330,3 +330,34 @@ test('SessionLog: ending a session waits for the GM to approve the recap (the mo
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: true });
   } finally { untap(); stop(); }
 });
+
+test('SessionLog: the wrap-up shows the ended session; notes for next session go into the session cache', async () => {
+  const CS = `/api/worlds/${W}/sessionchat/sessions`;
+  await ok('POST', `${CS}/start`, T.gm, { title: 'Night five' });
+  await ok('POST', `${CS}/end`, T.gm);
+  const wu = await ok('GET', `${SL()}/wrapup`, T.gm);
+  assert.equal(wu.chat.title, 'Night five');
+  assert.ok(Array.isArray(wu.players) && wu.players.some((p: any) => p.id === ID.jess));
+  assert.equal((await call('GET', `${SL()}/wrapup`, T.jess)).status, 403);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.jess, { text: 'x' })).status, 403);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.gm, { text: '  ' })).status, 400);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'x', for: 'acc_nobody' })).status, 400);
+  // One quick line for Minerva (title made from it), one for every player, a world note for Jess.
+  await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'The party owes Vex fifty gold. He wants it by the new moon.' });
+  await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'You still carry the sealed letter from the abbey.', title: 'The sealed letter', for: 'players' });
+  const r = await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'Jessamine is sworn to the abbey ghost.', title: 'Oath', for: ID.jess, keep: true });
+  assert.deepEqual(r.notes.map((n: any) => [n.title, n.for === ID.jess ? 'jess' : n.for, n.keep]).sort(), [['Oath', 'jess', true], ['The party owes Vex fifty gold', 'gm', false], ['The sealed letter', 'players', false]]);
+  // In the shelves the assistants read: Minerva's and Jess's Squire.
+  const gmShelf = await ok('GET', `/api/worlds/${W}/cache`, T.gm);
+  assert.ok(gmShelf.notes.some((n: any) => n.title === 'The party owes Vex fifty gold'));
+  const jessShelf = (await ok('GET', `/api/worlds/${W}/cache`, T.jess)).notes.map((n: any) => n.title);
+  assert.ok(jessShelf.includes('The sealed letter') && jessShelf.includes('Oath'));
+  assert.ok(!jessShelf.includes('The party owes Vex fifty gold'), "the GM's own note stays on Minerva's shelf");
+  // Writing it again updates it; deleting takes it off every shelf it went to.
+  const again = await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'Bring the sealed letter to the bishop.', title: 'The sealed letter', for: 'players' });
+  assert.equal(again.notes.find((n: any) => n.title === 'The sealed letter').text, 'Bring the sealed letter to the bishop.');
+  const left = await ok('DELETE', `${SL()}/wrapup/notes?key=${encodeURIComponent('players|The sealed letter')}`, T.gm);
+  assert.equal(left.notes.length, 2);
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/cache`, T.jess)).notes.some((n: any) => n.title === 'The sealed letter'));
+  await ok('POST', `${SL()}/closing/close`, T.gm).catch(() => {});
+});

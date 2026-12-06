@@ -5,6 +5,11 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Session wrap-up page (Prep) and Add a note on the ending card: notes for
+  the next sessions, for Minerva, every player or one player, go into the
+  session cache
+
 ### Changed
 - Ending a session waits for the recap: once the table chat ends and the
   recording stops the session is "ending"; the model drafts the recap and

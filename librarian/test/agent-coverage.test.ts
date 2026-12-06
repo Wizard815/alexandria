@@ -505,6 +505,8 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['publish the session log', ['publish_session_log']],
     ['sign off the session recap', ['approve_session_recap']],
     ['is the session still ending?', ['session_closing_state']],
+    ['note for next session: the party owes Vex fifty gold', ['add_next_session_note']],
+    ['wrap up the session', ['session_wrapup']],
     ['approve the coin request', ['decide_approval']],
     ['add a pin on the map', ['add_map_mark']],
     ['uncover the room around the shrine', ['reveal_fog']],

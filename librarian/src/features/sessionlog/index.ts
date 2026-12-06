@@ -14,6 +14,7 @@ import type { Feature } from '../types.ts';
 import { cleanProposal, draftOut, entryOut, reviseSummary, type DateProposal } from './api.ts';
 import { CLOSING_SCHEMA, approveAsIs, approveDraft, closingState, closingMigrate, startClosing } from './closing.ts';
 import { createDraft } from './drafts.ts';
+import { addWrapNote, dropWrapNote, wrapUp } from './wrapup.ts';
 import { fullLeakCheck } from './leak.ts';
 import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
@@ -119,6 +120,21 @@ const feature: Feature = {
 
     // ---- the ending session (GM only) ----
     r.get('/closing', requireGM, (_req, res) => res.json(closingState(db, ctx(res).world.id)));
+    // The wrap-up page: the session that ended, its recap, and the GM's notes for the next sessions (session cache).
+    r.get('/wrapup', requireGM, (_req, res) => res.json(wrapUp(d, ctx(res).world.id)));
+    r.post('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = addWrapNote(db, c.world.id, req.body ?? {});
+      audit(db, c.world.id, me(res), 'sessionlog.note', String(req.body?.for ?? 'gm'));
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.status(201).json({ notes });
+    });
+    r.delete('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = dropWrapNote(db, c.world.id, req.query.key);
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.json({ notes });
+    });
     // Approve the model's recap as it is (no edit): finishes the ending session. Drafts it first if it is not there yet.
     r.post('/closing/close', requireGM, async (_req, res) => {
       const c = ctx(res);
@@ -355,6 +371,8 @@ const feature: Feature = {
     },
     { name: 'approve_session_recap', write: true, description: 'GM: approve a recap draft without publishing it. When a session is ending (the table chat ended or the recording stopped), this finishes it and the after-session work runs (session cache, the embed and story bible batch). Publishing approves too.', props: { draftId: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/approve` }) },
     { name: 'session_closing_state', gmOnly: true, description: 'GM: whether the last session is still ending (waiting for its recap to be approved), since when, and the recap draft the model wrote for it (draftId).', props: {}, call: () => ({ method: 'GET', path: '/sessionlog/closing' }) },
+    { name: 'session_wrapup', gmOnly: true, description: "GM: the session that just ended: whether it is still ending, the recap draft, the table chat and the recording, the world date, and the GM's notes for the next sessions.", props: {}, call: () => ({ method: 'GET', path: '/sessionlog/wrapup' }) },
+    { name: 'add_next_session_note', write: true, description: "GM: leave a note for the next sessions. It goes into the session cache, so the assistants read it from then on. for: 'gm' (Minerva), 'players' (every player's Squire) or a player's account id. keep: true for a world note that always stays; otherwise it leaves after two sessions nobody used it.", props: { text: { type: 'string' }, title: { type: 'string' }, for: { type: 'string' }, keep: { type: 'boolean' } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/sessionlog/wrapup/notes', body: { text: a.text, title: a.title, for: a.for, keep: a.keep === true } }) },
     { name: 'publish_session_log', write: true, description: 'GM: publish a draft to the players as the next session log entry. Refused if it repeats GM asides; GM-only overlaps need force.', props: { draftId: { type: 'string' }, force: { type: 'boolean' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/publish`, body: { force: a.force === true ? true : undefined } }) },
     { name: 'list_session_log', description: 'The session log: published summaries of past sessions, newest first, with the in-world dates they cover. Players only ever see published entries.', props: {}, call: () => ({ method: 'GET', path: '/sessionlog' }) },
     {

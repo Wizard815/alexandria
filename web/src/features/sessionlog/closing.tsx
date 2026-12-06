@@ -2,9 +2,11 @@
 // recap before it finishes. The model drafts the recap as soon as the session is ending; the GM edits and approves it on
 // Recaps, or approves the model's version as is. The after-session work (the session cache, the embed and story bible
 // batch) runs on that approval. The wait can be switched off in World settings.
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { ErrorBox, useAction, useToast } from '../../ui/index.tsx';
+import { NoteForm, useWrapUp } from './wrapup.tsx';
 
 export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean }
 export const CLOSING_KEYS = ['session-closing', 'chat-session', 'recording', 'sessionlog'];
@@ -19,6 +21,8 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
   const { w, info, isGM } = useWorld();
   const st = useClosing();
   const act = useAction();
+  const [noting, setNoting] = useState(false);
+  const [saved, setSaved] = useState('');
   const s = st.data;
   if (!isGM || !s?.ending || s.live) return null;
   const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); await st.reload(); });
@@ -37,9 +41,19 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
           ? <button type="button" className="btn primary small" onClick={() => onOpen(s.draftId!)}>Edit the recap</button>
           : !inRecaps && <Link className="btn primary small" to={edit}>{s.draftId ? 'Edit the recap' : 'Open Recaps'}</Link>}
         <button type="button" className="btn small" disabled={act.busy || s.drafting} onClick={() => void asIs()} data-testid="approve-as-is">{act.busy ? 'Approving…' : 'Approve the recap as is'}</button>
+        <button type="button" className="btn ghost small" onClick={() => { setNoting(!noting); setSaved(''); }} aria-expanded={noting} data-testid="add-next-note"><i className="fa-solid fa-note-sticky" aria-hidden="true" /> Add a note</button>
+        <Link className="btn ghost small" to={`/w/${info.slug}/gm/wrapup`} data-testid="open-wrapup"><i className="fa-solid fa-up-right-from-square" aria-hidden="true" /> Open</Link>
       </div>
+      {noting && <QuickNote onSaved={(t) => { setSaved(t); setNoting(false); }} />}
+      {saved && <span className="tiny" role="status">Saved for next session: {saved}</span>}
     </div>
   );
+}
+
+/** The ending card's quick note: one line for the next session, then approve as is. */
+function QuickNote({ onSaved }: { onSaved: (title: string) => void }) {
+  const wu = useWrapUp();
+  return <NoteForm compact players={wu.data?.players ?? []} onSaved={(notes) => onSaved(notes[0]?.title ?? 'note')} />;
 }
 
 /** On the GM's Table. */

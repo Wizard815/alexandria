@@ -57,12 +57,30 @@ try {
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving');
   await shot(page, '3-recap-approved.png');
 
-  // Approve the recap as is.
+  // Night two: one quick note from the card, the wrap-up page, then approve the recap as is.
   await api('POST', '/sessionchat/sessions/start', { title: 'Quick night' });
   await endAll();
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('session-ending')), 'second night: no ending card');
-  await shot(page, '4-table-approve-as-is.png');
+  check(await shows(page.getByTestId('approve-as-is')), 'second night: no Approve as is');
+  await page.getByTestId('add-next-note').click();
+  const form = page.getByTestId('next-note-form');
+  check(await shows(form), 'Add a note did not open the note form');
+  await form.getByRole('textbox').fill('The party owes Vex fifty gold. He wants it by the new moon.');
+  await form.getByLabel('Who the note is for').selectOption('players');
+  await shot(page, '4-table-add-note.png');
+  await page.getByTestId('save-next-note').click();
+  check(await shows(page.getByText('Saved for next session: The party owes Vex fifty gold')), 'the quick note did not say it was saved');
+  const notes = (await api('GET', '/sessionlog/wrapup')).notes;
+  check(notes.some((n) => n.for === 'players' && n.title === 'The party owes Vex fifty gold'), `the quick note is not in the wrap-up: ${JSON.stringify(notes)}`);
+  await page.getByTestId('open-wrapup').click();
+  await page.waitForURL(/\/gm\/wrapup/, { timeout: 8000 }).catch(() => problems.push('Open did not go to the wrap-up page'));
+  check(await shows(page.getByTestId('wrapup-page')), 'no wrap-up page');
+  check(await shows(page.getByTestId('next-note').first()), 'the wrap-up page lists no notes');
+  check(await shows(page.getByText('Table chat “Quick night”')), 'the wrap-up page does not show the table chat');
+  await shot(page, '5-wrapup-page.png');
+  await page.goto(`${W}/gm`);
+  await shot(page, '6-table-ending-card.png');
   await page.getByTestId('approve-as-is').click();
   check(await gone(page.getByTestId('session-ending'), 30_000), 'Approve the recap as is left the card');
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving as is');
