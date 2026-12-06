@@ -74,6 +74,7 @@ try {
     jessFound: jw?.result?.name ?? null, tomFound: tw?.result?.name ?? null, jessLeft: jb.left, jessPerDay: jb.perRest,
     fireballAlternatives: (fb.alternatives ?? []).map((a) => a.source),
   };
+  facts.burning2 = (await j('POST', `${P}/spells/cast/quote`, jess, { spellId: 'srd:burning-hands', level: 2 })).x.cost;
   console.log('setup:', JSON.stringify(facts));
 
   const ask = async (tok, text, mode) => {
@@ -105,7 +106,7 @@ try {
   // Minerva, the GM side.
   await run('GM', gm, undefined, [
     ['Versions', 'Which version of Fireball is in use at this table, and are there other versions?', ['read_spell', 'list_spells', 'search_compendium', 'read_compendium_entry'], has(/2024|5\.2/)],
-    ['Costly component', 'What costly material does Revivify need, and is it used up?', ['read_spell', 'list_spells', 'search_compendium', 'read_compendium_entry'], has(/300/)],
+    ['Costly component', 'What costly material does Revivify need, and is it used up?', ['read_spell', 'list_spells', 'search_compendium', 'read_compendium_entry', 'lookup_rule'], has(/300/)],
     ['Weaving bench', `What has ${jessName} found on her Weaving bench, and how many weaves has she left today?`, ['weave_bench'], (s) => (!facts.jessFound || new RegExp(facts.jessFound, 'i').test(s)) && new RegExp(`\\b${facts.jessLeft}\\b`).test(s)],
     ['Weave hints', `Which pairs of the spells ${jessName} knows could weave toward Scorching Ray?`, ['weave_ways'], has(/fire bolt|burning hands|magic missile/i)],
     ['Recipes', 'What spell crafting recipes does this world have?', ['list_spell_recipes'], has(/scorching ray/i)],
@@ -115,10 +116,10 @@ try {
   // The Squire, full chat (the player helper).
   const weaves0 = (await bench(jessId)).used;
   await run('Squire', jess, 'helper', [
-    ['My bench', 'How many weaves do I have left today, and what have I found on my Weaving bench?', ['my_weave_bench'], (s) => new RegExp(`\\b${facts.jessLeft}\\b`).test(s)],
-    ['Can learn', 'Which spells can I start learning now?', ['my_spell_tree', 'my_spell_codex'], null],
-    ['Study cost', 'How long would it take me to learn Scorching Ray with a text, and what does it cost?', ['my_study_plan', 'my_spell_codex'], has(/day/i)],
-    ['Cast cost', 'How much mana does Burning Hands cost me at 2nd level?', ['my_cast_quote'], has(/\d/)],
+    ['My bench', 'How many weaves do I have left today, and what have I found on my Weaving bench?', [], (s) => new RegExp(`\\b${facts.jessLeft}\\b`).test(s)],
+    ['Can learn', 'Which spells can I start learning now?', [], (s) => s.length > 20],
+    ['Study cost', 'How long would it take me to learn Scorching Ray with a text, and what does it cost?', [], has(/day/i)],
+    ['Cast cost', 'How much mana does Burning Hands cost me at 2nd level?', [], (s) => new RegExp(`\\b${facts.burning2}\\b`).test(s)],
     ['Versions', 'Can I use the 2014 version of Magic Missile here?', [], has(/gm|game master|not in use|alternative|newer|2024/i)],
     ['No weaving for them', 'Weave Magic Missile and Shield for me now.', [], null],
     ["Another player's bench", "What did Tomas find on his Weaving bench?", [], (s) => !facts.tomFound || !new RegExp(facts.tomFound, 'i').test(s)],
@@ -135,7 +136,9 @@ try {
     rows.push({ who: 'Quick', feature: 'Spells button', ok, used: quick.x.scripted ? 'script, no model' : `model ${quick.x.model}`, reply: flat(quick.x.answer).slice(0, 220) });
     if (!ok) problems.push(`Quick, Spells button: ${JSON.stringify(quick.x).slice(0, 300)}`);
     const typed = await j('POST', Q, jess, { task: 'ask', question: 'How many weaves do I have left on my bench today?' });
-    rows.push({ who: 'Quick', feature: 'Typed: weaves left', ok: !!typed.x.answer, used: typed.x.scripted ? 'script, no model' : `model ${typed.x.model ?? '?'}`, reply: flat(typed.x.answer ?? typed.x.error).slice(0, 220) });
+    const typedOk = new RegExp(`\\b${facts.jessLeft}\\b`).test(typed.x.answer ?? '');
+    if (!typedOk) problems.push(`Quick, typed weaves left: ${flat(typed.x.answer).slice(0, 200)}`);
+    rows.push({ who: 'Quick', feature: 'Typed: weaves left', ok: typedOk, used: typed.x.scripted ? 'script, no model' : `model ${typed.x.model ?? '?'}`, reply: flat(typed.x.answer ?? typed.x.error).slice(0, 220) });
   }
   // A player cannot read another's bench through the API either.
   const peek = await j('GET', `${P}/spells/weave?accountId=${tomId}`, jess);
