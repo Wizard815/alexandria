@@ -630,6 +630,22 @@ Qwen3 was not in this run. Every model sometimes
 invented details in "What next?" (a chest, a goal to escape a warehouse).
 Treat it as ideas for the player, not facts.
 
+### The Squire notebook (a small wiki per player)
+
+The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled
+**pages** in folders ("Plans", "People/Saltmarsh"). It saves them itself with `squire_remember` (no approval: the
+player's own memory, not a fact about the world); `squire_search`, `squire_read` and `squire_forget` find, open and
+drop entries. Only that player and the GM read a notebook; the GM's view (Players → Squire notebooks) is read only.
+Players browse and edit theirs on **Squire notebook** (My character), laid out like the library, and the Squire's
+settings card links to it.
+
+The quick answers (the brief's "Your notes for them") and the full chat (its context block) both get the entries that
+match the question, so a new chat still knows. Matching is by words and, with an embeddings model (the `extra` job),
+by meaning through hidden vectors (`squire_vectors`, machine data nobody browses). Those follow the batch rule: an
+entry saved during a game session is embedded right away; otherwise it waits for the session's end (or a catch-up
+batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
+/helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
+
 ## Recommended local models (64 GB of VRAM)
 
 Pick current versions when you build; these are size classes, not pins.

@@ -111,7 +111,7 @@ const CATEGORIES: Category[] = [
   { re: /\b(biblio|world library|our (own )?library|articles?|infobox|timeline)\b/i, tools: ['biblio_find', 'biblio_read', 'biblio_list', 'biblio_write', 'biblio_timeline', 'biblio_templates', 'biblio_move', 'biblio_trash', 'biblio_suggest'] },
   { re: /\b(world ?lore|llm wiki|your (own )?wiki|workspace)\b/i, tools: ['lore_write', 'lore_list', 'lore_read', 'lore_move', 'lore_delete'] },
   // The Squire's own notebook (a player's helper chat): keep, recall or drop a note.
-  { re: /\b(remember|remind me|don'?t forget|keep (a )?note|note (that|this)|i owe|owes me|forget (that|it|this)|never ?mind (that|it)|done with (that|it)|what did i (tell|ask) you|notebook|my (notes|pages?)|squire notes?)\b/i, tools: ['squire_remember', 'squire_forget', 'squire_search', 'squire_read'] },
+  { re: /\b(remember|remind me|don'?t forget|keep (a )?note|note (that|this)|i owe|owes me|forget (that|it|this)|never ?mind (that|it)|done with (that|it)|what did i (tell|ask) you|notebook|my (notes|pages?)|squire notes?|(keep|save|store|file|jot) (this|that|it|our|my|a|the)\b|as a (note|page)|(our|my|the) plan)\b/i, tools: ['squire_remember', 'squire_forget', 'squire_search', 'squire_read'] },
   { re: /\b(my (goals?|journal|notes?|knowledge|clues?|bonds?)|write (this |that )?down|jot|remember (this|that)|what do i know|what have i (learned|found))\b/i, tools: ['my_context', 'my_goal_update', 'my_memory_log', 'my_memory_capture', 'my_who_is'] },
   { re: /\b(who is|who was)\b/i, tools: ['who_is', 'context_for', 'story_bible'] },
   { re: /\b(pages?|save|write|draft|create|make a note|note|lore|wiki|library|folder|rewrite|edit|update|summari[sz]e|summary|outline)\b/i, tools: ['save_page', 'list_pages', 'list_relations'] },
