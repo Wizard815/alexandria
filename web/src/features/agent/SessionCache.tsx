@@ -11,7 +11,7 @@ import { usePlayers } from '../../pages/gm/shared.tsx';
 interface Note { id: string; sessionId: string; sessionName: string; title: string; text: string; source: string; keep: boolean; uses: number; idle: number; stale: boolean; by: 'agent' | 'auto' | 'gm' | 'player'; updatedAt: string }
 interface Archive { sessionId: string; sessionName: string; notes: number; at: string }
 interface Status { shelves: { account: string; notes: number; stale: number; kept: number }[]; sealed: { at: string; what: string } | null; reviewed: { at: string; what: string } | null; inSession: boolean }
-interface Review { checked: number; current: number; refreshed: number; rewritten: number; stale: number }
+interface Review { checked: number; current: number; refreshed: number; rewritten: number; stale: number; prepped: number }
 
 const BY: Record<Note['by'], string> = { agent: 'kept by the assistant', auto: 'copied from what it read', gm: 'written by the GM', player: 'written by the player' };
 
@@ -58,8 +58,8 @@ function ReviewBar() {
           <i className="fa-solid fa-rotate" aria-hidden="true" /> {act.busy ? 'Reviewing…' : 'Review before the session'}
         </button>
       </div>
-      <span className="tiny faint">Review reads the library pages the notes came from: a copied note is refreshed, a note the assistant wrote is rewritten by your chat model (one call per changed note), and a page that is gone is marked.</span>
-      {done && <span className="small" role="status">{done.checked} checked: {done.current} up to date, {done.refreshed} refreshed, {done.rewritten} rewritten, {done.stale} marked changed.</span>}
+      <span className="tiny faint">Review reads the library pages the notes came from: a copied note is refreshed, a note the assistant wrote is rewritten by your chat model (one call per changed note), and a page that is gone is marked. Then each player’s Squire gets its prep for the session: last session, open goals, their sheet, notebook and cache.</span>
+      {done && <span className="small" role="status">{done.checked} checked: {done.current} up to date, {done.refreshed} refreshed, {done.rewritten} rewritten, {done.stale} marked changed; {done.prepped} players’ Squires prepped.</span>}
       <ErrorBox error={act.error} />
     </div>
   );

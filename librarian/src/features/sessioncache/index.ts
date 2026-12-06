@@ -9,7 +9,8 @@
 //   PUT    /cache/:id                { title?, text?, keep? }
 //   DELETE /cache/:id
 //   POST   /cache/review             GM, before a session: read the library pages the notes came from (every shelf of the
-//                                    world) and bring changed notes up to date; the only model call this feature makes
+//                                    world) and bring changed notes up to date (the only model call this feature makes),
+//                                    then write each player's Squire prep for the coming session (prep.ts, no model)
 //   GET    /cache/status             GM: notes per shelf, stale ones, the last seal and review
 import { Router } from 'express';
 import type { Deps } from '../../app.ts';
@@ -21,6 +22,7 @@ import { featureSetting } from '../../core/policy.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { worldInSession } from '../bible/when.ts';
+import { prepPlayers } from './prep.ts';
 import {
   CACHE_SCHEMA, GM_SHELF, LIVE, archiveNotes, archives, dropCache, editCache, embedCacheWaiting, getCache, hashOf, keepNote, liveShelf, searchCache, sealSession,
 } from './store.ts';
@@ -57,6 +59,7 @@ export function sealAfterSession(d: Deps, w: string): { shelves: number; archive
   const r = sealSession(d.db, w, s);
   if (r.archived) run(d.db, `INSERT INTO session_cache_meta (world_id, sealed_at, sealed_what) VALUES (?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET sealed_at = excluded.sealed_at, sealed_what = excluded.sealed_what`,
     w, now(), `${s.name}: ${r.archived} notes on ${r.shelves} shelves kept, ${r.dropped} unused ones left the live shelf`);
+  void prepPlayers(d, w, prepKey(s.id)).catch((e) => console.error('session cache: player prep failed', e?.message ?? e));
   void afterBatch(d, w);
   return r;
 }
@@ -70,6 +73,9 @@ async function afterBatch(d: Deps, w: string) {
   await embedCacheWaiting(d, w);
 }
 
+/** The Squire's prep row for the session after this one (one row per session in its store). */
+const prepKey = (endedId: string | undefined) => `after:${endedId ?? 'start'}`;
+
 const excerpt = (body: string, max = 700) => body.replace(/\s+/g, ' ').trim().slice(0, max);
 
 /**
@@ -78,8 +84,8 @@ const excerpt = (body: string, max = 700) => body.replace(/\s+/g, ' ').trim().sl
  * by the chat model to match (at most `max` of those; the rest are marked so the assistant knows). A page that is gone
  * or no longer visible marks the note.
  */
-export async function reviewCache(d: Deps, w: string, opts: { max?: number } = {}): Promise<{ checked: number; current: number; refreshed: number; rewritten: number; stale: number }> {
-  const out = { checked: 0, current: 0, refreshed: 0, rewritten: 0, stale: 0 };
+export async function reviewCache(d: Deps, w: string, opts: { max?: number } = {}): Promise<{ checked: number; current: number; refreshed: number; rewritten: number; stale: number; prepped: number }> {
+  const out = { checked: 0, current: 0, refreshed: 0, rewritten: 0, stale: 0, prepped: 0 };
   const max = opts.max ?? 20;
   const notes = all<any>(d.db, `SELECT * FROM session_cache WHERE world_id = ? AND session_id = ? AND source LIKE 'page:%'`, w, LIVE);
   for (const n of notes) {
@@ -111,8 +117,10 @@ export async function reviewCache(d: Deps, w: string, opts: { max?: number } = {
       out.rewritten++;
     } catch { run(d.db, 'UPDATE session_cache SET stale = 1 WHERE id = ?', n.id); out.stale++; }
   }
+  // Each player's Squire prep for the coming session, written again with what changed since the last session.
+  try { out.prepped = await prepPlayers(d, w, prepKey(endedSession(d, w)?.id)); } catch (e: any) { console.error('session cache: player prep failed', e?.message ?? e); }
   run(d.db, `INSERT INTO session_cache_meta (world_id, reviewed_at, reviewed_what) VALUES (?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET reviewed_at = excluded.reviewed_at, reviewed_what = excluded.reviewed_what`,
-    w, now(), `${out.checked} notes checked: ${out.current} current, ${out.refreshed} refreshed, ${out.rewritten} rewritten, ${out.stale} marked changed`);
+    w, now(), `${out.checked} notes checked: ${out.current} current, ${out.refreshed} refreshed, ${out.rewritten} rewritten, ${out.stale} marked changed; ${out.prepped} Squire preps written`);
   await embedCacheWaiting(d, w);
   return out;
 }

@@ -24,6 +24,8 @@ after(() => d.db.close?.());
 const W = 'w_cache', JESS = 'acc_jess';
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 18, min)).toISOString();
 run(d.db, "INSERT INTO worlds (id, slug, name, settings, created_at) VALUES (?, 'cache', 'Cache', '{}', ?)", W, at(0));
+run(d.db, "INSERT INTO accounts (id, username, display_name, created_at) VALUES (?, 'jess_c', 'Jess', ?)", JESS, at(0));
+run(d.db, "INSERT INTO members (world_id, account_id, role, character_name) VALUES (?, ?, 'player', 'Brindle')", W, JESS);
 
 test('TestSessionCache_ShelvesArePreloadedAndKeptApart', () => {
   keepNote(d.db, W, GM_SHELF, { title: 'Old Hennet', text: 'The keeper. Secretly dims the lamp for smugglers.', source: 'page:pg_x', by: 'agent' });
@@ -89,6 +91,12 @@ test('TestSessionCache_ReviewRefreshesNotesWhosePageChanged', async () => {
   assert.equal(chatCalls, 1);
   assert.match(liveShelf(d.db, W, JESS).find((n) => n.title === 'Hennet page')!.text, /relit/);
   assert.match(liveShelf(d.db, W, GM_SHELF).find((n) => n.title === 'Hennet')!.text, /relit/);
+  // Each player's Squire gets its prep for the coming session, read first by its quick answers and its chat.
+  assert.equal(r.prepped, 1);
+  const { sessionCache } = await import('../src/features/playerhelp/notebook.ts');
+  const prep = sessionCache(d.db, W, JESS)!;
+  assert.match(prep.text, /session cache[\s\S]*Hennet page: The lighthouse keeper\. He relit/);
+  assert.match(prep.text, /Grapple/);
 });
 
 test('TestSessionCache_PastSessionsAreKeptAsTheyWere', async () => {
