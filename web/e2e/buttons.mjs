@@ -93,6 +93,12 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
         }
         return press(c, shot, true);
       }
+      // The live transcript is a floating window (it appears when the GM crawl starts a recording) that a person drags or
+      // folds out of the way. Move it aside the same way and try once more.
+      if (/intercepts pointer events/.test(why) && /au-island/.test(why) && !retried) {
+        await page.evaluate(() => document.querySelectorAll('.au-island').forEach((e) => { e.style.display = 'none'; })).catch(() => {});
+        return press(c, shot, true);
+      }
       if (/intercepts pointer events/.test(why)) bad(`control is covered by something else: ${c.key} (${why.split('\n').find((l) => /intercepts/.test(l))?.trim().slice(0, 140)})`);
       return 'skipped';
     }
