@@ -398,12 +398,21 @@ export function attachHeard(groups: Group[], heard: Utterance[], slackMs = 400):
 /** The splicer on (tuning switch). */
 export let SPLICE_ON = true;
 export const setSplice = (on: boolean) => { SPLICE_ON = on; };
-export const SPLICE = { rawDom: 1.3, echoFrames: 6, echoCorr: 0.6, maxBoost: 3, active: 0.7, minSpeech: 0.12, gapFrames: 5, minFrames: 3, slackMs: 300 };
+export const SPLICE = { scale: 'median' as 'median' | 'p95', rawDom: 1.3, echoFrames: 6, echoCorr: 0.6, maxBoost: 3, active: 0.7, minSpeech: 0.12, gapFrames: 5, minFrames: 3, slackMs: 300 };
 
-/** A mic's loud level: the 95th percentile of its frames. */
+/**
+ * A mic's typical speech level: the median of its frames that are speech at all (above a tenth of its loud level).
+ * A personal mic hears its own person far above its typical level and everyone else below it; a table mic in the
+ * middle hears everyone near its typical level. So scaling by it lets the personal mic win its own person's speech.
+ * (SPLICE.scale 'p95' scales by the loud level instead.)
+ */
 export function loudLevel(frames: (number | null)[]): number {
   const v = frames.filter((x): x is number => x !== null).sort((a, b) => a - b);
-  return Math.max(0.02, v.length ? v[Math.floor(v.length * 0.95)] : 0.02);
+  if (!v.length) return 0.02;
+  const p95 = v[Math.floor(v.length * 0.95)];
+  if (SPLICE.scale === 'p95') return Math.max(0.02, p95);
+  const speech = v.filter((x) => x >= p95 * 0.1);
+  return Math.max(0.02, speech[Math.floor(speech.length / 2)] ?? p95);
 }
 
 /**

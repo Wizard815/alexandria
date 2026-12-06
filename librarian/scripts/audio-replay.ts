@@ -30,6 +30,8 @@ for (const f of ['librarian.db', 'librarian.db-wal']) if (fs.existsSync(path.joi
 const made = createApp({ noScheduler: true, dbFile: path.join(data, 'librarian.db'), dataDir: data, vaultsDir: path.join(tmp, 'vaults'), env: { ALX_AUDIO_SETTLE_MAX_MS: process.env.SETTLE ?? '10000', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_FINAL_WAIT_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000' } });
 const db = made.deps.db;
 const eng: any = engine(made.deps);
+// VOICES=off: as if voice profiles were off (prints kept, not used).
+if (process.env.VOICES === 'off') for (const w of all<any>(db, 'SELECT id, settings FROM worlds')) run(db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(w.settings || '{}'), transcriptVoices: 'off' }), w.id);
 
 // Live: chunks in the order they arrived, each merged as it came in.
 run(db, 'DELETE FROM audio_lines WHERE session_id = ?', sid);
@@ -49,8 +51,13 @@ for (const c of chunks.slice(-2)) { run(db, "UPDATE audio_chunks SET status = 'd
 const live = all<any>(db, 'SELECT * FROM audio_lines WHERE session_id = ? ORDER BY start_ms', sid);
 await eng.finalize(sid);
 const fin = all<any>(db, 'SELECT * FROM audio_lines WHERE session_id = ? ORDER BY start_ms', sid);
+// What each mic's speech model wrote, whole session: a line no mic wrote cannot be the merge's fault.
+const rawText = new Map<string, string[]>();
+for (const c of all<any>(db, "SELECT mic_id, words FROM audio_chunks WHERE session_id = ? ORDER BY start_ms", sid)) rawText.set(c.mic_id, [...(rawText.get(c.mic_id) ?? []), ...JSON.parse(c.words || '[]').map((w: any) => String(w[0]))]);
+const rawWords = [...rawText.values()].map((ws) => words(ws.join(' ')));
 const users = new Map(all<any>(db, 'SELECT id, username FROM accounts').map((a) => [a.id, a.username]));
-const who = (l: any) => String(users.get(l.speaker_account) ?? 'gm');
+// A line nobody is credited with (the table) counts as the GM's, unless STRICT_WHO=1 (voice profiles should name the GM).
+const who = (l: any) => String(users.get(l.speaker_account) ?? (process.env.STRICT_WHO === '1' ? 'table' : 'gm'));
 
 console.log(JSON.stringify({ chunks: chunks.length, live: score(live), final: score(fin) }));
 if (showText) for (const [k, ls] of [['live', live], ['final', fin]] as const) { console.log(`-- ${k}`); for (const l of ls) console.log(`${(l.start_ms / 1000).toFixed(1)}-${(l.end_ms / 1000).toFixed(1)} [${who(l)}] ${l.text}`); }
@@ -72,17 +79,21 @@ function dist(a: string[], b: string[]) {
 function score(lines: any[]) {
   const ls = lines.map((l) => ({ ...l, w: words(l.text) }));
   const allw = ls.flatMap((l) => l.w);
-  let err = 0, total = 0, twice = 0, missing = 0, rightSpeaker = 0;
+  let err = 0, total = 0, twice = 0, missing = 0, rightSpeaker = 0, lost = 0;
   const NAMES = ['Anselm', 'Saltmarsh', 'Odda Brightwater', 'Thessaly Vane', 'Gloomwood', 'Aldermere', 'Kethra', 'Sea Ghost', 'Ulric', 'Whispering Crypt'];
   const names = { hit: 0, of: 0 };
-  const speakerOf: Record<string, string> = { gm: 'gm', p1: 'jess', p2: 'tom' };
+  const speakerOf: Record<string, string> = { gm: 'gm', p1: 'jess', p2: 'tom', p3: 'ana' };
   for (const s of script.lines) {
     const t = words(s.text);
     total += t.length;
     let best = t.length;
     for (let i = 0; i < allw.length; i++) for (let n = Math.max(1, t.length - 3); n <= t.length + 3 && i + n <= allw.length; n++) best = Math.min(best, dist(t, allw.slice(i, i + n)));
     err += best;
-    if (best / t.length > 0.6) missing++;
+    if (best / t.length > 0.6) {
+      missing++;
+      // Some mic did write it: the merge lost it.
+      if (rawWords.some((rw) => { for (let i = 0; i < rw.length; i++) for (let n = Math.max(1, t.length - 3); n <= t.length + 3 && i + n <= rw.length; n++) if (dist(t, rw.slice(i, i + n)) / t.length <= 0.6) return true; return false; })) lost++;
+    }
     // Lines that carry this script line: they share at least 40% of its longer words.
     const long = t.filter((x) => x.length > 3);
     const at = ls.filter((l) => long.filter((x) => l.w.includes(x)).length >= Math.max(2, Math.ceil(long.length * 0.4)));
@@ -92,5 +103,21 @@ function score(lines: any[]) {
     for (const nm of NAMES.filter((x) => s.text.includes(x))) { names.of++; if (allw.join(' ').includes(nm.toLowerCase())) names.hit++; }
   }
   const spoken = script.lines.reduce((n: number, s: any) => n + words(s.text).length, 0);
-  return { lines: lines.length, wer: Math.round((err / total) * 1000) / 10, names: `${names.hit}/${names.of}`, missing, twice, speaker: `${rightSpeaker}/${script.lines.length}`, extra: allw.length - spoken };
+  // Word by word: line the transcript's words (each with its line's speaker) up with the script's, then count words
+  // put under the wrong person and words that came in twice (an extra copy of a nearby script word).
+  const S = script.lines.flatMap((x: any) => words(x.text).map((w) => ({ w, who: speakerOf[x.who] })));
+  const T = [...ls].sort((a, b) => a.start_ms - b.start_ms).flatMap((l) => l.w.map((w: string) => ({ w, who: who(l) })));
+  const eq = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && dist([...a], [...b]) <= 1);
+  const D = Array.from({ length: S.length + 1 }, () => new Array(T.length + 1).fill(0));
+  for (let i = 0; i <= S.length; i++) D[i][0] = -i;
+  for (let j = 0; j <= T.length; j++) D[0][j] = -j;
+  for (let i = 1; i <= S.length; i++) for (let j = 1; j <= T.length; j++) D[i][j] = Math.max(D[i - 1][j - 1] + (eq(S[i - 1].w, T[j - 1].w) ? 2 : -1), D[i - 1][j] - 1, D[i][j - 1] - 1);
+  let i = S.length, j = T.length, matched = 0, wrongWho = 0, dupW = 0;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + (eq(S[i - 1].w, T[j - 1].w) ? 2 : -1)) { if (eq(S[i - 1].w, T[j - 1].w)) { matched++; if (S[i - 1].who !== T[j - 1].who) wrongWho++; } i--; j--; }
+    else if (j > 0 && (i === 0 || D[i][j] === D[i][j - 1] - 1)) { if (T[j - 1].w.length > 2 && S.slice(Math.max(0, i - 10), i + 10).some((x: any) => eq(x.w, T[j - 1].w))) dupW++; j--; }
+    else i--;
+  }
+  const n = script.lines.length;
+  return { logicWords: Math.round(((wrongWho + dupW) / S.length) * 1000) / 10, wrongWho, dupW, logic: Math.round(((twice + lost + (n - missing - rightSpeaker)) / n) * 1000) / 10, lost, lines: lines.length, wer: Math.round((err / total) * 1000) / 10, names: `${names.hit}/${names.of}`, missing, twice, speaker: `${rightSpeaker}/${script.lines.length}`, extra: allw.length - spoken };
 }
