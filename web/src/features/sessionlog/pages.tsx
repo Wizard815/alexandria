@@ -87,7 +87,7 @@ export function SessionLogGM() {
     <div className="page wide">
       <PageHead title="Recaps" lead="Draft a summary, review it, publish it to the players." />
       <ErrorBox error={drafts.error ?? entries.error ?? act.error} />
-      <EndingNotice inRecaps />
+      <EndingNotice inRecaps onOpen={setSel} />
       <div className="cols">
         <aside className="col-1 stack" style={{ maxWidth: 420 }}>
           <div className="card">

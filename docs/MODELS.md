@@ -355,17 +355,19 @@ the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.
 
 A session ends in two steps. When the table chat ends and the last recording
 stops, the world is **ending**: the game is over for the players, but the
-after-session work waits. The GM's Table and Prep → Recaps show a **The session
-is ending** card. The session finishes when the GM approves a recap: **Approve
-without publishing** or **Publish** on a draft. Then the after-session work
-runs, once:
+after-session work waits. The model drafts the recap right away (titled after
+the table chat's session), and the GM's Table and Prep → Recaps show a **The
+session is ending** card. The session finishes when the GM approves the recap:
+**Edit the recap**, then **Approve without publishing** or **Publish** on the
+draft, or **Approve the recap as is** on the card to take the model's version
+unchanged. Then the after-session work runs, once:
 
 - the session cache is saved for every shelf (Minerva and each Squire);
 - the after-session batch (embeddings, story bible) sends what waited;
 - each player's Squire notebook gets its search vectors.
 
-Nothing to write up tonight? **Close without a recap** on the card finishes it
-the same way. The daily batch still runs while a session is ending.
+With no chat model answering, the draft is built from the recorded data
+instead. The daily batch still runs while a session is ending.
 
 | World setting | Values | Default |
 |---|---|---|
@@ -373,8 +375,8 @@ the same way. The daily batch still runs while a session is ending.
 
 World settings → Ending a session has the switch. API (GM): `GET
 /api/worlds/:w/sessionlog/closing` (`ending`, `since`, `live`,
-`waitsForRecap`), `POST /sessionlog/drafts/:id/approve`, `POST
-/sessionlog/closing/close`. Assistant tools: `approve_session_recap`,
+`waitsForRecap`, `draftId`, `drafting`), `POST /sessionlog/drafts/:id/approve`,
+`POST /sessionlog/closing/close` (approve the drafted recap as is). Assistant tools: `approve_session_recap`,
 `session_closing_state`. Server features listen for the `session-closed` hub
 event; `session-end` still fires when the table chat ends (house rule
 triggers).

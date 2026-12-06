@@ -262,7 +262,7 @@ test('SessionLog: the day-by-day log is built from the records, edited by the GM
   assert.deepEqual((await days()).log, []);
 });
 
-test('SessionLog: ending a session waits for the GM to approve the recap; approval closes it once', async () => {
+test('SessionLog: ending a session waits for the GM to approve the recap (the model drafts it); approval closes it once', async () => {
   const { startClosing } = await import('../src/features/sessionlog/closing.ts');
   const stop = startClosing(deps);
   const closed: any[] = [];
@@ -270,6 +270,7 @@ test('SessionLog: ending a session waits for the GM to approve the recap; approv
   try {
     const CS = `/api/worlds/${W}/sessionchat/sessions`;
     const state = () => ok('GET', `${SL()}/closing`, T.gm);
+    const drafted = async () => { for (let i = 0; i < 100; i++) { const s = await state(); if (!s.drafting) return s; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still drafting'); };
     assert.equal((await state()).ending, false);
     assert.equal((await call('GET', `${SL()}/closing`, T.jess)).status, 403);
     // The table chat and a recording; the chat ends first: still live, nothing closes.
@@ -284,6 +285,12 @@ test('SessionLog: ending a session waits for the GM to approve the recap; approv
     const s = await state();
     assert.equal(s.ending, true); assert.equal(s.live, false); assert.equal(s.waitsForRecap, true);
     assert.equal(closed.length, 0, 'no after-session work until the recap is approved');
+    // The model drafts the recap right away, for the GM to edit and approve.
+    const auto = await drafted();
+    assert.ok(auto.draftId, 'a recap was drafted when the session ended');
+    const ad = await ok('GET', `${SL()}/drafts/${auto.draftId}`, T.gm);
+    assert.equal(ad.title, 'Night one'); assert.equal(ad.approvedAt, null); assert.equal(ad.versions[0].note, 'drafted when the session ended');
+    assert.equal(closed.length, 0, 'drafting is not approving');
     // Players cannot close it; the GM approves a recap and the session closes, once.
     const d = await ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1', title: 'Night one' });
     assert.equal(d.approvedAt, null);
@@ -300,15 +307,18 @@ test('SessionLog: ending a session waits for the GM to approve the recap; approv
     // Publishing approves too.
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night two' });
     await ok('POST', `${CS}/end`, T.gm);
-    assert.equal((await state()).ending, true);
+    assert.equal((await drafted()).ending, true);
     const pub = await ok('POST', `${SL()}/drafts/${d.id}/publish`, T.gm, { force: true });
     assert.equal(pub.sessionClosed, true);
     assert.equal(closed.length, 2);
-    // No recap tonight: the GM closes it without one.
+    // "Approve the recap as is": the model's draft, unchanged, approved by the GM.
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night three' });
     await ok('POST', `${CS}/end`, T.gm);
-    await ok('POST', `${SL()}/closing/close`, T.gm);
-    assert.equal(closed[2].how, 'skipped');
+    const asIs = await ok('POST', `${SL()}/closing/close`, T.gm);
+    assert.equal(closed[2].how, 'as-is');
+    assert.equal(closed[2].draftId, asIs.draftId);
+    const three = await ok('GET', `${SL()}/drafts/${asIs.draftId}`, T.gm);
+    assert.equal(three.title, 'Night three'); assert.ok(three.approvedAt); assert.equal(three.version, 1);
     assert.equal((await call('POST', `${SL()}/closing/close`, T.gm)).status, 409, 'nothing is ending');
     // recapClosesSession off: closes as soon as it ends (the old behaviour).
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: false });

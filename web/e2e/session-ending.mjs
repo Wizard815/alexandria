@@ -1,6 +1,6 @@
 // End-to-end test of the ending session, on the demo world: ending the table chat and stopping the recording puts the
-// session in "ending"; the GM's Table and the Recaps page say so; approving a recap finishes it (the after-session work
-// runs then); "Close without a recap" also finishes one.
+// session in "ending" and the model drafts the recap; the GM's Table and the Recaps page say so; editing and approving
+// the recap finishes it (the after-session work runs then); "Approve the recap as is" takes the model's draft unchanged.
 // Run from web/: npm run build && node e2e/session-ending.mjs   (ENDING_PORT; ENDING_SHOTS=<folder> saves screenshots)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,11 +43,13 @@ try {
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('session-ending')), 'no "session is ending" card on the Table');
   await shot(page, '1-table-ending.png');
-  await page.getByTestId('session-ending').getByRole('link', { name: 'Write the recap' }).click();
-  await page.waitForURL(/\/gm\/sessionlog/, { timeout: 8000 }).catch(() => problems.push('Write the recap did not open Recaps'));
+  const editLink = page.getByTestId('session-ending').getByRole('link', { name: 'Edit the recap' });
+  check(await shows(editLink, 30_000), 'the model did not draft the recap (no Edit the recap link)');
+  await editLink.click();
+  await page.waitForURL(/\/gm\/sessionlog\?draft=/, { timeout: 8000 }).catch(() => problems.push('Edit the recap did not open the draft on Recaps'));
   check(await shows(page.getByTestId('session-ending')), 'no ending notice on Recaps');
-  await page.getByRole('button', { name: 'Draft a summary' }).click();
-  check(await shows(page.getByTestId('approve-recap'), 30_000), 'no Approve button on the new draft');
+  check(await shows(page.getByTestId('approve-recap'), 30_000), 'the drafted recap did not open');
+  check(await page.getByText('drafted when the session ended').isVisible().catch(() => false), 'the open draft is not the one drafted at the end');
   await shot(page, '2-recaps-ending.png');
   await page.getByTestId('approve-recap').click();
   check(await shows(page.getByText('The session is finished')), 'approving did not say the session finished');
@@ -55,14 +57,17 @@ try {
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving');
   await shot(page, '3-recap-approved.png');
 
-  // Close without a recap.
+  // Approve the recap as is.
   await api('POST', '/sessionchat/sessions/start', { title: 'Quick night' });
   await endAll();
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('session-ending')), 'second night: no ending card');
-  await page.getByTestId('session-ending').getByRole('button', { name: 'Close without a recap' }).click();
-  check(await gone(page.getByTestId('session-ending')), 'Close without a recap left the card');
-  check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after closing without a recap');
+  await shot(page, '4-table-approve-as-is.png');
+  await page.getByTestId('approve-as-is').click();
+  check(await gone(page.getByTestId('session-ending'), 30_000), 'Approve the recap as is left the card');
+  check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving as is');
+  const drafts = await api('GET', '/sessionlog/drafts');
+  check(drafts[0]?.approvedAt, 'the newest draft (the model\'s) is not approved');
 } catch (e) {
   problems.push(`crashed: ${e?.stack ?? e}`);
 } finally {
