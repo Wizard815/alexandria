@@ -24,6 +24,7 @@ import { DDB_WARNING, ddbCharacterId, ddbStats, fetchDdb, mapDdb, type DdbCharac
 import type { Feature } from '../types.ts';
 import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from './modules.ts';
 import { recentFor } from './recent.ts';
+import { refillHitDice, type HitDiceRefill, type HpRefill } from './rest.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
 
@@ -70,6 +71,43 @@ function routes(d: Deps) {
     d.hub.emit(worldId, 'sheet', { accountId: aid }, gmAnd(aid));
     if (combat) { const s = settingsOf(db, worldId); d.hub.emitPer(worldId, 'combat', (v) => combatViewFor(db, worldId, v, s)); }
   };
+
+  // A long rest on the world clock: HP and hit dice back as the world's house rules say (features/sheet/rest.ts).
+  d.hub.tap((worldId, type, data: any) => {
+    if (type !== 'rest' || data?.kind !== 'long') return;
+    const s = settingsOf(db, worldId);
+    const hpMode = featureSetting<HpRefill>(s, 'restRefillHp');
+    const hdMode = featureSetting<HitDiceRefill>(s, 'restRefillHitDice');
+    if (hpMode === 'none' && hdMode === 'none') return;
+    for (const aid of memberIds(db, worldId, ['player'])) {
+      let combat = false;
+      let touched = false;
+      tx(db, () => {
+        if (hpMode === 'all') {
+          const v = vitalsOf(db, worldId, aid);
+          if (v.maxHp !== null && v.hp !== null && v.hp < v.maxHp) {
+            combat = changeVitals(db, worldId, aid, { hp: v.maxHp }, 'gm', null, 'Long rest (house rule)').combat;
+            touched = true;
+          }
+        }
+        if (hdMode !== 'none') {
+          const raw = one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid)?.modules;
+          if (!raw) return;
+          const mods = parseJson<Module[]>(raw, []);
+          let any = false;
+          const next = mods.map((m) => {
+            if (m.type !== 'counters' || !Array.isArray(m.data?.entries)) return m;
+            const out = refillHitDice(m.data.entries, hdMode);
+            if (!out.changed) return m;
+            any = true;
+            return { ...m, data: { ...m.data, entries: out.entries } };
+          });
+          if (any) { run(db, 'UPDATE sheets SET modules = ?, updated_at = ? WHERE world_id = ? AND account_id = ?', JSON.stringify(next), now(), worldId, aid); touched = true; }
+        }
+      });
+      if (touched) changed(worldId, aid, combat);
+    }
+  });
 
   // ---- the GM's status bar: every player's health and mana ----
   r.get('/party', requireGM, (_req, res) => {
@@ -402,6 +440,9 @@ const feature: Feature = {
     sheetRerollCap: { type: 'int', default: 3, min: 1, max: 20 },
     // House rule "D&D Beyond import" (mods/dndbeyond-import.alxmod.json) turns it on.
     sheetDdbImport: { type: 'boolean', default: false },
+    // What a long rest gives back (house rules full-hit-dice and the like; features/sheet/rest.ts). "none" = by hand.
+    restRefillHp: { type: 'enum', values: ['none', 'all'], default: 'none' },
+    restRefillHitDice: { type: 'enum', values: ['none', 'half', 'all'], default: 'none' },
   },
   houseRules: ['dndbeyond-import'],
   worldMount: 'sheet',

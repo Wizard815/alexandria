@@ -56,7 +56,7 @@ export interface Action {
   askReason: boolean;
   effect?: Effect;
 }
-export type When = 'longRest' | 'shortRest' | 'sessionStart' | 'sessionEnd';
+export type When = 'longRest' | 'shortRest' | 'nextDay' | 'sessionStart' | 'sessionEnd';
 export interface Trigger { on: When; resource: string; set?: Num | 'max'; add?: Num }
 export interface Command { word: string; args: string[]; action: string }
 export interface Rule { term: string; text: string }
@@ -114,7 +114,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ICON = /^fa-[a-z0-9-]{1,40}$/;
 const WHO: readonly Who[] = ['gm', 'owner', 'player', 'any'];
 const WHOSE: readonly Whose[] = ['own', 'anyPlayer', 'gm'];
-const WHEN: readonly When[] = ['longRest', 'shortRest', 'sessionStart', 'sessionEnd'];
+const WHEN: readonly When[] = ['longRest', 'shortRest', 'nextDay', 'sessionStart', 'sessionEnd'];
 
 /**
  * Check and clean a mod. Never throws: every problem is a plain sentence in

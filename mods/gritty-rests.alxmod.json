@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "gritty-rests",
   "name": "Gritty realism rests",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "A short rest is 8 hours and a long rest is 7 days, for slower, grittier campaigns.",
   "alexandria": ">=0.1",
@@ -13,6 +13,9 @@
     "worksWith": [
       "assistant"
     ]
+  },
+  "presets": {
+    "restLength": "gritty"
   },
   "rules": [
     {
@@ -27,7 +30,7 @@
       "resting",
       "gritty"
     ],
-    "gm": "Gritty realism is on: a short rest is 8 hours and a long rest is 7 days somewhere safe. When advancing the clock for a rest, use 8 hours or 7 days, not the usual 1 or 8 hours.",
+    "gm": "Gritty realism is on: the clock's Short rest moves 8 hours and Long rest 7 days by itself. Remind the table that a long rest needs somewhere safe for the whole week.",
     "player": "Gritty realism is on at this table: a short rest is 8 hours and a long rest is 7 days somewhere safe, so plan spells and hit dice around fewer rests."
   }
 }

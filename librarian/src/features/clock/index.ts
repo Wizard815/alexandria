@@ -101,7 +101,11 @@ const feature: Feature = {
       PRIMARY KEY (world_id, account_id)
     );
   `,
-  settings: { longRestMode: { type: 'enum', values: ['8h', 'morning'], default: 'morning' } },
+  settings: {
+    longRestMode: { type: 'enum', values: ['8h', 'morning'], default: 'morning' },
+    // House rule gritty-rests sets it to gritty (a short rest 8 hours, a long rest 7 days).
+    restLength: { type: 'enum', values: ['standard', 'gritty'], default: 'standard' },
+  },
   worldMount: 'clock',
   worldRoutes: (d) => {
     const r = Router();
@@ -116,6 +120,7 @@ const feature: Feature = {
       const out: any = snapshot(res);
       if (isGM(res)) {
         out.longRestMode = featureSetting(settings(res), 'longRestMode');
+        out.restLength = featureSetting(settings(res), 'restLength');
         out.builtins = Object.entries(BUILTIN_CALENDARS).map(([key, def]) => ({ key, name: def.name }));
         out.sources = clock.sourceCalendars(db, wid(res)).map((s) => ({ sourceId: s.sourceId, externalId: s.externalId, name: s.name, usable: !!s.definition, current: s.current }));
       }
@@ -155,7 +160,7 @@ const feature: Feature = {
       let entry;
       if (b.preset !== undefined) {
         if (!['short-rest', 'long-rest', 'next-day'].includes(b.preset)) throw new HttpError(400, 'preset must be short-rest, long-rest or next-day');
-        entry = clock.advancePreset(db, hub, wid(res), b.preset, featureSetting<clock.LongRestMode>(settings(res), 'longRestMode'), reason, me(res));
+        entry = clock.advancePreset(db, hub, wid(res), b.preset, featureSetting<clock.LongRestMode>(settings(res), 'longRestMode'), reason, me(res), featureSetting<clock.RestLength>(settings(res), 'restLength'));
       } else {
         entry = clock.advance(db, hub, wid(res), b.minutes, reason, me(res));
       }

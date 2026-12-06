@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { timeShort } from '../../lib/format.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
-import { MakeHouseRule, RulesList } from './Settings.tsx';
+import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
 import { houseRuleTabs } from '../registry.ts';
 import { GMSystemTab, ViewsFor } from './System.tsx';
 import { Chip, useHouseRules, type HouseRule, type LogLine } from './shared.tsx';
@@ -59,7 +59,7 @@ function InPlay({ onRules }: { onRules: () => void }) {
     toast(`${nameOf(accountId)}: done`);
   });
   const labelOf = (modId: string, rid: string) => list.find((r) => r.id === modId)?.resources.find((x) => x.id === rid)?.label ?? rid;
-  const actionOf = (modId: string, aid: string) => (aid.startsWith('trigger:') ? { longRest: 'long rest', shortRest: 'short rest', sessionStart: 'session start', sessionEnd: 'session end' }[aid.slice(8)] ?? aid.slice(8) : list.find((r) => r.id === modId)?.actions.find((x) => x.id === aid)?.label ?? aid);
+  const actionOf = (modId: string, aid: string) => (aid.startsWith('trigger:') ? { longRest: 'long rest', shortRest: 'short rest', nextDay: 'next day', sessionStart: 'session start', sessionEnd: 'session end' }[aid.slice(8)] ?? aid.slice(8) : list.find((r) => r.id === modId)?.actions.find((x) => x.id === aid)?.label ?? aid);
   return (
     <div className="stack">
       <p className="small muted">Grant and take back tokens and points. Every change is logged with its reason. Systems like spell points have no counters here; they change the sheets and the Codex.</p>
@@ -165,6 +165,7 @@ export function PlayerHouseRules() {
         <section key={r.id} className="card stack">
           <h2 style={{ margin: 0 }}>{r.name}</h2>
           <div className="small">{r.summary}</div>
+          <Changes r={r} />
           {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
           {r.commands.length > 0 && <div className="tiny muted">In chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}
         </section>

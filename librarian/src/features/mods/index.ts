@@ -18,6 +18,7 @@ import { shippedMods, targetInfo } from './catalog.ts';
 import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
+import { switchChanges, switchList, switchValue, SWITCHES } from './switches.ts';
 import { satisfies } from './semver.ts';
 import { canRead, type Channel } from '../sessionchat/chat.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
@@ -43,6 +44,8 @@ function view(m: Installed, gm: boolean) {
     actions: mod.actions.map((a) => ({ id: a.id, label: a.label, by: a.by, resource: a.resource, askReason: a.askReason, reroll: a.effect?.reroll?.whose ?? null })),
     commands: commandActions(mod).map((c) => `/${c.word}${c.arg ? ` ${c.arg}` : ''}`),
     sheet: mod.sheet, gmBand: mod.gmBand, table: mod.table, rules: mod.rules,
+    // What it changes in Alexandria itself, in words (switches, mods/switches.ts): shown on the rule for everyone.
+    changes: switchChanges(presetValues(mod, m.options)),
     kit: mod.kit, targets: m.targets, requires: mod.requires.mods, conflicts: mod.conflicts,
     system: mod.system.records.length ? {
       records: mod.system.records.map((k) => ({ id: k.id, label: k.label, plural: k.plural, owned: k.owned, title: k.title, fields: k.fields })),
@@ -69,6 +72,7 @@ function brief(list: Installed[], gm: boolean) {
       commands: mod.commands.length ? commandActions(mod).map((c) => `/${c.word}`) : undefined,
       records: mod.system.records.length ? mod.system.records.map((k) => k.plural) : undefined,
       prompts: mod.system.prompts.length ? mod.system.prompts.map((p) => p.button) : undefined,
+      changes: (() => { const c = switchChanges(presetValues(mod, m.options)); return c.length ? c.map((x) => `${x.label}: ${x.says}`) : undefined; })(),
     };
   };
   return {
@@ -126,7 +130,7 @@ function routes(d: Deps) {
 
   // Rests on the world clock and session start/end run the rules' triggers (server-only events).
   d.hub.tap((worldId, type, data: any) => {
-    const when = type === 'rest' ? (data?.kind === 'long' ? 'longRest' : data?.kind === 'short' ? 'shortRest' : null) : type === 'session-start' ? 'sessionStart' : type === 'session-end' ? 'sessionEnd' : null;
+    const when = type === 'rest' ? (data?.kind === 'long' ? 'longRest' : data?.kind === 'short' ? 'shortRest' : null) : type === 'next-day' ? 'nextDay' : type === 'session-start' ? 'sessionStart' : type === 'session-end' ? 'sessionEnd' : null;
     if (!when) return;
     for (const aid of runTriggers(db, worldId, when)) changedCounts(worldId, aid);
     // Data systems: timers on rests and sessions.
@@ -216,6 +220,12 @@ function routes(d: Deps) {
     const round = closePrompt(db, w, String(req.params.round));
     d.hub.emit(w, 'mods-prompt', { mod: round.modId, round: round.id }, () => true);
     res.json(round);
+  });
+
+  // The switches a rule can flip in Alexandria, with this world's value of each now (for the editor and the assistant).
+  r.get('/switches', requireGM, (_req, res) => {
+    const s = worldSettings(db, W(res)) as Record<string, unknown>;
+    res.json({ switches: switchList().map((sw) => ({ ...sw, now: switchValue(SWITCHES.find((x) => x.id === sw.id)!, s) })) });
   });
 
   r.get('/', (req, res) => {

@@ -31,16 +31,19 @@ export function combatViewFor(db: DB, worldId: string, v: Viewer, s: WorldSettin
   const current = list[state.turn % Math.max(list.length, 1)];
   const myTurn = !!state.active && current?.account_id === v.accountId;
   if (!s.initiativeVisible) return { active: !!state.active, round: state.round, myTurn };
+  // House rule hidden-death-saves (setting deathSavesHidden): the GM rolls them in secret, so players see a character
+  // as down (never stable or dying) and no Stable tag, until it is dead.
+  const secretSaves = (s as any).deathSavesHidden === true;
   return {
     active: !!state.active, round: state.round, myTurn,
     currentId: current && !current.hidden ? current.id : null,
     combatants: shown.map((x) => ({
       id: x.id, name: x.name, is_pc: !!x.is_pc, mine: x.account_id === v.accountId,
       // Name and rounds only: a timer's source is a combatant id, which may be a hidden foe.
-      effects: parseJson<any[]>(x.effects, []).map((e) => ({ name: e.name, ...(typeof e.rounds === 'number' ? { rounds: e.rounds } : {}) })),
+      effects: parseJson<any[]>(x.effects, []).filter((e) => !(secretSaves && x.is_pc && String(e?.name ?? '').toLowerCase() === 'stable')).map((e) => ({ name: e.name, ...(typeof e.rounds === 'number' ? { rounds: e.rounds } : {}) })),
       health: x.is_pc ? allyHealth(x, s) : creatureHealth(x, s.monsterHealth),
       // Down, dying, stable or dead: what anyone at the table can see. Keys only when there is something to show.
-      ...(downState(x) ? { down: downState(x) } : {}),
+      ...(downState(x, secretSaves) ? { down: downState(x, secretSaves) } : {}),
       ...(x.is_pc && x.account_id && allyExtra ? allyExtra(db, worldId, x.account_id, s) : {}),
       // Armour class only when the GM reveals it for this creature (features/combatreveal): exact, or a range that holds it.
       ...(!x.is_pc && creatureAc(x) ? { revealedAc: creatureAc(x) } : {}),
@@ -75,9 +78,10 @@ function allyHealth(x: any, s: WorldSettings): string | null {
 }
 
 /** "down" at 0 HP, or what the death saves say for a player character. */
-function downState(x: any): 'down' | 'dying' | 'stable' | 'dead' | null {
+function downState(x: any, secret = false): 'down' | 'dying' | 'stable' | 'dead' | null {
   if (x.hp === null || x.hp === undefined || x.hp > 0) return null;
   if (!x.is_pc) return 'down';
   const ds = parseJson<any>(x.death_saves, null);
+  if (secret) return ds?.dead ? 'dead' : 'down';
   return ds?.dead ? 'dead' : ds?.stable ? 'stable' : 'dying';
 }

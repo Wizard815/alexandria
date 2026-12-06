@@ -153,6 +153,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
         {gm && <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => { if (!act.busy && !(v && blocked)) void toggle(v); }} />}
       </div>
       <div className="small">{r.summary}</div>
+      <Changes r={r} />
       {(r.targets?.builtFor.length || r.targets?.worksWith.length || Object.keys(r.requires ?? {}).length) ? (
         <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
           {r.targets.builtFor.map((t) => <span key={t.id} className="chip" title={t.ok ? 'Built for this part' : 'This world does not have it'} style={{ opacity: t.ok ? 1 : 0.6 }}>Built for {t.label}{t.ok ? '' : ' (missing)'}</span>)}
@@ -171,6 +172,16 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
         </div>
       )}
       {open && gm && <Details r={r} onDone={onDone} />}
+    </div>
+  );
+}
+
+/** What a rule changes in Alexandria itself while it is on (its switches), as chips. */
+export function Changes({ r }: { r: HouseRule }) {
+  if (!r.changes?.length) return null;
+  return (
+    <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }} aria-label={`What ${r.name} changes in Alexandria`}>
+      {r.changes.map((c) => <span key={c.id} className="chip" title="Alexandria does this by itself while the rule is on">{c.label}: {c.says}</span>)}
     </div>
   );
 }

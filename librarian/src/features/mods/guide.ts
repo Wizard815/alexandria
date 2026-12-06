@@ -58,7 +58,7 @@ const COUNTERS = `# Counters
   "reroll": { "whose": "own" | "anyPlayer" | "gm", "keepBetter": false } rerolls the latest chat roll.
   A spend with nothing left and a give past max are refused for you; you never check that yourself.
 "triggers": [{ "on": "sessionStart", "resource": "hero", "add": 1 }]
-  on: longRest, shortRest, sessionStart, sessionEnd. "set": a number or "max", and/or "add".
+  on: longRest, shortRest, nextDay (the GM's Next day on the clock), sessionStart, sessionEnd. "set": a number or "max", and/or "add".
 "commands": [{ "word": "hero", "action": "spend" }]  makes /hero in chat run Spend.
   With "args": ["a", "b"] and "action": "use-$1", /hero a runs use-a. roll, me and help are taken.
 "sheet": { "title": "Hero points", "resources": ["hero"] }  the player's card and sheet show these counters.
@@ -85,7 +85,7 @@ const DATA = `# Data systems: records, recordActions, timers, prompts, views
     (the caller says how much; negative takes away). remove: deletes it.
   "where": { "status": "open" } only on records like this. "effect": { "chat": "...", "gmnote": "..." }.
   owner means the player who owns the record; on a create by owner the record becomes theirs.
-"timers": [{ "id", "record": "<kind>", "on": "longRest" | "shortRest" | "sessionStart" | "sessionEnd" |
+"timers": [{ "id", "record": "<kind>", "on": "longRest" | "shortRest" | "nextDay" | "sessionStart" | "sessionEnd" |
              "prompt:<prompt id>", "where"?, "field": "<int field>", "add": 1, "goal": "<field>" | number | "$opt",
              "done": { "set": { "status": "done" }, "chat": "{name} finished {activity.name}!" } }]
   Moves a number on every matching record; when it reaches goal, done runs once. A goal read from a field that
@@ -177,7 +177,7 @@ export function exampleFiles(dir = EXAMPLES_DIR): Map<string, unknown> {
 // ---- preview: what a checked rule does, in plain words ----
 
 const WHO_SAYS: Record<string, string> = { gm: 'The GM', owner: 'A player (their own)', player: 'Any player', any: 'Anyone' };
-const WHEN_SAYS: Record<string, string> = { longRest: 'a long rest', shortRest: 'a short rest', sessionStart: 'the start of a session', sessionEnd: 'the end of a session' };
+const WHEN_SAYS: Record<string, string> = { longRest: 'a long rest', shortRest: 'a short rest', nextDay: 'the next day', sessionStart: 'the start of a session', sessionEnd: 'the end of a session' };
 const num = (v: unknown, opts: ModFile['options']) => typeof v === 'string' && v.startsWith('$') ? `${(opts[v.slice(1)] as any)?.default ?? v} (option ${v.slice(1)})` : String(v);
 const signed = (v: unknown, opts: ModFile['options']) => typeof v === 'number' ? (v >= 0 ? `+${v}` : String(v)) : num(v, opts);
 

@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "hidden-death-saves",
   "name": "Hidden death saves",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "The GM rolls death saving throws in secret, so the table never knows how close a friend is.",
   "alexandria": ">=0.1",
@@ -13,6 +13,9 @@
     "worksWith": [
       "assistant"
     ]
+  },
+  "presets": {
+    "deathSavesHidden": true
   },
   "rules": [
     {
@@ -26,7 +29,7 @@
       "death saving",
       "dying"
     ],
-    "gm": "Death saves are rolled by the GM in secret here. Record them with death_save, but do not reveal successes or failures to players; tell them only stable, awake or dead. A DC 10 Medicine check reveals stable or not.",
+    "gm": "Death saves are rolled by the GM in secret here. Record them with death_save; the players' turn order shows a dying character only as down (Alexandria hides stable and dying from them). Tell them only stable, awake or dead. A DC 10 Medicine check reveals stable or not.",
     "player": "At this table the GM rolls death saves in secret, so do not guess how close a dying character is. A DC 10 Medicine check tells whether they are stable."
   }
 }

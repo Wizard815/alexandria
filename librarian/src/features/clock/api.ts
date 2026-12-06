@@ -16,6 +16,8 @@ export type { CalendarDef, DateInput, DateParts };
 
 export type Preset = 'short-rest' | 'long-rest' | 'next-day';
 export type LongRestMode = '8h' | 'morning';
+/** How long rests take: standard 5e, or gritty realism (a short rest 8 hours, a long rest 7 days; house rule gritty-rests). */
+export type RestLength = 'standard' | 'gritty';
 export type Role = 'gm' | 'player' | 'guest';
 export const EVENT_KINDS = ['holiday', 'deadline', 'travel', 'rest', 'session', 'custom'] as const;
 export const UPCOMING_CHOICES = [3, 7, 30] as const;
@@ -141,20 +143,25 @@ export function setDate(db: DB, hub: EventHub | null, worldId: string, date: Dat
 }
 
 /** How many minutes a rest or "next day" moves the clock from where it is now. */
-export function presetMinutes(preset: Preset, minutes: number, longRestMode: LongRestMode = 'morning'): number {
+export function presetMinutes(preset: Preset, minutes: number, longRestMode: LongRestMode = 'morning', restLength: RestLength = 'standard'): number {
   switch (preset) {
-    case 'short-rest': return 60;
-    case 'long-rest': return longRestMode === '8h' ? 8 * 60 : nextHour(minutes, WAKE_HOUR) - minutes;
+    case 'short-rest': return restLength === 'gritty' ? 8 * 60 : 60;
+    case 'long-rest':
+      // Gritty: seven days, waking on the morning of the seventh (or exactly 7 × 24 hours with 8-hour rests).
+      if (restLength === 'gritty') return longRestMode === '8h' ? 7 * 24 * 60 : nextHour(minutes + 6 * 24 * 60, WAKE_HOUR) - minutes;
+      return longRestMode === '8h' ? 8 * 60 : nextHour(minutes, WAKE_HOUR) - minutes;
     case 'next-day': return nextDayAt(minutes, WAKE_HOUR) - minutes;
   }
 }
 export const PRESET_REASON: Record<Preset, string> = { 'short-rest': 'Short rest', 'long-rest': 'Long rest', 'next-day': 'Next day' };
 
-export function advancePreset(db: DB, hub: EventHub | null, worldId: string, preset: Preset, longRestMode: LongRestMode, reason: string, by: string | null): LogEntry {
+export function advancePreset(db: DB, hub: EventHub | null, worldId: string, preset: Preset, longRestMode: LongRestMode, reason: string, by: string | null, restLength: RestLength = 'standard'): LogEntry {
   const cur = ensure(db, worldId).minutes as number;
-  const entry = advance(db, hub, worldId, presetMinutes(preset, cur, longRestMode), reason || PRESET_REASON[preset], by);
+  const entry = advance(db, hub, worldId, presetMinutes(preset, cur, longRestMode, restLength), reason || PRESET_REASON[preset], by);
   // Server-side listeners only (no viewer gets it): features that refill things on a rest, such as mana (features/spells).
   if (preset !== 'next-day') hub?.emit(worldId, 'rest', { kind: preset === 'long-rest' ? 'long' : 'short' }, () => false);
+  // Next day: house rules may count it (a trigger or timer on nextDay, features/mods).
+  else hub?.emit(worldId, 'next-day', {}, () => false);
   return entry;
 }
 

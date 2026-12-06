@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "full-hit-dice",
   "name": "Full hit dice on a long rest",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "A long rest gives back every spent hit die, not just half.",
   "alexandria": ">=0.1",
@@ -12,6 +12,9 @@
       "sheet",
       "assistant"
     ]
+  },
+  "presets": {
+    "restRefillHitDice": "all"
   },
   "rules": [
     {
@@ -25,7 +28,7 @@
       "hit die",
       "long rest"
     ],
-    "gm": "Long rests restore all spent hit dice at this table, not half.",
+    "gm": "Long rests restore all spent hit dice at this table, not half. Alexandria refills the Hit dice counters on every player's sheet when the GM presses Long rest on the clock.",
     "player": "At this table a long rest gives back all your spent hit dice, so spend them freely on short rests."
   }
 }

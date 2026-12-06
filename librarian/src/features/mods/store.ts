@@ -182,7 +182,12 @@ function patchSettings(db: DB, worldId: string, patch: Record<string, unknown>):
   const keys = Object.keys(patch).filter(known);
   if (!keys.length) return false;
   let next;
-  try { next = mergeSettings(worldSettings(db, worldId) as any, Object.fromEntries(keys.map((k) => [k, patch[k]]))); } catch (e: any) { throw new HttpError(400, `This house rule sets a world setting the server refuses: ${e.message}`); }
+  // An object value (e.g. spellManaRest { long, short }) may be given in part: a rule that changes only the long rest
+  // keeps the short rest as it is (a switch such as mana-long-rest sets one field, mods/switches.ts).
+  const cur = worldSettings(db, worldId);
+  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const value = (k: string) => (plain(patch[k]) && plain((cur as any)[k]) ? { ...((cur as any)[k] as Record<string, unknown>), ...(patch[k] as Record<string, unknown>) } : patch[k]);
+  try { next = mergeSettings(cur as any, Object.fromEntries(keys.map((k) => [k, value(k)]))); } catch (e: any) { throw new HttpError(400, `This house rule sets a world setting the server refuses: ${e.message}`); }
   run(db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify(next), worldId);
   return true;
 }
