@@ -90,6 +90,13 @@ fn local_url(path: &str) -> Url {
     Url::parse(base).and_then(|b| b.join(path)).expect("valid local url")
 }
 
+/// The app's config folder (settings.json, widget.json, update.json…), as worked out once at start.
+/// On Android, asking Tauri's path resolver again from a navigation callback goes through the
+/// Kotlin side and never answered there, so the update link did nothing; this needs no call.
+pub(crate) fn config_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.state::<State>().path.parent().map(|p| p.to_path_buf())
+}
+
 fn server_url(app: &AppHandle) -> Option<Url> {
     app.state::<State>().get().server.and_then(|s| Url::parse(&s).ok())
 }
@@ -115,6 +122,14 @@ fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
     }
     if server_url(app).is_some_and(|s| s.origin() == url.origin()) {
         if let Some(action) = url.path().strip_prefix("/app-link/") {
+            // Android: off the web view's callback, which must return before the app can write
+            // files or talk back to the page.
+            #[cfg(target_os = "android")]
+            {
+                let (app, action, url) = (app.clone(), action.to_string(), url.clone());
+                std::thread::spawn(move || app_link(&app, &action, &url));
+            }
+            #[cfg(not(target_os = "android"))]
             app_link(app, action, url);
             return false;
         }
@@ -128,7 +143,7 @@ fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
 /// world's glance (see librarian/src/features/glance). Lives next to settings.json, inside the
 /// app's own data folder, which no other app can read.
 fn widget_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("widget.json"))
+    config_dir(app).map(|d| d.join("widget.json"))
 }
 
 fn forget_widget(app: &AppHandle) {
@@ -239,7 +254,7 @@ fn fragment_text(url: &Url, name: &str) -> Option<String> {
 /// which posts it and opens `path` when it is tapped. Desktop: the notification plugin.
 #[cfg(target_os = "android")]
 fn notify_os(app: &AppHandle, id: &str, title: &str, body: &str, path: Option<&str>, actions: Option<serde_json::Value>, buzz: bool) {
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Some(dir) = config_dir(app) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join("notify.json.tmp");
     let v = serde_json::json!({ "id": id, "title": title, "body": body, "path": path, "actions": actions, "buzz": buzz });
@@ -303,7 +318,7 @@ fn app_link(app: &AppHandle, action: &str, url: &Url) {
         // Android: the page is recording as a table mic (or stopped); Recording.kt keeps it going
         // with the screen locked while recording.on exists.
         "recording" if cfg!(target_os = "android") => {
-            let Ok(dir) = app.path().app_config_dir() else { return };
+            let Some(dir) = config_dir(app) else { return };
             let flag = dir.join("recording.on");
             if fragment_value(url, "on").as_deref() == Some("1") {
                 let _ = std::fs::create_dir_all(&dir);
