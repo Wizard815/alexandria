@@ -41,9 +41,10 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   // The GM crawl runs at the same time and moves Jess's items (Party page). A Give / split form Jess opened a moment before can
   // then send a move the server rightly refuses ("It is already there"); the form closes on its own once the list catches up.
   // The same goes for a trade offer in the chat: the GM crawl can end the session or move the item first, and Accept then gets
-  // the server's 409 ("already accepted", "no longer possible", "has a change waiting for the GM").
+  // the server's 409 ("already accepted", "no longer possible", "has a change waiting for the GM"). A broker offer likewise:
+  // the GM crawl can withdraw or answer it while Jess presses Pay ("Already paid, or this offer is gone").
   // That refusal is a conflict between the two crawlers, not a bug, so it is noted and not counted.
-  const conflict = (r) => r.request().method() === 'POST' && ((r.status() === 400 && /\/inventory\/[^/]+\/move$/.test(r.url())) || (r.status() === 409 && /\/sessionchat\/trades\/[^/]+\/(accept|decline)$/.test(r.url())));
+  const conflict = (r) => r.request().method() === 'POST' && ((r.status() === 400 && /\/inventory\/[^/]+\/move$/.test(r.url())) || (r.status() === 409 && /\/(sessionchat\/trades\/[^/]+\/(accept|decline)|broker\/offers\/[^/]+\/(pay|decline))$/.test(r.url())));
   const conflictUrls = new Set();
   page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text()) && !(/status of 40[09]/.test(m.text()) && conflictUrls.has(m.location()?.url))) bad(`console: ${m.text().slice(0, 200)}`); });
   page.on('request', (r) => { if (['fetch', 'xhr', 'document'].includes(r.resourceType()) && !r.url().includes('/events')) reqs++; });
@@ -54,7 +55,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       conflictUrls.add(r.url());
       const body = await r.text().catch(() => '');
       if (/already there/.test(body)) { console.log(`  note: ${tag} ${here}: a move raced the GM crawl (${body.slice(0, 60)})`); return; }
-      if (/already|no longer possible|waiting for the GM|do not have|No session/.test(body)) { console.log(`  note: ${tag} ${here}: a trade raced the GM crawl (${body.slice(0, 80)})`); return; }
+      if (/already|no longer possible|waiting for the GM|do not have|No session|offer is gone|Nothing to decline/.test(body)) { console.log(`  note: ${tag} ${here}: a trade or broker offer raced the GM crawl (${body.slice(0, 80)})`); return; }
     }
     bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`);
   });
