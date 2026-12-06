@@ -104,7 +104,12 @@ export default feature;
   rest under More, so file a new player page in a group there (`put(...)`), or it lands in the catch-all "More" group.
 - **Clue boards** (`features/clueboard`): notes as a cork board, cards tied with red string. Boards: `gm` (Prep → Clue
   board, GM only), `party` (everyone at the table) and each player's own (My journal → Clue board; the GM reads it, nobody
-  else does). Pass `board` to every call.
+  else does). Pass `board` to every call. A card links a library page, Compendium entry, vault note (`note`: a player's
+  own journal, notes and goals only) or map mark (`mark`, as the map shows it to that reader); `PinButton` drops a linked
+  card from any page. Goals carry `parent` (the goal they branch from); pinning them up ties the two with string.
+- **Player notes connect.** In My journal, "Tag a person, place or thing" writes `[[Title]]` (library) or a Markdown link
+  (Compendium) into the note; `NoteText` renders them as in-app links. Share with the party picks lines of a note; Branch
+  off starts a goal under another.
 - **An area can open on a home page.** `GM_HUB` in `lib/gmnames.ts` names it (Players opens on the Crew: a card per
   player, pet, companion and mount, the party pouch, then a tile for every other page in the area). The tabs stay; the home
   page is the overview and the way in for someone who does not know the tab names yet.
