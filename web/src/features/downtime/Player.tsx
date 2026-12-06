@@ -1,7 +1,8 @@
 // The player's side of DownTime: the popup when the GM presses Downtime (pick
 // what to spend the days on, skip, or make a new activity), the Downtime page
 // (my tasks, start one, my log) and the sheet module.
-import { DiceRoll, checkTotal } from '../../ui/DiceRoll.tsx';
+import { checkTotal } from '../../ui/DiceRoll.tsx';
+import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { timeShort } from '../../lib/format.ts';
@@ -197,7 +198,7 @@ export function EventCard({ e, onDone, onResult, gm = false }: { e: DtEvent; onD
       ) : (
         <>
           {!gm && (e.check ? (
-            <DiceRoll die={20} label={e.check} editBonus bonusLabel={`${e.check} bonus`} busy={act.busy} testid="downtime-event-dice"
+            <SheetDiceRoll check={e.check} die={20} label={e.check} editBonus bonusLabel={`${e.check} bonus`} busy={act.busy} testid="downtime-event-dice"
               onRoll={(x) => void roll('rolls' in x ? { total: checkTotal(x) } : { bonus: x.bonus ?? 0 })} />
           ) : <button type="button" className="btn primary" disabled={act.busy} onClick={() => void roll({})}>OK</button>)}
           {gm && (

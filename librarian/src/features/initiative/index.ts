@@ -16,6 +16,7 @@ import { featureSetting, type WorldSettings } from '../../core/policy.ts';
 import { HttpError, now, parseJson, str } from '../../core/util.ts';
 import type { Effect } from '../../core/combatRules.ts';
 import { dexModifier, findMonster } from '../modules/search.ts';
+import { bonusOf } from '../sheet/bonuses.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
 import { CRIT_EFFECTS, CRIT_MODES, asksAfterRoll, edgeEffects, parseMod, rankFor, rollInit, rollText, type Crit, type CritEffect, type CritMode, type InitRoll } from './roll.ts';
@@ -32,14 +33,10 @@ export function rulesOf(s: WorldSettings): Rules {
   return { on, mode: on && CRIT_MODES.includes(mode) ? mode : 'off', effect: on && CRIT_EFFECTS.includes(effect) ? effect : 'mark' };
 }
 
-/** A player's initiative modifier from their sheet: the Stats module's Initiative row, else the imported character's. */
+/** A player's initiative modifier from their sheet's Skills and bonuses (the Stats module's Initiative row, the import's, or
+ *  Dexterity + proficiency, with items, effects and conditions), or null when the sheet does not know it. */
 export function pcModifier(db: DB, worldId: string, accountId: string): number | null {
-  const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
-  if (!Array.isArray(mods)) return null;
-  const row = mods.find((m) => m?.type === 'stats')?.data?.entries?.find((e: any) => String(e?.label ?? '').trim().toLowerCase() === 'initiative');
-  const fromStats = parseMod(row?.value);
-  if (fromStats !== null) return fromStats;
-  return parseMod(mods.find((m) => m?.type === 'character')?.data?.initiative);
+  try { return bonusOf(db, worldId, accountId, 'initiative')?.total ?? null; } catch { return null; }
 }
 
 /** A creature's modifier: a player's from their sheet, a monster's Dexterity from its rules statblock, else unknown. */

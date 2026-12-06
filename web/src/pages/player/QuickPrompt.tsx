@@ -2,7 +2,7 @@
 // for me. Flow: answer (choice or roll) -> "sent, waiting" -> outcome.
 // Players only ever see their own outcome; the DC and the other result text
 // never reach the browser (the librarian filters them).
-import { DiceRoll } from '../../ui/DiceRoll.tsx';
+import { SheetDiceRoll } from '../../features/sheet/bonuses.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { useAction, ErrorBox } from '../../ui/index.tsx';
@@ -112,7 +112,7 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
         {!answered && !resolved && !timeUp && (
           isCheck ? (
             <div className="stack">
-              <DiceRoll die={20} label={ev.skill || 'd20'} editBonus bonus={0} bonusLabel={ev.skill ? `${ev.skill} bonus` : 'Bonus'} busy={act.busy} testid="qe-roll"
+              <SheetDiceRoll check={ev.skill ? checkName(ev) : null} die={20} label={ev.skill || 'd20'} editBonus bonus={0} bonusLabel={ev.skill ? `${ev.skill} bonus` : 'Bonus'} busy={act.busy} testid="qe-roll"
                 onRoll={(x) => void send('rolls' in x ? { roll: x.rolls[0], modifier: x.bonus ?? 0 } : { modifier: x.bonus ?? 0 })}
                 extra={<button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void send({ pass: true })}>Pass</button>} />
               <span className="tiny faint">Your total goes to the GM. You only learn the result if the GM shares it.</span>
