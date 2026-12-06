@@ -41,6 +41,73 @@ export interface TreeData {
   counts: Record<string, number>;
   /** Downtime days this character has spent studying spells, all studies together (travel days never count). */
   studyDays?: number;
+  /** The Weaving bench is on: the tree is this character's own map (known, studying and found spells). */
+  weave?: boolean;
+}
+
+/** Which way a weave grows the tree: 'up' reaches a level higher, 'side' stays at the level of the higher of the two. */
+export type WeaveWay = 'up' | 'side';
+
+/** The Weaving bench for one character: weaves left until a long rest, recipes found and pairs tried. */
+export interface BenchState {
+  on: boolean;
+  /** The bench offers Branch sideways (a spell at the level of the higher of the two) as well as Reach higher. */
+  sideways?: boolean;
+  /** Weaves a day (back on a long rest): the Intelligence modifier + 1, or the world's fixed number. */
+  perRest: number;
+  /** 'int': Intelligence modifier + 1 (at least 1); 'fixed': the same number for everyone. */
+  limit?: 'int' | 'fixed';
+  used: number;
+  /** null: no limit. */
+  left: number | null;
+  step: number;
+  openLevel: number;
+  /** The highest level the character can cast: nothing woven goes above it. */
+  cap: number;
+  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; /** A level-up recipe (a is how it was taken). */ pick?: boolean; catalyst?: string | null; at?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
+  tried: { id: string; a: string; b: string; c?: string; hint: string; way?: WeaveWay; catalyst?: string | null; arcana?: number | null; at?: string }[];
+  /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
+  mana?: boolean;
+  manaNow?: number | null;
+  costs?: number[];
+  /** Whether a spell with a gold-cost component takes a catalyst, and the items the character may lay on the bench. */
+  catalyst?: boolean;
+  items?: { id: string; name: string; qty: number; note?: string }[];
+  /** Mighty spells (level `from` and up, Power Words, Mass spells, Wish...) need a third spell on the bench. */
+  mighty?: { from: number; names: boolean } | null;
+  /** A try toward `twoFrom`+ uses 2 weaves; toward `oncePerDayFrom`+ one try a day (`highUsed` today). */
+  cost?: { twoFrom: number; oncePerDayFrom: number } | null;
+  highUsed?: number;
+  /** Level-up recipes: earned (one per level gained), taken, left; the GM's mode: pick a spell, a school or theme, or random. */
+  picks?: {
+    mode: 'pick' | 'theme' | 'random'; earned: number; used: number; left: number; level: number;
+    /** 'near': only spells sharing a school or theme with one they know; `cap` the highest level a pick may give. */
+    from?: 'near' | 'any'; cap?: number;
+    /** The spell ids this pick may give now (after the roll, when there is one). */
+    options?: string[];
+    /** A roll first (Arcana, or an INT / WIS check): counts[tier] spells come to mind, by the lore DCs. */
+    check?: { ability?: string; bonus: number; counts: number[]; dcs: number[]; pool: number; offer: { d20: number | null; bonus: number; total: number; shown: number; taken?: number } | null };
+  } | null;
+  /** A miss is read with an Arcana check: the character's bonus and the totals to glimpse, read and know it. */
+  /** `today`: the day's Arcana roll (one a day for the whole bench: weaves and the level-up list), until a long rest. */
+  lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; dcs: number[]; today?: { d20: number | null; bonus: number; total: number } | null } | null;
+}
+
+export interface WeaveOutcome {
+  /** The mana the weave cost. */
+  mana?: number;
+  /** The miss wanted a third spell on the bench (and the weaver could tell). */
+  wantsThird?: boolean;
+  /** Weaves the try used. */
+  spent?: number;
+  /** The Arcana check that read a miss (d20 null: the total was sent). */
+  lore?: { d20: number | null; bonus: number; total: number; tier: number; /** The player set the bonus for this roll. */ own?: boolean } | null;
+  /** This pair was woven before (this way): the same result, and no weave used. */
+  again: boolean;
+  way?: WeaveWay;
+  result: { spellId: string; name: string; level?: number } | null;
+  hint: string;
+  bench: BenchState;
 }
 
 export interface StudyPlan {
@@ -55,6 +122,8 @@ export interface StudyPlan {
   canStart: boolean;
   /** Starting needs an Arcana check against this DC (null: no check). */
   arcanaDC: number | null;
+  /** The sheet's Arcana bonus for that check (the player may change it for one roll). */
+  arcanaBonus?: number | null;
   needed: number;
   perDay: number;
   days: Record<StudySource, number | null>;
@@ -67,6 +136,8 @@ export interface StudyPlan {
   scrollPoints: number;
   /** Its school bubble, when bubbles teach it. */
   bubble?: { id: string; name: string; open: boolean; parent: string | null } | null;
+  /** With the Weaving bench: whether its recipe is found (and from which two), or it is open at its level. */
+  weave?: { found: boolean; from: string[]; open: boolean; /** A scroll of it they carry opens it, connected to nothing (its item name). */ scroll?: string | null };
 }
 
 export type StudyStatus = 'studying' | 'ready' | 'learned' | 'stopped';
@@ -124,7 +195,7 @@ export interface SpellDetail {
   book?: string;
 }
 
-export interface StartOptions { source: StudySource; lab: boolean; scroll: boolean; arcana?: number; /** GM: start even though requirements are missing. */ anyway?: boolean }
+export interface StartOptions { source: StudySource; lab: boolean; scroll: boolean; arcana?: number; /** The Arcana check: the face their d20 showed at the table (their bonus is added), or roll it in the app. */ d20?: number; roll?: boolean; /** The Arcana bonus the player set for this roll (an item, Guidance); the sheet's when left out. */ bonus?: number; /** GM: start even though requirements are missing. */ anyway?: boolean }
 
 /** Where the tree's data comes from. Every call may throw an Error with a message to show. */
 export interface TreeBackend {
@@ -137,6 +208,16 @@ export interface TreeBackend {
   check(sid: string, d20?: number): Promise<CheckOut>;
   scrollCast(sid: string): Promise<Study>;
   stop(sid: string): Promise<Study>;
+  /** The Weaving bench, when the rules have it. */
+  bench?(): Promise<BenchState>;
+  /** d20: the face the player's die showed at the table (the server adds their Arcana bonus); null rolls it in the app. */
+  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, d20?: number | null, bonus?: number | null): Promise<WeaveOutcome>;
+  /** Roll for a level-up pick: d20 the face rolled at the table (null: rolled here), bonus the player's own. */
+  pickRoll?(o: { d20?: number | null; bonus?: number | null }): Promise<{ bench: BenchState }>;
+  /** The day's Arcana roll, taken when they first open the bench that day: d20 the face rolled at the table (null: rolled here). */
+  dayArcana?(o: { d20?: number | null; bonus?: number | null }): Promise<{ bench: BenchState }>;
+  /** Take a level-up recipe (the Weaving bench's picks). */
+  pick?(o: { spellId?: string; tag?: string; catalyst?: string | null }): Promise<{ result: { spellId: string; name: string; level: number }; bench: BenchState }>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */

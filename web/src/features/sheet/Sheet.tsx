@@ -2,6 +2,7 @@
 // remove modules) and fills it in; the GM reads it (without the private
 // modules) and can change health and mana from it. Built-in modules show
 // live data: health, mana, the pack, and recently seen people and places.
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
@@ -82,6 +83,9 @@ export default function Sheet({ account, page = false }: { account: string; page
   const [asking, setAsking] = useState<Subject | null>(null);
   const [adding1, setAdding1] = useState<Partial<Person> | null>(null);
   const [importing, setImporting] = useState<{ url: string } | null>(null);
+  // ?import=1 (the player's home card "Bring your character in") opens the D&D Beyond import straight away.
+  const [params, setParams] = useSearchParams();
+  const wantImport = page && params.get('import') === '1';
   const canAsk = useCanAsk();
   const act = useAction();
   const { toast, toastNode } = useToast();
@@ -115,6 +119,11 @@ export default function Sheet({ account, page = false }: { account: string; page
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  useEffect(() => {
+    if (!wantImport) return;
+    if ((info.settings as any).sheetDdbImport === true && own) setImporting({ url: '' });
+    setParams((p) => { p.delete('import'); return p; }, { replace: true });
+  }, [wantImport]); // eslint-disable-line react-hooks/exhaustive-deps
   if (sheet.loading && !sheet.data) return <Loading />;
   if (!sheet.data || !mods) return <ErrorBox error={sheet.error ?? 'No sheet'} />;
   const s = sheet.data;
@@ -177,7 +186,7 @@ export default function Sheet({ account, page = false }: { account: string; page
             )}
             {!editing && !m.collapsed && (
               m.type === 'character' ? (m.data?.name ? <CharacterMod c={m.data} mana={s.mana?.on ? { name: pool, now: s.mana.now ?? null, max: s.mana.max ?? null } : null} onUpdate={ddbOn && (own || isGM) ? () => setImporting({ url: m.data.url ?? '' }) : undefined} />
-                : <span className="tiny muted">{!ddbOn ? 'The GM turns on the D&D Beyond import under House rules.' : own ? <button type="button" className="btn small" onClick={() => setImporting({ url: '' })}>Import from D&amp;D Beyond</button> : 'No character imported yet.'}</span>)
+                : <span className="tiny muted">{!ddbOn ? 'The GM turns on the D&D Beyond import under Mods & rules.' : own ? <button type="button" className="btn small" onClick={() => setImporting({ url: '' })}>Import from D&amp;D Beyond</button> : 'No character imported yet.'}</span>)
               : m.type === 'skills' ? <SkillsMod account={own ? 'me' : account} own={own} />
               : m.type === 'stats' ? <StatsMod entries={m.data?.entries ?? []} readOnly={!own} onChange={(entries, wait) => update(m.id, { data: { entries } }, wait)} />
               : m.type === 'gm' ? <FromGm account={own ? me : account} notes={s.fromGm ?? []} gm={isGM && !own} onChanged={() => void sheet.reload()} />

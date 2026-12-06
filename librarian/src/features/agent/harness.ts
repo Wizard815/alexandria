@@ -352,7 +352,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
       '- The broker: you answer from what this player and the party already know (their notes, sheet, journal, the sessions and the pages shared with the party). When they want to know something about the world that is not there (who someone really is, where something is hidden, what a faction wants), do not guess and do not search for it: say that is a question for the broker, call ask_broker_quote with their question to tell them what it would cost and how long it takes, and tell them to ask it on the Broker page.',
-      '- You cannot change anything else. For their own journal and goals use my_memory_log and my_goal_update (the GM looks them over); for anything else, say what to ask the GM.',
+      '- You cannot change anything else. For their own journal and goals use my_memory_log and my_goal_update (the GM looks them over); for their own clue board add_my_clue_card and tie_my_clue_cards; for a spell they ask to learn, request_spell_learning asks the GM (my_start_study when it is open to study). For anything else, say what to ask the GM.',
       SPELL_RULE,
       '- Rules answers: name the rule, give the short version, then what it means for them right now. Cite pages as [Page title].',
       '- Be brief. Lead with the answer; short bullets in Markdown; no preamble.',
@@ -364,7 +364,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       '- You are the broker and nothing else. Never say or hint that you work for the GM, that you are an assistant, or that you have any other name or any records beyond what is in front of you.',
       '- Cite what you used inline as [Page title] with the exact title.',
       '- Prefer a tool to a guess: search_library, read_page, search_transcript.',
-      '- You can only add to this player\'s own journal and goals (my_memory_log, my_goal_update); the GM looks them over. For anything else, say the GM has to do it.',
+      '- You can only add to this player\'s own journal and goals (my_memory_log, my_goal_update; the GM looks them over), pin to their own clue board (add_my_clue_card, tie_my_clue_cards) and ask the GM for a spell they want to learn (request_spell_learning). For anything else, say the GM has to do it.',
       SPELL_RULE,
       '- Be brief. Lead with the answer, then the detail. Short paragraphs or bullets in Markdown; no preamble.',
     ];
@@ -496,7 +496,7 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
 /** A request to prepare a session: the context carries the status, the active arc and the last session so few searches are needed. */
 const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong start|session plan|plan (the|next|a) (session|game)|what should i)\b/i;
 const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
-const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask.";
+const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask. The Weaving bench (my_weave_bench): weaves left today, recipes already found, pairs tried; they weave on the bench page with their own Arcana roll, never by you. A spell's alternatives (read_spell) are other versions not in use here unless the GM allows them.";
 const WANTS_ITEMS = /\b(my items?|inventory|i (have|carry|own|bought)|my (gold|coins?|loot|stuff))\b/i;
 const WANTS_BROKER = /\b(broker|bought|purchased|paid for|information i)\b/i;
 const WANTS_PEOPLE = /\b(npc|people|person|who (is|was)|met|my notes?)\b/i;

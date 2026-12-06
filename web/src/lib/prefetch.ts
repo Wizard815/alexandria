@@ -6,6 +6,7 @@
 import type { WorldClient } from '@alx/client';
 import { responseCache } from './offline.ts';
 import { isOffline, setPrefetch } from './net.ts';
+import { rememberMapIds } from './mapTabs.ts';
 
 const CHUNK = 50;
 const PAUSE = 250;
@@ -69,6 +70,8 @@ async function run(w: WorldClient, role: string, signal: AbortSignal, worldId: s
   // 1. The world's screens. Errors (a screen this role can't open) are fine.
   let pages: { id: string; updated_at?: string }[] = [];
   try { pages = await w.pages(); } catch { return; }
+  // Maps made on another device, or before this app was reinstalled, join this device's map tabs.
+  try { rememberMapIds(worldId, (await w.mapIds()).ids ?? []); } catch { /* older server: no /map/ids */ }
   for (const load of lists(w, role, worldId)) {
     if (!stillMine()) return;
     try { await load(); } catch { /* not for this role, or offline */ }

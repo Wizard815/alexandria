@@ -15,9 +15,11 @@ import { entries as compendiumEntries } from '../compendium/store.ts';
 import { manaRules } from '../spells/index.ts';
 import { poolMax, poolNow } from '../spells/mana.ts';
 import { bonusSheet, bonusText, explain, rowFor } from '../sheet/bonuses.ts';
+import { weavesPerDay } from '../spells/weave.ts';
+import { weaves, weavesUsed } from '../spells/weaveStore.ts';
 
 /** The lookups a button (or a matching question) runs without a model. */
-export const SCRIPT_TASKS = ['hp', 'items', 'coin', 'slots', 'spells', 'stats'] as const;
+export const SCRIPT_TASKS = ['hp', 'items', 'coin', 'slots', 'spells', 'stats', 'weave'] as const;
 export type ScriptTask = (typeof SCRIPT_TASKS)[number];
 export const isScriptTask = (t: string): t is ScriptTask => (SCRIPT_TASKS as readonly string[]).includes(t);
 
@@ -33,6 +35,7 @@ const KEYWORDS: Record<ScriptTask, string[]> = {
   coin: ['gold', 'coin', 'coins', 'money', 'gp', 'sp', 'cp', 'pp', 'cash', 'funds', 'wealth', 'purse', 'afford', 'rich', 'silver', 'copper', 'platinum'],
   slots: ['slots', 'slot', 'spell slots', 'spellslots', 'mana', 'mp', 'ki', 'rage', 'rages', 'uses', 'charges', 'sorcery', 'resources', 'pact', 'channel', 'divinity', 'superiority'],
   spells: ['spells', 'spell', 'cantrips', 'cantrip', 'spellbook', 'known', 'prepared', 'magic', 'cast', 'casts'],
+  weave: ['weave', 'weaves', 'weaving', 'woven', 'wove', 'bench', 'today', 'recipes', 'recipe', 'find', 'found', 'tried', 'tries'],
   stats: ['stats', 'stat', 'ac', 'armor', 'armour', 'class', 'speed', 'initiative', 'init', 'passive', 'perception', 'abilities', 'ability', 'scores', 'score', 'modifiers', 'mods', 'str', 'dex', 'con', 'int', 'wis', 'cha', 'dc', 'save', 'saves', 'proficiency', 'prof', 'bonus', 'bonuses', 'numbers', 'attack',
     // Skills and bonuses: "what's my Stealth?", "wisdom save bonus".
     'skill', 'skills', 'check', 'checks', 'throw', 'throws', 'saving', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma',
@@ -161,6 +164,27 @@ function slotsScript(d: Deps, w: string, a: string, settings: any): string | nul
   return L.length ? L.join('\n') : null;
 }
 
+/** The Weaving bench: weaves left today and the recipes found, read the way the bench page counts them. */
+function weaveScript(d: Deps, w: string, a: string, settings: any): string | null {
+  const rules = (() => { try { return manaRules(settings).engine?.learning.weave ?? null; } catch { return null; } })();
+  if (!rules?.on) return null;
+  try {
+    const perDay = weavesPerDay(rules, character(d.db, w, a)?.abilities?.int);
+    const used = weavesUsed(d.db, w, a);
+    const L: string[] = [perDay
+      ? `**Weaves left today: ${Math.max(0, perDay - used)} of ${perDay}**${(rules.limit ?? 'int') === 'int' ? ' (Intelligence modifier + 1)' : ''}, all back on a long rest.`
+      : '**Weaves today: no limit.**'];
+    const nm = (id: string) => spellById(d.db, w, id)?.name ?? id;
+    const rows = weaves(d.db, w, a).filter((x) => x.a !== 'pick');
+    const found = rows.filter((x) => x.resultId).map((x) => `${nm(x.resultId!)} (${nm(x.a)} + ${nm(x.b)})`);
+    const tried = rows.filter((x) => !x.resultId).length;
+    L.push(found.length ? `Found: ${found.slice(0, 12).join(', ')}.` : 'No recipes found on your bench yet.');
+    if (tried) L.push(`${tried} ${tried === 1 ? 'pair' : 'pairs'} tried without a recipe.`);
+    L.push('Weave on the Weaving bench in your [[codex|codex]] (your own Arcana roll first).');
+    return L.join('\n');
+  } catch { return null; }
+}
+
 function spellsScript(d: Deps, w: string, a: string, settings: any): string | null {
   const rules = (() => { try { return manaRules(settings); } catch { return null; } })();
   const mana = !!rules?.on;
@@ -266,6 +290,7 @@ const NOTES_ABOUT: Record<ScriptTask, RegExp> = {
   slots: /\b(slots?|mana|ki|rage|uses|charges|resources?)\b/i,
   spells: /\b(spells?|cantrips?|magic|spellbook)\b/i,
   stats: /\b(stats?|abilit(y|ies)|scores?|ac|armou?r)\b/i,
+  weave: /\b(weav\w*|bench)\b/i,
 };
 // With no notes either: say plainly the sheet has nothing for it, instead of asking a model that would only guess.
 const NOTHING: Record<ScriptTask, string> = {
@@ -275,6 +300,7 @@ const NOTHING: Record<ScriptTask, string> = {
   slots: 'No spell slots, mana or counters on your sheet yet. Add a Counters module on your Sheet to track them.',
   spells: 'No spells on your sheet yet.',
   stats: 'No stats on your sheet yet. Add them on your Sheet (Stats), or import your character.',
+  weave: 'No Weaving bench in this world.',
 };
 
 /** Each line its own paragraph (Markdown joins single lines), bullets kept together as one list. */
@@ -293,6 +319,7 @@ export function runScript(d: Deps, task: ScriptTask, worldId: string, accountId:
       case 'slots': return slotsScript(d, worldId, accountId, settings);
       case 'spells': return spellsScript(d, worldId, accountId, settings);
       case 'stats': return statsScript(d, worldId, accountId, question);
+      case 'weave': return weaveScript(d, worldId, accountId, settings);
     }
   })();
   if (text) return paragraphs(text);
@@ -308,6 +335,7 @@ export const SCRIPT_QUESTION: Record<ScriptTask, string> = {
   slots: 'What spell slots, mana or limited uses do I have left?',
   spells: 'What spells do I know?',
   stats: 'What are my AC, speed, initiative and ability scores?',
+  weave: 'How many weaves do I have left today, and what did I find on my Weaving bench?',
 };
 
 /** Script answers link names as [[id|Name]]; where links cannot be followed (Discord), the name alone. */
