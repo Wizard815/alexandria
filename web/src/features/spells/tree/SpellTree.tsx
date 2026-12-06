@@ -186,6 +186,8 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
   };
 
   useEffect(() => { backend.spell(spell.id).then(setDetail).catch(() => setDetail(null)); }, [backend, spell.id]);
+  // A scroll they carry is what opens this spell: count its help by default.
+  useEffect(() => { if (plan?.weave?.scroll && !study) setScroll(true); }, [plan?.weave?.scroll, study]);
   useEffect(() => {
     if (!canPlan) { setPlan(null); return; }
     backend.plan(spell.id, source, lab).then((p) => { setPlan(p); setErr(''); }).catch((e) => setErr(String(e?.message ?? e)));
@@ -237,6 +239,7 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
 
       {canPlan && plan && (
         <>
+          {!study && plan.weave?.scroll && <p className="st-note">You carry {plan.weave.scroll}. It lets you study this spell with no weave{plan.arcanaDC !== null ? `, after an Arcana check (DC ${plan.arcanaDC})` : ''}. Once learned it weaves with any spell you know.</p>}
           {!study && plan.missing.length > 0 && (
             <div><h4>Still needed</h4><ul className="st-miss">{plan.missing.map((m) => <li key={m}>{m}</li>)}</ul></div>
           )}

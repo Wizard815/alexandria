@@ -91,7 +91,23 @@ export function fitsComponent(c: Component, it: Catalyst | null | undefined): bo
   return v === null || v >= c.gp;
 }
 const gpText = (c: Component) => `${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP`;
-export interface WeaveRules { on: boolean; limit?: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana?: boolean; catalyst?: boolean; sideways?: boolean }
+/**
+ * Mighty spells need a third spell on the bench: every spell of `from` level and up (9), and with `names` the ones
+ * whose names say they are bigger than their level (Power Word..., Mass..., Wish, Time Stop, True Resurrection...).
+ */
+export interface MightyRules { on: boolean; from: number; names: boolean }
+const MIGHTY_NAMES = /^(power word|mass |true |time stop|wish$|gate$|foresight$|shapechange$|meteor swarm$|storm of vengeance$|imprisonment$|astral projection$|weird$|prismatic wall$|clone$|simulacrum$|demiplane$|antimagic field$|earthquake$|feeblemind$|befuddlement$)/i;
+export const isMighty = (t: { level: number; name: string }, m?: MightyRules | null) => !!m?.on && t.level >= 1 && (t.level >= m.from || (m.names && MIGHTY_NAMES.test(t.name.trim())));
+/** A third spell fits a mighty spell when it shares its school or its theme. */
+export const thirdFits = (c: WeaveSpell, t: WeaveSpell) => { const [g, h] = [weaveTags(c), weaveTags(t)]; return g.school === h.school || (!!h.theme && g.theme === h.theme); };
+/**
+ * Weaves a try uses: `two` (2) from `twoFrom` (6) up, and from `oncePerDayFrom` (8) up only one such try a day. A
+ * character with fewer weaves a day than that spends all of them.
+ */
+export interface WeaveCostRules { twoFrom: number; oncePerDayFrom: number }
+export const weavesFor = (level: number, c?: WeaveCostRules | null) => (c && level >= c.twoFrom ? 2 : 1);
+
+export interface WeaveRules { on: boolean; limit?: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana?: boolean; catalyst?: boolean; sideways?: boolean; mighty?: MightyRules; cost?: WeaveCostRules }
 /**
  * Which way a weave grows the character's tree: 'up' (Reach higher) makes a spell up to `step` levels above the higher
  * of the two; 'side' (Branch sideways) stays at the level of the higher one, for a wider tree instead of a taller one.
@@ -102,7 +118,9 @@ export const weaveWay = (v: unknown): WeaveWay => (v === 'side' ? 'side' : 'up')
 
 /** The highest level a pair can weave toward: `step` above the higher of the two (sideways: the higher one's level), no higher than the caster casts. */
 export const weaveReach = (a: { level: number }, b: { level: number }, cap: number, r: Pick<WeaveRules, 'step'>, way: WeaveWay = 'up') => Math.min(cap, Math.max(a.level, b.level) + (way === 'side' ? 0 : Math.max(1, r.step)));
-export type WeaveOut = { result: WeaveSpell; hint?: undefined } | { result?: undefined; hint: string };
+/** What a miss was close to: the level that stirred and what was wrong ('catalyst', a missing 'theme' or 'school', 'two' of a school), or 'none'. */
+export interface WeaveNear { level: number | null; kind: 'catalyst' | 'theme' | 'school' | 'two' | 'third' | 'none' | 'plain' }
+export type WeaveOut = { result: WeaveSpell; hint?: undefined; near?: undefined } | { result?: undefined; hint: string; near: WeaveNear };
 
 /** The tags a weave reads: the spell's school, and its first theme (or none). */
 export const weaveTags = (s: WeaveSpell) => ({ school: s.school || 'Others', theme: themesOf(s)[0] ?? null });
@@ -122,14 +140,21 @@ const pairHash = (a: string, b: string) => { let h = 7; for (const c of [a, b].s
  * already, and ones the viewer may not see); `cap` is the highest level the caster can cast. The result is the
  * highest-level spell the pair weaves; among several of that level the pair always picks the same one.
  */
-export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>, catalyst: Catalyst | null = null, way: WeaveWay = 'up'): WeaveOut {
-  if (a.id === b.id) return { hint: 'A spell cannot be woven with itself.' };
+export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: number, r: Pick<WeaveRules, 'step'>, catalyst: Catalyst | null = null, way: WeaveWay = 'up', third: WeaveSpell | null = null, mighty: MightyRules | null = null): WeaveOut {
+  if (a.id === b.id || (third && (third.id === a.id || third.id === b.id))) return { hint: 'A spell cannot be woven with itself.', near: { level: null, kind: 'plain' } };
   const hi = Math.max(a.level, b.level);
   const top = weaveReach(a, b, cap, r, way);
   // Sideways stays at the higher one's level: nothing below it.
   const low = way === 'side' ? Math.max(1, hi) : 1;
   const reach = pool.filter((t) => t.id !== a.id && t.id !== b.id && t.level >= low && t.level <= top);
-  const ok = reach.filter((t) => weaves(a, b, t));
+  // A mighty spell comes out only with a fitting third spell on the bench.
+  const fits = reach.filter((t) => weaves(a, b, t));
+  const ok = fits.filter((t) => !isMighty(t, mighty) || (!!third && thirdFits(third, t)));
+  if (!ok.length && fits.length) {
+    const t = fits.sort((x, y) => y.level - x.level || x.name.localeCompare(y.name))[0];
+    const g = weaveTags(t);
+    return { hint: third ? `Close: something mighty stirs at level ${t.level}, but ${third.name} will not hold it. It wants a third spell of ${g.school}${g.theme ? ` or something ${g.theme}` : ''}.` : `Close: something mighty stirs at level ${t.level}. It wants a third spell on the bench: ${g.school}${g.theme ? ` or something ${g.theme}` : ''}.`, near: { level: t.level, kind: 'third' } };
+  }
   if (ok.length) {
     const hi = Math.max(...ok.map((t) => t.level));
     const all = ok.filter((t) => t.level === hi).sort((x, y) => x.name.localeCompare(y.name));
@@ -137,18 +162,38 @@ export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: num
     const best = all.filter((t) => !t.cost || fitsComponent(t.cost, catalyst));
     if (best.length) return { result: best[pairHash(a.id, b.id) % best.length] };
     const want = all[pairHash(a.id, b.id) % all.length].cost!;
-    return { hint: catalyst ? `Close: a level ${hi} spell stirs, but ${catalyst.name} will not hold it. It wants ${gpText(want)} on the bench.` : `Close: a level ${hi} spell stirs, but it wants a catalyst: ${gpText(want)} on the bench.` };
+    return { hint: catalyst ? `Close: a level ${hi} spell stirs, but ${catalyst.name} will not hold it. It wants ${gpText(want)} on the bench.` : `Close: a level ${hi} spell stirs, but it wants a catalyst: ${gpText(want)} on the bench.`, near: { level: hi, kind: 'catalyst' } };
   }
   // A near miss: something shares a tag with one of them; say what the other one would need to be.
   const [ta, tb] = [weaveTags(a), weaveTags(b)];
   const near = reach.map((t) => ({ t, g: weaveTags(t) }))
     .filter(({ g }) => g.school === ta.school || g.school === tb.school || (!!g.theme && (g.theme === ta.theme || g.theme === tb.theme)))
     .sort((x, y) => y.t.level - x.t.level || x.t.name.localeCompare(y.t.name))[0];
-  if (!near) return { hint: way === 'side' ? (top < hi ? 'Nothing stirs that you could cast yet.' : 'Nothing stirs at this level. Try reaching higher.') : top < hi + 1 ? 'Nothing stirs that you could cast yet.' : 'Nothing stirs: these two share nothing a spell could grow from.' };
+  if (!near) {
+    const cap_ = way === 'side' ? top < hi : top < hi + 1;
+    return { hint: cap_ ? 'Nothing stirs that you could cast yet.' : way === 'side' ? 'Nothing stirs at this level. Try reaching higher.' : 'Nothing stirs: these two share nothing a spell could grow from.', near: { level: null, kind: cap_ ? 'plain' : 'none' } };
+  }
   const { g, t } = near;
-  if (!g.theme) return { hint: `Close: a level ${t.level} ${g.school} spell stirs, but it wants two ${g.school} spells.` };
+  if (!g.theme) return { hint: `Close: a level ${t.level} ${g.school} spell stirs, but it wants two ${g.school} spells.`, near: { level: t.level, kind: 'two' } };
   const hasSchool = ta.school === g.school || tb.school === g.school;
-  return { hint: hasSchool ? `Close: a level ${t.level} ${g.school} spell stirs, but it wants something ${g.theme} beside it.` : `Close: something ${g.theme} stirs at level ${t.level}, but it wants a ${g.school} spell beside it.` };
+  return { hint: hasSchool ? `Close: a level ${t.level} ${g.school} spell stirs, but it wants something ${g.theme} beside it.` : `Close: something ${g.theme} stirs at level ${t.level}, but it wants a ${g.school} spell beside it.`, near: { level: t.level, kind: hasSchool ? 'theme' : 'school' } };
+}
+
+/**
+ * How much of a miss the weaver understands: an Arcana check against `dcs` [glimpse, read, know]. Below the first, only
+ * that the threads slipped; a glimpse gives the level that stirred; a read gives what kind of thing is missing (but not
+ * the catalyst's worth); knowing gives the whole hint. A miss anyone could see (a spell with itself, nothing castable)
+ * is always told plainly.
+ */
+export function loreHint(full: string, near: WeaveNear, total: number, dcs: number[]): { hint: string; tier: 0 | 1 | 2 | 3 } {
+  if (near.kind === 'plain') return { hint: full, tier: 3 };
+  const tier = (total >= (dcs[2] ?? 20) ? 3 : total >= (dcs[1] ?? 15) ? 2 : total >= (dcs[0] ?? 10) ? 1 : 0) as 0 | 1 | 2 | 3;
+  if (tier === 3) return { hint: full, tier };
+  if (tier === 0) return { hint: near.kind === 'none' ? 'The threads slip apart. You cannot tell if anything was there.' : 'The threads slip apart. Something was there, but you cannot make out what it wanted.', tier };
+  if (near.kind === 'none') return { hint: 'Nothing stirs between these two.', tier };
+  if (tier === 1) return { hint: `Something stirs near level ${near.level}, but you cannot tell what it wants.`, tier };
+  const what = { third: 'a third spell on the bench', catalyst: 'a costly material laid on the bench as a catalyst', theme: 'a spell of another kind beside it (an element or what it does)', school: 'a spell of another school beside it', two: 'two spells of the same school' }[near.kind];
+  return { hint: `Close: a level ${near.level} spell stirs. It wants ${what}.`, tier };
 }
 
 /** Every pair among the known spells that would weave `t`: the ways in, for the GM and for tests. */

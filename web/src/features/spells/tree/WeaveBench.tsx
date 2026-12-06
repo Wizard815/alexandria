@@ -14,7 +14,11 @@ export const WEAVE_CSS = `
 @media (max-width: 820px) { .wb { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .wb-ring { padding: 4px; font-size: 11px; } .wb-ring b { font-size: 12px; } .wb-ring small { font-size: 10px; } .wb-rings { gap: 2px; } }
 .wb-bench { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: radial-gradient(120% 90% at 50% 35%, #2a2360, #15122f 72%); color: #efe8d6; display: flex; flex-direction: column; gap: 12px; }
-.wb-rings { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 6px; }
+.wb-rings { display: flex; align-items: center; gap: 6px; }
+.wb-rings > .wb-ring { flex: 1 1 0; }
+.wb-ring.third { border-style: dotted; opacity: .8; }
+.wb-arc { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 13px; color: #cfc8e6; }
+.wb-arc input { width: 90px; font: inherit; font-size: 14px; color: #efe8d6; background: #120f26; border: 1px solid #6a63a0; border-radius: 8px; padding: 6px 8px; }
 .wb-ring { aspect-ratio: 1; border-radius: 50%; border: 3px dashed #3a3470; display: grid; place-items: center; text-align: center; padding: 8px; font-size: 13px; background: #120f26; min-width: 0; }
 .wb-ring b { display: block; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
 .wb-ring small { display: block; color: #b9b1d6; font-size: 12px; }
@@ -59,6 +63,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [cat, setCat] = useState('');
+  const [arc, setArc] = useState('');
   useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend, reloadKey]);
 
   const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
@@ -66,14 +71,14 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const ql = q.trim().toLowerCase();
   const shown = known.filter((s) => !ql || s.name.toLowerCase().includes(ql));
   const levels = [...new Set(shown.map((s) => s.level))];
-  const [a, b] = pick.map((id) => byId.get(id));
+  const [a, b, c3] = pick.map((id) => byId.get(id));
   const won = out?.result ? byId.get(out.result.spellId) ?? null : null;
 
-  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2))); };
+  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(bench?.mighty ? -3 : -2))); };
   const doWeave = async () => {
     if (!a || !b || !backend.weave) return;
     setBusy(true); setErr('');
-    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up'); setOut(o); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, arc.trim() === '' ? null : Number(arc)); setOut(o); setArc(''); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
     <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
@@ -88,6 +93,9 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   // What this weave costs: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
   const reach = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + (side ? 0 : Math.max(1, bench.step))) : 0;
   const price = bench?.mana && reach > (bench.openLevel ?? 0) ? bench.costs?.[reach] ?? 0 : 0;
+  const spend = bench?.cost && reach >= bench.cost.twoFrom ? Math.min(2, bench.perRest || 2) : 1;
+  const highOnce = !!bench?.cost && reach >= bench.cost.oncePerDayFrom;
+  const highDone = highOnce && (bench?.highUsed ?? 0) >= 1;
   const short = !!price && bench?.manaNow !== null && bench?.manaNow !== undefined && bench.manaNow < price;
   const items = bench?.items ?? [];
   return (
@@ -95,14 +103,16 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
       <style>{WEAVE_CSS}</style>
       <section className="wb-bench" aria-label="Weaving bench">
         <div className="wb-rings">
-          {ring(a, 'Spell one')}<span className="wb-plus" aria-hidden="true">+</span>{ring(b, 'Spell two')}<span className="wb-plus" aria-hidden="true">=</span>
+          {ring(a, 'Spell one')}<span className="wb-plus" aria-hidden="true">+</span>{ring(b, 'Spell two')}
+          {bench?.mighty && <><span className="wb-plus" aria-hidden="true">+</span>{ring(c3, 'Third (mighty)', c3 ? '' : 'third')}</>}
+          <span className="wb-plus" aria-hidden="true">=</span>
           {won ? ring(won, '', 'won') : <div className="wb-ring"><span>{out?.result ? out.result.name : '?'}</span></div>}
         </div>
         <p className="wb-msg" role="status">
           {err ? <span role="alert">{err}</span>
             : out?.result ? <><b>{out.result.name}</b>{out.again ? `: you wove these two ${side ? 'sideways' : 'upward'} before.` : ': you found its recipe. Study it to learn it.'}</>
-            : out ? out.hint
-            : pick.length < 2 ? 'Pick two spells you know.' : side ? `Ready to branch sideways: a new level ${reach} spell.` : `Ready to reach higher: up to level ${reach}.`}
+            : out ? <>{out.hint}{out.lore ? <small style={{ display: 'block', marginTop: 4 }}>Arcana {out.lore.d20 !== null ? `d20 ${out.lore.d20} + ${out.lore.bonus} = ` : ''}{out.lore.total}{out.spent && out.spent > 1 ? ` · used ${out.spent} weaves` : ''}</small> : null}</>
+            : pick.length < 2 ? (bench?.mighty ? 'Pick two spells you know (a third for mighty spells).' : 'Pick two spells you know.') : side ? `Ready to branch sideways: a new level ${reach} spell.` : `Ready to reach higher: up to level ${reach}.`}
         </p>
         {bench?.sideways !== false && (
           <div className="wb-row wb-way" role="group" aria-label="Which way to grow">
@@ -119,14 +129,21 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             <span>{items.length ? 'kept, not used up' : 'carry an item (a diamond...) for spells with a costly component'}</span>
           </label>
         )}
-        {pick.length === 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
+        {bench?.lore && (
+          <label className="wb-arc">Arcana roll (empty: rolled for you)
+            <input type="number" inputMode="numeric" value={arc} onChange={(e) => setArc(e.target.value)} placeholder={`d20${bench.lore.bonus >= 0 ? '+' : ''}${bench.lore.bonus}`} aria-label="Arcana check total, empty rolls for you" />
+            <span>Arcana {bench.lore.bonus >= 0 ? '+' : ''}{bench.lore.bonus}{bench.lore.proficient ? ', proficient' : ''}. The better the roll, the more a miss tells you.</span>
+          </label>
+        )}
+        {pick.length >= 2 && spend > 1 && <p className="wb-cost">Toward level {reach} a weave takes <b>{spend} weaves</b>{highOnce ? ', and only one try that high a day' : ''}.</p>}
+        {pick.length >= 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
         <div className="wb-row">
-          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short} onClick={doWeave}>Weave</button>
+          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={doWeave}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
-        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
+        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.mighty ? ` Mighty spells (level ${bench.mighty.from}${bench.mighty.names ? ', Power Words, Mass spells, Wish and the like' : ''}) need a third spell of their school or kind.` : ''}{bench.cost ? ` From level ${bench.cost.twoFrom} a weave takes 2 tries; from level ${bench.cost.oncePerDayFrom}, one try a day.` : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">
         <input className="st-search" type="search" placeholder={`Search your ${known.length} spells`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your spells" />
@@ -151,7 +168,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             <div className="wb-found">
               {[...bench.found].reverse().map((f) => (
                 <div key={f.id}>
-                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.way === 'side' ? ' · sideways' : ''}{f.learned ? ' · learned' : ''}</small></span>
+                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.c ? ` + ${f.c}` : ''}{f.way === 'side' ? ' · sideways' : ''}{f.learned ? ' · learned' : ''}</small></span>
                   {!f.learned && <button type="button" className="st-btn small" onClick={() => onOpen(f.spellId)}>Study</button>}
                 </div>
               ))}

@@ -64,7 +64,7 @@ export interface BenchState {
   openLevel: number;
   /** The highest level the character can cast: nothing woven goes above it. */
   cap: number;
-  found: { id: string; a: string; b: string; aId?: string; bId?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
+  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
   tried: { id: string; a: string; b: string; hint: string; way?: WeaveWay }[];
   /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
   mana?: boolean;
@@ -73,11 +73,22 @@ export interface BenchState {
   /** Whether a spell with a gold-cost component takes a catalyst, and the items the character may lay on the bench. */
   catalyst?: boolean;
   items?: { id: string; name: string; qty: number; note?: string }[];
+  /** Mighty spells (level `from` and up, Power Words, Mass spells, Wish...) need a third spell on the bench. */
+  mighty?: { from: number; names: boolean } | null;
+  /** A try toward `twoFrom`+ uses 2 weaves; toward `oncePerDayFrom`+ one try a day (`highUsed` today). */
+  cost?: { twoFrom: number; oncePerDayFrom: number } | null;
+  highUsed?: number;
+  /** A miss is read with an Arcana check: the character's bonus and the totals to glimpse, read and know it. */
+  lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; dcs: number[] } | null;
 }
 
 export interface WeaveOutcome {
   /** The mana the weave cost. */
   mana?: number;
+  /** Weaves the try used. */
+  spent?: number;
+  /** The Arcana check that read a miss (d20 null: the total was sent). */
+  lore?: { d20: number | null; bonus: number; total: number; tier: number } | null;
   /** This pair was woven before (this way): the same result, and no weave used. */
   again: boolean;
   way?: WeaveWay;
@@ -111,7 +122,7 @@ export interface StudyPlan {
   /** Its school bubble, when bubbles teach it. */
   bubble?: { id: string; name: string; open: boolean; parent: string | null } | null;
   /** With the Weaving bench: whether its recipe is found (and from which two), or it is open at its level. */
-  weave?: { found: boolean; from: string[]; open: boolean };
+  weave?: { found: boolean; from: string[]; open: boolean; /** A scroll of it they carry opens it, connected to nothing (its item name). */ scroll?: string | null };
 }
 
 export type StudyStatus = 'studying' | 'ready' | 'learned' | 'stopped';
@@ -184,7 +195,7 @@ export interface TreeBackend {
   stop(sid: string): Promise<Study>;
   /** The Weaving bench, when the rules have it. */
   bench?(): Promise<BenchState>;
-  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay): Promise<WeaveOutcome>;
+  weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, arcana?: number | null): Promise<WeaveOutcome>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */

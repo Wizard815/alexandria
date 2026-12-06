@@ -218,6 +218,33 @@ once each way (the sideways try is stored as its own pair, `a+b@side`; found
 and tried entries carry `way`). `learning.weave.sideways` (true) turns the
 sideways choice off.
 
+*Mighty spells and high weaves.* `learning.weave.mighty` {on, from 9, names}:
+every spell of level 9, and with `names` the ones bigger than their level
+(Power Word..., Mass..., True..., Wish, Time Stop, Meteor Swarm, Gate and the
+like), comes out of a weave only with a third known spell on the bench (`c`)
+that shares its school or theme; without one the hint says it wants a third.
+`learning.weave.cost` {twoFrom 6, oncePerDayFrom 8}: a try toward level 6 and up
+uses 2 weaves (a character with only 1 a day spends it), and toward 8 and up
+only one such try a day; both come back on a long rest.
+
+*Arcana reads a miss.* `learning.weave.lore` {on, dcs [10, 15, 20]}: a miss is
+read with an Arcana check, the total the player sends (`arcana`) or d20 + their
+bonus rolled by the server. The bonus is an "Arcana" row on the sheet's Stats,
+else the Intelligence modifier plus proficiency when the sheet's Character
+(the D&D Beyond import) lists Arcana. Under 10 they learn only that the threads
+slipped; 10+ the level that stirred; 15+ what kind of thing is missing (a third
+spell, another school, a costly material) but not the catalyst's worth; 20+ the
+whole hint. The told hint is the one kept.
+
+*Scrolls.* With the bench on, a scroll of a spell in the character's inventory
+(an item named like "Spell scroll (Wish)" or "Scroll of Fireball") opens that
+spell for study with no weave (`learning.scroll.opens`), connected to nothing:
+its study recipe id is `scroll:<item id>` and the tree shows it dashed on the
+starting ring. The level gate still holds, so a level 1 wizard can't study Wish
+from a scroll until they cast 9th-level spells. Starting from a scroll takes an
+Arcana check, DC 10 + the spell's level (`learning.scroll.arcana`), as in 5e.
+Once learned it weaves with any spell they know.
+
 *Your tree.* The Spell tree's first view (Your tree) grows from the character:
 they sit at the centre with the spells they started with (and gifts) on a ring
 around them, grouped by school. Each spell they wove sprouts between the two

@@ -15,7 +15,7 @@ import {
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
 import { bubbleOpen, makeBubbles, themesOf } from '../src/features/spells/bubbles.ts';
-import { componentOf, componentsOf, costlyOf, fitsComponent, matchComponents, waysIn, weave, weavesPerDay } from '../src/features/spells/weave.ts';
+import { componentOf, componentsOf, costlyOf, fitsComponent, isMighty, loreHint, matchComponents, waysIn, weave, weavesFor, weavesPerDay } from '../src/features/spells/weave.ts';
 
 const C = PLAN_COSTS;
 const fresh: CastState = { mana: 50, max: 50, characterLevel: 9, leveledThisTurn: 0, surgeUsed: false, echoCount: 0, highUsed: false };
@@ -686,5 +686,53 @@ test('SpellRules: a player weaves two known spells, finds a recipe, studies it, 
   await ok('DELETE', `${SP()}/weave/${w.weave}`, T.gm);
   assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).found.length, 0);
   await ok('DELETE', `${SP()}/characters/${ID.jess}/known/${encodeURIComponent(w.result.spellId)}`, T.gm);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm', spellRules: {} });
+});
+
+test('SpellRules: mighty spells take a third spell, high weaves take more tries, and Arcana decides how much a miss tells', () => {
+  const sp = (id: string, name: string, level: number, school: string, lines: string[] = []) => ({ id, name, level, school, lines });
+  const m = { on: true, from: 9, names: true };
+  assert.deepEqual([sp('w', 'Wish', 9, 'Conjuration'), sp('pw', 'Power Word Kill', 9, 'Enchantment'), sp('mh', 'Mass Healing Word', 3, 'Abjuration'), sp('fb', 'Fireball', 3, 'Evocation')].map((t) => isMighty(t, m)), [true, true, true, false]);
+  const a = sp('a', 'Healing Word', 1, 'Abjuration', ['Healing']);
+  const b = sp('b', 'Shield', 1, 'Abjuration');
+  const mass = sp('mh', 'Mass Healing Word', 2, 'Abjuration', ['Healing']);
+  const two = weave(a, b, [mass], 9, { step: 1 }, null, 'up', null, m);
+  assert.equal(two.result, undefined);
+  assert.match(two.hint ?? '', /mighty stirs at level 2\. It wants a third spell on the bench: Abjuration or something Healing/);
+  assert.equal(weave(a, b, [mass], 9, { step: 1 }, null, 'up', sp('c', 'Cure Wounds', 1, 'Abjuration', ['Healing']), m).result?.id, 'mh');
+  assert.match(weave(a, b, [mass], 9, { step: 1 }, null, 'up', sp('d', 'Fire Bolt', 0, 'Evocation', ['Fire']), m).hint ?? '', /Fire Bolt will not hold it/);
+  // Tries: 2 weaves from level 6.
+  assert.deepEqual([5, 6, 9].map((l) => weavesFor(l, { twoFrom: 6, oncePerDayFrom: 8 })), [1, 2, 2]);
+  // Arcana: below 10 nothing, 10+ the level, 15+ what kind of thing, 20+ the whole hint.
+  const near = { level: 3, kind: 'catalyst' as const };
+  const full = 'Close: a level 3 spell stirs, but it wants a catalyst: diamond worth 300+ GP on the bench.';
+  assert.match(loreHint(full, near, 7, [10, 15, 20]).hint, /slip apart/);
+  assert.match(loreHint(full, near, 12, [10, 15, 20]).hint, /near level 3, but you cannot tell/);
+  assert.match(loreHint(full, near, 16, [10, 15, 20]).hint, /costly material/);
+  assert.doesNotMatch(loreHint(full, near, 16, [10, 15, 20]).hint, /300/);
+  assert.equal(loreHint(full, near, 21, [10, 15, 20]).hint, full);
+  assert.equal(loreHint('A spell cannot be woven with itself.', { level: null, kind: 'plain' }, 1, [10, 15, 20]).tier, 3);
+});
+
+test('SpellRules: a scroll in the pack opens a spell with no weave, the level gate still holds, and the bench reads Arcana', async () => {
+  const ok = async (m: string, u: string, t: string, b?: unknown) => { const r = await call(m, u, t, b); assert.ok(r.status < 300, `${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true, spellCraftApproval: 'auto', spellRules: {} });
+  await ok('PUT', `${SP()}/characters/${ID.jess}/caster`, T.gm, { casterLevels: { full: 3 } });
+  await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { abilities: { int: 18 } });
+  assert.match((await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:shatter' })).missing.join(';'), /weave it first/);
+  await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: 'Spell scroll (Shatter)', qty: 1, reason: 'Test setup' });
+  await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: 'Scroll of Wish', qty: 1, reason: 'Test setup' });
+  const sh = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:shatter' });
+  assert.deepEqual([sh.canStart, sh.weave.scroll, sh.arcanaDC, sh.recipe.id.startsWith('scroll:')], [true, 'Spell scroll (Shatter)', 12, true], JSON.stringify(sh));
+  const wish = await ok('POST', `${SP()}/study/plan`, T.jess, { spellId: 'srd:wish' });
+  assert.equal(wish.canStart, false, 'a level 3 caster cannot read Wish');
+  assert.ok(wish.missing.some((x: string) => /level/i.test(x)), JSON.stringify(wish.missing));
+  const t = await ok('GET', `${SP()}/tree`, T.jess);
+  const shT = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.id === 'srd:shatter');
+  assert.deepEqual([shT.status, shT.from], ['learn', ['Scroll: Spell scroll (Shatter)']]);
+  assert.equal((await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 8 })).status, 409, 'the Arcana check to read it');
+  await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 15 });
+  const bench = await ok('GET', `${SP()}/weave`, T.jess);
+  assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20], 9, 6], 'INT 18, not proficient: +4');
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellRulesOn: false, spellMana: false, spellCraftApproval: 'gm', spellRules: {} });
 });
