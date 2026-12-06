@@ -3,6 +3,7 @@
 // adjustments, max castable level), spell crafting (eligibility with 1-5
 // prerequisites, items, ability scores, level and mana; learning with and
 // without the GM's approval; items used up) and what players may see.
+import { editionOf } from '../src/features/spells/store.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -486,5 +487,9 @@ test('Spells: one version per name, newest first; the others are alternatives th
   assert.equal((await call('PUT', `${SP()}/s/${old}/version`, T.jess, { role: 'main' })).status, 403);
   await ok('PUT', `${SP()}/s/srd:fireball/version`, T.gm, { role: 'main' });
   assert.equal((await fires(T.gm))[0].id, 'srd:fireball');
+  // Editions: a source naming a newer year outranks the 2024 SRD; one with no year is an add-on, last.
+  const ed = (source: string) => editionOf({ id: 'spl_x', source, kind: 'import' });
+  assert.deepEqual([ed('Heroes of Faerun (2025)'), ed('5e 2014 (SRD 5.1)'), ed('SRD 5.2.1'), ed('Some Add-on')], [2025, 2014, 2024, 0]);
+  assert.ok(editionOf({ id: 'srd:fireball', source: 'SRD 5.2.1', kind: 'srd' }) > editionOf({ id: 'book:x', source: 'XGE', kind: 'srd' }));
   await settings({ spellsPublicSrd: false });
 });
