@@ -6,7 +6,7 @@
 // The arrangement is kept on this device.
 import * as F from '../../features/registry.ts';
 import type { TableBlock, TableZone } from '../../features/registry.ts';
-import { useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { PageHead } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { lsGet, lsSet } from './shared.tsx';
@@ -123,14 +123,16 @@ export default function GMTable() {
       </div>
     );
   });
-  const zoneBox = (zone: TableZone, className: string, extra?: React.ReactNode) => (
-    <div className={`${className}${arranging ? ' drop' : ''}`} data-testid={`table-${zone}`} onDragOver={allow} onDrop={arranging ? onDrop(zone, null) : undefined}>
+  const zoneBox = (zone: TableZone, className: string, extra?: React.ReactNode, ref?: RefObject<HTMLDivElement | null>) => (
+    <div ref={ref} className={`${className}${arranging ? ' drop' : ''}`} data-testid={`table-${zone}`} onDragOver={allow} onDrop={arranging ? onDrop(zone, null) : undefined}>
       {extra}
       {render(zone)}
       {arranging && !zoneIds(zone).length && <div className="tb-empty-zone">Drop a block here</div>}
     </div>
   );
   const hiddenDefs = defs.filter((b) => hidden(b.id));
+  const worldRef = useRef<HTMLDivElement>(null);
+  usePacked(worldRef);
 
   return (
     <div className={`page wide tb-page${arranging ? ' tb-arranging' : ''}`} data-testid="gm-table">
@@ -162,9 +164,32 @@ export default function GMTable() {
       {(zoneIds('world').length > 0 || arranging) && (
         <section className="tb-world" aria-labelledby="tb-world-h">
           <h2 id="tb-world-h" className="tb-zone-h"><i className="fa-solid fa-globe" aria-hidden="true" /> The world</h2>
-          {zoneBox('world', 'tb-world-grid')}
+          {zoneBox('world', 'tb-world-grid', undefined, worldRef)}
         </section>
       )}
     </div>
   );
+}
+
+/** Packs a grid's blocks like bricks: each block spans as many 4px rows as it is tall (plus the 12px gap), so a short
+ *  block no longer leaves a hole the height of the tallest one in its row. Re-measured whenever a block changes size. */
+function usePacked(ref: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const grid = ref.current;
+    if (!grid) return;
+    const fit = () => {
+      for (const el of Array.from(grid.children) as HTMLElement[]) {
+        el.style.gridRowEnd = '';
+        const h = el.getBoundingClientRect().height;
+        el.style.gridRowEnd = `span ${Math.max(1, Math.ceil((h + 12) / 4))}`;
+      }
+    };
+    const ro = new ResizeObserver(() => requestAnimationFrame(fit));
+    const watch = () => { ro.disconnect(); ro.observe(grid); for (const el of Array.from(grid.children)) ro.observe(el); };
+    const mo = new MutationObserver(() => { watch(); fit(); });
+    mo.observe(grid, { childList: true });
+    watch();
+    fit();
+    return () => { ro.disconnect(); mo.disconnect(); };
+  }, [ref]);
 }
