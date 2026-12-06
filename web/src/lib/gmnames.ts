@@ -25,6 +25,7 @@ export const GM_NAMES: Record<string, GMName> = {
   'screen-players': { group: 'run', label: 'Players’ TV', icon: 'fa-tv', desc: 'What the TV facing the players shows; queue videos and pictures.' },
   sound: { group: 'run', label: 'Sound', icon: 'fa-music', desc: 'Music, ambience and sound effects.' },
   clock: { group: 'run', label: 'Clock', icon: 'fa-moon', desc: 'The in-world date and time.' },
+  'session-cache': { group: 'run', label: 'Session cache', icon: 'fa-box-archive', desc: 'What the assistants keep for themselves between questions, saved with each session. Review it before a session.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },

@@ -867,6 +867,27 @@ test('Agent: a player\'s helper gets its coin and the rules passages up front, a
   assert.deepEqual(r.reply.timings.steps[0].tools, ['search_library']);
 });
 
+test('Agent: a page the answer quoted goes into the session cache, and the next message starts with it', async () => {
+  const e = env;
+  const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  e.model.seen.length = 0;
+  e.model.queue.push(() => toolCall('read_page', { page: e.ID.saltmarsh }), () => say('Saltmarsh is run by the harbour council [Saltmarsh].'));
+  await ask(e, e.T.jess, 'Who runs the town?', {}, h.id);
+  const shelf = (await e.ok('GET', `/api/worlds/${e.W}/cache`, e.T.jess)).notes;
+  const note = shelf.find((n: any) => n.title === 'Saltmarsh');
+  assert.ok(note && note.by === 'auto' && note.source === `page:${e.ID.saltmarsh}`, 'the quoted page is cached on its own');
+  e.model.queue.push(() => say('The harbour council.'));
+  await ask(e, e.T.jess, 'Remind me who runs it?', {}, h.id);
+  assert.match(e.model.seen.at(-1).messages.at(-1).content, /Your session cache[\s\S]*\[Saltmarsh\]/);
+  // A player's shelf: theirs and the GM's to read; the GM cannot change it, and a player only ever gets their own.
+  const jessId = all<{ id: string }>(e.deps.db, "SELECT id FROM accounts WHERE username = 'jess'")[0].id;
+  assert.ok((await e.ok('GET', `/api/worlds/${e.W}/cache?account=${jessId}`, e.T.gm)).notes.some((n: any) => n.id === note.id), 'the GM reads it');
+  assert.equal((await e.call('PUT', `/api/worlds/${e.W}/cache/${note.id}?account=${jessId}`, e.T.gm, { text: 'x' })).status, 403, 'but does not change it');
+  const gmOwn = (await e.ok('GET', `/api/worlds/${e.W}/cache`, e.T.gm)).notes;
+  assert.ok(!gmOwn.some((n: any) => n.id === note.id), "the GM's own shelf is separate");
+  assert.equal((await e.ok('GET', `/api/worlds/${e.W}/cache?account=gm`, e.T.jess)).account !== 'gm', true, 'a player asking for the GM shelf gets their own');
+});
+
 // ---- Auto mode and the approve path --------------------------------------------------------------------------------
 
 test('Agent: Auto mode is a GM-only world setting that applies to the very next action', async () => {

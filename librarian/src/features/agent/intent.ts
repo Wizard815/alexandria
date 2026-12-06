@@ -15,6 +15,8 @@ interface Category { re: RegExp; tools: string[] }
 // Most specific first: when the cap is reached, the categories at the end are the ones left out.
 // A message may match several. Each list is in order of usefulness.
 const CATEGORIES: Category[] = [
+  // The assistant's session cache (features/sessioncache): its live notes come with every message.
+  { re: /\b(cache|cached|last (session|time|week)|earlier sessions?|(you|we) (noted|kept|found) (before|earlier))\b/i, tools: ['cache_lookup', 'cache_drop', 'cache_keep'] },
   { re: /\b(d&d ?beyond|dnd ?beyond|dndbeyond\.com|ddb|import (my|his|her|their|a|the) (character|sheet))\b/i, tools: ['import_ddb_character', 'read_sheet'] },
   { re: /\b(npc voices?|voices? (for|of) (the )?(npcs?|encounters?)|give .{1,40} an? \b.{0,20}voice|(npcs?|encounters?|quick events?) .{0,30}(aloud|voiced?|speak|talk out loud)|sounds? like)\b/i, tools: ['list_npc_voices', 'set_npc_voice', 'set_npc_voices', 'list_voice_presets'] },
   { re: /\b(session prep|prep (for|notes?|messages?)|before (the|our) next session|(send|write|draft) .{0,30}\bprep|recap for each player|catch (them|everyone|the players) up)\b/i, tools: ['draft_session_prep', 'list_session_prep', 'edit_session_prep', 'send_session_prep'] },

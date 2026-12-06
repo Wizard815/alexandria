@@ -348,7 +348,7 @@ test('TestSecurityCrawl_PlayersMcpEndpointLeaksNothing', async () => {
     const tools = toolsFor(false).filter((t) => !t.playerOnly || true);
     const listed = (await rpc(key, 'tools/list', {})).result.tools.map((t: any) => t.name);
     // A tool the GM opens to players (playerWhen) is listed only while it is open; quick generators are closed here.
-    for (const t of tools) if (!t.write && !t.gmOnly && !t.playerWhen) assert.ok(listed.includes(t.name) || t.playerOnly, `${t.name} is listed`);
+    for (const t of tools) if (!t.write && !t.gmOnly && !t.playerWhen && !t.selfAction) assert.ok(listed.includes(t.name) || t.playerOnly, `${t.name} is listed`);
     for (const t of tools) if (t.playerWhen) assert.ok(!listed.includes(t.name), `${t.name} is hidden while the GM keeps it closed`);
     for (const t of tools) if (t.gmOnly) assert.ok(!listed.includes(t.name), `${t.name} is GM-only and hidden from a player key`);
     assert.ok(!listed.some((n: string) => toolsFor(true).find((t) => t.name === n)?.write), 'no write tool for a read key');
@@ -721,6 +721,8 @@ const PLAYER_ROUTES = [
   'POST /spells/study', 'POST /spells/study/plan', 'POST /spells/study/:sid/days', 'POST /spells/study/:sid/check', 'POST /spells/study/:sid/scroll-cast', 'POST /spells/study/:sid/stop',
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
   'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls', 'POST /sheet/:aid/hitdice', 'POST /sheet/:aid/rest/done', 'POST /helper/notes', 'PUT /helper/notes/:id', 'DELETE /helper/notes/:id',
+  // The session cache: each player's own shelf (the assistant's notes for them).
+  'POST /cache/', 'PUT /cache/:id', 'DELETE /cache/:id',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
   'POST /sheet/:aid/import/ddb',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',

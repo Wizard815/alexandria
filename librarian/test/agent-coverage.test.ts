@@ -257,6 +257,7 @@ const ARGS: Record<string, Maker> = {
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),
+  cache_drop: async () => ({ id: (await gm('POST', '/cache', { title: `Coverage ${Math.random()}`, text: 'A note to drop.' })).id }),
   foundry_send_handout: () => ({ page: ID.saltmarsh }),
   foundry_send_map: async () => ({ pic: await foundryPic(), name: 'Cove' }),
   foundry_move_token: async () => ({ token: await foundryToken(), x: 40, y: 60 }),
