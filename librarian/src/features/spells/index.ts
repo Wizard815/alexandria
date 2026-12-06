@@ -15,7 +15,7 @@ import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { gmAnd, everyone } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, featureSetting, mergeSettings, settingsFor, type WorldSettings } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
-import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
+import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
 import { ABILITIES, ABILITY_NAMES, componentsText, normalizeSpell, spellLine, toCsv, type Ability } from './format.ts';
 import { DEFAULT_COSTS, DEFAULT_MAX_LEVEL, DEFAULT_POOL, DEFAULT_REST, castCost, checkCosts, checkMaxLevel, checkPool, checkRest, maxCastLevel, poolMax, poolNow, restGain, type ManaRules, type RestGain } from './mana.ts';
@@ -141,7 +141,15 @@ function routes(d: Deps) {
   /** The account a request is about: `me`, or (for the GM) any player. Players may only name themselves. */
   function who(res: Response, raw: unknown): string {
     const v = String(raw ?? 'me');
-    const aid = v === 'me' ? me(res) : v;
+    let aid = v === 'me' ? me(res) : v;
+    // The GM's assistant names a character, not an account id: a name finds the member it belongs to.
+    if (isGM(res) && aid !== me(res) && !memberIds(db, W(res), ['player', 'gm']).includes(aid)) {
+      const fold = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
+      const all = Object.entries(names(db, W(res)));
+      const hit = all.find(([, n]) => fold(n) === fold(v)) ?? all.find(([, n]) => fold(n).split(' ')[0] === fold(v).split(' ')[0]);
+      const user = (db.prepare('SELECT a.id FROM accounts a JOIN members m ON m.account_id = a.id WHERE m.world_id = ? AND lower(a.username) = ?').get(W(res), fold(v)) as { id: string } | undefined)?.id;
+      if (hit ?? user) aid = hit?.[0] ?? user!;
+    }
     if (!isGM(res) && aid !== me(res)) throw new HttpError(404, 'Character not found');
     if (!memberIds(db, W(res), ['player', 'gm']).includes(aid)) throw new HttpError(404, 'Character not found');
     return aid;
@@ -1760,7 +1768,7 @@ const feature: Feature = {
   mcpTools: [
     {
       name: 'list_spells',
-      description: "Search the world's spell list (the Codex: SRD 5.2.1 spells plus the GM's homebrew and imports) by name and filters. Returns each spell's id, level, school, casting time, range, components and mana cost. Players get only spells they know or the GM made public.",
+      description: "Search the world's spell list (the Codex: SRD 5.2.1 spells, the official books the GM turned on, homebrew and imports) by name and filters. Returns each spell's id, level, school, casting time, range, components and mana cost. One version per name is in use (the newest book wins unless the GM picked another); older or other copies are alternatives, read them with read_spell. Players get only spells they know or the GM made public.",
       props: {
         query: { type: 'string', description: 'Words in the name' },
         level: { type: 'string', description: 'A level (0 for cantrips), a list like 1,2 or a range like 1-3' },
@@ -1774,7 +1782,7 @@ const feature: Feature = {
     },
     {
       name: 'read_spell',
-      description: 'Read one spell from the Codex in full (description, components, duration, mana cost) by the id list_spells returned.',
+      description: 'Read one spell from the Codex in full (description, components, duration, mana cost) by the id list_spells returned. `alternatives` lists other versions of the same name (source, inUse); an alternative is not in use at this table unless the GM allows it, so answer from the version in use and only mention the others.',
       props: { id: { type: 'string', description: 'Spell id, like srd:fireball' } },
       required: ['id'],
       call: (a) => ({ method: 'GET', path: `/spells/s/${enc(a.id)}` }),
@@ -1867,6 +1875,26 @@ const feature: Feature = {
       props: { spell: { type: 'string', description: 'Spell name or id' }, level: { type: 'integer', description: 'Cast at this level (default the spell\'s own)' } },
       required: ['spell'],
       call: (a) => ({ method: 'POST', path: '/spells/cast/quote', body: { spellId: a.spell, ...(a.level === undefined ? {} : { level: a.level }) } }),
+    },
+    {
+      name: 'weave_bench', gmOnly: true,
+      description: "GM: a character's Weaving bench: weaves a day and left today, the spell level they can reach, mana, recipes found by weaving two known spells (and whether learned), pairs tried with their hints, and the items they could lay on as a catalyst.",
+      props: { character: { type: 'string', description: "The player's character name or account id" } },
+      required: ['character'],
+      call: (a) => ({ method: 'GET', path: `/spells/weave?${qs({ accountId: a.character })}` }),
+    },
+    {
+      name: 'weave_ways', gmOnly: true,
+      description: 'GM: which pairs of spells a character already knows could weave toward a given spell (to hint at the table). Spoilers: for the GM only.',
+      props: { character: { type: 'string', description: "The player's character name or account id" }, spell: { type: 'string', description: 'Spell name or id' } },
+      required: ['character', 'spell'],
+      call: (a) => ({ method: 'GET', path: `/spells/weave/ways?${qs({ accountId: a.character, spell: a.spell })}` }),
+    },
+    {
+      name: 'my_weave_bench', playerOnly: true,
+      description: "The asking player's Weaving bench: weaves left today (Intelligence modifier + 1 a day, back on a long rest), the spell level they can reach, mana, recipes already found by weaving two known spells, pairs tried and their hints, and items they could lay on as a catalyst. Weaving itself is done on the bench page with their own Arcana roll; point them there.",
+      props: {},
+      call: () => ({ method: 'GET', path: '/spells/weave' }),
     },
     {
       // A player's own request, like the Learn button: the GM approves it (or the world learns at once when set to auto). Not a
