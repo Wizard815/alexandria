@@ -1,0 +1,21 @@
+/* Pre-flight (Preflight.tsx): the top-bar button, its panel and the Table block. */
+.pf-panel { width: min(400px, calc(100vw - 24px)); gap: 8px; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-step { display: flex; flex-direction: column; gap: 2px; }
+.pf-row { display: flex; align-items: center; gap: 8px; }
+.pf-row b { flex: 1; }
+.pf-note { padding-left: 24px; }
+.pf-lines { list-style: none; margin: 2px 0 0; padding-left: 24px; display: flex; flex-direction: column; gap: 2px; }
+.pf-lines li { display: flex; gap: 6px; align-items: baseline; }
+.pf-bar { margin-left: 24px; width: calc(100% - 24px); height: 6px; }
+.pf-mark { width: 16px; text-align: center; }
+.pf-mark.pf-ok { color: var(--ok-text); }
+.pf-mark.pf-warn, .pf-mark.pf-run { color: var(--accent, #d6b25e); }
+.pf-mark.pf-fail { color: var(--danger-text); }
+.pf-mark.pf-wait, .pf-mark.pf-skip { color: var(--muted, #888); }
+.pf-btn.pf-ok { border-color: var(--ok); color: var(--ok-text); }
+.pf-btn.pf-fail { border-color: var(--danger); color: var(--danger-text); }
+/* Session mode: once the pre-flight passes, Start session is the next thing to press. */
+:root[data-gm-mode="ready"] .dmx-session.primary { box-shadow: 0 0 0 2px var(--ok); }
+/* A phone's top bar has no room: the Table block and the Start session panel carry it there. */
+@media (max-width: 430px) { .dmx-top .pf-btn { display: none; } }
