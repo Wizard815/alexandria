@@ -1,5 +1,6 @@
 // The Squire notebook with a REAL model (OpenRouter): Jess tells her Squire's full chat to remember a debt and a plan,
 // the Squire saves them itself (squire_remember, no approval), then a NEW chat and the dock's quick answer both use them.
+// Last, Minerva (the GM's chat) reads the players' notebooks with player_notebook (read only) to prep the GM.
 // Run from web/ with NOTEBOOK_REAL=1 (NODE_USE_ENV_PROXY=1 behind a proxy). Models: PLAYER (full chat) tencent/hy4-flash,
 // HELPER (quick answers) prism-ml/ternary-bonsai-2-9b. A few tenths of a cent a run.
 import path from 'node:path';
@@ -9,7 +10,7 @@ if (!process.env.NOTEBOOK_REAL) { console.log('notebook-real: set NOTEBOOK_REAL=
 const PORT = Number(process.env.NOTEBOOK_REAL_PORT || 19857);
 const base = `http://127.0.0.1:${PORT}`;
 const KEY = process.env.OPENROUTER_API_KEY || 'sk-or-v1-proxy';
-for (const [job, model] of [['HELPER', process.env.SQUIRE_MODEL || 'prism-ml/ternary-bonsai-2-9b'], ['PLAYER', process.env.CHAT_MODEL || 'tencent/hy4-flash']]) {
+for (const [job, model] of [['HELPER', process.env.SQUIRE_MODEL || 'prism-ml/ternary-bonsai-2-9b'], ['PLAYER', process.env.CHAT_MODEL || 'tencent/hy4-flash'], ['GM', process.env.CHAT_MODEL || 'tencent/hy4-flash'], ['CHAT', process.env.CHAT_MODEL || 'tencent/hy4-flash']]) {
   process.env[`ALX_MODEL_${job}_URL`] = 'https://openrouter.ai/api/v1';
   process.env[`ALX_MODEL_${job}_MODEL`] = model;
   process.env[`ALX_MODEL_${job}_KEY`] = KEY;
@@ -28,11 +29,11 @@ try {
   const jess = (await api('POST', '/api/auth/login', undefined, { username: 'jess', password: 'player pass 123' })).token;
   const worlds = await api('GET', '/api/worlds', jess);
   const A = `/api/worlds/${(Array.isArray(worlds) ? worlds : worlds.worlds).find((w) => w.slug === 'saltreach').id}`;
-  const say = async (chat, text) => {
+  const say = async (chat, text, who = jess) => {
     const t0 = Date.now();
-    await api('POST', `${A}/agent/chats/${chat}/messages`, jess, { text });
+    await api('POST', `${A}/agent/chats/${chat}/messages`, who, { text });
     for (let i = 0; i < 600; i++) {
-      const c = await api('GET', `${A}/agent/chats/${chat}`, jess);
+      const c = await api('GET', `${A}/agent/chats/${chat}`, who);
       if (!c.busy) { const m = c.messages.filter((x) => x.role === 'assistant').at(-1); console.log(`\n> ${text}\n${m?.content ?? m?.text ?? JSON.stringify(m).slice(0, 400)}\n(${((Date.now() - t0) / 1000).toFixed(1)} s)`); return m; }
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -53,6 +54,15 @@ try {
   const q = await api('POST', `${A}/helper/quick`, jess, { task: 'ask', question: 'how much gold do I owe Marrow?' });
   console.log(`\n> (dock) how much gold do I owe Marrow?\n${q.answer || JSON.stringify(q.handoff)}`);
   check(/5/.test(q.answer ?? ''), `the dock's quick answer did not use the notebook: ${JSON.stringify(q).slice(0, 300)}`);
+  // Minerva for the GM: what are the players planning? She reads the notebooks, never writes them.
+  const gm = (await api('POST', '/api/auth/login', undefined, { username: 'gm', password: 'game master 123' })).token;
+  const before = (await api('GET', `${A}/helper/notes`, jess)).length;
+  const g = (await api('POST', `${A}/agent/chats`, gm, {})).id;
+  const a3 = await say(g, "Help me prep tonight's session: check the players' Squire notebooks. What is Jessamine planning, and does she owe anyone money?", gm);
+  const t3 = String(a3?.content ?? a3?.text ?? '');
+  // Marrow and the Gull exist only in Jess's notebook (not in the demo world), so naming them means she read it.
+  check(/(cellar|tide|lighthouse)/i.test(t3) && /marrow/i.test(t3) && /5/.test(t3), `Minerva did not report the plan and the debt from the notebook: ${t3.slice(0, 300)}`);
+  check((await api('GET', `${A}/helper/notes`, jess)).length === before, 'the GM chat changed the notebook');
 } catch (e) {
   problems.push(String(e?.stack ?? e));
 } finally { srv.kill(); }
