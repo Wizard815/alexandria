@@ -7,6 +7,7 @@ import AdminApps from './AdminApps.tsx';
 import AppPage from './AppPage.tsx';
 import BackButton from './BackButton.tsx';
 import UpdateBanner from './UpdateBanner.tsx';
+import NewWebBuild from './NewWebBuild.tsx';
 import Notifier from './Notifier.tsx';
 import RecordingKeeper from './RecordingKeeper.tsx';
 import YouCard from './YouCard.tsx';
@@ -22,6 +23,6 @@ const feature: WebFeature = {
   adminNav: [{ to: 'apps', label: 'App builds' }],
   playerHome: [YouCard],
   topbar: BackButton,
-  overlay: () => <><UpdateBanner /><Notifier /><RecordingKeeper /></>,
+  overlay: () => <><UpdateBanner /><NewWebBuild /><Notifier /><RecordingKeeper /></>,
 };
 export default feature;
