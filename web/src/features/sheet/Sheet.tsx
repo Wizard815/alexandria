@@ -169,7 +169,7 @@ export default function Sheet({ account, page = false }: { account: string; page
               </div>
             )}
             {!editing && !m.collapsed && (
-              m.type === 'character' ? (m.data?.name ? <CharacterMod c={m.data} onUpdate={ddbOn && (own || isGM) ? () => setImporting({ url: m.data.url ?? '' }) : undefined} />
+              m.type === 'character' ? (m.data?.name ? <CharacterMod c={m.data} mana={s.mana?.on ? { name: pool, now: s.mana.now ?? null, max: s.mana.max ?? null } : null} onUpdate={ddbOn && (own || isGM) ? () => setImporting({ url: m.data.url ?? '' }) : undefined} />
                 : <span className="tiny muted">{!ddbOn ? 'The GM turns on the D&D Beyond import under House rules.' : own ? <button type="button" className="btn small" onClick={() => setImporting({ url: '' })}>Import from D&amp;D Beyond</button> : 'No character imported yet.'}</span>)
               : m.type === 'stats' ? <StatsMod entries={m.data?.entries ?? []} readOnly={!own} onChange={(entries, wait) => update(m.id, { data: { entries } }, wait)} />
               : m.type === 'gm' ? <FromGm account={own ? me : account} notes={s.fromGm ?? []} gm={isGM && !own} onChanged={() => void sheet.reload()} />

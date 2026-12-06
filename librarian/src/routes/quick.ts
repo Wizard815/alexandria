@@ -15,7 +15,23 @@ import { ctx, isGM, me, memberIds, settings } from './_shared.ts';
 import { answerQuick, audienceOf, CHECKS, viewOf } from '../core/quickAnswer.ts';
 export { answerQuick, isCheck } from '../core/quickAnswer.ts';
 
-const KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest', 'choice', 'vote', 'reaction', 'twist'] as const;
+const KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest', 'choice', 'vote', 'reaction', 'twist', 'passive'] as const;
+
+/**
+ * A player's passive score for a skill (Perception, Insight, Investigation...): the Stats module's "Passive <skill>"
+ * entry, else the imported character's passive number. Null when the sheet has neither.
+ */
+export function passiveOf(db: Deps['db'], worldId: string, accountId: string, skill: string): number | null {
+  const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
+  if (!Array.isArray(mods)) return null;
+  const want = `passive ${skill}`.toLowerCase().replace(/\s+/g, ' ').trim();
+  const row = mods.find((m) => m?.type === 'stats')?.data?.entries?.find((e: any) => String(e?.label ?? '').toLowerCase().replace(/\s+/g, ' ').trim() === want);
+  const n = row ? parseInt(String(row.value ?? '').replace(/[^\d-]/g, ''), 10) : NaN;
+  if (Number.isInteger(n)) return n;
+  const c = mods.find((m) => m?.type === 'character')?.data;
+  const v = c?.[`passive${skill.charAt(0).toUpperCase()}${skill.slice(1).toLowerCase()}`];
+  return Number.isInteger(v) ? v : null;
+}
 
 export default function quickRoutes(d: Deps) {
   const r = Router({ mergeParams: true });
@@ -44,6 +60,29 @@ export default function quickRoutes(d: Deps) {
       const players = new Set(memberIds(db, c.world.id, ['player']));
       if (!b.audience.length || b.audience.some((x: unknown) => typeof x !== 'string' || !players.has(x))) throw new HttpError(400, 'audience must be players in this world');
       audience = b.audience;
+    }
+    // A passive check: no roll. Only the players whose passive score meets the DC get it (what they notice); the GM
+    // sees everyone's score. It is settled when sent.
+    if (kind === 'passive') {
+      const skill = str(b.skill, 'skill', { max: 40, optional: true }) || 'Perception';
+      const dc = int(b.dc, 'dc', { min: 1, max: 40 });
+      const checked = audience === 'party' ? memberIds(db, c.world.id, ['player']) : audience;
+      const scores = checked.map((a) => ({ a, score: passiveOf(db, c.world.id, a, skill) }));
+      const ev = {
+        id: id('qe_'), world_id: c.world.id, kind, title: str(b.title, 'title', { max: 120 }), prompt: str(b.prompt, 'prompt', { max: 2000 }),
+        audience: JSON.stringify(scores.filter((x) => x.score !== null && x.score >= dc!).map((x) => x.a)), options: '[]', skill, dc,
+        success_text: str(b.successText, 'successText', { max: 4000, optional: true }) || null, fail_text: null, public_votes: 0, timer_s: null,
+        status: 'resolved', created_at: now(), closes_at: null,
+      };
+      run(db, `INSERT INTO quick_events (id, world_id, kind, title, prompt, audience, options, skill, dc, success_text, fail_text, public_votes, timer_s, status, created_at, closes_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ev.id, ev.world_id, ev.kind, ev.title, ev.prompt, ev.audience, ev.options, ev.skill, ev.dc, ev.success_text, ev.fail_text, ev.public_votes, ev.timer_s, ev.status, ev.created_at, ev.closes_at);
+      for (const x of scores) {
+        run(db, 'INSERT INTO quick_responses (event_id, account_id, choice, roll, total, at, result) VALUES (?, ?, NULL, NULL, ?, ?, ?)',
+          ev.id, x.a, x.score, now(), x.score === null ? null : x.score >= dc! ? 'success' : 'fail');
+      }
+      audit(db, c.world.id, me(res), 'quick.create', `passive ${skill} DC ${dc}: ${scores.filter((x) => x.score !== null && x.score >= dc!).length} of ${scores.length} notice`);
+      push(ev, c.world.id);
+      return res.status(201).json(view(ev, c.viewer, c.world.id));
     }
     const options = Array.isArray(b.options) ? b.options.slice(0, 8).map((o: unknown, i: number) => str(o, `options[${i}]`, { max: 120 })) : [];
     if ((kind === 'choice' || kind === 'vote') && options.length < 2) throw new HttpError(400, 'Choices and votes need at least two options');

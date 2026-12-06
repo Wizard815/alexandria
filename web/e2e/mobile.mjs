@@ -159,7 +159,7 @@ for (const profile of PROFILES) {
     for (const [k, v] of [['quick event: target < 40px', a.small], ['quick event: input < 16px', a.inputs], ['quick event: wider', a.wide]]) if (v.length) problems.push(`${k}: ${uniq(v).join(' | ')}`);
     await shot(page, p, '_quick-event');
     note('quick event shows as a bottom sheet');
-    await page.getByRole('button', { name: 'Roll for me' }).click();
+    await page.getByTestId('qe-roll-here').click();
     await page.getByRole('button', { name: 'Close' }).click();
     check(await modal.count() === 0, 'quick event sheet did not close');
     quickDone = true;

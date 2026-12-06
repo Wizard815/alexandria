@@ -17,7 +17,8 @@
 // model round. Only the tools that fit the message are offered. Replies
 // stream to the owner as 'agent' events. Obvious commands run with no model.
 import { compactForModel, fitForModel } from './compact.ts';
-import { characterPart } from '../playerhelp/quick.ts';
+import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playerhelp/quick.ts';
+import { notesPart } from '../playerhelp/notebook.ts';
 import type { Deps } from '../../app.ts';
 import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, type ChatMessage, type ChatTool } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
@@ -81,7 +82,7 @@ export interface Caller {
   accountId: string;
   viewer: Viewer;
   harness: 'gm' | 'player';
-  /** A player's table helper rather than the broker. */
+  /** A player's Squire chat rather than the broker. */
   mode?: 'helper';
   /** The caller's own session token; held in memory only for this run. */
   token: string;
@@ -228,7 +229,7 @@ export function citationsFrom(tool: string, text: string): Citation[] {
 // Static for a given world and harness, so a model server can keep the prompt
 // in its cache. Everything that changes per message goes in the user message.
 
-export interface Persona { agentName?: string; brokerName?: string; brokerTitle?: string }
+export interface Persona { agentName?: string; brokerName?: string; brokerTitle?: string; squireName?: string; squireTrait?: string }
 
 /**
  * The GM's side is Minerva (or whatever the GM named her). The player's side is
@@ -359,7 +360,10 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       '- Be brief. Lead with the answer, then the detail. Short paragraphs or bullets in Markdown; no preamble, no repeating the question.',
     ]
     : c.mode === 'helper' ? [
-      `You are the table helper of one player in the tabletop campaign "${c.worldName}": out of character, friendly and quick, like a player who knows the rules well.`,
+      // The chat is the same Squire as the dock's quick answers (its name, personality and voice), with room to talk.
+      `You are ${persona.squireName && persona.squireName !== SQUIRE_DEFAULT_NAME ? `${persona.squireName}, the Squire` : 'the Squire'} of one player in the tabletop campaign "${c.worldName}": their helper at the table, out of character, friendly and quick, like a player who knows the rules well. This is your full chat with them; the quick answers in their Squire button are you too.`,
+      CAVEMAN + ' When they ask you to write something for them (a letter, a backstory, a speech), write that piece in plain prose.',
+      ...(persona.squireTrait ? [`Your personality, chosen by this player: ${persona.squireTrait}. Every answer carries it (its catchphrase, how it addresses the player, or a short aside); keep the facts exact.`] : []),
       'You help with their own character (who they are, their sheet, items and coin, their goals, quests and journal), their spells (the Codex), the rules (spells, conditions, actions: use lookup_rule, never from memory), and what the party has seen and learned (tonight\'s summary, the transcript the players heard, the session log, the library pages shared with the party).',
       'How to work:',
       '- The message starts with a context block: who you are helping, their sheet and items, tonight so far, library matches, the rules passages and the people, session log and transcript lines the question names. Use it first; most questions need no tool, and the rest need one round of calls (several tools at once), not a search after a search.',
@@ -367,6 +371,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
       '- The broker: you answer from what this player and the party already know (their notes, sheet, journal, the sessions and the pages shared with the party). When they want to know something about the world that is not there (who someone really is, where something is hidden, what a faction wants), do not guess and do not search for it: say that is a question for the broker, call ask_broker_quote with their question to tell them what it would cost and how long it takes, and tell them to ask it on the Broker page.',
+      '- Your notebook (in the context block) is what this player told you to keep. When they ask you to remember something, or tell you a debt, plan, reminder or preference they will want later, call squire_remember with one short fact; when one is done or wrong, squire_forget. Use the notes in your answers.',
       '- You cannot change anything else. For their own journal and goals use my_memory_log and my_goal_update (the GM looks them over); for anything else, say what to ask the GM.',
       SPELL_RULE,
       '- Rules answers: name the rule, give the short version, then what it means for them right now. Cite pages as [Page title].',
@@ -593,11 +598,13 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     L.push(`Library matches for this message (page id in parentheses; cite by [title]):\n${hits.map((h, i) => `- [${h.title}] (${h.id}): ${h.snippet}${top[i] && i < 2 ? `\n  Starts: ${top[i]}` : ''}`).join('\n')}`);
   } else L.push('Library matches for this message: none.');
   // While a session is recording the last lines ride along (the GM's: everything GM-visible; a player's: the players' transcript only), so "did we just find a clue?" can be answered.
-  // The table helper knows whose helper it is.
+  // The Squire's chat knows whose Squire it is.
   if (!gm && c.mode === 'helper') {
     const me_ = one<any>(d.db, 'SELECT a.display_name AS d, m.character_name AS ch FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.account_id = ?', c.worldId, c.accountId);
     if (me_) L.push(`You are helping ${me_.d}${me_.ch ? `, who plays ${me_.ch}` : ''}.`);
     // Their own sheet (HP, conditions, stats such as AC and passive scores), so "what's my AC?" needs no tool call.
+    // The Squire's notebook: what the player asked it to keep, across chats.
+    try { const notes = await notesPart(d, c.worldId, c.accountId, input.text); L.push(notes ? `Your notebook for this player (squire_remember adds, squire_forget drops, squire_read opens a page):\n${notes}` : 'Your notebook for this player is empty (squire_remember adds a note).'); } catch { /* no table yet */ }
     try { const sheet = characterPart(d, c.worldId, c.accountId).split('\n').filter((l) => !l.startsWith('Player:')).join('\n'); if (sheet) L.push(`This player's sheet:\n${sheet}`); } catch { /* no sheet feature */ }
   }
   const budget = budgetFor(d, c.harness);
@@ -655,6 +662,9 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
 /** The persona each harness speaks as: the GM's assistant, or the broker the players know. */
 function gmPersona(d: Deps, c: Caller): Persona {
   if (c.harness === 'gm') return { agentName: agentName(d, c.worldId) };
+  if (c.mode === 'helper') {
+    try { const sq = getSquire(d.db, c.worldId, c.accountId); return { squireName: sq.name, squireTrait: sq.traitUsed ? sq.trait : '' }; } catch { return {}; }
+  }
   const b = brokerPersona(d, c.worldId);
   return { brokerName: b.name, brokerTitle: b.title };
 }

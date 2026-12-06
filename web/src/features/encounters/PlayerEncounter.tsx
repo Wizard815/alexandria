@@ -3,6 +3,7 @@
 // a small game when the NPC offers one. "Later" folds it into a chip in the
 // corner. A finished talk stays up until I close it, with a button to the
 // shop when the NPC showed me one. Also the "Wander" card on the home page.
+import { DiceRoll, checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
@@ -49,8 +50,6 @@ function Inner() {
 function Talk({ e, onClose, onFold, onChanged }: { e: Encounter; onClose: () => void; onFold: () => void; onChanged: (v: Encounter) => void }) {
   const { w, info } = useWorld();
   const act = useAction();
-  const [roll, setRoll] = useState('');
-  const [crit, setCrit] = useState<'' | 'high' | 'low'>('');
   const logEnd = useRef<HTMLDivElement>(null);
   const open = e.status === 'open';
   const money = (cp: number) => coins(cp, info.settings.coins);
@@ -111,21 +110,16 @@ function Talk({ e, onClose, onFold, onChanged }: { e: Encounter; onClose: () => 
             )}
             {g.kind === 'dice' && <div className="row"><button type="button" className="btn primary" disabled={act.busy} onClick={() => void choose({ play: true })}><i className="fa-solid fa-dice" aria-hidden="true" /> Roll</button></div>}
             {g.kind === 'check' && (
-              <form className="stack tight" data-testid="enc-roll" onSubmit={(ev) => { ev.preventDefault(); const t = roll !== '' && roll !== '-' ? Number(roll) : undefined; if (t !== undefined || crit) void choose({ play: true, total: t, crit: crit || undefined }); }}>
-                <span className="small"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll a d20{g.skill ? ` for ${g.skill}` : ''}, add your bonus, and enter the total.</span>
-                <div className="row" style={{ alignItems: 'flex-end' }}>
-                  <label className="field" style={{ width: 120 }}><span className="label">Your total</span>
-                    <input inputMode="numeric" value={roll} placeholder="e.g. 14" aria-label="Your total" autoFocus onChange={(ev) => setRoll(ev.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 3))} />
-                  </label>
-                  <button type="submit" className="btn primary" disabled={act.busy || ((roll === '' || roll === '-') && !crit)}>Send roll</button>
-                  {e.kind !== 'event' && <button type="button" className="btn" disabled={act.busy} onClick={() => void choose({ play: true })}>Roll for me</button>}
-                </div>
-                <div className="row enc-crit" role="group" aria-label="Natural 20 or 1">
-                  <button type="button" className={`btn small${crit === 'high' ? ' on' : ''}`} aria-pressed={crit === 'high'} onClick={() => setCrit(crit === 'high' ? '' : 'high')}><i className="fa-solid fa-star" aria-hidden="true" /> Natural 20</button>
-                  <button type="button" className={`btn small${crit === 'low' ? ' on' : ''}`} aria-pressed={crit === 'low'} onClick={() => setCrit(crit === 'low' ? '' : 'low')}><i className="fa-solid fa-skull" aria-hidden="true" /> Natural 1</button>
-                  {crit && <span className="tiny faint">{crit === 'high' ? 'Passes whatever the total.' : 'Fails whatever the total.'}</span>}
-                </div>
-              </form>
+              <div className="stack tight" data-testid="enc-roll">
+                <span className="small"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> Roll a d20{g.skill ? ` for ${g.skill}` : ''}. A natural 20 passes and a natural 1 fails, whatever the total.</span>
+                <DiceRoll die={20} label={g.skill || 'd20'} editBonus bonusLabel={g.skill ? `${g.skill} bonus` : 'Your bonus'} busy={act.busy} testid="enc-dice"
+                  tableOnly={e.kind === 'event'}
+                  onRoll={(x) => {
+                    const nat = naturalOf(x);
+                    if ('rolls' in x) void choose({ play: true, total: checkTotal(x), ...(nat ? { crit: nat } : {}) });
+                    else void choose({ play: true, modifier: x.bonus ?? 0 });
+                  }} />
+              </div>
             )}
           </div>
         )}

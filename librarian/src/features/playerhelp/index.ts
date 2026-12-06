@@ -9,7 +9,12 @@
 //   GET  /helper/quick          is it on, which model answers, and this player's Squire (name, trait)
 //   PUT  /helper/squire         { name?, trait? } this player names their Squire and gives it a personality trait
 //   GET  /helper/quick/brief    what the small model is given for a task (?task=&q=; the GM: &account=)
-//   POST /helper/quick          { task: ask|rules|turn|sheet|suggest, question? } -> an answer or a handoff
+//   POST /helper/quick          { task: ask|rules|turn|sheet|suggest|recap, question? } -> an answer or a handoff
+//   GET  /helper/notes          the Squire's notebook (notes and pages) for this player (the GM: ?account=)
+//   GET  /helper/notes/search   ?q= entries by words and meaning (hidden vectors), best first
+//   POST /helper/notes          { text, kind?: note|page, title?, folder? } keep a note or add a page (?by=squire from its tools)
+//   PUT  /helper/notes/:id      { text?, title?, folder? }; DELETE /helper/notes/:id drops one
+//                               { task: hp|items|coin|slots|spells|stats } -> a scripted answer from the sheet (no model)
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { all } from '../../core/db.ts';
@@ -18,13 +23,17 @@ import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
-import { QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type QuickTask } from './quick.ts';
+import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, startNotebookEmbedding, updateNote } from './notebook.ts';
+import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
-const taskOf = (v: unknown): QuickTask => {
+const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
   const t = typeof v === 'string' && v ? v : 'ask';
-  if (!(QUICK_TASKS as readonly string[]).includes(t)) throw new HttpError(400, `task must be one of ${QUICK_TASKS.join(', ')}`);
-  return t as QuickTask;
+  if (!(list as readonly string[]).includes(t)) throw new HttpError(400, `task must be one of ${list.join(', ')}`);
+  return t as T;
 };
+const taskOf = taskIn<QuickTask>(QUICK_TASKS);
+// The lookups (hp, items, coin, slots, spells, stats) are answered by scripts from the sheet, with no model.
+const anyTaskOf = taskIn<AnyTask>(ALL_TASKS);
 const questionOf = (v: unknown): string => {
   const q = typeof v === 'string' ? v.trim() : '';
   if (q.length > 2000) throw new HttpError(400, 'question must be at most 2000 characters');
@@ -35,12 +44,14 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 
 const feature: Feature = {
   id: 'playerhelp',
-  schema: SQUIRE_SCHEMA,
+  schema: SQUIRE_SCHEMA + NOTES_SCHEMA,
   settings: {
-    // Squire, the players' quick helper (a small second model). Off: players only have the table helper and the broker.
+    // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
   },
   worldMount: 'helper',
+  // After a session ends, the notebook's hidden vectors catch up in one batch (no model calls all day).
+  start: (d) => startNotebookEmbedding(d),
   worldRoutes: (d) => {
     const r = Router({ mergeParams: true });
     r.use(requirePlayerOrGM);
@@ -86,6 +97,29 @@ const feature: Feature = {
       res.json(setSquire(d.db, ctx(res).world.id, me(res), { name: b.name, trait: b.trait }));
     });
 
+    // The Squire's notebook: the player's own, private to them and the GM, no approval.
+    const notesOf = (req: any, res: any): string => {
+      if (!isGM(res)) return me(res);
+      const aid = typeof req.query.account === 'string' ? req.query.account : '';
+      if (!memberIds(d.db, ctx(res).world.id, ['player']).includes(aid)) throw new HttpError(400, 'Pick a player (account)');
+      return aid;
+    };
+    r.get('/notes', (req, res) => { res.json(listNotes(d.db, ctx(res).world.id, notesOf(req, res))); });
+    r.get('/notes/search', async (req, res) => { res.json(await findNotes(d, ctx(res).world.id, notesOf(req, res), String(req.query.q ?? '').slice(0, 500), 10)); });
+    r.get('/notes/:id', (req, res) => { res.json(getNote(d.db, ctx(res).world.id, notesOf(req, res), String(req.params.id))); });
+    r.post('/notes', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Each player keeps their own Squire notes');
+      res.status(201).json(addNote(d, ctx(res).world.id, me(res), req.body ?? {}, req.query.by === 'squire' ? 'squire' : 'player'));
+    });
+    r.put('/notes/:id', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Each player keeps their own Squire notes');
+      res.json(updateNote(d, ctx(res).world.id, me(res), String(req.params.id), req.body ?? {}));
+    });
+    r.delete('/notes/:id', (req, res) => {
+      deleteNote(d.db, ctx(res).world.id, notesOf(req, res), String(req.params.id));
+      res.json({ ok: true });
+    });
+
     r.get('/quick/brief', async (req, res) => {
       const c = ctx(res);
       let aid = me(res);
@@ -103,7 +137,7 @@ const feature: Feature = {
       if (!quickOn(res)) throw new HttpError(403, 'The GM has turned the Squire off');
       const c = ctx(res);
       try {
-        res.json(await askQuick(d, { worldId: c.world.id, worldName: c.world.name, accountId: me(res), settings: settings(res), task: taskOf(req.body?.task), question: questionOf(req.body?.question) }));
+        res.json(await askQuick(d, { worldId: c.world.id, worldName: c.world.name, accountId: me(res), settings: settings(res), task: anyTaskOf(req.body?.task), question: questionOf(req.body?.question) }));
       } catch (e: any) {
         if (e?.status === 429) throw new HttpError(429, e.message);
         throw e;
@@ -113,6 +147,10 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'my_journal_draft', playerOnly: true, description: "Draft this player's journal for a session from the table transcript (what they said, what the table heard). Show it to them; to keep it, save it with my_memory_log.", props: { session: { type: 'string', description: 'Audio session id (default: the latest)' } }, call: (a) => ({ method: 'GET', path: `/helper/journal-draft${a.session ? `?session=${encodeURIComponent(String(a.session))}` : ''}` }) },
+    { name: 'squire_remember', playerOnly: true, selfAction: true, description: "Keep something in this player's Squire notebook (private to them and the GM, no approval): what they asked you to remember or will need later, like a debt, a plan, a reminder or how they like answers. A short fact is a note (just text). Longer material they want kept together (a plan, a list, notes on a person) is a page: give a title and, if it fits, a folder like People or Plans; a page with the same title is updated.", props: { text: { type: 'string', description: 'The note (at most 300 characters) or the page in Markdown' }, title: { type: 'string', description: 'Only for a page' }, folder: { type: 'string', description: 'Only for a page, e.g. Plans or People/Saltmarsh' } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/helper/notes?by=squire', body: { text: a.text, ...(a.title ? { kind: 'page', title: a.title, folder: a.folder } : {}) } }) },
+    { name: 'squire_search', playerOnly: true, description: "Search this player's Squire notebook (their notes and pages) by words and meaning. The context block already has the best few; use this for more, or squire_read for a whole page.", props: { q: { type: 'string', description: 'What to look for' } }, required: ['q'], call: (a) => ({ method: 'GET', path: `/helper/notes/search?q=${encodeURIComponent(String(a.q))}` }) },
+    { name: 'squire_read', playerOnly: true, description: "Read one whole entry of this player's Squire notebook (a page or a note) by its id (sqn_...).", props: { id: { type: 'string', description: 'Entry id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
+    { name: 'squire_forget', playerOnly: true, selfAction: true, description: "Drop a note from this player's Squire notebook when they say it is done or wrong (the note id is in the context block).", props: { id: { type: 'string', description: 'Note id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'DELETE', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
     { name: 'my_recap', playerOnly: true, description: 'What happened in the last sessions, from the published session log (party-level only). Use it for "what happened last time" and "catch me up".', props: {}, call: () => ({ method: 'GET', path: '/helper/recap' }) },
   ],
 };

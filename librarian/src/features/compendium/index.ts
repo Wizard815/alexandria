@@ -41,7 +41,7 @@ function routes(d: Deps) {
   // Highlights for a transcript or chat line: the modules' terms and library pages, plus the world's own spells and items.
   r.post('/match', (req, res) => {
     const text = str(req.body?.text, 'text', { max: 200_000, optional: true }) ?? '';
-    const base = findMatches(d.db, W(res), ctx(res).viewer, text, { spoken: req.body?.spoken === true });
+    const base = findMatches(d.db, W(res), ctx(res).viewer, text, { spoken: req.body?.spoken === true, list: req.body?.list === true });
     const own = ownNamesIn(d.db, W(res), V(res), text).filter((m) => !base.some((b) => m.start < b.end && m.end > b.start));
     res.json({ matches: [...base, ...own].sort((a, b) => a.start - b.start) });
   });

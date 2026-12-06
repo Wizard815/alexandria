@@ -6,7 +6,7 @@ export const ROLE_NAMES: Record<string, string> = {
 export const ROLE_USES: Record<string, string> = {
   gm: 'Your assistant at the table.',
   chat: 'The default model: every role left on “same as Chat” uses it.',
-  player: 'What players ask: the broker and their table helper.',
+  player: 'What players ask: the broker and their Squire chat.',
   helper: 'The players’ quick helper: a small model, 4B or less.',
   audit: 'Quick yes/no checks: question routing and spoiler checks. A small model is fine.',
   bible: 'Reads pages into the story bible as facts. A chat model, run in the background.',
