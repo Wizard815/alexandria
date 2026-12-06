@@ -12,6 +12,9 @@
 - **Squire is one tap away** from every player page, answers simple lookups instantly without a model, and can talk in caveman voice. <!-- PR #48 via #56 -->
 - **Session summary and rules check:** the live summary keeps its "Right now" and "Open threads" sections on long nights, and the rules check stops flagging a rule that was only named. <!-- PR #53 -->
 
+### Models
+- **Background model work runs in sessions:** embeddings and the story bible no longer send calls all day. By default they run during a session; what comes in at other times goes as one batch when the session ends, once a day at 04:00, or when you press **Update now** (World settings, Background model work). <!-- PR #58 -->
+
 ### Live transcription
 - **Transcription V2:** each person picks where their own mic is turned into text (graphics card, processor or server), Moonshine runs on the processor, and an All / Mine switch shows the merged transcript or only your own lines. <!-- PR #44 -->
 

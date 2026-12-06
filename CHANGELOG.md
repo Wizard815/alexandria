@@ -33,7 +33,7 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
   default they run during a session, and what comes in at other times goes as
   one batch when the session ends, once a day (04:00, `modelsDaily`), or on
   **Update now** (World settings → Background model work). `embedRuns: always`
-  keeps the old behaviour
+  keeps the old behaviour (#58)
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on
