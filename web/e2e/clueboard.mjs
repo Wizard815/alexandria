@@ -204,6 +204,8 @@ try {
   await pl.getByRole('tab', { name: 'Goals' }).click();
   const goals = pl.getByTestId('goal');
   if (check(await goals.first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'the player has goals to branch from')) {
+    await pl.getByTestId('goal').first().getByTestId('more-menu').click();
+    await shot(pl, 'goal-menu');
     await pl.getByTestId('goal-branch').first().click();
     const gf = pl.getByTestId('goal-form');
     check((await gf.getByTestId('goal-parent').inputValue()) !== '', 'Branch off fills in the goal it branches from');
@@ -243,6 +245,7 @@ try {
   await closeQuick(pl);
   const scratch = pl.getByTestId('journal-entry').filter({ hasText: 'Scratch' });
   if (check(await scratch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'New note in the journal list adds a note')) {
+    await scratch.getByTestId('more-menu').click();
     await scratch.getByTestId('note-edit').click();
     await scratch.getByTestId('note-edit-text').fill('Changed.');
     await scratch.getByTestId('note-edit-save').click();
@@ -252,6 +255,7 @@ try {
     await closeQuick(pl);
     check(await scratch.getByText('Changed.').waitFor({ timeout: 8000 }).then(() => true, () => false), 'Edit changes a note');
     pl.once('dialog', (d) => d.accept());
+    await scratch.getByTestId('more-menu').click();
     await scratch.getByTestId('note-delete').click();
     check(await scratch.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'Delete takes a note away');
   }
@@ -265,12 +269,14 @@ try {
   await ferry.getByTestId('goal-status').selectOption('sleeping');
   await pl.getByText(/once the GM|Saved/).first().waitFor({ timeout: 8000 }).catch(() => problems.push('no note after changing a status'));
   pl.once('dialog', (d) => d.accept());
+  await ferry.getByTestId('more-menu').click();
   await ferry.getByTestId('note-delete').click();
   check(await ferry.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'Delete takes a goal away');
   check(await branch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the branch shows up after the GM approves');
   check(await branch.locator('.fa-code-branch').count() >= 1, 'the branch sits under the goal it grew from');
   await shot(pl, 'journal-goals-tree');
   await pl.getByRole('tab', { name: 'Journal' }).click();
+  await pl.getByTestId('journal-entry').first().getByTestId('more-menu').click();
   await pl.getByTestId('share-note').first().click();
   await pl.getByTestId('share-pick').waitFor({ timeout: 8000 });
   await shot(pl, 'journal-share');

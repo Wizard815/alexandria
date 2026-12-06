@@ -1,12 +1,12 @@
 // The player's own notebook, kept by the information broker: their journal,
 // goals and what they know, and what the whole party knows. Nothing here says
 // who else is involved; the GM's side is a different page.
-import { useEffect, useMemo, useState, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
-import { ClueBoard, NoteText, PinButton } from '../clueboard/index.tsx';
+import { ClueBoard, NoteText } from '../clueboard/index.tsx';
 export { NoteText };
 import { NoteEditor } from '../clueboard/NoteEditor.tsx';
 import { HEATS, type Mine, type View } from './shared.ts';
@@ -19,24 +19,22 @@ const bodyOf = (v: View) => v.body.replace(/^#\s.*\n+/, '');
 const linesOf = (body: string) => body.split('\n').map((l) => /^\s*[-*]\s+(.*)$/.exec(l)?.[1]?.trim() ?? '').filter(Boolean);
 
 /** "Share with the party": tick the lines of a note to let the other players read them (the GM looks it over first). */
-function ShareNote({ title, body }: { title: string; body: string }) {
+function ShareNote({ title, body, onClose }: { title: string; body: string; onClose: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   const { toast, toastNode } = useToast();
   const lines = linesOf(body);
-  const [open, setOpen] = useState(false);
   const [pick, setPick] = useState<boolean[]>(() => lines.map(() => true));
   const chosen = lines.filter((_l, i) => pick[i]);
   const send = () => void act.run(async () => {
     const r = await w.call<{ note: string }>('POST', '/minerva/me/share', { text: `${title}: ${(chosen.length ? chosen : [body.trim()]).join(' · ')}` });
-    setOpen(false);
     toast(r.note);
+    setTimeout(onClose, 900);
   });
   return (
     <>
       {toastNode}
-      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="share-note"><i className="fa-solid fa-share-nodes" aria-hidden="true" /> Share with the party</button>
-      {open && (
+      {(
         <div className="card stack tight mn-share" data-testid="share-pick" style={{ flexBasis: '100%' }}>
           {lines.length > 1 && <span className="small muted">Tick what the other players may read.</span>}
           {lines.length > 1 && lines.map((l, i) => (
@@ -45,7 +43,7 @@ function ShareNote({ title, body }: { title: string; body: string }) {
             </label>
           ))}
           <ErrorBox error={act.error} />
-          <div className="row"><button type="button" className="btn primary small" disabled={act.busy || (lines.length > 1 && !chosen.length)} onClick={send} data-testid="share-send">Share {lines.length > 1 ? `${chosen.length} of ${lines.length}` : 'it'}</button><span className="tiny muted">The GM looks it over first.</span></div>
+          <div className="row"><button type="button" className="btn primary small" disabled={act.busy || (lines.length > 1 && !chosen.length)} onClick={send} data-testid="share-send">Share {lines.length > 1 ? `${chosen.length} of ${lines.length}` : 'it'}</button><button type="button" className="btn small" onClick={onClose}>Cancel</button><span className="tiny muted">The GM looks it over first.</span></div>
         </div>
       )}
     </>
@@ -56,20 +54,58 @@ function ShareNote({ title, body }: { title: string; body: string }) {
 /** The text under a page's heading (what Edit changes): the body without its "## Notes" line. */
 const sectionText = (body: string) => body.replace(/^\s*##\s+.*\n+/, '').trim();
 
-/** Edit (the GM looks it over) and Delete (at once) for a note, session page or goal of my own. */
-function EditDelete({ v, reload, onEdit }: { v: View; reload: () => void; onEdit: () => void }) {
+interface Item { label: string; icon: string; testid: string; run: () => void; danger?: boolean }
+
+/**
+ * One "⋯" button for everything you can do to a note or goal: the row stays slim. Pin and Share come with every note;
+ * `extra` puts its own first (Branch off ...). Edit goes to the GM to look over; Delete is at once.
+ */
+function NoteActions({ v, kind, pinText, shareTitle, reload, onEdit, extra = [] }: { v: View; kind: 'note' | 'thread'; pinText: string; shareTitle: string; reload: () => void; onEdit?: () => void; extra?: Item[] }) {
   const { w } = useWorld();
   const act = useAction();
-  if (!v.rel) return null;
-  const del = () => { if (window.confirm(`Delete “${v.title}”? This cannot be undone.`)) void act.run(async () => { await w.call('DELETE', `/minerva/me/note?rel=${encodeURIComponent(v.rel!)}`); reload(); }); };
+  const { toast, toastNode } = useToast();
+  const [open, setOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const pin = (board: 'me' | 'party') => void act.run(async () => {
+    await w.call('POST', '/clueboard/cards', { board, kind, title: v.title.slice(0, 120), text: pinText.slice(0, 4000), ...(v.rel ? { link: { kind: 'note', id: v.rel } } : {}), x: 40 + Math.round(Math.random() * 600), y: 40 + Math.round(Math.random() * 300) });
+    toast(board === 'party' ? 'Pinned to the party board' : 'Pinned to your clue board');
+  });
+  const del = () => { if (v.rel && window.confirm(`Delete “${v.title}”? This cannot be undone.`)) void act.run(async () => { await w.call('DELETE', `/minerva/me/note?rel=${encodeURIComponent(v.rel!)}`); reload(); }); };
+  const items: Item[] = [
+    ...extra,
+    ...(onEdit && v.rel ? [{ label: 'Edit', icon: 'fa-pen', testid: 'note-edit', run: onEdit }] : []),
+    { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', run: () => pin('me') },
+    { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', run: () => pin('party') },
+    { label: 'Share with the party', icon: 'fa-share-nodes', testid: 'share-note', run: () => setSharing(true) },
+    ...(v.rel ? [{ label: 'Delete', icon: 'fa-trash', testid: 'note-delete', run: del, danger: true }] : []),
+  ];
   return (
-    <>
-      <button type="button" className="btn small" onClick={onEdit} data-testid="note-edit"><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>
-      <button type="button" className="btn small danger" onClick={del} disabled={act.busy} data-testid="note-delete"><i className="fa-solid fa-trash" aria-hidden="true" /> Delete</button>
+    <span className="mn-more" ref={box}>
+      {toastNode}
+      <button type="button" className="btn small mn-more-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${v.title}`} onClick={() => setOpen((o) => !o)} data-testid="more-menu"><i className="fa-solid fa-ellipsis" aria-hidden="true" /></button>
+      {open && (
+        <span className="mn-more-list" role="menu">
+          {items.map((it) => (
+            <button key={it.testid} type="button" role="menuitem" className={`mn-more-item${it.danger ? ' danger' : ''}`} onClick={() => { setOpen(false); it.run(); }} data-testid={it.testid}>
+              <i className={`fa-solid ${it.icon}`} aria-hidden="true" /> {it.label}
+            </button>
+          ))}
+        </span>
+      )}
       {act.error && <ErrorBox error={act.error} />}
-    </>
+      {sharing && <span className="mn-more-share"><ShareNote title={shareTitle} body={bodyOf(v)} onClose={() => setSharing(false)} /></span>}
+    </span>
   );
 }
+
+const plainText = (b: string) => b.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, c) => c ?? a).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*_>`]/g, '').trim();
 
 /** Rewrite a note's text in place. Saving sends it to the GM to look over, like every write. */
 function EditNote({ v, done }: { v: View; done: () => void }) {
@@ -94,13 +130,8 @@ function Entry({ v, focus, kind = 'note', reload }: { v: View; focus: boolean; k
   useEffect(() => { if (focus) document.getElementById(`note-${v.key}`)?.scrollIntoView({ block: 'center' }); }, [focus, v.key]);
   return (
     <article id={`note-${v.key}`} className={`card${focus ? ' mn-focus' : ''}`} data-testid="journal-entry">
-      <h2 style={{ margin: 0 }}>{v.title}</h2>
+      <div className="row mn-entry-head"><h2 style={{ margin: 0 }} className="grow">{v.title}</h2>{!editing && <span className="mn-entry-acts"><NoteActions v={v} kind={kind} pinText={plainText(body)} shareTitle={v.title} reload={reload} onEdit={() => setEditing(true)} /></span>}</div>
       {editing ? <EditNote v={v} done={() => setEditing(false)} /> : <NoteText text={body} />}
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        {!editing && <EditDelete v={v} reload={reload} onEdit={() => setEditing(true)} />}
-        <PinButton title={v.title} text={body.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, b) => b ?? a).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*_>`]/g, '').trim()} kind={kind} link={v.rel ? { kind: 'note', id: v.rel } : undefined} />
-        <ShareNote title={v.title} body={body} />
-      </div>
     </article>
   );
 }
@@ -192,11 +223,11 @@ function GoalTree({ goals, focus, reload }: { goals: View[]; focus: string; relo
             {form?.parent === g.rel && !form?.goal && <GoalForm goals={goals} parent={g.rel} done={(ok) => { setForm(null); if (ok) reload(); }} />}
           </span>
           <span className="row mn-goal-acts">
-            <button type="button" className="btn small" onClick={() => setForm({ parent: g.rel })} data-testid="goal-branch" title="Start a goal that grows out of this one"><i className="fa-solid fa-code-branch" aria-hidden="true" /> Branch off</button>
-            {hasText(bodyOf(g)) && <button type="button" className="btn small" onClick={() => setEditing(g.rel ?? '')} data-testid="goal-edit-notes"><i className="fa-solid fa-pen" aria-hidden="true" /> Edit notes</button>}
-            <EditDelete v={g} reload={reload} onEdit={() => setForm({ goal: g })} />
-            <PinButton title={g.title} text={`My goal, ${g.heat ?? 'ongoing'}.`} kind="thread" link={g.rel ? { kind: 'note', id: g.rel } : undefined} />
-            <ShareNote title={`Goal: ${g.title}`} body={bodyOf(g)} />
+            <NoteActions v={g} kind="thread" pinText={`My goal, ${HEAT_LABEL[g.heat ?? 'ongoing'] ?? g.heat}.`} shareTitle={`Goal: ${g.title}`} reload={reload} onEdit={() => setForm({ goal: g })}
+              extra={[
+                { label: 'Branch off', icon: 'fa-code-branch', testid: 'goal-branch', run: () => setForm({ parent: g.rel }) },
+                ...(hasText(bodyOf(g)) ? [{ label: 'Edit notes', icon: 'fa-pen-to-square', testid: 'goal-edit-notes', run: () => setEditing(g.rel ?? '') }] : []),
+              ]} />
           </span>
         </div>
         {sub}
