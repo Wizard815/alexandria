@@ -10,6 +10,7 @@
 //   POST /active/task                { prompt, mode, tools } one task for the assistant (macro Minerva step)
 //   GET  /active/thoughts            Minerva's thoughts: the live feed of what she heard, did, asked and let go
 import { Router } from 'express';
+import { all } from '../../core/db.ts';
 import type { Feature } from '../types.ts';
 import { requireGM } from '../../core/auth.ts';
 import { HttpError, int, str } from '../../core/util.ts';
@@ -32,6 +33,9 @@ function routes(d: import('../../app.ts').Deps) {
   r.use((req, _res, next) => { setPort(d, req.socket.localPort); next(); });
   r.use(requireGM);
 
+  const myMics = (w: string, acc: string) => {
+    try { return all<any>(d.db, "SELECT id, label, mode, room FROM audio_mics WHERE world_id = ? AND account_id = ? AND mode != 'off' ORDER BY created_at", w, acc).map((m) => ({ id: m.id, label: m.label, mode: m.mode, room: !!m.room })); } catch { return []; }
+  };
   const view = (res: any) => {
     const w = W(res);
     const s = getState(d, w);
@@ -44,6 +48,8 @@ function routes(d: import('../../app.ts').Deps) {
       wakeWord: s.wakeWord, cats: s.cats, presets: s.presets, takeoverOn: !!s.prev, listen: s.listen, askTtlMin: s.askTtlMin, scan: s.scan,
       categories: CATEGORIES, model: { audit: hasJob(d, 'audit'), chat: hasJob(d, 'chat') },
       cards: listLog(d, w, { status: 'pending', limit: 50 }),
+      // The GM's own mics: a room mic names no speaker, so Active mode and the wake word cannot tell it is the GM (the page warns).
+      gmMics: myMics(w, me(res)),
     };
   };
 

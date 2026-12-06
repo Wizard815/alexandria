@@ -86,6 +86,8 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- Active mode heard nothing the GM said with an always-on GM mic, which counts as a room mic: the recording setup now asks who a GM mic hears (just me, or the whole table), and the Active page warns and fixes it in one press
+- Active mode no longer tries to play a sound effect the sound library does not have
 - A player's assistant pins to their own clue board and asks the GM for a
   spell they want to learn (it used to say only the GM could)
 - Phones: Compendium and Rules labels are at least 12px, Crew card links are
