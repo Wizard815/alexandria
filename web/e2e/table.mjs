@@ -95,6 +95,7 @@ try {
   note('arrange: hide, bring back and move a block');
 
   // 6. Set the time with AM/PM; quick event from the Table; effects on a combatant.
+  await page.getByTestId('tb-clock').getByTestId('more-menu').click();
   await page.getByTestId('tb-set-time').click();
   await page.getByLabel('Hour', { exact: true }).fill('9');
   await page.getByLabel('Minute', { exact: true }).fill('30');

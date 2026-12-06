@@ -1,7 +1,7 @@
 // The world clock at the top of the GM's Table: the date, the hour and its light, the moons, and one-tap time moves.
 import { useState, type FormEvent } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
-import { ErrorBox, useAction } from '../../ui/index.tsx';
+import { ErrorBox, MoreMenu, useAction, type MoreItem } from '../../ui/index.tsx';
 import { TableCard } from '../../ui/TableCard.tsx';
 import { useClock, type LogEntry } from './shared.tsx';
 import { EventList, type Upcoming } from './TodayCard.tsx';
@@ -37,6 +37,7 @@ export default function TableNow() {
   const [h12, setH12] = useState(read12);
   const flip12 = () => { const v = !h12; setH12(v); try { localStorage.setItem(H12_KEY, v ? '1' : '0'); } catch { /* not kept */ } };
   const [setting, setSetting] = useState(false);
+  const [passing, setPassing] = useState(false);
   const undo = () => act.run(async () => {
     const fresh = await w.call<LogEntry[]>('GET', '/clock/log');
     const top = fresh.find((e) => !e.undone && e.undoable);
@@ -59,12 +60,16 @@ export default function TableNow() {
         <div className="small muted">{[d.weekday, d.season].filter(Boolean).join(' · ')}</div>
         {d.moons.length > 0 && <div className="tiny faint">{d.moons.map((m) => `${m.name}: ${m.phase}`).join(' · ')}</div>}
       </div>
+      {/* The two small steps (and Undo) stay in sight; rests, a new day, setting the time and passing days are in ⋯. */}
       <div className="row tb-moves" role="group" aria-label="Move the world clock">
-        {MOVES.map(([label, body, reason]) => <button key={label} type="button" className="btn small" disabled={act.busy} onClick={() => void move(body, reason)}>{label}</button>)}
-        <button type="button" className={`btn small${setting ? ' on' : ''}`} aria-expanded={setting} onClick={() => setSetting(!setting)} data-testid="tb-set-time"><i className="fa-solid fa-clock" aria-hidden="true" /> Set time</button>
-        {last && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void undo()} title={`Undo: ${last.reason || last.kind} (${last.beforeLabel} → ${last.afterLabel})`}><i className="fa-solid fa-rotate-left" aria-hidden="true" /> Undo</button>}
+        <MoreMenu label="the world clock" items={[
+          ...MOVES.map(([label, body, reason], i): MoreItem => ({ label, outside: i < 2, disabled: act.busy, icon: i < 2 ? undefined : body.preset === 'next-day' ? 'fa-sun' : 'fa-bed', run: () => void move(body, reason) })),
+          { label: 'Undo', icon: 'fa-rotate-left', outside: true, tone: 'ghost', hidden: !last, disabled: act.busy, run: () => void undo() },
+          { label: 'Set time', icon: 'fa-clock', testid: 'tb-set-time', run: () => setSetting(!setting) },
+          { label: 'Pass days', icon: 'fa-calendar-day', testid: 'tb-pass-days', run: () => setPassing(!passing) },
+        ]} />
       </div>
-      <div className="row tb-moves"><PassDays onDone={() => void Promise.all([c.reload(), log.reload()])} /></div>
+      {passing && <div className="row tb-moves"><PassDays onDone={() => void Promise.all([c.reload(), log.reload()])} /></div>}
       {setting && <SetTime hour={d.hour} minute={d.minute} h12={h12} onSet={(hour, minute) => act.run(async () => {
         await w.call('POST', '/clock/set', { year: d.year, month: d.month, day: d.day, hour, minute, reason: `Time set to ${hm(hour, minute, h12)}` });
         setSetting(false);

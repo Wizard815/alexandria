@@ -1,0 +1,15 @@
+.more { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.more-btn { min-width: 34px; justify-content: center; }
+.more-list { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 220px; max-width: min(320px, 92vw); padding: 4px; background: var(--panel, #1b2030); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.more-item { display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.more-item:hover, .more-item:focus-visible { background: var(--panel-2); }
+.more-item:disabled { opacity: .5; cursor: default; }
+.more-item.danger { color: var(--red, #d96a6a); }
+.more-item.more-phone-only { display: none; }
+/* Wider screens: only the outside actions show beside it; with nothing else inside, no ⋯ button. */
+.more.more-all-out .more-btn { display: none; }
+@media (max-width: 760px) {
+  .more .more-out { display: none; }
+  .more-item.more-phone-only { display: flex; }
+  .more.more-all-out .more-btn { display: inline-flex; }
+}

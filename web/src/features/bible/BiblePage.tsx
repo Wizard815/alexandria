@@ -43,8 +43,8 @@ export default function BiblePage() {
     <div className="page">
       <PageHead title="Story bible" lead={isGM ? 'The world as facts, from every page but classified ones.' : 'What you know about the world, as facts, from the pages you can read.'} />
       <div className="bible-filters">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search facts by words or meaning" aria-label="Search the story bible" />
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
+        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search facts by words or meaning" aria-label="Search the story bible" />
+        <select className="input" style={{ width: 'auto' }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
           <option value="">All kinds</option>
           {KINDS.map((k) => <option key={k} value={k}>{k}{b?.kinds[k] ? ` (${b.kinds[k]})` : ''}</option>)}
         </select>

@@ -4,7 +4,7 @@
 // export); and requests to learn.
 import { useMemo, useState } from 'react';
 import TreeTab from './TreeTab.tsx';
-import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { Empty, ErrorBox, Field, Loading, Modal, MoreMenu, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { RecipeCard, SheetButton } from './PlayerCodex.tsx';
 import { ABILITIES, ManaBar, SpellCard, SpellSearch, levelText, useSpell, type Character, type RecipeView, type Spell } from './shared.tsx';
@@ -54,9 +54,11 @@ function SpellsTab() {
     <div className="cols">
       <aside className="col-1 card stack" style={{ maxWidth: 460 }}>
         <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small primary" onClick={() => setEdit('new')}>New homebrew spell</button>
-          <button type="button" className="btn small" onClick={() => setImp(true)}>Import spells</button>
-          <button type="button" className="btn small ghost" onClick={() => void download(w)}>Export my spells</button>
+          <MoreMenu label="spells" items={[
+            { label: 'New homebrew spell', short: 'New spell', icon: 'fa-plus', outside: true, tone: 'primary', run: () => setEdit('new') },
+            { label: 'Import spells', icon: 'fa-file-import', run: () => setImp(true) },
+            { label: 'Export my spells', icon: 'fa-file-export', run: () => void download(w) },
+          ]} />
         </div>
         <SpellSearch onPick={(s) => setOpen(s.id)} picked={open} badge={(s) => <span className="row" style={{ gap: 4 }}>{s.public && <span className="chip teal">Public</span>}{!s.builtin && <span className="chip">{s.kind === 'homebrew' ? 'Homebrew' : 'Imported'}</span>}</span>} />
       </aside>
@@ -99,8 +101,10 @@ export function MetaEditor({ s, onEdit, onGone }: { s: Spell; onEdit: () => void
       </div>
       {!s.builtin && (
         <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small" onClick={onEdit}>Edit spell</button>
-          <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => { if (confirm(`Delete ${s.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/s/${encodeURIComponent(s.id)}`); onGone(); }); }}>Delete spell</button>
+          <MoreMenu label={s.name} items={[
+            { label: 'Edit spell', icon: 'fa-pen', outside: true, run: onEdit },
+            { label: 'Delete spell', icon: 'fa-trash', danger: true, disabled: act.busy, run: () => { if (confirm(`Delete ${s.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/s/${encodeURIComponent(s.id)}`); onGone(); }); } },
+          ]} />
         </div>
       )}
       {toastNode}
@@ -332,11 +336,11 @@ function RecipesTab() {
   }, [rs]);
   const card = (r: RecipeView) => (
     <RecipeCard key={r.id} r={r}>
-      <div className="row" style={{ gap: 6 }}>
-        <button type="button" className="btn small" onClick={() => setEdit(r)} aria-label={`Edit the recipe for ${r.result.name}`}>Edit</button>
-        {r.draft && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/spells/recipes/${r.id}/approve`); await list.reload(); })}>Approve</button>}
-        <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => { if (confirm(`Delete the recipe for ${r.result.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/recipes/${r.id}`); await list.reload(); }); }}>Delete</button>
-      </div>
+      <MoreMenu label={`the recipe for ${r.result.name}`} items={[
+        { label: 'Approve', icon: 'fa-check', outside: true, tone: 'primary', hidden: !r.draft, disabled: act.busy, run: () => void act.run(async () => { await w.call('POST', `/spells/recipes/${r.id}/approve`); await list.reload(); }) },
+        { label: 'Edit', icon: 'fa-pen', outside: true, run: () => setEdit(r) },
+        { label: 'Delete', icon: 'fa-trash', danger: true, disabled: act.busy, run: () => { if (confirm(`Delete the recipe for ${r.result.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/recipes/${r.id}`); await list.reload(); }); } },
+      ]} />
     </RecipeCard>
   );
   return (
@@ -344,10 +348,10 @@ function RecipesTab() {
       {overview.data && !overview.data.crafting.on && <div className="note">Spell crafting is off: players do not see recipes. Turn it on in World settings → Spells &amp; mana.</div>}
       <ErrorBox error={list.error ?? act.error} />
       <div className="row between">
-        <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small primary" onClick={() => setEdit('new')}>New recipe</button>
-          <button type="button" className="btn small" onClick={() => setIo(true)}>Import or export</button>
-        </div>
+        <MoreMenu label="recipes" items={[
+          { label: 'New recipe', icon: 'fa-plus', outside: true, tone: 'primary', run: () => setEdit('new') },
+          { label: 'Import or export', icon: 'fa-right-left', run: () => setIo(true) },
+        ]} />
         <Tabs label="View" value={view} onChange={setView} items={[['tree', 'By tier'], ['list', 'List']]} />
       </div>
       {drafts.length > 0 && (
