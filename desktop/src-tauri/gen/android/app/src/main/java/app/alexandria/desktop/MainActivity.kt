@@ -48,7 +48,7 @@ class MainActivity : TauriActivity() {
     updater.start()
     val onNotify = Notifications.watcher(this)
     val onRecording = RecordingService.watcher(this)
-    val dir = java.io.File(dataDir, packageName).apply { mkdirs() }
+    val dir = AppDirs.config(this)
     @Suppress("DEPRECATION")
     dirWatch = object : android.os.FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO or DELETE) {
       override fun onEvent(event: Int, path: String?) {
@@ -172,7 +172,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun savedServer(): String? = try {
-    org.json.JSONObject(java.io.File(java.io.File(dataDir, packageName), "settings.json").readText()).optString("server").trimEnd('/').takeIf { it.startsWith("http") }
+    org.json.JSONObject(java.io.File(AppDirs.config(this), "settings.json").readText()).optString("server").trimEnd('/').takeIf { it.startsWith("http") }
   } catch (_: Exception) { null }
 
   private fun findWebView(v: View?): WebView? {

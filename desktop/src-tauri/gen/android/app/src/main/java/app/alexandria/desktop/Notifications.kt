@@ -46,7 +46,7 @@ object Notifications {
   private const val PREFS = "alexandria_notify"
   private const val WORK = "alexandria-alerts"
 
-  private fun dir(ctx: Context) = File(ctx.dataDir, ctx.packageName)
+  private fun dir(ctx: Context) = AppDirs.config(ctx)
 
   fun channel(ctx: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

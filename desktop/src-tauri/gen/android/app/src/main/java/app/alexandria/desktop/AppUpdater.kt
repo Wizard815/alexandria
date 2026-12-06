@@ -33,7 +33,7 @@ private class Refused(message: String) : Exception(message)
 private const val TAG = "AlexUpdate"
 
 class AppUpdater(private val activity: Activity) {
-  private val dir = File(activity.dataDir, activity.packageName)
+  private val dir get() = AppDirs.config(activity)
   private val main = Handler(Looper.getMainLooper())
   /** A checked APK waiting for "Install unknown apps" to be allowed. */
   private var ready: File? = null
