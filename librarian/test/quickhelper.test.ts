@@ -380,7 +380,7 @@ test('TestQuickHelper_MatchScript', () => {
   const cases: [string, string | null][] = [
     ["what's in my pack?", 'items'], ['inventory', 'items'], ['How much HP do I have left?', 'hp'], ['hit points', 'hp'],
     ['spell slots left?', 'slots'], ['how much mana', 'slots'], ['how much gold do I have', 'coin'], ['what spells do I know', 'spells'],
-    ["what's my AC", 'stats'], ['armor class', 'stats'],
+    ["what's my AC", 'stats'], ['armor class', 'stats'], ['How many weaves do I have left on my bench today?', 'weave'], ['what did I find weaving', 'weave'],
     ['Can I climb with my rope?', null], ['What does Shield do?', null], ['who rules Saltmarsh', null], ['spell attack bonus', null], ['', null],
   ];
   for (const [q, want] of cases) assert.equal(matchScript(q), want, q);
@@ -421,6 +421,25 @@ test('TestQuickHelper_ManaWorldShowsManaNotSlots', async () => {
   await ok('PUT', `/api/worlds/${W}/sheet/me/modules`, T.jess, { modules: mods });
   const live = await ok('POST', Q(), T.jess, { task: 'slots' });
   assert.match(live.answer, /Spell slots left:\*\* L1 1\/4/);
+});
+
+// The Weaving bench: weaves left and recipes found, from the bench's own rows, never the model.
+test('TestQuickHelper_WeavingBenchIsAScript', async () => {
+  sent.length = 0;
+  const off = await ok('POST', Q(), T.jess, { task: 'ask', question: 'how many weaves left today?' });
+  assert.equal(off.scripted, true);
+  assert.match(off.answer, /No Weaving bench in this world/);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true });
+  try {
+    saveCharacter(deps.db, W, ID.jess, { class: 'Wizard', level: 5, abilities: { int: 14 } });
+    const on = await ok('POST', Q(), T.jess, { task: 'ask', question: 'How many weaves do I have left on my bench today?' });
+    assert.equal(on.scripted, true);
+    assert.match(on.answer, /Weaves left today: 3 of 3\*\* \(Intelligence modifier \+ 1\)/);
+    assert.match(on.answer, /No recipes found on your bench yet/);
+    assert.equal(sent.length, 0, 'no model');
+  } finally {
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false, spellRulesOn: false });
+  }
 });
 
 test('TestQuickHelper_PlainLinksForDiscord', async () => {
