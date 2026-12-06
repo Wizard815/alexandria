@@ -22,6 +22,7 @@
 // off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
 import { notesPart } from './notebook.ts';
+import { preloadPart } from '../sessioncache/store.ts';
 import type { Deps } from '../../app.ts';
 import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
@@ -392,6 +393,14 @@ export function recapPart(d: Deps, worldId: string, accountId: string): string {
   return L.join('\n\n');
 }
 
+/** The player's session cache shelf for the brief: the most used notes, short. */
+function cachePart(d: Deps, worldId: string, accountId: string): string {
+  try {
+    const p = preloadPart(d.db, worldId, accountId, 600);
+    return p.notes.map((n) => `- ${n.title}: ${n.text.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n');
+  } catch { return ''; }
+}
+
 /**
  * The brief for one call, from what this player may see and nothing else. Every section is checked against the
  * classified guard first and left out if it would make the request be refused. Rebuilt on every call.
@@ -407,6 +416,8 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     { label: 'Character', text: characterPart(d, worldId, accountId) },
     // What the player told their Squire to keep (features/playerhelp/notebook.ts), matched to the question first.
     { label: 'Your notes for them', text: notes },
+    // The session cache (features/sessioncache): what the Squire's chat already dug up for this player, no search.
+    { label: 'Looked up before', text: cachePart(d, worldId, accountId) },
     { label: 'What they can do', text: recap ? '' : kitPart(d, worldId, accountId) },
     { label: 'Items', text: itemsPart(d, worldId, accountId) },
     { label: 'Combat', text: recap ? '' : combatPart(d, worldId, v, s) },
