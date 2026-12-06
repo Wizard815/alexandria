@@ -7,13 +7,15 @@ import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Loading, Modal, useAction } from '../../ui/index.tsx';
 import { CONDITIONS } from './shared.tsx';
 import { DiceRoll } from '../../ui/DiceRoll.tsx';
+import { Term, plain, useTerms } from './terms.tsx';
+import type { Match } from '../audio/keywords.tsx';
 
 type Roll = 'adv' | 'dis' | 'fail' | null;
 type Mark = 'none' | 'half' | 'prof' | 'expert';
 interface Part { label: string; amount: number; roll: Roll; source: string; set?: boolean; note?: string; bonusId?: string; target?: string }
 interface Line { key: string; label: string; group: 'ability' | 'save' | 'skill' | 'initiative'; ability: string; mark: Mark; markFrom: string; markWhy?: string; total: number | null; parts: Part[]; roll: Roll; notes: string[]; passive?: number | null; passiveParts?: Part[] }
 type Src = 'item' | 'effect' | 'condition' | 'gm' | 'feat' | 'background' | 'species' | 'class' | 'other';
-interface Bonus { id: string; target: string; amount: number; mode: 'add' | 'set'; roll: Roll; source: Src; label: string; itemId: string | null; condition: string | null; note: string; active: boolean; why?: string; until: null | 'short' | 'long' | 'time'; endsAt: number | null; endsLabel?: string }
+interface Bonus { id: string; target: string; amount: number; mode: 'add' | 'set'; roll: Roll; source: Src; label: string; itemId: string | null; condition: string | null; note: string; active: boolean; why?: string; until: null | 'short' | 'long' | 'time'; endsAt: number | null; endsLabel?: string; ref: string | null }
 export interface BonusSheet { level: number | null; proficiency: number; abilities: Record<string, { score: number | null; mod: number | null }>; lines: Line[]; bonuses: Bonus[]; conditions: string[]; canMark: boolean; canBonus: boolean; canBuild?: boolean }
 
 const AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
@@ -72,6 +74,8 @@ export function SkillsMod({ account, own }: { account: string; own: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<Partial<Bonus> | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  // Names in play (bonuses, condition rules, the import's feats and items) to look up in the Compendium.
+  const matched = useTerms(b.data ? [...b.data.bonuses.map((x) => x.label), ...b.data.lines.flatMap((l) => l.parts.filter((p) => !['ability', 'proficiency', 'stats'].includes(p.source)).map((p) => p.label))].filter(Boolean) : []);
   if (b.loading && !b.data) return <Loading />;
   if (!b.data) return <ErrorBox error={b.error} />;
   const s = b.data;
@@ -91,6 +95,10 @@ export function SkillsMod({ account, own }: { account: string; own: boolean }) {
   const whyRoll = [...rules.values(), ...s.bonuses.filter((b) => b.active && b.roll).map((b): Part => ({ label: b.label || 'GM bonus', amount: b.amount, roll: b.roll, source: b.source, target: b.target })), ...[...imported.values()].filter((p) => p.roll)]
     .filter((p) => p.roll).map((p) => `${p.roll === 'adv' ? 'Advantage' : p.roll === 'dis' ? 'Disadvantage' : 'Fails'} on ${targetName(p.target ?? '', s.lines).toLowerCase()}: ${p.label}`);
 
+  // Every name in play links to its Compendium card where the Compendium has it (a picked entry, else a match by name).
+  const terms = new Map(matched);
+  for (const b of s.bonuses) if (b.ref && b.label) terms.set(plain(b.label).toLowerCase(), { start: 0, end: 0, term: b.label, kind: '', source: 'compendium', id: b.ref } as Match);
+  const named = (label: string) => <Term name={label} terms={terms} />;
   const row = (l: Line, short?: string) => (
     <button type="button" key={l.key} className={`sk-row${open === l.key ? ' on' : ''}${l.total === null ? ' unknown' : ''}${l.roll ? ` r-${l.roll}` : ''}`} aria-expanded={open === l.key} onClick={() => setOpen(open === l.key ? null : l.key)} data-testid={`sk-${l.key}`}>
       {l.group !== 'ability' && <span className={`sk-dot ${l.mark}`} title={`${MARK_WORD[l.mark]}${l.markWhy ? ` (${l.markWhy})` : ''}`} aria-label={MARK_WORD[l.mark]}>{MARK_DOT[l.mark]}</span>}
@@ -104,7 +112,7 @@ export function SkillsMod({ account, own }: { account: string; own: boolean }) {
     <div className="sk-detail" data-testid={`sk-${l.key}-detail`}>
       <ul className="sk-parts">
         {l.parts.map((p, i) => (
-          <li key={i}><i className={`fa-solid ${SRC_ICON[p.source] ?? 'fa-circle'} faint`} aria-hidden="true" /> {p.label}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}
+          <li key={i}><i className={`fa-solid ${SRC_ICON[p.source] ?? 'fa-circle'} faint`} aria-hidden="true" /> {['ability', 'proficiency', 'stats'].includes(p.source) ? p.label : named(p.label)}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}
             <span className="grow" />{p.roll && <RollTag roll={p.roll} />}<span className="sk-amt">{p.set ? `= ${sign(p.amount)}` : p.amount || !p.roll ? sign(p.amount) : ''}</span></li>
         ))}
         {!l.parts.length && <li className="tiny muted">Nothing on the sheet for this yet: set ability scores or import your character.</li>}
@@ -166,16 +174,16 @@ export function SkillsMod({ account, own }: { account: string; own: boolean }) {
           </div>
           {!s.bonuses.length && !rules.size && <span className="tiny muted">No items, effects or conditions change these rolls.</span>}
           {[...rules.values()].map((p) => (
-            <div key={`${p.label}|${p.target}`} className="sk-fx" data-testid="sk-rule"><i className={`fa-solid ${SRC_ICON.condition}`} aria-hidden="true" /> <span className="grow">{p.label}: {p.amount ? sign(p.amount) : ''} {p.roll ? ROLL_WORD[p.roll] : ''} on {targetName(p.target ?? '', s.lines).toLowerCase()}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}</span><span className="tiny faint">condition rule</span></div>
+            <div key={`${p.label}|${p.target}`} className="sk-fx" data-testid="sk-rule"><i className={`fa-solid ${SRC_ICON.condition}`} aria-hidden="true" /> <span className="grow">{named(p.label)}: {p.amount ? sign(p.amount) : ''} {p.roll ? ROLL_WORD[p.roll] : ''} on {targetName(p.target ?? '', s.lines).toLowerCase()}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}</span><span className="tiny faint">condition rule</span></div>
           ))}
           {[...imported.values()].map((p) => (
             <div key={`imp|${p.label}|${p.target}`} className="sk-fx" data-testid="sk-imported"><i className={`fa-solid ${SRC_ICON[p.source] ?? 'fa-circle'}`} aria-hidden="true" />
-              <span className="grow">{p.label}: {p.amount ? sign(p.amount) : ''} {p.roll ? ROLL_WORD[p.roll] : ''} on {targetName(p.target ?? '', s.lines).toLowerCase()}</span><span className="tiny faint">{SRC_WORD[p.source] ?? p.source}, imported</span></div>
+              <span className="grow">{named(p.label)}: {p.amount ? sign(p.amount) : ''} {p.roll ? ROLL_WORD[p.roll] : ''} on {targetName(p.target ?? '', s.lines).toLowerCase()}</span><span className="tiny faint">{SRC_WORD[p.source] ?? p.source}, imported</span></div>
           ))}
           {s.bonuses.map((x) => (
             <div key={x.id} className={`sk-fx${x.active ? '' : ' off'}`} data-testid={`sk-bonus-${x.id}`}>
               <i className={`fa-solid ${SRC_ICON[x.source]}`} title={x.source} aria-hidden="true" />
-              <span className="grow">{x.label || 'GM bonus'}: {x.mode === 'set' ? `set to ${sign(x.amount)}` : x.amount ? sign(x.amount) : ''} {x.roll ? ROLL_WORD[x.roll] : ''} on {targetName(x.target, s.lines).toLowerCase()}
+              <span className="grow">{x.label ? named(x.label) : 'GM bonus'}: {x.mode === 'set' ? `set to ${sign(x.amount)}` : x.amount ? sign(x.amount) : ''} {x.roll ? ROLL_WORD[x.roll] : ''} on {targetName(x.target, s.lines).toLowerCase()}
                 {x.note ? <span className="tiny faint"> ({x.note})</span> : null}{lasts(x) && <span className="tiny faint"> · {lasts(x)}</span>}{!x.active && <span className="tiny faint"> · not counting: {x.why}</span>}</span>
               <span className="tiny faint">{SRC_WORD[x.source]}</span>
               {(s.canBonus || (s.canBuild && BUILD_SRC.includes(x.source))) && <span style={{ position: 'relative' }}>
@@ -194,17 +202,42 @@ export function SkillsMod({ account, own }: { account: string; own: boolean }) {
   );
 }
 
+interface Hit { id: string; name: string; type: string; summary: string; sourceName: string; sourceType: string }
+/** What the name field searches in the Compendium for each source. */
+const LOOK: Partial<Record<Src, Record<string, string>>> = {
+  feat: { kind: 'other', type: 'feat' }, background: { kind: 'other', type: 'background' }, species: { kind: 'other', type: 'species,trait' },
+  class: { kind: 'class' }, effect: { kind: 'spell' }, condition: { kind: 'condition' }, other: {},
+};
+const PLACEHOLDER: Partial<Record<Src, string>> = { feat: 'Alert, Observant…', background: 'Sage, Criminal…', species: 'Elf, Darkvision, Lucky…', class: 'Jack of All Trades, Reliable Talent…', effect: 'Bless, Guidance…', condition: 'Poisoned…', other: 'Any homebrew or third-party option', item: 'The item name' };
+
 function BonusForm({ account, lines, start, gm, onClose, onDone }: { account: string; lines: Line[]; start: Partial<Bonus>; gm: boolean; onClose: () => void; onDone: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   const [f, setF] = useState({ target: start.target ?? 'all', amount: String(start.amount ?? 1), mode: start.mode ?? 'add', roll: start.roll ?? '', source: start.source ?? 'gm', label: start.label ?? '', itemId: start.itemId ?? '', condition: start.condition ?? '', note: start.note ?? '', until: start.until ?? '', dur: '1', unit: '60' });
   const [items, setItems] = useState<{ id: string; name: string }[]>([]);
+  const [ref, setRef] = useState<string | null>(start.ref ?? null);
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [picked, setPicked] = useState<Hit | null>(null);
+  const look = LOOK[f.source];
+  // The name field searches the Compendium for what this source is (feats, backgrounds, species, class features,
+  // spells for an effect, conditions), homebrew and every turned-on book included.
+  useEffect(() => {
+    if (!look || picked?.name === f.label) { setHits([]); return; }
+    const q = f.label.trim();
+    let live = true; // an older answer (the A to Z list) must not land over a newer search
+    const t = setTimeout(() => {
+      void w.call<{ entries: Hit[] }>('GET', '/compendium', undefined, { q, limit: 8, ...look })
+        .then((r) => { if (live) setHits((r?.entries ?? []).slice(0, 8)); }).catch(() => { if (live) setHits([]); });
+    }, q ? 200 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [w, f.label, f.source]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (h: Hit) => { setPicked(h); setRef(h.id); setHits([]); setF((x) => ({ ...x, label: h.name.slice(0, 60), ...(x.source === 'condition' ? { condition: h.name.slice(0, 40) } : {}) })); };
   useEffect(() => { void w.call<any>('GET', '/inventory', undefined, { owner: account === 'me' ? 'me' : account }).then((r) => setItems((r?.items ?? []).filter((x: any) => x.status !== 'pending'))).catch(() => setItems([])); }, [w, account]);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = () => act.run(async () => {
     const { dur, unit, ...rest } = f;
     const minutes = f.until === 'time' ? Math.max(1, Math.round(Number(dur || 0) * Number(unit))) : undefined;
-    const body = { ...rest, until: f.until || null, ...(minutes && !(start.until === 'time' && f.until === 'time' && dur === '1' && unit === '60' && start.id) ? { minutes } : {}), amount: Number(f.amount || 0), roll: f.roll || null, itemId: f.source === 'item' ? f.itemId : undefined, condition: f.source === 'condition' ? f.condition : undefined };
+    const body = { ...rest, ref: ref && picked?.name !== undefined && f.label !== picked.name ? null : ref, until: f.until || null, ...(minutes && !(start.until === 'time' && f.until === 'time' && dur === '1' && unit === '60' && start.id) ? { minutes } : {}), amount: Number(f.amount || 0), roll: f.roll || null, itemId: f.source === 'item' ? f.itemId : undefined, condition: f.source === 'condition' ? f.condition : undefined };
     if (start.id) await w.call('PATCH', `/sheet/${account}/bonuses/${start.id}`, body);
     else await w.call('POST', `/sheet/${account}/bonuses`, body);
     onDone();
@@ -236,7 +269,18 @@ function BonusForm({ account, lines, start, gm, onClose, onDone }: { account: st
           <select className="input" value={f.itemId} onChange={(e) => set('itemId', e.target.value)} data-testid="sk-form-item"><option value="">Pick an item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
         {f.source === 'condition' && <label className="field"><span className="tiny">Condition</span>
           <input className="input" list="sk-conds" value={f.condition} onChange={(e) => set('condition', e.target.value)} data-testid="sk-form-condition" /><datalist id="sk-conds">{CONDITIONS.map((c) => <option key={c} value={c} />)}</datalist></label>}
-        <label className="field"><span className="tiny">Name (shown on the sheet)</span><input className="input" value={f.label} maxLength={60} placeholder={f.source === 'item' ? 'The item name' : 'Bless, Guidance, Cursed…'} onChange={(e) => set('label', e.target.value)} data-testid="sk-form-label" /></label>
+        <label className="field"><span className="tiny">{look ? 'Name (type to search the Compendium, homebrew included)' : 'Name (shown on the sheet)'}</span>
+          <input className="input" value={f.label} maxLength={60} placeholder={PLACEHOLDER[f.source] ?? 'Bless, Guidance, Cursed…'} onChange={(e) => { set('label', e.target.value); if (picked && e.target.value !== picked.name) { setPicked(null); setRef(null); } }} data-testid="sk-form-label" /></label>
+        {hits.length > 0 && (
+          <div className="sk-hits" role="listbox" aria-label="From the Compendium" data-testid="sk-form-hits">
+            {hits.map((h) => (
+              <button key={h.id} type="button" role="option" aria-selected={false} className="sk-hit" onClick={() => pick(h)}>
+                <strong>{h.name}</strong><span className="tiny faint">{[h.type, h.sourceName].filter(Boolean).join(' · ')}{h.sourceType === 'homebrew' || h.sourceType === 'mod' ? ' · homebrew' : ''}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {picked && <div className="sk-picked tiny" data-testid="sk-form-picked"><i className="fa-solid fa-book-open" aria-hidden="true" /> <strong>{picked.name}</strong> <span className="faint">({picked.sourceName})</span>{picked.summary ? <> · {picked.summary.slice(0, 260)}{picked.summary.length > 260 ? '…' : ''}</> : null}<div className="faint">Set the amount and what it changes from this text; it links to its card on the sheet.</div></div>}
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="field"><span className="tiny">Lasts</span>
             <select className="input" value={f.until} onChange={(e) => set('until', e.target.value)} data-testid="sk-form-until">
@@ -283,6 +327,10 @@ export const SKILLS_CSS = `
 .sk-fx { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
 .sk-fx.off { opacity: .55; }
 .sk-why { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-left: 2px solid var(--danger); color: var(--muted, #aab); }
+.sk-hits { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; margin-top: -6px; }
+.sk-hit { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sk-hit:hover, .sk-hit:focus-visible { background: var(--panel-2, rgba(255,255,255,.05)); }
+.sk-picked { padding: 6px 8px; border-left: 2px solid var(--accent); }
 .sk-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; background: var(--panel-2, #232A37); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px; }
 .sk-ab .sk-row { padding: 2px 4px; gap: 4px; font-size: 13px; min-height: 30px; }
 .sk-ab .sk-row .fa-circle-info { display: none; }

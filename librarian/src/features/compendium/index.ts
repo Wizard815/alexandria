@@ -24,7 +24,7 @@ function routes(d: Deps) {
     const kind = word(req.query.kind, 20);
     if (kind && !(KINDS as readonly string[]).includes(kind)) throw new HttpError(400, `kind must be one of ${KINDS.join(', ')}`);
     const out = search(entries(d.db, W(res), V(res)), {
-      q: word(req.query.q, 200), kind, source: word(req.query.source), sourceType: word(req.query.sourceType, 20),
+      q: word(req.query.q, 200), kind, type: word(req.query.type, 30), source: word(req.query.source), sourceType: word(req.query.sourceType, 20),
       text: req.query.text === '1' || req.query.text === 'true', limit: intQ(req.query.limit, 50), offset: intQ(req.query.offset, 0),
     });
     res.json(out);

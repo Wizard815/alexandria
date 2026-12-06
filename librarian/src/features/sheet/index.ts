@@ -573,6 +573,7 @@ const feature: Feature = {
         label: { type: 'string', description: 'What it is, e.g. Bless, Cloak of Elvenkind' },
         item: { type: 'string', description: 'With source item: the name of one of their items' },
         condition: { type: 'string', description: 'With source condition: the condition it comes with' },
+        ref: { type: 'string', description: 'The Compendium entry id it comes from (from search_compendium), so the sheet shows its card' },
         note: { type: 'string', description: 'Why, or when it applies' },
         until: { type: 'string', enum: ['none', 'short', 'long', 'time'], description: 'How long it lasts: until removed (none), until the next short or long rest (short), until the next long rest (long), or for a while on the world clock (time, with minutes)' },
         minutes: { type: 'integer', minimum: 1, description: 'With until time: how many in-world minutes from now (1 hour = 60, 8 hours = 480, a day = 1440)' },

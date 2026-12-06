@@ -85,6 +85,8 @@ export interface Bonus {
   /** How long it lasts: until removed (null), until the next short or long rest, until the next long rest, or until a
    *  time on the world clock (endsAt, in clock minutes; endsLabel is that date as the calendar writes it). */
   until: Until; endsAt: number | null; endsLabel?: string;
+  /** The Compendium entry it comes from (a feat, a spell, a condition…), for its card on the sheet. */
+  ref: string | null;
   /** Counts right now: an item's bonus only while they carry the item, a condition's only while they have it. */
   active: boolean; why?: string;
 }
@@ -114,6 +116,7 @@ export const BONUS_SCHEMA = `
     note TEXT NOT NULL DEFAULT '',
     until TEXT,
     ends_at INTEGER,
+    ref TEXT,
     by_id TEXT,
     created_at TEXT NOT NULL
   );
@@ -186,7 +189,7 @@ export function bonusRows(db: DB, w: string, a: string, conditions?: string[]): 
       try { endsLabel = def ? formatDate(def, x.ends_at) : undefined; } catch { endsLabel = undefined; }
       if (clock! >= x.ends_at) { active = false; why = 'its time ran out'; }
     }
-    return { until: ['short', 'long', 'time'].includes(x.until) ? x.until : null, endsAt: x.ends_at ?? null, ...(endsLabel ? { endsLabel } : {}), id: x.id, target: x.target, amount: x.amount, mode: x.mode === 'set' ? 'set' : 'add', roll: ['adv', 'dis', 'fail'].includes(x.roll) ? x.roll : null, source: x.source, label: x.label, itemId: x.item_id, condition: x.condition, note: x.note, by: x.by_id, at: x.created_at, active, ...(why ? { why } : {}) };
+    return { ref: x.ref ?? null, until: ['short', 'long', 'time'].includes(x.until) ? x.until : null, endsAt: x.ends_at ?? null, ...(endsLabel ? { endsLabel } : {}), id: x.id, target: x.target, amount: x.amount, mode: x.mode === 'set' ? 'set' : 'add', roll: ['adv', 'dis', 'fail'].includes(x.roll) ? x.roll : null, source: x.source, label: x.label, itemId: x.item_id, condition: x.condition, note: x.note, by: x.by_id, at: x.created_at, active, ...(why ? { why } : {}) };
   });
 }
 
@@ -365,7 +368,7 @@ export function bonusText(s: Sheet, maxRows = 24): string {
 // ---- changes (the routes check who may make them) ----
 
 const txt = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-export interface BonusInput { until?: unknown; minutes?: unknown; target?: unknown; amount?: unknown; mode?: unknown; roll?: unknown; source?: unknown; label?: unknown; itemId?: unknown; item?: unknown; condition?: unknown; note?: unknown }
+export interface BonusInput { ref?: unknown; until?: unknown; minutes?: unknown; target?: unknown; amount?: unknown; mode?: unknown; roll?: unknown; source?: unknown; label?: unknown; itemId?: unknown; item?: unknown; condition?: unknown; note?: unknown }
 
 /** Reads a bonus from a request (or a tool call). `item` may name one of their items instead of its id. */
 export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: Bonus): Omit<Bonus, 'id' | 'by' | 'at' | 'active' | 'why' | 'endsLabel'> {
@@ -406,7 +409,8 @@ export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: B
     endsAt = getClock(db, w).minutes + m;
   }
   if (until === 'time' && endsAt === null) throw new HttpError(400, 'Say how long it lasts (minutes)');
-  return { until, endsAt, target, amount, mode, roll: roll as Roll, source, label, itemId, condition, note: b.note === undefined ? prev?.note ?? '' : txt(b.note, 200) };
+  const ref = b.ref === undefined ? prev?.ref ?? null : typeof b.ref === 'string' && /^[\w:.\-/]{1,160}$/.test(b.ref) ? b.ref : null;
+  return { ref, until, endsAt, target, amount, mode, roll: roll as Roll, source, label, itemId, condition, note: b.note === undefined ? prev?.note ?? '' : txt(b.note, 200) };
 }
 
 const describe = (x: { target: string; amount: number; mode: string; roll: Roll; label: string; until?: Until }) =>
@@ -416,8 +420,8 @@ export function addBonus(db: DB, w: string, a: string, b: BonusInput, by: string
   if ((one<any>(db, 'SELECT COUNT(*) n FROM sheet_bonuses WHERE world_id = ? AND account_id = ?', w, a)?.n ?? 0) >= 60) throw new HttpError(400, 'A character holds at most 60 bonuses; remove some first');
   const x = cleanBonus(db, w, a, b);
   const bid = id('sbn_');
-  run(db, 'INSERT INTO sheet_bonuses (id, world_id, account_id, target, amount, mode, roll, source, label, item_id, condition, note, until, ends_at, by_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    bid, w, a, x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, by, now());
+  run(db, 'INSERT INTO sheet_bonuses (id, world_id, account_id, target, amount, mode, roll, source, label, item_id, condition, note, until, ends_at, ref, by_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    bid, w, a, x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, x.ref, by, now());
   logVitals(db, w, a, 'bonus', null, x.amount, `Added ${describe(x)}${x.note ? ` (${x.note})` : ''}`, source, by);
   return bid;
 }
@@ -425,8 +429,8 @@ export function changeBonus(db: DB, w: string, a: string, bid: string, b: BonusI
   const prev = bonusRows(db, w, a).find((x) => x.id === bid);
   if (!prev) throw new HttpError(404, 'Bonus not found');
   const x = cleanBonus(db, w, a, b, prev);
-  run(db, 'UPDATE sheet_bonuses SET target = ?, amount = ?, mode = ?, roll = ?, source = ?, label = ?, item_id = ?, condition = ?, note = ?, until = ?, ends_at = ? WHERE id = ?',
-    x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, bid);
+  run(db, 'UPDATE sheet_bonuses SET target = ?, amount = ?, mode = ?, roll = ?, source = ?, label = ?, item_id = ?, condition = ?, note = ?, until = ?, ends_at = ?, ref = ? WHERE id = ?',
+    x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, x.ref, bid);
   logVitals(db, w, a, 'bonus', prev.amount, x.amount, `Changed ${describe(prev)} → ${describe(x)}`, source, by);
 }
 export function removeBonus(db: DB, w: string, a: string, bid: string, by: string, source: 'gm' | 'sheet') {

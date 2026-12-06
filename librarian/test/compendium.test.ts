@@ -72,6 +72,14 @@ test('TestCompendium_core rules are one source, with kinds and weapon types', as
   assert.ok(weapons.entries.some((e: any) => e.name === 'Longsword'));
   assert.ok(weapons.counts.armor > 5 && weapons.counts.spell > 100);
   assert.equal((await call('GET', `${C()}?kind=dragons`, T.jess)).status, 400);
+
+  // The sheet's bonus form looks names up by type: feats, species traits, classes.
+  const feats = await ok('GET', `${C()}?kind=other&type=feat&q=alert`, T.jess);
+  assert.equal(feats.entries[0].name, 'Alert');
+  assert.equal(feats.entries[0].type, 'feat');
+  const traits = await ok('GET', `${C()}?kind=other&type=species,trait&q=darkvision`, T.jess);
+  assert.ok(traits.entries.length && traits.entries.every((e: any) => e.type === 'trait' || e.type === 'species'));
+  assert.equal((await ok('GET', `${C()}?kind=other&type=feat&q=darkvision`, T.jess)).total, 0);
 });
 
 test('TestCompendium_homebrew spells merge in and follow who may read them', async () => {

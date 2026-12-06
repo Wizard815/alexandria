@@ -118,6 +118,11 @@ its number.
 - **Build bonuses**: a feat, the background, species, class or a third-party / homebrew option. The player can add, change
   and remove these themselves (where they keep their own scores); item, effect, condition and GM bonuses stay the GM's.
   A proficiency mark can say where it comes from ("Background: Sage").
+- **Names from the Compendium**: the bonus form's name field searches the Compendium for what the source is (feats;
+  species and their traits; backgrounds; class features; spells for an effect; conditions; anything for "other"),
+  covering the core rules, turned-on books, mods and the world's homebrew. Picking one fills the name, shows its text,
+  and keeps a link (`ref`), so the name opens its Compendium card on the sheet. Free text still works for anything the
+  Compendium lacks. Every name in play (bonuses, condition rules, imported parts) also gets its hover card when it matches.
 - **From the D&D Beyond import**: where each proficiency came from (class, background, species, feat), half proficiency
   (Jack of All Trades), and the import's bonuses, advantage and disadvantage on checks, saves, initiative and passives
   (Alert, a cloak, Dwarven Resilience) are listed under In play as "imported". The import's own totals it copies onto

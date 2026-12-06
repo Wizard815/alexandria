@@ -136,8 +136,12 @@ test('Bonuses_TypedStatsAndSet: a typed Stats row is the base, a GM set replaces
 });
 
 test('Bonuses_Build: a player adds their own feat or third-party bonus, never an item or effect', async () => {
-  let s = await ok('POST', A('/sheet/me/bonuses'), T.jess, { target: 'initiative', amount: 5, source: 'feat', label: 'Alert' });
+  let s = await ok('POST', A('/sheet/me/bonuses'), T.jess, { target: 'initiative', amount: 5, source: 'feat', label: 'Alert', ref: 'srd-2024:alert' });
   assert.equal(line(s, 'initiative').parts.at(-1).label, 'Alert');
+  assert.equal(s.bonuses.find((x: any) => x.label === 'Alert').ref, 'srd-2024:alert');
+  const odd = await ok('POST', A('/sheet/me/bonuses'), T.jess, { target: 'initiative', amount: 1, source: 'feat', label: 'Odd', ref: 'bad ref <x>' });
+  assert.equal(odd.bonuses.find((x: any) => x.label === 'Odd').ref, null);
+  await ok('DELETE', A(`/sheet/me/bonuses/${odd.bonuses.find((x: any) => x.label === 'Odd').id}`), T.jess);
   assert.equal((await call('POST', A('/sheet/me/bonuses'), T.jess, { target: 'stealth', amount: 5, source: 'effect' })).status, 403);
   const gmOne = (await ok('POST', A(`/sheet/${ID.jess}/bonuses`), T.gm, { target: 'all', amount: 1, source: 'effect', label: 'Bless' })).id;
   assert.equal((await call('DELETE', A(`/sheet/me/bonuses/${gmOne}`), T.jess)).status, 403);

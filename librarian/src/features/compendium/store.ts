@@ -71,6 +71,10 @@ function moduleEntries(db: DB, worldId: string): Entry[] {
     if (t.kind === 'item') { try { type = itemType(fromTerm(t).type); } catch { type = 'item'; } }
     else if (t.kind === 'spell' && Number.isInteger(data.level)) type = spellType(data.level, String(data.school ?? ''));
     else if (t.kind === 'monster' && data.type) type = String(data.type).slice(0, 40);
+    // Feats, backgrounds and species are "other" terms: Open5e books mark them in their data, the SRD files open a feat
+    // with "*origin feat*" and keep species traits (Darkvision, Lucky) as plain "other" terms.
+    else if (t.kind === 'other') type = data.feat || /^\*[\w -]*\bfeat\*/i.test(String(t.text ?? '')) ? 'feat' : data.background ? 'background' : data.species ? 'species' : 'trait';
+    else if (t.kind === 'class') type = data.class ? 'class feature' : 'class';
     return { id: t.ref, name: t.term, kind: t.kind, type, summary: t.summary, aliases: t.aliases, source: t.moduleId, sourceName: t.moduleName.replace(/^House rule: /, ''), sourceType };
   });
   moduleCache.set(w.terms, out);
@@ -115,7 +119,8 @@ export function entries(db: DB, worldId: string, v: Viewer): Entry[] {
   return [...mods, ...own];
 }
 
-export interface Query { q?: string; kind?: string; source?: string; sourceType?: string; text?: boolean; limit?: number; offset?: number }
+/** `type` may list several types with commas (species,trait). */
+export interface Query { q?: string; kind?: string; type?: string; source?: string; sourceType?: string; text?: boolean; limit?: number; offset?: number }
 
 const matchesKind = (e: Entry, kind?: string) => {
   if (!kind) return true;
@@ -126,7 +131,8 @@ const matchesKind = (e: Entry, kind?: string) => {
 
 /** By name: exact, alias, prefix, contains; with `text`, also words in the summary. No words: A to Z. */
 export function search(list: Entry[], q: Query): { total: number; entries: Entry[]; counts: Record<string, number> } {
-  const scoped = list.filter((e) => (!q.source || e.source === q.source) && (!q.sourceType || e.sourceType === q.sourceType));
+  const types = q.type ? new Set(q.type.split(',').map((x) => x.trim()).filter(Boolean)) : null;
+  const scoped = list.filter((e) => (!q.source || e.source === q.source) && (!q.sourceType || e.sourceType === q.sourceType) && (!types || types.has(e.type)));
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 500);
   const offset = Math.max(q.offset ?? 0, 0);
   const needle = (q.q ?? '').trim().toLowerCase();

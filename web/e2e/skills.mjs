@@ -109,8 +109,16 @@ try {
   await pf.getByTestId('sk-form-target').selectOption('initiative');
   await pf.getByTestId('sk-form-amount').fill('5');
   await pf.getByTestId('sk-form-source').selectOption('feat');
-  await pf.getByTestId('sk-form-label').fill('Alert');
-  await page.screenshot({ path: path.join(out, '5b-player-adds-feat.png') });
+  await pf.getByTestId('sk-form-label').fill('Ale');
+  // The name comes from the Compendium: feats from the core rules, books, mods and homebrew.
+  const hit = pf.getByTestId('sk-form-hits').getByRole('option', { name: /Alert/ }).first();
+  await hit.waitFor({ timeout: 8000 }).catch(() => problems.push('the Compendium offers no Alert feat'));
+  await page.waitForFunction(() => document.querySelector('[data-testid=sk-form-hits] [role=option]')?.textContent?.startsWith('Alert'), null, { timeout: 5000 }).catch(() => problems.push('the feat search does not put Alert first for "Ale"'));
+  await page.screenshot({ path: path.join(out, '5b-player-feat-search.png') });
+  await hit.click().catch(() => {});
+  await pf.getByTestId('sk-form-picked').waitFor({ timeout: 5000 }).catch(() => problems.push('picking a Compendium feat shows no summary'));
+  check((await pf.getByTestId('sk-form-label').inputValue()) === 'Alert', 'picking the feat does not fill its name');
+  await page.screenshot({ path: path.join(out, '5c-player-feat-picked.png') });
   await pf.getByTestId('sk-form-save').click();
   await pf.waitFor({ state: 'detached', timeout: 8000 }).catch(() => problems.push('the player could not add a feat bonus'));
   check(/Alert/.test(await mod.innerText()), 'the feat is not listed');
