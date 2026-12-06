@@ -199,7 +199,8 @@ const CREW_CSS = `
 .crew-icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft, rgba(127,127,127,.15)); }
 .crew-here { width: 10px; height: 10px; border-radius: 50%; background: var(--ok, #3a3); }
 .crew-with { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.crew-links { display: flex; gap: 12px; }
+.crew-links { display: flex; flex-wrap: wrap; gap: 0 12px; }
+@media (max-width: 760px) { .crew-links a, .crew-links .link { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; } }
 .crew-note { margin: 0; white-space: pre-wrap; }
 .crew-threads { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .crew-add { align-items: center; justify-content: center; min-height: 90px; flex-direction: row; cursor: pointer; border-style: dashed; font: inherit; color: inherit; }

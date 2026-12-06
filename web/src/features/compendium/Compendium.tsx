@@ -21,7 +21,7 @@ export const SOURCE_LABEL: Record<SourceType, string> = { core: 'Core rules', bo
 const MODULE_TYPES: SourceType[] = ['core', 'book', 'import'];
 
 export const CSS = `
-.cp-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
+.cp-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
 .cp-tag.core { border-color: color-mix(in srgb, var(--teal, #86CFC4) 60%, transparent); color: var(--teal, #86CFC4); }
 .cp-tag.book { border-color: color-mix(in srgb, #9FB4F0 60%, transparent); color: #9FB4F0; }
 .cp-tag.import { border-color: color-mix(in srgb, #C9B6E8 60%, transparent); color: #C9B6E8; }
@@ -32,7 +32,7 @@ export const CSS = `
 .cp-src { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .cp-src:first-child { border-top: 0; }
 .cp-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.cp-count { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+.cp-count { font-size: 12px; opacity: 0.7; margin-left: 4px; }
 @media (max-width: 760px) {
   .cp-cols.has-sel .cp-list { display: none; }
   .cp-cols:not(.has-sel) .cp-read { display: none; }

@@ -134,8 +134,17 @@ export function GMTabs({ base, badges }: { base: string; badges: Record<string, 
   const rest = inArea.filter((e) => !shown(e));
   // In the workspace a pick opens the page in the focused pane, like a tab does.
   const pick = ws ? (e: MenuEntry) => nav(wsPath(base, openIn(ws, ws.f, pageOfRoute(e.to)))) : null;
+  // On a phone the strip scrolls sideways: keep the page you are on in view (it can sit past the screen's edge).
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = strip.current;
+    const on = el?.querySelector<HTMLElement>('.dmx-tab.active');
+    if (!el || !on || el.scrollWidth <= el.clientWidth) return;
+    const a = on.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (a.left < b.left + 8 || a.right > b.right - 96) el.scrollLeft += a.left - b.left - 16;
+  }, [route]);
   return (
-    <nav className="dmx-tabs" aria-label={`${GM_GROUPS.find((g) => g.id === area)?.label ?? ''} pages`} data-testid="gm-tabs">
+    <nav className="dmx-tabs" ref={strip} aria-label={`${GM_GROUPS.find((g) => g.id === area)?.label ?? ''} pages`} data-testid="gm-tabs">
       {inArea.filter(shown).map((e) => tab(e))}
       {rest.length > 0 && <AreaMore base={base} list={rest} onPick={pick} areaLabel={GM_GROUPS.find((g) => g.id === area)?.label ?? ''} />}
       {elsewhere.length > 0 && <span className="dmx-pins" data-testid="gm-pins">{elsewhere.map((e) => tab(e, true))}</span>}
