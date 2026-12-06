@@ -11,6 +11,11 @@ semver; a version with a `-` is a pre-release.
   API has said who may see it, and that check reads no text the export has
 
 ### Changed
+- Embeddings and the story bible no longer send model calls all day: by
+  default they run during a session, and what comes in at other times goes as
+  one batch when the session ends, once a day (04:00, `modelsDaily`), or on
+  **Update now** (World settings → Background model work). `embedRuns: always`
+  keeps the old behaviour
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on

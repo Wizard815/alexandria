@@ -326,6 +326,31 @@ gives `{ on }`; `PUT` it with `{ "on": false }` (admin only).
 `ALX_MODEL_CALLS=off` starts the server with it off. Argos can block
 Alexandria too, but only this switch stops a cloud provider set up here.
 
+### Background model work: during sessions, then one batch
+
+Embeddings and the story bible send model calls when pages change (an edit, a
+source sync). So they don't add up cents all day, both run only **during a
+session** by default (a recording or the table chat's session is on). What
+comes in at other times waits and goes as **one batch**, which stops once it's
+done:
+
+- when the session ends;
+- once a day, at 04:00 server time by default;
+- when the Game Master presses **Update now** (World settings → Background
+  model work), or runs **Refresh world** on the Knowledge page.
+
+A batch only sends what waits; with nothing waiting it makes no call. Searches
+and questions still embed their own words when asked.
+
+| World setting | Values | Default |
+|---|---|---|
+| `embedRuns` | `session`, `always` (the old behaviour: whenever pages wait), `off` (never by itself, not in batches either) | `session` |
+| `bibleRuns` | the same, for the story bible | `session` |
+| `modelsDaily` | `"HH:MM"` (24-hour, server time) or `"off"` | `"04:00"` |
+
+`GET /api/worlds/:w/search/schedule` (GM) shows the settings, what waits, and
+the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.
+
 ### Admin API
 
 All admin only (others get 403).
