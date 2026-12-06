@@ -671,14 +671,17 @@ export class Library {
     return R;
   }
   private buildResolver(worldId: string) {
-    const rows = all<any>(this.db, 'SELECT id, title, aliases, visibility, source_id, external_id, path, origin FROM pages WHERE world_id = ?', worldId);
+    const rows = all<any>(this.db, 'SELECT id, title, aliases, visibility, source_id, external_id, path, origin, updated_at FROM pages WHERE world_id = ?', worldId);
     const byRef = new Map<string, any>();
     const byName = new Map<string, { r: any; weak: boolean }>();
     const put = (n: string, r: any, weak: boolean) => {
       const k = String(n).toLowerCase();
       const prev = byName.get(k);
-      // A title always wins over a file name. Among equals, prefer the more shared page so a hidden twin can't hide it, and vice versa can't leak.
-      if (!prev || (prev.weak && !weak) || (prev.weak === weak && RANK[normLevel(r.visibility)] < RANK[normLevel(prev.r.visibility)])) byName.set(k, { r, weak });
+      // A title always wins over a file name. Among pages of the same name the newest wins (Wizard 2026-12-06: the source is
+      // always the latest), then the more shared one.
+      const newer = String(r.updated_at ?? '') > String(prev?.r.updated_at ?? '');
+      const same = String(r.updated_at ?? '') === String(prev?.r.updated_at ?? '');
+      if (!prev || (prev.weak && !weak) || (prev.weak === weak && (newer || (same && RANK[normLevel(r.visibility)] < RANK[normLevel(prev.r.visibility)])))) byName.set(k, { r, weak });
     };
     for (const r of rows) {
       if (r.external_id) byRef.set(`${r.source_id}|${r.external_id}`, r);
