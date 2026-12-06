@@ -446,7 +446,8 @@ const feature: Feature = {
         const head = `${s.name || 'Session'} (${s.started_at.slice(0, 10)})\n\n`;
         return res.json({ file: `${base}.txt`, mime: 'text/plain', text: head + rows.map((l) => `[${clock(l.start_ms)}] ${who(l)}${gm && l.audience === 'gm' ? ' (GM only)' : ''}: ${l.text}`).join('\n') + '\n' });
       }
-      const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      // A word a spreadsheet would read as a formula (=, +, -, @) starts with ' instead.
+      const q = (v0: string) => { const v = /^[=+\-@]/.test(v0) ? `'${v0}` : v0; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
       const out = [gm ? 'start_s,end_s,speaker,word,confidence,line,gm_only' : 'start_s,end_s,speaker,word,confidence,line'];
       rows.forEach((l, i) => {
         const words = JSON.parse(l.words || '[]') as { w: string; s: number; e: number; c?: number }[];
