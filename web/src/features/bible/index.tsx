@@ -7,7 +7,7 @@ const feature: WebFeature = {
   gmRoutes: [{ path: 'bible', element: <BiblePage /> }],
   playerRoutes: [{ path: 'bible', element: <BiblePage /> }],
   gmNav: [{ to: 'bible' }],
-  settings: { title: 'Story bible', component: BibleSettings },
+  settings: { title: 'Background model work', component: BibleSettings },
   playerNav: [{ to: 'bible', label: 'Story bible', icon: 'fa-book-open' }],
 };
 export default feature;
