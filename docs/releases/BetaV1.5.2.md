@@ -1,21 +1,22 @@
-**Alexandria BetaV1.5.2** (version 1.5.0-beta.2): the second beta. It brings the Weaving bench for spells, simpler menus on every screen, the Squire one tap away for players, players gaining and importing their own spells, Transcription V2, and fixes from a game-day check of the Game Master's side on desktops and phones. It is still a pre-release.
+**Alexandria BetaV1.5.2** (version 1.5.0-beta.2): the second beta. It brings the rebuilt spell weave, the full Game Master app on phones, simpler menus, the Squire one tap away for players, players gaining and importing their own spells, Transcription V2, and fixes from a game-day check of the Game Master's side on desktops and phones. It is still a pre-release.
 
 ## What is new
 
 ### Spells
-- **The Weaving bench** (MANA house rule): lay two spells you know side by side and weave to find the recipe of a new one. One spell shares its school, the other its theme; the result is at most one level above the higher of the two. Weaves a day = Intelligence modifier + 1. A weave costs the mana of the level it reaches, and an item can sit on the bench as a catalyst. Learning a found recipe is still a study. <!-- PR #52 -->
+- **The Weaving bench** (MANA house rule): lay two spells you know side by side and weave to find the recipe of a new one. One spell shares its school, the other its theme; the result is at most one level above the higher of the two. Weaves a day = Intelligence modifier + 1. A weave costs the mana of the level it reaches, and an item can sit on the bench as a catalyst. Learning a found recipe is still a study. <!-- PR #52, #55 -->
+- **Your tree:** the Spell tree's first view grows from the character, with each woven spell sprouting between the two that made it. **Reach higher or Branch sideways** on the bench (sideways stays at the higher spell's level). By school keeps the old map. <!-- PR #55 -->
 - **Spells players gain themselves:** free spells the Game Master bestows (cast or learn), studies at once up to proficiency + Intelligence, and a player spell import the Game Master approves or denies. <!-- PR #50 -->
 
 ### At the table
-- **Simpler menus:** every main page is one tab away for the Game Master, with small settings pages under each area's More button. Players opens on **Crew** (a card per player, companions and the party stash). Players on a desktop get one row of tabs. <!-- PR #49 -->
-- **Squire is one tap away** from every player page, answers simple lookups instantly without a model, and can talk in caveman voice. <!-- PR #48 -->
+- **Simpler menus:** every main page is one tab away for the Game Master, with small settings pages under each area's More button. Players opens on **Crew** (a card per player, companions and the party stash). Players on a desktop get one row of tabs. <!-- PR #49 via #56 -->
+- **Squire is one tap away** from every player page, answers simple lookups instantly without a model, and can talk in caveman voice. <!-- PR #48 via #56 -->
 - **Session summary and rules check:** the live summary keeps its "Right now" and "Open threads" sections on long nights, and the rules check stops flagging a rule that was only named. <!-- PR #53 -->
 
 ### Live transcription
 - **Transcription V2:** each person picks where their own mic is turned into text (graphics card, processor or server), Moonshine runs on the processor, and an All / Mine switch shows the merged transcript or only your own lines. <!-- PR #44 -->
 
 ### Phones
-- Compendium and Rules labels are at least 12px on phones, and the Crew card links are full-size tap targets. The phone layout check now runs in CI.
+- **The full Game Master app works on a phone:** every control is at least 40px, inputs don't make the iPhone zoom, small text is 12px or more, and the tab strip scrolls to the page you're on. Players' Compendium, Rules and Crew got the same fixes. Phone checks for both sides run in CI. <!-- PR #56 -->
 
 Everything else since BetaV1.5 is in [CHANGELOG.md](../../CHANGELOG.md).
 

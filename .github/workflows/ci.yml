@@ -43,6 +43,7 @@ jobs:
           node e2e/gmphone.mjs
           node e2e/fold.mjs
           node e2e/gmmobile.mjs
+          node e2e/mobile.mjs
           node e2e/zoom.mjs
           node e2e/sculpt.mjs
           node e2e/buttons.mjs

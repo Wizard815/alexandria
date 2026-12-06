@@ -10,13 +10,18 @@ semver; a version with a `-` is a pre-release.
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 
 ### Added
-- Weaving bench: weave two known spells to find a new spell's recipe, weaves a
-  day from Intelligence, mana cost by level reached, catalysts (#52)
+- The rebuilt weave: Weaving bench (weave two known spells to find a new
+  spell's recipe, weaves a day from Intelligence, mana cost by level reached,
+  catalysts), Your tree view that grows from the character, Reach higher /
+  Branch sideways (#52, #55)
 - Free spells the Game Master bestows, studies at once, player spell import
   with Game Master approval (#50)
 - Simpler menus: every main page one tab away, More per area, Crew hub, one
-  row of tabs for players on desktop (#49)
-- Squire one tap from every player page, scripted lookups, caveman voice (#48)
+  row of tabs for players on desktop (#49, via #56)
+- Squire one tap from every player page, scripted lookups, caveman voice (#48,
+  via #56)
+- The full Game Master app on phones: 40px targets, 16px inputs, 12px text,
+  the tab strip scrolls to the open page; `e2e/gmmobile.mjs` (#56)
 - Transcription V2: each person picks where their mic is transcribed,
   Moonshine on the processor, All / Mine view (#44)
 - LegendKeeper: upload the project's export (.lk) on the source. The Game
@@ -50,7 +55,7 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 
 ### Fixed
 - Phones: Compendium and Rules labels are at least 12px, Crew card links are
-  40px tap targets; `e2e/mobile.mjs` runs in CI
+  40px tap targets (#56); `e2e/mobile.mjs` runs in CI
 - The live session summary no longer loses its "Right now" and "Open threads"
   sections on a long night: it is told when it nears its length limit, and a
   summary still too long is cut inside "So far"
