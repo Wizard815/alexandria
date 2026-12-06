@@ -63,6 +63,10 @@ test('AppBuilds_versions: names, platforms and semver order', () => {
   assert.equal(versionIn('Alexandria-AlphaV1-0.2.0-alpha.3-android.apk'), '0.2.0-alpha.3');
   assert.equal(versionIn('Alexandria-1.4.2-windows-x64-setup.exe'), '1.4.2');
   assert.equal(versionIn('Alexandria-AlphaV1-android.apk'), null);
+  // A release name is not a version: 1.5.0-beta.2 is called BetaV1.5.2.
+  assert.equal(versionIn('Alexandria-BetaV1.5.2-linux-x86_64.tar.gz'), null);
+  assert.equal(versionIn('Alexandria-BetaV1.5.2-1.5.0-beta.2-linux-x86_64.tar.gz'), '1.5.0-beta.2');
+  assert.equal(versionIn('Alexandria_v1.5.0-beta.2_android.apk'), '1.5.0-beta.2');
   assert.deepEqual(platformOf('Alexandria-AlphaV1-macos-universal.dmg'), { platform: 'macos', arch: 'universal' });
   assert.equal(platformOf('Alexandria-AlphaV1-linux-x86_64.tar.gz')?.platform, 'linux');
   assert.equal(platformOf('notes.txt'), null);

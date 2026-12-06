@@ -1,7 +1,7 @@
 name: App update test
 
 # Builds each app twice (an "old" and a "new" version with a different icon), installs the old
-# one, points it at a stand-in server (desktop/test/update-harness.mjs) and lets the old app
+# one, points it at a real Alexandria server hosting the new build (desktop/test/update-harness.mjs) and lets the old app
 # update itself exactly as it does from a real server: the web page's /app-link/update, the
 # download with its checksum, the platform's installer, the restart. Passes when the new
 # version opens with the old sign-in (localStorage) still there, then checks the files:
@@ -62,8 +62,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf xvfb imagemagick
-      - name: Install
-        run: cd desktop && npm install --no-audit --no-fund
+      - name: Install (the app, and the server the test pulls the update from)
+        run: |
+          npm install --no-audit --no-fund
+          cd desktop && npm install --no-audit --no-fund
 
       - name: Build the old and the new version
         run: |
@@ -122,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           new="$(ls dist/new/* | head -n1)"
-          node desktop/test/update-harness.mjs --build "$new" --want "$NEW" --out update-result.json --timeout 600 &
+          node desktop/test/update-harness.mjs --build "$new" --want "$NEW" --out update-result.json --timeout 900 --stall 300 &
           sleep 2
           case "${{ matrix.kind }}" in
             linux)
@@ -216,8 +218,10 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
-      - name: Install
-        run: cd desktop && npm install --no-audit --no-fund
+      - name: Install (the app, and the server the test pulls the update from)
+        run: |
+          npm install --no-audit --no-fund
+          cd desktop && npm install --no-audit --no-fund
       - name: Build the old and the new APK (one test signing key for both, as a real release needs)
         run: |
           set -euo pipefail
