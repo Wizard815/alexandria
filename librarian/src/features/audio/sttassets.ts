@@ -29,14 +29,20 @@ const LIB_FILES = new Set(['transformers.min.js', 'ort-wasm-simd-threaded.jsep.m
  * Whisper models that carry word timestamps (cross-attention heads), in the sizes a device can run, for a graphics card;
  * and Moonshine (MIT, English) for a processor: its work grows with the speech, not a padded 30 s window.
  */
-export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped', 'onnx-community/moonshine-tiny-ONNX', 'onnx-community/moonshine-base-ONNX'];
+/**
+ * The voice-print model for voice profiles (voices.ts): WeSpeaker ResNet34 trained on VoxCeleb, as packaged for
+ * transformers.js. Its weights are CC-BY-4.0 (WeSpeaker, pyannote); the server fetches them only when a world turns
+ * voice profiles on.
+ */
+export const VOICE_MODEL = 'onnx-community/wespeaker-voxceleb-resnet34-LM';
+export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped', 'onnx-community/moonshine-tiny-ONNX', 'onnx-community/moonshine-base-ONNX', VOICE_MODEL];
 /**
  * whisper.cpp model files for the desktop app's own engine (native, all of the processor's cores or the graphics
  * card): quantized English models, small enough to download at the table.
  */
 export const NATIVE_MODEL_REPO = 'ggerganov/whisper.cpp';
 export const NATIVE_MODEL_FILES = ['ggml-tiny.en-q5_1.bin', 'ggml-base.en-q5_1.bin', 'ggml-small.en-q5_1.bin', 'ggml-large-v3-turbo-q5_0.bin'];
-const MODEL_FILE = /^(?:[a-z_]+\.json|onnx\/(?:encoder_model|decoder_model_merged)(?:_(?:fp16|q4|q4f16|int8|uint8|quantized|bnb4))?\.onnx(?:_data)?)$/;
+const MODEL_FILE = /^(?:[a-z_]+\.json|onnx\/(?:encoder_model|decoder_model_merged|model)(?:_(?:fp16|q4|q4f16|int8|uint8|quantized|bnb4))?\.onnx(?:_data)?)$/;
 const MAX_BYTES = 700 * 1024 * 1024;
 
 const enabled = (d: Deps) => String(d.env.ALX_STT_ASSETS ?? 'on').toLowerCase() !== 'off';

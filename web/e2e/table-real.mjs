@@ -57,6 +57,13 @@ if (CHAT_URL) {
 const set = await call(admin, 'PUT', '/api/admin/models', { jobs });
 console.log(`gateway: speech ${AUDIO_URL ? 'whisper.cpp base.en' : 'none'}, chat ${CHAT_URL ? CHAT_MODEL : 'none'} (${set.status})`);
 await call(gmTok, 'PATCH', `${A}/settings`, { speechToText: 'device' });
+// TABLE_VOICES=1: voice profiles on; the GM (whose mic is the table's) and Anselm's player (ana, no device in the
+// session) teach their voices first, from <gm|p3>-teach.wav; Jess and Tom are learned from their own mics.
+const VOICES = process.env.TABLE_VOICES === '1';
+if (VOICES) {
+  await call(gmTok, 'PATCH', `${A}/settings`, { transcriptVoices: 'on' });
+  await call(await tok('ana', 'player pass 123'), 'POST', `${A}/audio/consent`, { agree: true });
+}
 
 // ---- three browsers, one per computer; each mic plays its track from one shared start time ----
 const tap = (file) => () => {
@@ -66,17 +73,29 @@ const tap = (file) => () => {
     const ctx = new AudioContext({ sampleRate: 48000 });
     const buf = await ctx.decodeAudioData(await (await fetch('/__table/' + window.__TRACK)).arrayBuffer());
     const dest = ctx.createMediaStreamDestination();
-    window.__startAt = (at) => { const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dest); src.start(ctx.currentTime + Math.max(0, (at - Date.now()) / 1000)); };
+    window.__startAt = (at) => { const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dest); src.start(ctx.currentTime + Math.max(0, (at - (window.__realNow ?? Date.now)()) / 1000)); };
     return dest.stream;
   };
   navigator.mediaDevices.getUserMedia = async () => { made ??= make(); return (await made).clone(); };
 };
 const browsers = [];
-async function computer(user, pass, track, choice = 'cpu') {
+// TABLE_SKEW=gm,jess,tom (ms): sets each computer's clock wrong by that much (Date and performance.timeOrigin),
+// to check the clock sync puts every device's words back on the server's timeline.
+const SKEW = (process.env.TABLE_SKEW || '').split(',').map(Number);
+const skewClock = (ms) => {
+  if (!ms) return;
+  const real = Date.now.bind(Date);
+  window.__realNow = real;
+  Date.now = () => real() + ms;
+  const origin = performance.timeOrigin + ms;
+  Object.defineProperty(performance, 'timeOrigin', { get: () => origin });
+};
+async function computer(user, pass, track, choice = 'cpu', skew = 0) {
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
   browsers.push(b);
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
   await ctx.route('**/__table/*', (r) => r.fulfill({ body: fs.readFileSync(path.join(WAVS, path.basename(new URL(r.request().url()).pathname))), contentType: 'audio/wav' }));
+  await ctx.addInitScript(skewClock, skew);
   await ctx.addInitScript((t) => { window.__TRACK = t; }, track);
   await ctx.addInitScript(tap());
   await ctx.addInitScript((c) => { localStorage.setItem('alx.audio.sttLocal', c); localStorage.setItem('alx.audio.liveWords', '0'); }, choice);
@@ -89,11 +108,22 @@ async function computer(user, pass, track, choice = 'cpu') {
   await page.waitForURL(/\/w\/saltreach/, { timeout: 15000 });
   return page;
 }
-const report = { run: AUDIO_URL || CHAT_URL ? 'gateway' : 'devices-only', gateway: { speech: !!AUDIO_URL, chat: CHAT_URL ? CHAT_MODEL : null } };
+const report = { voices: VOICES, skew: SKEW.filter(Number.isFinite), run: AUDIO_URL || CHAT_URL ? 'gateway' : 'devices-only', gateway: { speech: !!AUDIO_URL, chat: CHAT_URL ? CHAT_MODEL : null } };
 try {
-  const gm = await computer('gm', 'game master 123', 'gm.wav');
-  const jess = await computer('jess', 'player pass 123', 'p1.wav');
-  const tom = await computer('tom', 'player pass 123', 'p2.wav');
+  if (VOICES) for (const [user, pass, file, page] of [['gm', 'game master 123', 'gm-teach.wav', 'gm/audio'], ['ana', 'player pass 123', 'p3-teach.wav', 'audio']]) {
+    const p = await computer(user, pass, file);
+    await p.goto(`${base}/w/saltreach/${page}`);
+    const t0 = Date.now();
+    await p.getByRole('button', { name: /Teach my voice/ }).click();
+    await p.waitForFunction(() => typeof window.__startAt === 'function', null, { timeout: 30000 });
+    await p.evaluate(() => window.__startAt(Date.now()));
+    await p.getByText(/Known from your reading/).waitFor({ timeout: 300000 });
+    console.log(`  ${user}: taught a voice (${((Date.now() - t0) / 1000).toFixed(0)} s, model download included)`);
+    await p.context().browser().close();
+  }
+  const gm = await computer('gm', 'game master 123', 'gm.wav', 'cpu', SKEW[0] || 0);
+  const jess = await computer('jess', 'player pass 123', 'p1.wav', 'cpu', SKEW[1] || 0);
+  const tom = await computer('tom', 'player pass 123', 'p2.wav', 'cpu', SKEW[2] || 0);
   for (const p of [jess, tom]) {
     await p.goto(`${base}/w/saltreach/audio`);
     const allow = p.getByRole('button', { name: 'Allow the microphone' });

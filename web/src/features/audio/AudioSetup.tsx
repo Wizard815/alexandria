@@ -8,6 +8,7 @@ import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.ts
 import { STT_MODE_LABELS, sttCapability, sttLine, useDeviceStt, type SttMode } from './stt.ts';
 import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
 import { BannedList } from './BannedList.tsx';
+import { VoiceProfiles } from './VoiceProfiles.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -187,6 +188,8 @@ export default function AudioSetup() {
       </section>
 
       <BannedList />
+
+      <VoiceProfiles deviceId={settings.find((s) => s.enabled)?.deviceId} />
 
       <section className="card">
         <h2>Consent and keeping audio</h2>

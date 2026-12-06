@@ -131,3 +131,4 @@ html.au-overlay-page, html.au-overlay-page body, html.au-overlay-page #root { ba
 .au-ban.sug input { flex: 1 1 140px; min-width: 0; }
 .au-ban-note { flex-basis: 100%; }
 .au-ban-inline { flex-basis: 100%; margin-top: 4px; }
+.au-teach { margin: 0; padding: 10px 14px; border-left: 3px solid var(--gold, #c9a14a); background: var(--panel-2, rgba(255,255,255,.04)); font-size: 1.05rem; line-height: 1.5; }

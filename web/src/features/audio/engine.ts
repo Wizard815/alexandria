@@ -14,6 +14,10 @@
 // wait=1 and its text follows; anything this device cannot do is handed to the server.
 import { useSyncExternalStore } from 'react';
 import { deviceStt, type SttMode } from './stt.ts';
+import { voicePrints } from './voice.ts';
+
+/** Wall time from the monotonic clock: steady to microseconds, not moved by the OS changing the clock mid-session. */
+const clockNow = () => performance.timeOrigin + performance.now();
 
 export type Mode = 'always' | 'hold-to-talk' | 'hold-to-mute' | 'off';
 export interface MicSetting {
@@ -169,7 +173,7 @@ class Runner {
       let sum = 0;
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
-      const now = Date.now();
+      const now = clockNow();
       this.samples.push({ t: now, v: rms });
       while (this.samples.length && this.samples[0].t < now - FLOOR_MS) this.samples.shift();
       this.e.patchMic(this.s.serverId!, { level: Math.min(1, rms * 5) });
@@ -222,7 +226,7 @@ class Runner {
     const rec = new MediaRecorder(this.stream, m ? { mimeType: m } : undefined);
     const parts: Blob[] = [];
     const startMs = this.e.sessionMs();
-    const startWall = Date.now();
+    const startWall = clockNow();
     rec.ondataavailable = (ev) => { if (ev.data.size) parts.push(ev.data); };
     let done!: () => void;
     if (this.stopped.length > 8) this.stopped = this.stopped.slice(-4);
@@ -292,7 +296,7 @@ class Runner {
     if (!sid || !this.s.serverId) return;
     const v = deviceStt.view;
     const body = r.ok
-      ? { ...(r.words ? { words: r.words } : { segments: r.segments ?? [] }), stt: { model: v.model, backend: v.backend, ms: r.ms, rtf: v.rtf } }
+      ? { ...(r.words ? { words: r.words } : { segments: r.segments ?? [] }), ...(r.voices?.length ? { voices: r.voices } : {}), stt: { model: v.model, backend: v.backend, ms: r.ms, rtf: v.rtf } }
       : { giveUp: true };
     if (!r.ok) deviceStt.handedOver();
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -346,7 +350,38 @@ class Engine {
     this.set({ mics: { ...this.state.mics, [id]: { ...cur, ...p } } });
   }
 
-  sessionMs() { return Date.now() + this.skew - this.startedAt; }
+  /** Milliseconds since the session started, on the server's clock (to a fraction of a millisecond). */
+  sessionMs() { return clockNow() + this.skew - this.startedAt; }
+  /** How this device's clock was set: the server's time minus this device's, and the round trip it was read in (ms). */
+  clock: { offset: number; rtt: number; at: number } | null = null;
+  /**
+   * Set this device's clock by the server's, NTP style: several quick round trips; the one with the shortest round trip
+   * says the most (the answer was made close to its middle), so its offset is kept, good to about half that round trip.
+   * Time zones play no part: every time here is milliseconds since 1970 UTC. Done at the start of a session and every
+   * two minutes while recording, so a device whose clock drifts or is adjusted stays in line.
+   */
+  async syncClock(rounds = 7): Promise<void> {
+    if (!this.cfg) return;
+    const samples: { offset: number; rtt: number }[] = [];
+    for (let i = 0; i < rounds; i++) {
+      try {
+        const t0 = clockNow();
+        const r = await fetch(`${this.cfg.baseUrl}/api/worlds/${encodeURIComponent(this.cfg.worldId)}/audio/clock`, { headers: { Authorization: `Bearer ${this.cfg.token}` }, cache: 'no-store' });
+        const t3 = clockNow();
+        if (!r.ok) break;
+        const { t } = await r.json();
+        if (typeof t === 'number' && Number.isFinite(t)) samples.push({ offset: t - (t0 + t3) / 2, rtt: t3 - t0 });
+      } catch { break; }
+    }
+    if (!samples.length) return;
+    samples.sort((a, b) => a.rtt - b.rtt);
+    // The best few, averaged: one lucky sample can be noise too.
+    const best = samples.slice(0, Math.min(3, samples.length)).filter((x) => x.rtt <= samples[0].rtt * 1.5 + 2);
+    const offset = best.reduce((a, x) => a + x.offset, 0) / best.length;
+    this.skew = offset;
+    this.clock = { offset: Math.round(offset * 10) / 10, rtt: Math.round(samples[0].rtt * 10) / 10, at: Date.now() };
+  }
+  private clockTimer: ReturnType<typeof setInterval> | undefined;
 
   attach(cfg: Cfg) {
     const changed = !this.cfg || this.cfg.worldId !== cfg.worldId;
@@ -388,7 +423,8 @@ class Engine {
   async refresh() {
     if (!this.cfg) return;
     const st = await this.api<any>('GET', '/status');
-    this.skew = Date.parse(st.serverNow) - Date.now();
+    // A first guess from the status reply; the round-trip sync below replaces it.
+    if (!this.clock) this.skew = Date.parse(st.serverNow) - clockNow();
     this.set({ consent: !!st.consent?.agreed });
     if (st.session) await this.begin(st.session.id, st.session.startedAt);
     else if (this.state.recording) await this.stopAll();
@@ -401,6 +437,9 @@ class Engine {
     this.lastSession = sessionId;
     this.set({ recording: true, sessionId, error: null });
     if (!this.state.consent && !this.cfg?.isGM) return; // starts once they agree
+    await this.syncClock();
+    if (this.clockTimer) clearInterval(this.clockTimer);
+    this.clockTimer = setInterval(() => void this.syncClock(), 120_000);
     void this.startStt();
     for (const s of this.loadMics()) if (s.enabled && s.serverId && s.mode !== 'off' && !this.runners.has(s.serverId)) {
       const r = new Runner(this, s);
@@ -429,6 +468,7 @@ class Engine {
   }
 
   async stopAll() {
+    if (this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = undefined; }
     await this.stopRunners();
     this.set({ recording: false, sessionId: null });
   }
@@ -443,7 +483,10 @@ class Engine {
     if (!this.runners.size && !this.loadMics().some((s) => s.enabled && s.serverId && s.mode !== 'off')) return;
     let mode: SttMode = 'server';
     let assets: { lib: string; models: string } | null = null;
-    try { const r = await this.api<any>('GET', '/stt/assets'); mode = r.mode; assets = r.assets; } catch { /* older server: server mode */ }
+    let voices: string | null = null;
+    try { const r = await this.api<any>('GET', '/stt/assets'); mode = r.mode; assets = r.assets; voices = typeof r.voices === 'string' ? r.voices : null; } catch { /* older server: server mode */ }
+    // Voice profiles: prints go with this device's own text, so only when it transcribes.
+    voicePrints.configure(mode !== 'server' ? voices : null, assets);
     if (mode !== 'server') void this.api<{ hint: string }>('GET', '/hint').then((h) => deviceStt.setHint(String(h?.hint ?? ''))).catch(() => {});
     if (!this.state.recording) return;
     this.sttApplied = mode;
@@ -487,6 +530,7 @@ class Engine {
     this.sttApplied = null;
     if (deviceStt.view.mode !== 'server' && deviceStt.view.state !== 'off') for (const id of ids) void this.api('POST', `/mics/${id}/stt`, { state: 'off' }).catch(() => {});
     deviceStt.stop();
+    voicePrints.stop();
   }
 
   // ---- holds -----------------------------------------------------------------------------------

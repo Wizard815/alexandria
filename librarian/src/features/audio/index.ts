@@ -16,9 +16,10 @@ import type { Feature } from '../types.ts';
 import { DEFAULT_CONSENT_TEXT, HOLD_KINDS, MODES, SCHEMA, engine, lineView, migrateStt, type LineRow, type MicRow } from './engine.ts';
 import { SUMMARY_SCHEMA, getSummary, recordingSessions, updateBoth } from './summary.ts';
 import { RULES_SCHEMA, ruleNotes, rulesPass } from './rulescheck.ts';
-import { sttAssetRoutes, sttAssetsFor } from './sttassets.ts';
+import { sttAssetRoutes, sttAssetsFor, VOICE_MODEL } from './sttassets.ts';
 import { HANDOFF_SCHEMA, afterRecording, decideHandoff, handoffView, watchFinals } from './handoff.ts';
 import { LEVELS_RE } from './merge.ts';
+import { decodePrint, forget, learn, migrateVoices, profileOf } from './voices.ts';
 import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
@@ -55,7 +56,7 @@ function scheduleBuild(d: Deps, eng: ReturnType<typeof engine>, sessionId: strin
 const feature: Feature = {
   id: 'audio',
   schema: SCHEMA + SUMMARY_SCHEMA + RULES_SCHEMA + REC_SCHEMA + HANDOFF_SCHEMA + BANNED_SCHEMA,
-  migrate: (db) => { migrateRecordings(db); migrateStt(db); },
+  migrate: (db) => { migrateRecordings(db); migrateStt(db); migrateVoices(db); },
   settings: {
     recordingConsentText: { type: 'string', default: DEFAULT_CONSENT_TEXT, max: 2000 },
     audioRetentionDays: { type: 'int', default: 30, min: 1, max: 3650, nullable: true },
@@ -65,6 +66,8 @@ const feature: Feature = {
     transcriptNameFix: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // Chunks a device heard no voice in (only room noise) are not sent to the speech model.
     transcriptVoiceGate: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Voice profiles (voices.ts): devices send voice prints, lines a shared mic heard get the person whose voice it is.
+    transcriptVoices: { type: 'enum', values: ['on', 'off'], default: 'off' },
     // Minerva's quiet rules checks while recording (features/audio/rulescheck.ts).
     rulesCheck: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // The words just before a chunk, sent as its prompt, for continuity across chunks.
@@ -112,6 +115,32 @@ const feature: Feature = {
       return s;
     };
 
+    // ---- clock -------------------------------------------------------------
+    // For devices to set their clocks by (several quick round trips, the fastest kept): the server's time in epoch ms
+    // with a fraction (a monotonic clock: microseconds, and no jumps when the system clock is adjusted).
+    r.get('/clock', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ t: performance.timeOrigin + performance.now() }); });
+
+    // ---- voice profiles (voices.ts): a person's own, and the GM's view of everyone's ----------
+    const voicesOn = (res: Response) => featureSetting(settings(res), 'transcriptVoices') === 'on';
+    r.get('/voices/me', (_req, res) => { res.json({ on: voicesOn(res), profile: profileOf(db, ctx(res).world.id, me(res)) }); });
+    r.post('/voices/me', express.json({ limit: '64kb' }), (req, res) => {
+      const c = ctx(res);
+      if (!voicesOn(res)) throw new HttpError(409, 'Voice profiles are off in this world');
+      if (!isGM(res) && !consentOf(c.world.id, me(res))) throw new HttpError(403, 'Agree to recording first');
+      const list = Array.isArray(req.body?.prints) ? req.body.prints.slice(0, 40) : [];
+      const prints = list.map((x: unknown) => decodePrint(String(x))).filter((x: Float32Array | null): x is Float32Array => !!x);
+      if (prints.length < 3) throw new HttpError(400, 'Read a little longer: at least 5 seconds of speech is needed');
+      learn(db, c.world.id, me(res), prints, true);
+      res.json({ profile: profileOf(db, c.world.id, me(res)) });
+    });
+    r.delete('/voices/me', (_req, res) => { forget(db, ctx(res).world.id, me(res)); res.json({ profile: null }); });
+    r.get('/voices', requireGM, (_req, res) => {
+      const c = ctx(res);
+      res.json({ on: voicesOn(res), voices: all<any>(db, 'SELECT v.account_id, v.n, v.taught, v.updated_at, a.display_name FROM audio_voices v LEFT JOIN accounts a ON a.id = v.account_id WHERE v.world_id = ? ORDER BY a.display_name', c.world.id)
+        .map((v) => ({ account: v.account_id, name: v.display_name ?? v.account_id, n: v.n, taught: !!v.taught, updatedAt: v.updated_at })) });
+    });
+    r.delete('/voices/:account', requireGM, (req, res) => { forget(db, ctx(res).world.id, String(req.params.account)); res.json({ ok: true }); });
+
     // ---- status -----------------------------------------------------------
     r.get('/status', (req, res) => {
       const c = ctx(res);
@@ -125,7 +154,8 @@ const feature: Feature = {
         serverNow: now(),
         consent: { text: String(featureSetting(settings(res), 'recordingConsentText') ?? ''), agreed: gm || consentOf(c.world.id, me(res)), required: !gm },
         retentionDays: featureSetting(settings(res), 'audioRetentionDays'),
-        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine'), nameFix: featureSetting(settings(res), 'transcriptNameFix'), voiceGate: featureSetting(settings(res), 'transcriptVoiceGate') },
+        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine'), nameFix: featureSetting(settings(res), 'transcriptNameFix'), voiceGate: featureSetting(settings(res), 'transcriptVoiceGate'), voices: featureSetting(settings(res), 'transcriptVoices') },
+        myVoice: profileOf(db, c.world.id, me(res)),
         ...(gm ? { dropped: eng.dropped, namesFixed: eng.namesFixed } : {}),
       });
     });
@@ -190,7 +220,7 @@ const feature: Feature = {
     // module import cannot send. Null when this server does not serve them (ALX_STT_ASSETS=off).
     r.get('/stt/assets', (_req, res) => {
       const c = ctx(res);
-      res.json({ mode: eng.sttMode(c.world.id), assets: sttAssetsFor(d, c.world.id, me(res)) });
+      res.json({ mode: eng.sttMode(c.world.id), assets: sttAssetsFor(d, c.world.id, me(res)), voices: voicesOn(res) ? VOICE_MODEL : null });
     });
 
     // The vocabulary prompt for a device's own speech model: names every player may read (never a GM-only or classified title).
@@ -418,6 +448,31 @@ const feature: Feature = {
       const rows = all<LineRow>(db, `SELECT * FROM audio_lines WHERE session_id = ? ${gm ? '' : "AND audience = 'players'"} ${since ? 'AND updated_at > ?' : ''} ORDER BY start_ms, id`, s.id, ...(since ? [since] : []));
       const nm = eng.nameOf(c.world.id);
       res.json({ session: sessionOut(s), lines: rows.map((l) => lineView(l, gm, nm)) });
+    });
+
+    // The transcript as a file's text: each person by line ("[0:12:03] Jess: ..."), or every word with its time and
+    // speaker (CSV, the word log). The app saves it; players get only what they may read.
+    r.get('/sessions/:sid/transcript', (req, res) => {
+      const c = ctx(res);
+      const s = sessionOf(res, String(req.params.sid));
+      const gm = isGM(res);
+      const format = oneOf(req.query.format ?? 'txt', 'format', ['txt', 'csv'] as const);
+      const rows = all<LineRow>(db, `SELECT * FROM audio_lines WHERE session_id = ? ${gm ? '' : "AND audience = 'players'"} ORDER BY start_ms, id`, s.id);
+      const nm = eng.nameOf(c.world.id);
+      const who = (l: LineRow) => (l.speaker_account ? nm(l.speaker_account) : l.speaker_label);
+      const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+      const base = `${s.name || 'Session'} transcript`.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'transcript';
+      if (format === 'txt') {
+        const head = `${s.name || 'Session'} (${s.started_at.slice(0, 10)})\n\n`;
+        return res.json({ file: `${base}.txt`, mime: 'text/plain', text: head + rows.map((l) => `[${clock(l.start_ms)}] ${who(l)}${gm && l.audience === 'gm' ? ' (GM only)' : ''}: ${l.text}`).join('\n') + '\n' });
+      }
+      const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      const out = [gm ? 'start_s,end_s,speaker,word,confidence,line,gm_only' : 'start_s,end_s,speaker,word,confidence,line'];
+      rows.forEach((l, i) => {
+        const words = JSON.parse(l.words || '[]') as { w: string; s: number; e: number; c?: number }[];
+        for (const w of words) out.push([(w.s / 1000).toFixed(2), (w.e / 1000).toFixed(2), q(who(l)), q(w.w), w.c === undefined ? '' : w.c.toFixed(2), String(i + 1), ...(gm ? [l.audience === 'gm' ? 'yes' : ''] : [])].join(','));
+      });
+      res.json({ file: `${base} words.csv`, mime: 'text/csv', text: out.join('\n') + '\n' });
     });
 
     r.patch('/lines/:id', requireGM, (req, res) => {

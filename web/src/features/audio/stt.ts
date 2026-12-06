@@ -9,6 +9,7 @@
 // uses a device only with WebGPU); each person picks, for their own device, the graphics card, the processor, the
 // server, or automatic (SttChoice). A device only ever transcribes its own mic.
 import { useSyncExternalStore } from 'react';
+import { voicePrints, type VoicePrint } from './voice.ts';
 
 export type SttMode = 'server' | 'device' | 'auto';
 export type SttState = 'off' | 'unsupported' | 'loading' | 'ready' | 'running' | 'behind' | 'error';
@@ -74,7 +75,7 @@ export async function sttCapability(): Promise<{ webgpu: boolean; f16: boolean; 
 }
 
 interface Job { id: number; blob: Blob; durMs: number; resolve: (r: Result) => void }
-type Result = { ok: true; words?: { word: string; start: number; end: number }[]; segments?: { text: string; start: number; end: number }[]; ms: number } | { ok: false; error: string };
+type Result = { ok: true; words?: { word: string; start: number; end: number }[]; segments?: { text: string; start: number; end: number }[]; ms: number; voices?: VoicePrint[] } | { ok: false; error: string };
 
 class DeviceStt {
   view: SttView = { mode: 'server', state: 'off', backend: '', model: '', progress: null, rtf: null, backlog: 0, done: 0, handed: 0, note: '', live: null };
@@ -289,6 +290,7 @@ class DeviceStt {
         this.set({ backlog: this.queue.length + 1, state: this.behind ? 'behind' : 'running' });
         let audio: Float32Array;
         try { audio = await decode16k(job.blob); } catch { job.resolve({ ok: false, error: 'This browser could not decode the audio' }); continue; }
+        const vp = voicePrints.wanted ? voicePrints.prints(audio) : null;
         const r = this.native ? await this.runNative(audio) : await new Promise<Result>((resolve) => { const id = job.id; this.waiting.set(id, resolve); this.worker?.postMessage({ type: 'run', id, audio }, [audio.buffer]); });
         if (r.ok) {
           this.rtfs.push(r.ms / Math.max(1, job.durMs));
@@ -298,6 +300,7 @@ class DeviceStt {
           // Caught up again, and fast enough to stay so.
           if (this.behind && this.queue.length <= 1 && rtf < 0.9) { this.behind = false; this.set({ note: '' }); }
         }
+        if (r.ok && vp) r.voices = await vp;
         job.resolve(r);
       }
     } finally {
@@ -321,7 +324,7 @@ export async function nativeInfo(): Promise<NativeInfo | null> {
 }
 const nativeName = (file: string) => file.replace(/^ggml-/, '').replace(/\.bin$/, '').replace(/-q\d_\d$/, '');
 
-async function decode16k(blob: Blob): Promise<Float32Array> {
+export async function decode16k(blob: Blob): Promise<Float32Array> {
   const OAC = window.OfflineAudioContext ?? (window as any).webkitOfflineAudioContext;
   const ctx = new OAC(1, 16000, 16000);
   const buf: AudioBuffer = await ctx.decodeAudioData(await blob.arrayBuffer());
