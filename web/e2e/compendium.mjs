@@ -60,6 +60,22 @@ try {
   await shot(gm, '1-gm-fireball.png');
   note('core-rules spell found');
 
+  // Both cores on: still one Fireball, the 2014 one behind Alternatives.
+  const H = { Authorization: 'Bearer ' + gmLogin.token, 'Content-Type': 'application/json' };
+  await fetch(`${base}/api/worlds/${WID}/modules/enabled`, { method: 'PUT', headers: H, body: JSON.stringify({ ids: ['dnd-2024', 'dnd-2014'] }) });
+  await gm.reload();
+  await entry.waitFor();
+  await entry.getByRole('button', { name: 'Alternatives (1)' }).click();
+  const alts = entry.getByRole('list', { name: 'Other versions of Fireball' });
+  check(/5e 2014 \(SRD 5\.1\)/.test(await alts.innerText()) && /Not in use/.test(await alts.innerText()), 'the 2014 Fireball is an alternative, not in use');
+  const fbs = (await (await fetch(`${base}/api/worlds/${WID}/compendium?q=fireball&limit=50`, { headers: H })).json()).entries.filter((e) => e.name === 'Fireball');
+  check(fbs.length === 1, `one Fireball in the list (${fbs.length})`);
+  await shot(gm, '1b-gm-fireball-alternatives.png');
+  await fetch(`${base}/api/worlds/${WID}/modules/enabled`, { method: 'PUT', headers: H, body: JSON.stringify({ ids: ['dnd-2024'] }) });
+  await gm.reload();
+  await entry.waitFor();
+  note('2014 + 2024: one Fireball with an alternative');
+
   await gm.getByTestId('cp-search').fill('');
   await gm.getByRole('radio', { name: /^Weapons/ }).click();
   await gm.getByText('Thornspear').first().waitFor();
