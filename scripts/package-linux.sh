@@ -5,11 +5,12 @@
 #   scripts/package-linux.sh [outdir]
 #
 # Run `cd desktop && npx tauri build --no-bundle` first. Output:
-#   <outdir>/Alexandria-<RELEASE_NAME>-linux-x86_64.tar.gz   (outdir defaults to dist/)
+#   <outdir>/Alexandria-<RELEASE_NAME>-<VERSION>-linux-x86_64.tar.gz (the version in the name tells the
+#   server and the apps what it is)   (outdir defaults to dist/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-release="$(tr -d '[:space:]' < RELEASE_NAME)"
+release="$(tr -d '[:space:]' < RELEASE_NAME)-$(tr -d '[:space:]' < VERSION)"
 out="${1:-dist}"
 bin="desktop/src-tauri/target/release/alexandria-desktop"
 [ -x "$bin" ] || { echo "missing $bin: run 'cd desktop && npx tauri build --no-bundle' first" >&2; exit 1; }

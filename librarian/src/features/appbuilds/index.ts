@@ -50,8 +50,12 @@ export function platformOf(file: string): { platform: Platform; arch: string } |
   return null;
 }
 
-/** "0.2.0-alpha.1" from a file name, or null. A prerelease must be alpha, beta, rc, pre or dev, so "-android" is not one. */
-export const versionIn = (file: string): string | null => /(?:^|[-_v])(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc|pre|dev)(?:\.?\d+)?)?)(?=[-_.]|$)/i.exec(file.replace(/\.(apk|exe|msi|dmg|tar\.gz|appimage|deb)$/i, ''))?.[1] ?? null;
+/**
+ * "0.2.0-alpha.1" from a file name, or null. A prerelease must be alpha, beta, rc, pre or dev, so "-android" is not one.
+ * The version must start a part of the name ("-1.5.0", "_v1.5.0"): a release name such as "BetaV1.5.2" is not a version,
+ * or a 1.5.0-beta.2 build named Alexandria-BetaV1.5.2-... would be read as 1.5.2 and the apps would be offered it forever.
+ */
+export const versionIn = (file: string): string | null => /(?:^|[-_])v?(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc|pre|dev)(?:\.?\d+)?)?)(?=[-_.]|$)/i.exec(file.replace(/\.(apk|exe|msi|dmg|tar\.gz|appimage|deb)$/i, ''))?.[1] ?? null;
 
 /** Semver order (prereleases before the release); -1, 0 or 1. Null sorts first. */
 export function compareVersions(a: string | null, b: string | null): number {
