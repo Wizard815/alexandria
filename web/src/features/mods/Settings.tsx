@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { askAssistant } from '../agent/prefill.ts';
-import { ErrorBox, Loading, Switch, useAction, useToast } from '../../ui/index.tsx';
+import { ErrorBox, Loading, MoreMenu, Switch, useAction, useToast } from '../../ui/index.tsx';
 import ModEditor from './Editor.tsx';
 import { GROUP_LABEL, useHouseRules, type HouseRule, type OptionSpec } from './shared.tsx';
 
@@ -152,29 +152,38 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
           <strong>{r.name}</strong>{' '}
           <span className="tiny muted">v{r.version}{r.author ? ` · ${r.author}` : ''}{r.source === 'imported' ? ' · this world’s own' : ''}</span>
         </span>
-        {gm && <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => { if (!act.busy && !(v && blocked)) void toggle(v); }} />}
+        {gm && (
+          <span className="row" style={{ gap: 6 }}>
+            <MoreMenu label={r.name} items={[
+              { label: open ? 'Hide details' : 'Options and details', icon: open ? 'fa-chevron-up' : 'fa-sliders', outside: true, hidden: !(Object.keys(r.optionSpecs).length > 0 || Object.keys(r.presets ?? {}).length > 0 || r.rules.length > 0 || (r.targets?.builtFor.length ?? 0) > 0 || (r.targets?.worksWith.length ?? 0) > 0), run: () => setOpen(!open) },
+              { label: 'Edit this mod', short: 'Edit', icon: 'fa-pen', outside: true, testid: `edit-${r.id}`, run: () => setEditing(true) },
+              { label: 'Export this mod', icon: 'fa-file-export', disabled: act.busy, run: () => void download() },
+              { label: 'Remove from this world', icon: 'fa-trash', danger: true, hidden: r.source !== 'imported', disabled: act.busy, run: () => void remove() },
+            ]} />
+            <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => { if (!act.busy && !(v && blocked)) void toggle(v); }} />
+          </span>
+        )}
       </div>
       <div className="small">{r.summary}</div>
       {r.audience && r.audience !== 'table' && <div className="tiny muted">{r.audience === 'gm' ? 'For the GM only: players never see it.' : `Each player turns it on for themselves once you allow it${r.playersOn ? ` (${r.playersOn.length} on)` : ''}.`}</div>}
       <Changes r={r} />
-      {(r.targets?.builtFor.length || r.targets?.worksWith.length || Object.keys(r.requires ?? {}).length) ? (
-        <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {r.targets.builtFor.map((t) => <span key={t.id} className="chip" title={t.ok ? 'Built for this part' : 'This world does not have it'} style={{ opacity: t.ok ? 1 : 0.6 }}>Built for {t.label}{t.ok ? '' : ' (missing)'}</span>)}
-          {r.targets.worksWith.map((t) => <span key={t.id} className="chip muted" title={t.ok ? 'Adds to it' : 'Adds to it when it is there'}>Works with {t.label}</span>)}
-          {Object.entries(r.requires ?? {}).map(([id, range]) => <span key={id} className="chip muted">Needs {nameOf(id)}{range !== '*' ? ` ${range}` : ''}</span>)}
-        </div>
-      ) : null}
+      {/* For the Game Master the "Built for" / "Works with" chips live under Options and details; a missing part or a needed rule stays in sight. */}
+      {(() => {
+        const built = (r.targets?.builtFor ?? []).filter((t) => !gm || !t.ok);
+        const works = gm ? [] : r.targets?.worksWith ?? [];
+        const req = Object.entries(r.requires ?? {});
+        if (!built.length && !works.length && !req.length) return null;
+        return (
+          <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {built.map((t) => <span key={t.id} className="chip" title={t.ok ? 'Built for this part' : 'This world does not have it'} style={{ opacity: t.ok ? 1 : 0.6 }}>Built for {t.label}{t.ok ? '' : ' (missing)'}</span>)}
+            {works.map((t) => <span key={t.id} className="chip muted" title={t.ok ? 'Adds to it' : 'Adds to it when it is there'}>Works with {t.label}</span>)}
+            {req.map(([id, range]) => <span key={id} className="chip muted">Needs {nameOf(id)}{range !== '*' ? ` ${range}` : ''}</span>)}
+          </div>
+        );
+      })()}
       {blocked && <ul className="tiny muted" style={{ margin: 0, paddingLeft: 16 }} aria-label={`Why ${r.name} cannot be turned on`}>{needs.map((n) => <li key={n}>{n}</li>)}</ul>}
       {r.commands.length > 0 && <div className="tiny muted">Chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}
       <ErrorBox error={act.error} />
-      {gm && (
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {(Object.keys(r.optionSpecs).length > 0 || Object.keys(r.presets ?? {}).length > 0 || r.rules.length > 0) && <button type="button" className="btn small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide details' : 'Options and details'}</button>}
-          <button type="button" className="btn small" onClick={() => setEditing(true)} data-testid={`edit-${r.id}`}><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>
-          <button type="button" className="btn small" disabled={act.busy} onClick={() => void download()}>Export</button>
-          {r.source === 'imported' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void remove()}>Remove</button>}
-        </div>
-      )}
       {open && gm && <Details r={r} onDone={onDone} />}
       {editing && gm && <ModEditor id={r.id} onClose={() => setEditing(false)} onSaved={onDone} />}
     </div>
@@ -204,6 +213,12 @@ function Details({ r, onDone }: { r: HouseRule; onDone: (t: string) => void }) {
   const presets = Object.entries(r.presets ?? {});
   return (
     <div className="stack tight">
+      {(r.targets?.builtFor.length || r.targets?.worksWith.length) ? (
+        <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {r.targets.builtFor.map((t) => <span key={t.id} className="chip" title={t.ok ? 'Built for this part' : 'This world does not have it'} style={{ opacity: t.ok ? 1 : 0.6 }}>Built for {t.label}{t.ok ? '' : ' (missing)'}</span>)}
+          {r.targets.worksWith.map((t) => <span key={t.id} className="chip muted" title={t.ok ? 'Adds to it' : 'Adds to it when it is there'}>Works with {t.label}</span>)}
+        </div>
+      ) : null}
       {Object.entries(r.optionSpecs).map(([k, s]) => <OptionField key={k} name={k} spec={s} value={vals[k]} onChange={(v) => setVals({ ...vals, [k]: v })} />)}
       {Object.keys(r.optionSpecs).length > 0 && <div><button type="button" className="btn small primary" disabled={act.busy} onClick={() => void save()}>Save options</button></div>}
       <ErrorBox error={act.error} />

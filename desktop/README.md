@@ -126,11 +126,24 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   15-minute ticket and opens `/app-link/update#f=<file>&t=<ticket>&s=<sha256>`. The app downloads
   from its saved server only and checks the SHA-256, then:
   Android opens the system installer (it asks once to allow installs from Alexandria, and the APK
-  must be signed with the same key); Windows runs the setup in passive mode and closes; Linux
-  unpacks the .tar.gz, runs its `install.sh` and restarts (an AppImage replaces itself); macOS
-  opens the .dmg to drag into Applications. Before installing, the Android app compares the
-  update's signing key with its own and, if they differ, tells the person to uninstall and
-  reinstall instead of letting Android fail with "App not installed".
+  must be signed with the same key); Windows runs the setup as a passive update (`/P /UPDATE /R`:
+  it closes the app, keeps the shortcuts and "Start with the computer", and reopens the new
+  version); Linux unpacks the .tar.gz, runs its `install.sh` (same paths, so the launcher and icon
+  are replaced) and restarts (an AppImage replaces itself); macOS mounts the .dmg and swaps the app
+  in place, then reopens it (when it can't write there, the .dmg opens to drag into Applications).
+  Before installing, the Android app compares the update's signing key with its own and, if they
+  differ, tells the person to uninstall and reinstall instead of letting Android fail with "App not
+  installed". Downloads go to `<temp>/alexandria-update`, emptied before each download and at start.
+  What survives an update: everything in the app's data folders (settings.json with the server,
+  the sign-in and offline copy the web view keeps for that server, the widget link). Those folders
+  are named by the identifier `app.alexandria.desktop`: never change it, or every install starts
+  over. `settings.json` loads with defaults for any field it lacks, so a new setting never makes an
+  update forget the server. **Tested** by `.github/workflows/app-update-test.yml` on Linux, Windows,
+  macOS and an Android emulator: an old build updates itself from `test/update-harness.mjs` (a
+  stand-in server) and must reopen as the new version with the old sign-in.
+- **Start-up screen** (`ui/launch.html`): with a server saved, the app first checks it answers, then
+  opens it. When it does not (down, offline, or moved to a new address) it offers Try again, Open
+  the saved copy (offline) or Change address, instead of a browser error page with no way out.
 - **Notifications** (`Notifications.kt`, `notify_os` in `src/lib.rs`): the alerts of the glance (your
   turn, a quick event for you, game night within the hour, an answer to your request; for the GM,
   a new request), filtered by what the person picked on This device. While the app runs, the page

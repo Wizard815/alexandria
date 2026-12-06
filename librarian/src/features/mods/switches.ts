@@ -32,8 +32,7 @@ export const SWITCHES: Switch[] = [
   { id: 'mana-overdraw', label: 'Casting with more mana than you have', values: ONOFF('allowed (it costs hit points)', 'not allowed'), setting: 'spellManaOverdraw', bool: true, needs: 'spellMana', words: /\b(overdraw|more mana than|below zero mana|negative mana)\b/ },
   { id: 'long-rest-length', label: 'A long rest on the world clock', values: [{ value: '8h', label: 'takes 8 hours' }, { value: 'morning', label: 'lasts until the next morning' }], setting: 'longRestMode', words: /\blong rests?\b.*\b(8|eight) hours|\blong rests?\b.*\bmorning|\bdawn\b/ },
   { id: 'rest-length', label: 'How long rests take', values: [{ value: 'standard', label: 'a short rest 1 hour, a long rest overnight' }, { value: 'gritty', label: 'a short rest 8 hours, a long rest 7 days' }], setting: 'restLength', words: /\bgritty\b|\blong rests?\b.*\b(7|seven) days|\bshort rests?\b.*\b(8|eight) hours/ },
-  { id: 'long-rest-hp', label: 'Hit points back on a long rest', values: [{ value: 'none', label: 'the GM heals by hand' }, { value: 'all', label: 'all of them' }], setting: 'restRefillHp', words: /\blong rests?\b.*\b(hp|hit points|heal)|\b(hp|hit points|heal)\b.*\blong rests?\b/ },
-  { id: 'long-rest-hit-dice', label: 'Hit dice back on a long rest', values: [{ value: 'none', label: 'the GM sets them by hand' }, { value: 'half', label: 'half of them' }, { value: 'all', label: 'all of them' }], setting: 'restRefillHitDice', words: /\bhit dice\b.*\blong rests?\b|\blong rests?\b.*\bhit dice\b/ },
+  { id: 'long-rest-hit-dice', label: 'Hit dice back on a long rest', values: [{ value: 'half', label: 'half of them (the older rule)' }, { value: 'all', label: 'all of them' }], setting: 'sheetHitDiceLong', words: /\bhit dice\b.*\blong rests?\b|\blong rests?\b.*\bhit dice\b/ },
   { id: 'death-saves', label: 'Death saving throws', values: ONOFF('hidden from players (the GM rolls them)', 'shown to the table'), setting: 'deathSavesHidden', bool: true, words: /\b(hidden|secret)\b.*\bdeath sav|\bdeath sav.*\b(hidden|secret|in secret)\b/ },
   { id: 'carry-weight', label: 'Carrying weight', values: ONOFF('counted (encumbrance)', 'not counted'), setting: 'trackWeight', bool: true, words: /\b(encumbrance|encumbered|carry(ing)? weight|carrying capacity)\b/ },
   { id: 'monster-health', label: 'What players see of a monster\'s health', values: [{ value: 'none', label: 'nothing' }, { value: 'words', label: 'words like "bloodied"' }, { value: 'bar', label: 'a bar' }, { value: 'exact', label: 'exact hit points' }], setting: 'monsterHealth', words: /\b(bloodied|monster'?s? (hp|hit points|health))\b/ },
@@ -92,8 +91,7 @@ export function ruleSwitches(text: string): { id: string; value: string; why: st
     if (sw.values === GAIN) value = /\bhalf\b/.test(t) ? 'half' : /\bquarter\b/.test(t) ? 'quarter' : /\b(no|none|nothing|don'?t|do not|never)\b/.test(t) ? 'none' : /\b(all|full)\b/.test(t) ? 'full' : null;
     else if (sw.id === 'long-rest-length') value = /\b(8|eight) hours\b/.test(t) ? '8h' : 'morning';
     else if (sw.id === 'rest-length') value = /\b(standard|normal|usual)\b/.test(t) ? 'standard' : 'gritty';
-    else if (sw.id === 'long-rest-hp') value = /\b(no|none|never|don'?t|do not)\b/.test(t) ? 'none' : 'all';
-    else if (sw.id === 'long-rest-hit-dice') value = /\bhalf\b/.test(t) ? 'half' : /\b(no|none|never)\b/.test(t) ? 'none' : 'all';
+    else if (sw.id === 'long-rest-hit-dice') value = /\bhalf\b/.test(t) ? 'half' : 'all';
     else if (sw.id === 'death-saves') value = /\b(shown|show|open|visible)\b/.test(t) && !/\b(hidden|secret)\b/.test(t) ? 'off' : 'on';
     else if (sw.bool) value = /\b(no|not|never|without|hidden|secret|blind|ask|asks)\b/.test(t) ? 'off' : 'on';
     if (value) out.push({ id: sw.id, value, why: `The rule's words match "${sw.label}" in Alexandria.` });

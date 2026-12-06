@@ -10,7 +10,6 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { shippedMod } from '../src/features/mods/catalog.ts';
 import { SWITCHES, ruleSwitches, switchChanges, switchPresets, switchesOf } from '../src/features/mods/switches.ts';
-import { refillHitDice } from '../src/features/sheet/rest.ts';
 import { presetMinutes } from '../src/features/clock/api.ts';
 import { DEFAULT_SETTINGS } from '../src/core/policy.ts';
 import { checkHooks, critRoll, damageMatches, rollKind, rollMatches } from '../src/features/mods/hooks.ts';
@@ -68,7 +67,7 @@ test('TestModSwitches_EverySwitchIsARealSettingAndRoundTrips', () => {
     }
   }
   assert.throws(() => switchPresets({ 'rest-length': 'forever' }), /How long rests take can be standard, gritty/);
-  assert.deepEqual(switchChanges({ restRefillHitDice: 'all' }), [{ id: 'long-rest-hit-dice', label: 'Hit dice back on a long rest', value: 'all', says: 'all of them' }]);
+  assert.deepEqual(switchChanges({ sheetHitDiceLong: 'all' }), [{ id: 'long-rest-hit-dice', label: 'Hit dice back on a long rest', value: 'all', says: 'all of them' }]);
 });
 
 test('TestModSwitches_RuleWordsPointToTheirSwitch', () => {
@@ -82,7 +81,6 @@ test('TestModSwitches_ShippedRulesCarryTheirSwitches', () => {
   const sw = (id: string) => switchesOf(shippedMod(id)!.mod.presets);
   assert.deepEqual(sw('gritty-rests'), { 'rest-length': 'gritty' });
   assert.deepEqual(sw('full-hit-dice'), { 'long-rest-hit-dice': 'all' });
-  assert.deepEqual(sw('rest-recovery'), { 'long-rest-hp': 'all', 'long-rest-hit-dice': 'half' });
   assert.deepEqual(sw('hidden-death-saves'), { 'death-saves': 'on' });
   assert.deepEqual(sw('bloodied'), { 'monster-health': 'words' });
 });
@@ -94,11 +92,6 @@ test('TestModSwitches_PureRestRules', () => {
   const evening = 21 * 60;
   assert.equal((evening + presetMinutes('long-rest', evening, 'morning', 'gritty')) % (24 * 60), 7 * 60);
   assert.equal(Math.floor((evening + presetMinutes('long-rest', evening, 'morning', 'gritty')) / (24 * 60)), 7);
-  const e = [{ label: 'Hit dice (d10)', value: 1, max: 6 }, { label: 'Rage', value: 0, max: 3 }];
-  assert.deepEqual(refillHitDice(e, 'half').entries.map((x) => x.value), [4, 0]);
-  assert.deepEqual(refillHitDice(e, 'all').entries.map((x) => x.value), [6, 0]);
-  assert.equal(refillHitDice([{ label: 'Hit dice (d6)', value: 1, max: 1 }], 'half').changed, false);
-  assert.equal(refillHitDice(e, 'none').changed, false);
 });
 
 test('TestModSwitches_GrittyRestsMoveTheClockAndComeOffCleanly', async () => {
@@ -119,28 +112,13 @@ test('TestModSwitches_GrittyRestsMoveTheClockAndComeOffCleanly', async () => {
   assert.deepEqual([back.date.day, back.date.hour], [17, 8]);
 });
 
-test('TestModSwitches_LongRestRefillsHpAndHitDice', async () => {
-  const S = `/api/worlds/${W}/sheet`;
-  await ok('PUT', `${S}/me/modules`, T.jess, { modules: [{ id: 'counters', type: 'counters', title: 'Counters', data: { entries: [{ id: 'c1', label: 'Hit dice (d8)', value: 1, max: 5 }] } }] });
-  await ok('POST', `${S}/me/vitals`, T.jess, { maxHp: 30, hp: 12 });
-  const rest = () => ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
-  const sheet = async () => { const s = await ok('GET', `${S}/me`, T.jess); return { hp: s.vitals?.hp ?? s.hp, dice: s.modules.find((m: any) => m.type === 'counters').data.entries[0].value }; };
-  await rest();
-  assert.deepEqual(await sheet(), { hp: 12, dice: 1 }, 'off by default: nothing changes by itself');
-  await on('rest-recovery');
-  await rest();
-  assert.deepEqual(await sheet(), { hp: 30, dice: 3 }, 'all HP, half the hit dice (2 of 5)');
-  // Full hit dice on top: all of them; off again, the recovery rule's half is back.
+test('TestModSwitches_FullHitDiceKeepsAllOnAHalfWorld', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { sheetHitDiceLong: 'half' });
   await on('full-hit-dice');
-  await ok('POST', `${S}/me/vitals`, T.jess, { hp: 5 });
-  await rest();
-  assert.deepEqual(await sheet(), { hp: 30, dice: 5 });
+  assert.equal((await settings()).sheetHitDiceLong, 'all');
   await on('full-hit-dice', false);
-  assert.equal((await settings()).restRefillHitDice, 'half');
-  const log = await ok('GET', `${S}/log`, T.gm);
-  assert.ok(JSON.stringify(log).includes('Long rest (house rule)'), 'the HP change is logged with its reason');
-  await on('rest-recovery', false);
-  assert.deepEqual([(await settings()).restRefillHp, (await settings()).restRefillHitDice], ['none', 'none']);
+  assert.equal((await settings()).sheetHitDiceLong, 'half', "off again: the world's own choice is back");
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { sheetHitDiceLong: 'all' });
 });
 
 test('TestModSwitches_HiddenDeathSavesShowOnlyDownToPlayers', async () => {

@@ -154,3 +154,32 @@ test('SessionHandoff: when a recording ends Minerva drafts "Last session" for th
   assert.match(brief, /Last session \(approved hand-off\)/);
   assert.ok(brief.includes('gull steals the map'), 'the next session starts from it');
 });
+
+test('RulesCheck: a rule only named is not sent to the model; one named then explained is', async () => {
+  const { rulesPass } = await import('../src/features/audio/rulescheck.ts');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { rulesCheck: 'on' });
+  await rulesPass(deps, W, 'ss1');
+  line('GM: Everybody roll initiative.', 'players');
+  line('GM: Okay, the goblins go first.', 'players');
+  line('GM: They charge at you.', 'players');
+  asked.length = 0;
+  assert.equal((await rulesPass(deps, W, 'ss1')).checked, 0);
+  assert.ok(!asked.some((a) => a.startsWith('RULES')), 'nothing to check: no model call');
+  line('Jessamine: I cast dispel magic on the ward.', 'players');
+  assert.equal((await rulesPass(deps, W, 'ss1')).checked, 0, 'named, nothing said yet: it waits');
+  line('GM: Sure, roll a d20 and add your spellcasting ability, DC 13.', 'players');
+  assert.equal((await rulesPass(deps, W, 'ss1')).checked, 1, 'the next line said how it works: checked');
+  assert.ok(asked.some((a) => a.startsWith('RULES') && a.includes('Dispel Magic')));
+});
+
+test('SessionSummary: a summary over the limit is cut inside "So far", never losing "Right now" or "Open threads"', async () => {
+  const { fitSummary } = await import('../src/features/audio/summary.ts');
+  const long = `**So far**:\n${Array.from({ length: 300 }, (_, i) => `- event number ${i} happened at the table`).join('\n')}\n\n**Right now**: the party stands at the kiln door.\n\n**Open threads**:\n- bring the four whistles before dawn`;
+  const out = fitSummary(long);
+  assert.ok(out.length <= 6000, String(out.length));
+  assert.match(out, /\*\*Right now\*\*: the party stands at the kiln door\./);
+  assert.match(out, /bring the four whistles before dawn$/);
+  assert.match(out, /^\*\*So far\*\*:\n- event number 0 /);
+  assert.ok(!/event number \d+ happened at the t\n/.test(out), 'cut at a line end');
+  assert.equal(fitSummary('short'), 'short');
+});

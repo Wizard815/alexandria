@@ -120,6 +120,32 @@ try {
   const learned = [];
   const insight = [];
 
+
+  // The Weaving bench: weave pairs of known spells (highest levels first, pairs not tried yet) until the weaves run out.
+  const tried = { jess: new Set(), tom: new Set() };
+  const weaveAll = async (who, t, hi) => {
+    // Weaving happens on a rest day: they start it with full mana.
+    await ok('POST', `${SP}/characters/${id[who]}/mana`, dm, { full: true, note: 'a rest day for weaving' });
+    const me = await ok('GET', `${SP}/characters/me`, t);
+    const k = me.known.map((x) => ({ id: x.id, name: x.name, level: x.level })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+    const found = [];
+    let bench = await ok('GET', `${SP}/weave`, t);
+    for (let i = 0; i < k.length && bench.left !== 0; i++) for (let jj = i + 1; jj < k.length && bench.left !== 0; jj++) {
+      const key = [k[i].id, k[jj].id].sort().join('+') + '@' + hi + '/' + k.length;
+      if (tried[who].has(key)) continue;
+      tried[who].add(key);
+      const r = await j('POST', `${SP}/weave`, t, { a: k[i].id, b: k[jj].id });
+      // A weave costs mana: out of it, the weaving waits for the next rest day.
+      if (r.s === 409 && /Not enough mana/.test(r.x.error ?? '')) { tried[who].delete(key); return found; }
+      if (r.s >= 300) throw new Error(`POST weave -> ${r.s} ${JSON.stringify(r.x)}`);
+      const w = r.x;
+      bench = w.bench;
+      if (process.env.WDEBUG && who === 'tom') console.log('  tom', hi, k[i].name, '+', k[jj].name, '->', w.again ? 'again ' : '', w.result?.name ?? w.hint, 'left', w.bench.left);
+      if (w.result && !w.again) { found.push(w.result.name); check(w.result.level <= hi, `${who}: wove ${w.result.name} (level ${w.result.level}) above level ${hi}`); }
+    }
+    return found;
+  };
+
   for (let n = 1; n <= 25; n++) {
     const lv = LEVEL[n - 1];
     const cl = { full: lv };
@@ -127,6 +153,7 @@ try {
     gold += 40 * lv; // treasure from the session
     const { me, pool, hi } = await checkChar('jess', `S${n} wizard ${lv}`, cl);
     const known = new Set(me.known.map((k) => k.id));
+    const wove = await weaveAll('jess', tok.jess, hi);
 
     // The tree: what she may start now. Each "learn" spell's plan must agree, and must match the rules.
     const tree = await ok('GET', `${SP}/tree?compact=1&status=learn&limit=100`, tok.jess);
@@ -196,7 +223,7 @@ try {
     const byLevel = {};
     for (const k of (await ok('GET', `${SP}/characters/me`, tok.jess)).known) byLevel[k.level] = (byLevel[k.level] ?? 0) + 1;
     sessions.push({ n, level: lv, pool, highest: hi, open: open.length, gold, known: byLevel, downtime: log });
-    console.log(`S${n} L${lv} pool ${pool} hi ${hi} open ${open.length} gold ${gold}: ${log.join('; ')}`);
+    console.log(`S${n} L${lv} pool ${pool} hi ${hi} open ${open.length} gold ${gold}${wove.length ? ` wove ${wove.join(', ')}` : ''}: ${log.join('; ')}`);
     // 2024 wizards add two spells to the spellbook each level; compare.
     if (n > 1 && LEVEL[n - 1] > LEVEL[n - 2]) insight.push(lv);
 
@@ -211,14 +238,23 @@ try {
   notes.push(`Jessamine learned ${learned.length} spells by study over 25 sessions and spent ${spentGold} gp on it; a 2024 wizard adds ${2 * 11} to the spellbook by levelling 1 to 12, plus copied ones.`);
 
   // ---- Tomas, a paladin (half caster) 1 to 12 ----
+  const tomWove = {};
   for (let lv = 1; lv <= 12; lv++) {
     await setChar('tom', lv, 'cha', lv >= 4 ? 18 : 16, { half: lv }, 'Paladin');
     const r = await checkChar('tom', `paladin ${lv}`, { half: lv });
     if (lv === 1) for (const nm of ['Bless', 'Cure Wounds', 'Shield of Faith']) await ok('POST', `${SP}/characters/${id.tom}/known`, dm, { spellId: nm });
+    // He weaves each level, and learns what he finds (the GM hands it over here, standing in for his study).
+    if (lv >= 2) await ok('POST', `${SP}/weave/rest`, dm, { accountId: id.tom });
+    if (lv >= 2) for (const nm of (tomWove[lv] = await weaveAll('tom', tok.tom, r.hi))) await ok('POST', `${SP}/characters/${id.tom}/known`, dm, { spellId: nm });
     if (lv === 5) {
-      const t = await ok('GET', `${SP}/tree?compact=1&status=learn&limit=100`, tok.tom);
+      const t = await ok('GET', `${SP}/tree?compact=1&status=learn&limit=500`, tok.tom);
       check(t.spells.every((s) => s.level <= r.hi), `paladin 5: the tree offers spells above level ${r.hi}`);
-      check(t.spells.some((s) => s.level === 2), 'paladin 5: no 2nd-level spell to learn');
+    }
+    if (lv === 7) {
+      // With the Weaving bench a 2nd-level spell comes by weaving (a few rests in: his first weaves at 5 may all miss).
+      const t = await ok('GET', `${SP}/tree?compact=1&status=learn&limit=500`, tok.tom);
+      const knows2 = (await ok('GET', `${SP}/characters/me`, tok.tom)).known.some((s) => s.level === 2);
+      check(knows2 || t.spells.some((s) => s.level === 2), `paladin 7: no 2nd-level spell woven or to learn (wove ${[5, 6, 7].flatMap((l) => tomWove[l] ?? []).join(', ') || 'nothing'})`);
     }
     if (REAL && (lv === 5 || lv === 12)) { const now = await usage(); spent = now !== null && spend0 !== null ? now - spend0 : 0; if (spent < CAP) await askAll(`paladin ${lv}`, lv, r.pool, r.hi, P, SP, tok.tom, 'tom', true); }
   }

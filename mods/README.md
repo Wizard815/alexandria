@@ -24,7 +24,6 @@ for the format.
 | `brutal-crits.alxmod.json` | Brutal critical hits | A crit deals the dice's maximum plus one normal roll. (hook: `crit` in a damage roll's words) |
 | `critical-fumbles.alxmod.json` | Critical fumbles | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. (hook) |
 | `free-feat.alxmod.json` | A free feat at 1st level | Every character starts with one extra feat. (rule text) |
-| `rest-recovery.alxmod.json` | Long rests heal by themselves | The clock's Long rest gives all HP and half the hit dice back (switch) |
 | `full-hit-dice.alxmod.json` | Full hit dice on a long rest | A long rest gives back all spent hit dice. (switch) |
 | `massive-damage.alxmod.json` | Massive damage | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. (hook: GM note) |
 | `morale.alxmod.json` | Morale | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. (hook: GM note when half the foes are down) |

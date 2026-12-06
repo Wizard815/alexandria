@@ -64,7 +64,6 @@ helper how it works:
 | Critical fumbles | hook | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. |
 | A free feat at 1st level | rule text | Every character starts with one extra feat. |
 | Full hit dice on a long rest | switch | A long rest gives back all spent hit dice on every sheet. |
-| Long rests heal by themselves | switch | The clock's Long rest gives every player all HP and half their hit dice back. |
 | Massive damage | hook | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. |
 | Morale | hook | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
 | Cleaving through creatures | hook | Leftover melee damage carries to another creature in reach. |
@@ -101,16 +100,15 @@ listed at `GET /mods/switches` with this world's value):
 | Switch | Setting | Values | Used by |
 | --- | --- | --- | --- |
 | How long rests take | `restLength` | `standard`, `gritty` (short rest 8 h, long rest 7 days) | Gritty realism rests |
-| Hit points back on a long rest | `restRefillHp` | `none` (by hand), `all` | Long rests heal by themselves |
-| Hit dice back on a long rest | `restRefillHitDice` | `none`, `half`, `all` | Long rests heal, Full hit dice |
+| Hit dice back on a long rest | `sheetHitDiceLong` | `all` (5e 2024, the default), `half` (the older rule) | Full hit dice |
 | Death saving throws | `deathSavesHidden` | `true` (players see only *down*) | Hidden death saves |
 | Monster health for players | `monsterHealth` | `none`, `words`, `bar`, `exact` | Bloodied |
 
 Others: mana on a long or short rest, overdrawing mana, long rest length,
 carrying weight, the turn order shown or hidden, players trading. Turning the
-rule off puts every setting back as it was. Refills happen when the GM presses
-**Long rest** on the clock: HP to its max and hit dice on the sheet's Counters
-(entries named "Hit dice (d8)"). The clock's **Next day** also runs a rule's
+rule off puts every setting back as it was. Rests themselves (HP, hit dice,
+counters back when the GM presses **Long rest** on the clock) are the sheet's
+own; a rule only changes how much comes back. The clock's **Next day** also runs a rule's
 `triggers` and `timers` with `"on": "nextDay"`.
 
 ### Hooks

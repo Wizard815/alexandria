@@ -45,16 +45,47 @@ screen and the Character module both say so.
   they were when imported, attacks with worn weapons (an estimate assuming proficiency), class features and racial
   traits, limited uses, skills, languages, feats, spells, items, coin, personality and backstory) is always written; the
   rest is chosen: the **Stats** module's rows (AC, initiative, speed, passives, spell DC and attack; the player's own rows
-  stay), limited uses (Rage, Ki, Second Wind…) and hit dice as **Counters** (an entry with the same name is
-  updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
+  stay), spell slots (*Spell slots L1*…, *Pact slots*), limited uses (Rage, Ki, Second Wind…) and hit dice as
+  **Counters** the player ticks in play (an entry with the same name is updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
   class, level and ability scores for spells and mana (skipped for a player when the GM keeps them, `spellPlayerStats`),
   items sent to **Inventory** (a player's wait for the GM's approval as usual; names already there are skipped) and, for
   the GM only, known spells that match the world's spell list.
+- **In a world with mana** (the MANA house rule, `spellMana`): mana takes the place of spell slots, so no slot
+  counters are made and the import says so. The Character module shows the mana pool where the slots would be
+  (the import keeps D&D Beyond's slot numbers in its data, unused). The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
+  a character can cast are the ones in their codex: a player's import lists their D&D Beyond spells on the Character
+  module only, and the GM adds them (the import's known-spells option, or by hand) or the player studies them. Squire's
+  **Spells** button lists the codex spells with their mana cost and counts the imported ones the codex does not
+  have, with an **Import** button that sends them into the codex under the GM's rules for player imports. A mana-world
+  import also removes slot counters an earlier import made.
 - **Update** on the Character module imports the same character again; the module is replaced, never doubled.
 - It only goes one way. Nothing updates by itself, and nothing changed in Alexandria is written back to D&D Beyond (its
   unofficial data is read-only). Item quantities and items removed on D&D Beyond are not changed in Inventory.
 
 Nothing else on the sheet changes, and nothing is sent to D&D Beyond except the request for that character.
+
+## Rests
+
+When the Game Master takes a rest on the world clock (**Short rest** or **Long rest**):
+
+- **Short rest:** counters that come back on a short rest refill (an imported use marked "short rest", such as Second
+  Wind, and pact slots). Each player who has hit dice left gets a **Short rest** card on whatever page they are on:
+  **Roll d6** rolls in the app, or they tap **I rolled at the table…** and pick the number the die showed. Each die heals
+  the roll plus the Constitution modifier (at least 0) and is ticked off the hit dice counter. **Done** closes it.
+- **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
+  slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
+  (Settings, Player sheets: **Hit dice back on a long rest**, `sheetHitDiceLong`).
+- Mana refills by the world's mana rules as before. Counters a player made by hand have no reset and are left alone;
+  an imported counter keeps its reset (`reset: short | long` on the entry).
+- API: `GET /sheet/:aid` has `rest` (the waiting short rest and the dice left); `POST /sheet/:aid/hitdice`
+  `{ counterId, roll? }`; `POST /sheet/:aid/rest/done`.
+
+## Compendium cards on the Character module
+
+Attacks, limited uses, feats, features, skills and spells on the Character module that the Compendium knows are
+underlined. Hover one (desktop) for its card; click, tap or press and hold it to keep the card open with **Go to the
+Compendium** and **Share**. The names are matched as a list (`POST /compendium/match` with `list: true`), so a
+common one-word name such as Dagger counts here, unlike in a transcript.
 
 ## From the GM
 

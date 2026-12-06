@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.tsx';
 import { useWorld, useLoad } from '../lib/world.tsx';
-import { FALLBACK_GROUP, GROUPS, availableLinks, groupOf, loadPinned, savePinned, tabsFor } from '../lib/playerNav.ts';
+import { availableLinks, desktopTabs, loadPinned, savePinned, tabsFor } from '../lib/playerNav.ts';
 import { useKeyboardInset } from '../lib/viewport.ts';
 import { useNavSide, useTopHeight } from '../lib/navSide.tsx';
 import QuickPrompt from '../pages/player/QuickPrompt.tsx';
@@ -46,27 +46,29 @@ export function PlayerLayout() {
   const tabs = tabIds.map((id) => links.find((l) => l.to === id)!).filter(Boolean);
   const here = (to: string) => (to === '' ? loc.pathname === base || loc.pathname === `${base}/` : loc.pathname === `${base}/${to}` || loc.pathname.startsWith(`${base}/${to}/`));
   const moreActive = !tabs.some((t) => here(t.to));
+  // The desktop bar: the phone's tabs plus a couple more, the page you are on if it is not one of them, and More.
+  const deskIds = desktopTabs(tabIds, info.settings);
   const current = links.find((l) => here(l.to));
-  const area = current ? groupOf(current.to) : loc.pathname.startsWith(`${base}/connect`) ? 'Settings & account' : GROUPS[0];
-  const areas = [...GROUPS, FALLBACK_GROUP].map((g) => ({ g, list: links.filter((l) => groupOf(l.to) === g) })).filter((a) => a.list.length);
+  const desk = [...deskIds.map((id) => links.find((l) => l.to === id)!).filter(Boolean), ...(current && !deskIds.includes(current.to) ? [current] : [])];
+  const short = (label: string) => (label === 'Assistant' ? 'Ask' : label);
   return (
     <div className="t-fantasy player">
       <header className="topbar" ref={top}>
         <Link to={base} className="brand">{info.name}</Link>
         {F.topbars.map((C, i) => <C key={i} />)}
         <span className="phone-only"><span className={`live-dot${connected ? '' : ' off'}`} title={connected ? 'Live updates on' : 'Reconnecting'} role="img" aria-label={connected ? 'Live updates on' : 'Reconnecting'} /></span>
-        <nav className="pl-areas desktop-only" aria-label="Areas">
-          {areas.map((a) => <Link key={a.g} to={`${base}/${a.list[0].to}`} className={`pl-area${a.g === area ? ' on' : ''}`} aria-current={a.g === area || undefined} title={a.list.map((l) => l.label).join(' · ')}>{a.g}</Link>)}
+        <nav className="topnav desktop" aria-label="Scribe">
+          {desk.map(({ to, label, icon }) => (
+            <NavLink key={to} to={`${base}/${to}`} end={to === ''} className="nav-link" data-desk-tab={to}><i className={`fa-solid ${icon}`} aria-hidden="true" /> {short(label)}{badge(to)}</NavLink>
+          ))}
+          <button type="button" className={`nav-link pl-more${menu ? ' active' : ''}`} aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu((m) => !m)} data-testid="more-btn-desktop">
+            <i className="fa-solid fa-bars" aria-hidden="true" /> More{hidden(deskIds) > 0 && <span className="nav-badge">{hidden(deskIds)}</span>}
+          </button>
         </nav>
         <span className="row topbar-end desktop-only">
           <span className="tiny faint" title={connected ? 'Live updates on' : 'Reconnecting'}><span className={`live-dot${connected ? '' : ' off'}`} role="img" aria-label={connected ? 'Live updates on' : 'Reconnecting'} /></span>
-          <NavLink to="/" className="chip gold" style={{ textDecoration: 'none' }}>{me?.account.display_name}</NavLink>
-          <button type="button" className="btn small ghost" onClick={() => void signOut()}>Sign out</button>
+          <NavLink to="/" className="chip gold" style={{ textDecoration: 'none' }} title="Your worlds">{me?.account.display_name}</NavLink>
         </span>
-        <nav className="topnav desktop" aria-label="Scribe">
-          {(areas.find((a) => a.g === area)?.list ?? []).map(({ to, label }) => <NavLink key={to} to={`${base}/${to}`} end={to === ''} className="nav-link">{label}{badge(to)}</NavLink>)}
-          {area === 'Settings & account' && <NavLink to={`${base}/connect`} className="nav-link">Connect an AI</NavLink>}
-        </nav>
       </header>
       <OfflineBanner />
       <main><Outlet /></main>
