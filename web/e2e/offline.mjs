@@ -174,10 +174,11 @@ try {
     const before = await new Promise((res) => { const r = indexedDB.open('alexandria-offline'); r.onsuccess = () => { const q = r.result.transaction('responses').objectStore('responses').count(); q.onsuccess = () => res(q.result); }; });
     window.__before = before;
   });
-  await page.getByRole('button', { name: 'Sign out' }).first().click({ force: true }).catch(async () => {
-    // Phone layout: the button may be off-screen; call it through the topbar.
-    await page.locator('button', { hasText: 'Sign out' }).first().evaluate((b) => b.click());
-  });
+  // Sign out is in the More menu (the desktop bar's More, or the phone's).
+  const moreBtn = page.getByTestId('more-btn-desktop').or(page.getByTestId('more-btn')).first();
+  await moreBtn.evaluate((b) => b.click());
+  await page.getByTestId('more-sheet').waitFor();
+  await page.locator('button', { hasText: 'Sign out' }).first().evaluate((b) => b.click());
   await sleep(800);
   const left = await page.evaluate((acct) => new Promise((res) => {
     const r = indexedDB.open('alexandria-offline');

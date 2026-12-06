@@ -9,6 +9,7 @@ import { PageHead, ErrorBox, Field, VisChip, useAction, useToast } from '../../u
 import { ICONS, MarkLayer, RouteLayer, type Mark, type Pt } from '../player/mapParts.tsx';
 import { MAP_CSS, Ruler, SourcePins, distanceText, lengthOf, type Scale, type SourcePin } from './mapExtras.tsx';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
 
@@ -423,6 +424,8 @@ function MarkPanel({ m, author, canEdit, canErase, isGM, slug, onSave, onErase }
         </Link>
       )}
       {(canEdit || isGM) && m.kind !== 'route' && <LinkPicker current={m.data.page?.articleId ?? ''} onPick={(articleId) => onSave(articleId ? { articleId } : { pageId: null })} />}
+      {/* Pin it to a clue board: the card opens the map at this mark. */}
+      {m.kind !== 'route' && <div className="row"><PinButton link={{ kind: 'mark', id: m.id }} title={String(m.data.label || m.data.text || kind).slice(0, 120)} text={m.data.label && m.data.text ? String(m.data.text) : ''} kind="place" /></div>}
       <div className="row">
         {isGM && m.visibility !== 'me' && <button type="button" className="btn small" onClick={() => onSave({ hidden: !m.hidden_by_gm })}>{m.hidden_by_gm ? 'Show to players' : 'Hide from players'}</button>}
         {canErase && <button type="button" className="btn small danger" onClick={onErase}>Erase</button>}

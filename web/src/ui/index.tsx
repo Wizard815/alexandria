@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify';
 import { useLocation } from 'react-router-dom';
 import { useNet, sinceText } from '../lib/net.ts';
 import { panelForPath, popOutPanel } from '../features/screens/names.ts';
+export { MoreMenu, type MoreItem } from './MoreMenu.tsx';
 
 export function PageHead({ title, lead, children, popout = true }: { title: ReactNode; lead?: ReactNode; children?: ReactNode; popout?: boolean }) {
   // A GM page that has a panel gets a pop-out button, so it can move to another monitor.

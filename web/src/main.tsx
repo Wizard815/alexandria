@@ -7,6 +7,7 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 import './theme.css';
 import './phone.css';
 import './fold.css';
+import './gmtouch.css';
 import './lib/install.tsx';
 import { initNavSide } from './lib/navSide.tsx';
 import { initZoom, ZoomSync } from './lib/uiZoom.tsx';

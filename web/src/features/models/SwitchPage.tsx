@@ -278,7 +278,7 @@ function RoleGrid({ d, onPick }: { d: View; onPick: (job: string) => void }) {
         <button key={r.job} type="button" data-role-square={r.job} data-tone={tone(r)} onClick={() => onPick(r.job)} aria-label={`${roleName(r.job)}: ${TONE_TEXT[tone(r)]}`}
           style={{ border: '2px solid', ...TONE_STYLE[tone(r)], aspectRatio: '1', borderRadius: 12, fontFamily: 'inherit', color: 'var(--text)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, padding: 6, fontWeight: 700, fontSize: 15, textAlign: 'center' }}>
           {roleName(r.job).replace(' (default)', '')}
-          <span style={{ fontSize: 11, fontWeight: 400, opacity: 0.85 }}>{TONE_TEXT[tone(r)]}</span>
+          <span style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{TONE_TEXT[tone(r)]}</span>
         </button>
       ))}
     </div>

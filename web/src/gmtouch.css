@@ -1,0 +1,40 @@
+/* The full Game Master app on a phone (<= 760px wide), the same touch rules as the player app
+   (phone.css): tappable things at least 40px each way, inputs 16px so iOS does not zoom the
+   page when one is focused, text at least 12px. Scoped to .gmx so desktop and fold layouts keep
+   their denser look. The pocket assistant (Phone mode, .gmp) keeps its own, bigger sizes.
+   Audited by e2e/gmmobile.mjs. */
+@media (max-width: 760px) {
+  /* ---- shell ---- */
+  .gmx .dmx-brand { min-height: 40px; }
+  .gmx .dmx-top .btn.small, .gmx .dmx-top .icon-btn, .gmx .dmx-session { min-height: 40px; min-width: 40px; }
+  .gmx .dmx-area { font-size: 12px; }
+  .gmx .nav-badge, .gmx .dmx-more-n { font-size: 12px; }
+  .gmx .sht-pc { min-height: 40px; }
+
+  /* ---- text ---- */
+  .gmx .tiny { font-size: 12.5px; }
+  .gmx .chip, .gmx main:not(:has(.gmp)) .chip { font-size: 12.5px !important; }
+  .gmx main:not(:has(.gmp)) .cp-tag, .gmx main:not(:has(.gmp)) .rec-chip, .gmx main:not(:has(.gmp)) .au-tag { font-size: 12px; }
+
+  /* ---- controls: 40px targets, 16px inputs ---- */
+  .gmx main:not(:has(.gmp)) .btn, .gmx main:not(:has(.gmp)) .btn.small { min-height: 40px; }
+  .gmx main:not(:has(.gmp)) button:not(.switch), .gmx main:not(:has(.gmp)) [role=button], .gmx main:not(:has(.gmp)) [role=tab], .gmx main:not(:has(.gmp)) summary, .gmx main:not(:has(.gmp)) select { min-height: 40px; min-width: 40px; }
+  .gmx main:not(:has(.gmp)) a.btn, .gmx main:not(:has(.gmp)) a.small, .gmx main:not(:has(.gmp)) a.chip, .gmx main:not(:has(.gmp)) a.nav-link, .gmx main:not(:has(.gmp)) a.list-item { display: inline-flex; align-items: center; min-height: 40px; }
+  .gmx main:not(:has(.gmp)) a.small { min-width: 40px; justify-content: center; }
+  .gmx main:not(:has(.gmp)) .icon-btn { min-width: 40px; min-height: 40px; }
+  .gmx main:not(:has(.gmp)) .input, .gmx main:not(:has(.gmp)) input, .gmx main:not(:has(.gmp)) select, .gmx main:not(:has(.gmp)) textarea { font-size: 16px !important; }
+  .gmx main:not(:has(.gmp)) input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]), .gmx main:not(:has(.gmp)) select { min-height: 40px !important; }
+  /* A bare select (no .input class) gets the app's look instead of the phone's grey default. */
+  .gmx main:not(:has(.gmp)) select:not(.input) { padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background-color: var(--input); color: var(--text); font-family: inherit; }
+  .gmx main:not(:has(.gmp)) input[type=range] { min-height: 40px; }
+  /* Table block links and one-line links (a recent chat, a shop, a note): a full-size hit area. */
+  .gmx main:not(:has(.gmp)) .tb-link { min-height: 40px; }
+  .gmx main:not(:has(.gmp)) a.tb-ellipsis { line-height: 40px; }
+  .gmx main:not(:has(.gmp)) input[type=checkbox], .gmx main:not(:has(.gmp)) input[type=radio] { width: 20px; height: 20px; flex: 0 0 auto; }
+  .gmx main:not(:has(.gmp)) label:has(> input[type=checkbox]), .gmx main:not(:has(.gmp)) label:has(> input[type=radio]) { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+  .gmx main:not(:has(.gmp)) .switch { width: 52px; height: 40px; min-width: 52px; }
+  .gmx main:not(:has(.gmp)) .switch::after { top: 6px; left: 5px; width: 26px; height: 26px; }
+  .gmx main:not(:has(.gmp)) .switch[aria-checked='true']::after { left: 21px; }
+  .gmx main:not(:has(.gmp)) summary { line-height: 40px; }
+  .gmx main:not(:has(.gmp)) p, .gmx main:not(:has(.gmp)) li { overflow-wrap: anywhere; }
+}

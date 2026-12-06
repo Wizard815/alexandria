@@ -27,7 +27,7 @@ export function DowntimeButton({ compact = false }: { compact?: boolean }) {
   const travelH = Number((info.settings as any).downtimeTravelHours ?? 2);
   const [forPlayer, setForPlayer] = useState<string | null>(null);
   const [plan, setPlan] = useState(false);
-  if ((info.settings as any).downtimeOn !== true) return compact ? null : <p className="small muted">DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</p>;
+  if ((info.settings as any).downtimeOn !== true) return compact ? null : <p className="small muted">DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods &amp; rules</Link>.</p>;
   if (!o.data) return <Loading />;
   const r = o.data.round;
   const start = () => act.run(async () => { await w.call('POST', '/downtime/rounds', { days, note: note.trim() || undefined, ...(travel ? { travel: true } : {}) }); setNote(''); toast(`${travel ? 'Travel' : 'Downtime'}: ${days} day${days === 1 ? '' : 's'}. Each player has a popup.`); });
@@ -116,7 +116,7 @@ export function GMDowntime() {
     <div className="page stack">
       <style>{CSS}</style>
       <PageHead title="Downtime" lead="What every character does between adventures: press Downtime when days pass, add or take away time, and give rewards." />
-      {(info.settings as any).downtimeOn !== true ? <Empty>DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</Empty> : <>
+      {(info.settings as any).downtimeOn !== true ? <Empty>DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods &amp; rules</Link>.</Empty> : <>
         <section className="card"><DowntimeButton /></section>
         <Tabs label="Downtime" value={tab} onChange={setTab} items={[['party', 'Party'], ['log', 'Log'], ['activities', 'Activities']]} />
         {tab === 'party' && <Party />}

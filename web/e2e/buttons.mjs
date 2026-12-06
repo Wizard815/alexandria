@@ -38,9 +38,27 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   let here = '';
   const bad = (m) => problems.push(`${tag} ${here}: ${m}`);
   page.on('pageerror', (e) => bad(`page error: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text())) bad(`console: ${m.text().slice(0, 200)}`); });
+  // The GM crawl runs at the same time and moves Jess's items (Party page). A Give / split form Jess opened a moment before can
+  // then send a move the server rightly refuses ("It is already there"); the form closes on its own once the list catches up.
+  // The same goes for a trade offer in the chat: the GM crawl can end the session or move the item first, and Accept then gets
+  // the server's 409 ("already accepted", "no longer possible", "has a change waiting for the GM"). A broker offer likewise:
+  // the GM crawl can withdraw or answer it while Jess presses Pay ("Already paid, or this offer is gone").
+  // That refusal is a conflict between the two crawlers, not a bug, so it is noted and not counted.
+  const conflict = (r) => r.request().method() === 'POST' && ((r.status() === 400 && /\/inventory\/[^/]+\/move$/.test(r.url())) || (r.status() === 409 && /\/(sessionchat\/trades\/[^/]+\/(accept|decline)|broker\/offers\/[^/]+\/(pay|decline))$/.test(r.url())));
+  const conflictUrls = new Set();
+  page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text()) && !(/status of 40[09]/.test(m.text()) && conflictUrls.has(m.location()?.url))) bad(`console: ${m.text().slice(0, 200)}`); });
   page.on('request', (r) => { if (['fetch', 'xhr', 'document'].includes(r.resourceType()) && !r.url().includes('/events')) reqs++; });
-  page.on('response', (r) => { const s = r.status(); if (s >= 400 && s !== 403 && s !== 404 && !r.url().includes('fonts.g')) bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`); });
+  page.on('response', async (r) => {
+    const s = r.status();
+    if (s < 400 || s === 403 || s === 404 || r.url().includes('fonts.g')) return;
+    if (user !== 'gm' && conflict(r)) {
+      conflictUrls.add(r.url());
+      const body = await r.text().catch(() => '');
+      if (/already there/.test(body)) { console.log(`  note: ${tag} ${here}: a move raced the GM crawl (${body.slice(0, 60)})`); return; }
+      if (/already|no longer possible|waiting for the GM|do not have|No session|offer is gone|Nothing to decline/.test(body)) { console.log(`  note: ${tag} ${here}: a trade or broker offer raced the GM crawl (${body.slice(0, 80)})`); return; }
+    }
+    bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`);
+  });
   page.on('requestfailed', (r) => { const f = r.failure()?.errorText ?? ''; if (!/ABORTED/.test(f) && !r.url().includes('fonts.g') && !r.url().includes('/events')) bad(`request failed (${f}) ${r.url().replace(base, '')}`); });
   page.on('dialog', (d) => { dialogs++; void d.dismiss().catch(() => {}); });
   page.on('download', () => { downloads++; });
@@ -55,7 +73,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   };
 
   /** Click one control and judge what happened. Returns 'changed' | 'dead' | 'gone' | 'skipped'. */
-  async function press(c, shot) {
+  async function press(c, shot, retried = false) {
     const el = await page.evaluateHandle(([k, n]) => window.__crawl.find(k, n), [c.key, c.nth]);
     if (!(await el.evaluate((e) => !!e).catch(() => false))) return 'gone';
     const before = await snap();
@@ -63,6 +81,24 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
     try { await el.asElement().scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {}); await el.asElement().click({ timeout: 3000 }); }
     catch (e) {
       const why = String(e.message);
+      // The other crawl (GM and player run at once) can pop a dialog here at any moment (a request, a quick event). A dialog
+      // is closable: Escape it and try once more; only a control still covered after that is a real problem.
+      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|role="dialog"|aria-modal/.test(why) && !retried) {
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.waitForTimeout(300);
+        if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
+          await page.reload().catch(() => {});
+          await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(250);
+        }
+        return press(c, shot, true);
+      }
+      // The live transcript is a floating window (it appears when the GM crawl starts a recording) that a person drags or
+      // folds out of the way. Move it aside the same way and try once more.
+      if (/intercepts pointer events/.test(why) && /au-island/.test(why) && !retried) {
+        await page.evaluate(() => document.querySelectorAll('.au-island').forEach((e) => { e.style.display = 'none'; })).catch(() => {});
+        return press(c, shot, true);
+      }
       if (/intercepts pointer events/.test(why)) bad(`control is covered by something else: ${c.key} (${why.split('\n').find((l) => /intercepts/.test(l))?.trim().slice(0, 140)})`);
       return 'skipped';
     }
@@ -99,7 +135,10 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
     // Shell controls (menu, dock, top bar) are the same on every page: press them on the first page only.
     const todo = first.filter((c) => (shellDone ? c.region === 'main' : true)).filter((c) => clickable(c, seen)).sort((a, b) => (a.region === 'main' ? 0 : 1) - (b.region === 'main' ? 0 : 1));
     for (const c of first) if (!todo.includes(c)) seen.add(c.key + '#' + c.nth);
+    const overlayOpen = () => page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false);
     for (const c of todo.slice(0, 40)) {
+      // A dialog that mounted after the last click was judged (a lazy-loaded search box or modal) would cover this control: start clean.
+      if (await overlayOpen()) await open(url);
       const urlBefore = page.url();
       // Controls already on screen are not "new" when a click opens a dialog over them.
       const was = new Set((await page.evaluate(() => window.__crawl.list()).catch(() => [])).map((x) => x.key + '#' + x.nth));
@@ -109,7 +148,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       const now = await page.evaluate(() => window.__crawl.list()).catch(() => []);
       const fresh = now.filter((n) => !seen.has(n.key + '#' + n.nth) && !(was.has(n.key + '#' + n.nth) && n.region === c.region) && n.region !== 'main' && (c.region === 'shell' || n.region !== 'shell')).slice(0, 14);
       for (const n of fresh) if (clickable(n, seen)) { await press(n); }
-      const stuck = await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false);
+      const stuck = await overlayOpen();
       if (page.url() !== urlBefore || fresh.length || stuck) await open(url);
       else { await page.keyboard.press('Escape').catch(() => {}); }
     }

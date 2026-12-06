@@ -4,7 +4,8 @@
 // export); and requests to learn.
 import { useMemo, useState } from 'react';
 import TreeTab from './TreeTab.tsx';
-import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { ChangeRequests, GiftModal, PlayerGain } from './GMGain.tsx';
+import { Empty, ErrorBox, Field, Loading, Modal, MoreMenu, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { RecipeCard, SheetButton } from './PlayerCodex.tsx';
 import { ABILITIES, ManaBar, SpellCard, SpellSearch, levelText, useSpell, type Character, type RecipeView, type Spell } from './shared.tsx';
@@ -14,11 +15,15 @@ type Tab = 'spells' | 'characters' | 'tree' | 'recipes' | 'requests';
 export default function GMCodex() {
   const { w, info } = useWorld();
   const [tab, setTab] = useState<Tab>('spells');
+  const [gift, setGift] = useState(false);
   const reqs = useLoad<any>(() => w.call('GET', '/spells/learn?status=pending'), [w], ['spells-learn']);
-  const pending = (reqs.data?.requests ?? []).length;
+  const changes = useLoad<any>(() => w.call('GET', '/spells/changes?status=pending'), [w], ['spells-change']);
+  const pending = (reqs.data?.requests ?? []).length + (changes.data?.changes ?? []).length;
   return (
     <div className="page wide">
       <PageHead title="Codex" lead={`Every spell in ${info.name}: the SRD 5.2.1 list, your homebrew and imports. Players read the ones they know or you make public.`} />
+      <div className="row end"><button type="button" className="btn" onClick={() => setGift(true)}>Gift spells</button></div>
+      {gift && <GiftModal onClose={() => setGift(false)} />}
       <Tabs label="Codex" value={tab} onChange={setTab} items={[['spells', 'Spells'], ['characters', 'Characters'], ['tree', 'Spell tree'], ['recipes', 'Recipes'], ['requests', `Requests${pending ? ` (${pending})` : ''}`]]} />
       {tab === 'spells' && <SpellsTab />}
       {tab === 'characters' && <CharactersTab />}
@@ -54,9 +59,11 @@ function SpellsTab() {
     <div className="cols">
       <aside className="col-1 card stack" style={{ maxWidth: 460 }}>
         <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small primary" onClick={() => setEdit('new')}>New homebrew spell</button>
-          <button type="button" className="btn small" onClick={() => setImp(true)}>Import spells</button>
-          <button type="button" className="btn small ghost" onClick={() => void download(w)}>Export my spells</button>
+          <MoreMenu label="spells" items={[
+            { label: 'New homebrew spell', short: 'New spell', icon: 'fa-plus', outside: true, tone: 'primary', run: () => setEdit('new') },
+            { label: 'Import spells', icon: 'fa-file-import', run: () => setImp(true) },
+            { label: 'Export my spells', icon: 'fa-file-export', run: () => void download(w) },
+          ]} />
         </div>
         <SpellSearch onPick={(s) => setOpen(s.id)} picked={open} badge={(s) => <span className="row" style={{ gap: 4 }}>{s.public && <span className="chip teal">Public</span>}{!s.builtin && <span className="chip">{s.kind === 'homebrew' ? 'Homebrew' : 'Imported'}</span>}</span>} />
       </aside>
@@ -99,8 +106,10 @@ export function MetaEditor({ s, onEdit, onGone }: { s: Spell; onEdit: () => void
       </div>
       {!s.builtin && (
         <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small" onClick={onEdit}>Edit spell</button>
-          <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => { if (confirm(`Delete ${s.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/s/${encodeURIComponent(s.id)}`); onGone(); }); }}>Delete spell</button>
+          <MoreMenu label={s.name} items={[
+            { label: 'Edit spell', icon: 'fa-pen', outside: true, run: onEdit },
+            { label: 'Delete spell', icon: 'fa-trash', danger: true, disabled: act.busy, run: () => { if (confirm(`Delete ${s.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/s/${encodeURIComponent(s.id)}`); onGone(); }); } },
+          ]} />
         </div>
       )}
       {toastNode}
@@ -255,6 +264,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
       <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
       <ErrorBox error={act.error} />
       <Affinity c={c} onChange={onChange} />
+      <PlayerGain accountId={c.accountId} name={c.name} />
       {c.mana.on && (
         <>
           <ManaBar mana={c.mana} />
@@ -270,7 +280,7 @@ function CharacterCard({ c, onChange }: { c: Character; onChange: () => void }) 
         <button type="button" className="btn small" onClick={() => setAdd(true)}>Add a spell</button>
       </div>
       {show && (full.data?.known ?? []).map((s: Spell) => (
-        <div key={s.id} className="row between"><span>{s.name} <span className="tiny muted">{levelText(s.level)}{s.how === 'crafted' ? ' · crafted' : ''}</span></span>
+        <div key={s.id} className="row between"><span>{s.name} <span className="tiny muted">{levelText(s.level)}{s.how && s.how !== 'gm' ? ` · ${s.how === 'pick' ? 'picked' : s.how === 'player' ? 'added by the player' : s.how === 'import' ? 'imported' : s.how}` : ''}</span></span>
           <button type="button" className="btn small ghost" disabled={act.busy} aria-label={`Remove ${s.name} from ${c.name}`} onClick={() => void act.run(async () => { await w.call('DELETE', `/spells/characters/${c.accountId}/known/${encodeURIComponent(s.id)}`); await full.reload(); onChange(); })}>✕</button></div>
       ))}
       {add && (
@@ -332,11 +342,11 @@ function RecipesTab() {
   }, [rs]);
   const card = (r: RecipeView) => (
     <RecipeCard key={r.id} r={r}>
-      <div className="row" style={{ gap: 6 }}>
-        <button type="button" className="btn small" onClick={() => setEdit(r)} aria-label={`Edit the recipe for ${r.result.name}`}>Edit</button>
-        {r.draft && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/spells/recipes/${r.id}/approve`); await list.reload(); })}>Approve</button>}
-        <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => { if (confirm(`Delete the recipe for ${r.result.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/recipes/${r.id}`); await list.reload(); }); }}>Delete</button>
-      </div>
+      <MoreMenu label={`the recipe for ${r.result.name}`} items={[
+        { label: 'Approve', icon: 'fa-check', outside: true, tone: 'primary', hidden: !r.draft, disabled: act.busy, run: () => void act.run(async () => { await w.call('POST', `/spells/recipes/${r.id}/approve`); await list.reload(); }) },
+        { label: 'Edit', icon: 'fa-pen', outside: true, run: () => setEdit(r) },
+        { label: 'Delete', icon: 'fa-trash', danger: true, disabled: act.busy, run: () => { if (confirm(`Delete the recipe for ${r.result.name}?`)) void act.run(async () => { await w.call('DELETE', `/spells/recipes/${r.id}`); await list.reload(); }); } },
+      ]} />
     </RecipeCard>
   );
   return (
@@ -344,10 +354,10 @@ function RecipesTab() {
       {overview.data && !overview.data.crafting.on && <div className="note">Spell crafting is off: players do not see recipes. Turn it on in World settings → Spells &amp; mana.</div>}
       <ErrorBox error={list.error ?? act.error} />
       <div className="row between">
-        <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small primary" onClick={() => setEdit('new')}>New recipe</button>
-          <button type="button" className="btn small" onClick={() => setIo(true)}>Import or export</button>
-        </div>
+        <MoreMenu label="recipes" items={[
+          { label: 'New recipe', icon: 'fa-plus', outside: true, tone: 'primary', run: () => setEdit('new') },
+          { label: 'Import or export', icon: 'fa-right-left', run: () => setIo(true) },
+        ]} />
         <Tabs label="View" value={view} onChange={setView} items={[['tree', 'By tier'], ['list', 'List']]} />
       </div>
       {drafts.length > 0 && (
@@ -473,6 +483,9 @@ function RequestsTab() {
   const rows: any[] = list.data?.requests ?? [];
   return (
     <div className="stack">
+      <h3>Imports, edits and picks</h3>
+      <ChangeRequests />
+      <h3>Learning by recipe</h3>
       <ErrorBox error={list.error ?? act.error} />
       {rows.length === 0 ? <Empty>No requests to learn a spell yet.</Empty> : rows.map((x) => (
         <div key={x.id} className="card row between" aria-label={`Request from ${nameOf(x.accountId)} for ${x.spell}`}>
