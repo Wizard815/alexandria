@@ -116,7 +116,10 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
     // Shell controls (menu, dock, top bar) are the same on every page: press them on the first page only.
     const todo = first.filter((c) => (shellDone ? c.region === 'main' : true)).filter((c) => clickable(c, seen)).sort((a, b) => (a.region === 'main' ? 0 : 1) - (b.region === 'main' ? 0 : 1));
     for (const c of first) if (!todo.includes(c)) seen.add(c.key + '#' + c.nth);
+    const overlayOpen = () => page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false);
     for (const c of todo.slice(0, 40)) {
+      // A dialog that mounted after the last click was judged (a lazy-loaded search box or modal) would cover this control: start clean.
+      if (await overlayOpen()) await open(url);
       const urlBefore = page.url();
       // Controls already on screen are not "new" when a click opens a dialog over them.
       const was = new Set((await page.evaluate(() => window.__crawl.list()).catch(() => [])).map((x) => x.key + '#' + x.nth));
@@ -126,7 +129,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       const now = await page.evaluate(() => window.__crawl.list()).catch(() => []);
       const fresh = now.filter((n) => !seen.has(n.key + '#' + n.nth) && !(was.has(n.key + '#' + n.nth) && n.region === c.region) && n.region !== 'main' && (c.region === 'shell' || n.region !== 'shell')).slice(0, 14);
       for (const n of fresh) if (clickable(n, seen)) { await press(n); }
-      const stuck = await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false);
+      const stuck = await overlayOpen();
       if (page.url() !== urlBefore || fresh.length || stuck) await open(url);
       else { await page.keyboard.press('Escape').catch(() => {}); }
     }
