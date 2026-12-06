@@ -15,6 +15,7 @@ import {
   quoteCast, quoteDual, memoryLearn, resolveRules, scroll, studyCoin, studyDays, studyPoints, upcastCost, type CastState, type LearnInput,
 } from '../src/features/spells/rules.ts';
 import { bubbleOpen, makeBubbles, themesOf } from '../src/features/spells/bubbles.ts';
+import { officialBooks } from '../src/features/spells/store.ts';
 import { componentOf, componentsOf, costlyOf, fitsComponent, matchComponents, waysIn, weave, weavesPerDay } from '../src/features/spells/weave.ts';
 
 const C = PLAN_COSTS;
@@ -604,6 +605,17 @@ test('SpellRules: the Weaving bench weaves from tags, the same each time, with a
   assert.deepEqual(lore.map((c) => [c.words.join('/'), c.gp, c.consumed]), [['incense', 250, true], ['ivory/strip', 50, false]]);
   const astral = componentsOf('for each of the spell’s targets, one jacinth worth 1,000+ GP and one silver bar worth 100+ GP, all of which the spell consumes');
   assert.deepEqual(astral.map((c) => [c.words.join('/'), c.consumed]), [['jacinth', true], ['silver/bar', true]]);
+  // 2014 / Open5e wording reads the same: "worth at least 300 gp", "300gp", "N gp worth of", "a total value of at least".
+  const k14 = (t: string) => componentsOf(t, /consume/i.test(t)).map((c) => [c.words.join('/'), c.gp, c.consumed]);
+  assert.deepEqual(k14('A diamond worth at least 300 gp, which the spell consumes.'), [['diamond', 300, true]]);
+  assert.deepEqual(k14('Diamonds worth 300gp, which the spell consumes.'), [['diamond', 300, true]]);
+  assert.deepEqual(k14('10gp worth of charcoal, incense, and herbs that must be consumed by fire'), [['charcoal', 10, true]]);
+  assert.deepEqual(k14('An ointment for the eyes that costs 25gp; is made from mushroom powder'), [['ointment/eye', 25, false]]);
+  assert.deepEqual(k14('A diamond worth at least 1,000 gp and at least 1 cubic inch of flesh of the creature that is to be cloned, which the spell consumes, and a vessel worth at least 2,000 gp that has a sealable lid').map((x) => x[0]), ['vessel', 'diamond']);
+  // The official-book spells carry their gold costs as facts, read by the same scan (Summon Fiend's ruby vial).
+  const fiend = officialBooks().spells.find((x) => x.name === 'Summon Fiend')!;
+  assert.deepEqual(componentsOf(fiend.material, fiend.materialConsumed).map((c) => [c.gp, c.consumed]), [[600, false]]);
+  assert.equal(officialBooks().spells.filter((x) => x.materialCost).every((x) => componentsOf(x.material, x.materialConsumed).length > 0), true);
   // minGp: a cheaper component is an ordinary material (Bless's 5 GP holy symbol at 10).
   assert.equal(costlyOf('a Holy Symbol worth 5+ GP', false, 10).length, 0);
   assert.equal(costlyOf('a Holy Symbol worth 5+ GP', false, 1).length, 1);
