@@ -248,6 +248,18 @@ attempt (Your attempts): the spells, the way, the catalyst, and what it made or
 said. The third ring shows only when the two laid reach the mighty level, a
 miss asked for a third (read at 15+), or the player adds it.
 
+*Level-up picks: what they can take* (Wizard, 2026-12-06). `learning.weave.picks`
+`from` 'near' (default) offers only spells sharing a school or theme with a spell
+they know; 'any' offers every spell. `maxLevel` caps a pick's level (0: the
+highest level they can cast). `check` {on, ability arcana|int|wis, counts
+[2, 3, 4, 6, 8]}: in mode 'pick' the player rolls once per pick (the shared roll
+prompt, bonus editable and logged) and only counts[tier] spells come to mind, by
+the lore DCs (under 10: 2, 10+: 3, 15+: 4, 20+: 6, 25+: 8), drawn at random and
+kept until the pick is taken (POST /spells/weave/pick/roll). A changed Arcana
+bonus (an item, Guidance) is sent as `bonus` on any of these checks and noted in
+the log.
+
+
 *Level-up recipes.* `learning.weave.picks` {on, perLevel 1, atStart 0, mode}:
 each level gained (caster level past 1) gives a free recipe, taken on the bench
 (`POST /spells/weave/pick`). The GM sets `mode` per world: `pick` (the player

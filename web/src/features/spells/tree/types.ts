@@ -79,7 +79,15 @@ export interface BenchState {
   cost?: { twoFrom: number; oncePerDayFrom: number } | null;
   highUsed?: number;
   /** Level-up recipes: earned (one per level gained), taken, left; the GM's mode: pick a spell, a school or theme, or random. */
-  picks?: { mode: 'pick' | 'theme' | 'random'; earned: number; used: number; left: number; level: number } | null;
+  picks?: {
+    mode: 'pick' | 'theme' | 'random'; earned: number; used: number; left: number; level: number;
+    /** 'near': only spells sharing a school or theme with one they know; `cap` the highest level a pick may give. */
+    from?: 'near' | 'any'; cap?: number;
+    /** The spell ids this pick may give now (after the roll, when there is one). */
+    options?: string[];
+    /** A roll first (Arcana, or an INT / WIS check): counts[tier] spells come to mind, by the lore DCs. */
+    check?: { ability: 'arcana' | 'int' | 'wis'; bonus: number; counts: number[]; dcs: number[]; pool: number; offer: { d20: number | null; bonus: number; total: number; shown: number } | null };
+  } | null;
   /** A miss is read with an Arcana check: the character's bonus and the totals to glimpse, read and know it. */
   lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; dcs: number[] } | null;
 }
@@ -201,6 +209,8 @@ export interface TreeBackend {
   bench?(): Promise<BenchState>;
   /** d20: the face the player's die showed at the table (the server adds their Arcana bonus); null rolls it in the app. */
   weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, d20?: number | null): Promise<WeaveOutcome>;
+  /** Roll for a level-up pick: d20 the face rolled at the table (null: rolled here), bonus the player's own. */
+  pickRoll?(o: { d20?: number | null; bonus?: number | null }): Promise<{ bench: BenchState }>;
   /** Take a level-up recipe (the Weaving bench's picks). */
   pick?(o: { spellId?: string; tag?: string; catalyst?: string | null }): Promise<{ result: { spellId: string; name: string; level: number }; bench: BenchState }>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */

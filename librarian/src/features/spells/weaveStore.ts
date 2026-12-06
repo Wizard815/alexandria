@@ -28,6 +28,17 @@ CREATE TABLE IF NOT EXISTS spells_weave_use (
   high INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (world_id, account_id)
 );
+CREATE TABLE IF NOT EXISTS spells_pick_offers (
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  ids TEXT NOT NULL,
+  d20 INTEGER,
+  bonus INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (world_id, account_id, n)
+);
 `;
 
 export interface Weave { id: string; accountId: string; a: string; b: string; c: string | null; cat: string | null; arcana: number | null; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
@@ -83,3 +94,18 @@ export const highUsed = (db: DB, worldId: string, accountId: string): number =>
 
 /** A long rest gives the weaves back. */
 export const weaveLongRest = (db: DB, worldId: string, accountId: string) => run(db, 'UPDATE spells_weave_use SET used = 0, high = 0 WHERE world_id = ? AND account_id = ?', worldId, accountId);
+
+/** A level-up pick's offer: the spells that came to mind on the check rolled for pick number `n` (one roll per pick). */
+export interface PickOffer { n: number; ids: string[]; d20: number | null; bonus: number; total: number; at: string }
+export function pickOffer(db: DB, worldId: string, accountId: string, n: number): PickOffer | null {
+  const x = one<any>(db, 'SELECT * FROM spells_pick_offers WHERE world_id = ? AND account_id = ? AND n = ?', worldId, accountId, n);
+  if (!x) return null;
+  let ids: string[] = [];
+  try { ids = JSON.parse(x.ids); } catch { ids = []; }
+  return { n: x.n, ids: Array.isArray(ids) ? ids.map(String) : [], d20: x.d20 ?? null, bonus: x.bonus, total: x.total, at: x.at };
+}
+export function savePickOffer(db: DB, worldId: string, accountId: string, o: Omit<PickOffer, 'at'>): PickOffer {
+  const at = now();
+  run(db, 'INSERT OR REPLACE INTO spells_pick_offers (world_id, account_id, n, ids, d20, bonus, total, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', worldId, accountId, o.n, JSON.stringify(o.ids), o.d20, o.bonus, o.total, at);
+  return { ...o, at };
+}

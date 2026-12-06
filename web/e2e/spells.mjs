@@ -172,23 +172,27 @@ try {
   const side = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs|Nothing/.test(side), `the sideways weave says what it made: ${side}`);
   note(`player: wove them sideways: ${side.trim()}`);
-  // A level-up recipe: Jess is a level 3 caster, so 2 to take; picking Misty Step opens it to study.
+  // A level-up recipe: Jess is a level 3 caster, so 2 to take; the one picked opens to study.
   const picks = pl.getByRole('region', { name: 'Level-up recipes' });
   await picks.getByText(/Level-up recipe: 2 left to take/).waitFor({ timeout: 8000 });
-  check(await picks.locator('.wb-chip').count() > 5, 'the pick card lists spells to pick before any typing');
-  await picks.getByLabel('Filter the spells you can pick').fill('Misty');
-  await picks.getByRole('button', { name: /^Misty Step/ }).click();
-  await picks.getByText(/Take the recipe of Misty Step/).waitFor({ timeout: 8000 });
-  await picks.getByRole('button', { name: 'Take it' }).click();
-  await pl.getByRole('complementary', { name: 'Misty Step details' }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
-  await picks.getByText(/Level-up recipe: 1 left to take/).waitFor({ timeout: 8000 });
-  check(await picks.getByLabel('Filter the spells you can pick').inputValue() === '', 'the filter clears after a pick');
-  await picks.getByLabel('Filter the spells you can pick').fill('Misty');
-  await picks.getByText(/Misty Step: you already have its recipe/).waitFor({ timeout: 8000 });
-  await picks.getByLabel('Filter the spells you can pick').fill('');
-  note('player: took Misty Step as a level-up recipe');
+  // A roll first: Arcana shows only a few of the spells they could take.
+  await picks.getByTestId('pick-roll-table').click();
+  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/pick-roll.png` }); }
+  await picks.getByTestId('pick-roll-face-20').click();
+  await picks.getByText(/came to mind\. Pick one\./).waitFor({ timeout: 8000 });
+  const shownN = await picks.locator('.wb-chip').count();
   if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); }
-  // The Misty Step panel can sit over the list on narrower layouts: close it first.
+  check(shownN > 0 && shownN <= 8, `the roll shows a few spells, not all (${shownN})`);
+  const firstChip = picks.locator('.wb-chip').first();
+  const pickedName = ((await firstChip.textContent()) ?? '').replace(/\s*L\d+\s*$/, '').trim();
+  await firstChip.click();
+  await picks.getByText(new RegExp(`Take the recipe of ${pickedName}`)).waitFor({ timeout: 8000 });
+  await picks.getByRole('button', { name: 'Take it' }).click();
+  await pl.getByRole('complementary', { name: `${pickedName} details` }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
+  await picks.getByText(/Level-up recipe: 1 left to take/).waitFor({ timeout: 8000 });
+  check(await picks.getByTestId('pick-roll-here').count() === 1, 'the next pick asks for a new roll');
+  note(`player: rolled Arcana, ${shownN} spells came to mind, took ${pickedName}`);
+  // The spell panel can sit over the list on narrower layouts: close it first.
   await pl.getByRole('button', { name: 'Close' }).click();
   await pl.getByText('Your attempts').click();
   check(await pl.locator('.wb-tries > div').count() >= 2, 'the attempts list shows each combo tried');

@@ -759,8 +759,18 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.
   assert.deepEqual([bench.picks.mode, bench.picks.earned, bench.picks.left], ['pick', 2, 2]);
   assert.equal((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'only a spell they can cast');
-  // Any level 2 spell still dark for Jess (earlier tests found or learned some).
-  const darkL2 = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:')).id;
+  // A pick asks for a roll first (Arcana by default): the total shows a few spells, not every one (Wizard, 2026-12-06).
+  assert.deepEqual([bench.picks.from, bench.picks.cap, bench.picks.check.ability, bench.picks.check.offer, bench.picks.options], ['near', 2, 'arcana', null, []]);
+  const anyDark = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:')).id;
+  assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: anyDark })).body.error, /Roll first/);
+  const roll = await ok('POST', `${SP()}/weave/pick/roll`, T.jess, { d20: 12 });
+  assert.deepEqual([roll.offer.d20, roll.offer.bonus, roll.offer.total, roll.offer.ids.length], [12, 4, 16, 4], 'd20 12 + 4 = 16: tier 2, 4 spells');
+  assert.equal(roll.bench.picks.options.length, 4);
+  assert.equal(roll.bench.picks.check.offer.total, 16);
+  assert.match((await call('POST', `${SP()}/weave/pick/roll`, T.jess, { d20: 20 })).body.error, /Already rolled/);
+  const notOffered = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:') && !roll.offer.ids.includes(x.id));
+  if (notOffered) assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: notOffered.id })).body.error, /did not come to mind/);
+  const darkL2 = roll.offer.ids[0];
   const p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: darkL2 });
   assert.equal(p1.result.spellId, darkL2);
   assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));

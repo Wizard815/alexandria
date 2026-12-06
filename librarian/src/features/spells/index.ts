@@ -28,7 +28,7 @@ import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpell
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
 import { costlyOf, fitsComponent, loreHint, matchComponents, weaveTags, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
-import { WEAVE_SCHEMA, deleteWeave, foundRecipe, highUsed, migrateWeave, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
+import { WEAVE_SCHEMA, deleteWeave, foundRecipe, highUsed, migrateWeave, pickOffer, savePickOffer, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, setVersion, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
 
@@ -987,6 +987,12 @@ function routes(d: Deps) {
     if (/^[+-]?\d{1,2}$/.test(typed)) return { bonus: Number(typed), proficient: !!sk, from: 'sheet' };
     return { bonus: mod + (sk ? proficiency(c?.level ?? 1) * (sk.expertise ? 2 : 1) : 0), proficient: !!sk, from: 'int' };
   };
+  /** The Arcana bonus for one roll: the player's own number when they changed it (an item, Guidance), else the sheet's. */
+  const arcanaBonus = (res: Response, aid: string, sent: unknown): { bonus: number; own: boolean } => {
+    const n = Number(sent);
+    if (sent !== undefined && sent !== null && sent !== '' && Number.isInteger(n) && n >= -10 && n <= 30) return { bonus: n, own: n !== arcanaOf(res, aid).bonus };
+    return { bonus: arcanaOf(res, aid).bonus, own: false };
+  };
   /** A scroll of the spell the character carries ("Spell scroll (Wish)", "Scroll of Fireball"), or null. */
   const scrollOf = (res: Response, aid: string, sp: WorldSpell) => {
     const all_ = (res.locals[`spellItems:${aid}`] ??= ownItems(res, aid)) as any[];
@@ -1159,18 +1165,20 @@ function routes(d: Deps) {
     const plan = studyPlan(res, aid, sp, { recipeId: b.recipeId, source: b.source, lab: b.lab, research: isGM(res) && b.research === true });
     if (!plan.canStart) throw new HttpError(409, `Not yet: ${plan.missing.join('; ')}`);
     const cur = openStudy(db, W(res), aid, sp.id);
+    let checked = '';
     if (plan.arcanaDC !== null && !cur) {
       // The check: a total (arcana), the face their die showed (d20, bonus added here), or roll: true to roll it here.
       const face = Number(b.d20);
-      const bonus = arcanaOf(res, aid).bonus;
+      const { bonus, own } = arcanaBonus(res, aid, b.bonus);
       const d20 = Number.isInteger(face) && face >= 1 && face <= 20 ? face : b.roll === true ? randomInt(1, 21) : null;
       const roll = d20 !== null ? d20 + bonus : Number(b.arcana);
       if (!Number.isFinite(roll)) throw new HttpError(400, `Starting needs an Arcana check, DC ${plan.arcanaDC}: send the die face as d20, roll: true, or the total as arcana`);
-      const shown = d20 !== null ? `d20 ${d20} + ${bonus} = ${roll}` : `${roll}`;
+      const shown = d20 !== null ? `d20 ${d20} + ${bonus} = ${roll}${own ? ', bonus set by the player' : ''}` : `${roll}`;
       if (roll < plan.arcanaDC) {
         logEntry(db, W(res), aid, 'study', me(res), { spellId: sp.id, note: `Arcana ${shown} vs ${plan.arcanaDC}: not yet able to study ${sp.name}` });
         throw new HttpError(409, `The Arcana check failed (${shown} vs DC ${plan.arcanaDC}); try again after a long rest`);
       }
+      checked = `, Arcana ${shown} vs ${plan.arcanaDC}`;
     }
     const scrollHelp = b.scroll === true;
     const sid = tx(db, () => {
@@ -1185,7 +1193,7 @@ function routes(d: Deps) {
         nid, W(res), aid, sp.id, plan.recipe!.id, plan.source, plan.lab ? 1 : 0, isGM(res) && b.research === true ? 1 : 0, plan.needed, banked, plan.materials, plan.mentorFee, scrollHelp ? 1 : 0, banked >= plan.needed ? 'ready' : 'studying', now(), now());
       return nid;
     });
-    logEntry(db, W(res), aid, 'study', me(res), { spellId: sp.id, note: `${cur ? 'Back to studying' : 'Started studying'} ${sp.name} (${plan.source}${plan.lab ? ', lab' : ''}${scrollHelp ? ', with a scroll' : ''}): ${plan.needed} points, ${plan.materials} gp of materials${plan.mentorFee ? ` + ${plan.mentorFee} gp to the mentor` : ''}` });
+    logEntry(db, W(res), aid, 'study', me(res), { spellId: sp.id, note: `${cur ? 'Back to studying' : 'Started studying'} ${sp.name} (${plan.source}${plan.lab ? ', lab' : ''}${scrollHelp ? ', with a scroll' : ''}): ${plan.needed} points, ${plan.materials} gp of materials${plan.mentorFee ? ` + ${plan.mentorFee} gp to the mentor` : ''}${checked}` });
     audit(db, W(res), me(res), 'spells.study.start', `${aid} ${sp.name}`);
     studyChanged(res, aid);
     res.status(cur ? 200 : 201).json(studyOut(res, studyById(db, W(res), sid)!));
@@ -1296,7 +1304,14 @@ function routes(d: Deps) {
       on: !!w, sideways: w?.sideways !== false, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
       cap: maxCastLevel(character(db, W(res), aid), R(res)) ?? 9,
       found: list.filter((x) => x.resultId).map((x) => x.a === 'pick' ? ({ id: x.id, a: x.hint || 'Level-up recipe', b: '', pick: true, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way }) : ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, ...(x.c ? { c: nm(x.c), cId: x.c } : {}), spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way })),
-      picks: picksOf(res, aid),
+      picks: (() => {
+        const pk = picksOf(res, aid); const w = weaveRules(res);
+        if (!pk || !w) return pk;
+        const all_ = pk.left > 0 && pk.mode !== 'random' ? pickPool(res, aid, w, pk.cap, pk.from).map((t) => t.id) : [];
+        const chk = pk.mode === 'pick' && w.picks.check?.on ? w.picks.check : null;
+        const offer = chk && pk.left > 0 ? pickOffer(db, W(res), aid, pk.used + 1) : null;
+        return { ...pk, options: chk ? (offer ? offer.ids.filter((x) => all_.includes(x)) : []) : all_, ...(chk ? { check: { ability: chk.ability, bonus: pickBonus(res, aid, chk.ability, undefined).bonus, counts: chk.counts, dcs: w.lore?.dcs ?? [10, 15, 20, 25], pool: all_.length, offer: offer ? { d20: offer.d20, bonus: offer.bonus, total: offer.total, shown: offer.ids.length } : null } } : {}) };
+      })(),
       tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), ...(x.c ? { c: nm(x.c) } : {}), hint: x.hint, at: x.at, way: x.way, catalyst: x.cat, arcana: x.arcana })),
       // What a weave costs: the mana of casting a spell of the level it reaches (`mana` on), and the items that may sit on the bench.
       mana: !!w?.mana && !!R(res).on, manaNow: (() => { const c = character(db, W(res), aid); const max = poolMax(c, R(res)); return max === null ? null : poolNow(c, max) ?? max; })(),
@@ -1362,9 +1377,9 @@ function routes(d: Deps) {
     const pool = weavePool(res, aid, w).map((sp) => weaveSpell(res, sp));
     const out = weaveSpells(weaveSpell(res, a), weaveSpell(res, c), pool, cap, w, catalyst, way, t3 ? weaveSpell(res, t3) : null, w.mighty ?? null);
     // A miss is read with an Arcana check: the total they rolled (arcana), or d20 + their bonus rolled here.
-    let lore: { d20: number | null; bonus: number; total: number; tier: number } | null = null;
+    let lore: { d20: number | null; bonus: number; total: number; tier: number; own?: boolean } | null = null;
     if (!out.result && w.lore?.on !== false) {
-      const ab = arcanaOf(res, aid);
+      const ab = arcanaBonus(res, aid, b.bonus);
       // The player's die face at the table (d20), or a whole total (arcana), else rolled here.
       const face = Number(b.d20);
       const sent = Number(b.arcana);
@@ -1374,11 +1389,11 @@ function routes(d: Deps) {
       const d20 = hasTotal ? null : hasFace ? face : randomInt(1, 21);
       const total = d20 === null ? Math.round(sent) : d20 + ab.bonus;
       const told = loreHint(out.hint, out.near, total, w.lore?.dcs ?? [10, 15, 20, 25]);
-      lore = { d20, bonus: ab.bonus, total, tier: told.tier };
+      lore = { d20, bonus: ab.bonus, total, tier: told.tier, ...(ab.own ? { own: true } : {}) };
       (out as any).hint = told.hint;
     }
     const saved = tx(db, () => { useWeave(db, W(res), aid, spend, high); if (price && have !== null) saveCharacter(db, W(res), aid, { mana: have - price }); return saveWeave(db, W(res), aid, a.id, c.id, out.result?.id ?? null, out.hint ?? '', way, t3?.id ?? null, { cat: catalyst?.name ?? null, arcana: lore?.total ?? null }); });
-    logEntry(db, W(res), aid, 'weave', me(res), { spellId: out.result?.id, amount: price ? -price : undefined, note: `${way === 'side' ? '(sideways) ' : ''}${out.result ? `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: nothing (${out.hint})`}${lore ? ` [Arcana ${lore.total}]` : ''}${price ? ` (${price} mana)` : ''}` });
+    logEntry(db, W(res), aid, 'weave', me(res), { spellId: out.result?.id, amount: price ? -price : undefined, note: `${way === 'side' ? '(sideways) ' : ''}${out.result ? `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: nothing (${out.hint})`}${lore ? ` [Arcana ${lore.d20 !== null ? `d20 ${lore.d20} + ${lore.bonus} = ` : ''}${lore.total}${lore.own ? ', bonus set by the player' : ''}]` : ''}${price ? ` (${price} mana)` : ''}` });
     if (price) emitChar(d, W(res), aid);
     audit(db, W(res), me(res), 'spells.weave', `${aid} ${a.id}+${c.id} -> ${out.result?.id ?? 'nothing'}`);
     d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
@@ -1406,9 +1421,56 @@ function routes(d: Deps) {
     const lvl = Math.max(1, (cl.full ?? 0) + Math.floor((cl.half ?? 0) / 2) + Math.floor((cl.third ?? 0) / 3) || c?.level || 1);
     const earned = Math.max(0, p.atStart + p.perLevel * (lvl - 1));
     const used = weaves(db, W(res), aid).filter((x) => x.a === 'pick').length;
-    return { mode: p.mode, earned, used, left: Math.max(0, earned - used), level: lvl };
+    const cast = maxCastLevel(c, R(res)) ?? 9;
+    const cap = p.maxLevel > 0 ? Math.min(cast, p.maxLevel) : cast;
+    return { mode: p.mode, from: p.from ?? 'near', cap, earned, used, left: Math.max(0, earned - used), level: lvl };
+  };
+  /** The spells a level-up recipe may give: in the pool, up to the cap, and (from 'near') sharing a school or theme with one they know. */
+  const pickPool = (res: Response, aid: string, w: NonNullable<ReturnType<typeof weaveRules>>, cap: number, from: 'near' | 'any') => {
+    const pool = weavePool(res, aid, w).filter((sp) => sp.level <= cap).map((sp) => weaveSpell(res, sp));
+    if (from === 'any') return pool;
+    const known = [...knownIds(db, W(res), aid)].map((x) => findSpell(db, W(res), x)).filter((x): x is WorldSpell => !!x).map((sp) => weaveTags(weaveSpell(res, sp)));
+    const schools = new Set(known.map((k) => k.school));
+    const themes = new Set(known.map((k) => k.theme).filter((x): x is string => !!x));
+    return pool.filter((t) => { const g = weaveTags(t); return schools.has(g.school) || (!!g.theme && themes.has(g.theme)); });
   };
 
+  /** The bonus for a pick's check: Arcana (the sheet's, as for the weave) or a plain INT / WIS check; `sent` is the player's own. */
+  const pickBonus = (res: Response, aid: string, ability: 'arcana' | 'int' | 'wis', sent: unknown): { bonus: number; own: boolean } => {
+    if (ability === 'arcana') return arcanaBonus(res, aid, sent);
+    const sc = character(db, W(res), aid)?.abilities?.[ability];
+    const mod = typeof sc === 'number' ? Math.floor((sc - 10) / 2) : 0;
+    const n = Number(sent);
+    return sent !== undefined && sent !== null && sent !== '' && Number.isInteger(n) && n >= -10 && n <= 30 ? { bonus: n, own: n !== mod } : { bonus: mod, own: false };
+  };
+  /**
+   * Roll for a level-up pick (picks.check): `d20` the face rolled at the table, else rolled here; `bonus` the player's own.
+   * The total shows counts[tier] spells, drawn at random from what the pick may give, and kept: one roll per pick.
+   */
+  r.post('/weave/pick/roll', requirePlayerOrGM, (req, res) => {
+    const w = weaveRules(res);
+    const chk = w?.picks?.on && w.picks.mode === 'pick' ? w.picks.check : null;
+    if (!w || !chk?.on) throw new HttpError(409, 'Level-up picks need no roll in this world');
+    const b = req.body ?? {};
+    const aid = who(res, b.accountId ?? 'me');
+    const pk = picksOf(res, aid)!;
+    if (pk.left < 1) throw new HttpError(409, `No level-up recipes left: ${pk.earned} earned by level ${pk.level}, ${pk.used} taken`);
+    if (pickOffer(db, W(res), aid, pk.used + 1)) throw new HttpError(409, 'Already rolled for this pick: choose from the spells that came to mind');
+    const face = Number(b.d20);
+    const d20 = Number.isInteger(face) && face >= 1 && face <= 20 ? face : randomInt(1, 21);
+    const { bonus, own } = pickBonus(res, aid, chk.ability, b.bonus);
+    const total = d20 + bonus;
+    const dcs = w.lore?.dcs ?? [10, 15, 20, 25];
+    const tier = dcs.filter((x) => total >= x).length;
+    const count = Math.max(1, chk.counts[Math.min(tier, chk.counts.length - 1)] ?? 3);
+    const pool = pickPool(res, aid, w, pk.cap, pk.from).map((t) => t.id);
+    for (let i = pool.length - 1; i > 0; i--) { const j = randomInt(0, i + 1); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const offer = savePickOffer(db, W(res), aid, { n: pk.used + 1, ids: pool.slice(0, count), d20, bonus, total });
+    const label = chk.ability === 'arcana' ? 'Arcana' : chk.ability.toUpperCase();
+    logEntry(db, W(res), aid, 'weave', me(res), { note: `Level-up recipe: ${label} d20 ${d20} + ${bonus} = ${total}${own ? ' (bonus set by the player)' : ''}, ${offer.ids.length} spell${offer.ids.length === 1 ? '' : 's'} came to mind: ${offer.ids.map(nameOf(res)).join(', ')}` });
+    d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
+    res.json({ offer, bench: benchState(res, aid) });
+  });
   /**
    * Take a level-up recipe: `spellId` (mode 'pick'), `tag` a school or theme (mode 'theme', a random spell in it), or
    * nothing (mode 'random'). A spell with a gold-cost component needs `catalyst`, one of their items (kept).
@@ -1420,21 +1482,26 @@ function routes(d: Deps) {
     const aid = who(res, b.accountId ?? 'me');
     const pk = picksOf(res, aid)!;
     if (pk.left < 1) throw new HttpError(409, `No level-up recipes left: ${pk.earned} earned by level ${pk.level}, ${pk.used} taken`);
-    const cap = maxCastLevel(character(db, W(res), aid), R(res)) ?? 9;
+    const cap = pk.cap;
     let catalyst: Catalyst | null = null;
     if (b.catalyst) {
       const row = ownItems(res, aid).find((x) => x.id === String(b.catalyst));
       if (!row) throw new HttpError(400, 'That item is not one this character carries');
       catalyst = { name: row.name, note: row.note ?? '' };
     }
-    const pool = weavePool(res, aid, w).filter((sp) => sp.level <= cap).map((sp) => weaveSpell(res, sp));
+    const pool = pickPool(res, aid, w, cap, pk.from);
     const fine = (t: WeaveSpell) => !t.cost || fitsComponent(t.cost, catalyst);
     let got: WeaveSpell | undefined;
     if (w.picks.mode === 'pick') {
       const sp = findSpell(db, W(res), String(b.spellId ?? '').slice(0, 200));
       if (!sp) throw new HttpError(400, 'Pick a spell');
       got = pool.find((t) => t.id === sp.id);
-      if (!got) throw new HttpError(409, `${sp.name} can't be picked: it must be a spell they can cast (level ${cap} or lower, above the open levels) that they don't know or have a recipe for yet`);
+      if (w.picks.check?.on) {
+        const offer = pickOffer(db, W(res), aid, pk.used + 1);
+        if (!offer) throw new HttpError(409, 'Roll first: the check shows which spells come to mind');
+        if (!offer.ids.includes(sp.id)) throw new HttpError(409, `${sp.name} did not come to mind on this pick's roll`);
+      }
+      if (!got) throw new HttpError(409, `${sp.name} can't be picked: it must be a spell they can cast (level ${cap} or lower, above the open levels) that they don't know or have a recipe for yet${pk.from === 'near' ? ', sharing a school or theme with a spell they know' : ''}`);
       if (!fine(got)) throw new HttpError(409, `${got.name} wants ${got.cost!.what} worth ${got.cost!.gp.toLocaleString('en-US')}+ GP laid on the bench as a catalyst`);
     } else {
       const tag = String(b.tag ?? '').trim().toLowerCase();

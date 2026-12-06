@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
 // Alexandria's shared roll prompt (the short-rest hit dice use it too): Roll here, or tap the face rolled at the table.
-import { DiceRoll } from '../../../ui/DiceRoll.tsx';
+import { DiceRoll, type DiceSpend } from '../../../ui/DiceRoll.tsx';
 import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome, WeaveWay } from './types.ts';
 
 export const WEAVE_CSS = `
@@ -178,7 +178,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             </div>
           ))}
         </div>
-        {bench?.picks && bench.picks.left > 0 && backend.pick && <PickCard bench={bench} spells={spells} cat={cat} onTaken={(b, id) => { setBench(b); onChanged(); onOpen(id); }} pick={backend.pick} />}
+        {bench?.picks && bench.picks.left > 0 && backend.pick && <PickCard bench={bench} spells={spells} cat={cat} onTaken={(b, id) => { setBench(b); onChanged(); onOpen(id); }} onRolled={setBench} pick={backend.pick} pickRoll={backend.pickRoll} />}
         {bench && bench.found.length > 0 && (
           <section aria-label="Recipes you found">
             <h4 style={{ margin: '4px 0 6px' }}>Recipes you found</h4>
@@ -213,14 +213,22 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
 }
 
 /** A free recipe for a level gained: the player picks a spell, a school or theme (a random spell in it), or takes a random one, as the GM set. */
-function PickCard({ bench, spells, cat, pick, onTaken }: { bench: BenchState; spells: TreeSpell[]; cat: string; pick: NonNullable<TreeBackend['pick']>; onTaken: (b: BenchState, spellId: string) => void }) {
+function PickCard({ bench, spells, cat, pick, pickRoll, onTaken, onRolled }: { bench: BenchState; spells: TreeSpell[]; cat: string; pick: NonNullable<TreeBackend['pick']>; pickRoll?: TreeBackend['pickRoll']; onTaken: (b: BenchState, spellId: string) => void; onRolled: (b: BenchState) => void }) {
   const p = bench.picks!;
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  // What a pick may give: a spell they can cast, above the open levels, not known or found yet.
-  const open = spells.filter((s) => s.status === 'dark' && s.level > bench.openLevel && s.level <= bench.cap);
+  // What a pick may give, as the server says (connected to their spells, up to the cap, and after the roll only what came to mind).
+  const offered = new Set(p.options ?? []);
+  const open = p.options ? spells.filter((s) => offered.has(s.id)) : spells.filter((s) => s.status === 'dark' && s.level > bench.openLevel && s.level <= bench.cap);
+  const chk = p.check ?? null;
+  const ability = chk ? (chk.ability === 'arcana' ? 'Arcana' : chk.ability === 'int' ? 'Intelligence' : 'Wisdom') : '';
+  const roll = async (r: DiceSpend) => {
+    if (!pickRoll) return;
+    setBusy(true); setErr('');
+    try { const o = await pickRoll({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); onRolled(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+  };
   const tags = [...new Set([...open.map((s) => s.school), ...open.map((s) => s.lines[0]).filter((x): x is string => !!x)])].sort();
   const [chosen, setChosen] = useState<TreeSpell | null>(null);
   const [more, setMore] = useState(false);
@@ -237,9 +245,16 @@ function PickCard({ bench, spells, cat, pick, onTaken }: { bench: BenchState; sp
   return (
     <section className="wb-pick" aria-label="Level-up recipes">
       <h4>Level-up recipe: {p.left} left to take</h4>
-      <small className="st-sub">You earn one for each level gained ({p.earned} by level {p.level}). Taking one gives you that spell's recipe for free, as if you'd found it by weaving. Learning it is still a study. A spell with a gold-cost component needs its catalyst on the bench.</small>
-      {p.mode === 'pick' && (<>
-        <input type="search" placeholder={`Filter ${open.length} spells, ${bench.cap > bench.openLevel + 1 ? `levels ${bench.openLevel + 1} to ${bench.cap}` : `level ${bench.cap}`}`} value={q} onChange={(e) => { setQ(e.target.value); setChosen(null); }} aria-label="Filter the spells you can pick" />
+      <small className="st-sub">You earn one for each level gained ({p.earned} by level {p.level}). Taking one gives you that spell's recipe for free, as if you'd found it by weaving. Learning it is still a study. {p.from === 'near' ? 'Only spells sharing a school or theme with one you know' : 'Any spell'}{p.cap ? `, ${p.cap > bench.openLevel + 1 ? `levels ${bench.openLevel + 1} to ${p.cap}` : `level ${p.cap}`}` : ''}. A spell with a gold-cost component needs its catalyst on the bench.</small>
+      {p.mode === 'pick' && chk && !chk.offer && (
+        <div className="wb-arc" role="group" aria-label={`${ability} check for this pick`}>
+          <span>Roll {ability} to see which spells come to mind. Under {chk.dcs[0]}: {chk.counts[0]} spells{chk.dcs.map((dc, i) => `, ${dc}+: ${chk.counts[i + 1]}`).join('')}, out of {chk.pool} you could take.</span>
+          {pickRoll && <DiceRoll die={20} label={ability} bonus={chk.bonus} editBonus bonusLabel={`${ability} +`} busy={busy} onRoll={roll} testid="pick-roll" />}
+        </div>
+      )}
+      {p.mode === 'pick' && chk?.offer && <p className="wb-left" style={{ margin: 0 }}>{ability} {chk.offer.d20 !== null ? `d20 ${chk.offer.d20} + ${chk.offer.bonus} = ` : ''}{chk.offer.total}: {chk.offer.shown} spell{chk.offer.shown === 1 ? '' : 's'} came to mind. Pick one.</p>}
+      {p.mode === 'pick' && (!chk || chk.offer) && (<>
+{open.length > 12 &&         <input type="search" placeholder={`Filter ${open.length} spells, ${bench.cap > bench.openLevel + 1 ? `levels ${bench.openLevel + 1} to ${bench.cap}` : `level ${bench.cap}`}`} value={q} onChange={(e) => { setQ(e.target.value); setChosen(null); }} aria-label="Filter the spells you can pick" />}
         {why.length > 0 && <p className="wb-left" role="status" style={{ margin: 0 }}>Not on this list: {why.join('; ')}.</p>}
         {chosen ? (
           <div className="wb-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Confirm the pick">
