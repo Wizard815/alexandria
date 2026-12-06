@@ -60,7 +60,7 @@ branch for now) places it with the official spells of that school and level.
 
 ## Assistants
 
-- `search_compendium` (Minerva and the players' table helper): name search
+- `search_compendium` (Minerva and the players' Squire chat): name search
   with `kind` (spell, weapon, armor, item, monster, rule, condition, action,
   class, other), `source`, `homebrew` and `text`. Results are cited in the
   reply as Compendium links.

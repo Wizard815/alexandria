@@ -1,7 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The bundled first-run screen only. The Alexandria web app and the assistant window are remote pages and get no access to the app: window, shortcut and menu control all live in Rust.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "The bundled first-run screen only: it may read and set the server address. The Alexandria web app and its windows are remote pages: they get no access to the app except the speech engine's three commands on the user's own server (src/lib.rs grant_native_stt). Window, shortcut and menu control all live in Rust.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-get-server",
+    "allow-set-server"
+  ]
 }

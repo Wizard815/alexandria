@@ -86,7 +86,7 @@ try {
   await panel.getByLabel('Quick question').fill('Write my journal entry about climbing the lighthouse');
   await panel.getByRole('button', { name: 'Ask', exact: true }).click();
   await panel.getByTestId('quick-handoff').waitFor({ timeout: 8000 }).catch(() => problems.push('writing did not hand off'));
-  await panel.getByTestId('quick-handoff').getByRole('button', { name: 'Ask the table helper' }).click();
+  await panel.getByTestId('quick-handoff').getByRole('button', { name: 'Ask in the full chat' }).click();
   await page.waitForURL(/\/assistant$/, { timeout: 8000 }).catch(() => problems.push('the hand-off did not open the Ask page'));
   await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some((t) => t.value.includes('climbing the lighthouse')), null, { timeout: 8000 })
     .catch(() => problems.push("the table helper's box did not get the question"));

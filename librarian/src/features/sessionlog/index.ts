@@ -13,6 +13,7 @@ import { addEvent, advance, deleteEvent, formatDate, getCalendar, getClock, upda
 import type { Feature } from '../types.ts';
 import { cleanProposal, draftOut, draftSummary, entryOut, gather, gmNotes, resolveRange, reviseSummary, type DateProposal } from './api.ts';
 import { fullLeakCheck } from './leak.ts';
+import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => { run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now()); };
 const MAX_MD = 100_000;
@@ -70,6 +71,13 @@ const feature: Feature = {
       UNIQUE (world_id, number)
     );
   `,
+  // The day-by-day log (where people went, what they did), on drafts for the GM to edit and on published entries.
+  migrate: (db) => {
+    for (const t of ['sessionlog_drafts', 'sessionlog_entries']) {
+      const cols = all<{ name: string }>(db, `PRAGMA table_info(${t})`).map((c) => c.name);
+      if (!cols.includes('timeline')) db.exec(`ALTER TABLE ${t} ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'`);
+    }
+  },
   worldMount: 'sessionlog',
   worldRoutes: (d: Deps) => {
     const db = d.db;
@@ -124,6 +132,7 @@ const feature: Feature = {
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, did, c.world.id, title, g.audioSessionIds.length === 1 ? g.audioSessionIds[0] : null, g.from, g.to, g.worldStartMinutes, gmNotes(g), out.usedModel ? 1 : 0,
           out.proposal ? JSON.stringify(out.proposal) : null, out.proposal ? 'pending' : 'none', me(res), now(), now());
         run(db, 'INSERT INTO sessionlog_versions (id, draft_id, n, markdown, note, created_by, created_at) VALUES (?,?,?,?,?,?,?)', id('slv_'), did, 1, out.markdown, out.usedModel ? 'drafted by the model' : 'drafted from the data (no model)', me(res), now());
+        run(db, 'UPDATE sessionlog_drafts SET timeline = ? WHERE id = ?', JSON.stringify(buildTimeline(db, c.world.id, g.from, g.to)), did);
       });
       audit(db, c.world.id, me(res), 'sessionlog.draft', did);
       res.status(201).json(draftOut(db, draftRow(c.world.id, did), true));
@@ -172,6 +181,24 @@ const feature: Feature = {
       res.json({ n: v.n, note: v.note, createdAt: v.created_at, markdown: v.markdown });
     });
 
+    // The day-by-day log: the GM edits the lines (or rebuilds them from the records) before publishing.
+    r.put('/drafts/:id/timeline', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      const items = cleanTimeline(db, c.world.id, req.body?.items);
+      run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(items), now(), row.id);
+      res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+    r.post('/drafts/:id/timeline/rebuild', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      // Lines the GM wrote by hand stay; the ones built from the records are made again.
+      const built = buildTimeline(db, c.world.id, row.from_at, row.to_at);
+      const travel = readTimeline(row.timeline).filter((x) => x.id.startsWith('tl_man') || x.id.startsWith('tl_trv'));
+      run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(sortItems([...built, ...travel])), now(), row.id);
+      res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+
     // Accept (or edit, or decline) the proposed date change. Nothing moves without this.
     r.post('/drafts/:id/date', requireGM, (req, res) => {
       const c = ctx(res);
@@ -207,7 +234,10 @@ const feature: Feature = {
       for (const rest of merged.rests ?? []) {
         addEvent(db, d.hub, c.world.id, { title: rest.kind === 'long' ? 'Long rest' : 'Short rest', start: before + (rest.minutesIn ?? merged.minutes), visibility: 'party', kind: 'rest' }, me(res));
       }
-      run(db, "UPDATE sessionlog_drafts SET date_status = 'accepted', date_applied = ?, proposal = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...merged, reason, logId: entry.id, before, after }), JSON.stringify(merged), now(), row.id);
+      const tl: TimelineItem[] = readTimeline(row.timeline);
+      if (merged.travel) tl.push({ id: `tl_trv${Date.now().toString(36)}`, minutes: before, kind: 'went', text: `Travelled from ${merged.travel.from || '?'} to ${merged.travel.to || '?'}${merged.travel.route ? ` by ${merged.travel.route}` : ''}`, who: null });
+      for (const [i, rest] of (merged.rests ?? []).entries()) tl.push({ id: `tl_trv${Date.now().toString(36)}r${i}`, minutes: before + (rest.minutesIn ?? merged.minutes), kind: 'rest', text: rest.kind === 'long' ? 'Long rest' : 'Short rest', who: null });
+      run(db, "UPDATE sessionlog_drafts SET date_status = 'accepted', date_applied = ?, proposal = ?, timeline = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...merged, reason, logId: entry.id, before, after }), JSON.stringify(merged), JSON.stringify(sortItems(tl)), now(), row.id);
       audit(db, c.world.id, me(res), 'sessionlog.date', `${row.id} +${merged.minutes}m`);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
     });
@@ -255,11 +285,12 @@ const feature: Feature = {
       }
       tx(db, () => {
         if (existing) {
-          run(db, 'UPDATE sessionlog_entries SET title = ?, version_n = ?, summary = ?, world_from_minutes = ?, world_to_minutes = ?, world_from_label = ?, world_to_label = ?, event_id = ?, published_at = ?, published_by = ?, unpublished_at = NULL WHERE id = ?',
-            draft.title, draft.version, draft.markdown, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res), eid);
+          run(db, 'UPDATE sessionlog_entries SET title = ?, version_n = ?, summary = ?, world_from_minutes = ?, world_to_minutes = ?, world_from_label = ?, world_to_label = ?, event_id = ?, published_at = ?, published_by = ?, unpublished_at = NULL, timeline = ? WHERE id = ?',
+            draft.title, draft.version, draft.markdown, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res), row.timeline ?? '[]', eid);
         } else {
           run(db, 'INSERT INTO sessionlog_entries (id, world_id, number, title, draft_id, version_n, summary, session_at, world_from_minutes, world_to_minutes, world_from_label, world_to_label, event_id, published_at, published_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             eid, c.world.id, number, draft.title, row.id, draft.version, draft.markdown, row.from_at, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res));
+          run(db, 'UPDATE sessionlog_entries SET timeline = ? WHERE id = ?', row.timeline ?? '[]', eid);
         }
         run(db, 'UPDATE sessionlog_drafts SET entry_id = ?, updated_at = ? WHERE id = ?', eid, now(), row.id);
       });
@@ -296,6 +327,13 @@ const feature: Feature = {
     { name: 'read_session_log_draft', gmOnly: true, description: 'GM: one draft: its Markdown summary, the proposed date change and the versions.', props: { draftId: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'GET', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}` }) },
     { name: 'edit_session_log_draft', write: true, description: 'GM: replace the draft text and/or title (kept as a new version).', props: { draftId: { type: 'string' }, markdown: { type: 'string' }, title: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'PUT', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}`, body: { markdown: a.markdown, title: a.title } }) },
     { name: 'decide_session_date', write: true, description: "GM: accept (optionally with other minutes or a reason) or decline the in-world date change a draft proposes. Accept only what the draft proposes (dateStatus pending); with no proposal, say so, unless the GM gave the time (then pass minutes). Accepting moves the world clock.", props: { draftId: { type: 'string' }, accept: { type: 'boolean', description: 'false declines' }, minutes: { type: 'integer', description: 'Override the proposed minutes' }, reason: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/date`, body: { accept: a.accept !== false, minutes: a.minutes, reason: a.reason, requireProposal: true } }) },
+    {
+      name: 'edit_session_log_timeline', write: true,
+      description: "GM: replace a draft's day-by-day log (where the party went, what people did, who they met), published with the session log onto the world calendar. items: [{minutes (world clock minutes, see get_world_date), kind: went|did|met|rest, text, who (account id from list_members, or null for the party)}]. Read the draft first and keep its lines you do not change.",
+      props: { draftId: { type: 'string' }, items: { type: 'array', items: { type: 'object', properties: { minutes: { type: 'integer' }, kind: { type: 'string', enum: ['went', 'did', 'met', 'rest'] }, text: { type: 'string' }, who: { type: 'string' } }, required: ['minutes', 'text'] } } },
+      required: ['draftId', 'items'],
+      call: (a) => ({ method: 'PUT', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/timeline`, body: { items: a.items } }),
+    },
     { name: 'publish_session_log', write: true, description: 'GM: publish a draft to the players as the next session log entry. Refused if it repeats GM asides; GM-only overlaps need force.', props: { draftId: { type: 'string' }, force: { type: 'boolean' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/publish`, body: { force: a.force === true ? true : undefined } }) },
     { name: 'list_session_log', description: 'The session log: published summaries of past sessions, newest first, with the in-world dates they cover. Players only ever see published entries.', props: {}, call: () => ({ method: 'GET', path: '/sessionlog' }) },
     {

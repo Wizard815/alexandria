@@ -88,7 +88,7 @@ before(async () => {
   const made = createApp({
     noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch,
     env: {
-      ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_AUDIO_FINAL_WAIT_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1',
+      ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_SETTLE_MAX_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_AUDIO_FINAL_WAIT_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1',
       ALX_STT_LIB_URL: 'https://cdn.example/dist/', ALX_STT_MODEL_URL: 'https://models.example/',
     },
   });
@@ -391,6 +391,13 @@ test('Stt_assets: a member gets a ticket URL; the library and allowed model file
   // Moonshine, the processor model, is served too (its quantized files and its tokenizer).
   assert.equal((await call('GET', `${a.models}onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx`)).status, 200);
   assert.equal((await call('GET', `${a.models}onnx-community/moonshine-tiny-ONNX/resolve/main/tokenizer.json`)).status, 200);
+  // whisper.cpp files for the desktop app's own engine: only the four listed, nothing else from that repo.
+  const assets = (await ok('GET', `${A()}/stt/assets`, T.jess)).assets;
+  assert.equal(assets.native.repo, 'ggerganov/whisper.cpp');
+  assert.ok(assets.native.files.includes('ggml-base.en-q5_1.bin'));
+  assert.equal((await call('GET', `${a.models}ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin`)).status, 200);
+  assert.equal((await call('GET', `${a.models}ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin`)).status, 404, 'only the listed whisper.cpp files');
+  assert.equal((await call('GET', `${a.models}ggerganov/whisper.cpp/resolve/main/README.md`)).status, 404);
   assert.equal((await call('GET', `${a.models}someone/whatever/resolve/main/config.json`)).status, 404, 'only the listed models');
   assert.equal((await call('GET', `${a.models}onnx-community/whisper-tiny_timestamped/resolve/main/../../x.json`)).status, 404);
   assert.equal((await call('GET', `${a.models}onnx-community/whisper-tiny_timestamped/resolve/main/onnx/other.bin`)).status, 404, 'only model files');

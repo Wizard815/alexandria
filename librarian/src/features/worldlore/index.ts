@@ -14,7 +14,7 @@ import { one } from '../../core/db.ts';
 import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
 import {
-  SCHEMA, configOf, deletePage, links, listPages, movePage, options, readPage, searchOptions, setConfig, validateConfig, workspace, worldSettings, writePage, type LoreConfig,
+  SCHEMA, configOf, deletePage, editableInSource, links, listPages, movePage, options, readPage, searchOptions, setConfig, validateConfig, workspace, worldSettings, writePage, type LoreConfig,
 } from './service.ts';
 
 const enc = encodeURIComponent;
@@ -54,6 +54,8 @@ const feature: Feature = {
     });
 
     r.get('/pages', (req, res) => res.json(listPages(d, ctx(res).world.id, { forAI: req.query.ai === '1' })));
+    // A Library page the GM may edit in the app, the save going to its source (inside the workspace only).
+    r.get('/editable/:id', (req, res) => res.json(editableInSource(d, ctx(res).world.id, String(req.params.id))));
     r.get('/pages/:id', (req, res) => res.json(readPage(d, ctx(res).world.id, { accountId: me(res), role: 'gm' }, String(req.params.id))));
     r.post('/pages', async (req, res) => {
       const b = req.body ?? {};

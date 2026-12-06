@@ -1,6 +1,6 @@
 // Squire, the quick helper: one-tap answers from a small second model (rules, my turn, my sheet, what next). It keeps no
 // chat; every tap starts fresh from the player's sheet, recent events and a few rules and library passages. When a
-// question needs more, it hands off: the text goes into the table helper's box, or to the broker. A question the
+// question needs more, it hands off: the text goes into the Squire's full chat box, or to the broker. A question the
 // player's character does not know the answer to can go to the broker in the background: it is priced like any
 // broker question, the player pays (or not), and the answer arrives on the Broker page as usual.
 // Each player may name their Squire and give it a personality trait (PUT /helper/squire); a trait that would change
@@ -85,7 +85,8 @@ interface SquireView { name: string; trait: string; traitUsed: boolean; traitNot
 
 /** The player names their Squire and gives it a personality trait. */
 function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved: (s: SquireView) => void; onClose: () => void }) {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
+  const navigate = useNavigate();
   const [name, setName] = useState(squire.name === 'Squire' ? '' : squire.name);
   const [trait, setTrait] = useState(squire.trait);
   const [busy, setBusy] = useState(false);
@@ -102,6 +103,7 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
       <label className="small">Name <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Squire" aria-label="Your Squire's name" /></label>
       <label className="small">Personality <input className="input" value={trait} onChange={(e) => setTrait(e.target.value)} maxLength={200} placeholder="e.g. a nervous halfling who loves pies" aria-label="Your Squire's personality" /></label>
       <p className="muted small" style={{ margin: 0 }}>Your Squire answers in this personality. It changes how it sounds, never what it may tell you.</p>
+      <p className="small" style={{ margin: 0 }}><i className="fa-solid fa-book-bookmark" aria-hidden="true" /> Memory: <a href={`/w/${info.slug}/squire-notebook`} onClick={(e) => { e.preventDefault(); navigate(`/w/${info.slug}/squire-notebook`); }} data-testid="squire-notebook-link">open your Squire notebook</a> (what it remembers for you).</p>
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="row" style={{ gap: 6 }}>
         <button type="submit" className="btn small primary" disabled={busy}>Save</button>
@@ -133,7 +135,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
   };
 
   useEffect(() => { w.call<any>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w, settingOn]);
-  // With no small model set up, the lookups still work (they need none); the rest hands off to the table helper.
+  // With no small model set up, the lookups still work (they need none); the rest hands off to the full chat.
   if (!settingOn || !status?.on) return null;
   const squire = status.squire ?? null;
 
@@ -213,7 +215,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
             {res.scripted
               ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>
               : <>{(res.ms / 1000).toFixed(1)} s · from {res.brief.sections.join(', ').toLowerCase() || 'nothing yet'}</>}
-            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask the table helper instead</button>
+            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask in the full chat instead</button>
           </p>
         </div>
       )}
@@ -224,7 +226,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
             ? <BrokerInBackground key={res.ms} question={res.handoff.question} onChat={(question) => onHandoff({ ...res.handoff!, question })} />
             : (
               <button type="button" className="btn small primary" onClick={() => onHandoff({ ...res.handoff!, to: 'helper' })}>
-                Ask the table helper
+                Ask in the full chat
               </button>
             )}
         </div>
