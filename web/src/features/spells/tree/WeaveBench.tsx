@@ -47,6 +47,11 @@ export const WEAVE_CSS = `
 .wb-cost { font-size: 13px; color: #cfc8e6; text-align: center; margin: 0; }
 .wb-cost b { color: #f2c14e; }
 .wb-cost.low b { color: #ff8a7a; }
+.wb-tries { display: grid; gap: 6px; }
+.wb-tries > div { border-top: 1px solid var(--line); padding-top: 6px; font-size: 13px; }
+.wb-tries > div:first-child { border-top: 0; padding-top: 0; }
+.wb-tries b.ok { color: #f2c14e; }
+.wb-tries .miss { color: var(--muted); }
 .wb-pick { border: 1px solid #f2c14e; border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, #f2c14e 8%, var(--panel)); display: grid; gap: 8px; }
 .wb-pick h4 { margin: 0; }
 .wb-pick select, .wb-pick input { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); max-width: 100%; }
@@ -76,12 +81,17 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const levels = [...new Set(shown.map((s) => s.level))];
   const [a, b, c3] = pick.map((id) => byId.get(id));
   const won = out?.result ? byId.get(out.result.spellId) ?? null : null;
+  // The third ring shows only when it matters: the two laid reach the mighty level, the last miss asked for a third,
+  // a third is already laid, or the player opens it.
+  const [third, setThird] = useState(false);
+  const aimTop = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + (way === 'side' && bench.sideways !== false ? 0 : Math.max(1, bench.step))) : 0;
+  const thirdOn = !!bench?.mighty && (third || !!c3 || aimTop >= bench.mighty.from);
 
-  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(bench?.mighty ? -3 : -2))); };
+  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(thirdOn ? -3 : -2))); };
   const doWeave = async () => {
     if (!a || !b || !backend.weave) return;
     setBusy(true); setErr('');
-    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, arc.trim() === '' ? null : Number(arc)); setOut(o); setArc(''); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, arc.trim() === '' ? null : Number(arc)); setOut(o); setArc(''); if (o.wantsThird) setThird(true); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
     <div className={`wb-ring${s ? ' on' : ''} ${cls}`} style={s ? ({ '--rc': colorOf(s) } as CSSProperties) : undefined}>
@@ -107,7 +117,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
       <section className="wb-bench" aria-label="Weaving bench">
         <div className="wb-rings">
           {ring(a, 'Spell one')}<span className="wb-plus" aria-hidden="true">+</span>{ring(b, 'Spell two')}
-          {bench?.mighty && <><span className="wb-plus" aria-hidden="true">+</span>{ring(c3, 'Third (mighty)', c3 ? '' : 'third')}</>}
+          {thirdOn && <><span className="wb-plus" aria-hidden="true">+</span>{ring(c3, 'Third (mighty)', c3 ? '' : 'third')}</>}
           <span className="wb-plus" aria-hidden="true">=</span>
           {won ? ring(won, '', 'won') : <div className="wb-ring"><span>{out?.result ? out.result.name : '?'}</span></div>}
         </div>
@@ -115,8 +125,9 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
           {err ? <span role="alert">{err}</span>
             : out?.result ? <><b>{out.result.name}</b>{out.again ? `: you wove these two ${side ? 'sideways' : 'upward'} before.` : ': you found its recipe. Study it to learn it.'}</>
             : out ? <>{out.hint}{out.lore ? <small style={{ display: 'block', marginTop: 4 }}>Arcana {out.lore.d20 !== null ? `d20 ${out.lore.d20} + ${out.lore.bonus} = ` : ''}{out.lore.total}{out.spent && out.spent > 1 ? ` · used ${out.spent} weaves` : ''}</small> : null}</>
-            : pick.length < 2 ? (bench?.mighty ? 'Pick two spells you know (a third for mighty spells).' : 'Pick two spells you know.') : side ? `Ready to branch sideways: a new level ${reach} spell.` : `Ready to reach higher: up to level ${reach}.`}
+            : pick.length < 2 ? 'Pick two spells you know.' : side ? `Ready to branch sideways: a new level ${reach} spell.` : `Ready to reach higher: up to level ${reach}.`}
         </p>
+        {bench?.mighty && !thirdOn && <button type="button" className="st-btn small" style={{ alignSelf: 'center' }} onClick={() => setThird(true)}>Add a third spell</button>}
         {bench?.sideways !== false && (
           <div className="wb-row wb-way" role="group" aria-label="Which way to grow">
             <button type="button" className={`st-btn${!side ? ' primary' : ''}`} aria-pressed={!side} onClick={() => { setWay('up'); setOut(null); }}>Reach higher</button>
@@ -143,10 +154,10 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
         <div className="wb-row">
           <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={doWeave}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
-          {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); }}>Clear</button>}
+          {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); setThird(false); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
-        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.mighty ? ` Mighty spells (level ${bench.mighty.from}${bench.mighty.names ? ', Power Words, Mass spells, Wish and the like' : ''}) need a third spell of their school or kind.` : ''}{bench.cost ? ` From level ${bench.cost.twoFrom} a weave takes 2 tries; from level ${bench.cost.oncePerDayFrom}, one try a day.` : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
+        {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.mighty ? ' Mighty spells need a third spell.' : ''}{bench.cost ? ` From level ${bench.cost.twoFrom} a weave takes 2 tries; from level ${bench.cost.oncePerDayFrom}, one try a day.` : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">
         <input className="st-search" type="search" placeholder={`Search your ${known.length} spells`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your spells" />
@@ -178,6 +189,21 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
               ))}
             </div>
           </section>
+        )}
+        {bench && bench.found.filter((f) => !f.pick).length + bench.tried.length > 0 && (
+          <details aria-label="Your attempts">
+            <summary><b>Your attempts</b> ({bench.found.filter((f) => !f.pick).length + bench.tried.length})</summary>
+            <div className="wb-tries" style={{ marginTop: 6 }}>
+              {[...bench.found.filter((f) => !f.pick).map((f) => ({ ...f, ok: true as const, hint: '', arcana: null as number | null })), ...bench.tried.map((t) => ({ ...t, ok: false as const, name: '' }))]
+                .sort((x, y) => String(y.at ?? '').localeCompare(String(x.at ?? '')))
+                .map((x) => (
+                  <div key={x.id}>
+                    {x.a} + {x.b}{x.c ? ` + ${x.c}` : ''}{x.way === 'side' ? ' (sideways)' : ''}{x.catalyst ? `, with ${x.catalyst}` : ''}
+                    {x.ok ? <> → <b className="ok">{x.name}</b></> : <div className="miss">✗ {x.hint}{x.arcana !== null && x.arcana !== undefined ? ` (Arcana ${x.arcana})` : ''}</div>}
+                  </div>
+                ))}
+            </div>
+          </details>
         )}
       </div>
     </div>

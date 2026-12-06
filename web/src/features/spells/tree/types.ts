@@ -64,8 +64,8 @@ export interface BenchState {
   openLevel: number;
   /** The highest level the character can cast: nothing woven goes above it. */
   cap: number;
-  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; /** A level-up recipe (a is how it was taken). */ pick?: boolean; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
-  tried: { id: string; a: string; b: string; hint: string; way?: WeaveWay }[];
+  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; /** A level-up recipe (a is how it was taken). */ pick?: boolean; catalyst?: string | null; at?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
+  tried: { id: string; a: string; b: string; c?: string; hint: string; way?: WeaveWay; catalyst?: string | null; arcana?: number | null; at?: string }[];
   /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
   mana?: boolean;
   manaNow?: number | null;
@@ -87,6 +87,8 @@ export interface BenchState {
 export interface WeaveOutcome {
   /** The mana the weave cost. */
   mana?: number;
+  /** The miss wanted a third spell on the bench (and the weaver could tell). */
+  wantsThird?: boolean;
   /** Weaves the try used. */
   spent?: number;
   /** The Arcana check that read a miss (d20 null: the total was sent). */

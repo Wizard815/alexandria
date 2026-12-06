@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS spells_weaves (
   a TEXT NOT NULL,
   b TEXT NOT NULL,
   c TEXT,
+  cat TEXT,
+  arcana INTEGER,
   result_id TEXT,
   hint TEXT NOT NULL DEFAULT '',
   at TEXT NOT NULL,
@@ -28,8 +30,8 @@ CREATE TABLE IF NOT EXISTS spells_weave_use (
 );
 `;
 
-export interface Weave { id: string; accountId: string; a: string; b: string; c: string | null; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
-const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, c: x.c ?? null, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at, way: String(x.pair).endsWith('@side') ? 'side' : 'up' });
+export interface Weave { id: string; accountId: string; a: string; b: string; c: string | null; cat: string | null; arcana: number | null; resultId: string | null; hint: string; at: string; way: 'up' | 'side' }
+const row = (x: any): Weave => ({ id: x.id, accountId: x.account_id, a: x.a, b: x.b, c: x.c ?? null, cat: x.cat ?? null, arcana: x.arcana ?? null, resultId: x.result_id ?? null, hint: x.hint ?? '', at: x.at, way: String(x.pair).endsWith('@side') ? 'side' : 'up' });
 
 /** The same key whichever way round the two are laid; a sideways weave of the pair is a pair of its own ("@side"). */
 export const pairKey = (a: string, b: string, way: 'up' | 'side' = 'up', c: string | null = null) => [a, b, ...(c ? [c] : [])].sort().join('+') + (way === 'side' ? '@side' : '');
@@ -37,7 +39,10 @@ export const pairKey = (a: string, b: string, way: 'up' | 'side' = 'up', c: stri
 /** Older worlds: the third spell's column and the count of high tries today. */
 export function migrateWeave(db: DB) {
   const cols = (t: string) => all<any>(db, `PRAGMA table_info(${t})`).map((x) => x.name);
-  if (!cols('spells_weaves').includes('c')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN c TEXT');
+  const wc = cols('spells_weaves');
+  if (!wc.includes('c')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN c TEXT');
+  if (!wc.includes('cat')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN cat TEXT');
+  if (!wc.includes('arcana')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN arcana INTEGER');
   if (!cols('spells_weave_use').includes('high')) run(db, 'ALTER TABLE spells_weave_use ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
 }
 
@@ -55,11 +60,11 @@ export function foundRecipe(db: DB, worldId: string, accountId: string, spellId:
   return x ? row(x) : null;
 }
 
-export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string, way: 'up' | 'side' = 'up', c: string | null = null): Weave {
-  const w: Weave = { id: id('wv_'), accountId, a, b, c, resultId, hint, at: now(), way };
+export function saveWeave(db: DB, worldId: string, accountId: string, a: string, b: string, resultId: string | null, hint: string, way: 'up' | 'side' = 'up', c: string | null = null, extra: { cat?: string | null; arcana?: number | null } = {}): Weave {
+  const w: Weave = { id: id('wv_'), accountId, a, b, c, cat: extra.cat ?? null, arcana: extra.arcana ?? null, resultId, hint, at: now(), way };
   // A pair that made nothing may be tried again later (a higher casting level, more spells known): it replaces the miss.
-  run(db, `INSERT INTO spells_weaves (id, world_id, account_id, pair, a, b, c, result_id, hint, at) VALUES (?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at`, w.id, worldId, accountId, pairKey(a, b, way, c), a, b, c, resultId, hint, w.at);
+  run(db, `INSERT INTO spells_weaves (id, world_id, account_id, pair, a, b, c, cat, arcana, result_id, hint, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(world_id, account_id, pair) DO UPDATE SET result_id = excluded.result_id, hint = excluded.hint, at = excluded.at, cat = excluded.cat, arcana = excluded.arcana`, w.id, worldId, accountId, pairKey(a, b, way, c), a, b, c, w.cat, w.arcana, resultId, hint, w.at);
   return triedPair(db, worldId, accountId, a, b, way, c) ?? w;
 }
 

@@ -98,7 +98,8 @@ export interface SpellRules {
      * `catalyst`: a spell with a gold-cost component is woven only with a matching item on the bench (kept).
      * `sideways`: the bench also offers Branch sideways (a spell at the level of the higher of the two, not above it).
      * `lore`: a miss is read with an Arcana check (d20 + INT modifier + proficiency if proficient in Arcana); `dcs` are the
-     * totals to glimpse the level, read what is missing, and know the whole hint (catalyst and worth included).
+     * totals to glimpse the level, read what is missing, know the whole hint, and (for a catalyst) its worth. A catalyst
+     * is read a step at a time: something, its kind (a gem), the thing (a diamond), its worth (300+ GP).
      * `mighty`: spells of `from` level and up (and with `names`, the Power Words, Mass spells, Wish...) need a third
      * spell on the bench sharing their school or theme. `cost`: a try toward `twoFrom` and up uses 2 weaves; toward
      * `oncePerDayFrom` and up, one such try a day.
@@ -172,7 +173,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
-    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 }, picks: { on: true, perLevel: 1, atStart: 0, mode: 'pick' } },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20, 25] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 }, picks: { on: true, perLevel: 1, atStart: 0, mode: 'pick' } },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],

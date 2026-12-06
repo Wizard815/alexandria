@@ -124,7 +124,7 @@ export const weaveWay = (v: unknown): WeaveWay => (v === 'side' ? 'side' : 'up')
 /** The highest level a pair can weave toward: `step` above the higher of the two (sideways: the higher one's level), no higher than the caster casts. */
 export const weaveReach = (a: { level: number }, b: { level: number }, cap: number, r: Pick<WeaveRules, 'step'>, way: WeaveWay = 'up') => Math.min(cap, Math.max(a.level, b.level) + (way === 'side' ? 0 : Math.max(1, r.step)));
 /** What a miss was close to: the level that stirred and what was wrong ('catalyst', a missing 'theme' or 'school', 'two' of a school), or 'none'. */
-export interface WeaveNear { level: number | null; kind: 'catalyst' | 'theme' | 'school' | 'two' | 'third' | 'none' | 'plain' }
+export interface WeaveNear { level: number | null; kind: 'catalyst' | 'theme' | 'school' | 'two' | 'third' | 'none' | 'plain'; cost?: Component }
 export type WeaveOut = { result: WeaveSpell; hint?: undefined; near?: undefined } | { result?: undefined; hint: string; near: WeaveNear };
 
 /** The tags a weave reads: the spell's school, and its first theme (or none). */
@@ -167,7 +167,7 @@ export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: num
     const best = all.filter((t) => !t.cost || fitsComponent(t.cost, catalyst));
     if (best.length) return { result: best[pairHash(a.id, b.id) % best.length] };
     const want = all[pairHash(a.id, b.id) % all.length].cost!;
-    return { hint: catalyst ? `Close: a level ${hi} spell stirs, but ${catalyst.name} will not hold it. It wants ${gpText(want)} on the bench.` : `Close: a level ${hi} spell stirs, but it wants a catalyst: ${gpText(want)} on the bench.`, near: { level: hi, kind: 'catalyst' } };
+    return { hint: catalyst ? `Close: a level ${hi} spell stirs, but ${catalyst.name} will not hold it. It wants ${gpText(want)} on the bench.` : `Close: a level ${hi} spell stirs, but it wants a catalyst: ${gpText(want)} on the bench.`, near: { level: hi, kind: 'catalyst', cost: want } };
   }
   // A near miss: something shares a tag with one of them; say what the other one would need to be.
   const [ta, tb] = [weaveTags(a), weaveTags(b)];
@@ -190,15 +190,34 @@ export function weave(a: WeaveSpell, b: WeaveSpell, pool: WeaveSpell[], cap: num
  * the catalyst's worth); knowing gives the whole hint. A miss anyone could see (a spell with itself, nothing castable)
  * is always told plainly.
  */
-export function loreHint(full: string, near: WeaveNear, total: number, dcs: number[]): { hint: string; tier: 0 | 1 | 2 | 3 } {
-  if (near.kind === 'plain') return { hint: full, tier: 3 };
-  const tier = (total >= (dcs[2] ?? 20) ? 3 : total >= (dcs[1] ?? 15) ? 2 : total >= (dcs[0] ?? 10) ? 1 : 0) as 0 | 1 | 2 | 3;
-  if (tier === 3) return { hint: full, tier };
+export function loreHint(full: string, near: WeaveNear, total: number, dcs: number[]): { hint: string; tier: 0 | 1 | 2 | 3 | 4 } {
+  if (near.kind === 'plain') return { hint: full, tier: 4 };
+  const d = [dcs[0] ?? 10, dcs[1] ?? 15, dcs[2] ?? 20, dcs[3] ?? (dcs[2] ?? 20) + 5];
+  const tier = (total >= d[3] ? 4 : total >= d[2] ? 3 : total >= d[1] ? 2 : total >= d[0] ? 1 : 0) as 0 | 1 | 2 | 3 | 4;
   if (tier === 0) return { hint: near.kind === 'none' ? 'The threads slip apart. You cannot tell if anything was there.' : 'The threads slip apart. Something was there, but you cannot make out what it wanted.', tier };
+  // A catalyst is read a step at a time: something, a kind of thing (a gem), the thing (a diamond), then its worth.
+  if (near.kind === 'catalyst' && near.cost) {
+    if (tier === 4) return { hint: full, tier };
+    const w = tier === 3 ? `${/^[aeiou]/i.test(near.cost.what) ? 'an' : 'a'} ${near.cost.what}` : tier === 2 ? componentKind(near.cost) : 'something laid on the bench';
+    return { hint: `Close: a level ${near.level} spell stirs. It wants ${w}${tier >= 2 ? ' on the bench' : ''}.`, tier };
+  }
+  if (tier >= 3) return { hint: full, tier };
   if (near.kind === 'none') return { hint: 'Nothing stirs between these two.', tier };
   if (tier === 1) return { hint: `Something stirs near level ${near.level}, but you cannot tell what it wants.`, tier };
   const what = { third: 'a third spell on the bench', catalyst: 'a costly material laid on the bench as a catalyst', theme: 'a spell of another kind beside it (an element or what it does)', school: 'a spell of another school beside it', two: 'two spells of the same school' }[near.kind];
   return { hint: `Close: a level ${near.level} spell stirs. It wants ${what}.`, tier };
+}
+
+/** The kind of thing a component is, for a half-read hint: a gem, a precious metal, an incense or oil... */
+export function componentKind(c: Component): string {
+  const w = new Set(c.words);
+  const has = (...xs: string[]) => xs.some((x) => w.has(x));
+  if (has('diamond', 'ruby', 'pearl', 'jade', 'opal', 'sapphire', 'emerald', 'jacinth', 'agate', 'gem', 'gemstone', 'crystal', 'amber', 'onyx', 'topaz', 'garnet', 'jewel', 'quartz', 'tourmaline', 'chrysolite')) return 'a gem';
+  if (has('gold', 'silver', 'platinum', 'copper', 'electrum', 'bar', 'ingot', 'coin', 'adamantine', 'mithral', 'iron')) return 'a precious metal';
+  if (has('incense', 'oil', 'ointment', 'unguent', 'perfume', 'herb', 'salve', 'wine', 'mead', 'holy', 'water', 'blood')) return 'an incense, oil or rare liquid';
+  if (has('ivory', 'bone', 'horn', 'feather', 'scale', 'tooth', 'heart', 'eye', 'hair', 'skin')) return 'a rare part of a creature';
+  if (has('statuette', 'figurine', 'idol', 'mirror', 'ball', 'vessel', 'chest', 'box', 'tablet', 'bell', 'rod', 'lens', 'font', 'reliquary', 'symbol', 'book', 'scroll')) return 'a crafted object';
+  return 'a costly material';
 }
 
 /** Every pair among the known spells that would weave `t`: the ways in, for the GM and for tests. */

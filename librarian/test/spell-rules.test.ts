@@ -715,15 +715,21 @@ test('SpellRules: mighty spells take a third spell, high weaves take more tries,
   assert.match(weave(a, b, [mass], 9, { step: 1 }, null, 'up', sp('d', 'Fire Bolt', 0, 'Evocation', ['Fire']), m).hint ?? '', /Fire Bolt will not hold it/);
   // Tries: 2 weaves from level 6.
   assert.deepEqual([5, 6, 9].map((l) => weavesFor(l, { twoFrom: 6, oncePerDayFrom: 8 })), [1, 2, 2]);
-  // Arcana: below 10 nothing, 10+ the level, 15+ what kind of thing, 20+ the whole hint.
-  const near = { level: 3, kind: 'catalyst' as const };
+  // Arcana: below 10 nothing, 10+ the level, 15+ what kind of thing, 20+ the whole hint; a catalyst one step further.
+  const dia3 = componentOf('a diamond worth 300+ GP, which the spell consumes')!;
+  const near = { level: 3, kind: 'catalyst' as const, cost: dia3 };
   const full = 'Close: a level 3 spell stirs, but it wants a catalyst: diamond worth 300+ GP on the bench.';
-  assert.match(loreHint(full, near, 7, [10, 15, 20]).hint, /slip apart/);
-  assert.match(loreHint(full, near, 12, [10, 15, 20]).hint, /near level 3, but you cannot tell/);
-  assert.match(loreHint(full, near, 16, [10, 15, 20]).hint, /costly material/);
-  assert.doesNotMatch(loreHint(full, near, 16, [10, 15, 20]).hint, /300/);
-  assert.equal(loreHint(full, near, 21, [10, 15, 20]).hint, full);
-  assert.equal(loreHint('A spell cannot be woven with itself.', { level: null, kind: 'plain' }, 1, [10, 15, 20]).tier, 3);
+  const D = [10, 15, 20, 25];
+  assert.match(loreHint(full, near, 7, D).hint, /slip apart/);
+  assert.match(loreHint(full, near, 12, D).hint, /It wants something laid on the bench\./);
+  assert.match(loreHint(full, near, 16, D).hint, /It wants a gem on the bench/);
+  assert.match(loreHint(full, near, 21, D).hint, /It wants a diamond on the bench/);
+  assert.doesNotMatch(loreHint(full, near, 21, D).hint, /300/);
+  assert.equal(loreHint(full, near, 26, D).hint, full);
+  const sch = { level: 2, kind: 'school' as const };
+  assert.match(loreHint('Close: something Fire stirs at level 2, but it wants a Evocation spell beside it.', sch, 12, D).hint, /near level 2, but you cannot tell/);
+  assert.match(loreHint('Close: something Fire stirs at level 2, but it wants a Evocation spell beside it.', sch, 21, D).hint, /Evocation/);
+  assert.equal(loreHint('A spell cannot be woven with itself.', { level: null, kind: 'plain' }, 1, [10, 15, 20, 25]).tier, 4);
 });
 
 test('SpellRules: a scroll in the pack opens a spell with no weave, the level gate still holds, and the bench reads Arcana', async () => {
@@ -745,7 +751,7 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   assert.equal((await call('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 8 })).status, 409, 'the Arcana check to read it');
   await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, arcana: 15 });
   const bench = await ok('GET', `${SP()}/weave`, T.jess);
-  assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20], 9, 6], 'INT 18, not proficient: +4');
+  assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20, 25], 9, 6], 'INT 18, not proficient: +4');
   // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.
   assert.deepEqual([bench.picks.mode, bench.picks.earned, bench.picks.left], ['pick', 2, 2]);
   assert.equal((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'only a spell they can cast');

@@ -1275,14 +1275,14 @@ function routes(d: Deps) {
       cap: maxCastLevel(character(db, W(res), aid), R(res)) ?? 9,
       found: list.filter((x) => x.resultId).map((x) => x.a === 'pick' ? ({ id: x.id, a: x.hint || 'Level-up recipe', b: '', pick: true, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way }) : ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, ...(x.c ? { c: nm(x.c), cId: x.c } : {}), spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way })),
       picks: picksOf(res, aid),
-      tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint, at: x.at, way: x.way })),
+      tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), ...(x.c ? { c: nm(x.c) } : {}), hint: x.hint, at: x.at, way: x.way, catalyst: x.cat, arcana: x.arcana })),
       // What a weave costs: the mana of casting a spell of the level it reaches (`mana` on), and the items that may sit on the bench.
       mana: !!w?.mana && !!R(res).on, manaNow: (() => { const c = character(db, W(res), aid); const max = poolMax(c, R(res)); return max === null ? null : poolNow(c, max) ?? max; })(),
       costs: R(res).costs,
       catalyst: w?.catalyst !== false,
       mighty: w?.mighty?.on !== false ? { from: w?.mighty?.from ?? 9, names: w?.mighty?.names !== false } : null,
       cost: w?.cost ?? null, highUsed: highUsed(db, W(res), aid),
-      lore: w?.lore?.on !== false ? { ...arcanaOf(res, aid), dcs: w?.lore?.dcs ?? [10, 15, 20] } : null,
+      lore: w?.lore?.on !== false ? { ...arcanaOf(res, aid), dcs: w?.lore?.dcs ?? [10, 15, 20, 25] } : null,
       items: w?.catalyst !== false ? ownItems(res, aid).map((x) => ({ id: x.id, name: x.name, qty: Number(x.qty) || 0, note: x.note ?? '' })) : [],
     };
   }
@@ -1346,18 +1346,20 @@ function routes(d: Deps) {
       const sent = Number(b.arcana);
       const d20 = Number.isFinite(sent) && b.arcana !== null && b.arcana !== '' ? null : randomInt(1, 21);
       const total = d20 === null ? Math.round(sent) : d20 + ab.bonus;
-      const told = loreHint(out.hint, out.near, total, w.lore?.dcs ?? [10, 15, 20]);
+      const told = loreHint(out.hint, out.near, total, w.lore?.dcs ?? [10, 15, 20, 25]);
       lore = { d20, bonus: ab.bonus, total, tier: told.tier };
       (out as any).hint = told.hint;
     }
-    const saved = tx(db, () => { useWeave(db, W(res), aid, spend, high); if (price && have !== null) saveCharacter(db, W(res), aid, { mana: have - price }); return saveWeave(db, W(res), aid, a.id, c.id, out.result?.id ?? null, out.hint ?? '', way, t3?.id ?? null); });
+    const saved = tx(db, () => { useWeave(db, W(res), aid, spend, high); if (price && have !== null) saveCharacter(db, W(res), aid, { mana: have - price }); return saveWeave(db, W(res), aid, a.id, c.id, out.result?.id ?? null, out.hint ?? '', way, t3?.id ?? null, { cat: catalyst?.name ?? null, arcana: lore?.total ?? null }); });
     logEntry(db, W(res), aid, 'weave', me(res), { spellId: out.result?.id, amount: price ? -price : undefined, note: `${way === 'side' ? '(sideways) ' : ''}${out.result ? `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${c.name}${t3 ? ` + ${t3.name}` : ''}${catalyst ? ` with ${catalyst.name}` : ''}: nothing (${out.hint})`}${lore ? ` [Arcana ${lore.total}]` : ''}${price ? ` (${price} mana)` : ''}` });
     if (price) emitChar(d, W(res), aid);
     audit(db, W(res), me(res), 'spells.weave', `${aid} ${a.id}+${c.id} -> ${out.result?.id ?? 'nothing'}`);
     d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
     let plan = null;
     if (out.result) { const sp = spellById(db, W(res), out.result.id); if (sp) plan = studyPlan(res, aid, sp, { source: 'text' }); }
-    res.json({ again: false, way, lore, spent: spend, weave: saved.id, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', plan, bench: benchState(res, aid) });
+    // The bench shows its third ring once they know a third spell is wanted (an Arcana read of 15+, or no read).
+    const wantsThird = !out.result && out.near?.kind === 'third' && (!lore || lore.tier >= 2);
+    res.json({ again: false, way, lore, wantsThird, spent: spend, weave: saved.id, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', plan, bench: benchState(res, aid) });
   });
 
   // ---- level-up recipe picks (learning.weave.picks): a free recipe for each level gained ----

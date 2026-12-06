@@ -237,7 +237,13 @@ else the Intelligence modifier plus proficiency when the sheet's Character
 (the D&D Beyond import) lists Arcana. Under 10 they learn only that the threads
 slipped; 10+ the level that stirred; 15+ what kind of thing is missing (a third
 spell, another school, a costly material) but not the catalyst's worth; 20+ the
-whole hint. The told hint is the one kept.
+whole hint. A catalyst is read one step further (`dcs` has a fourth total, 25):
+10+ "something laid on the bench", 15+ its kind ("a gem", "a precious metal"),
+20+ the thing ("a diamond"), 25+ its worth (300+ GP). The told hint is the one
+kept, with the catalyst laid and the Arcana total, and the bench lists every
+attempt (Your attempts): the spells, the way, the catalyst, and what it made or
+said. The third ring shows only when the two laid reach the mighty level, a
+miss asked for a third (read at 15+), or the player adds it.
 
 *Level-up recipes.* `learning.weave.picks` {on, perLevel 1, atStart 0, mode}:
 each level gained (caster level past 1) gives a free recipe, taken on the bench
