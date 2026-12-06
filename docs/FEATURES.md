@@ -107,9 +107,11 @@ export default feature;
   else does). Pass `board` to every call. A card links a library page, Compendium entry, vault note (`note`: a player's
   own journal, notes and goals only) or map mark (`mark`, as the map shows it to that reader); `PinButton` drops a linked
   card from any page. Goals carry `parent` (the goal they branch from); pinning them up ties the two with string.
-- **Player notes connect.** In My journal, "Tag a person, place or thing" writes `[[Title]]` (library) or a Markdown link
-  (Compendium) into the note; `NoteText` renders them as in-app links. Share with the party picks lines of a note; Branch
-  off starts a goal under another.
+- **Player notes connect.** `NoteEditor` (features/clueboard) is the note box: [[ closes itself and searches pages,
+  Compendium and own notes; words that name a page or entry (POST /compendium/match) get a dashed line with a card, Link
+  or No (No is kept per world on the device); select words and right-click to link them. Links are `[[Title]]` (library)
+  or Markdown links (Compendium, notes); `NoteText` renders them in the app. My journal has search, a list of sessions and
+  notes, titled notes (POST /minerva/me/note), goals as a sorted branch list; Share with the party picks lines.
 - **An area can open on a home page.** `GM_HUB` in `lib/gmnames.ts` names it (Players opens on the Crew: a card per
   player, pet, companion and mount, the party pouch, then a tile for every other page in the area). The tabs stay; the home
   page is the overview and the way in for someone who does not know the tab names yet.

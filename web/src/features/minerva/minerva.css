@@ -27,3 +27,27 @@
 
 /* A note opened from a link (?note=): a short glow so the eye finds it. */
 .mn-focus { outline: 2px solid var(--gold, #d4a94f); outline-offset: 2px; }
+
+/* My journal: search, the list of pages beside the entries, goals as a branch list. */
+.mn-search { width: 100%; margin: 4px 0 10px; }
+.mn-res-head { padding: 8px 12px 2px; text-transform: uppercase; letter-spacing: .06em; }
+.mn-res { width: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.mn-res:hover, .mn-res:focus-visible { background: var(--panel-2); }
+.mn-jgrid { display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: start; }
+.mn-jnav { position: sticky; top: 70px; display: flex; flex-direction: column; padding: 6px; max-height: 75vh; overflow: auto; }
+.mn-jlink { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.mn-jlink:hover, .mn-jlink:focus-visible { background: var(--panel-2); }
+.mn-jselect { display: none; }
+@media (max-width: 760px) {
+  .mn-jgrid { grid-template-columns: 1fr; }
+  .mn-jgrid .mn-jnav.card { display: none; }
+  .mn-jselect { display: block; width: 100%; }
+}
+.mn-goals-head { padding: 10px 12px; border-bottom: 1px solid var(--line); gap: 8px; flex-wrap: wrap; align-items: center; }
+.mn-goal.sub { margin-left: 26px; border-left: 2px solid var(--line); }
+.mn-goal-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.mn-goal-row > .fa-solid { margin-top: 4px; }
+.mn-goal-title { font-weight: 600; }
+.mn-goal-acts { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mn-goal-notes summary { cursor: pointer; }
+@media (max-width: 760px) { .mn-goal-row { flex-wrap: wrap; } .mn-goal-acts { justify-content: flex-start; width: 100%; } }

@@ -173,6 +173,20 @@ export function playerCapture(d: Deps, worldId: string, accountId: string, a: { 
   });
 }
 
+/** A note of the player's own with a title and free text (paragraphs, not only lines). Waits for the GM like every player write. */
+export function playerNote(d: Deps, worldId: string, accountId: string, a: { title: string; text: string }): Wrote {
+  const title = clip(a.title, 80);
+  if (!title) throw new HttpError(400, 'title is required');
+  const text = String(a.text ?? '').replace(/\r/g, '').trim().slice(0, 8000);
+  if (!text) throw new HttpError(400, 'text is required');
+  const name = fileName(title);
+  if (!name || name === 'inbox') throw new HttpError(400, 'Pick another title');
+  return playerWrite(d, worldId, accountId, 'my_memory_capture', 'note', `Note: ${title}`, {
+    op: 'section', rel: `${ownRoot(accountId)}notes/${name}.md`, section: 'Note', mode: 'append', text, title,
+    fm: { type: 'note', level: 'party', player: accountId, tags: [] },
+  });
+}
+
 /** A line the player lets the other players read ("Shared with the party"). Waits for the GM like every player write. */
 export function playerShare(d: Deps, worldId: string, accountId: string, a: { text: string }): Wrote {
   const text = needText(a.text);

@@ -6,32 +6,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
-import { ClueBoard, FindBox, PinButton, type Hit } from '../clueboard/index.tsx';
+import { ClueBoard, NoteText, PinButton } from '../clueboard/index.tsx';
+export { NoteText };
+import { NoteEditor } from '../clueboard/NoteEditor.tsx';
 import { HEATS, type Mine, type View } from './shared.ts';
 
 type Tab = 'journal' | 'goals' | 'know' | 'party' | 'board' | 'add';
 const heatTone = (h?: string) => (h === 'on' ? 'gold' : h === 'ongoing' ? 'teal' : h === 'sleeping' ? 'red' : '');
 const bodyOf = (v: View) => v.body.replace(/^#\s.*\n+/, '');
-
-/** A tag for a note: [[Title]] for a library page (the leak guard knows wiki links), a Markdown link for a Compendium entry or note. */
-export const tagFor = (h: Hit) => (h.kind === 'page' ? `[[${h.title}]]` : h.kind === 'compendium' ? `[${h.title}](compendium?entry=${encodeURIComponent(h.id)})` : `[${h.title}](journal?note=${encodeURIComponent(h.id)})`);
-
-/** Note text: wiki links open the library page of that name, other links stay in the app (no page reload). */
-export function NoteText({ text }: { text: string }) {
-  const { info, isGM } = useWorld();
-  const nav = useNavigate();
-  const base = `/w/${info.slug}${isGM ? '/gm' : ''}`;
-  const linkTo = useMemo(() => (t: string) => `${base}/library?title=${encodeURIComponent(t)}`, [base]);
-  const click = (e: MouseEvent) => {
-    const a = (e.target as HTMLElement).closest('a');
-    if (!a || e.metaKey || e.ctrlKey) return;
-    const u = new URL(a.href, window.location.href);
-    if (u.origin !== window.location.origin) return;
-    e.preventDefault();
-    nav(u.pathname + u.search);
-  };
-  return <div onClick={click}><Markdown text={text} linkTo={linkTo} /></div>;
-}
 
 /** The lines of a note, to pick which to share. */
 const linesOf = (body: string) => body.split('\n').map((l) => /^\s*[-*]\s+(.*)$/.exec(l)?.[1]?.trim() ?? '').filter(Boolean);
@@ -86,39 +68,134 @@ function Entry({ v, focus, kind = 'note' }: { v: View; focus: boolean; kind?: 'n
   );
 }
 
-/** Goals as a tree: a goal that branches from another sits under it, so quests spider out. */
+const RANK: Record<string, number> = { on: 0, ongoing: 1, simmering: 2, sleeping: 3 };
+const ago = (iso: string) => {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (!Number.isFinite(s)) return '';
+  return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
+};
+const hasText = (b: string) => /[^\s#]/.test(b.replace(/^#+\s.*$/gm, ''));
+type GoalSort = 'heat' | 'recent' | 'name';
+
+/**
+ * Goals as a branch list (like a code host's list of branches): one row each with its heat, when it last moved and how
+ * many branches grew out of it; a branch sits under the goal it came from, so quests spider out.
+ */
 function GoalTree({ goals, focus, branch }: { goals: View[]; focus: string; branch: (g: View) => void }) {
+  const [sort, setSort] = useState<GoalSort>('heat');
+  const [heat, setHeat] = useState('');
   const rels = new Set(goals.map((g) => g.rel));
-  const kids = (rel: string | undefined) => goals.filter((g) => (rel ? g.parent === rel : !g.parent || !rels.has(g.parent)));
-  const one = (g: View, depth: number): ReactElement => (
-    <div key={g.key} className="stack tight" style={{ marginLeft: depth ? 22 : 0, borderLeft: depth ? '2px solid var(--line)' : undefined, paddingLeft: depth ? 10 : 0 }}>
-      <div id={`note-${g.key}`} className={`list-item${focus === g.rel ? ' mn-focus' : ''}`} style={{ alignItems: 'flex-start' }} data-testid="goal">
-        <span className={`chip mn-heat ${heatTone(g.heat)}`}>{g.heat ?? 'ongoing'}</span>
-        <span className="stack tight grow">
-          <strong style={{ fontWeight: 500 }}>{depth ? <i className="fa-solid fa-code-branch faint" aria-hidden="true" style={{ marginRight: 6 }} /> : null}{g.title}</strong>
-          {/[^\s#]/.test(bodyOf(g).replace(/^#+\s.*$/gm, '')) && <NoteText text={bodyOf(g)} />}
-          <span className="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" className="btn small" onClick={() => branch(g)} data-testid="goal-branch"><i className="fa-solid fa-code-branch" aria-hidden="true" /> Branch off</button>
+  const order = (a: View, b: View) => (sort === 'name' ? a.title.localeCompare(b.title)
+    : sort === 'recent' ? b.updatedAt.localeCompare(a.updatedAt)
+      : (RANK[a.heat ?? 'ongoing'] ?? 9) - (RANK[b.heat ?? 'ongoing'] ?? 9) || b.updatedAt.localeCompare(a.updatedAt));
+  const kids = (rel: string | undefined) => goals.filter((g) => (rel ? g.parent === rel : !g.parent || !rels.has(g.parent))).sort(order);
+  const all = (rel: string | undefined): number => kids(rel).reduce((n, k) => n + 1 + all(k.rel), 0);
+  const counts = HEATS.map((h) => [h, goals.filter((g) => (g.heat ?? 'ongoing') === h).length] as const);
+  const one = (g: View, depth: number): ReactElement | null => {
+    const n = all(g.rel);
+    const sub = kids(g.rel).map((k) => one(k, depth + 1)).filter(Boolean);
+    if (heat && (g.heat ?? 'ongoing') !== heat && !sub.length) return null;
+    return (
+      <div key={g.key} className={`mn-goal${depth ? ' sub' : ''}`}>
+        <div id={`note-${g.key}`} className={`mn-goal-row${focus === g.rel ? ' mn-focus' : ''}`} data-testid="goal">
+          <i className={`fa-solid ${depth ? 'fa-code-branch' : 'fa-flag'} faint`} aria-hidden="true" />
+          <span className="stack tight grow">
+            <span className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <strong className="mn-goal-title">{g.title}</strong>
+              <span className={`chip mn-heat ${heatTone(g.heat)}`}>{g.heat ?? 'ongoing'}</span>
+            </span>
+            <span className="tiny muted">Updated {ago(g.updatedAt)}{n ? ` · ${n} branch${n === 1 ? '' : 'es'}` : ''}</span>
+            {hasText(bodyOf(g)) && <details className="mn-goal-notes"><summary className="small">Notes</summary><NoteText text={bodyOf(g)} /></details>}
+          </span>
+          <span className="row mn-goal-acts">
+            <button type="button" className="btn small" onClick={() => branch(g)} data-testid="goal-branch" title="Start a goal that grows out of this one"><i className="fa-solid fa-code-branch" aria-hidden="true" /> Branch off</button>
             <PinButton title={g.title} text={`My goal, ${g.heat ?? 'ongoing'}.`} kind="thread" link={g.rel ? { kind: 'note', id: g.rel } : undefined} />
             <ShareNote title={`Goal: ${g.title}`} body={bodyOf(g)} />
           </span>
-        </span>
+        </div>
+        {sub}
       </div>
-      {kids(g.rel).map((k) => one(k, depth + 1))}
+    );
+  };
+  return (
+    <div className="card flush mn-goals" data-testid="goal-list">
+      <div className="mn-goals-head row">
+        <span className="row" role="group" aria-label="Show" style={{ gap: 4, flexWrap: 'wrap' }}>
+          <button type="button" className={`btn small${heat ? '' : ' on'}`} aria-pressed={!heat} onClick={() => setHeat('')}>All {goals.length}</button>
+          {counts.filter(([, c]) => c).map(([h, c]) => <button key={h} type="button" className={`btn small${heat === h ? ' on' : ''}`} aria-pressed={heat === h} onClick={() => setHeat(heat === h ? '' : h)}>{h} {c}</button>)}
+        </span>
+        <label className="row small" style={{ gap: 6, marginLeft: 'auto' }}>Sort <select value={sort} onChange={(e) => setSort(e.target.value as GoalSort)} data-testid="goal-sort" className="input" style={{ width: "auto" }}><option value="heat">Hottest first</option><option value="recent">Recently updated</option><option value="name">A to Z</option></select></label>
+      </div>
+      {kids(undefined).map((g) => one(g, 0))}
     </div>
   );
-  return <div className="card stack">{kids(undefined).map((g) => one(g, 0))}</div>;
+}
+
+/** Every entry, note and goal whose words match, with the line that matched. */
+function Search({ m, q, open }: { m: Mine; q: string; open: (v: View, tab: Tab) => void }) {
+  const low = q.trim().toLowerCase();
+  const plain = (t: string) => t.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_x, a, b) => b ?? a).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const groups: [string, Tab, View[]][] = [['Journal', 'journal', [...m.journal].reverse()], ['My notes', 'journal', m.notes], ['Goals', 'goals', m.goals],
+    ['What I know', 'know', [m.knowledge, m.bonds].filter((x): x is View => !!x)], ['The party', 'party', [...m.others, ...m.party]]];
+  const found = groups.map(([label, tab, list]) => [label, tab, list.map((v) => {
+    const body = plain(bodyOf(v));
+    const line = body.split('\n').find((l) => l.toLowerCase().includes(low) && !/^#/.test(l.trim()));
+    return v.title.toLowerCase().includes(low) || line ? { v, line: (line ?? '').replace(/^\s*[-*]\s+/, '').trim() } : null;
+  }).filter((x): x is { v: View; line: string } => !!x)] as const).filter(([, , l]) => l.length);
+  if (!found.length) return <Empty>Nothing in your journal says “{q.trim()}”.</Empty>;
+  return (
+    <div className="card flush" data-testid="journal-results">
+      {found.map(([label, tab, list]) => (
+        <div key={label}>
+          <div className="mn-res-head tiny muted">{label}</div>
+          {list.map(({ v, line }) => (
+            <button key={v.key} type="button" className="list-item mn-res" onClick={() => open(v, tab)} data-testid="journal-result">
+              <span className="stack tight" style={{ textAlign: 'left' }}><strong style={{ fontWeight: 500 }}>{v.title}</strong>{line && <span className="small muted">{line.slice(0, 160)}</span>}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The journal: a list of every session and note down the side (a drop-down on a phone), the entries beside it. */
+function JournalList({ m, focus, name }: { m: Mine; focus: string; name: string }) {
+  const sessions = [...m.journal].reverse();
+  const go = (key: string) => document.getElementById(`note-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!sessions.length && !m.notes.length) return <Empty>No journal entries yet. Ask {name} to write something down, or add a line or a note under Write.</Empty>;
+  return (
+    <div className="mn-jgrid">
+      <nav className="card mn-jnav" aria-label="Journal pages" data-testid="journal-nav">
+        {sessions.length > 0 && <div className="tiny muted mn-res-head">Sessions</div>}
+        {sessions.map((j) => <button key={j.key} type="button" className="mn-jlink" onClick={() => go(j.key)}>{j.title}</button>)}
+        {m.notes.length > 0 && <div className="tiny muted mn-res-head">My notes</div>}
+        {m.notes.map((n) => <button key={n.key} type="button" className="mn-jlink" onClick={() => go(n.key)}>{n.title}</button>)}
+      </nav>
+      <select className="input mn-jselect" aria-label="Go to" value="" onChange={(e) => e.target.value && go(e.target.value)} data-testid="journal-jump">
+        <option value="">Go to a session or note…</option>
+        {sessions.length > 0 && <optgroup label="Sessions">{sessions.map((j) => <option key={j.key} value={j.key}>{j.title}</option>)}</optgroup>}
+        {m.notes.length > 0 && <optgroup label="My notes">{m.notes.map((n) => <option key={n.key} value={n.key}>{n.title}</option>)}</optgroup>}
+      </select>
+      <div className="stack">
+        {sessions.map((j) => <Entry key={j.key} v={j} focus={focus === j.rel} />)}
+        {m.notes.map((n) => <Entry key={n.key} v={n} focus={focus === n.rel} />)}
+      </div>
+    </div>
+  );
 }
 
 export default function Journal() {
   const { w, info } = useWorld();
   const [params, setParams] = useSearchParams();
   const focus = params.get('note') ?? '';
-  const [tab, setTabState] = useState<Tab>(() => (focus.includes('/goals/') ? 'goals' : 'journal'));
+  const tabOf = (rel: string): Tab => (rel.includes('/goals/') ? 'goals' : /\/(knowledge|bonds)\.md$/.test(rel) ? 'know' : 'journal');
+  const [tab, setTabState] = useState<Tab>(() => tabOf(focus));
+  const [q, setQ] = useState('');
   const setTab = (t: Tab) => { setTabState(t); if (focus) setParams({}, { replace: true }); };
   const [branchFrom, setBranchFrom] = useState('');
   // A link to a note (?note=) while the journal is already open: go to the tab it is on.
-  useEffect(() => { if (focus) setTabState(focus.includes('/goals/') ? 'goals' : 'journal'); }, [focus]);
+  useEffect(() => { if (focus) setTabState(tabOf(focus)); }, [focus]);
   const mine = useLoad<Mine | null>(() => w.call<Mine>('GET', '/minerva/me').catch(() => null), [w], ['settings']);
   // The broker is who keeps it for them: their own name and title.
   const broker = useLoad<{ persona?: { name?: string; title?: string } } | null>(() => w.call<any>('GET', '/broker').catch(() => null), [w]);
@@ -133,9 +210,10 @@ export default function Journal() {
       <ErrorBox error={mine.error} />
       {/* The clue board works with or without anything on file: it is the player's own. */}
       <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ['board', 'Clue board'], ['add', 'Write']]} /></div>
-      {tab === 'board' ? <Boards /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
+      {tab !== 'board' && tab !== 'add' && m && <input type="search" className="input mn-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search my journal, notes and goals" aria-label="Search my journal" data-testid="journal-search" />}
+      {tab === 'board' ? <Boards /> : m && q.trim().length >= 2 && tab !== 'add' ? <Search m={m} q={q} open={(v, t) => { setQ(''); if (v.rel) setParams({ note: v.rel }); else setTab(t); }} /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>
-          {tab === 'journal' && (m.journal.length || m.notes.length ? <div className="stack">{[...m.journal].reverse().map((j) => <Entry key={j.key} v={j} focus={focus === j.rel} />)}{m.notes.map((n) => <Entry key={n.key} v={n} focus={focus === n.rel} />)}</div> : <Empty>No journal entries yet. Ask {name} to write something down, or add a line under Write.</Empty>)}
+          {tab === 'journal' && <JournalList m={m} focus={focus} name={name} />}
           {tab === 'goals' && (m.goals.length ? <GoalTree goals={m.goals} focus={focus} branch={(g) => { setBranchFrom(g.rel ?? ''); setTab('add'); }} /> : <Empty>No goals yet. What does your character want?</Empty>)}
           {tab === 'know' && (
             <div className="stack">
@@ -169,12 +247,6 @@ function Boards() {
   );
 }
 
-/** Tag a person, place or thing in a note: tapping a hit puts its link at the end of the text. */
-function Tagger({ onTag }: { onTag: (tag: string) => void }) {
-  return <FindBox label="Tag a person, place or thing" help="Tap one to put a link to it in your note." placeholder="Search the library and Compendium" notes={false} testid="journal-tag" onPick={(h) => onTag(tagFor(h))} />;
-}
-const addTag = (cur: string, tag: string) => (cur.trim() ? `${cur.replace(/\s+$/, '')} ${tag}` : tag);
-
 function Write({ session, name, goals, parent: startParent, done }: { session: number; name: string; goals: View[]; parent: string; done: () => void }) {
   const { w } = useWorld();
   const act = useAction();
@@ -185,6 +257,8 @@ function Write({ session, name, goals, parent: startParent, done }: { session: n
   const [goalText, setGoalText] = useState('');
   const [share, setShare] = useState('');
   const [parent, setParent] = useState(startParent);
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteText, setNoteText] = useState('');
   const send = (path: string, body: unknown, reset: () => void) => act.run(async () => {
     const r = await w.call<{ note: string }>('POST', path, body);
     toast(r.note);
@@ -196,21 +270,26 @@ function Write({ session, name, goals, parent: startParent, done }: { session: n
       <ErrorBox error={act.error} />
       <form className="card" onSubmit={(e) => { e.preventDefault(); if (line.trim()) void send('/minerva/me/journal', { text: line }, () => setLine('')); }}>
         <h2 style={{ margin: 0 }}>Write in your journal</h2>
-        <Field label={`Session ${session}`} help="The GM looks it over before it goes in."><textarea rows={3} value={line} onChange={(e) => setLine(e.target.value)} placeholder="What do you want to remember?" data-testid="journal-text" /></Field>
-        <Tagger onTag={(t) => setLine((l) => addTag(l, t))} />
+        <div className="field"><span className="label">Session {session}</span><NoteEditor value={line} onChange={setLine} label={`Session ${session}`} placeholder="What do you want to remember?" testid="journal-text" /><span className="tiny muted">A line in this session's page. The GM looks it over before it goes in.</span></div>
         <button type="submit" className="btn primary" disabled={act.busy || !line.trim()}>Add to my journal</button>
+      </form>
+      <form className="card" onSubmit={(e) => { e.preventDefault(); if (noteTitle.trim() && noteText.trim()) void send('/minerva/me/note', { title: noteTitle, text: noteText }, () => { setNoteTitle(''); setNoteText(''); }); }} data-testid="journal-note-form">
+        <h2 style={{ margin: 0 }}>A note of your own</h2>
+        <Field label="Title"><input value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} maxLength={80} placeholder="What we know about the Harbour Council" data-testid="note-title" /></Field>
+        <div className="field"><span className="label">Note</span><NoteEditor value={noteText} onChange={setNoteText} rows={6} label="Note" placeholder="Write as much as you like. Paragraphs are fine." testid="note-text" /><span className="tiny muted">Same title again adds to that note.</span></div>
+        <button type="submit" className="btn primary" disabled={act.busy || !noteTitle.trim() || !noteText.trim()}>Save the note</button>
       </form>
       <form className="card" onSubmit={(e) => { e.preventDefault(); if (goal.trim()) void send('/minerva/me/goals', { goal, heat, text: goalText, ...(parent ? { parent } : {}) }, () => { setGoal(''); setGoalText(''); setParent(''); }); }}>
         <h2 style={{ margin: 0 }}>A goal</h2>
         {goals.length > 0 && <Field label="Branches from" help="A goal that grew out of another one sits under it, and the clue board ties them with string."><select value={parent} onChange={(e) => setParent(e.target.value)} data-testid="goal-parent"><option value="">Nothing: a goal of its own</option>{goals.map((g) => <option key={g.key} value={g.rel}>{g.title}</option>)}</select></Field>}
         <Field label="What your character is after"><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Find my brother" /></Field>
         <Field label="How hot is it"><select value={heat} onChange={(e) => setHeat(e.target.value)}>{HEATS.map((h) => <option key={h} value={h}>{h}</option>)}</select></Field>
-        <Field label="A note (optional)"><input value={goalText} onChange={(e) => setGoalText(e.target.value)} /></Field>
+        <div className="field"><span className="label">A note (optional)</span><NoteEditor value={goalText} onChange={setGoalText} rows={2} label="A note (optional)" placeholder="Link people, places and pages with [[" /></div>
         <button type="submit" className="btn primary" disabled={act.busy || !goal.trim()}>Save the goal</button>
       </form>
       <form className="card" onSubmit={(e) => { e.preventDefault(); if (share.trim()) void send('/minerva/me/share', { text: share }, () => setShare('')); }}>
         <h2 style={{ margin: 0 }}>Share with the party</h2>
-        <Field label="A line the other players can read" help={`Only this. Everything else here stays yours and ${name}'s.`}><input value={share} onChange={(e) => setShare(e.target.value)} placeholder="My character once served in the harbour guard" /></Field>
+        <div className="field"><span className="label">A line the other players can read</span><NoteEditor value={share} onChange={setShare} single label="A line the other players can read" placeholder="My character once served in the harbour guard" /><span className="tiny muted">Only this. Everything else here stays yours and {name}'s.</span></div>
         <span className="tiny muted">To share a whole note or goal, use Share with the party on it.</span>
         <button type="submit" className="btn primary" disabled={act.busy || !share.trim()}>Share it</button>
       </form>
