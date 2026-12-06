@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHead, ErrorBox, Empty, Loading, Field, Markdown, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
+import { EndingNotice } from './closing.tsx';
 
 /** "Session 3: Title", unless the title already names the session. */
 const entryLabel = (n: number, title: string) => (/^session\b/i.test(title.trim()) ? title : `Session ${n}: ${title}`);
@@ -12,7 +13,7 @@ interface Entry { id: string; number: number; title: string; summary: string; se
 interface Proposal { minutes: number; reason: string; travel?: { from: string; to: string; days: number; route: string }; rests?: { kind: string; minutesIn?: number }[] }
 interface Draft {
   id: string; title: string; version: number; markdown: string; gmNotes: string; usedModel: boolean; proposal: Proposal | null;
-  dateStatus: 'none' | 'pending' | 'accepted' | 'declined'; entryId: string | null; createdAt: string;
+  dateStatus: 'none' | 'pending' | 'accepted' | 'declined'; entryId: string | null; approvedAt: string | null; createdAt: string;
   timeline: Line[]; worldStart: number;
   versions: { n: number; note: string; createdAt: string; size: number }[];
 }
@@ -86,6 +87,7 @@ export function SessionLogGM() {
     <div className="page wide">
       <PageHead title="Recaps" lead="Draft a summary, review it, publish it to the players." />
       <ErrorBox error={drafts.error ?? entries.error ?? act.error} />
+      <EndingNotice inRecaps />
       <div className="cols">
         <aside className="col-1 stack" style={{ maxWidth: 420 }}>
           <div className="card">
@@ -155,13 +157,19 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
     if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
     try {
       const e = await call<Entry>('POST', '/publish', force ? { force: true } : {});
-      setDone(`Published as session ${e.number}.`); setLeaks(null);
+      setDone(`Published as session ${e.number}.${(e as any).sessionClosed ? ' The session is finished: the after-session work is running.' : ''}`); setLeaks(null);
       await reloadAll();
     } catch (err) {
       // Show what overlaps, so the GM can fix it or publish anyway.
       setLeaks(await call('GET', '/leakcheck'));
       throw err;
     }
+  });
+  const approve = () => act.run(async () => {
+    if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
+    const r = await call<{ sessionClosed: boolean }>('POST', '/approve');
+    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running.' : 'Recap approved.');
+    await reloadAll();
   });
   const remove = () => act.run(async () => { await call('DELETE', ''); onGone(); });
 
@@ -212,8 +220,10 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
 
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Publish</h3>
-        <p className="small muted">Publishing first checks the summary against GM-only pages, secrets and everything said off the record.</p>
+        <p className="small muted">Publishing first checks the summary against GM-only pages, secrets and everything said off the record. Approving or publishing a recap finishes a session that is ending.</p>
         <div className="row">
+          <button className="btn" disabled={act.busy} onClick={() => void approve()} data-testid="approve-recap">Approve without publishing</button>
+          {dr.approvedAt && <span className="tiny muted">Approved {new Date(dr.approvedAt).toLocaleString()}</span>}
           <button className="btn" disabled={act.busy} onClick={() => void check()}>Check for leaks</button>
           <button className="btn primary" disabled={act.busy} onClick={() => void publish(false)}>{dr.entryId ? 'Publish this revision' : 'Publish'}</button>
           {leaks && leaks.overlaps.length > 0 && !leaks.blocked && <button className="btn danger" disabled={act.busy} onClick={() => void publish(true)}>Publish anyway</button>}

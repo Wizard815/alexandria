@@ -12,6 +12,7 @@ import { ctx, isGM, me } from '../../routes/_shared.ts';
 import { addEvent, advance, deleteEvent, formatDate, getCalendar, getClock, updateEvent } from '../clock/api.ts';
 import type { Feature } from '../types.ts';
 import { cleanProposal, draftOut, draftSummary, entryOut, gather, gmNotes, resolveRange, reviseSummary, type DateProposal } from './api.ts';
+import { CLOSING_SCHEMA, closeSession, closingState, startClosing } from './closing.ts';
 import { fullLeakCheck } from './leak.ts';
 import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
@@ -70,13 +71,18 @@ const feature: Feature = {
       unpublished_at TEXT,
       UNIQUE (world_id, number)
     );
-  `,
+  ` + CLOSING_SCHEMA,
+  settings: { recapClosesSession: { type: 'boolean', default: true } },
+  // When the table chat ends or the recording stops, the world is "ending" until the GM approves the recap (closing.ts).
+  start: (d: Deps) => startClosing(d),
   // The day-by-day log (where people went, what they did), on drafts for the GM to edit and on published entries.
   migrate: (db) => {
     for (const t of ['sessionlog_drafts', 'sessionlog_entries']) {
       const cols = all<{ name: string }>(db, `PRAGMA table_info(${t})`).map((c) => c.name);
       if (!cols.includes('timeline')) db.exec(`ALTER TABLE ${t} ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'`);
     }
+    const cols = all<{ name: string }>(db, 'PRAGMA table_info(sessionlog_drafts)').map((c) => c.name);
+    if (!cols.includes('approved_at')) db.exec('ALTER TABLE sessionlog_drafts ADD COLUMN approved_at TEXT');
   },
   worldMount: 'sessionlog',
   worldRoutes: (d: Deps) => {
@@ -107,6 +113,24 @@ const feature: Feature = {
       else d.hub.emit(worldId, 'sessionlog', { action, entry: { id: row.id } }, (v) => v.role !== 'gm');
     };
 
+    /** The GM signs off a recap: it is kept as approved, and a session that is ending closes (closing.ts). */
+    const approve = (worldId: string, row: any, by: string) => {
+      if (!row.approved_at) run(db, 'UPDATE sessionlog_drafts SET approved_at = ?, updated_at = ? WHERE id = ?', now(), now(), row.id);
+      const closed = closeSession(d, worldId, 'recap', row.id);
+      audit(db, worldId, by, 'sessionlog.approve', `${row.id}${closed ? ' (session closed)' : ''}`);
+      return closed;
+    };
+
+    // ---- the ending session (GM only) ----
+    r.get('/closing', requireGM, (_req, res) => res.json(closingState(db, ctx(res).world.id)));
+    // Close the ending session without approving a recap (nothing to write up tonight).
+    r.post('/closing/close', requireGM, (_req, res) => {
+      const c = ctx(res);
+      if (!closeSession(d, c.world.id, 'skipped')) throw new HttpError(409, 'No session is ending');
+      audit(db, c.world.id, me(res), 'sessionlog.close_skipped');
+      res.json(closingState(db, c.world.id));
+    });
+
     r.get('/', (_req, res) => {
       const c = ctx(res);
       const gm = isGM(res);
@@ -117,7 +141,7 @@ const feature: Feature = {
     // ---- drafts (GM only) ----
     r.get('/drafts', requireGM, (_req, res) => {
       const rows = all<any>(db, 'SELECT * FROM sessionlog_drafts WHERE world_id = ? ORDER BY created_at DESC', ctx(res).world.id);
-      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, usedModel: o.usedModel, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
+      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, approvedAt: o.approvedAt, usedModel: o.usedModel, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
     });
 
     r.post('/drafts', requireGM, async (req, res) => {
@@ -197,6 +221,15 @@ const feature: Feature = {
       const travel = readTimeline(row.timeline).filter((x) => x.id.startsWith('tl_man') || x.id.startsWith('tl_trv'));
       run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(sortItems([...built, ...travel])), now(), row.id);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+
+    // Approve the recap: what finishes an ending session. Publishing approves it too.
+    r.post('/drafts/:id/approve', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      if (!draftOut(db, row).markdown.trim()) throw new HttpError(400, 'The summary is empty');
+      const closed = approve(c.world.id, row, me(res));
+      res.json({ ...draftOut(db, draftRow(c.world.id, row.id), true), sessionClosed: closed });
     });
 
     // Accept (or edit, or decline) the proposed date change. Nothing moves without this.
@@ -297,7 +330,8 @@ const feature: Feature = {
       const out = one<any>(db, 'SELECT * FROM sessionlog_entries WHERE id = ?', eid);
       audit(db, c.world.id, me(res), 'sessionlog.publish', `${eid} #${number}`);
       announce(c.world.id, 'published', out);
-      res.json({ ...entryOut(out), draftId: row.id, overlaps });
+      const closed = approve(c.world.id, draftRow(c.world.id, row.id), me(res));
+      res.json({ ...entryOut(out), draftId: row.id, overlaps, sessionClosed: closed });
     });
 
     r.post('/:id/unpublish', requireGM, (req, res) => {
@@ -334,6 +368,8 @@ const feature: Feature = {
       required: ['draftId', 'items'],
       call: (a) => ({ method: 'PUT', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/timeline`, body: { items: a.items } }),
     },
+    { name: 'approve_session_recap', write: true, description: 'GM: approve a recap draft without publishing it. When a session is ending (the table chat ended or the recording stopped), this finishes it and the after-session work runs (session cache, the embed and story bible batch). Publishing approves too.', props: { draftId: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/approve` }) },
+    { name: 'session_closing_state', gmOnly: true, description: 'GM: whether the last session is still ending (waiting for its recap to be approved) and since when.', props: {}, call: () => ({ method: 'GET', path: '/sessionlog/closing' }) },
     { name: 'publish_session_log', write: true, description: 'GM: publish a draft to the players as the next session log entry. Refused if it repeats GM asides; GM-only overlaps need force.', props: { draftId: { type: 'string' }, force: { type: 'boolean' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/publish`, body: { force: a.force === true ? true : undefined } }) },
     { name: 'list_session_log', description: 'The session log: published summaries of past sessions, newest first, with the in-world dates they cover. Players only ever see published entries.', props: {}, call: () => ({ method: 'GET', path: '/sessionlog' }) },
     {

@@ -197,10 +197,10 @@ function soon(d: Deps, w: string) {
   try { if (hasJob(d, 'extra') && worldInSession(d.db, w)) void embedSquireWaiting(d, w); } catch { /* no session tables */ }
 }
 
-/** After a session ends (recording stopped, table chat ended): one batch of what waited. Returns a stop function. */
+/** After a session closes (the GM approved its recap, sessionlog/closing.ts): one batch of what waited. Returns a stop function. */
 export function startNotebookEmbedding(d: Deps): () => void {
   const off = d.hub.tap((w: string, type: string, data: any) => {
-    if ((type === 'recording' && data?.on === false) || type === 'session-end') void embedSquireWaiting(d, w);
+    if (type === 'session-closed') void embedSquireWaiting(d, w);
   });
   return typeof off === 'function' ? off : () => {};
 }

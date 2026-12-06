@@ -377,6 +377,8 @@ test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
   const h = await boot('bulk-sched', { ALX_EMBED_BATCH: '64' });
   const stop = startSchedule(h.deps);
   cleanups.push(stop);
+  const { startClosing } = await import('../src/features/sessionlog/closing.ts');
+  cleanups.push(startClosing(h.deps));
   await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { bibleRuns: 'off' });
   await seed(h, 5);
   assert.equal(embedRuns(h.deps.db, h.world), 'session', 'the default');
@@ -396,7 +398,7 @@ test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
   const sched = (await h.ok('GET', `/api/worlds/${h.world}/search/schedule`)).body;
   assert.equal(sched.last.reason, 'manual');
   assert.equal(sched.daily, '04:00');
-  // A session: the tick may embed while it runs; when it ends, what waits goes in one batch.
+  // A session: the tick may embed while it runs; when it closes (the recap approved), what waits goes in one batch.
   await h.ok('POST', `/api/worlds/${h.world}/sessionchat/sessions/start`, {});
   assert.equal(mayEmbed(h.deps.db, h.world), true);
   await h.put('Places/Place 1', '# Place 1\n\nPlace 1 has a new bridge.\n');
@@ -404,7 +406,10 @@ test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
   reset();
   await h.ok('POST', `/api/worlds/${h.world}/sessionchat/sessions/end`, {});
   assert.equal(mayEmbed(h.deps.db, h.world), false);
-  assert.equal(h.deps.jobs.running('index-build', h.world), true, 'the session ending started the batch');
+  assert.equal(h.deps.jobs.running('index-build', h.world), false, 'ending: the batch waits for the recap');
+  assert.equal((await h.ok('GET', `/api/worlds/${h.world}/sessionlog/closing`)).body.ending, true);
+  await h.ok('POST', `/api/worlds/${h.world}/sessionlog/closing/close`, {});
+  assert.equal(h.deps.jobs.running('index-build', h.world), true, 'the session closing started the batch');
   await waitBuild(h);
   assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
   assert.equal(stats.embedCalls, 1);

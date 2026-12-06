@@ -5,6 +5,12 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Changed
+- Ending a session waits for the recap: once the table chat ends and the
+  recording stops the session is "ending" until the GM approves a recap
+  (or closes it without one); the session cache seal and the after-session
+  batch run on that approval. World setting `recapClosesSession`
+
 ## 1.5.0-beta.2 (BetaV1.5.2)
 
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)

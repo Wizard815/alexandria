@@ -334,7 +334,7 @@ session** by default (a recording or the table chat's session is on). What
 comes in at other times waits and goes as **one batch**, which stops once it's
 done:
 
-- when the session ends;
+- when the session closes (the GM approved its recap, see **Ending a session**);
 - once a day, at 04:00 server time by default;
 - when the Game Master presses **Update now** (World settings → Background
   model work), or runs **Refresh world** on the Knowledge page.
@@ -350,6 +350,34 @@ and questions still embed their own words when asked.
 
 `GET /api/worlds/:w/search/schedule` (GM) shows the settings, what waits, and
 the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.
+
+### Ending a session
+
+A session ends in two steps. When the table chat ends and the last recording
+stops, the world is **ending**: the game is over for the players, but the
+after-session work waits. The GM's Table and Prep → Recaps show a **The session
+is ending** card. The session finishes when the GM approves a recap: **Approve
+without publishing** or **Publish** on a draft. Then the after-session work
+runs, once:
+
+- the session cache is saved for every shelf (Minerva and each Squire);
+- the after-session batch (embeddings, story bible) sends what waited;
+- each player's Squire notebook gets its search vectors.
+
+Nothing to write up tonight? **Close without a recap** on the card finishes it
+the same way. The daily batch still runs while a session is ending.
+
+| World setting | Values | Default |
+|---|---|---|
+| `recapClosesSession` | `true` (wait for the recap), `false` (finish as soon as the session ends, the old behaviour) | `true` |
+
+World settings → Ending a session has the switch. API (GM): `GET
+/api/worlds/:w/sessionlog/closing` (`ending`, `since`, `live`,
+`waitsForRecap`), `POST /sessionlog/drafts/:id/approve`, `POST
+/sessionlog/closing/close`. Assistant tools: `approve_session_recap`,
+`session_closing_state`. Server features listen for the `session-closed` hub
+event; `session-end` still fires when the table chat ends (house rule
+triggers).
 
 ### Admin API
 
@@ -851,8 +879,8 @@ entry the assistant read in full and named in its answer is kept on its own;
 the tools `cache_keep`, `cache_lookup` (past sessions too) and `cache_drop` are
 offered when a message talks about the cache or earlier sessions.
 
-When a session ends (recording stopped, or the table chat's session ended) the
-shelf is saved under that session, notes unused for two sessions leave the live
+When a session closes (the GM approved its recap, see **Ending a session**
+below) the shelf is saved under that session, notes unused for two sessions leave the live
 shelf (`keep` ones never do; the saved copies stay searchable), each player's
 Squire gets its prep for next time, and once the after-session batch is done the
 notes get their hidden search vectors. No chat model is called for any of that.

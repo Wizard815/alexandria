@@ -113,11 +113,11 @@ export function scheduleStatus(d: Deps, worldId: string) {
   };
 }
 
-/** The session-end hook and the daily clock. Returns a stop function. */
+/** The session-closed hook (the GM approved the recap, sessionlog/closing.ts) and the daily clock. Returns a stop function. */
 export function startSchedule(d: Deps): () => void {
   const ended = (worldId: string) => { try { if (!worldInSession(d.db, worldId)) catchUp(d, worldId, 'session ended'); } catch (e) { console.error('models: after-session batch failed', (e as any)?.message ?? e); } };
   const untap = d.hub.tap((worldId, type, data: any) => {
-    if ((type === 'recording' && data?.on === false) || type === 'session-end') ended(worldId);
+    if (type === 'session-closed') ended(worldId);
   });
   const daily = setInterval(() => {
     const at = new Date();

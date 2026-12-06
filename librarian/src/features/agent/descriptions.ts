@@ -132,6 +132,8 @@ export const CONCISE: Record<string, string> = {
   edit_session_log_draft: 'Use to change a session log draft\'s text or title. Example: "rewrite the recap title to something punchier".',
   decide_session_date: 'Use to accept or decline the date change a draft proposes (only when its dateStatus is pending; never make one up). Example: "reject the clock change the recap wants".',
   publish_session_log: 'Use to publish a draft to the players. Example: "release the recap to the group".',
+  approve_session_recap: 'Use when the GM signs off a recap without publishing it; it finishes a session that is ending. Example: "approve the recap, the night is done".',
+  session_closing_state: 'Use to check whether the last session is still ending (waiting for its recap). Example: "is the session still open?"',
   list_session_log: 'Use to read published session summaries. Example: "what recaps have gone out already".',
   draft_session_summary: 'Use to draft a summary of a session for review. Example: "put together a first-pass recap of tonight".',
   list_sound_library: 'Use to see tracks, ambience layers and effects the sound board has. Example: "which tracks and ambience loops are on the board".',

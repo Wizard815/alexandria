@@ -261,3 +261,62 @@ test('SessionLog: the day-by-day log is built from the records, edited by the GM
   await ok('POST', `${SL()}/${pub.id}/unpublish`, T.gm);
   assert.deepEqual((await days()).log, []);
 });
+
+test('SessionLog: ending a session waits for the GM to approve the recap; approval closes it once', async () => {
+  const { startClosing } = await import('../src/features/sessionlog/closing.ts');
+  const stop = startClosing(deps);
+  const closed: any[] = [];
+  const untap = deps.hub.tap((w: string, type: string, data: unknown) => { if (w === W && type === 'session-closed') closed.push(data); });
+  try {
+    const CS = `/api/worlds/${W}/sessionchat/sessions`;
+    const state = () => ok('GET', `${SL()}/closing`, T.gm);
+    assert.equal((await state()).ending, false);
+    assert.equal((await call('GET', `${SL()}/closing`, T.jess)).status, 403);
+    // The table chat and a recording; the chat ends first: still live, nothing closes.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night one' });
+    run(deps.db, "INSERT INTO audio_sessions (id, world_id, name, started_at) VALUES ('as_close', ?, 'Night one', ?)", W, new Date().toISOString());
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await state()).live, true);
+    assert.equal(closed.length, 0);
+    // The recording stops: the session is ending, not closed.
+    run(deps.db, "UPDATE audio_sessions SET stopped_at = ? WHERE id = 'as_close'", new Date().toISOString());
+    deps.hub.emit(W, 'recording', { on: false, sessionId: null }, () => true);
+    const s = await state();
+    assert.equal(s.ending, true); assert.equal(s.live, false); assert.equal(s.waitsForRecap, true);
+    assert.equal(closed.length, 0, 'no after-session work until the recap is approved');
+    // Players cannot close it; the GM approves a recap and the session closes, once.
+    const d = await ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1', title: 'Night one' });
+    assert.equal(d.approvedAt, null);
+    assert.equal((await call('POST', `${SL()}/drafts/${d.id}/approve`, T.jess)).status, 403);
+    assert.equal((await call('POST', `${SL()}/closing/close`, T.jess)).status, 403);
+    const a = await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm);
+    assert.equal(a.sessionClosed, true);
+    assert.ok(a.approvedAt);
+    assert.equal(closed.length, 1);
+    assert.equal(closed[0].how, 'recap'); assert.equal(closed[0].draftId, d.id); assert.equal(closed[0].audioSessionId, 'as_close'); assert.ok(closed[0].chatSessionId);
+    assert.equal((await state()).ending, false);
+    assert.equal((await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm)).sessionClosed, false, 'nothing ending: approving again closes nothing');
+    assert.equal(closed.length, 1);
+    // Publishing approves too.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night two' });
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await state()).ending, true);
+    const pub = await ok('POST', `${SL()}/drafts/${d.id}/publish`, T.gm, { force: true });
+    assert.equal(pub.sessionClosed, true);
+    assert.equal(closed.length, 2);
+    // No recap tonight: the GM closes it without one.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night three' });
+    await ok('POST', `${CS}/end`, T.gm);
+    await ok('POST', `${SL()}/closing/close`, T.gm);
+    assert.equal(closed[2].how, 'skipped');
+    assert.equal((await call('POST', `${SL()}/closing/close`, T.gm)).status, 409, 'nothing is ending');
+    // recapClosesSession off: closes as soon as it ends (the old behaviour).
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: false });
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night four' });
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal(closed.length, 4);
+    assert.equal(closed[3].how, 'auto');
+    assert.equal((await state()).ending, false);
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: true });
+  } finally { untap(); stop(); }
+});
