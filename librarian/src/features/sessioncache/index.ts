@@ -84,10 +84,13 @@ const excerpt = (body: string, max = 700) => body.replace(/\s+/g, ' ').trim().sl
  * by the chat model to match (at most `max` of those; the rest are marked so the assistant knows). A page that is gone
  * or no longer visible marks the note.
  */
-export async function reviewCache(d: Deps, w: string, opts: { max?: number } = {}): Promise<{ checked: number; current: number; refreshed: number; rewritten: number; stale: number; prepped: number }> {
+export async function reviewCache(d: Deps, w: string, opts: { max?: number; shelf?: string } = {}): Promise<{ checked: number; current: number; refreshed: number; rewritten: number; stale: number; prepped: number }> {
   const out = { checked: 0, current: 0, refreshed: 0, rewritten: 0, stale: 0, prepped: 0 };
   const max = opts.max ?? 20;
-  const notes = all<any>(d.db, `SELECT * FROM session_cache WHERE world_id = ? AND session_id = ? AND source LIKE 'page:%'`, w, LIVE);
+  // `shelf`: one player reviewing their own Squire cache (only their notes and their prep). Without it, every shelf.
+  const notes = opts.shelf
+    ? all<any>(d.db, `SELECT * FROM session_cache WHERE world_id = ? AND session_id = ? AND account_id = ? AND source LIKE 'page:%'`, w, LIVE, opts.shelf)
+    : all<any>(d.db, `SELECT * FROM session_cache WHERE world_id = ? AND session_id = ? AND source LIKE 'page:%'`, w, LIVE);
   for (const n of notes) {
     out.checked++;
     const pageId = n.source.slice(5);
@@ -118,7 +121,8 @@ export async function reviewCache(d: Deps, w: string, opts: { max?: number } = {
     } catch { run(d.db, 'UPDATE session_cache SET stale = 1 WHERE id = ?', n.id); out.stale++; }
   }
   // Each player's Squire prep for the coming session, written again with what changed since the last session.
-  try { out.prepped = await prepPlayers(d, w, prepKey(endedSession(d, w)?.id)); } catch (e: any) { console.error('session cache: player prep failed', e?.message ?? e); }
+  try { out.prepped = await prepPlayers(d, w, prepKey(endedSession(d, w)?.id), opts.shelf); } catch (e: any) { console.error('session cache: player prep failed', e?.message ?? e); }
+  if (opts.shelf) { await embedCacheWaiting(d, w); return out; }
   run(d.db, `INSERT INTO session_cache_meta (world_id, reviewed_at, reviewed_what) VALUES (?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET reviewed_at = excluded.reviewed_at, reviewed_what = excluded.reviewed_what`,
     w, now(), `${out.checked} notes checked: ${out.current} current, ${out.refreshed} refreshed, ${out.rewritten} rewritten, ${out.stale} marked changed; ${out.prepped} Squire preps written`);
   await embedCacheWaiting(d, w);
@@ -150,7 +154,11 @@ function routes(d: Deps) {
   });
   r.put('/:id', (req, res) => { res.json(editCache(d.db, ctx(res).world.id, shelfOf(d, req, res, true), String(req.params.id), req.body ?? {}, isGM(res) ? 'gm' : 'player')); });
   r.delete('/:id', (req, res) => { dropCache(d.db, ctx(res).world.id, shelfOf(d, req, res, true), String(req.params.id)); res.json({ ok: true }); });
-  r.post('/review', requireGM, async (_req, res) => { res.json(await reviewCache(d, ctx(res).world.id)); });
+  // GM: every shelf (Minerva + each Squire) and every prep. Player: their own Squire cache and prep, at most 5 rewrites.
+  r.post('/review', async (_req, res) => {
+    const w = ctx(res).world.id;
+    res.json(isGM(res) ? await reviewCache(d, w) : await reviewCache(d, w, { shelf: me(res), max: 5 }));
+  });
   return r;
 }
 

@@ -107,3 +107,16 @@ test('TestSessionCache_PastSessionsAreKeptAsTheyWere', async () => {
   assert.throws(() => editCache(d.db, W, GM_SHELF, arch.id, { keep: true }, 'gm'), /No such note/, "one shelf's id does not reach another");
   assert.throws(() => keepNote(d.db, W, JESS, { title: '', text: 'x' }), /title/);
 });
+
+test('TestSessionCache_APlayerReviewsOnlyTheirOwnShelf', async () => {
+  const pg: any = d.library.save(W, { path: 'Places/Gull Rock', title: 'Gull Rock', body: 'A bare rock with gulls.', visibility: 'party' }, null);
+  const page = d.library.get(W, pg.id ?? pg.page?.id ?? 'Places/Gull Rock', { accountId: GM_SHELF, role: 'gm', audience: 'ai' } as any) as any;
+  keepNote(d.db, W, JESS, { title: 'Gull Rock', text: 'A bare rock with gulls.', source: `page:${page.id}`, sourceText: page.body, by: 'auto' });
+  keepNote(d.db, W, GM_SHELF, { title: 'Gull Rock', text: 'A bare rock with gulls.', source: `page:${page.id}`, sourceText: page.body, by: 'auto' });
+  d.library.save(W, { path: 'Places/Gull Rock', title: 'Gull Rock', body: 'A bare rock; a wreck lies on its north side.', visibility: 'party' }, null);
+  const r = await reviewCache(d, W, { shelf: JESS, max: 5 });
+  assert.equal(r.refreshed, 1, "only Jess's copy");
+  assert.equal(r.prepped, 1, "only Jess's prep");
+  assert.match(liveShelf(d.db, W, JESS).find((n) => n.title === 'Gull Rock')!.text, /wreck/);
+  assert.doesNotMatch(liveShelf(d.db, W, GM_SHELF).find((n) => n.title === 'Gull Rock')!.text, /wreck/, "the GM's shelf waits for the GM's review");
+});

@@ -54,6 +54,27 @@ try {
   const q = await api('POST', `${A}/helper/quick`, jess, { task: 'ask', question: 'how much gold do I owe Marrow?' });
   console.log(`\n> (dock) how much gold do I owe Marrow?\n${q.answer || JSON.stringify(q.handoff)}`);
   check(/5/.test(q.answer ?? ''), `the dock's quick answer did not use the notebook: ${JSON.stringify(q).slice(0, 300)}`);
+  // Session prep: the GM's Review (also run when a session ends) writes each player's prep from what they may see,
+  // including their notebook. The player sees it, the Squire reads it first, the GM reads it too.
+  const gm0 = (await api('POST', '/api/auth/login', undefined, { username: 'gm', password: 'game master 123' })).token;
+  const rv = await api('POST', `${A}/cache/review`, gm0, {});
+  console.log(`\nreview: prepped ${rv.prepped}`);
+  check(rv.prepped >= 1, 'the review prepped no player');
+  const prep = await api('GET', `${A}/helper/notes/prep`, jess);
+  console.log(`\njess's prep:\n${prep?.text}`);
+  check(/marrow/i.test(prep?.text ?? '') && /heist|cellar/i.test(prep?.text ?? ''), 'the prep does not carry the notebook');
+  const jessId = (await api('GET', `${A}/sheet/me`, jess)).accountId;
+  check((await api('GET', `${A}/helper/notes/prep?account=${jessId}`, gm0))?.text === prep?.text, 'the GM does not see the same prep');
+  const t0 = Date.now();
+  const q2 = await api('POST', `${A}/helper/quick`, jess, { task: 'ask', question: 'what should I take care of tonight?' });
+  console.log(`\n> (dock) what should I take care of tonight?\n${q2.answer || JSON.stringify(q2.handoff)}\n(${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  check(/marrow|heist|cellar|lighthouse/i.test(q2.answer ?? ''), `the dock did not use the prep: ${JSON.stringify(q2).slice(0, 300)}`);
+  const c3 = (await api('POST', `${A}/agent/chats`, jess, { mode: 'helper' })).id;
+  const a4 = await say(c3, 'Catch me up before tonight: what happened last time and what is still open for me?');
+  check(/marrow|heist|cellar|lighthouse/i.test(String(a4?.text ?? '')), 'the full chat did not use the prep');
+  const g2 = (await api('POST', `${A}/agent/chats`, gm0, {})).id;
+  const a5 = await say(g2, "What has Jessamine's Squire prepared for her for tonight's session?", gm0);
+  check(/marrow|heist|cellar|lighthouse/i.test(String(a5?.text ?? '')), 'Minerva did not read the player prep');
   // Minerva for the GM: what are the players planning? She reads the notebooks, never writes them.
   const gm = (await api('POST', '/api/auth/login', undefined, { username: 'gm', password: 'game master 123' })).token;
   const before = (await api('GET', `${A}/helper/notes`, jess)).length;

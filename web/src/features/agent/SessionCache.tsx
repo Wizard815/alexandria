@@ -26,7 +26,7 @@ export default function SessionCache() {
       <PageHead title="Session cache" lead={gm
         ? 'What the assistants keep for themselves and read first on every message: Minerva’s shelf and one per player. It grows during a session, is saved with that session when it ends, and is ready for the next one. Review it before a session to bring notes up to date with the library.'
         : 'What your assistant keeps for itself and reads first, so it does not have to look things up twice. Saved with each session; only you and the GM can read it.'} />
-      {gm && <ReviewBar />}
+      <ReviewBar gm={gm} />
       {gm && (
         <label className="field" style={{ maxWidth: 320 }}><span className="label">Shelf</span>
           <select value={shelf} onChange={(e) => setShelf(e.target.value)} data-testid="sc-shelf">
@@ -40,9 +40,9 @@ export default function SessionCache() {
   );
 }
 
-function ReviewBar() {
+function ReviewBar({ gm }: { gm: boolean }) {
   const { w } = useWorld();
-  const status = useLoad<Status>(() => w.call('GET', '/cache/status'), [w]);
+  const status = useLoad<Status | null>(() => (gm ? w.call('GET', '/cache/status') : Promise.resolve(null)), [w, gm]);
   const act = useAction();
   const [done, setDone] = useState<Review | null>(null);
   const s = status.data;
@@ -51,15 +51,19 @@ function ReviewBar() {
     <div className="card stack tight" data-testid="sc-review">
       <div className="row between" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span className="small">
-          {s?.sealed ? <>Last saved: {when(s.sealed.at)} ({s.sealed.what}). </> : 'Not saved with a session yet. '}
-          {s?.reviewed ? <>Last reviewed {when(s.reviewed.at)}.</> : null}
+          {!gm ? 'Bring your Squire’s notes up to date with the library before the session.' : <>
+            {s?.sealed ? <>Last saved: {when(s.sealed.at)} ({s.sealed.what}). </> : 'Not saved with a session yet. '}
+            {s?.reviewed ? <>Last reviewed {when(s.reviewed.at)}.</> : null}
+          </>}
         </span>
         <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void review()} data-testid="sc-review-btn">
           <i className="fa-solid fa-rotate" aria-hidden="true" /> {act.busy ? 'Reviewing…' : 'Review before the session'}
         </button>
       </div>
-      <span className="tiny faint">Review reads the library pages the notes came from: a copied note is refreshed, a note the assistant wrote is rewritten by your chat model (one call per changed note), and a page that is gone is marked. Then each player’s Squire gets its prep for the session: last session, open goals, their sheet, notebook and cache.</span>
-      {done && <span className="small" role="status">{done.checked} checked: {done.current} up to date, {done.refreshed} refreshed, {done.rewritten} rewritten, {done.stale} marked changed; {done.prepped} players’ Squires prepped.</span>}
+      <span className="tiny faint">{gm
+        ? 'Review reads the library pages the notes came from: a copied note is refreshed, a note the assistant wrote is rewritten by your chat model (one call per changed note), and a page that is gone is marked. Then each player’s Squire gets its prep for the session: last session, open goals, their sheet, notebook and cache. Pre-flight runs this too.'
+        : 'Review refreshes notes whose page changed and writes your Squire’s prep for the session. Your GM’s pre-flight does this for everyone too.'}</span>
+      {done && <span className="small" role="status">{done.checked} checked: {done.current} up to date, {done.refreshed} refreshed, {done.rewritten} rewritten, {done.stale} marked changed; {gm ? `${done.prepped} players’ Squires prepped.` : done.prepped ? 'Squire prepped.' : ''}</span>}
       <ErrorBox error={act.error} />
     </div>
   );

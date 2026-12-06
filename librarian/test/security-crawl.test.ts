@@ -722,7 +722,7 @@ const PLAYER_ROUTES = [
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
   'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls', 'POST /sheet/:aid/hitdice', 'POST /sheet/:aid/rest/done', 'POST /helper/notes', 'PUT /helper/notes/:id', 'DELETE /helper/notes/:id',
   // The session cache: each player's own shelf (the assistant's notes for them).
-  'POST /cache/', 'PUT /cache/:id', 'DELETE /cache/:id',
+  'POST /cache/', 'PUT /cache/:id', 'DELETE /cache/:id', 'POST /cache/review',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
   'POST /sheet/:aid/import/ddb',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',

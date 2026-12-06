@@ -13,7 +13,9 @@ export async function playerPrep(d: Deps, w: string, a: string): Promise<string>
   const L: string[] = [];
   try {
     const e = one<any>(d.db, 'SELECT number, title, summary FROM sessionlog_entries WHERE world_id = ? AND unpublished_at IS NULL ORDER BY number DESC LIMIT 1', w);
-    if (e) L.push(`Last session (#${e.number} ${e.title}): ${clip(e.summary, 900)}`);
+    // The summary can start with quoted raw transcript ('You said: "TRANSCRIPT (players' view): ...'): keep the prose.
+    const prose = String(e?.summary ?? '').split(/\n+/).filter((l) => !/TRANSCRIPT|^\s*You said:/i.test(l)).join('\n').trim();
+    if (e && prose) L.push(`Last session (#${e.number} ${e.title}): ${clip(prose, 900)}`);
   } catch { /* no session log */ }
   try {
     const { playerView } = await import('../minerva/player.ts');
@@ -44,12 +46,13 @@ export async function playerPrep(d: Deps, w: string, a: string): Promise<string>
  * Write every player's prep for the coming session. `key` names that session's row (one per session in the Squire's
  * store): the session that just ended, so the prep is "after <that session>". Returns how many players got one.
  */
-export async function prepPlayers(d: Deps, w: string, key: string): Promise<number> {
+export async function prepPlayers(d: Deps, w: string, key: string, only?: string): Promise<number> {
   let set: ((db: any, w: string, a: string, s: string | null, t: string) => void) | null = null;
   try { set = (await import('../playerhelp/notebook.ts')).setSessionCache; } catch { return 0; }
   if (!set) return 0;
   let n = 0;
   for (const p of all<{ account_id: string }>(d.db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'player'", w)) {
+    if (only && p.account_id !== only) continue;
     const text = await playerPrep(d, w, p.account_id);
     if (!text) continue;
     set(d.db, w, p.account_id, key, text);
