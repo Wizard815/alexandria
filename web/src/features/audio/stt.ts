@@ -9,6 +9,7 @@
 // uses a device only with WebGPU); each person picks, for their own device, the graphics card, the processor, the
 // server, or automatic (SttChoice). A device only ever transcribes its own mic.
 import { useSyncExternalStore } from 'react';
+import { voicePrints, type VoicePrint } from './voice.ts';
 
 export type SttMode = 'server' | 'device' | 'auto';
 export type SttState = 'off' | 'unsupported' | 'loading' | 'ready' | 'running' | 'behind' | 'error';
@@ -16,7 +17,7 @@ export interface SttView {
   mode: SttMode;
   /** off: the server transcribes (by mode, or this device opted out); unsupported: cannot here; loading, ready, running, behind, error. */
   state: SttState;
-  backend: '' | 'webgpu' | 'wasm';
+  backend: '' | 'webgpu' | 'wasm' | 'native';
   model: string;
   /** Download progress of the model, 0..1, while loading. */
   progress: number | null;
@@ -28,9 +29,14 @@ export interface SttView {
   done: number;
   handed: number;
   note: string;
+  /** Live words: what this device's mic is saying right now, before its transcript line arrives (null: none). */
+  live: { text: string; done: boolean; at: number } | null;
 }
 
 const CHOICE = 'alx.audio.sttLocal';
+const LIVE_WORDS = 'alx.audio.liveWords';
+/** How long the last live words stay up after a pause, unless the line itself comes in first. */
+export const LIVE_HOLD_MS = 9000;
 /** This device's own choice: automatic (the GM's mode decides), the graphics card, the processor, or the server. */
 export type SttChoice = 'auto' | 'gpu' | 'cpu' | 'off';
 export const STT_CHOICE_LABELS: Record<SttChoice, string> = { auto: 'Automatic', gpu: 'My graphics card', cpu: 'My processor', off: 'Let the server do it' };
@@ -40,7 +46,11 @@ export const DEVICE_MODELS = {
   cpu: { id: 'onnx-community/moonshine-tiny-ONNX', small: 'onnx-community/moonshine-tiny-ONNX', words: false },
 } as const;
 /** Which engine a device uses for a world mode, its own choice and what it has: null means the server does its mic. */
-export function pickEngine(mode: SttMode, choice: SttChoice, cap: { webgpu: boolean; wasm: boolean }): { backend: 'webgpu' | 'wasm' } | { none: string } {
+export function pickEngine(mode: SttMode, choice: SttChoice, cap: { webgpu: boolean; wasm: boolean; native?: NativeInfo | null }): { backend: 'webgpu' | 'wasm' | 'native' } | { none: string } {
+  // Inside the desktop app its own engine (whisper.cpp on all the processor's cores, or the graphics card) beats the
+  // browser's on both counts, so it takes every choice it can serve.
+  const n = cap.native?.available ? cap.native : null;
+  if (n && choice !== 'off' && (choice !== 'gpu' || n.gpu || !cap.webgpu)) return { backend: 'native' };
   if (mode === 'server') return { none: '' };
   if (choice === 'off') return { none: 'This device is set to let the server transcribe' };
   if (choice === 'gpu') return cap.webgpu ? { backend: 'webgpu' } : { none: 'No graphics card the browser can use, so the server transcribes this mic' };
@@ -65,10 +75,12 @@ export async function sttCapability(): Promise<{ webgpu: boolean; f16: boolean; 
 }
 
 interface Job { id: number; blob: Blob; durMs: number; resolve: (r: Result) => void }
-type Result = { ok: true; words?: { word: string; start: number; end: number }[]; segments?: { text: string; start: number; end: number }[]; ms: number } | { ok: false; error: string };
+type Result = { ok: true; words?: { word: string; start: number; end: number }[]; segments?: { text: string; start: number; end: number }[]; ms: number; voices?: VoicePrint[] } | { ok: false; error: string };
 
 class DeviceStt {
-  view: SttView = { mode: 'server', state: 'off', backend: '', model: '', progress: null, rtf: null, backlog: 0, done: 0, handed: 0, note: '' };
+  view: SttView = { mode: 'server', state: 'off', backend: '', model: '', progress: null, rtf: null, backlog: 0, done: 0, handed: 0, note: '', live: null };
+  private liveOwner: string | null = null;
+  private liveClear: ReturnType<typeof setTimeout> | undefined;
   private subs = new Set<() => void>();
   private worker: Worker | null = null;
   private ready: Promise<boolean> | null = null;
@@ -99,6 +111,50 @@ class DeviceStt {
   get allowed() { return this.choice !== 'off'; }
   setAllowed(v: boolean) { void this.setChoice(v ? 'auto' : 'off'); }
 
+  /** Live words on (this device's own setting, on unless turned off). */
+  get liveWords(): boolean { return safe(() => localStorage.getItem(LIVE_WORDS) !== '0', true); }
+  setLiveWords(v: boolean) {
+    safe(() => localStorage.setItem(LIVE_WORDS, v ? '1' : '0'), undefined);
+    if (!v) { this.worker?.postMessage({ type: 'live-reset' }); this.setLive(null); }
+    for (const f of this.subs) f();
+  }
+  /**
+   * One mic on this device feeds live words (the first to ask, until it lets go). `audio` is 16 kHz mono, about
+   * 100 ms at a time, and only while that mic is being transcribed (not muted, and the key held for hold-to-talk).
+   */
+  feedLive(owner: string, audio: Float32Array) {
+    if (this.liveOwner && this.liveOwner !== owner) return;
+    if (!this.worker || !this.liveWords || !this.active) return;
+    this.liveOwner = owner;
+    this.worker.postMessage({ type: 'live', audio }, [audio.buffer]);
+  }
+  /** That mic stopped or went quiet on purpose (muted, key let go): drop what was half heard. */
+  releaseLive(owner: string) {
+    if (this.liveOwner !== owner) return;
+    this.liveOwner = null;
+    this.worker?.postMessage({ type: 'live-reset' });
+    if (this.view.live && !this.view.live.done) this.setLive(null);
+  }
+  /** A transcript line from this device's own speaker arrived: the live words it stood for can go. */
+  lineArrived() { if (this.view.live?.done) this.setLive(null); }
+  private onLive(text: string, done: boolean) {
+    clearTimeout(this.liveClear);
+    if (!text && done) { this.setLive(null); return; }
+    this.setLive({ text, done, at: Date.now() });
+    if (done) this.liveClear = setTimeout(() => { if (this.view.live?.done) this.setLive(null); }, LIVE_HOLD_MS);
+  }
+  /**
+   * Live words also go to this browser's other windows of the app (the desktop app's see-through overlay is its own
+   * window, and only the main window records), never off this device.
+   */
+  private bc: BroadcastChannel | null = (() => {
+    if (typeof BroadcastChannel !== 'function') return null;
+    const c = new BroadcastChannel('alx-live-words');
+    c.onmessage = (e) => { if (!this.worker) this.set({ live: e.data ?? null }); };
+    return c;
+  })();
+  private setLive(live: SttView['live']) { this.set({ live }); try { this.bc?.postMessage(live); } catch { /* closed */ } }
+
   /** Is this device transcribing right now (a chunk taken now would wait for this device's text)? */
   get active() { return (this.view.state === 'ready' || this.view.state === 'running') && !this.behind; }
 
@@ -113,12 +169,13 @@ class DeviceStt {
     if (mode === 'server') return this.halt('', 'off');
     if (this.choice === 'off') return this.halt('This device is set to let the server transcribe', 'off');
     if (this.ready) { await this.ready; return; }
-    const cap = await sttCapability();
+    const [cap, native] = await Promise.all([sttCapability(), nativeInfo()]);
     if (!assets) return this.halt('This server does not serve speech models', 'unsupported');
-    if (!cap.workers) return this.halt('This browser cannot run a speech model', 'unsupported');
-    const picked = pickEngine(mode, this.choice, cap);
+    if (!cap.workers && !native) return this.halt('This browser cannot run a speech model', 'unsupported');
+    const picked = pickEngine(mode, this.choice, { ...cap, native });
     if ('none' in picked) return this.halt(picked.none, 'unsupported');
     const backend = picked.backend;
+    if (backend === 'native') return this.startNative(assets, native!);
     const kind = DEVICE_MODELS[backend === 'webgpu' ? 'gpu' : 'cpu'];
     const model = cap.mobile ? kind.small : kind.id;
     const name = model.replace(/^onnx-community\//, '').replace(/(_timestamped|-ONNX)$/, '');
@@ -133,6 +190,7 @@ class DeviceStt {
           if (m.type === 'progress') this.set({ progress: Math.max(0, Math.min(1, m.pct)) });
           else if (m.type === 'ready') { this.set({ state: 'ready', progress: null }); resolve(true); }
           else if (m.type === 'error') { this.fail(`The speech model did not load: ${m.message}`); resolve(false); }
+          else if (m.type === 'live') this.onLive(String(m.text ?? ''), !!m.done);
           else if (m.type === 'result') { const f = this.waiting.get(m.id); this.waiting.delete(m.id); f?.(m.ok ? { ok: true, words: m.words, segments: m.segments, ms: m.ms } : { ok: false, error: m.error ?? 'failed' }); }
         };
         w.onerror = (e) => { e.preventDefault?.(); this.fail('The speech model stopped working'); resolve(false); };
@@ -142,13 +200,49 @@ class DeviceStt {
     await this.ready;
   }
 
+  /** The desktop app's engine: it downloads the model from this server once, then keeps it in the app's data folder. */
+  private native = false;
+  private async startNative(assets: { models: string }, info: NativeInfo) {
+    const inv = tauriInvoke()!;
+    this.native = true;
+    this.set({ state: 'loading', backend: 'native', model: info.model ? nativeName(info.model) : 'whisper.cpp', progress: 0, note: '' });
+    this.ready = (async () => {
+      const poll = setInterval(() => { void nativeInfo().then((i) => { if (i && this.view.state === 'loading' && i.progress !== null) this.set({ progress: Math.max(0, Math.min(1, i.progress)) }); }); }, 500);
+      try {
+        const i: NativeInfo = await inv('native_stt_load', { models: assets.models, file: '' });
+        if (!this.native) return false;
+        this.set({ state: 'ready', progress: null, model: i.model ? nativeName(i.model) : 'whisper.cpp' });
+        return true;
+      } catch (err: any) {
+        if (this.native) this.fail(`The app's speech model did not load: ${String(err?.message ?? err)}`);
+        return false;
+      } finally { clearInterval(poll); }
+    })();
+    await this.ready;
+  }
+  private get engineOn() { return !!this.worker || (this.native && this.view.state !== 'error' && this.view.state !== 'off'); }
+  /** One chunk through the app's engine. Samples go as raw bytes (a JSON array of floats would be ten times bigger). */
+  private async runNative(audio: Float32Array): Promise<Result> {
+    const inv = tauriInvoke();
+    if (!inv) return { ok: false, error: 'The app went away' };
+    try {
+      const r = await inv('native_stt_run', new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength), { headers: this.hint ? { 'x-prompt': this.hint } : {} });
+      return { ok: true, words: (r.words ?? []).map((w: any) => ({ word: String(w.word), start: Number(w.start), end: Number(w.end) })), ms: Number(r.ms) || 0 };
+    } catch (err: any) { return { ok: false, error: String(err?.message ?? err) }; }
+  }
+  /** Names every player may read (the server's /hint), handed to the app's engine as a spelling hint. */
+  private hint = '';
+  setHint(text: string) { this.hint = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 300); }
+
   private fail(note: string) {
     this.worker?.terminate();
     this.worker = null;
+    this.native = false;
     for (const f of this.waiting.values()) f({ ok: false, error: note });
     this.waiting.clear();
     for (const j of this.queue.splice(0)) j.resolve({ ok: false, error: note });
-    this.set({ state: 'error', note, progress: null, backlog: 0 });
+    this.liveOwner = null;
+    this.set({ state: 'error', note, progress: null, backlog: 0, live: null });
   }
 
   /** The session stopped (or the mode is server): free the model. */
@@ -158,12 +252,15 @@ class DeviceStt {
   private halt(note = '', state: SttState = 'off') {
     this.worker?.terminate();
     this.worker = null;
+    this.native = false;
     this.ready = null;
     for (const f of this.waiting.values()) f({ ok: false, error: 'stopped' });
     this.waiting.clear();
     for (const j of this.queue.splice(0)) j.resolve({ ok: false, error: 'stopped' });
     this.running = false;
-    this.set({ state, note, progress: null, backlog: 0, ...(state === 'off' || state === 'unsupported' ? { backend: '', model: '' } : {}) });
+    clearTimeout(this.liveClear);
+    this.liveOwner = null;
+    this.set({ state, note, progress: null, backlog: 0, live: null, ...(state === 'off' || state === 'unsupported' ? { backend: '', model: '' } : {}) });
   }
 
   /** Transcribe one chunk (resolves with its words, or not ok: the caller then hands it to the server). */
@@ -182,7 +279,7 @@ class DeviceStt {
     if (this.running) return;
     this.running = true;
     try {
-      while (this.queue.length && this.worker) {
+      while (this.queue.length && this.engineOn) {
         // More than a few chunks behind: the oldest waiting ones go to the server, this device catches up.
         if (this.queue.length > BEHIND) {
           this.behind = true;
@@ -193,7 +290,8 @@ class DeviceStt {
         this.set({ backlog: this.queue.length + 1, state: this.behind ? 'behind' : 'running' });
         let audio: Float32Array;
         try { audio = await decode16k(job.blob); } catch { job.resolve({ ok: false, error: 'This browser could not decode the audio' }); continue; }
-        const r = await new Promise<Result>((resolve) => { const id = job.id; this.waiting.set(id, resolve); this.worker?.postMessage({ type: 'run', id, audio }, [audio.buffer]); });
+        const vp = voicePrints.wanted ? voicePrints.prints(audio) : null;
+        const r = this.native ? await this.runNative(audio) : await new Promise<Result>((resolve) => { const id = job.id; this.waiting.set(id, resolve); this.worker?.postMessage({ type: 'run', id, audio }, [audio.buffer]); });
         if (r.ok) {
           this.rtfs.push(r.ms / Math.max(1, job.durMs));
           if (this.rtfs.length > 8) this.rtfs.shift();
@@ -202,16 +300,30 @@ class DeviceStt {
           // Caught up again, and fast enough to stay so.
           if (this.behind && this.queue.length <= 1 && rtf < 0.9) { this.behind = false; this.set({ note: '' }); }
         }
+        if (r.ok && vp) r.voices = await vp;
         job.resolve(r);
       }
     } finally {
       this.running = false;
-      if (this.worker && this.view.state !== 'error') this.set({ backlog: this.queue.length, state: this.behind ? 'behind' : this.queue.length ? 'running' : 'ready' });
+      if (this.engineOn && this.view.state !== 'error') this.set({ backlog: this.queue.length, state: this.behind ? 'behind' : this.queue.length ? 'running' : 'ready' });
     }
   }
 }
 
 /** A recorded chunk (webm/ogg) as 16 kHz mono samples, the rate Whisper listens at. */
+// ---- the desktop app's own engine (desktop/src-tauri/src/stt.rs) ----
+
+export interface NativeInfo { available: boolean; gpu: string; threads: number; model: string | null; progress: number | null; error: string | null }
+type TauriInvoke = (cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<any>;
+const tauriInvoke = (): TauriInvoke | null => (typeof window !== 'undefined' ? ((window as any).__TAURI_INTERNALS__?.invoke as TauriInvoke | undefined) ?? null : null);
+/** What the app's engine can do here; null in a browser, an older app, or one built without it. */
+export async function nativeInfo(): Promise<NativeInfo | null> {
+  const inv = tauriInvoke();
+  if (!inv) return null;
+  try { const i = await inv('native_stt_info'); return i?.available ? (i as NativeInfo) : null; } catch { return null; }
+}
+const nativeName = (file: string) => file.replace(/^ggml-/, '').replace(/\.bin$/, '').replace(/-q\d_\d$/, '');
+
 async function decode16k(blob: Blob): Promise<Float32Array> {
   const OAC = window.OfflineAudioContext ?? (window as any).webkitOfflineAudioContext;
   const ctx = new OAC(1, 16000, 16000);
@@ -246,5 +358,5 @@ export function sttLine(s: { mode: SttMode; device: null | { state: string; back
   }
   if (d.state === 'loading') return { where: 'loading', text: `Loading ${d.model || 'the model'} on the device${d.progress !== null ? ` (${Math.round(d.progress * 100)}%)` : ''}` };
   const speed = d.rtf !== null ? ` · ${d.rtf <= 0 ? '—' : `${(1 / Math.max(0.01, d.rtf)).toFixed(d.rtf > 0.5 ? 1 : 0)}× real time`}` : '';
-  return { where: 'device', text: `Device · ${d.backend === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)'} · ${d.model}${speed}${d.state === 'behind' ? ' · behind, server helping' : ''} · ${counts}` };
+  return { where: 'device', text: `Device · ${d.backend === 'native' ? 'App (whisper.cpp)' : d.backend === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)'} · ${d.model}${speed}${d.state === 'behind' ? ' · behind, server helping' : ''} · ${counts}` };
 }

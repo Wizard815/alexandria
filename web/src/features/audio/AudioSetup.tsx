@@ -7,6 +7,7 @@ import { engine, healMic, useEngine, type MicSetting, type Mode } from './engine
 import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.tsx';
 import { STT_MODE_LABELS, sttCapability, sttLine, useDeviceStt, type SttMode } from './stt.ts';
 import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
+import { BannedList } from './BannedList.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -31,11 +32,12 @@ export default function AudioSetup() {
   const [refine, setRefine] = useState(false);
   const [nameFix, setNameFix] = useState(true);
   const [voiceGate, setVoiceGate] = useState(true);
+  const [voices, setVoices] = useState(false);
   const { busy, error, run } = useAction();
   const { toast, toastNode } = useToast();
   const textRef = useRef(false);
 
-  useEffect(() => { if (status.data && !textRef.current) { textRef.current = true; setText(status.data.consent.text); setDays(status.data.retentionDays === null ? '' : String(status.data.retentionDays)); setHintOn(status.data.transcription?.hint !== 'off'); setRefine(status.data.transcription?.refine === 'on'); setNameFix(status.data.transcription?.nameFix !== 'off'); setVoiceGate(status.data.transcription?.voiceGate !== 'off'); setSttMode(status.data.transcription?.stt ?? 'server'); } }, [status.data]);
+  useEffect(() => { if (status.data && !textRef.current) { textRef.current = true; setText(status.data.consent.text); setDays(status.data.retentionDays === null ? '' : String(status.data.retentionDays)); setHintOn(status.data.transcription?.hint !== 'off'); setRefine(status.data.transcription?.refine === 'on'); setNameFix(status.data.transcription?.nameFix !== 'off'); setVoiceGate(status.data.transcription?.voiceGate !== 'off'); setVoices(status.data.transcription?.voices === 'on'); setSttMode(status.data.transcription?.stt ?? 'server'); } }, [status.data]);
   // The aside key is read by the engine; load it once the world is attached.
   useEffect(() => { setSettings(engine.loadMics()); setAsideKey(engine.loadAsideKey()); }, [info.id]);
 
@@ -105,6 +107,7 @@ export default function AudioSetup() {
       patch.transcriptRefine = refine ? 'on' : 'off';
       patch.transcriptNameFix = nameFix ? 'on' : 'off';
       patch.transcriptVoiceGate = voiceGate ? 'on' : 'off';
+      patch.transcriptVoices = voices ? 'on' : 'off';
       await w.updateSettings(patch);
       toast('Saved');
     });
@@ -185,6 +188,8 @@ export default function AudioSetup() {
         {engine.asideHeld && <span className="au-rec-dot" />}
       </section>
 
+      <BannedList />
+
       <section className="card">
         <h2>Consent and keeping audio</h2>
         {text === null ? <Loading /> : (
@@ -194,6 +199,7 @@ export default function AudioSetup() {
             <div className="field"><span className="label">Name hints for the speech model</span><label className="row" style={{ gap: 8 }}><Switch checked={hintOn} onChange={setHintOn} label="Send a short list of names the players can read to the speech model" /><span className="tiny">{hintOn ? 'Player and character names, dice words' : 'Off: the model hears no hint (try this if names come out wrong in odd places)'}</span></label></div>
             <div className="field"><span className="label">Fix misheard names</span><label className="row" style={{ gap: 8 }}><Switch checked={nameFix} onChange={setNameFix} label="Put back names the speech model spelled wrong, by how they sound" /><span className="tiny">{nameFix ? 'Checks every name the players can read ("Ancelm" becomes "Anselm"); everyday words are never changed' : 'Off: names stay as the model wrote them'}</span></label></div>
             <div className="field"><span className="label">Skip chunks with no voice</span><label className="row" style={{ gap: 8 }}><Switch checked={voiceGate} onChange={setVoiceGate} label="Do not send chunks that only have room noise in them to the speech model" /><span className="tiny">{voiceGate ? 'Saves the speech model\u2019s time and stops it making text up from noise. The audio is still kept' : 'Off: every chunk is transcribed (try this if quiet speakers go missing)'}</span></label></div>
+            <div className="field"><span className="label">Tell voices apart on the table mic</span><label className="row" style={{ gap: 8 }}><Switch checked={voices} onChange={setVoices} label="Split the table mic's lines by voice: Voice 1 to 9, or Unknown" /><span className="tiny">{voices ? 'Each device also sends a voice print (numbers, not sound; about 26 MB model, downloaded once). Lines only the table mic heard show Voice 1 to 9 for this session, or Unknown when unclear. People with their own mic keep their name' : 'Off: lines only the table mic heard show as Table'}</span></label></div>
             <div className="field"><span className="label">Listen again after the session</span><label className="row" style={{ gap: 8 }}><Switch checked={refine} onChange={setRefine} label="Re-transcribe the kept audio in long windows when the audio model has a refine model" /><span className="tiny">{refine ? 'Needs a refineModel on the audio job (Admin → Models)' : 'Off'}</span></label></div>
             <div className="row"><button type="button" className="btn primary" disabled={busy} onClick={() => void saveWorld()}>Save</button></div>
           </>

@@ -141,7 +141,7 @@ async function waitFor(fn, ms, what) {
 }
 
 try {
-  const { page: gm } = await signIn('gm', 'game master 123');
+  const { page: gm, ctx: gmCtx } = await signIn('gm', 'game master 123');
 
   // ---- 1. the library cannot load: the server transcribes everything ---------------------------------------------
   if (!REAL) {
@@ -183,6 +183,8 @@ try {
   if ((await use.getAttribute('aria-checked')) !== 'true') await use.click();
 
   await gmStart(gm, 'E2E device session');
+  // The transcript island open on the phone, so live words can be seen.
+  await tom.evaluate(() => localStorage.setItem('alx.island.prefs', JSON.stringify({ min: false, drawerOpen: true })));
   await tom.reload();
   const on = tom.locator('.au-stt-note.on');
   await on.waitFor({ timeout: REAL ? 240000 : 30000 });
@@ -193,7 +195,14 @@ try {
   await gm.locator('.au-stt-note.on').waitFor({ timeout: 30000 });
   check(true, 'the GM computer transcribes its own mic too');
   console.log('  recording for 22 s with two fake mics...');
-  await sleep(22000);
+  const t0 = Date.now();
+  // Live words: while a burst plays, the device's own guess shows as a "You · speaking" bubble before the line arrives.
+  if (!REAL || WAV) {
+    const seen = await tom.getByTestId('au-live').first().waitFor({ timeout: 20000 }).then(() => tom.getByTestId('au-live').first().innerText()).catch(() => '');
+    await tom.screenshot({ path: path.join(SHOTS, '2-phone-live-words.png') });
+    check(/You/.test(seen) && /\w+\s+\w+/.test(seen.replace(/^You.*\n?/, '')), `live words show while speaking ("${seen.replace(/\s+/g, ' ').slice(0, 80)}")`);
+  }
+  await sleep(Math.max(0, 22000 - (Date.now() - t0)));
   await tom.screenshot({ path: path.join(SHOTS, '2-phone-transcribing.png'), fullPage: true });
   const ms = await micsGM();
   const devMics = ms.filter((m) => m.stt?.chunks?.device > 0);
@@ -253,6 +262,62 @@ try {
   }
   const wide = await tom.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(wide <= 1, `no sideways scroll on the phone (${wide}px)`);
+
+  // ---- 3. inside the desktop app, its own engine (whisper.cpp) takes the mic ---------------------------------------
+  if (!REAL) {
+    console.log('3. the desktop app transcribes with its own engine');
+    // The GM's browser from step 2 closes first: its mic would hear the same room and join the session too.
+    await gmCtx.close();
+    await tom.context().close();
+    const app = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
+    // A stand-in for the app's commands (desktop/src-tauri/src/stt.rs), as Tauri hands them to the page.
+    await app.addInitScript(() => {
+      const calls = (window.__nativeCalls = []);
+      let progress = null;
+      window.__TAURI_INTERNALS__ = {
+        invoke: async (cmd, args, opts) => {
+          calls.push({ cmd, bytes: args instanceof Uint8Array ? args.byteLength : null, prompt: opts?.headers?.['x-prompt'] ?? null, models: args?.models ?? null });
+          if (cmd === 'native_stt_info') return { available: true, gpu: '', threads: 7, model: null, progress, error: null };
+          if (cmd === 'native_stt_load') { for (const p of [0.2, 0.6, 1]) { progress = p; await new Promise((r) => setTimeout(r, 400)); } progress = null; return { available: true, gpu: '', threads: 7, model: 'ggml-base.en-q5_1.bin', progress: null, error: null }; }
+          if (cmd === 'native_stt_run') {
+            const secs = args.byteLength / 4 / 16000;
+            const words = 'the native engine heard the harbor bell'.split(' ').map((w, i) => ({ word: w, start: Math.min(secs, 0.3 + i * 0.4), end: Math.min(secs, 0.6 + i * 0.4) }));
+            return { words, ms: 120 };
+          }
+          throw new Error(`no command ${cmd}`);
+        },
+      };
+    });
+    const page = await app.newPage();
+    watch(page, 'gm (app)');
+    await page.goto(base + '/login');
+    await page.getByLabel(/username/i).fill('gm');
+    await page.getByLabel(/password/i).fill('game master 123');
+    await page.getByRole('button', { name: /sign in|log in/i }).click();
+    await page.waitForURL(/\/w\/saltreach/, { timeout: 15000 });
+    await setMode(page, /On each device/);
+    const pick = await page.getByRole('radiogroup', { name: /mic is turned into text/ }).innerText().catch(() => '');
+    check(/app’s own engine \(whisper\.cpp\)/.test(pick), 'the picker says the app\'s own engine does it');
+    await gmStart(page, 'E2E app engine');
+    const note = page.locator('.au-stt-note.on');
+    await note.waitFor({ timeout: 30000 });
+    check(/app’s own engine/.test(await note.innerText()), `the GM's page says the app's engine transcribes ("${(await note.innerText()).replace(/\s+/g, ' ').slice(0, 90)}")`);
+    await sleep(14000);
+    const calls = await page.evaluate(() => window.__nativeCalls);
+    const runs = calls.filter((c) => c.cmd === 'native_stt_run');
+    const load = calls.find((c) => c.cmd === 'native_stt_load');
+    check(load && /^\/api\/stt\/[^/]+\/models\/$/.test(load.models), `the app is told to fetch the model from this server (${load?.models})`);
+    check(runs.length >= 1 && runs.every((c) => c.bytes > 0 && c.bytes % 4 === 0), `chunks go to the app as raw 32-bit samples (${runs.map((c) => c.bytes).join(', ')} bytes)`);
+    check(runs.some((c) => typeof c.prompt === 'string'), `the spelling hint goes along (${JSON.stringify(runs[0]?.prompt ?? null).slice(0, 80)})`);
+    const asid = (await api(tokGM, 'GET', '/audio/status')).body.session?.id;
+    const al = (await api(tokGM, 'GET', `/audio/sessions/${asid}/lines`)).body.lines;
+    check(al.some((l) => /native engine heard/.test(l.text)), `the app engine's words reach the transcript (${al.length} lines)`);
+    const am = (await micsGM()).find((m) => m.stt?.device?.backend === 'native');
+    check(!!am, 'the GM sees that mic on the app engine');
+    await page.screenshot({ path: path.join(SHOTS, '3-app-engine.png'), fullPage: true });
+    await gmStop(page);
+    await app.close();
+  }
 } catch (e) {
   problems.push('crashed: ' + (e?.stack ?? e));
 } finally {

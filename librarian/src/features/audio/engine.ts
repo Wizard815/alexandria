@@ -12,13 +12,15 @@ import { all, one, run } from '../../core/db.ts';
 import { everyone, type Audience } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
 import { HttpError, id as newId, now, parseJson } from '../../core/util.ts';
-import { groupUtterances, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
+import { attachHeard, VOTE, SPLICE_ON, splice, loudLevel, clockLags, type Group, decodeLevels, dropOverheard, groupUtterances, splitOverheard, type Utterance, LevelTrack, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type MergedLine, type Word } from './merge.ts';
 import { cleanWords, echoesPrompt, junkReason, QUIET_LEVEL, type Pw } from './clean.ts';
 import { buildHint, containsTerm, gmOnlyTerms, visibleNames } from './hint.ts';
+import { bannedTerms, saysBanned } from './banned.ts';
 import { repairNames, soundIndex, type SoundIndex } from './soundalike.ts';
 import { notifyLine } from './hooks.ts';
 import { runRecordingRetention, rewriteTranscript } from './recordings.ts';
 import { chooseOffsets, dedupeLines, tidyLines, type OffsetEstimate } from './final.ts';
+import { addToVoice, decodePrint, isNewVoice, MAX_VOICES, meanPrint, parseVoices, sessionVoices, splitByVoice, UNKNOWN, VOICE_WIN_MS, type Print } from './voices.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS audio_consent (
@@ -68,6 +70,7 @@ CREATE TABLE IF NOT EXISTS audio_chunks (
   stt TEXT NOT NULL DEFAULT '',
   skew_ms INTEGER,
   speech REAL,
+  levels TEXT,
   UNIQUE (session_id, mic_id, seq)
 );
 CREATE INDEX IF NOT EXISTS audio_chunks_time ON audio_chunks (session_id, end_ms);
@@ -118,6 +121,7 @@ export function migrateStt(db: import('../../core/db.ts').DB) {
   if (!cols.includes('stt')) db.exec("ALTER TABLE audio_chunks ADD COLUMN stt TEXT NOT NULL DEFAULT ''");
   if (!cols.includes('skew_ms')) db.exec('ALTER TABLE audio_chunks ADD COLUMN skew_ms INTEGER');
   if (!cols.includes('speech')) db.exec('ALTER TABLE audio_chunks ADD COLUMN speech REAL');
+  if (!cols.includes('levels')) db.exec('ALTER TABLE audio_chunks ADD COLUMN levels TEXT');
 }
 
 export const DEFAULT_CONSENT_TEXT = 'This session is recorded and turned into a text transcript so everyone can follow it. Your microphone is only used while a session is recording, and only if you turn it on. You can withdraw your consent at any time.';
@@ -210,6 +214,40 @@ export class Engine {
   }
 
   /** GM-only titles and aliases of a world, as token lists (cached for a short while). */
+  private bannedCache = new Map<string, { at: number; list: string[][] }>();
+  /** The world's banned list in force (cached briefly; bannedChanged clears it). */
+  banned(worldId: string): string[][] {
+    const c = this.bannedCache.get(worldId);
+    if (c && Date.now() - c.at < 15_000) return c.list;
+    let list: string[][] = [];
+    try { list = bannedTerms(this.d.db, worldId); } catch { /* none */ }
+    this.bannedCache.set(worldId, { at: Date.now(), list });
+    return list;
+  }
+  /**
+   * The banned list changed: every line of the world that players can read and that now says a banned entry turns
+   * GM-only at once (players' screens drop it), in past sessions too. A GM's own "players may read this" mark stands.
+   * Returns how many lines were hidden.
+   */
+  bannedChanged(worldId: string): number {
+    this.bannedCache.delete(worldId);
+    const terms = this.banned(worldId);
+    if (!terms.length) return 0;
+    const nm = this.nameOf(worldId);
+    const sessions = new Set<string>();
+    let n = 0;
+    for (const l of all<LineRow>(this.d.db, "SELECT * FROM audio_lines WHERE world_id = ? AND audience = 'players' AND audience_override IS NULL", worldId)) {
+      if (!saysBanned(l.text, terms)) continue;
+      const next: LineRow = { ...l, audience: 'gm', rev: l.rev + 1, updated_at: now() };
+      run(this.d.db, "UPDATE audio_lines SET audience = 'gm', rev = ?, updated_at = ? WHERE id = ?", next.rev, next.updated_at, l.id);
+      this.emitLine(next, 'players', nm);
+      sessions.add(l.session_id);
+      n++;
+    }
+    for (const sid of sessions) { try { rewriteTranscript(this.d, sid); } catch { /* no recording folder */ } }
+    return n;
+  }
+
   private gmTerms(worldId: string): string[][] {
     const c = this.terms.get(worldId);
     if (c && Date.now() - c.at < 15_000) return c.list;
@@ -349,7 +387,8 @@ export class Engine {
     const words = this.wordsOf(segments, ch.start_ms, hint, this.soundNames(ch.world_id));
     const s = body?.stt ?? {};
     const info = JSON.stringify({ model: String(s.model ?? '').slice(0, 60), backend: String(s.backend ?? '').slice(0, 20), ms: Number.isFinite(Number(s.ms)) ? Math.round(Number(s.ms)) : null, rtf: Number.isFinite(Number(s.rtf)) ? Math.round(Number(s.rtf) * 100) / 100 : null });
-    run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'device', stt = ?, words = ? WHERE id = ?", info, JSON.stringify(words), chunkId);
+    const prints = this.worldSetting(ch.world_id, 'transcriptVoices') === 'on' ? parseVoices(body?.voices, ch.start_ms, span) : null;
+    run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'device', stt = ?, words = ?, voices = ? WHERE id = ?", info, JSON.stringify(words), prints ? JSON.stringify(prints) : null, chunkId);
     await this.touch(ch.session_id, ch.start_ms, ch.end_ms);
     return { status: 'done', accepted: true, words: words.length };
   }
@@ -576,6 +615,15 @@ export class Engine {
       const micCount = streams.size;
       this.setFinal(sessionId, w, { step: `Syncing ${micCount} mic${micCount === 1 ? '' : 's'}`, pct: 10 });
       const est = chooseOffsets(streams, skews);
+      // Every mic sent its loudness: the shift at which their loudness rises and falls together is a surer clock than
+      // matching words (two mics can write the same word at different moments; a model's word times can be off).
+      const lv = all<{ mic_id: string; start_ms: number; levels: string | null }>(db, "SELECT mic_id, start_ms, levels FROM audio_chunks WHERE session_id = ? AND status = 'done' ORDER BY start_ms", sessionId);
+      if (streams.size > 1 && lv.length && lv.every((c) => c.levels)) {
+        const tracks = new Map<string, LevelTrack>();
+        for (const c of lv) { const t = tracks.get(c.mic_id) ?? new LevelTrack(); t.add(c.start_ms, decodeLevels(c.levels!)); tracks.set(c.mic_id, t); }
+        const lags = clockLags(tracks, 0, duration, 2000);
+        for (const m of streams.keys()) est.set(m, { ms: -(lags.get(m) ?? 0), method: lags.get(m) === undefined ? 'none' : 'levels', votes: 0 });
+      }
       const offsets = new Map<string, number>([...est].map(([m, e]) => [m, e.ms]));
       const offOut: Record<string, OffsetEstimate> = {};
       for (const [m, e] of est) offOut[m] = e;
@@ -652,17 +700,56 @@ export class Engine {
   }
   flushAll() { for (const k of [...this.dirty.keys()]) this.flush(k); }
 
+  /**
+   * How far every mic of a session has its words in (session ms): the live transcript only writes lines that end before
+   * this, so all the mics that heard a moment vote on it together (the splicer) instead of the first one in writing it
+   * alone. A mic more than settleMax behind the others is not waited for (its words still join when they come).
+   */
+  watermark(sessionId: string): number {
+    // Chunks that came in but whose words are not in yet (a device still transcribing, the server's queue): lines wait
+    // for the earliest of them, at most settleMax behind the newest words. A mic that sends nothing (silence) is not
+    // waited for.
+    const r = one<{ waiting: number | null; ready: number | null }>(this.d.db, "SELECT MIN(CASE WHEN status NOT IN ('done', 'failed', 'replay') THEN start_ms END) AS waiting, MAX(CASE WHEN status IN ('done', 'failed') THEN end_ms END) AS ready FROM audio_chunks WHERE session_id = ?", sessionId);
+    if (!r || r.waiting === null) return Infinity;
+    return Math.max((r.ready ?? 0) - this.settleMax, r.waiting);
+  }
+  private settled = new Map<string, number>();
+  /** Voice prints already counted toward a session's voices (each print counts once). */
+  private voicePrints = new Map<string, Set<string>>();
+  /** Each mic's loud level over the last ten minutes of a session (the splicer scales every mic by it). */
+  private loudLevels(sessionId: string, upTo: number): Map<string, number> {
+    const by = new Map<string, number[]>();
+    for (const c of all<{ mic_id: string; levels: string }>(this.d.db, 'SELECT mic_id, levels FROM audio_chunks WHERE session_id = ? AND levels IS NOT NULL AND end_ms >= ? AND start_ms <= ?', sessionId, upTo - 600_000, upTo)) {
+      const l = by.get(c.mic_id) ?? [];
+      for (const v of decodeLevels(c.levels)) l.push(v);
+      by.set(c.mic_id, l);
+    }
+    return new Map([...by].map(([m, v]) => [m, loudLevel(v)]));
+  }
+  /** The longest the live transcript waits for a slow mic before writing a line without it (ALX_AUDIO_SETTLE_MAX_MS, 0: no waiting). */
+  get settleMax() { const n = Number(this.d.env.ALX_AUDIO_SETTLE_MAX_MS ?? 10_000); return Number.isFinite(n) && n >= 0 ? n : 10_000; }
+  get settleOn() { return this.settleMax > 0; }
+
   private merge(sessionId: string, from: number, to: number, keepGm = false, opts: { offsets?: Map<string, number>; final?: boolean } = {}) {
     const { db } = this.d;
     const session = one<any>(db, 'SELECT * FROM audio_sessions WHERE id = ?', sessionId);
     if (!session) return;
+    // Live: only up to where every mic is in; what was held back last time is merged now that it is.
+    let upto = Infinity;
+    if (!opts.final && !keepGm && this.settleOn) {
+      upto = this.watermark(sessionId);
+      const before = this.settled.get(sessionId) ?? 0;
+      from = Math.min(from, before);
+      if (Number.isFinite(upto)) to = Math.max(to, upto);
+      this.settled.set(sessionId, Math.max(before, Number.isFinite(upto) ? upto : to));
+    }
     const offs = opts.offsets ?? new Map<string, number>();
     const pad = Math.max(0, ...[...offs.values()].map((v) => Math.abs(v)));
     const lo = from - CONTEXT - pad;
     const hi = to + CONTEXT + pad;
     const mics = new Map(all<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ?', session.world_id).map((m) => [m.id, m]));
     const roles = new Map(all<any>(db, 'SELECT account_id, role FROM members WHERE world_id = ?', session.world_id).map((m) => [m.account_id, m.role as string]));
-    const chunks = all<any>(db, "SELECT mic_id, level, words, start_ms, end_ms FROM audio_chunks WHERE session_id = ? AND status = 'done' AND end_ms >= ? AND start_ms <= ?", sessionId, lo, hi);
+    const chunks = all<any>(db, "SELECT mic_id, level, levels, words, voices, start_ms, end_ms FROM audio_chunks WHERE session_id = ? AND status = 'done' AND end_ms >= ? AND start_ms <= ?", sessionId, lo, hi);
     const holds = all<any>(db, 'SELECT mic_id, kind, start_ms, end_ms FROM audio_holds WHERE session_id = ? AND end_ms >= ? AND start_ms <= ?', sessionId, lo, hi);
     // The final pass puts every device's times on the reference clock.
     for (const c of chunks) { const o = offs.get(c.mic_id) ?? 0; c.off = o; c.start_ms += o; c.end_ms += o; }
@@ -673,6 +760,9 @@ export class Engine {
     const raw = new Map<string, Word[]>();
     const spans = new Map<string, { s: number; e: number }[]>();
     for (const c of chunks) { const l = spans.get(c.mic_id) ?? []; l.push({ s: c.start_ms, e: c.end_ms }); spans.set(c.mic_id, l); }
+    // Each mic's loudness over time (devices send it with every chunk): a word's level is its own stretch's, not the chunk's.
+    const tracks = new Map<string, LevelTrack>();
+    for (const c of [...chunks].sort((a, b) => a.start_ms - b.start_ms)) if (c.levels) { const t = tracks.get(c.mic_id) ?? new LevelTrack(); t.add(c.start_ms, decodeLevels(c.levels)); tracks.set(c.mic_id, t); }
     for (const c of chunks) {
       const list = raw.get(c.mic_id) ?? [];
       const mine = spans.get(c.mic_id)!;
@@ -683,7 +773,7 @@ export class Engine {
         const mid = (s + e) / 2;
         const own = edge({ s: c.start_ms, e: c.end_ms }, mid);
         if (mine.some((x) => (x.s !== c.start_ms || x.e !== c.end_ms) && mid >= x.s && mid <= x.e && (edge(x, mid) > own || (edge(x, mid) === own && x.s < c.start_ms)))) continue;
-        list.push({ w, s, e, c: p, l: Math.max(0.02, Math.min(1, c.level)) });
+        list.push({ w, s, e, c: p, l: Math.max(0.02, Math.min(1, tracks.get(c.mic_id)?.mean(s, e) ?? c.level)) });
       }
       raw.set(c.mic_id, list);
     }
@@ -708,9 +798,13 @@ export class Engine {
     // splices them together (the whole line then turns GM-only).
     const cuts = [...new Set(aside.flatMap(([a, b]) => [a, b]))].sort((x, y) => x - y);
 
+    // Words a mic only overheard (another mic's speaker, from across the room) are split off: they vote on that
+    // speaker's line below instead of making a line of their own.
+    const split = splitOverheard(raw, tracks);
     // Per mic: apply its mode and hold windows, then split into utterances.
-    const utts = [];
-    for (const [micId, words] of raw) {
+    const utts: Utterance[] = [];
+    const heardUtts: Utterance[] = [];
+    for (const [micId, words, of] of [...[...split.own].map(([m, w]) => [m, w, ''] as const), ...split.heard.map((h) => [h.mic, h.words, h.of] as const)]) {
       const m = mics.get(micId);
       if (!m || m.mode === 'off') continue;
       const talk = holds.filter((h) => h.mic_id === micId && h.kind === 'talk');
@@ -721,12 +815,28 @@ export class Engine {
         if (mute.some((h) => mid >= h.start_ms - 100 && mid <= h.end_ms + 100)) return false;
         return true;
       });
-      utts.push(...utterances(micId, kept, 700, MAX_UTTERANCE_MS).flatMap((u) => splitAt(u, cuts)));
+      const us = utterances(micId, kept, 700, MAX_UTTERANCE_MS).flatMap((u) => splitAt(u, cuts));
+      if (of) heardUtts.push(...us.map((u) => ({ ...u, heardOf: of })));
+      else utts.push(...us);
     }
 
-    let merged = groupUtterances(utts).map(mergeGroup).filter((l) => l.words.length);
+    // Every mic sent its loudness: the splicer decides who talks when and lets every mic vote on each line. Otherwise
+    // (older apps, the server's own chunks) utterances are grouped by their words.
+    const levelled = [...raw.keys()].filter((m) => tracks.get(m)?.size).length;
+    let kept: Group[];
+    let dropped: Group[] = [];
+    if (SPLICE_ON && raw.size > 1 && levelled === raw.size) {
+      const kept0 = new Map<string, Word[]>();
+      for (const u of [...utts, ...heardUtts]) kept0.set(u.mic, [...(kept0.get(u.mic) ?? []), ...u.words]);
+      kept = splice(kept0, tracks, lo, hi, { scales: this.loudLevels(sessionId, hi) }).groups;
+    } else {
+      ({ kept, dropped } = dropOverheard(groupUtterances(utts), tracks));
+      if (VOTE.heard) attachHeard(kept, heardUtts);
+    }
+    if (dropped.length) this.dropped.overheard = (this.dropped.overheard ?? 0) + dropped.length;
+    let merged = kept.map(mergeGroup).filter((l) => l.words.length);
     if (opts.final) merged = tidyLines(dedupeLines(merged), cuts);
-    const lines = merged.filter((l) => l.end >= from && l.start <= to);
+    const lines = merged.filter((l) => l.end >= from && l.start <= to && l.end <= upto);
     // Lines already stored are looked for over what was produced, not just the chunk's own range: a line that began in an
     // earlier chunk and has grown into this one is the same line (it used to be inserted again).
     const lowest = Math.min(from, ...lines.map((l) => l.start)) - 500;
@@ -735,7 +845,23 @@ export class Engine {
     const used = new Set<string>();
     const nm = this.nameOf(session.world_id);
     const terms = this.gmTerms(session.world_id);
+    const banned = this.banned(session.world_id);
 
+    // Voices on the table mic: every mic's prints in the window, on the same clock as its words.
+    const voicesOn = this.worldSetting(session.world_id, 'transcriptVoices') === 'on';
+    const prints: Print[] = [];
+    if (voicesOn) for (const c of chunks) for (const [t, e] of parseJson<[number, string][]>(c.voices, [])) {
+      const v = decodePrint(e);
+      const at = t + (c.off ?? 0);
+      if (v) prints.push({ t: at, mic: c.mic_id, v, l: tracks.get(c.mic_id)?.mean(at, at + VOICE_WIN_MS) ?? c.level });
+    }
+    const voices = voicesOn ? sessionVoices(db, sessionId) : [];
+    const counted = this.voicePrints.get(sessionId) ?? new Set<string>();
+    this.voicePrints.set(sessionId, counted);
+    const keyOf = (p: Print) => `${p.mic}:${p.t}`;
+    let newVoice = false;
+
+    const spoken: { l: MergedLine; speakerAccount: string | null; speakerLabel: string }[] = [];
     for (const l of lines) {
       // Speaker: a personal mic is credited only when it is clearly the close one; otherwise it is the table.
       const heard = Object.entries(l.stats).map(([id, st]) => ({ id, m: mics.get(id), level: st.level, conf: st.conf })).filter((x) => x.m);
@@ -747,13 +873,38 @@ export class Engine {
         const rest = Math.max(0, ...heard.filter((x) => x !== top).map((x) => x.level));
         if (top.level >= rest * CLOSE_RATIO) { speakerAccount = top.m!.account_id; speakerLabel = top.m!.label; }
       }
+      // The table's line, and devices send prints: Voice 1 to 9 for the session, or Unknown. Each print counts once
+      // toward its voice; the final pass only reads the voices.
+      if (!speakerAccount && voicesOn && prints.some((p) => l.mics.includes(p.mic) || heard.some((h) => h.id === p.mic))) {
+        for (const part of splitByVoice(l, prints, voices)) {
+          let v = part.voice;
+          const fresh = part.prints.filter((p) => !counted.has(keyOf(p)));
+          if (!v && !opts.final && voices.length < MAX_VOICES && isNewVoice(voices, part.prints.map((p) => p.v))) {
+            const idx = voices.length + 1;
+            addToVoice(db, sessionId, idx, part.prints.map((p) => p.v));
+            v = { label: `Voice ${idx}`, idx, vec: meanPrint(part.prints.map((p) => p.v)), n: part.prints.length };
+            voices.push(v);
+            newVoice = true;
+            for (const p of part.prints) counted.add(keyOf(p));
+          } else if (v && !opts.final && fresh.length) {
+            addToVoice(db, sessionId, v.idx, fresh.map((p) => p.v));
+            for (const p of fresh) counted.add(keyOf(p));
+          }
+          spoken.push({ l: part.line, speakerAccount: null, speakerLabel: v ? v.label : UNKNOWN });
+        }
+      } else spoken.push({ l, speakerAccount, speakerLabel });
+    }
+
+    for (const { l, speakerAccount, speakerLabel } of spoken) {
 
       // Audience: fail closed.
       const inAside = aside.some(([a, b]) => overlaps(l.start - ASIDE_PAD, l.end + ASIDE_PAD, a, b));
       const anyPlayersMic = l.mics.some((id) => mics.get(id)?.players_transcript === 1);
       // A GM-only title in a line that only one mic heard may be the speech model repeating something it was given: GM-only.
       const echoRisk = l.mics.length < 2 && containsTerm(l.text, terms);
-      const computed: 'players' | 'gm' = !anyPlayersMic || inAside || echoRisk ? 'gm' : 'players';
+      // A banned word or phrase (the GM's list) is never shown to players, whichever mics heard it.
+      const isBanned = saysBanned(l.text, banned);
+      const computed: 'players' | 'gm' = !anyPlayersMic || inAside || echoRisk || isBanned ? 'gm' : 'players';
 
       const match = this.findExisting(existing, used, l.start, l.end, l.text);
       const sources = JSON.stringify(l.mics);
@@ -782,6 +933,11 @@ export class Engine {
       if (!inRange && !lines.some((l) => Math.min(l.end, old.end_ms) - Math.max(l.start, old.start_ms) > 0.3 * len)) continue;
       run(db, 'DELETE FROM audio_lines WHERE id = ?', old.id);
       this.emitLine({ ...old, rev: old.rev + 1 }, old.audience, nm, true);
+    }
+    // A voice first heard now may be who said earlier Unknown lines (too little of them to start a voice then).
+    if (newVoice && !opts.final) {
+      const unk = one<any>(db, 'SELECT MIN(start_ms) AS a, MAX(end_ms) AS b FROM audio_lines WHERE session_id = ? AND speaker_label = ? AND speaker_account IS NULL AND end_ms < ? AND end_ms > ?', sessionId, UNKNOWN, from, from - 180_000);
+      if (unk?.a != null) this.merge(sessionId, unk.a, unk.b, keepGm, opts);
     }
   }
 
