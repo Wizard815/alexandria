@@ -89,7 +89,38 @@ try {
   await pl.locator('.cb-card').first().waitFor({ timeout: 8000 });
   await padd('The keeper is lying');
   check(await pl.locator('.cb-card', { hasText: 'The keeper is lying' }).count() === 1, 'a player pins a card on their own board');
+  // Link: from the Compendium, pin an entry; the card links back to it.
+  await pl.goto(`${W}/compendium`);
+  await closeQuick(pl);
+  const firstEntry = pl.getByTestId('cp-row').first();
+  if (await firstEntry.waitFor({ timeout: 8000 }).then(() => true, () => false)) await firstEntry.click();
+  const pinBtn = pl.getByTestId('pin-to-board').first();
+  if (check(await pinBtn.waitFor({ timeout: 8000 }).then(() => true, () => false), 'a Compendium entry has Pin to clue board')) {
+    await pinBtn.click();
+    await pl.getByTestId('pin-mine').first().click();
+    await pl.getByText('Pinned to your clue board').first().waitFor({ timeout: 8000 }).catch(() => problems.push('no toast after pinning'));
+  }
+  // Link: a card linked from its form, by search.
+  await pl.goto(`${W}/journal`);
+  await closeQuick(pl);
+  await pl.getByRole('tab', { name: 'Clue board' }).click();
+  await pl.getByTestId('cb-add').click();
+  const lf = pl.getByTestId('cb-form');
+  await lf.getByTestId('cb-link-search').fill('harbour');
+  const hit = lf.getByTestId('cb-hit').first();
+  if (check(await hit.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the link search finds a page')) await hit.click();
+  await lf.getByRole('button', { name: 'Pin it up' }).click();
+  await lf.waitFor({ state: 'detached', timeout: 8000 });
+  const links = pl.getByTestId('cb-link');
+  check(await links.count() >= 2, `linked cards show their link (${await links.count()})`);
   await shot(pl, 'clueboard-player');
+  const before = pl.url();
+  await links.first().click();
+  check(await pl.waitForURL((u) => u.toString() !== before && /(compendium\?entry=|library\?page=)/.test(u.toString()), { timeout: 8000 }).then(() => true, () => false), 'a card link opens what it links');
+  await pl.goto(`${W}/journal`);
+  await closeQuick(pl);
+  await pl.getByRole('tab', { name: 'Clue board' }).click();
+  await pl.getByTestId('journal-clueboard').waitFor({ timeout: 8000 });
   await pl.getByRole('tab', { name: 'Party board' }).click();
   await padd('Ask the harbourmaster');
   check(await pl.locator('.cb-card', { hasText: 'Ask the harbourmaster' }).count() === 1, 'a player pins a card on the party board');

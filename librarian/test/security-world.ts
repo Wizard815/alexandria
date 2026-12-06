@@ -421,6 +421,8 @@ export async function seedContent(h: H, S: Seed) {
   const jessCard2 = await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.jess, { board: 'me', title: 'The keeper' });
   await h.ok('POST', `/api/worlds/${W}/clueboard/strings`, T.jess, { a: jessCard.id, b: jessCard2.id, label: mark('clue_jess_string', ['gm', 'jess'], "a string label on jess's own clue board") });
   await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.tom, { board: 'party', title: `Party lead ${mark('clue_party', ['gm', 'jess', 'tom'], 'a card on the party clue board')}` });
+  // The GM ties a GM-only page (its title carries a marker) to a party card: players see that a link is there, never its title.
+  await gm('POST', '/clueboard/cards', { board: 'party', title: 'Follow this', link: { kind: 'page', id: S.pages.gm_hint.id } });
 
   // ---- handwriting: a GM's page (one line shown to players, the rest GM-only); jess's own notes (hers alone, the GM
   // included); and notes jess sent to the GM (the GM and jess) ---------------------------------------------------------
