@@ -308,3 +308,14 @@ test('TestModEditor_EditingAShippedRuleMakesTheWorldsCopy', async () => {
   assert.equal(ask.status, 409);
   assert.match(JSON.stringify(ask.body), /No chat model/);
 });
+
+test('hook check: a roll bonus with no if, and unknown {placeholders}, are errors', async () => {
+  const { checkHooks } = await import('../src/features/mods/hooks.ts');
+  const no = () => false;
+  const a = checkHooks([{ id: 'flank', on: 'roll', do: [{ bonus: 2 }] }], no, no);
+  assert.ok(a.errors.some((e) => e.includes('every roll')));
+  const b = checkHooks([{ id: 'flank', on: 'roll', if: { word: 'flank' }, do: [{ chat: 'Flanking: +{option:bonus} for {name}' }] }], no, no);
+  assert.ok(b.errors.some((e) => e.includes('{option:bonus}')));
+  const c = checkHooks([{ id: 'flank', on: 'roll', if: { word: 'flank' }, do: [{ bonus: '$bonus' }, { chat: '{name} flanks for +{bonus}' }] }], (k) => k === 'bonus', no);
+  assert.deepEqual(c.errors, []);
+});

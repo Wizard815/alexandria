@@ -275,7 +275,7 @@ export function checkMod(raw: unknown): Checked {
   }
 
   // ---- hooks (rolls, combat)
-  { const h = checkHooks(o.hooks, intOpt, hasRes); mod.hooks = h.hooks; for (const e of h.errors) err(e); }
+  { const h = checkHooks(o.hooks, intOpt, hasRes, (k) => k in mod.options); mod.hooks = h.hooks; for (const e of h.errors) err(e); }
 
   // ---- triggers
   list(o.triggers, 'triggers', MAX.triggers).forEach((t: any, i: number) => {

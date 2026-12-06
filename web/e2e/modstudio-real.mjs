@@ -29,6 +29,12 @@ const ASKS = [
     want: (f) => f.records && Object.keys(f.records).length >= 2 && f.prompts?.length >= 1 && f.timers?.some((t) => String(t.on).startsWith('prompt:')) },
   { kind: 'copy', text: 'Make a house rule for my table: inspiration as rerolls, but each player can hold up to 3 of each kind. Base it on the inspiration-rerolls rule that comes with Alexandria, as a copy with its own id.',
     want: (f) => f.resources?.length >= 1 && f.id !== 'inspiration-rerolls' },
+  { kind: 'hook', text: 'Make a house rule for my table: flanking. When a player makes an attack roll and says flank in chat, they get +2 to the roll and the chat says Flanking.',
+    want: (f) => f.hooks?.some((h) => h.on === 'roll') },
+  { kind: 'switch', text: 'Make a house rule for my table: gritty rests. A short rest takes 8 hours and a long rest takes a whole week. Use the switch Alexandria already has for rest length.',
+    want: (f) => JSON.stringify(f.presets ?? {}).includes('gritty') },
+  { kind: 'gmonly', text: 'Make a house rule just for me, the GM, that players never see: when a monster drops to half its hit points or less, send me a private note that it is bloodied.',
+    want: (f) => f.audience === 'gm' && f.hooks?.some((h) => h.on === 'damage' || h.on === 'foesHalfDown') },
 ].filter((a) => !ONLY || ONLY.split(',').includes(a.kind));
 
 try {

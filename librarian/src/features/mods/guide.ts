@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ModFile } from './format.ts';
 import { MODS_DIR } from './catalog.ts';
+import { hookSays } from './hooks.ts';
 
 export const GUIDE_PARTS = ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'] as const;
 export type GuidePart = typeof GUIDE_PARTS[number];
@@ -170,7 +171,8 @@ do (a list, each one thing): { "bonus": 2 | "$option" } (roll only), { "critDama
 (roll only, damage dice), { "chat": "text" } (table chat, as the GM), { "gmnote": "text" } (only the GM sees it),
 { "tag": { "name": "Bloodied", "rounds": 2 } } (damage only: a condition on the creature),
 { "counter": { "resource": "<one of this rule's resources>", "add": 1 } } (roll or damage of a player character).
-Text fills {name} {total} {natural} {amount} {overflow} and option names. At most 16 hooks, 6 do each.`;
+Text fills {name} {total} {natural} {amount} {overflow} and option names. At most 16 hooks, 6 do each.
+Hooks work in every world: they need no "targets" and no "permissions".`;
 
 export function guideText(part: string | undefined, defaults: Record<string, unknown>, exampleIds: string[]): string {
   const p = (GUIDE_PARTS as readonly string[]).includes(part ?? '') ? part as GuidePart : 'start';
@@ -232,6 +234,9 @@ export function previewMod(mod: ModFile): string[] {
   }
   for (const p of s.prompts) L.push(`The GM gets a ${p.button} button: every player is asked "${p.text || p.title}" with ${p.choices.map((c) => c.label).join(' / ')}`);
   for (const v of s.views) L.push(`${v.place === 'gm' ? "A tab on the GM's House rules page" : v.place === 'sheet' ? "On the player's sheet" : "On the player's House rules page"}: ${v.title} (${v.columns.join(', ')})`);
+  for (const h of mod.hooks ?? []) L.push(`Hook: ${hookSays(h, Object.fromEntries(Object.entries(o).map(([k, s]) => [k, s.default])))}`);
+  if (mod.audience === 'gm') L.push('For the GM alone: players never see it');
+  else if (mod.audience === 'player') L.push('Each player turns it on for themselves');
   for (const [k, v] of Object.entries(mod.content)) {
     if (k === 'downtimeEvents' && v && typeof v === 'object') {
       const lists = Object.entries(v as Record<string, unknown>).filter(([, l]) => Array.isArray(l)) as [string, unknown[]][];

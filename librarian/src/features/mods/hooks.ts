@@ -59,7 +59,9 @@ const MAX_DO = 6;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** Check a mod's `hooks` part. `opt(name)` says whether a whole-number option exists; `res(id)` a counter. */
-export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (id: string) => boolean): { hooks: Hook[]; errors: string[] } {
+const FILL_VARS = ['name', 'total', 'natural', 'amount', 'overflow'];
+
+export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (id: string) => boolean, anyOpt: (name: string) => boolean = opt): { hooks: Hook[]; errors: string[] } {
   const errors: string[] = [];
   const hooks: Hook[] = [];
   if (raw === undefined) return { hooks, errors };
@@ -120,7 +122,11 @@ export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (i
         const v = x[k];
         if (k === 'bonus') { if (on !== 'roll') errors.push(`${a}.bonus only works on a roll`); const n = num(v, `${a}.bonus`, -20, 20); if (n !== undefined) doList.push({ bonus: n }); }
         else if (k === 'critDamage') { if (on !== 'roll') errors.push(`${a}.critDamage only works on a roll`); if (CRIT_DAMAGE.includes(v)) doList.push({ critDamage: v }); else errors.push(`${a}.critDamage must be ${CRIT_DAMAGE.join(', ')}`); }
-        else if (k === 'chat' || k === 'gmnote') { const t = text(v, `${a}.${k}`, 300); if (t) doList.push({ [k]: t }); }
+        else if (k === 'chat' || k === 'gmnote') {
+          const t = text(v, `${a}.${k}`, 300);
+          for (const m of t.matchAll(/\{([^}]*)\}/g)) if (!FILL_VARS.includes(m[1]) && !anyOpt(m[1])) errors.push(`${a}.${k}: {${m[1]}} is not filled in. Use {${FILL_VARS.join('} {')}} or an option name like {bonus}`);
+          if (t) doList.push({ [k]: t });
+        }
         else if (k === 'tag') {
           if (on !== 'damage') errors.push(`${a}.tag only works on damage`);
           const name = text(v?.name, `${a}.tag.name`, 40);
@@ -135,6 +141,7 @@ export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (i
         } else errors.push(`${a}: "${k}" is not something a hook can do (bonus, critDamage, chat, gmnote, tag, counter)`);
       });
     }
+    if (on === 'roll' && !Object.keys(cond).length && doList.some((d) => d.bonus !== undefined || d.critDamage)) errors.push(`${at}.if is empty, so it changes every roll in chat. Say which rolls: kind, word, natural, totalAtLeast or who`);
     hooks.push({ id, on, label, if: cond, do: doList });
   });
   return { hooks, errors };
