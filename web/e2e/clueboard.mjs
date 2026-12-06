@@ -245,7 +245,6 @@ try {
   await closeQuick(pl);
   const scratch = pl.getByTestId('journal-entry').filter({ hasText: 'Scratch' });
   if (check(await scratch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'New note in the journal list adds a note')) {
-    await scratch.getByTestId('more-menu').click();
     await scratch.getByTestId('note-edit').click();
     await scratch.getByTestId('note-edit-text').fill('Changed.');
     await scratch.getByTestId('note-edit-save').click();
@@ -276,8 +275,7 @@ try {
   check(await branch.locator('.fa-code-branch').count() >= 1, 'the branch sits under the goal it grew from');
   await shot(pl, 'journal-goals-tree');
   await pl.getByRole('tab', { name: 'Journal' }).click();
-  await pl.getByTestId('journal-entry').first().getByTestId('more-menu').click();
-  await pl.getByTestId('share-note').first().click();
+  await pl.getByTestId('journal-entry').first().getByTestId('share-note').click();
   await pl.getByTestId('share-pick').waitFor({ timeout: 8000 });
   await shot(pl, 'journal-share');
   await pl.getByTestId('share-send').click();

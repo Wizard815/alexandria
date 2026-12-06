@@ -54,7 +54,9 @@ function ShareNote({ title, body, onClose }: { title: string; body: string; onCl
 /** The text under a page's heading (what Edit changes): the body without its "## Notes" line. */
 const sectionText = (body: string) => body.replace(/^\s*##\s+.*\n+/, '').trim();
 
-interface Item { label: string; icon: string; testid: string; run: () => void; danger?: boolean }
+interface Item { label: string; icon: string; testid: string; run: () => void; danger?: boolean; short?: string }
+/** The one or two things done most, kept beside the "⋯" on a wider screen: Edit and Share. On a phone they are in it. */
+const OUTSIDE = ['note-edit', 'share-note'];
 
 /**
  * One "⋯" button for everything you can do to a note or goal: the row stays slim. Pin and Share come with every note;
@@ -83,17 +85,21 @@ function NoteActions({ v, kind, pinText, shareTitle, reload, onEdit, extra = [] 
     ...(onEdit && v.rel ? [{ label: 'Edit', icon: 'fa-pen', testid: 'note-edit', run: onEdit }] : []),
     { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', run: () => pin('me') },
     { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', run: () => pin('party') },
-    { label: 'Share with the party', icon: 'fa-share-nodes', testid: 'share-note', run: () => setSharing(true) },
+    { label: 'Share with the party', short: 'Share', icon: 'fa-share-nodes', testid: 'share-note', run: () => setSharing(true) },
     ...(v.rel ? [{ label: 'Delete', icon: 'fa-trash', testid: 'note-delete', run: del, danger: true }] : []),
   ];
   return (
     <span className="mn-more" ref={box}>
       {toastNode}
+ {items.filter((it) => OUTSIDE.includes(it.testid)).map((it) => (
+        <button key={it.testid} type="button" className="btn small mn-out" onClick={it.run} data-testid={it.testid}><i className={`fa-solid ${it.icon}`} aria-hidden="true" /> {it.short ?? it.label}</button>
+      ))}
       <button type="button" className="btn small mn-more-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${v.title}`} onClick={() => setOpen((o) => !o)} data-testid="more-menu"><i className="fa-solid fa-ellipsis" aria-hidden="true" /></button>
       {open && (
         <span className="mn-more-list" role="menu">
+          {/* On a phone everything is in here (Edit and Share too); on a wider screen those two sit beside the button. */}
           {items.map((it) => (
-            <button key={it.testid} type="button" role="menuitem" className={`mn-more-item${it.danger ? ' danger' : ''}`} onClick={() => { setOpen(false); it.run(); }} data-testid={it.testid}>
+            <button key={it.testid} type="button" role="menuitem" className={`mn-more-item${it.danger ? ' danger' : ''}${OUTSIDE.includes(it.testid) ? ' mn-phone-only' : ''}`} onClick={() => { setOpen(false); it.run(); }} data-testid={OUTSIDE.includes(it.testid) ? `${it.testid}-m` : it.testid}>
               <i className={`fa-solid ${it.icon}`} aria-hidden="true" /> {it.label}
             </button>
           ))}

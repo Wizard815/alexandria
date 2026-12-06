@@ -79,3 +79,6 @@
 .mn-more-share { width: min(440px, 86vw); }
 .mn-goal-acts { flex: 0 0 auto; }
 @media (max-width: 760px) { .mn-goal-acts { width: auto; } .mn-goal-row { flex-wrap: nowrap; } }
+
+.mn-more-item.mn-phone-only { display: none; }
+@media (max-width: 760px) { .mn-more .mn-out { display: none; } .mn-more-item.mn-phone-only { display: flex; } }
