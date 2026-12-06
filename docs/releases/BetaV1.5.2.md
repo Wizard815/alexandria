@@ -1,0 +1,38 @@
+**Alexandria BetaV1.5.2** (version 1.5.0-beta.2): the second beta. It brings the Weaving bench for spells, simpler menus on every screen, the Squire one tap away for players, players gaining and importing their own spells, Transcription V2, and fixes from a game-day check of the Game Master's side on desktops and phones. It is still a pre-release.
+
+## What is new
+
+### Spells
+- **The Weaving bench** (MANA house rule): lay two spells you know side by side and weave to find the recipe of a new one. One spell shares its school, the other its theme; the result is at most one level above the higher of the two. Weaves a day = Intelligence modifier + 1. A weave costs the mana of the level it reaches, and an item can sit on the bench as a catalyst. Learning a found recipe is still a study. <!-- PR #52 -->
+- **Spells players gain themselves:** free spells the Game Master bestows (cast or learn), studies at once up to proficiency + Intelligence, and a player spell import the Game Master approves or denies. <!-- PR #50 -->
+
+### At the table
+- **Simpler menus:** every main page is one tab away for the Game Master, with small settings pages under each area's More button. Players opens on **Crew** (a card per player, companions and the party stash). Players on a desktop get one row of tabs. <!-- PR #49 -->
+- **Squire is one tap away** from every player page, answers simple lookups instantly without a model, and can talk in caveman voice. <!-- PR #48 -->
+- **Session summary and rules check:** the live summary keeps its "Right now" and "Open threads" sections on long nights, and the rules check stops flagging a rule that was only named. <!-- PR #53 -->
+
+### Live transcription
+- **Transcription V2:** each person picks where their own mic is turned into text (graphics card, processor or server), Moonshine runs on the processor, and an All / Mine switch shows the merged transcript or only your own lines. <!-- PR #44 -->
+
+### Phones
+- Compendium and Rules labels are at least 12px on phones, and the Crew card links are full-size tap targets. The phone layout check now runs in CI.
+
+Everything else since BetaV1.5 is in [CHANGELOG.md](../../CHANGELOG.md).
+
+## Known not to work yet, or rough
+
+- Same as [BetaV1.5](BetaV1.5.md#known-not-to-work-yet-or-rough): unsigned apps, no iPhone app (use the website), and phones need the HTTPS setup for the microphone.
+
+## Install
+
+Everything is in [docs/QUICKSTART.md](https://github.com/Wizard815/alexandria/blob/main/docs/QUICKSTART.md).
+
+| Device | File |
+|---|---|
+| Linux (Ubuntu) | `Alexandria-BetaV1.5.2-linux-x86_64.tar.gz` (unpack, run `./install.sh`) |
+| Windows | `Alexandria-BetaV1.5.2-windows-x64-setup.exe` |
+| macOS | `Alexandria-BetaV1.5.2-macos-universal.dmg` (first start: right-click, Open) |
+| Android | `Alexandria-BetaV1.5.2-android.apk` |
+| iPhone / iPad | open your server's address in Safari, then Share, Add to Home Screen |
+
+The server is the Docker image `ghcr.io/wizard815/alexandria:betav1.5.2` (also `:1.5.0-beta.2`).

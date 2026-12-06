@@ -5,7 +5,20 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+## 1.5.0-beta.2 (BetaV1.5.2)
+
+Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
+
 ### Added
+- Weaving bench: weave two known spells to find a new spell's recipe, weaves a
+  day from Intelligence, mana cost by level reached, catalysts (#52)
+- Free spells the Game Master bestows, studies at once, player spell import
+  with Game Master approval (#50)
+- Simpler menus: every main page one tab away, More per area, Crew hub, one
+  row of tabs for players on desktop (#49)
+- Squire one tap from every player page, scripted lookups, caveman voice (#48)
+- Transcription V2: each person picks where their mic is transcribed,
+  Moonshine on the processor, All / Mine view (#44)
 - LegendKeeper: upload the project's export (.lk) on the source. The Game
   Master has every page in seconds; players get each page once LegendKeeper's
   API has said who may see it, and that check reads no text the export has
@@ -36,6 +49,8 @@ semver; a version with a `-` is a pre-release.
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- Phones: Compendium and Rules labels are at least 12px, Crew card links are
+  40px tap targets; `e2e/mobile.mjs` runs in CI
 - The live session summary no longer loses its "Right now" and "Open threads"
   sections on a long night: it is told when it nears its length limit, and a
   summary still too long is cut inside "So far"
