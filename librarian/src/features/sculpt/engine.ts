@@ -318,7 +318,7 @@ function deterministic(rc: RenderCtx, tpl: Tpl, input: Values, opts: RunOpts, se
 function rollRows(rc: RenderCtx, f: Field, expr: string, seed: string, scope: string, values: Values, get: (n: string) => string): string {
   const n = dieOf(f, values);
   const rows: string[] = [];
-  for (let i = 0; i < n * 4 && rows.length < n; i++) {
+  for (let i = 0; i < n * 12 && rows.length < n; i++) {
     const r = runExpr(rc, expr, seed, `${scope}:${i}`, get);
     if (r && !rows.includes(r)) rows.push(r);
   }
