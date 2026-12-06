@@ -26,6 +26,7 @@ import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from
 import { recentFor } from './recent.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
+import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDie } from './rests.ts';
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 const CONDITIONS_MAX = 20;
@@ -71,6 +72,35 @@ function routes(d: Deps) {
     if (combat) { const s = settingsOf(db, worldId); d.hub.emitPer(worldId, 'combat', (v) => combatViewFor(db, worldId, v, s)); }
   };
 
+  // ---- rests: the world clock's short and long rests (features/clock emits `rest` to server listeners) ----
+  d.hub.tap((worldId, type, data: any) => {
+    if (type !== 'rest' || (data?.kind !== 'long' && data?.kind !== 'short')) return;
+    const s = settingsOf(db, worldId);
+    const half = featureSetting<string>(s, 'sheetHitDiceLong') === 'half' ? 'half' : 'all';
+    for (const aid of playersOf(db, worldId)) {
+      if (!one(db, 'SELECT 1 FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid)) continue;
+      const out = restSheet(db, worldId, aid, data.kind, half, null);
+      changed(worldId, aid, out.hp);
+    }
+  });
+
+  /** Spend one hit die on a short rest: { counterId, roll? } (roll = what the die showed at the table; none rolls here). */
+  r.post('/:aid/hitdice', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const b = req.body ?? {};
+    const roll = b.roll === undefined || b.roll === null || b.roll === '' ? null : Number(b.roll);
+    const out = spendHitDie(db, W(res), aid, String(b.counterId ?? ''), roll, me(res));
+    changed(W(res), aid, out.combat);
+    res.json({ ...out, rest: pendingRest(db, W(res), aid) });
+  });
+  /** Done with the short rest (or not spending any hit dice). */
+  r.post('/:aid/rest/done', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    finishRest(db, W(res), aid);
+    changed(W(res), aid);
+    res.json({ ok: true });
+  });
+
   // ---- the GM's status bar: every player's health and mana ----
   r.get('/party', requireGM, (_req, res) => {
     const w = W(res);
@@ -101,7 +131,7 @@ function routes(d: Deps) {
     const aid = who(res, req.params.aid);
     const w = W(res);
     const own = aid === me(res);
-    res.json({ accountId: aid, ...nameOf(w, aid), mine: own, ...vitalsOf(db, w, aid), mana: manaOf(res, aid), rerolls: rerollsOf(db, settings(res), w, aid), modules: shownTo(modulesOf(w, aid), own), fromGm: gmNotes(w, aid) });
+    res.json({ accountId: aid, ...nameOf(w, aid), mine: own, ...vitalsOf(db, w, aid), rest: pendingRest(db, w, aid), mana: manaOf(res, aid), rerolls: rerollsOf(db, settings(res), w, aid), modules: shownTo(modulesOf(w, aid), own), fromGm: gmNotes(w, aid) });
   });
 
   // ---- notes and goals the GM sets for one player: only that player and the GM see them ----
@@ -195,7 +225,7 @@ function routes(d: Deps) {
         // Spell slots too, so the player ticks them in play, unless the world uses mana instead of slots.
         const slots = manaOn ? [] : [...ch.slots.map((x) => ({ label: `Spell slots L${x.level}`, max: x.max, value: x.max - x.used })),
           ...(ch.pact && ch.pact.max ? [{ label: `Pact slots (L${ch.pact.level})`, max: ch.pact.max, value: ch.pact.max - ch.pact.used }] : [])];
-        const wanted = [...slots, ...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used })),
+        const wanted = [...slots, ...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used, ...(ddbReset(u.reset) ? { reset: ddbReset(u.reset) } : {}) })),
           ...ch.hitDice.map((h) => ({ label: `Hit dice (d${h.die})`, max: h.total, value: h.total - h.used }))].map((e) => ({ ...e, label: e.label.slice(0, 40) }));
         const ci0 = list.findIndex((m) => m.type === 'counters');
         // A mana world: slot counters from an earlier import go, so the sheet shows mana only.
@@ -206,7 +236,7 @@ function routes(d: Deps) {
             .filter((x: any) => !(manaOn && /^(spell slots L\d|pact slots)/i.test(String(x.label))));
           for (const e of wanted) {
             const j = entries.findIndex((x) => String(x.label).toLowerCase() === e.label.toLowerCase());
-            if (j >= 0) entries[j] = { ...entries[j], value: e.value, max: e.max };
+            if (j >= 0) entries[j] = { ...entries[j], value: e.value, max: e.max, ...((e as any).reset ? { reset: (e as any).reset } : {}) };
             else if (entries.length < 30) entries.push({ id: id('c'), ...e });
           }
           list = ci >= 0 ? list.map((m, i) => (i === ci ? { ...m, data: { entries } } : m)) : [...list, { id: 'counters', type: 'counters', title: 'Counters', wide: false, private: false, collapsed: false, data: { entries } }];
@@ -407,12 +437,15 @@ const feature: Feature = {
     );
     CREATE INDEX IF NOT EXISTS sheet_gm_notes_player ON sheet_gm_notes (world_id, account_id);
     ${REROLL_SCHEMA}
+    ${RESTS_SCHEMA}
   `,
   settings: {
     sheetRerolls: { type: 'boolean', default: false },
     sheetRerollCap: { type: 'int', default: 3, min: 1, max: 20 },
     // House rule "D&D Beyond import" (mods/dndbeyond-import.alxmod.json) turns it on.
     sheetDdbImport: { type: 'boolean', default: false },
+    // Hit dice back on a long rest: all of them (5e 2024) or half the total (the older rule).
+    sheetHitDiceLong: { type: 'enum', values: ['all', 'half'], default: 'all' },
   },
   houseRules: ['dndbeyond-import'],
   worldMount: 'sheet',

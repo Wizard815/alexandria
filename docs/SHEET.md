@@ -64,6 +64,29 @@ screen and the Character module both say so.
 
 Nothing else on the sheet changes, and nothing is sent to D&D Beyond except the request for that character.
 
+## Rests
+
+When the Game Master takes a rest on the world clock (**Short rest** or **Long rest**):
+
+- **Short rest:** counters that come back on a short rest refill (an imported use marked "short rest", such as Second
+  Wind, and pact slots). Each player who has hit dice left gets a **Short rest** card on whatever page they are on:
+  **Roll d6** rolls in the app, or they type what the die showed at the table and press **Use my roll**. Each die heals
+  the roll plus the Constitution modifier (at least 0) and is ticked off the hit dice counter. **Done** closes it.
+- **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
+  slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
+  (Settings, Player sheets: **Hit dice back on a long rest**, `sheetHitDiceLong`).
+- Mana refills by the world's mana rules as before. Counters a player made by hand have no reset and are left alone;
+  an imported counter keeps its reset (`reset: short | long` on the entry).
+- API: `GET /sheet/:aid` has `rest` (the waiting short rest and the dice left); `POST /sheet/:aid/hitdice`
+  `{ counterId, roll? }`; `POST /sheet/:aid/rest/done`.
+
+## Compendium cards on the Character module
+
+Attacks, limited uses, feats, features, skills and spells on the Character module that the Compendium knows are
+underlined. Hover one (desktop) for its card; click, tap or press and hold it to keep the card open with **Go to the
+Compendium** and **Share**. The names are matched as a list (`POST /compendium/match` with `list: true`), so a
+common one-word name such as Dagger counts here, unlike in a transcript.
+
 ## From the GM
 
 The GM can leave one player secret **notes** and **goals** (Player sheets, that player's tab). They show in that player's **From

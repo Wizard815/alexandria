@@ -95,6 +95,12 @@ export function ChangeLog({ account, limit = 40 }: { account: string | null; lim
 }
 
 export const CSS = `
+/* A Compendium name on the Character module (terms.tsx), and its card. */
+.sht-term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; -webkit-touch-callout: none; user-select: none; }
+.sht-term:hover, .sht-term:focus-visible { color: var(--accent-strong, #D9B26A); outline: none; }
+.sht-pop { position: fixed; z-index: 960; width: min(300px, calc(100vw - 16px)); max-height: 270px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--panel-2, #232A37); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); font-size: 14px; color: var(--text); }
+.sht-pop .md { font-size: 13px; }
+.sht-pop-x { float: right; margin: -4px -6px 0 4px; }
 /* Rows of columns (see layout() in Sheet.tsx): read left to right, and a short card leaves no hole under it. */
 .sht-grid { display: flex; flex-direction: column; gap: 10px; }
 .sht-cols { display: flex; gap: 10px; align-items: flex-start; }

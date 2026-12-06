@@ -427,3 +427,13 @@ test('TestQuickHelper_PlainLinksForDiscord', async () => {
   const { plainLinks } = await import('../src/features/playerhelp/scripts.ts');
   assert.equal(plainLinks('- Level 1: [[spell:abc|Cure Wounds]], [[codex]]'), '- Level 1: Cure Wounds, codex');
 });
+
+test('TestQuickHelper_KitReadsTheImportedAttacks', async () => {
+  const { kitPart } = await import('../src/features/playerhelp/quick.ts');
+  const modules = JSON.stringify([{ id: 'character', type: 'character', title: 'Character', data: { attacks: [{ name: 'Warhammer', hit: 4, damage: '1d8+2 bludgeoning', range: '' }], uses: [{ name: 'Channel Divinity', max: 1, used: 0, reset: 'short rest' }], feats: ['Lucky'] } }]);
+  run(deps.db, 'UPDATE sheets SET modules = ? WHERE world_id = ? AND account_id = ?', modules, W, ID.jess);
+  const kit = kitPart(deps, W, ID.jess);
+  assert.match(kit, /Attacks \(their sheet\): Warhammer \+4 to hit, 1d8\+2 bludgeoning/);
+  assert.match(kit, /Limited uses left: Channel Divinity 1\/1 \(short rest\)/);
+  assert.match(kit, /Features and feats: Lucky/);
+});
