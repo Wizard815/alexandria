@@ -436,18 +436,59 @@ local, main or fallback: `core/ai.ts` refuses the request before it leaves.
 
 ## Squire, the players' quick helper (a small second model)
 
-Each player can name their Squire and give it a personality trait (Ask →
-Table helper → Quick help → *Your Squire*; `PUT /api/worlds/:w/helper/squire
+**Where players find it.** A **Squire** button (a wizard's hat, with the
+Squire's name on wide screens) sits in the dock on every player page. On a
+phone it stays out while the rest of the dock folds, so it is always one tap
+away. It opens the Squire card above the dock; the same card is still on the
+Ask page under Table helper. A hand-off from the dock opens the Ask page with
+the question waiting in the right box.
+
+Each player can name their Squire and give it a personality trait (the
+*Edit* button on the Squire card; `PUT /api/worlds/:w/helper/squire
 { name, trait }`, up to 40 and 200 characters). The Squire answers in that
 personality. The trait changes only how it sounds: one that is blank, tries to
 change what it may say (ignore the rules, reveal secrets), would make answers
 unusable (only emojis, another language) or is unkind is not used, the card
 says why, and the Squire answers in its plain voice.
 
-The **Quick help** card sits above the table helper on a player's Ask page:
-**My turn**, **Sum up my sheet**, **What next?**, **Story so far** and a box
-for a quick rules question. It runs the **helper** job, meant for a small model on its own
-llama.cpp server next to the main chat model.
+The card has two rows of buttons and a box for a quick question:
+
+- **Instant lookups, no model:** **HP**, **Pack**, **Coin**, **Slots**,
+  **Spells** and **Stats**. A script reads them straight from the player's
+  own sheet, items and coin (`librarian/src/features/playerhelp/scripts.ts`),
+  so they are instant, free, and never wrong about a number: HP, temporary HP,
+  conditions and hit dice; items with notes, items waiting for the GM and
+  coin; spell slots (the slot counters the player ticks, else the imported
+  ones), or mana instead in a world with mana, limited uses and counters;
+  known spells by level with spell DC and attack (with mana on: each spell's
+  mana cost; imported D&D Beyond spells the codex does not have are only
+  counted, not listed as theirs, and the card offers **Import** into the codex
+  under the GM's rules for player imports; each
+  name links to its Compendium entry when the player may read one there, and
+  a link opens the codex); AC, speed, initiative,
+  passives, the Stats module and ability scores. A typed question that is
+  only a lookup ("what's in my pack?", "spell slots left?", "how much HP?")
+  runs the same script. A script never reads another player's rows, an
+  item's GM note or the *From the GM* module. When the sheet has nothing for
+  it, the card says so ("No HP on your sheet yet") instead of letting a model
+  guess; only when the player keeps notes on that topic in a text or
+  checklist module (titled "Spell slots", say) does the small model read
+  them. The lookups work even with no Squire model set up.
+- **The small model:** **My turn**, **Sum up my sheet**, **What next?**,
+  **Story so far** and any other question. These run the **helper** job,
+  meant for a small model on its own llama.cpp server next to the main chat
+  model, and show only when one is set up.
+
+**The caveman voice.** The Squire answers terse, in the style of the
+[caveman](https://github.com/JuliusBrussee/caveman) skill (Apache-2.0):
+answer first, no greeting or recap, short words, one idea a sentence, and
+never a dropped "not" or number. The rules are adapted, not copied, into
+`CAVEMAN` in `quick.ts`. The player's name and personality still show in
+every answer; the system prompt puts the voice last and every request ends
+with a one-line reminder of it, because small models keep what they read
+last. In our Bonsai 2 9B runs (`web/e2e/squire-real.mjs`, same questions on the
+old and new prompt) the answers came out roughly half as long, and the
+personalities showed where they had not before.
 
 How it works (`librarian/src/features/playerhelp/quick.ts`):
 
