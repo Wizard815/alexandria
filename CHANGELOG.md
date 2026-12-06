@@ -18,6 +18,11 @@ semver; a version with a `-` is a pre-release.
   most three rounds of tools, and repeat calls are skipped. Tool answers are
   shortened to fit the context window instead of being cut mid-way. Each reply's
   timings now list every model round (tokens, thinking, tools, cost)
+- Embeddings and the story bible no longer send model calls all day: by
+  default they run during a session, and what comes in at other times goes as
+  one batch when the session ends, once a day (04:00, `modelsDaily`), or on
+  **Update now** (World settings → Background model work). `embedRuns: always`
+  keeps the old behaviour
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on
