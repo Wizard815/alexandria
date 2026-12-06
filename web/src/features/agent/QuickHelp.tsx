@@ -1,6 +1,6 @@
 // Squire, the quick helper: one-tap answers from a small second model (rules, my turn, my sheet, what next). It keeps no
 // chat; every tap starts fresh from the player's sheet, recent events and a few rules and library passages. When a
-// question needs more, it hands off: the text goes into the table helper's box, or to the broker. A question the
+// question needs more, it hands off: the text goes into the Squire's full chat box, or to the broker. A question the
 // player's character does not know the answer to can go to the broker in the background: it is priced like any
 // broker question, the player pays (or not), and the answer arrives on the Broker page as usual.
 // Each player may name their Squire and give it a personality trait (PUT /helper/squire); a trait that would change
@@ -133,7 +133,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
   };
 
   useEffect(() => { w.call<any>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w, settingOn]);
-  // With no small model set up, the lookups still work (they need none); the rest hands off to the table helper.
+  // With no small model set up, the lookups still work (they need none); the rest hands off to the full chat.
   if (!settingOn || !status?.on) return null;
   const squire = status.squire ?? null;
 
@@ -213,7 +213,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
             {res.scripted
               ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>
               : <>{(res.ms / 1000).toFixed(1)} s · from {res.brief.sections.join(', ').toLowerCase() || 'nothing yet'}</>}
-            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask the table helper instead</button>
+            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask in the full chat instead</button>
           </p>
         </div>
       )}
@@ -224,7 +224,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
             ? <BrokerInBackground key={res.ms} question={res.handoff.question} onChat={(question) => onHandoff({ ...res.handoff!, question })} />
             : (
               <button type="button" className="btn small primary" onClick={() => onHandoff({ ...res.handoff!, to: 'helper' })}>
-                Ask the table helper
+                Ask in the full chat
               </button>
             )}
         </div>

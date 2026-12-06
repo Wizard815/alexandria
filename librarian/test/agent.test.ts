@@ -823,7 +823,7 @@ test('Agent: a reply whose stream stops after a word with no finish is asked for
   assert.equal(reply.text, 'The vote is out to the table.');
 });
 
-test('Agent: a player\'s table helper is out of character, knows whose helper it is, reads only, and the GM can turn it off', async () => {
+test('Agent: a player\'s Squire chat is out of character, knows whose helper it is, reads only, and the GM can turn it off', async () => {
   const e = env;
   const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
   assert.equal((await e.ok('POST', `${A(e)}/chats`, e.T.gm, { mode: 'helper' })).id ? true : false, true, 'a GM chat ignores the mode');
@@ -832,7 +832,8 @@ test('Agent: a player\'s table helper is out of character, knows whose helper it
   const r = await ask(e, e.T.jess, 'What does Shield do?', {}, h.id);
   assert.match(r.reply.text, /reaction/);
   const sys = e.model.seen[0].messages[0].content;
-  assert.match(sys, /table helper/);
+  assert.match(sys, /the Squire of one player/);
+  assert.match(sys, /caveman/i, 'the same voice as the quick answers');
   assert.ok(!/broker/i.test(sys.split('\n')[0]), 'not the broker voice');
   assert.match(e.model.seen[0].messages.at(-1).content, /You are helping/);
   assert.ok(toolNames(e.model.seen[0]).every((t: string) => !/^(add_|damage_|set_|save_page|send_)/.test(t)), 'read tools only');

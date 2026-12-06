@@ -175,7 +175,7 @@ test('TestQuickHelper_ModelDownHandsOff', async () => {
   try {
     const r = await ok('POST', Q(), T.jess, { task: 'sheet' });
     assert.equal(r.handoff.to, 'helper');
-    assert.match(r.handoff.reason, /not answering/);
+    assert.match(r.handoff.reason, /slow right now/);
   } finally { down = false; }
 });
 

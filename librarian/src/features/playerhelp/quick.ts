@@ -19,7 +19,7 @@
 // It does narrow jobs: a rules lookup, options for this turn, a summary of the
 // sheet and notes, and what to do next. Anything bigger (world lore that is
 // not in the brief, writing, a change to anything, a long question) is handed
-// off: to the broker for in-world knowledge, or to the table helper (the
+// off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
 import type { Deps } from '../../app.ts';
 import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
@@ -87,7 +87,7 @@ const CHANGES = /\b(add|remove|delete|give|send|buy|sell|update|change|set|recor
 const MAX_QUESTION = 400;
 const REASONS = {
   broker: 'That is in-world knowledge; ask The Broker.',
-  helper: 'The table helper can take this one.',
+  helper: 'Your Squire\'s full chat can take this one.',
   unknown: 'Your character does not know that yet. The Broker might find out.',
 } as const;
 /** An answer that says the player does not know (yet). */
@@ -103,10 +103,10 @@ export const noBriefTalk = (t: string) => t
 
 export function routeFirst(task: QuickTask, question: string, brief: Brief): { to: HandoffTo; reason: string } | null {
   const q = question.trim();
-  if (q.length > MAX_QUESTION) return { to: 'helper', reason: 'That is a long question; the table helper can take it.' };
+  if (q.length > MAX_QUESTION) return { to: 'helper', reason: 'That is a long question; the full chat can take it.' };
   if (task === 'ask' || task === 'rules') {
-    if (WRITING.test(q)) return { to: 'helper', reason: 'Writing is a job for the table helper.' };
-    if (CHANGES.test(q)) return { to: 'helper', reason: 'Your Squire cannot change anything; the table helper can propose it.' };
+    if (WRITING.test(q)) return { to: 'helper', reason: 'Writing is a job for the full chat.' };
+    if (CHANGES.test(q)) return { to: 'helper', reason: 'Quick answers cannot change anything; the full chat can propose it.' };
     // Who, why, history, rumours: the broker's trade, with its own secret checks. A small model asked this
     // with a page or two in front of it fills the gaps with names of its own (seen with 3-4B models).
     if (IN_WORLD.test(q) && !TABLE_TALK.test(q)) return { to: 'broker', reason: REASONS.broker };
@@ -543,7 +543,7 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
   const early = routeFirst(task, question, brief);
   if (early) return out('', { ...early, question }, null);
   const c = jobConfig(d, 'helper');
-  if (!c) return out('', { to: 'helper', reason: 'No Squire model is set up; the table helper can answer.', question }, null);
+  if (!c) return out('', { to: 'helper', reason: 'No quick model is set up; the full chat can answer.', question }, null);
   const key = `${opts.worldId}|${opts.accountId}`;
   const squire = getSquire(d.db, opts.worldId, opts.accountId);
   if (inFlight.has(key)) throw new ModelUnavailable('helper', `${squire.name} is still answering your last question`, 429);
@@ -564,11 +564,11 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
     if (h) return out(g.text, { to: h.to, reason: h.reason, question }, c.model);
     // It does not know (the player does not know it yet): offer to ask the broker, keeping what it did say.
     if (g.text && (task === 'ask' || task === 'recap') && DOES_NOT_KNOW.test(g.text)) return out(g.text, { to: 'broker', reason: REASONS.unknown, question: task === 'ask' ? question : '' }, c.model);
-    if (!g.text) return out('', g.dropped.length ? { to: 'broker', reason: REASONS.broker, question } : { to: 'helper', reason: `${squire.name} had no answer; the table helper can take it.`, question }, c.model);
+    if (!g.text) return out('', g.dropped.length ? { to: 'broker', reason: REASONS.broker, question } : { to: 'helper', reason: `${squire.name} had no quick answer; the full chat can take it.`, question }, c.model);
     return out(g.text, null, c.model);
   } catch (e) {
     if (e instanceof ModelUnavailable && e.status === 429) throw e;
-    if (e instanceof ModelUnavailable) { console.warn(`squire (quick helper): ${e.message}`); return out('', { to: 'helper', reason: `${squire.name} is not answering right now; the table helper can take it.`, question }, c.model); }
+    if (e instanceof ModelUnavailable) { console.warn(`squire (quick helper): ${e.message}`); return out('', { to: 'helper', reason: `${squire.name} is slow right now; the full chat can take it.`, question }, c.model); }
     throw e;
   } finally { inFlight.delete(key); }
 }

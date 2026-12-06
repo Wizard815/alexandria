@@ -41,7 +41,7 @@ const feature: Feature = {
   id: 'playerhelp',
   schema: SQUIRE_SCHEMA,
   settings: {
-    // Squire, the players' quick helper (a small second model). Off: players only have the table helper and the broker.
+    // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
   },
   worldMount: 'helper',
