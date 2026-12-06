@@ -5,6 +5,7 @@
 ### Spells
 - **The Weaving bench** (MANA house rule): lay two spells you know side by side and weave to find the recipe of a new one. One spell shares its school, the other its theme; the result is at most one level above the higher of the two. Weaves a day = Intelligence modifier + 1. A weave costs the mana of the level it reaches, and an item can sit on the bench as a catalyst. Learning a found recipe is still a study. <!-- PR #52, #55 -->
 - **Your tree:** the Spell tree's first view grows from the character, with each woven spell sprouting between the two that made it. **Reach higher or Branch sideways** on the bench (sideways stays at the higher spell's level). By school keeps the old map. <!-- PR #55 -->
+- **More weave rules:** a scroll in the pack opens its spell for study, an Arcana check decides how much a miss tells you, level 9 and mighty spells need a third spell on the bench, weaves from level 6 take two tries, and level-ups can grant recipe picks (a spell, a school or theme, or random). Gold-cost materials are read from every book and add-on. <!-- PR #55, #52 -->
 - **Spells players gain themselves:** free spells the Game Master bestows (cast or learn), studies at once up to proficiency + Intelligence, and a player spell import the Game Master approves or denies. <!-- PR #50 -->
 
 ### At the table
@@ -14,6 +15,11 @@
 
 ### Models
 - **Background model work runs in sessions:** embeddings and the story bible no longer send calls all day. By default they run during a session; what comes in at other times goes as one batch when the session ends, once a day at 04:00, or when you press **Update now** (World settings, Background model work). <!-- PR #58 -->
+
+### Sheets and notes
+- **Rests refill the sheet:** a short rest refills short-rest uses and asks each player to spend hit dice (rolled in the app or typed from the table); a long rest gives full HP, takes one Exhaustion level off and refills slots, uses and hit dice. <!-- PR #48 -->
+- **Compendium cards on the Character module:** hover or tap an attack, feat or spell to see its card. Squire reads imported attacks and uses. <!-- PR #48 -->
+- **Clue boards and the journal:** cards link library pages, Compendium entries, notes and map pins; the journal tags pages, shares notes, and goals can branch from each other. <!-- PR #49 -->
 
 ### Live transcription
 - **Transcription V2:** each person picks where their own mic is turned into text (graphics card, processor or server), Moonshine runs on the processor, and an All / Mine switch shows the merged transcript or only your own lines. <!-- PR #44 -->

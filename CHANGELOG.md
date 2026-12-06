@@ -13,13 +13,18 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - The rebuilt weave: Weaving bench (weave two known spells to find a new
   spell's recipe, weaves a day from Intelligence, mana cost by level reached,
   catalysts), Your tree view that grows from the character, Reach higher /
-  Branch sideways (#52, #55)
+  Branch sideways, scrolls open spells for study, Arcana reads a miss, mighty
+  spells take three, level-up recipe picks; the material scan reads 2014 and
+  Open5e wording (#52, #55)
 - Free spells the Game Master bestows, studies at once, player spell import
   with Game Master approval (#50)
 - Simpler menus: every main page one tab away, More per area, Crew hub, one
   row of tabs for players on desktop (#49, via #56)
-- Squire one tap from every player page, scripted lookups, caveman voice (#48,
-  via #56)
+- Squire one tap from every player page, scripted lookups, caveman voice (#48)
+- Rests refill the sheet: short rest uses and hit dice cards, long rest full HP
+  and slots (`sheetHitDiceLong`); Compendium cards on the Character module (#48)
+- Clue boards link library pages, Compendium entries, notes and map pins; the
+  journal tags pages, shares notes and branches goals (#49)
 - The full Game Master app on phones: 40px targets, 16px inputs, 12px text,
   the tab strip scrolls to the open page; `e2e/gmmobile.mjs` (#56)
 - Transcription V2: each person picks where their mic is transcribed,
@@ -59,6 +64,8 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- A player's assistant pins to their own clue board and asks the GM for a
+  spell they want to learn (it used to say only the GM could)
 - Phones: Compendium and Rules labels are at least 12px, Crew card links are
   40px tap targets (#56); `e2e/mobile.mjs` runs in CI
 - The live session summary no longer loses its "Right now" and "Open threads"
