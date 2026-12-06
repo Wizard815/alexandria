@@ -251,13 +251,16 @@ miss asked for a third (read at 15+), or the player adds it.
 *Level-up picks: what they can take* (Wizard, 2026-12-06). `learning.weave.picks`
 `from` 'near' (default) offers only spells sharing a school or theme with a spell
 they know; 'any' offers every spell. `maxLevel` caps a pick's level (0: the
-highest level they can cast). `check` {on, ability arcana|int|wis, counts
-[2, 3, 4, 6, 8]}: in mode 'pick' the player rolls once per pick (the shared roll
-prompt, bonus editable and logged) and only counts[tier] spells come to mind, by
-the lore DCs (under 10: 2, 10+: 3, 15+: 4, 20+: 6, 25+: 8), drawn at random and
-kept until the pick is taken (POST /spells/weave/pick/roll). A changed Arcana
-bonus (an item, Guidance) is sent as `bonus` on any of these checks and noted in
-the log.
+highest level they can cast). `check` {on, counts [2, 3, 4, 6, 8]}: in mode
+'pick' only counts[tier] spells come to mind, by the day's Arcana roll against the
+lore DCs (under 10: 2, 10+: 3, 15+: 4, 20+: 6, 25+: 8), drawn at random. The list
+stays after a pick; the next weave draws a new one (POST /spells/weave/pick/roll
+draws only when there is no list or nothing on it is left).
+
+*One Arcana roll a day.* The bench takes one Arcana roll a day (the first weave,
+or the level-up card, asks for it; `spells_weave_use.arcana_*`, cleared on a long
+rest). Every weave that day and the level-up list use it. A changed bonus (an
+item, Guidance) is sent as `bonus` and noted in the log.
 
 
 *Level-up recipes.* `learning.weave.picks` {on, perLevel 1, atStart 0, mode}:

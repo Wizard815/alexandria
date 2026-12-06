@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS spells_weave_use (
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   used INTEGER NOT NULL DEFAULT 0,
   high INTEGER NOT NULL DEFAULT 0,
+  arcana_d20 INTEGER,
+  arcana_bonus INTEGER,
+  arcana_total INTEGER,
   PRIMARY KEY (world_id, account_id)
 );
 CREATE TABLE IF NOT EXISTS spells_pick_offers (
@@ -36,6 +39,7 @@ CREATE TABLE IF NOT EXISTS spells_pick_offers (
   d20 INTEGER,
   bonus INTEGER NOT NULL DEFAULT 0,
   total INTEGER NOT NULL,
+  taken INTEGER NOT NULL DEFAULT 0,
   at TEXT NOT NULL,
   PRIMARY KEY (world_id, account_id, n)
 );
@@ -54,7 +58,10 @@ export function migrateWeave(db: DB) {
   if (!wc.includes('c')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN c TEXT');
   if (!wc.includes('cat')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN cat TEXT');
   if (!wc.includes('arcana')) run(db, 'ALTER TABLE spells_weaves ADD COLUMN arcana INTEGER');
-  if (!cols('spells_weave_use').includes('high')) run(db, 'ALTER TABLE spells_weave_use ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
+  const uc = cols('spells_weave_use');
+  if (!uc.includes('high')) run(db, 'ALTER TABLE spells_weave_use ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
+  for (const k of ['arcana_d20', 'arcana_bonus', 'arcana_total']) if (!uc.includes(k)) run(db, `ALTER TABLE spells_weave_use ADD COLUMN ${k} INTEGER`);
+  if (!cols('spells_pick_offers').includes('taken')) run(db, 'ALTER TABLE spells_pick_offers ADD COLUMN taken INTEGER NOT NULL DEFAULT 0');
 }
 
 export const weaves = (db: DB, worldId: string, accountId: string): Weave[] =>
@@ -93,19 +100,34 @@ export const highUsed = (db: DB, worldId: string, accountId: string): number =>
   one<any>(db, 'SELECT high FROM spells_weave_use WHERE world_id = ? AND account_id = ?', worldId, accountId)?.high ?? 0;
 
 /** A long rest gives the weaves back. */
-export const weaveLongRest = (db: DB, worldId: string, accountId: string) => run(db, 'UPDATE spells_weave_use SET used = 0, high = 0 WHERE world_id = ? AND account_id = ?', worldId, accountId);
+export const weaveLongRest = (db: DB, worldId: string, accountId: string) => run(db, 'UPDATE spells_weave_use SET used = 0, high = 0, arcana_d20 = NULL, arcana_bonus = NULL, arcana_total = NULL WHERE world_id = ? AND account_id = ?', worldId, accountId);
+
+/** The day's Arcana roll for weaving (Wizard 2026-12-06: one roll a day, not one a try), cleared on a long rest. */
+export function dayArcana(db: DB, worldId: string, accountId: string): { d20: number | null; bonus: number; total: number } | null {
+  const x = one<any>(db, 'SELECT arcana_d20, arcana_bonus, arcana_total FROM spells_weave_use WHERE world_id = ? AND account_id = ?', worldId, accountId);
+  return x && x.arcana_total !== null && x.arcana_total !== undefined ? { d20: x.arcana_d20 ?? null, bonus: x.arcana_bonus ?? 0, total: x.arcana_total } : null;
+}
+export const saveDayArcana = (db: DB, worldId: string, accountId: string, r: { d20: number | null; bonus: number; total: number }) =>
+  run(db, 'INSERT INTO spells_weave_use (world_id, account_id, used, high, arcana_d20, arcana_bonus, arcana_total) VALUES (?,?,0,0,?,?,?) ON CONFLICT(world_id, account_id) DO UPDATE SET arcana_d20 = excluded.arcana_d20, arcana_bonus = excluded.arcana_bonus, arcana_total = excluded.arcana_total', worldId, accountId, r.d20, r.bonus, r.total);
 
 /** A level-up pick's offer: the spells that came to mind on the check rolled for pick number `n` (one roll per pick). */
-export interface PickOffer { n: number; ids: string[]; d20: number | null; bonus: number; total: number; at: string }
+export interface PickOffer { n: number; ids: string[]; d20: number | null; bonus: number; total: number; taken: number; at: string }
 export function pickOffer(db: DB, worldId: string, accountId: string, n: number): PickOffer | null {
   const x = one<any>(db, 'SELECT * FROM spells_pick_offers WHERE world_id = ? AND account_id = ? AND n = ?', worldId, accountId, n);
   if (!x) return null;
   let ids: string[] = [];
   try { ids = JSON.parse(x.ids); } catch { ids = []; }
-  return { n: x.n, ids: Array.isArray(ids) ? ids.map(String) : [], d20: x.d20 ?? null, bonus: x.bonus, total: x.total, at: x.at };
+  return { n: x.n, ids: Array.isArray(ids) ? ids.map(String) : [], d20: x.d20 ?? null, bonus: x.bonus, total: x.total, taken: x.taken ?? 0, at: x.at };
 }
-export function savePickOffer(db: DB, worldId: string, accountId: string, o: Omit<PickOffer, 'at'>): PickOffer {
+export function savePickOffer(db: DB, worldId: string, accountId: string, o: Omit<PickOffer, 'at' | 'taken'> & { taken?: number }): PickOffer {
   const at = now();
-  run(db, 'INSERT OR REPLACE INTO spells_pick_offers (world_id, account_id, n, ids, d20, bonus, total, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', worldId, accountId, o.n, JSON.stringify(o.ids), o.d20, o.bonus, o.total, at);
-  return { ...o, at };
+  const taken = o.taken ?? 0;
+  run(db, 'INSERT OR REPLACE INTO spells_pick_offers (world_id, account_id, n, ids, d20, bonus, total, taken, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', worldId, accountId, o.n, JSON.stringify(o.ids), o.d20, o.bonus, o.total, taken, at);
+  return { ...o, taken, at };
+}
+/** A pick was taken from the list: the rest of the list stays (until a weave's Arcana roll draws a new one). */
+export function takeFromOffer(db: DB, worldId: string, accountId: string, spellId: string) {
+  const o = pickOffer(db, worldId, accountId, 0);
+  if (!o) return;
+  run(db, 'UPDATE spells_pick_offers SET ids = ?, taken = taken + 1 WHERE world_id = ? AND account_id = ? AND n = 0', JSON.stringify(o.ids.filter((x) => x !== spellId)), worldId, accountId);
 }
