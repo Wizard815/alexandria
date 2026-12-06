@@ -111,6 +111,7 @@ export function SessionLogGM() {
             {(entries.data ?? []).length ? entries.data!.map((e) => (
               <div key={e.id} className="list-item">
                 <span className="stack tight grow"><strong>{entryLabel(e.number, e.title)}</strong><span className="tiny muted">{span(e)}{e.published ? '' : ' · unpublished'}</span></span>
+                {e.published && e.draftId && <button className="btn small" onClick={() => setSel(e.draftId!)}>Edit</button>}
                 {e.published && <button className="btn small" disabled={act.busy} onClick={() => void unpublish(e.id)}>Unpublish</button>}
                 {!e.published && e.draftId && <button className="btn small" onClick={() => setSel(e.draftId!)}>Open draft</button>}
               </div>
@@ -259,14 +260,29 @@ function DayByDay({ dr, reload }: { dr: Draft; reload: () => Promise<void> }) {
   const hourOf = (m: number) => Math.floor((((m % 1440) + 1440) % 1440) / 60);
   const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const at = (day: number, hour: number) => base + (Math.max(1, day) - 1) * 1440 + Math.min(23, Math.max(0, hour)) * 60;
-  const dirty = JSON.stringify(lines.map(({ label: _l, ...x }) => x)) !== JSON.stringify(dr.timeline.map(({ label: _l, ...x }) => x));
-  const save = () => act.run(async () => { await w.call('PUT', `/sessionlog/drafts/${dr.id}/timeline`, { items: lines.map(({ label: _l, ...x }) => x) }); await reload(); });
+  // Live editing: each change saves itself a moment after you stop typing (a line with no text waits until it has some).
+  const plain = (ls: Line[]) => JSON.stringify(ls.map(({ label: _l, ...x }) => x));
+  const [saved, setSaved] = useState(() => plain(dr.timeline));
+  const [state, setState] = useState<'saved' | 'saving' | 'waiting' | 'error'>('saved');
+  useEffect(() => setSaved(plain(dr.timeline)), [dr.timeline]);
+  const current = plain(lines);
+  useEffect(() => {
+    if (current === saved) { setState('saved'); return; }
+    if (lines.some((l) => !l.text.trim())) { setState('waiting'); return; }
+    setState('saving');
+    const t = setTimeout(() => {
+      w.call('PUT', `/sessionlog/drafts/${dr.id}/timeline`, { items: JSON.parse(current) })
+        .then(() => { setSaved(current); setState('saved'); })
+        .catch(() => setState('error'));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [current, saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const rebuild = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${dr.id}/timeline/rebuild`); await reload(); });
   const players = (members ?? []).filter((m) => m.role !== 'guest');
   return (
     <div className="card stack" aria-label="Day by day">
       <h3 style={{ margin: 0 }}>Day by day</h3>
-      <p className="small muted" style={{ margin: 0 }}>Where the party went and what people did, on the world calendar. Built from the clock log, travel, encounters and downtime. Players see it on the calendar once you publish.</p>
+      <p className="small muted" style={{ margin: 0 }}>Where the party went and what people did, on the world calendar. Built from the clock log, travel, encounters and downtime. {dr.entryId ? 'Published: your changes show on the calendar right away.' : 'Players see it on the calendar once you publish.'} Changes save as you type.</p>
       {lines.length === 0 && <p className="small muted" style={{ margin: 0 }}>Nothing recorded yet. Add a line, or move the clock with a reason (like "Travelled to Saltmarsh") and rebuild.</p>}
       {lines.map((l, i) => (
         <div key={l.id ?? i} className="row" style={{ alignItems: 'flex-end' }}>
@@ -280,8 +296,8 @@ function DayByDay({ dr, reload }: { dr: Draft; reload: () => Promise<void> }) {
       ))}
       <div className="row">
         <button className="btn small" type="button" onClick={() => setLines([...lines, { id: `tl_man${Date.now().toString(36)}`, minutes: lines.length ? lines[lines.length - 1].minutes : base + 8 * 60, kind: 'did', text: '', who: null }])}>Add a line</button>
-        <button className="btn primary small" disabled={act.busy || !dirty || lines.some((l) => !l.text.trim())} onClick={() => void save()}>Save day by day</button>
-        <button className="btn small" disabled={act.busy} onClick={() => void rebuild()} title="Build the lines again from the records; lines you added by hand stay">Rebuild from records</button>
+        <button className="btn small" disabled={act.busy || state === 'saving'} onClick={() => void rebuild()} title="Build the lines again from the records; lines you added by hand stay">Rebuild from records</button>
+        <span className="small muted" role="status" aria-live="polite">{state === 'saving' ? 'Saving…' : state === 'waiting' ? 'A line needs some text before it saves' : state === 'error' ? "Couldn't save. Keep typing to try again" : 'All changes saved'}</span>
       </div>
       <ErrorBox error={act.error} />
     </div>

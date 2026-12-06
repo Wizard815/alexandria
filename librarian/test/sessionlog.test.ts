@@ -257,6 +257,10 @@ test('SessionLog: the day-by-day log is built from the records, edited by the GM
   assert.equal(log[0].session, pub.number);
   const found = await ok('GET', `${C}/search?q=abbey ghost`, T.jess);
   assert.deepEqual(found.log.map((l: any) => l.text), ['Jessamine bargained with the abbey ghost']);
+  // After publishing, an edit to the draft's day by day goes live on the calendar.
+  const live = [...pub.timeline]; live[2] = { ...live[2], text: 'Jessamine bargained with the abbey ghost for a key' };
+  await ok('PUT', `${SL()}/drafts/${d.id}/timeline`, T.gm, { items: live });
+  assert.equal((await days()).log[2].text, 'Jessamine bargained with the abbey ghost for a key');
   // Pulled back: gone from the calendar again.
   await ok('POST', `${SL()}/${pub.id}/unpublish`, T.gm);
   assert.deepEqual((await days()).log, []);

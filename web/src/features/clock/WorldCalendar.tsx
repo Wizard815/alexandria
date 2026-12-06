@@ -48,6 +48,7 @@ export function MoonIcon({ fraction, size = 16, title }: { fraction: number; siz
 
 const visLabel = (e: WEvent) => (e.visibility === 'party' ? 'Party' : e.visibility === 'gm' ? 'GM only' : e.mine ? (e.sharedWith.length ? 'Shared' : 'Only me') : `From ${e.createdByName ?? 'someone'}`);
 const hhmm = (m: number) => { const x = ((m % DAY) + DAY) % DAY; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+const KIND_NAME: Record<string, string> = { holiday: 'Holiday', deadline: 'Deadline', quest: 'Quest', travel: 'Travel', rest: 'Rest', session: 'Session', reminder: 'Reminder', custom: 'Other' };
 const yearLabel = (y: number, suffix: string | null) => (suffix ? `${y} ${suffix}` : String(y));
 
 /** Which of `days` each event and log line falls on (a multi-day event shows on every day it lasts). */
@@ -152,6 +153,7 @@ export default function WorldCalendar({ embedded }: { embedded?: boolean } = {})
   const dayLog = lg.get(selIndex) ?? [];
   const dayEvents = ev.get(selIndex) ?? [];
 
+  const usedKinds = KINDS.filter((k) => [...ev.values()].some((es) => es.some((e) => e.kind === k)));
   return (
     <div className={page}>
       <div className="row between wcal-head">
@@ -159,12 +161,12 @@ export default function WorldCalendar({ embedded }: { embedded?: boolean } = {})
           <H style={{ margin: 0 }}>{title}</H>
           <div className="small muted">{today.data.calendarName}{t ? ` · today is ${t.day} ${t.monthName} ${yearLabel(t.year, suffix)}` : ''}</div>
         </div>
-        <div className="row">
+        <div className="row wcal-bar">
           <div className="tabs" role="tablist" aria-label="Calendar view">
             {VIEWS.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn small${view === v ? ' on' : ''}`} onClick={() => setView(v)}>{l}</button>)}
           </div>
           <button className="btn" onClick={() => step(-1)} aria-label={`Previous ${view}`}>‹</button>
-          <button className="btn" onClick={() => { setAnchor(null); setSelected(null); }}>Today</button>
+          <button className="btn" onClick={() => { setAnchor(null); setSelected(null); }} aria-label="Today" title="Today"><i className="fa-solid fa-calendar-day" aria-hidden="true" /><span className="wcal-today-word"> Today</span></button>
           <button className="btn" onClick={() => step(1)} aria-label={`Next ${view}`}>›</button>
         </div>
       </div>
@@ -179,10 +181,13 @@ export default function WorldCalendar({ embedded }: { embedded?: boolean } = {})
           {!raw ? <Loading /> : view === 'year' ? <YearGrid days={shown} months={today.data.months} weekdays={today.data.weekdays} ev={ev} lg={lg} openDay={(d) => open(d)} openMonth={(d) => open(d, 'month')} />
             : view === 'day' ? <DayHours d={first} events={ev.get(0) ?? []} log={lg.get(0) ?? []} addAt={(m) => first && setDraft(draftFrom(first, undefined, m))} />
             : <Grid days={shown} weekdays={today.data.weekdays} ev={ev} lg={lg} sel={selected ?? a.start} pick={pick} open={open} week={view === 'week'} />}
+          <div className="row tiny muted wcal-legend" aria-label="Colours">
+            {usedKinds.map((k) => <span key={k}><i className={`wcal-dot kind-${k}`} /> {KIND_NAME[k] ?? k}</span>)}
+          </div>
           <div className="row tiny muted wcal-legend">
-            <span><i className="wcal-dot party" /> Party</span>
-            {isGM && <span><i className="wcal-dot gm" /> GM only</span>}
-            <span><i className="wcal-dot private" /> Private or shared</span>
+            <span><i className="wcal-edge party" /> Party</span>
+            {isGM && <span><i className="wcal-edge gm" /> GM only</span>}
+            <span><i className="wcal-edge private" /> Private or shared</span>
             <span><i className="fa-solid fa-shoe-prints" /> What the party did (from published session logs)</span>
           </div>
         </section>
@@ -308,7 +313,7 @@ function DayCell({ d, events, log, on, pick, open, wide, tall }: { d: Day; event
         <span className="wcal-num">{d.day}{(wide || tall) && d.weekday ? <span className="tiny muted"> {d.weekday}</span> : null}{tall || wide ? <span className="tiny muted"> {d.monthName}</span> : null}</span>
         <span className="wcal-moons">{d.moons.map((mo) => <MoonIcon key={mo.name} fraction={mo.fraction} size={14} title={`${mo.name}: ${mo.phase}`} />)}</span>
       </span>
-      {shown.map((e, i) => <span key={`${e.id}-${i}`} className={`wcal-chip ${e.visibility}`}>{e.title}</span>)}
+      {shown.map((e, i) => <span key={`${e.id}-${i}`} className={`wcal-chip ${e.visibility} kind-${e.kind}`}>{e.title}</span>)}
       {events.length > shown.length && <span className="tiny muted">+{events.length - shown.length} more</span>}
       {log.length > 0 && (tall ? log.slice(0, 6).map((l) => <span key={`${l.entryId}-${l.id}`} className="wcal-chip log"><i className={`fa-solid ${LOG_ICON[l.kind] ?? 'fa-circle'}`} /> {l.text}</span>)
         : <span className="wcal-logmark tiny" title={log.map((l) => l.text).join('\n')}><i className="fa-solid fa-shoe-prints" /> {log.length}</span>)}
@@ -328,7 +333,7 @@ function DayHours({ d, events, log, addAt }: { d: Day | undefined; events: WEven
         {d.moons.map((mo) => <span key={mo.name} className="row tight"><MoonIcon fraction={mo.fraction} size={18} title={mo.phase} /> {mo.name}: {mo.phase}</span>)}
         {d.season && <span>· {d.season}</span>}
       </div>
-      {allDay.length > 0 && <div className="wcal-allday">{allDay.map((e) => <span key={e.id} className={`wcal-chip ${e.visibility}`}>{e.title} <span className="tiny muted">(all day)</span></span>)}</div>}
+      {allDay.length > 0 && <div className="wcal-allday">{allDay.map((e) => <span key={e.id} className={`wcal-chip ${e.visibility} kind-${e.kind}`}>{e.title} <span className="tiny muted">(all day)</span></span>)}</div>}
       <ol className="wcal-hours" aria-label="Hours">
         {Array.from({ length: 24 }, (_, h) => {
           const es = timed.filter((e) => hourOf(e.occursAt ?? e.start) === h);
@@ -337,7 +342,7 @@ function DayHours({ d, events, log, addAt }: { d: Day | undefined; events: WEven
             <li key={h} className={`wcal-hour${es.length || ls.length ? ' busy' : ''}`}>
               <button type="button" className="wcal-hourlabel" onClick={() => addAt(d.start + h * 60)} aria-label={`Add an event at ${String(h).padStart(2, '0')}:00`}>{String(h).padStart(2, '0')}:00</button>
               <div className="wcal-hourbody">
-                {es.map((e) => <span key={e.id} className={`wcal-chip ${e.visibility}`}>{hhmm(e.occursAt ?? e.start)} {e.title}</span>)}
+                {es.map((e) => <span key={e.id} className={`wcal-chip ${e.visibility} kind-${e.kind}`}>{hhmm(e.occursAt ?? e.start)} {e.title}</span>)}
                 {ls.map((l) => <span key={`${l.entryId}-${l.id}`} className="wcal-chip log"><i className={`fa-solid ${LOG_ICON[l.kind] ?? 'fa-circle'}`} /> {l.text}{l.whoName ? ` (${l.whoName})` : ''}</span>)}
               </div>
             </li>
@@ -362,10 +367,12 @@ function YearGrid({ days, months, weekdays, ev, lg, openDay, openMonth }: { days
             {list.map(({ d, i }) => {
               const full = d.moons.some((m) => m.phase === 'full moon');
               const n = (ev.get(i) ?? []).length, l = (lg.get(i) ?? []).length;
+              const kinds = [...new Set((ev.get(i) ?? []).map((e) => e.kind))].slice(0, 3);
               return (
                 <button key={d.start} type="button" className={`wcal-mini-day${d.today ? ' today' : ''}${n ? ' has' : ''}${l ? ' logged' : ''}${full ? ' full' : ''}`} onClick={() => openDay(d)}
-                  title={[`${d.day} ${d.monthName}`, full && 'full moon', n && `${n} event${n > 1 ? 's' : ''}`, l && `${l} logged`].filter(Boolean).join(' · ')} aria-label={`${d.day} ${d.monthName}${n ? `, ${n} events` : ''}${l ? `, ${l} logged` : ''}`}>
+                  title={[`${d.day} ${d.monthName}`, full && 'full moon', n && `${n} event${n > 1 ? 's' : ''}`, l && `${l} logged`].filter(Boolean).join(' · ')} aria-label={`${d.day} ${d.monthName}${n ? `, ${n} events (${kinds.join(', ')})` : ''}${l ? `, ${l} logged` : ''}`}>
                   {d.day}
+                  {kinds.length > 0 && <span className="wcal-kinds" aria-hidden="true">{kinds.map((k) => <i key={k} className={`kind-${k}`} />)}</span>}
                 </button>
               );
             })}
