@@ -10,6 +10,7 @@
 
 #[cfg(desktop)]
 pub mod stt;
+#[cfg(desktop)]
 mod tray;
 mod update;
 
@@ -98,6 +99,9 @@ pub(crate) fn server_origin(app: &AppHandle) -> Option<Url> {
 
 /// The app's own windows on the user's own server may use this computer's speech engine (three commands, nothing else).
 fn grant_native_stt(app: &AppHandle) {
+    if cfg!(not(desktop)) {
+        return;
+    }
     if let Some(server) = server_origin(app) {
         let origin = server.origin().ascii_serialization();
         let _ = app.add_capability(
@@ -741,8 +745,12 @@ pub fn run() {
                 }
             }
         });
+    // The speech engine (stt.rs) is desktop only.
+    #[cfg(desktop)]
+    let builder = builder.invoke_handler(tauri::generate_handler![get_server, set_server, stt::native_stt_info, stt::native_stt_load, stt::native_stt_run]);
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(tauri::generate_handler![get_server, set_server]);
     builder
-        .invoke_handler(tauri::generate_handler![get_server, set_server, stt::native_stt_info, stt::native_stt_load, stt::native_stt_run])
         .setup(|app| {
             let handle = app.handle().clone();
             let state = State::load(app.path().app_config_dir()?.join("settings.json"));
