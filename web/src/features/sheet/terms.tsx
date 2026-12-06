@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorld } from '../../lib/world.tsx';
-import { CardView, loadCard, type Match } from '../audio/keywords.tsx';
+import { Link } from 'react-router-dom';
+import { CardView, loadCard, useGoTo, type Match } from '../audio/keywords.tsx';
 
 /** What to look up for a shown name: "Light Crossbow +1" is a Light Crossbow, "Arcana (expertise)" is Arcana. */
 const plain = (n: string) => n.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*[+-]\d+\s*$/, '').trim();
@@ -45,6 +46,7 @@ export function useTerms(names: string[]): Map<string, Match> {
 export function Term({ name, terms, children }: { name: string; terms: Map<string, Match>; children?: ReactNode }) {
   const { w } = useWorld();
   const m = terms.get(plain(name).toLowerCase());
+  const goTo = useGoTo();
   const el = useRef<HTMLSpanElement>(null);
   const [card, setCard] = useState<{ c: any; keep: boolean; x: number; y: number } | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -82,6 +84,10 @@ export function Term({ name, terms, children }: { name: string; terms: Map<strin
         <div className="sht-pop" style={{ left: card.x, top: card.y }} role={card.keep ? 'dialog' : 'tooltip'} aria-label={m.term} data-testid="sheet-term-card">
           {card.keep && <button type="button" className="btn ghost small sht-pop-x" aria-label="Close" onClick={() => setCard(null)}>✕</button>}
           <CardView card={card.c} m={m} goTo={card.keep} />
+          {String(card.c?.markdown ?? card.c?.text ?? card.c?.summary ?? card.c?.body ?? card.c?.description ?? '').length > 900 && (
+            card.keep ? <Link className="tiny" to={goTo(m)} data-testid="sheet-term-more">Read the rest in the Compendium <i className="fa-solid fa-arrow-right" aria-hidden="true" /></Link>
+              : <p className="tiny muted" style={{ margin: '6px 0 0' }}>The card shows the start; the Compendium has it all.</p>)}
+          {!card.keep && <p className="tiny muted" style={{ margin: '6px 0 0' }}><i className="fa-solid fa-hand-pointer" aria-hidden="true" /> Click the name to keep this open and go to the Compendium.</p>}
         </div>, document.body)}
     </>
   );

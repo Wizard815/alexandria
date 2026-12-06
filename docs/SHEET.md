@@ -70,7 +70,7 @@ When the Game Master takes a rest on the world clock (**Short rest** or **Long r
 
 - **Short rest:** counters that come back on a short rest refill (an imported use marked "short rest", such as Second
   Wind, and pact slots). Each player who has hit dice left gets a **Short rest** card on whatever page they are on:
-  **Roll d6** rolls in the app, or they type what the die showed at the table and press **Use my roll**. Each die heals
+  **Roll d6** rolls in the app, or they tap **I rolled at the table…** and pick the number the die showed. Each die heals
   the roll plus the Constitution modifier (at least 0) and is ticked off the hit dice counter. **Done** closes it.
 - **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
   slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
