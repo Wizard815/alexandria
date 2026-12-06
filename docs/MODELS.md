@@ -610,7 +610,7 @@ Treat it as ideas for the player, not facts.
 The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled
 **pages** in folders ("Plans", "People/Saltmarsh"). It saves them itself with `squire_remember` (no approval: the
 player's own memory, not a fact about the world); `squire_search`, `squire_read` and `squire_forget` find, open and
-drop entries. Only that player and the GM read a notebook; the GM's view (Players → Squire notebooks) is read only.
+drop entries. Only that player and the GM read a notebook; the GM's view (Players → Squire notebooks) is read only. Minerva reads them for the GM too, with the read-only `player_notebook` tool: one player by character name, or a search across every player ("what are they planning?"). She never writes or deletes there.
 Players browse and edit theirs on **Squire notebook** (My character), laid out like the library, and the Squire's
 settings card links to it.
 
