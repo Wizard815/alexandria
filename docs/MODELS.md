@@ -840,6 +840,29 @@ question (measure it with `web/e2e/helper-speed.mjs`):
   counted) rather than cut off in the middle, so a small window (4,096) no
   longer drops earlier results and makes the model search again.
 
+### The session cache
+
+Each assistant keeps a shelf of short notes for itself (`features/sessioncache`):
+one for Minerva and one per player (their Squire chat; the player and the GM can
+read it, only the player and their assistant change it). The live shelf comes
+first in every message's context block (about a tenth of the window), so a page
+it already read needs no second search. A library page, rule or compendium
+entry the assistant read in full and named in its answer is kept on its own;
+the tools `cache_keep`, `cache_lookup` (past sessions too) and `cache_drop` are
+offered when a message talks about the cache or earlier sessions.
+
+When a session ends (recording stopped, or the table chat's session ended) the
+shelf is saved under that session, notes unused for two sessions leave the live
+shelf (`keep` ones never do; the saved copies stay searchable), each player's
+Squire gets its prep for next time, and once the after-session batch is done the
+notes get their hidden search vectors. No chat model is called for any of that.
+Before a session the GM presses **Review before the session** (Run → Session
+cache, or `POST /cache/review`): notes that came from a library page are checked
+against the page now; a copied note is refreshed, a note the assistant wrote is
+rewritten by the chat model (one call per changed note, at most 20), and a page
+that is gone marks it. `sessionCache: false` in the world settings turns it off.
+`web/e2e/cache-real.mjs` checks it with a real model.
+
 On OpenRouter, the same model is served by several providers at very
 different speeds (on Hy4 Flash, 40 to 200 tokens a second). Any job option
 that is not one of Alexandria's own goes into the request as it is, so

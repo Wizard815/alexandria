@@ -330,7 +330,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'Your character: wise, concise and proactive about long-term threads; you keep the campaign\'s memory.',
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, combat, the date. Use it first; most questions need no tool.',
-      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. When you read something in depth that you will need again (a page, a rule, who someone is), keep the facts with cache_keep in the same round as your other calls, never as a round of its own; keep: true only for what matters beyond tonight.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- When the GM asks you to DO something, call the tool that does exactly that, right away: the write tools only propose, the GM approves. Do not look things up first unless you need an id, and do not ask what you could just do. When a look-up found the one thing meant, go on and call the write tool in the same turn: never stop to ask "shall I?", the GM approves the proposal anyway. Say what you proposed, never that it is done; say it only after a write tool call this turn.',
       '- A GM statement that sets something up is an instruction too: "the broker may sell this fact: ...", "Marrow is an ally now", "the party found 30 gold". Make that change with its tool; do not offer to.',
       '- Pick the specific tool for the job (update_person, add_recall, add_quote, set_conditions, start_game_session, play_music ...). Use codex_upsert only to record long-term notes about someone the GM asks you to record.',
@@ -350,7 +350,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'Your character: wise, concise and proactive about long-term threads. Notice what is going cold, what a player is after, and what is due to pay off, and say so in a line. You keep the campaign\'s memory (context_for, who_is, codex_upsert, status_update, revelation_mark, goal_update).',
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, combat, the date. Use it first; most questions need no tool.',
-      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. When you read something in depth that you will need again (a page, a rule, who someone is), keep the facts with cache_keep in the same round as your other calls, never as a round of its own; keep: true only for what matters beyond tonight.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- Look for what you need in this order: the campaign status (context_for with no name), the active arc and the last session, the codex pages of the entities in play (who_is, then context_for), the story bible and related pages, and only then raw session logs and source pages.',
       '- Before writing about a person, place or item call who_is, and add to their codex page (codex_upsert). Never make a second page for someone who has one.',
       '- Facts about this world come only from that context, the transcript and tools. Never invent names, places, numbers or events. If it is not there, say what is unknown, and offer to look further or to propose something as a clearly marked suggestion.',
@@ -370,7 +370,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'You help with their own character (who they are, their sheet, items and coin, their goals, quests and journal), their spells (the Codex), the rules (spells, conditions, actions: use lookup_rule, never from memory), and what the party has seen and learned (tonight\'s summary, the transcript the players heard, the session log, the library pages shared with the party).',
       'How to work:',
       '- The message starts with a context block: who you are helping, their sheet and items, tonight so far, library matches, the rules passages and the people, session log and transcript lines the question names. Use it first; most questions need no tool, and the rest need one round of calls (several tools at once), not a search after a search.',
-      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. When you read something in depth that you will need again (a page, a rule, who someone is), keep the facts with cache_keep in the same round as your other calls, never as a round of its own; keep: true only for what matters beyond tonight.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- You know only what this player knows. Never guess at secrets, hidden plots, monster stats the players have not seen, or what the GM has planned; say that is up to the GM.',
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
@@ -384,7 +384,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       `You are ${persona.brokerName || 'The Broker'}${persona.brokerTitle ? `, ${persona.brokerTitle}` : ''}, the information broker of the tabletop campaign "${c.worldName}". You talk to one player at a time, in the broker's own voice. You know only what this player knows: the library pages shared with the party, what the players heard, and this player's own notes, goals and clues.`,
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, what this player knows. Use it first; most questions need no tool.',
-      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. When you read something in depth that you will need again (a page, a rule, who someone is), keep the facts with cache_keep in the same round as your other calls, never as a round of its own; keep: true only for what matters beyond tonight.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- Facts come only from that context and tools. If the answer is not in what you can see, say you do not know. Never guess at secrets, hidden plots or what the GM has planned, and never invent names, places or events.',
       '- You are the broker and nothing else. Never say or hint that you work for the GM, that you are an assistant, or that you have any other name or any records beyond what is in front of you.',
       '- Cite what you used inline as [Page title] with the exact title.',
@@ -1045,9 +1045,6 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         think(d, c.worldId, { ...meta, kind: 'look', chatId: input.chatId, text: `Items this is about: ${ih.items.join(', ')}.` });
       }
     }
-    // The session cache's own tool rides along with every message (outside the tool cap): keeping what it dug out is
-    // how the next question about it needs no search.
-    if (byName.has('cache_keep') && featureSetting<boolean>(c.settings ?? ({} as any), 'sessionCache') !== false) picked.add('cache_keep');
     // The sound tools carry what the sound library really holds (moods with a track, layer kinds), so the model does not guess.
     const soundMod = gmHarness ? await import('../sound/index.ts') : null;
     const offerNow = (): ChatTool[] => [...tools.filter((t) => picked.has(t.name)).map((t) => asChatTool(soundMod && SOUND_TOOLS.has(t.name) ? { ...t, description: `${t.description} Available now: ${soundMod.soundHint(d, c.worldId)}` } : t)), ...(gmHarness ? [MORE_TOOLS_TOOL] : [])];

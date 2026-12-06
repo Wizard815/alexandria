@@ -10,6 +10,18 @@ semver; a version with a `-` is a pre-release.
   Master has every page in seconds; players get each page once LegendKeeper's
   API has said who may see it, and that check reads no text the export has
 
+### Added
+- Session cache: the assistants keep notes for themselves (Minerva one shelf,
+  each player's Squire its own) and read them first on every message, so a page
+  they already read needs no second search (a follow-up went from 3 model
+  rounds to 1 on Hy4 Flash). A page or rule an answer quoted is kept on its
+  own; `cache_keep`, `cache_lookup` and `cache_drop` let the assistant manage
+  it. When a session ends the shelf is saved with that session (searchable
+  later), notes unused for two sessions leave the live shelf, and its search
+  index is made after the session's batch. **Review before the session**
+  (Run → Session cache) brings notes up to date with changed library pages and
+  writes each player's Squire prep (last session, open goals, sheet, notebook)
+
 ### Changed
 - A player's table helper (the Squire's full chat) answers most questions in
   one model call, about 1.5-3 s on Hy4 Flash instead of up to 40 s: the rules
