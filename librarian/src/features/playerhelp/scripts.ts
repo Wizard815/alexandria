@@ -14,6 +14,7 @@ import { ABILITIES, nameKey } from '../spells/format.ts';
 import { entries as compendiumEntries } from '../compendium/store.ts';
 import { manaRules } from '../spells/index.ts';
 import { poolMax, poolNow } from '../spells/mana.ts';
+import { bonusSheet, bonusText, explain, rowFor } from '../sheet/bonuses.ts';
 
 /** The lookups a button (or a matching question) runs without a model. */
 export const SCRIPT_TASKS = ['hp', 'items', 'coin', 'slots', 'spells', 'stats'] as const;
@@ -32,7 +33,11 @@ const KEYWORDS: Record<ScriptTask, string[]> = {
   coin: ['gold', 'coin', 'coins', 'money', 'gp', 'sp', 'cp', 'pp', 'cash', 'funds', 'wealth', 'purse', 'afford', 'rich', 'silver', 'copper', 'platinum'],
   slots: ['slots', 'slot', 'spell slots', 'spellslots', 'mana', 'mp', 'ki', 'rage', 'rages', 'uses', 'charges', 'sorcery', 'resources', 'pact', 'channel', 'divinity', 'superiority'],
   spells: ['spells', 'spell', 'cantrips', 'cantrip', 'spellbook', 'known', 'prepared', 'magic', 'cast', 'casts'],
-  stats: ['stats', 'stat', 'ac', 'armor', 'armour', 'class', 'speed', 'initiative', 'init', 'passive', 'perception', 'abilities', 'ability', 'scores', 'score', 'modifiers', 'mods', 'str', 'dex', 'con', 'int', 'wis', 'cha', 'dc', 'save', 'saves', 'proficiency', 'prof', 'bonus', 'numbers', 'attack'],
+  stats: ['stats', 'stat', 'ac', 'armor', 'armour', 'class', 'speed', 'initiative', 'init', 'passive', 'perception', 'abilities', 'ability', 'scores', 'score', 'modifiers', 'mods', 'str', 'dex', 'con', 'int', 'wis', 'cha', 'dc', 'save', 'saves', 'proficiency', 'prof', 'bonus', 'bonuses', 'numbers', 'attack',
+    // Skills and bonuses: "what's my Stealth?", "wisdom save bonus".
+    'skill', 'skills', 'check', 'checks', 'throw', 'throws', 'saving', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma',
+    'acrobatics', 'animal', 'handling', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation', 'investigation', 'medicine', 'nature',
+    'performance', 'persuasion', 'religion', 'sleight', 'hand', 'stealth', 'survival', 'roll', 'add'],
 };
 
 /**
@@ -209,7 +214,20 @@ export function ddbMissing(d: Deps, w: string, a: string, settings: any): string
   return [...new Set(names)];
 }
 
-function statsScript(d: Deps, w: string, a: string): string | null {
+function statsScript(d: Deps, w: string, a: string, question = ''): string | null {
+  // A question about one roll ("my Stealth?", "wisdom save"): that row and where its number comes from.
+  let b: ReturnType<typeof bonusSheet> | null = null;
+  try { b = bonusSheet(d.db, w, a); } catch { b = null; }
+  const q = question.toLowerCase().replace(/[’']/g, '').replace(/\b(whats|what|is|my|bonus|bonuses|roll|add|do|i|to|for|the|a|squire|check|please|modifier|mod)\b/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const row = q ? rowFor(q.replace(/\bpassive\b/, '').trim()) : null;
+  if (b && row) {
+    const l = b.lines.find((x) => x.key === row.key)!;
+    if (l.total !== null || l.passive !== null && l.passive !== undefined) {
+      const L = [`**${explain(l)}.**`];
+      if (l.passive !== undefined && l.passive !== null) L.push(`${explain(l, true)}.`);
+      return L.join('\n');
+    }
+  }
   const s = sheetOf(d, w, a);
   const ch = moduleOf(s, 'character')?.data;
   const L: string[] = [];
@@ -229,6 +247,13 @@ function statsScript(d: Deps, w: string, a: string): string | null {
   try { const c = character(d.db, w, a); if (Object.keys(c.abilities).length) ab = c.abilities; if (!L.length && c.class) L.push(`${c.class}${c.level ? ` ${c.level}` : ''}.`); } catch { /* no spells feature */ }
   const scores = ABILITIES.filter((k) => typeof ab[k] === 'number').map((k) => `${k.toUpperCase()} ${ab[k]} (${mod(ab[k]!)})`);
   if (scores.length) L.push(scores.join(' · '));
+  // The skills with a known number, proficient ones marked, and anything in play on many rolls (Bless, Exhaustion…).
+  if (b && b.lines.some((l) => l.group === 'skill' && l.total !== null)) {
+    const sk = b.lines.filter((l) => l.group === 'skill' && l.total !== null).map((l) => `${l.label} ${signed(l.total!)}${l.mark === 'expert' ? '★★' : l.mark === 'prof' ? '★' : ''}${l.roll === 'adv' ? ' adv' : l.roll === 'dis' ? ' dis' : ''}`);
+    L.push(`Skills: ${sk.join(' · ')}`);
+    const play = bonusText(b, 0).split('\n').find((x) => x.startsWith('In play'));
+    if (play) L.push(play);
+  }
   return L.length ? L.join('\n') : null;
 }
 
@@ -259,7 +284,7 @@ const paragraphs = (t: string) => t.split('\n').filter((l) => l.trim()).reduce((
  * The answer for a lookup. Null only when the sheet has nothing for it but the player's own notes on the topic: then
  * the model reads those notes.
  */
-export function runScript(d: Deps, task: ScriptTask, worldId: string, accountId: string, settings: any): string | null {
+export function runScript(d: Deps, task: ScriptTask, worldId: string, accountId: string, settings: any, question = ''): string | null {
   const text = (() => {
     switch (task) {
       case 'hp': return hpScript(d, worldId, accountId);
@@ -267,7 +292,7 @@ export function runScript(d: Deps, task: ScriptTask, worldId: string, accountId:
       case 'coin': return coinScript(d, worldId, accountId, settings);
       case 'slots': return slotsScript(d, worldId, accountId, settings);
       case 'spells': return spellsScript(d, worldId, accountId, settings);
-      case 'stats': return statsScript(d, worldId, accountId);
+      case 'stats': return statsScript(d, worldId, accountId, question);
     }
   })();
   if (text) return paragraphs(text);

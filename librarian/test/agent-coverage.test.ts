@@ -354,6 +354,9 @@ const ARGS: Record<string, Maker> = {
   send_session_prep: async () => ({ ids: [(await gm('POST', '/prep', { accountIds: [ID.jess] })).preps[0].id] }),
   // The D&D Beyond import house rule is off by default: switched on the first time, and the character pasted as JSON (no network).
   import_ddb_character: async () => { await once('ddb-on', () => gm('PATCH', '/settings', { sheetDdbImport: true })); return { accountId: 'tom', json: fs.readFileSync(path.join(import.meta.dirname, '../../web/e2e/fixtures/ddb-character.json'), 'utf8') }; },
+  add_sheet_bonus: () => ({ accountId: 'jess', target: 'Stealth', amount: 1, source: 'effect', label: 'Coverage blessing' }),
+  remove_sheet_bonus: async () => ({ accountId: 'jess', bonusId: (await gm('POST', `/sheet/${ID.jess}/bonuses`, { target: 'all', amount: 1, label: 'to remove' })).id }),
+  set_sheet_proficiency: () => ({ accountId: 'jess', key: 'Stealth', mark: 'prof' }),
   add_sheet_note: () => ({ accountId: 'jess', kind: 'goal', text: 'Find out who darkened the lighthouse.' }),
   update_sheet_note: async () => ({ accountId: 'jess', noteId: await sheetNote(), done: true }),
   // Mana is off by default: the first time a mana tool runs, it is switched on and Jessamine gets a pool.

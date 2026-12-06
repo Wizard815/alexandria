@@ -21,6 +21,7 @@
 // not in the brief, writing, a change to anything, a long question) is handed
 // off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
+import { bonusSheet, bonusText } from '../sheet/bonuses.ts';
 import type { Deps } from '../../app.ts';
 import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
@@ -197,6 +198,8 @@ export function characterPart(d: Deps, worldId: string, accountId: string): stri
       const rows = (Array.isArray(stats) ? stats : []).filter((e) => e && String(e.value ?? '').trim()).slice(0, 20).map((e) => `${clip(flat(String(e.label)), 40)} ${clip(flat(String(e.value)), 40)}`);
       if (rows.length) L.push(`Stats: ${rows.join('; ')}.`);
     }
+    // Skills and bonuses (features/sheet/bonuses.ts): what to add to each roll and why, the same numbers the roll prompts use.
+    try { if (s || tableExists(d, 'spells_chars')) L.push(`Roll bonuses:\n${bonusText(bonusSheet(d.db, worldId, accountId), 8)}`); } catch { /* no bonuses table yet */ }
   }
   // No sheet (or nothing on it): their own line in the combat tracker, which a player may always see.
   if (!L.some((x) => x.startsWith('HP:'))) {
@@ -530,7 +533,7 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
   const typed = opts.question.trim();
   const script: ScriptTask | null = isScriptTask(opts.task) ? opts.task : (opts.task === 'ask' || opts.task === 'rules') && typed ? matchScript(typed) : null;
   if (script) {
-    const text = runScript(d, script, opts.worldId, opts.accountId, opts.settings);
+    const text = runScript(d, script, opts.worldId, opts.accountId, opts.settings, typed ?? '');
     if (text) {
       const missing = script === 'spells' ? ddbMissing(d, opts.worldId, opts.accountId, opts.settings).length : 0;
       return { task: opts.task, answer: text, scripted: true, ...(missing ? { offer: { importSpells: missing } } : {}), handoff: null, model: null, ms: Date.now() - t0, brief: { chars: 0, sections: ['Your sheet'] } };

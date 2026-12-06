@@ -26,6 +26,7 @@ import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from
 import { recentFor } from './recent.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
+import { BONUS_SCHEMA, addBonus, bonusSheet, bonusText, changeBonus, removeBonus, setMark, GROUP_TARGETS, SKILLS } from './bonuses.ts';
 import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDice } from './rests.ts';
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
@@ -385,6 +386,43 @@ function routes(d: Deps) {
     res.json({ on: true, now: out.now, max: out.max });
   });
 
+  // ---- skills and bonuses: every d20 bonus with where it comes from (bonuses.ts) ----
+  r.get('/:aid/bonuses', (req, res) => {
+    const aid = who(res, req.params.aid);
+    const s = bonusSheet(db, W(res), aid, settings(res));
+    res.json({ ...s, canMark: isGM(res) || featureSetting<boolean>(settings(res), 'spellPlayerStats') !== false, canBonus: isGM(res), ...(req.query.text ? { text: bonusText(s) } : {}) });
+  });
+  // The GM puts a bonus on a character: from an item, an effect, a condition, or a plain edit.
+  r.post('/:aid/bonuses', requireGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const bid = tx(db, () => addBonus(db, W(res), aid, req.body ?? {}, me(res), 'gm'));
+    audit(db, W(res), me(res), 'sheet.bonus.add', `${aid}: ${bid}`);
+    changed(W(res), aid);
+    res.status(201).json({ id: bid, ...bonusSheet(db, W(res), aid, settings(res)) });
+  });
+  r.patch('/:aid/bonuses/:bid', requireGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    tx(db, () => changeBonus(db, W(res), aid, String(req.params.bid), req.body ?? {}, me(res), 'gm'));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+  r.delete('/:aid/bonuses/:bid', requireGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    tx(db, () => removeBonus(db, W(res), aid, String(req.params.bid), me(res), 'gm'));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+  // Proficient, expertise, half or none on a skill, save or initiative ({ key, mark }, mark null = back to the import).
+  // The GM always; the player too where they keep their own ability scores (spellPlayerStats).
+  r.post('/:aid/proficiency', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const gm = isGM(res);
+    if (!gm && featureSetting<boolean>(settings(res), 'spellPlayerStats') === false) throw new HttpError(403, 'The GM keeps proficiencies in this world');
+    tx(db, () => setMark(db, W(res), aid, String(req.body?.key ?? ''), req.body?.mark === undefined ? null : req.body.mark, me(res), gm && aid !== me(res) ? 'gm' : 'sheet'));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+
   // House rule: re-roll tokens. The GM gives or takes back; a player spends their own.
   r.post('/:aid/rerolls', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
@@ -439,6 +477,7 @@ const feature: Feature = {
     CREATE INDEX IF NOT EXISTS sheet_gm_notes_player ON sheet_gm_notes (world_id, account_id);
     ${REROLL_SCHEMA}
     ${RESTS_SCHEMA}
+    ${BONUS_SCHEMA}
   `,
   settings: {
     sheetRerolls: { type: 'boolean', default: false },
@@ -447,6 +486,8 @@ const feature: Feature = {
     sheetDdbImport: { type: 'boolean', default: false },
     // Hit dice back on a long rest: all of them (5e 2024) or half the total (the older rule).
     sheetHitDiceLong: { type: 'enum', values: ['all', 'half'], default: 'all' },
+    // Exhaustion on the Skills and bonuses: -2 per level to every d20 test (2024), or disadvantage on checks, then saves (2014).
+    sheetExhaustion: { type: 'enum', values: ['2024', '2014'], default: '2024' },
   },
   houseRules: ['dndbeyond-import'],
   worldMount: 'sheet',
@@ -490,6 +531,44 @@ const feature: Feature = {
       description: "One character sheet: HP, max and temporary HP, conditions, mana, re-roll tokens, the notes and goals the GM set for that player, and the sheet modules (character summary, stats like AC, initiative, passive scores and spell DC, counters, checklists, notes). A player reads their own ('me'); the GM any player.",
       props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" } },
       call: ({ accountId }) => ({ method: 'GET', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}` }),
+    },
+    {
+      name: 'sheet_bonuses',
+      description: "Every d20 bonus on one character sheet, with where each comes from: ability checks, saving throws, all 18 skills, initiative and passive scores (ability modifier, proficiency or expertise, the Stats module, items, effects, conditions, GM edits, advantage or disadvantage). Use it to tell a player what to add to a roll and why. A player reads their own ('me'); the GM any player.",
+      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" } },
+      call: ({ accountId }) => ({ method: 'GET', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/bonuses?text=1` }),
+    },
+    {
+      name: 'add_sheet_bonus', write: true, gmOnly: true,
+      description: `GM: put a bonus or penalty on a player's skills, checks or saves, shown on their sheet and used by every roll prompt. From an item (counts only while they carry it), an effect (a spell, a blessing), a condition (counts only while they have it) or a plain GM edit. Target: a skill (Stealth), an ability check (Dexterity), a save (Wisdom save), initiative, passive Perception, or a group: ${Object.keys(GROUP_TARGETS).join(', ')}. mode set replaces the row's own number. Logged.`,
+      props: {
+        accountId: { type: 'string', description: 'The player: account id or character name' },
+        target: { type: 'string', description: `What it changes, e.g. Stealth, Dexterity, Wisdom save, initiative, passive Perception, all, checks, saves, skills, uses:dex. Skills: ${SKILLS.map((x) => x[1]).join(', ')}` },
+        amount: { type: 'integer', description: 'Plus or minus (0 with only advantage or disadvantage)' },
+        mode: { type: 'string', enum: ['add', 'set'] },
+        roll: { type: 'string', enum: ['adv', 'dis', 'fail', 'none'], description: 'Advantage, disadvantage or automatic fail' },
+        source: { type: 'string', enum: ['item', 'effect', 'condition', 'gm'] },
+        label: { type: 'string', description: 'What it is, e.g. Bless, Cloak of Elvenkind' },
+        item: { type: 'string', description: 'With source item: the name of one of their items' },
+        condition: { type: 'string', description: 'With source condition: the condition it comes with' },
+        note: { type: 'string', description: 'Why, or when it applies' },
+      },
+      required: ['accountId', 'target'],
+      call: ({ accountId, ...rest }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId))}/bonuses`, body: rest }),
+    },
+    {
+      name: 'remove_sheet_bonus', write: true, gmOnly: true,
+      description: "GM: take a bonus off a player's sheet (its id from sheet_bonuses, under bonuses).",
+      props: { accountId: { type: 'string' }, bonusId: { type: 'string', description: 'The bonus id (sbn_...)' } },
+      required: ['accountId', 'bonusId'],
+      call: ({ accountId, bonusId }) => ({ method: 'DELETE', path: `/sheet/${encodeURIComponent(String(accountId))}/bonuses/${encodeURIComponent(String(bonusId))}` }),
+    },
+    {
+      name: 'set_sheet_proficiency', write: true,
+      description: "Mark a player's skill, save or initiative as proficient, expertise, half (Jack of All Trades) or none; mark null goes back to what the D&D Beyond import says. The GM for anyone; a player for themselves where the GM lets players keep their own ability scores. Logged.",
+      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" }, key: { type: 'string', description: 'The skill, save (Wisdom save) or initiative' }, mark: { type: 'string', enum: ['none', 'half', 'prof', 'expert'] } },
+      required: ['key'],
+      call: ({ accountId, key, mark }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/proficiency`, body: { key, mark: mark ?? null } }),
     },
     {
       name: 'sheet_log',

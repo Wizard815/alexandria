@@ -2,6 +2,7 @@
 // reaction...). The GM sends one, the chosen players get a prompt with a
 // timer, answer, and the GM resolves it. Players never see the DC or the
 // success/fail text until it is resolved, and then only their own outcome.
+import { passiveScore } from '../features/sheet/bonuses.ts';
 import { Router } from 'express';
 import { randomInt } from 'node:crypto';
 import type { Deps } from '../app.ts';
@@ -18,19 +19,12 @@ export { answerQuick, isCheck } from '../core/quickAnswer.ts';
 const KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest', 'choice', 'vote', 'reaction', 'twist', 'passive'] as const;
 
 /**
- * A player's passive score for a skill (Perception, Insight, Investigation...): the Stats module's "Passive <skill>"
- * entry, else the imported character's passive number. Null when the sheet has neither.
+ * A player's passive score for a skill (Perception, Insight, Investigation...) from their sheet's Skills and bonuses: the
+ * Stats module's "Passive <skill>" entry or the import's, else 10 + the skill's bonus, with items, effects, conditions and
+ * advantage (+5) or disadvantage (-5). Null when the sheet does not know it.
  */
 export function passiveOf(db: Deps['db'], worldId: string, accountId: string, skill: string): number | null {
-  const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
-  if (!Array.isArray(mods)) return null;
-  const want = `passive ${skill}`.toLowerCase().replace(/\s+/g, ' ').trim();
-  const row = mods.find((m) => m?.type === 'stats')?.data?.entries?.find((e: any) => String(e?.label ?? '').toLowerCase().replace(/\s+/g, ' ').trim() === want);
-  const n = row ? parseInt(String(row.value ?? '').replace(/[^\d-]/g, ''), 10) : NaN;
-  if (Number.isInteger(n)) return n;
-  const c = mods.find((m) => m?.type === 'character')?.data;
-  const v = c?.[`passive${skill.charAt(0).toUpperCase()}${skill.slice(1).toLowerCase()}`];
-  return Number.isInteger(v) ? v : null;
+  try { return passiveScore(db, worldId, accountId, skill); } catch { return null; }
 }
 
 export default function quickRoutes(d: Deps) {
