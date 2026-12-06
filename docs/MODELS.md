@@ -840,6 +840,33 @@ question (measure it with `web/e2e/helper-speed.mjs`):
   counted) rather than cut off in the middle, so a small window (4,096) no
   longer drops earlier results and makes the model search again.
 
+### Minerva's chat (1.5.3)
+
+Measured with `GM_SPEED=1 EMBED_SPEED=1 node e2e/helper-speed.mjs` (Hy4 Flash
+on OpenRouter, bge-base embeddings). Before, a lookup took 5-7 rounds and
+13-17 s: the last round spent 1,100-1,450 tokens thinking (6-7 s) before an
+answer it wrote in 300, and rounds 2-5 were `read_page` calls for pages the
+search had already found.
+
+- Minerva thinks on her first round (deciding what to look up) and on any
+  question that asks her to make something or weigh choices (an encounter,
+  an idea, a plan, "should", "why", a twist, a trap). Once tools have run, a
+  lookup's answer is written without thinking. A GM job set to
+  `reasoning: "on"` always thinks.
+- The context block carries the first 1,800 characters of the two best
+  library matches (500 before), so most lookups need no `read_page` round.
+- Search questions keep their embedding for an hour, per model
+  (`ALX_QUERY_EMBED_CACHE` entries, default 2,000; `0` turns it off). The
+  same names come up all session, and the query embedding is nearly all of a
+  semantic search's time (300-1,200 ms on a cloud model).
+
+Result, same five questions: lookups 13.6 / 16.6 / 6.8 / 5.9 s became
+4.7 / 3.9 / 4.4 / 5.1 s (3.0 / 4.5 / 3.6 / 3.5 s with
+`{"provider":{"sort":"throughput"}}` in the GM job options, which picks the
+fastest OpenRouter provider; providers run 40-200 tokens/s). An encounter
+idea still thinks and took 9.5 s with the fast provider. Answers kept their
+citations and facts.
+
 ### The session cache
 
 Each assistant keeps a shelf of short notes for itself (`features/sessioncache`):

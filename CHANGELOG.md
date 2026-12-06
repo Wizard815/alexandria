@@ -5,6 +5,13 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Changed
+- Minerva answers lookups 2-4x faster: no thinking once tools have run
+  (questions that ask her to make or weigh something still think), and more
+  of the two best library matches up front; search questions keep their
+  embedding for an hour (`ALX_QUERY_EMBED_CACHE`)
+- The Squire's save retry no longer fires on "do you remember who…"
+
 ## 1.5.0-beta.2 (BetaV1.5.2)
 
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)

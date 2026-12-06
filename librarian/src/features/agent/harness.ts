@@ -528,6 +528,14 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
  * with wrong change. The forced last answer (no tools left) never thinks: there it spent 1,000-2,400 tokens (7-13 s)
  * before an answer it then wrote in 300.
  */
+/** How much of the two best library matches Minerva's context block carries (the player's: 500 characters). */
+export const GM_TOP_CHARS = 1800;
+/**
+ * Minerva thinks on her first round (what to look up) and on any question that asks her to make something up or
+ * weigh choices. Once tools have run, a lookup's answer is written without thinking: on Hy4 Flash that last round
+ * spent 1,100-1,450 thinking tokens (6-7 s) before an answer it wrote in 300.
+ */
+export const GM_THINK_FOR = /\b(idea|ideas|plan|planning|encounter|design|draft|write|create|invent|make up|balance|suggest|improvi[sz]e|brainstorm|stat ?block|what should|how should|should i|should they|which (is|would)|compare|why|motive|twist|puzzle|riddle|trap|scene|prep)\b/i;
 export const THINK_FOR = /\b(afford|buy|sell|cost|price|total|split|divide|add up|calculat\w*|worth|how many)\b/i;
 
 /** Whose session cache a harness reads and writes: the GM's assistant one shelf, each player their own. */
@@ -607,8 +615,10 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   if (hits.length) {
     // Pages only held at index depth (a tiered crawl) are read from their source before the agent is handed them.
     if (gm && hits.length) await readSearchHits(d, c.worldId, hits.slice(0, 2), 2);
+    // Minerva gets more of the two best pages (a real Hy4 run spent rounds 2-5 on read_page for them, about 1 s each).
+    const startChars = gm ? GM_TOP_CHARS : 500;
     const top = hits.slice(0, 2).map((h) => {
-      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); return String(pg.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 500); } catch { return ''; }
+      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); const b = String(pg.body ?? '').replace(/\s+/g, ' ').trim(); return b.length > startChars ? `${b.slice(0, startChars)}…` : b; } catch { return ''; }
     });
     L.push(`Library matches for this message (page id in parentheses; cite by [title]):\n${hits.map((h, i) => `- [${h.title}] (${h.id}): ${h.snippet}${top[i] && i < 2 ? `\n  Starts: ${top[i]}` : ''}`).join('\n')}`);
   } else L.push('Library matches for this message: none.');
@@ -1082,7 +1092,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       const tm = performance.now();
       let r;
       try {
-        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' && (last || !THINK_FOR.test(input.text)) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
+        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
         mustCall = false;
       } finally { T.modelMs += ms(tm); }
       T.rounds++;
