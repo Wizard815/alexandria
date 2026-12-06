@@ -1,12 +1,22 @@
-// One way to roll everywhere: "Roll" rolls here, "I rolled at the table…" opens the die's faces to tap, one tap per
-// die. With `max` above 1 the player picks how many dice (a stepper for rolling here; taps add up for table rolls,
-// then "Use"). The caller does the rolling (or the server does): onRoll gets { count } to roll here, or { rolls }
-// with the numbers tapped. Used by the short-rest hit dice card (features/sheet/RestPrompt.tsx); a d20 check works too.
-import { useState } from 'react';
+// The one way the app asks a player for a roll. "Roll" rolls here; "I rolled at the table…" opens the die's faces to
+// tap, one tap per die. With `max` above 1 the player picks how many dice (a stepper for rolling here; taps add up for
+// table rolls, then "Use"), and for a big pool (more than `sumAbove` dice) they can type the total of the dice instead.
+// The caller does the rolling (or the server does): onRoll gets { count } to roll here, { rolls } with the faces
+// tapped, or { sum, count } with a typed total of the dice. With `editBonus` the player can change the bonus first, and
+// every spend carries it as `bonus`. Used by: hit dice on a short rest (features/sheet/RestPrompt.tsx), quick-time
+// checks (pages/player/QuickPrompt.tsx), encounter checks (features/encounters/PlayerEncounter.tsx), downtime events
+// (features/downtime/Player.tsx), initiative on the phone (features/initiative/parts.tsx) and the weave's checks.
+// New props stay optional, so every caller keeps working.
+import { useState, type ReactNode } from 'react';
 
-export type DiceSpend = { count: number } | { rolls: number[] };
+export type DiceSpend = ({ count: number } | { rolls: number[] } | { sum: number; count: number }) & { bonus?: number };
 
-export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, onRoll, testid = `roll-d${die}` }: {
+/** The total of a single-die check: the face tapped (or null when it is rolled here) plus the bonus. */
+export const checkTotal = (s: DiceSpend): number | null => ('rolls' in s ? s.rolls[0] + (s.bonus ?? 0) : null);
+/** A natural 20 or 1 on a tapped d20. */
+export const naturalOf = (s: DiceSpend): 'high' | 'low' | null => ('rolls' in s && s.rolls.length === 1 ? (s.rolls[0] === 20 ? 'high' : s.rolls[0] === 1 ? 'low' : null) : null);
+
+export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, editBonus = false, bonusLabel, sumAbove = 4, hint, extra, tableOnly = false, onRoll, testid = `roll-d${die}` }: {
   die: number;
   /** Most dice this roll may use (1 for a single check). */
   max?: number;
@@ -16,25 +26,47 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   disabled?: boolean;
   /** Added to each die, shown next to the picked numbers (e.g. CON +2, or the Arcana bonus). */
   bonus?: number;
+  /** Let the player change the bonus before rolling (a check where the app does not know it). */
+  editBonus?: boolean;
+  /** The bonus box's label, e.g. "Stealth bonus". */
+  bonusLabel?: string;
+  /** Above this many dice, the table picker also takes a typed total. */
+  sumAbove?: number;
+  /** The line over the faces; defaults to "What did the d20 show?". */
+  hint?: string;
+  /** Only the table roll: no Roll button, the faces show at once (a story beat where the player rolls real dice). */
+  tableOnly?: boolean;
+  /** More buttons on the same row (e.g. Pass). */
+  extra?: ReactNode;
   onRoll: (s: DiceSpend) => void;
   testid?: string;
 }) {
   const [count, setCount] = useState(1);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(tableOnly);
   const [picked, setPicked] = useState<number[]>([]);
+  const [b, setB] = useState(bonus === undefined ? '' : String(bonus));
+  const [sum, setSum] = useState('');
   const n = Math.max(1, Math.min(count, max));
   const off = busy || disabled || max < 1;
-  const sign = (b: number) => (b >= 0 ? `+ ${b}` : `− ${Math.abs(b)}`);
-  const send = (s: DiceSpend) => { setPicked([]); setPicking(false); setCount(1); onRoll(s); };
+  const bonusNow = editBonus ? (b === '' || b === '-' ? 0 : Number(b)) : bonus;
+  const sign = (x: number) => (x >= 0 ? `+ ${x}` : `− ${Math.abs(x)}`);
+  const send = (s: DiceSpend) => { setPicked([]); setPicking(tableOnly); setCount(1); setSum(''); onRoll(bonusNow === undefined ? s : { ...s, bonus: bonusNow }); };
   const tap = (f: number) => {
     const next = [...picked, f];
     // One die: the tap is the roll. Several: they add up until "Use" (or until every die is picked).
     if (max <= 1 || next.length >= max) send({ rolls: next });
     else setPicked(next);
   };
+  const sumOk = sum !== '' && Number(sum) >= n && Number(sum) <= n * die;
   return (
     <div className="stack tight" data-testid={testid}>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {editBonus && (
+          <label className="small row" style={{ gap: 4, alignItems: 'center' }}>{bonusLabel ?? 'Bonus'}
+            <input className="input" inputMode="numeric" style={{ width: 56 }} value={b} placeholder="0" disabled={off}
+              onChange={(e) => setB(e.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 3))} data-testid={`${testid}-bonus`} />
+          </label>
+        )}
         {max > 1 && (
           <span className="row" role="group" aria-label={`How many d${die}`} style={{ gap: 2 }}>
             <button type="button" className="btn small" style={{ minWidth: 36 }} disabled={off || n <= 1} onClick={() => setCount(n - 1)} aria-label="One fewer">−</button>
@@ -42,14 +74,15 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
             <button type="button" className="btn small" style={{ minWidth: 36 }} disabled={off || n >= max} onClick={() => setCount(n + 1)} aria-label="One more">+</button>
           </span>
         )}
-        <button type="button" className="btn small primary" disabled={off} onClick={() => send({ count: n })} data-testid={`${testid}-here`}>
-          <i className="fa-solid fa-dice" aria-hidden="true" /> {label ? `Roll ${label}` : `Roll ${n > 1 ? n : ''}d${die}`}
-        </button>
-        <button type="button" className={`btn small${picking ? ' on' : ''}`} aria-expanded={picking} disabled={off} onClick={() => { setPicking((p) => !p); setPicked([]); }} data-testid={`${testid}-table`}>I rolled at the table…</button>
+        {!tableOnly && <button type="button" className="btn small primary" disabled={off} onClick={() => send({ count: n })} data-testid={`${testid}-here`}>
+          <i className={`fa-solid ${die === 20 ? 'fa-dice-d20' : 'fa-dice'}`} aria-hidden="true" /> {label ? `Roll ${label}` : `Roll ${n > 1 ? n : ''}d${die}`}
+        </button>}
+        {!tableOnly && <button type="button" className={`btn small${picking ? ' on' : ''}`} aria-expanded={picking} disabled={off} onClick={() => { setPicking((p) => !p); setPicked([]); }} data-testid={`${testid}-table`}>I rolled at the table…</button>}
+        {extra}
       </div>
       {picking && (
         <div className="stack tight">
-          <span className="tiny muted">{max > 1 ? `Tap each d${die} you rolled (up to ${max}).` : `What did the d${die} show?`}</span>
+          <span className="tiny muted">{hint ?? (max > 1 ? `Tap each d${die} you rolled (up to ${max}).` : `What did the d${die} show?`)}{bonusNow ? ` Your bonus (${sign(bonusNow)}) is added.` : ''}</span>
           <div className="row" role="group" aria-label={`What your d${die} showed`} style={{ gap: 4, flexWrap: 'wrap' }}>
             {Array.from({ length: die }, (_, i) => i + 1).map((f) => (
               <button key={f} type="button" className="btn small" style={{ minWidth: 40 }} disabled={busy} onClick={() => tap(f)} data-testid={`${testid}-face-${f}`}>{f}</button>
@@ -57,10 +90,17 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
           </div>
           {picked.length > 0 && (
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span className="small" data-testid={`${testid}-picked`}>{picked.join(', ')}{bonus ? ` (${sign(bonus)} each)` : ''}</span>
+              <span className="small" data-testid={`${testid}-picked`}>{picked.join(', ')}{bonusNow ? ` (${sign(bonusNow)} each)` : ''}</span>
               <button type="button" className="btn small primary" disabled={busy} onClick={() => send({ rolls: picked })} data-testid={`${testid}-use`}>Use {picked.length} {picked.length === 1 ? 'die' : 'dice'}</button>
               <button type="button" className="btn small ghost" disabled={busy} onClick={() => setPicked([])}>Clear</button>
             </div>
+          )}
+          {max > sumAbove && (
+            <form className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); if (sumOk) send({ sum: Number(sum), count: n }); }}>
+              <span className="tiny muted">Lots of dice? Set how many above, then type their total:</span>
+              <input className="input" inputMode="numeric" style={{ width: 64 }} value={sum} placeholder={`${n}–${n * die}`} aria-label={`Total of ${n}d${die}`} onChange={(e) => setSum(e.target.value.replace(/\D/g, '').slice(0, 4))} data-testid={`${testid}-sum`} />
+              <button type="submit" className="btn small" disabled={busy || !sumOk} data-testid={`${testid}-sum-use`}>Use {n}d{die} = {sum || '?'}</button>
+            </form>
           )}
         </div>
       )}

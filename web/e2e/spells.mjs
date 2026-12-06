@@ -187,10 +187,12 @@ try {
   await picks.getByText(/Misty Step: you already have its recipe/).waitFor({ timeout: 8000 });
   await picks.getByLabel('Filter the spells you can pick').fill('');
   note('player: took Misty Step as a level-up recipe');
+  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); }
+  // The Misty Step panel can sit over the list on narrower layouts: close it first.
+  await pl.getByRole('button', { name: 'Close' }).click();
   await pl.getByText('Your attempts').click();
   check(await pl.locator('.wb-tries > div').count() >= 2, 'the attempts list shows each combo tried');
-  if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); await pl.locator('.wb-tries').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/attempts.png` }); }
-  await pl.getByRole('button', { name: 'Close' }).click();
+  if (process.env.SHOT_DIR) { await pl.locator('.wb-tries').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/attempts.png` }); }
   const wv = await api(jessLogin.token, 'GET', '/spells/weave');
   check(wv.found.concat(wv.tried).some((x) => x.way === 'side'), 'the server kept the sideways try');
   if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
