@@ -773,8 +773,15 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   const notOffered = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:') && !pb.picks.options.includes(x.id));
   if (notOffered) assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: notOffered.id })).body.error, /not on the list/);
   const want = pb.picks.options.length;
-  const darkL2 = pb.picks.options[0];
-  const p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: darkL2 });
+  // The draw is random: take the first one that needs no costly catalyst (Continual Flame wants ruby dust).
+  let darkL2 = '';
+  let p1: any = null;
+  for (const id of pb.picks.options) {
+    const r = await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: id });
+    if (r.status === 200) { darkL2 = id; p1 = r.body; break; }
+    assert.match(r.body.error, /catalyst/, JSON.stringify(r.body));
+  }
+  assert.ok(p1, 'one spell on the list needs no catalyst');
   assert.equal(p1.result.spellId, darkL2);
   assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));
   assert.ok(p1.bench.found.some((f: any) => f.pick && f.spellId === darkL2));

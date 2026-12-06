@@ -182,11 +182,17 @@ try {
   const shownN = await picks.locator('.wb-chip').count();
   if (process.env.SHOT_DIR) { await picks.scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/levelup-pick.png` }); }
   check(shownN > 0 && shownN <= 8, `the roll shows a few spells, not all (${shownN})`);
-  const firstChip = picks.locator('.wb-chip').first();
-  const pickedName = ((await firstChip.textContent()) ?? '').replace(/\s*L\d+\s*$/, '').trim();
-  await firstChip.click();
-  await picks.getByText(new RegExp(`Take the recipe of ${pickedName}`)).waitFor({ timeout: 8000 });
-  await picks.getByRole('button', { name: 'Take it' }).click();
+  // The draw is random: a spell with a costly component wants its catalyst, so take the first one that needs none.
+  let pickedName = '';
+  for (let i = 0; i < shownN && !pickedName; i++) {
+    const chip = picks.locator('.wb-chip').nth(i);
+    const name = ((await chip.textContent()) ?? '').replace(/\s*L\d+\s*$/, '').trim();
+    await chip.click();
+    await picks.getByText(new RegExp(`Take the recipe of ${name}`)).waitFor({ timeout: 8000 });
+    await picks.getByRole('button', { name: 'Take it' }).click();
+    const done = await pl.getByRole('complementary', { name: `${name} details` }).waitFor({ timeout: 4000 }).then(() => true, () => false);
+    if (done) pickedName = name; else await picks.getByRole('button', { name: 'Back' }).click();
+  }
   await pl.getByRole('complementary', { name: `${pickedName} details` }).getByRole('button', { name: 'Start learning' }).waitFor({ timeout: 8000 });
   await picks.getByText(/Level-up recipe: 1 left to take/).waitFor({ timeout: 8000 });
   check(await picks.getByText(/Your next weave draws a new list/).count() === 1, 'the rest of the list stays until the next weave');
