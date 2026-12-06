@@ -77,10 +77,7 @@ function InPlay({ onRules }: { onRules: () => void }) {
             const take = r.actions.find((a) => a.by === 'gm' && a.id !== grant?.id);
             return (
               <section key={r.id} className="card stack">
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2 style={{ margin: 0 }}>{r.name}</h2>
-            {r.audience === 'player' && <MineSwitch r={r} />}
-          </div>
+                <h2 style={{ margin: 0 }}>{r.name}</h2>
                 <div className="tiny muted">{r.summary}</div>
                 {players.length === 0 && <p className="small muted">No players yet.</p>}
                 {players.map((p) => (
@@ -160,10 +157,10 @@ function MineSwitch({ r }: { r: HouseRule }) {
   const { w } = useWorld();
   const act = useAction();
   return (
-    <span className="row tiny" style={{ gap: 6 }}>
-      {r.mine ? 'On for you' : 'Off for you'}
+    <div className="row small" style={{ gap: 8 }}>
       <Switch checked={!!r.mine} label={`Use ${r.name}`} onChange={(v) => { if (!act.busy) void act.run(() => w.call('PUT', `/mods/${r.id}/mine`, { on: v })); }} />
-    </span>
+      {r.mine ? 'On for you' : 'Off for you: your GM allows it, turn it on to use it'}
+    </div>
   );
 }
 
@@ -179,6 +176,7 @@ export function PlayerHouseRules() {
       {!rules.data ? <Loading /> : list.length === 0 ? <Empty>Your GM has no house rules on.</Empty> : list.map((r) => (
         <section key={r.id} className="card stack">
           <h2 style={{ margin: 0 }}>{r.name}</h2>
+          {r.audience === 'player' && <MineSwitch r={r} />}
           <div className="small">{r.summary}</div>
           <Changes r={r} />
           {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
