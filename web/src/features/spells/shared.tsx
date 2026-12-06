@@ -215,6 +215,10 @@ export function SpellSearch({ onPick, picked, extra = '', badge, label = 'Find a
 export const CSS = `
 .spl-name { background: none; border: 0; padding: 0; min-height: 40px; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; }
 .spl-mana { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+/* The caster line on the Codex: one compact row (name, mana, sheet), wrapping on a phone. */
+.card.spl-head { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px 20px; padding: 10px 14px; text-align: left; }
+.card.spl-head > .spl-mana { flex: 1 1 220px; max-width: 360px; }
+.card.spl-head > .btn { margin-left: auto; }
 .spl-mana-num { font-variant-numeric: tabular-nums; font-weight: 700; }
 .spl-bar { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .spl-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--teal), var(--accent)); }

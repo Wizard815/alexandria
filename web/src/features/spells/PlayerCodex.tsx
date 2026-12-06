@@ -82,7 +82,7 @@ export default function PlayerCodex() {
       {codex.loading && !codex.data ? <Loading /> : (
         <>
           {c && (
-            <section className="card row between" style={{ gap: 14 }}>
+            <section className="card spl-head" aria-label="Your caster">
               <div className="stack tight">
                 <strong>{c.name || 'My character'}</strong>
                 <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>

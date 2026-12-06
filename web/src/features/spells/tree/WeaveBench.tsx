@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
 // Alexandria's shared roll prompt (the short-rest hit dice use it too): Roll here, or tap the face rolled at the table.
 import { DiceRoll, type DiceSpend } from '../../../ui/DiceRoll.tsx';
+import DayArcana from './DayArcana.tsx';
 import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome, WeaveWay } from './types.ts';
 
 export const WEAVE_CSS = `
@@ -114,22 +115,12 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const items = bench?.items ?? [];
   // The day's Arcana roll comes first: the bench opens on it once a day (after a long rest), only when they come here.
   if (bench?.lore && !bench.lore.today && backend.dayArcana) {
-    const lore = bench.lore;
-    const take = async (r: DiceSpend) => {
-      setBusy(true); setErr('');
-      try { const o = await backend.dayArcana!({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); setBench(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
-    };
     return (
       <div className="wb">
         <style>{WEAVE_CSS}</style>
         <section className="wb-bench" aria-label="Today's Arcana roll">
           <h4 style={{ margin: 0, textAlign: 'center' }}>Before you weave today: an Arcana check</h4>
-          <div className="wb-arc" role="group" aria-label="Arcana check">
-            <span>One roll for the whole day (d20 {lore.bonus >= 0 ? '+' : '−'} {Math.abs(lore.bonus)}{lore.proficient ? ', proficient' : ''}). It reads what a missed weave tells you{bench.picks?.check ? ' and decides which spells come to mind for your level-up recipes' : ''}. A new roll after a long rest.</span>
-            <DiceRoll die={20} label="Arcana" bonus={lore.bonus} editBonus bonusLabel="Arcana +" busy={busy} onRoll={take} testid="day-arcana" />
-            <small>The bonus comes from your sheet. Change it for this roll if something helps (an item, Guidance); the log notes it.</small>
-          </div>
-          {err && <p className="st-err" role="alert">{err}</p>}
+          <DayArcana backend={backend} bench={bench} onDone={setBench} />
         </section>
       </div>
     );
@@ -194,7 +185,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             </div>
           ))}
         </div>
-        {bench?.picks && bench.picks.left > 0 && backend.pick && <PickCard bench={bench} spells={spells} cat={cat} onTaken={(b, id) => { setBench(b); onChanged(); onOpen(id); }} onRolled={setBench} pick={backend.pick} pickRoll={backend.pickRoll} />}
+        {bench?.picks && bench.picks.left > 0 && backend.pick && <PickCard bench={bench} spells={spells} cat={cat} onTaken={(b, id) => { setBench(b); onChanged(); onOpen(id); }} onRolled={setBench} pick={backend.pick} pickRoll={backend.pickRoll} backend={backend} />}
         {bench && bench.found.length > 0 && (
           <section aria-label="Recipes you found">
             <h4 style={{ margin: '4px 0 6px' }}>Recipes you found</h4>
@@ -229,7 +220,7 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
 }
 
 /** A free recipe for a level gained: the player picks a spell, a school or theme (a random spell in it), or takes a random one, as the GM set. */
-function PickCard({ bench, spells, cat, pick, pickRoll, onTaken, onRolled }: { bench: BenchState; spells: TreeSpell[]; cat: string; pick: NonNullable<TreeBackend['pick']>; pickRoll?: TreeBackend['pickRoll']; onTaken: (b: BenchState, spellId: string) => void; onRolled: (b: BenchState) => void }) {
+function PickCard({ bench, spells, cat, pick, pickRoll, onTaken, onRolled, backend }: { backend: TreeBackend; bench: BenchState; spells: TreeSpell[]; cat: string; pick: NonNullable<TreeBackend['pick']>; pickRoll?: TreeBackend['pickRoll']; onTaken: (b: BenchState, spellId: string) => void; onRolled: (b: BenchState) => void }) {
   const p = bench.picks!;
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
@@ -267,7 +258,7 @@ function PickCard({ bench, spells, cat, pick, pickRoll, onTaken, onRolled }: { b
           <span>Your Arcana roll decides which spells come to mind. Under {chk.dcs[0]}: {chk.counts[0]} spells{chk.dcs.map((dc, i) => `, ${dc}+: ${chk.counts[i + 1]}`).join('')}, out of {chk.pool} you could take.</span>
           {today
             ? (pickRoll && <button type="button" className="st-btn primary" disabled={busy} onClick={() => roll({ count: 1 })} data-testid="pick-draw">Use today's Arcana roll ({today.total})</button>)
-            : <>{pickRoll && <DiceRoll die={20} label="Arcana" bonus={chk.bonus} editBonus bonusLabel="Arcana +" busy={busy} onRoll={roll} testid="pick-roll" />}<small>This is today's Arcana roll for the whole bench: your weaves use it too.</small></>}
+            : <DayArcana backend={backend} bench={bench} onDone={onRolled} testid="pick-roll" />}
         </div>
       )}
       {p.mode === 'pick' && chk?.offer && <p className="wb-left" style={{ margin: 0 }}>Arcana {chk.offer.d20 !== null ? `d20 ${chk.offer.d20} + ${chk.offer.bonus} = ` : ''}{chk.offer.total}: {chk.offer.shown} spell{chk.offer.shown === 1 ? '' : 's'} came to mind. Pick one.{chk.offer.taken ? ' Your next weave draws a new list.' : ''}</p>}

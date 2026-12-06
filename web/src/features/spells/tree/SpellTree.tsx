@@ -10,6 +10,7 @@ import { ELEMENT_COLOR, SCHOOL_COLOR, TREE_CSS } from './treeCss.ts';
 import TreeGraph, { GRAPH_CSS, STATUS_LABEL } from './TreeGraph.tsx';
 import WeaveBench from './WeaveBench.tsx';
 import GrowMap from './GrowMap.tsx';
+import DayArcana from './DayArcana.tsx';
 // Alexandria's shared roll prompt (as for hit dice): Roll here, or tap the face rolled at the table.
 import { DiceRoll } from '../../../ui/DiceRoll.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
@@ -56,6 +57,8 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
     return () => { live = false; };
   }, [backend, reloadKey, tick]);
 
+  // The bench can change in its own view (today's Arcana roll, a weave): read it again when the view changes.
+  useEffect(() => { let live = true; backend.bench?.().then((b) => live && setBench(b)).catch(() => {}); return () => { live = false; }; }, [backend, view]);
   const changed = useCallback(() => { setTick((n) => n + 1); onChanged?.(); }, [onChanged]);
 
   const all = useMemo(() => (data ? [...data.schools.flatMap((g) => g.spells), ...data.hybrids] : []), [data]);
@@ -117,6 +120,7 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       </div>
       {!data.engine && <p className="st-note">The spell rules are off, so studying is not available. The tree still shows what is known.</p>}
       <div className={`st-layout${picked ? ' open' : ''}`}>
+        {view !== 'bench' && bench?.lore && !bench.lore.today && <DayArcana compact backend={backend} bench={bench} onDone={setBench} testid="tree-arcana" />}
         {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} reloadKey={reloadKey} />
         : view === 'tree' && data.weave ? <GrowMap spells={all} bench={bench} sel={sel} onPick={setSel} dim={(s) => !show(s)} />
         : view === 'tree' || view === 'schools' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
