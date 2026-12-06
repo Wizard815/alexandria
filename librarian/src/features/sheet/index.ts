@@ -26,7 +26,7 @@ import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from
 import { recentFor } from './recent.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
-import { BONUS_SCHEMA, addBonus, bonusSheet, bonusText, changeBonus, removeBonus, setMark, GROUP_TARGETS, SKILLS } from './bonuses.ts';
+import { BONUS_SCHEMA, BUILD, expireBonuses, addBonus, bonusSheet, bonusText, changeBonus, removeBonus, setMark, GROUP_TARGETS, SKILLS } from './bonuses.ts';
 import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDice } from './rests.ts';
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
@@ -74,6 +74,11 @@ function routes(d: Deps) {
   };
 
   // ---- rests: the world clock's short and long rests (features/clock emits `rest` to server listeners) ----
+  // Bonuses that last until a rest, or until a time on the world clock, end by themselves.
+  d.hub.tap((worldId, type, data: any) => {
+    if (type === 'rest' && (data?.kind === 'long' || data?.kind === 'short')) for (const aid of expireBonuses(db, worldId, { rest: data.kind })) changed(worldId, aid);
+    if (type === 'clock' && Number.isFinite(data?.minutes)) for (const aid of expireBonuses(db, worldId, { clock: data.minutes })) changed(worldId, aid);
+  });
   d.hub.tap((worldId, type, data: any) => {
     if (type !== 'rest' || (data?.kind !== 'long' && data?.kind !== 'short')) return;
     const s = settingsOf(db, worldId);
@@ -390,25 +395,42 @@ function routes(d: Deps) {
   r.get('/:aid/bonuses', (req, res) => {
     const aid = who(res, req.params.aid);
     const s = bonusSheet(db, W(res), aid, settings(res));
-    res.json({ ...s, canMark: isGM(res) || featureSetting<boolean>(settings(res), 'spellPlayerStats') !== false, canBonus: isGM(res), ...(req.query.text ? { text: bonusText(s) } : {}) });
+    const own = ownBuild(res);
+    res.json({ ...s, canMark: own, canBonus: isGM(res), canBuild: own, buildSources: BUILD, ...(req.query.text ? { text: bonusText(s) } : {}) });
   });
-  // The GM puts a bonus on a character: from an item, an effect, a condition, or a plain edit.
-  r.post('/:aid/bonuses', requireGM, (req, res) => {
+  /** The player may keep their own build (proficiencies, and bonuses from feats, background, species, class or a
+   *  third-party option) unless the GM keeps ability scores in this world. Items, effects, conditions and edits stay the GM's. */
+  const ownBuild = (res: Response) => isGM(res) || featureSetting<boolean>(settings(res), 'spellPlayerStats') !== false;
+  const checkBuild = (res: Response, ...sources: unknown[]) => {
+    if (isGM(res)) return;
+    if (!ownBuild(res)) throw new HttpError(403, 'The GM keeps your build in this world');
+    if (sources.some((x) => !BUILD.includes(x as any))) throw new HttpError(403, `Only the GM adds bonuses from items, effects and conditions; you can add your own from ${BUILD.join(', ')}`);
+  };
+  const bonusById = (res: Response, aid: string, bid: string) => one<any>(db, 'SELECT source FROM sheet_bonuses WHERE id = ? AND world_id = ? AND account_id = ?', bid, W(res), aid);
+  // A bonus on a character: the GM's from an item, an effect, a condition, or a plain edit; the player's own from their build.
+  r.post('/:aid/bonuses', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
-    const bid = tx(db, () => addBonus(db, W(res), aid, req.body ?? {}, me(res), 'gm'));
+    checkBuild(res, req.body?.source ?? 'gm');
+    const bid = tx(db, () => addBonus(db, W(res), aid, req.body ?? {}, me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
     audit(db, W(res), me(res), 'sheet.bonus.add', `${aid}: ${bid}`);
     changed(W(res), aid);
     res.status(201).json({ id: bid, ...bonusSheet(db, W(res), aid, settings(res)) });
   });
-  r.patch('/:aid/bonuses/:bid', requireGM, (req, res) => {
+  r.patch('/:aid/bonuses/:bid', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
-    tx(db, () => changeBonus(db, W(res), aid, String(req.params.bid), req.body ?? {}, me(res), 'gm'));
+    const was = bonusById(res, aid, String(req.params.bid));
+    if (!was) throw new HttpError(404, 'Bonus not found');
+    checkBuild(res, was.source, req.body?.source ?? was.source);
+    tx(db, () => changeBonus(db, W(res), aid, String(req.params.bid), req.body ?? {}, me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
     changed(W(res), aid);
     res.json(bonusSheet(db, W(res), aid, settings(res)));
   });
-  r.delete('/:aid/bonuses/:bid', requireGM, (req, res) => {
+  r.delete('/:aid/bonuses/:bid', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
-    tx(db, () => removeBonus(db, W(res), aid, String(req.params.bid), me(res), 'gm'));
+    const was = bonusById(res, aid, String(req.params.bid));
+    if (!was) throw new HttpError(404, 'Bonus not found');
+    checkBuild(res, was.source);
+    tx(db, () => removeBonus(db, W(res), aid, String(req.params.bid), me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
     changed(W(res), aid);
     res.json(bonusSheet(db, W(res), aid, settings(res)));
   });
@@ -418,7 +440,7 @@ function routes(d: Deps) {
     const aid = who(res, req.params.aid);
     const gm = isGM(res);
     if (!gm && featureSetting<boolean>(settings(res), 'spellPlayerStats') === false) throw new HttpError(403, 'The GM keeps proficiencies in this world');
-    tx(db, () => setMark(db, W(res), aid, String(req.body?.key ?? ''), req.body?.mark === undefined ? null : req.body.mark, me(res), gm && aid !== me(res) ? 'gm' : 'sheet'));
+    tx(db, () => setMark(db, W(res), aid, String(req.body?.key ?? ''), req.body?.mark === undefined ? null : req.body.mark, me(res), gm && aid !== me(res) ? 'gm' : 'sheet', req.body?.from));
     changed(W(res), aid);
     res.json(bonusSheet(db, W(res), aid, settings(res)));
   });
@@ -547,11 +569,13 @@ const feature: Feature = {
         amount: { type: 'integer', description: 'Plus or minus (0 with only advantage or disadvantage)' },
         mode: { type: 'string', enum: ['add', 'set'] },
         roll: { type: 'string', enum: ['adv', 'dis', 'fail', 'none'], description: 'Advantage, disadvantage or automatic fail' },
-        source: { type: 'string', enum: ['item', 'effect', 'condition', 'gm'] },
+        source: { type: 'string', enum: ['item', 'effect', 'condition', 'gm', 'feat', 'background', 'species', 'class', 'other'], description: 'Where it comes from; other = a third-party or homebrew option' },
         label: { type: 'string', description: 'What it is, e.g. Bless, Cloak of Elvenkind' },
         item: { type: 'string', description: 'With source item: the name of one of their items' },
         condition: { type: 'string', description: 'With source condition: the condition it comes with' },
         note: { type: 'string', description: 'Why, or when it applies' },
+        until: { type: 'string', enum: ['none', 'short', 'long', 'time'], description: 'How long it lasts: until removed (none), until the next short or long rest (short), until the next long rest (long), or for a while on the world clock (time, with minutes)' },
+        minutes: { type: 'integer', minimum: 1, description: 'With until time: how many in-world minutes from now (1 hour = 60, 8 hours = 480, a day = 1440)' },
       },
       required: ['accountId', 'target'],
       call: ({ accountId, ...rest }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId))}/bonuses`, body: rest }),
@@ -566,9 +590,9 @@ const feature: Feature = {
     {
       name: 'set_sheet_proficiency', write: true,
       description: "Mark a player's skill, save or initiative as proficient, expertise, half (Jack of All Trades) or none; mark null goes back to what the D&D Beyond import says. The GM for anyone; a player for themselves where the GM lets players keep their own ability scores. Logged.",
-      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" }, key: { type: 'string', description: 'The skill, save (Wisdom save) or initiative' }, mark: { type: 'string', enum: ['none', 'half', 'prof', 'expert'] } },
+      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" }, key: { type: 'string', description: 'The skill, save (Wisdom save) or initiative' }, mark: { type: 'string', enum: ['none', 'half', 'prof', 'expert'] }, from: { type: 'string', description: 'Where it comes from, e.g. Background: Sage, Class: Rogue, Feat: Skilled' } },
       required: ['key'],
-      call: ({ accountId, key, mark }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/proficiency`, body: { key, mark: mark ?? null } }),
+      call: ({ accountId, key, mark, from }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/proficiency`, body: { key, mark: mark ?? null, from } }),
     },
     {
       name: 'sheet_log',

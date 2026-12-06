@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { conditionRules, rowFor, explain } from '../src/features/sheet/bonuses.ts';
+import { mapDdb } from '../src/features/sheet/ddb.ts';
 import { pcModifier } from '../src/features/initiative/index.ts';
 import { passiveOf } from '../src/routes/quick.ts';
 
@@ -132,4 +133,71 @@ test('Bonuses_TypedStatsAndSet: a typed Stats row is the base, a GM set replaces
   s = await ok('POST', A(`/sheet/${ID.tom}/bonuses`), T.gm, { target: 'arcana', amount: 4, mode: 'set', label: 'GM ruling' });
   assert.equal(line(s, 'arcana').total, 4);
   assert.equal((await call('POST', A(`/sheet/${ID.tom}/bonuses`), T.gm, { target: 'flying', amount: 1 })).status, 400);
+});
+
+test('Bonuses_Build: a player adds their own feat or third-party bonus, never an item or effect', async () => {
+  let s = await ok('POST', A('/sheet/me/bonuses'), T.jess, { target: 'initiative', amount: 5, source: 'feat', label: 'Alert' });
+  assert.equal(line(s, 'initiative').parts.at(-1).label, 'Alert');
+  assert.equal((await call('POST', A('/sheet/me/bonuses'), T.jess, { target: 'stealth', amount: 5, source: 'effect' })).status, 403);
+  const gmOne = (await ok('POST', A(`/sheet/${ID.jess}/bonuses`), T.gm, { target: 'all', amount: 1, source: 'effect', label: 'Bless' })).id;
+  assert.equal((await call('DELETE', A(`/sheet/me/bonuses/${gmOne}`), T.jess)).status, 403);
+  const feat = s.bonuses.find((b: any) => b.label === 'Alert');
+  assert.equal((await call('PATCH', A(`/sheet/me/bonuses/${feat.id}`), T.jess, { source: 'item' })).status, 403);
+  await ok('PATCH', A(`/sheet/me/bonuses/${feat.id}`), T.jess, { source: 'other', label: 'Homebrew: Quick Draw' });
+  s = await ok('POST', A('/sheet/me/proficiency'), T.jess, { key: 'Survival', mark: 'prof', from: 'Background: Outlander' });
+  assert.equal(line(s, 'survival').markWhy, 'Background: Outlander');
+  await ok('DELETE', A(`/sheet/${ID.jess}/bonuses/${gmOne}`), T.gm);
+  await ok('DELETE', A(`/sheet/me/bonuses/${feat.id}`), T.jess);
+});
+
+test('Bonuses_Lasts: until a rest, until a long rest, and for a time on the world clock', async () => {
+  const add = async (b: any) => (await ok('POST', A(`/sheet/${ID.tom}/bonuses`), T.gm, { target: 'all', amount: 1, source: 'effect', ...b })).id;
+  const short = await add({ label: 'Short one', until: 'short' });
+  const long = await add({ label: 'Long one', until: 'long' });
+  const hour = await add({ label: 'Hour one', until: 'time', minutes: 60 });
+  assert.equal((await call('POST', A(`/sheet/${ID.tom}/bonuses`), T.gm, { target: 'all', amount: 1, until: 'time' })).status, 400);
+  let s = await ok('GET', A(`/sheet/${ID.tom}/bonuses`), T.gm);
+  assert.ok(s.bonuses.find((b: any) => b.id === hour).endsLabel, 'a timed bonus says when it ends');
+  await ok('POST', A('/clock/advance'), T.gm, { minutes: 30, reason: 'walk' });
+  s = await ok('GET', A(`/sheet/${ID.tom}/bonuses`), T.gm);
+  assert.deepEqual([short, long, hour].map((x) => s.bonuses.some((b: any) => b.id === x)), [true, true, true]);
+  await ok('POST', A('/clock/advance'), T.gm, { preset: 'short-rest', reason: 'rest' });
+  s = await ok('GET', A(`/sheet/${ID.tom}/bonuses`), T.gm);
+  assert.deepEqual([short, long, hour].map((x) => s.bonuses.some((b: any) => b.id === x)), [false, true, false], 'the rest ends the short one, the clock the hour one');
+  await ok('POST', A('/clock/advance'), T.gm, { preset: 'long-rest', reason: 'sleep' });
+  s = await ok('GET', A(`/sheet/${ID.tom}/bonuses`), T.gm);
+  assert.ok(!s.bonuses.some((b: any) => b.id === long));
+  const log = await ok('GET', A(`/sheet/log?account=${ID.tom}`), T.gm);
+  assert.ok(log.log.some((x: any) => /Ended \(the short rest\): Short one/.test(x.note)));
+  assert.ok(log.log.some((x: any) => /Ended \(its time ran out on the clock\): Hour one/.test(x.note)));
+});
+
+test('Bonuses_Import: D&D Beyond feats, background, species and items with where they come from', async () => {
+  const json = { data: {
+    name: 'Ash', classes: [{ level: 4, definition: { name: 'Bard' } }], stats: [1, 2, 3, 4, 5, 6].map((id) => ({ id, value: 12 })),
+    race: { fullName: 'Hill Dwarf' }, background: { definition: { name: 'Sage' } }, feats: [{ definition: { id: 77, name: 'Alert' } }],
+    inventory: [{ definition: { id: 9, name: 'Cloak of Elvenkind' } }],
+    modifiers: {
+      background: [{ type: 'proficiency', subType: 'history' }],
+      class: [{ type: 'half-proficiency', subType: 'ability-checks' }, { type: 'proficiency', subType: 'charisma-saving-throws' }],
+      feat: [{ type: 'bonus', subType: 'initiative', value: 5, componentId: 77 }],
+      item: [{ type: 'advantage', subType: 'stealth', componentId: 9 }],
+      race: [{ type: 'advantage', subType: 'saving-throws', restriction: 'against poison' }],
+    },
+  } };
+  const ch = mapDdb(json);
+  assert.equal(ch.profFrom?.history, 'Background: Sage');
+  assert.equal(ch.profFrom?.['save:cha'], 'Class');
+  assert.deepEqual(ch.halfProf, ['checks']);
+  assert.deepEqual(ch.rollBonuses?.map((b) => [b.target, b.amount, b.roll, b.from, b.label]), [
+    ['initiative', 5, null, 'Feat', 'Alert'], ['stealth', 0, 'adv', 'Item', 'Cloak of Elvenkind'], ['saves', 0, 'adv', 'Species', 'Hill Dwarf (against poison)']]);
+  // On the sheet: the import's own totals copied onto Stats are not counted twice.
+  await ok('PATCH', A('/settings'), T.gm, { sheetDdbImport: true });
+  await ok('POST', A('/sheet/me/import/ddb'), T.tom, { json });
+  const s = await ok('GET', A('/sheet/me/bonuses'), T.tom);
+  assert.equal(line(s, 'initiative').total, 1 + 1 + 5, 'DEX +1, half proficiency +1, Alert +5');
+  assert.equal(line(s, 'history').markWhy, 'Background: Sage');
+  assert.equal(line(s, 'stealth').roll, 'adv');
+  assert.equal(line(s, 'save:con').roll, 'adv');
+  assert.equal(line(s, 'arcana').total, 4, 'the GM set from before still wins');
 });

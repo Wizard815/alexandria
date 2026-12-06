@@ -23,6 +23,9 @@ import { character } from '../spells/store.ts';
 import { ABILITIES, type Ability } from '../spells/format.ts';
 import { proficiency } from '../spells/study.ts';
 import { logVitals, vitalsOf } from './vitals.ts';
+import { ddbStats } from './ddb.ts';
+import { getCalendar, getClock } from '../clock/api.ts';
+import { formatDate } from '../clock/calendar.ts';
 
 export const ABILITY_NAME: Record<Ability, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 export const SKILLS: [string, string, Ability][] = [
@@ -69,17 +72,27 @@ function reaches(target: string, row: Row, passive = false): boolean {
   return false;
 }
 
-export type Source = 'item' | 'effect' | 'condition' | 'gm';
-export const SOURCES: Source[] = ['item', 'effect', 'condition', 'gm'];
+export type Until = null | 'short' | 'long' | 'time';
+export type Source = 'item' | 'effect' | 'condition' | 'gm' | 'feat' | 'background' | 'species' | 'class' | 'other';
+export const SOURCES: Source[] = ['item', 'effect', 'condition', 'gm', 'feat', 'background', 'species', 'class', 'other'];
+/** Part of how the character is built (a feat, their background, species or class, a third-party or homebrew option):
+ *  the player may add these themselves where they keep their own scores. Items, effects, conditions and edits are the GM's. */
+export const BUILD: Source[] = ['feat', 'background', 'species', 'class', 'other'];
+const FROM_SOURCE: Record<string, Source> = { Species: 'species', Class: 'class', Background: 'background', Feat: 'feat', Item: 'item', Condition: 'condition' };
 export interface Bonus {
   id: string; target: string; amount: number; mode: 'add' | 'set'; roll: Roll; source: Source; label: string;
   itemId: string | null; condition: string | null; note: string; by: string | null; at: string;
+  /** How long it lasts: until removed (null), until the next short or long rest, until the next long rest, or until a
+   *  time on the world clock (endsAt, in clock minutes; endsLabel is that date as the calendar writes it). */
+  until: Until; endsAt: number | null; endsLabel?: string;
   /** Counts right now: an item's bonus only while they carry the item, a condition's only while they have it. */
   active: boolean; why?: string;
 }
 export interface Part { label: string; amount: number; roll: Roll; source: Source | 'rule' | 'stats' | 'ability' | 'proficiency'; set?: boolean; note?: string; bonusId?: string; target?: string }
 export interface Line {
   key: string; label: string; group: Group; ability: Ability; mark: Mark; markFrom: 'gm' | 'import' | 'none';
+  /** Where the proficiency comes from, when known: "Class", "Background: Sage", "Feat: Skilled"… */
+  markWhy?: string;
   total: number | null; parts: Part[]; roll: Roll; notes: string[];
   /** 10 + the total (+5 advantage, -5 disadvantage), for skills. */
   passive?: number | null; passiveParts?: Part[];
@@ -94,11 +107,13 @@ export const BONUS_SCHEMA = `
     amount INTEGER NOT NULL DEFAULT 0,
     mode TEXT NOT NULL DEFAULT 'add' CHECK (mode IN ('add', 'set')),
     roll TEXT,
-    source TEXT NOT NULL CHECK (source IN ('item', 'effect', 'condition', 'gm')),
+    source TEXT NOT NULL,
     label TEXT NOT NULL DEFAULT '',
     item_id TEXT,
     condition TEXT,
     note TEXT NOT NULL DEFAULT '',
+    until TEXT,
+    ends_at INTEGER,
     by_id TEXT,
     created_at TEXT NOT NULL
   );
@@ -108,6 +123,7 @@ export const BONUS_SCHEMA = `
     account_id TEXT NOT NULL,
     key TEXT NOT NULL,
     mark TEXT NOT NULL,
+    source TEXT,
     by_id TEXT,
     at TEXT NOT NULL,
     PRIMARY KEY (world_id, account_id, key)
@@ -155,6 +171,8 @@ const sheetModules = (db: DB, w: string, a: string): any[] => {
 /** The bonuses the GM put on this character, each saying whether it counts right now. */
 export function bonusRows(db: DB, w: string, a: string, conditions?: string[]): Bonus[] {
   const conds = new Set((conditions ?? vitalsOf(db, w, a).conditions).map(norm));
+  let clock: number | null = null, def: any = null;
+  const timed = () => { if (clock === null) { try { clock = getClock(db, w).minutes; def = getCalendar(db, w).definition; } catch { clock = Number.MAX_SAFE_INTEGER; } } };
   return all<any>(db, 'SELECT * FROM sheet_bonuses WHERE world_id = ? AND account_id = ? ORDER BY created_at, rowid', w, a).map((x): Bonus => {
     let active = true, why: string | undefined;
     if (x.source === 'item' && x.item_id) {
@@ -162,7 +180,13 @@ export function bonusRows(db: DB, w: string, a: string, conditions?: string[]): 
       if (!it || it.owner !== a || Number(it.qty) <= 0 || (it.status && it.status !== 'approved')) { active = false; why = 'not carrying it'; }
     }
     if (x.source === 'condition' && x.condition && !conds.has(norm(x.condition)) && !(norm(x.condition) === 'exhaustion' && [...conds].some((c) => c.startsWith('exhaustion')))) { active = false; why = `not ${x.condition} now`; }
-    return { id: x.id, target: x.target, amount: x.amount, mode: x.mode === 'set' ? 'set' : 'add', roll: ['adv', 'dis', 'fail'].includes(x.roll) ? x.roll : null, source: x.source, label: x.label, itemId: x.item_id, condition: x.condition, note: x.note, by: x.by_id, at: x.created_at, active, ...(why ? { why } : {}) };
+    let endsLabel: string | undefined;
+    if (x.until === 'time' && x.ends_at !== null) {
+      timed();
+      try { endsLabel = def ? formatDate(def, x.ends_at) : undefined; } catch { endsLabel = undefined; }
+      if (clock! >= x.ends_at) { active = false; why = 'its time ran out'; }
+    }
+    return { until: ['short', 'long', 'time'].includes(x.until) ? x.until : null, endsAt: x.ends_at ?? null, ...(endsLabel ? { endsLabel } : {}), id: x.id, target: x.target, amount: x.amount, mode: x.mode === 'set' ? 'set' : 'add', roll: ['adv', 'dis', 'fail'].includes(x.roll) ? x.roll : null, source: x.source, label: x.label, itemId: x.item_id, condition: x.condition, note: x.note, by: x.by_id, at: x.created_at, active, ...(why ? { why } : {}) };
   });
 }
 
@@ -196,9 +220,17 @@ export function bonusSheet(db: DB, w: string, a: string, settings?: any): Sheet 
     abilities[k] = { score, mod: score === null ? null : modOf(score) };
   }
   // Proficiency marks: the GM's (or the player's) own, else what the import says.
-  const own = new Map(all<any>(db, 'SELECT key, mark FROM sheet_marks WHERE world_id = ? AND account_id = ?', w, a).map((x) => [x.key, x.mark as Mark]));
+  const ownRows = all<any>(db, 'SELECT key, mark, source FROM sheet_marks WHERE world_id = ? AND account_id = ?', w, a);
+  const own = new Map(ownRows.map((x) => [x.key, x.mark as Mark]));
+  const ownWhy = new Map(ownRows.filter((x) => x.source).map((x) => [x.key, String(x.source)]));
+  // A newer import knows where each bonus comes from (rollBonuses); then the numbers it copied onto the Stats module
+  // are its own totals, not something the player typed, and the rows are built from the parts instead.
+  const detailed = Array.isArray(ch?.rollBonuses);
+  const copied = detailed ? (() => { try { return ddbStats(ch); } catch { return {} as Record<string, string>; } })() : {};
+  const halfRows: string[] = detailed && Array.isArray(ch.halfProf) ? ch.halfProf : [];
   const imported = (r: Row): Mark => {
     if (!ch) return 'none';
+    if (r.group !== 'save' && halfRows.some((t) => reaches(t, r))) { const full = r.group === 'skill' && (Array.isArray(ch.skills) ? ch.skills : []).some((x: any) => norm(x?.name) === norm(r.label)); if (!full) return 'half'; }
     if (r.group === 'save') return (Array.isArray(ch.saves) && ch.saves.includes(r.ability)) ? 'prof' : 'none';
     if (r.group === 'skill') { const s = (Array.isArray(ch.skills) ? ch.skills : []).find((x: any) => norm(x?.name) === norm(r.label) || norm(x?.name) === r.key.replace(/-/g, ' ')); return s ? (s.expertise ? 'expert' : 'prof') : 'none'; }
     return 'none';
@@ -207,11 +239,19 @@ export function bonusSheet(db: DB, w: string, a: string, settings?: any): Sheet 
   const exhaustionRule: '2024' | '2014' = settings?.sheetExhaustion === '2014' ? '2014' : '2024';
   const rules = conditionRules(v.conditions, exhaustionRule);
   const bonuses = bonusRows(db, w, a, v.conditions);
-  const typed = (labels: string[]) => { const want = labels.map(norm); const e = stats.find((x) => want.includes(norm(x.label))); return e ? parseNum(e.value) : null; };
+  const typed = (labels: string[]) => {
+    const want = labels.map(norm);
+    const e = stats.find((x) => want.includes(norm(x.label)));
+    if (!e) return null;
+    if (detailed && Object.entries(copied).some(([k, val]) => norm(k) === norm(e.label) && String(val).trim() === String(e.value).trim())) return null;
+    return parseNum(e.value);
+  };
+  const fromImport = (detailed ? ch.rollBonuses : []) as { target: string; amount: number; roll: Roll; from: string; label: string }[];
 
   const lines = ROWS.map((r): Line => {
     const mark: Mark = own.get(r.key) ?? imported(r);
     const markFrom = own.has(r.key) ? 'gm' : mark !== 'none' ? 'import' : 'none';
+    const markWhy = own.has(r.key) ? ownWhy.get(r.key) : mark !== 'none' ? (ch?.profFrom?.[r.key] ?? (mark === 'half' ? 'Half proficiency on checks' : undefined)) : undefined;
     const parts: Part[] = [];
     const notes: string[] = [];
     const am = abilities[r.ability].mod;
@@ -220,15 +260,18 @@ export function bonusSheet(db: DB, w: string, a: string, settings?: any): Sheet 
       : r.group === 'initiative' ? ['Initiative', 'Init'] : [`${ABILITY_NAME[r.ability]} check`, `${ab3} check`];
     let fromStats = typed(typedLabels);
     // The import's initiative counts like a typed one (D&D Beyond adds Alert, Jack of All Trades…).
-    if (fromStats === null && r.group === 'initiative' && Number.isInteger(ch?.initiative) && !(am !== null && ch.initiative === am)) fromStats = ch.initiative;
+    if (fromStats === null && !detailed && r.group === 'initiative' && Number.isInteger(ch?.initiative) && !(am !== null && ch.initiative === am)) fromStats = ch.initiative;
     let known = true;
     if (fromStats !== null) parts.push({ label: 'From your Stats', amount: fromStats, roll: null, source: 'stats' });
     else {
       if (am !== null) parts.push({ label: `${ABILITY_NAME[r.ability]} ${abilities[r.ability].score}`, amount: am, roll: null, source: 'ability' });
       else known = false;
       const times = MARK_TIMES[mark];
-      if (times) parts.push({ label: mark === 'expert' ? 'Expertise' : mark === 'half' ? 'Half proficiency' : 'Proficient', amount: Math.floor(prof * times), roll: null, source: 'proficiency' });
+      if (times) parts.push({ label: `${mark === 'expert' ? 'Expertise' : mark === 'half' ? 'Half proficiency' : 'Proficient'}${markWhy ? ` (${markWhy})` : ''}`, amount: Math.floor(prof * times), roll: null, source: 'proficiency' });
     }
+    // What the imported character's feats, background, species, class and items add (D&D Beyond's own modifiers).
+    // A typed Stats number already holds them, so they only count on a row built from its parts.
+    if (fromStats === null) for (const x of fromImport) if (reaches(x.target, r)) parts.push({ label: x.label || x.from, amount: x.amount, roll: x.roll, source: FROM_SOURCE[x.from] ?? 'other', target: x.target, note: `${x.from}, from the import` });
     for (const x of rules) if (reaches(x.target, r)) { parts.push({ label: x.label, amount: x.amount, roll: x.roll, source: 'rule', target: x.target, ...(x.note ? { note: x.note } : {}) }); if (x.note) notes.push(`${x.label}: ${x.note}`); }
     let set: number | null = null;
     for (const b of bonuses) {
@@ -242,10 +285,11 @@ export function bonusSheet(db: DB, w: string, a: string, settings?: any): Sheet 
     // "Set" is the GM's final word on the base; the rest (conditions, effects) still apply on top of it.
     const total = set !== null ? set + parts.filter((p) => !p.set && !['stats', 'ability', 'proficiency'].includes(p.source)).reduce((s, p) => s + p.amount, 0)
       : known || parts.length > 0 ? sum : null;
-    const line: Line = { key: r.key, label: r.label, group: r.group, ability: r.ability, mark, markFrom, total: known || set !== null || fromStats !== null ? total : null, parts, roll, notes };
+    const line: Line = { key: r.key, label: r.label, group: r.group, ability: r.ability, mark, markFrom, ...(markWhy ? { markWhy } : {}), total: known || set !== null || fromStats !== null ? total : null, parts, roll, notes };
     if (r.group === 'skill') {
-      const typedPassive = typed([`Passive ${r.label}`]) ?? (MAIN_PASSIVES.includes(r.key) && Number.isInteger(ch?.[`passive${r.label}`]) ? ch[`passive${r.label}`] : null);
+      const typedPassive = typed([`Passive ${r.label}`]) ?? (!detailed && MAIN_PASSIVES.includes(r.key) && Number.isInteger(ch?.[`passive${r.label}`]) ? ch[`passive${r.label}`] : null);
       const pp: Part[] = [];
+      for (const x of fromImport) if (x.target === `passive:${r.key}`) pp.push({ label: x.label || x.from, amount: x.amount, roll: null, source: FROM_SOURCE[x.from] ?? 'other' });
       for (const b of bonuses) if (b.active && b.target === `passive:${r.key}`) pp.push({ label: b.label || 'GM bonus', amount: b.amount, roll: null, source: b.source, bonusId: b.id, ...(b.mode === 'set' ? { set: true } : {}) });
       const setP = pp.find((p) => p.set);
       const extra = pp.filter((p) => !p.set).reduce((s, p) => s + p.amount, 0);
@@ -321,10 +365,10 @@ export function bonusText(s: Sheet, maxRows = 24): string {
 // ---- changes (the routes check who may make them) ----
 
 const txt = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-export interface BonusInput { target?: unknown; amount?: unknown; mode?: unknown; roll?: unknown; source?: unknown; label?: unknown; itemId?: unknown; item?: unknown; condition?: unknown; note?: unknown }
+export interface BonusInput { until?: unknown; minutes?: unknown; target?: unknown; amount?: unknown; mode?: unknown; roll?: unknown; source?: unknown; label?: unknown; itemId?: unknown; item?: unknown; condition?: unknown; note?: unknown }
 
 /** Reads a bonus from a request (or a tool call). `item` may name one of their items instead of its id. */
-export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: Bonus): Omit<Bonus, 'id' | 'by' | 'at' | 'active' | 'why'> {
+export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: Bonus): Omit<Bonus, 'id' | 'by' | 'at' | 'active' | 'why' | 'endsLabel'> {
   let target = b.target === undefined ? prev?.target ?? '' : String(b.target).trim();
   if (target && !isTarget(target)) { const r = rowFor(target); if (r) target = r.key; else if (/^passive /i.test(target) && rowFor(target.slice(8))) target = `passive:${rowFor(target.slice(8))!.key}`; }
   if (!isTarget(target)) throw new HttpError(400, `target must be a skill, ability, save, initiative, passive:<skill> or one of ${Object.keys(GROUP_TARGETS).join(', ')}`);
@@ -335,7 +379,7 @@ export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: B
   const roll = b.roll === undefined ? prev?.roll ?? null : b.roll === '' || b.roll === null || b.roll === 'none' ? null : b.roll;
   if (roll !== null && !['adv', 'dis', 'fail'].includes(roll as string)) throw new HttpError(400, 'roll must be adv, dis, fail or none');
   const source = (b.source === undefined ? prev?.source ?? 'gm' : b.source) as Source;
-  if (!SOURCES.includes(source)) throw new HttpError(400, 'source must be item, effect, condition or gm');
+  if (!SOURCES.includes(source)) throw new HttpError(400, `source must be one of ${SOURCES.join(', ')}`);
   let itemId: string | null = source !== 'item' ? null : b.itemId !== undefined ? txt(b.itemId, 60) || null : prev?.itemId ?? null;
   let label = b.label === undefined ? prev?.label ?? '' : txt(b.label, 60);
   if (source === 'item' && !itemId && b.item !== undefined) {
@@ -352,18 +396,28 @@ export function cleanBonus(db: DB, w: string, a: string, b: BonusInput, prev?: B
   if (source === 'condition' && !condition) throw new HttpError(400, 'Name the condition it comes with');
   if (source === 'condition' && !label) label = condition!;
   if (!amount && !roll && mode === 'add') throw new HttpError(400, 'Give an amount, or advantage or disadvantage');
-  return { target, amount, mode, roll: roll as Roll, source, label, itemId, condition, note: b.note === undefined ? prev?.note ?? '' : txt(b.note, 200) };
+  // How long: until removed, the next rest, or a while on the world clock (minutes from now).
+  const until = (b.until === undefined ? prev?.until ?? null : b.until === '' || b.until === 'none' || b.until === null ? null : b.until) as Until;
+  if (until !== null && !['short', 'long', 'time'].includes(until)) throw new HttpError(400, 'until must be none, short, long or time');
+  let endsAt: number | null = until === 'time' ? prev?.until === 'time' ? prev.endsAt : null : null;
+  if (until === 'time' && b.minutes !== undefined) {
+    const m = Number(b.minutes);
+    if (!Number.isInteger(m) || m < 1 || m > 525_600 * 10) throw new HttpError(400, 'minutes must be a whole number of minutes (1 or more)');
+    endsAt = getClock(db, w).minutes + m;
+  }
+  if (until === 'time' && endsAt === null) throw new HttpError(400, 'Say how long it lasts (minutes)');
+  return { until, endsAt, target, amount, mode, roll: roll as Roll, source, label, itemId, condition, note: b.note === undefined ? prev?.note ?? '' : txt(b.note, 200) };
 }
 
-const describe = (x: { target: string; amount: number; mode: string; roll: Roll; label: string }) =>
-  `${x.label ? `${x.label}: ` : ''}${targetLabel(x.target)} ${x.mode === 'set' ? `set to ${signed(x.amount)}` : x.amount ? signed(x.amount) : ''}${x.roll ? ` ${x.roll === 'adv' ? 'advantage' : x.roll === 'dis' ? 'disadvantage' : 'fails'}` : ''}`.replace(/\s+/g, ' ').trim();
+const describe = (x: { target: string; amount: number; mode: string; roll: Roll; label: string; until?: Until }) =>
+  `${x.label ? `${x.label}: ` : ''}${targetLabel(x.target)} ${x.mode === 'set' ? `set to ${signed(x.amount)}` : x.amount ? signed(x.amount) : ''}${x.roll ? ` ${x.roll === 'adv' ? 'advantage' : x.roll === 'dis' ? 'disadvantage' : 'fails'}` : ''}${x.until === 'short' ? ' until a rest' : x.until === 'long' ? ' until a long rest' : x.until === 'time' ? ' for a while' : ''}`.replace(/\s+/g, ' ').trim();
 
 export function addBonus(db: DB, w: string, a: string, b: BonusInput, by: string, source: 'gm' | 'sheet'): string {
   if ((one<any>(db, 'SELECT COUNT(*) n FROM sheet_bonuses WHERE world_id = ? AND account_id = ?', w, a)?.n ?? 0) >= 60) throw new HttpError(400, 'A character holds at most 60 bonuses; remove some first');
   const x = cleanBonus(db, w, a, b);
   const bid = id('sbn_');
-  run(db, 'INSERT INTO sheet_bonuses (id, world_id, account_id, target, amount, mode, roll, source, label, item_id, condition, note, by_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    bid, w, a, x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, by, now());
+  run(db, 'INSERT INTO sheet_bonuses (id, world_id, account_id, target, amount, mode, roll, source, label, item_id, condition, note, until, ends_at, by_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    bid, w, a, x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, by, now());
   logVitals(db, w, a, 'bonus', null, x.amount, `Added ${describe(x)}${x.note ? ` (${x.note})` : ''}`, source, by);
   return bid;
 }
@@ -371,8 +425,8 @@ export function changeBonus(db: DB, w: string, a: string, bid: string, b: BonusI
   const prev = bonusRows(db, w, a).find((x) => x.id === bid);
   if (!prev) throw new HttpError(404, 'Bonus not found');
   const x = cleanBonus(db, w, a, b, prev);
-  run(db, 'UPDATE sheet_bonuses SET target = ?, amount = ?, mode = ?, roll = ?, source = ?, label = ?, item_id = ?, condition = ?, note = ? WHERE id = ?',
-    x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, bid);
+  run(db, 'UPDATE sheet_bonuses SET target = ?, amount = ?, mode = ?, roll = ?, source = ?, label = ?, item_id = ?, condition = ?, note = ?, until = ?, ends_at = ? WHERE id = ?',
+    x.target, x.amount, x.mode, x.roll, x.source, x.label, x.itemId, x.condition, x.note, x.until, x.endsAt, bid);
   logVitals(db, w, a, 'bonus', prev.amount, x.amount, `Changed ${describe(prev)} → ${describe(x)}`, source, by);
 }
 export function removeBonus(db: DB, w: string, a: string, bid: string, by: string, source: 'gm' | 'sheet') {
@@ -382,15 +436,33 @@ export function removeBonus(db: DB, w: string, a: string, bid: string, by: strin
   logVitals(db, w, a, 'bonus', prev.amount, null, `Removed ${describe(prev)}`, source, by);
 }
 /** Set (or with null, clear back to the import's) the proficiency mark of one row. */
-export function setMark(db: DB, w: string, a: string, key: string, mark: unknown, by: string, source: 'gm' | 'sheet') {
+export function setMark(db: DB, w: string, a: string, key: string, mark: unknown, by: string, source: 'gm' | 'sheet', why?: unknown) {
   const r = ROWS.find((x) => x.key === key) ?? rowFor(key);
   if (!r || r.group === 'ability') throw new HttpError(400, 'Proficiency goes on a skill, a save or initiative');
   if (mark !== null && !MARKS.includes(mark as Mark)) throw new HttpError(400, 'mark must be none, half, prof, expert, or null to go back to the import');
   const before = one<any>(db, 'SELECT mark FROM sheet_marks WHERE world_id = ? AND account_id = ? AND key = ?', w, a, r.key)?.mark ?? null;
   if (mark === null) run(db, 'DELETE FROM sheet_marks WHERE world_id = ? AND account_id = ? AND key = ?', w, a, r.key);
-  else run(db, `INSERT INTO sheet_marks (world_id, account_id, key, mark, by_id, at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (world_id, account_id, key) DO UPDATE SET mark = excluded.mark, by_id = excluded.by_id, at = excluded.at`, w, a, r.key, mark, by, now());
+  else run(db, `INSERT INTO sheet_marks (world_id, account_id, key, mark, source, by_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (world_id, account_id, key) DO UPDATE SET mark = excluded.mark, source = excluded.source, by_id = excluded.by_id, at = excluded.at`, w, a, r.key, mark, txt(why, 60) || null, by, now());
   const word = (m: string | null) => (m === null ? 'from the import' : m === 'prof' ? 'proficient' : m === 'expert' ? 'expertise' : m === 'half' ? 'half proficiency' : 'not proficient');
-  if (before !== mark) logVitals(db, w, a, 'bonus', null, null, `${r.label}: ${word(before)} → ${word(mark as string | null)}`, source, by);
+  if (before !== mark || why) logVitals(db, w, a, 'bonus', null, null, `${r.label}: ${word(before)} → ${word(mark as string | null)}${txt(why, 60) ? ` (${txt(why, 60)})` : ''}`, source, by);
   return r.key;
+}
+
+/**
+ * Bonuses that run out: a rest ends the ones that last "until a rest" (any rest) or "until a long rest" (a long one),
+ * and the world clock passing a bonus's end time ends that one. Each is removed and logged. Returns the players changed.
+ */
+export function expireBonuses(db: DB, w: string, event: { rest?: 'short' | 'long'; clock?: number }): string[] {
+  let rows: any[] = [];
+  try {
+    if (event.rest) rows = all<any>(db, `SELECT * FROM sheet_bonuses WHERE world_id = ? AND (until = 'short'${event.rest === 'long' ? " OR until = 'long'" : ''})`, w);
+    else if (event.clock !== undefined) rows = all<any>(db, "SELECT * FROM sheet_bonuses WHERE world_id = ? AND until = 'time' AND ends_at IS NOT NULL AND ends_at <= ?", w, event.clock);
+  } catch { return []; }
+  for (const x of rows) {
+    run(db, 'DELETE FROM sheet_bonuses WHERE id = ?', x.id);
+    const why = event.rest ? (event.rest === 'long' ? 'the long rest' : 'the short rest') : 'its time ran out on the clock';
+    logVitals(db, w, x.account_id, 'bonus', x.amount, null, `Ended (${why}): ${describe({ ...x, roll: x.roll ?? null, until: null })}`, 'gm', null);
+  }
+  return [...new Set(rows.map((x) => x.account_id as string))];
 }

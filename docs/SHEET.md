@@ -112,7 +112,16 @@ its number.
   it), an **effect** (Bless, Guidance, a curse), a **condition** (counts only while they have it) or a plain **GM edit**. Each
   adds, takes away or sets the row, and may give advantage, disadvantage or an automatic fail. It can aim at one row, a
   passive score only, or a group: every d20 test, every check, every save, every skill, or everything with one ability.
-  Edit or remove one from its "…" menu.
+  Edit or remove one from its "…" menu. **Lasts**: until removed, until the next short or long rest, until the next long
+  rest, or for a time on the world clock (minutes, hours, days from now; it shows the in-world date it ends). Rests from
+  the clock's buttons and the clock passing the end time remove it, and the log says it ended.
+- **Build bonuses**: a feat, the background, species, class or a third-party / homebrew option. The player can add, change
+  and remove these themselves (where they keep their own scores); item, effect, condition and GM bonuses stay the GM's.
+  A proficiency mark can say where it comes from ("Background: Sage").
+- **From the D&D Beyond import**: where each proficiency came from (class, background, species, feat), half proficiency
+  (Jack of All Trades), and the import's bonuses, advantage and disadvantage on checks, saves, initiative and passives
+  (Alert, a cloak, Dwarven Resilience) are listed under In play as "imported". The import's own totals it copies onto
+  Stats are then not counted twice; a number the player types there still wins.
 - **Condition rules** apply on their own: Poisoned and Frightened give disadvantage on checks, Exhaustion takes 2 per level
   from every d20 test (World setting `sheetExhaustion: '2014'` uses the older disadvantage rule instead), Restrained gives
   disadvantage on Dexterity saves, Paralyzed, Stunned, Unconscious and Petrified fail Strength and Dexterity saves.
@@ -190,8 +199,8 @@ account id or character name):
 - `GET /:aid/recent`: recently seen people and places, as that player sees them.
 - `GET /log[?account=]`: HP, mana and bonus changes, newest first.
 - `GET /:aid/bonuses[?text=1]`: every check, save, skill, initiative and passive with its parts and the bonuses in play.
-- `POST /:aid/bonuses { target, amount, mode: add|set, roll: adv|dis|fail|null, source: item|effect|condition|gm, label, itemId|item, condition, note }` (GM), `PATCH /:aid/bonuses/:id`, `DELETE /:aid/bonuses/:id` (GM).
-- `POST /:aid/proficiency { key, mark: none|half|prof|expert|null }` (the GM; the player too when `spellPlayerStats` is on).
+- `POST /:aid/bonuses { target, amount, mode: add|set, roll: adv|dis|fail|null, source: item|effect|condition|gm|feat|background|species|class|other, label, itemId|item, condition, note, until: none|short|long|time, minutes }` (GM; the player for build sources), `PATCH /:aid/bonuses/:id`, `DELETE /:aid/bonuses/:id` (same rule).
+- `POST /:aid/proficiency { key, mark: none|half|prof|expert|null, from? }` (the GM; the player too when `spellPlayerStats` is on).
 - `GET /party` (GM): every player's health, mana and re-rolls.
 - `POST /:aid/rerolls { kind: personal|party|gm, delta, note? }` (re-rolls on; the GM gives or takes back, a player spends their own).
 - `POST /:aid/gm-notes { kind: note|goal, text }` (GM), `PATCH /:aid/gm-notes/:id` (GM: text/kind/done; the player: done on a goal), `DELETE /:aid/gm-notes/:id` (GM).

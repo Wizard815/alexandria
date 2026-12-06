@@ -71,6 +71,7 @@ try {
   await api('POST', A(`/sheet/${jessId}/vitals`), gm, { conditions: ['Poisoned'] });
   await page.waitForFunction(() => document.querySelector('[data-testid="sk-perception"]')?.textContent?.includes('DIS'), null, { timeout: 8000 }).catch(() => problems.push('Poisoned did not give disadvantage on Perception'));
   check(!(await mod.getByTestId('sk-stealth').innerText()).includes('ADV') && !(await mod.getByTestId('sk-stealth').innerText()).includes('DIS'), 'advantage and disadvantage on Stealth should cancel');
+  check(/Disadvantage on every ability check: Poisoned/.test(await mod.getByTestId('sk-why').innerText().catch(() => '')), 'the sheet does not say why rolls have disadvantage');
   await page.screenshot({ path: path.join(out, '3-player-poisoned.png') });
   note('a condition changes the rolls on its own');
 
@@ -101,6 +102,20 @@ try {
   await page.keyboard.press('Escape');
   note('Squire explains the bonus');
 
+  // The player adds a bonus from their own build (a feat); items and effects are not offered to them.
+  await mod.getByTestId('sk-add').click();
+  const pf = page.getByTestId('sk-form');
+  check(!(await pf.getByTestId('sk-form-source').innerText()).includes('An item'), 'a player is offered item bonuses');
+  await pf.getByTestId('sk-form-target').selectOption('initiative');
+  await pf.getByTestId('sk-form-amount').fill('5');
+  await pf.getByTestId('sk-form-source').selectOption('feat');
+  await pf.getByTestId('sk-form-label').fill('Alert');
+  await page.screenshot({ path: path.join(out, '5b-player-adds-feat.png') });
+  await pf.getByTestId('sk-form-save').click();
+  await pf.waitFor({ state: 'detached', timeout: 8000 }).catch(() => problems.push('the player could not add a feat bonus'));
+  check(/Alert/.test(await mod.innerText()), 'the feat is not listed');
+  note('the player adds a feat bonus of their own');
+
   // ---- the phone ----
   const ph = await signIn(browser, base, 'jess', 'player pass 123', { width: 390, height: 844 }, true);
   ph.page.on('pageerror', (e) => problems.push(`phone page error: ${e.message}`));
@@ -127,16 +142,24 @@ try {
   await form.getByTestId('sk-form-amount').fill('-2');
   await form.getByTestId('sk-form-source').selectOption('effect');
   await form.getByTestId('sk-form-label').fill('Cursed tome');
+  await form.getByTestId('sk-form-until').selectOption('time');
+  await form.getByTestId('sk-form-dur').fill('8');
+  await form.getByTestId('sk-form-unit').selectOption('60');
   await g.page.screenshot({ path: path.join(out, '7-gm-add-bonus.png') });
   await form.getByTestId('sk-form-save').click();
   await form.waitFor({ state: 'detached', timeout: 8000 }).catch(() => problems.push('the bonus form did not close'));
   check(/Cursed tome/.test(await gmod.innerText()), 'the GM\'s new bonus is not listed');
-  await gmod.scrollIntoViewIfNeeded();
+  check(/Cursed tome[^\n]*until /.test(await gmod.innerText()), 'the timed bonus does not say when it ends');
+  await gmod.getByText('In play').scrollIntoViewIfNeeded();
   await g.page.screenshot({ path: path.join(out, '8-gm-player-skills.png') });
+  // Eight in-world hours later it is gone.
+  await api('POST', A('/clock/advance'), gm, { minutes: 480, reason: 'test' });
+  await g.page.waitForFunction(() => !document.querySelector('[data-testid="skills"]')?.textContent?.includes('Cursed tome'), null, { timeout: 8000 }).catch(() => problems.push('the timed bonus did not end with the clock'));
   const after = await api('GET', A('/sheet/me/bonuses'), jess);
   check(after.lines.find((l) => l.key === 'arcana').mark === 'expert', 'expertise did not save');
   const log = await api('GET', A('/sheet/log'), jess);
-  check(log.log.some((x) => x.kind === 'bonus' && /Cursed tome/.test(x.note)), 'the log does not show the GM\'s bonus');
+  check(log.log.some((x) => x.kind === 'bonus' && /Added Cursed tome/.test(x.note)), 'the log does not show the GM\'s bonus');
+  check(log.log.some((x) => x.kind === 'bonus' && /Ended \(its time ran out on the clock\): Cursed tome/.test(x.note)), 'the log does not say the bonus ended');
   note('the GM marks expertise and adds a bonus; both are logged');
 } catch (e) {
   problems.push(String(e?.stack ?? e));
