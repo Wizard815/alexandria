@@ -157,7 +157,10 @@ export function editionOf(s: Pick<WorldSpell, 'id' | 'source' | 'kind'>): number
   if (s.id.startsWith('srd:')) return 2024;
   if (s.id.startsWith('book:')) return BOOK_YEAR[String(s.source)] ?? 2014;
   const src = String(s.source ?? '').toLowerCase();
-  if (/2024|5\.2|\bone d&d\b/.test(src)) return 2024;
+  // A source that names its year ("Heroes of Faerûn (2025)") ranks by it, so a newer book's reprint wins.
+  const y = /\b(20[1-9]\d)\b/.exec(src);
+  if (y && Number(y[1]) >= 2014) return Number(y[1]);
+  if (/5\.2|\bone d&d\b/.test(src)) return 2024;
   if (/2014|5\.1|\bsrd\b|5e srd/.test(src)) return 2014;
   return 0;
 }
