@@ -146,7 +146,7 @@ function RoleCard({ r, v, onSaved, models }: { r: Role; v: View; onSaved: (v: Vi
                 {(Object.keys(LOAD_TEXT) as Load[]).map((k) => <option key={k} value={k}>{LOAD_TEXT[k]}</option>)}
               </select>
             : <span>{LOAD_TEXT[r.load]}</span>}
-          <span className="tiny muted">{r.load === 'always' ? 'Never unloaded.' : r.load === 'hold' ? 'Unloaded after the session, once its notes, story bible and embeddings are done.' : 'The server loads it on first use.'}</span>
+          <span className="tiny muted">{r.load === 'always' ? 'Never unloaded.' : r.load === 'hold' ? 'Unloaded after the session, once its notes, story bible and embeddings are done. Outside a session using it loads it and it is unloaded again once idle.' : 'The server loads it on first use; unloaded again once idle when no session is on.'}</span>
         </div>
       )}
       {r.health && (

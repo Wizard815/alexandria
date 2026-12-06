@@ -5,6 +5,12 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Changed
+- Outside a session no model stays loaded by itself: using any role (a
+  question, a search, speech, Historian, Arbiter) loads its model, and it is
+  unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
+  only holds models while a session is in play.
+
 ## 1.5.0-beta.2 (BetaV1.5.2)
 
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
