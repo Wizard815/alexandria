@@ -115,8 +115,9 @@ try {
   check(await links.count() >= 2, `linked cards show their link (${await links.count()})`);
   await shot(pl, 'clueboard-player');
   const before = pl.url();
-  await links.first().click();
-  check(await pl.waitForURL((u) => u.toString() !== before && /(compendium\?entry=|library\?page=)/.test(u.toString()), { timeout: 8000 }).then(() => true, () => false), 'a card link opens what it links');
+  // Cards can land on top of each other: click the link itself, wherever it is.
+  await links.first().dispatchEvent('click');
+  check(await pl.waitForURL((u) => u.toString() !== before && /(compendium\?entry=|library\?page=|journal\?note=)/.test(u.toString()), { timeout: 8000 }).then(() => true, () => false), 'a card link opens what it links');
   await pl.goto(`${W}/journal`);
   await closeQuick(pl);
   await pl.getByRole('tab', { name: 'Clue board' }).click();
@@ -133,6 +134,80 @@ try {
   await gm.getByRole('tab', { name: 'Party board' }).click();
   check(await gm.locator('.cb-card', { hasText: 'Ask the harbourmaster' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'the GM sees the party board');
   note("GM: reads jess's board, sees the party board");
+
+  // Notes that connect: tag a page in a journal line, branch a goal, share a note's lines, a map pin on the board.
+  const tokenOf = (p) => p.evaluate(() => localStorage.getItem('alx.token'));
+  const api = async (token, method, p, body) => {
+    const r = await fetch(`${base}/api/worlds/saltreach${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`${method} ${p} -> ${r.status} ${JSON.stringify(j)}`);
+    return j;
+  };
+  const gmTok = await tokenOf(gm), plTok = await tokenOf(pl);
+  await pl.goto(`${W}/journal`);
+  await closeQuick(pl);
+  await pl.getByRole('tab', { name: 'Write' }).click();
+  await pl.getByTestId('journal-text').fill('Odo hid something in the ledger room');
+  await pl.getByTestId('journal-tag').fill('harbour');
+  const tag = pl.getByTestId('cb-hit').first();
+  if (check(await tag.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tag search finds a page')) await tag.click();
+  check(/\[\[[^\]]+\]\]/.test(await pl.getByTestId('journal-text').inputValue()), 'a tag puts a wiki link in the note');
+  await shot(pl, 'journal-write-tag');
+  await pl.getByRole('button', { name: 'Add to my journal' }).click();
+  await pl.getByRole('tab', { name: 'Goals' }).click();
+  const goals = pl.getByTestId('goal');
+  if (check(await goals.first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'the player has goals to branch from')) {
+    await pl.getByTestId('goal-branch').first().click();
+    check((await pl.getByTestId('goal-parent').inputValue()) !== '', 'Branch off fills in the goal it branches from');
+    await pl.getByRole('textbox', { name: 'What your character is after' }).fill('Ask at the docks');
+    await pl.getByRole('button', { name: 'Save the goal' }).click();
+    await pl.waitForTimeout(800);
+  }
+  await api(gmTok, 'POST', '/minerva/review/approve-all', {});
+  await pl.reload();
+  await closeQuick(pl);
+  const wiki = pl.locator('[data-testid=journal-entry] a.wikilink').first();
+  check(await wiki.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tagged page is a link in the journal');
+  await pl.getByRole('tab', { name: 'Goals' }).click();
+  const branch = pl.getByTestId('goal').filter({ hasText: 'Ask at the docks' });
+  check(await branch.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the branch shows up after the GM approves');
+  check(await branch.locator('.fa-code-branch').count() >= 1, 'the branch sits under the goal it grew from');
+  await shot(pl, 'journal-goals-tree');
+  await pl.getByRole('tab', { name: 'Journal' }).click();
+  await pl.getByTestId('share-note').first().click();
+  await pl.getByTestId('share-pick').waitFor({ timeout: 8000 });
+  await shot(pl, 'journal-share');
+  await pl.getByTestId('share-send').click();
+  await pl.getByText(/journal once the GM|Saved/).first().waitFor({ timeout: 8000 }).catch(() => problems.push('no note after sharing'));
+  // My goals onto my board: the branch is tied to its root with string.
+  await pl.getByRole('tab', { name: 'Clue board' }).click();
+  await pl.getByTestId('cb-pin-threads').click();
+  await pl.locator('.cb-card', { hasText: 'Ask at the docks' }).waitFor({ timeout: 8000 });
+  const kids = await api(plTok, 'GET', '/clueboard?board=me');
+  check(kids.strings.some((x) => x.label === 'branches'), 'a branch gets string to its root');
+  await pl.waitForTimeout(600);
+  await shot(pl, 'clueboard-branches');
+  const goalLink = pl.locator('.cb-card', { hasText: 'Ask at the docks' }).getByTestId('cb-link');
+  if (check(await goalLink.count() === 1, 'a pinned goal links back to the note')) {
+    await goalLink.click();
+    check(await pl.waitForURL(/journal\?note=/, { timeout: 8000 }).then(() => true, () => false), 'the goal card opens the journal at that goal');
+    check(await pl.locator('.mn-focus').waitFor({ timeout: 8000 }).then(() => true, () => false), 'the goal is picked out');
+  }
+  // A map pin onto the board, and back to the map.
+  const mk = await api(plTok, 'POST', '/map/world/marks', { kind: 'pin', x: 30, y: 40, label: 'The red door', visibility: 'me' });
+  await pl.goto(`${W}/map?map=world&mark=${mk.id}`);
+  await closeQuick(pl);
+  const mapPin = pl.getByLabel('Selected mark').getByTestId('pin-to-board');
+  if (check(await mapPin.waitFor({ timeout: 8000 }).then(() => true, () => false), 'a map mark has Pin to clue board')) {
+    await mapPin.click();
+    await pl.getByLabel('Selected mark').getByTestId('pin-mine').click();
+    await pl.getByText('Pinned to your clue board').first().waitFor({ timeout: 8000 }).catch(() => problems.push('no toast after pinning a mark'));
+    await shot(pl, 'map-pin');
+    const b = await api(plTok, 'GET', '/clueboard?board=me');
+    const card = b.cards.find((c) => c.link?.kind === 'mark');
+    check(card && card.link.map === 'world' && card.title === 'The red door', 'the mark card links back to the map');
+  }
+  note('Player: tag, branch, share, goal and map links');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

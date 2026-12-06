@@ -10,7 +10,9 @@
 // own goals onto theirs (a card keeps the page it came from in `ref`).
 // A card may link to a library page (Biblio articles are library pages too) or a Compendium entry. The link is checked
 // when it is pinned (only something the pinner can read) and again for every reader: someone who cannot read the target
-// sees that a link is there, never its name.
+// sees that a link is there, never its name. Links reach a library page, a Compendium entry, a note of Minerva's vault (a
+// player: only their own journal, notes and goals; the GM: any) or a map mark (as the map shows it to that reader).
+// Pinning up threads ties a goal that branches from another (fm.parent) to it with string, so quests spider out.
 // Live event `clueboard` ({ board }) only to those who may read that board.
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
@@ -21,7 +23,8 @@ import { everyone, gmAnd, gmOnly, type Audience } from '../../core/events.ts';
 import { HttpError, id as newId, int, now, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { threadsOf } from '../minerva/context.ts';
-import { listPages } from '../minerva/vault.ts';
+import { listPages, readPage } from '../minerva/vault.ts';
+import { visibleMarks } from '../../core/marks.ts';
 import { entries as compendiumEntries } from '../compendium/store.ts';
 
 const schema = `
@@ -58,8 +61,9 @@ const MAX_CARDS = 400; // per board
 const MAX_STRINGS = 800;
 
 interface Card { id: string; board: string; kind: string; title: string; text: string; ref: string; link_kind: string | null; link_id: string | null; x: number; y: number; updated_at: string }
-export const LINK_KINDS = ['page', 'compendium'] as const;
-type Link = { kind: string; id: string; title: string } | { kind: string; hidden: true } | null;
+export const LINK_KINDS = ['page', 'compendium', 'note', 'mark'] as const;
+/** `page` (note: the vault page's library id, for the GM) and `map` (mark: which map) say where the link opens. */
+type Link = { kind: string; id: string; title: string; page?: string; map?: string } | { kind: string; hidden: true } | null;
 interface Str { id: string; a: string; b: string; label: string }
 const cardOut = (c: Card, link: Link = null) => ({ id: c.id, kind: c.kind, title: c.title, text: c.text, ref: c.ref || null, link, x: c.x, y: c.y, updatedAt: c.updated_at });
 
@@ -134,8 +138,28 @@ const feature: Feature = {
         if (!comp) comp = new Map(compendiumEntries(db, W(res), { gm: isGM(res), accountId: me(res), settings: settings(res) }).map((e) => [e.id, e.name]));
         return comp.get(id) ?? null;
       };
+      /** A vault note: the GM reads every one; a player only their own (journal, notes, goals), and only its player copy. */
+      const note = (rel: string): Link => {
+        const gm = isGM(res);
+        if (!gm && !rel.startsWith(`players/${me(res)}/`)) return null;
+        const p = readPage(d, W(res), rel);
+        if (!p) return null;
+        if (!gm) { try { if (!d.library.liftedCopy(W(res), p.id)) return null; } catch { return null; } }
+        return { kind: 'note', id: rel, title: p.title, ...(gm ? { page: p.id } : {}) };
+      };
+      /** A map mark, only if the map shows it to this reader (its visibility, the GM hiding it, the fog). */
+      const mark = (id: string): Link => {
+        const row = one<{ map_id: string }>(db, 'SELECT map_id FROM map_marks WHERE world_id = ? AND id = ?', W(res), id);
+        if (!row) return null;
+        const m = visibleMarks(d, W(res), v as any, row.map_id).find((x: any) => x.id === id);
+        if (!m) return null;
+        const label = String(m.data?.label || m.data?.text || '').trim().slice(0, 80);
+        return { kind: 'mark', id, title: label || `A ${m.kind} on the ${row.map_id} map`, map: row.map_id };
+      };
       return (kind: string | null, id: string | null): Link => {
         if (!kind || !id) return null;
+        if (kind === 'note') return note(id) ?? { kind, hidden: true };
+        if (kind === 'mark') return mark(id) ?? { kind, hidden: true };
         const title = kind === 'page' ? pageTitle(id) : kind === 'compendium' ? compTitle(id) : null;
         return title ? { kind, id, title } : { kind, hidden: true };
       };
@@ -223,22 +247,44 @@ const feature: Feature = {
       const board = writable(res, req.body?.board ?? req.query.board);
       if (board === 'party') throw new HttpError(400, 'Each player pins their own threads; the party board is for what you put up together');
       const have = new Set(all<{ ref: string }>(db, "SELECT ref FROM clue_cards WHERE world_id = ? AND board = ? AND ref != ''", W(res), board).map((c) => c.ref));
-      const threads = board === 'gm' ? threadsOf(d, W(res))
-        : listPages(d, W(res), `players/${board}/goals/`).map((g) => ({ title: g.title, rel: g.rel, heat: String(g.fm.heat ?? 'ongoing'), kind: 'goal' as const }));
+      const threads: { title: string; rel: string; heat: string; kind: 'hook' | 'goal'; parent?: string }[] = board === 'gm' ? threadsOf(d, W(res))
+        : listPages(d, W(res), `players/${board}/goals/`).map((g) => ({ title: g.title, rel: g.rel, heat: String(g.fm.heat ?? 'ongoing'), kind: 'goal' as const, parent: typeof g.fm.parent === 'string' ? g.fm.parent : '' }));
       const fresh = threads.filter((t) => !have.has(t.rel));
-      const added = fresh.map((t, i) => add(res, board, { kind: 'thread', title: t.title.slice(0, 120), text: `${t.kind === 'hook' ? 'A hook' : 'A player\'s goal'}, ${t.heat}.`, ref: t.rel, x: 40 + (i % 8) * 280, y: 40 + Math.floor(i / 8) * 220 }));
-      if (added.length) changed(res, board);
-      res.json({ added: added.length, cards: added.map((c) => cardOut(c)) });
+      // New cards go after the ones already up (rows of 8), and a branch just under the card it grew from.
+      const placed = new Map(all<{ ref: string; x: number; y: number }>(db, "SELECT ref, x, y FROM clue_cards WHERE world_id = ? AND board = ? AND ref != ''", W(res), board).map((c) => [c.ref, { x: c.x, y: c.y }]));
+      let slot = count(res, 'clue_cards', board);
+      const added = [...fresh].sort((a, b) => Number(!!a.parent) - Number(!!b.parent)).map((t) => {
+        const up = t.parent ? placed.get(t.parent) : undefined;
+        const spot = up ? { x: Math.min(BOARD.w - 220, up.x + 60), y: Math.min(BOARD.h - 160, up.y + 200) } : { x: 40 + (slot % 8) * 280, y: Math.min(BOARD.h - 160, 40 + Math.floor(slot / 8) * 220) };
+        if (!up) slot++;
+        const c = add(res, board, { kind: 'thread', title: t.title.slice(0, 120), text: `${t.kind === 'hook' ? 'A hook' : 'A player\'s goal'}, ${t.heat}.`, ref: t.rel, link: { kind: 'note', id: t.rel }, ...spot });
+        placed.set(t.rel, { x: c.x, y: c.y });
+        return c;
+      });
+      // A goal that branches from another: red string from the one it grew out of, unless they are tied already.
+      const byRef = new Map(all<{ id: string; ref: string }>(db, "SELECT id, ref FROM clue_cards WHERE world_id = ? AND board = ? AND ref != ''", W(res), board).map((c) => [c.ref, c.id]));
+      let tied = 0;
+      for (const t of threads) {
+        const a = t.parent ? byRef.get(t.parent) : undefined, b = byRef.get(t.rel);
+        if (!a || !b || a === b) continue;
+        if (one(db, 'SELECT 1 FROM clue_strings WHERE world_id = ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))', W(res), a, b, b, a)) continue;
+        if (count(res, 'clue_strings', board) >= MAX_STRINGS) break;
+        run(db, 'INSERT INTO clue_strings (id, world_id, board, a, b, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('cls_'), W(res), board, a, b, 'branches', now());
+        tied++;
+      }
+      if (added.length || tied) changed(res, board);
+      const link = linker(res);
+      res.json({ added: added.length, tied, cards: added.map((c) => cardOut(c, link(c.link_kind, c.link_id))) });
     });
     return r;
   },
   mcpTools: [
     { name: 'read_clue_board', gmOnly: true, description: 'Read a clue board (notes as a detective board): every card (note, thread, clue, person, place, session) and the strings tying cards together. board: "gm" (the GM\'s own, default), "party" (the table\'s shared board) or a player\'s account id (their own board, read only).', props: { board: { type: 'string' } }, call: (a) => ({ method: 'GET', path: `/clueboard?board=${encodeURIComponent(String(a.board ?? 'gm'))}` }) },
-    { name: 'add_clue_card', write: true, gmOnly: true, description: 'Pin a card on a clue board. board "gm" (default) or "party". kind is note, thread, clue, person, place or session. x 0-2400, y 0-1600 (optional). link: { kind: "page" (a library page id) or "compendium" (an entry id), id } to tie the card to what it is about.', props: { board: { type: 'string', enum: ['gm', 'party'] }, link: { type: 'object', properties: { kind: { type: 'string', enum: [...LINK_KINDS] }, id: { type: 'string' } } }, kind: { type: 'string', enum: [...KINDS] }, title: { type: 'string' }, text: { type: 'string' }, x: { type: 'integer' }, y: { type: 'integer' } }, required: ['title'], call: (a) => ({ method: 'POST', path: '/clueboard/cards', body: a }) },
+    { name: 'add_clue_card', write: true, gmOnly: true, description: 'Pin a card on a clue board. board "gm" (default) or "party". kind is note, thread, clue, person, place or session. x 0-2400, y 0-1600 (optional). link: { kind: "page" (a library page id), "compendium" (an entry id), "note" (a Minerva vault path, e.g. players/<id>/goals/X.md) or "mark" (a map mark id), id } to tie the card to what it is about.', props: { board: { type: 'string', enum: ['gm', 'party'] }, link: { type: 'object', properties: { kind: { type: 'string', enum: [...LINK_KINDS] }, id: { type: 'string' } } }, kind: { type: 'string', enum: [...KINDS] }, title: { type: 'string' }, text: { type: 'string' }, x: { type: 'integer' }, y: { type: 'integer' } }, required: ['title'], call: (a) => ({ method: 'POST', path: '/clueboard/cards', body: a }) },
     { name: 'tie_clue_cards', write: true, gmOnly: true, description: 'Tie red string between two cards on the same clue board (by card id), with an optional short label.', props: { a: { type: 'string' }, b: { type: 'string' }, label: { type: 'string' } }, required: ['a', 'b'], call: (a) => ({ method: 'POST', path: '/clueboard/strings', body: a }) },
     // The player's own board, for their helper: their theories, never anyone else's.
     { name: 'read_my_clue_board', playerOnly: true, description: 'Read your own clue board (board "me", default) or the party\'s shared one (board "party"): cards and the strings between them.', props: { board: { type: 'string', enum: ['me', 'party'] } }, call: (a) => ({ method: 'GET', path: `/clueboard?board=${a.board === 'party' ? 'party' : 'me'}` }) },
-    { name: 'add_my_clue_card', playerOnly: true, selfAction: true, description: 'Pin a card on your own clue board (or the party\'s, board "party"): a note, thread, clue, person, place or session you want to remember. link: { kind: "page" or "compendium", id } ties it to a library page or Compendium entry you can read.', props: { board: { type: 'string', enum: ['me', 'party'] }, link: { type: 'object', properties: { kind: { type: 'string', enum: [...LINK_KINDS] }, id: { type: 'string' } } }, kind: { type: 'string', enum: [...KINDS] }, title: { type: 'string' }, text: { type: 'string' } }, required: ['title'], call: (a) => ({ method: 'POST', path: '/clueboard/cards', body: { ...a, board: a.board === 'party' ? 'party' : 'me' } }) },
+    { name: 'add_my_clue_card', playerOnly: true, selfAction: true, description: 'Pin a card on your own clue board (or the party\'s, board "party"): a note, thread, clue, person, place or session you want to remember. link: { kind: "page", "compendium", "note" (one of your own journal, note or goal paths) or "mark" (a map mark id), id } ties it to something you can read.', props: { board: { type: 'string', enum: ['me', 'party'] }, link: { type: 'object', properties: { kind: { type: 'string', enum: [...LINK_KINDS] }, id: { type: 'string' } } }, kind: { type: 'string', enum: [...KINDS] }, title: { type: 'string' }, text: { type: 'string' } }, required: ['title'], call: (a) => ({ method: 'POST', path: '/clueboard/cards', body: { ...a, board: a.board === 'party' ? 'party' : 'me' } }) },
     { name: 'tie_my_clue_cards', playerOnly: true, selfAction: true, description: 'Tie red string between two cards on your own (or the party\'s) clue board, by card id, with an optional label.', props: { a: { type: 'string' }, b: { type: 'string' }, label: { type: 'string' } }, required: ['a', 'b'], call: (a) => ({ method: 'POST', path: '/clueboard/strings', body: a }) },
   ],
 };

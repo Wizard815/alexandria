@@ -24,3 +24,6 @@
 .mn-compact .md h1, .mn-compact .md h2, .mn-compact .md h3, .mn-compact h1, .mn-compact h2, .mn-compact h3, .mn-compact h4 { font-size: .95rem; margin: 8px 0 2px; font-variant: normal; letter-spacing: 0; text-transform: none; }
 .mn-compact p { margin: 2px 0 6px; }
 .mn-compact ul { margin: 2px 0 6px; padding-left: 18px; }
+
+/* A note opened from a link (?note=): a short glow so the eye finds it. */
+.mn-focus { outline: 2px solid var(--gold, #d4a94f); outline-offset: 2px; }

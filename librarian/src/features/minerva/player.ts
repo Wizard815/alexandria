@@ -51,7 +51,7 @@ export function brokerPersona(d: Deps, worldId: string): { name: string; title: 
 
 // ---- reading ------------------------------------------------------------------------
 
-export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; by?: string }
+export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; by?: string; rel?: string; parent?: string }
 
 /** The player copy of a vault page: its text with every secret block cut out, or null. */
 function playerText(d: Deps, worldId: string, p: VaultPage): string | null {
@@ -77,7 +77,7 @@ export function playerView(d: Deps, worldId: string, accountId: string): PlayerV
   const mine = listPages(d, worldId, root);
   const view = (p: VaultPage, key = strip(p.rel, accountId)): View | null => {
     const body = playerText(d, worldId, p);
-    return body === null ? null : { key, title: p.title, body, heat: typeof p.fm.heat === 'string' ? p.fm.heat : undefined, updatedAt: p.updatedAt };
+    return body === null ? null : { key, rel: p.rel, title: p.title, body, heat: typeof p.fm.heat === 'string' ? p.fm.heat : undefined, updatedAt: p.updatedAt, ...(typeof p.fm.parent === 'string' && p.fm.parent ? { parent: p.fm.parent } : {}) };
   };
   const one_ = (name: string) => { const p = mine.find((x) => x.rel === `${root}${name}`); return p ? view(p) : null; };
   const group = (dir: string) => mine.filter((p) => p.rel.startsWith(`${root}${dir}/`)).map((p) => view(p)).filter((v): v is View => !!v);
@@ -182,24 +182,40 @@ export function playerShare(d: Deps, worldId: string, accountId: string, a: { te
   });
 }
 
-export function goalOp(accountId: string, a: { goal: string; heat?: string; text?: string }, exists: boolean): Op {
+/**
+ * `parent`: the goal this one branches from (its vault path, one of the same player's goals; '' takes it off), so quests
+ * spider out. Checked by parentOf; the clue board ties the two with string.
+ */
+export function goalOp(accountId: string, a: { goal: string; heat?: string; text?: string; parent?: string }, exists: boolean): Op {
   const name = fileName(clip(a.goal, 80));
   if (!clip(a.goal, 80)) throw new HttpError(400, 'goal is required');
   const rel = `${ownRoot(accountId)}goals/${name}.md`;
   const heat = a.heat === undefined || a.heat === '' ? undefined : String(a.heat);
   if (heat && !(HEATS as readonly string[]).includes(heat)) throw new HttpError(400, `heat must be one of ${HEATS.join(', ')}`);
   const text = clip(a.text, 2000);
-  if (exists && !text && heat) return { op: 'heat', rel, heat: heat as any };
-  if (!text && !heat && exists) throw new HttpError(400, 'Give a heat or some text');
+  if (a.parent !== undefined && a.parent === rel) throw new HttpError(400, 'A goal cannot branch from itself');
+  if (exists && !text && heat && a.parent === undefined) return { op: 'heat', rel, heat: heat as any };
+  if (!text && !heat && exists && a.parent === undefined) throw new HttpError(400, 'Give a heat, some text or the goal it branches from');
   return {
     op: 'section', rel, section: 'Notes', mode: 'append', text: text ? `- ${new Date().toISOString().slice(0, 10)}: ${text}` : '', title: name,
-    fm: { type: 'goal', level: 'party', player: accountId, heat: heat ?? 'ongoing', tags: [] },
+    fm: { type: 'goal', level: 'party', player: accountId, ...(heat || !exists ? { heat: heat ?? 'ongoing' } : {}), ...(a.parent !== undefined ? { parent: a.parent } : {}), tags: [] },
   };
 }
 
-export function playerGoal(d: Deps, worldId: string, accountId: string, a: { goal: string; heat?: string; text?: string }): Wrote {
+/** The goal a goal branches from: one of this player's own goals, by its path or its title. undefined: not given; '': none. */
+export function parentOf(d: Deps, worldId: string, accountId: string, v: unknown): string | undefined {
+  if (v === undefined || v === null) return v === null ? '' : undefined;
+  const t = clip(v, 200);
+  if (!t) return '';
+  const goals = listPages(d, worldId, `${ownRoot(accountId)}goals/`);
+  const hit = goals.find((g) => g.rel === t) ?? goals.find((g) => g.title.toLowerCase() === t.toLowerCase());
+  if (!hit) throw new HttpError(400, `No goal called "${t}" to branch from`);
+  return hit.rel;
+}
+
+export function playerGoal(d: Deps, worldId: string, accountId: string, a: { goal: string; heat?: string; text?: string; parent?: unknown }): Wrote {
   const rel = `${ownRoot(accountId)}goals/${fileName(clip(a.goal, 80))}.md`;
-  const op = goalOp(accountId, a, !!readPage(d, worldId, rel));
+  const op = goalOp(accountId, { ...a, parent: parentOf(d, worldId, accountId, a.parent) }, !!readPage(d, worldId, rel));
   return playerWrite(d, worldId, accountId, 'my_goal_update', 'goal', `Goal: ${clip(a.goal, 80)}`, op);
 }
 

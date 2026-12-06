@@ -9,15 +9,26 @@ import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Field, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 
 type Kind = 'note' | 'thread' | 'clue' | 'person' | 'place' | 'session';
-/** What a card is about: a library page (Biblio articles too) or a Compendium entry. Hidden when this viewer cannot read it. */
-export type CardLink = { kind: 'page' | 'compendium'; id: string; title: string } | { kind: 'page' | 'compendium'; hidden: true } | null;
+/**
+ * What a card is about: a library page (Biblio articles too), a Compendium entry, a journal note or goal (`note`, a vault
+ * path; `page` is its library id, for the GM) or a map mark (`map` says which map). Hidden when this viewer cannot read it.
+ */
+export type LinkKind = 'page' | 'compendium' | 'note' | 'mark';
+export type CardLink = { kind: LinkKind; id: string; title: string; page?: string; map?: string } | { kind: LinkKind; hidden: true } | null;
+const LINK_ICON: Record<LinkKind, string> = { page: 'fa-book', compendium: 'fa-book-atlas', note: 'fa-feather', mark: 'fa-map-location-dot' };
+const LINK_OPEN: Record<LinkKind, string> = { page: 'Open the page', compendium: 'Open in the Compendium', note: 'Open the note', mark: 'Show on the map' };
 interface Card { id: string; kind: Kind; title: string; text: string; ref: string | null; link: CardLink; x: number; y: number }
 
 /** Where a link opens, for the GM or a player. */
 export function useLinkHref() {
   const { info, isGM } = useWorld();
   const base = `/w/${info.slug}${isGM ? '/gm' : ''}`;
-  return (l: { kind: string; id: string }) => (l.kind === 'page' ? `${base}/library?page=${encodeURIComponent(l.id)}` : `${base}/compendium?entry=${encodeURIComponent(l.id)}`);
+  const q = encodeURIComponent;
+  return (l: { kind: string; id: string; page?: string; map?: string }) => (
+    l.kind === 'page' ? `${base}/library?page=${q(l.id)}`
+      : l.kind === 'note' ? (isGM && l.page ? `${base}/library?page=${q(l.page)}` : `${base}/journal?note=${q(l.id)}`)
+        : l.kind === 'mark' ? `${base}/map?map=${q(l.map ?? '')}&mark=${q(l.id)}`
+          : `${base}/compendium?entry=${q(l.id)}`);
 }
 interface Str { id: string; a: string; b: string; label: string }
 interface Board { cards: Card[]; strings: Str[]; board: { w: number; h: number }; canWrite: boolean; which: 'gm' | 'party' | 'player' }
@@ -151,7 +162,7 @@ export function ClueBoard({ board }: { board: string }) {
               {c.text && <p className="cb-text">{c.text}</p>}
               {c.link && ('hidden' in c.link
                 ? <span className="cb-link hidden" data-testid="cb-link"><i className="fa-solid fa-lock" aria-hidden="true" /> A linked page you can’t see</span>
-                : <Link className="cb-link" to={href(c.link)} data-testid="cb-link" onPointerDown={(e) => e.stopPropagation()}><i className={`fa-solid ${c.link.kind === 'page' ? 'fa-book' : 'fa-book-atlas'}`} aria-hidden="true" /> {c.link.title === c.title ? (c.link.kind === 'page' ? 'Open the page' : 'Open in the Compendium') : c.link.title}</Link>)}
+                : <Link className="cb-link" to={href(c.link)} data-testid="cb-link" onPointerDown={(e) => e.stopPropagation()}><i className={`fa-solid ${LINK_ICON[c.link.kind] ?? 'fa-link'}`} aria-hidden="true" /> {c.link.title === c.title || c.link.kind === 'mark' ? (LINK_OPEN[c.link.kind] ?? 'Open') : c.link.title}</Link>)}
             </article>
           ))}
           <svg className="cb-strings" width={size.w} height={size.h} aria-hidden="false">
@@ -192,6 +203,9 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
     else await w.call('POST', '/clueboard/cards', { board, kind, title: title.trim(), text, ...spot(), ...(linkBody ? { link: linkBody } : {}) });
     onDone();
   }); };
+  /** My card, put up on the party board too (a copy: the two move and change on their own). */
+  const copy = () => { if (card) void act.run(async () => { await w.call('POST', '/clueboard/cards', { board: 'party', kind, title: title.trim(), text, x: card.x, y: card.y, ...(linkBody ? { link: linkBody } : {}) }); setCopied(true); }); };
+  const [copied, setCopied] = useState(false);
   const remove = () => { if (card && window.confirm(`Take “${card.title}” off the board? Its strings go too.`)) void act.run(async () => { await w.call('DELETE', `/clueboard/cards/${card.id}`); onDone(); }); };
   return (
     <form className="card stack cb-form" onSubmit={save} data-testid="cb-form">
@@ -206,50 +220,63 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
       <div className="row">
         <button type="submit" className="primary" disabled={act.busy || !title.trim()}>{card ? 'Save' : 'Pin it up'}</button>
         <button type="button" onClick={onDone}>Cancel</button>
+        {card && board !== 'party' && <button type="button" onClick={copy} disabled={act.busy || copied} data-testid="cb-share">{copied ? 'On the party board' : <><i className="fa-solid fa-share-nodes" aria-hidden="true" /> Share to the party board</>}</button>}
         {card && <button type="button" className="danger" onClick={remove} disabled={act.busy}>Take it down</button>}
       </div>
     </form>
   );
 }
 
-/** Find a library page or Compendium entry to tie a card to. */
-function LinkPicker({ value, onChange }: { value: CardLink; onChange: (l: CardLink) => void }) {
-  const { w } = useWorld();
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<{ kind: 'page' | 'compendium'; id: string; title: string; sub: string }[]>([]);
+export interface Hit { kind: LinkKind; id: string; title: string; sub: string }
+
+/**
+ * Search what a note or card can point at: library pages, Compendium entries and (with `notes`) the searcher's own
+ * journal entries and goals (a player) or Minerva's notes (the GM). Each only as this viewer may read it.
+ */
+export function useFind(q: string, notes = true): Hit[] {
+  const { w, isGM } = useWorld();
+  const [hits, setHits] = useState<Hit[]>([]);
   useEffect(() => {
     const t = q.trim();
     if (t.length < 2) { setHits([]); return; }
     let live = true;
+    const low = t.toLowerCase();
+    const mine = !notes ? Promise.resolve([] as Hit[])
+      : isGM
+        ? w.call<{ pages: { rel: string; title: string; type?: string }[] }>('GET', '/minerva/pages?prefix=').then((r) => r.pages.filter((p) => p.title.toLowerCase().includes(low)).slice(0, 5).map((p) => ({ kind: 'note' as const, id: p.rel, title: p.title, sub: `Minerva · ${p.type ?? 'note'}` }))).catch(() => [])
+        : w.call<{ journal: any[]; goals: any[]; notes: any[] }>('GET', '/minerva/me').then((m) => [...m.goals.map((g) => [g, 'My goal'] as const), ...m.journal.map((j) => [j, 'My journal'] as const), ...m.notes.map((n) => [n, 'My notes'] as const)]
+          .filter(([v]) => v.rel && `${v.title} ${v.body}`.toLowerCase().includes(low)).slice(0, 5).map(([v, sub]) => ({ kind: 'note' as const, id: String(v.rel), title: String(v.title), sub }))).catch(() => []);
     const timer = setTimeout(() => {
       void Promise.all([
         w.call<any[]>('GET', `/library/search?q=${encodeURIComponent(t)}`).catch(() => []),
         w.call<{ entries: any[] }>('GET', `/compendium?q=${encodeURIComponent(t)}&limit=6`).catch(() => ({ entries: [] })),
-      ]).then(([pages, comp]) => {
+        mine,
+      ]).then(([pages, comp, own]) => {
         if (!live) return;
         setHits([
-          ...(Array.isArray(pages) ? pages : []).slice(0, 6).map((p: any) => ({ kind: 'page' as const, id: String(p.id), title: String(p.title), sub: 'Library' })),
+          ...own,
+          ...(Array.isArray(pages) ? pages : []).filter((p: any) => !String(p.path ?? '').startsWith('Minerva/')).slice(0, 6).map((p: any) => ({ kind: 'page' as const, id: String(p.id), title: String(p.title), sub: 'Library' })),
           ...(comp.entries ?? []).slice(0, 6).map((e: any) => ({ kind: 'compendium' as const, id: String(e.id), title: String(e.name), sub: `Compendium · ${e.kind}` })),
         ]);
       });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
-  }, [q, w]);
-  if (value) {
-    return (
-      <div className="cb-linked row">
-        <span className="small"><i className="fa-solid fa-link" aria-hidden="true" /> Linked: {'hidden' in value ? 'a page you can’t see' : value.title}</span>
-        {!('hidden' in value) && <button type="button" className="btn small" onClick={() => onChange(null)} data-testid="cb-unlink">Remove link</button>}
-      </div>
-    );
-  }
+  }, [q, w, isGM, notes]);
+  return hits;
+}
+
+/** A search box with a short list of hits under it; tapping one hands it over. */
+export function FindBox({ label, help, placeholder, notes = true, onPick, testid = 'cb-link-search' }: { label: string; help?: string; placeholder: string; notes?: boolean; onPick: (h: Hit) => void; testid?: string }) {
+  const [q, setQ] = useState('');
+  const hits = useFind(q, notes);
   return (
     <div className="cb-picker">
-      <Field label="Link to a page" help="A library page, Biblio article or Compendium entry. Tap the card’s link to open it."><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the library and Compendium" data-testid="cb-link-search" /></Field>
+      <style>{FIND_CSS}</style>
+      <Field label={label} help={help}><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} data-testid={testid} /></Field>
       {hits.length > 0 && (
-        <ul className="cb-hits" role="listbox" aria-label="Pages to link">
+        <ul className="cb-hits" role="listbox" aria-label={label}>
           {hits.map((h) => (
-            <li key={`${h.kind}:${h.id}`}><button type="button" className="cb-hit" onClick={() => { onChange({ kind: h.kind, id: h.id, title: h.title }); setQ(''); }} data-testid="cb-hit">
+            <li key={`${h.kind}:${h.id}`}><button type="button" className="cb-hit" onClick={() => { onPick(h); setQ(''); }} data-testid="cb-hit">
               <strong>{h.title}</strong> <span className="tiny muted">{h.sub}</span>
             </button></li>
           ))}
@@ -259,11 +286,24 @@ function LinkPicker({ value, onChange }: { value: CardLink; onChange: (l: CardLi
   );
 }
 
+/** Find a page, Compendium entry or note to tie a card to. */
+function LinkPicker({ value, onChange }: { value: CardLink; onChange: (l: CardLink) => void }) {
+  if (value) {
+    return (
+      <div className="cb-linked row">
+        <span className="small"><i className="fa-solid fa-link" aria-hidden="true" /> Linked: {'hidden' in value ? 'a page you can’t see' : value.title}</span>
+        {!('hidden' in value) && <button type="button" className="btn small" onClick={() => onChange(null)} data-testid="cb-unlink">Remove link</button>}
+      </div>
+    );
+  }
+  return <FindBox label="Link to a page" help="A library page, Biblio article, Compendium entry or one of your notes. Map pins: use Pin to clue board on the map." placeholder="Search the library, Compendium and your notes" onPick={(h) => onChange({ kind: h.kind, id: h.id, title: h.title })} />;
+}
+
 /**
  * "Pin to clue board" for a library page or Compendium entry: drops a linked card on your own board or the party's.
  * The GM's own board is "My board" for the GM; for a player it is theirs.
  */
-export function PinButton({ link, title, text = '', kind = 'clue' }: { link?: { kind: 'page' | 'compendium'; id: string }; title: string; text?: string; kind?: Kind }) {
+export function PinButton({ link, title, text = '', kind = 'clue' }: { link?: { kind: LinkKind; id: string }; title: string; text?: string; kind?: Kind }) {
   const { w, isGM, info } = useWorld();
   const act = useAction();
   const { toast, toastNode } = useToast();
@@ -311,9 +351,6 @@ const CSS = `
 .cb-link { display: inline-flex; gap: 5px; align-items: center; margin-top: 6px; font-size: .82rem; color: #7a1f12; text-decoration: underline; }
 .cb-link.hidden { color: #6b5a48; text-decoration: none; font-style: italic; }
 .cb-linked { gap: 10px; align-items: center; flex-wrap: wrap; }
-.cb-hits { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 240px; overflow: auto; }
-.cb-hit { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
-.cb-hit:hover, .cb-hit:focus { background: var(--panel-2); }
 .cb-pinbtn { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .cb-pinmenu { display: inline-flex; gap: 6px; }
 .cb-title { display: block; margin: 2px 0 4px; font-size: 1rem; line-height: 1.25; }
@@ -334,3 +371,9 @@ const feature: WebFeature = {
   gmNav: [{ to: 'clueboard' }],
 };
 export default feature;
+
+const FIND_CSS = `
+.cb-hits { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 240px; overflow: auto; }
+.cb-hit { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
+.cb-hit:hover, .cb-hit:focus { background: var(--panel-2); }
+`;

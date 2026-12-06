@@ -141,3 +141,39 @@ test('ClueBoard_Links: a card links a library page or Compendium entry; who cann
   assert.equal(cleared.link, null);
   assert.equal((await ok('PATCH', `${B()}/cards/${g.id}`, T.gm, { x: 10 })).link.title, 'Keeper Payroll', 'moving keeps the link');
 });
+
+test('ClueBoard_NotesAndMarks: goals that branch get string when pinned up; cards link own notes and map marks, others see them hidden', async () => {
+  await ok('POST', `/api/worlds/${W}/minerva/enable`, T.gm, {});
+  const M = `/api/worlds/${W}/minerva`;
+  await ok('POST', `${M}/goal`, T.gm, { player: 'Jessamine', goal: 'Find my brother', heat: 'on' });
+  await ok('POST', `${M}/goal`, T.gm, { player: 'Jessamine', goal: 'Ask at the docks', parent: 'Find my brother' });
+  assert.equal((await call('POST', `${M}/goal`, T.gm, { player: 'Jessamine', goal: 'Lost', parent: 'No such goal' })).status, 400);
+  assert.equal((await call('POST', `${M}/me/goals`, T.jess, { goal: 'Ask at the docks', parent: 'Ask at the docks' })).status, 400, 'a goal cannot branch from itself');
+  const mine = await ok('GET', `${M}/me`, T.jess);
+  const child = mine.goals.find((g: any) => g.title === 'Ask at the docks');
+  const root = mine.goals.find((g: any) => g.title === 'Find my brother');
+  assert.equal(child.parent, root.rel, 'the player view says which goal it branches from');
+  // Pinning up my goals ties the branch to its root.
+  const pinned = await ok('POST', `${B()}/pin-threads`, T.jess, { board: 'me' });
+  assert.equal(pinned.added, 2);
+  assert.equal(pinned.tied, 1);
+  const board = await ok('GET', `${B()}?board=me`, T.jess);
+  assert.equal(board.strings.filter((s: any) => s.label === 'branches').length, 1);
+  const goalCard = board.cards.find((c: any) => c.title === 'Find my brother');
+  assert.deepEqual(goalCard.link, { kind: 'note', id: root.rel, title: 'Find my brother' });
+  assert.equal((await ok('POST', `${B()}/pin-threads`, T.jess, { board: 'me' })).tied, 0, 'no second string');
+  // The GM reads it with the page id to open; another player cannot link Jess's note, and sees it hidden on the party board.
+  const gmSees = (await ok('GET', `${B()}?board=${T.jessId}`, T.gm)).cards.find((c: any) => c.id === goalCard.id);
+  assert.ok(gmSees.link.page, 'the GM gets the library page id');
+  assert.equal((await call('POST', `${B()}/cards`, T.tom, { title: 'Snoop', link: { kind: 'note', id: root.rel } })).status, 400);
+  const shared = await ok('POST', `${B()}/cards`, T.jess, { board: 'party', title: 'My brother', link: { kind: 'note', id: root.rel } });
+  assert.equal(shared.link.title, 'Find my brother');
+  const tomSees = (await ok('GET', `${B()}?board=party`, T.tom)).cards.find((c: any) => c.id === shared.id);
+  assert.deepEqual(tomSees.link, { kind: 'note', hidden: true });
+  // A private map mark: Jess links it; Tom sees only that a link is there; the link names the map.
+  const mk = await ok('POST', `/api/worlds/${W}/map/world/marks`, T.jess, { kind: 'pin', x: 10, y: 10, label: 'The red door', visibility: 'me' });
+  const mc = await ok('POST', `${B()}/cards`, T.jess, { board: 'party', title: 'Door', kind: 'place', link: { kind: 'mark', id: mk.id } });
+  assert.deepEqual(mc.link, { kind: 'mark', id: mk.id, title: 'The red door', map: 'world' });
+  assert.deepEqual((await ok('GET', `${B()}?board=party`, T.tom)).cards.find((c: any) => c.id === mc.id).link, { kind: 'mark', hidden: true });
+  assert.equal((await call('POST', `${B()}/cards`, T.tom, { title: 'Door?', link: { kind: 'mark', id: mk.id } })).status, 400);
+});
