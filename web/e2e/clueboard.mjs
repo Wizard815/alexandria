@@ -147,13 +147,60 @@ try {
   await pl.goto(`${W}/journal`);
   await closeQuick(pl);
   await pl.getByRole('tab', { name: 'Write' }).click();
-  await pl.getByTestId('journal-text').fill('Odo hid something in the ledger room');
-  await pl.getByTestId('journal-tag').fill('harbour');
-  const tag = pl.getByTestId('cb-hit').first();
-  if (check(await tag.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tag search finds a page')) await tag.click();
-  check(/\[\[[^\]]+\]\]/.test(await pl.getByTestId('journal-text').inputValue()), 'a tag puts a wiki link in the note');
+  // [[ closes itself and searches; Enter picks the first hit.
+  const jt = pl.getByTestId('journal-text');
+  await jt.click();
+  await jt.pressSequentially('Odo hid something in the ledger room, see [[harb', { delay: 20 });
+  check((await jt.inputValue()).endsWith('[[harb]]'), `typing [[ adds the closing ]] (${await jt.inputValue()})`);
+  const sug = pl.getByTestId('note-suggest-hit').first();
+  if (check(await sug.waitFor({ timeout: 8000 }).then(() => true, () => false), 'typing after [[ suggests pages')) {
+    await shot(pl, 'note-autocomplete');
+    await jt.press('Enter');
+  }
+  const linked = await jt.inputValue();
+  check(/see \[\[[^\]]+\]\]$/.test(linked) && !linked.includes('harb]]'), `Enter puts the whole link in (${linked})`);
+  // Select words, right-click, Link to...
+  await jt.evaluate((el) => { const i = el.value.indexOf('the ledger room'); el.focus(); el.setSelectionRange(i, i + 'the ledger room'.length); el.dispatchEvent(new Event('select', { bubbles: true })); });
+  const tb = await jt.boundingBox();
+  await jt.dispatchEvent('contextmenu', { clientX: tb.x + 40, clientY: tb.y + 12, button: 2 });
+  const menuLink = pl.getByTestId('note-menu-link');
+  if (check(await menuLink.waitFor({ timeout: 8000 }).then(() => true, () => false), 'right-click on a selection offers Link')) {
+    await shot(pl, 'note-rightclick');
+    await menuLink.click();
+    await pl.getByTestId('note-link-search').fill('harbour');
+    const h2 = pl.getByTestId('note-linking').getByTestId('cb-hit').first();
+    if (check(await h2.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the link search finds a page')) await h2.click();
+    check(/\|the ledger room\]\]|\[the ledger room\]\(/.test(await jt.inputValue()), `the selected words become the link's text (${await jt.inputValue()})`);
+  }
   await shot(pl, 'journal-write-tag');
   await pl.getByRole('button', { name: 'Add to my journal' }).click();
+  await pl.waitForTimeout(600);
+  // A note of my own: dashed words that name pages; one gets linked, one gets a No.
+  await pl.getByTestId('note-title').fill('The Harbour Council');
+  const nt = pl.getByTestId('note-text');
+  await nt.fill('Mara Quill met the Harbour Council at dawn.\nThen we went back to Saltmarsh.');
+  const maybe = pl.getByTestId('note-maybe');
+  if (check(await maybe.first().waitFor({ state: 'attached', timeout: 8000 }).then(() => true, () => false), 'words that name a page get a dashed line')) {
+    const want = async (word) => { const all = await maybe.allTextContents(); return all.findIndex((t) => t === word); };
+    const clickWord = async (word) => {
+      const i = await want(word);
+      if (i < 0) return false;
+      const b = await maybe.nth(i).boundingBox();
+      await pl.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      return pl.getByTestId('note-maybe-card').waitFor({ timeout: 8000 }).then(() => true, () => false);
+    };
+    if (check(await clickWord('Saltmarsh'), 'putting the cursor in a dashed word shows its card')) {
+      await pl.getByTestId('note-maybe-no').click();
+      check(await pl.waitForFunction(() => ![...document.querySelectorAll('[data-testid=note-maybe]')].some((m) => m.textContent === 'Saltmarsh'), null, { timeout: 4000 }).then(() => true, () => false), 'No takes the dashed line away');
+    }
+    if (await clickWord('Harbour Council')) {
+      await shot(pl, 'note-maybe');
+      await pl.getByTestId('note-maybe-link').click();
+      check((await nt.inputValue()).includes('[[Harbour Council]]'), `Link turns the words into a link (${await nt.inputValue()})`);
+    } else problems.push('Harbour Council was not dashed');
+  }
+  await pl.getByRole('button', { name: 'Save the note' }).click();
+  await pl.waitForTimeout(600);
   await pl.getByRole('tab', { name: 'Goals' }).click();
   const goals = pl.getByTestId('goal');
   if (check(await goals.first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'the player has goals to branch from')) {
@@ -166,6 +213,16 @@ try {
   await api(gmTok, 'POST', '/minerva/review/approve-all', {});
   await pl.reload();
   await closeQuick(pl);
+  check(await pl.getByTestId('journal-entry').filter({ hasText: 'The Harbour Council' }).count() === 1, 'a titled note of my own is in the journal');
+  check(await pl.getByTestId('journal-nav').getByRole('button', { name: 'The Harbour Council' }).count() === 1, 'the side list names every session and note');
+  await shot(pl, 'journal-list');
+  await pl.getByTestId('journal-search').fill('dawn');
+  const res = pl.getByTestId('journal-result').first();
+  if (check(await res.waitFor({ timeout: 8000 }).then(() => true, () => false), 'search finds a note')) {
+    await shot(pl, 'journal-search');
+    await res.click();
+    check(await pl.locator('.mn-focus').waitFor({ timeout: 8000 }).then(() => true, () => false), 'a search hit opens the note');
+  }
   const wiki = pl.locator('[data-testid=journal-entry] a.wikilink').first();
   check(await wiki.waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tagged page is a link in the journal');
   await pl.getByRole('tab', { name: 'Goals' }).click();

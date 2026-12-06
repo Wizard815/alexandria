@@ -19,7 +19,7 @@ import { codexUpsert, promotionCandidates, promotionDraft, upsertTarget, whoIs }
 import { contextFor, threadsOf } from './context.ts';
 import { describeMinerva, MINERVA_TOOLS } from './describe.ts';
 import { applyOp, decideDraft, listDrafts, previewOp, type Op } from './ops.ts';
-import { playerCapture, playerGoal, playerLog, playerShare, playerView, playerWhoIs, goalOp, parentOf } from './player.ts';
+import { playerCapture, playerGoal, playerNote, playerLog, playerShare, playerView, playerWhoIs, goalOp, parentOf } from './player.ts';
 import { createMystery, findMystery, listMysteries, markRevelation, rebuildKnowledge, resolvePlayer } from './revelations.ts';
 import { enable, ensurePlayers, refreshHome } from './seed.ts';
 import { SCHEMA, agentName, audit, listArcs, openArc, requireEnabled, setEnabled, stateOf } from './store.ts';
@@ -52,6 +52,7 @@ function routes(d: import('../../app.ts').Deps) {
   mine.get('/who', (req, res) => res.json({ matches: playerWhoIs(d, W(res), me(res), String(req.query.name ?? '')) }));
   mine.post('/journal', (req, res) => res.status(202).json(playerLog(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
   mine.post('/capture', (req, res) => res.status(202).json(playerCapture(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
+  mine.post('/note', (req, res) => res.status(202).json(playerNote(d, W(res), me(res), { title: String(req.body?.title ?? ''), text: String(req.body?.text ?? '') })));
   mine.post('/share', (req, res) => res.status(202).json(playerShare(d, W(res), me(res), { text: String(req.body?.text ?? '') })));
   mine.post('/goals', (req, res) => res.status(202).json(playerGoal(d, W(res), me(res), { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text, parent: req.body?.parent })));
   r.use('/me', mine);

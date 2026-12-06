@@ -13,7 +13,9 @@ type Kind = 'note' | 'thread' | 'clue' | 'person' | 'place' | 'session';
  * What a card is about: a library page (Biblio articles too), a Compendium entry, a journal note or goal (`note`, a vault
  * path; `page` is its library id, for the GM) or a map mark (`map` says which map). Hidden when this viewer cannot read it.
  */
-export type LinkKind = 'page' | 'compendium' | 'note' | 'mark';
+import { FindBox, NoteText, type LinkKind } from './find.tsx';
+import { NoteEditor } from './NoteEditor.tsx';
+export { FindBox, NoteText, useFind, tagFor, type Hit, type LinkKind } from './find.tsx';
 export type CardLink = { kind: LinkKind; id: string; title: string; page?: string; map?: string } | { kind: LinkKind; hidden: true } | null;
 const LINK_ICON: Record<LinkKind, string> = { page: 'fa-book', compendium: 'fa-book-atlas', note: 'fa-feather', mark: 'fa-map-location-dot' };
 const LINK_OPEN: Record<LinkKind, string> = { page: 'Open the page', compendium: 'Open in the Compendium', note: 'Open the note', mark: 'Show on the map' };
@@ -91,7 +93,7 @@ export function ClueBoard({ board }: { board: string }) {
     return { x: e.clientX - r.left + wrap.current!.scrollLeft, y: e.clientY - r.top + wrap.current!.scrollTop };
   };
   const down = (e: RPointerEvent, c: Card) => {
-    if (!canWrite || (e.target as HTMLElement).closest('button')) return;
+    if (!canWrite || (e.target as HTMLElement).closest('button, a')) return;
     const p = at(e);
     drag.current = { id: c.id, dx: p.x - c.x, dy: p.y - c.y, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -159,7 +161,7 @@ export function ClueBoard({ board }: { board: string }) {
               <button type="button" className="cb-pin" aria-label={tying ? `Tie string to ${c.title}` : `Tie string from ${c.title}`} onClick={() => tapPin(c)} data-testid="cb-pin" />
               <div className="cb-kind"><i className={`fa-solid ${KIND[c.kind].icon}`} aria-hidden="true" /> {KIND[c.kind].label}</div>
               <strong className="cb-title">{c.title}</strong>
-              {c.text && <p className="cb-text">{c.text}</p>}
+              {c.text && <div className="cb-text">{/\[\[|\]\(/.test(c.text) ? <NoteText text={c.text} /> : c.text}</div>}
               {c.link && ('hidden' in c.link
                 ? <span className="cb-link hidden" data-testid="cb-link"><i className="fa-solid fa-lock" aria-hidden="true" /> A linked page you can’t see</span>
                 : <Link className="cb-link" to={href(c.link)} data-testid="cb-link" onPointerDown={(e) => e.stopPropagation()}><i className={`fa-solid ${LINK_ICON[c.link.kind] ?? 'fa-link'}`} aria-hidden="true" /> {c.link.title === c.title || c.link.kind === 'mark' ? (LINK_OPEN[c.link.kind] ?? 'Open') : c.link.title}</Link>)}
@@ -214,7 +216,7 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
         <Field label="Kind"><select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{(Object.keys(KIND) as Kind[]).map((k) => <option key={k} value={k}>{KIND[k].label}</option>)}</select></Field>
         <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required /></Field>
       </div>
-      <Field label="Note"><textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} /></Field>
+      <div className="field"><span className="label">Note</span><NoteEditor value={text} onChange={setText} rows={3} label="Note" maxLength={4000} /></div>
       <LinkPicker value={link} onChange={(l) => { setLink(l); if (l && !('hidden' in l) && !title.trim()) setTitle(l.title); }} />
       <ErrorBox error={act.error} />
       <div className="row">
@@ -224,65 +226,6 @@ function CardForm({ board, card, spot, onDone }: { board: string; card: Card | n
         {card && <button type="button" className="danger" onClick={remove} disabled={act.busy}>Take it down</button>}
       </div>
     </form>
-  );
-}
-
-export interface Hit { kind: LinkKind; id: string; title: string; sub: string }
-
-/**
- * Search what a note or card can point at: library pages, Compendium entries and (with `notes`) the searcher's own
- * journal entries and goals (a player) or Minerva's notes (the GM). Each only as this viewer may read it.
- */
-export function useFind(q: string, notes = true): Hit[] {
-  const { w, isGM } = useWorld();
-  const [hits, setHits] = useState<Hit[]>([]);
-  useEffect(() => {
-    const t = q.trim();
-    if (t.length < 2) { setHits([]); return; }
-    let live = true;
-    const low = t.toLowerCase();
-    const mine = !notes ? Promise.resolve([] as Hit[])
-      : isGM
-        ? w.call<{ pages: { rel: string; title: string; type?: string }[] }>('GET', '/minerva/pages?prefix=').then((r) => r.pages.filter((p) => p.title.toLowerCase().includes(low)).slice(0, 5).map((p) => ({ kind: 'note' as const, id: p.rel, title: p.title, sub: `Minerva · ${p.type ?? 'note'}` }))).catch(() => [])
-        : w.call<{ journal: any[]; goals: any[]; notes: any[] }>('GET', '/minerva/me').then((m) => [...m.goals.map((g) => [g, 'My goal'] as const), ...m.journal.map((j) => [j, 'My journal'] as const), ...m.notes.map((n) => [n, 'My notes'] as const)]
-          .filter(([v]) => v.rel && `${v.title} ${v.body}`.toLowerCase().includes(low)).slice(0, 5).map(([v, sub]) => ({ kind: 'note' as const, id: String(v.rel), title: String(v.title), sub }))).catch(() => []);
-    const timer = setTimeout(() => {
-      void Promise.all([
-        w.call<any[]>('GET', `/library/search?q=${encodeURIComponent(t)}`).catch(() => []),
-        w.call<{ entries: any[] }>('GET', `/compendium?q=${encodeURIComponent(t)}&limit=6`).catch(() => ({ entries: [] })),
-        mine,
-      ]).then(([pages, comp, own]) => {
-        if (!live) return;
-        setHits([
-          ...own,
-          ...(Array.isArray(pages) ? pages : []).filter((p: any) => !String(p.path ?? '').startsWith('Minerva/')).slice(0, 6).map((p: any) => ({ kind: 'page' as const, id: String(p.id), title: String(p.title), sub: 'Library' })),
-          ...(comp.entries ?? []).slice(0, 6).map((e: any) => ({ kind: 'compendium' as const, id: String(e.id), title: String(e.name), sub: `Compendium · ${e.kind}` })),
-        ]);
-      });
-    }, 250);
-    return () => { live = false; clearTimeout(timer); };
-  }, [q, w, isGM, notes]);
-  return hits;
-}
-
-/** A search box with a short list of hits under it; tapping one hands it over. */
-export function FindBox({ label, help, placeholder, notes = true, onPick, testid = 'cb-link-search' }: { label: string; help?: string; placeholder: string; notes?: boolean; onPick: (h: Hit) => void; testid?: string }) {
-  const [q, setQ] = useState('');
-  const hits = useFind(q, notes);
-  return (
-    <div className="cb-picker">
-      <style>{FIND_CSS}</style>
-      <Field label={label} help={help}><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} data-testid={testid} /></Field>
-      {hits.length > 0 && (
-        <ul className="cb-hits" role="listbox" aria-label={label}>
-          {hits.map((h) => (
-            <li key={`${h.kind}:${h.id}`}><button type="button" className="cb-hit" onClick={() => { onPick(h); setQ(''); }} data-testid="cb-hit">
-              <strong>{h.title}</strong> <span className="tiny muted">{h.sub}</span>
-            </button></li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }
 
@@ -355,6 +298,7 @@ const CSS = `
 .cb-pinmenu { display: inline-flex; gap: 6px; }
 .cb-title { display: block; margin: 2px 0 4px; font-size: 1rem; line-height: 1.25; }
 .cb-text { margin: 0; font-size: .86rem; white-space: pre-wrap; max-height: 9em; overflow: hidden; }
+.cb-text .md p { margin: 0; } .cb-text a { color: #7a1f12; }
 .cb-strings { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .cb-string { fill: none; stroke: #a4161a; stroke-width: 2.5; filter: drop-shadow(0 2px 1px rgba(0,0,0,.3)); }
 .cb-knot { fill: #a4161a; pointer-events: all; cursor: pointer; opacity: .85; }
@@ -372,8 +316,3 @@ const feature: WebFeature = {
 };
 export default feature;
 
-const FIND_CSS = `
-.cb-hits { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 240px; overflow: auto; }
-.cb-hit { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
-.cb-hit:hover, .cb-hit:focus { background: var(--panel-2); }
-`;
