@@ -16,6 +16,9 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
   Branch sideways, scrolls open spells for study, Arcana reads a miss, mighty
   spells take three, level-up recipe picks; the material scan reads 2014 and
   Open5e wording (#52, #55)
+- One version per spell, item or monster name in the Codex and Compendium:
+  the newest source wins, the rest are Alternatives the GM may allow or use;
+  all 526 spells counted once (#52, #55)
 - Free spells the Game Master bestows, studies at once, player spell import
   with Game Master approval (#50)
 - Simpler menus: every main page one tab away, More per area, Crew hub, one
