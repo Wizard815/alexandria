@@ -224,3 +224,40 @@ test('SessionLog: the assistant may only accept a date change a draft actually p
   const tool = (await import('../src/features/sessionlog/index.ts')).default.mcpTools!.find((t) => t.name === 'decide_session_date')!;
   assert.equal((tool.call({ draftId: 'x', accept: true }) as any).body.requireProposal, true, 'the tool always asks for a real proposal');
 });
+
+test('SessionLog: the day-by-day log is built from the records, edited by the GM, and on the calendar only once published', async () => {
+  modelOn = false;
+  const C = `/api/worlds/${W}/clock`;
+  await new Promise((r) => setTimeout(r, 5));
+  const t0 = new Date().toISOString();
+  const start = (await ok('GET', C, T.gm)).minutes;
+  await ok('POST', `${C}/advance`, T.gm, { minutes: 600, reason: 'Travelled to the Sunken Abbey' });
+  await ok('POST', `${C}/advance`, T.gm, { minutes: 120, reason: 'Searched the crypt' });
+  await ok('POST', `${C}/advance`, T.gm, { preset: 'short-rest' });
+  const d = await ok('POST', `${SL()}/drafts`, T.gm, { from: t0, to: new Date(Date.now() + 1000).toISOString(), title: 'The abbey' });
+  assert.deepEqual(d.timeline.map((x: any) => [x.kind, x.text, x.minutes]), [
+    ['went', 'Travelled to the Sunken Abbey', start], ['did', 'Searched the crypt', start + 600], ['rest', 'Short rest', start + 720],
+  ]);
+  // Not on the calendar until the GM publishes the session log.
+  const days = () => ok('GET', `${C}/days?from=${start}&days=3`, T.jess);
+  assert.deepEqual((await days()).log, []);
+  // The GM edits it: one line for Jess.
+  const items = [...d.timeline, { minutes: start + 650, kind: 'met', text: 'Jessamine bargained with the abbey ghost', who: ID.jess }];
+  assert.equal((await call('PUT', `${SL()}/drafts/${d.id}/timeline`, T.gm, { items: [{ minutes: 1, text: 'x', who: 'acc_nobody' }] })).status, 400);
+  assert.equal((await call('PUT', `${SL()}/drafts/${d.id}/timeline`, T.gm, { items: [{ minutes: 1, text: 'x', kind: 'flew' }] })).status, 400);
+  assert.equal((await call('PUT', `${SL()}/drafts/${d.id}/timeline`, T.jess, { items })).status, 403);
+  const edited = await ok('PUT', `${SL()}/drafts/${d.id}/timeline`, T.gm, { items });
+  assert.equal(edited.timeline.length, 4);
+  assert.equal(edited.timeline[2].who, ID.jess, 'kept in time order');
+  const pub = await ok('POST', `${SL()}/drafts/${d.id}/publish`, T.gm, { force: true });
+  assert.equal(pub.timeline.length, 4);
+  const log = (await days()).log;
+  assert.deepEqual(log.map((l: any) => l.text), ['Travelled to the Sunken Abbey', 'Searched the crypt', 'Jessamine bargained with the abbey ghost', 'Short rest']);
+  assert.equal(log[2].whoName, 'Jessamine');
+  assert.equal(log[0].session, pub.number);
+  const found = await ok('GET', `${C}/search?q=abbey ghost`, T.jess);
+  assert.deepEqual(found.log.map((l: any) => l.text), ['Jessamine bargained with the abbey ghost']);
+  // Pulled back: gone from the calendar again.
+  await ok('POST', `${SL()}/${pub.id}/unpublish`, T.gm);
+  assert.deepEqual((await days()).log, []);
+});

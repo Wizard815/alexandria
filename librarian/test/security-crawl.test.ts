@@ -751,6 +751,8 @@ const PLAYER_ROUTES = [
   'POST /libshare/seen',
   'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle',
   'POST /actions/run', 'POST /actions/macros/:id/run', 'POST /actions/bindings', 'DELETE /actions/bindings/:id', 'PUT /lights/me',
+  // World calendar: a player adds their own events (private or party) and changes or removes only their own (checked per event).
+  'POST /clock/events', 'PATCH /clock/events/:id', 'DELETE /clock/events/:id',
   // Initiative: a player rolls once for their own character (the server picks the character from the caller).
   'POST /initiative/mine/roll',
   // A player links their phone's home-screen widget: a key that reads only their own glance.
