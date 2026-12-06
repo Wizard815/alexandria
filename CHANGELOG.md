@@ -5,6 +5,11 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Changed
+- Session recap leak check: Arbiter (the rerank model) is now the model judge
+  when it is set, a quick score with no thinking; the audit model is the
+  fallback, or runs too with `ALX_LEAK_JUDGE=both`
+
 ## 1.5.0-beta.2 (BetaV1.5.2)
 
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)

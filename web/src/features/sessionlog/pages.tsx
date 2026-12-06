@@ -19,7 +19,7 @@ interface Draft {
 /** One line of the day-by-day log: world clock minutes, what kind, the text, who (null: the party). */
 interface Line { id?: string; minutes: number; kind: 'went' | 'did' | 'met' | 'rest'; text: string; who: string | null; label?: string }
 const KIND_LABEL: Record<Line['kind'], string> = { went: 'Went', did: 'Did', met: 'Met', rest: 'Rested' };
-interface Overlap { text: string; source: string; aside: boolean; kind?: 'phrase' | 'terms' | 'model'; terms?: string[]; why?: string }
+interface Overlap { text: string; source: string; aside: boolean; kind?: 'phrase' | 'terms' | 'model' | 'arbiter'; terms?: string[]; why?: string; score?: number }
 interface DraftRow { id: string; title: string; version: number; entryId: string | null; createdAt: string; dateStatus: string }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -132,7 +132,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [instr, setInstr] = useState('');
-  const [leaks, setLeaks] = useState<{ overlaps: Overlap[]; blocked: boolean; audited?: boolean } | null>(null);
+  const [leaks, setLeaks] = useState<{ overlaps: Overlap[]; blocked: boolean; audited?: boolean; judges?: ('arbiter' | 'audit')[] } | null>(null);
   const [prop, setProp] = useState<{ minutes: number; reason: string; edit: boolean } | null>(null);
   const [done, setDone] = useState('');
 
@@ -218,10 +218,10 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
           <button className="btn primary" disabled={act.busy} onClick={() => void publish(false)}>{dr.entryId ? 'Publish this revision' : 'Publish'}</button>
           {leaks && leaks.overlaps.length > 0 && !leaks.blocked && <button className="btn danger" disabled={act.busy} onClick={() => void publish(true)}>Publish anyway</button>}
         </div>
-        {leaks && (leaks.overlaps.length === 0 ? <p className="small" role="status">No overlap with GM-only text found{leaks.audited ? ' (the audit model looked too)' : ''}.</p> : (
+        {leaks && (leaks.overlaps.length === 0 ? <p className="small" role="status">No overlap with GM-only text found{leaks.audited ? ` (${(leaks.judges ?? ['audit']).map((j) => (j === 'arbiter' ? 'Arbiter' : 'the audit model')).join(' and ')} looked too)` : ''}.</p> : (
           <div className="stack tight" role="alert">
             <strong>{leaks.blocked ? 'Remove the aside passages before publishing (they can never be published):' : 'These passages repeat or hint at GM-only text. Look at each one before you publish:'}</strong>
-            {leaks.overlaps.map((o, i) => <div key={i} className="error-box"><div>“{o.text}”</div><div className="tiny">{o.kind === 'terms' ? `Uses words only GM-only text has (${(o.terms ?? []).join(', ')}). From: ${o.source}` : o.kind === 'model' ? `The audit model thinks this hints at a GM note${o.why ? `: ${o.why}` : ''}. From: ${o.source}` : `From: ${o.source}`}{o.aside ? ' (never publishable)' : ''}</div></div>)}
+            {leaks.overlaps.map((o, i) => <div key={i} className="error-box"><div>“{o.text}”</div><div className="tiny">{o.kind === 'terms' ? `Uses words only GM-only text has (${(o.terms ?? []).join(', ')}). From: ${o.source}` : o.kind === 'model' ? `The audit model thinks this hints at a GM note${o.why ? `: ${o.why}` : ''}. From: ${o.source}` : o.kind === 'arbiter' ? `Arbiter scored this ${Math.round((o.score ?? 0) * 100)}% like a GM note${o.why ? `: “${o.why}”` : ''}. From: ${o.source}` : `From: ${o.source}`}{o.aside ? ' (never publishable)' : ''}</div></div>)}
           </div>
         ))}
       </div>
