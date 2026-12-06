@@ -1,6 +1,9 @@
 // The Squire's notebook: a small private wiki per player. Two kinds of entry:
 //   note  one short fact the player (or their Squire) kept: a debt, a plan, a reminder, how they like answers
 //   page  a titled page in a folder ("Plans/Heists"), longer Markdown, like a library page of their own
+//   cache the session prep: what the Squire should have at hand for one game session (written by the session-cache
+//         engine before the session starts, see features/agent; session_id ties it to that session). The newest one
+//         rides at the top of every answer, so nothing has to be searched for it.
 // Private to that player and the GM; no approval (Wizard's rule, 2026-12-06), because it is the player's own memory
 // and not a fact about the world. The quick answers (the brief) and the full chat (its context block) both read it,
 // so the Squire remembers across chats and sessions.
@@ -24,7 +27,8 @@ CREATE TABLE IF NOT EXISTS squire_notes (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'page')),
+  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'page', 'cache')),
+  session_id TEXT,
   title TEXT NOT NULL DEFAULT '',
   folder TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL,
@@ -53,13 +57,30 @@ export const FOLDER_MAX = 80;
 /** A player keeps at most this many entries; the oldest notes go first (pages are kept). */
 export const NOTES_KEPT = 300;
 
-export interface SquireNote { id: string; kind: 'note' | 'page'; title: string; folder: string; text: string; by: 'player' | 'squire'; created_at: string; updated_at: string }
+export interface SquireNote { id: string; kind: 'note' | 'page' | 'cache'; title: string; folder: string; text: string; by: 'player' | 'squire'; created_at: string; updated_at: string }
 
 const COLS = 'id, kind, title, folder, text, by, created_at, updated_at';
+/** The notes and pages (the cache is not browsed or matched; sessionCache reads it). */
+const BOOK = "kind IN ('note', 'page')";
 export const listNotes = (db: DB, w: string, a: string): SquireNote[] =>
-  all<SquireNote>(db, `SELECT ${COLS} FROM squire_notes WHERE world_id = ? AND account_id = ? ORDER BY updated_at DESC, rowid DESC`, w, a);
+  all<SquireNote>(db, `SELECT ${COLS} FROM squire_notes WHERE world_id = ? AND account_id = ? AND ${BOOK} ORDER BY updated_at DESC, rowid DESC`, w, a);
+
+/**
+ * The session prep for this player: the newest 'cache' entry (the session-cache engine writes it before a session,
+ * `setSessionCache`). Read first by the quick answers and the full chat, with no search and no model call.
+ */
+export const sessionCache = (db: DB, w: string, a: string): { text: string; session_id: string | null; updated_at: string } | null =>
+  one<any>(db, "SELECT text, session_id, updated_at FROM squire_notes WHERE world_id = ? AND account_id = ? AND kind = 'cache' ORDER BY updated_at DESC, rowid DESC LIMIT 1", w, a) ?? null;
+
+/** Write (or replace) a player's session prep. One per session; older sessions' stay for search by the engine. */
+export function setSessionCache(db: DB, w: string, a: string, sessionId: string | null, text: string): void {
+  const t = now();
+  const cur = one<{ id: string }>(db, "SELECT id FROM squire_notes WHERE world_id = ? AND account_id = ? AND kind = 'cache' AND session_id IS ?", w, a, sessionId);
+  if (cur) run(db, 'UPDATE squire_notes SET text = ?, updated_at = ? WHERE id = ?', text.slice(0, PAGE_MAX), t, cur.id);
+  else run(db, "INSERT INTO squire_notes (id, world_id, account_id, kind, title, folder, text, by, created_at, updated_at, session_id) VALUES (?, ?, ?, 'cache', 'Session prep', '', ?, 'squire', ?, ?, ?)", id('sqc_'), w, a, text.slice(0, PAGE_MAX), t, t, sessionId);
+}
 export const getNote = (db: DB, w: string, a: string, noteId: string): SquireNote => {
-  const n = one<SquireNote>(db, `SELECT ${COLS} FROM squire_notes WHERE id = ? AND world_id = ? AND account_id = ?`, noteId, w, a);
+  const n = one<SquireNote>(db, `SELECT ${COLS} FROM squire_notes WHERE id = ? AND world_id = ? AND account_id = ? AND ${BOOK}`, noteId, w, a);
   if (!n) throw new HttpError(404, 'No such note');
   return n;
 };
@@ -102,7 +123,7 @@ export function addNote(d: Deps, w: string, a: string, b: { text?: unknown; kind
 export function updateNote(d: Deps, w: string, a: string, noteId: string, b: { text?: unknown; title?: unknown; folder?: unknown }): SquireNote {
   const n = getNote(d.db, w, a, noteId);
   const next = { ...n };
-  if (b.text !== undefined) next.text = bodyOf(n.kind, b.text);
+  if (b.text !== undefined) next.text = bodyOf(n.kind === 'page' ? 'page' : 'note', b.text);
   if (b.title !== undefined) { next.title = oneLine(b.title); if (next.title.length > TITLE_MAX) throw new HttpError(400, `A title is at most ${TITLE_MAX} characters`); }
   if (b.folder !== undefined) next.folder = folderOf(b.folder);
   if (n.kind === 'page' && !next.title) throw new HttpError(400, 'A page needs a title');
@@ -114,7 +135,7 @@ export function updateNote(d: Deps, w: string, a: string, noteId: string, b: { t
 }
 
 export function deleteNote(db: DB, w: string, a: string, noteId: string): void {
-  const n = run(db, 'DELETE FROM squire_notes WHERE id = ? AND world_id = ? AND account_id = ?', noteId, w, a);
+  const n = run(db, "DELETE FROM squire_notes WHERE id = ? AND world_id = ? AND account_id = ? AND kind IN ('note', 'page')", noteId, w, a);
   if (!n) throw new HttpError(404, 'No such note');
   run(db, 'DELETE FROM squire_vectors WHERE note_id = ?', noteId);
 }
@@ -129,7 +150,7 @@ export function squireWaiting(d: Deps, w: string): SquireNote[] {
   const model = jobConfig(d, 'extra')?.model;
   if (!model) return [];
   const have = new Map(all<{ note_id: string; hash: string; model: string }>(d.db, 'SELECT note_id, hash, model FROM squire_vectors WHERE world_id = ? AND idx = 0', w).map((r) => [r.note_id, r]));
-  return all<SquireNote & { account_id: string }>(d.db, `SELECT ${COLS}, account_id FROM squire_notes WHERE world_id = ?`, w)
+  return all<SquireNote & { account_id: string }>(d.db, `SELECT ${COLS}, account_id FROM squire_notes WHERE world_id = ? AND ${BOOK}`, w)
     .filter((n) => { const h = have.get(n.id); return !h || h.model !== model || h.hash !== hashOf(embedText(n)); });
 }
 
@@ -225,6 +246,9 @@ export async function notesPart(d: Deps, w: string, a: string, question = '', ma
   const found = await findNotes(d, w, a, question, 20);
   const out: string[] = [];
   let used = 0;
+  // The session prep comes first, whole up to half the room: it was made for exactly this.
+  const prep = sessionCache(d.db, w, a);
+  if (prep?.text.trim()) { const t = `Prepared for this session:\n${prep.text.trim().slice(0, Math.floor(max / 2))}`; out.push(t); used += t.length + 1; }
   for (const n of found) {
     const line = n.kind === 'page'
       ? `- Page "${n.folder ? `${n.folder}/` : ''}${n.title}" (${n.id}): ${n.text.replace(/\s+/g, ' ').slice(0, 300)}${n.text.length > 300 ? '…' : ''}`

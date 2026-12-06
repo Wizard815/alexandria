@@ -41,3 +41,13 @@ test('TestSquireNotebook_HiddenVectorsFindByMeaning', async () => {
   assert.deepEqual(squireWaiting(d, W).map((x) => x.id), [plan.id]);
   assert.ok(all(d.db, 'SELECT 1 FROM squire_vectors WHERE world_id = ?', W).length >= 3);
 });
+
+test('TestSquireNotebook_SessionPrepRidesFirst', async () => {
+  const { setSessionCache, sessionCache, notesPart, listNotes } = await import('../src/features/playerhelp/notebook.ts');
+  setSessionCache(d.db, W, A, 'ses_1', 'Last time: you fled the lighthouse. Open: pay Marrow; find the Grey Lady.');
+  setSessionCache(d.db, W, A, 'ses_1', 'Last time: you fled the lighthouse. Open: pay Marrow.');
+  assert.match(sessionCache(d.db, W, A)!.text, /pay Marrow\.$/, 'one prep per session, replaced');
+  const part = await notesPart(d, W, A, 'what now?');
+  assert.ok(part.startsWith('Prepared for this session:\nLast time: you fled'), part.slice(0, 80));
+  assert.ok(!listNotes(d.db, W, A).some((n) => n.kind === 'cache'), 'the prep is not a notebook entry');
+});
