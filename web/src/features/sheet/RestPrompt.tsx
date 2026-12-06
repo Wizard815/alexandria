@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Modal, useAction } from '../../ui/index.tsx';
+import { DiceRoll, type DiceSpend } from '../../ui/DiceRoll.tsx';
 
 interface Rest { id: string; kind: 'short'; dice: { id: string; die: number; left: number; max: number }[]; con: number }
 
@@ -16,13 +17,12 @@ export default function RestPrompt() {
 function Prompt({ w }: { w: ReturnType<typeof useWorld>['w'] }) {
   const sheet = useLoad<{ hp: number | null; maxHp: number | null; rest: Rest | null }>(() => w.call('GET', '/sheet/me'), [w], ['sheet']);
   const act = useAction();
-  const [picking, setPicking] = useState('');
   const [said, setSaid] = useState<string[]>([]);
   const rest = sheet.data?.rest;
   if (!rest || !rest.dice.some((d) => d.left > 0 || said.length)) return null;
-  const spend = (id: string, roll: string) => act.run(async () => {
-    const out = await w.call<any>('POST', '/sheet/me/hitdice', { counterId: id, ...(roll.trim() ? { roll: Number(roll) } : {}) });
-    setSaid((s) => [...s, `d${out.die}: ${out.rolled}${out.con ? ` ${out.con > 0 ? '+' : '−'} ${Math.abs(out.con)}` : ''} = +${out.heal} HP${out.hp !== null ? ` (now ${out.hp}${out.maxHp !== null ? ` / ${out.maxHp}` : ''})` : ''}`]);
+  const spend = (id: string, x: DiceSpend) => act.run(async () => {
+    const out = await w.call<any>('POST', '/sheet/me/hitdice', { counterId: id, ...x });
+    setSaid((s) => [...s, `${out.rolled.length}d${out.die}: ${out.rolled.join(', ')}${out.con ? ` (${out.con > 0 ? '+' : '−'} ${Math.abs(out.con)} each)` : ''} = +${out.heal} HP${out.hp !== null ? ` (now ${out.hp}${out.maxHp !== null ? ` / ${out.maxHp}` : ''})` : ''}`]);
     await sheet.reload();
   });
   const done = () => act.run(async () => { await w.call('POST', '/sheet/me/rest/done'); setSaid([]); await sheet.reload(); });
@@ -31,24 +31,13 @@ function Prompt({ w }: { w: ReturnType<typeof useWorld>['w'] }) {
     <Modal title="Short rest" onClose={() => void done()}>
       <div className="stack" data-testid="rest-prompt">
         <p className="small" style={{ margin: 0 }}>
-          HP {sheet.data?.hp ?? '?'}{sheet.data?.maxHp !== null ? ` / ${sheet.data?.maxHp}` : ''}. Spend hit dice to heal: each heals the roll {rest.con >= 0 ? '+' : '−'} {Math.abs(rest.con)} (CON). Roll here, or tap what you rolled at the table.
+          HP {sheet.data?.hp ?? '?'}{sheet.data?.maxHp !== null ? ` / ${sheet.data?.maxHp}` : ''}. Spend hit dice to heal: each heals the roll {rest.con >= 0 ? '+' : '−'} {Math.abs(rest.con)} (CON). Roll here, or tap what you rolled at the table, one die or several.
         </p>
         <ErrorBox error={act.error} />
         {rest.dice.map((d) => (
           <div key={d.id} className="stack tight">
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <strong style={{ minWidth: 92 }}>d{d.die} <span className="tiny faint">{d.left} of {d.max} left</span></strong>
-              <button type="button" className="btn small primary" disabled={act.busy || d.left < 1 || full} onClick={() => void spend(d.id, '')} data-testid={`rest-roll-d${d.die}`}><i className="fa-solid fa-dice" aria-hidden="true" /> Roll d{d.die}</button>
-              <button type="button" className={`btn small${picking === d.id ? ' on' : ''}`} aria-expanded={picking === d.id} disabled={act.busy || d.left < 1 || full} onClick={() => setPicking((p) => (p === d.id ? '' : d.id))} data-testid={`rest-typed-d${d.die}`}>I rolled at the table…</button>
-            </div>
-            {picking === d.id && (
-              <div className="row" role="group" aria-label={`What your d${d.die} showed`} style={{ gap: 4, flexWrap: 'wrap' }}>
-                <span className="tiny muted" style={{ width: '100%' }}>What did the d{d.die} show?</span>
-                {Array.from({ length: d.die }, (_, i) => i + 1).map((n) => (
-                  <button key={n} type="button" className="btn small" style={{ minWidth: 40 }} disabled={act.busy} onClick={() => { setPicking(''); void spend(d.id, String(n)); }} data-testid={`rest-face-${n}`}>{n}</button>
-                ))}
-              </div>
-            )}
+            <strong>d{d.die} <span className="tiny faint">{d.left} of {d.max} left</span></strong>
+            <DiceRoll die={d.die} max={d.left} bonus={rest.con} busy={act.busy} disabled={full} onRoll={(x) => void spend(d.id, x)} testid={`rest-d${d.die}`} />
           </div>
         ))}
         {said.length > 0 && <ul className="small" style={{ margin: 0 }} data-testid="rest-results">{said.map((x, i) => <li key={i}>{x}</li>)}</ul>}

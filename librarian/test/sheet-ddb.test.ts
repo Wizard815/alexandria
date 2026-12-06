@@ -399,9 +399,16 @@ test('SheetDdb_Rests: a short rest refills short-rest uses and asks for hit dice
   const die = me.rest.dice.find((x: any) => x.left > 0);
   const spent = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 3 });
   assert.equal(spent.heal, Math.max(0, 3 + spent.con));
-  assert.equal(spent.hp, 10 + spent.heal);
+  assert.equal(spent.hp, Math.min(40, 10 + spent.heal));
   assert.equal(spent.left, die.left - 1);
   assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, roll: 99 })).status, 400, 'a roll the die cannot make');
+  // Several dice at once, as rolled at the table: each heals its roll + CON.
+  if (spent.left >= 2) {
+    const two = await ok('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, rolls: [2, 1] });
+    assert.equal(two.heal, Math.max(0, 2 + two.con) + Math.max(0, 1 + two.con));
+    assert.equal(two.left, spent.left - 2);
+  }
+  assert.equal((await call('POST', `${SH()}/me/hitdice`, T.tom, { counterId: die.id, count: 19 })).status, 409, 'more dice than are left');
   await ok('POST', `${SH()}/me/rest/done`, T.tom);
   assert.equal((await ok('GET', `${SH()}/me`, T.tom)).rest, null);
 

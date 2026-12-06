@@ -26,7 +26,7 @@ import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from
 import { recentFor } from './recent.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
-import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDie } from './rests.ts';
+import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDice } from './rests.ts';
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 const CONDITIONS_MAX = 20;
@@ -84,12 +84,13 @@ function routes(d: Deps) {
     }
   });
 
-  /** Spend one hit die on a short rest: { counterId, roll? } (roll = what the die showed at the table; none rolls here). */
+  /** Spend hit dice on a short rest: { counterId, rolls? | count? } (rolls = what the dice showed at the table). */
   r.post('/:aid/hitdice', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
     const b = req.body ?? {};
-    const roll = b.roll === undefined || b.roll === null || b.roll === '' ? null : Number(b.roll);
-    const out = spendHitDie(db, W(res), aid, String(b.counterId ?? ''), roll, me(res));
+    // { counterId, rolls: [4, 2] } as rolled at the table, or { counterId, count: 2 } to roll here (count 1 by default).
+    const spend = Array.isArray(b.rolls) ? { rolls: b.rolls.map(Number) } : b.roll !== undefined && b.roll !== null && b.roll !== '' ? { rolls: [Number(b.roll)] } : { count: b.count === undefined ? 1 : Number(b.count) };
+    const out = spendHitDice(db, W(res), aid, String(b.counterId ?? ''), spend, me(res));
     changed(W(res), aid, out.combat);
     res.json({ ...out, rest: pendingRest(db, W(res), aid) });
   });
