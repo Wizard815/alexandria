@@ -47,6 +47,9 @@ export const WEAVE_CSS = `
 .wb-cost { font-size: 13px; color: #cfc8e6; text-align: center; margin: 0; }
 .wb-cost b { color: #f2c14e; }
 .wb-cost.low b { color: #ff8a7a; }
+.wb-pick { border: 1px solid #f2c14e; border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, #f2c14e 8%, var(--panel)); display: grid; gap: 8px; }
+.wb-pick h4 { margin: 0; }
+.wb-pick select, .wb-pick input { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); max-width: 100%; }
 .wb-way .st-btn { min-height: 40px; }
 .wb-bench .wb-way .st-btn.primary { background: #f2c14e; color: #1b1533; border-color: #f2c14e; }
 `;
@@ -162,13 +165,14 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
             </div>
           ))}
         </div>
+        {bench?.picks && bench.picks.left > 0 && backend.pick && <PickCard bench={bench} spells={spells} cat={cat} onTaken={(b, id) => { setBench(b); onChanged(); onOpen(id); }} pick={backend.pick} />}
         {bench && bench.found.length > 0 && (
           <section aria-label="Recipes you found">
             <h4 style={{ margin: '4px 0 6px' }}>Recipes you found</h4>
             <div className="wb-found">
               {[...bench.found].reverse().map((f) => (
                 <div key={f.id}>
-                  <span><b>{f.name}</b> <small>{f.a} + {f.b}{f.c ? ` + ${f.c}` : ''}{f.way === 'side' ? ' · sideways' : ''}{f.learned ? ' · learned' : ''}</small></span>
+                  <span><b>{f.name}</b> <small>{f.pick ? f.a : <>{f.a} + {f.b}{f.c ? ` + ${f.c}` : ''}</>}{f.way === 'side' ? ' · sideways' : ''}{f.learned ? ' · learned' : ''}</small></span>
                   {!f.learned && <button type="button" className="st-btn small" onClick={() => onOpen(f.spellId)}>Study</button>}
                 </div>
               ))}
@@ -177,5 +181,41 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
         )}
       </div>
     </div>
+  );
+}
+
+/** A free recipe for a level gained: the player picks a spell, a school or theme (a random spell in it), or takes a random one, as the GM set. */
+function PickCard({ bench, spells, cat, pick, onTaken }: { bench: BenchState; spells: TreeSpell[]; cat: string; pick: NonNullable<TreeBackend['pick']>; onTaken: (b: BenchState, spellId: string) => void }) {
+  const p = bench.picks!;
+  const [q, setQ] = useState('');
+  const [tag, setTag] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  // What a pick may give: a spell they can cast, above the open levels, not known or found yet.
+  const open = spells.filter((s) => s.status === 'dark' && s.level > bench.openLevel && s.level <= bench.cap);
+  const tags = [...new Set([...open.map((s) => s.school), ...open.map((s) => s.lines[0]).filter((x): x is string => !!x)])].sort();
+  const ql = q.trim().toLowerCase();
+  const hits = ql ? open.filter((s) => s.name.toLowerCase().includes(ql)).slice(0, 12) : [];
+  const take = async (o: { spellId?: string; tag?: string }) => {
+    setBusy(true); setErr('');
+    try { const r = await pick({ ...o, catalyst: cat || null }); onTaken(r.bench, r.result.spellId); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+  };
+  return (
+    <section className="wb-pick" aria-label="Level-up recipes">
+      <h4>Level-up recipe: {p.left} to take</h4>
+      <small className="st-sub">One for each level gained ({p.earned} by level {p.level}). The recipe is free; learning it is still a study. A spell with a gold-cost component wants its catalyst on the bench.</small>
+      {p.mode === 'pick' && (<>
+        <input type="search" placeholder={`Search ${open.length} spells up to level ${bench.cap}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search a spell to pick" />
+        <div className="wb-chips">{hits.map((s) => <button key={s.id} type="button" className="wb-chip" disabled={busy} onClick={() => take({ spellId: s.id })}>{s.name} <small>L{s.level}</small></button>)}</div>
+      </>)}
+      {p.mode === 'theme' && (
+        <div className="wb-row" style={{ justifyContent: 'flex-start' }}>
+          <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="School or theme"><option value="">Pick a school or theme</option>{tags.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+          <button type="button" className="st-btn primary" disabled={busy || !tag} onClick={() => take({ tag })}>Take a recipe</button>
+        </div>
+      )}
+      {p.mode === 'random' && <button type="button" className="st-btn primary" disabled={busy} onClick={() => take({})}>Take a random recipe</button>}
+      {err && <p className="st-err" role="alert">{err}</p>}
+    </section>
   );
 }

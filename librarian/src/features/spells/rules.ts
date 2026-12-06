@@ -102,8 +102,11 @@ export interface SpellRules {
      * `mighty`: spells of `from` level and up (and with `names`, the Power Words, Mass spells, Wish...) need a third
      * spell on the bench sharing their school or theme. `cost`: a try toward `twoFrom` and up uses 2 weaves; toward
      * `oncePerDayFrom` and up, one such try a day.
+     * `picks`: each level gained gives `perLevel` free recipes (none at level 1; `atStart` more on top). `mode` is the
+     * GM's per world: 'pick' (any spell they can cast), 'theme' (a school or theme: a random spell in it), 'random'.
+     * A spell with a gold-cost component still needs its catalyst (kept). The recipe is studied as usual.
      */
-    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean; lore: { on: boolean; dcs: number[] }; mighty: { on: boolean; from: number; names: boolean }; cost: { twoFrom: number; oncePerDayFrom: number } };
+    weave: { on: boolean; limit: 'int' | 'fixed'; perRest: number; step: number; openLevel: number; mana: boolean; catalyst: boolean; sideways: boolean; lore: { on: boolean; dcs: number[] }; mighty: { on: boolean; from: number; names: boolean }; cost: { twoFrom: number; oncePerDayFrom: number }; picks: { on: boolean; perLevel: number; atStart: number; mode: 'pick' | 'theme' | 'random' } };
     /** Materials = materialsPerC2 × C² coin; a mentor charges mentorFeeMultiplier × that again. */
     materialsPerC2: number;
     mentorFeeMultiplier: number;
@@ -169,7 +172,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
     labBonus: 1,
     classDiscount: 0.25,
     bubbles: { on: true, size: 4 },
-    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 } },
+    weave: { on: true, limit: 'int', perRest: 4, step: 1, openLevel: 1, mana: true, catalyst: true, sideways: true, lore: { on: true, dcs: [10, 15, 20] }, mighty: { on: true, from: 9, names: true }, cost: { twoFrom: 6, oncePerDayFrom: 8 }, picks: { on: true, perLevel: 1, atStart: 0, mode: 'pick' } },
     materialsPerC2: 10,
     mentorFeeMultiplier: 1,
     checkDC: [10, 13, 13, 15, 15, 18, 18, 22, 22, 22],
@@ -206,7 +209,7 @@ export const DEFAULT_SPELL_RULES: SpellRules = {
 
 // ---- the setting: a partial object laid over the defaults ------------------------------------------------
 
-const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'], 'learning.weave.limit': ['int', 'fixed'] };
+const ENUMS: Record<string, readonly string[]> = { 'dualCast.unlock': ['ability', 'level'], 'learning.gates.from': ['cantrip', 'below', 'any'], 'learning.weave.limit': ['int', 'fixed'], 'learning.weave.picks.mode': ['pick', 'theme', 'random'] };
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Check `v` against the shape of `def`; throws a plain reason naming the key. Numbers are 0 to 100000. */

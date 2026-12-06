@@ -29,7 +29,7 @@ import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type
 import { readImport, saveImport } from './importers.ts';
 import { changeRoutes, studyRoom } from './changes.ts';
 import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit, migrateGain } from './gain.ts';
-import { costlyOf, loreHint, matchComponents, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
+import { costlyOf, fitsComponent, loreHint, matchComponents, weaveTags, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
 import { WEAVE_SCHEMA, deleteWeave, foundRecipe, highUsed, migrateWeave, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
@@ -1055,7 +1055,7 @@ function routes(d: Deps) {
     const found = wv ? foundRecipe(db, W(res), aid, sp.id) : null;
     // A scroll of the spell in their inventory opens it too, connected to nothing (learning.scroll.opens).
     const scrollItem = wv && !found && sp.level > wv.openLevel && e.learning.scroll.opens !== false ? scrollOf(res, aid, sp) : null;
-    const woven = wv ? (found ? { id: `weave:${found.id}`, levels: [found.a, found.b].map((x) => spellById(db, W(res), x)?.level ?? 0), text: [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res)).join(' + ') } : sp.level <= wv.openLevel ? { id: 'weave:open', levels: [] as number[], text: sp.level === 0 ? 'open: cantrips need no weave' : `open: level ${sp.level} spells need no weave` } : scrollItem ? { id: `scroll:${scrollItem.id}`, levels: [] as number[], text: `from a scroll: ${scrollItem.name}` } : null) : null;
+    const woven = wv ? (found ? { id: `weave:${found.id}`, levels: found.a === 'pick' ? [] : [found.a, found.b].map((x) => spellById(db, W(res), x)?.level ?? 0), text: found.a === 'pick' ? found.hint || 'Level-up recipe' : [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res)).join(' + ') } : sp.level <= wv.openLevel ? { id: 'weave:open', levels: [] as number[], text: sp.level === 0 ? 'open: cantrips need no weave' : `open: level ${sp.level} spells need no weave` } : scrollItem ? { id: `scroll:${scrollItem.id}`, levels: [] as number[], text: `from a scroll: ${scrollItem.name}` } : null) : null;
     const school = wv ? woven : !rc && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false ? schoolPath(res, sp, known) : null;
     // With bubbles on, the school teaches it bubble by bubble: its bubble opens once a spell in the one before it is known.
     const bubs = school && !wv ? bubblesFor(res) : null;
@@ -1103,7 +1103,7 @@ function routes(d: Deps) {
     const per = dailyProgress(source, lab, e);
     const days = Object.fromEntries(STUDY_SOURCES.map((x) => [x, studyDays(needed, 0, dailyProgress(x, lab, e))]));
     const bonus = (() => { const sc = castingScore(c); return (sc === null ? 0 : Math.floor((sc - 10) / 2)) + proficiency(c.level); })();
-    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : wv && school ? { id: school.id, prereqs: [school.text] } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [bub.need] : [`${sp.school || 'Others'}: open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null, ...(wv ? { weave: { found: !!found, from: found ? [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res)) : [], open: !found && sp.level <= wv.openLevel, scroll: scrollItem ? scrollItem.name : null } } : {}), source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
+    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : wv && school ? { id: school.id, prereqs: [school.text] } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [bub.need] : [`${sp.school || 'Others'}: open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null, ...(wv ? { weave: { found: !!found, from: found ? (found.a === 'pick' ? [found.hint || 'Level-up recipe'] : [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res))) : [], open: !found && sp.level <= wv.openLevel, scroll: scrollItem ? scrollItem.name : null } } : {}), source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
   }
 
   const studyOut = (res: Response, x: Study) => ({ ...x, name: nameOf(res)(x.spellId), perDay: studyRate(res, x), daysLeft: studyDays(x.needed, x.banked, studyRate(res, x)) });
@@ -1273,7 +1273,8 @@ function routes(d: Deps) {
     return {
       on: !!w, sideways: w?.sideways !== false, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0,
       cap: maxCastLevel(character(db, W(res), aid), R(res)) ?? 9,
-      found: list.filter((x) => x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, ...(x.c ? { c: nm(x.c), cId: x.c } : {}), spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way })),
+      found: list.filter((x) => x.resultId).map((x) => x.a === 'pick' ? ({ id: x.id, a: x.hint || 'Level-up recipe', b: '', pick: true, spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way }) : ({ id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, ...(x.c ? { c: nm(x.c), cId: x.c } : {}), spellId: x.resultId!, name: nm(x.resultId!), level: spellById(db, W(res), x.resultId!)?.level ?? 0, learned: known.has(x.resultId!), at: x.at, way: x.way })),
+      picks: picksOf(res, aid),
       tried: list.filter((x) => !x.resultId).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint, at: x.at, way: x.way })),
       // What a weave costs: the mana of casting a spell of the level it reaches (`mana` on), and the items that may sit on the bench.
       mana: !!w?.mana && !!R(res).on, manaNow: (() => { const c = character(db, W(res), aid); const max = poolMax(c, R(res)); return max === null ? null : poolNow(c, max) ?? max; })(),
@@ -1336,8 +1337,7 @@ function routes(d: Deps) {
     const have = max === null ? null : poolNow(ch, max) ?? max;
     if (price && have !== null && have < price) throw new HttpError(409, `Not enough mana: weaving toward level ${reach} costs ${price}, you have ${have}. Weave after a long rest.`);
     // Open levels need no weave, so a weave never spends itself on one.
-    const seenAlready = new Set([...known, ...weaves(db, W(res), aid).map((x) => x.resultId).filter((x): x is string => !!x)]);
-    const pool = catalog(db, W(res), publicSrd(S(res))).filter((sp) => sp.level > w.openLevel && !seenAlready.has(sp.id) && (sp.kind === 'srd' || sp.public) && !recipes(db, W(res)).some((x) => x.resultId === sp.id && !x.draft)).map((sp) => weaveSpell(res, sp));
+    const pool = weavePool(res, aid, w).map((sp) => weaveSpell(res, sp));
     const out = weaveSpells(weaveSpell(res, a), weaveSpell(res, c), pool, cap, w, catalyst, way, t3 ? weaveSpell(res, t3) : null, w.mighty ?? null);
     // A miss is read with an Arcana check: the total they rolled (arcana), or d20 + their bonus rolled here.
     let lore: { d20: number | null; bonus: number; total: number; tier: number } | null = null;
@@ -1358,6 +1358,69 @@ function routes(d: Deps) {
     let plan = null;
     if (out.result) { const sp = spellById(db, W(res), out.result.id); if (sp) plan = studyPlan(res, aid, sp, { source: 'text' }); }
     res.json({ again: false, way, lore, spent: spend, weave: saved.id, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', plan, bench: benchState(res, aid) });
+  });
+
+  // ---- level-up recipe picks (learning.weave.picks): a free recipe for each level gained ----
+  /** Spells a weave or a pick could still give: not known, not found, no GM recipe, ones the player may see, above the open levels. */
+  const weavePool = (res: Response, aid: string, w: { openLevel: number }) => {
+    const known = knownIds(db, W(res), aid);
+    const seen = new Set([...known, ...weaves(db, W(res), aid).map((x) => x.resultId).filter((x): x is string => !!x)]);
+    const rcs = recipes(db, W(res));
+    return catalog(db, W(res), publicSrd(S(res))).filter((sp) => sp.level > w.openLevel && !seen.has(sp.id) && (sp.kind === 'srd' || sp.public) && !rcs.some((x) => x.resultId === sp.id && !x.draft));
+  };
+  /** Free recipes earned (perLevel for each level past 1, plus atStart) and taken. */
+  const picksOf = (res: Response, aid: string) => {
+    const p = weaveRules(res)?.picks;
+    if (!p?.on) return null;
+    const c = character(db, W(res), aid);
+    const cl = c?.casterLevels ?? {};
+    const lvl = Math.max(1, (cl.full ?? 0) + Math.floor((cl.half ?? 0) / 2) + Math.floor((cl.third ?? 0) / 3) || c?.level || 1);
+    const earned = Math.max(0, p.atStart + p.perLevel * (lvl - 1));
+    const used = weaves(db, W(res), aid).filter((x) => x.a === 'pick').length;
+    return { mode: p.mode, earned, used, left: Math.max(0, earned - used), level: lvl };
+  };
+
+  /**
+   * Take a level-up recipe: `spellId` (mode 'pick'), `tag` a school or theme (mode 'theme', a random spell in it), or
+   * nothing (mode 'random'). A spell with a gold-cost component needs `catalyst`, one of their items (kept).
+   */
+  r.post('/weave/pick', requirePlayerOrGM, (req, res) => {
+    const w = weaveRules(res);
+    if (!w?.picks?.on) throw new HttpError(409, 'Level-up recipes are off in this world');
+    const b = req.body ?? {};
+    const aid = who(res, b.accountId ?? 'me');
+    const pk = picksOf(res, aid)!;
+    if (pk.left < 1) throw new HttpError(409, `No level-up recipes left: ${pk.earned} earned by level ${pk.level}, ${pk.used} taken`);
+    const cap = maxCastLevel(character(db, W(res), aid), R(res)) ?? 9;
+    let catalyst: Catalyst | null = null;
+    if (b.catalyst) {
+      const row = ownItems(res, aid).find((x) => x.id === String(b.catalyst));
+      if (!row) throw new HttpError(400, 'That item is not one this character carries');
+      catalyst = { name: row.name, note: row.note ?? '' };
+    }
+    const pool = weavePool(res, aid, w).filter((sp) => sp.level <= cap).map((sp) => weaveSpell(res, sp));
+    const fine = (t: WeaveSpell) => !t.cost || fitsComponent(t.cost, catalyst);
+    let got: WeaveSpell | undefined;
+    if (w.picks.mode === 'pick') {
+      const sp = findSpell(db, W(res), String(b.spellId ?? '').slice(0, 200));
+      if (!sp) throw new HttpError(400, 'Pick a spell');
+      got = pool.find((t) => t.id === sp.id);
+      if (!got) throw new HttpError(409, `${sp.name} can't be picked: it must be a spell they can cast (level ${cap} or lower, above the open levels) that they don't know or have a recipe for yet`);
+      if (!fine(got)) throw new HttpError(409, `${got.name} wants ${got.cost!.what} worth ${got.cost!.gp.toLocaleString('en-US')}+ GP laid on the bench as a catalyst`);
+    } else {
+      const tag = String(b.tag ?? '').trim().toLowerCase();
+      if (w.picks.mode === 'theme' && !tag) throw new HttpError(400, 'Pick a school or a theme');
+      const inTag = w.picks.mode === 'theme' ? pool.filter((t) => { const g = weaveTags(t); return g.school.toLowerCase() === tag || (g.theme ?? '').toLowerCase() === tag; }) : pool;
+      const ok = inTag.filter(fine);
+      if (!ok.length) throw new HttpError(409, inTag.length ? 'Every spell left there wants a costly catalyst on the bench' : 'Nothing left to learn there at a level they can cast');
+      got = ok[randomInt(0, ok.length)];
+    }
+    const saved = saveWeave(db, W(res), aid, 'pick', `pick:${pk.used + 1}:${got.id}`, got.id, `Level-up recipe${w.picks.mode === 'theme' ? ` (${String(b.tag)})` : w.picks.mode === 'random' ? ' (random)' : ''}`);
+    logEntry(db, W(res), aid, 'weave', me(res), { spellId: got.id, note: `Level-up recipe: ${got.name}${catalyst ? ` with ${catalyst.name}` : ''}` });
+    audit(db, W(res), me(res), 'spells.weave.pick', `${aid} -> ${got.id}`);
+    d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
+    const sp = spellById(db, W(res), got.id);
+    res.json({ weave: saved.id, result: { spellId: got.id, name: got.name, level: got.level }, plan: sp ? studyPlan(res, aid, sp, { source: 'text' }) : null, bench: benchState(res, aid) });
   });
 
   /** GM: take a found recipe or a tried pair back (the pair may be woven again). */
@@ -1430,7 +1493,7 @@ function routes(d: Deps) {
       const x = st.get(sp.id);
       const bb = !made.length && !weaveRules(res) ? bubblesFor(res)?.of.get(sp.id) : undefined;
       const bp = bb?.parent ? bubbleNeed(bb, bubblesFor(res)!.byId) : undefined;
-      return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: ln, hybrid: ln.length >= 2, status, missing, ...(bb ? { bubble: bb.id } : {}), from: status === 'hidden' ? [] : made.length ? (seen[0]?.prereqs ?? []).map(nameOf(res)) : weaveRules(res) ? (() => { const f = status === 'known' || status === 'gift' ? null : foundRecipe(db, W(res), aid, sp.id); return f ? [f.a, f.b, ...(f.c ? [f.c] : [])].map(nameOf(res)) : scrollFrom.has(sp.id) ? [scrollFrom.get(sp.id)!] : []; })() : rules.engine && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false && status !== 'known' && status !== 'gift' ? [bb ? (bp ?? 'open from the start') : schoolPath(res, sp, known).text] : [], ...(x ? { study: { id: x.id, banked: x.banked, needed: x.needed } } : {}) };
+      return { id: sp.id, name: sp.name, level: sp.level, school: sp.school || 'Others', lines: ln, hybrid: ln.length >= 2, status, missing, ...(bb ? { bubble: bb.id } : {}), from: status === 'hidden' ? [] : made.length ? (seen[0]?.prereqs ?? []).map(nameOf(res)) : weaveRules(res) ? (() => { const f = status === 'known' || status === 'gift' ? null : foundRecipe(db, W(res), aid, sp.id); return f ? (f.a === 'pick' ? [f.hint || 'Level-up recipe'] : [f.a, f.b, ...(f.c ? [f.c] : [])].map(nameOf(res))) : scrollFrom.has(sp.id) ? [scrollFrom.get(sp.id)!] : []; })() : rules.engine && featureSetting<boolean>(S(res), 'spellSchoolPaths') !== false && status !== 'known' && status !== 'gift' ? [bb ? (bp ?? 'open from the start') : schoolPath(res, sp, known).text] : [], ...(x ? { study: { id: x.id, banked: x.banked, needed: x.needed } } : {}) };
     });
     return out;
   }

@@ -64,7 +64,7 @@ export interface BenchState {
   openLevel: number;
   /** The highest level the character can cast: nothing woven goes above it. */
   cap: number;
-  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
+  found: { id: string; a: string; b: string; aId?: string; bId?: string; c?: string; cId?: string; /** A level-up recipe (a is how it was taken). */ pick?: boolean; spellId: string; name: string; level: number; learned: boolean; way?: WeaveWay }[];
   tried: { id: string; a: string; b: string; hint: string; way?: WeaveWay }[];
   /** A weave costs the mana of casting a spell of the level it reaches (`costs` by level), paid from `manaNow`. */
   mana?: boolean;
@@ -78,6 +78,8 @@ export interface BenchState {
   /** A try toward `twoFrom`+ uses 2 weaves; toward `oncePerDayFrom`+ one try a day (`highUsed` today). */
   cost?: { twoFrom: number; oncePerDayFrom: number } | null;
   highUsed?: number;
+  /** Level-up recipes: earned (one per level gained), taken, left; the GM's mode: pick a spell, a school or theme, or random. */
+  picks?: { mode: 'pick' | 'theme' | 'random'; earned: number; used: number; left: number; level: number } | null;
   /** A miss is read with an Arcana check: the character's bonus and the totals to glimpse, read and know it. */
   lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; dcs: number[] } | null;
 }
@@ -196,6 +198,8 @@ export interface TreeBackend {
   /** The Weaving bench, when the rules have it. */
   bench?(): Promise<BenchState>;
   weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, arcana?: number | null): Promise<WeaveOutcome>;
+  /** Take a level-up recipe (the Weaving bench's picks). */
+  pick?(o: { spellId?: string; tag?: string; catalyst?: string | null }): Promise<{ result: { spellId: string; name: string; level: number }; bench: BenchState }>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */
   give?(spellId: string): Promise<unknown>;
   /** GM tools: whether `start` takes `anyway` to skip missing requirements. */
