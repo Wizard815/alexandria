@@ -154,7 +154,10 @@ admin says yes. Then every world is embedded again in the background: the
 search vectors, and the story bible's fact vectors (`revectorFacts`). The story
 bible keeps its facts; no page is read again by the chat model. Embedding is
 batched and fast (minutes for a large world on a local GPU); search falls back
-to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+to keywords until it is done. The first embeddings model ever set needs no
+question: every world is read right away in one bulk build per world, with a
+progress bar in Admin > Models (docs/MEMORY.md, "Bulk builds", also has the
+llama.cpp flags that make it quick). Keep it on `nomic-embed-text-v1.5`; for a
 backup, pick the same model on another server.
 
 GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
@@ -310,6 +313,18 @@ the returned `results[{ index, relevance_score }]`. It has a 300 ms budget:
 slower, failing or returning nonsense, the keyword order stands. The
 snippets come from the same viewer's copy of each page (a player's search
 sends only what a player may read), and the classified guard applies.
+
+### Switching model calls off
+
+The **Model calls** switch at the top of Admin → Models stops every model call
+Alexandria makes (every job, the `/v1` gateway, OpenRouter web research), local
+or cloud, without stopping the server. Nothing leaves for a model; features
+carry on the way they do without one (search by keywords, no assistant
+answers), and no fallback model is tried. It is saved, so it stays off after a
+restart, and the audit log says who flipped it. `GET /api/admin/model-calls`
+gives `{ on }`; `PUT` it with `{ "on": false }` (admin only).
+`ALX_MODEL_CALLS=off` starts the server with it off. Argos can block
+Alexandria too, but only this switch stops a cloud provider set up here.
 
 ### Admin API
 
@@ -666,6 +681,7 @@ options is sent as is (`top_k`, `chat_template_kwargs`, ...).
 | `timeoutMs` | milliseconds; default `120000` for chat and audit, `300000` for the rest | Give up when the server has not answered, or (for a streamed reply) has sent nothing, for this long. A slow local model on a long prompt may need more. |
 | `minOutputTokens` | a number; default `2000` for chat and audit | The least `max_tokens` a chat or audit request asks for. A reasoning model spends part of the limit thinking, so a small limit can come back empty; the floor stops that. If an answer still comes back empty because the limit cut it off, Alexandria asks once more with twice the limit (and, on OpenRouter, with `reasoning: {enabled: false}`). |
 | `reasoningModel` | `false` to switch the floor off | Set `false` for a model that does not think, to send the small limits as they are. |
+| `reasoning` | `"on"` / `"off"` / unset | Whether the model may think first (sent as OpenRouter's `reasoning: {enabled: false}`; a plain server gets it only when set to `"off"`). Unset: audit and story bible jobs don't think, and on the chat job neither do the tasks that sum up or reshape given text (session summary, session log, arc and status drafts, template, encounter and spell drafts); Minerva's chats and the player chat still may. On hy4-flash that made those tasks 3-9x faster with the same output: thinking took 85-90% of their tokens, and an encounter draft's thinking used up its whole limit, so it always needed a second call. `"on"` lets every task on that job think; `"off"` stops all of them. |
 
 Example, for an OpenAI reasoning model:
 
@@ -763,6 +779,8 @@ to `transcribe()` from `core/ai.ts`.
 - **Faster whisper.cpp on short chunks.** Whisper always encodes a 30 s window, so most of the work on an 8 s chunk goes into padding. The audio job option `audioCtx: true` (env `ALX_MODEL_AUDIO_OPTIONS='{"audioCtx":true}'`, or the job's options in Admin → Models) sends whisper.cpp's `audio_ctx` sized to each live chunk (one second spare, rounded up to 64: 512 for 8 s). On CPU that cuts the encoder's work to about a third. It is off by default because some models lose a little accuracy with a smaller window, and servers other than whisper.cpp ignore it. A number sends that window as it is. The refine pass never sends it. For silence inside chunks, start `whisper-server` with `--vad --vad-model ggml-silero-v5.1.2.bin`.
 - **Reading it live.** Said names and rules terms are outlined in the transcript; hover for a preview, click to keep the card open under the transcript while it goes on streaming. With the island's background at 20% or less it is a ghost: clicks on its empty space reach the page under it, and only the header, bubbles and cards answer. The island's pop-out button opens `/w/<world>/transcript-window`, which the desktop app shows as a see-through overlay over other programs, with click-through on Ctrl+Shift+O (see `desktop/README.md`). Check with `node web/e2e/overlay.mjs`.
 - **Lines.** At most 20 s long and updated in place. A GM-only title that shows up in a line heard by one mic only makes the line GM-only. A personal mic is credited only when clearly louder than the others; otherwise the speaker is "Table".
+- **Where each mic is transcribed.** World setting `speechToText: server|device|auto` is the GM's rule. Within it, each person picks for their own mic on their Audio panel: **Automatic** (graphics card if there is one, else the server), **My graphics card** (Whisper base on WebGPU, word times), **My processor** (Moonshine tiny int8 on WASM, about 3x faster than Whisper tiny on 2 threads and the same words on our test clip; no word times, so the worker cuts the chunk at pauses and runs each stretch on its own), or **The server**. A device only ever transcribes its own mic, so GM asides never pass through a player's computer. The choice is kept on that device (`alx.audio.sttLocal`).
+- **All or Mine.** The transcript's All / Mine button shows the one merged transcript or only the lines credited to you. Kept on that device.
 - **Refine pass (off).** World setting `transcriptRefine: on` plus the audio job option `refineModel` (env `ALX_MODEL_AUDIO_OPTIONS='{"refineModel":"large-v3"}'`) re-transcribes kept audio in 60 s windows after a recording stops (needs `ffmpeg` on the server). Lines keep ids; GM-only lines stay GM-only. Job options `temperatureFallback: true` lets a list of temperatures be sent.
 
 ## What helps the GM agent (real-model ablations)

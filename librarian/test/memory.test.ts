@@ -50,13 +50,20 @@ const fakeFetch: typeof fetch = async (input: any, init?: any) => {
     if (chatDown) return json({ error: { message: 'down' } }, 503);
     const b = JSON.parse(init.body);
     const u = String(b.messages[b.messages.length - 1].content);
-    const title = /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page';
-    const facts = u.split('\n').map((l) => l.replace(/^[>\s]+/, '')).filter((l) => l.startsWith('FACT:')).map((l) => {
-      const [subject, kind, fact] = l.slice(5).split('|').map((x) => x.trim());
-      return { subject, kind, fact };
-    });
-    const other = u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 12 && !l.startsWith('FACT:')).slice(0, 2).map((fact) => ({ subject: title, kind: 'lore', fact }));
-    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts: [...facts, ...other] }) } }] });
+    const factsOf = (u: string, title: string) => {
+      const facts = u.split('\n').map((l) => l.replace(/^[>\s]+/, '')).filter((l) => l.startsWith('FACT:')).map((l) => {
+        const [subject, kind, fact] = l.slice(5).split('|').map((x) => x.trim());
+        return { subject, kind, fact };
+      });
+      const other = u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 12 && !l.startsWith('FACT:')).slice(0, 2).map((fact) => ({ subject: title, kind: 'lore', fact }));
+      return [...facts, ...other];
+    };
+    // Several pages in one call ("### Page 2: Title" headings): each page's facts carry its number.
+    const parts = u.split(/^(?=### Page \d+: )/m).filter((x) => /^### Page \d+: /.test(x));
+    const facts = parts.length
+      ? parts.flatMap((x) => { const [, n, title] = /^### Page (\d+): (.*)$/m.exec(x)!; return factsOf(x, title).map((f) => ({ page: Number(n), ...f })); })
+      : factsOf(u, /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page');
+    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts }) } }] });
   }
   return json({ error: 'not found' }, 404);
 };

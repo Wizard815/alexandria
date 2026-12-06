@@ -31,10 +31,11 @@ import type { Deps } from '../../app.ts'; // type only: a runtime import would d
 import { all, one, run, type DB } from '../../core/db.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { ALL_JOBS, CHAT_PARTS, clearJobHealth, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
+import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
 import { argosWebUrl, discover, fetchVoices, listModels, type ModelStatus } from './argos.ts';
 import { testJob } from './probe.ts';
 import { attachHealthNotices, gmAccessAdminRoutes, gmSwitchRoutes, reindexAll, tellChanged } from './gmswitch.ts';
+import { startBulkIfBacklog } from '../search/bulkbuild.ts';
 import { argosSnippets, budgetFor, readArgos } from './pool.ts';
 import { attachSessionEvents, getLifecycleSettings, getPolicy, lifecycleTick, lifecycleView, localJobs, releaseNow, setLifecycleSettings, setManual, setPolicy, startLifecycle, targetsFor, unloadEverything, warmSnapshot, POLICY_DEFAULTS, POLICIES, sessionLive, type Policy } from './lifecycle.ts';
 import { BACKENDS, backendOf, cachedBackend, describeBackend, isHosted, providerSettings, setProviderSettings } from './backends.ts';
@@ -178,7 +179,12 @@ const parseLocation = (v: unknown): Location => {
 
 // ---- status: is the model loaded? ---------------------------------------------
 
-type Seen = ModelStatus | 'missing' | 'unreachable';
+type Seen = ModelStatus | 'missing' | 'unreachable' | 'embedding';
+
+/** A job that writes text (the Game Master assistant, yes/no checks, the story bible...): an embeddings model there answers with garbage. */
+const TEXT_JOBS: Job[] = ['chat', 'audit', ...CHAT_PARTS];
+/** Names embeddings models go by (qwen3-embedding, nomic-embed-text, bge-m3, e5, gte...). */
+export const looksLikeEmbedding = (model: string) => /embed|(^|[/_-])(bge|e5|gte)([-_.]|$)/i.test(String(model ?? ''));
 
 async function statusOf(d: Deps) {
   const rows = all<Row>(d.db, 'SELECT * FROM models_jobs WHERE enabled = 1 AND provider_id <> ?', '');
@@ -191,7 +197,8 @@ async function statusOf(d: Deps) {
     try { providers[pid] = { ok: true, models: (await listModels(d, { baseUrl: p.base_url, apiKey: p.api_key || undefined })).map((m) => ({ id: m.id, status: m.status })) }; }
     catch (err: any) { providers[pid] = { ok: false, error: String(err?.message ?? err).slice(0, 200), models: [] }; }
   }));
-  const seen = (pid: string, model: string): Seen => {
+  const seen = (pid: string, model: string, job?: Job): Seen => {
+    if (job && TEXT_JOBS.includes(job) && looksLikeEmbedding(model)) return 'embedding';
     const s = providers[pid];
     if (!s) return 'unreachable';
     if (!s.ok) return 'unreachable';
@@ -199,8 +206,8 @@ async function statusOf(d: Deps) {
   };
   const jobs: Record<string, { primary?: Seen; fallback?: Seen }> = {};
   for (const r of rows) {
-    jobs[r.job] = { primary: seen(r.provider_id, r.model) };
-    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model);
+    jobs[r.job] = { primary: seen(r.provider_id, r.model, r.job as Job) };
+    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model, r.job as Job);
   }
   return { providers, jobs };
 }
@@ -270,7 +277,10 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
         else step.setKeyOn = { id: here.id, key };
       } else row.api_key = String(b.apiKey).trim().slice(0, 500);
     }
-    if (b.model !== undefined) row.model = String(b.model).trim().slice(0, 200);
+    if (b.model !== undefined) {
+      row.model = String(b.model).trim().slice(0, 200);
+      if (TEXT_JOBS.includes(job) && looksLikeEmbedding(row.model)) throw new HttpError(400, `${row.model} is an embeddings model: it can't write text. Pick a chat model for ${job}, and use it for search (Historian) instead.`);
+    }
     if (b.options !== undefined) row.options = parseOpts(b.options);
     if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
     if (b.gameNight !== undefined) {
@@ -321,6 +331,8 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
   // The GM's switcher shows the same settings: it loads them again.
   tellChanged(d);
   if (embedChanges) { reindexAll(d); auditIn(d, worldId, accountId, 'models.reindex', `embeddings ${embedBefore} -> ${embedAfter}: every world embedded again`); }
+  // The first embeddings model ever set: every world is waiting for it, so each one is read in one bulk build now, not a few pages a tick.
+  else if (!embedBefore && embedAfter && hasJob(d, 'extra')) for (const w of d.db.prepare('SELECT id FROM worlds').all() as { id: string }[]) startBulkIfBacklog(d, w.id);
   return plan.map((p) => p.job);
 }
 
