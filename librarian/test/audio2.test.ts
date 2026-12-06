@@ -95,7 +95,7 @@ before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-audio2-'));
   const made = createApp({
     noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch,
-    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_MODEL_AUDIO_OPTIONS: '{"refineModel":"big-model"}', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_ADMIN_TABLE_LOGIN: '1' },
+    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_MODEL_AUDIO_OPTIONS: '{"refineModel":"big-model"}', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_SETTLE_MAX_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_ADMIN_TABLE_LOGIN: '1' },
   });
   deps = made.deps;
   server = made.app.listen(0);

@@ -1091,6 +1091,23 @@ export function audioCtxFor(setting: unknown, durationMs?: number): number | nul
   return n >= 1500 ? null : Math.max(256, n);
 }
 
+/**
+ * whisper.cpp's server gives tokens, not words: a word's later pieces come without the leading space (" Thess", "aly").
+ * When a segment's words carry leading spaces, a piece without one is joined to the word before (its end and the lower
+ * of the two probabilities). OpenAI-style words carry no spaces at all and are left as they are.
+ */
+export function joinPieces<W extends { word: string; start: number; end: number; probability?: number }>(ws: W[]): W[] {
+  if (!ws.some((w) => /^\s/.test(w.word))) return ws;
+  const out: W[] = [];
+  for (const w of ws) {
+    const last = out[out.length - 1];
+    if (last && w.word && !/^\s/.test(w.word) && /[\p{L}\p{N}'-]/u.test(w.word[0])) {
+      out[out.length - 1] = { ...last, word: last.word + w.word, end: Math.max(last.end, w.end), probability: last.probability === undefined || w.probability === undefined ? last.probability ?? w.probability : Math.min(last.probability, w.probability) };
+    } else out.push({ ...w });
+  }
+  return out;
+}
+
 async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: string, opts: TranscribeOpts, signal?: AbortSignal): Promise<Transcript> {
   const fd = new FormData();
   fd.append('file', new Blob([audio], { type: mime }), opts.filename ?? `chunk.${mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : 'webm'}`);
@@ -1111,7 +1128,7 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
     avgLogprob: typeof s.avg_logprob === 'number' ? s.avg_logprob : undefined,
     noSpeechProb: typeof s.no_speech_prob === 'number' ? s.no_speech_prob : undefined,
     compressionRatio: typeof s.compression_ratio === 'number' ? s.compression_ratio : undefined,
-    words: Array.isArray(s.words) ? s.words.map((w: any) => ({ word: String(w.word ?? ''), start: Number(w.start) || 0, end: Number(w.end) || 0, probability: typeof w.probability === 'number' ? w.probability : undefined })) : undefined,
+    words: Array.isArray(s.words) ? joinPieces(s.words.map((w: any) => ({ word: String(w.word ?? ''), start: Number(w.start) || 0, end: Number(w.end) || 0, probability: typeof w.probability === 'number' ? w.probability : undefined }))) : undefined,
   }));
   // Some servers put words at the top level only.
   if (Array.isArray(j.words) && segs.length && !segs.some((s) => s.words)) {

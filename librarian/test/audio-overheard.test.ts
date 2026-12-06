@@ -50,3 +50,68 @@ test('Overheard_WordsInAMixedLineSplitOut', () => {
   assert.match(left, /fireball/);
   assert.doesNotMatch(left, /dexterity/);
 });
+
+// ---- the splicer ----
+import { clockLags, mergeGroup, splice, speakerTurns } from '../src/features/audio/merge.ts';
+
+/** A voice's loudness at one mic over [s, e): syllables of `syl` ms, `k` loud; frames from `at` (other frames 0.01). */
+function room(len: number, talk: { s: number; e: number; k: number; syl?: number }[]): number[] {
+  return Array.from({ length: len / 100 }, (_, i) => {
+    const t = i * 100;
+    let v = 0.01;
+    for (const x of talk) if (t >= x.s && t < x.e) v += x.k * (Math.floor(t / (x.syl ?? 300)) % 2 ? 0.9 : 0.3);
+    return v;
+  });
+}
+
+test('Splice_ATableMicHearingEveryoneIsNotASecondSpeaker', () => {
+  // Jess talks 0-3 s, the GM 3.5-6.5 s; the GM's table mic hears Jess at 70% of her own mic.
+  const jess = new LevelTrack(), gm = new LevelTrack();
+  jess.add(0, room(7000, [{ s: 0, e: 3000, k: 0.9 }, { s: 3500, e: 6500, k: 0.25 }]));
+  gm.add(0, room(7000, [{ s: 0, e: 3000, k: 0.63 }, { s: 3500, e: 6500, k: 0.9, syl: 250 }]));
+  const turns = speakerTurns(new Map([['jess', jess], ['gm', gm]]), 0, 7000);
+  assert.deepEqual(turns.map((t) => t.mic), ['jess', 'gm'], JSON.stringify(turns));
+});
+
+test('Splice_EveryMicVotesOnOneLineForEachThingSaid', () => {
+  const jess = new LevelTrack(), gm = new LevelTrack(), tom = new LevelTrack();
+  jess.add(0, room(4000, [{ s: 0, e: 3000, k: 0.9 }]));
+  gm.add(0, room(4000, [{ s: 0, e: 3000, k: 0.5 }]));
+  tom.add(0, room(4000, [{ s: 0, e: 3000, k: 0.4 }]));
+  const raw = new Map([
+    ['jess', say('I cast fireball at the three coldest by the altar', 100, 2900)],
+    ['gm', say('I cast fireball at the three cultists by the altar', 150, 2900)],
+    ['tom', say('I cast fireball at three cultists by the alter', 200, 2950)],
+  ]);
+  const { groups } = splice(raw, new Map([['jess', jess], ['gm', gm], ['tom', tom]]), 0, 4000);
+  assert.equal(groups.length, 1, 'one line, not three');
+  const line = mergeGroup(groups[0]);
+  assert.equal(line.text, 'I cast fireball at the three cultists by the altar', 'two mics outvote the speaker\'s own mic on a word');
+  assert.deepEqual(line.mics, ['jess'], 'only the speaker\'s mic decides who may read it');
+});
+
+test('Splice_TwoPeopleAtOnceStayTwoLines', () => {
+  const jess = new LevelTrack(), tom = new LevelTrack();
+  jess.add(0, room(4000, [{ s: 0, e: 3000, k: 0.9, syl: 300 }, { s: 500, e: 3500, k: 0.3, syl: 170 }]));
+  tom.add(0, room(4000, [{ s: 500, e: 3500, k: 0.9, syl: 170 }, { s: 0, e: 3000, k: 0.3, syl: 300 }]));
+  const raw = new Map([['jess', say('I want to persuade the captain', 100, 2900)], ['tom', say('can I use my reaction to cast shield', 600, 3400)]]);
+  const { groups } = splice(raw, new Map([['jess', jess], ['tom', tom]]), 0, 4000);
+  assert.equal(groups.length, 2);
+});
+
+test('Splice_ClockLagsFoundAndLinedUp', () => {
+  const a = new LevelTrack(), b = new LevelTrack();
+  const f = room(20000, [{ s: 1000, e: 4000, k: 0.9 }, { s: 6000, e: 7000, k: 0.9 }, { s: 9000, e: 13000, k: 0.9, syl: 200 }, { s: 15000, e: 17000, k: 0.9, syl: 400 }]);
+  a.add(0, f);
+  b.add(300, f.map((v) => v * 0.4)); // the same room, 300 ms late
+  assert.equal(clockLags(new Map([['a', a], ['b', b]]), 0, 20000).get('b'), 300);
+});
+
+import { joinPieces } from '../src/core/ai.ts';
+test('Splice_WhisperCppTokenPiecesBecomeWords', () => {
+  const w = (word: string, start: number, p = 0.9) => ({ word, start, end: start + 0.2, probability: p });
+  const out = joinPieces([w(' The', 0), w(' s', 0.3), w('es', 0.4, 0.5), w('levine', 0.5), w(' still', 0.9), w(',', 1.0)]);
+  assert.deepEqual(out.map((x) => x.word.trim()), ['The', 'seslevine', 'still', ',']);
+  assert.equal(out[1].probability, 0.5);
+  assert.deepEqual(joinPieces([w('The', 0), w('cat', 0.3)]).map((x) => x.word), ['The', 'cat'], 'OpenAI words are left alone');
+});

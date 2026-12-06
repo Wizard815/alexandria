@@ -88,7 +88,7 @@ before(async () => {
   const made = createApp({
     noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch,
     env: {
-      ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_AUDIO_FINAL_WAIT_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1',
+      ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_SETTLE_MAX_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_AUDIO_FINAL_WAIT_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1',
       ALX_STT_LIB_URL: 'https://cdn.example/dist/', ALX_STT_MODEL_URL: 'https://models.example/',
     },
   });

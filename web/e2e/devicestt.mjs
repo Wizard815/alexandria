@@ -141,7 +141,7 @@ async function waitFor(fn, ms, what) {
 }
 
 try {
-  const { page: gm } = await signIn('gm', 'game master 123');
+  const { page: gm, ctx: gmCtx } = await signIn('gm', 'game master 123');
 
   // ---- 1. the library cannot load: the server transcribes everything ---------------------------------------------
   if (!REAL) {
@@ -266,6 +266,9 @@ try {
   // ---- 3. inside the desktop app, its own engine (whisper.cpp) takes the mic ---------------------------------------
   if (!REAL) {
     console.log('3. the desktop app transcribes with its own engine');
+    // The GM's browser from step 2 closes first: its mic would hear the same room and join the session too.
+    await gmCtx.close();
+    await tom.context().close();
     const app = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
     // A stand-in for the app's commands (desktop/src-tauri/src/stt.rs), as Tauri hands them to the page.
     await app.addInitScript(() => {

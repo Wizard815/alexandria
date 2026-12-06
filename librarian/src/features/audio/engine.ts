@@ -12,7 +12,7 @@ import { all, one, run } from '../../core/db.ts';
 import { everyone, type Audience } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
 import { HttpError, id as newId, now, parseJson } from '../../core/util.ts';
-import { decodeLevels, dropOverheard, dropOverheardWords, groupUtterances, LevelTrack, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
+import { attachHeard, VOTE, SPLICE_ON, splice, loudLevel, clockLags, type Group, decodeLevels, dropOverheard, groupUtterances, splitOverheard, type Utterance, LevelTrack, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
 import { cleanWords, echoesPrompt, junkReason, QUIET_LEVEL, type Pw } from './clean.ts';
 import { buildHint, containsTerm, gmOnlyTerms, visibleNames } from './hint.ts';
 import { bannedTerms, saysBanned } from './banned.ts';
@@ -613,6 +613,15 @@ export class Engine {
       const micCount = streams.size;
       this.setFinal(sessionId, w, { step: `Syncing ${micCount} mic${micCount === 1 ? '' : 's'}`, pct: 10 });
       const est = chooseOffsets(streams, skews);
+      // Every mic sent its loudness: the shift at which their loudness rises and falls together is a surer clock than
+      // matching words (two mics can write the same word at different moments; a model's word times can be off).
+      const lv = all<{ mic_id: string; start_ms: number; levels: string | null }>(db, "SELECT mic_id, start_ms, levels FROM audio_chunks WHERE session_id = ? AND status = 'done' ORDER BY start_ms", sessionId);
+      if (streams.size > 1 && lv.length && lv.every((c) => c.levels)) {
+        const tracks = new Map<string, LevelTrack>();
+        for (const c of lv) { const t = tracks.get(c.mic_id) ?? new LevelTrack(); t.add(c.start_ms, decodeLevels(c.levels!)); tracks.set(c.mic_id, t); }
+        const lags = clockLags(tracks, 0, duration, 2000);
+        for (const m of streams.keys()) est.set(m, { ms: -(lags.get(m) ?? 0), method: lags.get(m) === undefined ? 'none' : 'levels', votes: 0 });
+      }
       const offsets = new Map<string, number>([...est].map(([m, e]) => [m, e.ms]));
       const offOut: Record<string, OffsetEstimate> = {};
       for (const [m, e] of est) offOut[m] = e;
@@ -689,10 +698,47 @@ export class Engine {
   }
   flushAll() { for (const k of [...this.dirty.keys()]) this.flush(k); }
 
+  /**
+   * How far every mic of a session has its words in (session ms): the live transcript only writes lines that end before
+   * this, so all the mics that heard a moment vote on it together (the splicer) instead of the first one in writing it
+   * alone. A mic more than settleMax behind the others is not waited for (its words still join when they come).
+   */
+  watermark(sessionId: string): number {
+    // Chunks that came in but whose words are not in yet (a device still transcribing, the server's queue): lines wait
+    // for the earliest of them, at most settleMax behind the newest words. A mic that sends nothing (silence) is not
+    // waited for.
+    const r = one<{ waiting: number | null; ready: number | null }>(this.d.db, "SELECT MIN(CASE WHEN status NOT IN ('done', 'failed', 'replay') THEN start_ms END) AS waiting, MAX(CASE WHEN status IN ('done', 'failed') THEN end_ms END) AS ready FROM audio_chunks WHERE session_id = ?", sessionId);
+    if (!r || r.waiting === null) return Infinity;
+    return Math.max((r.ready ?? 0) - this.settleMax, r.waiting);
+  }
+  private settled = new Map<string, number>();
+  /** Each mic's loud level over the last ten minutes of a session (the splicer scales every mic by it). */
+  private loudLevels(sessionId: string, upTo: number): Map<string, number> {
+    const by = new Map<string, number[]>();
+    for (const c of all<{ mic_id: string; levels: string }>(this.d.db, 'SELECT mic_id, levels FROM audio_chunks WHERE session_id = ? AND levels IS NOT NULL AND end_ms >= ? AND start_ms <= ?', sessionId, upTo - 600_000, upTo)) {
+      const l = by.get(c.mic_id) ?? [];
+      for (const v of decodeLevels(c.levels)) l.push(v);
+      by.set(c.mic_id, l);
+    }
+    return new Map([...by].map(([m, v]) => [m, loudLevel(v)]));
+  }
+  /** The longest the live transcript waits for a slow mic before writing a line without it (ALX_AUDIO_SETTLE_MAX_MS, 0: no waiting). */
+  get settleMax() { const n = Number(this.d.env.ALX_AUDIO_SETTLE_MAX_MS ?? 10_000); return Number.isFinite(n) && n >= 0 ? n : 10_000; }
+  get settleOn() { return this.settleMax > 0; }
+
   private merge(sessionId: string, from: number, to: number, keepGm = false, opts: { offsets?: Map<string, number>; final?: boolean } = {}) {
     const { db } = this.d;
     const session = one<any>(db, 'SELECT * FROM audio_sessions WHERE id = ?', sessionId);
     if (!session) return;
+    // Live: only up to where every mic is in; what was held back last time is merged now that it is.
+    let upto = Infinity;
+    if (!opts.final && !keepGm && this.settleOn) {
+      upto = this.watermark(sessionId);
+      const before = this.settled.get(sessionId) ?? 0;
+      from = Math.min(from, before);
+      if (Number.isFinite(upto)) to = Math.max(to, upto);
+      this.settled.set(sessionId, Math.max(before, Number.isFinite(upto) ? upto : to));
+    }
     const offs = opts.offsets ?? new Map<string, number>();
     const pad = Math.max(0, ...[...offs.values()].map((v) => Math.abs(v)));
     const lo = from - CONTEXT - pad;
@@ -748,12 +794,13 @@ export class Engine {
     // splices them together (the whole line then turns GM-only).
     const cuts = [...new Set(aside.flatMap(([a, b]) => [a, b]))].sort((x, y) => x - y);
 
-    // Words a mic only overheard (another mic's speaker, from across the room) go before anything is grouped.
-    const heard = dropOverheardWords(raw, tracks);
-    if (heard.dropped) this.dropped['overheard-words'] = (this.dropped['overheard-words'] ?? 0) + heard.dropped;
+    // Words a mic only overheard (another mic's speaker, from across the room) are split off: they vote on that
+    // speaker's line below instead of making a line of their own.
+    const split = splitOverheard(raw, tracks);
     // Per mic: apply its mode and hold windows, then split into utterances.
-    const utts = [];
-    for (const [micId, words] of heard.words) {
+    const utts: Utterance[] = [];
+    const heardUtts: Utterance[] = [];
+    for (const [micId, words, of] of [...[...split.own].map(([m, w]) => [m, w, ''] as const), ...split.heard.map((h) => [h.mic, h.words, h.of] as const)]) {
       const m = mics.get(micId);
       if (!m || m.mode === 'off') continue;
       const talk = holds.filter((h) => h.mic_id === micId && h.kind === 'talk');
@@ -764,14 +811,28 @@ export class Engine {
         if (mute.some((h) => mid >= h.start_ms - 100 && mid <= h.end_ms + 100)) return false;
         return true;
       });
-      utts.push(...utterances(micId, kept, 700, MAX_UTTERANCE_MS).flatMap((u) => splitAt(u, cuts)));
+      const us = utterances(micId, kept, 700, MAX_UTTERANCE_MS).flatMap((u) => splitAt(u, cuts));
+      if (of) heardUtts.push(...us.map((u) => ({ ...u, heardOf: of })));
+      else utts.push(...us);
     }
 
-    const { kept, dropped } = dropOverheard(groupUtterances(utts), tracks);
+    // Every mic sent its loudness: the splicer decides who talks when and lets every mic vote on each line. Otherwise
+    // (older apps, the server's own chunks) utterances are grouped by their words.
+    const levelled = [...raw.keys()].filter((m) => tracks.get(m)?.size).length;
+    let kept: Group[];
+    let dropped: Group[] = [];
+    if (SPLICE_ON && raw.size > 1 && levelled === raw.size) {
+      const kept0 = new Map<string, Word[]>();
+      for (const u of [...utts, ...heardUtts]) kept0.set(u.mic, [...(kept0.get(u.mic) ?? []), ...u.words]);
+      kept = splice(kept0, tracks, lo, hi, { scales: this.loudLevels(sessionId, hi) }).groups;
+    } else {
+      ({ kept, dropped } = dropOverheard(groupUtterances(utts), tracks));
+      if (VOTE.heard) attachHeard(kept, heardUtts);
+    }
     if (dropped.length) this.dropped.overheard = (this.dropped.overheard ?? 0) + dropped.length;
     let merged = kept.map(mergeGroup).filter((l) => l.words.length);
     if (opts.final) merged = tidyLines(dedupeLines(merged), cuts);
-    const lines = merged.filter((l) => l.end >= from && l.start <= to);
+    const lines = merged.filter((l) => l.end >= from && l.start <= to && l.end <= upto);
     // Lines already stored are looked for over what was produced, not just the chunk's own range: a line that began in an
     // earlier chunk and has grown into this one is the same line (it used to be inserted again).
     const lowest = Math.min(from, ...lines.map((l) => l.start)) - 500;

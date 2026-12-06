@@ -122,6 +122,8 @@ try {
   console.log(`  the conversation plays (${script.length.toFixed(0)} s)...`);
   await sleep(at - Date.now() + script.length * 1000 + 8000);
   const sid = (await call(gmTok, 'GET', `${A}/audio/status`)).body.session?.id;
+  report.data = data;
+  report.session = sid;
   const live = (await call(gmTok, 'GET', `${A}/audio/sessions/${sid}/lines`)).body.lines;
   const mics = (await call(gmTok, 'GET', `${A}/audio/mics`)).body;
   report.mics = mics.filter((m) => m.stt?.chunks && (m.stt.chunks.device || m.stt.chunks.server)).map((m) => ({ mic: m.label, owner: m.owner ?? 'gm', engine: m.stt.device ? `${m.stt.device.model} (${m.stt.device.backend}), rtf ${m.stt.device.rtf}` : null, chunks: m.stt.chunks }));

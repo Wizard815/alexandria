@@ -13,7 +13,8 @@ export interface Word { w: string; s: number; e: number; c: number; l: number }
 /** The longest a single line may run before it is cut at a sentence end (or the biggest pause). */
 export const MAX_UTTERANCE_MS = 20_000;
 export interface MergedWord { w: string; s: number; e: number; c: number; mic: string }
-export interface Utterance { mic: string; start: number; end: number; words: Word[] }
+/** `heardOf`: these are another mic's speaker, overheard (they vote on that speaker's line, they are never a line alone). */
+export interface Utterance { mic: string; start: number; end: number; words: Word[]; heardOf?: string }
 export interface Group { members: Utterance[]; start: number; end: number }
 export interface MergedLine { start: number; end: number; words: MergedWord[]; text: string; mics: string[]; stats: Record<string, { level: number; conf: number }> }
 
@@ -162,8 +163,15 @@ interface Col { cands: Cand[]; token: string }
 
 const score = (c: Cand) => c.word.c * Math.max(c.word.l, 0.05);
 
+/**
+ * How much a quieter mic's vote counts next to the loudest one: floor + (1 - floor) x (its level / the loudest)^power.
+ * `heard`: whether overheard copies vote at all. Tuned on recorded three-mic sessions (scripts/audio-replay.ts).
+ */
+export const VOTE = { floor: 0.4, power: 0.5, heard: true };
+
 export function mergeGroup(g: Group): MergedLine {
-  const ref = g.members.reduce((a, b) => (quality(b) > quality(a) ? b : a));
+  const own = g.members.filter((m) => !m.heardOf);
+  const ref = (own.length ? own : g.members).reduce((a, b) => (quality(b) > quality(a) ? b : a));
   const refWords = ref.words.filter((w) => token(w.w));
   const refToks = refWords.map((w) => token(w.w));
   const cols: Col[] = refWords.map((w, i) => ({ cands: [{ word: w, mic: ref.mic }], token: refToks[i] }));
@@ -190,9 +198,25 @@ export function mergeGroup(g: Group): MergedLine {
     }
   }
   const words: MergedWord[] = [];
+  // Every mic that heard this stretch votes on each word: the word whose votes weigh most wins (agreement between mics
+  // counts, and the speaker's own, loudest mic weighs most). A word only some mics heard (not the reference) needs more
+  // than half of the mics behind it.
+  const voters = new Set(g.members.map((m) => m.mic)).size;
+  const top = Math.max(0.02, ...g.members.flatMap((m) => m.words.map((w) => w.l)));
+  const weight = (c: Cand) => c.word.c * (VOTE.floor + (1 - VOTE.floor) * Math.min(1, Math.max(0.02, c.word.l) / top) ** VOTE.power);
   const pick = (col: Col, inserted: boolean) => {
-    const best = col.cands.reduce((a, b) => (score(b) > score(a) ? b : a));
-    if (inserted && best.word.c < 0.4) return;
+    const pools: { cands: Cand[]; sum: number; mics: Set<string> }[] = [];
+    for (const c of col.cands) {
+      const t = token(c.word.w);
+      let p = pools.find((x) => sameToken(token(x.cands[0].word.w), t));
+      if (!p) { p = { cands: [], sum: 0, mics: new Set() }; pools.push(p); }
+      p.cands.push(c);
+      p.sum += weight(c);
+      p.mics.add(c.mic);
+    }
+    const win = pools.reduce((a, b) => (b.sum > a.sum ? b : a));
+    if (inserted && (voters > 1 ? win.mics.size * 2 <= voters : win.cands[0].word.c < 0.4)) return;
+    const best = win.cands.reduce((a, b) => (score(b) > score(a) ? b : a));
     words.push({ w: best.word.w.trim(), s: best.word.s, e: best.word.e, c: best.word.c, mic: best.mic });
   };
   for (let k = 0; k <= cols.length; k++) {
@@ -201,6 +225,7 @@ export function mergeGroup(g: Group): MergedLine {
   }
   const stats: MergedLine['stats'] = {};
   for (const u of g.members) {
+    if (u.heardOf) continue;
     stats[u.mic] = {
       level: u.words.reduce((a, w) => a + w.l, 0) / u.words.length,
       conf: u.words.reduce((a, w) => a + w.c, 0) / u.words.length,
@@ -211,7 +236,8 @@ export function mergeGroup(g: Group): MergedLine {
     end: Math.max(...words.map((w) => w.e)),
     words,
     text: words.map((w) => w.w).join(' '),
-    mics: g.members.map((m) => m.mic),
+    // Only mics whose own speaker this is: overheard votes never change who may read the line.
+    mics: [...new Set(g.members.filter((m) => !m.heardOf).map((m) => m.mic))],
     stats,
   };
 }
@@ -228,6 +254,8 @@ export const decodeLevels = (s: string): number[] => [...s].map((ch) => { const 
 /** One mic's level frames on the session clock (from its chunks; where chunks overlap, the later chunk's frames win). */
 export class LevelTrack {
   private frames = new Map<number, number>();
+  /** This track moved by `ms` (a device whose clock runs that much behind is moved forward). */
+  shifted(ms: number): LevelTrack { const t = new LevelTrack(); const d = Math.round(ms / FRAME_MS); for (const [k, v] of this.frames) t.frames.set(k + d, v); return t; }
   add(startMs: number, levels: number[]) { const k0 = Math.round(startMs / FRAME_MS); levels.forEach((v, i) => this.frames.set(k0 + i, v)); }
   get size() { return this.frames.size; }
   /** The frames from s to e (ms), null where none was sent. */
@@ -298,31 +326,214 @@ export function dropOverheard(groups: Group[], tracks: Map<string, LevelTrack>, 
 
 /**
  * The same test word by word, before grouping: a mic's words spoken while another mic was much louder and its loudness
- * rose and fell with that mic's (over a second around the word) were overheard, so they go. This splits a mic's line
- * that mixes its own speaker with someone across the room (a speech model writes both into one line).
+ * rose and fell with that mic's (over a second around the word) are that mic's speaker, overheard. They are split off,
+ * keyed by the mic whose speaker they are, so they can vote on that speaker's line (attachHeard) instead of becoming a
+ * line of their own. This also splits a line that mixes a mic's own speaker with someone across the room.
  */
-export function dropOverheardWords(byMic: Map<string, Word[]>, tracks: Map<string, LevelTrack>, opts: { ratio?: number; minCorr?: number; reachMs?: number } = {}): { words: Map<string, Word[]>; dropped: number } {
+export function splitOverheard(byMic: Map<string, Word[]>, tracks: Map<string, LevelTrack>, opts: { ratio?: number; minCorr?: number; reachMs?: number } = {}): { own: Map<string, Word[]>; heard: { mic: string; of: string; words: Word[] }[]; moved: number } {
   const ratio = opts.ratio ?? 0.45;
   const minCorr = opts.minCorr ?? 0.5;
   const reach = opts.reachMs ?? 600;
-  const out = new Map<string, Word[]>();
-  let dropped = 0;
+  const own = new Map<string, Word[]>();
+  const heard = new Map<string, { mic: string; of: string; words: Word[] }>();
+  let moved = 0;
   for (const [m, words] of byMic) {
     const tm = tracks.get(m);
-    if (!tm?.size || tracks.size < 2) { out.set(m, words); continue; }
-    out.set(m, words.filter((w) => {
+    if (!tm?.size || tracks.size < 2) { own.set(m, words); continue; }
+    const mine: Word[] = [];
+    for (const w of words) {
       const mid = (w.s + w.e) / 2, s = mid - reach, e = mid + reach;
-      const mine = tm.mean(s, e);
-      if (mine === null) return true;
-      for (const [n, tn] of tracks) {
+      const lm = tm.mean(s, e);
+      let of: string | null = null;
+      let loud = 0;
+      if (lm !== null) for (const [n, tn] of tracks) {
         if (n === m) continue;
-        const theirs = tn.mean(s, e);
-        if (theirs === null || mine >= theirs * ratio) continue;
+        const ln = tn.mean(s, e);
+        if (ln === null || lm >= ln * ratio || ln <= loud) continue;
         const c = follows(tm, tn, s, e);
-        if (c !== null && c >= minCorr) { dropped++; return false; }
+        if (c !== null && c >= minCorr) { of = n; loud = ln; }
       }
-      return true;
-    }));
+      if (!of) { mine.push(w); continue; }
+      moved++;
+      const k = `${m}>${of}`;
+      const h = heard.get(k) ?? { mic: m, of, words: [] };
+      h.words.push(w);
+      heard.set(k, h);
+    }
+    own.set(m, mine);
   }
-  return { words: out, dropped };
+  return { own, heard: [...heard.values()], moved };
+}
+/** Kept for callers that only want the mic's own words. */
+export function dropOverheardWords(byMic: Map<string, Word[]>, tracks: Map<string, LevelTrack>, opts: { ratio?: number; minCorr?: number; reachMs?: number } = {}): { words: Map<string, Word[]>; dropped: number } {
+  const r = splitOverheard(byMic, tracks, opts);
+  return { words: r.own, dropped: r.moved };
+}
+
+/**
+ * Overheard stretches join the group of the line their speaker's own mic made at that time (the one they overlap most),
+ * as extra votes. Words outside that line's time are left out. Those with no such line are dropped.
+ */
+export function attachHeard(groups: Group[], heard: Utterance[], slackMs = 400): number {
+  let n = 0;
+  for (const u of heard) {
+    let best: Group | null = null;
+    let most = 0;
+    for (const g of groups) {
+      if (!g.members.some((m) => m.mic === u.heardOf && !m.heardOf) || g.members.some((m) => m.mic === u.mic)) continue;
+      const ov = Math.min(g.end, u.end) - Math.max(g.start, u.start);
+      if (ov > most) { most = ov; best = g; }
+    }
+    if (!best) continue;
+    const words = u.words.filter((w) => (w.s + w.e) / 2 >= best!.start - slackMs && (w.s + w.e) / 2 <= best!.end + slackMs);
+    if (!words.length) continue;
+    best.members.push({ ...u, words, start: words[0].s, end: words[words.length - 1].e });
+    n++;
+  }
+  return n;
+}
+
+// ---- the splicer: who is talking when, then every mic's words for that moment ----
+
+/** The splicer on (tuning switch). */
+export let SPLICE_ON = true;
+export const setSplice = (on: boolean) => { SPLICE_ON = on; };
+export const SPLICE = { rawDom: 1.3, echoFrames: 6, echoCorr: 0.6, maxBoost: 3, active: 0.7, minSpeech: 0.12, gapFrames: 5, minFrames: 3, slackMs: 300 };
+
+/** A mic's loud level: the 95th percentile of its frames. */
+export function loudLevel(frames: (number | null)[]): number {
+  const v = frames.filter((x): x is number => x !== null).sort((a, b) => a - b);
+  return Math.max(0.02, v.length ? v[Math.floor(v.length * 0.95)] : 0.02);
+}
+
+/**
+ * How far behind each mic's loudness runs compared with the loudest mic's (ms, a multiple of 100, up to `maxMs`), from
+ * the shift at which the two rise and fall together best over the whole window. 0 when it is not clear.
+ */
+export function clockLags(tracks: Map<string, LevelTrack>, from: number, to: number, maxMs = 500): Map<string, number> {
+  const out = new Map<string, number>();
+  const sums = [...tracks].map(([m, t]) => [m, t.span(from, to).reduce<number>((a, x) => a + (x ?? 0), 0)] as const);
+  const ref = sums.sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!ref) return out;
+  const r = tracks.get(ref)!.span(from, to);
+  for (const [m, t] of tracks) {
+    if (m === ref) { out.set(m, 0); continue; }
+    let best = 0, bestC = -1, zeroC = -1;
+    for (let lag = -maxMs / FRAME_MS; lag <= maxMs / FRAME_MS; lag++) {
+      const x = t.span(from + lag * FRAME_MS, to + lag * FRAME_MS);
+      const a: number[] = [], b: number[] = [];
+      r.forEach((v, i) => { if (v !== null && x[i] !== null && x[i] !== undefined) { a.push(v); b.push(x[i]!); } });
+      if (a.length < 30) continue;
+      const c = corr(a, b);
+      if (lag === 0) zeroC = c;
+      if (c > bestC) { bestC = c; best = lag; }
+    }
+    // Only a clear peak counts (noise would move mics about for nothing).
+    out.set(m, bestC > 0.3 && bestC - zeroC > 0.02 ? best * FRAME_MS : 0);
+  }
+  return out;
+}
+
+export interface Turn { mic: string; start: number; end: number }
+
+/**
+ * Who is talking when, from every mic's loudness alone. Each mic is first scaled by its own loud level (a phone and a
+ * table mic differ), then in each 100 ms a mic is talking when it is close to the loudest mic at that moment
+ * (`active` of it). Someone across the room reaches the other mics quieter, so only their own mic counts; two people
+ * talking at once are each loudest on their own mic, so both count. Short gaps are bridged, blips dropped.
+ */
+export function speakerTurns(tracks: Map<string, LevelTrack>, from: number, to: number, opts: Partial<typeof SPLICE> = {}, scales?: Map<string, number>): Turn[] {
+  const o = { ...SPLICE, ...opts };
+  const mics = [...tracks.keys()];
+  const k0 = Math.floor(from / FRAME_MS), k1 = Math.ceil(to / FRAME_MS);
+  // Each mic's loud level: given (over a longer stretch than this window), else from the window. No mic is scaled up
+  // past `maxBoost` of the loudest, so a mic whose speaker has not said much yet does not turn the room into "talking".
+  const raw = new Map<string, number>();
+  for (const m of mics) raw.set(m, scales?.get(m) ?? loudLevel(tracks.get(m)!.span(from, to)));
+  const top = Math.max(0.02, ...raw.values());
+  const scale = new Map<string, number>([...raw].map(([m, v]) => [m, Math.max(v, top / o.maxBoost, 0.02)]));
+  const norm = (m: string, k: number) => {
+    const t = tracks.get(m)!;
+    const xs = [t.span((k - 1) * FRAME_MS, (k - 1) * FRAME_MS)[0], t.span(k * FRAME_MS, k * FRAME_MS)[0], t.span((k + 1) * FRAME_MS, (k + 1) * FRAME_MS)[0]].filter((x): x is number => x !== null && x !== undefined);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length / scale.get(m)! : null;
+  };
+  const on = new Map<string, boolean[]>(mics.map((m) => [m, []]));
+  for (let k = k0; k <= k1; k++) {
+    const ns = mics.map((m) => norm(m, k));
+    const max = Math.max(0, ...ns.filter((x): x is number => x !== null));
+    // The same voice on two mics near the top (one only scaled up, its own speaker has said little yet): the mic where it
+    // is clearly louder in itself is the speaker's own.
+    let dom = ns.indexOf(max);
+    const rawAt = (m: string) => tracks.get(m)!.span(k * FRAME_MS, k * FRAME_MS)[0] ?? 0;
+    if (o.rawDom) ns.forEach((x, i) => { if (x !== null && i !== dom && x >= max * o.active && rawAt(mics[i]) > rawAt(mics[dom]) * o.rawDom) { const c = follows(tracks.get(mics[i])!, tracks.get(mics[dom])!, (k - o.echoFrames) * FRAME_MS, (k + o.echoFrames) * FRAME_MS, 1); if (c !== null && c >= o.echoCorr) dom = i; } });
+    mics.forEach((m, i) => {
+      let talking = max >= o.minSpeech && ns[i] !== null && ns[i]! >= max * o.active;
+      // Nearly as loud as the loudest mic, but rising and falling with it: the same voice (a table mic in the middle
+      // hears everyone almost as loud as their own mic). Not a second speaker.
+      if (talking && i !== dom) {
+        const c = follows(tracks.get(m)!, tracks.get(mics[dom])!, (k - o.echoFrames) * FRAME_MS, (k + o.echoFrames) * FRAME_MS, 1);
+        if (c !== null && c >= o.echoCorr) talking = false;
+      }
+      on.get(m)!.push(talking);
+    });
+  }
+  const turns: Turn[] = [];
+  for (const m of mics) {
+    const a = on.get(m)!;
+    // Bridge short gaps, then keep runs long enough to be speech.
+    for (let i = 0; i < a.length; i++) if (!a[i]) { let j = i; while (j < a.length && !a[j]) j++; if (i > 0 && j < a.length && j - i <= o.gapFrames) for (let x = i; x < j; x++) a[x] = true; i = j; }
+    for (let i = 0; i < a.length; i++) if (a[i]) { let j = i; while (j < a.length && a[j]) j++; if (j - i >= o.minFrames) turns.push({ mic: m, start: (k0 + i) * FRAME_MS, end: (k0 + j) * FRAME_MS }); i = j; }
+  }
+  return turns.sort((x, y) => x.start - y.start);
+}
+
+/**
+ * One group per stretch of one person talking: their own mic's words are the line, and what every other mic heard in
+ * that stretch votes on it (mergeGroup). Words a mic heard while its own speaker talked stay that speaker's. Words in no
+ * one's turn (the room was quiet by every mic's loudness) are dropped as made up.
+ */
+export function splice(raw: Map<string, Word[]>, tracks: Map<string, LevelTrack>, from: number, to: number, opts: { gapMs?: number; maxMs?: number; scales?: Map<string, number> } = {}): { groups: Group[]; turns: Turn[]; dropped: number } {
+  // Devices' clocks differ by a few hundred ms: line every mic's loudness (and words) up with the loudest mic's first.
+  const lags = clockLags(tracks, from, to);
+  if ([...lags.values()].some((v) => v)) {
+    tracks = new Map([...tracks].map(([m, t]) => [m, lags.get(m) ? t.shifted(-lags.get(m)!) : t]));
+    raw = new Map([...raw].map(([m, ws]) => [m, lags.get(m) ? ws.map((w) => ({ ...w, s: w.s - lags.get(m)!, e: w.e - lags.get(m)! })) : ws]));
+  }
+  const turns = speakerTurns(tracks, from, to, {}, opts.scales);
+  const slack = SPLICE.slackMs;
+  const own = new Map<Turn, Word[]>(turns.map((t) => [t, []]));
+  const heard = new Map<Turn, Map<string, Word[]>>(turns.map((t) => [t, new Map()]));
+  let dropped = 0;
+  const levelAt = (m: string, t: number) => tracks.get(m)?.mean(t - 150, t + 150) ?? 0;
+  for (const [m, words] of raw) {
+    for (const w of words) {
+      const mid = (w.s + w.e) / 2;
+      const near = turns.filter((t) => mid >= t.start - slack && mid <= t.end + slack);
+      const mine = near.find((t) => t.mic === m);
+      if (mine) { own.get(mine)!.push(w); continue; }
+      if (!near.length) { if (!tracks.get(m)?.size) { /* no levels from this mic: cannot judge */ } dropped++; continue; }
+      const t = near.reduce((a, b) => (levelAt(b.mic, mid) > levelAt(a.mic, mid) ? b : a));
+      const h = heard.get(t)!;
+      h.set(m, [...(h.get(m) ?? []), w]);
+    }
+  }
+  const groups: Group[] = [];
+  for (const t of turns) {
+    const mine = own.get(t)!;
+    const others = [...heard.get(t)!].map(([m, ws]) => ({ mic: m, words: ws.sort((a, b) => a.s - b.s) }));
+    // The speaker's own mic heard nothing a model could write: the loudest other mic's words stand in.
+    const ref = mine.length ? mine : (others.sort((a, b) => levelAt(b.mic, (t.start + t.end) / 2) - levelAt(a.mic, (t.start + t.end) / 2))[0]?.words ?? []);
+    if (!ref.length) continue;
+    const refMic = mine.length ? t.mic : others[0].mic;
+    for (const u of utterances(refMic, ref, opts.gapMs ?? 700, opts.maxMs ?? MAX_UTTERANCE_MS)) {
+      const g: Group = { members: [u], start: u.start, end: u.end };
+      for (const o of others) {
+        if (o.mic === refMic) continue;
+        const ws = o.words.filter((w) => (w.s + w.e) / 2 >= u.start - slack && (w.s + w.e) / 2 <= u.end + slack);
+        if (ws.length) g.members.push({ mic: o.mic, start: ws[0].s, end: ws[ws.length - 1].e, words: ws, heardOf: refMic });
+      }
+      groups.push(g);
+    }
+  }
+  return { groups: groups.sort((a, b) => a.start - b.start), turns, dropped };
 }
