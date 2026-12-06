@@ -85,7 +85,8 @@ interface SquireView { name: string; trait: string; traitUsed: boolean; traitNot
 
 /** The player names their Squire and gives it a personality trait. */
 function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved: (s: SquireView) => void; onClose: () => void }) {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
+  const navigate = useNavigate();
   const [name, setName] = useState(squire.name === 'Squire' ? '' : squire.name);
   const [trait, setTrait] = useState(squire.trait);
   const [busy, setBusy] = useState(false);
@@ -102,6 +103,7 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
       <label className="small">Name <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Squire" aria-label="Your Squire's name" /></label>
       <label className="small">Personality <input className="input" value={trait} onChange={(e) => setTrait(e.target.value)} maxLength={200} placeholder="e.g. a nervous halfling who loves pies" aria-label="Your Squire's personality" /></label>
       <p className="muted small" style={{ margin: 0 }}>Your Squire answers in this personality. It changes how it sounds, never what it may tell you.</p>
+      <p className="small" style={{ margin: 0 }}><i className="fa-solid fa-book-bookmark" aria-hidden="true" /> Memory: <a href={`/w/${info.slug}/squire-notebook`} onClick={(e) => { e.preventDefault(); navigate(`/w/${info.slug}/squire-notebook`); }} data-testid="squire-notebook-link">open your Squire notebook</a> (what it remembers for you).</p>
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="row" style={{ gap: 6 }}>
         <button type="submit" className="btn small primary" disabled={busy}>Save</button>

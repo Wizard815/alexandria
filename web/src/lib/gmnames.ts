@@ -29,6 +29,7 @@ export const GM_NAMES: Record<string, GMName> = {
 
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
   sharing: { group: 'players', label: 'Sharing & keys', icon: 'fa-share-nodes', desc: 'Share pages with players, invite people, and give out API and AI keys.' },
+  'squire-notebook': { group: 'players', label: 'Squire notebooks', icon: 'fa-book-bookmark', desc: 'What each player’s Squire remembers for them: their notes and pages (read only).' },
   sheets: { group: 'players', label: 'Player sheets', icon: 'fa-id-card', desc: 'Each player’s quick sheet, and every HP and mana change.' },
   party: { group: 'players', label: 'Players', icon: 'fa-sack-dollar', desc: 'Each player’s gold and pack, then the party’s: give or take in one tap.' },
   broker: { group: 'players', label: 'Broker', icon: 'fa-scale-balanced', desc: 'Information players can buy, and your price tiers.' },

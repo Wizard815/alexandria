@@ -437,3 +437,32 @@ test('TestQuickHelper_KitReadsTheImportedAttacks', async () => {
   assert.match(kit, /Limited uses left: Channel Divinity 1\/1 \(short rest\)/);
   assert.match(kit, /Features and feats: Lucky/);
 });
+
+test('TestQuickHelper_SquireNotebookIsPrivateAndInTheBrief', async () => {
+  const N = `/api/worlds/${W}/helper/notes`;
+  const n = await ok('POST', N, T.jess, { text: '  I owe Marrow   5 gold  ' });
+  assert.equal(n.text, 'I owe Marrow 5 gold');
+  assert.equal((await ok('POST', N, T.jess, { text: 'i owe marrow 5 gold' })).id, n.id, 'the same note is kept once');
+  assert.equal((await call('POST', N, T.jess, { text: 'x'.repeat(301) })).status, 400);
+  assert.equal((await call('POST', N, T.gm, { text: 'GM note' })).status, 403, 'the GM does not write a player notebook');
+  assert.equal((await ok('GET', N, T.tom)).length, 0, 'Tom has his own, empty');
+  assert.equal((await call('DELETE', `${N}/${n.id}`, T.tom)).status, 404, 'Tom cannot drop Jess\'s note');
+  assert.equal((await ok('GET', `${N}?account=${ID.jess}`, T.gm))[0].text, 'I owe Marrow 5 gold', 'the GM can read it');
+  // The Squire's brief carries it, matched to the question.
+  const b = await ok('GET', `/api/worlds/${W}/helper/quick/brief?task=ask&q=${encodeURIComponent('how much do I owe Marrow?')}`, T.jess);
+  assert.ok(b.sections.some((s: any) => s.label === 'Your notes for them' && /Marrow 5 gold/.test(s.text)));
+  // A page: titled, in a folder, editable; the same title again updates it.
+  assert.equal((await call('POST', N, T.jess, { kind: 'page', text: 'no title' })).status, 400);
+  const pg = await ok('POST', N, T.jess, { kind: 'page', title: 'Heist plan', folder: ' Plans / Saltmarsh ', text: 'Go in through the lighthouse cellar at low tide.' });
+  assert.equal(pg.folder, 'Plans/Saltmarsh');
+  const again = await ok('POST', `${N}?by=squire`, T.jess, { kind: 'page', title: 'heist plan', folder: 'Plans/Saltmarsh', text: 'Go in at low tide. Bring rope.' });
+  assert.equal(again.id, pg.id, 'same title, same page');
+  assert.match((await ok('GET', `${N}/${pg.id}`, T.jess)).text, /Bring rope/);
+  await ok('PUT', `${N}/${pg.id}`, T.jess, { title: 'Lighthouse heist' });
+  assert.equal((await call('PUT', `${N}/${pg.id}`, T.gm, { title: 'x' })).status, 403);
+  const found = await ok('GET', `${N}/search?q=${encodeURIComponent('when do we go to the lighthouse?')}`, T.jess);
+  assert.equal(found[0].id, pg.id, 'words find the page first');
+  await ok('DELETE', `${N}/${pg.id}`, T.jess);
+  await ok('DELETE', `${N}/${n.id}`, T.jess);
+  assert.equal((await ok('GET', N, T.jess)).length, 0);
+});

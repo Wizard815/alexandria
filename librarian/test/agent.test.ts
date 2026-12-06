@@ -826,6 +826,7 @@ test('Agent: a reply whose stream stops after a word with no finish is asked for
 test('Agent: a player\'s Squire chat is out of character, knows whose helper it is, reads only, and the GM can turn it off', async () => {
   const e = env;
   const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  await e.ok('POST', `/api/worlds/${e.W}/helper/notes`, e.T.jess, { text: 'Remind me: Shield costs my reaction' });
   assert.equal((await e.ok('POST', `${A(e)}/chats`, e.T.gm, { mode: 'helper' })).id ? true : false, true, 'a GM chat ignores the mode');
   e.model.seen.length = 0;
   e.model.queue.push(() => say('Shield is a reaction: +5 AC until the start of your next turn.'));
@@ -836,6 +837,7 @@ test('Agent: a player\'s Squire chat is out of character, knows whose helper it 
   assert.match(sys, /caveman/i, 'the same voice as the quick answers');
   assert.ok(!/broker/i.test(sys.split('\n')[0]), 'not the broker voice');
   assert.match(e.model.seen[0].messages.at(-1).content, /You are helping/);
+  assert.match(e.model.seen[0].messages.at(-1).content, /Your notebook for this player[^\n]*\n- Remind me: Shield costs my reaction/, 'the Squire\'s notebook rides along');
   assert.ok(toolNames(e.model.seen[0]).every((t: string) => !/^(add_|damage_|set_|save_page|send_)/.test(t)), 'read tools only');
   await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { agentPlayerHelper: false });
   assert.equal((await e.call('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' })).status, 403);

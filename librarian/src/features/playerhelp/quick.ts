@@ -21,6 +21,7 @@
 // not in the brief, writing, a change to anything, a long question) is handed
 // off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
+import { notesPart } from './notebook.ts';
 import type { Deps } from '../../app.ts';
 import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
@@ -401,8 +402,11 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
   const look = task === 'sheet' ? '' : q;
   const lore = task === 'ask' || task === 'suggest' ? await lorePart(d, worldId, look, v) : { text: '', hits: [] };
   const recap = task === 'recap';
+  const notes = await notesPart(d, worldId, accountId, q, 800).catch(() => '');
   const parts: BriefSection[] = [
     { label: 'Character', text: characterPart(d, worldId, accountId) },
+    // What the player told their Squire to keep (features/playerhelp/notebook.ts), matched to the question first.
+    { label: 'Your notes for them', text: notes },
     { label: 'What they can do', text: recap ? '' : kitPart(d, worldId, accountId) },
     { label: 'Items', text: itemsPart(d, worldId, accountId) },
     { label: 'Combat', text: recap ? '' : combatPart(d, worldId, v, s) },
