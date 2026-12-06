@@ -118,8 +118,12 @@ try {
   await jess.goto(`${W}/compendium?q=glimmerlash`);
   await jess.getByText(/Nothing matches/).waitFor();
   note('player does not see the hidden spell');
-  await entry.getByRole('button', { name: 'Show to players' }).click();
-  await entry.getByRole('button', { name: 'Hide from players' }).waitFor();
+  // Show to players sits in the entry's ⋯ menu.
+  await entry.getByTestId('more-menu').click();
+  await gm.getByRole('menuitem', { name: 'Show to players' }).click();
+  await entry.getByTestId('more-menu').click();
+  await gm.getByRole('menuitem', { name: 'Hide from players' }).waitFor();
+  await gm.keyboard.press('Escape');
   await jess.reload();
   await jess.getByTestId('cp-row').first().click();
   await jess.getByTestId('cp-entry').getByText(/3d6 Radiant/).waitFor();

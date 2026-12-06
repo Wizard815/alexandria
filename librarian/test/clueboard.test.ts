@@ -177,3 +177,30 @@ test('ClueBoard_NotesAndMarks: goals that branch get string when pinned up; card
   assert.deepEqual((await ok('GET', `${B()}?board=party`, T.tom)).cards.find((c: any) => c.id === mc.id).link, { kind: 'mark', hidden: true });
   assert.equal((await call('POST', `${B()}/cards`, T.tom, { title: 'Door?', link: { kind: 'mark', id: mk.id } })).status, 400);
 });
+
+test('Journal_OwnNotes: a titled note, edited and deleted by its player only; goals take a status and a by-when', async () => {
+  await ok('POST', `/api/worlds/${W}/minerva/enable`, T.gm, {});
+  const M = `/api/worlds/${W}/minerva`;
+  await ok('POST', `${M}/me/note`, T.jess, { title: 'Harbour Council', text: 'Seven captains.\n\nThey meet at the new moon.' });
+  await ok('POST', `${M}/review/approve-all`, T.gm, {});
+  let mine = await ok('GET', `${M}/me`, T.jess);
+  const note = mine.notes.find((n: any) => n.title === 'Harbour Council');
+  assert.ok(note && note.body.includes('They meet at the new moon.'), 'the note keeps its paragraphs');
+  await ok('PUT', `${M}/me/note`, T.jess, { rel: note.rel, text: 'Six captains now.' });
+  await ok('POST', `${M}/review/approve-all`, T.gm, {});
+  mine = await ok('GET', `${M}/me`, T.jess);
+  const edited = mine.notes.find((n: any) => n.rel === note.rel);
+  assert.ok(edited.body.includes('Six captains now.') && !edited.body.includes('Seven captains'), 'Edit replaces the text');
+  assert.equal((await call('DELETE', `${M}/me/note?rel=${encodeURIComponent(note.rel)}`, T.tom)).status, 404, 'not someone else\'s');
+  assert.equal((await call('DELETE', `${M}/me/note?rel=${encodeURIComponent('gm/hooks/x.md')}`, T.jess)).status, 404);
+  await ok('DELETE', `${M}/me/note?rel=${encodeURIComponent(note.rel)}`, T.jess);
+  mine = await ok('GET', `${M}/me`, T.jess);
+  assert.ok(!mine.notes.some((n: any) => n.rel === note.rel), 'deleted at once');
+  await ok('POST', `${M}/me/goals`, T.jess, { goal: 'Pay the ferryman', heat: 'simmering', due: '4 Frostmoot' });
+  await ok('POST', `${M}/review/approve-all`, T.gm, {});
+  await ok('POST', `${M}/me/goals`, T.jess, { goal: 'Pay the ferryman', heat: 'sleeping' });
+  await ok('POST', `${M}/review/approve-all`, T.gm, {});
+  const g = (await ok('GET', `${M}/me`, T.jess)).goals.find((x: any) => x.title === 'Pay the ferryman');
+  assert.equal(g.due, '4 Frostmoot');
+  assert.equal(g.heat, 'sleeping', 'paused');
+});

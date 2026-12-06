@@ -15,7 +15,7 @@ export interface Op { op: string; rel?: string; text?: string; body?: string; se
 export interface Draft { id: string; review: string; kind: string; title: string; op: Op; byAccount: string | null; createdAt: string; preview: { rel: string; where: string; before: string; after: string; level?: string; visibleToPlayers?: boolean } | null }
 export interface ReviewState { drafts: Draft[]; actions: { id: string; tool: string; summary: string; createdAt: string }[]; recent: { id: string; title: string; kind: string; status: string; note: string }[] }
 
-export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; rel?: string; parent?: string }
+export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; rel?: string; parent?: string; due?: string }
 export interface Mine { profile: View | null; shared: View | null; bonds: View | null; knowledge: View | null; goals: View[]; journal: View[]; notes: View[]; party: View[]; others: View[]; session: number }
 
 export const HEATS = ['on', 'ongoing', 'simmering', 'sleeping'] as const;
