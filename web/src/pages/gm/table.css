@@ -158,3 +158,5 @@ span.tb-ellipsis, a.tb-ellipsis { display: inline-block; max-width: 100%; vertic
 .tb-mini-days button:disabled { opacity: .35; cursor: default; }
 .tb-mini-days button.today { border-color: var(--line); }
 .tb-mini-days button.on { background: var(--accent); color: #12161F; font-weight: 600; }
+
+.tb-names-part { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }

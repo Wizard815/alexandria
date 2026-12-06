@@ -11,7 +11,7 @@ import { PageHead } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { lsGet, lsSet } from './shared.tsx';
 import { CombatBlock, HereBlock, LibraryBlock, MapBlock, MessagesBlock, NeedsBlock, PurseBlock, SessionBlock } from './TableBlocks.tsx';
-import { ComingUpBlock, DiceBlock, LinksBlock, NamesBlock, NotesBlock, PeopleBlock, QuickEventsBlock, RecapBlock, SoundBlock, StageBlock } from './TableExtras.tsx';
+import { ComingUpBlock, DiceBlock, LinksBlock, NotesBlock, PeopleBlock, QuickEventsBlock, RecapBlock, SoundBlock, StageBlock } from './TableExtras.tsx';
 import './table.css';
 
 const BUILTIN: TableBlock[] = [
@@ -23,8 +23,7 @@ const BUILTIN: TableBlock[] = [
   { id: 'sound', label: 'Sound', zone: 'main', order: 50, component: SoundBlock },
   { id: 'needs', label: 'Waiting on you', zone: 'side', order: 10, component: NeedsBlock },
   { id: 'quick', label: 'Quick events', zone: 'side', order: 30, component: QuickEventsBlock },
-  { id: 'dice', label: 'Dice', zone: 'main', order: 60, component: DiceBlock },
-  { id: 'names', label: 'NPC names', zone: 'main', order: 70, component: NamesBlock },
+  { id: 'dice', label: 'Dice & names', zone: 'main', order: 60, component: DiceBlock },
   { id: 'messages', label: 'Messages', zone: 'side', order: 50, component: MessagesBlock },
   { id: 'notes', label: 'Notes', zone: 'main', order: 80, component: NotesBlock },
   { id: 'coming', label: 'Coming up', zone: 'world', order: 5, component: ComingUpBlock },

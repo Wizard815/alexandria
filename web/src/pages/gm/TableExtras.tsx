@@ -101,7 +101,7 @@ export function DiceBlock() {
   const roll = (e: string) => { const r = rollExpr(e); setBad(!r); if (r) setLog((l) => [r, ...l].slice(0, 6)); };
   const last = log[0];
   return (
-    <TableCard id="dice" title="Dice" icon="fa-dice" badge="only you">
+    <TableCard id="dice" title="Dice & names" icon="fa-dice" badge="only you" link={['generators', 'Generators']}>
       <div className="tb-dice">
         {DICE.map((d) => <button key={d} type="button" className="btn small" onClick={() => roll(`d${d}`)}>d{d}</button>)}
       </div>
@@ -117,6 +117,7 @@ export function DiceBlock() {
         </div>
       )}
       {log.length > 1 && <span className="tiny faint">Before: {log.slice(1).map((r) => `${r.expr} ${r.total}`).join(' · ')}</span>}
+      <NamesPart />
     </TableCard>
   );
 }
@@ -258,19 +259,22 @@ export function StageBlock() {
   );
 }
 
-// ---- NPC names on demand ----
+// ---- NPC names on demand (inside the Dice block) ----
 
-export function NamesBlock() {
+function NamesPart() {
   const { w } = useWorld();
   const act = useAction();
   const [names, setNames] = useState<{ name: string; race: string }[]>([]);
   const more = () => act.run(async () => setNames(((await w.call<any>('GET', '/quickgen/names?count=6')).names ?? []).map((n: any) => ({ name: n.name, race: n.race }))));
   return (
-    <TableCard id="names" title="NPC names" icon="fa-signature" link={['generators', 'Generators']}>
-      {names.length ? <ul className="tb-names">{names.map((n, i) => <li key={i}><b>{n.name}</b> <span className="tiny faint">{n.race}</span></li>)}</ul> : <span className="small muted">A name when a player asks “what's your name?”.</span>}
-      <button type="button" className="btn small" disabled={act.busy} onClick={() => void more()}><i className="fa-solid fa-shuffle" aria-hidden="true" /> {names.length ? 'More names' : 'Give me names'}</button>
+    <div className="stack tight tb-names-part">
+      {names.length > 0 && <ul className="tb-names">{names.map((n, i) => <li key={i}><b>{n.name}</b> <span className="tiny faint">{n.race}</span></li>)}</ul>}
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <button type="button" className="btn small" disabled={act.busy} onClick={() => void more()}><i className="fa-solid fa-signature" aria-hidden="true" /> {names.length ? 'More NPC names' : 'NPC names'}</button>
+        {!names.length && <span className="tiny muted">For when a player asks “what's your name?”</span>}
+      </div>
       <ErrorBox error={act.error} />
-    </TableCard>
+    </div>
   );
 }
 

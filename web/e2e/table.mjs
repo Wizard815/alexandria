@@ -89,7 +89,7 @@ try {
   await page.getByTestId('table-arrange').click();
   await page.getByTestId('tb-show-library').click();
   check(await shows(page.getByTestId('tb-library')), 'show: Library did not come back from the hidden list');
-  await page.getByLabel('Where Dice goes').selectOption('side');
+  await page.getByLabel('Where Dice & names goes').selectOption('side');
   check(await shows(page.getByTestId('table-side').getByTestId('tb-dice')), 'arrange: Dice did not move to the side column');
   await page.getByTestId('table-arrange').click();
   note('arrange: hide, bring back and move a block');
