@@ -20,9 +20,9 @@ export const GROUPS = ['At the table', 'My character', 'World', 'Settings & acco
 export const FALLBACK_GROUP = 'More';
 const GROUP_OF: Record<string, string> = {};
 const put = (g: (typeof GROUPS)[number], ...ids: string[]) => ids.forEach((id) => { GROUP_OF[id] = g; });
-put('At the table', '', 'live', 'assistant', 'stage', 'chat', 'rules', 'whiteboard', 'map', 'ask');
-put('My character', 'sheet', 'me', 'inventory', 'codex', 'downtime', 'journal', 'squire-notebook');
-put('World', 'library', 'people', 'encounters', 'calendar', 'bible', 'log', 'broker', 'shop', 'messages');
+put('At the table', '', 'live', 'crew', 'assistant', 'stage', 'chat', 'rules', 'whiteboard', 'map', 'ask');
+put('My character', 'sheet', 'me', 'inventory', 'codex', 'downtime', 'house-rules', 'handwriting', 'journal', 'squire-notebook');
+put('World', 'library', 'compendium', 'people', 'encounters', 'calendar', 'bible', 'biblio', 'log', 'broker', 'shop', 'messages');
 // Device and table setup: the phone as a microphone, its recordings, and the colour the room lights show on your turn.
 put('Settings & account', 'audio', 'recordings', 'lights', 'app', 'discord', 'my-keys', 'connect');
 /** A page nobody has filed yet lands in "More", so a new feature never goes missing. */
@@ -52,6 +52,19 @@ const DEFAULTS = ['', 'live', 'assistant', 'inventory', 'me'];
 export function defaultTabs(settings: unknown): string[] {
   const ok = new Set(availableLinks(settings).map((l) => l.to));
   return DEFAULTS.filter((d) => ok.has(d)).slice(0, MAX_TABS);
+}
+
+/**
+ * A desktop or laptop has room for a few more: the same tabs as the phone (so a player finds things in the same place on
+ * every device), then the character sheet and the map. Everything else is under More, as on the phone.
+ */
+const DESKTOP_EXTRA = ['sheet', 'me', 'map'];
+export const MAX_DESKTOP_TABS = 6;
+export function desktopTabs(tabIds: string[], settings: unknown): string[] {
+  const ok = new Set(availableLinks(settings).map((l) => l.to));
+  const out = [...tabIds];
+  for (const id of DESKTOP_EXTRA) if (out.length < MAX_DESKTOP_TABS && ok.has(id) && !out.includes(id)) out.push(id);
+  return out;
 }
 
 const key = (slug: string) => `alx.tabs.${slug}`;

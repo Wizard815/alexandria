@@ -10,7 +10,7 @@ import { hasJob, withPriority } from '../../core/ai.ts';
 import { CALLER_HEADER, CALLER_MODEL } from '../../core/levels.ts';
 import { requireGM } from '../../core/auth.ts';
 import { all, one } from '../../core/db.ts';
-import { gmOnly } from '../../core/events.ts';
+import { gmAnd, gmOnly } from '../../core/events.ts';
 import { HttpError, int, oneOf, str } from '../../core/util.ts';
 import { ctx, me, settings } from '../../routes/_shared.ts';
 import { closeArc, conversationLog, fileSession, memoryLog, startArc } from './after.ts';
@@ -19,7 +19,7 @@ import { codexUpsert, promotionCandidates, promotionDraft, upsertTarget, whoIs }
 import { contextFor, threadsOf } from './context.ts';
 import { describeMinerva, MINERVA_TOOLS } from './describe.ts';
 import { applyOp, decideDraft, listDrafts, previewOp, type Op } from './ops.ts';
-import { playerCapture, playerGoal, playerLog, playerShare, playerView, playerWhoIs, goalOp } from './player.ts';
+import { playerCapture, playerDelete, playerEdit, playerGoal, playerNote, playerLog, playerShare, playerView, playerWhoIs, goalOp, parentOf } from './player.ts';
 import { createMystery, findMystery, listMysteries, markRevelation, rebuildKnowledge, resolvePlayer } from './revelations.ts';
 import { enable, ensurePlayers, refreshHome } from './seed.ts';
 import { SCHEMA, agentName, audit, listArcs, openArc, requireEnabled, setEnabled, stateOf } from './store.ts';
@@ -52,8 +52,11 @@ function routes(d: import('../../app.ts').Deps) {
   mine.get('/who', (req, res) => res.json({ matches: playerWhoIs(d, W(res), me(res), String(req.query.name ?? '')) }));
   mine.post('/journal', (req, res) => res.status(202).json(playerLog(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
   mine.post('/capture', (req, res) => res.status(202).json(playerCapture(d, W(res), me(res), { text: String(req.body?.text ?? ''), about: req.body?.about })));
+  mine.put('/note', (req, res) => res.status(202).json(playerEdit(d, W(res), me(res), { rel: req.body?.rel, text: String(req.body?.text ?? '') })));
+  mine.delete('/note', (req, res) => { const out = playerDelete(d, W(res), me(res), req.query.rel); d.hub.emit(W(res), 'minerva', { player: me(res) }, gmAnd(me(res))); res.json(out); });
+  mine.post('/note', (req, res) => res.status(202).json(playerNote(d, W(res), me(res), { title: String(req.body?.title ?? ''), text: String(req.body?.text ?? '') })));
   mine.post('/share', (req, res) => res.status(202).json(playerShare(d, W(res), me(res), { text: String(req.body?.text ?? '') })));
-  mine.post('/goals', (req, res) => res.status(202).json(playerGoal(d, W(res), me(res), { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text })));
+  mine.post('/goals', (req, res) => res.status(202).json(playerGoal(d, W(res), me(res), { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text, parent: req.body?.parent, due: req.body?.due })));
   r.use('/me', mine);
 
   // ---- the GM's side ------------------------------------------------------------------------
@@ -233,7 +236,7 @@ function routes(d: import('../../app.ts').Deps) {
     const p = resolvePlayer(d, w, String(req.body?.player ?? ''));
     const rel = `players/${p.accountId}/goals/`;
     const exists = !!readPage(d, w, `${rel}${String(req.body?.goal ?? '').trim().replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').slice(0, 80)}.md`);
-    res.json(applyOp(d, w, goalOp(p.accountId, { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text }, exists), me(res)));
+    res.json(applyOp(d, w, goalOp(p.accountId, { goal: String(req.body?.goal ?? ''), heat: req.body?.heat, text: req.body?.text, parent: parentOf(d, w, p.accountId, req.body?.parent) }, exists), me(res)));
   });
   r.post('/knowledge/rebuild', (req, res) => { const p = resolvePlayer(d, W(res), String(req.body?.player ?? '')); rebuildKnowledge(d, W(res), p.accountId, me(res)); res.json({ ok: true }); });
 
@@ -303,13 +306,13 @@ const feature: Feature = {
     { name: 'promote', write: true, description: 'Give a recurring NPC, place or item its own codex page, drafted from where the sessions mention them. Link the library page, never copy it.', props: { name: S('Name'), kind: S('npc, place, organization, ...') }, required: ['name'], call: (a) => ({ method: 'POST', path: '/minerva/promote', body: { name: a.name, kind: a.kind } }) },
     { name: 'arc_start', write: true, description: 'Start a new arc (about 8 to 12 sessions). Sessions are filed under the open arc.', props: { title: S('Arc title') }, required: ['title'], call: (a) => ({ method: 'POST', path: '/minerva/arcs', body: { title: a.title } }) },
     { name: 'arc_close', write: true, description: "Close an arc and draft its one-page summary for the GM's review.", props: { arc: S('Arc number, slug or title (default: the open arc)') }, call: (a) => ({ method: 'POST', path: `/minerva/arcs/${enc(String(a.arc ?? 'open'))}/close` }) },
-    { name: 'goal_update', write: true, description: "Set a player character's goal: its heat (on, ongoing, simmering, sleeping) and a dated note.", props: { player: S('Player or character'), goal: S('The goal'), heat: HEAT, text: S('Note') }, required: ['player', 'goal'], call: (a) => ({ method: 'POST', path: '/minerva/goal', body: { player: a.player, goal: a.goal, heat: a.heat, text: a.text } }) },
+    { name: 'goal_update', write: true, description: "Set a player character's goal: its heat (on, ongoing, simmering, sleeping), a dated note, and (parent) the goal of theirs it branches from.", props: { player: S('Player or character'), goal: S('The goal'), heat: HEAT, text: S('Note'), parent: S('The goal it branches from (optional)') }, required: ['player', 'goal'], call: (a) => ({ method: 'POST', path: '/minerva/goal', body: { player: a.player, goal: a.goal, heat: a.heat, text: a.text, parent: a.parent } }) },
     // Player harness (the broker): only the caller's own notes.
     { name: 'my_context', playerOnly: true, description: "This player's own journal, goals, knowledge and bonds, and what the whole party knows.", props: {}, call: () => ({ method: 'GET', path: '/minerva/me/context' }) },
     { name: 'my_who_is', playerOnly: true, description: 'Find a player character or something the whole party knows, by name.', props: { name: S('Name') }, required: ['name'], call: (a) => ({ method: 'GET', path: `/minerva/me/who?name=${enc(a.name)}` }) },
     { name: 'my_memory_log', playerOnly: true, description: "Add a line to this player's journal for the session. It waits for the GM to approve it.", props: { text: S('What to write down'), about: S('Who or what it is about (optional)') }, required: ['text'], call: (a) => ({ method: 'POST', path: '/minerva/me/journal', body: { text: a.text, about: a.about } }) },
     { name: 'my_memory_capture', playerOnly: true, description: "Quick note into this player's own notes. It waits for the GM to approve it.", props: { text: S('The note'), about: S('About (optional)') }, required: ['text'], call: (a) => ({ method: 'POST', path: '/minerva/me/capture', body: { text: a.text, about: a.about } }) },
-    { name: 'my_goal_update', playerOnly: true, description: "Update one of this player's own goals: its heat and a note. It waits for the GM to approve it.", props: { goal: S('The goal'), heat: HEAT, text: S('Note') }, required: ['goal'], call: (a) => ({ method: 'POST', path: '/minerva/me/goals', body: { goal: a.goal, heat: a.heat, text: a.text } }) },
+    { name: 'my_goal_update', playerOnly: true, description: "Update one of this player's own goals: its heat, a note, and (parent) which of their goals it branches from. It waits for the GM to approve it.", props: { goal: S('The goal'), heat: HEAT, text: S('Note'), parent: S('The goal it branches from (optional)') }, required: ['goal'], call: (a) => ({ method: 'POST', path: '/minerva/me/goals', body: { goal: a.goal, heat: a.heat, text: a.text, parent: a.parent } }) },
   ],
 };
 

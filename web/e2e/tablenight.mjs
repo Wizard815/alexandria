@@ -210,7 +210,7 @@ try {
     audit: { providerId: pid, model: CHAT, enabled: true, options: { reasoning: 'off' } },
     extra: { providerId: pid, model: EMBED, enabled: true },
     helper: { providerId: pid, model: HELPER, enabled: true, options: { reasoning: 'off', reasoningModel: false, contextTokens: 4096, maxConcurrent: 4 } },
-  } });
+  }, confirmReindex: true }); // the demo starts on fake-embed: switching the Historian needs the yes
   S.admin = admin;
   const t = await http(admin, 'POST', '/api/admin/models/chat/test', {}).catch((e) => ({ error: e.message }));
   log(`chat test: ${JSON.stringify(t).slice(0, 160)}`);

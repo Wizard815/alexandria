@@ -334,6 +334,7 @@ const ARGS: Record<string, Maker> = {
   queue_media: () => ({ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Tavern theme' }),
   show_media: () => ({ action: 'queue' }),
   decide_approval: async () => ({ id: await pendingCoin(), action: 'approve' }),
+  tie_clue_cards: async () => ({ a: (await gm('POST', '/clueboard/cards', { title: 'Coverage A' })).id, b: (await gm('POST', '/clueboard/cards', { title: 'Coverage B' })).id, label: 'coverage' }),
   move_item: async () => ({ itemId: await movableItem(), to: 'party', reason: 'Stashed for the road' }),
   add_map_mark: () => ({ kind: 'pin', x: 40, y: 50, label: 'The dark lighthouse' }),
   hide_map_mark: async () => ({ markId: await mark('A'), hidden: true }),
@@ -341,6 +342,8 @@ const ARGS: Record<string, Maker> = {
   remove_someday_event: async () => ({ id: (await gm('POST', '/clock/someday', { title: 'The dragon wakes' })).id }),
   update_person: async () => ({ personId: await person(), attitude: 'Chatty' }),
   change_player_hp: () => ({ accountId: 'jess', damage: 1, note: 'coverage' }),
+  weave_bench: () => ({ character: 'jess' }),
+  weave_ways: () => ({ character: 'jess', spell: 'Fire Bolt' }),
   give_reroll: () => ({ accountId: 'jess', kind: 'personal', note: 'coverage' }),
   look_at_map: () => once('map-pic', async () => {
     const r = await fetch(base + w('/files?name=dungeon.png&kind=map&title=Coverage%20dungeon'), { method: 'POST', headers: { Authorization: `Bearer ${T.gm}`, 'Content-Type': 'image/png' }, body: fs.readFileSync(path.join(import.meta.dirname, '../../web/e2e/fixtures/dungeon-map.png')) });

@@ -5,7 +5,33 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+## 1.5.0-beta.2 (BetaV1.5.2)
+
+Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
+
 ### Added
+- The rebuilt weave: Weaving bench (weave two known spells to find a new
+  spell's recipe, weaves a day from Intelligence, mana cost by level reached,
+  catalysts), Your tree view that grows from the character, Reach higher /
+  Branch sideways, scrolls open spells for study, Arcana reads a miss, mighty
+  spells take three, level-up recipe picks; the material scan reads 2014 and
+  Open5e wording (#52, #55)
+- One version per spell, item or monster name in the Codex and Compendium:
+  the newest source wins, the rest are Alternatives the GM may allow or use;
+  all 526 spells counted once (#52, #55)
+- Free spells the Game Master bestows, studies at once, player spell import
+  with Game Master approval (#50)
+- Simpler menus: every main page one tab away, More per area, Crew hub, one
+  row of tabs for players on desktop (#49, via #56)
+- Squire one tap from every player page, scripted lookups, caveman voice (#48)
+- Rests refill the sheet: short rest uses and hit dice cards, long rest full HP
+  and slots (`sheetHitDiceLong`); Compendium cards on the Character module (#48)
+- Clue boards link library pages, Compendium entries, notes and map pins; the
+  journal tags pages, shares notes and branches goals (#49)
+- The full Game Master app on phones: 40px targets, 16px inputs, 12px text,
+  the tab strip scrolls to the open page; `e2e/gmmobile.mjs` (#56)
+- Transcription V2: each person picks where their mic is transcribed,
+  Moonshine on the processor, All / Mine view (#44)
 - LegendKeeper: upload the project's export (.lk) on the source. The Game
   Master has every page in seconds; players get each page once LegendKeeper's
   API has said who may see it, and that check reads no text the export has
@@ -34,7 +60,7 @@ semver; a version with a `-` is a pre-release.
   default they run during a session, and what comes in at other times goes as
   one batch when the session ends, once a day (04:00, `modelsDaily`), or on
   **Update now** (World settings → Background model work). `embedRuns: always`
-  keeps the old behaviour
+  keeps the old behaviour (#58)
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on
@@ -60,6 +86,18 @@ semver; a version with a `-` is a pre-release.
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- A player's assistant pins to their own clue board and asks the GM for a
+  spell they want to learn (it used to say only the GM could)
+- Phones: Compendium and Rules labels are at least 12px, Crew card links are
+  40px tap targets (#56); `e2e/mobile.mjs` runs in CI
+- The live session summary no longer loses its "Right now" and "Open threads"
+  sections on a long night: it is told when it nears its length limit, and a
+  summary still too long is cut inside "So far"
+- The rules check no longer flags a rule that was only named ("roll
+  initiative") over a mistake about another rule: a bare mention is not sent to
+  the model, and the model judges only the named rule (12 of 12 right on
+  hy4-flash, was 10; every real mistake still caught).
+  `scripts/session-sim.ts` counts a recorded session's model calls per hour
 - Changing a page's aliases now updates the links other pages make to it
 - An encounter draft is no longer thrown away over one coin amount or
   quantity out of range

@@ -9,6 +9,8 @@ export interface Spell {
   components: { v: boolean; s: boolean; m: boolean }; componentsText: string; material: string; materialCost: boolean; materialConsumed: boolean;
   duration: string; concentration: boolean; damageTypes: string[]; saves: string[]; attack: string; text?: string; source: string; builtin: boolean;
   attribution: string; line: string; manaCost: number; known: boolean; how?: string;
+  /** Other versions of this spell (same name, another book or edition), and whether this one is in use. */
+  alternatives?: { id: string; source: string; inUse: boolean; main: boolean }[]; inUse?: boolean;
   // GM only
   kind?: string; public?: boolean; manaOverride?: number | null; gmNotes?: string;
 }
@@ -33,6 +35,8 @@ export interface Character {
 
 export const ABILITIES: [string, string][] = [['str', 'STR'], ['dex', 'DEX'], ['con', 'CON'], ['int', 'INT'], ['wis', 'WIS'], ['cha', 'CHA']];
 export const ABILITY_NAME: Record<string, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+/** For searching names: capitals, spaces, apostrophes, quotes and accents don't count. */
+export const loose = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 export const levelText = (n: number) => (n === 0 ? 'Cantrip' : `Level ${n}`);
 
 export function missingText(m: Missing): string {
@@ -91,12 +95,53 @@ export function SpellCard({ s, mana, actions }: { s: Spell; mana?: Mana; actions
         {s.materialCost && <span className="chip">Costly material</span>}
         {s.materialConsumed && <span className="chip">Consumed</span>}
       </div>
+      {s.inUse === false && <div className="note">An alternative version, not in use in this world. The GM may allow it.</div>}
       <SpellFacts s={s} />
       {s.text !== undefined ? <Markdown text={s.text} /> : null}
       {s.gmNotes ? <div className="note"><strong>GM notes.</strong> {s.gmNotes}</div> : null}
       {actions}
+      {!!s.alternatives?.length && <Alternatives s={s} mana={mana} />}
       <p className="tiny faint">{s.source}{s.attribution ? ` · ${s.attribution}` : ''}</p>
     </article>
+  );
+}
+
+/**
+ * The other versions of a spell (2014 and 2024, an add-on book, homebrew): the newest is in use; the rest are not,
+ * unless the GM allows one (or makes it the one in use).
+ */
+function Alternatives({ s, mana }: { s: Spell; mana?: Mana }) {
+  const { w } = useWorld();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const alt = useSpell(view);
+  const gm = s.kind !== undefined;
+  const alts = s.alternatives ?? [];
+  const role = (id: string, r: 'main' | 'allowed' | null) => { setBusy(true); setErr(''); w.call('PUT', `/spells/s/${encodeURIComponent(id)}/version`, { role: r }).then(() => { setView(null); }, (e: any) => setErr(e?.message ?? String(e))).finally(() => setBusy(false)); };
+  const label = (a: { inUse: boolean; main: boolean }) => (a.main ? 'In use' : a.inUse ? 'Allowed by the GM' : 'Not in use (the GM may allow it)');
+  return (
+    <div className="stack tight">
+      <button type="button" className="btn small ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Alternatives ({alts.length})</button>
+      {open && (
+        <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }} aria-label={`Other versions of ${s.name}`}>
+          {err && <li className="error">{err}</li>}
+          {alts.map((a) => (
+            <li key={a.id} className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <span><b>{a.source || 'Homebrew'}</b> <span className={`chip${a.inUse ? ' green' : ''}`}>{label(a)}</span></span>
+              <span className="row" style={{ gap: 4 }}>
+                <button type="button" className="btn small" onClick={() => setView(view === a.id ? null : a.id)}>{view === a.id ? 'Hide' : 'Read'}</button>
+                {gm && !a.main && <button type="button" className="btn small" disabled={busy} onClick={() => role(a.id, 'main')}>Use this one</button>}
+                {gm && !a.main && !a.inUse && <button type="button" className="btn small" disabled={busy} onClick={() => role(a.id, 'allowed')}>Allow too</button>}
+                {gm && !a.main && a.inUse && <button type="button" className="btn small ghost" disabled={busy} onClick={() => role(a.id, null)}>Stop allowing</button>}
+              </span>
+            </li>
+          ))}
+          {view && (alt.data ? <li><SpellCard s={{ ...alt.data, alternatives: [] }} mana={mana} /></li> : <li><Loading /></li>)}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -170,6 +215,10 @@ export function SpellSearch({ onPick, picked, extra = '', badge, label = 'Find a
 export const CSS = `
 .spl-name { background: none; border: 0; padding: 0; min-height: 40px; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; }
 .spl-mana { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+/* The caster line on the Codex: one compact row (name, mana, sheet), wrapping on a phone. */
+.card.spl-head { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px 20px; padding: 10px 14px; text-align: left; }
+.card.spl-head > .spl-mana { flex: 1 1 220px; max-width: 360px; }
+.card.spl-head > .btn { margin-left: auto; }
 .spl-mana-num { font-variant-numeric: tabular-nums; font-weight: 700; }
 .spl-bar { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .spl-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--teal), var(--accent)); }
@@ -185,6 +234,9 @@ export const CSS = `
 .spl-recipe.draft { border-style: dashed; border-color: var(--accent); }
 .spl-plus { color: var(--muted); }
 .spl-miss { margin: 0; padding-left: 18px; color: var(--danger-text); font-size: 14px; }
+.spl-picks { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.spl-picks li { padding: 4px 2px; border-bottom: 1px solid var(--line); gap: 8px; }
+.spl-grant { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .spl-tiers { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; align-items: flex-start; }
 .spl-tier { flex: 0 0 240px; display: flex; flex-direction: column; gap: 8px; }
 .spl-abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }

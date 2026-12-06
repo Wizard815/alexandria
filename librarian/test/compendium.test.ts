@@ -172,3 +172,40 @@ test('TestCompendium_match as a list: a common one-word name (Dagger) counts on 
   assert.ok(!spoken.includes('Dagger'), 'a transcript does not outline "dagger"');
   assert.ok(list.includes('Dagger') && list.includes('Light Crossbow'), `as a list: ${list.join(', ')}`);
 });
+
+test('TestCompendium_one version per name: newest wins, the rest are alternatives the GM may allow or use', async () => {
+  const names = async (n: string, t = T.gm) => (await ok('GET', `${C()}?q=${encodeURIComponent(n)}&limit=50`, t)).entries.filter((e: any) => e.name === n);
+  // Both cores on, 2014 listed first: the 2024 Fireball still wins, the 2014 one is its alternative.
+  await ok('PUT', `/api/worlds/${W}/modules/enabled`, T.gm, { ids: ['dnd-2014', 'dnd-2024'] });
+  let fb = await names('Fireball');
+  assert.deepEqual(fb.map((e: any) => e.source), ['dnd-2024']);
+  assert.deepEqual(fb[0].alternatives.map((a: any) => [a.sourceName, a.inUse]), [['5e 2014 (SRD 5.1)', false]]);
+  // The same for items, monsters and conditions.
+  for (const n of ['Longsword', 'Owlbear', 'Blinded']) assert.equal((await names(n)).length, 1, n);
+  // The official-book spells (facts only) are in the Compendium too.
+  assert.equal((await names('Toll the Dead')).length, 1);
+  // Quotes fold: a curly apostrophe finds the straight one.
+  assert.ok((await ok('GET', `${C()}?q=${encodeURIComponent('Dragon’s Breath')}`, T.gm)).total >= 1);
+  // A homebrew Fireball is an alternative, not a second Fireball; the GM allows it, then uses it.
+  const hb = await ok('POST', `/api/worlds/${W}/spells/s`, T.gm, { name: 'Fireball', level: 3, school: 'Evocation', text: 'House fireball.' });
+  fb = await names('Fireball');
+  assert.equal(fb.length, 1);
+  assert.ok(fb[0].alternatives.some((a: any) => a.id === `spell:${hb.id}` && !a.inUse));
+  const alt = await ok('GET', `${C()}/entry/${encodeURIComponent(`spell:${hb.id}`)}`, T.gm);
+  assert.equal(alt.inUse, false);
+  await ok('PUT', `${C()}/entry/${encodeURIComponent(`spell:${hb.id}`)}/version`, T.gm, { role: 'allowed' });
+  assert.equal((await names('Fireball')).length, 2);
+  await ok('PUT', `${C()}/entry/${encodeURIComponent(`spell:${hb.id}`)}/version`, T.gm, { role: 'main' });
+  assert.deepEqual((await names('Fireball')).map((e: any) => e.id), [`spell:${hb.id}`]);
+  // The Codex follows the Compendium's pick for a spell from the world's list.
+  assert.equal((await ok('GET', `/api/worlds/${W}/spells/list?q=fireball&limit=20`, T.gm)).spells.filter((s: any) => s.name === 'Fireball')[0].id, hb.id);
+  assert.equal((await call('PUT', `${C()}/entry/${encodeURIComponent(`spell:${hb.id}`)}/version`, T.jess, { role: null })).status, 403);
+  await ok('PUT', `${C()}/entry/${encodeURIComponent(`spell:${hb.id}`)}/version`, T.gm, { role: null });
+  await ok('DELETE', `/api/worlds/${W}/spells/s/${hb.id}`, T.gm);
+  // A custom item named like a book item is an alternative too.
+  await ok('POST', `/api/worlds/${W}/shop/items`, T.gm, { name: 'Longsword', type: 'weapon', description: 'Ours.' });
+  const ls = await names('Longsword');
+  assert.equal(ls.length, 1);
+  assert.ok(ls[0].alternatives.some((a: any) => a.sourceName === 'Custom'));
+  await ok('PUT', `/api/worlds/${W}/modules/enabled`, T.gm, { ids: ['dnd-2024'] });
+});
