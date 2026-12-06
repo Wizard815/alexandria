@@ -26,7 +26,8 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   disabled?: boolean;
   /** Added to each die, shown next to the picked numbers (e.g. CON +2, or the Arcana bonus). */
   bonus?: number;
-  /** Let the player change the bonus before rolling (a check where the app does not know it). */
+  /** Let the player change the bonus before rolling. With `bonus` too, the box starts at it (from the sheet) and
+   *  notes when it was changed; every spend carries the bonus used, for the caller to log. */
   editBonus?: boolean;
   /** The bonus box's label, e.g. "Stealth bonus". */
   bonusLabel?: string;
@@ -65,6 +66,8 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
           <label className="small row" style={{ gap: 4, alignItems: 'center' }}>{bonusLabel ?? 'Bonus'}
             <input className="input" inputMode="numeric" style={{ width: 56 }} value={b} placeholder="0" disabled={off}
               onChange={(e) => setB(e.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 3))} data-testid={`${testid}-bonus`} />
+            {/* Prefilled from the sheet and changed: say so, so the player sees it (the server logs the bonus used). */}
+            {bonus !== undefined && bonusNow !== bonus && <span className="tiny muted" data-testid={`${testid}-bonus-changed`}>sheet says {sign(bonus)}</span>}
           </label>
         )}
         {max > 1 && (
