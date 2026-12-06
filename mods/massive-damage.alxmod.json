@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "massive-damage",
   "name": "Massive damage",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "Taking at least half your hit point maximum in one hit calls for a Constitution save or a nasty effect.",
   "alexandria": ">=0.1",
@@ -13,6 +13,21 @@
       "assistant"
     ]
   },
+  "hooks": [
+    {
+      "id": "massive",
+      "label": "Massive damage",
+      "on": "damage",
+      "if": {
+        "amountAtLeast": "half"
+      },
+      "do": [
+        {
+          "gmnote": "Massive damage: {name} took {amount} in one hit. DC 15 Constitution save, or roll a d10 on the massive damage table."
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Massive damage (house rule)",

@@ -13,6 +13,8 @@ import { SWITCHES, ruleSwitches, switchChanges, switchPresets, switchesOf } from
 import { refillHitDice } from '../src/features/sheet/rest.ts';
 import { presetMinutes } from '../src/features/clock/api.ts';
 import { DEFAULT_SETTINGS } from '../src/core/policy.ts';
+import { checkHooks, critRoll, damageMatches, rollKind, rollMatches } from '../src/features/mods/hooks.ts';
+import { checkMod } from '../src/features/mods/format.ts';
 
 let base = '';
 let server: any;
@@ -180,4 +182,85 @@ test('TestModSwitches_TheGmListsSwitchesWithTheirValueNow', async () => {
   assert.equal(list.find((s: any) => s.id === 'rest-length').now, 'standard');
   assert.ok(!('words' in list[0]));
   assert.equal((await call('GET', `${M()}/switches`, T.jess)).status, 403);
+});
+
+test('TestModHooks_CheckedFieldByFieldWithPlainErrors', () => {
+  const ok1 = checkHooks([{ id: 'flank', on: 'roll', if: { kind: 'attack', word: 'Flank' }, do: { bonus: '$bonus' } }], (n) => n === 'bonus', () => false);
+  assert.deepEqual(ok1.errors, []);
+  assert.deepEqual(ok1.hooks[0].if, { kind: ['attack'], word: 'flank' });
+  const bad = checkHooks([
+    { id: 'x', on: 'explode', do: [{ chat: 'boom' }] },
+    { id: 'y', on: 'damage', if: { natural: 20 }, do: [{ bonus: 2 }, { counter: { resource: 'nope', add: 1 } }, { rm: true }] },
+  ], () => false, () => false).errors.join(' | ');
+  assert.match(bad, /hooks\[0\]\.on must be roll, damage, foesHalfDown/);
+  assert.match(bad, /hooks\[1\]\.if\.natural does not work with on "damage"/);
+  assert.match(bad, /bonus only works on a roll/);
+  assert.match(bad, /"nope" is not a counter of this mod/);
+  assert.match(bad, /"rm" is not something a hook can do/);
+  // A whole mod with hooks checks and says what it touches.
+  const { mod, errors } = checkMod({ id: 'flankers', name: 'Flankers', options: { bonus: { type: 'int', default: 2, min: 1, max: 5, label: 'Bonus' } }, hooks: ok1.hooks });
+  assert.deepEqual(errors, []);
+  assert.equal(mod!.hooks.length, 1);
+});
+
+test('TestModHooks_PureRollAndDamageRules', () => {
+  assert.equal(rollKind('attack flank', true), 'attack');
+  assert.equal(rollKind('longsword damage crit', false), 'damage');
+  assert.equal(rollKind('stealth', true), 'check');
+  assert.equal(rollKind('dex save', true), 'save');
+  const fumble = { id: 'f', on: 'roll' as const, label: '', if: { kind: ['attack' as const], natural: [1] }, do: [{ chat: 'x' }] };
+  assert.equal(rollMatches(fumble, { kind: 'attack', natural: 1, total: 6, note: 'attack', who: 'pc', name: 'J' }, {}), true);
+  assert.equal(rollMatches(fumble, { kind: 'attack', natural: 2, total: 7, note: 'attack', who: 'pc', name: 'J' }, {}), false);
+  const crit = critRoll({ expr: '2d6+3', terms: [{ term: '+2d6', dice: [1, 2], sum: 3 }, { term: '+3', dice: [], sum: 3 }], total: 6, note: '' }, 'maxPlusRoll', () => 1);
+  assert.equal(crit.roll.total, 18);
+  assert.equal(critRoll({ expr: '1d8', terms: [{ term: '+1d8', dice: [3], sum: 3 }], total: 3, note: '' }, 'max', () => 1).roll.total, 8);
+  assert.equal(critRoll({ expr: '1d8', terms: [{ term: '+1d8', dice: [3], sum: 3 }], total: 3, note: '' }, 'double', () => 5).roll.total, 8);
+  const massive = { id: 'm', on: 'damage' as const, label: '', if: { amountAtLeast: 'half' as const }, do: [{ gmnote: 'x' }] };
+  const hit = (amount: number, before: number, after: number) => ({ who: 'pc' as const, name: 'J', amount, maxHp: 30, hpBefore: before, hpAfter: after, crit: false });
+  assert.equal(damageMatches(massive, hit(15, 30, 15)), true);
+  assert.equal(damageMatches(massive, hit(14, 30, 16)), false);
+  const bloodied = { id: 'b', on: 'damage' as const, label: '', if: { crossedHalf: true }, do: [{ chat: 'x' }] };
+  assert.equal(damageMatches(bloodied, hit(10, 20, 10)), true);
+  assert.equal(damageMatches(bloodied, hit(5, 14, 9)), false, 'already below half');
+  assert.equal(damageMatches(bloodied, hit(30, 20, -10)), false, 'down is not bloodied');
+});
+
+test('TestModHooks_RollsInChatGetTheTableRules', async () => {
+  const CH = `/api/worlds/${W}/sessionchat`;
+  await ok('POST', `${CH}/sessions/start`, T.gm, { title: 'Hook night' });
+  await on('flanking-bonus');
+  await on('brutal-crits');
+  const roll = async (body: string) => { const r = (await ok('POST', `${CH}/chat/table`, T.jess, { body })).roll; return typeof r === 'string' ? JSON.parse(r) : r; };
+  const flank = await roll('/roll d20+5 attack flank');
+  const d20 = flank.terms[0].dice[0];
+  assert.equal(flank.total, d20 + 7);
+  assert.match(flank.note, /\+2 Flanking/);
+  const plain = await roll('/roll d20+5 attack');
+  assert.equal(plain.total, plain.terms[0].dice[0] + 5, 'no flank word, no bonus');
+  const brutal = await roll('/roll 2d6+3 damage crit');
+  const dice = brutal.terms[0].dice.reduce((a: number, b: number) => a + b, 0);
+  assert.equal(brutal.total, dice + 12 + 3);
+  await ok('PUT', `${M()}/flanking-bonus/options`, T.gm, { options: { bonus: 4 } });
+  const flank4 = await roll('/roll d20 attack flank');
+  assert.equal(flank4.total, flank4.terms[0].dice[0] + 4);
+  await on('flanking-bonus', false);
+  await on('brutal-crits', false);
+});
+
+test('TestModHooks_CombatDamageTagsAndSays', async () => {
+  const L = `/api/worlds/${W}/live`;
+  const CH = `/api/worlds/${W}/sessionchat`;
+  await on('bloodied');
+  const add = async (name: string, hp: number) => { await ok('POST', `${L}/combatants`, T.gm, { name, monster: true, initiative: 5, hp, maxHp: hp }); return (await ok('GET', `${L}/combat`, T.gm)).combatants.find((c: any) => c.name === name).id; };
+  const ogre = await add('Ogre', 20);
+  await ok('PATCH', `${L}/combatants/${ogre}`, T.gm, { damage: 12 });
+  const seen = (await ok('GET', `${L}/combat`, T.tom)).combatants.find((c: any) => c.name === 'Ogre');
+  assert.ok(seen.effects.some((e: any) => e.name === 'Bloodied'), 'tagged for everyone');
+  await new Promise((r) => setTimeout(r, 30));
+  const chat = await ok('GET', `${CH}/chat/table`, T.gm);
+  assert.equal(chat.messages.at(-1).body, 'Ogre is bloodied!');
+  await ok('PATCH', `${L}/combatants/${ogre}`, T.gm, { damage: 2 });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal((await ok('GET', `${CH}/chat/table`, T.gm)).messages.filter((m: any) => m.body === 'Ogre is bloodied!').length, 1, 'once, when it crosses half');
+  await on('bloodied', false);
 });

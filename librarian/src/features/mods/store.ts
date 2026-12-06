@@ -424,3 +424,15 @@ export function writeCounter(db: DB, worldId: string, modId: string, accountId: 
   const before = count(db, worldId, m, accountId, r);
   if (before !== next) write(db, worldId, m, accountId, r, before, next, action, by, note);
 }
+
+/** A hook's counter change (hooks.ts): add to one of a rule's counters for a player, within 0 and its max. */
+export function hookCounter(db: DB, worldId: string, m: Installed, accountId: string, resource: string, add: number, hookId: string): boolean {
+  const r = m.mod.resources.find((x) => x.id === resource);
+  if (!r || !playerIds(db, worldId).includes(accountId)) return false;
+  const max = maxOf(r, m.options);
+  const before = count(db, worldId, m, accountId, r);
+  const after = Math.max(0, max === null ? before + add : Math.min(max, before + add));
+  if (after === before) return false;
+  write(db, worldId, m, accountId, r, before, after, `hook:${hookId}`, null, '');
+  return true;
+}

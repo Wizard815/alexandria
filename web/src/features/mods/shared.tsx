@@ -24,6 +24,8 @@ export interface HouseRule {
   rules: { term: string; text: string }[];
   /** What it changes in Alexandria itself while it is on (switches), in words. */
   changes?: { id: string; label: string; value: string; says: string }[];
+  /** Where it steps in on rolls and combat (hooks), in words. */
+  hooks?: { id: string; on: string; says: string }[];
   presets?: Record<string, unknown>; missing?: string[]; waiting?: string[];
   kit: number;
   targets: { builtFor: Target[]; worksWith: Target[] };

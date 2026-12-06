@@ -178,10 +178,15 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
 
 /** What a rule changes in Alexandria itself while it is on (its switches), as chips. */
 export function Changes({ r }: { r: HouseRule }) {
-  if (!r.changes?.length) return null;
+  if (!r.changes?.length && !r.hooks?.length) return null;
   return (
-    <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }} aria-label={`What ${r.name} changes in Alexandria`}>
-      {r.changes.map((c) => <span key={c.id} className="chip" title="Alexandria does this by itself while the rule is on">{c.label}: {c.says}</span>)}
+    <div className="stack tight" aria-label={`What ${r.name} changes in Alexandria`}>
+      {(r.changes?.length ?? 0) > 0 && <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {r.changes!.map((c) => <span key={c.id} className="chip" title="Alexandria does this by itself while the rule is on">{c.label}: {c.says}</span>)}
+      </div>}
+      {(r.hooks?.length ?? 0) > 0 && <ul className="tiny muted" style={{ margin: 0, paddingLeft: 16 }}>
+        {r.hooks!.map((h) => <li key={h.id}>{h.says}</li>)}
+      </ul>}
     </div>
   );
 }

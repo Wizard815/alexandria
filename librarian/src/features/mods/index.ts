@@ -19,6 +19,9 @@ import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
 import { switchChanges, switchList, switchValue, SWITCHES } from './switches.ts';
+import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
+import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
+import { randomInt } from 'node:crypto';
 import { satisfies } from './semver.ts';
 import { canRead, type Channel } from '../sessionchat/chat.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
@@ -27,7 +30,7 @@ import type { Feature } from '../types.ts';
 import { VERSION } from '../../version.ts';
 import { MAX_PACKAGE, MOD_API, PERMISSIONS, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
 import {
-  MAX_OWN, SCHEMA, act, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
+  MAX_OWN, SCHEMA, act, hookCounter, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
   type Actor, type Installed,
 } from './store.ts';
 
@@ -46,6 +49,8 @@ function view(m: Installed, gm: boolean) {
     sheet: mod.sheet, gmBand: mod.gmBand, table: mod.table, rules: mod.rules,
     // What it changes in Alexandria itself, in words (switches, mods/switches.ts): shown on the rule for everyone.
     changes: switchChanges(presetValues(mod, m.options)),
+    // Where it steps in on rolls and combat (hooks), in words.
+    hooks: mod.hooks.map((h) => ({ id: h.id, on: h.on, says: hookSays(h, m.options) })),
     kit: mod.kit, targets: m.targets, requires: mod.requires.mods, conflicts: mod.conflicts,
     system: mod.system.records.length ? {
       records: mod.system.records.map((k) => ({ id: k.id, label: k.label, plural: k.plural, owned: k.owned, title: k.title, fields: k.fields })),
@@ -139,6 +144,80 @@ function routes(d: Deps) {
       const out = runTimers(db, worldId, m, when, nameFn(worldId));
       if (out.players.length) { changedRecords(worldId, m.mod.id); say(worldId, null, out.said, m.mod.id); }
     }
+  });
+
+  // ---- hooks (kit 2): rules stepping in on rolls and combat damage (hooks.ts, core/hooks.ts) ----
+  const hooked = (w: string, on: Hook['on']) => { try { return enabledMods(db, w).filter((m) => m.mod.hooks.some((h) => h.on === on)); } catch { return []; } };
+  const num = (v: number | string, opts: Record<string, unknown>) => Number(typeof v === 'string' ? opts[v.slice(1)] : v) || 0;
+  addHookRunner(db, {
+    roll(w, roll, author) {
+      const mods = hooked(w, 'roll');
+      if (!mods.length) return null;
+      const d20 = roll.terms.find((t) => /^[+-]?\d*d20/.test(t.term));
+      const natural = d20 ? (d20.kept?.[0] ?? d20.dice[0] ?? null) : null;
+      const who = author.role === 'gm' ? 'monster' as const : 'pc' as const;
+      const name = names(db, w)[author.accountId] ?? 'someone';
+      let cur: HookRoll = roll;
+      const after: (() => void)[] = [];
+      const added: string[] = [];
+      for (const m of mods) {
+        for (const h of m.mod.hooks.filter((x) => x.on === 'roll')) {
+          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name };
+          if (!rollMatches(h, facts, m.options)) continue;
+          const said = { chat: [] as string[], gmnote: [] as string[] };
+          for (const x of h.do) {
+            if (x.bonus !== undefined) {
+              const b = num(x.bonus, m.options);
+              if (b) { cur = { ...cur, terms: [...cur.terms, { term: `${b >= 0 ? '+' : ''}${b}`, dice: [], sum: b }], total: cur.total + b }; added.push(`${b >= 0 ? '+' : ''}${b} ${h.label || m.mod.name}`); }
+            } else if (x.critDamage) {
+              const out = critRoll(cur, x.critDamage, (s) => randomInt(1, s + 1));
+              cur = out.roll; if (out.extra) added.push(`+${out.extra} ${h.label || m.mod.name}`);
+            } else if (x.chat) said.chat.push(fill(x.chat, { name, total: cur.total, natural }, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { name, total: cur.total, natural }, m.options));
+            else if (x.counter && who === 'pc') {
+              const add = num(x.counter.add, m.options);
+              after.push(() => { if (hookCounter(db, w, m, author.accountId, x.counter!.resource, add, h.id)) changedCounts(w, author.accountId); });
+            }
+          }
+          if (said.chat.length || said.gmnote.length) after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      if (added.length) cur = { ...cur, note: `${cur.note}${cur.note ? ' ' : ''}(${added.join(', ')})`.slice(0, 200) };
+      return { roll: cur, after };
+    },
+    damage(w, ev) {
+      const mods = hooked(w, 'damage');
+      if (!mods.length) return null;
+      const facts = { who: ev.isPc ? 'pc' as const : 'monster' as const, name: ev.name, amount: ev.amount, maxHp: ev.maxHp, hpBefore: ev.hpBefore, hpAfter: ev.hpAfter, crit: ev.crit };
+      const overflow = ev.hpBefore !== null && ev.hpAfter !== null && ev.hpAfter < 0 ? -ev.hpAfter : ev.hpBefore !== null ? Math.max(0, ev.amount - Math.max(0, ev.hpBefore)) : 0;
+      const tags: HookEffect[] = [];
+      const after: (() => void)[] = [];
+      for (const m of mods) {
+        for (const h of m.mod.hooks.filter((x) => x.on === 'damage')) {
+          if (!damageMatches(h, facts)) continue;
+          const vars = { name: ev.name, amount: ev.amount, overflow };
+          const said = { chat: [] as string[], gmnote: [] as string[] };
+          for (const x of h.do) {
+            if (x.tag) tags.push({ ...x.tag });
+            else if (x.chat) said.chat.push(fill(x.chat, vars, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, vars, m.options));
+            else if (x.counter && ev.accountId) { const aid = ev.accountId; const add = num(x.counter.add, m.options); after.push(() => { if (hookCounter(db, w, m, aid, x.counter!.resource, add, h.id)) changedCounts(w, aid); }); }
+          }
+          if (said.chat.length || said.gmnote.length) after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      return { tags, after };
+    },
+    foesHalfDown(w) {
+      const after: (() => void)[] = [];
+      for (const m of hooked(w, 'foesHalfDown')) {
+        for (const h of m.mod.hooks.filter((x) => x.on === 'foesHalfDown')) {
+          const said = { chat: h.do.filter((x) => x.chat).map((x) => fill(x.chat!, {}, m.options)), gmnote: h.do.filter((x) => x.gmnote).map((x) => fill(x.gmnote!, {}, m.options)) };
+          after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      return after;
+    },
   });
 
   // ---- data systems (kit 2): records, record actions, prompts ----

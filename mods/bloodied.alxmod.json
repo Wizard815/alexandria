@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "bloodied",
   "name": "Bloodied",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Alexandria",
   "summary": "A creature below half its hit points is bloodied, and the GM describes it so players can see the fight turning.",
   "alexandria": ">=0.1",
@@ -16,6 +16,27 @@
   "presets": {
     "monsterHealth": "words"
   },
+  "hooks": [
+    {
+      "id": "bloodied",
+      "label": "Bloodied",
+      "on": "damage",
+      "if": {
+        "who": "monster",
+        "crossedHalf": true
+      },
+      "do": [
+        {
+          "tag": {
+            "name": "Bloodied"
+          }
+        },
+        {
+          "chat": "{name} is bloodied!"
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Bloodied (house rule)",
