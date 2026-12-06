@@ -148,6 +148,8 @@ try {
   const nodes = await pl.locator('.stg-node').count();
   check(nodes > 0 && nodes < 40, `the map shows only what Jess knows, studies or found (${nodes})`);
   // The Weaving bench: two known spells, one weave.
+  check(await pl.getByTestId('tree-arcana').waitFor({ timeout: 8000 }).then(() => true, () => false), 'the tree views ask for the day\'s Arcana roll too');
+  if (process.env.SHOT_DIR) { await pl.getByTestId('tree-arcana').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/tree-arcana.png` }); }
   await pl.getByRole('button', { name: 'Weaving bench' }).click();
   // The bench opens on the day's Arcana roll, like the hit dice prompt: tap the face rolled at the table.
   const gate = pl.getByRole('region', { name: "Today's Arcana roll" });
@@ -206,6 +208,8 @@ try {
   check(wv.found.concat(wv.tried).some((x) => x.way === 'side'), 'the server kept the sideways try');
   if (process.env.SHOT_DIR) { await pl.setViewportSize({ width: 1280, height: 860 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-desktop.png` }); await pl.setViewportSize({ width: 390, height: 844 }); await pl.screenshot({ path: `${process.env.SHOT_DIR}/weaving-bench-phone.png`, fullPage: true }); await pl.setViewportSize({ width: 1280, height: 860 }); }
   await pl.getByRole('button', { name: 'Your tree', exact: true }).click();
+  await pl.waitForTimeout(500);
+  check(await pl.getByTestId('tree-arcana').count() === 0, 'once rolled, no view asks again today');
   await pl.locator('.gm svg').waitFor({ timeout: 8000 });
   if (wv.found[0]) await pl.getByRole('button', { name: new RegExp(`^${wv.found[0].name}, `) }).waitFor({ timeout: 8000 });
   for (const f of wv.found) check(await pl.getByRole('button', { name: new RegExp(`^${f.name}, `) }).waitFor({ timeout: 8000 }).then(() => true, () => false), `${f.name} sprouts on your tree after the weave`);
