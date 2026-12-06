@@ -1,0 +1,267 @@
+// Skills and bonuses on the sheet: every d20 bonus (ability checks, saves, the 18 skills, initiative) and the passive
+// scores, each with where its number comes from. Tap a row to see the parts. The GM adds bonuses from items, effects
+// and conditions (or a plain edit) and marks proficiency; the player can mark proficiency where the GM lets them keep
+// their own scores. The roll prompts start from these numbers (useSheetBonus). See librarian/src/features/sheet/bonuses.ts.
+import { useEffect, useState } from 'react';
+import { useLoad, useWorld } from '../../lib/world.tsx';
+import { ErrorBox, Loading, Modal, useAction } from '../../ui/index.tsx';
+import { CONDITIONS } from './shared.tsx';
+import { DiceRoll } from '../../ui/DiceRoll.tsx';
+
+type Roll = 'adv' | 'dis' | 'fail' | null;
+type Mark = 'none' | 'half' | 'prof' | 'expert';
+interface Part { label: string; amount: number; roll: Roll; source: string; set?: boolean; note?: string; bonusId?: string; target?: string }
+interface Line { key: string; label: string; group: 'ability' | 'save' | 'skill' | 'initiative'; ability: string; mark: Mark; markFrom: string; total: number | null; parts: Part[]; roll: Roll; notes: string[]; passive?: number | null; passiveParts?: Part[] }
+interface Bonus { id: string; target: string; amount: number; mode: 'add' | 'set'; roll: Roll; source: 'item' | 'effect' | 'condition' | 'gm'; label: string; itemId: string | null; condition: string | null; note: string; active: boolean; why?: string }
+export interface BonusSheet { level: number | null; proficiency: number; abilities: Record<string, { score: number | null; mod: number | null }>; lines: Line[]; bonuses: Bonus[]; conditions: string[]; canMark: boolean; canBonus: boolean }
+
+const AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+const AB_NAME: Record<string, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+const GROUPS: [string, string][] = [['all', 'Every d20 test'], ['checks', 'Every ability check'], ['saves', 'Every saving throw'], ['skills', 'Every skill'], ...AB.map((a): [string, string] => [`uses:${a}`, `Everything with ${AB_NAME[a]}`])];
+const EVENTS = ['sheet', 'spells-char', 'settings', 'item', 'item-removed'];
+const sign = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
+const SRC_ICON: Record<string, string> = { item: 'fa-gem', effect: 'fa-wand-sparkles', condition: 'fa-person-falling', gm: 'fa-crown', rule: 'fa-book', stats: 'fa-shield-halved', ability: 'fa-dumbbell', proficiency: 'fa-graduation-cap' };
+const ROLL_WORD: Record<string, string> = { adv: 'advantage', dis: 'disadvantage', fail: 'fails' };
+const MARK_DOT: Record<Mark, string> = { none: '○', half: '◐', prof: '●', expert: '◉' };
+const MARK_WORD: Record<Mark, string> = { none: 'Not proficient', half: 'Half proficiency', prof: 'Proficient', expert: 'Expertise' };
+
+function RollTag({ roll }: { roll: Roll }) {
+  if (!roll) return null;
+  return <span className={`chip tiny ${roll === 'adv' ? 'green' : 'red'}`} title={ROLL_WORD[roll]} data-testid={`roll-${roll}`}>{roll === 'adv' ? 'ADV' : roll === 'dis' ? 'DIS' : 'FAIL'}</span>;
+}
+
+/** The sheet's bonuses for one player, loaded once and kept fresh. */
+export function useBonuses(account: string) {
+  const { w } = useWorld();
+  return useLoad<BonusSheet>(() => w.call('GET', `/sheet/${account}/bonuses`), [w, account], EVENTS);
+}
+
+/**
+ * The bonus the sheet gives a check named like "Stealth", "Dexterity", "Wisdom save" or "initiative", for a roll prompt
+ * to start from. Undefined while loading or when the sheet does not know it (the prompt then starts empty).
+ */
+export function useSheetBonus(name: string | null | undefined): { bonus: number | undefined; roll: Roll } {
+  const { isGM } = useWorld();
+  const b = useBonuses('me');
+  if (!name || isGM || !b.data) return { bonus: undefined, roll: null };
+  const l = lineFor(b.data.lines, name);
+  return { bonus: l?.total ?? undefined, roll: l?.roll ?? null };
+}
+export function lineFor(lines: Line[], name: string): Line | undefined {
+  const q = name.toLowerCase().replace(/saving throw/, 'save').replace(/\bcheck\b/, '').replace(/[^a-z: ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const paren = /\(([^)]+)\)/.exec(name);
+  if (paren) { const inner = lineFor(lines, paren[1]); if (inner) return inner; }
+  if (/^init(iative)?$/.test(q)) return lines.find((l) => l.key === 'initiative');
+  const save = /\bsave\b/.test(q);
+  const bare = q.replace(/\bsave\b/, '').trim();
+  const ab = AB.find((a) => bare === a || bare === AB_NAME[a].toLowerCase());
+  if (ab) return lines.find((l) => l.key === (save ? `save:${ab}` : ab));
+  return lines.find((l) => l.group === 'skill' && (l.label.toLowerCase() === bare || l.key === bare.replace(/ /g, '-')));
+}
+
+const targetName = (t: string, lines: Line[]) => lines.find((l) => l.key === t)?.label ?? GROUPS.find(([k]) => k === t)?.[1] ?? (t.startsWith('passive:') ? `Passive ${lines.find((l) => l.key === t.slice(8))?.label ?? t.slice(8)}` : t);
+
+export function SkillsMod({ account, own }: { account: string; own: boolean }) {
+  const { w } = useWorld();
+  const b = useBonuses(account);
+  const act = useAction();
+  const [open, setOpen] = useState<string | null>(null);
+  const [form, setForm] = useState<Partial<Bonus> | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  if (b.loading && !b.data) return <Loading />;
+  if (!b.data) return <ErrorBox error={b.error} />;
+  const s = b.data;
+  const line = (k: string) => s.lines.find((l) => l.key === k)!;
+  const mark = (key: string, m: Mark | null) => act.run(async () => { await w.call('POST', `/sheet/${account}/proficiency`, { key, mark: m }); await b.reload(); });
+  const remove = (id: string) => act.run(async () => { await w.call('DELETE', `/sheet/${account}/bonuses/${id}`); setMenu(null); await b.reload(); });
+  const passives = s.lines.filter((l) => ['perception', 'insight', 'investigation'].includes(l.key));
+  const init = line('initiative');
+  const unknown = s.lines.every((l) => l.total === null);
+  // Everything in play right now that is not ability + proficiency: condition rules and the GM's bonuses.
+  const rules = new Map<string, Part>();
+  for (const l of s.lines) for (const p of l.parts) if (p.source === 'rule') rules.set(`${p.label}|${p.target}`, p);
+
+  const row = (l: Line, short?: string) => (
+    <button type="button" key={l.key} className={`sk-row${open === l.key ? ' on' : ''}${l.total === null ? ' unknown' : ''}${l.roll ? ` r-${l.roll}` : ''}`} aria-expanded={open === l.key} onClick={() => setOpen(open === l.key ? null : l.key)} data-testid={`sk-${l.key}`}>
+      {l.group !== 'ability' && <span className={`sk-dot ${l.mark}`} title={MARK_WORD[l.mark]} aria-label={MARK_WORD[l.mark]}>{MARK_DOT[l.mark]}</span>}
+      <span className="sk-name">{short ?? l.label}{l.group === 'skill' && <span className="tiny faint"> {l.ability.toUpperCase()}</span>}</span>
+      <RollTag roll={l.roll} />
+      {l.parts.some((p) => ['item', 'effect', 'condition', 'gm'].includes(p.source)) && <i className="fa-solid fa-circle-info tiny faint" title="An item, effect or GM edit changes this" aria-hidden="true" />}
+      <strong className="sk-total" data-testid={`sk-${l.key}-total`}>{sign(l.total)}</strong>
+    </button>
+  );
+  const detail = (l: Line) => open === l.key && (
+    <div className="sk-detail" data-testid={`sk-${l.key}-detail`}>
+      <ul className="sk-parts">
+        {l.parts.map((p, i) => (
+          <li key={i}><i className={`fa-solid ${SRC_ICON[p.source] ?? 'fa-circle'} faint`} aria-hidden="true" /> {p.label}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}
+            <span className="grow" />{p.roll && <RollTag roll={p.roll} />}<span className="sk-amt">{p.set ? `= ${sign(p.amount)}` : p.amount || !p.roll ? sign(p.amount) : ''}</span></li>
+        ))}
+        {!l.parts.length && <li className="tiny muted">Nothing on the sheet for this yet: set ability scores or import your character.</li>}
+      </ul>
+      {l.passive !== undefined && <div className="tiny muted">Passive {l.label}: <strong>{l.passive ?? '—'}</strong>{l.roll === 'adv' ? ' (advantage +5)' : l.roll === 'dis' ? ' (disadvantage −5)' : ''}</div>}
+      {(s.canMark && l.group !== 'ability' || s.canBonus) && (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {s.canMark && l.group !== 'ability' && (
+            <label className="tiny row" style={{ gap: 4, alignItems: 'center' }}>Proficiency
+              <select className="input" value={l.mark} disabled={act.busy} onChange={(e) => void mark(l.key, e.target.value as Mark)} data-testid={`sk-${l.key}-mark`}>
+                {(['none', 'half', 'prof', 'expert'] as Mark[]).map((m) => <option key={m} value={m}>{MARK_WORD[m]}</option>)}
+              </select>
+              {l.markFrom === 'gm' && <button type="button" className="btn small ghost" title="Go back to what the import says" onClick={() => void mark(l.key, null)}>Reset</button>}
+            </label>
+          )}
+          {s.canBonus && <button type="button" className="btn small" onClick={() => setForm({ target: l.key, amount: 1, mode: 'add', roll: null, source: 'gm' })} data-testid={`sk-${l.key}-add`}>＋ Bonus</button>}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="stack tight sk" data-testid="skills">
+      <style>{SKILLS_CSS}</style>
+      <ErrorBox error={act.error} />
+      {unknown && <p className="tiny muted">No ability scores yet. {own ? 'Import your character or set your scores in the Codex, or type numbers on your Stats.' : 'They come with the import, the Codex or the Stats module.'}</p>}
+      <div className="sk-top">
+        <span className="chip" title="Proficiency bonus">Proficiency <strong>{sign(s.proficiency)}</strong>{s.level ? <span className="faint"> · level {s.level}</span> : null}</span>
+        <button type="button" className={`chip${open === 'initiative' ? ' on' : ''}`} onClick={() => setOpen(open === 'initiative' ? null : 'initiative')} data-testid="sk-init-chip">Initiative <strong>{sign(init.total)}</strong>{init.roll && <> <RollTag roll={init.roll} /></>}</button>
+        {passives.map((l) => <span key={l.key} className="chip" title={`Passive ${l.label}: 10 + your ${l.label}`} data-testid={`sk-passive-${l.key}`}>Passive {l.label} <strong>{l.passive ?? '—'}</strong></span>)}
+      </div>
+      {open === 'initiative' && detail(init)}
+      <div className="sk-abil">
+        {AB.map((a) => {
+          const sc = s.abilities[a];
+          const chk = line(a), sv = line(`save:${a}`);
+          return (
+            <div key={a} className="sk-ab" data-testid={`sk-ab-${a}`}>
+              <span className="tiny faint">{AB_NAME[a]}</span>
+              <span className="sk-score">{sc?.score ?? '—'}</span>
+              {row(chk, 'Check')}
+              {row(sv, 'Save')}
+            </div>
+          );
+        })}
+      </div>
+      {AB.map((a) => detail(line(a)))}
+      {AB.map((a) => detail(line(`save:${a}`)))}
+      <div className="sk-skills">
+        {s.lines.filter((l) => l.group === 'skill').map((l) => <div key={l.key} className="sk-cell">{row(l)}{detail(l)}</div>)}
+      </div>
+      {(s.bonuses.length > 0 || rules.size > 0 || s.canBonus) && (
+        <div className="stack tight">
+          <div className="row between" style={{ alignItems: 'center' }}>
+            <strong className="small">In play</strong>
+            {s.canBonus && <button type="button" className="btn small" onClick={() => setForm({ target: 'all', amount: 1, mode: 'add', roll: null, source: 'effect' })} data-testid="sk-add">＋ Bonus</button>}
+          </div>
+          {!s.bonuses.length && !rules.size && <span className="tiny muted">No items, effects or conditions change these rolls.</span>}
+          {[...rules.values()].map((p) => (
+            <div key={`${p.label}|${p.target}`} className="sk-fx"><i className={`fa-solid ${SRC_ICON.condition}`} aria-hidden="true" /> <span className="grow">{p.label}: {p.amount ? sign(p.amount) : ''} {p.roll ? ROLL_WORD[p.roll] : ''} on {targetName(p.target ?? '', s.lines).toLowerCase()}{p.note ? <span className="tiny faint"> ({p.note})</span> : null}</span><span className="tiny faint">condition rule</span></div>
+          ))}
+          {s.bonuses.map((x) => (
+            <div key={x.id} className={`sk-fx${x.active ? '' : ' off'}`} data-testid={`sk-bonus-${x.id}`}>
+              <i className={`fa-solid ${SRC_ICON[x.source]}`} title={x.source} aria-hidden="true" />
+              <span className="grow">{x.label || 'GM bonus'}: {x.mode === 'set' ? `set to ${sign(x.amount)}` : x.amount ? sign(x.amount) : ''} {x.roll ? ROLL_WORD[x.roll] : ''} on {targetName(x.target, s.lines).toLowerCase()}
+                {x.note ? <span className="tiny faint"> ({x.note})</span> : null}{!x.active && <span className="tiny faint"> · not counting: {x.why}</span>}</span>
+              {s.canBonus && <span style={{ position: 'relative' }}>
+                <button type="button" className="btn small ghost" aria-label={`More for ${x.label || 'this bonus'}`} aria-expanded={menu === x.id} onClick={() => setMenu(menu === x.id ? null : x.id)} data-testid={`sk-bonus-${x.id}-more`}><i className="fa-solid fa-ellipsis-vertical" aria-hidden="true" /></button>
+                {menu === x.id && <span className="sk-menu" role="menu">
+                  <button type="button" role="menuitem" className="btn small ghost" onClick={() => { setMenu(null); setForm(x); }}>Edit</button>
+                  <button type="button" role="menuitem" className="btn small ghost danger" onClick={() => void remove(x.id)} data-testid={`sk-bonus-${x.id}-remove`}>Remove</button>
+                </span>}
+              </span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {form && <BonusForm account={account} lines={s.lines} start={form} onClose={() => setForm(null)} onDone={() => { setForm(null); void b.reload(); }} />}
+    </div>
+  );
+}
+
+function BonusForm({ account, lines, start, onClose, onDone }: { account: string; lines: Line[]; start: Partial<Bonus>; onClose: () => void; onDone: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [f, setF] = useState({ target: start.target ?? 'all', amount: String(start.amount ?? 1), mode: start.mode ?? 'add', roll: start.roll ?? '', source: start.source ?? 'gm', label: start.label ?? '', itemId: start.itemId ?? '', condition: start.condition ?? '', note: start.note ?? '' });
+  const [items, setItems] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void w.call<any>('GET', '/inventory', undefined, { owner: account === 'me' ? 'me' : account }).then((r) => setItems((r?.items ?? []).filter((x: any) => x.status !== 'pending'))).catch(() => setItems([])); }, [w, account]);
+  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const save = () => act.run(async () => {
+    const body = { ...f, amount: Number(f.amount || 0), roll: f.roll || null, itemId: f.source === 'item' ? f.itemId : undefined, condition: f.source === 'condition' ? f.condition : undefined };
+    if (start.id) await w.call('PATCH', `/sheet/${account}/bonuses/${start.id}`, body);
+    else await w.call('POST', `/sheet/${account}/bonuses`, body);
+    onDone();
+  });
+  return (
+    <Modal title={start.id ? 'Change a bonus' : 'Add a bonus'} onClose={onClose}>
+      <div className="stack" data-testid="sk-form">
+        <label className="field"><span className="tiny">Changes</span>
+          <select className="input" value={f.target} onChange={(e) => set('target', e.target.value)} data-testid="sk-form-target">
+            <optgroup label="Groups">{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
+            <optgroup label="Checks">{lines.filter((l) => l.group === 'ability' || l.group === 'initiative').map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</optgroup>
+            <optgroup label="Saves">{lines.filter((l) => l.group === 'save').map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</optgroup>
+            <optgroup label="Skills">{lines.filter((l) => l.group === 'skill').map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</optgroup>
+            <optgroup label="Passive only">{lines.filter((l) => l.group === 'skill').map((l) => <option key={l.key} value={`passive:${l.key}`}>Passive {l.label}</option>)}</optgroup>
+          </select>
+        </label>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <label className="field"><span className="tiny">Amount (− for a penalty)</span><input className="input" inputMode="numeric" style={{ width: 80 }} value={f.amount} onChange={(e) => set('amount', e.target.value.replace(/[^\d-]/g, '').slice(0, 3))} data-testid="sk-form-amount" /></label>
+          <label className="field"><span className="tiny">How</span><select className="input" value={f.mode} onChange={(e) => set('mode', e.target.value)}><option value="add">Add to it</option><option value="set">Set it to this</option></select></label>
+          <label className="field"><span className="tiny">Roll</span><select className="input" value={f.roll} onChange={(e) => set('roll', e.target.value)} data-testid="sk-form-roll"><option value="">Normal</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option><option value="fail">Fails</option></select></label>
+        </div>
+        <label className="field"><span className="tiny">Comes from</span>
+          <select className="input" value={f.source} onChange={(e) => set('source', e.target.value)} data-testid="sk-form-source">
+            <option value="gm">A GM edit</option><option value="item">An item they carry (counts while they have it)</option><option value="effect">An effect (a spell, a blessing)</option><option value="condition">A condition (counts while they have it)</option>
+          </select>
+        </label>
+        {f.source === 'item' && <label className="field"><span className="tiny">Item</span>
+          <select className="input" value={f.itemId} onChange={(e) => set('itemId', e.target.value)} data-testid="sk-form-item"><option value="">Pick an item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+        {f.source === 'condition' && <label className="field"><span className="tiny">Condition</span>
+          <input className="input" list="sk-conds" value={f.condition} onChange={(e) => set('condition', e.target.value)} data-testid="sk-form-condition" /><datalist id="sk-conds">{CONDITIONS.map((c) => <option key={c} value={c} />)}</datalist></label>}
+        <label className="field"><span className="tiny">Name (shown on the sheet)</span><input className="input" value={f.label} maxLength={60} placeholder={f.source === 'item' ? 'The item name' : 'Bless, Guidance, Cursed…'} onChange={(e) => set('label', e.target.value)} data-testid="sk-form-label" /></label>
+        <label className="field"><span className="tiny">Note (when it applies, how long)</span><input className="input" value={f.note} maxLength={200} onChange={(e) => set('note', e.target.value)} /></label>
+        <ErrorBox error={act.error} />
+        <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn primary" disabled={act.busy} onClick={() => void save()} data-testid="sk-form-save">{start.id ? 'Save' : 'Add'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export const SKILLS_CSS = `
+.sk-top { display: flex; flex-wrap: wrap; gap: 6px; }
+.sk-top .chip strong { margin-left: 4px; }
+.sk-top button.chip { cursor: pointer; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 12px; }
+.sk-top button.chip.on { border-color: var(--accent); }
+.sk-abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.sk-ab { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; text-align: center; min-width: 0; }
+.sk-ab > .tiny { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-score { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sk-skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 10px; }
+.sk-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sk-row:hover, .sk-row.on { background: var(--panel-2, rgba(255,255,255,.05)); }
+.sk-row.unknown .sk-total { color: var(--faint); }
+.sk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-total { font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
+.sk-dot { width: 14px; color: var(--accent); font-size: 12px; }
+.sk-dot.none { color: var(--faint); }
+.sk-detail { padding: 6px 8px 8px; border-left: 2px solid var(--accent); margin: 2px 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
+.sk-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.sk-parts li { display: flex; align-items: center; gap: 6px; }
+.sk-amt { font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.sk-fx { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.sk-fx.off { opacity: .55; }
+.sk-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; background: var(--panel-2, #232A37); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px; }
+.sk-ab .sk-row { padding: 2px 4px; gap: 4px; font-size: 13px; min-height: 30px; }
+.sk-ab .sk-row .fa-circle-info { display: none; }
+@media (max-width: 560px) { .sk-abil { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sk-ab .chip { display: none; } .sk-ab .r-dis .sk-total, .sk-ab .r-fail .sk-total { color: var(--danger); } .sk-ab .r-adv .sk-total { color: var(--ok); } .sk-ab .r-dis .sk-total::after { content: ' ▼'; font-size: 9px; } .sk-ab .r-adv .sk-total::after { content: ' ▲'; font-size: 9px; } }
+`;
+
+/**
+ * The one roll prompt (ui/DiceRoll) for a check named like "Stealth" or "Wisdom save": the bonus box starts at the
+ * sheet's number (the player can still change it, and the change is noted) and advantage or disadvantage is shown.
+ */
+export function SheetDiceRoll({ check, ...props }: Omit<Parameters<typeof DiceRoll>[0], 'bonus' | 'advantage'> & { check: string | null | undefined; bonus?: number }) {
+  const sb = useSheetBonus(check);
+  return <DiceRoll {...props} bonus={sb.bonus ?? props.bonus} advantage={sb.roll} />;
+}

@@ -98,6 +98,33 @@ when sent: each player's passive score is read from their sheet (the Stats modul
 the imported character's), and only those at or over the DC get the prompt ("You notice it"). The rest never see it.
 The GM sees every score, "noticed" or "missed it", and "no score on the sheet" for a sheet without one.
 
+## Skills and bonuses
+
+Every sheet has a **Skills and bonuses** module (wide, after Stats; it can be moved or folded, not removed): the six
+ability scores with their check and save, all 18 skills, initiative and the passive scores. Tap any row to see what makes
+its number.
+
+- **Base**: the ability modifier (the Codex's ability scores, else the imported character's) plus proficiency times the
+  row's mark: ○ none, ◐ half (Jack of All Trades), ● proficient, ◉ expertise. Marks come from the D&D Beyond import;
+  the GM can change any, and so can the player where they keep their own scores (`spellPlayerStats`). A number typed on
+  the **Stats** module under the same name ("Arcana +7", "Initiative +3", "Passive Perception 15") takes the base's place.
+- **Bonuses** the GM adds (`＋ Bonus`, or Minerva with `add_sheet_bonus`): from an **item** (counts only while they carry
+  it), an **effect** (Bless, Guidance, a curse), a **condition** (counts only while they have it) or a plain **GM edit**. Each
+  adds, takes away or sets the row, and may give advantage, disadvantage or an automatic fail. It can aim at one row, a
+  passive score only, or a group: every d20 test, every check, every save, every skill, or everything with one ability.
+  Edit or remove one from its "…" menu.
+- **Condition rules** apply on their own: Poisoned and Frightened give disadvantage on checks, Exhaustion takes 2 per level
+  from every d20 test (World setting `sheetExhaustion: '2014'` uses the older disadvantage rule instead), Restrained gives
+  disadvantage on Dexterity saves, Paralyzed, Stunned, Unconscious and Petrified fail Strength and Dexterity saves.
+  Advantage and disadvantage cancel the 5e way; a passive score takes +5 or −5 for them.
+
+Every change (a mark, a bonus added, changed or removed) is in the sheet log.
+
+The same numbers drive play: the roll prompt (quick events, encounter checks, downtime events) starts its bonus box at the
+sheet's number and says when the sheet gives advantage or disadvantage (the player can still change the bonus; the change
+is noted); phone initiative and passive quick events read it on the server. Squire answers "what's my Stealth?" from it
+with no model, and its brief and Minerva (`sheet_bonuses`) get the whole table with the reasons.
+
 ## Compendium cards on the Character module
 
 Attacks, limited uses, feats, features, skills and spells on the Character module that the Compendium knows are
@@ -161,12 +188,15 @@ account id or character name):
 - `POST /:aid/vitals { damage | heal | hp | maxHp | tempHp | setTempHp | conditions, note? }`.
 - `POST /:aid/mana { delta | set | full, note? }` (mana must be on).
 - `GET /:aid/recent`: recently seen people and places, as that player sees them.
-- `GET /log[?account=]`: HP and mana changes, newest first.
+- `GET /log[?account=]`: HP, mana and bonus changes, newest first.
+- `GET /:aid/bonuses[?text=1]`: every check, save, skill, initiative and passive with its parts and the bonuses in play.
+- `POST /:aid/bonuses { target, amount, mode: add|set, roll: adv|dis|fail|null, source: item|effect|condition|gm, label, itemId|item, condition, note }` (GM), `PATCH /:aid/bonuses/:id`, `DELETE /:aid/bonuses/:id` (GM).
+- `POST /:aid/proficiency { key, mark: none|half|prof|expert|null }` (the GM; the player too when `spellPlayerStats` is on).
 - `GET /party` (GM): every player's health, mana and re-rolls.
 - `POST /:aid/rerolls { kind: personal|party|gm, delta, note? }` (re-rolls on; the GM gives or takes back, a player spends their own).
 - `POST /:aid/gm-notes { kind: note|goal, text }` (GM), `PATCH /:aid/gm-notes/:id` (GM: text/kind/done; the player: done on a goal), `DELETE /:aid/gm-notes/:id` (GM).
 
-Assistant tools: `party_status` (GM read), `read_sheet` and `sheet_log` (reads for both: a player's helper only ever gets that player's own sheet and log, and the GM's assistant never gets a module the player marked private), and `change_player_hp`, `change_player_mana`, `give_reroll`, `add_sheet_note` and `update_sheet_note` (writes the GM approves). The player helper is also given the goals and notes the GM put on that player's sheet with every question, so it can answer "what does the GM want me to do" without a tool call.
+Assistant tools: `party_status` (GM read), `read_sheet`, `sheet_bonuses` and `sheet_log` (reads for both: a player's helper only ever gets that player's own sheet and log, and the GM's assistant never gets a module the player marked private), and `change_player_hp`, `change_player_mana`, `give_reroll`, `add_sheet_note`, `update_sheet_note`, `add_sheet_bonus`, `remove_sheet_bonus` and `set_sheet_proficiency` (writes the GM approves; a player's helper may set their own proficiency where allowed). The player helper is also given the goals and notes the GM put on that player's sheet with every question, so it can answer "what does the GM want me to do" without a tool call.
 
 A check against real models (Hy4 Flash for the GM, Ternary Bonsai 9B for a player) is in `web/e2e/features-real.mjs` (`FEATURES_REAL=1`; it costs under a cent).
 
