@@ -30,6 +30,7 @@ import { readImport, saveImport } from './importers.ts';
 import { changeRoutes, studyRoom } from './changes.ts';
 import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit, migrateGain } from './gain.ts';
 import { costlyOf, fitsComponent, loreHint, matchComponents, weaveTags, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';
+import { bonusOf, type Roll } from '../sheet/bonuses.ts';
 import { WEAVE_SCHEMA, deleteWeave, foundRecipe, highUsed, migrateWeave, pickOffer, savePickOffer, takeFromOffer, dayArcana, saveDayArcana, saveWeave, triedPair, weaveLongRest, weaves, weavesUsed, useWeave } from './weaveStore.ts';
 import { facets, queryFrom, search } from './search.ts';
 import { SCHEMA, addKnown, catalog, setVersion, character, findSpell, knownIds, knownRows, logEntry, playerIds, saveCharacter, saveCustom, setMeta, spellById, srd, type Character, type WorldSpell } from './store.ts';
@@ -984,18 +985,22 @@ function routes(d: Deps) {
    * The character's Arcana bonus: an "Arcana" row on their sheet's Stats (what they typed, or the D&D Beyond import), else
    * the Intelligence modifier plus proficiency when the sheet's Character lists Arcana (twice it with expertise).
    */
-  const arcanaOf = (res: Response, aid: string): { bonus: number; proficient: boolean; from: 'sheet' | 'int' } => {
+  /**
+   * The Arcana bonus: the sheet's bonus line (features/sheet/bonuses.ts: ability + proficiency, a typed Stats row, item /
+   * effect / condition bonuses, condition rules) with its advantage; INT mod + proficiency when the sheet has none.
+   */
+  const arcanaOf = (res: Response, aid: string): { bonus: number; proficient: boolean; from: 'sheet' | 'int'; roll: Roll } => {
     const c = character(db, W(res), aid);
     const int = c?.abilities?.int;
     const mod = typeof int === 'number' ? Math.floor((int - 10) / 2) : 0;
     let mods: any[] = [];
     try { mods = JSON.parse(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', W(res), aid)?.modules ?? '[]'); } catch { mods = []; }
     if (!Array.isArray(mods)) mods = [];
-    const row = mods.find((m) => m?.type === 'stats')?.data?.entries?.find((x: any) => /^\s*arcana\s*$/i.test(String(x?.label ?? '')));
-    const typed = String(row?.value ?? '').trim();
     const sk = mods.find((m) => m?.type === 'character')?.data?.skills?.find((x: any) => /arcana/i.test(String(x?.name ?? '')));
-    if (/^[+-]?\d{1,2}$/.test(typed)) return { bonus: Number(typed), proficient: !!sk, from: 'sheet' };
-    return { bonus: mod + (sk ? proficiency(c?.level ?? 1) * (sk.expertise ? 2 : 1) : 0), proficient: !!sk, from: 'int' };
+    let b: ReturnType<typeof bonusOf> = null;
+    try { b = bonusOf(db, W(res), aid, 'arcana'); } catch { b = null; }
+    if (b && typeof b.total === 'number') return { bonus: b.total, proficient: !!sk || !!(b.line as any)?.proficient, from: 'sheet', roll: b.roll };
+    return { bonus: mod + (sk ? proficiency(c?.level ?? 1) * (sk.expertise ? 2 : 1) : 0), proficient: !!sk, from: 'int', roll: null };
   };
   /** The Arcana bonus for one roll: the player's own number when they changed it (an item, Guidance), else the sheet's. */
   const arcanaBonus = (res: Response, aid: string, sent: unknown): { bonus: number; own: boolean } => {
@@ -1003,6 +1008,8 @@ function routes(d: Deps) {
     if (sent !== undefined && sent !== null && sent !== '' && Number.isInteger(n) && n >= -10 && n <= 30) return { bonus: n, own: n !== arcanaOf(res, aid).bonus };
     return { bonus: arcanaOf(res, aid).bonus, own: false };
   };
+  /** A d20 rolled here: two and the higher with advantage, two and the lower with disadvantage. */
+  const d20With = (roll: Roll): number => { const x = randomInt(1, 21); if (roll !== 'adv' && roll !== 'dis') return x; const y = randomInt(1, 21); return roll === 'adv' ? Math.max(x, y) : Math.min(x, y); };
   /** A scroll of the spell the character carries ("Spell scroll (Wish)", "Scroll of Fireball"), or null. */
   const scrollOf = (res: Response, aid: string, sp: WorldSpell) => {
     const all_ = (res.locals[`spellItems:${aid}`] ??= ownItems(res, aid)) as any[];
@@ -1141,7 +1148,7 @@ function routes(d: Deps) {
     const per = dailyProgress(source, lab, e);
     const days = Object.fromEntries(STUDY_SOURCES.map((x) => [x, studyDays(needed, 0, dailyProgress(x, lab, e))]));
     const bonus = (() => { const sc = castingScore(c); return (sc === null ? 0 : Math.floor((sc - 10) / 2)) + proficiency(c.level); })();
-    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : wv && school ? { id: school.id, prereqs: [school.text] } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [bub.need] : [`${sp.school || 'Others'}: open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null, ...(wv ? { weave: { found: !!found, from: found ? (found.a === 'pick' ? [found.hint || 'Level-up recipe'] : [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res))) : [], open: !found && sp.level <= wv.openLevel, scroll: scrollItem ? scrollItem.name : null } } : {}), source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, arcanaBonus: arcanaDC !== null ? arcanaOf(res, aid).bonus : null, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
+    return { spellId: sp.id, name: sp.name, level: sp.level, recipe: rc ? { id: rc.id, prereqs: rc.prereqs.map(nameOf(res)) } : wv && school ? { id: school.id, prereqs: [school.text] } : bub ? { id: `bubble:${bub.b.id}`, prereqs: bub.parent ? [bub.need] : [`${sp.school || 'Others'}: open from the start`] } : school ? { id: school.id, prereqs: [school.text] } : null, bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null, ...(wv ? { weave: { found: !!found, from: found ? (found.a === 'pick' ? [found.hint || 'Level-up recipe'] : [found.a, found.b, ...(found.c ? [found.c] : [])].map(nameOf(res))) : [], open: !found && sp.level <= wv.openLevel, scroll: scrollItem ? scrollItem.name : null } } : {}), source, lab, ownClass: onList, classDiscount: onList ? e.learning.classDiscount ?? 0 : 0, hybrid, missing, canStart: missing.length === 0, arcanaDC, arcanaBonus: arcanaDC !== null ? arcanaOf(res, aid).bonus : null, arcanaRoll: arcanaDC !== null ? arcanaOf(res, aid).roll : null, needed, perDay: per, days, materials: coin.materials, mentorFee: coin.mentorFee, gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, e); return [x, g.materials + g.mentorFee]; })), finalDC: finalCheckDC(sp.level, e), checkBonus: bonus, scrollPoints: scrollRule(sp.level, needed, e).points };
   }
 
   const studyOut = (res: Response, x: Study) => ({ ...x, name: nameOf(res)(x.spellId), perDay: studyRate(res, x), daysLeft: studyDays(x.needed, x.banked, studyRate(res, x)) });
@@ -1185,7 +1192,7 @@ function routes(d: Deps) {
       // The check: a total (arcana), the face their die showed (d20, bonus added here), or roll: true to roll it here.
       const face = Number(b.d20);
       const { bonus, own } = arcanaBonus(res, aid, b.bonus);
-      const d20 = Number.isInteger(face) && face >= 1 && face <= 20 ? face : b.roll === true ? randomInt(1, 21) : null;
+      const d20 = Number.isInteger(face) && face >= 1 && face <= 20 ? face : b.roll === true ? d20With(arcanaOf(res, aid).roll) : null;
       const roll = d20 !== null ? d20 + bonus : Number(b.arcana);
       if (!Number.isFinite(roll)) throw new HttpError(400, `Starting needs an Arcana check, DC ${plan.arcanaDC}: send the die face as d20, roll: true, or the total as arcana`);
       const shown = d20 !== null ? `d20 ${d20} + ${bonus} = ${roll}${own ? ', bonus set by the player' : ''}` : `${roll}`;
@@ -1456,7 +1463,7 @@ function routes(d: Deps) {
     const hasFace = b?.d20 !== undefined && b?.d20 !== null && Number.isInteger(face) && face >= 1 && face <= 20;
     if (b?.d20 !== undefined && b?.d20 !== null && !hasFace) throw new HttpError(400, 'd20 must be the face the die showed, 1 to 20');
     const hasTotal = !hasFace && Number.isFinite(sent) && b?.arcana !== null && b?.arcana !== undefined && b?.arcana !== '';
-    const d20 = hasTotal ? null : hasFace ? face : randomInt(1, 21);
+    const d20 = hasTotal ? null : hasFace ? face : d20With(arcanaOf(res, aid).roll);
     const r = { d20, bonus: ab.bonus, total: d20 === null ? Math.round(sent) : d20 + ab.bonus };
     saveDayArcana(db, W(res), aid, r);
     logEntry(db, W(res), aid, 'weave', me(res), { note: `Today's Arcana roll for the bench: ${r.d20 !== null ? `d20 ${r.d20} + ${r.bonus} = ` : ''}${r.total}${ab.own ? ' (bonus set by the player)' : ''}` });

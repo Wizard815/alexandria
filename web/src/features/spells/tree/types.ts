@@ -90,7 +90,7 @@ export interface BenchState {
   } | null;
   /** A miss is read with an Arcana check: the character's bonus and the totals to glimpse, read and know it. */
   /** `today`: the day's Arcana roll (one a day for the whole bench: weaves and the level-up list), until a long rest. */
-  lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; dcs: number[]; today?: { d20: number | null; bonus: number; total: number } | null } | null;
+  lore?: { bonus: number; proficient: boolean; from: 'sheet' | 'int'; roll?: 'adv' | 'dis' | 'fail' | null; dcs: number[]; today?: { d20: number | null; bonus: number; total: number } | null } | null;
 }
 
 export interface WeaveOutcome {
@@ -124,6 +124,8 @@ export interface StudyPlan {
   arcanaDC: number | null;
   /** The sheet's Arcana bonus for that check (the player may change it for one roll). */
   arcanaBonus?: number | null;
+  /** The sheet gives that check advantage or disadvantage (a condition, an item). */
+  arcanaRoll?: 'adv' | 'dis' | 'fail' | null;
   needed: number;
   perDay: number;
   days: Record<StudySource, number | null>;

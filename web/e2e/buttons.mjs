@@ -55,7 +55,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       conflictUrls.add(r.url());
       const body = await r.text().catch(() => '');
       if (/already there/.test(body)) { console.log(`  note: ${tag} ${here}: a move raced the GM crawl (${body.slice(0, 60)})`); return; }
-      if (/already|no longer possible|waiting for the GM|do not have|No session|offer is gone|Nothing to decline/.test(body)) { console.log(`  note: ${tag} ${here}: a trade or broker offer raced the GM crawl (${body.slice(0, 80)})`); return; }
+      if (/already|no longer possible|waiting for the GM|do not have|No session|offer is gone|Nothing to decline/i.test(body)) { console.log(`  note: ${tag} ${here}: a trade or broker offer raced the GM crawl (${body.slice(0, 80)})`); return; }
     }
     bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`);
   });
