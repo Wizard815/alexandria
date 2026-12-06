@@ -11,6 +11,13 @@ semver; a version with a `-` is a pre-release.
   API has said who may see it, and that check reads no text the export has
 
 ### Changed
+- A player's table helper (the Squire's full chat) answers most questions in
+  one model call, about 1.5-3 s on Hy4 Flash instead of up to 40 s: the rules
+  passages, people, session log, transcript lines and coin it used to search
+  for come with the question, it thinks only for sums and prices, it gets at
+  most three rounds of tools, and repeat calls are skipped. Tool answers are
+  shortened to fit the context window instead of being cut mid-way. Each reply's
+  timings now list every model round (tokens, thinking, tools, cost)
 - Embeddings for a new world, an import or a first embeddings model run as one
   bulk build per world (big batched requests, a progress bar, resumable)
   instead of a few pages every 20 seconds; story bible fact vectors carry on

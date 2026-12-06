@@ -16,7 +16,7 @@
 // date) rides in the user message, so most questions are answered in one
 // model round. Only the tools that fit the message are offered. Replies
 // stream to the owner as 'agent' events. Obvious commands run with no model.
-import { compactForModel } from './compact.ts';
+import { compactForModel, fitForModel } from './compact.ts';
 import { characterPart } from '../playerhelp/quick.ts';
 import type { Deps } from '../../app.ts';
 import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, type ChatMessage, type ChatTool } from '../../core/ai.ts';
@@ -40,7 +40,7 @@ import { semanticPages } from '../search/embeddings.ts';
 import { MORE_TOOLS_TOOL, claimsChange, describeTools, matchTools, rewriteClaim } from './moretools.ts';
 import { BLOCKED_REPLY, SentenceGate, leakChecker, treeText } from './leak.ts';
 import { LOOKING } from '../sourcekeys/escalation.ts';
-import { actionView, clearPartial, finishMessage, setPartial, type Citation, type Timings } from './store.ts';
+import { actionView, clearPartial, finishMessage, setPartial, type Citation, type Step, type Timings } from './store.ts';
 import { AUTO_NEVER, runsWithoutAsking } from './auto.ts';
 import { HISTORY_WINDOW, summarizeLater } from './summary.ts';
 import { sourceSummary } from '../connections/summary.ts';
@@ -65,6 +65,12 @@ import { think, took, type ThoughtSource } from '../active/thoughts.ts';
 export const MAX_TOOL_ROUNDS = 8;
 /** Tool calls one message may make; past it the model must answer from what it has. */
 export const MAX_TOOL_CALLS = 12;
+/**
+ * A player's chat (the table helper, the broker) answers after at most this many rounds of tool calls. Its tools only
+ * read, the context block already carries the sheet, items, library and rules matches, and a real run on Hy4 Flash
+ * spent rounds 4-8 searching again for what it had already been given.
+ */
+export const MAX_PLAYER_ROUNDS = 3;
 export { HISTORY_WINDOW };
 const enc = encodeURIComponent;
 const ms = (t0: number) => Math.round(performance.now() - t0);
@@ -277,6 +283,18 @@ export function budgetFrom(n?: number): Budget {
 }
 
 /**
+ * How many characters each of `n` tool answers may take this round: an equal share of what is left of the window
+ * (the same 80% of about 3 characters a token that fitToBudget keeps, less a quarter of it kept for later rounds and
+ * the answer), never above the budget's toolChars and never below 800.
+ */
+export function toolShare(messages: ChatMessage[], b: Budget, n: number): number {
+  const limit = Math.floor(b.tokens * 3 * 0.8);
+  const used = messages.reduce((a, m) => a + (typeof m.content === 'string' ? m.content.length : 0) + JSON.stringify((m as any).tool_calls ?? '').length, 0);
+  const room = Math.floor((limit - used) * 0.75);
+  return Math.max(800, Math.min(b.toolChars, Math.floor(room / Math.max(1, n))));
+}
+
+/**
  * Keep a request inside the model's window (about 3 characters a token, 80% of it, the rest for the answer): the
  * oldest tool results are cut down first, then the oldest history turns go. The system prompt and the newest
  * message always stay.
@@ -344,7 +362,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       `You are the table helper of one player in the tabletop campaign "${c.worldName}": out of character, friendly and quick, like a player who knows the rules well.`,
       'You help with their own character (who they are, their sheet, items and coin, their goals, quests and journal), their spells (the Codex), the rules (spells, conditions, actions: use lookup_rule, never from memory), and what the party has seen and learned (tonight\'s summary, the transcript the players heard, the session log, the library pages shared with the party).',
       'How to work:',
-      '- The message starts with a context block: who you are helping, their items, tonight so far, library matches. Use it first; most questions need no tool.',
+      '- The message starts with a context block: who you are helping, their sheet and items, tonight so far, library matches, the rules passages and the people, session log and transcript lines the question names. Use it first; most questions need no tool, and the rest need one round of calls (several tools at once), not a search after a search.',
       '- You know only what this player knows. Never guess at secrets, hidden plots, monster stats the players have not seen, or what the GM has planned; say that is up to the GM.',
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
@@ -490,6 +508,19 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
   return [...score].filter(([id]) => byId.has(id)).sort((a, b) => named(byId.get(b[0])!) - named(byId.get(a[0])!) || b[1] - a[1]).slice(0, max).map(([id]) => byId.get(id)!);
 }
 
+/**
+ * A player's chat answers without thinking first (reasoning off on OpenRouter; a job set to reasoning 'on' still
+ * thinks), except for a question that needs working out: sums, prices, choices. On Hy4 Flash thinking was 70-90% of
+ * the output and 5-13 s of each answer that read from the context block, but without it a shopping question came back
+ * with wrong change. The forced last answer (no tools left) never thinks: there it spent 1,000-2,400 tokens (7-13 s)
+ * before an answer it then wrote in 300.
+ */
+export const THINK_FOR = /\b(afford|buy|sell|cost|price|total|split|divide|add up|calculat\w*|worth|how many)\b/i;
+
+/** A rules passage rides along in the helper's context when it scores at least this (a term the message names scores 50+). */
+export const RULE_PREFETCH_SCORE = 40;
+const RULE_PREFETCH_CHARS = 900;
+
 /** A request to prepare a session: the context carries the status, the active arc and the last session so few searches are needed. */
 const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong start|session plan|plan (the|next|a) (session|game)|what should i)\b/i;
 const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
@@ -522,14 +553,20 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   const gm = c.harness === 'gm';
   const { text } = input;
   const ctxIn = input.context;
-  const [combat, inv, brk, ppl, partyInv, spells] = await Promise.all([
+  const helper = !gm && c.mode === 'helper';
+  const [combat, inv, brk, ppl, partyInv, spells, rules, found] = await Promise.all([
     gm ? get(d, c, '/live/combat') : null,
     !gm && (c.mode === 'helper' || WANTS_ITEMS.test(text)) ? get(d, c, '/inventory?owner=me') : null,
     !gm && WANTS_BROKER.test(text) ? get(d, c, '/broker') : null,
     !gm && WANTS_PEOPLE.test(text) ? get(d, c, '/people') : null,
     !gm && c.mode === 'helper' ? get(d, c, '/inventory?owner=party') : null,
     !gm && WANTS_SPELLS.test(text) ? spellContext(d, c, text) : '',
+    // The table helper's first round used to be lookup_rule, search_world and search_transcript for what the question
+    // names: the rules passages and the people, session log and transcript lines it would find come along instead.
+    helper ? get(d, c, `/modules/rules/search?q=${enc(text.slice(0, 300))}&limit=3`) : null,
+    helper ? get(d, c, `/search?q=${enc(text.slice(0, 200))}&kinds=person,log,transcript&limit=6&semantic=0`) : null,
   ]);
+  const [recap, purse] = await Promise.all([helper && WANTS_TRANSCRIPT.test(text) ? get(d, c, '/helper/recap') : null, helper ? get(d, c, '/inventory/summary') : null]);
   const opts = agentOptions(d);
   let hits = opts.retrieval === 'hybrid' ? await prefetchHybrid(d, c, text, hasJob(d, 'rerank') ? 20 : 5) : prefetchLibrary(d, c, text, hasJob(d, 'rerank') ? 20 : 5);
   // The optional rerank job picks the best five of the top 20 within 300 ms (the snippets are this viewer's own copy); otherwise the keyword order stands.
@@ -579,6 +616,13 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     if (rules) L.push(rules);
   }
   else if (WANTS_TRANSCRIPT.test(text)) { const tr = recentTranscript(d, c.worldId, gm); if (tr) L.push(tr.slice(0, 4500)); }
+  // "What happened last time?": the published session log's last entries (what my_recap returns), so it needs no call.
+  if (recap?.entries?.length) L.push(`Session log, newest first (published):\n${recap.entries.map((e: any) => `- #${e.number} ${e.title}${e.at ? ` (${e.at})` : ''}: ${String(e.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 700)}`).join('\n')}`);
+  // Rules passages that name what the message is about (a term named in it scores 50 or more), cut short.
+  const rulesHits = (rules?.results ?? []).filter((h: any) => Number(h.score) >= RULE_PREFETCH_SCORE).slice(0, 2);
+  if (rulesHits.length) L.push(`Rules passages for this message (cite by [term]; call lookup_rule only for something they do not cover):\n${rulesHits.map((h: any) => `- [${h.term}] (${h.kind}, ${h.module}): ${String(h.passage ?? h.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, RULE_PREFETCH_CHARS)}`).join('\n')}`);
+  const foundHits = (found?.results ?? []).filter((h: any) => h?.snippet);
+  if (foundHits.length) L.push(`People, session log and transcript lines for this message (what this player may see):\n${foundHits.map((h: any) => `- ${h.kind} [${h.title}]: ${String(h.snippet).replace(/\s+/g, ' ').trim().slice(0, 240)}`).join('\n')}`);
   if (!gm) {
     if (spells) L.push(spells);
     if (inv?.items?.length) L.push(`This player's items: ${inv.items.map((i: any) => `${i.qty ?? 1} x ${i.name}${i.note ? ` (${i.note})` : ''}`).join('; ').slice(0, 1500)}`);
@@ -589,6 +633,9 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     if (facts.size) L.push(`What these items are (from the world's item database):\n${[...facts.values()].map((f) => `- ${f}`).join('\n').slice(0, 2000)}`);
     // The helper says an empty pack is empty, rather than that it has no list.
     else if (c.mode === 'helper' && inv) L.push("This player's items: none (their own inventory is empty; the party pouch is separate).");
+    // Their coin and the party purse (what get_live used to be called for), in copper with the gold it makes.
+    const cp = (n: unknown) => (typeof n === 'number' ? `${n} cp (${(n / 100).toFixed(2).replace(/\.00$/, '')} gp)` : '');
+    if (purse?.mine) L.push(`Coin: this player has ${cp(purse.mine.cp)}${purse.party?.purse && typeof purse.party.cp === 'number' ? `; the party purse (shared) has ${cp(purse.party.cp)}` : ''}.`);
     const bought = (brk?.requests ?? []).filter((q: any) => q.answer && ['answered', 'noted'].includes(q.status)).slice(0, 12);
     if (bought.length) L.push(`Information this player bought from the broker:\n${bought.map((q: any) => `- Q: ${q.question}\n  A: ${q.answer}`).join('\n').slice(0, 3000)}`);
     const notes = (Array.isArray(ppl) ? ppl : ppl?.people ?? []).map((p: any) => (p.myNote || p.note ? `${p.name}: ${p.myNote ?? p.note}` : '')).filter(Boolean);
@@ -757,7 +804,7 @@ async function execCall(d: Deps, c: Caller, chatId: string, byName: Map<string, 
       run(d.db, 'INSERT INTO agent_actions (id, world_id, chat_id, account_id, tool, args, summary, call, status, result, created_at, decided_at, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)', aid, c.worldId, chatId, c.accountId, name, JSON.stringify(args ?? {}), describeCall(name, args), JSON.stringify(tool.call(args ?? {})), t.ok ? 'done' : 'failed', t.text.slice(0, 8000), now(), now());
       emitAction(d, c.worldId, c.accountId, aid);
     }
-    return { content: (t.ok ? compactForModel(t.text) : `Error ${t.status}: ${t.text}`).slice(0, budgetFor(d, c.harness).toolChars), ran: { ok: t.ok, status: t.status }, cites: t.ok ? citationsFrom(name, t.text) : [], summary: describeCall(name, args) };
+    return { content: t.ok ? fitForModel(compactForModel(t.text), budgetFor(d, c.harness).toolChars) : `Error ${t.status}: ${t.text}`.slice(0, budgetFor(d, c.harness).toolChars), ran: { ok: t.ok, status: t.status }, cites: t.ok ? citationsFrom(name, t.text) : [], summary: describeCall(name, args) };
   } catch (e: any) {
     note('error', `${name} failed: ${String(e?.message ?? e).slice(0, 160)}`);
     return { content: `The call failed: ${String(e?.message ?? e).slice(0, 200)}`, cites: [] };
@@ -828,6 +875,21 @@ export async function chooseTools(d: Deps, opts: ReturnType<typeof agentOptions>
 }
 
 /** Run one user message through the harness and store the reply. Never throws. */
+/** One model round for the timings: tokens from the provider's usage where it sends them. */
+function stepOf(total: number, r: { usage?: unknown; timings?: { firstByteMs?: number; firstTokenMs?: number } }): Step {
+  const u: any = r.usage ?? {};
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  return {
+    ms: total,
+    firstByteMs: n(r.timings?.firstByteMs) !== undefined ? Math.round(r.timings!.firstByteMs!) : undefined,
+    firstTextMs: n(r.timings?.firstTokenMs) !== undefined ? Math.round(r.timings!.firstTokenMs!) : undefined,
+    inTok: n(u.prompt_tokens),
+    outTok: n(u.completion_tokens),
+    thinkTok: n(u.completion_tokens_details?.reasoning_tokens),
+    cost: n(u.cost),
+  };
+}
+
 export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<void> {
   const t0 = performance.now();
   const tell = () => d.hub.emit(c.worldId, 'agent', { kind: 'message', chatId: input.chatId }, only(c.accountId));
@@ -948,18 +1010,23 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     let retried = false;
     let cutRetried = false;
     let mustCall = false;
-    for (let round = 0; round < MAX_TOOL_ROUNDS + 1 && !done; round++) {
-      const last = round === MAX_TOOL_ROUNDS || T.toolCalls >= MAX_TOOL_CALLS;
+    const maxRounds = c.harness === 'player' ? MAX_PLAYER_ROUNDS : MAX_TOOL_ROUNDS;
+    // The same call twice in one answer (same tool, same arguments) is not run again: the model is told it has it.
+    const asked = new Map<string, number>();
+    for (let round = 0; round < maxRounds + 1 && !done; round++) {
+      const last = round === maxRounds || T.toolCalls >= MAX_TOOL_CALLS;
       if (last) messages.push({ role: 'user', content: 'You have used all your tool calls. Give your final answer now from what you have.' });
       if (check) gate = new SentenceGate(check, (s) => live.push(s));
       const g = gate;
       const tm = performance.now();
       let r;
       try {
-        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
+        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' && (last || !THINK_FOR.test(input.text)) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
         mustCall = false;
       } finally { T.modelMs += ms(tm); }
       T.rounds++;
+      const step = stepOf(ms(tm), r);
+      (T.steps ??= []).push(step);
       // The stream stopped with no finish reason after a few words (the connection dropped mid-answer): ask once more.
       if (!last && !r.toolCalls.length && r.finishReason === null && r.content.trim().length < 80 && !cutRetried) {
         cutRetried = true;
@@ -998,6 +1065,10 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         if (budget-- <= 0) return { content: 'Skipped: too many tool calls in one message. Answer from what you have.', cites: [] };
         if (!parsed.ok) { if (gmHarness) think(d, c.worldId, { ...meta, kind: 'error', chatId: input.chatId, text: `My ${nm} call was garbled; asking the model to send it again.` }); return { content: `Not run: ${parsed.error} Call ${nm} again.`, cites: [] }; }
         const args = parsed.args;
+        const key = `${nm} ${JSON.stringify(args ?? {})}`;
+        const before = asked.get(key);
+        if (before !== undefined && !byName.get(nm)?.write) return { content: `Already called in round ${before + 1} with the same arguments; that answer is above. Use it, or try different words.`, cites: [] };
+        asked.set(key, round);
         if (nm === 'more_tools' && gmHarness) {
           const found = matchTools(tools, String(args?.query ?? ''), true);
           for (const t of found) picked.add(t.name);
@@ -1007,7 +1078,14 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         return execCall(d, c, input.chatId, byName, auto, nm, args, meta);
       }));
       for (const [i, tc] of r.toolCalls.entries()) { const t = byName.get(tc.function?.name ?? ''); if (t?.write && (results[i].proposed || results[i].ran)) wrote = true; }
+      // The answers share what room is left in the model's window, so nothing has to be cut out of the middle of the
+      // conversation later (that also changes the start of the next request, which a local server would read again).
+      const share = toolShare(messages, budgetFor(d, c.harness), results.length);
+      for (const x of results) x.content = fitForModel(x.content, share);
       T.toolMs += ms(tt);
+      step.tools = r.toolCalls.map((tc) => tc.function?.name ?? '');
+      step.toolMs = ms(tt);
+      step.toolChars = results.reduce((a, x) => a + (x.content?.length ?? 0), 0);
       T.toolCalls += r.toolCalls.length;
       r.toolCalls.forEach((tc, i) => { if (c.harness === 'player' && tc.function?.name === 'source_lookup' && parseJson<any>(results[i].content, null)?.escalated === true) escalated = true; });
       r.toolCalls.forEach((tc, i) => { messages.push({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? '', content: results[i].content }); addCites(results[i].cites); });

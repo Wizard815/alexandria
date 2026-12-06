@@ -721,12 +721,56 @@ assistant, and written to the audit log as `agent.timing`), in milliseconds:
 - `toolsOffered`, `snippets`: how many tools and library matches went to the
   model. `fast: true` means a rule answered (dice, the date, next turn, add
   creatures) and no model was called.
+- `steps`: one entry per model round: its time (`ms`, `firstByteMs`,
+  `firstTextMs`), the tokens the provider reported (`inTok`, `outTok`, and
+  `thinkTok` of those spent thinking), its `cost` where the provider sends one
+  (OpenRouter does), and the `tools` it called with `toolMs` and `toolChars`
+  (how much their answers added to the next request).
 
 Reading it: a high `firstTokenMs` with a low `gatewayMs` is the model or its
 server (a bigger prompt, a cold model, a slow disk): try a smaller or
 quantized model, keep it loaded, and check that prompt caching is on. A high
 `toolMs` is a slow tool. A high `rounds` means the model keeps calling tools
-because the matches did not answer it.
+because the matches did not answer it. A step with a large `thinkTok` and a
+long `ms` is the model thinking, not searching.
+
+### A player's chat (the table helper and the broker)
+
+A player's chat is tuned to answer in one round from what comes with the
+question (measure it with `web/e2e/helper-speed.mjs`):
+
+- The context block carries their sheet, items, coin and the party purse, the
+  library matches, and for the table helper the rules passages that name what
+  the question is about and the people, session log and transcript lines it
+  matches (what `lookup_rule`, `search_world` and `get_live` used to be called
+  for).
+- It answers without thinking first, except for a question that needs working
+  out (buying, prices, totals, splitting): on Hy4 Flash thinking was 70-90% of
+  the output. A player job set to `reasoning: "on"` always thinks; `"off"`
+  never does. This only reaches OpenRouter, or a server whose job sets
+  `reasoning`; a local llama.cpp model still thinks unless started with
+  reasoning off.
+- It gets at most three rounds of tool calls, then answers (with no
+  thinking) from what it has. The same call twice in one answer (same tool,
+  same arguments) is not run again.
+- Tool answers share what is left of the context window, and a long answer is
+  shortened as JSON (long text clipped, the last list items dropped and
+  counted) rather than cut off in the middle, so a small window (4,096) no
+  longer drops earlier results and makes the model search again.
+
+On OpenRouter, the same model is served by several providers at very
+different speeds (on Hy4 Flash, 40 to 200 tokens a second). Any job option
+that is not one of Alexandria's own goes into the request as it is, so
+`{"provider": {"sort": "throughput"}}` in the player job's options asks
+OpenRouter for the fastest one.
+
+Measured with Hy4 Flash on OpenRouter (five questions, each asked twice, the
+demo world):
+
+| | before | after, 4,096 window | after, fastest provider |
+|---|---|---|---|
+| a lookup or rules question | 1.9-39.7 s (2-9 rounds) | 1.5-2.8 s (1 round) | 1.2-2.4 s (1 round) |
+| a shopping sum (thinks) | 11.6-16.7 s (5-6 rounds) | 7.3-8.0 s (2 rounds) | 6.3-6.5 s (2 rounds) |
 
 ## The fake models server
 

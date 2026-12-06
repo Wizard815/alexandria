@@ -215,7 +215,9 @@ test('Agent: the player harness never lists or calls write tools', async () => {
 test('Agent: a player never gets GM text in the model input or in a tool result', async () => {
   const e = env;
   e.model.seen.length = 0;
-  e.model.queue.push(() => toolCall('read_page', { page: e.ID.velmira }), () => toolCall('search_library', { query: 'smuggler queen Velmira' }, 'c2'), () => toolCall('read_page', { page: e.ID.saltmarsh }, 'c3'), () => toolCall('search_transcript', { query: 'vault code' }, 'c4'), () => say('I do not know about that.'));
+  // A player's chat gets three rounds of tools (MAX_PLAYER_ROUNDS), so the last two reads go in one round.
+  const two = { role: 'assistant', content: null, tool_calls: [toolCall('read_page', { page: e.ID.saltmarsh }, 'c3').tool_calls[0], toolCall('search_transcript', { query: 'vault code' }, 'c4').tool_calls[0]] };
+  e.model.queue.push(() => toolCall('read_page', { page: e.ID.velmira }), () => toolCall('search_library', { query: 'smuggler queen Velmira' }, 'c2'), () => two, () => say('I do not know about that.'));
   const { reply } = await ask(e, e.T.jess, 'Who is the smuggler queen Velmira, and what happened at Saltmarsh?');
   assert.equal(reply.text, 'I do not know about that.');
   const everything = JSON.stringify(e.model.seen.map((r) => r.messages));
@@ -840,6 +842,26 @@ test('Agent: a player\'s table helper is out of character, knows whose helper it
   assert.equal((await e.call('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' })).status, 403);
   assert.equal((await e.call('POST', `${A(e)}/chats/${h.id}/messages`, e.T.jess, { text: 'hi' })).status, 403, 'an old helper chat stops too');
   await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { agentPlayerHelper: true });
+});
+
+test('Agent: a player\'s helper gets its coin and the rules passages up front, answers after three tool rounds, and never runs the same call twice', async () => {
+  const e = env;
+  const h = await e.ok('POST', `${A(e)}/chats`, e.T.jess, { mode: 'helper' });
+  e.model.seen.length = 0;
+  // The same search twice, then three rounds of tools (all a player gets): the fourth request has no tools and must answer.
+  const same = () => toolCall('search_library', { query: 'harbour' }, `c${Math.random()}`);
+  e.model.queue.push(same, same, () => toolCall('world_info', {}, 'w1'), () => ({ ...toolCall('world_info', {}, 'w2'), content: 'The harbour.' }));
+  const r = await ask(e, e.T.jess, 'What does the Grappled condition do, and how much coin do I have?', {}, h.id);
+  assert.equal(r.reply.status, 'done');
+  assert.equal(e.model.seen.length, 4, 'three rounds of tools, then the answer');
+  assert.equal(r.reply.text, 'The harbour.', 'a tool call in the last round is not run: its words are the answer');
+  assert.ok(!e.model.seen[3].tools, 'the last round offers no tools');
+  const ctx = e.model.seen[0].messages.at(-1).content;
+  assert.match(ctx, /Coin: this player has \d+ cp/);
+  const second = e.model.seen[2].messages.filter((m: any) => m.role === 'tool').at(-1).content;
+  assert.match(second, /Already called in round 1/);
+  assert.equal(r.reply.timings.steps.length, 4, 'each round is in the timings');
+  assert.deepEqual(r.reply.timings.steps[0].tools, ['search_library']);
 });
 
 // ---- Auto mode and the approve path --------------------------------------------------------------------------------
