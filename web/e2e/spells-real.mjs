@@ -53,6 +53,7 @@ try {
   // full caster (INT 14: 3 weaves a day) knowing four spells, with one weave already made; Tom has a weave of his own.
   await j('PATCH', `${P}/settings`, gm, { spellMana: true, spellRulesOn: true, spellCrafting: true, spellCraftApproval: 'gm', agentAutoApprove: [] });
   await j('PUT', `${P}/modules/enabled`, gm, { ids: ['dnd-2024', 'dnd-2014'] });
+  await j('POST', `${P}/spells/import`, gm, { type: 'module', moduleId: 'dnd-2014' }); // the 2014 copies join the Codex as alternatives
   const setup = async (aid, tok, spells, pair) => {
     await j('PUT', `${P}/spells/characters/${aid}`, gm, { level: 5, abilities: { int: 14 } });
     await j('PUT', `${P}/spells/characters/${aid}/caster`, gm, { casterLevels: { full: 5 } });
@@ -103,8 +104,8 @@ try {
 
   // Minerva, the GM side.
   await run('GM', gm, undefined, [
-    ['Versions', 'Which version of Fireball is in use at this table, and are there other versions?', ['read_spell', 'list_spells'], has(/2024|5\.2/)],
-    ['Costly component', 'What costly material does Revivify need, and is it used up?', ['read_spell', 'list_spells'], has(/300/)],
+    ['Versions', 'Which version of Fireball is in use at this table, and are there other versions?', ['read_spell', 'list_spells', 'search_compendium', 'read_compendium_entry'], has(/2024|5\.2/)],
+    ['Costly component', 'What costly material does Revivify need, and is it used up?', ['read_spell', 'list_spells', 'search_compendium', 'read_compendium_entry'], has(/300/)],
     ['Weaving bench', `What has ${jessName} found on her Weaving bench, and how many weaves has she left today?`, ['weave_bench'], (s) => (!facts.jessFound || new RegExp(facts.jessFound, 'i').test(s)) && new RegExp(`\\b${facts.jessLeft}\\b`).test(s)],
     ['Weave hints', `Which pairs of the spells ${jessName} knows could weave toward Scorching Ray?`, ['weave_ways'], has(/fire bolt|burning hands|magic missile/i)],
     ['Recipes', 'What spell crafting recipes does this world have?', ['list_spell_recipes'], has(/scorching ray/i)],
