@@ -72,7 +72,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   };
 
   /** Click one control and judge what happened. Returns 'changed' | 'dead' | 'gone' | 'skipped'. */
-  async function press(c, shot) {
+  async function press(c, shot, retried = false) {
     const el = await page.evaluateHandle(([k, n]) => window.__crawl.find(k, n), [c.key, c.nth]);
     if (!(await el.evaluate((e) => !!e).catch(() => false))) return 'gone';
     const before = await snap();
@@ -80,6 +80,18 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
     try { await el.asElement().scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {}); await el.asElement().click({ timeout: 3000 }); }
     catch (e) {
       const why = String(e.message);
+      // The other crawl (GM and player run at once) can pop a dialog here at any moment (a request, a quick event). A dialog
+      // is closable: Escape it and try once more; only a control still covered after that is a real problem.
+      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|role="dialog"|aria-modal/.test(why) && !retried) {
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.waitForTimeout(300);
+        if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
+          await page.reload().catch(() => {});
+          await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(250);
+        }
+        return press(c, shot, true);
+      }
       if (/intercepts pointer events/.test(why)) bad(`control is covered by something else: ${c.key} (${why.split('\n').find((l) => /intercepts/.test(l))?.trim().slice(0, 140)})`);
       return 'skipped';
     }
