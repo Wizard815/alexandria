@@ -214,6 +214,8 @@ export interface TreeBackend {
   weave?(a: string, b: string, catalyst?: string | null, way?: WeaveWay, c?: string | null, d20?: number | null, bonus?: number | null): Promise<WeaveOutcome>;
   /** Roll for a level-up pick: d20 the face rolled at the table (null: rolled here), bonus the player's own. */
   pickRoll?(o: { d20?: number | null; bonus?: number | null }): Promise<{ bench: BenchState }>;
+  /** The day's Arcana roll, taken when they first open the bench that day: d20 the face rolled at the table (null: rolled here). */
+  dayArcana?(o: { d20?: number | null; bonus?: number | null }): Promise<{ bench: BenchState }>;
   /** Take a level-up recipe (the Weaving bench's picks). */
   pick?(o: { spellId?: string; tag?: string; catalyst?: string | null }): Promise<{ result: { spellId: string; name: string; level: number }; bench: BenchState }>;
   /** GM tools: give the spell now (it shows as a gift). Left out when the viewer is not the GM. */

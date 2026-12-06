@@ -72,7 +72,6 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [cat, setCat] = useState('');
-  const [rolling, setRolling] = useState(false);
   useEffect(() => { backend.bench?.().then(setBench).catch((e) => setErr(String(e?.message ?? e))); }, [backend, reloadKey]);
 
   const known = useMemo(() => spells.filter((s) => s.status === 'known' || s.status === 'gift').sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), [spells]);
@@ -88,11 +87,11 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const aimTop = a && b && bench ? Math.min(bench.cap, Math.max(a.level, b.level) + (way === 'side' && bench.sideways !== false ? 0 : Math.max(1, bench.step))) : 0;
   const thirdOn = !!bench?.mighty && (third || !!c3 || aimTop >= bench.mighty.from);
 
-  const toggle = (id: string) => { setOut(null); setErr(''); setRolling(false); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(thirdOn ? -3 : -2))); };
+  const toggle = (id: string) => { setOut(null); setErr(''); setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(thirdOn ? -3 : -2))); };
   // d20: the face their die showed at the table; null rolls it (on the server, with their Arcana bonus).
   const doWeave = async (d20: number | null = null, bonus: number | null = null) => {
     if (!a || !b || !backend.weave) return;
-    setBusy(true); setErr(''); setRolling(false);
+    setBusy(true); setErr('');
     try { const o = await backend.weave(a.id, b.id, cat || null, side ? 'side' : 'up', c3?.id ?? null, d20, bonus); setOut(o); if (o.wantsThird) setThird(true); setBench(o.bench); if (o.result && !o.again) onChanged(); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const ring = (s: TreeSpell | undefined | null, label: string, cls = '') => (
@@ -113,6 +112,28 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
   const highDone = highOnce && (bench?.highUsed ?? 0) >= 1;
   const short = !!price && bench?.manaNow !== null && bench?.manaNow !== undefined && bench.manaNow < price;
   const items = bench?.items ?? [];
+  // The day's Arcana roll comes first: the bench opens on it once a day (after a long rest), only when they come here.
+  if (bench?.lore && !bench.lore.today && backend.dayArcana) {
+    const lore = bench.lore;
+    const take = async (r: DiceSpend) => {
+      setBusy(true); setErr('');
+      try { const o = await backend.dayArcana!({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); setBench(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    };
+    return (
+      <div className="wb">
+        <style>{WEAVE_CSS}</style>
+        <section className="wb-bench" aria-label="Today's Arcana roll">
+          <h4 style={{ margin: 0, textAlign: 'center' }}>Before you weave today: an Arcana check</h4>
+          <div className="wb-arc" role="group" aria-label="Arcana check">
+            <span>One roll for the whole day (d20 {lore.bonus >= 0 ? '+' : '−'} {Math.abs(lore.bonus)}{lore.proficient ? ', proficient' : ''}). It reads what a missed weave tells you{bench.picks?.check ? ' and decides which spells come to mind for your level-up recipes' : ''}. A new roll after a long rest.</span>
+            <DiceRoll die={20} label="Arcana" bonus={lore.bonus} editBonus bonusLabel="Arcana +" busy={busy} onRoll={take} testid="day-arcana" />
+            <small>The bonus comes from your sheet. Change it for this roll if something helps (an item, Guidance); the log notes it.</small>
+          </div>
+          {err && <p className="st-err" role="alert">{err}</p>}
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="wb">
       <style>{WEAVE_CSS}</style>
@@ -148,19 +169,12 @@ export default function WeaveBench({ backend, spells, onOpen, onChanged, reloadK
         {pick.length >= 2 && spend > 1 && <p className="wb-cost">Toward level {reach} a weave takes <b>{spend} weaves</b>{highOnce ? ', and only one try that high a day' : ''}.</p>}
         {pick.length >= 2 && bench?.mana && <p className={`wb-cost${short ? ' low' : ''}`}>{price ? <>This weave reaches level {reach}: it costs <b>{price} mana</b>{bench.manaNow !== null && bench.manaNow !== undefined ? ` (you have ${bench.manaNow})` : ''}{short ? '. Weave after a long rest.' : ', even if it misses.'}</> : 'Nothing to reach above the open levels yet: no mana spent.'}</p>}
         <div className="wb-row">
-          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={() => (bench?.lore && !bench.lore.today ? setRolling((r) => !r) : doWeave())} aria-expanded={bench?.lore && !bench.lore.today ? rolling : undefined}>Weave</button>
+          <button type="button" className="st-btn primary" disabled={busy || pick.length < 2 || left === 0 || short || (left !== null && left !== undefined && left < spend) || highDone} onClick={() => doWeave()}>Weave</button>
           {out?.result && <button type="button" className="st-btn" onClick={() => onOpen(out.result!.spellId)}>Study {out.result.name}</button>}
           {pick.length > 0 && <button type="button" className="st-btn" onClick={() => { setPick([]); setOut(null); setThird(false); }}>Clear</button>}
           {bench && <span className="wb-left">{left === null ? 'Weaves: no limit' : <>Weaves left today <b>{left}</b> of {bench.perRest}{bench.limit === 'int' ? ' (INT mod + 1)' : ''}, back on a long rest</>}</span>}
         </div>
         {bench?.lore?.today && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }} data-testid="arcana-today">Today's Arcana roll: {bench.lore.today.d20 !== null ? `d20 ${bench.lore.today.d20} + ${bench.lore.today.bonus} = ` : ''}<b>{bench.lore.today.total}</b>. It reads every weave today and draws your level-up list; a new roll after a long rest.</p>}
-        {rolling && bench?.lore && !bench.lore.today && (
-          <div className="wb-arc" role="group" aria-label="Arcana check">
-            <span>Today's Arcana roll (d20 {bench.lore.bonus >= 0 ? '+' : '−'} {Math.abs(bench.lore.bonus)}{bench.lore.proficient ? ', proficient' : ''}): one roll for the whole day. It reads what a miss tells you and draws your level-up list.</span>
-            <DiceRoll die={20} label="Arcana" bonus={bench.lore.bonus} editBonus bonusLabel="Arcana +" busy={busy} onRoll={(r) => doWeave('rolls' in r ? r.rolls[0] : null, r.bonus ?? null)} testid="weave-arcana" />
-            <small>The bonus comes from your sheet. Change it for this roll if something helps (an item, Guidance); the log notes it.</small>
-          </div>
-        )}
         {bench && <p className="wb-left" style={{ margin: 0, textAlign: 'center' }}>Reach higher makes a spell up to {bench.step} level{bench.step === 1 ? '' : 's'} above the higher of the two, no higher than level {bench.cap}.{bench.sideways !== false ? ' Branch sideways stays at the higher one\'s level, for a wider tree. Each pair weaves once each way.' : ''}{bench.mighty ? ' Mighty spells need a third spell.' : ''}{bench.cost ? ` From level ${bench.cost.twoFrom} a weave takes 2 tries; from level ${bench.cost.oncePerDayFrom}, one try a day.` : ''}{bench.catalyst ? ' A spell with a gold-cost component (a diamond worth 300+ GP) wants that item as a catalyst.' : ''} {bench.openLevel > 0 ? `Cantrips and level ${bench.openLevel === 1 ? '1' : `1 to ${bench.openLevel}`} spells need no weave.` : 'Cantrips need no weave.'}</p>}
       </section>
       <div className="wb-side">

@@ -1463,6 +1463,23 @@ function routes(d: Deps) {
   };
 
   /**
+   * The day's Arcana roll, taken first on the bench (Wizard 2026-12-06: roll before anything on the weave pages): `d20`
+   * the face rolled at the table, else rolled here; `bonus` the player's own. Draws the level-up list when there is none
+   * yet or one was picked from.
+   */
+  r.post('/weave/arcana', requirePlayerOrGM, (req, res) => {
+    const w = weaveRules(res);
+    if (!w || w.lore?.on === false) throw new HttpError(409, 'The bench takes no Arcana roll in this world');
+    const b = req.body ?? {};
+    const aid = who(res, b.accountId ?? 'me');
+    if (dayArcana(db, W(res), aid)) throw new HttpError(409, "Today's Arcana roll is already made; a new one after a long rest");
+    const day = dayRoll(res, aid, b);
+    const cur = pickOffer(db, W(res), aid, 0);
+    if (!cur || cur.taken > 0) drawOffer(res, aid, day, !!cur);
+    d.hub.emit(W(res), 'spells-study', { accountId: aid }, gmAnd(aid));
+    res.json({ today: { d20: day.d20, bonus: day.bonus, total: day.total }, bench: benchState(res, aid) });
+  });
+  /**
    * The level-up list (picks.check): with the day's Arcana roll (taken now if there is none: `d20` face, else rolled
    * here; `bonus` the player's own). Draws only when there is no list yet or nothing on it is left to take; after a pick,
    * the next weave draws a new one.

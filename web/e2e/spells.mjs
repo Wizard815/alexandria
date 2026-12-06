@@ -149,15 +149,16 @@ try {
   check(nodes > 0 && nodes < 40, `the map shows only what Jess knows, studies or found (${nodes})`);
   // The Weaving bench: two known spells, one weave.
   await pl.getByRole('button', { name: 'Weaving bench' }).click();
+  // The bench opens on the day's Arcana roll, like the hit dice prompt: tap the face rolled at the table.
+  const gate = pl.getByRole('region', { name: "Today's Arcana roll" });
+  await gate.getByTestId('day-arcana-table').click();
+  if (process.env.SHOT_DIR) { await pl.screenshot({ path: `${process.env.SHOT_DIR}/arcana-roll.png` }); }
+  await gate.getByTestId('day-arcana-face-17').click();
   const bench = pl.getByRole('region', { name: 'Weaving bench' });
   await bench.getByText(/Weaves left today 2 of 2 \(INT mod \+ 1\)/).waitFor({ timeout: 8000 });
   await pl.getByRole('button', { name: 'Magic Missile', exact: true }).click();
   await pl.getByRole('button', { name: 'Scorching Ray', exact: true }).click();
   await bench.getByRole('button', { name: 'Weave' }).click();
-  // The day's Arcana roll asks for a roll, like the hit dice: the face rolled at the table.
-  await bench.getByTestId('weave-arcana-table').click();
-  if (process.env.SHOT_DIR) { await bench.getByTestId('weave-arcana').scrollIntoViewIfNeeded(); await pl.screenshot({ path: `${process.env.SHOT_DIR}/arcana-roll.png` }); }
-  await bench.getByTestId('weave-arcana-face-17').click();
   await bench.getByText(/Weaves left today 1 of 2/).waitFor({ timeout: 8000 });
   const said = (await bench.getByRole('status').textContent()) ?? '';
   check(/found its recipe|stirs/.test(said), `the bench says what the weave made: ${said}`);
@@ -167,7 +168,7 @@ try {
   await bench.getByText(/Ready to branch sideways: a new level 2 spell/).waitFor({ timeout: 8000 });
   await bench.getByRole('button', { name: 'Weave' }).click();
   // One Arcana roll a day: the second weave asks for none.
-  check(await bench.getByTestId('weave-arcana').count() === 0, 'the second weave today asks for no new roll');
+  check(await pl.getByTestId('day-arcana').count() === 0, 'no new roll for the rest of the day');
   await bench.getByTestId('arcana-today').getByText(/d20 17 \+ \d+ = \d+/).waitFor({ timeout: 8000 });
   await bench.getByText(/Weaves left today 0 of 2/).waitFor({ timeout: 8000 });
   const side = (await bench.getByRole('status').textContent()) ?? '';
