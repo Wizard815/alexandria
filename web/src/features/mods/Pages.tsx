@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { timeShort } from '../../lib/format.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { Empty, ErrorBox, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { Empty, ErrorBox, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
 import { houseRuleTabs } from '../registry.ts';
 import { GMSystemTab, ViewsFor } from './System.tsx';
@@ -77,7 +77,10 @@ function InPlay({ onRules }: { onRules: () => void }) {
             const take = r.actions.find((a) => a.by === 'gm' && a.id !== grant?.id);
             return (
               <section key={r.id} className="card stack">
-                <h2 style={{ margin: 0 }}>{r.name}</h2>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h2 style={{ margin: 0 }}>{r.name}</h2>
+            {r.audience === 'player' && <MineSwitch r={r} />}
+          </div>
                 <div className="tiny muted">{r.summary}</div>
                 {players.length === 0 && <p className="small muted">No players yet.</p>}
                 {players.map((p) => (
@@ -149,6 +152,18 @@ export function MyHouseRulesCard() {
       <ErrorBox error={act.error} />
       {toastNode}
     </section>
+  );
+}
+
+/** A player rule (audience "player"): each player turns it on for themselves. */
+function MineSwitch({ r }: { r: HouseRule }) {
+  const { w } = useWorld();
+  const act = useAction();
+  return (
+    <span className="row tiny" style={{ gap: 6 }}>
+      {r.mine ? 'On for you' : 'Off for you'}
+      <Switch checked={!!r.mine} label={`Use ${r.name}`} onChange={(v) => { if (!act.busy) void act.run(() => w.call('PUT', `/mods/${r.id}/mine`, { on: v })); }} />
+    </span>
   );
 }
 

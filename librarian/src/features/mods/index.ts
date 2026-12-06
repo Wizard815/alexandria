@@ -30,7 +30,7 @@ import type { Feature } from '../types.ts';
 import { VERSION } from '../../version.ts';
 import { MAX_PACKAGE, MOD_API, PERMISSIONS, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
 import {
-  MAX_OWN, SCHEMA, act, hookCounter, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
+  MAX_OWN, SCHEMA, act, appliesTo, hookCounter, playersOn, setPlayerOn, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
   type Actor, type Installed,
 } from './store.ts';
 
@@ -41,7 +41,7 @@ const worldSettings = (db: DB, worldId: string) => ({ ...DEFAULT_SETTINGS, ...pa
 function view(m: Installed, gm: boolean) {
   const mod = m.mod;
   return {
-    id: mod.id, name: mod.name, summary: mod.summary, version: mod.version, author: mod.author, group: mod.group || null,
+    id: mod.id, name: mod.name, summary: mod.summary, version: mod.version, author: mod.author, group: mod.group || null, audience: mod.audience,
     source: m.source, feature: m.feature ?? null, enabled: m.enabled, options: m.options, optionSpecs: mod.options,
     resources: mod.resources.map((r) => ({ id: r.id, label: r.label, icon: r.icon, private: r.private })),
     actions: mod.actions.map((a) => ({ id: a.id, label: a.label, by: a.by, resource: a.resource, askReason: a.askReason, reroll: a.effect?.reroll?.whose ?? null })),
@@ -161,6 +161,8 @@ function routes(d: Deps) {
       const after: (() => void)[] = [];
       const added: string[] = [];
       for (const m of mods) {
+        if (m.mod.audience === 'player' && !appliesTo(db, w, m, author.accountId)) continue;
+        if (m.mod.audience === 'gm' && author.role !== 'gm') continue;
         for (const h of m.mod.hooks.filter((x) => x.on === 'roll')) {
           const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name };
           if (!rollMatches(h, facts, m.options)) continue;
@@ -193,6 +195,7 @@ function routes(d: Deps) {
       const tags: HookEffect[] = [];
       const after: (() => void)[] = [];
       for (const m of mods) {
+        if (m.mod.audience === 'player' && !appliesTo(db, w, m, ev.accountId)) continue;
         for (const h of m.mod.hooks.filter((x) => x.on === 'damage')) {
           if (!damageMatches(h, facts)) continue;
           const vars = { name: ev.name, amount: ev.amount, overflow };
@@ -210,7 +213,7 @@ function routes(d: Deps) {
     },
     foesHalfDown(w) {
       const after: (() => void)[] = [];
-      for (const m of hooked(w, 'foesHalfDown')) {
+      for (const m of hooked(w, 'foesHalfDown').filter((x) => x.mod.audience !== 'player')) {
         for (const h of m.mod.hooks.filter((x) => x.on === 'foesHalfDown')) {
           const said = { chat: h.do.filter((x) => x.chat).map((x) => fill(x.chat!, {}, m.options)), gmnote: h.do.filter((x) => x.gmnote).map((x) => fill(x.gmnote!, {}, m.options)) };
           after.push(() => say(w, null, said, m.mod.id));
@@ -309,13 +312,30 @@ function routes(d: Deps) {
 
   r.get('/', (req, res) => {
     const gm = isGM(res);
-    const list = listMods(db, W(res)).filter((m) => gm || m.enabled);
-    if (req.query.brief === '1') { res.json(brief(list, gm)); return; }
-    res.json({ mods: list.map((m) => view(m, gm)) });
+    // Players never see a GM-only rule; a player rule shows whether they turned it on for themselves.
+    const list = listMods(db, W(res)).filter((m) => gm || (m.enabled && m.mod.audience !== 'gm'));
+    if (req.query.brief === '1') { res.json(brief(list.filter((m) => gm || appliesTo(db, W(res), m, me(res))), gm)); return; }
+    res.json({ mods: list.map((m) => {
+      const v: any = view(m, gm);
+      if (m.mod.audience === 'player') { const who = playersOn(db, W(res), m.mod.id); if (gm) v.playersOn = [...who]; else v.mine = who.has(me(res)); }
+      return v;
+    }) });
+  });
+
+  // A player turns a player rule (audience "player") on or off for themselves, once the GM has allowed it.
+  r.put('/:id/mine', requirePlayerOrGM, (req, res) => {
+    const m = getMod(db, W(res), String(req.params.id));
+    if (m.mod.audience !== 'player') throw new HttpError(400, `${m.mod.name} is for ${m.mod.audience === 'gm' ? 'the GM' : 'the whole table'}: the GM turns it on`);
+    if (!m.enabled) throw new HttpError(409, `The GM has not allowed ${m.mod.name} in this world`);
+    const on = req.body?.on === true;
+    setPlayerOn(db, W(res), m.mod.id, me(res), on);
+    audit(db, W(res), me(res), on ? 'mods.mine.on' : 'mods.mine.off', m.mod.id);
+    changedList(W(res));
+    res.json({ id: m.mod.id, mine: on });
   });
 
   r.get('/rules', (_req, res) => {
-    res.json({ rules: enabledMods(db, W(res)).flatMap((m) => m.mod.rules.map((x) => ({ mod: m.mod.id, name: m.mod.name, ...x }))) });
+    res.json({ rules: enabledMods(db, W(res)).filter((m) => isGM(res) || (m.mod.audience !== 'gm' && appliesTo(db, W(res), m, me(res)))).flatMap((m) => m.mod.rules.map((x) => ({ mod: m.mod.id, name: m.mod.name, ...x }))) });
   });
 
   // ---- the Mod studio: what the assistant reads to write a rule ----
@@ -523,7 +543,7 @@ addCommandResolver((d, call) => {
 // ---- rule text in the glossary (hover cards, rules lookups, the broker and the assistant) ----------------------------
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'rule';
-addTermSource((db, worldId) => enabledMods(db, worldId).filter((m) => m.mod.rules.length).map((m) => ({
+addTermSource((db, worldId) => enabledMods(db, worldId).filter((m) => m.mod.rules.length && m.mod.audience !== 'gm').map((m) => ({
   moduleId: `house-${m.mod.id}`,
   moduleName: `House rule: ${m.mod.name}`,
   terms: m.mod.rules.map((x) => ({ id: slug(x.term), term: x.term, aliases: [], kind: 'rule' as const, summary: x.text.replace(/[*`_]/g, '').split(/(?<=\.)\s/)[0].slice(0, 200), text: x.text })),

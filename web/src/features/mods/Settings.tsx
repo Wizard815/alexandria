@@ -153,6 +153,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
         {gm && <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => { if (!act.busy && !(v && blocked)) void toggle(v); }} />}
       </div>
       <div className="small">{r.summary}</div>
+      {r.audience && r.audience !== 'table' && <div className="tiny muted">{r.audience === 'gm' ? 'For the GM only: players never see it.' : `Each player turns it on for themselves once you allow it${r.playersOn ? ` (${r.playersOn.length} on)` : ''}.`}</div>}
       <Changes r={r} />
       {(r.targets?.builtFor.length || r.targets?.worksWith.length || Object.keys(r.requires ?? {}).length) ? (
         <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap' }}>

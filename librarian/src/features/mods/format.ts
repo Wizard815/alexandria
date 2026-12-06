@@ -75,6 +75,9 @@ export interface ModFile {
   summary: string;
   /** Mods in the same group are exclusive (e.g. 'magic': spell slots, spell points or MANA). */
   group: string;
+  /** Who it is for: the whole table (the GM turns it on for everyone), the GM alone (players never see it), or each
+   *  player (the GM allows it, then every player turns it on for themselves). */
+  audience: Audience;
   options: Record<string, OptionSpec>;
   resources: Resource[];
   actions: Action[];
@@ -106,6 +109,8 @@ export interface ModFile {
   /** Kit 2: hooks, the places inside Alexandria a rule steps in (rolls, combat damage; hooks.ts). */
   hooks: Hook[];
 }
+export type Audience = 'table' | 'gm' | 'player';
+export const AUDIENCES: Record<Audience, string> = { table: 'the whole table', gm: 'the GM only', player: 'each player who turns it on' };
 export interface Assistant { words: string[]; gm: string; player: string; tools: string[] }
 
 export interface Checked { mod: ModFile | null; errors: string[] }
@@ -165,6 +170,7 @@ export function checkMod(raw: unknown): Checked {
     author: text(o.author, 'author', 60),
     summary: text(o.summary, 'summary', 300),
     group: o.group === undefined || o.group === '' ? '' : slug(o.group, 'group'),
+    audience: o.audience === undefined ? 'table' : (['table', 'gm', 'player'].includes(o.audience) ? o.audience : (err('audience must be table, gm or player'), 'table')),
     options: {}, resources: [], actions: [], triggers: [], commands: [], sheet: null, gmBand: null, table: null, rules: [], presets: {},
     requires: { settings: [], mods: {} },
     alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {}, hooks: [],
@@ -256,6 +262,17 @@ export function checkMod(raw: unknown): Checked {
     mod.actions.push(action);
   });
   const hasAct = (id: string) => actIds.has(id);
+
+  // ---- who it is for: a GM-only rule shows nothing to players; a player rule cannot change the whole world
+  if (mod.audience === 'gm') {
+    if (o.sheet) err('audience "gm": a rule for the GM alone cannot show a card on player sheets (drop sheet, or use audience "table")');
+    if (Array.isArray(o.actions) && o.actions.some((a: any) => a?.by && a.by !== 'gm')) err('audience "gm": every action must be by "gm"');
+    if (Array.isArray(o.commands) && o.commands.length) err('audience "gm": chat words are for players too; use audience "table"');
+  }
+  if (mod.audience === 'player') {
+    if (o.presets && typeof o.presets === 'object' && Object.keys(o.presets).length) err('audience "player": presets change the whole world; a rule each player turns on for themselves cannot have them');
+    if (o.group) err('audience "player": groups are for world-wide systems');
+  }
 
   // ---- hooks (rolls, combat)
   { const h = checkHooks(o.hooks, intOpt, hasRes); mod.hooks = h.hooks; for (const e of h.errors) err(e); }
@@ -398,7 +415,7 @@ export function checkMod(raw: unknown): Checked {
     }
   }
 
-  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks']);
+  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'audience', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks']);
   for (const k of Object.keys(o)) if (!known.has(k)) err(`"${k}" is not part of a mod (see docs/MODS.md for the parts)`);
 
   if (o.version !== undefined && !parseVer(mod.version)) err(`version must look like 1.0.0 (major.minor.patch)`);

@@ -264,3 +264,43 @@ test('TestModHooks_CombatDamageTagsAndSays', async () => {
   assert.equal((await ok('GET', `${CH}/chat/table`, T.gm)).messages.filter((m: any) => m.body === 'Ogre is bloodied!').length, 1, 'once, when it crosses half');
   await on('bloodied', false);
 });
+
+test('TestModAudience_GmOnlyPlayerOnlyAndTable', async () => {
+  // Checks: a GM rule shows nothing to players; a player rule cannot change the world.
+  assert.match(checkMod({ id: 'a', name: 'A', audience: 'gm', sheet: { title: 'x', resources: [] } }).errors.join(), /cannot show a card on player sheets/);
+  assert.match(checkMod({ id: 'b', name: 'B', audience: 'player', presets: { trackWeight: true } }).errors.join(), /cannot have them/);
+  assert.match(checkMod({ id: 'c', name: 'C', audience: 'everyone' }).errors.join(), /audience must be table, gm or player/);
+
+  const secret = { kit: 2, id: 'gm-secret', name: 'GM secret dice', version: '1.0.0', audience: 'gm', summary: 'GM rolls say a note.',
+    rules: [{ term: 'Secret', text: 'Only the GM knows.' }],
+    hooks: [{ id: 'note', on: 'roll', if: { natural: [20] }, do: [{ gmnote: 'twenty' }] }] };
+  const lucky = { kit: 2, id: 'my-lucky-bonus', name: 'Lucky charm', version: '1.0.0', audience: 'player', summary: '+1 to attacks for whoever carries the charm.',
+    hooks: [{ id: 'lucky', label: 'Lucky', on: 'roll', if: { kind: ['attack'] }, do: [{ bonus: 1 }] }] };
+  for (const mod of [secret, lucky]) { await ok('POST', `${M()}/import`, T.gm, { mod }); await on(mod.id); }
+
+  const seen = async (who: string) => (await ok('GET', M(), T[who])).mods;
+  assert.equal((await seen('jess')).some((m: any) => m.id === 'gm-secret'), false, 'players never see a GM rule');
+  assert.equal((await seen('gm')).find((m: any) => m.id === 'gm-secret').audience, 'gm');
+  const glossary = JSON.stringify(await ok('GET', `${M()}/rules`, T.gm));
+  assert.ok(glossary.includes('gm-secret'));
+  assert.ok(!JSON.stringify(await ok('GET', `${M()}/rules`, T.jess)).includes('gm-secret'), 'nor its rule text');
+
+  // The player rule: off for everyone until each player turns it on.
+  assert.equal((await seen('jess')).find((m: any) => m.id === 'my-lucky-bonus').mine, false);
+  const CH = `/api/worlds/${W}/sessionchat`;
+  const roll = async (who: string, body: string) => { const r = (await ok('POST', `${CH}/chat/table`, T[who], { body })).roll; return typeof r === 'string' ? JSON.parse(r) : r; };
+  let r = await roll('jess', '/roll d20 attack');
+  assert.equal(r.total, r.terms[0].dice[0]);
+  await ok('PUT', `${M()}/my-lucky-bonus/mine`, T.jess, { on: true });
+  r = await roll('jess', '/roll d20 attack');
+  assert.equal(r.total, r.terms[0].dice[0] + 1, 'on for Jess');
+  r = await roll('tom', '/roll d20 attack');
+  assert.equal(r.total, r.terms[0].dice[0], 'still off for Tom');
+  assert.deepEqual((await seen('gm')).find((m: any) => m.id === 'my-lucky-bonus').playersOn, [ID.jess]);
+  // A table rule cannot be turned on by a player; a player rule the GM has not allowed cannot either.
+  assert.equal((await call('PUT', `${M()}/gm-secret/mine`, T.jess, { on: true })).status, 400);
+  await on('my-lucky-bonus', false);
+  assert.equal((await call('PUT', `${M()}/my-lucky-bonus/mine`, T.tom, { on: true })).status, 409);
+  r = await roll('jess', '/roll d20 attack');
+  assert.equal(r.total, r.terms[0].dice[0], 'the GM turning it off stops it for everyone');
+});

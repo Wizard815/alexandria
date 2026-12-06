@@ -25,6 +25,14 @@ export const SCHEMA = `
     updated_by TEXT,
     PRIMARY KEY (world_id, id)
   );
+  -- Rules for each player (audience "player"): who turned one on for themselves.
+  CREATE TABLE IF NOT EXISTS mod_player_on (
+    world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+    mod_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (world_id, mod_id, account_id)
+  );
   CREATE TABLE IF NOT EXISTS mod_counts (
     world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
     mod_id TEXT NOT NULL,
@@ -434,5 +442,20 @@ export function hookCounter(db: DB, worldId: string, m: Installed, accountId: st
   const after = Math.max(0, max === null ? before + add : Math.min(max, before + add));
   if (after === before) return false;
   write(db, worldId, m, accountId, r, before, after, `hook:${hookId}`, null, '');
+  return true;
+}
+
+/** Players who turned a player rule on for themselves. */
+export function playersOn(db: DB, worldId: string, modId: string): Set<string> {
+  try { return new Set(all<any>(db, 'SELECT account_id FROM mod_player_on WHERE world_id = ? AND mod_id = ?', worldId, modId).map((r) => r.account_id)); } catch { return new Set(); }
+}
+export function setPlayerOn(db: DB, worldId: string, modId: string, accountId: string, on: boolean) {
+  if (on) run(db, 'INSERT OR IGNORE INTO mod_player_on (world_id, mod_id, account_id, at) VALUES (?, ?, ?, ?)', worldId, modId, accountId, now());
+  else run(db, 'DELETE FROM mod_player_on WHERE world_id = ? AND mod_id = ? AND account_id = ?', worldId, modId, accountId);
+}
+/** Whether a rule applies to this player: a table rule that is on, or a player rule they turned on. Never a GM rule. */
+export function appliesTo(db: DB, worldId: string, m: Installed, accountId: string | null): boolean {
+  if (!m.enabled) return false;
+  if (m.mod.audience === 'player') return !!accountId && playersOn(db, worldId, m.mod.id).has(accountId);
   return true;
 }
