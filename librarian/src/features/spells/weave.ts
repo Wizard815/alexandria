@@ -22,7 +22,7 @@ export interface Component { what: string; words: string[]; gp: number; consumed
 /** An item laid on the bench or carried: its name (and note), which may say what it is worth ("Diamond (300 gp)"). */
 export interface Catalyst { name: string; note?: string }
 
-const SKIP = new Set(['a', 'an', 'the', 'one', 'some', 'pinch', 'flask', 'pair', 'set', 'powder', 'crushed', 'specially', 'marked', 'other', 'such', 'rare', 'each', 'worth', 'which', 'that', 'spell', 'for', 'and', 'with', 'from', 'made', 'constructed', 'materials', 'material', 'tiny', 'dust', 'powdered', 'black', 'miniature', 'encrusted', 'burning', 'metal', 'object', 'image', 'engraved', 'yourself', 'target', 'focus', 'focu', 'either', 'hearing', 'seeing', 'filled', 'water', 'forked', 'attuned', 'plane', 'existence', 'feet', 'large', 'enough', 'contain', 'replica', 'sealable', 'targets', 'target', 'all', 'consume', 'four', 'two', 'three', 'same', 'materi', 'als', 'least']);
+const SKIP = new Set(['a', 'an', 'the', 'one', 'some', 'pinch', 'flask', 'pair', 'set', 'powder', 'crushed', 'specially', 'marked', 'other', 'such', 'rare', 'each', 'worth', 'which', 'that', 'spell', 'for', 'and', 'with', 'from', 'made', 'constructed', 'materials', 'material', 'tiny', 'dust', 'powdered', 'black', 'miniature', 'encrusted', 'burning', 'metal', 'object', 'image', 'engraved', 'yourself', 'target', 'focus', 'focu', 'either', 'hearing', 'seeing', 'filled', 'water', 'forked', 'attuned', 'plane', 'existence', 'feet', 'large', 'enough', 'contain', 'sealable', 'targets', 'target', 'all', 'consume', 'four', 'two', 'three', 'same', 'materi', 'als', 'least', 'together', 'total', 'value', 'sprinkling', 'sprinkle', 'quantities', 'sufficient', 'small', 'composed', 'containing', 'sacred', 'relic', 'has', 'lid', 'hold', 'medium', 'creature', 'per', 'hit', 'die', 'likeness', 'cubic', 'inch', 'flesh', 'cloned', 'ornately', 'carved', 'must', 'place', 'your', 'head', 'before', 'decorated', 'gems', 'infused', 'precious', 'rare', 'exquisite', 'item', 'you', 'bit', 'similar', 'measure', 'amount', 'holding', 'piece']);
 const stem = (w: string) => { const x = w.toLowerCase().replace(/[^a-z]/g, ''); return x.length > 3 && /[^s]s$/.test(x) && !/(us|ss)$/.test(x) ? x.slice(0, -1) : x; };
 /**
  * The costly components in a spell's material text: each "X worth N+ GP" (or "one N+ GP X"), most valuable first.
@@ -32,13 +32,18 @@ const stem = (w: string) => { const x = w.toLowerCase().replace(/[^a-z]/g, ''); 
 export function componentsOf(material: string | null | undefined, consumed = false): Component[] {
   const m = String(material ?? '');
   const hits: { at: number; end: number; what: string; gp: number }[] = [];
-  for (const x of m.matchAll(/([^,;:]*?)\s*worth\s+([\d,]+)\+?\s*gp/gi)) {
+  // "worth 300+ GP" (2024), "worth at least 300 gp" / "worth 300gp" (2014, Open5e), "a total value of at least", "that costs 25gp".
+  for (const x of m.matchAll(/([^,;:]*?)\s*\b(?:worth|value\s+of|costs?|costing)\s+(?:at\s+least\s+)?([\d,]+)\s*\+?\s*gp\b/gi)) {
     let what = x[1];
     // "a gem, crystal, or reliquary worth 500+ GP": the whole list is the component.
     if (!hits.length && /^\s*(or|and)\b/i.test(what)) { const head = m.slice(0, x.index).split(/[;:]|\bwhich\b/i).pop() ?? ''; what = `${head} ${what}`; }
     hits.push({ at: x.index!, end: x.index! + x[0].length, what, gp: Number(x[2].replace(/,/g, '')) });
   }
+  // "10 gp worth of charcoal, incense, and herbs": the thing after "worth of".
+  for (const x of m.matchAll(/\b([\d,]+)\s*\+?\s*gp\s+worth\s+of\s+([^,;.]+)/gi)) hits.push({ at: x.index!, end: x.index! + x[0].length, what: x[2], gp: Number(x[1].replace(/,/g, '')) });
+  hits.sort((a, b) => a.at - b.at);
   if (!hits.length) for (const x of m.matchAll(/\b([\d,]+)\+?\s*gp\s+([^,;.]+?)(?=\s+for\b|[,;.]|$)/gi)) hits.push({ at: x.index!, end: x.index! + x[0].length, what: x[2], gp: Number(x[1].replace(/,/g, '')) });
+  if (!hits.length) for (const x of m.matchAll(/\b([\d,]+)\s*\+?\s*gp\b/gi)) hits.push({ at: x.index!, end: x.index! + x[0].length, what: '', gp: Number(x[1].replace(/,/g, '')) });
   const all = /\ball of which\b[^.]*consume/i.test(m);
   const out: Component[] = [];
   hits.forEach((h, i) => {

@@ -203,9 +203,12 @@ the component's word ("Diamond", "Diamond (300 gp)") and, if it states a worth,
 that worth is enough. Casting such a spell (`components.costly`, on by default)
 needs an item for every costly component (Clone: the diamond and the vessel) and
 uses up each one the spell consumes; mana never stands in for it. Components are
-read from the spell's material text ("X worth N+ GP", "which the spell
-consumes", "all of which the spell consumes"); a spell with no material text
-(official-book facts) has none until the GM writes one. Any stated worth counts
+read from the spell's material text, in 2024 wording ("X worth N+ GP") or 2014
+and Open5e wording ("worth at least N gp", "N gp worth of X", "a total value
+of"), with "which the spell consumes" or "all of which the spell consumes"
+marking what is used up. So spells from add-on modules (Open5e books, 5e SRD
+API imports, homebrew) are read the same way. The official-book spells (facts
+only) carry their gold costs as facts (Summon Fiend's ruby vial worth 600+ GP). Any stated worth counts
 as costly; `components.minGp` (1) raises the line, so 10 lets Bless's 5 GP holy
 symbol be covered by a focus as an ordinary material. The GM may cast anyway with `force: true`. GM recipes come first: a spell a recipe teaches is never woven.
 
