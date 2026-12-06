@@ -203,6 +203,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          # The old 'tools' package (its default) is gone from Google's SDK list, which fails the step.
+          packages: platform-tools
       - name: Android platform, build tools and NDK
         run: |
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
