@@ -8,6 +8,7 @@ import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run } from '../../core/db.ts';
+import { gmOnly } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, id, int, now, oneOf, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
@@ -17,6 +18,7 @@ import { SUMMARY_SCHEMA, getSummary, recordingSessions, updateBoth } from './sum
 import { RULES_SCHEMA, ruleNotes, rulesPass } from './rulescheck.ts';
 import { sttAssetRoutes, sttAssetsFor } from './sttassets.ts';
 import { HANDOFF_SCHEMA, afterRecording, decideHandoff, handoffView, watchFinals } from './handoff.ts';
+import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
 
@@ -51,7 +53,7 @@ function scheduleBuild(d: Deps, eng: ReturnType<typeof engine>, sessionId: strin
 
 const feature: Feature = {
   id: 'audio',
-  schema: SCHEMA + SUMMARY_SCHEMA + RULES_SCHEMA + REC_SCHEMA + HANDOFF_SCHEMA,
+  schema: SCHEMA + SUMMARY_SCHEMA + RULES_SCHEMA + REC_SCHEMA + HANDOFF_SCHEMA + BANNED_SCHEMA,
   migrate: (db) => { migrateRecordings(db); migrateStt(db); },
   settings: {
     recordingConsentText: { type: 'string', default: DEFAULT_CONSENT_TEXT, max: 2000 },
@@ -419,9 +421,51 @@ const feature: Feature = {
       const l = one<LineRow>(db, 'SELECT * FROM audio_lines WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
       if (!l) throw new HttpError(404, 'Line not found');
       const to = oneOf(req.body?.audience, 'audience', ['players', 'gm', 'auto'] as const);
+      if (req.body?.ban !== undefined && typeof req.body.ban !== 'boolean') throw new HttpError(400, 'ban must be true or false');
       const next = eng.setAudience(l, to, c.world.id);
       audit(db, c.world.id, me(res), 'audio.line_audience', `${l.id} ${next.audience}`);
+      // Revoke and ban: Minerva picks the secret words out of the line; they wait on the banned list for the GM.
+      if (to === 'gm' && req.body?.ban === true) {
+        const by = me(res);
+        void suggestFromLine(d, c.world.id, l.id, l.text, by)
+          .then((rows) => { if (rows.length) d.hub.emit(c.world.id, 'transcript-banned', { suggested: rows.map(bannedView) }, gmOnly); })
+          .catch((e) => console.error('audio: ban suggestion failed', e));
+      }
       res.json(lineView(next, true, eng.nameOf(c.world.id)));
+    });
+
+    // ---- the banned list (GM only): words and phrases the players' transcript never shows --------------------
+    const bannedList = (worldId: string) => all<BannedRow>(db, "SELECT * FROM audio_banned WHERE world_id = ? ORDER BY status = 'suggested' DESC, created_at DESC", worldId).map(bannedView);
+    r.get('/banned', requireGM, (_req, res) => { res.json({ banned: bannedList(ctx(res).world.id) }); });
+    r.post('/banned', requireGM, (req, res) => {
+      const c = ctx(res);
+      const text = str(req.body?.text, 'text', { max: 200 });
+      const row = addBanned(db, c.world.id, text, { status: 'on', by: me(res), note: typeof req.body?.note === 'string' ? req.body.note : '' });
+      audit(db, c.world.id, me(res), 'audio.ban', row.text);
+      const hidden = eng.bannedChanged(c.world.id);
+      res.status(201).json({ entry: bannedView(row), hidden, banned: bannedList(c.world.id) });
+    });
+    r.patch('/banned/:id', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = one<BannedRow>(db, 'SELECT * FROM audio_banned WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
+      if (!row) throw new HttpError(404, 'Not on the banned list');
+      const text = req.body?.text === undefined ? row.text : str(req.body.text, 'text', { max: 200 }).replace(/\s+/g, ' ').trim();
+      if (!text) throw new HttpError(400, 'Nothing to ban: give a word or phrase');
+      const status = req.body?.status === undefined ? row.status : oneOf(req.body.status, 'status', ['on'] as const);
+      run(db, 'UPDATE audio_banned SET text = ?, status = ? WHERE id = ?', text, status, row.id);
+      audit(db, c.world.id, me(res), 'audio.ban', text);
+      const hidden = eng.bannedChanged(c.world.id);
+      res.json({ entry: bannedView({ ...row, text, status }), hidden, banned: bannedList(c.world.id) });
+    });
+    r.delete('/banned/:id', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = one<BannedRow>(db, 'SELECT * FROM audio_banned WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
+      if (!row) throw new HttpError(404, 'Not on the banned list');
+      run(db, 'DELETE FROM audio_banned WHERE id = ?', row.id);
+      audit(db, c.world.id, me(res), 'audio.unban', row.text);
+      // Lines already hidden stay hidden (fail closed); the GM can let one back with its Undo.
+      eng.bannedChanged(c.world.id);
+      res.json({ banned: bannedList(c.world.id) });
     });
 
     // ---- the final transcript ----------------------------------------------------------------------

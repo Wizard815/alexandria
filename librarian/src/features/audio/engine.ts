@@ -15,6 +15,7 @@ import { HttpError, id as newId, now, parseJson } from '../../core/util.ts';
 import { groupUtterances, MAX_UTTERANCE_MS, mergeGroup, similarity, token, utterances, type Word } from './merge.ts';
 import { cleanWords, echoesPrompt, junkReason, QUIET_LEVEL, type Pw } from './clean.ts';
 import { buildHint, containsTerm, gmOnlyTerms, visibleNames } from './hint.ts';
+import { bannedTerms, saysBanned } from './banned.ts';
 import { repairNames, soundIndex, type SoundIndex } from './soundalike.ts';
 import { notifyLine } from './hooks.ts';
 import { runRecordingRetention, rewriteTranscript } from './recordings.ts';
@@ -210,6 +211,40 @@ export class Engine {
   }
 
   /** GM-only titles and aliases of a world, as token lists (cached for a short while). */
+  private bannedCache = new Map<string, { at: number; list: string[][] }>();
+  /** The world's banned list in force (cached briefly; bannedChanged clears it). */
+  banned(worldId: string): string[][] {
+    const c = this.bannedCache.get(worldId);
+    if (c && Date.now() - c.at < 15_000) return c.list;
+    let list: string[][] = [];
+    try { list = bannedTerms(this.d.db, worldId); } catch { /* none */ }
+    this.bannedCache.set(worldId, { at: Date.now(), list });
+    return list;
+  }
+  /**
+   * The banned list changed: every line of the world that players can read and that now says a banned entry turns
+   * GM-only at once (players' screens drop it), in past sessions too. A GM's own "players may read this" mark stands.
+   * Returns how many lines were hidden.
+   */
+  bannedChanged(worldId: string): number {
+    this.bannedCache.delete(worldId);
+    const terms = this.banned(worldId);
+    if (!terms.length) return 0;
+    const nm = this.nameOf(worldId);
+    const sessions = new Set<string>();
+    let n = 0;
+    for (const l of all<LineRow>(this.d.db, "SELECT * FROM audio_lines WHERE world_id = ? AND audience = 'players' AND audience_override IS NULL", worldId)) {
+      if (!saysBanned(l.text, terms)) continue;
+      const next: LineRow = { ...l, audience: 'gm', rev: l.rev + 1, updated_at: now() };
+      run(this.d.db, "UPDATE audio_lines SET audience = 'gm', rev = ?, updated_at = ? WHERE id = ?", next.rev, next.updated_at, l.id);
+      this.emitLine(next, 'players', nm);
+      sessions.add(l.session_id);
+      n++;
+    }
+    for (const sid of sessions) { try { rewriteTranscript(this.d, sid); } catch { /* no recording folder */ } }
+    return n;
+  }
+
   private gmTerms(worldId: string): string[][] {
     const c = this.terms.get(worldId);
     if (c && Date.now() - c.at < 15_000) return c.list;
@@ -735,6 +770,7 @@ export class Engine {
     const used = new Set<string>();
     const nm = this.nameOf(session.world_id);
     const terms = this.gmTerms(session.world_id);
+    const banned = this.banned(session.world_id);
 
     for (const l of lines) {
       // Speaker: a personal mic is credited only when it is clearly the close one; otherwise it is the table.
@@ -753,7 +789,9 @@ export class Engine {
       const anyPlayersMic = l.mics.some((id) => mics.get(id)?.players_transcript === 1);
       // A GM-only title in a line that only one mic heard may be the speech model repeating something it was given: GM-only.
       const echoRisk = l.mics.length < 2 && containsTerm(l.text, terms);
-      const computed: 'players' | 'gm' = !anyPlayersMic || inAside || echoRisk ? 'gm' : 'players';
+      // A banned word or phrase (the GM's list) is never shown to players, whichever mics heard it.
+      const isBanned = saysBanned(l.text, banned);
+      const computed: 'players' | 'gm' = !anyPlayersMic || inAside || echoRisk || isBanned ? 'gm' : 'players';
 
       const match = this.findExisting(existing, used, l.start, l.end, l.text);
       const sources = JSON.stringify(l.mics);

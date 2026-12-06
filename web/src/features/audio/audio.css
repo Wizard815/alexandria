@@ -123,3 +123,11 @@ html.au-overlay-page, html.au-overlay-page body, html.au-overlay-page #root { ba
 .au-live-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent, #D9B26A); animation: au-live-pulse 1.2s ease-in-out infinite; vertical-align: middle; }
 @keyframes au-live-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .au-live-dot { animation: none; } }
+
+/* The banned list, and Minerva's suggestions on a revoked line. */
+.au-bans { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.au-ban { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.au-ban-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.au-ban.sug input { flex: 1 1 140px; min-width: 0; }
+.au-ban-note { flex-basis: 100%; }
+.au-ban-inline { flex-basis: 100%; margin-top: 4px; }

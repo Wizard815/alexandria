@@ -7,6 +7,7 @@ import { engine, healMic, useEngine, type MicSetting, type Mode } from './engine
 import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.tsx';
 import { STT_MODE_LABELS, sttCapability, sttLine, useDeviceStt, type SttMode } from './stt.ts';
 import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
+import { BannedList } from './BannedList.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -184,6 +185,8 @@ export default function AudioSetup() {
         <KeyButton value={asideKey} onChange={(k) => { setAsideKey(k); engine.saveAsideKey(k); }} />
         {engine.asideHeld && <span className="au-rec-dot" />}
       </section>
+
+      <BannedList />
 
       <section className="card">
         <h2>Consent and keeping audio</h2>

@@ -9,6 +9,7 @@ import { engine, useEngine } from './engine.ts';
 import { CardView, Highlighted, loadCard, matchText, useMatches, type Match } from './keywords.tsx';
 import { useAttach } from './shared.tsx';
 import { deviceStt, useDeviceStt } from './stt.ts';
+import { SuggestionRow, useBanned } from './BannedList.tsx';
 
 const MINE_KEY = 'alx.transcript.mine';
 
@@ -198,8 +199,25 @@ function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: bo
       <span className="au-who">{l.speaker || 'Someone'}{gmOnly && <em className="au-tag">GM only</em>}</span>
       <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} onPick={onPick} /></span>
       {!gmOnly && <ShareButton type="transcript" id={l.id} title={`what ${l.speaker || 'someone'} said`} className="au-mini" label="Share" />}
-      {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Hide this line from the players">Make GM-only</button>}
+      {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Take this line back from the players">Revoke</button>}
+      {isGM && gmOnly && l.override === 'gm' && <BanWords l={l} />}
       {isGM && gmOnly && l.override === 'gm' && <button type="button" className="au-mini" onClick={() => onMark(l, 'auto')} title="Let the rules decide again">Undo</button>}
+    </div>
+  );
+}
+
+/** On a revoked line: ask Minerva which words are the secret, then keep or drop each right here. */
+function BanWords({ l }: { l: Line }) {
+  const { w } = useWorld();
+  const [asked, setAsked] = useState(false);
+  const banned = useBanned();
+  const sug = asked ? (banned.data ?? []).filter((b) => b.status === 'suggested' && b.sourceLine === l.id) : [];
+  const seen = useRef(false);
+  if (sug.length) seen.current = true;
+  if (!asked) return <button type="button" className="au-mini" data-testid="au-ban-words" title="Minerva picks the secret words out of this line for the banned list" onClick={() => { setAsked(true); void w.call('PATCH', `/audio/lines/${l.id}`, { audience: 'gm', ban: true }); }}>Ban words</button>;
+  return (
+    <div className="au-ban-inline">
+      {sug.length ? <ul className="au-bans">{sug.map((b) => <SuggestionRow key={b.id} b={b} onDone={() => void banned.reload()} />)}</ul> : <span className="tiny faint">{seen.current ? 'Done' : 'Minerva is picking the words…'}</span>}
     </div>
   );
 }
