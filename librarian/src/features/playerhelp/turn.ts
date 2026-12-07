@@ -253,6 +253,8 @@ export function onPlayerTurn(d: Deps, worldId: string, t: TurnNow): Promise<void
     const aid: string | null = t.current.account_id ?? null;
     if (!aid || !t.current.is_pc) return;
     if (!turnHelpOn(settingsOf(d.db, worldId))) return;
+    // Offered by itself only while a session is in play (a fight set up between sessions is prep); the player can still ask (POST /helper/turn).
+    if (!worldInSession(d.db, worldId)) return;
     if (currentTurn(d.db, worldId)?.key !== t.key) return;
     const offer = await buildOffer(d, worldId, aid, t);
     if (currentTurn(d.db, worldId)?.key !== t.key) return;

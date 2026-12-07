@@ -96,14 +96,17 @@ export default function PhonePage() {
           <span className="date" data-testid="phone-date"><span className={`live-dot${connected ? '' : ' off'}`} style={{ marginRight: 6 }} />{sum.data?.date.label ?? ''}</span>
         </header>
         <OfflineBanner />
-        <ConfirmCards phone />
         <div className={`gmp-main${shape.wide ? ' rail' : ''}`}>
+          {/* Cards waiting for a tap sit with the panes, so the tabs stay where the GM put them (top, side or bottom). */}
+          <div className="gmp-work">
+          <ConfirmCards phone />
           <div className="gmp-panes">
             {(['now', 'remote', 'queue', 'notes', 'ask'] as Tab[]).map((k) => (
               <section key={k} className="gmp-pane" role="tabpanel" aria-label={LABELS[k]} hidden={!visible(k)} style={{ order: k === 'ask' ? 9 : 1, display: visible(k) ? 'flex' : 'none' }}>
                 {k === 'ask' ? body(k) : <div className="gmp-body">{body(k)}</div>}
               </section>
             ))}
+          </div>
           </div>
           <nav className="gmp-tabs" role="tablist" aria-label="Phone assistant">
             {/* Two panes: Ask is always on screen, so it needs no tab. */}
