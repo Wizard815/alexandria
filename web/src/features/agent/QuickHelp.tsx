@@ -7,11 +7,13 @@
 // what it may say is not used, and the card says so.
 // The lookups (HP, pack, coin, slots, spells, stats) are answered by scripts from the sheet, with no model: instant.
 // The same card sits in the dock on every player page (SquireDock.tsx) and on the Ask page.
+// On the player's turn in a fight it leads with their Squire's options for the turn (TurnHelp.tsx).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { coins } from '../../lib/format.ts';
+import TurnHelp from './TurnHelp.tsx';
 
 export type LookupTask = 'hp' | 'items' | 'coin' | 'slots' | 'spells' | 'stats';
 export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap' | LookupTask;
@@ -180,6 +182,8 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
           {squire && <button type="button" className="btn small ghost" onClick={() => setSetup((v) => !v)} aria-expanded={setup} title="Name your Squire and give it a personality" data-testid="squire-edit"><i className="fa-solid fa-pen" aria-hidden /> {dock ? 'Edit' : 'Your Squire'}</button>}
         </span>
       </div>
+      {/* On this player's turn in a fight: their Squire's options (assistant mode's turn help). */}
+      <TurnHelp />
       {setup && squire && <SquireSetup squire={squire} onSaved={(sq) => setStatus((st) => (st ? { ...st, squire: sq } : st))} onClose={() => setSetup(false)} />}
       {squire?.traitNote && !setup && <p className="muted small" style={{ margin: '4px 0' }} data-testid="squire-trait-note">{squire.traitNote}</p>}
       <div className="quick-grid" role="group" aria-label="Look up on your sheet">

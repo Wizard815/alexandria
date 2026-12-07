@@ -6,6 +6,7 @@ import { useWorld } from '../../lib/world.tsx';
 import { useAction } from '../../ui/index.tsx';
 import { seesText, useActive, useActiveLog, type LogRow } from './shared.tsx';
 import ThoughtsIsland, { useThoughtPrefs } from './Thoughts.tsx';
+import { TurnCardBody, TurnCardButtons, isTurnCard } from './TurnCard.tsx';
 import './active.css';
 
 export function ConfirmCards({ phone = false }: { phone?: boolean }) {
@@ -14,19 +15,20 @@ export function ConfirmCards({ phone = false }: { phone?: boolean }) {
   const act = useAction();
   const cards = st.data?.cards ?? [];
   if (!cards.length) return null;
-  const decide = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await st.reload(); });
+  const decide = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject' | 'reroll') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await st.reload(); });
   return (
     <div className={`act-cards${phone ? ' phone' : ''}`} data-testid="active-cards" role="region" aria-label="Waiting for your tap">
       {cards.slice(0, 3).map((c) => (
         <div key={c.id} className="act-card" data-testid="active-card">
-          <div className="act-card-head"><span className="chip gold">Active</span><span className="tiny muted">{seesText(c.visible)}</span></div>
+          <div className="act-card-head"><span className="chip gold">{isTurnCard(c) ? 'Turn' : 'Active'}</span><span className="tiny muted">{seesText(c.visible)}</span></div>
+          {isTurnCard(c) ? <><TurnCardBody c={c} /><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decide(x, v)} /></> : <>
           <div className="act-card-sum">{c.summary}</div>
           {c.cue && <div className="tiny muted">{c.trigger === 'line' ? `${c.speaker || 'Table'} said: ` : ''}“{c.cue.slice(0, 110)}”</div>}
           <div className="row">
             <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decide(c, 'approve')}>Do it</button>
             <button type="button" className="btn small" disabled={act.busy} onClick={() => void decide(c, 'dismiss')}>Dismiss</button>
             <button type="button" className="btn small ghost" disabled={act.busy} title="Dismiss and never do this for that cue again" onClick={() => void decide(c, 'reject')}>Not this</button>
-          </div>
+          </div></>}
         </div>
       ))}
       {cards.length > 3 && <div className="tiny muted">{cards.length - 3} more waiting on the Active page</div>}
@@ -43,7 +45,7 @@ export function UndoToasts({ phone = false }: { phone?: boolean }) {
   const first = useRef(true);
   useEffect(() => {
     const rows = log.data?.log ?? [];
-    const newest = rows.find((r) => r.status === 'done' && (r.trigger === 'line' || r.trigger === 'wake'));
+    const newest = rows.find((r) => r.status === 'done' && (r.trigger === 'line' || r.trigger === 'wake' || r.trigger === 'turn'));
     if (first.current) { first.current = false; seen.current = newest?.id ?? null; return; }
     if (newest && newest.id !== seen.current) { seen.current = newest.id; setShown(newest); const t = setTimeout(() => setShown((x) => (x?.id === newest.id ? null : x)), 9000); return () => clearTimeout(t); }
   }, [log.data]);

@@ -6,6 +6,7 @@
 // every spend carries it as `bonus`. Used by: hit dice on a short rest (features/sheet/RestPrompt.tsx), quick-time
 // checks (pages/player/QuickPrompt.tsx), encounter checks (features/encounters/PlayerEncounter.tsx), downtime events
 // (features/downtime/Player.tsx), initiative on the phone (features/initiative/parts.tsx) and the weave's checks.
+// Also the Squire's your-turn options (features/agent/TurnHelp.tsx).
 // The bonus a check starts from comes from the sheet's Skills and bonuses (features/sheet/bonuses.tsx useSheetBonus).
 // New props stay optional, so every caller keeps working.
 import { useEffect, useRef, useState, type ReactNode } from 'react';

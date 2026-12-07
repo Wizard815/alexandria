@@ -5,6 +5,12 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Turn help in assistant mode: Minerva proposes each creature's turn (temper
+  by a real d100, dice rolled, Approve/Reroll/Dismiss or auto), and each
+  player's Squire offers options on their own turn (`creatureTurns`,
+  `squireTurnHelp`)
+
 ### Changed
 - Minerva answers lookups 2-4x faster: no thinking once tools have run
   (questions that ask her to make or weigh something still think), and more

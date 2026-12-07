@@ -658,6 +658,32 @@ entry saved during a game session is embedded right away; otherwise it waits for
 batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
 /helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
 
+### Turn help in a fight (both assistants, 1.5.3)
+
+Part of assistant mode, for both assistants; switches on GM → Active mode → Turn help.
+
+- **Minerva, creature turns** (job `gm`; world setting `creatureTurns`: `off`, `suggest` by default, or `auto`). When
+  the combat tracker reaches a creature the GM runs, a real d100 (never the model) picks its temper for the turn:
+  aggressive, cautious, cunning or wild, weighted by its stat block (Pack Tactics leans cunning, Rampage aggressive, a
+  beast wild) and its health. The model then picks the action, a target among its foes and the movement, from the
+  stat block (the page saved with it, else the rules modules), HP, conditions, the other combatants and the last
+  transcript lines. Attack, damage and save dice are rolled by the server. The card has Approve (damage through the
+  combatant PATCH, a condition), Reroll and Dismiss; `auto` applies it with an undo and logs it, but an effect that
+  waits on a save always asks. The agent tool `creature_turn` answers "what does the goblin do?". API: `GET
+  /active/turn?combatant=`, `POST /active/turn`, `POST /active/log/:id/reroll`.
+- **The Squire, your turn** (job `helper`; world setting `squireTurnHelp`, on by default, needs `quickHelper`). On a
+  player character's turn, that player alone gets 2 or 3 options in their Squire panel, in its name, personality and
+  caveman voice, from their own sheet and the fight as players see it (no hidden foes, no GM asides). An option that
+  names a sheet attack, spell, potion or check carries a roll for the shared roll prompt (`ui/DiceRoll.tsx`). API:
+  `GET/POST /helper/turn`, `POST /helper/turn/roll`.
+
+Each is one small call: one round, no tools, no thinking, at the GM's priority (2) or a player's (1), and only while
+combat runs in a live session (`worldInSession`). Otherwise, with no model set, or when the reply is not usable, the
+rules pick from the stat block's actions (Minerva) or scripted options come from the sheet (the Squire). Real check
+(Dec 2026, OpenRouter): `tencent/hy4-flash` for a creature turn 0.7-1.8 s, about 55 output tokens, $0.00004; the
+Squire on `prism-ml/ternary-bonsai-2-9b` 0.9-1.2 s, about 60 tokens, $0.00008. Given one list of combatants, hy4-flash
+once sent a goblin after its own wounded ally, so foes and allies are listed apart and a target must be a foe.
+
 ## Recommended local models (64 GB of VRAM)
 
 Pick current versions when you build; these are size classes, not pins.
