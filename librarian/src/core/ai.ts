@@ -654,6 +654,20 @@ function retryAfter(r: globalThis.Response, attempt: number): number {
   return 1000 * 2 ** attempt;
 }
 
+/**
+ * What Argos's scheduler hears about a call to a local server (other servers ignore it; cloud ones are told nothing):
+ * X-Argos-App names Alexandria, so Argos shows its usage and applies its rules to it alone; background work (priority 0)
+ * asks for "low", so Argos never unloads another app's model for it; the GM and the live transcript (GM_PRIORITY and up)
+ * ask for "high", which Argos only honours when Alexandria's key has scheduler access "control".
+ */
+export function argosHeaders(c: JobConfig, p: number | undefined = currentPriority()): Record<string, string> {
+  if (locationOf(c) !== 'local') return {};
+  const h: Record<string, string> = { 'X-Argos-App': 'Alexandria' };
+  if (p === 0) h['X-Argos-Priority'] = 'low';
+  else if (p !== undefined && p >= GM_PRIORITY) h['X-Argos-Priority'] = 'high';
+  return h;
+}
+
 interface Sent { r: globalThis.Response; guard: Guard; attempts: number; ttfbMs: number }
 
 /**
@@ -666,6 +680,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
   const headers: Record<string, string> = {};
   if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
+  Object.assign(headers, argosHeaders(c));
   const payload = body instanceof FormData ? body : JSON.stringify(body);
   const ms = timeoutFor(job, c);
   for (let n = 0; ; n++) {

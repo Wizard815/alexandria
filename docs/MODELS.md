@@ -452,6 +452,18 @@ before the session starts.
 To set it from the environment instead, see
 `deploy/examples/argos.override.yml`.
 
+**Argos's scheduler.** Every call to a local server sends `X-Argos-App:
+Alexandria`, so Argos shows Alexandria's usage and applies its rules to it
+alone. The priority Alexandria already gives each call goes along too:
+background work (priority 0: embeddings, the story bible, summaries, rules
+checks, Minerva's suggestions, batches) sends `X-Argos-Priority: low`, so
+Argos never unloads another app's model for it and it waits for room instead.
+The GM and the live transcript (priority 2 and 3) send `high`, which Argos
+only honours when Alexandria's Argos key has scheduler access `control`
+(Settings → Security in Argos); otherwise Argos drops it. Players' calls send
+no priority. Cloud providers get none of these headers. See Argos's
+[apps and the scheduler](https://github.com/Wizard815/argos/blob/main/docs/kb/guides/routing/apps-and-the-scheduler.md).
+
 ## Mixing local and cloud
 
 Providers are independent, so a job can use any of them. Typical mixes:
