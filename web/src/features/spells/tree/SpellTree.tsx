@@ -281,7 +281,7 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
               {plan.arcanaDC !== null && !study && !anyway ? (
                 <div className="st-field" role="group" aria-label={`Arcana check to start, DC ${plan.arcanaDC}`}>
                   <span>Start learning: an Arcana check, DC {plan.arcanaDC}</span>
-                  <DiceRoll die={20} label="Arcana" bonus={plan.arcanaBonus ?? 0} editBonus bonusLabel="Arcana +" busy={busy} disabled={!plan.canStart} testid="start-arcana"
+                  <DiceRoll die={20} label="Arcana" bonus={plan.arcanaBonus ?? 0} editBonus bonusLabel="Arcana +" advantage={plan.arcanaRoll ?? null} busy={busy} disabled={!plan.canStart} testid="start-arcana"
                     onRoll={(r) => act(() => backend.start(spell.id, { source, lab, scroll, ...('rolls' in r ? { d20: r.rolls[0] } : { roll: true }), ...(r.bonus !== undefined ? { bonus: r.bonus } : {}) }), 'Studying started.')} />
                 </div>
               ) : (

@@ -13,6 +13,12 @@
 // then each held model is released. Not live and nothing held: this module does nothing,
 // no request is made.
 //
+// Outside a session no model is held (but "always loaded"), yet anyone may still use one: a question (chat, Minerva,
+// a Squire, Oracle), a search (Historian embeddings, Arbiter rerank), speech to text or text to speech. The server
+// loads the model for that use, and Alexandria unloads it again once it has been idle for outsideIdleMinutes (a
+// "visit"), whatever its policy. A "load when needed" model used during a session is unloaded the same way once the
+// session is over. 0 leaves it to the server's own idle timer, the old behaviour.
+//
 // State survives a restart (models_meta 'lifecycle'): restarted mid-session it re-warms,
 // restarted after a session it releases what was still held.
 import type { Deps } from '../../app.ts';
@@ -43,9 +49,10 @@ export const setPolicy = (db: DB, job: Job, p: Policy) => metaSet(db, `policy:${
  * waiting on it, no background job (session notes, story bible, embeddings) running, and idle for idleMinutes. At
  * most maxWaitMinutes after the grace period (0: unload when the grace period ends, busy or not).
  */
-export interface LifecycleSettings { graceMinutes: number; idleMinutes: number; maxWaitMinutes: number }
-export const LIFECYCLE_DEFAULTS: LifecycleSettings = { graceMinutes: 10, idleMinutes: 3, maxWaitMinutes: 120 };
-const LIMITS: Record<keyof LifecycleSettings, number> = { graceMinutes: 240, idleMinutes: 60, maxWaitMinutes: 720 };
+/** outsideIdleMinutes: outside a session, a model loaded for a use (any job but "always loaded") is unloaded after this long idle (0: never, the server decides). */
+export interface LifecycleSettings { graceMinutes: number; idleMinutes: number; maxWaitMinutes: number; outsideIdleMinutes: number }
+export const LIFECYCLE_DEFAULTS: LifecycleSettings = { graceMinutes: 10, idleMinutes: 3, maxWaitMinutes: 120, outsideIdleMinutes: 10 };
+const LIMITS: Record<keyof LifecycleSettings, number> = { graceMinutes: 240, idleMinutes: 60, maxWaitMinutes: 720, outsideIdleMinutes: 240 };
 const minutes = (v: unknown, max: number): number | undefined => { const n = Number(v); return v !== undefined && v !== null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n)) : undefined; };
 export function getLifecycleSettings(db: DB): LifecycleSettings {
   let raw: any = {};
@@ -152,16 +159,18 @@ export interface Hold {
   t: Target; backend: Backend; state: HoldState; ms?: number; error?: string;
   /** ms epochs */ lastRequest: number; nextCheck: number; ttl?: number; unverified?: boolean; losses?: number[];
 }
-interface Mem { phase: Phase; holds: Map<string, Hold>; graceUntil?: number; waitingFor?: string[]; busy: Promise<void> | null; again: boolean; resumed: boolean; worlds: Set<string>; lastRelease?: { at: string; results: { model: string; ok: boolean; note?: string; error?: string }[] }; pending: Set<Promise<unknown>> }
+/** A model the server loaded for a use while it was not held (outside a session, or "load when needed"); unloaded again once idle outside a session. */
+export interface Visit { t: Target; backend: Backend; since: number }
+interface Mem { phase: Phase; holds: Map<string, Hold>; visits: Map<string, Visit>; seen: Map<string, number>; graceUntil?: number; waitingFor?: string[]; busy: Promise<void> | null; again: boolean; resumed: boolean; worlds: Set<string>; lastRelease?: { at: string; results: { model: string; ok: boolean; note?: string; error?: string }[] }; pending: Set<Promise<unknown>> }
 const mems = new WeakMap<DB, Mem>();
-const memOf = (d: Deps): Mem => { let m = mems.get(d.db); if (!m) { m = { phase: 'off', holds: new Map(), busy: null, again: false, resumed: false, worlds: new Set(), pending: new Set() }; mems.set(d.db, m); } return m; };
+const memOf = (d: Deps): Mem => { let m = mems.get(d.db); if (!m) { m = { phase: 'off', holds: new Map(), visits: new Map(), seen: new Map(), busy: null, again: false, resumed: false, worlds: new Set(), pending: new Set() }; mems.set(d.db, m); } return m; };
 
 const envMs = (d: Deps, name: string, dflt: number) => Math.max(0, Number(d.env[name] ?? dflt) || dflt);
 const checkEvery = (d: Deps) => envMs(d, 'ALX_MODELS_CHECK_MS', 60_000);
 
 function persist(d: Deps) {
   const m = memOf(d);
-  metaSet(d.db, 'lifecycle', JSON.stringify({ phase: m.phase, graceUntil: m.graceUntil ?? null, holds: [...m.holds.values()].map((h) => ({ providerId: h.t.providerId, model: h.t.model, backend: h.backend, jobs: h.t.jobs })) }));
+  metaSet(d.db, 'lifecycle', JSON.stringify({ phase: m.phase, graceUntil: m.graceUntil ?? null, holds: [...m.holds.values()].map((h) => ({ providerId: h.t.providerId, model: h.t.model, backend: h.backend, jobs: h.t.jobs })), visits: [...m.visits.values()].map((v) => ({ providerId: v.t.providerId, model: v.t.model, backend: v.backend, jobs: v.t.jobs })) }));
 }
 
 const emit = (d: Deps) => {
@@ -266,6 +275,51 @@ function stillWorking(d: Deps, h: Hold): boolean {
   return a.lastUsed > 0 && Date.now() - a.lastUsed < s.idleMinutes * 60_000;
 }
 
+/** Servers Alexandria can tell to unload a model (a plain OpenAI-compatible server cannot). */
+const CAN_UNLOAD: Backend[] = ['argos', 'llama-swap', 'ollama', 'lmstudio'];
+
+/**
+ * Notice models someone used while they were not held (a question, a search, an import, speech), and outside a
+ * session unload each once it has been idle for outsideIdleMinutes. Every job but "always loaded" counts: chat roles,
+ * Historian (embeddings), Arbiter (rerank), audio, voice, Oracle, story bible. A held model's use (the session's own
+ * work) never counts. Inside a session (`live`) nothing is unloaded. Sends nothing unless a model was used.
+ */
+async function visits(d: Deps, at: number, live: boolean): Promise<boolean> {
+  const m = memOf(d);
+  const set = getLifecycleSettings(d.db);
+  let changed = false;
+  for (const t of targetsFor(d)) {
+    const a = modelActivity(t.baseUrl, t.model);
+    const prev = m.seen.get(t.key) ?? 0;
+    m.seen.set(t.key, a.lastUsed);
+    if (set.outsideIdleMinutes === 0 || m.holds.has(t.key) || m.visits.has(t.key) || isHosted(t) || isAlways(d, t)) continue;
+    if (!(a.running > 0 || a.waiting > 0 || a.lastUsed > prev)) continue;
+    const { backend } = await backendOf(d, t);
+    if (!CAN_UNLOAD.includes(backend)) continue;
+    m.visits.set(t.key, { t, backend, since: at });
+    changed = true;
+  }
+  for (const k of [...m.visits.keys()]) if (m.holds.has(k)) { m.visits.delete(k); changed = true; } // a session holds it now
+  if (live) return changed;
+  const idleMs = set.outsideIdleMinutes * 60_000;
+  const done: Visit[] = [];
+  for (const v of m.visits.values()) {
+    const a = modelActivity(v.t.baseUrl, v.t.model);
+    if (a.running > 0 || a.waiting > 0) continue;
+    if (a.lastUsed > 0 && Date.now() - a.lastUsed < idleMs) continue;
+    // A background job (embeddings, story bible, an import) may still need it; never longer than the longest wait.
+    if (jobsOf(d.db).busy() > 0 && at - v.since < Math.max(idleMs, set.maxWaitMinutes * 60_000)) continue;
+    done.push(v);
+  }
+  if (done.length) {
+    const results = await Promise.all(done.map(async (v) => ({ v, r: await release(d, v.backend, v.t) })));
+    m.lastRelease = { at: new Date().toISOString(), results: results.map(({ v, r }) => ({ model: v.t.model, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) })) };
+    for (const v of done) m.visits.delete(v.t.key);
+    changed = true;
+  }
+  return changed;
+}
+
 async function round(d: Deps, at: number) {
   const m = memOf(d);
   const live = sessionLive(d, at);
@@ -286,11 +340,14 @@ async function round(d: Deps, at: number) {
     persist(d);
     await Promise.all([...fresh.map((h) => start(d, h, at)), ...[...m.holds.values()].filter((h) => !fresh.includes(h)).map((h) => maintain(d, h, at))]);
     m.phase = [...m.holds.values()].every((h) => h.state === 'ready' || h.state === 'failed') ? 'ready' : 'warming';
+    await visits(d, at, true);
     persist(d);
     emit(d);
     return;
   }
-  // Not live. "Always loaded" models are held all the same (checked and reloaded like in a session).
+  // Not live. Models loaded for a question are unloaded once idle.
+  if (await visits(d, at, false)) { persist(d); emit(d); }
+  // "Always loaded" models are held all the same (checked and reloaded like in a session).
   const always = await holdTargets(d, false);
   if (always.length) {
     const fresh: Hold[] = [];
@@ -356,6 +413,8 @@ export async function unloadEverything(d: Deps): Promise<{ model: string; provid
     out.push({ model: t.model, provider: t.provider, backend, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) });
   }));
   for (const h of m.holds.values()) if (!isAlways(d, h.t)) h.state = 'lost';
+  m.visits.clear();
+  persist(d);
   emit(d);
   return out;
 }
@@ -368,7 +427,7 @@ export async function resume(d: Deps, at = Date.now()): Promise<void> {
   let saved: any = null;
   try { saved = JSON.parse(metaGet(d.db, 'lifecycle') ?? 'null'); } catch { /* none */ }
   if (sessionLive(d, at).live) { await lifecycleTick(d, at); return; }
-  const holds: any[] = Array.isArray(saved?.holds) ? saved.holds : [];
+  const holds: any[] = [...(Array.isArray(saved?.holds) ? saved.holds : []), ...(Array.isArray(saved?.visits) ? saved.visits : [])];
   if (!holds.length) return;
   for (const t of targetsFor(d)) {
     const h = holds.find((x) => x.providerId === t.providerId && x.model === t.model);
@@ -393,6 +452,8 @@ export function lifecycleView(d: Deps, at = Date.now()) {
     waitingFor: m.waitingFor ?? [],
     progress: { ready, total: holds.length },
     holds, lastRelease: m.lastRelease ?? null,
+    /** Models the server loaded for a use while not held (any job but "always loaded"), unloaded once idle outside a session. */
+    visits: [...m.visits.values()].map((v) => ({ key: v.t.key, provider: v.t.provider, model: v.t.model, jobs: v.t.jobs, backend: v.backend, since: new Date(v.since).toISOString() })),
     policies: Object.fromEntries(activeJobs(d).map((j) => [j, getPolicy(d.db, j)])),
   };
 }
