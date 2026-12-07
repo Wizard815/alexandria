@@ -106,12 +106,104 @@ function Actions({ v, reload, onDone }: { v: PreflightView; reload: () => Promis
   );
 }
 
-/** The top-bar button, beside Start session. Hidden while a session runs. */
+/** The model glance: which models are loaded, what is using them, this world's background work. */
+interface Glance {
+  phase: 'off' | 'warming' | 'ready' | 'releasing'; live: boolean; waitingFor: string[]; graceUntil: string | null;
+  jobs: Record<string, { state: 'idle' | 'loading' | 'ready' | 'failed'; ms?: number; error?: string }>;
+  loaded: { model: string; jobs: string[]; state: string; held: boolean }[];
+  busy: { model: string; running: number; waiting: number; local: boolean }[];
+  work: { title: string; kind: string; progress: { done: number; total: number; message: string }; startedAt: string }[];
+  asking: { name: string; role: string; job: string; model: string; state: 'waiting' | 'answering'; seconds: number }[];
+  canLoad: boolean;
+}
+const JOB_NAMES: Record<string, string> = { chat: 'Minerva (chat)', audit: 'Arbiter (audit)', audio: 'Whisper (speech)', voice: 'Voice', extra: 'Historian (embeddings)', rerank: 'Rerank', vision: 'Oracle (vision)' };
+const LOAD_MARK: Record<string, State> = { ready: 'ok', loading: 'run', failed: 'fail', idle: 'wait' };
+
+function useGlance(open: boolean) {
+  const { w } = useWorld();
+  const g = useLoad<Glance | null>(() => w.call<Glance>('GET', '/models/glance').catch(() => null), [w], ['models-warm', 'chat-session', 'recording', 'preflight']);
+  useEffect(() => {
+    const t = setInterval(() => void g.reload(), open ? 4000 : 20000);
+    return () => clearInterval(t);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return g;
+}
+
+/** One light for all the models: failed beats loading beats ready. */
+function modelLight(g: Glance | null | undefined): State | null {
+  const s = Object.values(g?.jobs ?? {}).map((j) => j.state);
+  if (!s.length) return g?.loaded.length ? 'ok' : null;
+  if (s.includes('failed')) return 'fail';
+  if (s.includes('loading')) return 'run';
+  if (s.includes('ready')) return 'ok';
+  return 'wait';
+}
+
+function phaseText(g: Glance): string {
+  if (g.live) return g.phase === 'warming' ? 'A session is on: the models are loading.' : 'A session is on: the models stay loaded while it runs.';
+  if (g.phase === 'releasing' || g.waitingFor.length) return `After the session: finishing up${g.waitingFor.length ? ` (${g.waitingFor.join(', ')})` : ''}, then the models unload.`;
+  if (g.phase === 'warming') return 'Loading the models.';
+  return g.loaded.length ? 'Between sessions: these models were loaded for a question and unload once idle.' : 'Between sessions: no model is loaded. One loads when something needs it.';
+}
+
+/** The models half of the popup. */
+export function ModelGlance({ g, reload }: { g: Glance; reload: () => Promise<void> }) {
+  const { w, info } = useWorld();
+  const act = useAction();
+  const [said, setSaid] = useState('');
+  const load = () => act.run(async () => { await w.call('POST', '/models/switch/load-now'); setSaid('Loading the models. They stay loaded for 3 hours unless a session starts.'); await reload(); });
+  const unload = () => act.run(async () => {
+    const r = await w.call<{ results: { model: string; ok: boolean }[] }>('POST', '/models/switch/unload-now');
+    const bad = r.results.filter((x) => !x.ok).length;
+    setSaid(r.results.length ? `Unloaded ${r.results.length - bad} model${r.results.length - bad === 1 ? '' : 's'}${bad ? `; ${bad} did not answer` : ''}.` : 'Nothing was loaded.');
+    await reload();
+  });
+  const jobs = Object.entries(g.jobs);
+  return (
+    <div className="stack tight" data-testid="model-glance">
+      <h3 className="pf-h">Models</h3>
+      <p className="small muted">{phaseText(g)}</p>
+      {jobs.length > 0 && (
+        <ul className="pf-lines pf-models">
+          {jobs.map(([j, e]) => <li key={j} className="small" data-job={j} data-state={e.state}><Mark s={LOAD_MARK[e.state] ?? 'wait'} /> <span>{JOB_NAMES[j] ?? j}: {e.state === 'ready' ? `loaded${e.ms ? `, answered in ${(e.ms / 1000).toFixed(1)} s` : ''}` : e.state === 'loading' ? 'loading…' : e.state === 'failed' ? `did not load${e.error ? ` (${e.error.slice(0, 80)})` : ''}` : 'not loaded'}</span></li>)}
+        </ul>
+      )}
+      {g.loaded.filter((l) => !l.held).map((l) => <div key={l.model} className="small"><Mark s="ok" /> {l.model} <span className="muted">({l.jobs.map((j) => JOB_NAMES[j] ?? j).join(', ')}, loaded for a question)</span></div>)}
+      {g.canLoad && (
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => void load()} data-testid="models-load-now"><i className="fa-solid fa-upload" aria-hidden="true" /> Load now</button>
+          <button type="button" className="btn small" disabled={act.busy || g.live} onClick={() => void unload()} data-testid="models-unload-now" title={g.live ? 'A session is running: the models stay loaded until it ends' : 'Unload every model that is not Always loaded'}><i className="fa-solid fa-power-off" aria-hidden="true" /> Unload now</button>
+        </div>
+      )}
+      {said && <span className="tiny" role="status">{said}</span>}
+      <ErrorBox error={act.error} />
+      <h3 className="pf-h">Asking now</h3>
+      {g.asking.length ? (
+        <ul className="pf-lines" data-testid="models-asking">
+          {g.asking.map((a, i) => <li key={i} className="small"><Mark s={a.state === 'answering' ? 'run' : 'wait'} /> <span><b>{a.name}</b>{a.role === 'gm' ? ' (GM)' : ''}: {JOB_NAMES[a.job] ?? a.job} on {a.model}, {a.state === 'answering' ? 'answering' : 'waiting in line'} · {a.seconds} s</span></li>)}
+        </ul>
+      ) : <p className="small muted">Nobody is waiting on a model.</p>}
+      <h3 className="pf-h">Working now</h3>
+      {g.busy.length || g.work.length ? (
+        <ul className="pf-lines">
+          {g.busy.map((b) => <li key={b.model} className="small"><Mark s="run" /> <span>{b.model}: {b.running} answering{b.waiting ? `, ${b.waiting} waiting` : ''}</span></li>)}
+          {g.work.map((x, i) => <li key={i} className="small"><Mark s="run" /> <span>{x.title}{x.progress?.total ? ` · ${Math.round((x.progress.done / x.progress.total) * 100)}%` : ''}{x.progress?.message ? ` · ${x.progress.message}` : ''}</span></li>)}
+        </ul>
+      ) : <p className="small muted">Nothing is running.</p>}
+      <div className="row" style={{ gap: 8 }}>
+        <Link className="small" to={`/w/${info.slug}/gm/models`}>Switch models →</Link>
+      </div>
+    </div>
+  );
+}
+
+/** The top-bar button, beside Start session: Pre-flight before a session, a model light always. Opens a popup at the bottom. */
 export function PreflightButton() {
   const pf = usePreflight();
   const v = pf.data;
   useSessionMode(v);
   const [open, setOpen] = useState(false);
+  const g = useGlance(open);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -120,23 +212,36 @@ export function PreflightButton() {
     document.addEventListener('mousedown', out); document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
   }, [open]);
-  if (!v || v.sessionRunning) return null;
-  const r = v.run && !v.run.stopped ? v.run : null;
+  if (!v) return null;
+  const inSession = v.sessionRunning;
+  const r = !inSession && v.run && !v.run.stopped ? v.run : null;
   const done = r ? r.steps.filter((s) => !['wait', 'run'].includes(s.state)).length : 0;
   const state: State = !r ? 'wait' : !r.done ? 'run' : r.ready ? (r.steps.some((s) => s.state === 'warn') ? 'warn' : 'ok') : 'fail';
-  const label = !r ? 'Pre-flight' : !r.done ? `Pre-flight ${done}/${r.steps.length}` : r.ready ? 'Ready' : 'Pre-flight';
+  const label = inSession ? 'Models' : !r ? 'Pre-flight' : !r.done ? `Pre-flight ${done}/${r.steps.length}` : r.ready ? 'Ready' : 'Pre-flight';
+  const light = modelLight(g.data);
+  const btnState = r ? state : light ?? 'wait';
   return (
     <div className="dmx-pop-wrap" ref={box}>
-      <button type="button" className={`btn small pf-btn pf-${state}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="pf-btn" title="Get the session ready without starting it">
-        {r ? <Mark s={state} /> : <i className="fa-solid fa-plane-departure" aria-hidden="true" />} <span>{label}</span>
+      <button type="button" className={`btn small pf-btn pf-${btnState}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="pf-btn" data-models={light ?? 'none'}
+        title={inSession ? 'The models and what they are doing' : 'Get the session ready without starting it; the light shows the models'}>
+        {r ? <Mark s={state} /> : <i className={`fa-solid ${inSession ? 'fa-microchip' : 'fa-plane-departure'}`} aria-hidden="true" />} <span>{label}</span>
+        {light && <span className={`pf-llm pf-llm-${light}`} role="img" aria-label={`Models: ${MARK[light][1]}`} data-testid="pf-llm" />}
       </button>
       {open && (
-        <div className="dmx-pop pf-panel" role="dialog" aria-label="Pre-flight">
-          <h2>Pre-flight</h2>
-          <p className="small muted">{r ? summary(v) : 'Gets the session ready without starting it: loads and tests the models, reads what changed in the library, refreshes the session cache and checks the table. The chat, the recording and the players’ “In session” sign wait for Start session.'}</p>
-          {r && <PreflightList v={v} />}
-          {r?.holdUntil && v.modelsHeld && <p className="tiny faint">Models stay loaded until {time(r.holdUntil)} if no session starts.</p>}
-          <Actions v={v} reload={pf.reload} onDone={() => setOpen(false)} />
+        <div className="pf-sheet" role="dialog" aria-label={inSession ? 'Models' : 'Pre-flight and models'} data-testid="pf-sheet">
+          <div className="pf-sheet-head">
+            <h2>{inSession ? 'Models' : 'Pre-flight'}</h2>
+            <button type="button" className="btn ghost small" aria-label="Close" onClick={() => setOpen(false)}><i className="fa-solid fa-xmark" aria-hidden="true" /></button>
+          </div>
+          {!inSession && (
+            <>
+              <p className="small muted">{r ? summary(v) : 'Gets the session ready without starting it: loads and tests the models, reads what changed in the library, refreshes the session cache and checks the table. The chat, the recording and the players’ “In session” sign wait for Start session.'}</p>
+              {r && <PreflightList v={v} />}
+              {r?.holdUntil && v.modelsHeld && <p className="tiny faint">Models stay loaded until {time(r.holdUntil)} if no session starts.</p>}
+              <Actions v={v} reload={pf.reload} onDone={() => setOpen(false)} />
+            </>
+          )}
+          {g.data ? <ModelGlance g={g.data} reload={g.reload} /> : <p className="small muted">Model status is not available.</p>}
         </div>
       )}
     </div>

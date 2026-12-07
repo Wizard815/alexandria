@@ -44,7 +44,8 @@ const fakeFetch: typeof fetch = async (input: any, init?: any) => {
   const body = JSON.parse(init.body);
   const sys = String(body.messages[0].content);
   let content: string;
-  if (body.response_format) content = JSON.stringify({ minutes: 4320, reason: 'Travelled to Saltmarsh', travel: { from: 'Greywater', to: 'Saltmarsh', days: 3, route: 'the coast road' }, rests: [{ kind: 'long', minutesIn: 1440 }] });
+  if (sys.includes('keep notes for the next sessions')) content = JSON.stringify({ notes: [{ n: 1, verdict: 'settled', reason: 'The recap says Vex was paid.' }, { n: 2, verdict: 'ok', reason: '' }] });
+  else if (body.response_format) content = JSON.stringify({ minutes: 4320, reason: 'Travelled to Saltmarsh', travel: { from: 'Greywater', to: 'Saltmarsh', days: 3, route: 'the coast road' }, rests: [{ kind: 'long', minutesIn: 1440 }] });
   else if (sys.includes('Return the full revised')) content = '## Recap\nA shorter recap.\n\n## Key moments\n- Arrived.\n';
   else content = '## Recap\nThe party reached Saltmarsh and met the council.\n\n## Key moments\n- A fight at the docks.\n\n## Loot & coin\n- Some coin.\n\n## People met\n- Captain Aldous\n\n## Open threads\n- Who owns the lighthouse?\n';
   return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -264,4 +265,147 @@ test('SessionLog: the day-by-day log is built from the records, edited by the GM
   // Pulled back: gone from the calendar again.
   await ok('POST', `${SL()}/${pub.id}/unpublish`, T.gm);
   assert.deepEqual((await days()).log, []);
+});
+
+test('SessionLog: ending a session waits for the GM to approve the recap (the model drafts it); approval closes it once', async () => {
+  const { startClosing } = await import('../src/features/sessionlog/closing.ts');
+  const stop = startClosing(deps);
+  const closed: any[] = [];
+  const untap = deps.hub.tap((w: string, type: string, data: unknown) => { if (w === W && type === 'session-closed') closed.push(data); });
+  try {
+    const CS = `/api/worlds/${W}/sessionchat/sessions`;
+    const state = () => ok('GET', `${SL()}/closing`, T.gm);
+    const drafted = async () => { for (let i = 0; i < 100; i++) { const s = await state(); if (!s.drafting) return s; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still drafting'); };
+    assert.equal((await state()).ending, false);
+    assert.equal((await call('GET', `${SL()}/closing`, T.jess)).status, 403);
+    // The table chat and a recording; the chat ends first: still live, nothing closes.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night one' });
+    run(deps.db, "INSERT INTO audio_sessions (id, world_id, name, started_at) VALUES ('as_close', ?, 'Night one', ?)", W, new Date().toISOString());
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await state()).live, true);
+    assert.equal(closed.length, 0);
+    // The recording stops: the session is ending, not closed.
+    run(deps.db, "UPDATE audio_sessions SET stopped_at = ? WHERE id = 'as_close'", new Date().toISOString());
+    deps.hub.emit(W, 'recording', { on: false, sessionId: null }, () => true);
+    const s = await state();
+    assert.equal(s.ending, true); assert.equal(s.live, false); assert.equal(s.waitsForRecap, true);
+    assert.equal(closed.length, 0, 'no after-session work until the recap is approved');
+    // The model drafts the recap right away, for the GM to edit and approve.
+    const auto = await drafted();
+    assert.ok(auto.draftId, 'a recap was drafted when the session ended');
+    const ad = await ok('GET', `${SL()}/drafts/${auto.draftId}`, T.gm);
+    assert.equal(ad.title, 'Night one'); assert.equal(ad.approvedAt, null); assert.equal(ad.versions[0].note, 'drafted when the session ended');
+    assert.equal(closed.length, 0, 'drafting is not approving');
+    // Players cannot close it; the GM approves a recap and the session closes, once.
+    const d = await ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1', title: 'Night one' });
+    assert.equal(d.approvedAt, null);
+    assert.equal((await call('POST', `${SL()}/drafts/${d.id}/approve`, T.jess)).status, 403);
+    assert.equal((await call('POST', `${SL()}/closing/close`, T.jess)).status, 403);
+    const a = await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm);
+    assert.equal(a.sessionClosed, true);
+    assert.ok(a.approvedAt);
+    assert.equal(closed.length, 1);
+    assert.equal(closed[0].how, 'recap'); assert.equal(closed[0].draftId, d.id); assert.equal(closed[0].audioSessionId, 'as_close'); assert.ok(closed[0].chatSessionId);
+    assert.equal((await state()).ending, false);
+    assert.equal((await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm)).sessionClosed, false, 'nothing ending: approving again closes nothing');
+    assert.equal(closed.length, 1);
+    // Publishing approves too.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night two' });
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await drafted()).ending, true);
+    const pub = await ok('POST', `${SL()}/drafts/${d.id}/publish`, T.gm, { force: true });
+    assert.equal(pub.sessionClosed, true);
+    assert.equal(closed.length, 2);
+    // "Approve the recap as is": the model's draft, unchanged, approved by the GM.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night three' });
+    await ok('POST', `${CS}/end`, T.gm);
+    const asIs = await ok('POST', `${SL()}/closing/close`, T.gm);
+    assert.equal(closed[2].how, 'as-is');
+    assert.equal(closed[2].draftId, asIs.draftId);
+    const three = await ok('GET', `${SL()}/drafts/${asIs.draftId}`, T.gm);
+    assert.equal(three.title, 'Night three'); assert.ok(three.approvedAt); assert.equal(three.version, 1);
+    assert.equal((await call('POST', `${SL()}/closing/close`, T.gm)).status, 409, 'nothing is ending');
+    // recapClosesSession off: closes as soon as it ends (the old behaviour).
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: false });
+    await ok('POST', `${CS}/start`, T.gm, { title: 'Night four' });
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal(closed.length, 4);
+    assert.equal(closed[3].how, 'auto');
+    assert.equal((await state()).ending, false);
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: true });
+  } finally { untap(); stop(); }
+});
+
+test('SessionLog: the wrap-up shows the ended session; notes for next session go into the session cache', async () => {
+  const CS = `/api/worlds/${W}/sessionchat/sessions`;
+  await ok('POST', `${CS}/start`, T.gm, { title: 'Night five' });
+  await ok('POST', `${CS}/end`, T.gm);
+  const wu = await ok('GET', `${SL()}/wrapup`, T.gm);
+  assert.equal(wu.chat.title, 'Night five');
+  assert.ok(Array.isArray(wu.players) && wu.players.some((p: any) => p.id === ID.jess));
+  assert.equal((await call('GET', `${SL()}/wrapup`, T.jess)).status, 403);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.jess, { text: 'x' })).status, 403);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.gm, { text: '  ' })).status, 400);
+  assert.equal((await call('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'x', for: 'acc_nobody' })).status, 400);
+  // One quick line for Minerva (title made from it), one for every player, a world note for Jess.
+  await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'The party owes Vex fifty gold. He wants it by the new moon.' });
+  await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'You still carry the sealed letter from the abbey.', title: 'The sealed letter', for: 'players' });
+  const r = await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'Jessamine is sworn to the abbey ghost.', title: 'Oath', for: ID.jess, keep: true });
+  assert.deepEqual(r.notes.map((n: any) => [n.title, n.for === ID.jess ? 'jess' : n.for, n.keep]).sort(), [['Oath', 'jess', true], ['The party owes Vex fifty gold', 'gm', false], ['The sealed letter', 'players', false]]);
+  // In the shelves the assistants read: Minerva's and Jess's Squire.
+  const gmShelf = await ok('GET', `/api/worlds/${W}/cache`, T.gm);
+  assert.ok(gmShelf.notes.some((n: any) => n.title === 'The party owes Vex fifty gold'));
+  const jessShelf = (await ok('GET', `/api/worlds/${W}/cache`, T.jess)).notes.map((n: any) => n.title);
+  assert.ok(jessShelf.includes('The sealed letter') && jessShelf.includes('Oath'));
+  assert.ok(!jessShelf.includes('The party owes Vex fifty gold'), "the GM's own note stays on Minerva's shelf");
+  // Writing it again updates it; deleting takes it off every shelf it went to.
+  const again = await ok('POST', `${SL()}/wrapup/notes`, T.gm, { text: 'Bring the sealed letter to the bishop.', title: 'The sealed letter', for: 'players' });
+  assert.equal(again.notes.find((n: any) => n.title === 'The sealed letter').text, 'Bring the sealed letter to the bishop.');
+  const left = await ok('DELETE', `${SL()}/wrapup/notes?key=${encodeURIComponent('players|The sealed letter')}`, T.gm);
+  assert.equal(left.notes.length, 2);
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/cache`, T.jess)).notes.some((n: any) => n.title === 'The sealed letter'));
+  // Each note says when the assistant last used it.
+  const vex = left.notes.find((n: any) => n.title === 'The party owes Vex fifty gold');
+  assert.equal(vex.uses, 0); assert.equal(vex.usedAt, null);
+  // Check notes: the model reads the newest recap and marks what it settled; nothing is removed.
+  modelOn = true;
+  const chk = await ok('POST', `${SL()}/wrapup/notes/check`, T.gm);
+  assert.equal(chk.checked, 2); assert.equal(chk.flagged, 1);
+  const flagged = chk.notes.find((n: any) => n.check?.verdict === 'settled');
+  assert.ok(flagged && flagged.check.reason.includes('Vex was paid'));
+  assert.equal((await ok('GET', `${SL()}/wrapup`, T.gm)).notes.length, 2, 'checking removes nothing');
+  // Editing a note clears its mark, can move it to other people, and keeps one note per title.
+  const ed = await ok('PUT', `${SL()}/wrapup/notes?key=${encodeURIComponent(flagged.key)}`, T.gm, { text: 'Vex was paid; he still distrusts Tomas.', keep: true });
+  const now = ed.notes.find((n: any) => n.text.startsWith('Vex was paid'));
+  assert.ok(now.keep); assert.equal(now.check, null);
+  assert.equal(ed.notes.length, 2);
+  assert.equal((await call('PUT', `${SL()}/wrapup/notes?key=${encodeURIComponent(now.key)}`, T.gm, { for: 'acc_nobody' })).status, 400);
+  assert.equal((await ok('GET', `${SL()}/wrapup`, T.gm)).notes.length, 2, 'a bad edit removes nothing');
+  assert.equal((await call('PUT', `${SL()}/wrapup/notes?key=nobody|x`, T.gm, { text: 'x' })).status, 404);
+  await ok('POST', `${SL()}/closing/close`, T.gm).catch(() => {});
+});
+
+test('SessionLog: the GM model glance shows models and work, never to players', async () => {
+  const g = await ok('GET', `/api/worlds/${W}/models/glance`, T.gm);
+  for (const k of ['phase', 'live', 'jobs', 'loaded', 'busy', 'work']) assert.ok(k in g, k);
+  assert.ok(!JSON.stringify(g).includes('http://fake'), 'no server addresses');
+  assert.equal((await call('GET', `/api/worlds/${W}/models/glance`, T.jess)).status, 403);
+});
+
+test('SessionLog: Load now / Unload now from the Models popup follow the GM access level', async () => {
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/unload-now`, T.jess)).status, 403);
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'off' });
+  assert.equal((await ok('GET', `/api/worlds/${W}/models/glance`, T.gm)).canLoad, false);
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/load-now`, T.gm)).status, 403);
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'switch' });
+  assert.equal((await ok('GET', `/api/worlds/${W}/models/glance`, T.gm)).canLoad, true);
+  const u = await ok('POST', `/api/worlds/${W}/models/switch/unload-now`, T.gm);
+  assert.ok(Array.isArray(u.results));
+  // Not while a session runs.
+  const CS = `/api/worlds/${W}/sessionchat/sessions`;
+  await ok('POST', `${CS}/start`, T.gm, { title: 'Live' });
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/unload-now`, T.gm)).status, 409);
+  await ok('POST', `${CS}/end`, T.gm);
+  const l = await call('POST', `/api/worlds/${W}/models/switch/load-now`, T.gm);
+  assert.equal(l.status, 202);
 });

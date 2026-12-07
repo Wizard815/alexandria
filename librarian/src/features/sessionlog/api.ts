@@ -222,6 +222,7 @@ export function draftOut(db: DB, r: any, withVersions = false) {
     proposal: parseJson<DateProposal | null>(r.proposal, null), dateStatus: r.date_status as string,
     dateApplied: parseJson<any>(r.date_applied, null), entryId: r.entry_id as string | null,
     timeline: labelled(db, r.world_id, r.timeline), worldStart: r.world_start_minutes as number,
+    approvedAt: (r.approved_at ?? null) as string | null,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
   if (!withVersions) return base;

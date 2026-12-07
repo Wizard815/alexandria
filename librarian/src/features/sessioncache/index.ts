@@ -168,10 +168,10 @@ const feature: Feature = {
   settings: { sessionCache: { type: 'boolean', default: true } },
   worldMount: 'cache',
   worldRoutes: routes,
-  // After a session (recording stopped, table chat ended): seal the shelves, then embed them after the batch.
+  // After a session closes (the GM approved its recap, sessionlog/closing.ts): seal the shelves, then embed them after the batch.
   start: (d: Deps) => {
     const off = d.hub.tap((w: string, type: string, data: any) => {
-      if ((type === 'recording' && data?.on === false) || type === 'session-end') { try { sealAfterSession(d, w); } catch (e: any) { console.error('session cache: seal failed', e?.message ?? e); } }
+      if (type === 'session-closed') { try { sealAfterSession(d, w); } catch (e: any) { console.error('session cache: seal failed', e?.message ?? e); } }
     });
     return typeof off === 'function' ? off : () => {};
   },

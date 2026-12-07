@@ -115,3 +115,4 @@ body.ws-hidden .dmx-beside { display: none; }
   .dmx-more-btn { min-height: 40px; }
   .dmx-pop.dmx-more-pop { left: 12px !important; right: 12px; width: auto; }
 }
+.dmx-recap { box-shadow: 0 0 0 2px var(--accent, #d6b25e); }
