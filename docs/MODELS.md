@@ -721,23 +721,30 @@ Why these choices:
   that can follow an instruction and answer in JSON, which a reranker (it
   only returns a score per document) cannot do. Keep it small so the check
   is fast.
-- **Arbiter checks session recaps for secrets.** One job is a score, not a
-  decision in words: does this recap line say what a GM-only note says? So
-  when Arbiter is set it is the recap leak judge, and the audit model is not
-  asked. Each GM-only sentence that shares words with the recap is scored
-  against every recap line in one quick pass, with no writing and no
-  thinking; a line at 0.8 or more is flagged for the GM, with the note it
-  matched. On bge-reranker-v2-m3 ten reworded secrets scored 0.985 to 1.000
-  and fourteen recap lines about the same people and places at most 0.58
-  (Hy4 Flash as the audit model caught 6 of the 10). Subtle hints ("the
-  cistern door was freshly barred") score low; the audit model catches some
-  of those. Settings: `ALX_LEAK_JUDGE` `auto` (Arbiter, else the audit
-  model; also the audit model when Arbiter did not read every note in time),
-  `arbiter`, `audit` or `both`; `ALX_ARBITER_LEAK_SCORE` (0.8);
-  `ALX_ARBITER_LEAK_NOTES` (32 GM sentences at most); `ALX_ARBITER_LEAK_MS`
-  (20000). llama.cpp's `/rerank` returns raw scores; they are turned into
-  0 to 1 for you. Try it on your own rerank server with
-  `librarian/scripts/arbiter-leak-real.ts`.
+- **Arbiter checks session recaps for secrets.** Is this recap line saying
+  what a GM-only note says? That is a score, not a decision in words, so when
+  Arbiter is set it is the recap leak judge and the audit model is not asked.
+  A reranker scores "same subject", not "says the secret", so the check first
+  drops GM sentences the players already know (a GM page also describes what
+  the party has seen), writes each secret so it stands alone ("He owes" on
+  Lord Ardent's page becomes "Lord Ardent owes"), scores each recap line both
+  ways against each secret, against the secret with its name swapped for the
+  description the players know, and against just its rare words, and takes
+  away what the line scores against what players know of the same person. A
+  line left at 0.17 or more is flagged for the GM, with the note it matched.
+  Tested with bge-reranker-v2-m3 on four test worlds, 66 recap lines (reworded
+  leaks with no names, subtle hints, lines about the same people that leak
+  nothing): every line right. It makes many small rerank calls (about
+  secrets x lines x 3), so it wants the reranker on a GPU; on a CPU it can take
+  minutes. Settings: `ALX_LEAK_JUDGE` `auto` (Arbiter, else the audit model;
+  also the audit model when Arbiter did not finish in time), `arbiter`,
+  `audit` or `both`; `ALX_ARBITER_LEAK_SCORE` (0.17);
+  `ALX_ARBITER_KNOWN_SCORE` (0.25, how close a party sentence must be for a
+  secret to count as known); `ALX_ARBITER_LEAK_NOTES` (64 GM sentences at
+  most); `ALX_ARBITER_PUBLIC` (48 party sentences); `ALX_ARBITER_LEAK_MS`
+  (60000). llama.cpp's `/rerank` returns raw scores; they are turned into 0
+  to 1 for you. A different reranker may need its own cut: try it on your own
+  server with `librarian/scripts/arbiter-leak-real.ts`.
 - **What players ask needs no leak judge model.** Their models are only
   given what that player may read (Arbiter just puts those search hits in
   order), so a secret is never in front of them. On top of that, a player

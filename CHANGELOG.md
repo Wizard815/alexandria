@@ -7,8 +7,10 @@ semver; a version with a `-` is a pre-release.
 
 ### Changed
 - Session recap leak check: Arbiter (the rerank model) is now the model judge
-  when it is set, a quick score with no thinking; the audit model is the
-  fallback, or runs too with `ALX_LEAK_JUDGE=both`
+  when it is set, with no thinking; it drops GM lines the players already
+  know, reads GM notes that say "he" or "she", and catches reworded leaks and
+  hints (66 of 66 test lines right with bge-reranker-v2-m3). The audit model
+  is the fallback, or runs too with `ALX_LEAK_JUDGE=both`
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
