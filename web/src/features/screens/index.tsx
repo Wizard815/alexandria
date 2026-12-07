@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import ScreensPage from './ScreensPage.tsx';
+import { lazy } from 'react';
+const ScreensPage = lazy(() => import('./ScreensPage.tsx'));
 
 // The pop-out panel and the side and table screens are routes of their own (outside the GM layout): see App.tsx.
 const feature: WebFeature = {

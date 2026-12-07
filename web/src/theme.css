@@ -213,3 +213,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 /* Anything scrolled or focused into view stops below the sticky top bar. */
 html { scroll-padding-top: 76px; scroll-padding-bottom: calc(var(--dock-reserve, 0px) + 16px); }
+
+/* A page that is still loading its code (React.lazy): hold its space so the layout does not jump. */
+.page-loading { min-height: 40vh; }

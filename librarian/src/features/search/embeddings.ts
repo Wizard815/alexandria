@@ -28,7 +28,7 @@ import { type Pending, backedOffCount, bindBackoff, eligibleIds, hashOf, isBacke
 import { libraryOf as libraryFor } from '../../core/library.ts';
 import { type Reach, type VecScope, VEC_SCOPES, openable, reachOf, reachOfScope, reachScopes } from './scopes.ts';
 import { noteDone, progress } from './pace.ts';
-import { fromBlob, normalize, packRows, scanBest, vectorStore } from './vectorstore.ts';
+import { fromBlob, normalize, packRows, scanBestAsync, vectorStore } from './vectorstore.ts';
 import { embedBatch, parallelFor, pool } from './batching.ts';
 
 export const SCHEMA = `
@@ -385,12 +385,13 @@ export function embeddingStats(db: DB, worldId: string) {
 export interface SemanticHit { id: string; sim: number; text: string }
 
 /** Nearest chunks of the scopes a viewer reads: best chunk per page, filtered to pages the viewer may open now. */
-export function nearestPages(d: Deps, worldId: string, reach: Reach, qv: Float32Array, limit: number, min: number): SemanticHit[] {
+export async function nearestPages(d: Deps, worldId: string, reach: Reach, qv: Float32Array, limit: number, min: number): Promise<SemanticHit[]> {
   const store = vectorStore(d.db);
   const best = new Map<string, SemanticHit>();
   for (const scope of reachScopes(reach)) {
     const pk = packRows(store.rows(worldId, scope), qv.length);
-    for (const h of scanBest(pk, qv, min, scope === 'lifted' ? (p) => reach.lifted.has(p) : undefined)) {
+    const workerAt = Number(d.env.ALX_VECTOR_WORKER_AT ?? 4_000_000);
+    for (const h of await scanBestAsync(pk, qv, min, scope === 'lifted' ? (p) => reach.lifted.has(p) : undefined, Number.isFinite(workerAt) ? workerAt : 4_000_000)) {
       const prev = best.get(h.page);
       if (!prev || h.sim > prev.sim) best.set(h.page, { id: h.page, sim: h.sim, text: h.text });
     }

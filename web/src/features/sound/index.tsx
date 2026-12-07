@@ -1,7 +1,8 @@
 import type { WebFeature } from '../registry.ts';
-import SoundBoard from './SoundBoard.tsx';
 import SoundOverlay from './Overlay.tsx';
 import SoundCard from './PlayerCard.tsx';
+import { lazy } from 'react';
+const SoundBoard = lazy(() => import('./SoundBoard.tsx'));
 
 const feature: WebFeature = {
   id: 'sound',

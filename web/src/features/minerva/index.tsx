@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import Journal from './Journal.tsx';
-import MinervaPage from './MinervaPage.tsx';
+import { lazy } from 'react';
+const Journal = lazy(() => import('./Journal.tsx'));
+const MinervaPage = lazy(() => import('./MinervaPage.tsx'));
 
 // The GM's page is Minerva's. Players get their own notebook (journal, goals,
 // what they know), kept for them by the broker: its route and label never name her.

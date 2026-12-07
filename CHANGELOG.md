@@ -59,6 +59,11 @@ Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
   (questions that ask her to make or weigh something still think), and more
   of the two best library matches up front; search questions keep their
   embedding for an hour (`ALX_QUERY_EMBED_CACHE`) (#70)
+- Faster loading: pages load their code on first visit (first load 668 →
+  274 KB gzipped); every page is still kept for offline use (#70)
+- Search: vectors are held once in memory and big worlds scan them on worker
+  threads, so many searches at once no longer stall the server
+  (`ALX_VECTOR_WORKER_AT`) (#70)
 - World calendar: fits phones, colours by event kind, day by day saves live
   (#75)
 - Calls to a local Argos server name the app and each call's priority, so

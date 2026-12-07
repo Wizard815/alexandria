@@ -24,6 +24,8 @@
 
 ### Models
 - **Faster Minerva lookups:** no thinking once tools have run, more of the best matches up front, and a one-hour cache of question embeddings. Typical lookups went from 7-17 s to 3-5 s on Hy4 Flash. <!-- PR #70 -->
+- **Faster first load:** pages load their code on first visit (668 KB down to 274 KB gzipped) and still work offline. <!-- PR #70 -->
+- **Search on big worlds:** vectors are held once in memory and scanned on worker threads, so many searches at once no longer stall the server. <!-- PR #70 -->
 - **Nothing stays loaded outside a session:** using any role loads its model and it is unloaded once idle (`outsideIdleMinutes`, 10 minutes). Keep loaded holds models only in a session. <!-- PR #77 -->
 - **Argos:** calls to a local Argos server name the app and the call's priority, so background work never pushes out another app's model.
 

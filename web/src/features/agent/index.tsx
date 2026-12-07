@@ -1,9 +1,10 @@
-import type { WebFeature } from '../registry.ts';
 import AgentPanel from './Panel.tsx';
-import AskPage from './AskPage.tsx';
 import SquireDock from './SquireDock.tsx';
-import SquireNotebook from './SquireNotebook.tsx';
-import SessionCache from './SessionCache.tsx';
+import type { WebFeature } from '../registry.ts';
+import { lazy } from 'react';
+const AskPage = lazy(() => import('./AskPage.tsx'));
+const SquireNotebook = lazy(() => import('./SquireNotebook.tsx'));
+const SessionCache = lazy(() => import('./SessionCache.tsx'));
 
 const feature: WebFeature = {
   id: 'agent',
