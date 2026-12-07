@@ -123,6 +123,8 @@ test('TestTurnHelp_StatBlockTemperAndDice', () => {
 
 test('TestTurnHelp_CreatureCardApproveRerollDismiss', async () => {
   await reset();
+  inSession(true);
+  try {
   await lineUp();
   await ok('PUT', w('/live/combat'), T.gm, { active: true });
   await settle();
@@ -131,8 +133,7 @@ test('TestTurnHelp_CreatureCardApproveRerollDismiss', async () => {
   const c = cards[0];
   assert.equal(c.status, 'pending');
   assert.equal(c.tool, 'creature_turn');
-  assert.equal(c.source, 'rules', 'no live session: no model call');
-  assert.equal(model.seen.length, 0);
+  assert.equal(c.source, 'rules', 'the fake model answers nothing usable: the rules pick');
   const p = JSON.parse(c.args);
   assert.ok(['aggressive', 'cautious', 'cunning', 'wild'].includes(p.temper));
   assert.ok(p.temperRoll >= 1 && p.temperRoll <= 100);
@@ -171,10 +172,13 @@ test('TestTurnHelp_CreatureCardApproveRerollDismiss', async () => {
   assert.equal(sh.length, 1);
   assert.equal(JSON.parse(sh[0].args).combatant.id, ID.shadow);
   await ok('POST', w(`/active/log/${sh[0].id}/dismiss`), T.gm);
+  } finally { inSession(false); }
 });
 
 test('TestTurnHelp_CreatureSettingOffAndAuto', async () => {
   await reset();
+  inSession(true);
+  try {
   await ok('PATCH', w('/settings'), T.gm, { creatureTurns: 'off' });
   await lineUp();
   await ok('PUT', w('/live/combat'), T.gm, { active: true });
@@ -198,6 +202,7 @@ test('TestTurnHelp_CreatureSettingOffAndAuto', async () => {
   const v = await ok('GET', w('/active'), T.gm);
   assert.equal(v.turns.creatures, 'auto');
   assert.equal(v.turns.squire, true);
+  } finally { inSession(false); }
 });
 
 test('TestTurnHelp_CreatureModelInLiveSession', async () => {
@@ -240,6 +245,9 @@ test('TestTurnHelp_SquireOffersOnlyToThatPlayer', async () => {
   await ok('PUT', w('/live/combat'), T.gm, { active: true });
   await ok('POST', w('/live/combat/next'), T.gm); // Jess
   await settle();
+  // No session in play: nothing is offered by itself; she asks for it.
+  assert.equal((await ok('GET', w('/helper/turn'), T.jess)).offer, null);
+  await ok('POST', w('/helper/turn'), T.jess);
   const mine = await ok('GET', w('/helper/turn'), T.jess);
   assert.equal(mine.on, true);
   assert.ok(mine.offer, 'Jess has options for her turn');

@@ -374,6 +374,9 @@ export function onCreatureTurn(d: Deps, worldId: string, t: TurnNow): Promise<vo
     if (t.current.is_pc || t.current.account_id) return;
     const mode = creatureTurnsSetting(d, worldId);
     if (mode === 'off') return;
+    // Proposed by itself only while a session is in play (a fight set up between sessions is prep, and its cards would sit
+    // above the GM's pages); the GM can still ask for one (GET /active/turn, the creature_turn tool).
+    if (!worldInSession(d.db, worldId)) return;
     // Still this turn (a quick Next could have moved on), and not proposed already (a restart, a repeat emit).
     if (currentTurn(d.db, worldId)?.key !== t.key) return;
     if (one(d.db, "SELECT 1 FROM active_log WHERE world_id = ? AND trigger = 'turn' AND rule_key = ?", worldId, key)) return;
