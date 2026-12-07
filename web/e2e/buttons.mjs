@@ -65,7 +65,9 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   // A pop-out (the Screens page, a panel's ↗) opens a window: that is its effect. Close it, or its live connection starves the page.
   page.on('popup', (p) => { popups++; void p.close().catch(() => {}); });
 
-  const open = async (url) => { await page.goto(url); await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(250); };
+  // Pages load their code on first visit (React.lazy): wait for the page itself, not just the layout around it.
+  const loaded = () => page.waitForFunction(() => !document.querySelector('.page-loading'), null, { timeout: 10000 }).catch(() => {});
+  const open = async (url) => { await page.goto(url); await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {}); await loaded(); await page.waitForTimeout(250); };
   const snap = () => page.evaluate(() => window.__crawl.snap());
   const dead = (what) => {
     if (ALLOW_DEAD.some((re) => re.test(what))) return;
@@ -89,6 +91,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
         if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
           await page.reload().catch(() => {});
           await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {});
+          await loaded();
           await page.waitForTimeout(250);
         }
         return press(c, shot, true);

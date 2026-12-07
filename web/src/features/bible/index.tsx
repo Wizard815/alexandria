@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import BiblePage from './BiblePage.tsx';
 import BibleSettings from './BibleSettings.tsx';
+import { lazy } from 'react';
+const BiblePage = lazy(() => import('./BiblePage.tsx'));
 
 const feature: WebFeature = {
   id: 'bible',

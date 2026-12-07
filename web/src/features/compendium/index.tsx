@@ -1,6 +1,7 @@
 // The Compendium page: every spell, weapon, item, monster and rule in the world, from every source. See docs/COMPENDIUM.md.
 import type { WebFeature } from '../registry.ts';
-import CompendiumPage from './Compendium.tsx';
+import { lazy } from 'react';
+const CompendiumPage = lazy(() => import('./Compendium.tsx'));
 
 const feature: WebFeature = {
   id: 'compendium',

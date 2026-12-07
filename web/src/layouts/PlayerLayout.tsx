@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
 import { NavLink, Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.tsx';
 import { useWorld, useLoad } from '../lib/world.tsx';
@@ -55,7 +55,7 @@ export function PlayerLayout() {
     <div className="t-fantasy player">
       <header className="topbar" ref={top}>
         <Link to={base} className="brand">{info.name}</Link>
-        {F.topbars.map((C, i) => <C key={i} />)}
+        {F.topbars.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
         <span className="phone-only"><span className={`live-dot${connected ? '' : ' off'}`} title={connected ? 'Live updates on' : 'Reconnecting'} role="img" aria-label={connected ? 'Live updates on' : 'Reconnecting'} /></span>
         <nav className="topnav desktop" aria-label="Scribe">
           {desk.map(({ to, label, icon }) => (
@@ -71,7 +71,7 @@ export function PlayerLayout() {
         </span>
       </header>
       <OfflineBanner />
-      <main><Outlet /></main>
+      <main><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense></main>
       <nav className={`bottomnav${kb > 120 ? ' kb-open' : ''}`} aria-label="Scribe (phone)" data-testid="tabbar">
         {tabs.map(({ to, label, icon }) => (
           <NavLink key={to} to={`${base}/${to}`} end={to === ''} data-tab={to}>
@@ -87,7 +87,7 @@ export function PlayerLayout() {
           onPins={update} onClose={() => setMenu(false)} onSignOut={() => void signOut()} />
       )}
       <QuickPrompt />
-      {F.overlays.map((C, i) => <C key={i} />)}
+      {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
     </div>
   );
 }

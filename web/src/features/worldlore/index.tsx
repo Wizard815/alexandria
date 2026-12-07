@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import WorldLorePage from './WorldLorePage.tsx';
 import WorldLoreSettings from './WorldLoreSettings.tsx';
+import { lazy } from 'react';
+const WorldLorePage = lazy(() => import('./WorldLorePage.tsx'));
 
 const feature: WebFeature = {
   id: 'worldlore',

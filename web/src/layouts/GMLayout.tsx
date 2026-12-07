@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
 import { Outlet, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { startsInPhone } from '../features/gmphone/hooks.ts';
 import { useAuth } from '../lib/auth.tsx';
@@ -60,12 +60,12 @@ export function GMLayout() {
         <GMRail base={base} badges={badges} />
         <div className="dmx-col">
           <GMTabs base={base} badges={badges} />
-          {F.gmBands.map((C, i) => <C key={i} />)}
-          <main className={`main${inWorkspace ? ' main-ws' : ''}`}><OfflineBanner /><Outlet /></main>
+          {F.gmBands.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
+          <main className={`main${inWorkspace ? ' main-ws' : ''}`}><OfflineBanner /><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense></main>
         </div>
       </div>
       <ShareHost />
-      {F.overlays.map((C, i) => <C key={i} />)}
+      {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
     </div>
   );
 }
