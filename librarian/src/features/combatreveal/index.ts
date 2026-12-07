@@ -69,6 +69,8 @@ const feature: Feature = {
     // What players see of each other in the turn order: none (as before), a health bar, or the numbers; and mana.
     combatAllyHealth: { type: 'enum', values: ['none', 'bar', 'exact'], default: 'none' },
     combatAllyMana: { type: 'boolean', default: false },
+    // House rule hidden-death-saves: players see a dying character only as down (core/combatView.ts).
+    deathSavesHidden: { type: 'boolean', default: false },
   },
   migrate(db) {
     const cols = all<any>(db, 'PRAGMA table_info(combatants)').map((c) => c.name);

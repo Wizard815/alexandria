@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "bloodied",
   "name": "Bloodied",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "author": "Alexandria",
   "summary": "A creature below half its hit points is bloodied, and the GM describes it so players can see the fight turning.",
   "alexandria": ">=0.1",
@@ -13,6 +13,30 @@
       "assistant"
     ]
   },
+  "presets": {
+    "monsterHealth": "words"
+  },
+  "hooks": [
+    {
+      "id": "bloodied",
+      "label": "Bloodied",
+      "on": "damage",
+      "if": {
+        "who": "monster",
+        "crossedHalf": true
+      },
+      "do": [
+        {
+          "tag": {
+            "name": "Bloodied"
+          }
+        },
+        {
+          "chat": "{name} is bloodied!"
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Bloodied (house rule)",
@@ -25,7 +49,7 @@
       "half health",
       "how hurt"
     ],
-    "gm": "Bloodied is on: say when a creature drops to half its HP or below and describe how it looks hurt. When players ask how hurt an enemy is, answer with unhurt, hurt, bloodied or nearly dead.",
+    "gm": "Bloodied is on: players see each foe's health in words (unhurt, hurt, bloodied, near death) in the turn order. Say when a creature drops to half its HP or below and describe how it looks hurt.",
     "player": "At this table the GM tells you when an enemy is bloodied (at half its HP or less), so you can see which foe is close to falling."
   }
 }

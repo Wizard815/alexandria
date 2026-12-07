@@ -22,6 +22,12 @@ export interface HouseRule {
   gmBand: { chips: string[]; actions: string[] } | null;
   table: { title: string; actions: string[] } | null;
   rules: { term: string; text: string }[];
+  /** What it changes in Alexandria itself while it is on (switches), in words. */
+  changes?: { id: string; label: string; value: string; says: string }[];
+  /** Where it steps in on rolls and combat (hooks), in words. */
+  hooks?: { id: string; on: string; says: string }[];
+  /** Who it is for; for a player rule, whether this player turned it on (mine) or who did (GM: playersOn). */
+  audience?: 'table' | 'gm' | 'player'; mine?: boolean; playersOn?: string[];
   presets?: Record<string, unknown>; missing?: string[]; waiting?: string[];
   kit: number;
   targets: { builtFor: Target[]; worksWith: Target[] };

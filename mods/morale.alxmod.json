@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "morale",
   "name": "Morale",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "Monsters and NPCs may flee or surrender when the fight turns against them.",
   "alexandria": ">=0.1",
@@ -14,6 +14,19 @@
       "assistant"
     ]
   },
+  "hooks": [
+    {
+      "id": "morale",
+      "label": "Morale",
+      "on": "foesHalfDown",
+      "if": {},
+      "do": [
+        {
+          "gmnote": "Half the foes are down: morale check. Remaining enemies make a DC 10 Wisdom save or flee or surrender."
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Morale (house rule)",

@@ -18,15 +18,20 @@ import { shippedMods, targetInfo } from './catalog.ts';
 import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
+import { switchChanges, switchList, switchValue, SWITCHES } from './switches.ts';
+import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
+import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
+import { chatJson, hasJob } from '../../core/ai.ts';
+import { randomInt } from 'node:crypto';
 import { satisfies } from './semver.ts';
 import { canRead, type Channel } from '../sessionchat/chat.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
 import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
 import { VERSION } from '../../version.ts';
-import { MAX_PACKAGE, MOD_API, PERMISSIONS, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
+import { MAX_PACKAGE, MOD_API, PERMISSIONS, checkMod, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
 import {
-  MAX_OWN, SCHEMA, act, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
+  MAX_OWN, SCHEMA, act, appliesTo, hookCounter, playersOn, setPlayerOn, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
   type Actor, type Installed,
 } from './store.ts';
 
@@ -37,12 +42,16 @@ const worldSettings = (db: DB, worldId: string) => ({ ...DEFAULT_SETTINGS, ...pa
 function view(m: Installed, gm: boolean) {
   const mod = m.mod;
   return {
-    id: mod.id, name: mod.name, summary: mod.summary, version: mod.version, author: mod.author, group: mod.group || null,
+    id: mod.id, name: mod.name, summary: mod.summary, version: mod.version, author: mod.author, group: mod.group || null, audience: mod.audience,
     source: m.source, feature: m.feature ?? null, enabled: m.enabled, options: m.options, optionSpecs: mod.options,
     resources: mod.resources.map((r) => ({ id: r.id, label: r.label, icon: r.icon, private: r.private })),
     actions: mod.actions.map((a) => ({ id: a.id, label: a.label, by: a.by, resource: a.resource, askReason: a.askReason, reroll: a.effect?.reroll?.whose ?? null })),
     commands: commandActions(mod).map((c) => `/${c.word}${c.arg ? ` ${c.arg}` : ''}`),
     sheet: mod.sheet, gmBand: mod.gmBand, table: mod.table, rules: mod.rules,
+    // What it changes in Alexandria itself, in words (switches, mods/switches.ts): shown on the rule for everyone.
+    changes: switchChanges(presetValues(mod, m.options)),
+    // Where it steps in on rolls and combat (hooks), in words.
+    hooks: mod.hooks.map((h) => ({ id: h.id, on: h.on, says: hookSays(h, m.options) })),
     kit: mod.kit, targets: m.targets, requires: mod.requires.mods, conflicts: mod.conflicts,
     system: mod.system.records.length ? {
       records: mod.system.records.map((k) => ({ id: k.id, label: k.label, plural: k.plural, owned: k.owned, title: k.title, fields: k.fields })),
@@ -69,6 +78,7 @@ function brief(list: Installed[], gm: boolean) {
       commands: mod.commands.length ? commandActions(mod).map((c) => `/${c.word}`) : undefined,
       records: mod.system.records.length ? mod.system.records.map((k) => k.plural) : undefined,
       prompts: mod.system.prompts.length ? mod.system.prompts.map((p) => p.button) : undefined,
+      changes: (() => { const c = switchChanges(presetValues(mod, m.options)); return c.length ? c.map((x) => `${x.label}: ${x.says}`) : undefined; })(),
     };
   };
   return {
@@ -126,7 +136,7 @@ function routes(d: Deps) {
 
   // Rests on the world clock and session start/end run the rules' triggers (server-only events).
   d.hub.tap((worldId, type, data: any) => {
-    const when = type === 'rest' ? (data?.kind === 'long' ? 'longRest' : data?.kind === 'short' ? 'shortRest' : null) : type === 'session-start' ? 'sessionStart' : type === 'session-end' ? 'sessionEnd' : null;
+    const when = type === 'rest' ? (data?.kind === 'long' ? 'longRest' : data?.kind === 'short' ? 'shortRest' : null) : type === 'next-day' ? 'nextDay' : type === 'session-start' ? 'sessionStart' : type === 'session-end' ? 'sessionEnd' : null;
     if (!when) return;
     for (const aid of runTriggers(db, worldId, when)) changedCounts(worldId, aid);
     // Data systems: timers on rests and sessions.
@@ -135,6 +145,83 @@ function routes(d: Deps) {
       const out = runTimers(db, worldId, m, when, nameFn(worldId));
       if (out.players.length) { changedRecords(worldId, m.mod.id); say(worldId, null, out.said, m.mod.id); }
     }
+  });
+
+  // ---- hooks (kit 2): rules stepping in on rolls and combat damage (hooks.ts, core/hooks.ts) ----
+  const hooked = (w: string, on: Hook['on']) => { try { return enabledMods(db, w).filter((m) => m.mod.hooks.some((h) => h.on === on)); } catch { return []; } };
+  const num = (v: number | string, opts: Record<string, unknown>) => Number(typeof v === 'string' ? opts[v.slice(1)] : v) || 0;
+  addHookRunner(db, {
+    roll(w, roll, author) {
+      const mods = hooked(w, 'roll');
+      if (!mods.length) return null;
+      const d20 = roll.terms.find((t) => /^[+-]?\d*d20/.test(t.term));
+      const natural = d20 ? (d20.kept?.[0] ?? d20.dice[0] ?? null) : null;
+      const who = author.role === 'gm' ? 'monster' as const : 'pc' as const;
+      const name = names(db, w)[author.accountId] ?? 'someone';
+      let cur: HookRoll = roll;
+      const after: (() => void)[] = [];
+      const added: string[] = [];
+      for (const m of mods) {
+        if (m.mod.audience === 'player' && !appliesTo(db, w, m, author.accountId)) continue;
+        if (m.mod.audience === 'gm' && author.role !== 'gm') continue;
+        for (const h of m.mod.hooks.filter((x) => x.on === 'roll')) {
+          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name };
+          if (!rollMatches(h, facts, m.options)) continue;
+          const said = { chat: [] as string[], gmnote: [] as string[] };
+          for (const x of h.do) {
+            if (x.bonus !== undefined) {
+              const b = num(x.bonus, m.options);
+              if (b) { cur = { ...cur, terms: [...cur.terms, { term: `${b >= 0 ? '+' : ''}${b}`, dice: [], sum: b }], total: cur.total + b }; added.push(`${b >= 0 ? '+' : ''}${b} ${h.label || m.mod.name}`); }
+            } else if (x.critDamage) {
+              const out = critRoll(cur, x.critDamage, (s) => randomInt(1, s + 1));
+              cur = out.roll; if (out.extra) added.push(`+${out.extra} ${h.label || m.mod.name}`);
+            } else if (x.chat) said.chat.push(fill(x.chat, { name, total: cur.total, natural }, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { name, total: cur.total, natural }, m.options));
+            else if (x.counter && who === 'pc') {
+              const add = num(x.counter.add, m.options);
+              after.push(() => { if (hookCounter(db, w, m, author.accountId, x.counter!.resource, add, h.id)) changedCounts(w, author.accountId); });
+            }
+          }
+          if (said.chat.length || said.gmnote.length) after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      if (added.length) cur = { ...cur, note: `${cur.note}${cur.note ? ' ' : ''}(${added.join(', ')})`.slice(0, 200) };
+      return { roll: cur, after };
+    },
+    damage(w, ev) {
+      const mods = hooked(w, 'damage');
+      if (!mods.length) return null;
+      const facts = { who: ev.isPc ? 'pc' as const : 'monster' as const, name: ev.name, amount: ev.amount, maxHp: ev.maxHp, hpBefore: ev.hpBefore, hpAfter: ev.hpAfter, crit: ev.crit };
+      const overflow = ev.hpBefore !== null && ev.hpAfter !== null && ev.hpAfter < 0 ? -ev.hpAfter : ev.hpBefore !== null ? Math.max(0, ev.amount - Math.max(0, ev.hpBefore)) : 0;
+      const tags: HookEffect[] = [];
+      const after: (() => void)[] = [];
+      for (const m of mods) {
+        if (m.mod.audience === 'player' && !appliesTo(db, w, m, ev.accountId)) continue;
+        for (const h of m.mod.hooks.filter((x) => x.on === 'damage')) {
+          if (!damageMatches(h, facts)) continue;
+          const vars = { name: ev.name, amount: ev.amount, overflow };
+          const said = { chat: [] as string[], gmnote: [] as string[] };
+          for (const x of h.do) {
+            if (x.tag) tags.push({ ...x.tag });
+            else if (x.chat) said.chat.push(fill(x.chat, vars, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, vars, m.options));
+            else if (x.counter && ev.accountId) { const aid = ev.accountId; const add = num(x.counter.add, m.options); after.push(() => { if (hookCounter(db, w, m, aid, x.counter!.resource, add, h.id)) changedCounts(w, aid); }); }
+          }
+          if (said.chat.length || said.gmnote.length) after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      return { tags, after };
+    },
+    foesHalfDown(w) {
+      const after: (() => void)[] = [];
+      for (const m of hooked(w, 'foesHalfDown').filter((x) => x.mod.audience !== 'player')) {
+        for (const h of m.mod.hooks.filter((x) => x.on === 'foesHalfDown')) {
+          const said = { chat: h.do.filter((x) => x.chat).map((x) => fill(x.chat!, {}, m.options)), gmnote: h.do.filter((x) => x.gmnote).map((x) => fill(x.gmnote!, {}, m.options)) };
+          after.push(() => say(w, null, said, m.mod.id));
+        }
+      }
+      return after;
+    },
   });
 
   // ---- data systems (kit 2): records, record actions, prompts ----
@@ -218,15 +305,38 @@ function routes(d: Deps) {
     res.json(round);
   });
 
+  // The switches a rule can flip in Alexandria, with this world's value of each now (for the editor and the assistant).
+  r.get('/switches', requireGM, (_req, res) => {
+    const s = worldSettings(db, W(res)) as Record<string, unknown>;
+    res.json({ switches: switchList().map((sw) => ({ ...sw, now: switchValue(SWITCHES.find((x) => x.id === sw.id)!, s) })) });
+  });
+
   r.get('/', (req, res) => {
     const gm = isGM(res);
-    const list = listMods(db, W(res)).filter((m) => gm || m.enabled);
-    if (req.query.brief === '1') { res.json(brief(list, gm)); return; }
-    res.json({ mods: list.map((m) => view(m, gm)) });
+    // Players never see a GM-only rule; a player rule shows whether they turned it on for themselves.
+    const list = listMods(db, W(res)).filter((m) => gm || (m.enabled && m.mod.audience !== 'gm'));
+    if (req.query.brief === '1') { res.json(brief(list.filter((m) => gm || appliesTo(db, W(res), m, me(res))), gm)); return; }
+    res.json({ mods: list.map((m) => {
+      const v: any = view(m, gm);
+      if (m.mod.audience === 'player') { const who = playersOn(db, W(res), m.mod.id); if (gm) v.playersOn = [...who]; else v.mine = who.has(me(res)); }
+      return v;
+    }) });
+  });
+
+  // A player turns a player rule (audience "player") on or off for themselves, once the GM has allowed it.
+  r.put('/:id/mine', requirePlayerOrGM, (req, res) => {
+    const m = getMod(db, W(res), String(req.params.id));
+    if (m.mod.audience !== 'player') throw new HttpError(400, `${m.mod.name} is for ${m.mod.audience === 'gm' ? 'the GM' : 'the whole table'}: the GM turns it on`);
+    if (!m.enabled) throw new HttpError(409, `The GM has not allowed ${m.mod.name} in this world`);
+    const on = req.body?.on === true;
+    setPlayerOn(db, W(res), m.mod.id, me(res), on);
+    audit(db, W(res), me(res), on ? 'mods.mine.on' : 'mods.mine.off', m.mod.id);
+    changedList(W(res));
+    res.json({ id: m.mod.id, mine: on });
   });
 
   r.get('/rules', (_req, res) => {
-    res.json({ rules: enabledMods(db, W(res)).flatMap((m) => m.mod.rules.map((x) => ({ mod: m.mod.id, name: m.mod.name, ...x }))) });
+    res.json({ rules: enabledMods(db, W(res)).filter((m) => isGM(res) || (m.mod.audience !== 'gm' && appliesTo(db, W(res), m, me(res)))).flatMap((m) => m.mod.rules.map((x) => ({ mod: m.mod.id, name: m.mod.name, ...x }))) });
   });
 
   // ---- the Mod studio: what the assistant reads to write a rule ----
@@ -245,6 +355,60 @@ function routes(d: Deps) {
     const ex = exampleFiles().get(id);
     if (ex) { res.json({ id, source: 'example', enabled: false, file: ex, note: 'An example to copy: give yours its own id if you change it.' }); return; }
     throw new HttpError(404, `No house rule or example ${id.slice(0, 40)}; examples: ${exampleIds().join(', ')}`);
+  });
+
+  // ---- the mod editor (web Editor.tsx): save an edited rule, ask the assistant for a change ----
+
+  // Save an edited rule. A world's own rule is replaced (and switched off and on again so new switches apply); a rule
+  // that comes with Alexandria is protected: the edit is saved as this world's own copy (id "<id>-edit"), which takes
+  // the original's place (the original goes off, the copy on, when the original was on).
+  r.put('/:id/file', requireGM, (req, res) => {
+    const w = W(res);
+    const cur = getMod(db, w, String(req.params.id));
+    const { mods, errors } = unpack(req.body?.mod);
+    if (mods.length !== 1) throw new HttpError(400, errors.length ? `This house rule has problems: ${errors.join('; ')}` : 'Send one house rule');
+    let next = mods[0];
+    const shipped = cur.source === 'shipped';
+    if (shipped) {
+      const copyId = `${cur.mod.id}-edit`.slice(0, 40);
+      next = { ...next, id: copyId, name: next.name === cur.mod.name ? `${cur.mod.name} (edited)`.slice(0, 60) : next.name };
+      const taken = listMods(db, w).find((m) => m.mod.id === copyId);
+      if (taken && taken.source === 'shipped') throw new HttpError(409, `${copyId} is taken by a rule that comes with Alexandria`);
+      if (!taken && roomFor(db, w) < 1) throw new HttpError(409, `A world holds at most ${MAX_OWN} imported house rules`);
+    } else if (next.id !== cur.mod.id) throw new HttpError(400, 'Keep the id when you edit a rule (to make a new one, import it)');
+    const target = shipped ? next.id : cur.mod.id;
+    const wasOn = shipped ? cur.enabled || !!listMods(db, w).find((m) => m.mod.id === target)?.enabled : cur.enabled;
+    storeTx(db, () => {
+      const had = listMods(db, w).find((m) => m.mod.id === target);
+      if (had?.enabled) setEnabled(db, w, target, false, me(res));
+      if (shipped && cur.enabled) setEnabled(db, w, cur.mod.id, false, me(res));
+      importMod(db, w, toFile(next), me(res));
+      if (wasOn) setEnabled(db, w, target, true, me(res));
+    });
+    audit(db, w, me(res), 'mods.edit', `${cur.mod.id}${shipped ? ` -> ${target}` : ''}`);
+    changedList(w);
+    changedSettings(w);
+    res.json({ ...view(getMod(db, w, target), true), copiedFrom: shipped ? cur.mod.id : null });
+  });
+
+  // The assistant changes a rule file as the GM asks ("make flanking +1 and only for melee"); returns the new file and
+  // its problems for the editor to show. Nothing is saved: the GM looks, then saves.
+  r.post('/:id/ask', requireGM, async (req, res) => {
+    const cur = getMod(db, W(res), String(req.params.id));
+    const request = String(req.body?.request ?? '').trim().slice(0, 1000);
+    if (!request) throw new HttpError(400, 'Say what to change');
+    const file = req.body?.file && typeof req.body.file === 'object' ? req.body.file : toFile(cur.mod);
+    if (!hasJob(d, 'chat')) throw new HttpError(409, 'No chat model is set up on this server, so the assistant cannot edit rules. Edit the blocks by hand.');
+    const sys = [
+      'You edit one house rule file (a mod) for Alexandria, a tabletop role-playing game app. Answer with the whole changed file as one JSON object and nothing else.',
+      'Keep the id. Change only what the Game Master asks; keep everything else as it is. Raise the patch version.',
+      guideText('hooks', DEFAULT_SETTINGS as any, []),
+      `Switches (set them in "presets" with the setting name): ${JSON.stringify(switchList().map((s) => ({ setting: s.setting, field: s.field, values: s.values.map((v) => v.value), label: s.label })))}`,
+    ].join('\n\n');
+    const out: any = await chatJson(d, 'chat', [{ role: 'system', content: sys }, { role: 'user', content: `The file:\n${JSON.stringify(file)}\n\nThe change: ${request}` }], undefined, { maxTokens: 3000, noThink: true }).catch(() => null);
+    if (!out || typeof out !== 'object') throw new HttpError(502, 'The assistant did not answer with a rule file. Try again, or edit the blocks by hand.');
+    const checked = checkMod({ ...out, id: cur.mod.id });
+    res.json({ file: checked.mod ? toFile(checked.mod) : out, errors: checked.errors });
   });
 
   // ---- the GM: check, import, export, turn on and off, options, remove ----
@@ -434,7 +598,7 @@ addCommandResolver((d, call) => {
 // ---- rule text in the glossary (hover cards, rules lookups, the broker and the assistant) ----------------------------
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'rule';
-addTermSource((db, worldId) => enabledMods(db, worldId).filter((m) => m.mod.rules.length).map((m) => ({
+addTermSource((db, worldId) => enabledMods(db, worldId).filter((m) => m.mod.rules.length && m.mod.audience !== 'gm').map((m) => ({
   moduleId: `house-${m.mod.id}`,
   moduleName: `House rule: ${m.mod.name}`,
   terms: m.mod.rules.map((x) => ({ id: slug(x.term), term: x.term, aliases: [], kind: 'rule' as const, summary: x.text.replace(/[*`_]/g, '').split(/(?<=\.)\s/)[0].slice(0, 200), text: x.text })),
@@ -540,7 +704,7 @@ const feature: Feature = {
     {
       name: 'house_rule_guide', gmOnly: true,
       description: 'How to write a house rule file (a mod): read it before making or changing one. Part start (default) says which kind fits and how to work; counters (points and tokens), data (lists, tasks, progress, a popup for each player such as downtime), presets (switch on spell points, MANA and other systems with world settings), manifest (targets, requires, conflicts) and assistant (how the GM assistant and the player helper help with the rule) give every field.',
-      props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'manifest', 'assistant'], description: 'Which part (default start)' } },
+      props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'], description: 'Which part (default start)' } },
       call: (a) => ({ method: 'GET', path: `/mods/guide${a.part ? `?part=${enc(a.part)}` : ''}` }),
     },
     {
