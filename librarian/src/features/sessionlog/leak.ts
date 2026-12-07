@@ -1,9 +1,11 @@
 // The leak check: compare a summary with every piece of GM-only text in the
-// world, using 8-word shingles. Pure functions over the database; no models.
+// world, using 8-word shingles and distinctive terms (pure functions over the
+// database), then one model judge: Arbiter (the rerank job) when it is set,
+// else the audit model.
 import type { DB } from '../../core/db.ts';
 import { all, one } from '../../core/db.ts';
 import type { Deps } from '../../app.ts';
-import { chatJson, hasJob } from '../../core/ai.ts';
+import { chatJson, hasJob, rerank } from '../../core/ai.ts';
 import { parseJson } from '../../core/util.ts';
 import { partyBody } from '../minerva/partyText.ts';
 
@@ -17,12 +19,14 @@ export interface Overlap {
   source: string;
   /** Overlap with an aside line: asides never publish, not even with force. */
   aside: boolean;
-  /** How it was found: a repeated phrase (default), distinctive terms only GM-only text has, or the audit model's judgement. */
-  kind?: 'phrase' | 'terms' | 'model';
+  /** How it was found: a repeated phrase (default), distinctive terms only GM-only text has, the audit model's judgement, or Arbiter's score. */
+  kind?: 'phrase' | 'terms' | 'model' | 'arbiter';
   /** For `terms`: the words that gave it away. */
   terms?: string[];
-  /** For `model`: why the audit model flagged it. */
+  /** For `model`: why the audit model flagged it. For `arbiter`: the GM note it matched. */
   why?: string;
+  /** For `arbiter`: how close it is to the GM note, 0 to 1. */
+  score?: number;
 }
 
 const MARKS = /[`*_#>\[\]()|~]/g;
@@ -237,28 +241,126 @@ export function rareTermCheck(db: DB, worldId: string, summary: string, phrases:
 
 // ---- third check: the audit model -------------------------------------------------------------
 
-/** GM-only passages (never classified: only the AI copy of a page, which has none) closest to the summary, for the audit model. */
-function candidatePassages(db: DB, worldId: string, summary: string, vocab: Set<string>): { source: string; text: string }[] {
-  const mine = new Set(wordsOf(summary).map(stemOf).filter((w) => w.length >= 4 && !COMMON.has(w)));
-  const scored: { source: string; text: string; score: number }[] = [];
-  const consider = (source: string, text: string) => {
-    const t = text.replace(/\s+/g, ' ').trim();
-    if (!t) return;
-    const words = new Set(wordsOf(t).map(stemOf));
-    let score = 0;
-    for (const w of mine) if (words.has(w)) score += vocab.has(w) ? 0.25 : 1;
-    if (score >= 1) scored.push({ source, text: t.slice(0, 700), score });
-  };
+/** The GM-only texts a model judge may read: never classified (only the AI copy of a page, which has none). */
+function judgeSources(db: DB, worldId: string): { source: string; text: string }[] {
+  const out: { source: string; text: string }[] = [];
   for (const p of all<any>(db, `SELECT path, ai_body, player_body FROM pages WHERE world_id = ? AND visibility <> 'classified' AND ai_body IS NOT NULL`, worldId)) {
     // A page the players can read in part: only its lines the player copy lacks.
     const theirs = new Set(sentencesOf(p.player_body ?? '').map((x) => x.toLowerCase()));
-    const text = sentencesOf(p.ai_body ?? '').filter((x) => !theirs.has(x.toLowerCase())).join(' ');
-    consider(`GM page: ${p.path}`, text);
+    out.push({ source: `GM page: ${p.path}`, text: sentencesOf(p.ai_body ?? '').filter((x) => !theirs.has(x.toLowerCase())).join(' ') });
   }
-  for (const i of all<any>(db, "SELECT name, gm_note FROM items WHERE world_id = ? AND gm_note != ''", worldId)) consider(`GM item note: ${i.name}`, i.gm_note);
-  for (const r of all<any>(db, "SELECT gm_note FROM broker_requests WHERE world_id = ? AND gm_note IS NOT NULL AND gm_note != ''", worldId)) consider('GM broker note', r.gm_note);
+  for (const i of all<any>(db, "SELECT name, gm_note FROM items WHERE world_id = ? AND gm_note != ''", worldId)) out.push({ source: `GM item note: ${i.name}`, text: i.gm_note });
+  for (const r of all<any>(db, "SELECT gm_note FROM broker_requests WHERE world_id = ? AND gm_note IS NOT NULL AND gm_note != ''", worldId)) out.push({ source: 'GM broker note', text: r.gm_note });
+  return out;
+}
+
+/** How much a GM-only text shares with the summary's words (rare words count fully, party words a quarter). */
+function overlapScorer(summary: string, vocab: Set<string>): (text: string) => number {
+  const mine = new Set(wordsOf(summary).map(stemOf).filter((w) => w.length >= 4 && !COMMON.has(w)));
+  return (text) => {
+    const words = new Set(wordsOf(text).map(stemOf));
+    let score = 0;
+    for (const w of mine) if (words.has(w)) score += vocab.has(w) ? 0.25 : 1;
+    return score;
+  };
+}
+
+/** GM-only passages closest to the summary, for the audit model. */
+function candidatePassages(db: DB, worldId: string, summary: string, vocab: Set<string>): { source: string; text: string }[] {
+  const score = overlapScorer(summary, vocab);
+  const scored: { source: string; text: string; score: number }[] = [];
+  for (const s of judgeSources(db, worldId)) {
+    const t = s.text.replace(/\s+/g, ' ').trim();
+    const n = t ? score(t) : 0;
+    if (n >= 1) scored.push({ source: s.source, text: t.slice(0, 700), score: n });
+  }
   return scored.sort((a, b) => b.score - a.score).slice(0, 6);
 }
+
+/** GM-only sentences closest to the summary, for Arbiter: a short secret scores a recap line much better than a whole page does. */
+function candidateNotes(db: DB, worldId: string, summary: string, vocab: Set<string>, max: number): { source: string; text: string }[] {
+  const score = overlapScorer(summary, vocab);
+  const scored: { source: string; text: string; score: number }[] = [];
+  for (const s of judgeSources(db, worldId)) {
+    for (const sentence of sentencesOf(s.text)) {
+      if (wordsOf(sentence).length < 4) continue;
+      const n = score(sentence);
+      if (n >= 1) scored.push({ source: s.source, text: sentence.slice(0, 500), score: n });
+    }
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, max);
+}
+
+// ---- third check, first choice: Arbiter ------------------------------------------------------
+//
+// Arbiter is the rerank job: a cross-encoder that scores how well a text
+// matches a query, in one quick forward pass (no writing, no thinking). Each
+// GM-only sentence that shares words with the summary is the query, and the
+// summary's sentences are the documents: a recap line that says the secret
+// scores near 1, a line that only names the same person or place scores near
+// 0. On bge-reranker-v2-m3 (the local model docs/MODELS.md suggests), ten
+// reworded secrets scored 0.987 to 1.000 and fourteen same-topic recap lines
+// at most 0.575, so 0.8 is the default cut. Subtle hints ("the cistern door
+// was freshly barred") score low; the audit model is better at those, so a
+// GM can set ALX_LEAK_JUDGE=both to run it too.
+
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+const envNum = (d: Deps, name: string, dflt: number, lo: number, hi: number) => {
+  const n = Number(d.env[name]);
+  return d.env[name] !== undefined && d.env[name] !== '' && Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+};
+
+/**
+ * Scores on 0..1. Cohere, Jina and Argos send probabilities; llama.cpp's /rerank
+ * sends raw logits (bge-reranker: about -11 to +10). When any score of the whole
+ * check is outside 0..1 they are logits, and all go through the sigmoid.
+ */
+export function rerankProbabilities(scores: number[]): number[] {
+  return scores.some((s) => s < 0 || s > 1) ? scores.map(sigmoid) : scores;
+}
+
+/** Arbiter's judgement of a summary. `ran` is false when there is no rerank job or it did not answer; `complete` is false when some GM notes went unread. */
+export async function arbiterAudit(d: Deps, worldId: string, summary: string): Promise<{ ran: boolean; complete: boolean; overlaps: Overlap[] }> {
+  if (!hasJob(d, 'rerank') || !summary.trim()) return { ran: false, complete: false, overlaps: [] };
+  const lines = sentencesOf(summary).filter((x) => wordsOf(x).length >= 4).slice(0, 80);
+  if (!lines.length) return { ran: true, complete: true, overlaps: [] };
+  const notes = candidateNotes(d.db, worldId, summary, partyVocabulary(d.db, worldId), envNum(d, 'ALX_ARBITER_LEAK_NOTES', 32, 1, 200));
+  if (!notes.length) return { ran: true, complete: true, overlaps: [] };
+  const cut = envNum(d, 'ALX_ARBITER_LEAK_SCORE', 0.8, 0.05, 1);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), envNum(d, 'ALX_ARBITER_LEAK_MS', 20000, 500, 600000));
+  const raw: { line: number; score: number; note: { source: string; text: string } }[] = [];
+  let answered = 0;
+  let failed = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < notes.length && !ctl.signal.aborted && !(failed && !answered)) {
+      const note = notes[next++]!;
+      try {
+        // The guard refuses anything classified before it leaves; a refusal throws, like a model that is down.
+        const hits = await rerank(d, note.text, lines.map((l) => l.slice(0, 600)), {}, ctl.signal);
+        answered++;
+        for (const h of hits) raw.push({ line: h.index, score: h.score, note });
+      } catch { failed++; } // down, too slow or refused: whatever answered still counts
+    }
+  };
+  try { await Promise.all(Array.from({ length: Math.min(4, notes.length) }, worker)); } finally { clearTimeout(timer); }
+  if (!answered) return { ran: false, complete: false, overlaps: [] };
+  const p = rerankProbabilities(raw.map((r) => r.score));
+  const best = new Map<number, { score: number; note: { source: string; text: string } }>();
+  raw.forEach((r, i) => {
+    if (p[i]! < cut) return;
+    const was = best.get(r.line);
+    if (!was || was.score < p[i]!) best.set(r.line, { score: p[i]!, note: r.note });
+  });
+  const overlaps: Overlap[] = [...best.entries()].sort((x, y) => x[0] - y[0]).slice(0, 20).map(([i, b]) => ({
+    text: lines[i]!.slice(0, 300), source: b.note.source, aside: false, kind: 'arbiter', score: Math.round(b.score * 1000) / 1000, why: b.note.text.slice(0, 200),
+  }));
+  // Some notes went unread (too slow, down part way): the caller may ask the audit model as well.
+  return { ran: true, complete: answered === notes.length, overlaps };
+}
+
+// ---- third check, fallback: the audit model --------------------------------------------------
 
 const AUDIT_SYSTEM = 'You check a session summary that will be shown to the players against notes only the GM has. Say which sentences of the summary reveal, hint at or paraphrase something in the GM notes that the players have not learned yet. Ignore anything that is only about what happened at the table. Answer with JSON: {"leaks":[{"sentence":"the sentence from the summary","why":"short reason, naming the note"}]}. If nothing leaks, answer {"leaks":[]}.';
 
@@ -282,12 +384,34 @@ export async function modelAudit(d: Deps, worldId: string, summary: string): Pro
   return { ran: true, overlaps };
 }
 
-/** Every check, in order: repeated phrases, distinctive terms, then the audit model when one is set. */
-export async function fullLeakCheck(d: Deps, worldId: string, summary: string): Promise<{ overlaps: Overlap[]; audited: boolean }> {
+export type LeakJudge = 'auto' | 'arbiter' | 'audit' | 'both';
+/** ALX_LEAK_JUDGE: auto (default: Arbiter when it is set and answers, else the audit model), arbiter, audit or both. */
+export function leakJudge(d: Deps): LeakJudge {
+  const v = String(d.env.ALX_LEAK_JUDGE ?? '').trim().toLowerCase();
+  return v === 'arbiter' || v === 'audit' || v === 'both' ? v : 'auto';
+}
+
+/**
+ * Every check, in order: repeated phrases, distinctive terms, then a model judge. Arbiter (the rerank job) goes
+ * first: one quick scoring pass, no thinking. The audit model runs when Arbiter is not set or did not read every
+ * GM note in time (ALX_ARBITER_LEAK_MS, default 20 s), or always with ALX_LEAK_JUDGE=both. `judges` names the models that looked.
+ */
+export async function fullLeakCheck(d: Deps, worldId: string, summary: string): Promise<{ overlaps: Overlap[]; audited: boolean; judges: ('arbiter' | 'audit')[] }> {
   const phrases = leakCheck(d.db, worldId, summary).map((o) => ({ ...o, kind: 'phrase' as const }));
   const terms = rareTermCheck(d.db, worldId, summary, phrases);
-  const seen = [...phrases, ...terms];
-  const m = await modelAudit(d, worldId, summary);
-  const fresh = m.overlaps.filter((o) => !seen.some((x) => x.text.slice(0, 40) === o.text.slice(0, 40)));
-  return { overlaps: [...phrases, ...terms, ...fresh], audited: m.ran };
+  const seen: Overlap[] = [...phrases, ...terms];
+  const mode = leakJudge(d);
+  const judges: ('arbiter' | 'audit')[] = [];
+  const addFresh = (list: Overlap[]) => { for (const o of list) if (!seen.some((x) => x.text.slice(0, 40) === o.text.slice(0, 40))) seen.push(o); };
+  let whole = false;
+  if (mode !== 'audit') {
+    const a = await arbiterAudit(d, worldId, summary);
+    if (a.ran) { judges.push('arbiter'); addFresh(a.overlaps); }
+    whole = a.ran && a.complete;
+  }
+  if (mode === 'audit' || mode === 'both' || (mode === 'auto' && !whole)) {
+    const m = await modelAudit(d, worldId, summary);
+    if (m.ran) { judges.push('audit'); addFresh(m.overlaps); }
+  }
+  return { overlaps: seen, audited: judges.length > 0, judges };
 }

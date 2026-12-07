@@ -28,6 +28,9 @@ semver; a version with a `-` is a pre-release.
   recording stops the session is "ending"; the model drafts the recap and
   the GM edits and approves it (or approves it as is); the session cache seal
   and the after-session batch run on that approval. World setting `recapClosesSession`
+- Session recap leak check: Arbiter (the rerank model) is now the model judge
+  when it is set, a quick score with no thinking; the audit model is the
+  fallback, or runs too with `ALX_LEAK_JUDGE=both`
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded

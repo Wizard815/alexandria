@@ -300,8 +300,8 @@ const feature: Feature = {
     r.get('/drafts/:id/leakcheck', requireGM, async (req, res) => {
       const c = ctx(res);
       const row = draftRow(c.world.id, String(req.params.id));
-      const { overlaps, audited } = await fullLeakCheck(d, c.world.id, draftOut(db, row).markdown);
-      res.json({ overlaps, blocked: overlaps.some((o) => o.aside), audited });
+      const { overlaps, audited, judges } = await fullLeakCheck(d, c.world.id, draftOut(db, row).markdown);
+      res.json({ overlaps, blocked: overlaps.some((o) => o.aside), audited, judges });
     });
 
     r.post('/drafts/:id/publish', requireGM, async (req, res) => {
