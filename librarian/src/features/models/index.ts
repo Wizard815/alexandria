@@ -501,7 +501,7 @@ const feature: Feature = {
     r.get('/lifecycle', async (_req, res) => res.json(await lifeView()));
     r.put('/lifecycle', async (req, res) => {
       const b = req.body ?? {};
-      for (const k of ['graceMinutes', 'idleMinutes', 'maxWaitMinutes']) if (b[k] !== undefined && !(Number.isFinite(Number(b[k])) && Number(b[k]) >= 0)) throw new HttpError(400, `${k} must be a number of minutes, 0 or more`);
+      for (const k of ['graceMinutes', 'idleMinutes', 'maxWaitMinutes', 'outsideIdleMinutes']) if (b[k] !== undefined && !(Number.isFinite(Number(b[k])) && Number(b[k]) >= 0)) throw new HttpError(400, `${k} must be a number of minutes, 0 or more`);
       for (const [j, p] of Object.entries(b.policies ?? {})) {
         if (!(ALL_JOBS as string[]).includes(j)) throw new HttpError(400, `Unknown job "${j.slice(0, 20)}"`);
         if (!POLICIES.includes(p as Policy)) throw new HttpError(400, 'A policy is "hold", "ondemand" or "always"');

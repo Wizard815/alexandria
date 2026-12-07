@@ -762,6 +762,11 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   await ok('POST', `${SP()}/study`, T.jess, { spellId: 'srd:shatter', source: 'text', scroll: true, d20: 9 });
   const bench = await ok('GET', `${SP()}/weave`, T.jess);
   assert.deepEqual([bench.lore.bonus, bench.lore.dcs, bench.mighty.from, bench.cost.twoFrom], [4, [10, 15, 20, 25], 9, 6], 'INT 18, not proficient: +4');
+  // The bonus is the sheet's Arcana line, with its conditions: Poisoned gives the check disadvantage.
+  await ok('POST', `/api/worlds/${W}/sheet/${ID.jess}/vitals`, T.gm, { conditions: ['Poisoned'] });
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).lore.roll, 'dis');
+  await ok('POST', `/api/worlds/${W}/sheet/${ID.jess}/vitals`, T.gm, { conditions: [] });
+  assert.equal((await ok('GET', `${SP()}/weave`, T.jess)).lore.roll, null);
   // Level-up recipes: one per level gained (caster level 3: 2), the GM's mode decides how they are taken.
   assert.deepEqual([bench.picks.mode, bench.picks.earned, bench.picks.left], ['pick', 2, 2]);
   assert.equal((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: 'srd:fireball' })).status, 409, 'only a spell they can cast');

@@ -467,10 +467,12 @@ test('ModelsGameNight_PolicyPerJobAndNoRequestWhileNoSessionIsOpen', async () =>
   // The old keepWarm switch still saves: on = keep loaded during a session.
   assert.equal(job(await ok('PUT', A, adminT, { jobs: { chat: { keepWarm: true } } }), 'chat').gameNight, 'hold');
 
+  // Earlier tests asked these models questions outside a session: the first pass notes them (to unload once idle).
+  await lifecycleTick(deps);
   fake.requests.length = 0;
   await lifecycleTick(deps);
   await lifecycleTick(deps);
-  assert.equal(fake.requests.length, 0, 'no session is open: the model servers are not asked anything');
+  assert.equal(fake.requests.length, 0, 'no session is open and nobody asked anything since: the model servers are not asked anything');
   assert.equal(lifecycleView(deps).phase, 'off');
 });
 

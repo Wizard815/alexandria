@@ -20,8 +20,8 @@ export default function DayArcana({ backend, bench, onDone, compact = false, tes
     <div className="wb-arc" role="group" aria-label="Today's Arcana check" style={compact ? { marginBottom: 10 } : undefined}>
       {compact && <b>Today's Arcana check</b>}
       <span>One roll for the whole day (d20 {lore.bonus >= 0 ? '+' : '−'} {Math.abs(lore.bonus)}{lore.proficient ? ', proficient' : ''}). It reads what a missed weave tells you{bench.picks?.check ? ' and decides which spells come to mind for your level-up recipes' : ''}. A new roll after a long rest.</span>
-      <DiceRoll die={20} label="Arcana" bonus={lore.bonus} editBonus bonusLabel="Arcana +" busy={busy} onRoll={take} testid={testid} />
-      <small>The bonus comes from your sheet. Change it for this roll if something helps (an item, Guidance); the log notes it.</small>
+      <DiceRoll die={20} label="Arcana" bonus={lore.bonus} editBonus bonusLabel="Arcana +" advantage={lore.roll ?? null} busy={busy} onRoll={take} testid={testid} />
+      <small>The bonus comes from your sheet's Arcana (items, effects and conditions included). Change it for this roll if something else helps (Guidance); the log notes it.</small>
       {err && <p className="st-err" role="alert">{err}</p>}
     </div>
     </>
