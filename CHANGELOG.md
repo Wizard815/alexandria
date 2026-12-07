@@ -5,10 +5,22 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+## 1.5.0-beta.3 (BetaV1.5.3)
+
+Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
+
 ### Added
-- Session wrap-up page (Prep) and Add a note on the ending card: notes for
-  the next sessions, for Minerva, every player or one player, go into the
-  session cache
+- Mods that change Alexandria: switches (gritty rests, long-rest hit dice,
+  hidden death saves, Next day triggers), hooks on rolls, damage and "half
+  the foes down", who a mod is for (table, GM, player), code mods the server
+  admin approves (Admin → Code mods), and a mod editor with Blocks, Tree,
+  File and an assistant box; 13 shipped rules that were words only now act
+  (#63)
+- The Squire watches the table (players turn it on in the Squire panel):
+  while a session records, plain rules read the transcript and nudge that
+  player with their roll bonus when the GM calls for one, a line about a name
+  they can look up (with their own notes), and HP, condition and coin changes
+  to approve with one press. No model calls (#80)
 - Squire recall: "what did the crane note say?", "how much was the room?",
   "what was in the chest?" are answered from every recorded session the party
   heard (players' lines only, found by words with no model; the Arbiter orders
@@ -16,43 +28,56 @@ semver; a version with a `-` is a pre-release.
   exact words are a History check with the shared roll prompt ("Exact words"
   under the answer, DC `squireRecallDc` 12, +3 for an earlier session; a miss
   locks that moment until the next session; `squireRecallRoll` off makes the
-  words free). New player tool `recall_moments`.
+  words free). New player tool `recall_moments` (#81)
 - Broker: the Arbiter (rerank job) gives a second look at questions. A public
   affiliation is sold ("who is he affiliated with?" gets the guild everyone
   knows) and held for the GM's review when GM-only text answers it better; a
   question only GM-only text answers stays a guarded secret. Without a ranker
-  the word verdict stands.
+  the word verdict stands (#81)
+- Turn help in assistant mode: Minerva proposes each creature's turn (temper
+  by a real d100, dice rolled, Approve/Reroll/Dismiss or auto), and each
+  player's Squire offers options on their own turn (`creatureTurns`,
+  `squireTurnHelp`) (#70)
+- Session wrap-up page (Prep) and Add a note on the ending card: notes for
+  the next sessions, for Minerva, every player or one player, go into the
+  session cache (#76)
 
 ### Changed
 - Ending a session waits for the recap: once the table chat ends and the
   recording stops the session is "ending"; the model drafts the recap and
   the GM edits and approves it (or approves it as is); the session cache seal
-  and the after-session batch run on that approval. World setting `recapClosesSession`
-- Session recap leak check: Arbiter (the rerank model) is now the model judge
-  when it is set, a quick score with no thinking; the audit model is the
-  fallback, or runs too with `ALX_LEAK_JUDGE=both`
-- Turn help in assistant mode: Minerva proposes each creature's turn (temper
-  by a real d100, dice rolled, Approve/Reroll/Dismiss or auto), and each
-  player's Squire offers options on their own turn (`creatureTurns`,
-  `squireTurnHelp`)
-
-### Changed
-- Minerva answers lookups 2-4x faster: no thinking once tools have run
-  (questions that ask her to make or weigh something still think), and more
-  of the two best library matches up front; search questions keep their
-  embedding for an hour (`ALX_QUERY_EMBED_CACHE`)
-- The Squire's save retry no longer fires on "do you remember who…"
+  and the after-session batch run on that approval. World setting
+  `recapClosesSession` (#76)
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
-  only holds models while a session is in play.
+  only holds models while a session is in play (#77)
+- Session recap leak check: Arbiter (the rerank model) is now the model judge
+  when it is set, a quick score with no thinking; the audit model is the
+  fallback, or runs too with `ALX_LEAK_JUDGE=both` (#79)
+- Minerva answers lookups 2-4x faster: no thinking once tools have run
+  (questions that ask her to make or weigh something still think), and more
+  of the two best library matches up front; search questions keep their
+  embedding for an hour (`ALX_QUERY_EMBED_CACHE`) (#70)
+- World calendar: fits phones, colours by event kind, day by day saves live
+  (#75)
+- Calls to a local Argos server name the app and each call's priority, so
+  background work never pushes another app's model out
+
+### Fixed
+- Active mode heard nothing the GM said with an always-on GM mic, which
+  counts as a room mic: the recording setup now asks who a GM mic hears (just
+  me, or the whole table), and the Active page warns and fixes it in one
+  press (#78)
+- Active mode no longer tries to play a sound effect the sound library does
+  not have (#78)
+- Android: the in-app update, widget links and notifications work again (#69)
 
 ## 1.5.0-beta.2 (BetaV1.5.2)
 
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 
 ### Added
-- The Squire watches the table (players turn it on in the Squire panel): while a session records, plain rules read the transcript and nudge that player with their roll bonus when the GM calls for one, a line about a name they can look up (with their own notes), and HP, condition and coin changes to approve with one press. No model calls
 - The rebuilt weave: Weaving bench (weave two known spells to find a new
   spell's recipe, weaves a day from Intelligence, mana cost by level reached,
   catalysts), Your tree view that grows from the character, Reach higher /
@@ -137,8 +162,6 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
-- Active mode heard nothing the GM said with an always-on GM mic, which counts as a room mic: the recording setup now asks who a GM mic hears (just me, or the whole table), and the Active page warns and fixes it in one press
-- Active mode no longer tries to play a sound effect the sound library does not have
 - Library pages that share a name: the newest wins everywhere (links, player
   copies, guides), and an edit made in the Library goes back to the source
   (#66)
