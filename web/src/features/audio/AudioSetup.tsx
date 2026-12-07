@@ -60,6 +60,9 @@ export default function AudioSetup() {
   useEffect(() => { if (!recording) return; const t = setInterval(() => void reloadMics.current(), 5000); return () => clearInterval(t); }, [recording]);
   const setFor = (deviceId: string): MicSetting => settings.find((s) => s.deviceId === deviceId) ?? { deviceId, label: inputs.find((i) => i.deviceId === deviceId)?.label ?? 'Microphone', deviceLabel: inputs.find((i) => i.deviceId === deviceId)?.label, enabled: false, mode: 'always', playersTranscript: true, aside: false, key: '' };
 
+  // What the server holds wins (Active mode can change it), then this computer's choice, then the default: always-on is a room mic.
+  const roomOf = (s: MicSetting): boolean => { const m = (mics.data ?? []).find((x) => x.id === s.serverId); return m ? !!m.room : s.room ?? (s.mode === 'always' && !s.aside); };
+
   async function update(deviceId: string, patch: Partial<MicSetting>) {
     const next = { ...setFor(deviceId), ...patch };
     // Settings saved before the device name was kept get it now, so a renamed mic can still be found again.
@@ -73,6 +76,7 @@ export default function AudioSetup() {
         const l2 = [...list.filter((s) => s.deviceId !== deviceId), reg];
         setSettings(l2);
         engine.saveMics(l2);
+        await mics.reload();
       });
     }
   }
@@ -151,6 +155,7 @@ export default function AudioSetup() {
                   <Field label="Name"><input value={s.label === inp.label ? '' : s.label} placeholder={inp.label} maxLength={60} onChange={(e) => setSettings((l) => [...l.filter((x) => x.deviceId !== inp.deviceId), { ...s, label: e.target.value }])} onBlur={(e) => void update(inp.deviceId, { label: e.target.value.trim() || inp.label })} /></Field>
                   <Field label="Mode"><select value={s.mode} onChange={(e) => void update(inp.deviceId, { mode: e.target.value as Mode })}>{MODES.map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}</select></Field>
                   <div className="field"><span className="label">Players' transcript</span><label className="row" style={{ gap: 8 }}><Switch checked={s.playersTranscript} onChange={(v) => void update(inp.deviceId, { playersTranscript: v })} label="Show this mic in the players' transcript" /><span className="tiny">{s.playersTranscript ? 'Players see it' : 'GM only'}</span></label></div>
+                  <Field label="Who it hears"><select value={roomOf(s) ? 'room' : 'me'} onChange={(e) => void update(inp.deviceId, { room: e.target.value === 'room' })} title="Active mode and the wake word only read your own voice: a mic that hears the whole table cannot tell who spoke"><option value="me">Just me (my own mic)</option><option value="room">The whole table (room mic)</option></select></Field>
                   <div className="field"><span className="label">GM aside mic</span><label className="row" style={{ gap: 8 }}><Switch checked={s.aside} onChange={(v) => void update(inp.deviceId, { aside: v })} label="Treat this mic as an aside" /><span className="tiny">{s.aside ? 'Keeps every mic out of the players’ view while in use' : 'Off'}</span></label></div>
                   <div className="field"><span className="label">Hold key</span><KeyButton value={s.key} onChange={(k) => void update(inp.deviceId, { key: k })} /></div>
                   <div className="field"><span className="label">Signal</span>{ms?.recording ? <><Meter level={ms.level} /><span className="tiny faint">{ms.sent} sent{ms.failed ? `, ${ms.failed} failed` : ''}</span></> : <span className="tiny faint">Not recording</span>}</div>
@@ -217,7 +222,7 @@ export default function AudioSetup() {
           return (
             <li key={m.id} className="au-mic-row">
               <span>{m.label} <span className="tiny faint">({m.owner})</span></span>
-              <span className="tiny faint">{MODE_LABELS[m.mode as Mode]}{m.playersTranscript ? '' : ' · GM only'}{m.aside ? ' · aside' : ''}</span>
+              <span className="tiny faint">{MODE_LABELS[m.mode as Mode]}{m.playersTranscript ? '' : ' · GM only'}{m.aside ? ' · aside' : ''}{m.room ? ' · room mic' : ''}</span>
               {line.text && <span className={`tiny au-stt ${line.where}`} data-stt={line.where}><i className={`fa-solid ${line.where === 'device' ? 'fa-microchip' : line.where === 'loading' ? 'fa-spinner' : 'fa-server'}`} aria-hidden="true" /> {line.text}</span>}
             </li>
           );

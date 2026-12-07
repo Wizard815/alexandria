@@ -30,6 +30,8 @@ export interface MicSetting {
   mode: Mode;
   playersTranscript: boolean;
   aside: boolean;
+  /** GM: the mic hears the whole table (a room mic names no speaker) or only the GM. Unset: the server's default (always-on: room). */
+  room?: boolean;
   /** KeyboardEvent.code of the hold key, or ''. */
   key: string;
   /** The librarian's id once registered. */
@@ -415,7 +417,7 @@ class Engine {
 
   /** Register (or update) a mic with the librarian; returns the setting with its server id. */
   async register(s: MicSetting): Promise<MicSetting> {
-    const m = await this.api<any>('POST', '/mics', { deviceId: `${this.computerId()}:${s.deviceId.slice(0, 40)}`, label: s.label, mode: s.mode, playersTranscript: s.playersTranscript, aside: s.aside });
+    const m = await this.api<any>('POST', '/mics', { deviceId: `${this.computerId()}:${s.deviceId.slice(0, 40)}`, label: s.label, mode: s.mode, playersTranscript: s.playersTranscript, aside: s.aside, ...(s.room === undefined ? {} : { room: s.room }) });
     return { ...s, serverId: m.id };
   }
 

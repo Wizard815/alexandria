@@ -9,7 +9,7 @@ export interface LogRow {
 export interface ActiveState {
   mode: 'assistant' | 'active'; effective: 'assistant' | 'active'; recording: boolean; sessionId: string | null; sessionOverride: 'assistant' | 'active' | null;
   wakeWord: string; cats: Record<string, Setting>; presets: Record<string, { name: string; cats: Record<string, Setting> }>; takeoverOn: boolean;
-  listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[];
+  listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[]; gmMics: { id: string; label: string; mode: string; room: boolean }[];
 }
 
 export const CATEGORY_INFO: Record<string, { label: string; help: string }> = {

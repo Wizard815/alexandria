@@ -109,6 +109,8 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - `scripts/models-real.ts` times every model feature against real models
 
 ### Fixed
+- Active mode heard nothing the GM said with an always-on GM mic, which counts as a room mic: the recording setup now asks who a GM mic hears (just me, or the whole table), and the Active page warns and fixes it in one press
+- Active mode no longer tries to play a sound effect the sound library does not have
 - Library pages that share a name: the newest wins everywhere (links, player
   copies, guides), and an edit made in the Library goes back to the source
   (#66)
