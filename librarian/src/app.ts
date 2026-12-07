@@ -9,7 +9,7 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, withPriority } from './core/ai.ts';
+import { GM_PRIORITY, withAsker, withPriority } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
@@ -223,6 +223,10 @@ export function createApp(opts: AppOptions = {}) {
  * players' (core/ai.ts, the queue). Work that sets its own priority (background passes, tracked jobs) keeps it.
  */
 function gmGoesFirst(_req: Request, res: Response, next: NextFunction) {
-  if ((res.locals.w as WorldCtx | undefined)?.viewer.role !== 'gm') return next();
-  void withPriority(GM_PRIORITY, async () => next());
+  const w = res.locals.w as WorldCtx | undefined;
+  if (!w) return next();
+  // Who the model calls are for (the GM's Models popup lists who is asking which model).
+  const who = { worldId: w.world.id, accountId: w.viewer.accountId, role: w.viewer.role };
+  if (w.viewer.role !== 'gm') return void withAsker(who, () => next());
+  void withPriority(GM_PRIORITY, async () => withAsker(who, () => next()));
 }

@@ -49,8 +49,12 @@ try {
   await page.getByTestId('pf-btn').click();
   check(await shows(page.getByTestId('pf-sheet')), 'the Pre-flight button did not open the popup');
   check(await shows(page.getByTestId('model-glance')), 'the popup shows no model status');
+  check(await shows(page.getByText('Nobody is waiting on a model.')), 'the popup does not say who is asking a model');
+  check(await shows(page.getByTestId('models-unload-now')), 'no Unload now in the popup');
   await page.waitForTimeout(400);
   await shot(page, '7-preflight-models-popup.png');
+  await page.getByTestId('models-unload-now').click();
+  check(await shows(page.getByText(/Unloaded \d+ model|Nothing was loaded/)), 'Unload now said nothing');
   await page.keyboard.press('Escape');
   const editLink = page.getByTestId('session-ending').getByRole('link', { name: 'Edit the recap' });
   check(await shows(editLink, 30_000), 'the model did not draft the recap (no Edit the recap link)');

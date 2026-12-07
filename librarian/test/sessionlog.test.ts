@@ -387,3 +387,21 @@ test('SessionLog: the GM model glance shows models and work, never to players', 
   assert.ok(!JSON.stringify(g).includes('http://fake'), 'no server addresses');
   assert.equal((await call('GET', `/api/worlds/${W}/models/glance`, T.jess)).status, 403);
 });
+
+test('SessionLog: Load now / Unload now from the Models popup follow the GM access level', async () => {
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/unload-now`, T.jess)).status, 403);
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'off' });
+  assert.equal((await ok('GET', `/api/worlds/${W}/models/glance`, T.gm)).canLoad, false);
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/load-now`, T.gm)).status, 403);
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'switch' });
+  assert.equal((await ok('GET', `/api/worlds/${W}/models/glance`, T.gm)).canLoad, true);
+  const u = await ok('POST', `/api/worlds/${W}/models/switch/unload-now`, T.gm);
+  assert.ok(Array.isArray(u.results));
+  // Not while a session runs.
+  const CS = `/api/worlds/${W}/sessionchat/sessions`;
+  await ok('POST', `${CS}/start`, T.gm, { title: 'Live' });
+  assert.equal((await call('POST', `/api/worlds/${W}/models/switch/unload-now`, T.gm)).status, 409);
+  await ok('POST', `${CS}/end`, T.gm);
+  const l = await call('POST', `/api/worlds/${W}/models/switch/load-now`, T.gm);
+  assert.equal(l.status, 202);
+});

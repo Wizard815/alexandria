@@ -113,6 +113,8 @@ interface Glance {
   loaded: { model: string; jobs: string[]; state: string; held: boolean }[];
   busy: { model: string; running: number; waiting: number; local: boolean }[];
   work: { title: string; kind: string; progress: { done: number; total: number; message: string }; startedAt: string }[];
+  asking: { name: string; role: string; job: string; model: string; state: 'waiting' | 'answering'; seconds: number }[];
+  canLoad: boolean;
 }
 const JOB_NAMES: Record<string, string> = { chat: 'Minerva (chat)', audit: 'Arbiter (audit)', audio: 'Whisper (speech)', voice: 'Voice', extra: 'Historian (embeddings)', rerank: 'Rerank', vision: 'Oracle (vision)' };
 const LOAD_MARK: Record<string, State> = { ready: 'ok', loading: 'run', failed: 'fail', idle: 'wait' };
@@ -145,8 +147,17 @@ function phaseText(g: Glance): string {
 }
 
 /** The models half of the popup. */
-export function ModelGlance({ g }: { g: Glance }) {
-  const { info } = useWorld();
+export function ModelGlance({ g, reload }: { g: Glance; reload: () => Promise<void> }) {
+  const { w, info } = useWorld();
+  const act = useAction();
+  const [said, setSaid] = useState('');
+  const load = () => act.run(async () => { await w.call('POST', '/models/switch/load-now'); setSaid('Loading the models. They stay loaded for 3 hours unless a session starts.'); await reload(); });
+  const unload = () => act.run(async () => {
+    const r = await w.call<{ results: { model: string; ok: boolean }[] }>('POST', '/models/switch/unload-now');
+    const bad = r.results.filter((x) => !x.ok).length;
+    setSaid(r.results.length ? `Unloaded ${r.results.length - bad} model${r.results.length - bad === 1 ? '' : 's'}${bad ? `; ${bad} did not answer` : ''}.` : 'Nothing was loaded.');
+    await reload();
+  });
   const jobs = Object.entries(g.jobs);
   return (
     <div className="stack tight" data-testid="model-glance">
@@ -158,6 +169,20 @@ export function ModelGlance({ g }: { g: Glance }) {
         </ul>
       )}
       {g.loaded.filter((l) => !l.held).map((l) => <div key={l.model} className="small"><Mark s="ok" /> {l.model} <span className="muted">({l.jobs.map((j) => JOB_NAMES[j] ?? j).join(', ')}, loaded for a question)</span></div>)}
+      {g.canLoad && (
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => void load()} data-testid="models-load-now"><i className="fa-solid fa-upload" aria-hidden="true" /> Load now</button>
+          <button type="button" className="btn small" disabled={act.busy || g.live} onClick={() => void unload()} data-testid="models-unload-now" title={g.live ? 'A session is running: the models stay loaded until it ends' : 'Unload every model that is not Always loaded'}><i className="fa-solid fa-power-off" aria-hidden="true" /> Unload now</button>
+        </div>
+      )}
+      {said && <span className="tiny" role="status">{said}</span>}
+      <ErrorBox error={act.error} />
+      <h3 className="pf-h">Asking now</h3>
+      {g.asking.length ? (
+        <ul className="pf-lines" data-testid="models-asking">
+          {g.asking.map((a, i) => <li key={i} className="small"><Mark s={a.state === 'answering' ? 'run' : 'wait'} /> <span><b>{a.name}</b>{a.role === 'gm' ? ' (GM)' : ''}: {JOB_NAMES[a.job] ?? a.job} on {a.model}, {a.state === 'answering' ? 'answering' : 'waiting in line'} · {a.seconds} s</span></li>)}
+        </ul>
+      ) : <p className="small muted">Nobody is waiting on a model.</p>}
       <h3 className="pf-h">Working now</h3>
       {g.busy.length || g.work.length ? (
         <ul className="pf-lines">
@@ -216,7 +241,7 @@ export function PreflightButton() {
               <Actions v={v} reload={pf.reload} onDone={() => setOpen(false)} />
             </>
           )}
-          {g.data ? <ModelGlance g={g.data} /> : <p className="small muted">Model status is not available.</p>}
+          {g.data ? <ModelGlance g={g.data} reload={g.reload} /> : <p className="small muted">Model status is not available.</p>}
         </div>
       )}
     </div>
