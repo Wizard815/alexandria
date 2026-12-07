@@ -7,16 +7,18 @@
 // what it may say is not used, and the card says so.
 // The lookups (HP, pack, coin, slots, spells, stats) are answered by scripts from the sheet, with no model: instant.
 // The same card sits in the dock on every player page (SquireDock.tsx) and on the Ask page.
+// A recall answer ("what did the crane note say?") offers each moment's exact words for a History roll (RecallExact.tsx).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { coins } from '../../lib/format.ts';
+import { RecallExact } from './RecallExact.tsx';
 
 export type LookupTask = 'hp' | 'items' | 'coin' | 'slots' | 'spells' | 'stats';
 export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap' | LookupTask;
 export interface QuickHandoff { to: 'broker' | 'helper'; reason: string; question: string }
-interface Answer { task: QuickTask; answer: string; scripted?: boolean; offer?: { importSpells: number }; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] } }
+interface Answer { task: QuickTask; answer: string; scripted?: boolean; offer?: { importSpells: number }; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] }; recall?: { id: string; title: string }[] }
 
 /** Answered from the sheet by a script: no model, so instant and free. */
 const LOOKUPS: { task: LookupTask; label: string; icon: string }[] = [
@@ -211,6 +213,7 @@ export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: 
               <button type="button" className="btn small primary" disabled={!!busy} onClick={() => void importSpells()} data-testid="quick-import-spells">Import</button>
             </p>
           ) : null}
+          {res.recall?.length ? <div className="quick-recall">{res.recall.slice(0, 2).map((m) => <RecallExact key={m.id} id={m.id} title={m.title} compact />)}</div> : null}
           <p className="muted small" style={{ margin: 0 }}>
             {res.scripted
               ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>

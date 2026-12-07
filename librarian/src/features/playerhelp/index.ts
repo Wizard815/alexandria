@@ -13,6 +13,9 @@
 //   GET  /helper/notes          the Squire's notebook (notes and pages) for this player (the GM: ?account= id or name; none = per-player counts)
 //   GET  /helper/notes/search   ?q= entries by words and meaning (hidden vectors), best first
 //   POST /helper/notes          { text, kind?: note|page, title?, folder? } keep a note or add a page (?by=squire from its tools)
+//   GET  /helper/recall         ?q= moments of every session the party heard that answer it, each with its History check
+//   GET  /helper/recall/moment/:line  one moment's History check (DC, bonus, tried) and its words if no roll is needed
+//   POST /helper/recall/exact   { line, d20s } the exact words of a moment on a passing History check (recall.ts)
 //   GET  /helper/notes/prep     the Squire's prep for the coming session (null if none; the GM: ?account=)
 //   PUT  /helper/notes/:id      { text?, title?, folder? }; DELETE /helper/notes/:id drops one
 //                               { task: hp|items|coin|slots|spells|stats } -> a scripted answer from the sheet (no model)
@@ -26,6 +29,7 @@ import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, sessionCache, startNotebookEmbedding, updateNote } from './notebook.ts';
 import { WATCH_SCHEMA, decideNudge, listNudges, setWatch, watchAllowed, watchOn } from './watch.ts';
+import { RECALL_SCHEMA, findMoments, momentAt, recallCheck, settleRecall } from './recall.ts';
 import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
 const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
@@ -46,12 +50,15 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 
 const feature: Feature = {
   id: 'playerhelp',
-  schema: SQUIRE_SCHEMA + NOTES_SCHEMA + WATCH_SCHEMA,
+  schema: SQUIRE_SCHEMA + NOTES_SCHEMA + WATCH_SCHEMA + RECALL_SCHEMA,
   settings: {
     // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
     // Players may let their Squire watch the table (playerhelp/watch.ts).
     squireWatch: { type: 'boolean', default: true },
+    // Recall (recall.ts): the gist of what the party heard is free; the exact words are a History check unless this is off.
+    squireRecallRoll: { type: 'boolean', default: true },
+    squireRecallDc: { type: 'int', default: 12, min: 1, max: 40 },
   },
   worldMount: 'helper',
   // After a session ends, the notebook's hidden vectors catch up in one batch (no model calls all day).
@@ -108,6 +115,39 @@ const feature: Feature = {
     });
 
     const quickOn = (res: any) => featureSetting<boolean>(settings(res), 'quickHelper') !== false;
+    // Recall: moments of every session the party heard that answer a question (players' lines only). A player gets the
+    // History check for each (DC, their bonus); the words come with it only when the world asks no roll or they passed
+    // before. The Squire's own tool call (the model) gets the words, to tell them in its own words.
+    r.get('/recall', async (req, res) => {
+      const w = ctx(res).world.id;
+      const q = questionOf(req.query.q);
+      if (!q) throw new HttpError(400, 'Ask about something the party heard (q)');
+      const model = req.get('X-Alexandria-Caller') === 'model';
+      const moments = await findMoments(d, w, q, { max: Math.min(Math.max(Number(req.query.limit) || 3, 1), 6) });
+      res.json({ moments: moments.map((m) => {
+        const check = isGM(res) ? null : recallCheck(d.db, w, me(res), m, settings(res));
+        const words = isGM(res) || model || !check?.roll || check?.remembered;
+        return { id: m.id, sessionId: m.sessionId, session: m.session, at: m.at, current: m.current, speakers: m.speakers, matched: m.matched, ...(check ? { check: { roll: check.roll, dc: check.dc, bonus: check.bonus, known: check.known, adv: check.adv, locked: check.locked, remembered: check.remembered, tried: check.tried } } : {}), ...(words ? { lines: m.lines.map((l) => ({ speaker: l.speaker, text: l.text })) } : {}) };
+      }) });
+    });
+    // One moment's History check (and its words when no roll is needed, or they passed before).
+    r.get('/recall/moment/:line', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Recall is a player\'s own History check');
+      const w = ctx(res).world.id;
+      const m = momentAt(d.db, w, String(req.params.line));
+      if (!m) throw new HttpError(404, 'That moment is not in the players\' transcript');
+      const check = recallCheck(d.db, w, me(res), m, settings(res));
+      res.json({ moment: { id: m.id, session: m.session, at: m.at, current: m.current, speakers: m.speakers }, check: { roll: check.roll, dc: check.dc, bonus: check.bonus, known: check.known, adv: check.adv, locked: check.locked, remembered: check.remembered, tried: check.tried }, ...(!check.roll || check.remembered ? { lines: m.lines.map((l) => ({ speaker: l.speaker, text: l.text })) } : {}) });
+    });
+    // The exact words of one moment: { line, d20s } settles the History check (the server adds the sheet's bonus).
+    r.post('/recall/exact', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'Recall is a player\'s own History check');
+      const line = typeof req.body?.line === 'string' ? req.body.line.slice(0, 80) : '';
+      if (!line) throw new HttpError(400, 'line is required (a moment id)');
+      const d20s = Array.isArray(req.body?.d20s) ? req.body.d20s.map(Number) : req.body?.d20 !== undefined ? [Number(req.body.d20)] : [];
+      res.json(settleRecall(d.db, ctx(res).world.id, me(res), line, d20s, settings(res)));
+    });
+
     r.get('/quick', (_req, res) => {
       const st = quickStatus(d);
       res.json({ on: quickOn(res), ...st, squire: isGM(res) ? null : getSquire(d.db, ctx(res).world.id, me(res)) });
@@ -209,6 +249,7 @@ const feature: Feature = {
     { name: 'squire_read', playerOnly: true, description: "Read one whole entry of this player's Squire notebook (a page or a note) by its id (sqn_...).", props: { id: { type: 'string', description: 'Entry id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
     { name: 'squire_forget', playerOnly: true, selfAction: true, description: "Drop a note from this player's Squire notebook when they say it is done or wrong (the note id is in the context block).", props: { id: { type: 'string', description: 'Note id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'DELETE', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
     { name: 'player_notebook', gmOnly: true, description: "GM only, read only: the players' Squire notebooks (what each player asked their Squire to keep: plans, debts, people, reminders). With q, search by words and meaning, in one player's notebook or (player left out) every player's. Without q, list one player's notes and pages (no player: who has a notebook and how much is in it); read a whole entry with id; prep:true shows what their Squire prepared for the next session. Use it to prep the session or to see what a player is planning; never quote it to other players.", props: { player: { type: 'string', description: "A player's character name, display name or account id (leave out with q to search everyone)" }, q: { type: 'string', description: 'What to look for' }, id: { type: 'string', description: 'One entry id (sqn_...) to read in full; needs player' }, prep: { type: 'boolean', description: "true: what this player's Squire has prepared for the coming session (needs player)" } }, call: (a) => { const acc = a.player ? `account=${encodeURIComponent(String(a.player))}` : ''; if (a.prep) return { method: 'GET', path: `/helper/notes/prep?${acc}` }; if (a.id) return { method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}?${acc}` }; if (a.q) return { method: 'GET', path: `/helper/notes/search?q=${encodeURIComponent(String(a.q))}${acc ? `&${acc}` : ''}` }; return { method: 'GET', path: `/helper/notes?${acc}` }; } },
+    { name: 'recall_moments', playerOnly: true, description: 'What the party heard at the table about something, from every recorded session (not only tonight): the moments (session, time, who spoke, the lines) that match the words. Use it for "what did X say", "how much did we pay", "what was in the chest", when the context block has no moment for it. Tell it in your own words with the session and time.', props: { q: { type: 'string', description: 'The question, or the words to look for' } }, required: ['q'], call: (a) => ({ method: 'GET', path: `/helper/recall?q=${encodeURIComponent(String(a.q))}` }) },
     { name: 'my_recap', playerOnly: true, description: 'What happened in the last sessions, from the published session log (party-level only). Use it for "what happened last time" and "catch me up".', props: {}, call: () => ({ method: 'GET', path: '/helper/recap' }) },
   ],
 };

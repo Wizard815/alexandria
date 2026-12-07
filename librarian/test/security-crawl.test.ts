@@ -727,7 +727,7 @@ const PLAYER_ROUTES = [
   'POST /spells/weave',
   'POST /spells/weave/pick', 'POST /spells/weave/pick/roll', 'POST /spells/weave/arcana',
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
-  'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls', 'POST /sheet/:aid/hitdice', 'POST /sheet/:aid/rest/done', 'POST /sheet/:aid/proficiency', 'POST /sheet/:aid/bonuses', 'PATCH /sheet/:aid/bonuses/:bid', 'DELETE /sheet/:aid/bonuses/:bid', 'POST /helper/notes', 'PUT /helper/notes/:id', 'DELETE /helper/notes/:id',
+  'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls', 'POST /sheet/:aid/hitdice', 'POST /sheet/:aid/rest/done', 'POST /sheet/:aid/proficiency', 'POST /sheet/:aid/bonuses', 'PATCH /sheet/:aid/bonuses/:bid', 'DELETE /sheet/:aid/bonuses/:bid', 'POST /helper/notes', 'POST /helper/recall/exact', 'PUT /helper/notes/:id', 'DELETE /helper/notes/:id',
   // The session cache: each player's own shelf (the assistant's notes for them).
   'POST /cache/', 'PUT /cache/:id', 'DELETE /cache/:id', 'POST /cache/review',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
