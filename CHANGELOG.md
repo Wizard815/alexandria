@@ -31,6 +31,17 @@ semver; a version with a `-` is a pre-release.
 - Session recap leak check: Arbiter (the rerank model) is now the model judge
   when it is set, a quick score with no thinking; the audit model is the
   fallback, or runs too with `ALX_LEAK_JUDGE=both`
+- Turn help in assistant mode: Minerva proposes each creature's turn (temper
+  by a real d100, dice rolled, Approve/Reroll/Dismiss or auto), and each
+  player's Squire offers options on their own turn (`creatureTurns`,
+  `squireTurnHelp`)
+
+### Changed
+- Minerva answers lookups 2-4x faster: no thinking once tools have run
+  (questions that ask her to make or weigh something still think), and more
+  of the two best library matches up front; search questions keep their
+  embedding for an hour (`ALX_QUERY_EMBED_CACHE`)
+- The Squire's save retry no longer fires on "do you remember who…"
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded

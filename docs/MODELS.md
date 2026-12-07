@@ -738,6 +738,32 @@ entry saved during a game session is embedded right away; otherwise it waits for
 batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
 /helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
 
+### Turn help in a fight (both assistants, 1.5.3)
+
+Part of assistant mode, for both assistants; switches on GM → Active mode → Turn help.
+
+- **Minerva, creature turns** (job `gm`; world setting `creatureTurns`: `off`, `suggest` by default, or `auto`). When
+  the combat tracker reaches a creature the GM runs, a real d100 (never the model) picks its temper for the turn:
+  aggressive, cautious, cunning or wild, weighted by its stat block (Pack Tactics leans cunning, Rampage aggressive, a
+  beast wild) and its health. The model then picks the action, a target among its foes and the movement, from the
+  stat block (the page saved with it, else the rules modules), HP, conditions, the other combatants and the last
+  transcript lines. Attack, damage and save dice are rolled by the server. The card has Approve (damage through the
+  combatant PATCH, a condition), Reroll and Dismiss; `auto` applies it with an undo and logs it, but an effect that
+  waits on a save always asks. The agent tool `creature_turn` answers "what does the goblin do?". API: `GET
+  /active/turn?combatant=`, `POST /active/turn`, `POST /active/log/:id/reroll`.
+- **The Squire, your turn** (job `helper`; world setting `squireTurnHelp`, on by default, needs `quickHelper`). On a
+  player character's turn, that player alone gets 2 or 3 options in their Squire panel, in its name, personality and
+  caveman voice, from their own sheet and the fight as players see it (no hidden foes, no GM asides). An option that
+  names a sheet attack, spell, potion or check carries a roll for the shared roll prompt (`ui/DiceRoll.tsx`). API:
+  `GET/POST /helper/turn`, `POST /helper/turn/roll`.
+
+Each is one small call: one round, no tools, no thinking, at the GM's priority (2) or a player's (1), and only while
+combat runs in a live session (`worldInSession`). Otherwise, with no model set, or when the reply is not usable, the
+rules pick from the stat block's actions (Minerva) or scripted options come from the sheet (the Squire). Real check
+(Dec 2026, OpenRouter): `tencent/hy4-flash` for a creature turn 0.7-1.8 s, about 55 output tokens, $0.00004; the
+Squire on `prism-ml/ternary-bonsai-2-9b` 0.9-1.2 s, about 60 tokens, $0.00008. Given one list of combatants, hy4-flash
+once sent a goblin after its own wounded ally, so foes and allies are listed apart and a target must be a foe.
+
 ## Recommended local models (64 GB of VRAM)
 
 Pick current versions when you build; these are size classes, not pins.
@@ -954,6 +980,33 @@ question (measure it with `web/e2e/helper-speed.mjs`):
   shortened as JSON (long text clipped, the last list items dropped and
   counted) rather than cut off in the middle, so a small window (4,096) no
   longer drops earlier results and makes the model search again.
+
+### Minerva's chat (1.5.3)
+
+Measured with `GM_SPEED=1 EMBED_SPEED=1 node e2e/helper-speed.mjs` (Hy4 Flash
+on OpenRouter, bge-base embeddings). Before, a lookup took 5-7 rounds and
+13-17 s: the last round spent 1,100-1,450 tokens thinking (6-7 s) before an
+answer it wrote in 300, and rounds 2-5 were `read_page` calls for pages the
+search had already found.
+
+- Minerva thinks on her first round (deciding what to look up) and on any
+  question that asks her to make something or weigh choices (an encounter,
+  an idea, a plan, "should", "why", a twist, a trap). Once tools have run, a
+  lookup's answer is written without thinking. A GM job set to
+  `reasoning: "on"` always thinks.
+- The context block carries the first 1,800 characters of the two best
+  library matches (500 before), so most lookups need no `read_page` round.
+- Search questions keep their embedding for an hour, per model
+  (`ALX_QUERY_EMBED_CACHE` entries, default 2,000; `0` turns it off). The
+  same names come up all session, and the query embedding is nearly all of a
+  semantic search's time (300-1,200 ms on a cloud model).
+
+Result, same five questions: lookups 13.6 / 16.6 / 6.8 / 5.9 s became
+4.7 / 3.9 / 4.4 / 5.1 s (3.0 / 4.5 / 3.6 / 3.5 s with
+`{"provider":{"sort":"throughput"}}` in the GM job options, which picks the
+fastest OpenRouter provider; providers run 40-200 tokens/s). An encounter
+idea still thinks and took 9.5 s with the fast provider. Answers kept their
+citations and facts.
 
 ### The session cache
 

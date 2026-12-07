@@ -32,6 +32,9 @@ function Dock() {
   const load = useCallback(() => { w.call<QuickStatus>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w]);
   useEffect(() => { load(); }, [load, open]);
   useEffect(() => { window.addEventListener(SQUIRE_CHANGED, load); return () => window.removeEventListener(SQUIRE_CHANGED, load); }, [load]);
+  // Their turn in a fight: the Squire's options arrive (only this player gets the event), so the panel opens on them.
+  const { on } = useWorld();
+  useEffect(() => on(['squire-turn'], () => setOpen(true)), [on]);
   // A link in an answer (a spell's Compendium entry, the codex) goes to another page: the panel closes behind it.
   useEffect(() => { setOpen(false); }, [loc.pathname, loc.search]);
   useEffect(() => {

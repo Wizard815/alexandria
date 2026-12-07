@@ -308,6 +308,7 @@ const ARGS: Record<string, Maker> = {
   set_combatant_state: async () => ({ combatant: await combatant('Goblin 1'), tempHp: 0 }),
   death_save: async () => ({ combatant: await once('cb-downed', async () => (await gm('POST', '/live/combatants', { name: 'Tomas', initiative: 8, hp: 0, maxHp: 10, accountId: ID.tom })).id as string), roll: 12 }),
   remove_combatant: async () => ({ combatant: await combatant('Goblin 2') }),
+  creature_turn: async () => ({ combatant: await combatant('Goblin 1') }),
   set_combat: () => ({ active: true, round: 1 }),
   make_statblock: () => ({ moduleTermId: 'dnd-2024:monster-goblin-warrior', addToCombat: true, initiative: 12 }),
   start_recording: () => ({ name: 'Session 1' }),

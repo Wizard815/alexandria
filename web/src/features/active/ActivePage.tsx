@@ -29,6 +29,8 @@ function Settings() {
   if (!st.data) return <Loading />;
   const s = st.data;
   const put = (body: Record<string, unknown>) => act.run(async () => { await w.call('PUT', '/active', body); await st.reload(); });
+  // Turn help's switches are world settings (the Squire's side is read by players' screens too).
+  const setWorld = (body: Record<string, unknown>) => act.run(async () => { await w.call('PATCH', '/settings', body); await st.reload(); });
   const cmd = (text: string) => act.run(async () => { const r = await w.call<any>('POST', '/active/command', { text }); toast(r.message); await st.reload(); });
   const optsFor = (c: string): Setting[] => (c === 'notes' ? ['draft', 'off'] : ['auto', 'ask', 'off']);
   return (
@@ -84,6 +86,20 @@ function Settings() {
             <button type="button" className="btn small" disabled={act.busy} onClick={() => void put({ listen: { ...s.listen, room: true } })}>The room mic counts as my voice</button>
           </div>
           <p className="tiny muted">With the room mic as your voice, players' words it picks up can set things off too, and the wake word still needs your own mic.</p>
+        </div>
+      )}
+
+      {s.turns && (
+        <div className="card" data-testid="turn-help">
+          <h3 style={{ margin: 0 }}>Turn help</h3>
+          <p className="small muted" style={{ margin: 0 }}>In a fight, both assistants help with turns. A real d100 picks each creature's temper (aggressive, cautious, cunning or wild); I write its turn from its stat block and roll its dice. {s.turns.model.gm ? 'The model writes it during a live session; otherwise the rules pick.' : 'No model is set, so the rules pick from its actions.'}</p>
+          <div className="act-cat">
+            <div><strong>Creature turns</strong><div className="tiny muted">Suggest: a card with Approve, Reroll and Dismiss. Auto: applied at once (with an undo) and logged; an effect that waits on a save still asks.</div></div>
+            <div className="act-seg" role="group" aria-label="Creature turns">
+              {(['off', 'suggest', 'auto'] as const).map((o) => <button key={o} type="button" aria-pressed={s.turns!.creatures === o} disabled={act.busy} onClick={() => void setWorld({ creatureTurns: o })}>{o[0].toUpperCase() + o.slice(1)}</button>)}
+            </div>
+          </div>
+          <label className="row"><input type="checkbox" checked={s.turns.squire} disabled={act.busy} onChange={(e) => void setWorld(e.target.checked ? { squireTurnHelp: true, quickHelper: true } : { squireTurnHelp: false })} /> Each player's Squire offers 2 or 3 options on their turn, from their own sheet (only that player sees them)</label>
         </div>
       )}
 

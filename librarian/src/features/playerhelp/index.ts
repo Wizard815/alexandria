@@ -19,6 +19,11 @@
 //   GET  /helper/notes/prep     the Squire's prep for the coming session (null if none; the GM: ?account=)
 //   PUT  /helper/notes/:id      { text?, title?, folder? }; DELETE /helper/notes/:id drops one
 //                               { task: hp|items|coin|slots|spells|stats } -> a scripted answer from the sheet (no model)
+//   GET  /helper/turn           this player's Squire options for their turn now (null when it is not their turn)
+//   POST /helper/turn           make them again now (it must be their turn)
+//   POST /helper/turn/roll      { option, spend } roll an option's dice (DiceRoll's spend: { count } | { rolls } | { sum, count })
+// Turn help (turn.ts) is part of assistant mode: when the tracker reaches their character, the options are sent to
+// that player only (event squire-turn). World setting squireTurnHelp (default on; off with the Squire too).
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { all } from '../../core/db.ts';
@@ -30,6 +35,11 @@ import { featureSetting } from '../../core/policy.ts';
 import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, sessionCache, startNotebookEmbedding, updateNote } from './notebook.ts';
 import { WATCH_SCHEMA, decideNudge, listNudges, setWatch, watchAllowed, watchOn } from './watch.ts';
 import { RECALL_SCHEMA, findMoments, momentAt, recallCheck, settleRecall } from './recall.ts';
+import { buildOffer, offerFor, onPlayerTurn, turnHelpOn } from './turn.ts';
+import { currentTurn, watchTurns } from '../active/turnwatch.ts';
+import { currentSession } from '../sessionchat/chat.ts';
+import { postChat } from '../sessionchat/hooks.ts';
+import { parseRoll } from '../sessionchat/dice.ts';
 import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
 const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
@@ -59,7 +69,11 @@ const feature: Feature = {
     // Recall (recall.ts): the gist of what the party heard is free; the exact words are a History check unless this is off.
     squireRecallRoll: { type: 'boolean', default: true },
     squireRecallDc: { type: 'int', default: 12, min: 1, max: 40 },
+    // On a player character's turn, their Squire offers 2-3 options from their sheet (turn.ts). Needs quickHelper on.
+    squireTurnHelp: { type: 'boolean', default: true },
   },
+  // A server listener, not a timer, so it also runs in tests; a model is only asked while combat runs in a live session.
+  appRoutes: (_app, d) => { watchTurns(d, (w, t) => onPlayerTurn(d, w, t)); },
   worldMount: 'helper',
   // After a session ends, the notebook's hidden vectors catch up in one batch (no model calls all day).
   start: (d) => startNotebookEmbedding(d),
@@ -227,6 +241,60 @@ const feature: Feature = {
       const task = taskOf(req.query.task);
       const b = await quickBrief(d, c.world.id, aid, settings(res), task, questionOf(req.query.q));
       res.json({ task, chars: b.chars, sections: b.sections, lore: b.lore });
+    });
+
+    // Your-turn help: the player's own options, only while it is their turn.
+    r.get('/turn', (_req, res) => {
+      const c = ctx(res);
+      const on = turnHelpOn(settings(res));
+      res.json({ on, offer: !on || isGM(res) ? null : offerFor(d, c.world.id, me(res)) });
+    });
+    r.post('/turn', async (_req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
+      if (!turnHelpOn(settings(res))) throw new HttpError(403, 'The GM has turned turn help off');
+      const c = ctx(res);
+      const t = currentTurn(d.db, c.world.id);
+      if (!t || t.current.account_id !== me(res)) throw new HttpError(409, 'It is not your turn');
+      res.json(await buildOffer(d, c.world.id, me(res), t));
+    });
+    r.post('/turn/roll', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
+      const c = ctx(res);
+      const offer = offerFor(d, c.world.id, me(res));
+      if (!offer) throw new HttpError(409, 'It is not your turn');
+      const i = Number(req.body?.option);
+      const roll = Number.isInteger(i) ? offer.options[i]?.roll : undefined;
+      if (!roll) throw new HttpError(400, 'That option has no roll');
+      const sp = req.body?.spend ?? {};
+      const bonus = sp.bonus === undefined || sp.bonus === null || sp.bonus === '' ? roll.bonus ?? 0 : Math.max(-30, Math.min(30, Math.trunc(Number(sp.bonus)) || 0));
+      const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
+      const label = `${roll.label} (${offer.squire}'s turn help)`.slice(0, 80);
+      const session = currentSession(d.db, c.world.id);
+      let faces: number[];
+      let total: number;
+      let posted = false;
+      if (Array.isArray(sp.rolls) && sp.rolls.length) {
+        // Rolled at the table: the faces they tapped.
+        faces = sp.rolls.slice(0, roll.count).map((x: unknown) => Math.trunc(Number(x)));
+        if (faces.some((f) => !(f >= 1 && f <= roll.die))) throw new HttpError(400, `Each die is 1 to ${roll.die}`);
+        total = faces.reduce((a, b) => a + b, 0) + bonus;
+      } else if (sp.sum !== undefined) {
+        const sum = Math.trunc(Number(sp.sum));
+        if (!(sum >= roll.count && sum <= roll.count * roll.die)) throw new HttpError(400, 'That total is not possible');
+        faces = []; total = sum + bonus;
+      } else {
+        // Rolled here, like /roll in the table chat, so the GM sees it when a session is open.
+        const expr = `${roll.count}d${roll.die}${bonus ? sign(bonus) : ''}`;
+        if (session) {
+          const row = postChat(d, c.world.id, 'table', me(res), c.viewer.role, `/roll ${expr} ${label}`);
+          const r = JSON.parse(String(row.roll));
+          return void res.json({ total: r.total, faces: r.terms.flatMap((t: any) => t.dice ?? []), bonus, label: roll.label, posted: true, natural: roll.die === 20 && roll.count === 1 ? r.terms[0]?.dice?.[0] ?? null : null });
+        }
+        const r = parseRoll(`/roll ${expr}`);
+        faces = r.terms.flatMap((t) => t.dice ?? []); total = r.total;
+      }
+      if (session && faces.length) { postChat(d, c.world.id, 'table', me(res), c.viewer.role, `${label}: rolled ${faces.join(' + ')} at the table${bonus ? ` ${sign(bonus)}` : ''} = ${total}`); posted = true; }
+      res.json({ total, faces, bonus, label: roll.label, posted, natural: roll.die === 20 && faces.length === 1 ? faces[0] : null });
     });
 
     r.post('/quick', async (req, res) => {

@@ -2,6 +2,7 @@
 // bible: who reads what, and that every permission change deletes what it
 // makes wrong at once. Fake embeddings (topic vectors) and a fake chat model
 // that reads "FACT: subject | kind | text" lines out of the page it is given.
+import { clearQueryEmbedCache } from '../src/core/ai.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -340,6 +341,7 @@ test('TestMemory_ModelUnavailableFallsBackQuietly', async () => {
   assert.ok(!bibleText(await bible('tom', { subject: 'cellar' })).includes('cold'), 'no facts yet, no error');
   chatDown = false;
   embedDown = true;
+  clearQueryEmbedCache(); // a question asked earlier would still find its kept vector
   // Search falls back to the keyword hits; the bible still answers; related pages come from stored vectors.
   const hy = await hybridPages(deps, W, 'harbour', 'party', 10, viewer('tom'));
   assert.ok(hy.length > 0);

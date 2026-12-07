@@ -1198,13 +1198,49 @@ export function embedPrefix(c: JobConfig | null | undefined, role?: EmbedRole): 
   return typeof v === 'string' ? v.slice(0, 100) : '';
 }
 
+/**
+ * Search questions repeat within a session (the same names come up again and again), and a query embedding is
+ * nearly all of a semantic search's time (300-1,200 ms on a cloud model). So query vectors are kept per model, in
+ * memory, for an hour (ALX_QUERY_EMBED_CACHE entries, default 2000; 0 turns it off). The same question asked twice
+ * at once makes one request. Stored library texts ('document') are never cached here.
+ */
+const QUERY_TTL_MS = 3_600_000;
+const queryVecs = new Map<string, { at: number; v: Promise<number[]> }>();
+export const clearQueryEmbedCache = () => queryVecs.clear();
+const queryCap = (d: Deps) => { const n = Number(d.env.ALX_QUERY_EMBED_CACHE ?? 2000); return Number.isFinite(n) ? Math.max(0, Math.min(100_000, n)) : 2000; };
+
 export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role?: EmbedRole): Promise<number[][]> {
   return viaChain(d, 'extra', () => screenOutgoing(d, 'extra', texts), async (c, sig) => {
     // The prefix is per model (a fallback model may want none), so it is added here, after the guard read the plain texts.
     const pre = embedPrefix(c, role);
-    const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? texts.map((t) => pre + t) : texts }, sig);
-    const j: any = await r.json().catch(() => ({}));
-    return (j.data ?? []).map((x: any) => x.embedding as number[]);
+    const send = async (input: string[]) => {
+      const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? input.map((t) => pre + t) : input }, sig);
+      const j: any = await r.json().catch(() => ({}));
+      return (j.data ?? []).map((x: any) => x.embedding as number[]) as number[][];
+    };
+    const cap = role === 'query' ? queryCap(d) : 0;
+    if (!cap || texts.length > 8) return send(texts);
+    const now = Date.now();
+    const keyOf = (t: string) => `${c.baseUrl}|${c.model}|${pre}|${t.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+    const keys = texts.map(keyOf);
+    const todo = [...new Set(keys.filter((k) => { const e = queryVecs.get(k); return !e || now - e.at > QUERY_TTL_MS; }))];
+    if (todo.length) {
+      const idx = new Map(keys.map((k, i) => [k, i]));
+      const batch = send(todo.map((k) => texts[idx.get(k)!]));
+      todo.forEach((k, i) => {
+        const v = batch.then((all) => { if (!all[i]?.length) throw new Error('no vector'); return all[i]; });
+        v.catch(() => { if (queryVecs.get(k)?.v === v) queryVecs.delete(k); });
+        queryVecs.delete(k);
+        queryVecs.set(k, { at: now, v });
+      });
+      while (queryVecs.size > cap) queryVecs.delete(queryVecs.keys().next().value!);
+    }
+    try {
+      return await Promise.all(keys.map((k) => { const e = queryVecs.get(k)!; queryVecs.delete(k); queryVecs.set(k, e); return e.v; }));
+    } catch (e: any) {
+      if (e?.message === 'no vector') return texts.map(() => []);
+      throw e;
+    }
   }, { signal });
 }
 

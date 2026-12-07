@@ -68,6 +68,9 @@
 .quick-help { margin-bottom: 8px; }
 .quick-help input.grow { flex: 1; min-width: 0; width: auto; }
 .quick-answer, .quick-handoff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.quick-turn { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.quick-turn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.quick-turn-list li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .quick-link { min-height: 0; padding: 0 4px; text-decoration: underline; }
 /* Squire's instant lookups: a tidy grid of six, three a row on phones. */
 .quick-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px; }
