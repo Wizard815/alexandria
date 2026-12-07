@@ -323,7 +323,7 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
       </div>
 
       {loc === 'local' && (
-        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after once its work is done. Always loaded: never unloaded. See the Game night tab for what this server can do.">
+        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after once its work is done. Load when needed: loaded on use. Outside a session either one is unloaded again once idle. Always loaded: never unloaded. See the Game night tab for what this server can do.">
           <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand' | 'always')} aria-label={`${NAMES[j.job]} during a session`}>
             <option value="hold">Keep loaded</option>
             <option value="ondemand">Load when needed</option>

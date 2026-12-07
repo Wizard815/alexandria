@@ -220,8 +220,8 @@ Each job has a policy:
 
 | Policy | What it does |
 | --- | --- |
-| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done |
-| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server's own idle timer unloads it |
+| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done. Outside a session it is not held: using it loads it and it is unloaded again once idle (see below) |
+| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server loads it on use, and it is unloaded once idle while no session is on (see below) |
 | **Always loaded** (`always`) | Loaded when the server starts and held at all times, session or not; never unloaded, not even by **Unload all** |
 
 While a session runs, every held model is checked every minute and reloaded
@@ -238,12 +238,24 @@ if the server let it go. After the last session ends:
    is unloaded busy or not, so a stuck job cannot hold the GPU all night.
    `0` unloads everything when the grace period ends, the old behaviour.
 
-The three numbers are under **Game night** in Admin → Models (`PUT
+Outside a session no model is held (except **Always loaded**), but anyone
+can still use one: a question (Minerva between sessions, a player's Squire,
+Oracle), a search (Historian embeddings, Arbiter rerank), speech to text or
+text to speech, an import. The server loads the model for that use, and
+Alexandria unloads it again once nothing has used it for
+`outsideIdleMinutes` (10 by default). This goes for every role, **Load when
+needed** ones too; one used during a session is unloaded this way after it.
+A background job still running on it (embeddings, story bible) keeps it, for
+at most `maxWaitMinutes`. `0` leaves it to the server's own idle timer, the
+old behaviour. A plain OpenAI-compatible server has nothing to unload, so
+nothing changes there. If a session starts meanwhile, the session holds it.
+
+The four numbers are under **Game night** in Admin → Models (`PUT
 /api/admin/models/lifecycle { graceMinutes, idleMinutes, maxWaitMinutes,
-policies }`). The GM picks a role's policy on their Models page (`PUT
+outsideIdleMinutes, policies }`). The GM picks a role's policy on their Models page (`PUT
 /api/worlds/:w/models/switch/load { job, policy }`, `switch` level or
-higher); it is the same setting. While no session is open and nothing is
-held, Alexandria sends the model servers nothing. A restart mid-session
+higher); it is the same setting. While no session is open, nothing is held
+and nobody asked anything, Alexandria sends the model servers nothing. A restart mid-session
 re-warms; a restart after one unloads what was left held (but not an
 always-loaded model).
 
