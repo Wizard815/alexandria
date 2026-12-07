@@ -5,7 +5,16 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Session wrap-up page (Prep) and Add a note on the ending card: notes for
+  the next sessions, for Minerva, every player or one player, go into the
+  session cache
+
 ### Changed
+- Ending a session waits for the recap: once the table chat ends and the
+  recording stops the session is "ending"; the model drafts the recap and
+  the GM edits and approves it (or approves it as is); the session cache seal
+  and the after-session batch run on that approval. World setting `recapClosesSession`
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded

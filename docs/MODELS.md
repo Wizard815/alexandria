@@ -346,7 +346,7 @@ session** by default (a recording or the table chat's session is on). What
 comes in at other times waits and goes as **one batch**, which stops once it's
 done:
 
-- when the session ends;
+- when the session closes (the GM approved its recap, see **Ending a session**);
 - once a day, at 04:00 server time by default;
 - when the Game Master presses **Update now** (World settings → Background
   model work), or runs **Refresh world** on the Knowledge page.
@@ -362,6 +362,50 @@ and questions still embed their own words when asked.
 
 `GET /api/worlds/:w/search/schedule` (GM) shows the settings, what waits, and
 the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.
+
+### Ending a session
+
+A session ends in two steps. When the table chat ends and the last recording
+stops, the world is **ending**: the game is over for the players, but the
+after-session work waits. The model drafts the recap right away (titled after
+the table chat's session), and the GM's Table and Prep → Recaps show a **The
+session is ending** card. The session finishes when the GM approves the recap:
+**Edit the recap**, then **Approve without publishing** or **Publish** on the
+draft, or **Approve the recap as is** on the card to take the model's version
+unchanged. Then the after-session work runs, once:
+
+- the session cache is saved for every shelf (Minerva and each Squire);
+- the after-session batch (embeddings, story bible) sends what waited;
+- each player's Squire notebook gets its search vectors.
+
+With no chat model answering, the draft is built from the recorded data
+instead.
+
+**Add a note** on the card (or Prep → **Session wrap-up**, opened with
+**Open**) leaves a note for the next sessions: for Minerva, for every player,
+or for one player. It goes into the session cache (that shelf, or each
+player's Squire shelf), so the assistants read it from the next session on. A
+note leaves after two sessions nobody used it; **Always (world note)** keeps
+it. The wrap-up page also shows the recap, the table chat, the recording, the
+day-by-day log and links to them. API (GM): `GET /sessionlog/wrapup`, `POST
+/sessionlog/wrapup/notes` (`text`, `title`, `for`: `gm` | `players` | account
+id, `keep`), `PUT` / `DELETE /sessionlog/wrapup/notes?key=`, `POST
+/sessionlog/wrapup/notes/check` (the model reads the newest recap and marks
+notes it settled or changed; nothing is removed). Each note shows when the
+assistant last used it, as the Session cache page does. Tools `session_wrapup`,
+`add_next_session_note`. The daily batch still runs while a session is ending.
+
+| World setting | Values | Default |
+|---|---|---|
+| `recapClosesSession` | `true` (wait for the recap), `false` (finish as soon as the session ends, the old behaviour) | `true` |
+
+World settings → Ending a session has the switch. API (GM): `GET
+/api/worlds/:w/sessionlog/closing` (`ending`, `since`, `live`,
+`waitsForRecap`, `draftId`, `drafting`), `POST /sessionlog/drafts/:id/approve`,
+`POST /sessionlog/closing/close` (approve the drafted recap as is). Assistant tools: `approve_session_recap`,
+`session_closing_state`. Server features listen for the `session-closed` hub
+event; `session-end` still fires when the table chat ends (house rule
+triggers).
 
 ### Admin API
 
@@ -875,8 +919,8 @@ entry the assistant read in full and named in its answer is kept on its own;
 the tools `cache_keep`, `cache_lookup` (past sessions too) and `cache_drop` are
 offered when a message talks about the cache or earlier sessions.
 
-When a session ends (recording stopped, or the table chat's session ended) the
-shelf is saved under that session, notes unused for two sessions leave the live
+When a session closes (the GM approved its recap, see **Ending a session**
+below) the shelf is saved under that session, notes unused for two sessions leave the live
 shelf (`keep` ones never do; the saved copies stay searchable), each player's
 Squire gets its prep for next time, and once the after-session batch is done the
 notes get their hidden search vectors. No chat model is called for any of that.

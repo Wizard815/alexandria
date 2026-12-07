@@ -32,6 +32,7 @@ export const GM_NAMES: Record<string, GMName> = {
   stage: { group: 'run', label: 'Stage', icon: 'fa-image', desc: 'Prepare cards, then show them to the table.' },
   'screen-players': { group: 'run', label: 'Players’ TV', icon: 'fa-tv', desc: 'What the TV facing the players shows; queue videos and pictures.' },
   clock: { group: 'run', label: 'Clock', icon: 'fa-moon', desc: 'The in-world date and time.' },
+  wrapup: { group: 'prep', label: 'Session wrap-up', icon: 'fa-flag-checkered', desc: 'The session that just ended: its recap, chat and recording, and your notes for the next sessions.' },
   'session-cache': { group: 'run', label: 'Session cache', icon: 'fa-box-archive', desc: 'What the assistants keep for themselves between questions, saved with each session. Review it before a session.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 

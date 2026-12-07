@@ -276,6 +276,17 @@ const gateStore = new AsyncLocalStorage<{ p: number; onWait?: (ahead: number) =>
  * `onWait` hears when one of its calls has to queue, and how many are ahead (the assistant shows "waiting for the model").
  */
 export const withPriority = <T>(p: number, fn: () => Promise<T>, onWait?: (ahead: number) => void): Promise<T> => gateStore.run({ p, onWait }, fn);
+/** Who a model call is for (set per request in app.ts): the GM's Models popup lists who is asking which model. */
+export interface Asker { worldId: string; accountId: string; role: string }
+export interface Asking extends Asker { job: string; model: string; state: 'waiting' | 'answering'; since: number }
+const askerStore = new AsyncLocalStorage<Asker>();
+const asking = new Map<number, Asking>();
+let askSeq = 0;
+export const withAsker = <T>(a: Asker, fn: () => T): T => askerStore.run(a, fn);
+/** Background work started from someone's request is nobody's question. */
+export const withoutAsker = <T>(fn: () => T): T => askerStore.exit(fn);
+/** The model calls running or waiting now for people in this world. */
+export const askingIn = (worldId: string): Asking[] => [...asking.values()].filter((a) => a.worldId === worldId);
 /** The priority the calls made from here run at. */
 export const currentPriority = (): number | undefined => gateStore.getStore()?.p;
 
@@ -317,6 +328,8 @@ class Gate {
   seq = 0;
   max: number;
   local: boolean;
+  /** The model's name, for the Models popup. */
+  name = '';
   policy: GmFirst = GM_FIRST_DEFAULTS;
   /** Calls stopped for the GM since the server started (for the admin). */
   preempted = 0;
@@ -392,18 +405,26 @@ class Gate {
    */
   async run<T>(job: Job, p: number, fn: (signal: AbortSignal) => Promise<T>, o: { signal?: AbortSignal; onWait?: (ahead: number) => void; canRestart?: () => boolean } = {}): Promise<T> {
     const seq = this.seq++;
-    for (let stops = 0; ; stops++) {
-      const e = this.enter(p, seq, o.signal, o.onWait);
-      const s = e instanceof Promise ? await e : e;
-      s.preemptible = p < GM_PRIORITY && stops < MAX_PREEMPTS;
-      try {
-        return await fn(s.ctl.signal);
-      } catch (err) {
-        if (!s.stopping || o.signal?.aborted) throw err;
-        if (o.canRestart && !o.canRestart()) throw new ModelPreempted(job);
-        // Not started yet: back in line, at the front of its own priority (same seq), behind the GM.
-      } finally { this.leave(s); }
-    }
+    const who = askerStore.getStore();
+    const tag = who ? ++askSeq : 0;
+    if (who) asking.set(tag, { ...who, job, model: this.name, state: 'waiting', since: Date.now() });
+    try {
+      for (let stops = 0; ; stops++) {
+        const e = this.enter(p, seq, o.signal, o.onWait);
+        const s = e instanceof Promise ? await e : e;
+        s.preemptible = p < GM_PRIORITY && stops < MAX_PREEMPTS;
+        const a = asking.get(tag);
+        if (a) a.state = 'answering';
+        try {
+          return await fn(s.ctl.signal);
+        } catch (err) {
+          if (!s.stopping || o.signal?.aborted) throw err;
+          if (o.canRestart && !o.canRestart()) throw new ModelPreempted(job);
+          // Not started yet: back in line, at the front of its own priority (same seq), behind the GM.
+          if (a) a.state = 'waiting';
+        } finally { this.leave(s); }
+      }
+    } finally { if (tag) asking.delete(tag); }
   }
 }
 const gates = new Map<string, Gate>();
@@ -418,6 +439,7 @@ export function gateFor(c: JobConfig): Gate {
   if (!g) gates.set(key, (g = new Gate(max, local)));
   g.max = max;
   g.local = local;
+  g.name = c.model;
   return g;
 }
 /** Is a model on a server doing real work: calls running or waiting, and when it last did any (ms epoch, 0 = never). */
