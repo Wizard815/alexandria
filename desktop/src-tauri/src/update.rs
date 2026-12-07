@@ -36,13 +36,14 @@ pub fn notify(app: &AppHandle, state: &str, message: &str) {
 
 #[cfg(target_os = "android")]
 pub fn start(app: &AppHandle, src: Url, file: String, sha: String) {
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Some(dir) = crate::config_dir(app) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let body = serde_json::json!({ "url": src.as_str(), "file": file, "sha256": sha });
     // Written whole, then renamed, so the Kotlin side never reads half a file.
     let tmp = dir.join("update.json.tmp");
     if std::fs::write(&tmp, body.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, dir.join("update.json"));
+        let moved = std::fs::rename(&tmp, dir.join("update.json"));
+        eprintln!("alexandria update: wrote {} ({moved:?})", dir.join("update.json").display());
         notify(app, "downloading", "Downloading the update…");
     }
 }

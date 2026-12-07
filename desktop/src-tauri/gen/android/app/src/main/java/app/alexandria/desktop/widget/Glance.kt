@@ -33,8 +33,8 @@ object Glance {
 
   data class Link(val server: String, val world: String, val key: String)
 
-  /** Tauri's app_config_dir on Android: <dataDir>/<identifier>, next to settings.json. */
-  private fun linkFile(ctx: Context) = File(File(ctx.dataDir, ctx.packageName), "widget.json")
+  /** widget.json, next to settings.json (see AppDirs). */
+  private fun linkFile(ctx: Context) = File(app.alexandria.desktop.AppDirs.config(ctx), "widget.json")
 
   fun link(ctx: Context): Link? = try {
     val o = JSONObject(linkFile(ctx).readText())
