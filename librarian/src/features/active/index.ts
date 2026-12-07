@@ -16,7 +16,6 @@
 // its turn (world setting creatureTurns: off, suggest, auto). Each player's Squire does the same for their own turn
 // (features/playerhelp/turn.ts).
 import { Router } from 'express';
-import { all } from '../../core/db.ts';
 import type { Feature } from '../types.ts';
 import { requireGM } from '../../core/auth.ts';
 import { HttpError, int, str } from '../../core/util.ts';
