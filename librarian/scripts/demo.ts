@@ -71,6 +71,9 @@ Object.assign(process.env, {
   ALX_PUBLIC_URL: base,
   ALX_RATE_LIMIT: '0',
   ALX_AUDIO_MERGE_MS: '1000',
+  // The fake reranker counts shared words, so it can't tell "says the secret" from "same subject" the way a real
+  // cross-encoder does: the recap leak judge here is the fake audit model (the word checks run as always).
+  ALX_LEAK_JUDGE: process.env.ALX_LEAK_JUDGE ?? 'audit',
 });
 const { createApp } = await import('../src/app.ts');
 const { app } = createApp({ dbFile: D('librarian.db'), dataDir: DATA, vaultsDir: null, webDir: fs.existsSync(WEB) ? WEB : null, env: process.env });
