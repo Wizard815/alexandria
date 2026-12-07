@@ -630,6 +630,30 @@ Qwen3 was not in this run. Every model sometimes
 invented details in "What next?" (a chest, a goal to escape a warehouse).
 Treat it as ideas for the player, not facts.
 
+### The Squire watches the table (player Active mode, no model)
+
+A player can tick **<Squire> watches the table for me** in the Squire panel (dock button). While a session records,
+each settled transcript line is read once by plain rules (`features/playerhelp/watch.ts`, no model call) for every
+player who turned it on, and their Squire nudges only them (event `squire-nudge`, a badge on the dock button):
+
+- **Rolls:** the GM calls for initiative, a save or a check (for everyone, or naming their character): their bonus
+  from their own sheet, with where it comes from.
+- **HP and conditions:** the GM says their character takes damage, is healed or becomes poisoned, prone...; or they
+  say "I take 4 damage" / "I'm down to 18 hit points": a change to their sheet, with the HP before and after.
+- **Coin:** the GM gives their character coin, or "each" of the party; or they say "I take the twelve silver": an
+  entry in their purse.
+- **Names:** a page title they may open is said: its first line and their own notebook notes that name it. Once per
+  name per session, at most one every 30 seconds.
+
+Changes are proposals: **Approve** sends them through the player's own routes (sheet vitals, `/live/ledger`, where
+"player changes need approval" still applies), **✕** dismisses. Nudges last 20 minutes. Never read: GM-only lines,
+GM-only or classified pages, a line naming only another player's character, a what-if or a price ("If Aiko takes 7",
+"costs 50 gold"). A room mic counts as the GM only when Active mode is told so. The GM turns it off for the world with
+the `squireWatch` setting. API: `GET /helper/watch`, `PUT /helper/watch {on}`, `POST /helper/watch/:id {status}`.
+
+On the 2-hour BloodEarth test transcript it made, per player, 8-9 roll nudges, 1-5 HP changes, 1 coin entry and 37
+name lines.
+
 ### The Squire notebook (a small wiki per player)
 
 The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled

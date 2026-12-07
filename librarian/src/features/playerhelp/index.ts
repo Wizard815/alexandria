@@ -25,6 +25,7 @@ import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, sessionCache, startNotebookEmbedding, updateNote } from './notebook.ts';
+import { WATCH_SCHEMA, decideNudge, listNudges, setWatch, watchAllowed, watchOn } from './watch.ts';
 import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
 const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
@@ -45,10 +46,12 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 
 const feature: Feature = {
   id: 'playerhelp',
-  schema: SQUIRE_SCHEMA + NOTES_SCHEMA,
+  schema: SQUIRE_SCHEMA + NOTES_SCHEMA + WATCH_SCHEMA,
   settings: {
     // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
+    // Players may let their Squire watch the table (playerhelp/watch.ts).
+    squireWatch: { type: 'boolean', default: true },
   },
   worldMount: 'helper',
   // After a session ends, the notebook's hidden vectors catch up in one batch (no model calls all day).
@@ -80,6 +83,28 @@ const feature: Feature = {
       const w = ctx(res).world.id;
       const rows = all<any>(d.db, 'SELECT number, title, summary, session_at FROM sessionlog_entries WHERE world_id = ? AND unpublished_at IS NULL ORDER BY number DESC LIMIT 3', w);
       res.json({ entries: rows.map((x) => ({ number: x.number, title: x.title, summary: x.summary, at: x.session_at })) });
+    });
+
+    // The Squire watching the table for this player: their switch, and what it noticed (the last 20 minutes, not decided yet).
+    r.get('/watch', (_req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
+      const w = ctx(res).world.id;
+      res.json({ allowed: watchAllowed(d, w), on: watchOn(d, w, me(res)), nudges: listNudges(d, w, me(res)) });
+    });
+    r.put('/watch', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
+      const w = ctx(res).world.id;
+      if (typeof req.body?.on !== 'boolean') throw new HttpError(400, 'on must be true or false');
+      if (req.body.on && !watchAllowed(d, w)) throw new HttpError(403, 'The GM has turned this off');
+      setWatch(d, w, me(res), req.body.on);
+      res.json({ allowed: true, on: req.body.on, nudges: listNudges(d, w, me(res)) });
+    });
+    r.post('/watch/:id', (req, res) => {
+      if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
+      const st = req.body?.status;
+      if (st !== 'done' && st !== 'dismissed') throw new HttpError(400, 'status must be done or dismissed');
+      if (!decideNudge(d, ctx(res).world.id, me(res), String(req.params.id), st)) throw new HttpError(404, 'Nothing to decide there');
+      res.json({ ok: true });
     });
 
     const quickOn = (res: any) => featureSetting<boolean>(settings(res), 'quickHelper') !== false;

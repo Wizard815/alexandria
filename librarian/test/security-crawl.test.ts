@@ -767,6 +767,8 @@ const PLAYER_ROUTES = [
   'POST /helper/quick',
   // Each player names their own Squire and gives it a personality (their own row only).
   'PUT /helper/squire',
+  // The Squire watching the table: a player turns it on or off for themselves and decides their own nudges (404 otherwise).
+  'PUT /helper/watch', 'POST /helper/watch/:id',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
