@@ -182,11 +182,18 @@ const feature: Feature = {
     });
 
     // The day-by-day log: the GM edits the lines (or rebuilds them from the records) before publishing.
+    // Once published, the day by day is edited live: the published entry (and so the calendar) follows the draft.
+    const liveTimeline = (worldId: string, row: any) => {
+      const t = one<any>(db, 'SELECT timeline FROM sessionlog_drafts WHERE id = ?', row.id)?.timeline ?? '[]';
+      const n = run(db, 'UPDATE sessionlog_entries SET timeline = ? WHERE world_id = ? AND draft_id = ? AND unpublished_at IS NULL', t, worldId, row.id);
+      if (n) d.hub.emit(worldId, 'sessionlog', { action: 'timeline', draftId: row.id }, () => true);
+    };
     r.put('/drafts/:id/timeline', requireGM, (req, res) => {
       const c = ctx(res);
       const row = draftRow(c.world.id, String(req.params.id));
       const items = cleanTimeline(db, c.world.id, req.body?.items);
       run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(items), now(), row.id);
+      liveTimeline(c.world.id, row);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
     });
     r.post('/drafts/:id/timeline/rebuild', requireGM, (req, res) => {
@@ -196,6 +203,7 @@ const feature: Feature = {
       const built = buildTimeline(db, c.world.id, row.from_at, row.to_at);
       const travel = readTimeline(row.timeline).filter((x) => x.id.startsWith('tl_man') || x.id.startsWith('tl_trv'));
       run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(sortItems([...built, ...travel])), now(), row.id);
+      liveTimeline(c.world.id, row);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
     });
 
