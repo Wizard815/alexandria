@@ -17,6 +17,11 @@ semver; a version with a `-` is a pre-release.
   of the two best library matches up front; search questions keep their
   embedding for an hour (`ALX_QUERY_EMBED_CACHE`)
 - The Squire's save retry no longer fires on "do you remember who…"
+- Faster loading: pages load their code on first visit (first load 668 →
+  274 KB gzipped); every page is still kept for offline use
+- Search: vectors are held once in memory and big worlds scan them on worker
+  threads, so many searches at once no longer stall the server
+  (`ALX_VECTOR_WORKER_AT`)
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
