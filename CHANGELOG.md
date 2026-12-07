@@ -5,6 +5,21 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Squire recall: "what did the crane note say?", "how much was the room?",
+  "what was in the chest?" are answered from every recorded session the party
+  heard (players' lines only, found by words with no model; the Arbiter orders
+  them when there is one), with the session and time. The gist is free; the
+  exact words are a History check with the shared roll prompt ("Exact words"
+  under the answer, DC `squireRecallDc` 12, +3 for an earlier session; a miss
+  locks that moment until the next session; `squireRecallRoll` off makes the
+  words free). New player tool `recall_moments`.
+- Broker: the Arbiter (rerank job) gives a second look at questions. A public
+  affiliation is sold ("who is he affiliated with?" gets the guild everyone
+  knows) and held for the GM's review when GM-only text answers it better; a
+  question only GM-only text answers stays a guarded secret. Without a ranker
+  the word verdict stands.
+
 ### Changed
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is

@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
 import { ShareButton } from '../sessionchat/shared.tsx';
+import { RecallExact } from './RecallExact.tsx';
 import { useAuth } from '../../lib/auth.tsx';
 import { useWorld } from '../../lib/world.tsx';
 
-export interface Citation { kind: string; id: string; title: string; path?: string; snippet?: string }
+export interface Citation { kind: string; id: string; title: string; path?: string; snippet?: string; /** A moment the Squire recalled: its exact words are a History check (RecallExact). */ recall?: boolean }
 export interface Timings { totalMs: number; firstTokenMs?: number; modelMs: number; toolMs: number; gatewayMs: number; rounds: number; toolCalls: number; fast?: boolean }
 export interface GuideStep { kind: string; label: string; status: 'done' | 'waiting' | 'skipped' | 'blocked'; detail?: string }
 export interface GuideNote { id: string; name: string; version: number; why: string; steps: GuideStep[] }
@@ -283,6 +284,9 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
             ))}
           </ul>
         );
+        // The Squire's recall answers: the exact words of each moment, for a History roll (players only).
+        const recalled = !isGM && m.role === 'assistant' && m.status === 'done' ? m.citations.filter((c) => c.recall).slice(0, 2) : [];
+        const exact = recalled.length > 0 && <div className="ag-recall">{recalled.map((c) => <RecallExact key={c.id} id={c.id} title={c.title} />)}</div>;
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
         const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
@@ -294,6 +298,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
               {m.status === 'working' && shown && live?.status && <span className="sub"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="b" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
               {sources}
+              {exact}
               <div className="sub ag-stamp">{stamp}{timing ? <> · {timing}</> : null}{share}</div>
             </div>
           );
@@ -307,6 +312,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="btn small" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
             </div>
             {sources}
+            {exact}
             <span className="tiny muted">{stamp}{timing ? <> · {timing}</> : null}{share}</span>
           </div>
         );
