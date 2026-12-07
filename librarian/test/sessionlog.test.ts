@@ -44,7 +44,8 @@ const fakeFetch: typeof fetch = async (input: any, init?: any) => {
   const body = JSON.parse(init.body);
   const sys = String(body.messages[0].content);
   let content: string;
-  if (body.response_format) content = JSON.stringify({ minutes: 4320, reason: 'Travelled to Saltmarsh', travel: { from: 'Greywater', to: 'Saltmarsh', days: 3, route: 'the coast road' }, rests: [{ kind: 'long', minutesIn: 1440 }] });
+  if (sys.includes('keep notes for the next sessions')) content = JSON.stringify({ notes: [{ n: 1, verdict: 'settled', reason: 'The recap says Vex was paid.' }, { n: 2, verdict: 'ok', reason: '' }] });
+  else if (body.response_format) content = JSON.stringify({ minutes: 4320, reason: 'Travelled to Saltmarsh', travel: { from: 'Greywater', to: 'Saltmarsh', days: 3, route: 'the coast road' }, rests: [{ kind: 'long', minutesIn: 1440 }] });
   else if (sys.includes('Return the full revised')) content = '## Recap\nA shorter recap.\n\n## Key moments\n- Arrived.\n';
   else content = '## Recap\nThe party reached Saltmarsh and met the council.\n\n## Key moments\n- A fight at the docks.\n\n## Loot & coin\n- Some coin.\n\n## People met\n- Captain Aldous\n\n## Open threads\n- Who owns the lighthouse?\n';
   return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -359,5 +360,23 @@ test('SessionLog: the wrap-up shows the ended session; notes for next session go
   const left = await ok('DELETE', `${SL()}/wrapup/notes?key=${encodeURIComponent('players|The sealed letter')}`, T.gm);
   assert.equal(left.notes.length, 2);
   assert.ok(!(await ok('GET', `/api/worlds/${W}/cache`, T.jess)).notes.some((n: any) => n.title === 'The sealed letter'));
+  // Each note says when the assistant last used it.
+  const vex = left.notes.find((n: any) => n.title === 'The party owes Vex fifty gold');
+  assert.equal(vex.uses, 0); assert.equal(vex.usedAt, null);
+  // Check notes: the model reads the newest recap and marks what it settled; nothing is removed.
+  modelOn = true;
+  const chk = await ok('POST', `${SL()}/wrapup/notes/check`, T.gm);
+  assert.equal(chk.checked, 2); assert.equal(chk.flagged, 1);
+  const flagged = chk.notes.find((n: any) => n.check?.verdict === 'settled');
+  assert.ok(flagged && flagged.check.reason.includes('Vex was paid'));
+  assert.equal((await ok('GET', `${SL()}/wrapup`, T.gm)).notes.length, 2, 'checking removes nothing');
+  // Editing a note clears its mark, can move it to other people, and keeps one note per title.
+  const ed = await ok('PUT', `${SL()}/wrapup/notes?key=${encodeURIComponent(flagged.key)}`, T.gm, { text: 'Vex was paid; he still distrusts Tomas.', keep: true });
+  const now = ed.notes.find((n: any) => n.text.startsWith('Vex was paid'));
+  assert.ok(now.keep); assert.equal(now.check, null);
+  assert.equal(ed.notes.length, 2);
+  assert.equal((await call('PUT', `${SL()}/wrapup/notes?key=${encodeURIComponent(now.key)}`, T.gm, { for: 'acc_nobody' })).status, 400);
+  assert.equal((await ok('GET', `${SL()}/wrapup`, T.gm)).notes.length, 2, 'a bad edit removes nothing');
+  assert.equal((await call('PUT', `${SL()}/wrapup/notes?key=nobody|x`, T.gm, { text: 'x' })).status, 404);
   await ok('POST', `${SL()}/closing/close`, T.gm).catch(() => {});
 });

@@ -389,7 +389,10 @@ note leaves after two sessions nobody used it; **Always (world note)** keeps
 it. The wrap-up page also shows the recap, the table chat, the recording, the
 day-by-day log and links to them. API (GM): `GET /sessionlog/wrapup`, `POST
 /sessionlog/wrapup/notes` (`text`, `title`, `for`: `gm` | `players` | account
-id, `keep`), `DELETE /sessionlog/wrapup/notes?key=`. Tools `session_wrapup`,
+id, `keep`), `PUT` / `DELETE /sessionlog/wrapup/notes?key=`, `POST
+/sessionlog/wrapup/notes/check` (the model reads the newest recap and marks
+notes it settled or changed; nothing is removed). Each note shows when the
+assistant last used it, as the Session cache page does. Tools `session_wrapup`,
 `add_next_session_note`. The daily batch still runs while a session is ending.
 
 | World setting | Values | Default |

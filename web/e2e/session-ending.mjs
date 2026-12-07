@@ -78,6 +78,11 @@ try {
   check(await shows(page.getByTestId('wrapup-page')), 'no wrap-up page');
   check(await shows(page.getByTestId('next-note').first()), 'the wrap-up page lists no notes');
   check(await shows(page.getByText('Table chat “Quick night”')), 'the wrap-up page does not show the table chat');
+  check(await shows(page.getByText('not used yet').first()), 'notes do not say when they were last used');
+  await page.getByRole('button', { name: 'Edit note The party owes Vex fifty gold' }).click();
+  await page.getByRole('textbox', { name: 'Edit note The party owes Vex fifty gold' }).fill('The party owes Vex fifty gold by the new moon, or he sends the Brass Knives.');
+  await page.getByTestId('next-note').getByRole('button', { name: 'Save' }).click();
+  check(await shows(page.getByText('or he sends the Brass Knives')), 'editing a note did not save');
   await shot(page, '5-wrapup-page.png');
   await page.goto(`${W}/gm`);
   await shot(page, '6-table-ending-card.png');

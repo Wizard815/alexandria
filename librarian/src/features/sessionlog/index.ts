@@ -14,7 +14,7 @@ import type { Feature } from '../types.ts';
 import { cleanProposal, draftOut, entryOut, reviseSummary, type DateProposal } from './api.ts';
 import { CLOSING_SCHEMA, approveAsIs, approveDraft, closingState, closingMigrate, startClosing } from './closing.ts';
 import { createDraft } from './drafts.ts';
-import { addWrapNote, dropWrapNote, wrapUp } from './wrapup.ts';
+import { WRAP_SCHEMA, addWrapNote, checkWrapNotes, dropWrapNote, editWrapNote, wrapUp } from './wrapup.ts';
 import { fullLeakCheck } from './leak.ts';
 import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
@@ -73,7 +73,7 @@ const feature: Feature = {
       unpublished_at TEXT,
       UNIQUE (world_id, number)
     );
-  ` + CLOSING_SCHEMA,
+  ` + CLOSING_SCHEMA + WRAP_SCHEMA,
   settings: { recapClosesSession: { type: 'boolean', default: true } },
   // When the table chat ends or the recording stops, the world is "ending" until the GM approves the recap (closing.ts).
   start: (d: Deps) => startClosing(d),
@@ -128,6 +128,19 @@ const feature: Feature = {
       audit(db, c.world.id, me(res), 'sessionlog.note', String(req.body?.for ?? 'gm'));
       d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
       res.status(201).json({ notes });
+    });
+    r.put('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = editWrapNote(db, c.world.id, req.query.key, req.body ?? {});
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.json({ notes });
+    });
+    // The model reads the newest recap and flags the notes it settled or changed. Nothing is removed.
+    r.post('/wrapup/notes/check', requireGM, async (_req, res) => {
+      const c = ctx(res);
+      const out = await checkWrapNotes(d, c.world.id);
+      d.hub.emit(c.world.id, 'wrapup', { notes: out.notes.length }, gmOnly);
+      res.json(out);
     });
     r.delete('/wrapup/notes', requireGM, (req, res) => {
       const c = ctx(res);
