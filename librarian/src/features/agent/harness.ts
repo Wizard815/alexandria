@@ -500,10 +500,13 @@ export function prefetchLibrary(d: Deps, c: Caller, text: string, max = 5): Hit[
 export const SEMANTIC_WEIGHT = 1.5;
 export const SEMANTIC_TOP = 5;
 export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5): Promise<Hit[]> {
+  // The query embedding is asked for first, so the keyword search runs while it is on its way.
+  const semP = hasJob(d, 'extra') && text.trim() ? semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, SEMANTIC_TOP, forModel(c.viewer)) : null;
+  semP?.catch(() => { /* read below */ });
   const kw = prefetchLibrary(d, c, text, 20);
-  if (!hasJob(d, 'extra') || !text.trim()) return kw.slice(0, max);
+  if (!semP) return kw.slice(0, max);
   let sem: Awaited<ReturnType<typeof semanticPages>> = [];
-  try { sem = (await semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, SEMANTIC_TOP, forModel(c.viewer))).slice(0, SEMANTIC_TOP); } catch { return kw.slice(0, max); }
+  try { sem = (await semP).slice(0, SEMANTIC_TOP); } catch { return kw.slice(0, max); }
   if (!sem.length) return kw.slice(0, max);
   const byId = new Map(kw.map((h) => [h.id, h]));
   const missing = sem.filter((s) => !byId.has(s.id));
