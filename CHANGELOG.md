@@ -35,8 +35,16 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 - LegendKeeper: upload the project's export (.lk) on the source. The Game
   Master has every page in seconds; players get each page once LegendKeeper's
   API has said who may see it, and that check reads no text the export has
-
-### Added
+- Skills and bonuses on every player's sheet: abilities, saves, the 18 skills,
+  initiative and passives, each with what makes the number (proficiency, items,
+  effects, conditions, GM edits); every roll prompt starts from it, and the
+  weave's Arcana roll reads it with advantage or disadvantage (#61, #71)
+- World calendar: moons, party / GM-only / private events, tags and search,
+  year, month, week and day views, a day-by-day session log (#62)
+- Live words as you speak: your own lines show while you talk, a banned-word
+  list for the players' transcript, Moonshine keeps the ends of lines (#54)
+- Pre-flight: get a session ready without starting it; the assistant can run
+  it when asked (#59)
 - Session cache: the assistants keep notes for themselves (Minerva one shelf,
   each player's Squire its own) and read them first on every message, so a page
   they already read needs no second search (a follow-up went from 3 model
@@ -88,6 +96,15 @@ Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 ### Fixed
 - Active mode heard nothing the GM said with an always-on GM mic, which counts as a room mic: the recording setup now asks who a GM mic hears (just me, or the whole table), and the Active page warns and fixes it in one press
 - Active mode no longer tries to play a sound effect the sound library does not have
+- Library pages that share a name: the newest wins everywhere (links, player
+  copies, guides), and an edit made in the Library goes back to the source
+  (#66)
+- App builds carry the version in their file names, so apps on 1.5.0-beta.2
+  are no longer offered the same build again (#64); the macOS app links with
+  the speech engine (#72)
+- "Do you remember who..." is a question to the Squire, not a request to save
+  a note (#70)
+- The quick Squire answers how many weaves are left from a script, not a guess
 - A player's assistant pins to their own clue board and asks the GM for a
   spell they want to learn (it used to say only the GM could)
 - Phones: Compendium and Rules labels are at least 12px, Crew card links are
