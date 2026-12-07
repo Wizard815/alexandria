@@ -21,6 +21,7 @@
 // not in the brief, writing, a change to anything, a long question) is handed
 // off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
+import { RECALL_Q, findMoments, momentsText, recallRules } from './recall.ts';
 import { notesPart } from './notebook.ts';
 import { preloadPart } from '../sessioncache/store.ts';
 import { bonusSheet, bonusText } from '../sheet/bonuses.ts';
@@ -51,7 +52,7 @@ export type AnyTask = QuickTask | ScriptTask;
 export type HandoffTo = 'broker' | 'helper';
 
 export interface BriefSection { label: string; text: string }
-export interface Brief { sections: BriefSection[]; text: string; chars: number; lore: { id: string; title: string }[] }
+export interface Brief { sections: BriefSection[]; text: string; chars: number; lore: { id: string; title: string }[]; recall?: { id: string; title: string }[] }
 
 export interface QuickAnswer {
   task: AnyTask;
@@ -64,6 +65,8 @@ export interface QuickAnswer {
   model: string | null;
   ms: number;
   brief: { chars: number; sections: string[] };
+  /** The moments of the transcript it recalled from (the card offers their exact words for a History roll). */
+  recall?: { id: string; title: string }[];
 }
 
 /** What each task asks the small model to do. */
@@ -415,10 +418,14 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
   const lore = task === 'ask' || task === 'suggest' ? await lorePart(d, worldId, look, v) : { text: '', hits: [] };
   const recap = task === 'recap';
   const notes = await notesPart(d, worldId, accountId, q, 800).catch(() => '');
+  // "What did the crane note say?": the moments of every session the party heard that answer it (recall.ts, no model).
+  const moments = task === 'ask' && typed && RECALL_Q.test(q) ? await findMoments(d, worldId, q, { max: 2, span: 2 }).catch(() => []) : [];
+  const heard = moments.length ? momentsText(moments, recallRules(s).roll, 1400) : '';
   const parts: BriefSection[] = [
     { label: 'Character', text: characterPart(d, worldId, accountId) },
     // What the player told their Squire to keep (features/playerhelp/notebook.ts), matched to the question first.
     { label: 'Your notes for them', text: notes },
+    { label: 'What the party heard', text: heard },
     // The session cache (features/sessioncache): what the Squire's chat already dug up for this player, no search.
     { label: 'Looked up before', text: cachePart(d, worldId, accountId) },
     { label: 'What they can do', text: recap ? '' : kitPart(d, worldId, accountId) },
@@ -448,7 +455,7 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     used += text.length + p.label.length + 4;
   }
   const text = sections.map((x) => `## ${x.label}\n${x.text}`).join('\n\n');
-  return { sections, text, chars: text.length, lore: lore.hits };
+  return { sections, text, chars: text.length, lore: lore.hits, ...(moments.length && sections.some((x) => x.label === 'What the party heard') ? { recall: moments.map((m) => ({ id: m.id, title: `${m.session}, ${m.at}` })) } : {}) };
 }
 
 // ---- the player's own Squire: a name and a personality trait ----------------------------------------------------
@@ -557,7 +564,7 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
   const task: QuickTask = isScriptTask(opts.task) ? 'ask' : opts.task;
   const question = (typed || (isScriptTask(opts.task) ? SCRIPT_QUESTION[opts.task] : DEFAULT_Q[task])).trim();
   const brief = await quickBrief(d, opts.worldId, opts.accountId, opts.settings, task, question, !!typed);
-  const out = (answer: string, handoff: QuickAnswer['handoff'], model: string | null): QuickAnswer => ({ task: opts.task, answer, scripted: false, handoff, model, ms: Date.now() - t0, brief: { chars: brief.chars, sections: brief.sections.map((s) => s.label) } });
+  const out = (answer: string, handoff: QuickAnswer['handoff'], model: string | null): QuickAnswer => ({ task: opts.task, answer, scripted: false, handoff, model, ms: Date.now() - t0, brief: { chars: brief.chars, sections: brief.sections.map((s) => s.label) }, ...(brief.recall?.length && answer ? { recall: brief.recall } : {}) });
   const early = routeFirst(task, question, brief);
   if (early) return out('', { ...early, question }, null);
   const c = jobConfig(d, 'helper');
