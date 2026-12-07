@@ -29,6 +29,7 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts'; // type only: a runtime import would deadlock the registry's top-level await
 import { all, one, run, type DB } from '../../core/db.ts';
+import { ctx } from '../../routes/_shared.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
@@ -383,6 +384,20 @@ const feature: Feature = {
     r.get('/ready', requireGM, (_req, res) => {
       const v = lifecycleView(d);
       res.json({ enabled: v.live || v.phase !== 'off', phase: v.phase, jobs: warmSnapshot(d) });
+    });
+    // The GM's model glance (the Pre-flight / Models popup): which models are loaded, what is using them now, and the
+    // background work of this world. Model names and job names only: no server addresses, keys or other worlds' work.
+    r.get('/glance', requireGM, (_req, res) => {
+      const v = lifecycleView(d);
+      const busy = gateStats().filter((g) => g.running + g.waiting > 0).map((g) => ({ model: g.model, running: g.running, waiting: g.waiting, local: g.local }));
+      const world = ctx(res).world.id;
+      const work = (d.jobs?.list() ?? []).filter((j) => j.worldId === world && j.status === 'running').map((j) => ({ title: j.title, kind: j.kind, progress: j.progress, startedAt: j.startedAt }));
+      res.json({
+        phase: v.phase, live: v.live, reasons: v.reasons, waitingFor: v.waitingFor, graceUntil: v.graceUntil,
+        jobs: warmSnapshot(d), policies: v.policies,
+        loaded: [...v.holds.map((h) => ({ model: h.model, jobs: h.jobs, state: h.state, held: true })), ...v.visits.map((x) => ({ model: x.model, jobs: x.jobs, state: 'ready', held: false }))],
+        busy, work,
+      });
     });
     // The GM's model switcher and the health notice (gmswitch.ts).
     gmSwitchRoutes(d, r, { apply: applyJobs, audit: auditIn }, requireGM);

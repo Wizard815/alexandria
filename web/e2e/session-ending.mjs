@@ -43,6 +43,15 @@ try {
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('session-ending')), 'no "session is ending" card on the Table');
   await shot(page, '1-table-ending.png');
+  // The top bar: a Recap button while the session is ending; the Pre-flight button's model light and its popup.
+  check(await shows(page.getByTestId('recap-btn')), 'no Recap button in the top bar while the session is ending');
+  check(await shows(page.getByTestId('pf-llm')), 'the Pre-flight button has no model light');
+  await page.getByTestId('pf-btn').click();
+  check(await shows(page.getByTestId('pf-sheet')), 'the Pre-flight button did not open the popup');
+  check(await shows(page.getByTestId('model-glance')), 'the popup shows no model status');
+  await page.waitForTimeout(400);
+  await shot(page, '7-preflight-models-popup.png');
+  await page.keyboard.press('Escape');
   const editLink = page.getByTestId('session-ending').getByRole('link', { name: 'Edit the recap' });
   check(await shows(editLink, 30_000), 'the model did not draft the recap (no Edit the recap link)');
   await editLink.click();
@@ -55,6 +64,7 @@ try {
   check(await shows(page.getByText('The session is finished')), 'approving did not say the session finished');
   check(await gone(page.getByTestId('session-ending')), 'the ending notice stayed after approving');
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving');
+  check(await gone(page.getByTestId('recap-btn')), 'the Recap button stayed after approving');
   await shot(page, '3-recap-approved.png');
 
   // Night two: one quick note from the card, the wrap-up page, then approve the recap as is.
@@ -73,6 +83,9 @@ try {
   check(await shows(page.getByText('Saved for next session: The party owes Vex fifty gold')), 'the quick note did not say it was saved');
   const notes = (await api('GET', '/sessionlog/wrapup')).notes;
   check(notes.some((n) => n.for === 'players' && n.title === 'The party owes Vex fifty gold'), `the quick note is not in the wrap-up: ${JSON.stringify(notes)}`);
+  await page.getByTestId('recap-btn').click();
+  await page.waitForURL(/\/gm\/wrapup/, { timeout: 8000 }).catch(() => problems.push('the Recap button did not go to the wrap-up page'));
+  await page.goto(`${W}/gm`);
   await page.getByTestId('open-wrapup').click();
   await page.waitForURL(/\/gm\/wrapup/, { timeout: 8000 }).catch(() => problems.push('Open did not go to the wrap-up page'));
   check(await shows(page.getByTestId('wrapup-page')), 'no wrap-up page');

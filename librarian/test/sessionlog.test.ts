@@ -380,3 +380,10 @@ test('SessionLog: the wrap-up shows the ended session; notes for next session go
   assert.equal((await call('PUT', `${SL()}/wrapup/notes?key=nobody|x`, T.gm, { text: 'x' })).status, 404);
   await ok('POST', `${SL()}/closing/close`, T.gm).catch(() => {});
 });
+
+test('SessionLog: the GM model glance shows models and work, never to players', async () => {
+  const g = await ok('GET', `/api/worlds/${W}/models/glance`, T.gm);
+  for (const k of ['phase', 'live', 'jobs', 'loaded', 'busy', 'work']) assert.ok(k in g, k);
+  assert.ok(!JSON.stringify(g).includes('http://fake'), 'no server addresses');
+  assert.equal((await call('GET', `/api/worlds/${W}/models/glance`, T.jess)).status, 403);
+});

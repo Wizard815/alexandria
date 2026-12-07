@@ -17,5 +17,21 @@
 .pf-btn.pf-fail { border-color: var(--danger); color: var(--danger-text); }
 /* Session mode: once the pre-flight passes, Start session is the next thing to press. */
 :root[data-gm-mode="ready"] .dmx-session.primary { box-shadow: 0 0 0 2px var(--ok); }
+/* The popup from the bottom: pre-flight and the model glance. */
+.pf-sheet { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 70; width: min(560px, calc(100vw - 24px)); max-height: min(72vh, 640px); overflow: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 -8px 40px rgba(0,0,0,.55);
+  animation: pf-up .18s ease-out; }
+@keyframes pf-up { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.pf-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.pf-sheet-head h2 { margin: 0; }
+.pf-h { margin: 6px 0 0; font-size: 14px; }
+.pf-models { padding-left: 0; }
+/* The model light on the button. */
+.pf-llm { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 2px; background: var(--muted, #888); }
+.pf-llm-ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.pf-llm-run { background: var(--accent, #d6b25e); animation: pf-blink 1s infinite alternate; }
+.pf-llm-fail { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+@keyframes pf-blink { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pf-sheet, .pf-llm-run { animation: none; } }
 /* A phone's top bar has no room: the Table block and the Start session panel carry it there. */
 @media (max-width: 430px) { .dmx-top .pf-btn { display: none; } }

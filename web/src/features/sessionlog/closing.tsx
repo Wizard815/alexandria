@@ -56,6 +56,19 @@ function QuickNote({ onSaved }: { onSaved: (title: string) => void }) {
   return <NoteForm compact players={wu.data?.players ?? []} onSaved={(notes) => onSaved(notes[0]?.title ?? 'note')} />;
 }
 
+/** The top bar, beside Start session: while a session is ending, one button to its recap (the wrap-up page). */
+export function RecapButton() {
+  const { info, isGM } = useWorld();
+  const st = useClosing();
+  const s = st.data;
+  if (!isGM || !s?.ending || s.live) return null;
+  return (
+    <Link className="btn small primary dmx-recap" to={`/w/${info.slug}/gm/wrapup`} data-testid="recap-btn" title="The session is ending: read, edit or approve its recap">
+      <i className={`fa-solid ${s.drafting ? 'fa-spinner fa-spin' : 'fa-scroll'}`} aria-hidden="true" /> <span>Recap</span>
+    </Link>
+  );
+}
+
 /** On the GM's Table. */
 export function TableEnding() { return <EndingNotice />; }
 
