@@ -90,3 +90,11 @@
 .ag-entry .btn { margin-top: 6px; display: inline-flex; gap: 6px; align-items: center; }
 .ag-share { margin-left: 6px; }
 .btn.ag-share { min-height: 24px; padding: 0 8px; font-size: 12px; }
+/* The Squire watching the table: its switch and what it noticed, above the quick help in the dock panel. */
+.squire-panel .squire-watch { padding-right: 34px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.squire-nudges { list-style: none; margin: 0; padding: 0; }
+.squire-nudge { gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2, var(--panel)); }
+.squire-nudge > i { margin-top: 3px; color: var(--accent-strong); }
+.squire-nudge .grow p { margin: 0; }
+.squire-btn { position: relative; }
+.squire-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-strong); color: var(--bg, #000); font-size: 11px; line-height: 16px; text-align: center; font-weight: 700; }

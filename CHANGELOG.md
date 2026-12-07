@@ -25,6 +25,7 @@ semver; a version with a `-` is a pre-release.
 Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
 
 ### Added
+- The Squire watches the table (players turn it on in the Squire panel): while a session records, plain rules read the transcript and nudge that player with their roll bonus when the GM calls for one, a line about a name they can look up (with their own notes), and HP, condition and coin changes to approve with one press. No model calls
 - The rebuilt weave: Weaving bench (weave two known spells to find a new
   spell's recipe, weaves a day from Intelligence, mana cost by level reached,
   catalysts), Your tree view that grows from the character, Reach higher /
