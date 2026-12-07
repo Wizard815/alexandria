@@ -63,6 +63,7 @@ import { saveProblem } from '../mods/drafts.ts';
 import { ruleHints } from '../mods/assist.ts';
 import { heldItemFacts, itemHints } from '../shop/assist.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
+import { RECALL_Q, findMoments, momentsText, recallRules, type RecallMoment } from '../playerhelp/recall.ts';
 
 export const MAX_TOOL_ROUNDS = 8;
 /** A player asking their Squire to keep something, and a reply that says it was kept. */
@@ -374,6 +375,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'How to work:',
       '- The message starts with a context block: who you are helping, their sheet and items, tonight so far, library matches, the rules passages and the people, session log and transcript lines the question names. Use it first; most questions need no tool, and the rest need one round of calls (several tools at once), not a search after a search.',
       '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
+      '- Recall ("what did X say", "how much did we pay", "what was in the chest", "do you remember", "roll History to remember") is what the party heard at the table: answer from "What the party heard about this" in the context block (moments from every recorded session, with the session and time), or recall_moments for other words. Say which session and when. Never answer recall from a library page or a guess, and never call squire_remember for it (that is their notebook, not their memory).',
       '- You know only what this player knows. Never guess at secrets, hidden plots, monster stats the players have not seen, or what the GM has planned; say that is up to the GM.',
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
@@ -543,6 +545,8 @@ const RULE_PREFETCH_CHARS = 900;
 
 /** A request to prepare a session: the context carries the status, the active arc and the last session so few searches are needed. */
 const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong start|session plan|plan (the|next|a) (session|game)|what should i)\b/i;
+/** Asking to remember what was said (recall), not asking the Squire to keep a note. */
+const RECALL_NOT_NOTE = /\b(roll(ing)? (for )?history|history (roll|check)|exact(ly)? (words?|what)|word for word|verbatim|do (you|we|i) remember|remember (what|when|who|how|where|why|the exact))\b/i;
 const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
 const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask. The Weaving bench (my_weave_bench): weaves left today, recipes already found, pairs tried; they weave on the bench page with their own Arcana roll, never by you. A spell's alternatives (read_spell) are other versions not in use here unless the GM allows them.";
 const WANTS_ITEMS = /\b(my items?|inventory|i (have|carry|own|bought)|my (gold|coins?|loot|stuff))\b/i;
@@ -565,7 +569,7 @@ const compactCombat = (j: any): string => {
   return `Combat: ${j.active ? 'running' : 'not started'}, round ${j.round}${current ? `, turn: ${current.name}` : ''}.\n${list.join('\n')}`;
 };
 
-export interface BuiltContext { text: string; hits: Hit[]; prepMs: number; cache?: CacheNote[] }
+export interface BuiltContext { text: string; hits: Hit[]; prepMs: number; cache?: CacheNote[]; recall?: RecallMoment[] }
 
 /** The per-message context block that goes in front of the question. */
 export async function buildContext(d: Deps, c: Caller, input: { text: string; context: MessageContext }): Promise<BuiltContext> {
@@ -587,6 +591,8 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     helper ? get(d, c, `/search?q=${enc(text.slice(0, 200))}&kinds=person,log,transcript&limit=6&semantic=0`) : null,
   ]);
   const [recap, purse] = await Promise.all([helper && WANTS_TRANSCRIPT.test(text) ? get(d, c, '/helper/recap') : null, helper ? get(d, c, '/inventory/summary') : null]);
+  // Recall: the moments of every recorded session that answer it (the players' lines only), found by words with no model.
+  const recall = helper && RECALL_Q.test(text) ? await findMoments(d, c.worldId, text, { max: 4 }).catch(() => [] as RecallMoment[]) : [];
   const opts = agentOptions(d);
   let hits = opts.retrieval === 'hybrid' ? await prefetchHybrid(d, c, text, hasJob(d, 'rerank') ? 20 : 5) : prefetchLibrary(d, c, text, hasJob(d, 'rerank') ? 20 : 5);
   // The optional rerank job picks the best five of the top 20 within 300 ms (the snippets are this viewer's own copy); otherwise the keyword order stands.
@@ -644,6 +650,7 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   }
   else if (WANTS_TRANSCRIPT.test(text)) { const tr = recentTranscript(d, c.worldId, gm); if (tr) L.push(tr.slice(0, 4500)); }
   // "What happened last time?": the published session log's last entries (what my_recap returns), so it needs no call.
+  if (recall.length) L.push(momentsText(recall, recallRules(c.settings).roll));
   if (recap?.entries?.length) L.push(`Session log, newest first (published):\n${recap.entries.map((e: any) => `- #${e.number} ${e.title}${e.at ? ` (${e.at})` : ''}: ${String(e.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 700)}`).join('\n')}`);
   // Rules passages that name what the message is about (a term named in it scores 50 or more), cut short.
   const rulesHits = (rules?.results ?? []).filter((h: any) => Number(h.score) >= RULE_PREFETCH_SCORE).slice(0, 2);
@@ -676,7 +683,7 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     } catch { /* not a page this viewer may open */ }
   }
   if (ctxIn.selection && !d.library.containsClassified(c.worldId, ctxIn.selection)) L.push(`The user selected this text on the page:\n"""${ctxIn.selection.slice(0, 3000)}"""`);
-  return { text: L.join('\n\n'), hits, prepMs: ms(t0), cache };
+  return { text: L.join('\n\n'), hits, prepMs: ms(t0), cache, recall };
 }
 
 /** The persona each harness speaks as: the GM's assistant, or the broker the players know. */
@@ -1029,6 +1036,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     const names = tools.map((t) => t.name);
     const selText = `${input.text} ${input.context.selection ? 'selection' : ''}`;
     const picked = new Set(exec ? names.filter((n) => byName.get(n)?.write || TASK_READS.includes(n)).slice(0, 40) : await chooseTools(d, opts, selText, input.text, tools, names, gmHarness));
+    // "Roll History to remember the exact words" is recall, not a note to keep: the notebook tools are not offered for it.
+    if (c.mode === 'helper' && RECALL_NOT_NOTE.test(input.text)) { picked.delete('squire_remember'); picked.delete('squire_forget'); picked.add('recall_moments'); }
     // House rules that are on and that this message is about: their guidance for this person, the exact calls, what
     // they may see, and the tools (plus feature tools a rule names). The GM's assistant and a player's helper only.
     if (gmHarness || c.mode === 'helper') {
@@ -1118,7 +1127,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         }
         // The Squire said it kept something (or was clearly asked to) but never called squire_remember: small models
         // answer "Already saved." from the notebook in context. One more go, with the call required.
-        if (c.mode === 'helper' && !last && !retried && !kept && byName.has('squire_remember') && (ASKS_TO_KEEP.test(input.text) || CLAIMS_KEPT.test(reply))) {
+        if (c.mode === 'helper' && !last && !retried && !kept && byName.has('squire_remember') && !RECALL_NOT_NOTE.test(input.text) && (ASKS_TO_KEEP.test(input.text) || CLAIMS_KEPT.test(reply))) {
           retried = true;
           live.reset();
           picked.add('squire_remember');
@@ -1193,6 +1202,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     live.flush();
     if (escalated && !blocked && !reply.includes(LOOKING)) { reply = `${reply}\n\n${LOOKING}`; live.replace(reply); }
     if (!blocked) addCites(citedHits(reply, hits));
+    // The moments it recalled from, so the player can open them (and roll History for the exact words).
+    if (!blocked && built.recall?.length) addCites(built.recall.map((m) => ({ kind: 'transcript' as const, id: m.id, title: `${m.session}, ${m.at}`, sessionId: m.sessionId, snippet: `${m.speakers.join(', ')}: ${m.matched.join(', ')}`.slice(0, 140), recall: true })));
     if (!blocked && featureSetting<boolean>(c.settings ?? ({} as any), 'sessionCache') !== false) { try { cacheAfter(d, c, reply, built.cache ?? [], deep); } catch (e) { console.error('agent: session cache', e); } }
     finish(reply, 'done', blocked);
     if (gmHarness) {

@@ -62,5 +62,6 @@ done
 wait $H; code=$?
 shot 5-end
 adb logcat -d > logcat.txt 2>/dev/null || true
+grep -E "AlexUpdate|alexandria update" logcat.txt | tail -40 || true
 echo "version at the end: $(version)"
 exit $code

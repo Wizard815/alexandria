@@ -10,7 +10,6 @@ import android.content.Intent
 import android.app.PendingIntent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -47,7 +46,7 @@ object Notifications {
   private const val PREFS = "alexandria_notify"
   private const val WORK = "alexandria-alerts"
 
-  private fun dir(ctx: Context) = File(ctx.dataDir, ctx.packageName)
+  private fun dir(ctx: Context) = AppDirs.config(ctx)
 
   fun channel(ctx: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -172,9 +171,8 @@ object Notifications {
     }
   }
 
-  /** Watches for notify.json from the page while the app runs. */
-  @Suppress("DEPRECATION")
-  fun watch(a: Activity): FileObserver {
+  /** Handles notify.json from the page while the app runs (fed by MainActivity's folder watcher). */
+  fun watcher(a: Activity): (String?) -> Unit {
     val d = dir(a).apply { mkdirs() }
     val main = Handler(Looper.getMainLooper())
     val read = {
@@ -188,9 +186,8 @@ object Notifications {
         }
       }
     }
-    return object : FileObserver(d.absolutePath, MOVED_TO or CLOSE_WRITE) {
-      override fun onEvent(event: Int, path: String?) { if (path == "notify.json") main.post { read() } }
-    }.also { it.startWatching() }
+    read() // one written before the app was watching
+    return { path -> if (path == "notify.json") main.post { read() } }
   }
 
   /** The background check, while a widget link exists; cancelled when it is gone. */

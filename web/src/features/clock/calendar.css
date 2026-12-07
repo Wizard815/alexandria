@@ -1,7 +1,7 @@
 /* World calendar page (features/clock/WorldCalendar.tsx). */
 .world-cal .wcal-head { margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
 .wcal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-@media (max-width: 900px) { .wcal-layout { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .wcal-layout { grid-template-columns: minmax(0, 1fr); } }
 .wcal-grid { display: grid; gap: 4px; }
 .wcal-wd { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wcal-pad { min-height: 84px; }
@@ -78,4 +78,25 @@
   .wcal-day.tall { min-height: 120px; }
   .wcal-grid.week .wcal-chip { color: transparent; height: 4px; line-height: 4px; padding: 0; overflow: hidden; }
   .wcal-year { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
+@media (max-width: 600px) {
+  /* One bar on a phone: the four views share the width, then back, today (an icon) and next. */
+  .wcal-head > div:first-child { flex: 1 1 100%; min-width: 0; }
+  .wcal-bar { flex: 1 1 100%; flex-wrap: nowrap; gap: 4px; }
+  .wcal-bar .tabs { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; min-width: 0; }
+  .player .world-cal .wcal-bar .tabs button, .wcal-bar .tabs button { flex: 1 1 0; min-width: 40px; padding-inline: 2px; font-size: 13px; }
+  .player .world-cal .wcal-bar > .btn, .wcal-bar > .btn { flex: 0 0 40px; min-width: 40px; padding-inline: 0; justify-content: center; }
+  .wcal-today-word { display: none; }
+}
+/* Colour by kind of event (the left edge still says who can see it). */
+.kind-holiday { --k: #D9A441; } .kind-deadline { --k: #D0604F; } .kind-quest { --k: #A07FE0; } .kind-travel { --k: #5B9BD5; }
+.kind-rest { --k: #6FAF7A; } .kind-session { --k: #3FB8AA; } .kind-reminder { --k: #E08A3C; } .kind-custom { --k: #8E8670; }
+.wcal-chip[class*="kind-"] { background: color-mix(in srgb, var(--k) 28%, var(--panel-2)); }
+.wcal-dot[class*="kind-"] { background: var(--k); }
+.wcal-edge { display: inline-block; width: 4px; height: 12px; border-radius: 1px; vertical-align: middle; margin-right: 4px; background: var(--line-strong); }
+.wcal-edge.party { background: var(--ok); } .wcal-edge.gm { background: var(--danger); } .wcal-edge.private { background: var(--teal); }
+.wcal-kinds { position: absolute; left: 0; right: 0; bottom: 1px; display: flex; justify-content: center; gap: 2px; pointer-events: none; }
+.wcal-kinds i { width: 4px; height: 4px; border-radius: 50%; background: var(--k); }
+@media (max-width: 600px) {
+  .wcal-grid .wcal-chip[class*="kind-"] { background: var(--k); }
 }

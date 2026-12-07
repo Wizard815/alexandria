@@ -5,12 +5,34 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Squire recall: "what did the crane note say?", "how much was the room?",
+  "what was in the chest?" are answered from every recorded session the party
+  heard (players' lines only, found by words with no model; the Arbiter orders
+  them when there is one), with the session and time. The gist is free; the
+  exact words are a History check with the shared roll prompt ("Exact words"
+  under the answer, DC `squireRecallDc` 12, +3 for an earlier session; a miss
+  locks that moment until the next session; `squireRecallRoll` off makes the
+  words free). New player tool `recall_moments`.
+- Broker: the Arbiter (rerank job) gives a second look at questions. A public
+  affiliation is sold ("who is he affiliated with?" gets the guild everyone
+  knows) and held for the GM's review when GM-only text answers it better; a
+  question only GM-only text answers stays a guarded secret. Without a ranker
+  the word verdict stands.
+- Session wrap-up page (Prep) and Add a note on the ending card: notes for
+  the next sessions, for Minerva, every player or one player, go into the
+  session cache
+
 ### Changed
 - Session recap leak check: Arbiter (the rerank model) is now the model judge
   when it is set, with no thinking; it drops GM lines the players already
   know, reads GM notes that say "he" or "she", and catches reworded leaks and
   hints (66 of 66 test lines right with bge-reranker-v2-m3). The audit model
   is the fallback, or runs too with `ALX_LEAK_JUDGE=both`
+- Ending a session waits for the recap: once the table chat ends and the
+  recording stops the session is "ending"; the model drafts the recap and
+  the GM edits and approves it (or approves it as is); the session cache seal
+  and the after-session batch run on that approval. World setting `recapClosesSession`
 - Outside a session no model stays loaded by itself: using any role (a
   question, a search, speech, Historian, Arbiter) loads its model, and it is
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded

@@ -8,7 +8,7 @@ import { useLoad, useWorld } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
 import { usePlayers } from '../../pages/gm/shared.tsx';
 
-interface Note { id: string; sessionId: string; sessionName: string; title: string; text: string; source: string; keep: boolean; uses: number; idle: number; stale: boolean; by: 'agent' | 'auto' | 'gm' | 'player'; updatedAt: string }
+interface Note { id: string; sessionId: string; sessionName: string; title: string; text: string; source: string; keep: boolean; uses: number; idle: number; stale: boolean; by: 'agent' | 'auto' | 'gm' | 'player'; updatedAt: string; usedAt?: string | null }
 interface Archive { sessionId: string; sessionName: string; notes: number; at: string }
 interface Status { shelves: { account: string; notes: number; stale: number; kept: number }[]; sealed: { at: string; what: string } | null; reviewed: { at: string; what: string } | null; inSession: boolean }
 interface Review { checked: number; current: number; refreshed: number; rewritten: number; stale: number; prepped: number }
@@ -95,7 +95,7 @@ function Shelf({ account, readOnly }: { account: string; readOnly: boolean }) {
               </span>
             </div>
             <p className="read small" style={{ margin: 0 }}>{n.text}</p>
-            <span className="tiny faint">{BY[n.by]}{n.source ? ` · from ${n.source}` : ''} · used {n.uses}× · {when(n.updatedAt)}</span>
+            <span className="tiny faint">{BY[n.by]}{n.source ? ` · from ${n.source}` : ''} · {n.usedAt ? `last used ${when(n.usedAt)} (${n.uses}×)` : 'never used yet'}{n.idle > 0 ? ` · unused ${n.idle} session${n.idle === 1 ? '' : 's'}` : ''} · saved {when(n.updatedAt)}</span>
           </article>
         ))}
       </section>

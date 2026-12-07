@@ -13,6 +13,7 @@ import { NavSidePicker, useNavSide, useTopHeight } from '../lib/navSide.tsx';
 import { ZoomPicker } from '../lib/uiZoom.tsx';
 import { SessionButton } from './SessionButton.tsx';
 import { PreflightButton } from '../features/preflight/Preflight.tsx';
+import { RecapButton } from '../features/sessionlog/closing.tsx';
 
 // Search has its own wide box in this bar, so its small button is left out.
 const TOPBARS = F.FEATURES.filter((f) => f.topbar && f.id !== 'search').map((f) => f.topbar!);
@@ -44,6 +45,7 @@ export function GMLayout() {
     <div className="t-fantasy gmx">
       <header className="dmx-top" ref={top}>
         <AccountMenu connected={connected} />
+        <RecapButton />
         <SessionButton />
         <PreflightButton />
         <button type="button" className="dmx-search" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))} aria-keyshortcuts="/" data-testid="menu-find">

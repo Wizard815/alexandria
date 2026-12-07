@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.FileObserver
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -66,7 +65,7 @@ class RecordingService : Service() {
     @Volatile var running = false
       private set
 
-    private fun flag(ctx: Context) = File(File(ctx.dataDir, ctx.packageName), "recording.on")
+    private fun flag(ctx: Context) = File(AppDirs.config(ctx), "recording.on")
 
     fun sync(ctx: Context) {
       val on = flag(ctx).exists()
@@ -76,14 +75,11 @@ class RecordingService : Service() {
       } else if (!on && running) ctx.stopService(i)
     }
 
-    @Suppress("DEPRECATION")
-    fun watch(a: Activity): FileObserver {
-      val d = File(a.dataDir, a.packageName).apply { mkdirs() }
-      flag(a).delete() // a recording from before the app closed is over
+    /** Handles recording.on (fed by MainActivity's folder watcher). */
+    fun watcher(a: Activity): (String?) -> Unit {
+            flag(a).delete() // a recording from before the app closed is over
       val main = Handler(Looper.getMainLooper())
-      return object : FileObserver(d.absolutePath, CLOSE_WRITE or MOVED_TO or DELETE) {
-        override fun onEvent(event: Int, path: String?) { if (path == "recording.on") main.post { sync(a) } }
-      }.also { it.startWatching() }
+      return { path -> if (path == "recording.on") main.post { sync(a) } }
     }
   }
 }

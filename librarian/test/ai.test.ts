@@ -4,7 +4,7 @@
 // timeouts, and streamed chunks with tool calls split across them.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChunkAssembler, ModelUnavailable, chat, chatJson, chatStream, forgetLearned, learnedModes, setJobResolver, type JobConfig } from '../src/core/ai.ts';
+import { ChunkAssembler, ModelUnavailable, GM_PRIORITY, argosHeaders, chat, chatJson, chatStream, forgetLearned, learnedModes, setJobResolver, type JobConfig } from '../src/core/ai.ts';
 
 type Reply = Response | ((body: any, n: number) => Response | Promise<Response>);
 interface Fake { d: any; calls: { url: string; headers: Record<string, string>; body: any }[] }
@@ -324,4 +324,20 @@ test('AI: chatStream stops when its signal aborts, and times out a stream that g
   assert.deepEqual(got, ['first ']);
   const g = fake({ options: { timeoutMs: 50 } }, slow());
   await assert.rejects(chatStream(g.d, 'chat', { messages: msgs }, () => {}), (e: any) => e instanceof ModelUnavailable && /stopped sending/.test(e.message));
+});
+
+// ---- Argos's scheduler ----
+
+test('AI: a local server hears Alexandria\'s name and the call\'s priority; a cloud one hears neither', async () => {
+  const local = fake({ location: 'local' }, ok());
+  await chat(local.d, 'chat', { messages: msgs });
+  assert.equal(local.calls[0].headers['X-Argos-App'], 'Alexandria');
+  assert.equal(local.calls[0].headers['X-Argos-Priority'], undefined, 'a player call: no priority');
+  const c = { baseUrl: 'http://argos:8080/v1', model: 'm', location: 'local' as const };
+  assert.deepEqual(argosHeaders(c, 0), { 'X-Argos-App': 'Alexandria', 'X-Argos-Priority': 'low' }, 'background work never unloads');
+  assert.deepEqual(argosHeaders(c, GM_PRIORITY), { 'X-Argos-App': 'Alexandria', 'X-Argos-Priority': 'high' });
+  assert.deepEqual(argosHeaders({ ...c, location: 'cloud' }, 0), {});
+  const cloud = fake({ baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-test' }, ok());
+  await chat(cloud.d, 'chat', { messages: msgs });
+  assert.equal(cloud.calls[0].headers['X-Argos-App'], undefined);
 });

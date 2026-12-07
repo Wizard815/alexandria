@@ -151,8 +151,11 @@ try {
   await dbd.first().getByRole('button', { name: 'Add a line' }).click();
   await dbd.first().locator('input[maxlength="300"]').last().fill('Jessamine bargained with the abbey ghost');
   await dbd.first().locator('select').last().selectOption({ label: 'Jessamine' }).catch(() => dbd.first().locator('select').last().selectOption({ index: 1 }));
-  await dbd.first().getByRole('button', { name: 'Save day by day' }).click();
-  await gm.waitForTimeout(500);
+  // No save button: the lines save as you type.
+  let autosaved = false;
+  for (let i = 0; i < 40 && !autosaved; i++) { await gm.waitForTimeout(250); autosaved = (await api(gmL.token, 'GET', `/sessionlog/drafts/${dr.id}`)).timeline.some((l) => l.text === 'Jessamine bargained with the abbey ghost' && l.who); }
+  check(autosaved, 'the day by day saved itself');
+  await dbd.first().getByText('All changes saved').waitFor({ timeout: 8000 });
   await dbd.first().scrollIntoViewIfNeeded();
   await shot(gm, '10-gm-day-by-day');
   const before = await api(jessL.token, 'GET', `/clock/days?from=${dr.worldStart}&days=2`);
@@ -163,6 +166,15 @@ try {
   await jess.getByText('Searched the crypt for the relic').first().waitFor({ timeout: 8000 });
   check(await jess.getByText('Jessamine bargained with the abbey ghost').count() > 0, 'the GM\'s added line is on the calendar');
   await shot(jess, '11-player-day-what-happened', true);
+  // After publishing, the GM edits the day by day live and the calendar follows.
+  await gm.goto(`${W}/gm/sessionlog`);
+  await gm.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const dbd2 = gm.locator('[aria-label="Day by day"]').first();
+  await dbd2.waitFor({ timeout: 8000 });
+  await dbd2.locator('input[maxlength="300"]').last().fill('Jessamine bargained with the abbey ghost for a key');
+  await dbd2.getByText('All changes saved').waitFor({ timeout: 8000 });
+  await jess.getByText('Jessamine bargained with the abbey ghost for a key').first().waitFor({ timeout: 8000 });
+  note('published day by day edits live');
   await jess.getByLabel('Search events').fill('abbey');
   await jess.getByRole('button', { name: 'Search', exact: true }).click();
   await jess.getByRole('region', { name: 'Search results' }).getByText('Travelled to the Sunken Abbey').waitFor({ timeout: 8000 });
