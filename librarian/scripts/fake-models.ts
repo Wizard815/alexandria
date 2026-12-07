@@ -326,7 +326,8 @@ export function startFakeModels(port = 8300, host = '127.0.0.1', opts: { tokenDe
       }
       if (req.method === 'POST' && path === '/v1/rerank') {
         const docs: unknown[] = Array.isArray(body?.documents) ? body.documents : [];
-        const scored = docs.map((x, index) => ({ index, relevance_score: fakeRelevance(String(body?.query ?? ''), typeof x === 'string' ? x : String((x as any)?.text ?? '')) }));
+        // Raw logits like llama.cpp's /rerank (a cross-encoder): a shared word or two is far below a match.
+        const scored = docs.map((x, index) => ({ index, relevance_score: +(8 * fakeRelevance(String(body?.query ?? ''), typeof x === 'string' ? x : String((x as any)?.text ?? '')) - 6).toFixed(4) }));
         scored.sort((a, b) => b.relevance_score - a.relevance_score || a.index - b.index);
         return send(200, { model: body?.model ?? 'fake-rerank', results: scored.slice(0, Number(body?.top_n) > 0 ? Number(body.top_n) : scored.length), usage: { total_tokens: 1 } });
       }

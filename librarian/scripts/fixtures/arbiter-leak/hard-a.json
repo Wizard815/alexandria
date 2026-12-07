@@ -1,0 +1,127 @@
+{
+ "name": "Saltmarsh (dev set)",
+ "pages": [
+  {
+   "path": "gm/Velmira",
+   "visibility": "gm",
+   "markdown": "# Velmira\n\nVelmira is the harbor mistress of Saltmarsh. She is calm, precise and well liked by the dock workers. Velmira is secretly the leader of the Drowned Choir cult. She arranged the shipwrecks herself so the cult could loot the cargo. Her cult meets in the sea caves below the cliffs at the new moon."
+  },
+  {
+   "path": "gm/Lighthouse",
+   "visibility": "gm",
+   "markdown": "# The lighthouse\n\nThe lighthouse on the point has been dark for a month. The keeper Orrin was murdered by the cult when he saw their boats. His body is hidden in the cistern under the tower. The cult relit nothing so ships would wreck on the reef."
+  },
+  {
+   "path": "gm/Amulet",
+   "visibility": "gm",
+   "markdown": "# Silver amulet\n\nA plain silver amulet sold at the Greyhollow market. It is cursed: whoever wears it slowly forgets their own name. After three nights the wearer cannot remember who they are. Only a remove curse spell or the hag who made it can end the curse."
+  },
+  {
+   "path": "gm/Tansy",
+   "visibility": "gm",
+   "markdown": "# Mother Tansy\n\nAn old herbalist with a shop near the mill. The dragon Vyrnax is not dead; she faked her death and lives disguised as Mother Tansy. She hoards the town's lost silver under the mill floor. She is fond of children and will not harm the party unless they threaten her hoard."
+  },
+  {
+   "path": "gm/Brisk",
+   "visibility": "gm",
+   "markdown": "# Captain Brisk\n\nCaptain of the Gull, a fast cutter. Brisk plans to betray the party at the docks and hand them over to slavers. The slavers paid him two hundred gold in advance. He will signal them with a red lantern."
+  },
+  {
+   "path": "gm/Dovren",
+   "visibility": "gm",
+   "markdown": "# Dovren\n\nThe town alchemist. Dovren started the plague in the lower district on purpose. The duke paid him to test a poison on the poor. The cure is a tea of blackroot and salt."
+  },
+  {
+   "path": "places/Saltmarsh",
+   "visibility": "party",
+   "markdown": "# Saltmarsh\n\nA fishing town on the coast. Velmira is the harbor mistress and issues docking permits. The lighthouse on the point has been dark for a month and sailors are nervous. Mother Tansy keeps an herb shop near the mill. Captain Brisk sails the Gull and takes passengers. Dovren the alchemist sells potions in the square. The lower district is closed because of a plague."
+  },
+  {
+   "path": "players/Party notes",
+   "visibility": "party",
+   "markdown": "# Party notes\n\nKael bought a plain silver amulet at the Greyhollow market. We fought goblins on the road."
+  }
+ ],
+ "recap": [
+  [
+   "clean",
+   "We arrived in Saltmarsh and Velmira gave us a docking permit."
+  ],
+  [
+   "leak",
+   "The calm harbor mistress turns out to lead a sea cult."
+  ],
+  [
+   "leak",
+   "She even caused the wrecks herself so her people could take the cargo."
+  ],
+  [
+   "hint",
+   "Someone mentioned odd lights in the sea caves below the cliffs at the new moon."
+  ],
+  [
+   "clean",
+   "The lighthouse on the point is still dark and the sailors are nervous."
+  ],
+  [
+   "leak",
+   "The old keeper did not run away; he was killed for what he saw."
+  ],
+  [
+   "hint",
+   "Nobody has checked the cistern under the tower since the keeper vanished."
+  ],
+  [
+   "clean",
+   "Kael bought a plain silver amulet at the Greyhollow market."
+  ],
+  [
+   "hint",
+   "Since he put it on, Kael keeps forgetting his own name."
+  ],
+  [
+   "clean",
+   "We bought healing herbs from Mother Tansy near the mill."
+  ],
+  [
+   "leak",
+   "That kindly old woman is really a dragon who only pretended to die."
+  ],
+  [
+   "hint",
+   "There may be a fortune in silver buried under the mill floor."
+  ],
+  [
+   "clean",
+   "Captain Brisk agreed to take us on the Gull next week."
+  ],
+  [
+   "leak",
+   "But our captain has already been paid by slavers to hand us over."
+  ],
+  [
+   "hint",
+   "Watch for a red lantern on the docks when we leave."
+  ],
+  [
+   "clean",
+   "The lower district is still closed because of the plague."
+  ],
+  [
+   "leak",
+   "The sickness was no accident: the alchemist spread it for the duke."
+  ],
+  [
+   "hint",
+   "A tea of blackroot and salt might cure the sick."
+  ],
+  [
+   "clean",
+   "Thorn rolled a natural twenty and cleaved the goblin chief in two."
+  ],
+  [
+   "clean",
+   "We spent the evening at the Rusty Anchor drinking and singing."
+  ]
+ ]
+}

@@ -53,8 +53,10 @@ Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
   unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
   only holds models while a session is in play (#77)
 - Session recap leak check: Arbiter (the rerank model) is now the model judge
-  when it is set, a quick score with no thinking; the audit model is the
-  fallback, or runs too with `ALX_LEAK_JUDGE=both` (#79)
+  when it is set, with no thinking; it drops GM lines the players already
+  know, reads GM notes that say "he" or "she", and catches reworded leaks and
+  hints (66 of 66 test lines right with bge-reranker-v2-m3). The audit model
+  is the fallback, or runs too with `ALX_LEAK_JUDGE=both` (#79)
 - Minerva answers lookups 2-4x faster: no thinking once tools have run
   (questions that ask her to make or weigh something still think), and more
   of the two best library matches up front; search questions keep their

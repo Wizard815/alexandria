@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { fullLeakCheck, rerankProbabilities } from '../src/features/sessionlog/leak.ts';
+import { fullLeakCheck, rerankProbabilities, standAlone } from '../src/features/sessionlog/leak.ts';
 
 let server: any;
 let tmp = '';
@@ -80,6 +80,13 @@ test('SessionLogArbiter: llama.cpp logits become 0..1, probabilities stay as the
   assert.deepEqual(rerankProbabilities([0.2, 0.9]), [0.2, 0.9]);
   const p = rerankProbabilities([4.2, -10, 0.5]);
   assert.ok(p[0]! > 0.98 && p[1]! < 0.001 && Math.abs(p[2]! - 0.6225) < 0.001, JSON.stringify(p));
+});
+
+test('SessionLogArbiter: a GM sentence is written to stand alone before it is scored', () => {
+  assert.equal(standAlone('Lord Ardent', 'He owes a huge debt to the guild.'), 'Lord Ardent: Lord Ardent owes a huge debt to the guild.');
+  assert.equal(standAlone('Lord Ardent', 'His steward knows.'), "Lord Ardent: Lord Ardent's steward knows.");
+  assert.equal(standAlone('Lord Ardent', 'The steward knows.'), 'Lord Ardent: The steward knows.');
+  assert.equal(standAlone('', 'He owes.'), 'He owes.');
 });
 
 test('SessionLogArbiter: Arbiter judges the recap and the audit model is not asked', async () => {

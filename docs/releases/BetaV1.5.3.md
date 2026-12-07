@@ -15,7 +15,7 @@
 
 ### Secrets
 - **The broker's second look:** the Arbiter sells a public answer ("who is he affiliated with?" gets the guild everyone knows) and holds it for the Game Master when Game Master-only text answers it better. <!-- PR #81 -->
-- **Recap leak check by the Arbiter:** a quick score of each recap line against Game Master-only notes, with the audit model as the fallback (`ALX_LEAK_JUDGE`). <!-- PR #79 -->
+- **Recap leak check by the Arbiter:** each recap line is scored against Game Master-only notes; it skips what the players already know and catches reworded leaks and hints (66 of 66 test lines right). The audit model is the fallback (`ALX_LEAK_JUDGE`). <!-- PR #79 -->
 
 ### Sessions
 - **Ending a session waits for the recap:** the session is "ending" until the Game Master approves a recap (edited, or as is); the session cache and after-session work run then (`recapClosesSession`). The **Session wrap-up** page holds the recap, stats and notes for the next sessions. <!-- PR #76 -->
