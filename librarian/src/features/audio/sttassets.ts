@@ -25,10 +25,25 @@ import { mintTicket, readTicket } from '../sound/ticket.ts';
 
 export const STT_LIB_VERSION = '3.8.1';
 const LIB_FILES = new Set(['transformers.min.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']);
-/** Whisper models that carry word timestamps (cross-attention heads), in the sizes a device can run. */
-export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped'];
-const MODEL_FILE = /^(?:[a-z_]+\.json|onnx\/(?:encoder_model|decoder_model_merged)(?:_(?:fp16|q4|q4f16|int8|uint8|quantized|bnb4))?\.onnx(?:_data)?)$/;
-const MAX_BYTES = 400 * 1024 * 1024;
+/**
+ * Whisper models that carry word timestamps (cross-attention heads), in the sizes a device can run, for a graphics card;
+ * and Moonshine (MIT, English) for a processor: its work grows with the speech, not a padded 30 s window.
+ */
+/**
+ * The voice-print model for voice profiles (voices.ts): WeSpeaker ResNet34 trained on VoxCeleb, as packaged for
+ * transformers.js. Its weights are CC-BY-4.0 (WeSpeaker, pyannote); the server fetches them only when a world turns
+ * voice profiles on.
+ */
+export const VOICE_MODEL = 'onnx-community/wespeaker-voxceleb-resnet34-LM';
+export const STT_MODELS = ['onnx-community/whisper-tiny_timestamped', 'onnx-community/whisper-base_timestamped', 'onnx-community/whisper-tiny.en_timestamped', 'onnx-community/whisper-base.en_timestamped', 'onnx-community/moonshine-tiny-ONNX', 'onnx-community/moonshine-base-ONNX', VOICE_MODEL];
+/**
+ * whisper.cpp model files for the desktop app's own engine (native, all of the processor's cores or the graphics
+ * card): quantized English models, small enough to download at the table.
+ */
+export const NATIVE_MODEL_REPO = 'ggerganov/whisper.cpp';
+export const NATIVE_MODEL_FILES = ['ggml-tiny.en-q5_1.bin', 'ggml-base.en-q5_1.bin', 'ggml-small.en-q5_1.bin', 'ggml-large-v3-turbo-q5_0.bin'];
+const MODEL_FILE = /^(?:[a-z_]+\.json|onnx\/(?:encoder_model|decoder_model_merged|model)(?:_(?:fp16|q4|q4f16|int8|uint8|quantized|bnb4))?\.onnx(?:_data)?)$/;
+const MAX_BYTES = 700 * 1024 * 1024;
 
 const enabled = (d: Deps) => String(d.env.ALX_STT_ASSETS ?? 'on').toLowerCase() !== 'off';
 const cacheRoot = (d: Deps) => d.env.ALX_STT_ASSET_DIR || (d.dataDir ? path.join(d.dataDir, 'stt-cache') : null);
@@ -37,7 +52,7 @@ const cacheRoot = (d: Deps) => d.env.ALX_STT_ASSET_DIR || (d.dataDir ? path.join
 export function sttAssetsFor(d: Deps, worldId: string, accountId: string) {
   if (!enabled(d) || !cacheRoot(d)) return null;
   const ticket = ticketFor(worldId, accountId);
-  return { version: STT_LIB_VERSION, lib: `/api/stt/${ticket}/lib/`, models: `/api/stt/${ticket}/models/`, allowed: STT_MODELS };
+  return { version: STT_LIB_VERSION, lib: `/api/stt/${ticket}/lib/`, models: `/api/stt/${ticket}/models/`, allowed: STT_MODELS, native: { repo: NATIVE_MODEL_REPO, files: NATIVE_MODEL_FILES } };
 }
 
 /** One ticket per account and world for a few hours, so the browser's HTTP cache keeps the library across page loads. */
@@ -123,7 +138,8 @@ export function sttAssetRoutes(app: Express, d: Deps) {
       const [ticket, org, name, file] = [0, 1, 2, 3].map((i) => String((req.params as any)[i] ?? ''));
       if (!ticketOk(d, ticket)) throw new HttpError(404, 'File not found');
       const model = `${org}/${name}`;
-      if (!STT_MODELS.includes(model) || !MODEL_FILE.test(file)) throw new HttpError(404, 'File not found');
+      const native = model === NATIVE_MODEL_REPO && NATIVE_MODEL_FILES.includes(file);
+      if (!native && (!STT_MODELS.includes(model) || !MODEL_FILE.test(file))) throw new HttpError(404, 'File not found');
       const upstream = (d.env.ALX_STT_MODEL_URL || 'https://huggingface.co/').replace(/\/?$/, '/');
       sendCached(res, await cached(d, path.join('models', org, name, 'main', file), `${upstream}${model}/resolve/main/${file}`), 86400);
     } catch (e) { fail(res, e); }

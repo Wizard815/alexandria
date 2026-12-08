@@ -2,11 +2,13 @@
 // (highlighted), what comes next and what it still needs, every spell I may
 // read, and my spell sheet (class, level, ability scores).
 import { useState, type ReactNode } from 'react';
+import TreeTab from './TreeTab.tsx';
+import GainTab from './GainTab.tsx';
 import { ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction, useToast, Empty } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ABILITIES, ManaBar, SpellCard, SpellSearch, levelText, missingText, useSpell, type Character, type RecipeView, type Spell } from './shared.tsx';
 
-type Tab = 'mine' | 'learn' | 'all';
+type Tab = 'mine' | 'gain' | 'learn' | 'tree' | 'all';
 
 export function RecipeCard({ r, children }: { r: RecipeView; children?: ReactNode }) {
   const known = (id: string) => !(r.missing ?? []).some((m) => m.kind === 'spell' && m.id === id);
@@ -70,15 +72,17 @@ export default function PlayerCodex() {
     await codex.reload();
   });
 
-  const tabs: [Tab, string][] = [['mine', `My spells (${learned.length})`], ...(crafting.on ? [['learn', `Learn${ready.length ? ` (${ready.length} ready)` : ''}`] as [Tab, string]] : []), ['all', 'All spells']];
+  const gain = useLoad<any>(() => w.call('GET', '/spells/gain?options=0'), [w], ['spells-change', 'settings']);
+  const free = (gain.data?.grants ?? []).length;
+  const tabs: [Tab, string][] = [['mine', `My spells (${learned.length})`], ['gain', `New spells${free ? ` (${free} free)` : ''}`], ...(crafting.on ? [['learn', `Learn${ready.length ? ` (${ready.length} ready)` : ''}`] as [Tab, string]] : []), ['tree', 'Spell tree'], ['all', 'All spells']];
   return (
     <div className="page wide">
-      <PageHead title="Codex" lead={`Spells in ${info.name}: the ones you know, ${crafting.on ? 'what you can learn by combining them, ' : ''}and the ones the GM has opened to the table.`} />
+      <PageHead title="Codex" lead={`Spells in ${info.name}: the ones you know, ${crafting.on ? 'what you can learn by combining them, ' : ''}and the ones the GM has opened to the table.${typeof codex.data?.character?.studyDays === 'number' && codex.data.character.studyDays > 0 ? ` You have spent ${codex.data.character.studyDays} downtime day${codex.data.character.studyDays === 1 ? '' : 's'} studying spells.` : ''}`} />
       <ErrorBox error={codex.error ?? act.error} />
       {codex.loading && !codex.data ? <Loading /> : (
         <>
           {c && (
-            <section className="card row between" style={{ gap: 14 }}>
+            <section className="card spl-head" aria-label="Your caster">
               <div className="stack tight">
                 <strong>{c.name || 'My character'}</strong>
                 <span className="tiny muted">{[c.class, c.level ? `level ${c.level}` : 'level not set', ABILITIES.filter(([k]) => c.abilities[k]).map(([k, l]) => `${l} ${c.abilities[k]}`).join(' ')].filter(Boolean).join(' · ')}</span>
@@ -90,7 +94,7 @@ export default function PlayerCodex() {
           <Tabs label="Codex" value={tab} onChange={setTab} items={tabs} />
           {tab === 'mine' && (
             <section className="stack">
-              {learned.length === 0 ? <Empty>You know no spells yet. The GM adds the ones your character starts with.</Empty> : (
+              {learned.length === 0 ? <Empty>You know no spells yet. See New spells to import the ones your character has, or ask the Game Master.</Empty> : (
                 <div className="grid">
                   {learned.map((s) => (
                     <div key={s.id} className="card stack tight">
@@ -130,6 +134,8 @@ export default function PlayerCodex() {
               )}
             </section>
           )}
+          {tab === 'gain' && <GainTab known={learned} />}
+          {tab === 'tree' && <TreeTab />}
           {tab === 'all' && (
             <section className="card">
               <SpellSearch onPick={(s) => setOpen(s.id)} picked={open} badge={(s) => (s.known ? <span className="chip green">Known</span> : null)} />

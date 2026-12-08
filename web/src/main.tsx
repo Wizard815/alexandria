@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './lib/auth.tsx';
@@ -7,6 +7,7 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 import './theme.css';
 import './phone.css';
 import './fold.css';
+import './gmtouch.css';
 import './lib/install.tsx';
 import { initNavSide } from './lib/navSide.tsx';
 import { initZoom, ZoomSync } from './lib/uiZoom.tsx';
@@ -19,7 +20,8 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <AuthProvider>
         <ZoomSync />
-        <App />
+        {/* Pages load on first visit (React.lazy); the layouts hold their own boundary, this one catches the rest. */}
+        <Suspense fallback={null}><App /></Suspense>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

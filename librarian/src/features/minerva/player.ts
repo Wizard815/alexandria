@@ -9,7 +9,7 @@ import { HttpError } from '../../core/util.ts';
 import { searchTerms } from '../agent/intent.ts';
 import { autoApproved, currentSession, openArc } from './store.ts';
 import { applyOp, createDraft, type Op } from './ops.ts';
-import { HEATS, fileName, listOf, listPages, norm, players, readPage, vaultLevel, type VaultPage } from './vault.ts';
+import { HEATS, fileName, listOf, listPages, norm, players, readPage, removePage, vaultLevel, type VaultPage } from './vault.ts';
 
 // ---- the persona check ------------------------------------------------------------
 
@@ -51,7 +51,7 @@ export function brokerPersona(d: Deps, worldId: string): { name: string; title: 
 
 // ---- reading ------------------------------------------------------------------------
 
-export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; by?: string }
+export interface View { key: string; title: string; body: string; heat?: string; updatedAt: string; by?: string; rel?: string; parent?: string; due?: string }
 
 /** The player copy of a vault page: its text with every secret block cut out, or null. */
 function playerText(d: Deps, worldId: string, p: VaultPage): string | null {
@@ -77,7 +77,7 @@ export function playerView(d: Deps, worldId: string, accountId: string): PlayerV
   const mine = listPages(d, worldId, root);
   const view = (p: VaultPage, key = strip(p.rel, accountId)): View | null => {
     const body = playerText(d, worldId, p);
-    return body === null ? null : { key, title: p.title, body, heat: typeof p.fm.heat === 'string' ? p.fm.heat : undefined, updatedAt: p.updatedAt };
+    return body === null ? null : { key, rel: p.rel, title: p.title, body, heat: typeof p.fm.heat === 'string' ? p.fm.heat : undefined, updatedAt: p.updatedAt, ...(typeof p.fm.parent === 'string' && p.fm.parent ? { parent: p.fm.parent } : {}), ...(typeof p.fm.due === 'string' && p.fm.due ? { due: p.fm.due } : {}) };
   };
   const one_ = (name: string) => { const p = mine.find((x) => x.rel === `${root}${name}`); return p ? view(p) : null; };
   const group = (dir: string) => mine.filter((p) => p.rel.startsWith(`${root}${dir}/`)).map((p) => view(p)).filter((v): v is View => !!v);
@@ -173,6 +173,46 @@ export function playerCapture(d: Deps, worldId: string, accountId: string, a: { 
   });
 }
 
+/** A note of the player's own with a title and free text (paragraphs, not only lines). Waits for the GM like every player write. */
+export function playerNote(d: Deps, worldId: string, accountId: string, a: { title: string; text: string }): Wrote {
+  const title = clip(a.title, 80);
+  if (!title) throw new HttpError(400, 'title is required');
+  const text = String(a.text ?? '').replace(/\r/g, '').trim().slice(0, 8000);
+  if (!text) throw new HttpError(400, 'text is required');
+  const name = fileName(title);
+  if (!name || name === 'inbox') throw new HttpError(400, 'Pick another title');
+  return playerWrite(d, worldId, accountId, 'my_memory_capture', 'note', `Note: ${title}`, {
+    op: 'section', rel: `${ownRoot(accountId)}notes/${name}.md`, section: 'Note', mode: 'append', text, title,
+    fm: { type: 'note', level: 'party', player: accountId, tags: [] },
+  });
+}
+
+/** One of the player's own journal pages, notes or goals, by its path: anything else is not theirs to change. */
+function ownNote(d: Deps, worldId: string, accountId: string, rel: unknown): VaultPage {
+  const r = String(rel ?? '');
+  const root = ownRoot(accountId);
+  if (!['journal/', 'notes/', 'goals/'].some((k) => r.startsWith(`${root}${k}`)) || r.includes('..')) throw new HttpError(404, 'No such note');
+  const p = readPage(d, worldId, r);
+  if (!p) throw new HttpError(404, 'No such note');
+  return p;
+}
+
+/** Rewrite a note or session page of my own (its text under its heading). Waits for the GM like every player write. */
+export function playerEdit(d: Deps, worldId: string, accountId: string, a: { rel: unknown; text: string }): Wrote {
+  const p = ownNote(d, worldId, accountId, a.rel);
+  const text = String(a.text ?? '').replace(/\r/g, '').trim().slice(0, 8000);
+  if (!text) throw new HttpError(400, 'text is required (to remove the note, delete it)');
+  const section = /^##\s+(.+)$/m.exec(p.body)?.[1]?.trim() || 'Notes';
+  return playerWrite(d, worldId, accountId, 'my_memory_capture', 'note', `Edit: ${p.title}`, { op: 'section', rel: p.rel, section, mode: 'replace', text, title: p.title });
+}
+
+/** Delete a note or session page of my own. It is theirs, so it goes at once. */
+export function playerDelete(d: Deps, worldId: string, accountId: string, rel: unknown): { ok: true } {
+  const p = ownNote(d, worldId, accountId, rel);
+  removePage(d, worldId, p.rel);
+  return { ok: true };
+}
+
 /** A line the player lets the other players read ("Shared with the party"). Waits for the GM like every player write. */
 export function playerShare(d: Deps, worldId: string, accountId: string, a: { text: string }): Wrote {
   const text = needText(a.text);
@@ -182,24 +222,41 @@ export function playerShare(d: Deps, worldId: string, accountId: string, a: { te
   });
 }
 
-export function goalOp(accountId: string, a: { goal: string; heat?: string; text?: string }, exists: boolean): Op {
+/**
+ * `parent`: the goal this one branches from (its vault path, one of the same player's goals; '' takes it off), so quests
+ * spider out. Checked by parentOf; the clue board ties the two with string.
+ */
+export function goalOp(accountId: string, a: { goal: string; heat?: string; text?: string; parent?: string; due?: string }, exists: boolean): Op {
   const name = fileName(clip(a.goal, 80));
   if (!clip(a.goal, 80)) throw new HttpError(400, 'goal is required');
   const rel = `${ownRoot(accountId)}goals/${name}.md`;
   const heat = a.heat === undefined || a.heat === '' ? undefined : String(a.heat);
   if (heat && !(HEATS as readonly string[]).includes(heat)) throw new HttpError(400, `heat must be one of ${HEATS.join(', ')}`);
   const text = clip(a.text, 2000);
-  if (exists && !text && heat) return { op: 'heat', rel, heat: heat as any };
-  if (!text && !heat && exists) throw new HttpError(400, 'Give a heat or some text');
+  if (a.parent !== undefined && a.parent === rel) throw new HttpError(400, 'A goal cannot branch from itself');
+  const due = a.due === undefined ? undefined : clip(a.due, 40);
+  if (exists && !text && heat && a.parent === undefined && due === undefined) return { op: 'heat', rel, heat: heat as any };
+  if (!text && !heat && exists && a.parent === undefined && due === undefined) throw new HttpError(400, 'Give a heat, some text, a date or the goal it branches from');
   return {
     op: 'section', rel, section: 'Notes', mode: 'append', text: text ? `- ${new Date().toISOString().slice(0, 10)}: ${text}` : '', title: name,
-    fm: { type: 'goal', level: 'party', player: accountId, heat: heat ?? 'ongoing', tags: [] },
+    fm: { type: 'goal', level: 'party', player: accountId, ...(heat || !exists ? { heat: heat ?? 'ongoing' } : {}), ...(a.parent !== undefined ? { parent: a.parent } : {}), ...(due !== undefined ? { due } : {}), tags: [] },
   };
 }
 
-export function playerGoal(d: Deps, worldId: string, accountId: string, a: { goal: string; heat?: string; text?: string }): Wrote {
+/** The goal a goal branches from: one of this player's own goals, by its path or its title. undefined: not given; '': none. */
+export function parentOf(d: Deps, worldId: string, accountId: string, v: unknown): string | undefined {
+  if (v === undefined || v === null) return v === null ? '' : undefined;
+  const t = clip(v, 200);
+  if (!t) return '';
+  const goals = listPages(d, worldId, `${ownRoot(accountId)}goals/`);
+  const hit = goals.find((g) => g.rel === t) ?? goals.find((g) => g.title.toLowerCase() === t.toLowerCase());
+  if (!hit) throw new HttpError(400, `No goal called "${t}" to branch from`);
+  return hit.rel;
+}
+
+export function playerGoal(d: Deps, worldId: string, accountId: string, a: { goal: string; heat?: string; text?: string; parent?: unknown; due?: unknown }): Wrote {
   const rel = `${ownRoot(accountId)}goals/${fileName(clip(a.goal, 80))}.md`;
-  const op = goalOp(accountId, a, !!readPage(d, worldId, rel));
+  const op = goalOp(accountId, { ...a, parent: parentOf(d, worldId, accountId, a.parent), due: a.due === undefined || a.due === null ? undefined : String(a.due) }, !!readPage(d, worldId, rel));
   return playerWrite(d, worldId, accountId, 'my_goal_update', 'goal', `Goal: ${clip(a.goal, 80)}`, op);
 }
 

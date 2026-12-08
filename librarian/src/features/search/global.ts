@@ -104,12 +104,12 @@ function people(d: Deps, worldId: string, v: Viewer, p: ParsedQuery): GlobalHit[
 function terms(d: Deps, worldId: string, v: Viewer, q: string, p: ParsedQuery): GlobalHit[] {
   const seen = new Set<string>();
   const out: { hit: Omit<GlobalHit, 'score' | 'kind'>; rel: number; exact?: boolean }[] = [];
-  const base = `${v.role === 'gm' ? 'gm/' : ''}rules`;
+  const base = `${v.role === 'gm' ? 'gm/' : ''}compendium`;
   const add = (id: string, term: string, kind: string, summary: string, module: string, rel: number, exact: boolean) => {
     if (seen.has(id)) return;
     seen.add(id);
     const sn = makeSnippet(summary, p);
-    out.push({ hit: { id, title: term, snippet: sn.text, snippetHtml: sn.html, titleHtml: markHtml(term, p), link: `${base}?q=${encodeURIComponent(term)}&term=${encodeURIComponent(id)}`, meta: { termKind: kind, module } }, rel, exact });
+    out.push({ hit: { id, title: term, snippet: sn.text, snippetHtml: sn.html, titleHtml: markHtml(term, p), link: `${base}?q=${encodeURIComponent(term)}&entry=${encodeURIComponent(id)}`, meta: { termKind: kind, module } }, rel, exact });
   };
   // By name first (what you type while looking for "fireball"), then by meaning of the question.
   const byName = searchTerms(d.db, worldId, q, { limit: 8 }).terms;

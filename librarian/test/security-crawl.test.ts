@@ -123,6 +123,9 @@ const SPEC: Record<string, string> = {
   'tavern:gid': "SELECT id FROM tavern_games WHERE world_id = ? UNION SELECT 'kings-gambit'",
   'tavern:sid': "SELECT 's1' UNION SELECT 's2' UNION SELECT 's3'",
   'tavern:askId': 'SELECT id FROM tavern_asks WHERE world_id = ?',
+  'handwriting:id': 'SELECT id FROM handwriting_docs WHERE world_id = ?',
+  'handwriting:n': 'SELECT 1 UNION SELECT 2',
+  'handwriting:sid': 'SELECT id FROM handwriting_sources WHERE world_id = ?',
   '*:kind': "SELECT 'music' UNION SELECT 'ambience' UNION SELECT 'sfx'",
   '*:channel': "SELECT 'table' UNION SELECT 'party'",
   '*:source': "SELECT 'library' UNION SELECT 'x'",
@@ -157,6 +160,8 @@ function queries(p: string): string[] {
   if (/\/minerva\/(context|who)$/.test(p)) return ['harbour', 'Jessamine', 'Tomas', 'jess', 'smuggler', 'Harbour Warden', 'Who rang the sunken bell?'].flatMap((x) => [`?who=${encodeURIComponent(x)}&name=${encodeURIComponent(x)}`]);
   if (/\/spells\/list$/.test(p)) return ['?full=1&limit=500', '?known=1&full=1', '?public=0&full=1&limit=500', '?q=zqx&text=1&full=1'];
   if (/\/spells\/(codex|log)$/.test(p)) return [S.ID.jess, S.ID.tom].map((a) => `?account=${a}`);
+  // Every board by name: the GM's, the party's, each player's (a player asking for another's must be refused).
+  if (/\/clueboard\/?$/.test(p)) return ['gm', 'party', 'me', S.ID.jess, S.ID.tom, S.ID.gm].map((b) => `?board=${b}`);
   if (/\/quickgen\/items$/.test(p)) return ['?rarity=rare&count=30', '?type=weapon&count=30'];
   return [];
 }
@@ -350,7 +355,7 @@ test('TestSecurityCrawl_PlayersMcpEndpointLeaksNothing', async () => {
     const tools = toolsFor(false).filter((t) => !t.playerOnly || true);
     const listed = (await rpc(key, 'tools/list', {})).result.tools.map((t: any) => t.name);
     // A tool the GM opens to players (playerWhen) is listed only while it is open; quick generators are closed here.
-    for (const t of tools) if (!t.write && !t.gmOnly && !t.playerWhen) assert.ok(listed.includes(t.name) || t.playerOnly, `${t.name} is listed`);
+    for (const t of tools) if (!t.write && !t.gmOnly && !t.playerWhen && !t.selfAction) assert.ok(listed.includes(t.name) || t.playerOnly, `${t.name} is listed`);
     for (const t of tools) if (t.playerWhen) assert.ok(!listed.includes(t.name), `${t.name} is hidden while the GM keeps it closed`);
     for (const t of tools) if (t.gmOnly) assert.ok(!listed.includes(t.name), `${t.name} is GM-only and hidden from a player key`);
     assert.ok(!listed.some((n: string) => toolsFor(true).find((t) => t.name === n)?.write), 'no write tool for a read key');
@@ -715,10 +720,25 @@ const PLAYER_ROUTES = [
   'PATCH /inventory/:iid', 'PATCH /map/:mapId/marks/:mid', 'PATCH /sessionchat/messages/:mid',
   // Spells: a player edits their own spell sheet (when the world allows it), casts, asks to learn and takes back their own request.
   'PUT /spells/characters/:aid', 'POST /spells/cast', 'POST /spells/learn', 'POST /spells/learn/:lid/cancel',
+  // Spell rules in play: their own caster levels (dualAbility stays GM-only inside), a new turn, cast and dual cast quotes and the dual cast.
+  'PUT /spells/characters/:aid/caster', 'POST /spells/characters/:aid/turn', 'POST /spells/cast/quote', 'POST /spells/dual/quote', 'POST /spells/dual',
+  // A player changes their own mana with a reason (spellManaPlayerEdit).
+  'POST /spells/characters/:aid/mana',
+  // Studying their own spells: plan, start, log days, the final check, a scroll cast, stop (approve and adjust stay GM-only).
+  'POST /spells/study', 'POST /spells/study/plan', 'POST /spells/study/:sid/days', 'POST /spells/study/:sid/check', 'POST /spells/study/:sid/scroll-cast', 'POST /spells/study/:sid/stop',
+  // Gaining spells by themselves: a pick, an import or edit of their own list (the GM approves unless free), taking back their own request.
+  'POST /spells/picks', 'POST /spells/changes/preview', 'POST /spells/changes', 'POST /spells/changes/:cid/cancel',
+  // The Weaving bench: a player weaves two of their own known spells (each only their own; GM rest, ways in and take-back stay GM-only).
+  'POST /spells/weave',
+  'POST /spells/weave/pick', 'POST /spells/weave/pick/roll', 'POST /spells/weave/arcana',
   // Sheet: a player arranges their own sheet and changes their own HP, conditions and mana (each one only their own; the log keeps it).
-  'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls',
+  'PUT /sheet/me/modules', 'POST /sheet/:aid/vitals', 'POST /sheet/:aid/mana', 'PATCH /sheet/:aid/gm-notes/:nid', 'POST /sheet/:aid/rerolls', 'POST /sheet/:aid/hitdice', 'POST /sheet/:aid/rest/done', 'POST /sheet/:aid/proficiency', 'POST /sheet/:aid/bonuses', 'PATCH /sheet/:aid/bonuses/:bid', 'DELETE /sheet/:aid/bonuses/:bid', 'POST /helper/notes', 'POST /helper/recall/exact', 'PUT /helper/notes/:id', 'DELETE /helper/notes/:id',
+  // The session cache: each player's own shelf (the assistant's notes for them).
+  'POST /cache/', 'PUT /cache/:id', 'DELETE /cache/:id', 'POST /cache/review',
   // Sheet: a player imports their own character from D&D Beyond (the GM imports onto anyone's).
   'POST /sheet/:aid/import/ddb',
+  // Clue boards: a player's own board and the party's shared one (the board itself decides; the GM's stays GM-only).
+  'POST /clueboard/cards', 'PATCH /clueboard/cards/:id', 'DELETE /clueboard/cards/:id', 'POST /clueboard/strings', 'DELETE /clueboard/strings/:id', 'POST /clueboard/pin-threads',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',
   'POST /approvals/:id/ack', 'POST /approvals/:id/dispute',
   'POST /audio/consent', 'POST /audio/mics', 'POST /audio/sessions/:sid/chunks', 'POST /audio/sessions/:sid/holds', 'DELETE /audio/mics/:id', 'POST /audio/sessions/:sid/chunks/:seq/text', 'POST /audio/mics/:id/stt',
@@ -727,15 +747,19 @@ const PLAYER_ROUTES = [
   'POST /inventory/', 'POST /inventory/:iid/move', 'POST /inventory/coin-requests', 'POST /inventory/images', 'POST /inventory/coin/transfer', 'POST /inventory/transfers/seen',
   'POST /inventory/coin-requests/:rid/give', 'POST /inventory/coin-requests/:rid/decline', 'POST /inventory/coin-requests/:rid/cancel',
   'POST /library/pages/bulk', 'POST /live/ledger', 'POST /map/:mapId/marks', 'POST /messages/', 'POST /messages/:tid', 'POST /messages/:tid/keep', 'POST /messages/:tid/members',
-  'POST /modules/match', 'POST /quick-events/:eid/respond', 'POST /requests/', 'POST /biblio/suggestions', 'POST /sessionchat/chat/:channel', 'POST /sessionchat/messages/:mid/react', 'POST /sessionchat/read',
+  'POST /modules/match', 'POST /compendium/match', 'POST /quick-events/:eid/respond', 'POST /requests/', 'POST /biblio/suggestions', 'POST /sessionchat/chat/:channel', 'POST /sessionchat/messages/:mid/react', 'POST /sessionchat/read',
   'POST /sessionchat/trades', 'POST /sessionchat/trades/:tid/accept', 'POST /sessionchat/trades/:tid/decline', 'POST /sessionchat/trades/:tid/cancel',
   'PUT /clock/prefs', 'PUT /itemcards/:itemId/page', 'PUT /live/presence', 'PUT /people/:pid/note', 'PUT /profiles/me/blocks', 'PUT /sound/me/switches', 'PUT /whiteboard/', 'POST /whiteboard/wipe',
   'POST /stage/cards/:cid/buy', 'POST /screen/media/ended',
   'POST /source-keys/', 'DELETE /source-keys/:id', 'POST /source-keys/:id/refresh', 'POST /source-keys/escalations', 'POST /library/pages/:id/share/', 'DELETE /library/pages/:id/share/',
-  'POST /minerva/me/journal', 'POST /minerva/me/capture', 'POST /minerva/me/goals', 'POST /minerva/me/share',
+  'POST /minerva/me/journal', 'POST /minerva/me/capture', 'POST /minerva/me/goals', 'POST /minerva/me/share', 'POST /minerva/me/note', 'PUT /minerva/me/note', 'DELETE /minerva/me/note',
   'POST /libshare/seen',
   'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle',
   'POST /actions/run', 'POST /actions/macros/:id/run', 'POST /actions/bindings', 'DELETE /actions/bindings/:id', 'PUT /lights/me',
+  // World calendar: a player adds their own events (private or party) and changes or removes only their own (checked per event).
+  'POST /clock/events', 'PATCH /clock/events/:id', 'DELETE /clock/events/:id',
+  // Initiative: a player rolls once for their own character (the server picks the character from the caller).
+  'POST /initiative/mine/roll',
   // A player links their phone's home-screen widget: a key that reads only their own glance.
   'POST /glance/link', 'POST /glance/answer/:eid', 'POST /glance/roll', 'POST /glance/panels/:panel/:button',
   // House rules: a player spends their own counters (the server checks who may run each action).
@@ -746,12 +770,19 @@ const PLAYER_ROUTES = [
   'POST /mods/:id/records/:action', 'POST /mods/:id/prompts/round/:round/answer',
   // The quick helper: a question to the small model (it reads only what this player may see and changes nothing).
   'POST /helper/quick',
+  // Turn help: the player's own Squire options for their own turn, and rolling one of them.
+  'POST /helper/turn', 'POST /helper/turn/roll',
   // Each player names their own Squire and gives it a personality (their own row only).
   'PUT /helper/squire',
+  // The Squire watching the table: a player turns it on or off for themselves and decides their own nudges (404 otherwise).
+  'PUT /helper/watch', 'POST /helper/watch/:id',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
   // Tavern Games: a player sits down and gets up, moves for their own seat on their own turn, calls a cheat, looks for a tell and asks to cheat.
   'POST /tavern/tables/:tid/join', 'POST /tavern/tables/:tid/leave', 'POST /tavern/tables/:tid/move', 'POST /tavern/tables/:tid/accuse', 'POST /tavern/tables/:tid/tell', 'POST /tavern/tables/:tid/cheat',
+  // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
+  'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
+  'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;

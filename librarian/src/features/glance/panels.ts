@@ -21,6 +21,7 @@ import { manaRules } from '../spells/index.ts';
 import { poolMax, poolNow } from '../spells/mana.ts';
 import { character, logEntry, saveCharacter } from '../spells/store.ts';
 import { vitalsOf } from '../sheet/vitals.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 /** The built-in panels, in the order the widget's picker lists them. */
 export const BUILT_IN = ['turn-order', 'party-hp', 'quick', 'mana', 'game-night', 'chat', 'record', 'inventory', 'transcript'] as const;
@@ -45,7 +46,7 @@ const until = (iso: string) => {
 
 function turnOrder(d: Deps, w: string, self: string, gm: boolean, s: WorldSettings): Panel {
   const st = one<any>(d.db, 'SELECT active, round, turn FROM combat WHERE world_id = ?', w) ?? { active: 0, round: 1, turn: 0 };
-  const order = all<any>(d.db, 'SELECT id, name, account_id, hidden, hp, max_hp, temp_hp FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', w);
+  const order = all<any>(d.db, `SELECT id, name, account_id, hidden, hp, max_hp, temp_hp FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, w);
   const p: Panel = { id: 'turn-order', title: st.active ? `Turn order · round ${st.round}` : 'Turn order', lines: [], buttons: [] };
   if (!st.active || !order.length) {
     p.lines.push({ label: 'No fight right now', value: '' });
@@ -207,7 +208,7 @@ function pressTurn(d: Deps, w: string, aid: string, button: string): PressResult
   const s = settingsOf(d, w);
   d.hub.emitPer(w, 'combat', (v) => combatViewFor(d.db, w, v, s));
   const cv = one<any>(d.db, 'SELECT round, turn FROM combat WHERE world_id = ?', w);
-  const order = all<any>(d.db, 'SELECT name FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', w);
+  const order = all<any>(d.db, `SELECT name FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, w);
   const up = order.length ? order[cv.turn % order.length].name : '?';
   return { ok: true, text: `Round ${cv.round}: ${up}${r.deathSaveDue ? ` (death save due)` : ''}` };
 }

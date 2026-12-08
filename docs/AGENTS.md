@@ -19,7 +19,7 @@ Everything below is built unless it says *planned*.
 **Chat modes.** The GM's chat has a switch in its header (desktop panel, pop-out window, side screen and the phone's Ask tab): **Ask first** (every change is a card with Approve / Reject) or **Auto** (changes are applied at once and shown as "Applied automatically" cards). It is the world setting `agentAuto`, GM only, shared live between screens and read at every tool call, so it applies to the very next action. Deleting, publishing, recording start/stop, broker deals, page saves and the like (`ALWAYS_ASK` in `features/agent/auto.ts`) always wait for a card, in Auto too. Approving answers at once: a change that needs a model (a statblock, a generator) runs at the GM's priority and answers "running" after 1.5 s, and the card finishes by itself.
 | Switch | GM top bar badge (desktop and phone), Active page, per recording, macro action *Minerva: active on/off*, `/active`, `/assistant`, "Minerva, active" | |
 
-**Wake word** (default "Minerva", configurable): "Minerva, play something tense" or "Minerva, run Ambush at the docks", spoken on the **GM's own mic** (a player's mic, a room mic, or a line a player's mic also picked up never counts). It is a direct request in either mode: it runs at once, whatever the category says, except that stage cards still only show party-level pages. Anything the rules cannot do goes to the chat model as a task and comes back as proposals. A line recognised as a wake command is taken out of the players' transcript at once (marked GM-only), so players do not read "Minerva, ..." in it. **Microphones:** Active mode needs to know who spoke, and a room mic ("always on", the default for a GM's table mic) names no speaker, so by default it is not read. Either give the GM a personal mic, or tick *The room mic counts as my voice* on the Active page (then players' words picked up by that mic can set things off too; the wake word never counts from a room mic).
+**Wake word** (default "Minerva", configurable): "Minerva, play something tense" or "Minerva, run Ambush at the docks", spoken on the **GM's own mic** (a player's mic, a room mic, or a line a player's mic also picked up never counts). It is a direct request in either mode: it runs at once, whatever the category says, except that stage cards still only show party-level pages. Anything the rules cannot do goes to the chat model as a task and comes back as proposals. A line recognised as a wake command is taken out of the players' transcript at once (marked GM-only), so players do not read "Minerva, ..." in it. **Microphones:** Active mode needs to know who spoke, and a room mic ("always on", the default for a GM's table mic) names no speaker, so by default it is not read. Either mark the GM's mic as *Just me (my own mic)* under **Who it hears** in the recording setup (or press *It's my own mic* on the Active page, which warns while Active mode cannot hear the GM), or tick *The room mic counts as my voice* on the Active page (then players' words picked up by that mic can set things off too; the wake word never counts from a room mic).
 
 **Typed or spoken commands** (Minerva chat, after the wake word, or the macro action *Minerva: command*):
 
@@ -126,12 +126,12 @@ tested with a fake model but were not measured on the real model: off by default
 ## 9. Many people at once, and memory across the night and across sessions
 
 - **Who can ask:** the GM and every player, each in their own chats (a player has the broker and
-  the table helper). A chat is private to its owner: anyone else gets "not found". One message
+  the Squire's full chat). A chat is private to its owner: anyone else gets "not found". One message
   at a time per chat; different people's messages run side by side.
-- **Squire, the quick helper:** above the table helper, a player has one-tap answers (my turn with their weapons,
+- **Squire, the quick helper:** above the Squire's full chat, a player has one-tap answers (my turn with their weapons,
   features and spells, sum up my sheet, what next, story so far, a quick rules question) from a small second model, the `helper` job. It keeps
   no chat: each tap is one fresh call with a short brief of what that player may see, and
-  anything bigger is handed to the broker (which it can ask in the background) or the table helper. See docs/MODELS.md, "The players'
+  anything bigger is handed to the broker (which it can ask in the background) or the Squire's full chat. See docs/MODELS.md, "The players'
   quick helper".
 - **The queue:** every model call goes through a queue per model (core/ai.ts). A local model takes
   2 at a time, a cloud one 8; the job option `maxConcurrent` changes that. Waiting calls go by

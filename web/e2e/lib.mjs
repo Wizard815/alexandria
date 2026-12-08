@@ -35,8 +35,8 @@ export async function signIn(browser, base, user, pass, viewport, mobile, landin
   return { ctx, page };
 }
 
-export const GM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates', 'house-rules', 'downtime', 'app', 'tavern'];
-export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'ask', 'whiteboard', 'connect', 'rules', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop', 'house-rules', 'downtime', 'app', 'tavern'];
+export const GM_ROUTES = ['', 'codex', 'combat', 'quick', 'party', 'inbox', 'approvals', 'broker', 'clock', 'sessionlog', 'bible', 'sound', 'audio', 'recordings', 'stage', 'screens', 'chat', 'library', 'people', 'relations', 'map', 'requests', 'messages', 'calendar', 'whiteboard', 'rules', 'compendium', 'sculpt', 'generators', 'worldlore', 'minerva', 'settings', 'connect', 'phone', 'shops', 'items', 'templates', 'house-rules', 'downtime', 'app', 'crew', 'clueboard', 'session-cache', 'wrapup', 'tavern'];
+export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people', 'me', 'inventory', 'map', 'messages', 'calendar', 'world-calendar', 'ask', 'whiteboard', 'connect', 'rules', 'compendium', 'chat', 'sessionlog', 'bible', 'stage', 'audio', 'recordings', 'journal', 'shop', 'house-rules', 'downtime', 'app', 'crew', 'session-cache', 'tavern'];
 
 /** Console noise that is expected: permission checks (403/404), fonts, ResizeObserver. */
 export const quiet = (t) => /Failed to load resource.*(40[34])|fonts\.g|net::ERR_|ResizeObserver/.test(t);
@@ -78,3 +78,41 @@ export const INIT = () => {
   };
 };
 
+
+// Phone audit (mobile.mjs, gmmobile.mjs). Runs inside the page and returns what is wrong on the
+// current screen: sideways scroll, wider-than-screen elements, small targets, small inputs/text.
+export const AUDIT = () => {
+  const vw = window.innerWidth;
+  const out = { scrollW: document.scrollingElement.scrollWidth, vw, wide: [], small: [], inputs: [], text: [] };
+  const desc = (e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''} "${(e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || e.getAttribute('href') || '').trim().replace(/\s+/g, ' ').slice(0, 28)}"`;
+  const shown = (e) => { const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const inScroller = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll|hidden|clip)/.test(s.overflowX) && p.getBoundingClientRect().width <= vw + 1) return true; if (s.position === 'fixed') return false; } return false; };
+  const sr = (e) => !!e.closest('.sr-only, [aria-hidden=true]:not(button):not(a)');
+  const all = [...document.querySelectorAll('body *')].filter((e) => !/^(SCRIPT|STYLE|HEAD|META|LINK|TITLE|NOSCRIPT|PATH|G|CIRCLE|RECT|LINE|POLYLINE|DEFS|USE)$/i.test(e.tagName) && !(e instanceof SVGElement && e.tagName !== 'svg'));
+  for (const e of all) {
+    if (!shown(e) || sr(e)) continue;
+    const r = e.getBoundingClientRect();
+    if ((r.right > vw + 1 || r.left < -1) && !inScroller(e) && getComputedStyle(e).position !== 'fixed' && !e.closest('.bottomnav.kb-open')) out.wide.push(`${desc(e)} ${Math.round(r.left)}..${Math.round(r.right)}`);
+  }
+  const SEL = 'button, a[href], [role=button], [role=tab], [role=switch], [role=menuitem], summary, select, input:not([type=hidden])';
+  for (const e of document.querySelectorAll(SEL)) {
+    if (!shown(e) || sr(e)) continue;
+    const s = getComputedStyle(e);
+    const isInput = /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName);
+    if (e.tagName === 'A' && s.display === 'inline') continue; // an inline link in a sentence
+    if (e.matches('input[type=file]') || e.closest('.sr-only')) continue;
+    let r = e.getBoundingClientRect();
+    if (e.matches('input[type=checkbox], input[type=radio]')) { const l = e.closest('label'); if (l) r = l.getBoundingClientRect(); }
+    if (r.width < 40 || r.height < 40) out.small.push(`${desc(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    if (isInput && !e.matches('input[type=checkbox], input[type=radio], input[type=range], input[type=file], input[type=color]') && parseFloat(s.fontSize) < 16) out.inputs.push(`${desc(e)} ${s.fontSize}`);
+  }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.nodeValue.trim()) continue;
+    const e = n.parentElement;
+    if (!e || /^(SCRIPT|STYLE|NOSCRIPT|OPTION)$/.test(e.tagName) || !shown(e) || sr(e) || e.closest('.fa-solid, i')) continue;
+    const fs = parseFloat(getComputedStyle(e).fontSize);
+    if (fs < 12) out.text.push(`${desc(e)} ${fs}px "${n.nodeValue.trim().slice(0, 24)}"`);
+  }
+  return out;
+};

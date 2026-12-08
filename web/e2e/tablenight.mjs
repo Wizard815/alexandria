@@ -210,7 +210,7 @@ try {
     audit: { providerId: pid, model: CHAT, enabled: true, options: { reasoning: 'off' } },
     extra: { providerId: pid, model: EMBED, enabled: true },
     helper: { providerId: pid, model: HELPER, enabled: true, options: { reasoning: 'off', reasoningModel: false, contextTokens: 4096, maxConcurrent: 4 } },
-  } });
+  }, confirmReindex: true }); // the demo starts on fake-embed: switching the Historian needs the yes
   S.admin = admin;
   const t = await http(admin, 'POST', '/api/admin/models/chat/test', {}).catch((e) => ({ error: e.message }));
   log(`chat test: ${JSON.stringify(t).slice(0, 160)}`);
@@ -516,7 +516,7 @@ try {
     await sleep(1500);
     await nowhere('quick event', ['p1', 'p3', 'p4a', 'p4w', 'tv', 'table'], TITLE);
     // Tomas answers; the GM resolves.
-    await pg('p2').getByRole('button', { name: /^Roll for me$/ }).click({ timeout: 5000 }).catch(() => fail('p2: no Roll for me button on the sheet'));
+    await pg('p2').getByTestId('qe-roll-here').click({ timeout: 5000 }).catch(() => fail('p2: no Roll button on the sheet'));
     await sleep(800);
     const evs = await gmApi('GET', '/quick-events').catch(() => []);
     const mine = (Array.isArray(evs) ? evs : []).find((e) => e.id === S.ev);

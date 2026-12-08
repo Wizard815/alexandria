@@ -29,7 +29,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Deps } from '../app.ts';
 import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
-import { recordCall } from './modelcalls.ts';
+import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
 export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
 /** Jobs that answer in text. */
@@ -86,16 +86,24 @@ const locationOf = (c: JobConfig): Location => c.location ?? inferLocation(c.bas
  *   docPrefix       embeddings: put before every library text that is stored (nomic-embed-text: "search_document: ")
  *   queryPrefix     embeddings: put before every search question (nomic-embed-text: "search_query: ")
  *   smallModel      true for a 0.5 to 2B model (story bible: short pieces of a page); unset: guessed from the name
+ *   audioCtx        speech to text on whisper.cpp: true sizes whisper's audio window to each chunk (see audioCtxFor), a
+ *                   number sends that window; unset sends nothing
  */
-export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix', 'smallModel'] as const;
+export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', 'timeoutMs', 'minOutputTokens', 'reasoningModel', 'refineModel', 'temperatureFallback', 'reasoning', 'contextTokens', 'maxConcurrent', 'docPrefix', 'queryPrefix', 'smallModel', 'audioCtx'] as const;
 /**
  * `reasoning: 'on' | 'off'`: whether an OpenRouter model may think before it answers. The audit job (yes/no checks,
  * routing, Active mode) defaults to off: thinking made hy4-flash about three times slower there for no better answer.
- * The chat job leaves it to the model unless set.
+ * So does the story bible (facts copied out of a page): on BloodEarth 83% of hy4-flash's output there was thinking.
+ * The chat job leaves it to the model unless set, except for requests marked `noThink` (rewriting or summing up
+ * text it is given, or filling a fixed JSON shape: the session summary, the session log, template, encounter and spell
+ * drafts): there hy4-flash spent 85-90% of its output
+ * thinking and the session summary's first try often came back empty, for the same summary without it.
+ * A job set to reasoning 'on' thinks for those too.
  */
+const THINK_OFF: TextJob[] = ['audit', 'bible'];
 const reasoningFor = (job: TextJob, c: JobConfig, req: ChatRequest): ChatRequest => {
   const o = opt(c, 'reasoning');
-  return o === 'off' || (job === 'audit' && o !== 'on') ? { ...req, reasoningOff: true } : req;
+  return o === 'off' || ((THINK_OFF.includes(job) || req.noThink) && o !== 'on') ? { ...req, reasoningOff: true } : req;
 };
 /**
  * Output-token floor per job. A reasoning model spends part of the budget on thinking, so a small max_tokens
@@ -118,6 +126,11 @@ export class ModelUnavailable extends Error {
  * It is a ModelUnavailable so callers fall back the way they do without a
  * model, but the call is never made and an audit row is written.
  */
+/** Model calls are switched off: nothing was sent. Callers fall back the way they do without a model; no fallback model is tried. */
+export class ModelCallsOff extends ModelUnavailable {
+  constructor(job: Job) { super(job, MODEL_CALLS_OFF, 503); this.name = 'ModelCallsOff'; }
+}
+
 export class ClassifiedRefused extends ModelUnavailable {
   constructor(job: Job) { super(job, 'Refused: this request repeats classified content, which is never sent to any model.'); this.name = 'ClassifiedRefused'; }
 }
@@ -234,7 +247,7 @@ const LOADING = /(not loaded|unloaded|no models? (is |are )?loaded|(model|server
  * caller's own abort never fall back.
  */
 export function canFallBack(err: unknown): boolean {
-  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted) return false;
+  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted || err instanceof ModelCallsOff) return false;
   if (!(err instanceof ModelUnavailable)) return false;
   const s = err.status;
   if (s === undefined) return true;
@@ -263,6 +276,17 @@ const gateStore = new AsyncLocalStorage<{ p: number; onWait?: (ahead: number) =>
  * `onWait` hears when one of its calls has to queue, and how many are ahead (the assistant shows "waiting for the model").
  */
 export const withPriority = <T>(p: number, fn: () => Promise<T>, onWait?: (ahead: number) => void): Promise<T> => gateStore.run({ p, onWait }, fn);
+/** Who a model call is for (set per request in app.ts): the GM's Models popup lists who is asking which model. */
+export interface Asker { worldId: string; accountId: string; role: string }
+export interface Asking extends Asker { job: string; model: string; state: 'waiting' | 'answering'; since: number }
+const askerStore = new AsyncLocalStorage<Asker>();
+const asking = new Map<number, Asking>();
+let askSeq = 0;
+export const withAsker = <T>(a: Asker, fn: () => T): T => askerStore.run(a, fn);
+/** Background work started from someone's request is nobody's question. */
+export const withoutAsker = <T>(fn: () => T): T => askerStore.exit(fn);
+/** The model calls running or waiting now for people in this world. */
+export const askingIn = (worldId: string): Asking[] => [...asking.values()].filter((a) => a.worldId === worldId);
 /** The priority the calls made from here run at. */
 export const currentPriority = (): number | undefined => gateStore.getStore()?.p;
 
@@ -304,6 +328,8 @@ class Gate {
   seq = 0;
   max: number;
   local: boolean;
+  /** The model's name, for the Models popup. */
+  name = '';
   policy: GmFirst = GM_FIRST_DEFAULTS;
   /** Calls stopped for the GM since the server started (for the admin). */
   preempted = 0;
@@ -379,18 +405,26 @@ class Gate {
    */
   async run<T>(job: Job, p: number, fn: (signal: AbortSignal) => Promise<T>, o: { signal?: AbortSignal; onWait?: (ahead: number) => void; canRestart?: () => boolean } = {}): Promise<T> {
     const seq = this.seq++;
-    for (let stops = 0; ; stops++) {
-      const e = this.enter(p, seq, o.signal, o.onWait);
-      const s = e instanceof Promise ? await e : e;
-      s.preemptible = p < GM_PRIORITY && stops < MAX_PREEMPTS;
-      try {
-        return await fn(s.ctl.signal);
-      } catch (err) {
-        if (!s.stopping || o.signal?.aborted) throw err;
-        if (o.canRestart && !o.canRestart()) throw new ModelPreempted(job);
-        // Not started yet: back in line, at the front of its own priority (same seq), behind the GM.
-      } finally { this.leave(s); }
-    }
+    const who = askerStore.getStore();
+    const tag = who ? ++askSeq : 0;
+    if (who) asking.set(tag, { ...who, job, model: this.name, state: 'waiting', since: Date.now() });
+    try {
+      for (let stops = 0; ; stops++) {
+        const e = this.enter(p, seq, o.signal, o.onWait);
+        const s = e instanceof Promise ? await e : e;
+        s.preemptible = p < GM_PRIORITY && stops < MAX_PREEMPTS;
+        const a = asking.get(tag);
+        if (a) a.state = 'answering';
+        try {
+          return await fn(s.ctl.signal);
+        } catch (err) {
+          if (!s.stopping || o.signal?.aborted) throw err;
+          if (o.canRestart && !o.canRestart()) throw new ModelPreempted(job);
+          // Not started yet: back in line, at the front of its own priority (same seq), behind the GM.
+          if (a) a.state = 'waiting';
+        } finally { this.leave(s); }
+      }
+    } finally { if (tag) asking.delete(tag); }
   }
 }
 const gates = new Map<string, Gate>();
@@ -405,6 +439,7 @@ export function gateFor(c: JobConfig): Gate {
   if (!g) gates.set(key, (g = new Gate(max, local)));
   g.max = max;
   g.local = local;
+  g.name = c.model;
   return g;
 }
 /** Is a model on a server doing real work: calls running or waiting, and when it last did any (ms epoch, 0 = never). */
@@ -429,6 +464,7 @@ async function viaChain<T>(d: Deps, job: Job, screen: () => void, fn: (c: JobCon
   const mayRetry = o.mayRetry ?? (() => true);
   const planned = chainFor(d, job);
   if (!planned.length) throw new ModelUnavailable(job, `No model is set for "${job}" (Admin → Models)`);
+  if (!modelCallsOn(d.db)) throw new ModelCallsOff(job);
   // Test and Warm up (a pinned provider) say nothing about health: they are the admin or the GM checking by hand.
   const watched = !(d as any)[PIN];
   // A main provider that just failed is skipped for a while (it is tried again after the fallback, and on its own after
@@ -640,6 +676,20 @@ function retryAfter(r: globalThis.Response, attempt: number): number {
   return 1000 * 2 ** attempt;
 }
 
+/**
+ * What Argos's scheduler hears about a call to a local server (other servers ignore it; cloud ones are told nothing):
+ * X-Argos-App names Alexandria, so Argos shows its usage and applies its rules to it alone; background work (priority 0)
+ * asks for "low", so Argos never unloads another app's model for it; the GM and the live transcript (GM_PRIORITY and up)
+ * ask for "high", which Argos only honours when Alexandria's key has scheduler access "control".
+ */
+export function argosHeaders(c: JobConfig, p: number | undefined = currentPriority()): Record<string, string> {
+  if (locationOf(c) !== 'local') return {};
+  const h: Record<string, string> = { 'X-Argos-App': 'Alexandria' };
+  if (p === 0) h['X-Argos-Priority'] = 'low';
+  else if (p !== undefined && p >= GM_PRIORITY) h['X-Argos-Priority'] = 'high';
+  return h;
+}
+
 interface Sent { r: globalThis.Response; guard: Guard; attempts: number; ttfbMs: number }
 
 /**
@@ -648,9 +698,11 @@ interface Sent { r: globalThis.Response; guard: Guard; attempts: number; ttfbMs:
  * caller clears it when the body is done (streams touch() it per chunk).
  */
 async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Sent> {
+  if (!modelCallsOn(d.db)) throw new ModelCallsOff(job);
   const headers: Record<string, string> = {};
   if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
+  Object.assign(headers, argosHeaders(c));
   const payload = body instanceof FormData ? body : JSON.stringify(body);
   const ms = timeoutFor(job, c);
   for (let n = 0; ; n++) {
@@ -725,6 +777,8 @@ export interface ChatRequest {
   jsonSchema?: { name: string; schema: Record<string, unknown>; strict?: boolean };
   /** Ask the provider not to think first, where it can be told to (OpenRouter `reasoning: {enabled: false}`). Set by the retry after an empty answer cut off by the budget. */
   reasoningOff?: boolean;
+  /** A task that needs no thinking (summing up or rewriting given text): asked not to think unless the job's reasoning option is 'on'. */
+  noThink?: boolean;
   /** Send maxTokens as given, below the job's floor (the readiness probe's tiny request). */
   noFloor?: boolean;
 }
@@ -1030,9 +1084,9 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
 }
 
 /** A JSON answer from a chat job, or null if the model is missing or its reply isn't JSON. Never throws for a model problem. */
-export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number } = {}): Promise<T | null> {
+export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean } = {}): Promise<T | null> {
   try {
-    const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0 }, signal);
+    const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0, noThink: opts.noThink }, signal);
     const t = r.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
     const s = t.indexOf('{');
     const e = t.lastIndexOf('}');
@@ -1059,7 +1113,37 @@ export async function transcribe(d: Deps, audio: Uint8Array, mime: string, opts:
   return viaChain(d, 'audio', () => screenOutgoing(d, 'audio', [opts.prompt]), (c, sig) => transcribeOne(d, c, audio, mime, opts, sig), { signal });
 }
 
-export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string }
+export interface TranscribeOpts { prompt?: string; language?: string; filename?: string; temperature?: number | number[]; model?: string; durationMs?: number }
+
+/**
+ * whisper.cpp's `audio_ctx` for a clip: Whisper always encodes a 30 s window (1500 positions, 50 a second), so an
+ * 8 s chunk spends most of the encoder on padding. A window just bigger than the clip (one second spare, rounded up
+ * to 64) does the same work on about a third of it. `audioCtx: true` sizes it per clip (only when the clip length is
+ * known), a number is sent as it is, anything else sends nothing (the server's default: the whole 30 s).
+ */
+export function audioCtxFor(setting: unknown, durationMs?: number): number | null {
+  if (typeof setting === 'number' && Number.isFinite(setting) && setting >= 0) return Math.min(1500, Math.round(setting));
+  if (setting !== true || !durationMs || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const n = Math.ceil(((durationMs / 1000) + 1) * 50 / 64) * 64;
+  return n >= 1500 ? null : Math.max(256, n);
+}
+
+/**
+ * whisper.cpp's server gives tokens, not words: a word's later pieces come without the leading space (" Thess", "aly").
+ * When a segment's words carry leading spaces, a piece without one is joined to the word before (its end and the lower
+ * of the two probabilities). OpenAI-style words carry no spaces at all and are left as they are.
+ */
+export function joinPieces<W extends { word: string; start: number; end: number; probability?: number }>(ws: W[]): W[] {
+  if (!ws.some((w) => /^\s/.test(w.word))) return ws;
+  const out: W[] = [];
+  for (const w of ws) {
+    const last = out[out.length - 1];
+    if (last && w.word && !/^\s/.test(w.word) && /[\p{L}\p{N}'-]/u.test(w.word[0])) {
+      out[out.length - 1] = { ...last, word: last.word + w.word, end: Math.max(last.end, w.end), probability: last.probability === undefined || w.probability === undefined ? last.probability ?? w.probability : Math.min(last.probability, w.probability) };
+    } else out.push({ ...w });
+  }
+  return out;
+}
 
 async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: string, opts: TranscribeOpts, signal?: AbortSignal): Promise<Transcript> {
   const fd = new FormData();
@@ -1070,6 +1154,8 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
   fd.append('timestamp_granularities[]', 'segment');
   if (opts.prompt) fd.append('prompt', opts.prompt.slice(0, 900));
   if (opts.language) fd.append('language', opts.language);
+  const actx = audioCtxFor(opt(c, 'audioCtx'), opts.durationMs);
+  if (actx !== null) fd.append('audio_ctx', String(actx));
   if (typeof opts.temperature === 'number') fd.append('temperature', String(opts.temperature));
   else if (Array.isArray(opts.temperature) && opt(c, 'temperatureFallback') === true) fd.append('temperature', opts.temperature.join(','));
   const r = await post(d, 'audio', c, '/audio/transcriptions', fd, signal);
@@ -1079,7 +1165,7 @@ async function transcribeOne(d: Deps, c: JobConfig, audio: Uint8Array, mime: str
     avgLogprob: typeof s.avg_logprob === 'number' ? s.avg_logprob : undefined,
     noSpeechProb: typeof s.no_speech_prob === 'number' ? s.no_speech_prob : undefined,
     compressionRatio: typeof s.compression_ratio === 'number' ? s.compression_ratio : undefined,
-    words: Array.isArray(s.words) ? s.words.map((w: any) => ({ word: String(w.word ?? ''), start: Number(w.start) || 0, end: Number(w.end) || 0, probability: typeof w.probability === 'number' ? w.probability : undefined })) : undefined,
+    words: Array.isArray(s.words) ? joinPieces(s.words.map((w: any) => ({ word: String(w.word ?? ''), start: Number(w.start) || 0, end: Number(w.end) || 0, probability: typeof w.probability === 'number' ? w.probability : undefined }))) : undefined,
   }));
   // Some servers put words at the top level only.
   if (Array.isArray(j.words) && segs.length && !segs.some((s) => s.words)) {
@@ -1112,13 +1198,49 @@ export function embedPrefix(c: JobConfig | null | undefined, role?: EmbedRole): 
   return typeof v === 'string' ? v.slice(0, 100) : '';
 }
 
+/**
+ * Search questions repeat within a session (the same names come up again and again), and a query embedding is
+ * nearly all of a semantic search's time (300-1,200 ms on a cloud model). So query vectors are kept per model, in
+ * memory, for an hour (ALX_QUERY_EMBED_CACHE entries, default 2000; 0 turns it off). The same question asked twice
+ * at once makes one request. Stored library texts ('document') are never cached here.
+ */
+const QUERY_TTL_MS = 3_600_000;
+const queryVecs = new Map<string, { at: number; v: Promise<number[]> }>();
+export const clearQueryEmbedCache = () => queryVecs.clear();
+const queryCap = (d: Deps) => { const n = Number(d.env.ALX_QUERY_EMBED_CACHE ?? 2000); return Number.isFinite(n) ? Math.max(0, Math.min(100_000, n)) : 2000; };
+
 export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role?: EmbedRole): Promise<number[][]> {
   return viaChain(d, 'extra', () => screenOutgoing(d, 'extra', texts), async (c, sig) => {
     // The prefix is per model (a fallback model may want none), so it is added here, after the guard read the plain texts.
     const pre = embedPrefix(c, role);
-    const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? texts.map((t) => pre + t) : texts }, sig);
-    const j: any = await r.json().catch(() => ({}));
-    return (j.data ?? []).map((x: any) => x.embedding as number[]);
+    const send = async (input: string[]) => {
+      const r = await post(d, 'extra', c, '/embeddings', { model: c.model, input: pre ? input.map((t) => pre + t) : input }, sig);
+      const j: any = await r.json().catch(() => ({}));
+      return (j.data ?? []).map((x: any) => x.embedding as number[]) as number[][];
+    };
+    const cap = role === 'query' ? queryCap(d) : 0;
+    if (!cap || texts.length > 8) return send(texts);
+    const now = Date.now();
+    const keyOf = (t: string) => `${c.baseUrl}|${c.model}|${pre}|${t.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+    const keys = texts.map(keyOf);
+    const todo = [...new Set(keys.filter((k) => { const e = queryVecs.get(k); return !e || now - e.at > QUERY_TTL_MS; }))];
+    if (todo.length) {
+      const idx = new Map(keys.map((k, i) => [k, i]));
+      const batch = send(todo.map((k) => texts[idx.get(k)!]));
+      todo.forEach((k, i) => {
+        const v = batch.then((all) => { if (!all[i]?.length) throw new Error('no vector'); return all[i]; });
+        v.catch(() => { if (queryVecs.get(k)?.v === v) queryVecs.delete(k); });
+        queryVecs.delete(k);
+        queryVecs.set(k, { at: now, v });
+      });
+      while (queryVecs.size > cap) queryVecs.delete(queryVecs.keys().next().value!);
+    }
+    try {
+      return await Promise.all(keys.map((k) => { const e = queryVecs.get(k)!; queryVecs.delete(k); queryVecs.set(k, e); return e.v; }));
+    } catch (e: any) {
+      if (e?.message === 'no vector') return texts.map(() => []);
+      throw e;
+    }
   }, { signal });
 }
 

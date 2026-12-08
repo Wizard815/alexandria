@@ -122,6 +122,12 @@ test('TestActive_CuesAreSpecific', () => {
   assert.deepEqual(kinds('You take a long rest.'), ['clock']);
   assert.deepEqual(kinds('Do you want to take a long rest?'), []);
   assert.deepEqual(kinds('A door creaks open behind you.'), ['sfx']);
+  // A sound effect the library does not hold is never played (it would only fail): an empty library plays none.
+  const bare = (text: string) => allCues({ id: 'x', text, speaker: 'gm', role: 'gm', accountId: null, aside: false }, { ...ctx, sfx: [] }).map((c) => c.kind);
+  assert.deepEqual(bare('A door creaks open behind you.'), []);
+  assert.deepEqual(bare('Sound effect: creak'), []);
+  assert.deepEqual(kinds('Sound effect: creak'), ['sfx']);
+  assert.deepEqual(kinds('Sound effect: thunder'), [], 'not in the library');
   // A player's words never set off a scene, a creature or damage.
   const pl = (text: string) => allCues({ id: 'x', text, speaker: 'tom', role: 'player', accountId: 'a', aside: false }, ctx).map((c) => c.kind);
   assert.deepEqual(pl('Music: something tense. The ogre takes 12. Give me 50 gold.'), []);
@@ -577,4 +583,23 @@ test("TestActive_ThoughtsSayWhatWasHeardAndWhyItActedAskedOrLetGo", async () => 
   assert.ok(th2.some((t: any) => t.kind === 'do' && /^Did it:/.test(t.text)));
   assert.ok(th2.some((t: any) => t.kind === 'skip' && /again/.test(t.text)));
   assert.equal((await call('GET', `${A()}/thoughts`, T.jess)).status, 403, 'players never see them');
+});
+
+test('TestActive_GmMicRoomOrOwnAndThePageSaysWhenActiveCannotHear', async () => {
+  const au = `/api/worlds/${W}/audio/mics`;
+  const made = await ok('POST', au, T.gm, { deviceId: 'dev-desk', label: 'Desk mic', mode: 'always' });
+  assert.equal(made.room, true, 'an always-on GM mic is a room mic unless told');
+  let v = await ok('GET', A(), T.gm);
+  assert.deepEqual(v.gmMics.find((m: any) => m.id === made.id), { id: made.id, label: 'Desk mic', mode: 'always', room: true });
+  assert.equal((await call('PATCH', `${au}/${made.id}`, T.jess, { room: false })).status, 403, 'players cannot');
+  assert.equal((await call('PATCH', `${au}/${made.id}`, T.gm, { room: 'no' })).status, 400);
+  assert.equal((await ok('PATCH', `${au}/${made.id}`, T.gm, { room: false })).room, false);
+  // The app registers the mic again at every session start without saying: what the GM chose stays.
+  assert.equal((await ok('POST', au, T.gm, { deviceId: 'dev-desk', label: 'Desk mic', mode: 'always' })).room, false);
+  assert.equal((await ok('POST', au, T.gm, { deviceId: 'dev-desk', label: 'Desk mic', mode: 'always', room: true })).room, true, 'the setup page can say');
+  assert.equal((await ok('POST', au, T.gm, { deviceId: 'dev-desk', label: 'Desk mic', mode: 'hold-to-talk' })).room, false, 'a new mode starts from its default');
+  assert.equal((await call('POST', au, T.gm, { deviceId: 'dev-desk', label: 'Desk mic', mode: 'always', room: 1 })).status, 400);
+  await ok('DELETE', `${au}/${made.id}`, T.gm);
+  v = await ok('GET', A(), T.gm);
+  assert.ok(!v.gmMics.some((m: any) => m.id === made.id));
 });

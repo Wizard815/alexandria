@@ -55,11 +55,20 @@
 .kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .kind-tile { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 8px; background: var(--panel-2); color: var(--text); text-decoration: none; font-size: 13px; }
 .kind-tile b { font-size: 20px; color: var(--accent-strong); }
-/* The player's desktop bar: areas, then the pages of the one you are in. */
-.pl-areas { display: flex; gap: 2px; }
-.pl-area { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
-.pl-area.on { background: var(--accent-bg); color: var(--accent-strong); }
-.player .topbar .topnav { flex: 1 1 100%; }
+/* The player's desktop bar: one row, the same tabs as the phone plus the sheet and the map, then More (PlayerLayout.tsx). */
+.player .topbar .topnav { flex: 1 1 auto; align-items: center; }
+.player .topnav .nav-link { display: inline-flex; align-items: center; gap: 6px; }
+.player .topnav .nav-link i { font-size: 12px; color: var(--faint); }
+.player .topnav .nav-link.active i { color: var(--accent); }
+.player .topnav .pl-more { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; border-radius: 6px; }
+.player .topnav .pl-more:hover { color: var(--text); }
+/* On a desktop the More menu drops down under the bar instead of sliding up from the bottom. */
+@media (min-width: 761px) and (hover: hover) {
+  /* The bar stays usable while it is open: More again closes it, a tab goes straight there. */
+  .player .sheet-backdrop:has(.sheet.more) { top: var(--top-h, 56px); background: rgba(0, 0, 0, 0.25); }
+  .player .sheet-backdrop .sheet.more { top: 6px; bottom: auto; left: auto; right: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(var(--vh100, 100vh) - var(--top-h, 56px) - 18px); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+  .player .sheet.more .sheet-handle { display: none; }
+}
 @media (max-width: 1100px) { .dmx-search span, .dmx-search kbd { display: none; } .dmx-search { flex: 0 0 auto; } }
 @media (max-width: 760px) {
   .dmx-top { height: auto; min-height: calc(48px + var(--safe-top)); flex-wrap: nowrap; padding: calc(4px + var(--safe-top)) 10px 4px; gap: 6px; }
@@ -87,3 +96,23 @@ body.ws-hidden .dmx-beside { display: none; }
 @media (max-width: 760px) { .dmx-end .dmx-phone-btn { display: inline-flex; } .dmx-phone-btn span { display: none; } }
 /* A narrow phone: the session button keeps only its dot or play icon, so Phone mode and the inbox still fit. */
 @media (max-width: 430px) { .dmx-session { position: relative; } .dmx-session > span:not(.live-dot):not(.au-rec-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .dmx-session { padding: 0 10px; } .dmx-top { gap: 4px; } }
+
+/* An area's More button and its list (GMMenu.tsx AreaMore). The list is fixed to the screen, so a scrolling strip can't clip it. */
+.dmx-more { display: inline-flex; }
+.dmx-more-btn { border: 0; background: none; font: inherit; font-size: 14px; cursor: pointer; }
+.dmx-more-n { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--panel-2); color: var(--faint); font-size: 11px; line-height: 18px; text-align: center; }
+.dmx-pop.dmx-more-pop { position: fixed; width: min(340px, calc(100vw - 24px)); max-height: min(70vh, calc(var(--vh100, 100vh) - 120px)); overflow-y: auto; padding: 8px; right: auto; }
+.dmx-menu a.dmx-more-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; }
+.dmx-more-item i { width: 18px; margin-top: 3px; color: var(--accent); text-align: center; }
+.dmx-more-item span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dmx-more-item b { font-weight: 600; }
+.dmx-more-item small { color: var(--faint); font-size: 12.5px; line-height: 1.3; }
+.dmx-more-item.active { background: var(--accent-bg); }
+.dmx-more-tip { padding: 6px 10px 2px; }
+@media (max-width: 760px) {
+  /* The strip scrolls sideways on a phone; More stays in reach at its right end. */
+  .dmx-more { position: sticky; right: 0; z-index: 1; background: linear-gradient(to right, transparent, var(--bg) 12px); padding-left: 12px; }
+  .dmx-more-btn { min-height: 40px; }
+  .dmx-pop.dmx-more-pop { left: 12px !important; right: 12px; width: auto; }
+}
+.dmx-recap { box-shadow: 0 0 0 2px var(--accent, #d6b25e); }

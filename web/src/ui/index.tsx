@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify';
 import { useLocation } from 'react-router-dom';
 import { useNet, sinceText } from '../lib/net.ts';
 import { panelForPath, popOutPanel } from '../features/screens/names.ts';
+export { MoreMenu, type MoreItem } from './MoreMenu.tsx';
 
 export function PageHead({ title, lead, children, popout = true }: { title: ReactNode; lead?: ReactNode; children?: ReactNode; popout?: boolean }) {
   // A GM page that has a panel gets a pop-out button, so it can move to another monitor.
@@ -163,7 +164,7 @@ export function useAction() {
 }
 
 /** The buttons that start a write. Offline they are disabled with a tooltip, whatever screen they are on. */
-const WRITE_BUTTON = /^\s*(Share…|Suggest an edit|Ask about this page|New page|Trade…|New macro|New voice|New connection|Add an event|Add a source|Add a key|Attach a file|Upload a file|Publish( anyway| this revision)?|Stop sharing|Approve|Reject)\s*$/i;
+const WRITE_BUTTON = /^\s*(Share…|Share to chat|Suggest an edit|Ask about this page|New page|Trade…|New macro|New voice|New connection|Add an event|Add a source|Add a key|Attach a file|Upload a file|Publish( anyway| this revision)?|Stop sharing|Approve|Reject)\s*$/i;
 export const OFFLINE_TIP = 'Offline: this needs the server';
 
 function sweepWrites(offline: boolean) {

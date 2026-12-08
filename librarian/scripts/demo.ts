@@ -71,6 +71,9 @@ Object.assign(process.env, {
   ALX_PUBLIC_URL: base,
   ALX_RATE_LIMIT: '0',
   ALX_AUDIO_MERGE_MS: '1000',
+  // The fake reranker counts shared words, so it can't tell "says the secret" from "same subject" the way a real
+  // cross-encoder does: the recap leak judge here is the fake audit model (the word checks run as always).
+  ALX_LEAK_JUDGE: process.env.ALX_LEAK_JUDGE ?? 'audit',
 });
 const { createApp } = await import('../src/app.ts');
 const { app } = createApp({ dbFile: D('librarian.db'), dataDir: DATA, vaultsDir: null, webDir: fs.existsSync(WEB) ? WEB : null, env: process.env });
@@ -99,10 +102,12 @@ console.log('Seeding the demo world…');
 await call('POST', '/api/setup', undefined, { username: 'admin', password: PASS.admin });
 // The gateway admin signs in separately from the table (/admin/login).
 const admin = (await call('POST', '/api/admin-auth/login', undefined, { username: 'admin', password: PASS.admin })).token as string;
+let providerId = '';
 // One Argos provider for every job: add it, press Discover, and give each job the model it suggests.
 await step('Argos provider and Discover assign the model jobs', async () => {
   const found = await call('POST', '/api/admin/models/discover', admin, { kind: 'argos', baseUrl: m.replace(/\/v1$/, '') });
   const made = await call('POST', '/api/admin/models/providers', admin, { name: 'Fake Argos', kind: 'argos', baseUrl: m.replace(/\/v1$/, '') });
+  providerId = made.provider.id;
   const jobs: Record<string, unknown> = {};
   for (const [job, s] of Object.entries<any>(found.suggestions)) if (s.model) jobs[job] = { providerId: made.provider.id, model: s.model, enabled: true, ...(job === 'voice' && found.voices?.[0] ? { options: { voice: found.voices[0] } } : {}) };
   await call('PUT', '/api/admin/models', admin, { jobs });
@@ -390,6 +395,24 @@ await step('Sculpting history', async () => {
   await call('POST', `${W}/sculpt/run`, gm, { template: 'Tavern', values: { name: 'The Salty Dog' } });
 });
 
+await step('handwriting: the Game Master\'s notebook (some lines shown to players) and a player\'s own diary', async () => {
+  // Oracle reads pictures: give the vision job a model the fake server says can see.
+  if (providerId) await call('PUT', '/api/admin/models', admin, { jobs: { vision: { providerId, model: 'fake-vision', enabled: true } } });
+  await call('PUT', `${W}/mods/handwriting-intake/enabled`, gm, { on: true });
+  const { makePdf } = await import('../src/features/handwriting/pdf.ts');
+  const notebook = makePdf([
+    { text: 'Session 23, the harbour\nMet Odo Fennick at the quay\nThe lighthouse went dark a month ago\n(a tower on a cliff, an arrow to a cave)\nVelmira pays the clerk ...' },
+    { text: 'Loot\n- 40 gp from the crates\n- a brass key with a gull\nCaptain Brask wants a word\nAsk Old Hennet about the blue light' },
+  ], { font: 'Times-Italic' });
+  const raw = (data: Uint8Array) => ({ data, type: 'application/octet-stream' });
+  const doc = await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('Session 23 notebook.pdf')}&wait=1`, gm, undefined, raw(notebook));
+  // Without pdftoppm (or a vision model) the pages wait with a notice: nothing to show or save yet.
+  if (doc.status === 'review' || doc.status === 'done') {
+    await call('PUT', `${W}/handwriting/docs/${doc.id}/pages/1`, gm, { visible: [0, 1, 2] });
+    await call('POST', `${W}/handwriting/docs/${doc.id}/save`, gm);
+  } else console.log(`    handwriting pages are ${doc.status}: ${doc.error ?? 'not read'}`);
+  const diary = makePdf([{ text: 'Things to remember\nThe ferry leaves at dawn\nJessamine owes Tomas 5 sp\nThe password is salt and ...' }], { font: 'Times-Italic' });
+  await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('My diary.pdf')}&wait=1`, jess.token, undefined, raw(diary));
 await step('Tavern games: the house rule, regulars and two tables', async () => {
   await call('PUT', `${W}/mods/tavern-games/enabled`, gm, { on: true });
   await call('POST', `${W}/tavern/npcs`, gm, { name: 'Brann Duskwind', blurb: 'A dwarf caravan guard who never leaves the corner table.', tier: 'merchant', purse: '80 gp', temperament: 'cheat', sleight: 5, tell: 'keeps glancing at their sleeve between rolls' });

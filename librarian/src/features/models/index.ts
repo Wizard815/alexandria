@@ -29,12 +29,14 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts'; // type only: a runtime import would deadlock the registry's top-level await
 import { all, one, run, type DB } from '../../core/db.ts';
+import { ctx, names } from '../../routes/_shared.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { ALL_JOBS, CHAT_PARTS, clearJobHealth, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
+import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, askingIn, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
 import { argosWebUrl, discover, fetchVoices, listModels, type ModelStatus } from './argos.ts';
 import { testJob } from './probe.ts';
-import { attachHealthNotices, gmAccessAdminRoutes, gmSwitchRoutes, reindexAll, tellChanged } from './gmswitch.ts';
+import { accessFor, attachHealthNotices, gmAccessAdminRoutes, gmSwitchRoutes, reindexAll, tellChanged } from './gmswitch.ts';
+import { startBulkIfBacklog } from '../search/bulkbuild.ts';
 import { argosSnippets, budgetFor, readArgos } from './pool.ts';
 import { attachSessionEvents, getLifecycleSettings, getPolicy, lifecycleTick, lifecycleView, localJobs, releaseNow, setLifecycleSettings, setManual, setPolicy, startLifecycle, targetsFor, unloadEverything, warmSnapshot, POLICY_DEFAULTS, POLICIES, sessionLive, type Policy } from './lifecycle.ts';
 import { BACKENDS, backendOf, cachedBackend, describeBackend, isHosted, providerSettings, setProviderSettings } from './backends.ts';
@@ -54,9 +56,9 @@ const USES: Record<Job, string> = {
   audio: 'Speech to text',
   voice: 'Text to speech',
   extra: 'Historian: embeddings for search and matching',
-  rerank: 'Arbiter (optional): ranks the top search results and lists such as downtime activities (stays out of the way when slow)',
+  rerank: 'Arbiter (optional): ranks the top search results and lists such as downtime activities (stays out of the way when slow), and checks session recaps for GM secrets (the audit model does it when Arbiter is not set)',
   gm: 'Minerva, the GM’s assistant. Not set: the Chat model',
-  player: 'What players ask: The Broker and their table helper. Not set: the Chat model',
+  player: 'What players ask: The Broker and their Squire chat. Not set: the Chat model',
   bible: 'Reading pages for the story bible. Not set: the Chat model',
   helper: 'Squire, the players’ quick helper: a small model (4B or less) for rules, turn options and sheet summaries. Not set: The Broker (players) model',
   vision: 'Oracle, map vision: a model that can see pictures reads a map (where the rooms are) so the assistant uncovers fog in the right place. Not set: Minerva’s model (the GM assistant), if it can see pictures',
@@ -178,7 +180,12 @@ const parseLocation = (v: unknown): Location => {
 
 // ---- status: is the model loaded? ---------------------------------------------
 
-type Seen = ModelStatus | 'missing' | 'unreachable';
+type Seen = ModelStatus | 'missing' | 'unreachable' | 'embedding';
+
+/** A job that writes text (the Game Master assistant, yes/no checks, the story bible...): an embeddings model there answers with garbage. */
+const TEXT_JOBS: Job[] = ['chat', 'audit', ...CHAT_PARTS];
+/** Names embeddings models go by (qwen3-embedding, nomic-embed-text, bge-m3, e5, gte...). */
+export const looksLikeEmbedding = (model: string) => /embed|(^|[/_-])(bge|e5|gte)([-_.]|$)/i.test(String(model ?? ''));
 
 async function statusOf(d: Deps) {
   const rows = all<Row>(d.db, 'SELECT * FROM models_jobs WHERE enabled = 1 AND provider_id <> ?', '');
@@ -191,7 +198,8 @@ async function statusOf(d: Deps) {
     try { providers[pid] = { ok: true, models: (await listModels(d, { baseUrl: p.base_url, apiKey: p.api_key || undefined })).map((m) => ({ id: m.id, status: m.status })) }; }
     catch (err: any) { providers[pid] = { ok: false, error: String(err?.message ?? err).slice(0, 200), models: [] }; }
   }));
-  const seen = (pid: string, model: string): Seen => {
+  const seen = (pid: string, model: string, job?: Job): Seen => {
+    if (job && TEXT_JOBS.includes(job) && looksLikeEmbedding(model)) return 'embedding';
     const s = providers[pid];
     if (!s) return 'unreachable';
     if (!s.ok) return 'unreachable';
@@ -199,8 +207,8 @@ async function statusOf(d: Deps) {
   };
   const jobs: Record<string, { primary?: Seen; fallback?: Seen }> = {};
   for (const r of rows) {
-    jobs[r.job] = { primary: seen(r.provider_id, r.model) };
-    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model);
+    jobs[r.job] = { primary: seen(r.provider_id, r.model, r.job as Job) };
+    if (r.fallback_provider_id) jobs[r.job].fallback = seen(r.fallback_provider_id, r.fallback_model || r.model, r.job as Job);
   }
   return { providers, jobs };
 }
@@ -270,7 +278,10 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
         else step.setKeyOn = { id: here.id, key };
       } else row.api_key = String(b.apiKey).trim().slice(0, 500);
     }
-    if (b.model !== undefined) row.model = String(b.model).trim().slice(0, 200);
+    if (b.model !== undefined) {
+      row.model = String(b.model).trim().slice(0, 200);
+      if (TEXT_JOBS.includes(job) && looksLikeEmbedding(row.model)) throw new HttpError(400, `${row.model} is an embeddings model: it can't write text. Pick a chat model for ${job}, and use it for search (Historian) instead.`);
+    }
     if (b.options !== undefined) row.options = parseOpts(b.options);
     if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
     if (b.gameNight !== undefined) {
@@ -321,6 +332,8 @@ export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, 
   // The GM's switcher shows the same settings: it loads them again.
   tellChanged(d);
   if (embedChanges) { reindexAll(d); auditIn(d, worldId, accountId, 'models.reindex', `embeddings ${embedBefore} -> ${embedAfter}: every world embedded again`); }
+  // The first embeddings model ever set: every world is waiting for it, so each one is read in one bulk build now, not a few pages a tick.
+  else if (!embedBefore && embedAfter && hasJob(d, 'extra')) for (const w of d.db.prepare('SELECT id FROM worlds').all() as { id: string }[]) startBulkIfBacklog(d, w.id);
   return plan.map((p) => p.job);
 }
 
@@ -371,6 +384,24 @@ const feature: Feature = {
     r.get('/ready', requireGM, (_req, res) => {
       const v = lifecycleView(d);
       res.json({ enabled: v.live || v.phase !== 'off', phase: v.phase, jobs: warmSnapshot(d) });
+    });
+    // The GM's model glance (the Pre-flight / Models popup): which models are loaded, what is using them now, and the
+    // background work of this world. Model names and job names only: no server addresses, keys or other worlds' work.
+    r.get('/glance', requireGM, (_req, res) => {
+      const v = lifecycleView(d);
+      const busy = gateStats().filter((g) => g.running + g.waiting > 0).map((g) => ({ model: g.model, running: g.running, waiting: g.waiting, local: g.local }));
+      const world = ctx(res).world.id;
+      const nm = names(d.db, world);
+      const work = (d.jobs?.list() ?? []).filter((j) => j.worldId === world && j.status === 'running').map((j) => ({ title: j.title, kind: j.kind, progress: j.progress, startedAt: j.startedAt }));
+      res.json({
+        phase: v.phase, live: v.live, reasons: v.reasons, waitingFor: v.waitingFor, graceUntil: v.graceUntil,
+        jobs: warmSnapshot(d), policies: v.policies,
+        loaded: [...v.holds.map((h) => ({ model: h.model, jobs: h.jobs, state: h.state, held: true })), ...v.visits.map((x) => ({ model: x.model, jobs: x.jobs, state: 'ready', held: false }))],
+        busy, work,
+        canLoad: accessFor(d, res) !== 'off',
+        // Who is asking which model right now (people of this world only; background work is not listed here).
+        asking: askingIn(world).map((x) => ({ name: nm[x.accountId] ?? (x.role === 'gm' ? 'GM' : 'Someone'), role: x.role, job: x.job, model: x.model, state: x.state, seconds: Math.round((Date.now() - x.since) / 1000) })),
+      });
     });
     // The GM's model switcher and the health notice (gmswitch.ts).
     gmSwitchRoutes(d, r, { apply: applyJobs, audit: auditIn }, requireGM);
@@ -489,7 +520,7 @@ const feature: Feature = {
     r.get('/lifecycle', async (_req, res) => res.json(await lifeView()));
     r.put('/lifecycle', async (req, res) => {
       const b = req.body ?? {};
-      for (const k of ['graceMinutes', 'idleMinutes', 'maxWaitMinutes']) if (b[k] !== undefined && !(Number.isFinite(Number(b[k])) && Number(b[k]) >= 0)) throw new HttpError(400, `${k} must be a number of minutes, 0 or more`);
+      for (const k of ['graceMinutes', 'idleMinutes', 'maxWaitMinutes', 'outsideIdleMinutes']) if (b[k] !== undefined && !(Number.isFinite(Number(b[k])) && Number(b[k]) >= 0)) throw new HttpError(400, `${k} must be a number of minutes, 0 or more`);
       for (const [j, p] of Object.entries(b.policies ?? {})) {
         if (!(ALL_JOBS as string[]).includes(j)) throw new HttpError(400, `Unknown job "${j.slice(0, 20)}"`);
         if (!POLICIES.includes(p as Policy)) throw new HttpError(400, 'A policy is "hold", "ondemand" or "always"');

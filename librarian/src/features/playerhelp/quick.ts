@@ -19,8 +19,12 @@
 // It does narrow jobs: a rules lookup, options for this turn, a summary of the
 // sheet and notes, and what to do next. Anything bigger (world lore that is
 // not in the brief, writing, a change to anything, a long question) is handed
-// off: to the broker for in-world knowledge, or to the table helper (the
+// off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
+import { RECALL_Q, findMoments, momentsText, recallRules } from './recall.ts';
+import { notesPart } from './notebook.ts';
+import { preloadPart } from '../sessioncache/store.ts';
+import { bonusSheet, bonusText } from '../sheet/bonuses.ts';
 import type { Deps } from '../../app.ts';
 import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
@@ -34,24 +38,35 @@ import { searchRules } from '../modules/search.ts';
 import { playerCard } from '../modules/hide.ts';
 import { hybridPages } from '../search/embeddings.ts';
 import { worldModules } from '../modules/store.ts';
+import { entry as compendiumEntry, ownNamesIn } from '../compendium/store.ts';
 import { character, knownRows, spellById } from '../spells/store.ts';
 import { ABILITIES } from '../spells/format.ts';
 import { playerView } from '../minerva/player.ts';
+import { SCRIPT_QUESTION, SCRIPT_TASKS, ddbMissing, isScriptTask, matchScript, runScript, type ScriptTask } from './scripts.ts';
 
 export const QUICK_TASKS = ['ask', 'rules', 'turn', 'sheet', 'suggest', 'recap'] as const;
 export type QuickTask = (typeof QUICK_TASKS)[number];
+/** Every task a player may ask for: the model's, and the lookups that run as scripts (scripts.ts). */
+export const ALL_TASKS = [...QUICK_TASKS, ...SCRIPT_TASKS] as const;
+export type AnyTask = QuickTask | ScriptTask;
 export type HandoffTo = 'broker' | 'helper';
 
 export interface BriefSection { label: string; text: string }
-export interface Brief { sections: BriefSection[]; text: string; chars: number; lore: { id: string; title: string }[] }
+export interface Brief { sections: BriefSection[]; text: string; chars: number; lore: { id: string; title: string }[]; recall?: { id: string; title: string }[] }
 
 export interface QuickAnswer {
-  task: QuickTask;
+  task: AnyTask;
   answer: string;
+  /** Answered by a script from the sheet, with no model (scripts.ts). */
+  scripted: boolean;
+  /** A script's follow-up the card offers: import the D&D Beyond spells the codex does not have (a world with mana). */
+  offer?: { importSpells: number };
   handoff: { to: HandoffTo; reason: string; question: string } | null;
   model: string | null;
   ms: number;
   brief: { chars: number; sections: string[] };
+  /** The moments of the transcript it recalled from (the card offers their exact words for a History roll). */
+  recall?: { id: string; title: string }[];
 }
 
 /** What each task asks the small model to do. */
@@ -78,7 +93,7 @@ const CHANGES = /\b(add|remove|delete|give|send|buy|sell|update|change|set|recor
 const MAX_QUESTION = 400;
 const REASONS = {
   broker: 'That is in-world knowledge; ask The Broker.',
-  helper: 'The table helper can take this one.',
+  helper: 'Your Squire\'s full chat can take this one.',
   unknown: 'Your character does not know that yet. The Broker might find out.',
 } as const;
 /** An answer that says the player does not know (yet). */
@@ -94,10 +109,10 @@ export const noBriefTalk = (t: string) => t
 
 export function routeFirst(task: QuickTask, question: string, brief: Brief): { to: HandoffTo; reason: string } | null {
   const q = question.trim();
-  if (q.length > MAX_QUESTION) return { to: 'helper', reason: 'That is a long question; the table helper can take it.' };
+  if (q.length > MAX_QUESTION) return { to: 'helper', reason: 'That is a long question; the full chat can take it.' };
   if (task === 'ask' || task === 'rules') {
-    if (WRITING.test(q)) return { to: 'helper', reason: 'Writing is a job for the table helper.' };
-    if (CHANGES.test(q)) return { to: 'helper', reason: 'Your Squire cannot change anything; the table helper can propose it.' };
+    if (WRITING.test(q)) return { to: 'helper', reason: 'Writing is a job for the full chat.' };
+    if (CHANGES.test(q)) return { to: 'helper', reason: 'Quick answers cannot change anything; the full chat can propose it.' };
     // Who, why, history, rumours: the broker's trade, with its own secret checks. A small model asked this
     // with a page or two in front of it fills the gaps with names of its own (seen with 3-4B models).
     if (IN_WORLD.test(q) && !TABLE_TALK.test(q)) return { to: 'broker', reason: REASONS.broker };
@@ -188,6 +203,8 @@ export function characterPart(d: Deps, worldId: string, accountId: string): stri
       const rows = (Array.isArray(stats) ? stats : []).filter((e) => e && String(e.value ?? '').trim()).slice(0, 20).map((e) => `${clip(flat(String(e.label)), 40)} ${clip(flat(String(e.value)), 40)}`);
       if (rows.length) L.push(`Stats: ${rows.join('; ')}.`);
     }
+    // Skills and bonuses (features/sheet/bonuses.ts): what to add to each roll and why, the same numbers the roll prompts use.
+    try { if (s || tableExists(d, 'spells_chars')) L.push(`Roll bonuses:\n${bonusText(bonusSheet(d.db, worldId, accountId), 8)}`); } catch { /* no bonuses table yet */ }
   }
   // No sheet (or nothing on it): their own line in the combat tracker, which a player may always see.
   if (!L.some((x) => x.startsWith('HP:'))) {
@@ -247,6 +264,22 @@ function rulesPart(d: Deps, worldId: string, q: string, s: WorldSettings): strin
   return hits.map((h) => `[${h.citation || h.term}] ${clip(flat(playerCard({ kind: h.kind, text: h.passage }, s).text), 700)}`).join('\n');
 }
 
+function homebrewPart(d: Deps, worldId: string, accountId: string, s: WorldSettings, q: string): string {
+  if (!q.trim()) return '';
+  try {
+    const v = { gm: false, accountId, settings: s };
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const m of ownNamesIn(d.db, worldId, v, q)) {
+      if (seen.has(m.id) || out.length >= 2) continue;
+      seen.add(m.id);
+      const e = compendiumEntry(d.db, worldId, m.id, v);
+      if (e) out.push(`[${e.name}, ${e.sourceName}] ${clip(flat(e.text), 600)}`);
+    }
+    return out.join('\n');
+  } catch { return ''; }
+}
+
 async function lorePart(d: Deps, worldId: string, q: string, v: Viewer): Promise<{ text: string; hits: { id: string; title: string }[] }> {
   if (!q.trim()) return { text: '', hits: [] };
   let hits;
@@ -292,6 +325,20 @@ export function kitPart(d: Deps, worldId: string, accountId: string): string {
     weapons.push(`${it.name}: ${plain(dmg)}${props ? `; ${plain(props)}` : ''}${mastery ? `; mastery ${plain(mastery)}` : ''}`);
   }
   if (weapons.length) L.push(`Weapons: ${weapons.join(' | ')}.`);
+  // The Character module (a D&D Beyond import): attacks with their numbers, limited uses and features.
+  if (tableExists(d, 'sheets')) {
+    const mods = parseJson<any[]>(one<any>(d.db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []) ?? [];
+    const c = mods.find((m) => m?.type === 'character')?.data;
+    if (c) {
+      const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
+      const atk = (Array.isArray(c.attacks) ? c.attacks : []).slice(0, 8).map((a: any) => `${clip(flat(String(a.name)), 40)} ${sign(Number(a.hit) || 0)} to hit, ${clip(flat(String(a.damage ?? '')), 40)}${a.range ? `, ${clip(flat(String(a.range)), 20)}` : ''}`);
+      if (atk.length) L.push(`Attacks (their sheet): ${atk.join(' | ')}.`);
+      const uses = (Array.isArray(c.uses) ? c.uses : []).slice(0, 10).map((u: any) => `${clip(flat(String(u.name)), 40)} ${Math.max(0, (u.max ?? 0) - (u.used ?? 0))}/${u.max ?? '?'}${u.reset ? ` (${u.reset})` : ''}`);
+      if (uses.length) L.push(`Limited uses left: ${uses.join(', ')}.`);
+      const feats = [...(Array.isArray(c.feats) ? c.feats : []), ...(Array.isArray(c.features) ? c.features.map((f: any) => f?.name) : [])].filter(Boolean).slice(0, 16).map((x: any) => clip(flat(String(x)), 40));
+      if (feats.length) L.push(`Features and feats: ${feats.join(', ')}.`);
+    }
+  }
   // Class features up to their level, from the module ("Rogue feature ...", data.class / data.level).
   if (ch?.class && ch.level) {
     const cls = ch.class.toLowerCase().split(/[\s/,]+/)[0];
@@ -352,6 +399,14 @@ export function recapPart(d: Deps, worldId: string, accountId: string): string {
   return L.join('\n\n');
 }
 
+/** The player's session cache shelf for the brief: the most used notes, short. */
+function cachePart(d: Deps, worldId: string, accountId: string): string {
+  try {
+    const p = preloadPart(d.db, worldId, accountId, 600);
+    return p.notes.map((n) => `- ${n.title}: ${n.text.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n');
+  } catch { return ''; }
+}
+
 /**
  * The brief for one call, from what this player may see and nothing else. Every section is checked against the
  * classified guard first and left out if it would make the request be refused. Rebuilt on every call.
@@ -362,8 +417,17 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
   const look = task === 'sheet' ? '' : q;
   const lore = task === 'ask' || task === 'suggest' ? await lorePart(d, worldId, look, v) : { text: '', hits: [] };
   const recap = task === 'recap';
+  const notes = await notesPart(d, worldId, accountId, q, 800).catch(() => '');
+  // "What did the crane note say?": the moments of every session the party heard that answer it (recall.ts, no model).
+  const moments = task === 'ask' && typed && RECALL_Q.test(q) ? await findMoments(d, worldId, q, { max: 2, span: 2 }).catch(() => []) : [];
+  const heard = moments.length ? momentsText(moments, recallRules(s).roll, 1400) : '';
   const parts: BriefSection[] = [
     { label: 'Character', text: characterPart(d, worldId, accountId) },
+    // What the player told their Squire to keep (features/playerhelp/notebook.ts), matched to the question first.
+    { label: 'Your notes for them', text: notes },
+    { label: 'What the party heard', text: heard },
+    // The session cache (features/sessioncache): what the Squire's chat already dug up for this player, no search.
+    { label: 'Looked up before', text: cachePart(d, worldId, accountId) },
     { label: 'What they can do', text: recap ? '' : kitPart(d, worldId, accountId) },
     { label: 'Items', text: itemsPart(d, worldId, accountId) },
     { label: 'Combat', text: recap ? '' : combatPart(d, worldId, v, s) },
@@ -373,6 +437,9 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     // A turn with no question of its own gets no passages: a search for "my turn" finds magic items, which a small
     // model then offers as if the character had them.
     { label: 'Rules passages', text: task === 'sheet' || task === 'suggest' || recap || (task === 'turn' && !typed) ? '' : rulesPart(d, worldId, look, s) },
+    // The world's own spells (homebrew, imports) the player may read and names in the question: the rules passages
+    // only cover the modules, so a homebrew spell would otherwise be unknown to the Squire.
+    { label: 'Homebrew (Compendium)', text: task === 'sheet' || recap ? '' : homebrewPart(d, worldId, accountId, s, look) },
     { label: 'Library (shared with the party)', text: lore.text },
   ];
   const budget = briefBudget(d);
@@ -388,7 +455,7 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     used += text.length + p.label.length + 4;
   }
   const text = sections.map((x) => `## ${x.label}\n${x.text}`).join('\n\n');
-  return { sections, text, chars: text.length, lore: lore.hits };
+  return { sections, text, chars: text.length, lore: lore.hits, ...(moments.length && sections.some((x) => x.label === 'What the party heard') ? { recall: moments.map((m) => ({ id: m.id, title: `${m.session}, ${m.at}` })) } : {}) };
 }
 
 // ---- the player's own Squire: a name and a personality trait ----------------------------------------------------
@@ -440,21 +507,36 @@ export function setSquire(db: DB, worldId: string, accountId: string, v: { name?
   return getSquire(db, worldId, accountId);
 }
 
+/**
+ * Squire's voice, adapted from the caveman skill's rules (github.com/JuliusBrussee/caveman, Copyright 2026 Julius
+ * Brussee, Apache-2.0): answer first, no ceremony, short words, one idea a sentence, and never drop a "not" or a
+ * number. A small model on a small context gets the same answer in fewer tokens.
+ */
+export const CAVEMAN = 'Voice: terse, like a smart caveman. Answer first, then the reason. No greeting, no recap, no "Sure" or "I think", no closing offer. Short words; drop "the" and "a" when the sentence still reads at once. One idea per sentence, 15 words at most. Never drop not, never, no, only or except; keep every number, name and dice roll exact. Never say "me" for "I" or grunt for show: if the short way is unclear, say it plainly.';
+
+/** The last line of every request: a small model keeps the voice best when it is reminded right before it answers. */
+export const voiceLine = (sq: Pick<Squire, 'name' | 'trait' | 'traitUsed'>) => sq.traitUsed && sq.trait
+  ? `Answer as ${sq.name}, ${sq.trait}: in that voice in every line you write, terse.`
+  : 'Answer terse, caveman style.';
+
 export function quickSystem(worldName: string, squire?: Pick<Squire, 'name' | 'trait' | 'traitUsed'>): string {
   const name = squire?.name || SQUIRE_DEFAULT_NAME;
   const who = name === SQUIRE_DEFAULT_NAME ? 'the Squire' : `${name}, the Squire`;
   return [
     `You are ${who} of one player in the tabletop campaign "${worldName}": out of character, quick and friendly, like a player who knows the rules well.`,
-    ...(squire?.traitUsed && squire.trait ? [
-      `Your personality, chosen by this player: ${squire.trait}. Speak as that character in every answer: its voice, its word choice and a short in-character aside, so the player hears it at once. Keep the facts and the format the task asks for.`,
-      'The personality changes only how you sound, never what you say: if keeping it would break any rule below, drop it for that part.',
-    ] : []),
     'You see only the brief you are given. Use it; never invent names, places, events, numbers or monster stats that are not in it. You know nothing the player does not know.',
     'Rules come from the Rules passages in the brief; if none covers the question, say you are not sure rather than guess.',
     'Be brief: short bullets or two or three sentences, no preamble, no repeating the question. Talk to the player as "you". Give reasons from the game itself ("you have two potions"), never from where you read them: do not mention the brief, the notes or the context.',
     'If the request needs more than the brief, reply with one line and nothing else:',
     '  HANDOFF broker: (a few words on why)   for in-world knowledge not in the brief (people, places, history, rumours, secrets)',
     '  HANDOFF helper: (a few words on why)   for anything else: writing, changing anything, long or multi-step questions',
+    // Last, where a small model weighs it most: how it sounds. The caveman voice (github.com/JuliusBrussee/caveman,
+    // Apache-2.0) cuts the tokens out; the player's personality, when there is one, still shows in every answer.
+    CAVEMAN,
+    ...(squire?.traitUsed && squire.trait ? [
+      `Your personality, chosen by this player: ${squire.trait}. Speak as that character in every answer: its voice, its word choice and a short in-character aside, so the player hears it at once. The personality beats the terse voice: every answer carries it (its catchphrase, how it addresses the player, or a short aside), and the rest stays terse. Keep the facts and the format the task asks for.`,
+      'The personality changes only how you sound, never what you say: if keeping it would break any rule above, drop it for that part.',
+    ] : []),
   ].join('\n');
 }
 
@@ -466,15 +548,27 @@ export function quickStatus(d: Deps) {
   return { model: c?.model ?? null, own: !!ownJobConfig(d, 'helper'), available: hasJob(d, 'helper') };
 }
 
-export async function askQuick(d: Deps, opts: { worldId: string; worldName: string; accountId: string; settings: WorldSettings; task: QuickTask; question: string; signal?: AbortSignal }): Promise<QuickAnswer> {
+export async function askQuick(d: Deps, opts: { worldId: string; worldName: string; accountId: string; settings: WorldSettings; task: AnyTask; question: string; signal?: AbortSignal }): Promise<QuickAnswer> {
   const t0 = Date.now();
-  const question = (opts.question || DEFAULT_Q[opts.task]).trim();
-  const brief = await quickBrief(d, opts.worldId, opts.accountId, opts.settings, opts.task, question, !!opts.question.trim());
-  const out = (answer: string, handoff: QuickAnswer['handoff'], model: string | null): QuickAnswer => ({ task: opts.task, answer, handoff, model, ms: Date.now() - t0, brief: { chars: brief.chars, sections: brief.sections.map((s) => s.label) } });
-  const early = routeFirst(opts.task, question, brief);
+  // The constant lookups (HP, pack, coin, slots, spells, stats) are scripts: a button, or a typed question that is
+  // only that lookup ("what's in my pack?"). No model, no brief. With nothing on the sheet to read, the model tries.
+  const typed = opts.question.trim();
+  const script: ScriptTask | null = isScriptTask(opts.task) ? opts.task : (opts.task === 'ask' || opts.task === 'rules') && typed ? matchScript(typed) : null;
+  if (script) {
+    const text = runScript(d, script, opts.worldId, opts.accountId, opts.settings, typed ?? '');
+    if (text) {
+      const missing = script === 'spells' ? ddbMissing(d, opts.worldId, opts.accountId, opts.settings).length : 0;
+      return { task: opts.task, answer: text, scripted: true, ...(missing ? { offer: { importSpells: missing } } : {}), handoff: null, model: null, ms: Date.now() - t0, brief: { chars: 0, sections: ['Your sheet'] } };
+    }
+  }
+  const task: QuickTask = isScriptTask(opts.task) ? 'ask' : opts.task;
+  const question = (typed || (isScriptTask(opts.task) ? SCRIPT_QUESTION[opts.task] : DEFAULT_Q[task])).trim();
+  const brief = await quickBrief(d, opts.worldId, opts.accountId, opts.settings, task, question, !!typed);
+  const out = (answer: string, handoff: QuickAnswer['handoff'], model: string | null): QuickAnswer => ({ task: opts.task, answer, scripted: false, handoff, model, ms: Date.now() - t0, brief: { chars: brief.chars, sections: brief.sections.map((s) => s.label) }, ...(brief.recall?.length && answer ? { recall: brief.recall } : {}) });
+  const early = routeFirst(task, question, brief);
   if (early) return out('', { ...early, question }, null);
   const c = jobConfig(d, 'helper');
-  if (!c) return out('', { to: 'helper', reason: 'No Squire model is set up; the table helper can answer.', question }, null);
+  if (!c) return out('', { to: 'helper', reason: 'No quick model is set up; the full chat can answer.', question }, null);
   const key = `${opts.worldId}|${opts.accountId}`;
   const squire = getSquire(d.db, opts.worldId, opts.accountId);
   if (inFlight.has(key)) throw new ModelUnavailable('helper', `${squire.name} is still answering your last question`, 429);
@@ -485,7 +579,7 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
       reasoningOff: true,
       messages: [
         { role: 'system', content: quickSystem(opts.worldName, squire) },
-        { role: 'user', content: `<brief>\n${brief.text || '(nothing yet)'}\n</brief>\n\nTask: ${TASKS[opts.task]}${question ? `\nQuestion: ${question}` : ''}` },
+        { role: 'user', content: `<brief>\n${brief.text || '(nothing yet)'}\n</brief>\n\nTask: ${TASKS[task]}${question ? `\nQuestion: ${question}` : ''}\n${voiceLine(squire)}` },
       ],
     }, opts.signal);
     const text = noBriefTalk(stripThinking(r.content));
@@ -494,12 +588,12 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
     const g = groundAnswer(h ? h.answer : text, known);
     if (h) return out(g.text, { to: h.to, reason: h.reason, question }, c.model);
     // It does not know (the player does not know it yet): offer to ask the broker, keeping what it did say.
-    if (g.text && (opts.task === 'ask' || opts.task === 'recap') && DOES_NOT_KNOW.test(g.text)) return out(g.text, { to: 'broker', reason: REASONS.unknown, question: opts.task === 'ask' ? question : '' }, c.model);
-    if (!g.text) return out('', g.dropped.length ? { to: 'broker', reason: REASONS.broker, question } : { to: 'helper', reason: `${squire.name} had no answer; the table helper can take it.`, question }, c.model);
+    if (g.text && (task === 'ask' || task === 'recap') && DOES_NOT_KNOW.test(g.text)) return out(g.text, { to: 'broker', reason: REASONS.unknown, question: task === 'ask' ? question : '' }, c.model);
+    if (!g.text) return out('', g.dropped.length ? { to: 'broker', reason: REASONS.broker, question } : { to: 'helper', reason: `${squire.name} had no quick answer; the full chat can take it.`, question }, c.model);
     return out(g.text, null, c.model);
   } catch (e) {
     if (e instanceof ModelUnavailable && e.status === 429) throw e;
-    if (e instanceof ModelUnavailable) { console.warn(`squire (quick helper): ${e.message}`); return out('', { to: 'helper', reason: `${squire.name} is not answering right now; the table helper can take it.`, question }, c.model); }
+    if (e instanceof ModelUnavailable) { console.warn(`squire (quick helper): ${e.message}`); return out('', { to: 'helper', reason: `${squire.name} is slow right now; the full chat can take it.`, question }, c.model); }
     throw e;
   } finally { inFlight.delete(key); }
 }

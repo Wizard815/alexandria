@@ -3,6 +3,7 @@
 .act-badge.on { border-color: var(--accent); color: var(--accent); }
 .act-badge.phone { min-height: 48px; min-width: 48px; padding: 0 12px; }
 .act-cards.phone .btn, .act-toast.phone .btn { min-height: 48px; min-width: 48px; }
+@media (pointer: coarse), (max-width: 760px) { .act-card .btn.small, .th-card .btn.small, .act-toast .btn { min-height: 48px; min-width: 48px; } }
 .act-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted, #888); display: inline-block; }
 .act-badge.on .act-dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .act-cards { position: fixed; right: 16px; bottom: 76px; z-index: 55; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 32px)); }

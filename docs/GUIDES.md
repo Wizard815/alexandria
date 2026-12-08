@@ -1,0 +1,67 @@
+# Guides
+
+Every guide in one place, grouped by who reads it. Start with the
+[Quickstart](QUICKSTART.md) if you are setting up a server.
+
+## Set up and run a server
+
+| Guide | What it covers |
+|---|---|
+| [Quickstart](QUICKSTART.md) | A fresh Linux server to a working table: Docker, nginx, HTTPS, first run, players, microphones, the apps |
+| [Hosting](HOSTING.md) | Domains, reverse proxies, backups, running on a LAN |
+| [Models](MODELS.md) | Linking local or cloud models, one per job, backups and switching mid-session |
+| [Security](SECURITY.md) | What is checked on the server and how secrets stay with the Game Master |
+| [Licensing](LICENSING.md) | PolyForm Shield in plain English, and the free-mods policy |
+
+## Run a game (Game Master)
+
+| Guide | What it covers |
+|---|---|
+| [House rules (mods)](MODS.md) | Turning rules on per world, writing your own mod, sharing a mod package |
+| [Templates and guides](TEMPLATES.md) | Starter templates, import and export, template chats |
+| [Sculpting templates](SCULPTING.md) | Building your own templates |
+| [NPC encounters](ENCOUNTERS.md) | NPCs who walk up to a player, story events by place, Blocks and Tree views |
+| [World calendar](CALENDAR.md) | The in-world clock, rests, moons, and GM, party and private events |
+| [DownTime](DOWNTIME.md) | Activities, random events, travel days, event packs |
+| [Shops](SHOPS.md) | Towns, shopkeepers who remember, haggling, trades |
+| [Spells](SPELLS.md) | The Codex, mana and spell crafting |
+| [Compendium](COMPENDIUM.md) | One searchable list of every spell, item, monster and rule |
+| [Game modules](MODULES.md) | 5e SRD modules and Open5e books |
+| [Generators](GENERATORS.md) | Names, loot, weather and other quick generators |
+| [Macros](MACROS.md) | Key bindings, trigger URLs and smart lights |
+| [Handwriting](HANDWRITING.md) | Reading handwritten notes into the library |
+
+## Your world and its memory
+
+| Guide | What it covers |
+|---|---|
+| [Biblio](BIBLIO.md) | The world library Alexandria hosts itself |
+| [World sources](CONNECTORS.md) | LegendKeeper, Kanka, World Anvil, Notion, Obsidian, git, any API |
+| [Files in the library](LIBRARY_FILES.md) | Pictures, PDFs and other files |
+| [Memory](MEMORY.md) | Semantic search, related pages and the story bible |
+| [Minerva](MINERVA.md) | The Game Master's assistant and her campaign memory |
+
+## Players
+
+| Guide | What it covers |
+|---|---|
+| [Player sheet](SHEET.md) | Modules, rolls, HP, arranging the sheet on a phone |
+
+## Online play
+
+| Guide | What it covers |
+|---|---|
+| [Discord](DISCORD.md) | The bot: recaps, rolls, `/ask`, linking players |
+| [Foundry VTT](FOUNDRY.md) | The bridge module: maps, tokens, fog, HP, conditions |
+| [Roll20](ROLL20.md) | With or without Pro |
+| [Owlbear Rodeo](OWLBEAR.md) | Map and fog of war on an Owlbear table |
+
+## Build on Alexandria
+
+| Guide | What it covers |
+|---|---|
+| [Adding a feature](FEATURES.md) | How a feature plugs into the server and the app |
+| [API](API.md) | Every route |
+| [Agents](AGENTS.md) | How the assistants are wired in |
+| [Mod examples](../mods/examples/) | Small mods to copy from |
+| [Release notes](releases/) | What changed in each release, and the [changelog](../CHANGELOG.md) |

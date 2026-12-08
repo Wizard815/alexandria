@@ -329,6 +329,33 @@ function MysteryCard({ m, players, reload }: { m: Mystery; players: PlayerRow[];
 
 // ---- Players ----
 
+/** A vault page as a short read: no top title, no empty sections, no "Nothing yet." placeholders. */
+function tidy(md: string): string {
+  const lines = md.split('\n').filter((l) => !/^#\s/.test(l));
+  const filler = (l: string) => !l.trim() || /^_?(nothing yet|none yet)\.?_?$/i.test(l.trim().replace(/[*]/g, '_')) || /^_.*_$/.test(l.trim());
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#{2,}\s/.test(lines[i])) {
+      const depth = lines[i].match(/^#+/)![0].length;
+      let j = i + 1;
+      while (j < lines.length && !/^#{2,}\s/.test(lines[j])) j++;
+      // A heading whose next heading is deeper is a parent: keep it when anything below it is kept.
+      if (j < lines.length && lines[j].match(/^#+/)![0].length > depth) {
+        let k = j;
+        while (k < lines.length && !(/^#{2,}\s/.test(lines[k]) && lines[k].match(/^#+/)![0].length <= depth)) k++;
+        const inner = tidy(lines.slice(i + 1, k).join('\n'));
+        if (inner) out.push(lines[i].replace(/^#{2,}\s/, '**') + '**', '', inner, '');
+        i = k - 1;
+        continue;
+      }
+      const body = lines.slice(i + 1, j).filter((l) => !filler(l));
+      if (body.length) out.push(lines[i].replace(/^#{2,}\s/, '**') + '**', '', ...body, '');
+      i = j - 1;
+    } else if (!filler(lines[i])) out.push(lines[i]);
+  }
+  return out.join('\n').trim();
+}
+
 function Players({ players }: { players: PlayerRow[] }) {
   if (!players.length) return <Empty>No players have joined this world yet.</Empty>;
   return (
@@ -340,9 +367,9 @@ function Players({ players }: { players: PlayerRow[] }) {
             <span className="tiny muted">Goals</span>
             {p.goals.length ? p.goals.map((g) => <div key={g.rel} className="row" style={{ gap: 8 }}><Heat h={g.heat} /><span className="small">{g.title}</span></div>) : <span className="small muted">None recorded yet.</span>}
           </div>
-          <details><summary className="small">What they know</summary><div style={{ marginTop: 6 }}><Markdown text={p.knowledge} /></div></details>
-          <details><summary className="small">Your notes on them</summary><div style={{ marginTop: 6 }}><Markdown text={p.notes} /></div></details>
-          {p.shared.includes('- ') && <details><summary className="small">Shared with the party</summary><div style={{ marginTop: 6 }}><Markdown text={p.shared} /></div></details>}
+          {tidy(p.knowledge) && <details><summary className="small">What they know (only they and you see this)</summary><div className="mn-compact"><Markdown text={tidy(p.knowledge)} /></div></details>}
+          <details><summary className="small">Your notes on them</summary><div className="mn-compact">{tidy(p.notes) ? <Markdown text={tidy(p.notes)} /> : <span className="small muted">Nothing yet. Tell the assistant something about them at the table and it lands here.</span>}</div></details>
+          {p.shared.includes('- ') && <details><summary className="small">Shared with the party</summary><div className="mn-compact"><Markdown text={tidy(p.shared)} /></div></details>}
         </section>
       ))}
     </div>

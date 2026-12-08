@@ -55,6 +55,28 @@ export function latestSummary(d: Deps, worldId: string, audience: Audience): (Se
 }
 
 const lineText = (l: TranscriptLine) => `${l.speaker || 'Someone'}: ${l.text}`;
+const MAX_CHARS = 6000;
+
+/**
+ * The summary as it is kept: at most MAX_CHARS, cut inside "So far" at a line end so "Right now" and "Open threads"
+ * always survive. A cut from the end used to drop those two sections once a long night outgrew the limit.
+ */
+export function fitSummary(text: string, max = MAX_CHARS): string {
+  if (text.length <= max) return text;
+  const at = text.search(/\*\*Right now\*\*/i);
+  if (at <= 0) return text.slice(0, max);
+  const tail = text.slice(at).slice(0, Math.floor(max / 3));
+  const room = max - tail.length - 2;
+  const head = text.slice(0, at).slice(0, room);
+  const cut = head.lastIndexOf('\n');
+  return `${(cut > 0 ? head.slice(0, cut) : head).trimEnd()}\n\n${tail}`;
+}
+
+/** What the model is told about length: the summary so far is near or over the limit, so older bullets must be merged now, not later. */
+function lengthNote(text: string): string {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return words > MAX_WORDS * 0.8 ? `\n\n(The summary so far is ${words} words; the limit is ${MAX_WORDS}. Merge and shorten the older "So far" bullets so the whole summary stays under ${MAX_WORDS} words; keep names, numbers, items, promises and how fights ended.)` : '';
+}
 
 function system(audience: Audience): string {
   return [
@@ -106,14 +128,14 @@ export async function updateSummary(d: Deps, worldId: string, sessionId: string,
       while (i < fresh.length && step.length < STEP_LINES && chars < STEP_CHARS) { step.push(fresh[i]); chars += fresh[i].text.length + 20; i++; }
       let out = '';
       try {
-        const r = await withPriority(0, () => chat(d, 'chat', { messages: [{ role: 'system', content: system(audience) }, { role: 'user', content: `Summary so far:\n${text || '(nothing yet: the session just started)'}\n\nNew transcript lines (oldest first):\n${step.map(lineText).join('\n')}` }], maxTokens: 900, temperature: 0.2 }));
+        const r = await withPriority(0, () => chat(d, 'chat', { messages: [{ role: 'system', content: system(audience) }, { role: 'user', content: `Summary so far:\n${text || '(nothing yet: the session just started)'}${lengthNote(text)}\n\nNew transcript lines (oldest first):\n${step.map(lineText).join('\n')}` }], maxTokens: 900, temperature: 0.2, noThink: true }));
         out = r.content.trim().replace(/^```(?:markdown)?\s*|```$/g, '').trim();
       } catch (e) {
         if (!(e instanceof ModelUnavailable)) console.error('audio: session summary failed', (e as any)?.message ?? e);
         break;
       }
       if (!out) break;
-      text = out.slice(0, 6000);
+      text = fitSummary(out);
       done += step.length;
       for (const l of step) if (l.updatedAt > newest) newest = l.updatedAt;
     }

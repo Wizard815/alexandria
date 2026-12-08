@@ -129,7 +129,8 @@ function indexFor(db: DB, worldId: string, viewer: Viewer): Index {
  * `spoken`: the text is a transcript. Conditions then match in lower case too ("he is grappled"): said at the table
  * they almost always mean the condition, and a speech model rarely capitalises them.
  */
-export function findMatches(db: DB, worldId: string, viewer: Viewer, text: string, opts: { spoken?: boolean } = {}): Match[] {
+/** `list`: the text is a list of names (the sheet's Character module), so a common one-word name (Dagger) counts too. */
+export function findMatches(db: DB, worldId: string, viewer: Viewer, text: string, opts: { spoken?: boolean; list?: boolean } = {}): Match[] {
   const idx = indexFor(db, worldId, viewer);
   const t = tokens(text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text);
   const out: Match[] = [];
@@ -142,8 +143,8 @@ export function findMatches(db: DB, worldId: string, viewer: Viewer, text: strin
       if (!ok) continue;
       const key = t.slice(i, i + n).map((x) => x.w).join(' ');
       const e = idx.map.get(key);
-      if (e && e.weak && n === 1 && (COMMON_ITEM_WORDS.has(key) || !/^\p{Lu}/u.test(text.slice(t[i].start, t[i].end)))) continue;
-      if (e && e.plain && n === 1 && !(opts.spoken && e.kind === 'condition')) {
+      if (e && e.weak && n === 1 && !opts.list && (COMMON_ITEM_WORDS.has(key) || !/^\p{Lu}/u.test(text.slice(t[i].start, t[i].end)))) continue;
+      if (e && e.plain && n === 1 && !opts.list && !(opts.spoken && e.kind === 'condition')) {
         const first = text.slice(t[i].start, t[i].end);
         const before = text.slice(0, t[i].start).replace(/[\s"'“‘(\[]+$/, '');
         if (!/^\p{Lu}/u.test(first) || before === '' || /[.!?…:]$/.test(before)) continue;

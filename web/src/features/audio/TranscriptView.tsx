@@ -1,5 +1,6 @@
 // The transcript itself (word bubbles, the "So far" summary, rule cards), apart from where it sits. The floating island
 // and the GM's pop-out / side-screen panel both show it, so the loading and live updates live here once.
+import { ShareButton } from '../sessionchat/shared.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Markdown } from '../../ui/index.tsx';
 import { useAuth } from '../../lib/auth.tsx';
@@ -7,6 +8,10 @@ import { useWorld } from '../../lib/world.tsx';
 import { engine, useEngine } from './engine.ts';
 import { CardView, Highlighted, loadCard, matchText, useMatches, type Match } from './keywords.tsx';
 import { useAttach } from './shared.tsx';
+import { deviceStt, useDeviceStt } from './stt.ts';
+import { SuggestionRow, useBanned } from './BannedList.tsx';
+
+const MINE_KEY = 'alx.transcript.mine';
 
 export interface Line { id: string; rev: number; start: number; end: number; speaker: string; speakerId?: string | null; text: string; audience?: 'players' | 'gm'; override?: 'players' | 'gm' | null }
 
@@ -34,7 +39,7 @@ export function useTranscript(opts: { autoCards: boolean; wantSession?: string |
   const [view, setView] = useState<'lines' | 'sofar'>('lines');
   const [soFar, setSoFar] = useState<{ text: string; lines: number; updatedAt: string | null } | null>(null);
   // A rules term just said at the table: its card shows by itself for a while (a click keeps it).
-  const [spoken, setSpoken] = useState<{ m: Match; card: any; keep: boolean; note?: string } | null>(null);
+  const [spoken, setSpoken] = useState<{ m: Match; card: any; keep: boolean; note?: string; picked?: boolean } | null>(null);
   const shownTerms = useRef(new Map<string, number>());
   const lastSeen = useRef<string | null>(null);
   const { autoCards, wantSession } = opts;
@@ -106,8 +111,17 @@ export type Transcript = ReturnType<typeof useTranscript>;
  * (the island's is a drag handle). `stick` is the caller's "follow the newest line" flag, so a link can switch it off.
  */
 export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wantLine?: string | null; stick?: React.MutableRefObject<boolean>; head?: (viewBtn: React.ReactNode) => React.ReactNode }) {
-  const { w, isGM } = useWorld();
-  const { st, lines, sid, view, setView, soFar, loadSoFar, spoken, setSpoken } = t;
+  const { w, isGM, me } = useWorld();
+  const { st, lines: all, sid, view, setView, soFar, loadSoFar, spoken, setSpoken } = t;
+  // Everyone (the one merged transcript) or only what this person said, by the line's speaker. Kept on this device.
+  const [mine, setMine] = useState(() => { try { return localStorage.getItem(MINE_KEY) === '1'; } catch { return false; } });
+  const toggleMine = () => setMine((v) => { try { localStorage.setItem(MINE_KEY, v ? '0' : '1'); } catch { /* private window */ } return !v; });
+  const lines = mine ? all.filter((l) => l.speakerId === me) : all;
+  // Live words: this device's own speech as it is said, until its transcript line comes in.
+  const { live } = useDeviceStt();
+  const lastMine = [...all].reverse().find((l) => l.speakerId === me)?.id;
+  const seenMine = useRef(lastMine);
+  useEffect(() => { if (lastMine && lastMine !== seenMine.current) { seenMine.current = lastMine; deviceStt.lineArrived(); } }, [lastMine]);
   const [hover, setHover] = useState<{ m: Match; x: number; y: number; card: any } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const own = useRef(true);
@@ -123,15 +137,20 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
     const card = await loadCard(w, m);
     if (card) setHover({ m, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6, card });
   };
+  // A click on an outlined word keeps its card open under the transcript, which goes on streaming above it.
+  const pick = async (m: Match) => {
+    const card = await loadCard(w, m);
+    if (card) setSpoken({ m, card, keep: true, note: undefined, picked: true });
+  };
   const mark = (l: Line, audience: 'gm' | 'auto') => { void w.call('PATCH', `/audio/lines/${l.id}`, { audience }); };
 
   const ruleCard = spoken && (
     <div className="au-spoken" role="status" aria-live="polite" onClick={() => setSpoken({ ...spoken, keep: true })} data-testid="au-spoken">
-      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : "Said just now"}</span><span className="au-sp" />
+      <div className="au-spoken-head"><span className="muted">{spoken.note ? "Minerva" : spoken.picked ? 'Picked' : "Said just now"}</span><span className="au-sp" />
         {spoken.note ? <span className="muted">Rules check</span> : spoken.keep ? <span className="muted">kept</span> : <span className="muted">click to keep</span>}
         <button type="button" className="au-btn" aria-label="Close the rule card" onClick={(e) => { e.stopPropagation(); setSpoken(null); }}>×</button></div>
       {spoken.note && <p className="au-rules-note" data-testid="au-rules-note"><i className="fa-solid fa-scale-balanced" aria-hidden="true" /> {spoken.note}</p>}
-      <CardView card={spoken.card} m={spoken.m} />
+      <CardView card={spoken.card} m={spoken.m} goTo />
     </div>
   );
   const sofarView = (
@@ -141,11 +160,13 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
       {isGM && sid && <button type="button" className="btn small" onClick={() => { void w.call('POST', `/audio/sessions/${sid}/summary/refresh`).then(loadSoFar).catch(() => {}); }}>Update now</button>}
     </div>
   );
-  const viewBtn = <button type="button" className={`au-btn${view === 'sofar' ? ' on' : ''}`} aria-pressed={view === 'sofar'} title="So far: the running summary of the session" onClick={() => setView((v) => (v === 'sofar' ? 'lines' : 'sofar'))} data-testid="au-sofar-btn">So far</button>;
+  const mineBtn = <button type="button" className={`au-btn${mine ? ' on' : ''}`} aria-pressed={mine} title={mine ? 'Showing only what you said: show everyone' : 'Show only what you said'} onClick={toggleMine} data-testid="au-mine-btn">{mine ? 'Mine' : 'All'}</button>;
+  const viewBtn = <>{mineBtn}<button type="button" className={`au-btn${view === 'sofar' ? ' on' : ''}`} aria-pressed={view === 'sofar'} title="So far: the running summary of the session" onClick={() => setView((v) => (v === 'sofar' ? 'lines' : 'sofar'))} data-testid="au-sofar-btn">So far</button></>;
   const lineBubbles = (
     <div className="au-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      {lines.length === 0 && <p className="au-empty">{st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
-      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onMark={mark} found={l.id === wantLine} />)}
+      {lines.length === 0 && <p className="au-empty">{mine && all.length ? 'Nothing from you yet. Press All to see everyone.' : st.recording ? 'Listening… the first lines appear after a few seconds.' : 'No transcript yet.'}</p>}
+      {(wantLine && !lines.slice(-60).some((l) => l.id === wantLine) ? lines.filter((l, i) => i >= lines.length - 60 || l.id === wantLine) : lines.slice(-60)).map((l) => <Bubble key={l.id} l={l} isGM={isGM} onHover={showCard} onPick={pick} onMark={mark} found={l.id === wantLine} />)}
+      {live && <LiveBubble text={live.text} done={live.done} onHover={showCard} onPick={pick} />}
     </div>
   );
   return (
@@ -157,16 +178,46 @@ export function TranscriptView({ t, wantLine, stick, head }: { t: Transcript; wa
   );
 }
 
-function Bubble({ l, isGM, onHover, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
+/** What this device's mic is saying right now (a guess that firms up), with its terms outlined like any line. */
+function LiveBubble({ text, done, onHover, onPick }: { text: string; done: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick: (m: Match) => void }) {
+  const { w } = useWorld();
+  const matches = useMatches(w, `live:${text}`, 0, text);
+  return (
+    <div className={`au-bubble au-live${done ? ' done' : ''}`} data-testid="au-live" aria-live="off" title="Your words as you say them, on this device only. The transcript line follows.">
+      <span className="au-who">You{!done && <span className="au-live-dot" aria-hidden="true" />}<em className="au-tag">{done ? 'just said' : 'speaking'}</em></span>
+      <span className="au-text"><Highlighted text={text || '…'} matches={text ? matches : []} onHover={onHover} onPick={onPick} /></span>
+    </div>
+  );
+}
+
+function Bubble({ l, isGM, onHover, onPick, onMark, found }: { l: Line; isGM: boolean; onHover: (m: Match | null, el?: HTMLElement) => void; onPick: (m: Match) => void; onMark: (l: Line, a: 'gm' | 'auto') => void; found?: boolean }) {
   const { w } = useWorld();
   const matches = useMatches(w, l.id, l.rev, l.text);
   const gmOnly = l.audience === 'gm';
   return (
     <div className={`au-bubble${gmOnly ? ' gm' : ''}${found ? ' found' : ''}`} data-line={l.id}>
       <span className="au-who">{l.speaker || 'Someone'}{gmOnly && <em className="au-tag">GM only</em>}</span>
-      <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} /></span>
-      {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Hide this line from the players">Make GM-only</button>}
+      <span className="au-text"><Highlighted text={l.text} matches={matches} onHover={onHover} onPick={onPick} /></span>
+      {!gmOnly && <ShareButton type="transcript" id={l.id} title={`what ${l.speaker || 'someone'} said`} className="au-mini" label="Share" />}
+      {isGM && !gmOnly && <button type="button" className="au-mini" onClick={() => onMark(l, 'gm')} title="Take this line back from the players">Revoke</button>}
+      {isGM && gmOnly && l.override === 'gm' && <BanWords l={l} />}
       {isGM && gmOnly && l.override === 'gm' && <button type="button" className="au-mini" onClick={() => onMark(l, 'auto')} title="Let the rules decide again">Undo</button>}
+    </div>
+  );
+}
+
+/** On a revoked line: ask Minerva which words are the secret, then keep or drop each right here. */
+function BanWords({ l }: { l: Line }) {
+  const { w } = useWorld();
+  const [asked, setAsked] = useState(false);
+  const banned = useBanned();
+  const sug = asked ? (banned.data ?? []).filter((b) => b.status === 'suggested' && b.sourceLine === l.id) : [];
+  const seen = useRef(false);
+  if (sug.length) seen.current = true;
+  if (!asked) return <button type="button" className="au-mini" data-testid="au-ban-words" title="Minerva picks the secret words out of this line for the banned list" onClick={() => { setAsked(true); void w.call('PATCH', `/audio/lines/${l.id}`, { audience: 'gm', ban: true }); }}>Ban words</button>;
+  return (
+    <div className="au-ban-inline">
+      {sug.length ? <ul className="au-bans">{sug.map((b) => <SuggestionRow key={b.id} b={b} onDone={() => void banned.reload()} />)}</ul> : <span className="tiny faint">{seen.current ? 'Done' : 'Minerva is picking the words…'}</span>}
     </div>
   );
 }

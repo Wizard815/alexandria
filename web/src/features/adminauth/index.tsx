@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import AdminLogin from './Login.tsx';
+import { lazy } from 'react';
+const AdminLogin = lazy(() => import('./Login.tsx'));
 
 const feature: WebFeature = {
   id: 'adminauth',

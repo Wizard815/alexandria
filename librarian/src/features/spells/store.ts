@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS spells_log (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spells_log_world ON spells_log(world_id, account_id);
+CREATE TABLE IF NOT EXISTS spells_versions (
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  spell_id TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  role TEXT NOT NULL,
+  PRIMARY KEY (world_id, spell_id)
+);
 `;
 
 // ---- the bundled list -----------------------------------------------------------------------------------
@@ -111,6 +118,21 @@ export function srd(): Bundled {
 }
 export const SRD_SOURCE = 'SRD 5.2.1';
 
+/** Official spells outside the SRD: name, level, school, class lists and book only (the description is in the book). */
+export interface Official { books: Record<string, string>; spells: (Spell & { book?: string })[] }
+let official: Official | null = null;
+export function officialBooks(): Official {
+  if (!official) official = JSON.parse(fs.readFileSync(path.join(here, 'data', 'official-spells.json'), 'utf8')) as Official;
+  return official;
+}
+/** The books a world turned off (world setting spellBooks: {XGE: false, ...}). */
+function booksOff(db: DB, worldId: string): Set<string> {
+  const st = parseJson<Record<string, unknown>>(one<any>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings ?? '{}', {});
+  const b = (st.spellBooks ?? {}) as Record<string, unknown>;
+  return new Set(Object.entries(b).filter(([, v]) => v === false).map(([k]) => k));
+}
+const bookSpell = (s: Official['spells'][number], pub: boolean): WorldSpell => ({ ...s, builtin: true, kind: 'srd', attribution: `Facts only; the description is in ${s.book ?? s.source}.`, public: pub, manaOverride: null, gmNotes: '' });
+
 /** A spell as the world serves it: where it came from, and the GM's settings for it. */
 export interface WorldSpell extends Spell {
   builtin: boolean;
@@ -119,6 +141,53 @@ export interface WorldSpell extends Spell {
   public: boolean;
   manaOverride: number | null;
   gmNotes: string;
+  /** Another copy of this spell (same name) is the one the world uses: its id. Set only on alternatives not in use. */
+  hiddenBy?: string;
+  /** The other copies of this spell (same name), each with whether the world uses it. */
+  alternatives?: { id: string; source: string; inUse: boolean; main: boolean }[];
+}
+
+// ---- one copy per spell name: newest wins, the GM may pick another --------------------------------------
+const BOOK_YEAR: Record<string, number> = { PHB24: 2024, BMT: 2023, AAG: 2022, FTD: 2021, SCC: 2021, TCE: 2020, EGW: 2020, AI: 2019, XGE: 2017, PHB: 2014 };
+/**
+ * How new a copy is: the 2024 SRD and 2024 books first, then the 2014 books and SRD, then add-ons and homebrew
+ * (no edition to go by). Higher wins; a tie keeps the built-in copy, then the first one.
+ */
+export function editionOf(s: Pick<WorldSpell, 'id' | 'source' | 'kind'>): number {
+  if (s.id.startsWith('srd:')) return 2024;
+  if (s.id.startsWith('book:')) return BOOK_YEAR[String(s.source)] ?? 2014;
+  const src = String(s.source ?? '').toLowerCase();
+  // A source that names its year ("Heroes of Faerûn (2025)") ranks by it, so a newer book's reprint wins.
+  const y = /\b(20[1-9]\d)\b/.exec(src);
+  if (y && Number(y[1]) >= 2014) return Number(y[1]);
+  if (/5\.2|\bone d&d\b/.test(src)) return 2024;
+  if (/2014|5\.1|\bsrd\b|5e srd/.test(src)) return 2014;
+  return 0;
+}
+const versionRows = (db: DB, worldId: string) => all<any>(db, 'SELECT spell_id, name_key, role FROM spells_versions WHERE world_id = ?', worldId) as { spell_id: string; name_key: string; role: 'main' | 'allowed' }[];
+/**
+ * The GM's say on a copy of a spell: 'main' makes it the one shown (newest wins otherwise), 'allowed' lets players
+ * use it beside the main one, null puts it back to an alternative not in use.
+ */
+export function setVersion(db: DB, worldId: string, name: string, spellId: string, role: 'main' | 'allowed' | null) {
+  const k = nameKey(name);
+  if (role === 'main') run(db, "DELETE FROM spells_versions WHERE world_id = ? AND name_key = ? AND role = 'main'", worldId, k);
+  if (role) run(db, 'INSERT INTO spells_versions (world_id, spell_id, name_key, role) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, spell_id) DO UPDATE SET role = excluded.role, name_key = excluded.name_key', worldId, spellId, k, role);
+  else run(db, 'DELETE FROM spells_versions WHERE world_id = ? AND spell_id = ?', worldId, spellId);
+}
+/** One main copy per name (the GM's, else the newest); the rest are alternatives, hidden unless the GM allows them. */
+function markVersions(db: DB, worldId: string, list: WorldSpell[]) {
+  const rows = versionRows(db, worldId);
+  const main = new Set(rows.filter((r) => r.role === 'main').map((r) => r.spell_id));
+  const allowed = new Set(rows.filter((r) => r.role === 'allowed').map((r) => r.spell_id));
+  const groups = new Map<string, WorldSpell[]>();
+  for (const s of list) { const k = nameKey(s.name); const g = groups.get(k); if (g) g.push(s); else groups.set(k, [s]); }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const pick = g.find((s) => main.has(s.id)) ?? g.reduce((a, b) => (editionOf(b) > editionOf(a) ? b : a));
+    for (const s of g) if (s !== pick && !allowed.has(s.id)) s.hiddenBy = pick.id;
+    for (const s of g) s.alternatives = g.filter((x) => x !== s).map((x) => ({ id: x.id, source: String(x.source ?? ''), inUse: !x.hiddenBy, main: x === pick }));
+  }
 }
 
 export interface Meta { public: boolean; manaCost: number | null; gmNotes: string }
@@ -135,11 +204,13 @@ function customRows(db: DB, worldId: string): WorldSpell[] {
 }
 
 /** Every spell in the world, SRD first then the world's own, with the GM's settings filled in. */
-export function catalog(db: DB, worldId: string, publicSrd = false): WorldSpell[] {
+/** The world's spells, one copy per name (`all`: hidden copies too, marked `hiddenBy`). */
+export function catalog(db: DB, worldId: string, publicSrd = false, opts: { all?: boolean } = {}): WorldSpell[] {
   const meta = metaMap(db, worldId);
   const b = srd();
   const out: WorldSpell[] = [
     ...b.spells.map((s) => ({ ...s, builtin: true, kind: 'srd' as const, attribution: b.attribution, public: publicSrd, manaOverride: null, gmNotes: '' })),
+    ...(() => { const off = booksOff(db, worldId); return officialBooks().spells.filter((s) => !off.has(String(s.source))).map((s) => bookSpell(s, publicSrd)); })(),
     ...customRows(db, worldId),
   ];
   for (const s of out) {
@@ -149,7 +220,8 @@ export function catalog(db: DB, worldId: string, publicSrd = false): WorldSpell[
     s.manaOverride = m.manaCost;
     s.gmNotes = m.gmNotes;
   }
-  return out;
+  markVersions(db, worldId, out);
+  return opts.all ? out : out.filter((s) => !s.hiddenBy);
 }
 
 export function spellById(db: DB, worldId: string, spellId: string, publicSrd = false): WorldSpell | null {
@@ -159,6 +231,12 @@ export function spellById(db: DB, worldId: string, spellId: string, publicSrd = 
     if (!s) return null;
     const m = metaMap(db, worldId).get(spellId);
     return { ...s, builtin: true, kind: 'srd', attribution: b.attribution, public: publicSrd || !!m?.public, manaOverride: m?.manaCost ?? null, gmNotes: m?.gmNotes ?? '' };
+  }
+  if (spellId.startsWith('book:')) {
+    const s = officialBooks().spells.find((x) => x.id === spellId);
+    if (!s || booksOff(db, worldId).has(String(s.source))) return null;
+    const m = metaMap(db, worldId).get(spellId);
+    return { ...bookSpell(s, publicSrd || !!m?.public), manaOverride: m?.manaCost ?? null, gmNotes: m?.gmNotes ?? '' };
   }
   const r = one<any>(db, 'SELECT * FROM spells_custom WHERE world_id = ? AND id = ?', worldId, spellId);
   if (!r) return null;
@@ -220,6 +298,8 @@ export interface Character {
   mana: number | null;
   /** Where each value came from when the spell sheet has none: the player's profile blocks. */
   from: { level?: 'profile'; abilities?: Ability[] };
+  /** Levels per caster type (spell rules engine); empty when not set. */
+  casterLevels?: Partial<Record<'full' | 'half' | 'third', number>>;
 }
 
 const ABBR: Record<string, Ability> = { str: 'str', strength: 'str', dex: 'dex', dexterity: 'dex', con: 'con', constitution: 'con', int: 'int', intelligence: 'int', wis: 'wis', wisdom: 'wis', cha: 'cha', charisma: 'cha' };
@@ -272,6 +352,7 @@ export function character(db: DB, worldId: string, accountId: string): Character
     manaMax: r?.mana_max ?? null,
     mana: r?.mana ?? null,
     from: { ...(r?.level == null && prof.level != null ? { level: 'profile' as const } : {}), ...(fromProfile.length ? { abilities: fromProfile } : {}) },
+    casterLevels: parseJson(one<any>(db, 'SELECT caster_levels FROM spells_state WHERE world_id = ? AND account_id = ?', worldId, accountId)?.caster_levels, {}),
   };
 }
 

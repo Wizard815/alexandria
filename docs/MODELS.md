@@ -23,9 +23,9 @@ keep their old names.
 | **audio** | Speech to text | `POST {base}/audio/transcriptions` |
 | **voice** | Text to speech (Speak menu, narration) | `POST {base}/audio/speech` |
 | **extra** | Historian. Embeddings for library search and broker matching. Also the `/v1/embeddings` passthrough. | `POST {base}/embeddings` |
-| **rerank** | Arbiter. Optional. Reorders the top 20 library search results and the agent's library matches. | `POST {base}/rerank` |
+| **rerank** | Arbiter. Optional. Reorders the top 20 library search results and the agent's library matches, orders the Squire's recalled moments, and gives broker questions a second look (public part sold, GM-only answers stay secret; `ALX_ARBITER_BROKER_GM/_MARGIN/_PUBLIC/_ANSWER/_MS`). | `POST {base}/rerank` |
 | **helper** | Squire. Optional. The players' quick helper: a small second model (4B or less, under about 6 GB) for rules lookups, turn options and sheet summaries. Unset: the Players model, then Chat. See [Squire, the players' quick helper](#squire-the-players-quick-helper-a-small-second-model). | `POST {base}/chat/completions` |
-| **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). | `POST {base}/chat/completions` with an `image_url` part |
+| **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). Handwriting intake uses the same job to read handwritten pages ([HANDWRITING.md](HANDWRITING.md)); with no model that can see, the pages wait. | `POST {base}/chat/completions` with an `image_url` part |
 
 ### Providers
 
@@ -154,7 +154,10 @@ admin says yes. Then every world is embedded again in the background: the
 search vectors, and the story bible's fact vectors (`revectorFacts`). The story
 bible keeps its facts; no page is read again by the chat model. Embedding is
 batched and fast (minutes for a large world on a local GPU); search falls back
-to keywords until it is done. Keep it on `nomic-embed-text-v1.5`; for a
+to keywords until it is done. The first embeddings model ever set needs no
+question: every world is read right away in one bulk build per world, with a
+progress bar in Admin > Models (docs/MEMORY.md, "Bulk builds", also has the
+llama.cpp flags that make it quick). Keep it on `nomic-embed-text-v1.5`; for a
 backup, pick the same model on another server.
 
 GM routes (GM only): `GET /api/worlds/:w/models/switch`, `GET .../models/health`,
@@ -217,8 +220,8 @@ Each job has a policy:
 
 | Policy | What it does |
 | --- | --- |
-| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done |
-| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server's own idle timer unloads it |
+| **Keep loaded during a session** (`hold`, the default for chat, audit, audio and embeddings) | Loaded when a session starts, held while it runs, unloaded after it once its work is done. Outside a session it is not held: using it loads it and it is unloaded again once idle (see below) |
+| **Load when needed** (`ondemand`, voice, rerank and story bible) | Never loaded ahead; the server loads it on use, and it is unloaded once idle while no session is on (see below) |
 | **Always loaded** (`always`) | Loaded when the server starts and held at all times, session or not; never unloaded, not even by **Unload all** |
 
 While a session runs, every held model is checked every minute and reloaded
@@ -235,12 +238,24 @@ if the server let it go. After the last session ends:
    is unloaded busy or not, so a stuck job cannot hold the GPU all night.
    `0` unloads everything when the grace period ends, the old behaviour.
 
-The three numbers are under **Game night** in Admin → Models (`PUT
+Outside a session no model is held (except **Always loaded**), but anyone
+can still use one: a question (Minerva between sessions, a player's Squire,
+Oracle), a search (Historian embeddings, Arbiter rerank), speech to text or
+text to speech, an import. The server loads the model for that use, and
+Alexandria unloads it again once nothing has used it for
+`outsideIdleMinutes` (10 by default). This goes for every role, **Load when
+needed** ones too; one used during a session is unloaded this way after it.
+A background job still running on it (embeddings, story bible) keeps it, for
+at most `maxWaitMinutes`. `0` leaves it to the server's own idle timer, the
+old behaviour. A plain OpenAI-compatible server has nothing to unload, so
+nothing changes there. If a session starts meanwhile, the session holds it.
+
+The four numbers are under **Game night** in Admin → Models (`PUT
 /api/admin/models/lifecycle { graceMinutes, idleMinutes, maxWaitMinutes,
-policies }`). The GM picks a role's policy on their Models page (`PUT
+outsideIdleMinutes, policies }`). The GM picks a role's policy on their Models page (`PUT
 /api/worlds/:w/models/switch/load { job, policy }`, `switch` level or
-higher); it is the same setting. While no session is open and nothing is
-held, Alexandria sends the model servers nothing. A restart mid-session
+higher); it is the same setting. While no session is open, nothing is held
+and nobody asked anything, Alexandria sends the model servers nothing. A restart mid-session
 re-warms; a restart after one unloads what was left held (but not an
 always-loaded model).
 
@@ -310,6 +325,87 @@ the returned `results[{ index, relevance_score }]`. It has a 300 ms budget:
 slower, failing or returning nonsense, the keyword order stands. The
 snippets come from the same viewer's copy of each page (a player's search
 sends only what a player may read), and the classified guard applies.
+
+### Switching model calls off
+
+The **Model calls** switch at the top of Admin → Models stops every model call
+Alexandria makes (every job, the `/v1` gateway, OpenRouter web research), local
+or cloud, without stopping the server. Nothing leaves for a model; features
+carry on the way they do without one (search by keywords, no assistant
+answers), and no fallback model is tried. It is saved, so it stays off after a
+restart, and the audit log says who flipped it. `GET /api/admin/model-calls`
+gives `{ on }`; `PUT` it with `{ "on": false }` (admin only).
+`ALX_MODEL_CALLS=off` starts the server with it off. Argos can block
+Alexandria too, but only this switch stops a cloud provider set up here.
+
+### Background model work: during sessions, then one batch
+
+Embeddings and the story bible send model calls when pages change (an edit, a
+source sync). So they don't add up cents all day, both run only **during a
+session** by default (a recording or the table chat's session is on). What
+comes in at other times waits and goes as **one batch**, which stops once it's
+done:
+
+- when the session closes (the GM approved its recap, see **Ending a session**);
+- once a day, at 04:00 server time by default;
+- when the Game Master presses **Update now** (World settings → Background
+  model work), or runs **Refresh world** on the Knowledge page.
+
+A batch only sends what waits; with nothing waiting it makes no call. Searches
+and questions still embed their own words when asked.
+
+| World setting | Values | Default |
+|---|---|---|
+| `embedRuns` | `session`, `always` (the old behaviour: whenever pages wait), `off` (never by itself, not in batches either) | `session` |
+| `bibleRuns` | the same, for the story bible | `session` |
+| `modelsDaily` | `"HH:MM"` (24-hour, server time) or `"off"` | `"04:00"` |
+
+`GET /api/worlds/:w/search/schedule` (GM) shows the settings, what waits, and
+the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.
+
+### Ending a session
+
+A session ends in two steps. When the table chat ends and the last recording
+stops, the world is **ending**: the game is over for the players, but the
+after-session work waits. The model drafts the recap right away (titled after
+the table chat's session), and the GM's Table and Prep → Recaps show a **The
+session is ending** card. The session finishes when the GM approves the recap:
+**Edit the recap**, then **Approve without publishing** or **Publish** on the
+draft, or **Approve the recap as is** on the card to take the model's version
+unchanged. Then the after-session work runs, once:
+
+- the session cache is saved for every shelf (Minerva and each Squire);
+- the after-session batch (embeddings, story bible) sends what waited;
+- each player's Squire notebook gets its search vectors.
+
+With no chat model answering, the draft is built from the recorded data
+instead.
+
+**Add a note** on the card (or Prep → **Session wrap-up**, opened with
+**Open**) leaves a note for the next sessions: for Minerva, for every player,
+or for one player. It goes into the session cache (that shelf, or each
+player's Squire shelf), so the assistants read it from the next session on. A
+note leaves after two sessions nobody used it; **Always (world note)** keeps
+it. The wrap-up page also shows the recap, the table chat, the recording, the
+day-by-day log and links to them. API (GM): `GET /sessionlog/wrapup`, `POST
+/sessionlog/wrapup/notes` (`text`, `title`, `for`: `gm` | `players` | account
+id, `keep`), `PUT` / `DELETE /sessionlog/wrapup/notes?key=`, `POST
+/sessionlog/wrapup/notes/check` (the model reads the newest recap and marks
+notes it settled or changed; nothing is removed). Each note shows when the
+assistant last used it, as the Session cache page does. Tools `session_wrapup`,
+`add_next_session_note`. The daily batch still runs while a session is ending.
+
+| World setting | Values | Default |
+|---|---|---|
+| `recapClosesSession` | `true` (wait for the recap), `false` (finish as soon as the session ends, the old behaviour) | `true` |
+
+World settings → Ending a session has the switch. API (GM): `GET
+/api/worlds/:w/sessionlog/closing` (`ending`, `since`, `live`,
+`waitsForRecap`, `draftId`, `drafting`), `POST /sessionlog/drafts/:id/approve`,
+`POST /sessionlog/closing/close` (approve the drafted recap as is). Assistant tools: `approve_session_recap`,
+`session_closing_state`. Server features listen for the `session-closed` hub
+event; `session-end` still fires when the table chat ends (house rule
+triggers).
 
 ### Admin API
 
@@ -400,6 +496,18 @@ before the session starts.
 To set it from the environment instead, see
 `deploy/examples/argos.override.yml`.
 
+**Argos's scheduler.** Every call to a local server sends `X-Argos-App:
+Alexandria`, so Argos shows Alexandria's usage and applies its rules to it
+alone. The priority Alexandria already gives each call goes along too:
+background work (priority 0: embeddings, the story bible, summaries, rules
+checks, Minerva's suggestions, batches) sends `X-Argos-Priority: low`, so
+Argos never unloads another app's model for it and it waits for room instead.
+The GM and the live transcript (priority 2 and 3) send `high`, which Argos
+only honours when Alexandria's Argos key has scheduler access `control`
+(Settings → Security in Argos); otherwise Argos drops it. Players' calls send
+no priority. Cloud providers get none of these headers. See Argos's
+[apps and the scheduler](https://github.com/Wizard815/argos/blob/main/docs/kb/guides/routing/apps-and-the-scheduler.md).
+
 ## Mixing local and cloud
 
 Providers are independent, so a job can use any of them. Typical mixes:
@@ -421,18 +529,59 @@ local, main or fallback: `core/ai.ts` refuses the request before it leaves.
 
 ## Squire, the players' quick helper (a small second model)
 
-Each player can name their Squire and give it a personality trait (Ask →
-Table helper → Quick help → *Your Squire*; `PUT /api/worlds/:w/helper/squire
+**Where players find it.** A **Squire** button (a wizard's hat, with the
+Squire's name on wide screens) sits in the dock on every player page. On a
+phone it stays out while the rest of the dock folds, so it is always one tap
+away. It opens the Squire card above the dock; the same card is still on the
+Ask page under the Squire tab. A hand-off from the dock opens the Ask page with
+the question waiting in the right box.
+
+Each player can name their Squire and give it a personality trait (the
+*Edit* button on the Squire card; `PUT /api/worlds/:w/helper/squire
 { name, trait }`, up to 40 and 200 characters). The Squire answers in that
 personality. The trait changes only how it sounds: one that is blank, tries to
 change what it may say (ignore the rules, reveal secrets), would make answers
 unusable (only emojis, another language) or is unkind is not used, the card
 says why, and the Squire answers in its plain voice.
 
-The **Quick help** card sits above the table helper on a player's Ask page:
-**My turn**, **Sum up my sheet**, **What next?**, **Story so far** and a box
-for a quick rules question. It runs the **helper** job, meant for a small model on its own
-llama.cpp server next to the main chat model.
+The card has two rows of buttons and a box for a quick question:
+
+- **Instant lookups, no model:** **HP**, **Pack**, **Coin**, **Slots**,
+  **Spells** and **Stats**. A script reads them straight from the player's
+  own sheet, items and coin (`librarian/src/features/playerhelp/scripts.ts`),
+  so they are instant, free, and never wrong about a number: HP, temporary HP,
+  conditions and hit dice; items with notes, items waiting for the GM and
+  coin; spell slots (the slot counters the player ticks, else the imported
+  ones), or mana instead in a world with mana, limited uses and counters;
+  known spells by level with spell DC and attack (with mana on: each spell's
+  mana cost; imported D&D Beyond spells the codex does not have are only
+  counted, not listed as theirs, and the card offers **Import** into the codex
+  under the GM's rules for player imports; each
+  name links to its Compendium entry when the player may read one there, and
+  a link opens the codex); AC, speed, initiative,
+  passives, the Stats module and ability scores. A typed question that is
+  only a lookup ("what's in my pack?", "spell slots left?", "how much HP?")
+  runs the same script. A script never reads another player's rows, an
+  item's GM note or the *From the GM* module. When the sheet has nothing for
+  it, the card says so ("No HP on your sheet yet") instead of letting a model
+  guess; only when the player keeps notes on that topic in a text or
+  checklist module (titled "Spell slots", say) does the small model read
+  them. The lookups work even with no Squire model set up.
+- **The small model:** **My turn**, **Sum up my sheet**, **What next?**,
+  **Story so far** and any other question. These run the **helper** job,
+  meant for a small model on its own llama.cpp server next to the main chat
+  model, and show only when one is set up.
+
+**The caveman voice.** The Squire answers terse, in the style of the
+[caveman](https://github.com/JuliusBrussee/caveman) skill (Apache-2.0):
+answer first, no greeting or recap, short words, one idea a sentence, and
+never a dropped "not" or number. The rules are adapted, not copied, into
+`CAVEMAN` in `quick.ts`. The player's name and personality still show in
+every answer; the system prompt puts the voice last and every request ends
+with a one-line reminder of it, because small models keep what they read
+last. In our Bonsai 2 9B runs (`web/e2e/squire-real.mjs`, same questions on the
+old and new prompt) the answers came out roughly half as long, and the
+personalities showed where they had not before.
 
 How it works (`librarian/src/features/playerhelp/quick.ts`):
 
@@ -461,10 +610,10 @@ How it works (`librarian/src/features/playerhelp/quick.ts`):
 - **Hand-offs.** Who, why, history and rumour questions go to the **broker**
   without asking the small model, because small models invent names there.
   Writing, changes ("add a potion to my pack") and questions over 400
-  characters go to the **table helper**, the player assistant on the main
+  characters go to the **Squire's full chat**, the player assistant on the main
   model with tools. The model can also hand off by replying
   `HANDOFF broker:` or `HANDOFF helper:`. If it is down or slow, the question
-  goes to the table helper. A hand-off puts the question in that chat's box
+  goes to the Squire's full chat. A hand-off puts the question in that chat's box
   for the player to send.
 - **The broker, in the background.** When a question goes to the broker, or
   the answer says the character does not know, the card offers **Ask the
@@ -549,6 +698,72 @@ Qwen3 was not in this run. Every model sometimes
 invented details in "What next?" (a chest, a goal to escape a warehouse).
 Treat it as ideas for the player, not facts.
 
+### The Squire watches the table (player Active mode, no model)
+
+A player can tick **<Squire> watches the table for me** in the Squire panel (dock button). While a session records,
+each settled transcript line is read once by plain rules (`features/playerhelp/watch.ts`, no model call) for every
+player who turned it on, and their Squire nudges only them (event `squire-nudge`, a badge on the dock button):
+
+- **Rolls:** the GM calls for initiative, a save or a check (for everyone, or naming their character): their bonus
+  from their own sheet, with where it comes from.
+- **HP and conditions:** the GM says their character takes damage, is healed or becomes poisoned, prone...; or they
+  say "I take 4 damage" / "I'm down to 18 hit points": a change to their sheet, with the HP before and after.
+- **Coin:** the GM gives their character coin, or "each" of the party; or they say "I take the twelve silver": an
+  entry in their purse.
+- **Names:** a page title they may open is said: its first line and their own notebook notes that name it. Once per
+  name per session, at most one every 30 seconds.
+
+Changes are proposals: **Approve** sends them through the player's own routes (sheet vitals, `/live/ledger`, where
+"player changes need approval" still applies), **✕** dismisses. Nudges last 20 minutes. Never read: GM-only lines,
+GM-only or classified pages, a line naming only another player's character, a what-if or a price ("If Aiko takes 7",
+"costs 50 gold"). A room mic counts as the GM only when Active mode is told so. The GM turns it off for the world with
+the `squireWatch` setting. API: `GET /helper/watch`, `PUT /helper/watch {on}`, `POST /helper/watch/:id {status}`.
+
+On the 2-hour BloodEarth test transcript it made, per player, 8-9 roll nudges, 1-5 HP changes, 1 coin entry and 37
+name lines.
+
+### The Squire notebook (a small wiki per player)
+
+The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled
+**pages** in folders ("Plans", "People/Saltmarsh"). It saves them itself with `squire_remember` (no approval: the
+player's own memory, not a fact about the world); `squire_search`, `squire_read` and `squire_forget` find, open and
+drop entries. Only that player and the GM read a notebook; the GM's view (Players → Squire notebooks) is read only. Minerva reads them for the GM too, with the read-only `player_notebook` tool: one player by character name, or a search across every player ("what are they planning?"). She never writes or deletes there.
+Players browse and edit theirs on **Squire notebook** (My character), laid out like the library, and the Squire's
+settings card links to it.
+
+The quick answers (the brief's "Your notes for them") and the full chat (its context block) both get the entries that
+match the question, so a new chat still knows. Matching is by words and, with an embeddings model (the `extra` job),
+by meaning through hidden vectors (`squire_vectors`, machine data nobody browses). Those follow the batch rule: an
+entry saved during a game session is embedded right away; otherwise it waits for the session's end (or a catch-up
+batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
+/helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
+
+### Turn help in a fight (both assistants, 1.5.3)
+
+Part of assistant mode, for both assistants; switches on GM → Active mode → Turn help.
+
+- **Minerva, creature turns** (job `gm`; world setting `creatureTurns`: `off`, `suggest` by default, or `auto`). When
+  the combat tracker reaches a creature the GM runs, a real d100 (never the model) picks its temper for the turn:
+  aggressive, cautious, cunning or wild, weighted by its stat block (Pack Tactics leans cunning, Rampage aggressive, a
+  beast wild) and its health. The model then picks the action, a target among its foes and the movement, from the
+  stat block (the page saved with it, else the rules modules), HP, conditions, the other combatants and the last
+  transcript lines. Attack, damage and save dice are rolled by the server. The card has Approve (damage through the
+  combatant PATCH, a condition), Reroll and Dismiss; `auto` applies it with an undo and logs it, but an effect that
+  waits on a save always asks. The agent tool `creature_turn` answers "what does the goblin do?". API: `GET
+  /active/turn?combatant=`, `POST /active/turn`, `POST /active/log/:id/reroll`.
+- **The Squire, your turn** (job `helper`; world setting `squireTurnHelp`, on by default, needs `quickHelper`). On a
+  player character's turn, that player alone gets 2 or 3 options in their Squire panel, in its name, personality and
+  caveman voice, from their own sheet and the fight as players see it (no hidden foes, no GM asides). An option that
+  names a sheet attack, spell, potion or check carries a roll for the shared roll prompt (`ui/DiceRoll.tsx`). API:
+  `GET/POST /helper/turn`, `POST /helper/turn/roll`.
+
+Each is one small call: one round, no tools, no thinking, at the GM's priority (2) or a player's (1), and only while
+combat runs in a live session (`worldInSession`). Otherwise, with no model set, or when the reply is not usable, the
+rules pick from the stat block's actions (Minerva) or scripted options come from the sheet (the Squire). Real check
+(Dec 2026, OpenRouter): `tencent/hy4-flash` for a creature turn 0.7-1.8 s, about 55 output tokens, $0.00004; the
+Squire on `prism-ml/ternary-bonsai-2-9b` 0.9-1.2 s, about 60 tokens, $0.00008. Given one list of combatants, hy4-flash
+once sent a goblin after its own wounded ally, so foes and allies are listed apart and a target must be a foe.
+
 ## Recommended local models (64 GB of VRAM)
 
 Pick current versions when you build; these are size classes, not pins.
@@ -612,6 +827,36 @@ Why these choices:
   that can follow an instruction and answer in JSON, which a reranker (it
   only returns a score per document) cannot do. Keep it small so the check
   is fast.
+- **Arbiter checks session recaps for secrets.** Is this recap line saying
+  what a GM-only note says? That is a score, not a decision in words, so when
+  Arbiter is set it is the recap leak judge and the audit model is not asked.
+  A reranker scores "same subject", not "says the secret", so the check first
+  drops GM sentences the players already know (a GM page also describes what
+  the party has seen), writes each secret so it stands alone ("He owes" on
+  Lord Ardent's page becomes "Lord Ardent owes"), scores each recap line both
+  ways against each secret, against the secret with its name swapped for the
+  description the players know, and against just its rare words, and takes
+  away what the line scores against what players know of the same person. A
+  line left at 0.17 or more is flagged for the GM, with the note it matched.
+  Tested with bge-reranker-v2-m3 on four test worlds, 66 recap lines (reworded
+  leaks with no names, subtle hints, lines about the same people that leak
+  nothing): every line right. It makes many small rerank calls (about
+  secrets x lines x 3), so it wants the reranker on a GPU; on a CPU it can take
+  minutes. Settings: `ALX_LEAK_JUDGE` `auto` (Arbiter, else the audit model;
+  also the audit model when Arbiter did not finish in time), `arbiter`,
+  `audit` or `both`; `ALX_ARBITER_LEAK_SCORE` (0.17);
+  `ALX_ARBITER_KNOWN_SCORE` (0.25, how close a party sentence must be for a
+  secret to count as known); `ALX_ARBITER_LEAK_NOTES` (64 GM sentences at
+  most); `ALX_ARBITER_PUBLIC` (48 party sentences); `ALX_ARBITER_LEAK_MS`
+  (60000). llama.cpp's `/rerank` returns raw scores; they are turned into 0
+  to 1 for you. A different reranker may need its own cut: try it on your own
+  server with `librarian/scripts/arbiter-leak-real.ts`.
+- **What players ask needs no leak judge model.** Their models are only
+  given what that player may read (Arbiter just puts those search hits in
+  order), so a secret is never in front of them. On top of that, a player
+  chat reply goes out one sentence at a time through the 8-word check
+  against GM-only text, and a Broker answer is checked for GM-only lines and
+  names before it is sent. Both are word checks: instant, no model.
 
 Leave those jobs on **Keep loaded** (Game night above), press **Copy Argos
 config**, and Argos keeps all of this resident for the whole session.
@@ -666,6 +911,7 @@ options is sent as is (`top_k`, `chat_template_kwargs`, ...).
 | `timeoutMs` | milliseconds; default `120000` for chat and audit, `300000` for the rest | Give up when the server has not answered, or (for a streamed reply) has sent nothing, for this long. A slow local model on a long prompt may need more. |
 | `minOutputTokens` | a number; default `2000` for chat and audit | The least `max_tokens` a chat or audit request asks for. A reasoning model spends part of the limit thinking, so a small limit can come back empty; the floor stops that. If an answer still comes back empty because the limit cut it off, Alexandria asks once more with twice the limit (and, on OpenRouter, with `reasoning: {enabled: false}`). |
 | `reasoningModel` | `false` to switch the floor off | Set `false` for a model that does not think, to send the small limits as they are. |
+| `reasoning` | `"on"` / `"off"` / unset | Whether the model may think first (sent as OpenRouter's `reasoning: {enabled: false}`; a plain server gets it only when set to `"off"`). Unset: audit and story bible jobs don't think, and on the chat job neither do the tasks that sum up or reshape given text (session summary, session log, arc and status drafts, template, encounter and spell drafts); Minerva's chats and the player chat still may. On hy4-flash that made those tasks 3-9x faster with the same output: thinking took 85-90% of their tokens, and an encounter draft's thinking used up its whole limit, so it always needed a second call. `"on"` lets every task on that job think; `"off"` stops all of them. |
 
 Example, for an OpenAI reasoning model:
 
@@ -705,12 +951,106 @@ assistant, and written to the audit log as `agent.timing`), in milliseconds:
 - `toolsOffered`, `snippets`: how many tools and library matches went to the
   model. `fast: true` means a rule answered (dice, the date, next turn, add
   creatures) and no model was called.
+- `steps`: one entry per model round: its time (`ms`, `firstByteMs`,
+  `firstTextMs`), the tokens the provider reported (`inTok`, `outTok`, and
+  `thinkTok` of those spent thinking), its `cost` where the provider sends one
+  (OpenRouter does), and the `tools` it called with `toolMs` and `toolChars`
+  (how much their answers added to the next request).
 
 Reading it: a high `firstTokenMs` with a low `gatewayMs` is the model or its
 server (a bigger prompt, a cold model, a slow disk): try a smaller or
 quantized model, keep it loaded, and check that prompt caching is on. A high
 `toolMs` is a slow tool. A high `rounds` means the model keeps calling tools
-because the matches did not answer it.
+because the matches did not answer it. A step with a large `thinkTok` and a
+long `ms` is the model thinking, not searching.
+
+### A player's chat (the table helper and the broker)
+
+A player's chat is tuned to answer in one round from what comes with the
+question (measure it with `web/e2e/helper-speed.mjs`):
+
+- The context block carries their sheet, items, coin and the party purse, the
+  library matches, and for the table helper the rules passages that name what
+  the question is about and the people, session log and transcript lines it
+  matches (what `lookup_rule`, `search_world` and `get_live` used to be called
+  for).
+- It answers without thinking first, except for a question that needs working
+  out (buying, prices, totals, splitting): on Hy4 Flash thinking was 70-90% of
+  the output. A player job set to `reasoning: "on"` always thinks; `"off"`
+  never does. This only reaches OpenRouter, or a server whose job sets
+  `reasoning`; a local llama.cpp model still thinks unless started with
+  reasoning off.
+- It gets at most three rounds of tool calls, then answers (with no
+  thinking) from what it has. The same call twice in one answer (same tool,
+  same arguments) is not run again.
+- Tool answers share what is left of the context window, and a long answer is
+  shortened as JSON (long text clipped, the last list items dropped and
+  counted) rather than cut off in the middle, so a small window (4,096) no
+  longer drops earlier results and makes the model search again.
+
+### Minerva's chat (1.5.3)
+
+Measured with `GM_SPEED=1 EMBED_SPEED=1 node e2e/helper-speed.mjs` (Hy4 Flash
+on OpenRouter, bge-base embeddings). Before, a lookup took 5-7 rounds and
+13-17 s: the last round spent 1,100-1,450 tokens thinking (6-7 s) before an
+answer it wrote in 300, and rounds 2-5 were `read_page` calls for pages the
+search had already found.
+
+- Minerva thinks on her first round (deciding what to look up) and on any
+  question that asks her to make something or weigh choices (an encounter,
+  an idea, a plan, "should", "why", a twist, a trap). Once tools have run, a
+  lookup's answer is written without thinking. A GM job set to
+  `reasoning: "on"` always thinks.
+- The context block carries the first 1,800 characters of the two best
+  library matches (500 before), so most lookups need no `read_page` round.
+- Search questions keep their embedding for an hour, per model
+  (`ALX_QUERY_EMBED_CACHE` entries, default 2,000; `0` turns it off). The
+  same names come up all session, and the query embedding is nearly all of a
+  semantic search's time (300-1,200 ms on a cloud model).
+
+Result, same five questions: lookups 13.6 / 16.6 / 6.8 / 5.9 s became
+4.7 / 3.9 / 4.4 / 5.1 s (3.0 / 4.5 / 3.6 / 3.5 s with
+`{"provider":{"sort":"throughput"}}` in the GM job options, which picks the
+fastest OpenRouter provider; providers run 40-200 tokens/s). An encounter
+idea still thinks and took 9.5 s with the fast provider. Answers kept their
+citations and facts.
+
+### The session cache
+
+Each assistant keeps a shelf of short notes for itself (`features/sessioncache`):
+one for Minerva and one per player (their Squire chat; the player and the GM can
+read it, only the player and their assistant change it). The live shelf comes
+first in every message's context block (about a tenth of the window), so a page
+it already read needs no second search. A library page, rule or compendium
+entry the assistant read in full and named in its answer is kept on its own;
+the tools `cache_keep`, `cache_lookup` (past sessions too) and `cache_drop` are
+offered when a message talks about the cache or earlier sessions.
+
+When a session closes (the GM approved its recap, see **Ending a session**
+below) the shelf is saved under that session, notes unused for two sessions leave the live
+shelf (`keep` ones never do; the saved copies stay searchable), each player's
+Squire gets its prep for next time, and once the after-session batch is done the
+notes get their hidden search vectors. No chat model is called for any of that.
+Before a session the GM presses **Review before the session** (Run → Session
+cache, or `POST /cache/review`): notes that came from a library page are checked
+against the page now; a copied note is refreshed, a note the assistant wrote is
+rewritten by the chat model (one call per changed note, at most 20), and a page
+that is gone marks it. `sessionCache: false` in the world settings turns it off.
+`web/e2e/cache-real.mjs` checks it with a real model.
+
+On OpenRouter, the same model is served by several providers at very
+different speeds (on Hy4 Flash, 40 to 200 tokens a second). Any job option
+that is not one of Alexandria's own goes into the request as it is, so
+`{"provider": {"sort": "throughput"}}` in the player job's options asks
+OpenRouter for the fastest one.
+
+Measured with Hy4 Flash on OpenRouter (five questions, each asked twice, the
+demo world):
+
+| | before | after, 4,096 window | after, fastest provider |
+|---|---|---|---|
+| a lookup or rules question | 1.9-39.7 s (2-9 rounds) | 1.5-2.8 s (1 round) | 1.2-2.4 s (1 round) |
+| a shopping sum (thinks) | 11.6-16.7 s (5-6 rounds) | 7.3-8.0 s (2 rounds) | 6.3-6.5 s (2 rounds) |
 
 ## The fake models server
 
@@ -758,7 +1098,32 @@ to `transcribe()` from `core/ai.ts`.
 - **Hint.** Each chunk is sent a prompt of at most 150 characters: player and character names, proper nouns from pages players can read (ranked by recency and how often the table said them), and dice words (`d4 d6 d8 d10 d12 d20 nat 20 advantage disadvantage`). GM-only, broker and classified titles never go in it, and a quiet chunk gets none. World setting `transcriptHint: on|off` (default on). `transcriptContext: on|off` (default off) also sends the mic's previous words.
 - **Dropped:** segments with compression ratio above 2.4, log probability below -1.0, no-speech probability above 0.6 (unless the words are confident), known junk phrases, repeats of the prompt, and word loops. The GM sees counters in `GET /audio/status` (`dropped`). A chunk with any of these made-up segments is asked again without the hint (names the speech does not contain can pull a small model off course), and the answer with more confident words is kept; on a 10-minute real recording with base.en this cut empty chunks from several to 2 of 121 and brought word error down to that of no hint at all, for about 30% more calls on that noisy table. A chunk that still loops is asked once more with `temperature` 0.4; otherwise temperature is left to the server.
 - **Chunks.** The browser sends a chunk every 5 s that also carries the 3 s before it; the server keeps each stretch from the chunk it is most central in.
+- **Name repair.** World setting `transcriptNameFix: on|off` (default on). After the words come back (from the server's model or a device's), a run of one to four words that sounds like a name players can read is replaced by that name: "Ancelm" becomes "Anselm", "salt marsh" becomes "Saltmarsh", "Ota Bright water" becomes "Odda Brightwater". It checks every player-visible name, not just the few that fit in the hint, by a sound key plus spelling (`features/audio/soundalike.ts`). Runs of everyday words are never changed, short names need a near-exact match, and words the model was sure of are left alone. GM-only names are never used. The GM sees the count as `namesFixed` in `GET /audio/status`.
+- **Voice gate.** World setting `transcriptVoiceGate: on|off` (default on). The browser sends each chunk's share of 100 ms frames that rise well above the room's noise floor (`speech=` on the upload). Below 3% the chunk is kept (it is still in the recording) but not sent to the speech model (`dropped['no-voice']`), and a device does not run its own model on it. Below 15%, a doubtful answer is not asked for again. Hold-to-talk chunks with the key down, the first 10 s of a recording, and older apps send no share and are always transcribed. Turn it off if quiet speakers go missing.
+- **Faster whisper.cpp on short chunks.** Whisper always encodes a 30 s window, so most of the work on an 8 s chunk goes into padding. The audio job option `audioCtx: true` (env `ALX_MODEL_AUDIO_OPTIONS='{"audioCtx":true}'`, or the job's options in Admin → Models) sends whisper.cpp's `audio_ctx` sized to each live chunk (one second spare, rounded up to 64: 512 for 8 s). On CPU that cuts the encoder's work to about a third. It is off by default because some models lose a little accuracy with a smaller window, and servers other than whisper.cpp ignore it. A number sends that window as it is. The refine pass never sends it. For silence inside chunks, start `whisper-server` with `--vad --vad-model ggml-silero-v5.1.2.bin`.
+- **Reading it live.** Said names and rules terms are outlined in the transcript; hover for a preview, click to keep the card open under the transcript while it goes on streaming. With the island's background at 20% or less it is a ghost: clicks on its empty space reach the page under it, and only the header, bubbles and cards answer. The island's pop-out button opens `/w/<world>/transcript-window`, which the desktop app shows as a see-through overlay over other programs, with click-through on Ctrl+Shift+O (see `desktop/README.md`). Check with `node web/e2e/overlay.mjs`.
 - **Lines.** At most 20 s long and updated in place. A GM-only title that shows up in a line heard by one mic only makes the line GM-only. A personal mic is credited only when clearly louder than the others; otherwise the speaker is "Table".
+- **Where each mic is transcribed.** World setting `speechToText: server|device|auto` is the GM's rule. Within it, each person picks for their own mic on their Audio panel: **Automatic** (graphics card if there is one, else the server), **My graphics card** (Whisper base on WebGPU, word times), **My processor** (Moonshine tiny int8 on WASM, about 3x faster than Whisper tiny on 2 threads and the same words on our test clip; no word times, so the worker cuts the chunk at pauses and runs each stretch on its own), or **The server**. A device only ever transcribes its own mic, so GM asides never pass through a player's computer. The choice is kept on that device (`alx.audio.sttLocal`).
+- **Live words.** While a device transcribes its own mic, it also shows that person's words as they say them, before the line comes in: an audio worklet (`web/public/audio-tap.worklet.js`) hands the raw mic over every 100 ms, the speech worker cuts it into utterances by loudness against the room's floor, and runs the utterance so far through the same model about twice a second (never in front of a waiting chunk). Rules terms and names are outlined in it like any line. These words never leave the device (the desktop overlay window gets them through a same-browser channel); the transcript still comes from the chunks. Each person can turn it off under "Show my words as I say them".
+- **Measured (2026-12).** Twelve table lines with made-up names, twelve synthetic voices, light room noise, one processor thread. Word error rate before name repair → after it, and speed as a share of the speech's length: Whisper tiny.en 25% → 19%, 0.25; Whisper base 33% → 26%, 0.41; Moonshine tiny 27% → 20%, 0.05; Moonshine base 33% → 27%, 0.11; streaming Zipformer (sherpa-onnx, 2023-06-26) 30% → 22%, 0.20 (its hotword boost did not help). Moonshine is run with about 6.5 tokens per second of speech allowed: its default budget cut off the ends of lines (34% before that fix).
+- **The desktop app's own engine.** Inside the Windows, Linux and macOS app, a mic is transcribed by whisper.cpp built into the app (`desktop/src-tauri/src/stt.rs`, through whisper-rs), not by the browser engine: it uses the processor's cores (all but one, up to 8), Metal on a Mac, and Vulkan when the app is built with `--features gpu-vulkan`. It takes every choice in "Turn this mic into text with" except "Let the server do it" (and "My graphics card" goes to the browser's WebGPU when the app has no GPU backend and the browser has one). The model comes from the table's own server once (`/api/stt/<ticket>/models/ggerganov/whisper.cpp/...`, only the four allowed files, only from the server the app is set to) and stays in the app's data folder: base.en on 6+ threads, tiny.en below that, small.en with a GPU. The page sends 16 kHz samples as raw bytes and the players' spelling hint (`/audio/hint`) as the prompt. Measured on the same twelve lines with 3 threads: base.en 25% → 16.7% after name repair (8 of 11 names), 0.32 of the speech's length; tiny.en 28.7% → 20.4%, 0.16. That is the best of every engine tried. On a processor the audio window is cut to the chunk's length (no shorter than 768 frames: shorter windows made it repeat itself) and the tokens are capped at about 6.5 a second. Live words still use the browser engine where it runs; the app's engine does the lines.
+- **One room, many mics: the splicer.** In one room every mic hears everyone, so each device writes its own version of every sentence. Each device sends its mic's loudness every 100 ms with each chunk (`lv`, one character a frame), and the merge (`merge.ts` `splice`) works like one person listening to all the tracks:
+  1. It lines the mics' clocks up: the shift at which their loudness rises and falls together, up to 500 ms.
+  2. It works out who talks when. Each mic is scaled by its own loud level over the last ten minutes. In each 100 ms, a mic is talking when it is near the loudest, unless its loudness just follows the loudest mic's: that is the same voice from farther off, like a table mic in the middle hearing everyone. Two people talking at once into their own mics rise and fall separately, so both count.
+  3. One line per stretch of one person talking. Their own mic's words are the line, every other mic's words from that stretch vote on each word (`VOTE`), and only the speaker's mic decides who may read it. Words from when no one was talking by any mic's loudness are dropped.
+  4. Live lines wait until every mic has sent that moment (the sync delay, up to `ALX_AUDIO_SETTLE_MAX_MS`, 10 s), so they are written once with every mic's votes.
+
+  Chunks without level frames (older apps, a single mic) are grouped by their words as before. Tested on five recorded rooms (`web/e2e/table-real.mjs` records, `librarian/scripts/audio-replay.ts` replays them in seconds): quiet cross-talk, close cross-talk, cross-talk with echo and a 250 ms clock difference, three people talking over each other, and a table mic in the middle. Before, the same sentence came in up to three times and a third of the lines had the wrong speaker. Now each sentence comes in once in every room, with the right speaker for 10 or 11 of 12 lines. Word errors stay about 30%: every mic runs the same small model, so they mostly make the same mistakes, and a better model (the desktop app's own engine) is what lowers them.
+- **Device clocks.** Every time in a session is milliseconds since 1970 UTC, so time zones never matter. Each device reads the server's clock (`GET /audio/clock`) seven times when a session starts, and again every two minutes while recording. It keeps the readings with the shortest round trip and sets its offset from them, to about half that round trip (a millisecond or two on a home network). Times come from the browser's monotonic clock (`performance.timeOrigin + performance.now()`), which is steady to microseconds and does not jump when the computer adjusts its clock. The splicer's loudness match then lines the mics up to the 100 ms frame. With devices whose clocks were set 3.7 s and 1.9 s wrong on purpose (`TABLE_SKEW`), 4.6% of words had the wrong speaker or came twice in the live transcript and 1.9% after the final pass.
+- **Voices on the table mic** (GM, Audio page, off by default; `transcriptVoices`). Lines only the table mic heard are told apart by voice, as **Voice 1** to **Voice 9** for the session, or **Unknown** when the voice is unclear (too short, two people at once, background). People with their own mic keep their name, as before.
+  - While a device transcribes, it also turns each 1.5 s of speech into a voice print (`voice.worker.ts`): 256 numbers from WeSpeaker ResNet34, about 50 ms of work each, and numbers, not sound. The device sends the prints with its text.
+  - The server (`voices.ts`, table `audio_session_voices`) keeps up to nine voices per session, each the average of its prints. A stretch close to a voice (`VOICE.min`) and clearly closer than to the next (`VOICE.margin`) is that voice. Two or more prints that agree with each other and are far from every voice (`VOICE.fresh`) start the next number. A line with two voices is cut where the voice changes. When a new voice starts, the last few minutes of Unknown lines are looked at again.
+  - No names and nothing past the session's lines. Named profiles (learning a person, Teach my voice) are planned for 1.5.3, on branch `claude/voice-profiles-1.5.3`.
+  - The model is `onnx-community/wespeaker-voxceleb-resnet34-LM` (weights CC-BY-4.0, WeSpeaker and pyannote). The server fetches it the first time a world turns this on.
+  - Tested in a recorded room with four people: the GM at the table mic, two players with phones, and one player with no device. Without voices, 29 to 33% of words had the wrong speaker, because the GM's and the deviceless player's lines all came out as Table. With voices, 7.7% were wrong live and 2.1% after the final pass, with the GM and that player each on their own number, scored by who said most of each number's lines.
+- **Transcript files.** Recordings has .md and .txt (each person by line, with times) and **Word log (.csv)**: every word with its start, end, speaker and confidence, from `GET /audio/sessions/:sid/transcript?format=csv|txt`. Players get only the lines they may read.
+- **Banned list.** GM only, on the Audio page. A line that says a banned word or phrase is GM-only whichever mics heard it. Entries of six letters or more also catch runs of words that sound the same ("Vala Kar" for "Valakar"). Adding an entry hides matching lines players could already read, past sessions included. A GM's own "players may read this" mark still wins. On a line, **Revoke** takes it back from the players at once. **Ban words** then asks the chat model (Minerva) which words in the line are the secret; only words really in the line are kept. Without a model, the GM-only names in the line are suggested, else the whole line. Suggestions wait under the line and on the list until the GM bans or drops them. Routes: `GET/POST /audio/banned`, `PATCH/DELETE /audio/banned/:id`, and `PATCH /audio/lines/:id {audience:"gm", ban:true}`.
+- **All or Mine.** The transcript's All / Mine button shows the one merged transcript or only the lines credited to you. Kept on that device.
 - **Refine pass (off).** World setting `transcriptRefine: on` plus the audio job option `refineModel` (env `ALX_MODEL_AUDIO_OPTIONS='{"refineModel":"large-v3"}'`) re-transcribes kept audio in 60 s windows after a recording stops (needs `ffmpeg` on the server). Lines keep ids; GM-only lines stay GM-only. Job options `temperatureFallback: true` lets a list of temperatures be sent.
 
 ## What helps the GM agent (real-model ablations)

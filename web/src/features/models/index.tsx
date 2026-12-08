@@ -1,8 +1,9 @@
 import type { WebFeature } from '../registry.ts';
-import ModelsPage from './ModelsPage.tsx';
 import TableModels from './TableBlock.tsx';
-import SwitchPage from './SwitchPage.tsx';
 import HealthBand from './HealthBand.tsx';
+import { lazy } from 'react';
+const ModelsPage = lazy(() => import('./ModelsPage.tsx'));
+const SwitchPage = lazy(() => import('./SwitchPage.tsx'));
 
 const feature: WebFeature = {
   id: 'models',

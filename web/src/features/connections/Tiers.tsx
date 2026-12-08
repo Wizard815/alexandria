@@ -75,7 +75,7 @@ function TierRow({ t, onChanged }: { t: TierInfo; onChanged: () => void }) {
       <div className="row between wrap"><strong>{t.name}</strong><span className="small">{tierLine(t)}</span></div>
       <div role="progressbar" aria-label={`${t.name} read in full`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 4, background: 'var(--line)', overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} /></div>
       <div className="row wrap tiny muted" style={{ gap: 12 }}>
-        <span>{n(t.depth?.index)} listed only</span>{!!t.depth?.summary && <span>{n(t.depth.summary)} with an excerpt</span>}<span>{n(t.depth?.full)} read in full</span>{!!t.depth?.stale && <span>{n(t.depth.stale)} changed at the source</span>}
+        <span>{n(t.depth?.index)} listed only</span>{!!t.depth?.summary && <span>{n(t.depth.summary)} {/^LegendKeeper/.test(t.connector ?? '') ? 'from an export (Game Master only until read)' : 'with an excerpt'}</span>}<span>{n(t.depth?.full)} read in full</span>{!!t.depth?.stale && <span>{n(t.depth.stale)} changed at the source</span>}
         <span>{n(t.waiting)} waiting{t.fetchAll ? ' (everything)' : ' (opened or linked to)'}</span>
       </div>
       <div className="row wrap">
@@ -84,6 +84,7 @@ function TierRow({ t, onChanged }: { t: TierInfo; onChanged: () => void }) {
         <button type="button" className="btn small" disabled={a.busy || budget === String(t.budget)} onClick={() => void patch({ budget: budget === '' ? null : Number(budget) })}>Set</button>
         <button type="button" className={`btn small${t.fetchAll ? ' on' : ''}`} disabled={a.busy} onClick={() => void patch({ fetchAll: !t.fetchAll })} title="Reads every page in the background, at the budget. It can take hours.">{t.fetchAll ? 'Stop fetching everything' : 'Fetch everything now'}</button>
         <button type="button" className="btn small" disabled={a.busy} onClick={() => void patch({ paused: !t.paused })}>{t.paused ? 'Resume' : 'Pause'}</button>
+        {/^LegendKeeper/.test(t.connector ?? '') && <LkExportButton t={t} onDone={onChanged} />}
       </div>
       {t.limits && (
         <div className="row wrap" style={{ alignItems: 'flex-end' }}>
@@ -114,4 +115,33 @@ export function DepthBadge({ pageId }: { pageId: string }) {
   if (!isGM || !v) return null;
   const text = v === 'index' ? 'Listed only' : v === 'summary' ? 'Excerpt only' : 'Changed at source';
   return <span className="chip" title="Pages are read from their source when opened; this view is from before that.">{text}</span>;
+}
+
+/**
+ * A LegendKeeper export (.lk, made in LegendKeeper under Project settings): every page is the Game Master's at once, and the
+ * background reader then checks each page with LegendKeeper (who may see it) before players get it, without reading its text again.
+ */
+function LkExportButton({ t, onDone }: { t: TierInfo; onDone: () => void }) {
+  const { client } = useAuth();
+  const a = useAction();
+  const [said, setSaid] = useState<string | null>(null);
+  const send = (file: File) => a.run(async () => {
+    setSaid(null);
+    const r = await fetch(`${client.baseUrl}/api/admin/connections/tiers/${t.id}/lk-export`, { method: 'POST', headers: { Authorization: `Bearer ${client.token}`, 'Content-Type': 'application/octet-stream' }, body: file });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error ?? `Upload failed (${r.status})`);
+    setSaid(`${n(body.pages)} pages from the export are yours now${body.alreadyRead ? ` (${n(body.alreadyRead)} already read kept as they are)` : ''}. Players get each one once LegendKeeper has said who may see it.`);
+    onDone();
+  });
+  return (
+    <span className="row small" style={{ gap: 6 }}>
+      <label className="btn small" title="Upload the .lk file LegendKeeper exports (Project settings, Export). Every page is the Game Master's in seconds; players wait for each page's permission check.">
+        Upload export (.lk)
+        <input type="file" accept=".lk,.gz,.json,application/json,application/gzip" hidden disabled={a.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} aria-label={`${t.name} LegendKeeper export file`} />
+      </label>
+      {a.busy && <span className="tiny muted">Reading the export…</span>}
+      {said && <span className="tiny">{said}</span>}
+      <ErrorBox error={a.error} />
+    </span>
+  );
 }

@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS agent_leaks (
 );
 `;
 
-export interface Citation { kind: 'page' | 'transcript' | 'term' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string }
+export interface Citation { kind: 'page' | 'transcript' | 'term' | 'compendium' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string; /** A moment the Squire recalled from (playerhelp/recall.ts): the exact words are a History check. */ recall?: boolean }
 
 /**
  * A chat's folder as stored: a path of up to 6 names split by "/", each trimmed and at most 60 characters, '' for the
@@ -113,7 +113,10 @@ export interface Timings {
   gateMs?: number;
   /** The GM harness only: the titles of the library matches the first message was given, best first. */
   hits?: string[];
+  /** Each model round: its time, first byte, tokens (in, out, of which thinking) and the tools it called with their time. */
+  steps?: Step[];
 }
+export interface Step { ms: number; firstByteMs?: number; firstTextMs?: number; inTok?: number; outTok?: number; thinkTok?: number; cost?: number; tools?: string[]; toolMs?: number; toolChars?: number }
 
 export const finishMessage = (db: DB, msgId: string, content: string, status: 'done' | 'error', citations: Citation[] = [], blocked = false, timings?: Timings) => {
   partials.delete(msgId);

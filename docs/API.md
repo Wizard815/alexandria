@@ -91,6 +91,7 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Tavern games | `/tavern/*`: games, the gambler roster, tables, seats, moves, tells, accusations, tricks, the players' screen view; see [TAVERN.md](TAVERN.md) |
 | House rules | `/mods/*`: house rules (mods) on and off, options, counters, actions and rerolls, import and export; see [MODS.md](MODS.md) |
 | Spells | `/spells/*`: the Codex (search every field), mana, spell crafting; see [SPELLS.md](SPELLS.md) |
+| Compendium | `GET /compendium?q=&kind=&source=&sourceType=&text=1`, `GET /compendium/sources`, `GET /compendium/entry/:id`, `POST /compendium/match`: everything the world has, from every source; see [COMPENDIUM.md](COMPENDIUM.md) |
 
 ### Information broker (`/api/worlds/:world/broker`)
 

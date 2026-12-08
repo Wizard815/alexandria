@@ -28,7 +28,8 @@ import { HttpError } from '../../core/util.ts';
 import { ALL_JOBS, chainFor, inferLocation, jobConfig, jobHealth as rawHealth, ownJobConfig, pinned, setHealthListener, type Job, type JobConfig } from '../../core/ai.ts';
 import { listModels } from './argos.ts';
 import { startBulkBuild } from '../search/bulkbuild.ts';
-import { getPolicy, POLICIES, setPolicy, type Policy } from './lifecycle.ts';
+import { dropFactVectors } from '../bible/extract.ts';
+import { getPolicy, lifecycleTick, POLICIES, sessionLive, setManual, setPolicy, unloadEverything, type Policy } from './lifecycle.ts';
 import { vectorStore } from '../search/vectorstore.ts';
 import { testJob } from './probe.ts';
 import { KINDS, MASK, createProvider, getProvider, listProviders, metaGet, metaSet, normalizeBase, type Kind, type ProviderRow } from './providers.ts';
@@ -113,7 +114,9 @@ function roleView(d: Deps, job: Job) {
   };
 }
 
-const accessFor = (d: Deps, res: any): GmAccess => ((res.locals.auth as Auth | undefined)?.account.is_admin ? 'setup' : getGmAccess(d));
+/** How long Load now keeps the models loaded when no session starts. */
+const LOAD_HOURS = 3;
+export const accessFor = (d: Deps, res: any): GmAccess => ((res.locals.auth as Auth | undefined)?.account.is_admin ? 'setup' : getGmAccess(d));
 /** Changes come from the GM's own sign-in, never from an API key or a model calling the world's tools. */
 function mayChange(d: Deps, res: any, need: GmAccess) {
   const auth = res.locals.auth as Auth;
@@ -219,6 +222,26 @@ export function gmSwitchRoutes(d: Deps, r: Router, hooks: SwitchHooks, requireGM
     res.json(viewFor(d, res));
   });
 
+  // Load now / Unload now (the Pre-flight / Models popup). The models are the server's, shared by every world, so this
+  // needs the same access as switching them. Load holds them for LOAD_HOURS unless a session starts and takes over;
+  // Unload is refused while a session is running (chat or recording) and never touches "Always loaded" models.
+  r.post('/switch/load-now', requireGM, (_req, res) => {
+    mayChange(d, res, 'switch');
+    setManual(d, true, { by: 'gm', hours: LOAD_HOURS });
+    hooks.audit(d, worldOf(res), accountOf(res), 'models.gm_load_now', `${LOAD_HOURS} h`);
+    lifecycleTick(d).catch(() => {});
+    res.status(202).json({ ok: true, hours: LOAD_HOURS });
+  });
+  r.post('/switch/unload-now', requireGM, async (_req, res) => {
+    mayChange(d, res, 'switch');
+    const live = sessionLive(d);
+    if (live.reasons.includes('chat') || live.reasons.includes('recording')) throw new HttpError(409, 'A session is running: the models stay loaded until it ends');
+    setManual(d, false);
+    const results = await unloadEverything(d);
+    hooks.audit(d, worldOf(res), accountOf(res), 'models.gm_unload_now', results.map((x) => `${x.model}:${x.ok ? 'ok' : 'failed'}`).join(', ').slice(0, 400));
+    res.json({ results: results.map((x) => ({ model: x.model, ok: x.ok, note: x.note, error: x.error })) });
+  });
+
   // A fixed prompt, no world text: any GM may test, whatever the access level.
   r.post('/switch/test', requireGM, async (req, res) => {
     const job = String(req.body?.job ?? '') as Job;
@@ -263,6 +286,7 @@ export function gmAccessAdminRoutes(d: Deps, r: Router, audit: (accountId: strin
 export function reindexAll(d: Deps) {
   for (const w of d.db.prepare('SELECT id FROM worlds').all() as { id: string }[]) {
     vectorStore(d.db).deleteWorld(w.id);
+    dropFactVectors(d, w.id);
     d.library.changed(w.id);
     startBulkBuild(d, w.id, { embeddings: true, bibleVectors: true });
   }

@@ -2,15 +2,17 @@
 // conditions, from the same glance the Android widget reads), the This device page
 // (install, the Android widget link, change server) and the public /get-app page
 // (App.tsx routes it, as it is outside any world).
-import type { WebFeature } from '../registry.ts';
-import AdminApps from './AdminApps.tsx';
-import AppPage from './AppPage.tsx';
-import BackButton from './BackButton.tsx';
-import UpdateBanner from './UpdateBanner.tsx';
-import Notifier from './Notifier.tsx';
 import RecordingKeeper from './RecordingKeeper.tsx';
+import Notifier from './Notifier.tsx';
+import NewWebBuild from './NewWebBuild.tsx';
+import UpdateBanner from './UpdateBanner.tsx';
+import type { WebFeature } from '../registry.ts';
+import BackButton from './BackButton.tsx';
 import YouCard from './YouCard.tsx';
 import './apps.css';
+import { lazy } from 'react';
+const AdminApps = lazy(() => import('./AdminApps.tsx'));
+const AppPage = lazy(() => import('./AppPage.tsx'));
 
 const feature: WebFeature = {
   id: 'apps',
@@ -22,6 +24,6 @@ const feature: WebFeature = {
   adminNav: [{ to: 'apps', label: 'App builds' }],
   playerHome: [YouCard],
   topbar: BackButton,
-  overlay: () => <><UpdateBanner /><Notifier /><RecordingKeeper /></>,
+  overlay: () => <><UpdateBanner /><NewWebBuild /><Notifier /><RecordingKeeper /></>,
 };
 export default feature;

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS model_access (
 
 export function ensureModelSchema(db: DB) {
   db.exec(MODEL_SCHEMA);
+  db.exec('CREATE TABLE IF NOT EXISTS model_switch (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   // outcome: '' for a call that left for a model; 'refused' (not allowed) or 'limited' (rate or daily cap) for a /v1 call the gate stopped.
   const cols = (db.prepare('PRAGMA table_info(model_calls)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('outcome')) db.exec(`ALTER TABLE model_calls ADD COLUMN outcome TEXT NOT NULL DEFAULT ''`);
@@ -178,3 +179,21 @@ export function gatewayLog(db: DB, env: Record<string, string | undefined>, opts
     users,
   };
 }
+
+// ---- the "Model calls" switch (Admin → Models) --------------------------------------------------------------------
+//
+// Off stops every model call Alexandria makes (every job, the /v1 gateway, web research) before anything leaves the
+// server, local or cloud, without stopping it. Features fall back the way they do without a model. Saved in
+// model_switch, so it stays off across restarts; ALX_MODEL_CALLS=off turns it off at start.
+
+/** Whether model calls may run. A database without the table yet counts as on. */
+export function modelCallsOn(db: DB): boolean {
+  try { return one<{ value: string }>(db, `SELECT value FROM model_switch WHERE key = 'calls'`)?.value !== 'off'; } catch { return true; }
+}
+
+export function setModelCalls(db: DB, on: boolean) {
+  db.exec('CREATE TABLE IF NOT EXISTS model_switch (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  run(db, `INSERT INTO model_switch (key, value) VALUES ('calls', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, on ? 'on' : 'off');
+}
+
+export const MODEL_CALLS_OFF = 'Model calls are switched off (Admin → Models → Model calls)';

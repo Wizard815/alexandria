@@ -1,12 +1,15 @@
 //! Alexandria desktop: the web app in a native window pointed at the user's
 //! server, plus a separate Assistant window (optionally always on top) that a
-//! global shortcut shows and focuses.
+//! global shortcut shows and focuses, and a see-through transcript overlay that
+//! sits in a corner over other programs and can let clicks through.
 //!
 //! The web app and the assistant window are remote pages. They are given no
 //! access to this app (see capabilities/default.json): the menu, the shortcut
 //! and the window handling are all done here in Rust, and sign-in is the web
 //! app's own, exactly as in a browser.
 
+#[cfg(desktop)]
+pub mod stt;
 #[cfg(desktop)]
 mod tray;
 mod update;
@@ -27,8 +30,16 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 /// Shows and focuses the Assistant window from anywhere (Cmd on macOS).
 #[cfg(desktop)]
 const SHORTCUT: &str = "CommandOrControl+Shift+Space";
+/// Turns the transcript overlay's click-through on and off from anywhere.
+#[cfg(desktop)]
+const OVERLAY_SHORTCUT: &str = "CommandOrControl+Shift+O";
 
+/// Saved in settings.json in the app's config folder, which updates never touch. Every field has a
+/// default (`serde(default)` on the struct), so a file written by an older or newer version still
+/// loads: a field this version does not know is ignored, a missing one takes its default. Without
+/// that, one new setting made an update forget the server address, so the person looked signed out.
 #[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct Settings {
     /// Origin of the Alexandria server, e.g. "https://alexandria.example.com".
     server: Option<String>,
@@ -47,6 +58,8 @@ struct State {
 
 #[cfg(desktop)]
 struct OnTopItem(CheckMenuItem<Wry>);
+#[cfg(desktop)]
+struct ClickThroughItem(CheckMenuItem<Wry>);
 
 impl State {
     fn load(path: PathBuf) -> Self {
@@ -79,6 +92,37 @@ fn local_url(path: &str) -> Url {
     Url::parse(base).and_then(|b| b.join(path)).expect("valid local url")
 }
 
+/// The app's config folder (settings.json, widget.json, update.json…), as worked out once at start.
+/// On Android, asking Tauri's path resolver again from a navigation callback goes through the
+/// Kotlin side and never answered there, so the update link did nothing; this needs no call.
+pub(crate) fn config_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.state::<State>().path.parent().map(|p| p.to_path_buf())
+}
+
+/// The user's own server (scheme, host and port only).
+pub(crate) fn server_origin(app: &AppHandle) -> Option<Url> {
+    server_url(app).and_then(|u| Url::parse(&u.origin().ascii_serialization()).ok())
+}
+
+/// The app's own windows on the user's own server may use this computer's speech engine (three commands, nothing else).
+fn grant_native_stt(app: &AppHandle) {
+    if cfg!(not(desktop)) {
+        return;
+    }
+    if let Some(server) = server_origin(app) {
+        let origin = server.origin().ascii_serialization();
+        let _ = app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("native-stt")
+                .remote(format!("{origin}/*"))
+                .window("main")
+                .window("overlay")
+                .permission("allow-native-stt-info")
+                .permission("allow-native-stt-load")
+                .permission("allow-native-stt-run"),
+        );
+    }
+}
+
 fn server_url(app: &AppHandle) -> Option<Url> {
     app.state::<State>().get().server.and_then(|s| Url::parse(&s).ok())
 }
@@ -104,6 +148,14 @@ fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
     }
     if server_url(app).is_some_and(|s| s.origin() == url.origin()) {
         if let Some(action) = url.path().strip_prefix("/app-link/") {
+            // Android: off the web view's callback, which must return before the app can write
+            // files or talk back to the page.
+            #[cfg(target_os = "android")]
+            {
+                let (app, action, url) = (app.clone(), action.to_string(), url.clone());
+                std::thread::spawn(move || app_link(&app, &action, &url));
+            }
+            #[cfg(not(target_os = "android"))]
             app_link(app, action, url);
             return false;
         }
@@ -117,7 +169,7 @@ fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
 /// world's glance (see librarian/src/features/glance). Lives next to settings.json, inside the
 /// app's own data folder, which no other app can read.
 fn widget_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("widget.json"))
+    config_dir(app).map(|d| d.join("widget.json"))
 }
 
 fn forget_widget(app: &AppHandle) {
@@ -228,7 +280,7 @@ fn fragment_text(url: &Url, name: &str) -> Option<String> {
 /// which posts it and opens `path` when it is tapped. Desktop: the notification plugin.
 #[cfg(target_os = "android")]
 fn notify_os(app: &AppHandle, id: &str, title: &str, body: &str, path: Option<&str>, actions: Option<serde_json::Value>, buzz: bool) {
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Some(dir) = config_dir(app) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join("notify.json.tmp");
     let v = serde_json::json!({ "id": id, "title": title, "body": body, "path": path, "actions": actions, "buzz": buzz });
@@ -292,7 +344,7 @@ fn app_link(app: &AppHandle, action: &str, url: &Url) {
         // Android: the page is recording as a table mic (or stopped); Recording.kt keeps it going
         // with the screen locked while recording.on exists.
         "recording" if cfg!(target_os = "android") => {
-            let Ok(dir) = app.path().app_config_dir() else { return };
+            let Some(dir) = config_dir(app) else { return };
             let flag = dir.join("recording.on");
             if fragment_value(url, "on").as_deref() == Some("1") {
                 let _ = std::fs::create_dir_all(&dir);
@@ -340,6 +392,9 @@ fn window_opener(#[allow(unused_variables)] app: &AppHandle, url: Url) {
         if ours && url.path().ends_with("/assistant-window") {
             spawn_assistant(app, world_of(&url), false);
             return;
+        } else if ours && url.path().ends_with("/transcript-window") {
+            spawn_overlay(app, world_of(&url), false);
+            return;
         } else if ours && url.path().ends_with("/screen/players") {
             spawn_players_screen(app, world_of(&url));
             return;
@@ -357,8 +412,11 @@ fn app_info_script(app: &AppHandle) -> String {
 }
 
 fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    // With a saved server, the bundled start-up screen checks it answers first and then opens it
+    // (ui/launch.js); when it does not (down, offline, moved) it offers Try again, the saved copy
+    // or another address, instead of a browser error page with no way out.
     let url = match server_url(app) {
-        Some(u) => WebviewUrl::External(u),
+        Some(_) => WebviewUrl::App("launch.html".into()),
         None => WebviewUrl::App("index.html".into()),
     };
     let (nav, new, perm) = (app.clone(), app.clone(), app.clone());
@@ -498,6 +556,80 @@ fn spawn_players_screen(app: &AppHandle, world: Option<String>) {
     });
 }
 
+/// Show (or create) the transcript overlay: frameless, see-through and always on top, in the bottom-right corner
+/// of the screen. Only its bubbles and cards have a background. Its header moves it (the one window permission the
+/// server's page gets, for this window only). With `toggle`, a visible overlay hides instead.
+#[cfg(desktop)]
+fn show_overlay(app: &AppHandle, world: Option<String>, toggle: bool) -> Result<(), String> {
+    let server = server_url(app).ok_or("No server address is set yet.")?;
+    let world = world.or_else(|| current_world(app)).ok_or("Open a world in the main window first.")?;
+    let mut url = server.clone();
+    url.set_path(&format!("/w/{world}/transcript-window"));
+    url.set_query(None);
+
+    if let Some(win) = app.get_webview_window("overlay") {
+        if toggle && win.is_visible().unwrap_or(false) {
+            return win.hide().map_err(|e| e.to_string());
+        }
+        if win.url().map(|u| u.path() != url.path()).unwrap_or(true) {
+            let _ = win.navigate(url);
+        }
+        return win.show().map_err(|e| e.to_string());
+    }
+
+    // Dragging the frameless window by its header: allowed for this window and the user's own server only.
+    let origin = server.origin().ascii_serialization();
+    let _ = app.add_capability(
+        tauri::ipc::CapabilityBuilder::new("overlay-drag")
+            .remote(format!("{origin}/*"))
+            .window("overlay")
+            .permission("core:window:allow-start-dragging"),
+    );
+
+    let (w, h) = (380.0, 520.0);
+    let nav = app.clone();
+    let mut builder = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::External(url))
+        .title("Transcript · Alexandria")
+        .inner_size(w, h)
+        .min_inner_size(240.0, 160.0)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .on_navigation(move |u| allow_navigation(&nav, u));
+    if let Some(m) = app.primary_monitor().ok().flatten() {
+        let scale = m.scale_factor();
+        let size = m.size().to_logical::<f64>(scale);
+        let pos = m.position().to_logical::<f64>(scale);
+        builder = builder.position(pos.x + size.width - w - 24.0, pos.y + size.height - h - 72.0);
+    }
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let through = app.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+    win.set_ignore_cursor_events(through).map_err(|e| e.to_string())
+}
+
+#[cfg(desktop)]
+fn spawn_overlay(app: &AppHandle, world: Option<String>, toggle: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = show_overlay(&app, world, toggle) {
+            eprintln!("transcript overlay: {e}");
+        }
+    });
+}
+
+/// Click-through on or off: the overlay window lets every click reach the program under it (the menu and
+/// the shortcut still turn it back). Shown in the menu's check mark.
+#[cfg(desktop)]
+fn set_click_through(app: &AppHandle, on: bool) {
+    let _ = app.state::<ClickThroughItem>().0.set_checked(on);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_ignore_cursor_events(on);
+    }
+}
+
 #[tauri::command]
 fn get_server(app: AppHandle) -> Option<String> {
     app.state::<State>().get().server
@@ -528,21 +660,24 @@ async fn set_server(app: AppHandle, url: String, code: Option<String>) -> Result
         target.set_path("/join");
         target.set_query(Some(&format!("code={c}")));
     }
+    grant_native_stt(&app);
     let main = app.get_webview_window("main").ok_or("The main window is gone.")?;
     main.navigate(target).map_err(|e| e.to_string())
 }
 
 #[cfg(desktop)]
-fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckMenuItem<Wry>)> {
+fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckMenuItem<Wry>, CheckMenuItem<Wry>)> {
     let show = MenuItem::with_id(app, "show_assistant", format!("Show Assistant ({SHORTCUT})"), true, None::<&str>)?;
     let top = CheckMenuItem::with_id(app, "assistant_on_top", "Assistant always on top", true, on_top, None::<&str>)?;
     let screen = MenuItem::with_id(app, "open_players_screen", "Open players' screen", true, None::<&str>)?;
+    let overlay = MenuItem::with_id(app, "show_overlay", "Show or hide the transcript overlay", true, None::<&str>)?;
+    let through = CheckMenuItem::with_id(app, "overlay_click_through", format!("Transcript overlay lets clicks through ({OVERLAY_SHORTCUT})"), true, false, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
     let change = MenuItem::with_id(app, "change_server", "Change server…", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit = PredefinedMenuItem::quit(app, None)?;
-    let main_menu = Submenu::with_items(app, "Alexandria", true, &[&show, &screen, &top, &sep1, &reload, &change, &sep2, &quit])?;
+    let main_menu = Submenu::with_items(app, "Alexandria", true, &[&show, &screen, &top, &overlay, &through, &sep1, &reload, &change, &sep2, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Edit",
@@ -557,7 +692,7 @@ fn build_menu(app: &AppHandle, on_top: bool) -> tauri::Result<(Menu<Wry>, CheckM
             &PredefinedMenuItem::select_all(app, None)?,
         ],
     )?;
-    Ok((Menu::with_items(app, &[&main_menu, &edit])?, top))
+    Ok((Menu::with_items(app, &[&main_menu, &edit])?, top, through))
 }
 
 #[cfg(desktop)]
@@ -569,6 +704,12 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "show_assistant" => spawn_assistant(app, None, false),
         "open_players_screen" => spawn_players_screen(app, None),
+        "show_overlay" => spawn_overlay(app, None, true),
+        // The menu already flipped the check mark.
+        "overlay_click_through" => {
+            let on = app.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+            set_click_through(app, on);
+        }
         "assistant_on_top" => {
             let on = app.state::<OnTopItem>().0.is_checked().unwrap_or(false);
             app.state::<State>().update(|s| s.assistant_on_top = on);
@@ -619,22 +760,32 @@ pub fn run() {
                 }
             }
         });
+    // The speech engine (stt.rs) is desktop only.
+    #[cfg(desktop)]
+    let builder = builder.invoke_handler(tauri::generate_handler![get_server, set_server, stt::native_stt_info, stt::native_stt_load, stt::native_stt_run]);
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(tauri::generate_handler![get_server, set_server]);
     builder
-        .invoke_handler(tauri::generate_handler![get_server, set_server])
         .setup(|app| {
             let handle = app.handle().clone();
             let state = State::load(app.path().app_config_dir()?.join("settings.json"));
             #[cfg(desktop)]
             let on_top = state.get().assistant_on_top;
             app.manage(state);
+            // Installers left by an earlier update (see update.rs).
+            std::thread::spawn(update::cleanup);
 
             #[cfg(desktop)]
             {
-                let (menu, top) = build_menu(&handle, on_top)?;
+                let (menu, top, through) = build_menu(&handle, on_top)?;
                 app.manage(OnTopItem(top));
+                app.manage(ClickThroughItem(through));
                 handle.set_menu(menu)?;
             }
 
+            #[cfg(desktop)]
+            app.manage(stt::Engine::default());
+            grant_native_stt(&handle);
             let main = create_main(&handle)?;
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -674,6 +825,15 @@ pub fn run() {
                 }) {
                     // Another program may already own the shortcut; the menu still works.
                     eprintln!("could not register {SHORTCUT}: {e}");
+                }
+                let for_overlay = handle.clone();
+                if let Err(e) = app.global_shortcut().on_shortcut(OVERLAY_SHORTCUT, move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let on = for_overlay.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
+                        set_click_through(&for_overlay, !on);
+                    }
+                }) {
+                    eprintln!("could not register {OVERLAY_SHORTCUT}: {e}");
                 }
             }
             Ok(())

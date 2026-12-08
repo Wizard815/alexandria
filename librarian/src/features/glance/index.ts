@@ -37,6 +37,7 @@ registerBuiltInPanels();
 import { currentSession } from '../sessionchat/chat.ts';
 import { parseRoll, type Roll } from '../sessionchat/dice.ts';
 import { postChat } from '../sessionchat/hooks.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 export const WIDGET_LABEL = 'Home-screen widget';
 /** Widget keys kept per account and world; making another revokes the oldest. */
@@ -63,7 +64,7 @@ export function glance(d: Deps, res: any) {
   // ---- the fight ----
   const cv: any = combatViewFor(d.db, w, c.viewer, s);
   const st = one<any>(d.db, 'SELECT active, round, turn FROM combat WHERE world_id = ?', w) ?? { active: 0, round: 1, turn: 0 };
-  const order = all<any>(d.db, 'SELECT id, name, account_id, hidden, hp, max_hp, temp_hp, effects FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', w);
+  const order = all<any>(d.db, `SELECT id, name, account_id, hidden, hp, max_hp, temp_hp, effects FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, w);
   const cur = st.active && order.length ? order[st.turn % order.length] : null;
   const mine = order.find((x) => x.account_id === self) ?? null;
   const combat = {

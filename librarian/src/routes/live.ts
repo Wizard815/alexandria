@@ -5,8 +5,9 @@ import { Router, type Response } from 'express';
 import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
-import { combatViewFor } from '../core/combatView.ts';
+import { COMBAT_ORDER, combatViewFor } from '../core/combatView.ts';
 import { moveTurn } from '../core/combatTurn.ts';
+import { damageHooks, foesHalfDownHooks, later, type HookEffect } from '../core/hooks.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { featureSetting, type Viewer, type WorldSettings } from '../core/policy.ts';
@@ -35,7 +36,7 @@ export default function liveRoutes(d: Deps) {
   const currentId = (worldId: string): string | null => {
     const st = one<any>(db, 'SELECT active, turn FROM combat WHERE world_id = ?', worldId);
     if (!st?.active) return null;
-    const l = all<any>(db, 'SELECT id FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId);
+    const l = all<any>(db, `SELECT id FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
     return l.length ? l[st.turn % l.length].id : null;
   };
 
@@ -122,6 +123,13 @@ export default function liveRoutes(d: Deps) {
     const round = int(req.body?.round, 'round', { min: 1, max: 9999, optional: true }) ?? cur.round;
     const turn = int(req.body?.turn, 'turn', { min: 0, max: 999, optional: true }) ?? cur.turn;
     run(db, `INSERT INTO combat (world_id, active, round, turn) VALUES (?, ?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET active = excluded.active, round = excluded.round, turn = excluded.turn`, c.world.id, active, round, turn);
+    // Starting the fight starts the first creature's turn: a condition that lasts until its turn starts (off guard
+    // from a natural 1 on initiative) ends now, not a whole round later.
+    if (!cur.active && active) {
+      const first = currentId(c.world.id);
+      const list = all<any>(db, 'SELECT id, effects FROM combatants WHERE world_id = ?', c.world.id).map((x) => ({ id: x.id as string, effects: parseJson<Effect[]>(x.effects, []) }));
+      for (const ch of tickEffects(list, { ending: null, starting: first, newRound: false }).changed) run(db, 'UPDATE combatants SET effects = ? WHERE id = ?', JSON.stringify(ch.effects), ch.id);
+    }
     pushCombat(res);
     res.json(combatView(c.world.id, c.viewer, settings(res)));
   });
@@ -185,6 +193,8 @@ export default function liveRoutes(d: Deps) {
     // { damage } / { heal } let the scroll wheel or numpad change HP by an amount.
     let f: Fighter = { hp: b.hp !== undefined ? int(b.hp, 'hp', { min: -999, max: 99999 }) : x.hp, maxHp: x.max_hp, tempHp: x.temp_hp ?? 0, isPc, concentration: parseJson<Concentration | null>(x.concentration, null), deathSaves: parseJson<DeathSaves | null>(x.death_saves, null) };
     const notes: string[] = [];
+    let hookTags: HookEffect[] = [];
+    let hookAfter: (() => void)[] = [];
     let absorbed = 0, concentrationSave: { spell: string; dc: number } | null = null, concentrationEnded: string | null = null, dropped = false, died = false;
     // A PC lifted above 0 by any means is no longer dying.
     if (b.hp !== undefined && isPc && known(f.hp) && f.hp! > 0) f.deathSaves = null;
@@ -199,6 +209,11 @@ export default function liveRoutes(d: Deps) {
       const hit = applyDamage(f, int(b.damage, 'damage', { min: 0, max: 99999 })!, !!b.crit);
       ({ absorbed, concentrationSave, concentrationEnded, dropped, died } = hit);
       notes.push(...hit.notes);
+      // House rules may step in (massive damage, bloodied, cleave, lingering injuries): features/mods/hooks.ts.
+      if (hit.lost > 0 || hit.absorbed > 0) {
+        const h = damageHooks(db, c.world.id, { combatantId: x.id, name: x.name, accountId: x.account_id ?? null, isPc, amount: int(b.damage, 'damage', { min: 0, max: 99999 })!, maxHp: f.maxHp, hpBefore: f.hp, hpAfter: hit.hp, crit: !!b.crit });
+        hookTags = h.tags; hookAfter = h.after;
+      }
       f = hit;
     }
     if (b.heal !== undefined) {
@@ -236,6 +251,7 @@ export default function liveRoutes(d: Deps) {
     const fell = !x.account_id && known(hp) && hp! <= 0 && !(known(x.hp) && x.hp <= 0);
     if (fell && !eff.some((e) => String(e?.name ?? e).toLowerCase() === 'defeated')) eff = [...eff, { name: 'Defeated' }];
     // Stable and Dead tags follow the death saves, unless the GM is setting the conditions by hand.
+    for (const t of hookTags) if (!eff.some((e) => String(e?.name ?? e).toLowerCase() === t.name.toLowerCase())) eff = [...eff, { name: t.name, ...(t.rounds ? { rounds: t.rounds } : {}) }];
     if (isPc && b.effects === undefined && (b.damage !== undefined || b.deathSave !== undefined || b.deathSaves !== undefined || b.heal !== undefined || b.hp !== undefined)) eff = syncDeathTags(eff, f.deathSaves);
     run(db, 'UPDATE combatants SET name = ?, initiative = ?, hp = ?, max_hp = ?, effects = ?, hidden = ?, ac = ?, temp_hp = ?, concentration = ?, death_saves = ? WHERE id = ?',
       b.name !== undefined ? str(b.name, 'name', { max: 80 }) : x.name,
@@ -250,6 +266,13 @@ export default function liveRoutes(d: Deps) {
       const maxHp = b.maxHp !== undefined ? int(b.maxHp, 'maxHp', { min: 0, max: 99999 }) : x.max_hp;
       if (fromCombat(db, c.world.id, x.account_id, { hp, maxHp, tempHp: f.tempHp }, me(res), notes.length ? `Combat: ${notes.join('; ')}`.slice(0, 200) : 'Combat tracker')) d.hub.emit(c.world.id, 'sheet', { accountId: x.account_id }, gmAnd(x.account_id));
     }
+    // Half the foes down after this one fell (a morale check, features/mods/hooks.ts): only on the fall that gets there.
+    if (fell) {
+      const foes = all<any>(db, 'SELECT hp FROM combatants WHERE world_id = ? AND account_id IS NULL', c.world.id);
+      const down = foes.filter((y) => y.hp !== null && y.hp <= 0).length;
+      if (foes.length >= 2 && down * 2 >= foes.length && (down - 1) * 2 < foes.length) hookAfter.push(...foesHalfDownHooks(db, c.world.id));
+    }
+    later(hookAfter);
     const removed = fell && featureSetting<boolean>(settings(res), 'combatRemoveDefeated') === true;
     if (removed) run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', x.id, c.world.id);
     pushCombat(res);

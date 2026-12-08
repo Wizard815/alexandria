@@ -1,0 +1,263 @@
+# Changelog
+
+Each release has fuller notes in [docs/releases/](docs/releases/). Versions follow
+semver; a version with a `-` is a pre-release.
+
+## Unreleased
+
+## 1.5.0-beta.3 (BetaV1.5.3)
+
+Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
+
+### Added
+- Mods that change Alexandria: switches (gritty rests, long-rest hit dice,
+  hidden death saves, Next day triggers), hooks on rolls, damage and "half
+  the foes down", who a mod is for (table, GM, player), code mods the server
+  admin approves (Admin → Code mods), and a mod editor with Blocks, Tree,
+  File and an assistant box; 13 shipped rules that were words only now act
+  (#63)
+- The Squire watches the table (players turn it on in the Squire panel):
+  while a session records, plain rules read the transcript and nudge that
+  player with their roll bonus when the GM calls for one, a line about a name
+  they can look up (with their own notes), and HP, condition and coin changes
+  to approve with one press. No model calls (#80)
+- Squire recall: "what did the crane note say?", "how much was the room?",
+  "what was in the chest?" are answered from every recorded session the party
+  heard (players' lines only, found by words with no model; the Arbiter orders
+  them when there is one), with the session and time. The gist is free; the
+  exact words are a History check with the shared roll prompt ("Exact words"
+  under the answer, DC `squireRecallDc` 12, +3 for an earlier session; a miss
+  locks that moment until the next session; `squireRecallRoll` off makes the
+  words free). New player tool `recall_moments` (#81)
+- Broker: the Arbiter (rerank job) gives a second look at questions. A public
+  affiliation is sold ("who is he affiliated with?" gets the guild everyone
+  knows) and held for the GM's review when GM-only text answers it better; a
+  question only GM-only text answers stays a guarded secret. Without a ranker
+  the word verdict stands (#81)
+- Turn help in assistant mode: Minerva proposes each creature's turn (temper
+  by a real d100, dice rolled, Approve/Reroll/Dismiss or auto), and each
+  player's Squire offers options on their own turn (`creatureTurns`,
+  `squireTurnHelp`) (#70)
+- Session wrap-up page (Prep) and Add a note on the ending card: notes for
+  the next sessions, for Minerva, every player or one player, go into the
+  session cache (#76)
+
+### Changed
+- Ending a session waits for the recap: once the table chat ends and the
+  recording stops the session is "ending"; the model drafts the recap and
+  the GM edits and approves it (or approves it as is); the session cache seal
+  and the after-session batch run on that approval. World setting
+  `recapClosesSession` (#76)
+- Outside a session no model stays loaded by itself: using any role (a
+  question, a search, speech, Historian, Arbiter) loads its model, and it is
+  unloaded again once idle (`outsideIdleMinutes`, 10 by default). Keep loaded
+  only holds models while a session is in play (#77)
+- Session recap leak check: Arbiter (the rerank model) is now the model judge
+  when it is set, with no thinking; it drops GM lines the players already
+  know, reads GM notes that say "he" or "she", and catches reworded leaks and
+  hints (66 of 66 test lines right with bge-reranker-v2-m3). The audit model
+  is the fallback, or runs too with `ALX_LEAK_JUDGE=both` (#79)
+- Minerva answers lookups 2-4x faster: no thinking once tools have run
+  (questions that ask her to make or weigh something still think), and more
+  of the two best library matches up front; search questions keep their
+  embedding for an hour (`ALX_QUERY_EMBED_CACHE`) (#70)
+- Faster loading: pages load their code on first visit (first load 668 →
+  274 KB gzipped); every page is still kept for offline use (#70)
+- Search: vectors are held once in memory and big worlds scan them on worker
+  threads, so many searches at once no longer stall the server
+  (`ALX_VECTOR_WORKER_AT`) (#70)
+- World calendar: fits phones, colours by event kind, day by day saves live
+  (#75)
+- Calls to a local Argos server name the app and each call's priority, so
+  background work never pushes another app's model out
+
+### Fixed
+- Active mode heard nothing the GM said with an always-on GM mic, which
+  counts as a room mic: the recording setup now asks who a GM mic hears (just
+  me, or the whole table), and the Active page warns and fixes it in one
+  press (#78)
+- Active mode no longer tries to play a sound effect the sound library does
+  not have (#78)
+- Android: the in-app update, widget links and notifications work again (#69)
+
+## 1.5.0-beta.2 (BetaV1.5.2)
+
+Notes: [docs/releases/BetaV1.5.2.md](docs/releases/BetaV1.5.2.md)
+
+### Added
+- The rebuilt weave: Weaving bench (weave two known spells to find a new
+  spell's recipe, weaves a day from Intelligence, mana cost by level reached,
+  catalysts), Your tree view that grows from the character, Reach higher /
+  Branch sideways, scrolls open spells for study, Arcana reads a miss, mighty
+  spells take three, level-up recipe picks; the material scan reads 2014 and
+  Open5e wording (#52, #55)
+- One version per spell, item or monster name in the Codex and Compendium:
+  the newest source wins, the rest are Alternatives the GM may allow or use;
+  all 526 spells counted once (#52, #55)
+- Free spells the Game Master bestows, studies at once, player spell import
+  with Game Master approval (#50)
+- Simpler menus: every main page one tab away, More per area, Crew hub, one
+  row of tabs for players on desktop (#49, via #56)
+- Squire one tap from every player page, scripted lookups, caveman voice (#48)
+- Rests refill the sheet: short rest uses and hit dice cards, long rest full HP
+  and slots (`sheetHitDiceLong`); Compendium cards on the Character module (#48)
+- Clue boards link library pages, Compendium entries, notes and map pins; the
+  journal tags pages, shares notes and branches goals (#49)
+- The full Game Master app on phones: 40px targets, 16px inputs, 12px text,
+  the tab strip scrolls to the open page; `e2e/gmmobile.mjs` (#56)
+- Transcription V2: each person picks where their mic is transcribed,
+  Moonshine on the processor, All / Mine view (#44)
+- LegendKeeper: upload the project's export (.lk) on the source. The Game
+  Master has every page in seconds; players get each page once LegendKeeper's
+  API has said who may see it, and that check reads no text the export has
+- Skills and bonuses on every player's sheet: abilities, saves, the 18 skills,
+  initiative and passives, each with what makes the number (proficiency, items,
+  effects, conditions, GM edits); every roll prompt starts from it, and the
+  weave's Arcana roll reads it with advantage or disadvantage (#61, #71)
+- World calendar: moons, party / GM-only / private events, tags and search,
+  year, month, week and day views, a day-by-day session log (#62)
+- Live words as you speak: your own lines show while you talk, a banned-word
+  list for the players' transcript, Moonshine keeps the ends of lines (#54)
+- Pre-flight: get a session ready without starting it; the assistant can run
+  it when asked (#59)
+- Session cache: the assistants keep notes for themselves (Minerva one shelf,
+  each player's Squire its own) and read them first on every message, so a page
+  they already read needs no second search (a follow-up went from 3 model
+  rounds to 1 on Hy4 Flash). A page or rule an answer quoted is kept on its
+  own; `cache_keep`, `cache_lookup` and `cache_drop` let the assistant manage
+  it. When a session ends the shelf is saved with that session (searchable
+  later), notes unused for two sessions leave the live shelf, and its search
+  index is made after the session's batch. **Review before the session**
+  (Run → Session cache) brings notes up to date with changed library pages and
+  writes each player's Squire prep (last session, open goals, sheet, notebook)
+
+### Changed
+- A player's table helper (the Squire's full chat) answers most questions in
+  one model call, about 1.5-3 s on Hy4 Flash instead of up to 40 s: the rules
+  passages, people, session log, transcript lines and coin it used to search
+  for come with the question, it thinks only for sums and prices, it gets at
+  most three rounds of tools, and repeat calls are skipped. Tool answers are
+  shortened to fit the context window instead of being cut mid-way. Each reply's
+  timings now list every model round (tokens, thinking, tools, cost)
+- Embeddings and the story bible no longer send model calls all day: by
+  default they run during a session, and what comes in at other times goes as
+  one batch when the session ends, once a day (04:00, `modelsDaily`), or on
+  **Update now** (World settings → Background model work). `embedRuns: always`
+  keeps the old behaviour (#58)
+- Embeddings for a new world, an import or a first embeddings model run as one
+  bulk build per world (big batched requests, a progress bar, resumable)
+  instead of a few pages every 20 seconds; story bible fact vectors carry on
+  where they stopped after a restart
+- The story bible reads a world about 6 times faster at a quarter of the cost:
+  short pages share a chat call, OpenRouter models are asked not to think, and
+  the background reader keeps every model slot busy (`ALX_BIBLE_PACK`)
+- No more multi-second freezes on big worlds (measured on 3,700 pages): the
+  classified-text guard keeps its index per page instead of remaking it
+  before every model request, and warms it in small steps after a sync;
+  saving or uploading a page rebuilds only the player copies of pages that
+  name it; the library tree no longer slows down with the square of its size.
+  `scripts/route-times.ts` times every page of the app on a copy of a database
+
+- Model tasks that sum up or reshape given text (session summary, session log,
+  template, encounter and spell drafts, arc and status notes) no longer ask the
+  model to think first unless the job's `reasoning` option is `on`: 3-9x faster
+  on hy4-flash with the same output, and the encounter draft no longer needs a
+  second call after its thinking used up the limit
+- Minerva reads pages as text: tool answers lose editor blocks, HTML copies of
+  snippets and empty fields before they reach the model (45-60% smaller; a
+  question that took 7 model calls and 128k tokens took 5 and 66k)
+- `scripts/models-real.ts` times every model feature against real models
+
+### Fixed
+- Library pages that share a name: the newest wins everywhere (links, player
+  copies, guides), and an edit made in the Library goes back to the source
+  (#66)
+- App builds carry the version in their file names, so apps on 1.5.0-beta.2
+  are no longer offered the same build again (#64); the macOS app links with
+  the speech engine (#72)
+- "Do you remember who..." is a question to the Squire, not a request to save
+  a note (#70)
+- The quick Squire answers how many weaves are left from a script, not a guess
+- A player's assistant pins to their own clue board and asks the GM for a
+  spell they want to learn (it used to say only the GM could)
+- Phones: Compendium and Rules labels are at least 12px, Crew card links are
+  40px tap targets (#56); `e2e/mobile.mjs` runs in CI
+- The live session summary no longer loses its "Right now" and "Open threads"
+  sections on a long night: it is told when it nears its length limit, and a
+  summary still too long is cut inside "So far"
+- The rules check no longer flags a rule that was only named ("roll
+  initiative") over a mistake about another rule: a bare mention is not sent to
+  the model, and the model judges only the named rule (12 of 12 right on
+  hy4-flash, was 10; every real mistake still caught).
+  `scripts/session-sim.ts` counts a recorded session's model calls per hour
+- Changing a page's aliases now updates the links other pages make to it
+- An encounter draft is no longer thrown away over one coin amount or
+  quantity out of range
+- The leak guard no longer refuses pages whose links read differently in the
+  Game Master and AI copies ("[[Timeline]]" and "[[Timeline · Notes|Timeline]]"),
+  and pages it refused under the old rule are tried again after the update
+- LegendKeeper: the first page of a resource has the resource's name
+  ("Timeline", not "Timeline · Notes"), so links to it keep their text
+- Links by name no longer find a source page by the file name it was first
+  saved under after its title changed
+- Admin → Worlds shows pages left by a removed source and removes them on
+  request; removing a source now removes its pages by default
+- New sources sync every hour by default
+- Admin → Models refuses an embeddings model for a job that writes text
+  (Minerva, yes/no checks, story bible...) and flags one already set
+- The "First run?" hint is printed only while there is no account
+
+## 1.5.0-beta.1 (BetaV1.5)
+
+Notes: [docs/releases/BetaV1.5.md](docs/releases/BetaV1.5.md)
+
+### Added
+- Game Master's Table as the session splash page (#12)
+- Modular player sheet, Game Master party status bar (#11); Stats module and
+  character import house rule (#21)
+- NPC encounters (#5); story events by place, quick event and spell templates,
+  template chats (#9); story events as Blocks and Tree views (#31)
+- Shops: towns, keeper memory, haggling (#7); trade offers and alerts (#17)
+- House rules mod kit with starter templates (#14); Open5e as a house rule (#27)
+- DownTime activities (#20); DownTime random events, travel days, event packs (#29);
+  "What were these days?" day split and downtime days per player (#42)
+- MANA spell system as a house rule: mana costs by level, study, spell tree by
+  school in the Codex (#3)
+- Initiative roll button with crits (house rule), players first, HP/AC reveal,
+  ally health and mana, @mention from the turn order (#38)
+- Biblio, a world library Alexandria hosts itself (#36)
+- Handwriting intake: Oracle reads handwritten notes into the library (#41)
+- Compendium of every spell, weapon, item, monster and rule (#37); share entries,
+  transcript lines, replies and combatants to chat as cards (#46)
+- World sources: World Anvil, Notion, Obsidian, Obsidian Portal (#18); Open5e books
+  and the 5e SRD API (#23); refresh world job and Knowledge page (#6); fast bulk
+  index (#2)
+- Minerva's Assistant overhaul: thoughts window, approvals, tool use (#4);
+  assistant audit: sheet, fog, map vision, codex, session prep, NPC voices (#15)
+- Squire quick helper on a small second model (#13); Game Master first model
+  queue (#16); named AI roles and per-player Squire names (#28); assistants keep up
+  with new house rules, items and templates (#30); chats as a folder tree (#8)
+- Switch models mid-session with failover notices (#33)
+- Discord bot (#22), Owlbear Rodeo extension (#24), Roll20 bridge (#19), Foundry
+  VTT bridge (#26)
+- Foldable and phone layouts (#25)
+- Apps: widgets, notifications, offline, dice, tray, invite links, share,
+  self-updates (#10)
+- Live transcription: sound-alike name repair, voice gate, faster whisper.cpp
+  chunks, and a see-through corner overlay (#39)
+
+### Changed
+- Default mana costs per spell level are now 0, 2, 3, 5, 6, 7, 9, 11, 13, 15, and
+  the mana pool house rule (1.2.0) matches them (#3)
+- License moved from MIT to PolyForm Shield 1.0.0 (#32)
+- Game Master, TTRPG and 5e terms throughout, with a one-time data migration and
+  redirects for old links (#34)
+
+### Fixed
+- CI installs ffmpeg so the recording tests run (#1)
+- Live suggestions race (#4)
+
+## 0.1.0-alpha.1 (AlphaV1)
+
+Notes: [docs/releases/AlphaV1.md](docs/releases/AlphaV1.md). First build to try at
+a real table.

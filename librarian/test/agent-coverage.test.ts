@@ -197,6 +197,14 @@ const person = () => once('person', async () => (await gm('POST', '/people', { n
 const combatant = (n: string) => once(`cb-${n}`, async () => (await gm('POST', '/live/combatants', { name: n, initiative: 10, hp: 20, maxHp: 20, ac: 12 })).id as string);
 const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1: Coverage' })).id as string);
 const encounter = (n: string) => once(`enc-${n}`, async () => (await gm('POST', '/encounters', { accountIds: [ID.tom], npcName: `Stranger ${n}`, line: 'Hello there.' }))[0].id as string);
+// Handwriting intake: on, and one GM document (a photo; with no vision model its page waits).
+const hwDoc = () => once('hw-doc', async () => {
+  await gm('PUT', '/mods/handwriting-intake/enabled', { on: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const r = await fetch(`${base}${w('/handwriting/docs')}?name=coverage.png`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${T.gm}` }, body: png });
+  if (!r.ok) throw new Error(`handwriting upload ${r.status}: ${await r.text()}`);
+  return (await r.json()).id as string;
+});
 const quickEvent = (n: string) => once(`qe-${n}`, async () => (await gm('POST', '/quick-events', { kind: 'recall', title: `Recall ${n}`, prompt: 'What do you remember?', timerS: 60 })).id as string);
 const bibArticle = (n: string) => once(`bib-${n}`, async () => (await gm('POST', '/biblio/articles', { title: `Biblio ${n}`, level: 'party', body: 'A Biblio article for the test.' })).id as string);
 const lorePage = (n: string) => once(`lore-${n}`, async () => (await gm('POST', '/worldlore/pages', { path: `Test/${n}`, title: n, markdown: `# ${n}\nA page for the test.\n`, level: 'party', by: 'the GM' })).id as string);
@@ -249,6 +257,7 @@ const ARGS: Record<string, Maker> = {
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),
+  cache_drop: async () => ({ id: (await gm('POST', '/cache', { title: `Coverage ${Math.random()}`, text: 'A note to drop.' })).id }),
   foundry_send_handout: () => ({ page: ID.saltmarsh }),
   foundry_send_map: async () => ({ pic: await foundryPic(), name: 'Cove' }),
   foundry_move_token: async () => ({ token: await foundryToken(), x: 40, y: 60 }),
@@ -266,6 +275,8 @@ const ARGS: Record<string, Maker> = {
   lookup_rule: () => ({ query: 'grapple' }),
   lookup_term: () => ({ term: 'fireball', kind: 'spell' }),
   read_term: () => ({ id: 'dnd-2024:monster-goblin-warrior' }),
+  search_compendium: () => ({ query: 'fireball', kind: 'spell' }),
+  read_compendium_entry: () => ({ id: 'dnd-2024:monster-goblin-warrior' }),
   read_spell: () => ({ id: 'srd:fireball' }),
   draft_spell_recipe: () => ({ result: 'Scorching Ray', prereqs: ['Fire Bolt', 'Burning Hands'], stats: { int: 13 } }),
   generate_names: () => ({ race: 'elf', count: 3, seed: 'cov' }),
@@ -297,6 +308,7 @@ const ARGS: Record<string, Maker> = {
   set_combatant_state: async () => ({ combatant: await combatant('Goblin 1'), tempHp: 0 }),
   death_save: async () => ({ combatant: await once('cb-downed', async () => (await gm('POST', '/live/combatants', { name: 'Tomas', initiative: 8, hp: 0, maxHp: 10, accountId: ID.tom })).id as string), roll: 12 }),
   remove_combatant: async () => ({ combatant: await combatant('Goblin 2') }),
+  creature_turn: async () => ({ combatant: await combatant('Goblin 1') }),
   set_combat: () => ({ active: true, round: 1 }),
   make_statblock: () => ({ moduleTermId: 'dnd-2024:monster-goblin-warrior', addToCombat: true, initiative: 12 }),
   start_recording: () => ({ name: 'Session 1' }),
@@ -310,6 +322,10 @@ const ARGS: Record<string, Maker> = {
   edit_session_log_draft: async () => ({ draftId: await draft(), markdown: '# Session 1\nThe party reached Saltmarsh.' }),
   decide_session_date: async () => ({ draftId: await draft(), accept: false }),
   publish_session_log: async () => ({ draftId: await draft() }),
+  approve_session_recap: async () => ({ draftId: await draft() }),
+  edit_session_log_timeline: async () => ({ draftId: await draft(), items: [{ minutes: await minutes(), kind: 'went', text: 'Reached the old lighthouse' }] }),
+  search_world_events: () => ({ q: 'festival' }),
+  world_calendar_days: () => ({ days: 7 }),
   draft_session_summary: () => ({ from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1' }),
   activate_scene: async () => ({ scene: await scene() }),
   play_music: () => ({ mood: 'tense', area: 'dungeon' }),
@@ -323,13 +339,22 @@ const ARGS: Record<string, Maker> = {
   queue_media: () => ({ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Tavern theme' }),
   show_media: () => ({ action: 'queue' }),
   decide_approval: async () => ({ id: await pendingCoin(), action: 'approve' }),
+  tie_clue_cards: async () => ({ a: (await gm('POST', '/clueboard/cards', { title: 'Coverage A' })).id, b: (await gm('POST', '/clueboard/cards', { title: 'Coverage B' })).id, label: 'coverage' }),
   move_item: async () => ({ itemId: await movableItem(), to: 'party', reason: 'Stashed for the road' }),
   add_map_mark: () => ({ kind: 'pin', x: 40, y: 50, label: 'The dark lighthouse' }),
   hide_map_mark: async () => ({ markId: await mark('A'), hidden: true }),
   delete_map_mark: async () => ({ markId: await mark('B') }),
+  update_world_event: async () => ({ id: (await gm('POST', '/clock/events', { title: 'Coverage fair', start: (await minutes()) + 1440, visibility: 'gm' })).id, title: 'Coverage fair (moved)' }),
+  remove_world_event: async () => ({ id: (await gm('POST', '/clock/events', { title: 'Coverage gone', start: (await minutes()) + 1440, visibility: 'party' })).id }),
+  world_calendar_month: () => ({}),
+  my_add_calendar_event: async () => ({ title: 'Study night', start: (await minutes()) + 2 * 1440 }),
+  my_update_calendar_event: async () => ({ id: (await ok('POST', w('/clock/events'), T.jess, { title: 'Coverage plan', start: (await minutes()) + 1440 })).id, title: 'Coverage plan (moved)', sharedWith: ['gm'] }),
+  my_remove_calendar_event: async () => ({ id: (await ok('POST', w('/clock/events'), T.jess, { title: 'Coverage drop', start: (await minutes()) + 1440 })).id }),
   remove_someday_event: async () => ({ id: (await gm('POST', '/clock/someday', { title: 'The dragon wakes' })).id }),
   update_person: async () => ({ personId: await person(), attitude: 'Chatty' }),
   change_player_hp: () => ({ accountId: 'jess', damage: 1, note: 'coverage' }),
+  weave_bench: () => ({ character: 'jess' }),
+  weave_ways: () => ({ character: 'jess', spell: 'Fire Bolt' }),
   give_reroll: () => ({ accountId: 'jess', kind: 'personal', note: 'coverage' }),
   look_at_map: () => once('map-pic', async () => {
     const r = await fetch(base + w('/files?name=dungeon.png&kind=map&title=Coverage%20dungeon'), { method: 'POST', headers: { Authorization: `Bearer ${T.gm}`, 'Content-Type': 'image/png' }, body: fs.readFileSync(path.join(import.meta.dirname, '../../web/e2e/fixtures/dungeon-map.png')) });
@@ -344,6 +369,9 @@ const ARGS: Record<string, Maker> = {
   send_session_prep: async () => ({ ids: [(await gm('POST', '/prep', { accountIds: [ID.jess] })).preps[0].id] }),
   // The D&D Beyond import house rule is off by default: switched on the first time, and the character pasted as JSON (no network).
   import_ddb_character: async () => { await once('ddb-on', () => gm('PATCH', '/settings', { sheetDdbImport: true })); return { accountId: 'tom', json: fs.readFileSync(path.join(import.meta.dirname, '../../web/e2e/fixtures/ddb-character.json'), 'utf8') }; },
+  add_sheet_bonus: () => ({ accountId: 'jess', target: 'Stealth', amount: 1, source: 'effect', label: 'Coverage blessing' }),
+  remove_sheet_bonus: async () => ({ accountId: 'jess', bonusId: (await gm('POST', `/sheet/${ID.jess}/bonuses`, { target: 'all', amount: 1, label: 'to remove' })).id }),
+  set_sheet_proficiency: () => ({ accountId: 'jess', key: 'Stealth', mark: 'prof' }),
   add_sheet_note: () => ({ accountId: 'jess', kind: 'goal', text: 'Find out who darkened the lighthouse.' }),
   update_sheet_note: async () => ({ accountId: 'jess', noteId: await sheetNote(), done: true }),
   // Mana is off by default: the first time a mana tool runs, it is switched on and Jessamine gets a pool.
@@ -406,6 +434,7 @@ const ARGS: Record<string, Maker> = {
   downtime_remove: async () => ({ task: await dtTask('remove'), note: 'Gave up' }),
   downtime_reward: async () => { const t = await dtTask('reward', { gp: 2 }); await gm('POST', `/downtime/tasks/${t}/work`, { days: 1 }); return { task: t }; },
   downtime_round: async () => { await dtNoRound(); return { days: 1, advance: false }; },
+  downtime_days: async () => { await dtNoRound(); return { parts: [{ kind: 'other', label: 'Shopping', days: 1 }] }; },
   downtime_close_round: async () => { await dtRound(); return {}; },
   downtime_events: async () => { await dtOn(); return { status: 'pending' }; },
   downtime_activity_events: async () => { await dtOn(); return { activity: 'pre-cellar' }; },
@@ -423,6 +452,8 @@ const ARGS: Record<string, Maker> = {
   // A small data system for the record tools: shared notes the GM keeps, a task each player owns, a prompt.
   house_rule_records: async () => ({ mod: await coverageSystem() }),
   house_rule_record_act: async () => ({ mod: await coverageSystem(), action: 'note', values: { text: 'The tide turns at dusk' }, note: 'coverage' }),
+  handwriting_list: async () => { await hwDoc(); return {}; },
+  handwriting_read: async () => ({ id: await hwDoc() }),
   house_rule_prompt: async () => ({ mod: await coverageSystem(), prompt: 'day' }),
   house_rule_my_record: async () => ({ mod: await coverageSystem(), action: 'start', values: { what: 'Mend nets' } }),
   house_rule_file: () => ({ mod: 'hero-points' }),
@@ -473,7 +504,12 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['import Tomas from D&D Beyond', ['import_ddb_character']],
     ["what's my armor class?", ['read_sheet']],
     ['start recording the session', ['start_recording', 'start_game_session']],
+    ['run the pre-flight, get everything ready for tonight', ['preflight_run', 'preflight_status']],
     ['publish the session log', ['publish_session_log']],
+    ['sign off the session recap', ['approve_session_recap']],
+    ['is the session still ending?', ['session_closing_state']],
+    ['note for next session: the party owes Vex fifty gold', ['add_next_session_note']],
+    ['wrap up the session', ['session_wrapup']],
     ['approve the coin request', ['decide_approval']],
     ['add a pin on the map', ['add_map_mark']],
     ['uncover the room around the shrine', ['reveal_fog']],
@@ -482,6 +518,7 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['give Jess a personal reroll for that speech', ['house_rule_grant']],
     ['write a house rule for hero points', ['house_rule_check', 'house_rule_save']],
     ['start a downtime round for 3 days', ['downtime_round']],
+    ['pass 10 days: 2 of downtime, 3 travelling and 1 shopping', ['downtime_days']],
     ['Mira lost two days of crafting to the fever', ['downtime_time']],
     ['what happened in the rats in the cellar event', ['downtime_event_decide', 'downtime_events']],
     ['add a random event to the cellar job where a ghost scares them', ['downtime_activity_events', 'downtime_event_edit']],

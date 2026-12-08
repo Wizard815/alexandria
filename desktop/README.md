@@ -15,6 +15,16 @@ What it adds over the browser:
   focuses the Assistant window from any program, and hides it again if it is
   already in front. If another program owns that shortcut, the menu item
   "Show Assistant" still works.
+- **Transcript overlay.** A frameless, see-through window that stays on top of
+  every program, in the bottom-right corner of the screen: the live transcript
+  (`/w/<world>/transcript-window`) with said names and rules terms outlined.
+  Click one to keep its card open under the transcript while it goes on
+  streaming. Drag it by its header. Open it from the menu ("Show or hide the
+  transcript overlay") or the island's pop-out button. **Click-through:** menu
+  "Transcript overlay lets clicks through", or Ctrl+Shift+O (Cmd on macOS) from
+  any program, makes the whole window let clicks reach what is under it; press
+  it again to use the overlay. The server's page gets one permission, for this
+  window only: moving the window by its header.
 - **Push-to-talk** is the assistant's own mic button, the same as in the browser.
 - **Change server** from the Alexandria menu; **Reload** too.
 
@@ -37,7 +47,16 @@ The saved address lives in `settings.json` in the app's config folder
 Needs Node 22+, Rust (stable, 1.77+) and the Tauri system libraries for your
 OS: <https://tauri.app/start/prerequisites/>. On Debian/Ubuntu that is
 `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`
-plus a C toolchain.
+plus a C toolchain. The built-in speech engine (whisper.cpp, `src/stt.rs`) also
+needs CMake and Clang (`cmake clang libclang-dev` on Debian/Ubuntu; Visual Studio's
+C++ tools and CMake on Windows).
+
+Speech to text: the app has its own engine, used for this computer's mic instead
+of the browser's. It runs on the processor, on Metal on a Mac, and on Vulkan when
+built with `npx tauri build -- --features gpu-vulkan` (needs the Vulkan SDK). The
+model file comes from the table's server on first use and stays in the app's data
+folder. To measure it on recorded lines:
+`cargo run --release --example stt_bench -- <model.bin> <clips/truth.json>`.
 
 ```bash
 cd desktop
@@ -116,11 +135,24 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   15-minute ticket and opens `/app-link/update#f=<file>&t=<ticket>&s=<sha256>`. The app downloads
   from its saved server only and checks the SHA-256, then:
   Android opens the system installer (it asks once to allow installs from Alexandria, and the APK
-  must be signed with the same key); Windows runs the setup in passive mode and closes; Linux
-  unpacks the .tar.gz, runs its `install.sh` and restarts (an AppImage replaces itself); macOS
-  opens the .dmg to drag into Applications. Before installing, the Android app compares the
-  update's signing key with its own and, if they differ, tells the person to uninstall and
-  reinstall instead of letting Android fail with "App not installed".
+  must be signed with the same key); Windows runs the setup as a passive update (`/P /UPDATE /R`:
+  it closes the app, keeps the shortcuts and "Start with the computer", and reopens the new
+  version); Linux unpacks the .tar.gz, runs its `install.sh` (same paths, so the launcher and icon
+  are replaced) and restarts (an AppImage replaces itself); macOS mounts the .dmg and swaps the app
+  in place, then reopens it (when it can't write there, the .dmg opens to drag into Applications).
+  Before installing, the Android app compares the update's signing key with its own and, if they
+  differ, tells the person to uninstall and reinstall instead of letting Android fail with "App not
+  installed". Downloads go to `<temp>/alexandria-update`, emptied before each download and at start.
+  What survives an update: everything in the app's data folders (settings.json with the server,
+  the sign-in and offline copy the web view keeps for that server, the widget link). Those folders
+  are named by the identifier `app.alexandria.desktop`: never change it, or every install starts
+  over. `settings.json` loads with defaults for any field it lacks, so a new setting never makes an
+  update forget the server. **Tested** by `.github/workflows/app-update-test.yml` on Linux, Windows,
+  macOS and an Android emulator: an old build updates itself from `test/update-harness.mjs` (a
+  stand-in server) and must reopen as the new version with the old sign-in.
+- **Start-up screen** (`ui/launch.html`): with a server saved, the app first checks it answers, then
+  opens it. When it does not (down, offline, or moved to a new address) it offers Try again, Open
+  the saved copy (offline) or Change address, instead of a browser error page with no way out.
 - **Notifications** (`Notifications.kt`, `notify_os` in `src/lib.rs`): the alerts of the glance (your
   turn, a quick event for you, game night within the hour, an answer to your request; for the GM,
   a new request), filtered by what the person picked on This device. While the app runs, the page

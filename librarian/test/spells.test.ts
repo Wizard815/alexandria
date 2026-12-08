@@ -3,6 +3,7 @@
 // adjustments, max castable level), spell crafting (eligibility with 1-5
 // prerequisites, items, ability scores, level and mana; learning with and
 // without the GM's approval; items used up) and what players may see.
+import { editionOf } from '../src/features/spells/store.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -137,9 +138,9 @@ test('Spells: mana formulas, costs, upcasting and rests', () => {
   assert.equal(poolMax(c, { ...rules, pool: { ...DEFAULT_POOL, formula: 'max(level * 2, intMod * 5)' } }), 15);
   assert.equal(poolMax(c, { ...rules, pool: { ...DEFAULT_POOL, mode: 'table' } }), 12);
   assert.equal(castCost({ level: 1 }, 1, rules), 2);
-  assert.equal(castCost({ level: 1 }, 3, rules), 6);
+  assert.equal(castCost({ level: 1 }, 3, rules), 5);
   assert.equal(castCost({ level: 1, manaOverride: 5 }, 1, rules), 5);
-  assert.equal(castCost({ level: 1, manaOverride: 5 }, 2, rules), 7);
+  assert.equal(castCost({ level: 1, manaOverride: 5 }, 2, rules), 6);
   assert.equal(restGain('half', 3, 10), 8);
   assert.equal(restGain('full', 3, 10), 10);
   assert.equal(restGain('none', 3, 10), 3);
@@ -182,7 +183,14 @@ test('Spells: players read only spells they know or the GM made public; GM notes
   assert.deepEqual(mine.spells.map((s: any) => s.name), ['Fire Bolt']);
   // The world switch opens every SRD spell.
   await settings({ spellsPublicSrd: true });
+  assert.equal((await ok('GET', `${SP()}/list?limit=1`, T.tom)).total, 526, 'the SRD and the official books (facts only)');
+  // A world can turn books off.
+  await settings({ spellBooks: { PHB: false, PHB24: false, XGE: false, TCE: false, FTD: false, EGW: false, SCC: false, AI: false, AAG: false, BMT: false } });
   assert.equal((await ok('GET', `${SP()}/list?limit=1`, T.tom)).total, 339);
+  assert.equal((await call('GET', `${SP()}/s/book:armor-of-agathys`, T.gm)).status, 404);
+  await settings({ spellBooks: { PHB: true } });
+  assert.equal((await ok('GET', `${SP()}/s/book:armor-of-agathys`, T.gm)).name, 'Armor of Agathys');
+  await settings({ spellBooks: {} });
   await settings({ spellsPublicSrd: false });
   // Only the GM changes spells.
   assert.equal((await call('PUT', `${SP()}/s/srd:fireball/meta`, T.jess, { public: false })).status, 403);
@@ -220,16 +228,18 @@ test('Spells: homebrew, import from JSON, CSV, a game module and library pages, 
   const csv = 'name,level,school,casting time,range,components,duration,concentration,mana cost,text\nFrostbite Lash,1,Evocation,Bonus Action,30 feet,"V, S","1 minute",yes,3,"Cold: 1d8 Cold damage."\n';
   const c = await ok('POST', `${SP()}/import`, T.gm, { type: 'csv', csv, source: 'Frost Folio' });
   assert.equal(c.added.length, 1);
-  const lash = (await ok('GET', `${SP()}/list?q=frostbite`, T.gm)).spells[0];
+  const lash = (await ok('GET', `${SP()}/list?q=frostbite%20lash`, T.gm)).spells[0];
   assert.ok(lash.concentration);
   assert.equal(lash.manaCost, 3, 'a cost given by the source');
 
   // A game module's spells (the SRD 5.1 module ships with the app).
   const mod = await ok('POST', `${SP()}/import`, T.gm, { type: 'module', moduleId: 'dnd-2014' });
   assert.ok(mod.added.length > 250);
-  const old = (await ok('GET', `${SP()}/list?q=magic%20missile&source=${encodeURIComponent('5e 2014 (SRD 5.1)')}`, T.gm));
-  assert.equal(old.total, 1);
-  assert.match(old.spells[0].attribution, /5\.1/);
+  // The 2014 copy is an alternative of the 2024 one (newest wins), read through it.
+  const mm = (await ok('GET', `${SP()}/list?q=magic%20missile`, T.gm)).spells.filter((x: any) => x.name === 'Magic Missile');
+  assert.deepEqual(mm.map((x: any) => x.id), ['srd:magic-missile']);
+  const oldId = mm[0].alternatives.find((a: any) => a.source === '5e 2014 (SRD 5.1)').id;
+  assert.match((await ok('GET', `${SP()}/s/${oldId}`, T.gm)).attribution, /5\.1/);
   assert.equal((await ok('POST', `${SP()}/import`, T.gm, { type: 'module', moduleId: 'dnd-2014' })).added.length, 0);
 
   // Library pages: frontmatter gives the fields; GM-only parts and classified pages stay out.
@@ -274,12 +284,12 @@ test('Spells: mana pool, casting, upcasting, overdraw, GM adjustments, max level
   let c = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands' });
   assert.deepEqual([c.cost, c.mana], [2, 7]);
   c = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands', level: 3 });
-  assert.deepEqual([c.cost, c.mana], [6, 1]);
-  const over = await call('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands' });
+  assert.deepEqual([c.cost, c.mana], [5, 2]);
+  const over = await call('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands', level: 2 });
   assert.equal(over.status, 409);
   assert.match(over.body.error, /Not enough mana/);
   await settings({ spellManaOverdraw: true });
-  c = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands' });
+  c = await ok('POST', `${SP()}/cast`, T.jess, { spellId: 'srd:burning-hands', level: 2 });
   assert.equal(c.mana, -1);
   await settings({ spellManaOverdraw: false });
   // The GM adjusts and sets a maximum by hand.
@@ -287,7 +297,10 @@ test('Spells: mana pool, casting, upcasting, overdraw, GM adjustments, max level
   assert.equal(me.mana.now, 2);
   me = await ok('PUT', `${SP()}/characters/${ID.jess}`, T.gm, { manaMax: 20 });
   assert.equal(me.mana.max, 20);
-  assert.equal((await call('POST', `${SP()}/characters/${ID.jess}/mana`, T.jess, { delta: 50 })).status, 403);
+  assert.equal((await call('POST', `${SP()}/characters/${ID.jess}/mana`, T.jess, { delta: 50 })).status, 400, 'a player says why');
+  me = await ok('POST', `${SP()}/characters/me/mana`, T.jess, { delta: 50, note: 'Potion of mana' });
+  assert.equal(me.mana.now, 20, 'a player never goes above the maximum');
+  await ok('POST', `${SP()}/characters/${ID.jess}/mana`, T.gm, { set: 2 });
   // A short rest gives half back, a long rest all, also when the GM rests from the world clock.
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'short-rest' });
   me = await ok('GET', `${SP()}/characters/me`, T.jess);
@@ -448,4 +461,35 @@ test('Spells: the assistant tools are listed and a suggested recipe lands as a d
   const pc = await rpc(pkey, 'tools/call', { name: 'my_spell_codex', arguments: {} });
   assert.match(JSON.stringify(pc), /Scorching Ray/);
   assert.ok(!JSON.stringify(pc).includes('cold theme'));
+});
+
+test('Spells: one version per name, newest first; the others are alternatives the GM may allow or use instead', async () => {
+  // The 2014 SRD module is in (an earlier test); an add-on brings a third Fireball.
+  await ok('POST', `${SP()}/import`, T.gm, { type: 'json', json: [{ name: 'Fireball', level: 3, school: 'Evocation', text: 'An add-on take.' }], source: 'Some Add-on' });
+  const fires = async (t: string) => (await ok('GET', `${SP()}/list?q=fireball&limit=50`, t)).spells.filter((x: any) => x.name === 'Fireball');
+  // One Fireball in the lists: the 2024 SRD one, with two alternatives not in use.
+  let gmList = await fires(T.gm);
+  assert.equal(gmList.length, 1);
+  assert.equal(gmList[0].id, 'srd:fireball');
+  assert.deepEqual(gmList[0].alternatives.map((a: any) => [a.source, a.inUse]).sort(), [['5e 2014 (SRD 5.1)', false], ['Some Add-on', false]]);
+  const old = gmList[0].alternatives.find((a: any) => a.source === '5e 2014 (SRD 5.1)').id;
+  // Anyone who may read Fireball may read its alternatives (marked not in use).
+  await settings({ spellsPublicSrd: true });
+  const alt = await ok('GET', `${SP()}/s/${old}`, T.jess);
+  assert.equal(alt.inUse, false);
+  // The GM allows the 2014 one too: both in lists. Then makes it the one in use: the 2024 one becomes the alternative.
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: 'allowed' });
+  assert.equal((await fires(T.gm)).length, 2);
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: null });
+  await ok('PUT', `${SP()}/s/${old}/version`, T.gm, { role: 'main' });
+  gmList = await fires(T.gm);
+  assert.deepEqual(gmList.map((x: any) => x.id), [old]);
+  assert.equal((await call('PUT', `${SP()}/s/${old}/version`, T.jess, { role: 'main' })).status, 403);
+  await ok('PUT', `${SP()}/s/srd:fireball/version`, T.gm, { role: 'main' });
+  assert.equal((await fires(T.gm))[0].id, 'srd:fireball');
+  // Editions: a source naming a newer year outranks the 2024 SRD; one with no year is an add-on, last.
+  const ed = (source: string) => editionOf({ id: 'spl_x', source, kind: 'import' });
+  assert.deepEqual([ed('Heroes of Faerun (2025)'), ed('5e 2014 (SRD 5.1)'), ed('SRD 5.2.1'), ed('Some Add-on')], [2025, 2014, 2024, 0]);
+  assert.ok(editionOf({ id: 'srd:fireball', source: 'SRD 5.2.1', kind: 'srd' }) > editionOf({ id: 'book:x', source: 'XGE', kind: 'srd' }));
+  await settings({ spellsPublicSrd: false });
 });
