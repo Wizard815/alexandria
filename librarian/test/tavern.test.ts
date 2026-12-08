@@ -15,7 +15,7 @@ import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { balance } from '../src/core/coin.ts';
 import {
-  apply, checkGames, coinText, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
+  apply, cardName, checkGames, coinText, houseReroll, odds, sweeten, twentyOne, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
   type GameDef, type Move, type Rng, type State,
 } from '../src/features/tavern/engine.ts';
 import { decide, heuristic } from '../src/features/tavern/brains.ts';
@@ -26,6 +26,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MOD = JSON.parse(fs.readFileSync(path.join(here, '../../mods/tavern-games.alxmod.json'), 'utf8'));
 const GAMES: GameDef[] = MOD.content.tavernGames.map(parseGame);
 const game = (id: string) => GAMES.find((g) => g.id === id)!;
+
+// Cards: rank = n % 13 (0 is the ace). A stacked shoe deals these in order (after 60 cards it would reshuffle).
+const [A, n2, n5, n6, n7, n9, n10, K] = [0, 1, 4, 5, 6, 8, 9, 12];
+const stack = (cards: number[]) => [...Array(60).fill(3), ...[...cards].reverse()];
 
 /** A source that hands out these numbers in order (then 1s): to script exact rolls. */
 const seq = (xs: number[]): Rng => { let n = 0; return { int: (lo: number, hi: number) => { const v = xs[n++] ?? lo; assert.ok(v >= lo && v <= hi, `scripted ${v} outside ${lo}..${hi}`); return v; }, get n() { return n; } }; };
@@ -67,20 +71,36 @@ test('TestTavern_EveryBuiltInGameReplaysFromAFixedSeed', () => {
 test('TestTavern_TrollsDiceHighestWinsAndTiesGoToTheHouse', () => {
   const def = game('trolls-dice');
   // Seat a rolls 8+8, b 1+1, the House 2+2: a takes the pot of three buy-ins.
-  let st = start(def, newState(def, [npc('a'), npc('b')]), seq([8, 8, 1, 1, 2, 2])).state;
+  let st = standAll(def, start(def, newState(def, [npc('a'), npc('b')]), seq([8, 8, 1, 1, 2, 2])).state);
   assert.equal(st.phase, 'done');
   assert.equal(st.result!.payouts.a, 300);
   assert.equal(st.seats.find((s) => s.id === 'a')!.purseCp, 100_000 - 100 + 300);
   assert.equal(st.houseCp, -100, 'the House lost its own buy-in');
   // A tie with the House: the House takes it.
-  st = start(def, newState(def, [npc('a'), npc('b')]), seq([4, 4, 1, 1, 5, 3])).state;
+  st = standAll(def, start(def, newState(def, [npc('a'), npc('b')]), seq([4, 4, 1, 1, 5, 3])).state);
   assert.deepEqual(st.result!.payouts, {});
   assert.equal(st.houseCp, 200, 'the House won both players\' buy-ins');
   // Two players tie at the top above the House: still the House's (house edge).
-  st = start(def, newState(def, [npc('a'), npc('b')]), seq([6, 6, 6, 6, 1, 1])).state;
+  st = standAll(def, start(def, newState(def, [npc('a'), npc('b')]), seq([6, 6, 6, 6, 1, 1])).state);
   assert.deepEqual(st.result!.payouts, {});
   assert.match(st.result!.text, /House/);
+  // The one choice: re-roll one or both dice once, 5 sp a die into the pot, then stand.
+  const r = seq([2, 3, 4, 4, 5, 5, /* a re-rolls the 2 */ 8]);
+  st = start(def, newState(def, [npc('a'), npc('b')]), r).state;
+  assert.equal(st.phase, 'act');
+  st = apply(def, st, 'a', { type: 'reroll', dice: [0] }, r).state;
+  assert.equal(st.potCp, 350, 'three buy-ins and one die re-rolled');
+  assert.deepEqual(st.seats.find((s) => s.id === 'a')!.hand!.dice, [8, 3]);
+  assert.ok(st.seats.find((s) => s.id === 'a')!.hand!.done, 'one re-roll, then it stands');
+  st = standAll(def, st);
+  assert.equal(st.result!.payouts.a, 350, '11 beats the House 10 and b 8');
 });
+
+/** Every seat still to move stands (banks) as it is. */
+function standAll(def: GameDef, st: State): State {
+  for (let g = 0; st.phase === 'act' && pending(st).length && g < 50; g++) st = apply(def, st, pending(st)[0], { type: 'bank' }, seq([])).state;
+  return st;
+}
 
 test('TestTavern_KingsGambitRerollsCostGoldAndFourOfAKindDoubles', () => {
   const def = game('kings-gambit');
@@ -120,20 +140,36 @@ test('TestTavern_DragonsHoardASevenLosesWhatIsNotBanked', () => {
 });
 
 test('TestTavern_HouseGamesPayByTheirTable', () => {
-  // Twenty-one: the House hides a die and hits below 17.
+  // Twenty-one with real cards: the House keeps its second card face down and draws below 17.
   const tw = game('giants-twenty-one');
   let st = start(tw, newState(tw, [npc('a')]), seq([])).state;
   assert.equal(st.phase, 'stake');
-  const r1 = seq([10, 9, /* House */ 6, 5, /* House hits 16, then busts */ 5, 10]);
-  st = apply(tw, st, 'a', { type: 'stake', cp: 200 }, r1).state;
+  // Cards are dealt from the end of the shoe: a gets K and 9, the House 6 and 10, then draws a 10 and busts.
+  st.shoe = stack([K, n9, n6, n10, n10]);
+  st = apply(tw, st, 'a', { type: 'stake', cp: 200 }, seq([])).state;
   const house = st.seats.find((s) => s.kind === 'house')!;
-  assert.deepEqual(house.hand!.hidden, [0], 'the House keeps one die face down');
-  st = apply(tw, st, 'a', { type: 'bank' }, r1).state;
+  assert.deepEqual(house.hand!.hidden, [1], 'the House keeps its second card face down');
+  assert.ok(legalMoves(tw, st, 'a').some((m) => m.type === 'double'), 'double down on the first two cards');
+  st = apply(tw, st, 'a', { type: 'bank' }, seq([])).state;
   assert.equal(st.round, 2);
   const a = st.seats.find((s) => s.id === 'a')!;
   assert.equal(a.history[0].value, 19);
-  assert.equal(house.history?.length, 1);
   assert.equal(a.purseCp, 100_000 + 200, 'bust House: the stake comes back doubled');
+  assert.equal(st.seats.find((s) => s.kind === 'house')!.history.at(-1)!.dice.length, 3, 'the House drew one card');
+  // Twenty-one on the deal pays 3 to 2 (the stake back and one and a half again).
+  st.shoe = stack([A, K, n9, n7, n2]);
+  st = apply(tw, st, 'a', { type: 'stake', cp: 200 }, seq([])).state;
+  assert.equal(st.round, 3, 'a natural stands by itself');
+  assert.equal(st.seats.find((s) => s.id === 'a')!.purseCp, 100_000 + 200 + 300);
+  // Double down on 11: twice the stake, exactly one card.
+  st.shoe = stack([n5, n6, n10, n7, n10]);
+  st = apply(tw, st, 'a', { type: 'stake', cp: 200 }, seq([])).state;
+  st = apply(tw, st, 'a', { type: 'double' }, seq([])).state;
+  const a3 = st.seats.find((s) => s.id === 'a')!;
+  assert.equal(a3.history.at(-1)!.value, 21);
+  assert.equal(a3.purseCp, 100_000 + 500 + 400, '21 against 17 on a doubled stake');
+  assert.equal(twentyOne([A, A, n9]), 21, 'aces count 1 or 11');
+  assert.equal(cardName(K), 'K♠');
   // The wheel: red pays double, 0 takes everything else.
   const wh = game('wyrms-wheel');
   st = start(wh, newState(wh, [npc('a'), npc('b')]), seq([])).state;
@@ -142,12 +178,27 @@ test('TestTavern_HouseGamesPayByTheirTable', () => {
   st = apply(wh, st, 'b', { type: 'stake', cp: 100, pick: 'green' }, r2).state;
   assert.equal(st.seats.find((s) => s.id === 'b')!.purseCp, 100_000 + 3500, 'the Wyrm\'s eye pays 36x');
   assert.equal(st.seats.find((s) => s.id === 'a')!.purseCp, 100_000 - 100);
-  // The reels: three crowns beat any other three of a kind.
+  // One spin for the whole table: 17 (black) pays one number 36x and the 2nd dozen 3x; red loses. Any stake inside the limits.
+  const r3 = seq([17]);
+  const c = st.seats.find((s) => s.id === 'a')!.purseCp;
+  assert.ok(isLegal(wh, st, 'a', { type: 'stake', cp: 130, pick: 'n:17' }), 'any amount, any number');
+  assert.ok(!isLegal(wh, st, 'a', { type: 'stake', cp: 130, pick: 'n:37' }), 'no 37 on this wheel');
+  st = apply(wh, st, 'a', { type: 'stake', cp: 130, pick: 'n:17' }, r3).state;
+  st = apply(wh, st, 'b', { type: 'stake', cp: 100, pick: 'dozen-2' }, r3).state;
+  assert.equal(st.seats.find((s) => s.id === 'a')!.purseCp, c + 130 * 35);
+  assert.ok(st.seats.find((s) => s.id === 'a')!.history.at(-1)!.dice[0] === st.seats.find((s) => s.id === 'b')!.history.at(-1)!.dice[0], 'one ball for everyone');
+  assert.equal(odds(wh)!.edgePct, 2.7, 'a single-zero wheel keeps 2.7%');
+  // The reels: weighted stops, a pay table, and what they pay back over time.
   const sl = game('gnome-reels');
-  assert.equal(payFor(sl, [1, 1, 1]).x, 12);
-  assert.equal(payFor(sl, [2, 2, 2]).x, 6);
-  assert.equal(payFor(sl, [2, 5, 2]).x, 1.5);
-  assert.equal(payFor(sl, [1, 2, 3]).x, 0);
+  assert.equal(payFor(sl, [1, 1, 1]).x, 60);
+  assert.equal(payFor(sl, [2, 2, 2]).x, 30);
+  assert.equal(payFor(sl, [5, 5, 5]).x, 12);
+  assert.equal(payFor(sl, [1, 4, 1]).x, 6);
+  assert.equal(payFor(sl, [6, 1, 5]).x, 2);
+  assert.equal(payFor(sl, [2, 5, 2]).x, 0);
+  const o = odds(sl)!;
+  assert.ok(o.returnPct > 90 && o.returnPct < 97, `the reels pay back ${o.returnPct}%`);
+  assert.equal(odds(game('kings-gambit')), null, 'a pot game has no house edge');
 });
 
 // ---- the coin maths -----------------------------------------------------------------------------------------------------
@@ -197,7 +248,7 @@ test('TestTavern_SidePotsWhenSomeoneCannotCoverARaise', () => {
 });
 
 test('TestTavern_RakeSplitAndEndingEarly', () => {
-  const def = parseGame({ ...MOD.content.tavernGames[0], id: 'tie-split', house: undefined, tie: 'split', buyInCp: 101 });
+  const def = parseGame({ ...MOD.content.tavernGames[0], id: 'tie-split', house: undefined, reroll: undefined, tie: 'split', buyInCp: 101 });
   let st = start(def, newState(def, [npc('a'), npc('b'), npc('c')], { rakePct: 10 }), seq([4, 4, 4, 4, 1, 1])).state;
   // Pot 303, rake 30, 273 split two ways: 137 and 136.
   assert.equal(st.result!.payouts.a + st.result!.payouts.b, 273);
@@ -562,4 +613,93 @@ test('TestTavern_TheAssistantStartsAGameAndReadsIt', async () => {
   assert.match(s.text, /Recent games|Troll's Dice/);
   const tools = (await import('../src/features/tavern/index.ts')).default.mcpTools!.map((x) => x.name);
   assert.deepEqual(tools, ['start_tavern_game', 'tavern_status']);
+});
+
+test('TestTavern_PlayersRollRealDiceAtTheTable', () => {
+  const def = game('kings-gambit');
+  const me = newSeat({ id: 'p', kind: 'player', name: 'Pip', accountId: 'acc', purseCp: 100_000 });
+  const r = seq([2, 2, 2, 2]);
+  let st = start(def, newState(def, [me, npc('a')], { tableDice: true }), r).state;
+  assert.equal(st.phase, 'roll', 'the table waits for the player\'s own dice');
+  assert.deepEqual(pending(st), ['p']);
+  assert.deepEqual(st.seats.find((s) => s.id === 'a')!.hand!.dice, [2, 2, 2, 2], 'NPCs are rolled by the server');
+  assert.ok(!isLegal(def, st, 'p', { type: 'roll', faces: [4, 4, 5, 4] }), 'no 5 on a d4');
+  assert.ok(!isLegal(def, st, 'p', { type: 'roll', faces: [4, 4, 4] }), 'four dice, four faces');
+  st = apply(def, st, 'p', { type: 'roll', faces: [4, 4, 4, 4] }, r).state;
+  assert.equal(st.phase, 'act');
+  assert.equal(handValue(def, st.seats.find((s) => s.id === 'p')!.hand!), 32, 'four 4s tapped at the table double');
+  // A re-roll at the table: the tapped face replaces the die. NPC seats never take faces.
+  assert.ok(!isLegal(def, st, 'a', { type: 'reroll', dice: [0], faces: [4] }), 'not for an NPC');
+  st = apply(def, st, 'p', { type: 'reroll', dice: [0], faces: [3] }, r).state;
+  assert.deepEqual(st.seats.find((s) => s.id === 'p')!.hand!.dice, [3, 4, 4, 4]);
+  // Off for cards, the wheel and the reels.
+  const tw = game('giants-twenty-one');
+  let t = start(tw, newState(tw, [newSeat({ ...me })], { tableDice: true }), seq([])).state;
+  t = apply(tw, t, 'p', { type: 'stake', cp: 100 }, seq([])).state;
+  assert.notEqual(t.phase, 'roll', 'cards are dealt by the server');
+  assert.ok(!isLegal(tw, t, 'p', { type: 'push', faces: [3] }));
+});
+
+test('TestTavern_TheHouseAddsToThePotAndCallsACockedDie', () => {
+  const def = game('dragons-hoard');
+  const r = seq([2, 3, 4, 4, /* the cocked die again */ 5, 6]);
+  let st = start(def, newState(def, [npc('a'), npc('b')]), r).state;
+  st = sweeten(def, st, 500).state;
+  assert.equal(st.potCp, 2500);
+  assert.throws(() => sweeten(game('wyrms-wheel'), st, 100), /pot game/);
+  st = houseReroll(def, st, 'a', r).state;
+  assert.deepEqual(st.seats.find((s) => s.id === 'a')!.hand!.dice, [5, 6]);
+  assert.match(st.log.map((l) => l.text).join('\n'), /cocked die/);
+  // Play out: the House's 5 gp ends up with the winner and counts against the House.
+  for (let g = 0; st.phase !== 'done' && g < 200; g++) st = apply(def, st, pending(st)[0], { type: 'bank' }, makeRng(`g${g}`)).state;
+  assert.equal(Object.values(st.result!.payouts).reduce((a, b) => a + b, 0), 2500);
+  assert.equal(netOf(st, { a: 100_000, b: 100_000 }), 0, 'the coin adds up with the House\'s gift');
+});
+
+test('TestTavern_RealDiceTheWheelAndTheHouseOverHttp', async () => {
+  // Real dice at the table: the player taps the faces, the server checks them.
+  const t = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'kings-gambit', name: 'Bone table', seed: 'rd-1', players: [ID.jess], fill: 1, mode: 'gm', start: true, changes: { buyInCp: 0, rounds: 1 }, options: { tableDice: true } });
+  assert.equal(t.phase, 'roll');
+  assert.equal(t.options.tableDice, true);
+  const mine = await ok('GET', `${V()}/tables/${t.id}`, T.jess);
+  const js = mine.seats.find((s: any) => s.you);
+  assert.deepEqual(mine.moves[js.id].map((m: any) => m.move.type), ['roll']);
+  assert.equal((await call('POST', `${V()}/tables/${t.id}/move`, T.jess, { move: { type: 'roll', faces: [4, 4, 9, 4] } })).status, 400, 'a d4 has no 9');
+  const after = await ok('POST', `${V()}/tables/${t.id}/move`, T.jess, { move: { type: 'roll', faces: [4, 4, 4, 4] } });
+  assert.equal(after.seats.find((s: any) => s.you).hand.value, 32);
+  // The House calls a cocked die on the NPC, then sweetens the pot.
+  const ns = after.seats.find((s: any) => s.kind === 'npc').id;
+  const rr = await ok('POST', `${V()}/tables/${t.id}/reroll`, T.gm, { seat: ns });
+  assert.match(rr.log.map((l: any) => l.text).join('\n'), /cocked die/);
+  const pot = await ok('POST', `${V()}/tables/${t.id}/pot`, T.gm, { cp: '2 gp' });
+  assert.equal(pot.potCp, 200);
+  assert.equal((await call('POST', `${V()}/tables/${t.id}/pot`, T.jess, { cp: 100 })).status, 403, 'only the GM');
+  // Faces are refused where the server rolls.
+  const plain = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'dragons-hoard', name: 'Plain table', seed: 'rd-2', players: [ID.jess], fill: 1, mode: 'gm', start: true, changes: { buyInCp: 0, rounds: 1 } });
+  const pv = await ok('GET', `${V()}/tables/${plain.id}`, T.jess);
+  if (plain.status === 'playing' && Object.keys(pv.moves).length) {
+    const r = await call('POST', `${V()}/tables/${plain.id}/move`, T.jess, { move: { type: 'push', faces: [3, 3] } });
+    assert.equal(r.status, 400);
+  }
+  // The wheel: any stake inside the limits on one number, the odds for the Squire, card and wheel data for the screens.
+  const wh = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'wyrms-wheel', name: 'Wheel', seed: 'wh-1', players: [ID.jess], fill: 0, mode: 'gm', start: true, changes: { rounds: 2 } });
+  assert.equal(wh.game.wheel.length, 37);
+  assert.equal(wh.game.odds.edgePct, 2.7);
+  await ok('POST', `${V()}/tables/${wh.id}/move?wait=1`, T.jess, { move: { type: 'stake', cp: '1 gp 3 sp', pick: 'n:17' } });
+  const done = await ok('GET', `${V()}/tables/${wh.id}`, T.jess);
+  const me = done.seats.find((s: any) => s.you);
+  assert.equal(me.history[0].dice.length, 1);
+  const st = await ok('GET', `${V()}/status`, T.jess);
+  assert.match(st.text, /Odds: .*House keeps 2.7%/);
+  // Twenty-one deals cards with names; the Squire hears the bust chance.
+  const tw = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'giants-twenty-one', name: 'Cards', seed: 'tw-1', players: [ID.jess], fill: 0, mode: 'gm', start: true, changes: { rounds: 2 } });
+  const dealt = await ok('POST', `${V()}/tables/${tw.id}/move?wait=1`, T.jess, { move: { type: 'stake', cp: 100 } });
+  const hand = dealt.seats.find((s: any) => s.you).hand;
+  assert.ok(hand.faces.every((f: string) => /^(A|[2-9]|10|J|Q|K)[♠♥♦♣]$/.test(f)), hand.faces.join(' '));
+  const house = dealt.seats.find((s: any) => s.kind === 'house').hand;
+  if (dealt.round === 1 && !hand.done) {
+    assert.equal(house.faces[1], null, 'the hole card stays face down');
+    assert.equal(typeof hand.bustPct, 'number');
+    assert.match((await ok('GET', `${V()}/status`, T.jess)).text, /chance to bust on the next card/);
+  }
 });

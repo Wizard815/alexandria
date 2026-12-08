@@ -19,7 +19,9 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
 const { srv } = await startScript('librarian/scripts/demo.ts', ['--port', String(PORT), '--data', path.join(tmpDir('tavern'), 'data'), '--web', path.join(root, 'web/dist')], 'Alexandria demo is running', 'demo');
 const login = async (u, p) => (await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })).json());
 const gmTok = (await login('gm', 'game master 123')).token;
-const jessTok = (await login('jess', 'player pass 123')).token;
+const jessLogin = await login('jess', 'player pass 123');
+const jessTok = jessLogin.token;
+const jessId = jessLogin.account?.id;
 const WID = (await (await fetch(base + '/api/worlds', { headers: { Authorization: 'Bearer ' + gmTok } })).json())[0].id;
 const api = async (token, method, p, body) => {
   const r = await fetch(`${base}/api/worlds/${WID}${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
@@ -135,6 +137,61 @@ try {
     await bar.getByRole('button').last().click();
     await gm.page.waitForTimeout(600);
   }
+
+  // The overhauled games: real cards, the wheel with one-number bets, the reels with a pay table, and real dice.
+  check(!!jessId, 'jess has an account id');
+  const mk = (game, name, extra = {}) => api(gmTok, 'POST', '/tavern/tables?wait=1', { game, name, players: [jessId], fill: 1, mode: 'auto', onScreen: false, start: true, useModels: false, ...extra });
+  const cards = await mk('giants-twenty-one', 'The Card Room', { changes: { rounds: 3 } });
+  const wheel = await mk('wyrms-wheel', 'The Wheel', { onScreen: true, changes: { rounds: 3 } });
+  const reels = await mk('gnome-reels', 'Gnome Reels', { fill: 0, changes: { rounds: 3 } });
+  const bones = await mk('kings-gambit', 'Real Bones', { fill: 1, changes: { buyInCp: 0, rounds: 1 }, options: { tableDice: true } });
+  const tab = async (name) => { await jess.page.getByRole('tab', { name: new RegExp(name) }).click(); await jess.page.getByRole('heading', { name }).waitFor({ timeout: 8000 }); };
+  await jess.page.reload();
+  // Twenty-one: stake, then the cards are real cards (the House's hole card face down).
+  await tab('The Card Room');
+  await jess.page.getByTestId('tavern-bet').click();
+  await jess.page.locator('.tv-card').first().waitFor({ timeout: 8000 });
+  check(await jess.page.locator('.tv-card.back').count() >= 1 || (await api(jessTok, 'GET', `/tavern/tables/${cards.id}`)).round > 1, 'the House keeps a card face down');
+  const faces = (await api(jessTok, 'GET', `/tavern/tables/${cards.id}`)).seats.find((x) => x.you).hand?.faces ?? [];
+  check(faces.every((f) => /^(A|[2-9]|10|J|Q|K)[♠♥♦♣]$/.test(f)), `cards have ranks and suits: ${faces.join(' ')}`);
+  await shot(jess.page, 'tavern-cards');
+  // The wheel: one number from the board, a stake typed by hand.
+  await tab('The Wheel');
+  await jess.page.locator('summary', { hasText: 'One number' }).click();
+  await jess.page.getByTestId('tavern-number-17').click();
+  await jess.page.getByTestId('tavern-stake-amount').fill('1 gp 5 sp');
+  check(/Pays ×36/.test(await jess.page.getByTestId('tavern-stake').innerText()), 'the odds show for one number');
+  await shot(jess.page, 'tavern-wheel-bet');
+  await jess.page.getByTestId('tavern-bet').click();
+  await jess.page.locator('.tv-wheel').waitFor({ timeout: 8000 });
+  await jess.page.waitForTimeout(800);
+  const wv = await api(jessTok, 'GET', `/tavern/tables/${wheel.id}`);
+  check(wv.seats.find((x) => x.you).history.length >= 1, 'the wheel spun for her bet');
+  await shot(jess.page, 'tavern-wheel');
+  // The reels: the pay table is in the rules.
+  await tab('Gnome Reels');
+  await jess.page.getByTestId('tavern-bet').click();
+  await jess.page.waitForTimeout(800);
+  await jess.page.locator('summary', { hasText: 'How Gnome Reels works' }).click();
+  check(/three crowns/.test(await jess.page.locator('.tv-paytable').innerText()), 'the reels show their pay table');
+  await shot(jess.page, 'tavern-reels');
+  // Real dice: she rolled 4d4 at the table and taps the faces.
+  await tab('Real Bones');
+  await jess.page.getByTestId('tavern-move-roll').click();
+  await jess.page.getByTestId('tavern-dice-table').click();
+  for (const f of [4, 4, 3, 4]) await jess.page.getByTestId(`tavern-dice-face-${f}`).click();
+  await jess.page.waitForTimeout(800);
+  const bv = await api(jessTok, 'GET', `/tavern/tables/${bones.id}`);
+  check(JSON.stringify(bv.seats.find((x) => x.you).history[0]?.dice) === '[4,4,3,4]', `her tapped faces are her roll: ${JSON.stringify(bv.seats.find((x) => x.you).history[0]?.dice)}`);
+  await shot(jess.page, 'tavern-real-dice');
+  // The wheel on the players' screen.
+  await tv.reload();
+  await tv.locator('.tv-screen .tv-wheel').first().waitFor({ timeout: 10000 }).catch(() => problems.push('the wheel is not on the players\' screen'));
+  await shot(tv, 'tavern-screen-wheel');
+  // The House screen: add to the pot (a pot game).
+  await gm.page.goto(`${W}/gm/tavern`);
+  await gm.page.getByRole('heading', { name: 'The Salty Dog' }).waitFor({ timeout: 10000 });
+  await shot(gm.page, 'tavern-house-all');
 } catch (e) {
   problems.push(`crashed: ${e.stack ?? e}`);
 } finally {

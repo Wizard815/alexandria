@@ -33,11 +33,12 @@ import { postChat } from '../sessionchat/hooks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
 import { addPanelPress, addPanelSource, type Panel } from '../../core/panels.ts';
 import { addAlertSource } from '../../core/alerts.ts';
+import { later, rollHooks } from '../../core/hooks.ts';
 import { stateOf as minervaState } from '../minerva/store.ts';
 import { memoryLog } from '../minerva/after.ts';
 import {
-  LIMITS, TEMPERAMENTS, TEMPERAMENT_LABEL, apply, checkGames, coinText, contest, endEarly, handValue, isLegal, legalMoves, logFor, moveLabel, newSeat,
-  newState, override, parseCoin, parseGame, pending, setSeatStatus, start, trimLog,
+  LIMITS, TEMPERAMENTS, TEMPERAMENT_LABEL, apply, bustChance, checkGames, coinText, contest, endEarly, faceName, handValue, houseReroll, isLegal, legalMoves, logFor, moveLabel, newSeat,
+  newState, odds, override, parseCoin, parseGame, pending, pickOf, setSeatStatus, start, sweeten, tableDiceOk, trimLog,
   type Applied, type CoinMove, type GameDef, type Move, type Options, type Seat, type State, type Temperament,
 } from './engine.ts';
 import { makeRng } from './rng.ts';
@@ -185,6 +186,9 @@ export function gamesFor(db: DB, worldId: string): GameEntry[] {
   return out;
 }
 
+/** A game as the screens list it: the definition, where it came from, its kind of dice, the odds and whether real dice fit. */
+const gameOut = (def: GameDef, source: string, pack?: string | null) => ({ ...def, dice: { ...def.dice, kind: def.cards ? 'cards' : def.wheel ? 'wheel' : def.weights ? 'reels' : 'dice' }, source, pack: pack ?? null, odds: odds(def), tableDiceOk: tableDiceOk(def) });
+
 // ---- seats and views --------------------------------------------------------------------------------------------------
 
 interface Viewer { gm: boolean; accountId: string | null }
@@ -208,12 +212,17 @@ function seatView(db: DB, def: GameDef, st: State, s: Seat, v: Viewer, extra: { 
     total: s.total, status: s.status, folded: s.folded, sitOut: s.sitOut, allIn: s.allIn, inCp: s.betCp + s.feesCp, wonCp: s.wonCp,
     hand: h ? {
       dice: h.dice.map((x, i) => (masked.has(i) ? null : x)),
+      /** What each die or card shows, in words ("K♠", "Crown", "17"); null face down. */
+      faces: h.dice.map((x, i) => (masked.has(i) ? null : faceName(def, x))),
       value: masked.size ? null : handValue(def, h),
+      ...(own && def.push && !h.done && !h.bust ? { bustPct: Math.round(bustChance(def, h) * 100) } : {}),
+      ...(h.pick ? { pickLabel: pickOf(def, h.pick)?.label ?? h.pick } : {}),
+      waiting: !!h.waiting, doubled: !!h.doubled,
       done: h.done, bust: masked.size ? false : h.bust, rerolls: h.rerolls, pushes: h.pushes, stakeCp: h.stakeCp, pick: h.pick, paidCp: h.paidCp, revealed: h.revealed,
     } : null,
     history: s.history.slice(-24).map((r) => {
       const hide = !own && !!r.hidden?.length && !revealedRec(st, s, r.round);
-      return { round: r.round, kind: r.kind, dice: r.dice.map((x, i) => (hide && r.hidden!.includes(i) ? null : x)), value: hide ? null : r.value, bust: hide ? false : !!r.bust, ...(v.gm && r.loaded ? { loaded: true } : {}) };
+      return { round: r.round, kind: r.kind, dice: r.dice.map((x, i) => (hide && r.hidden!.includes(i) ? null : x)), faces: r.dice.map((x, i) => (hide && r.hidden!.includes(i) ? null : faceName(def, x))), value: hide ? null : r.value, bust: hide ? false : !!r.bust, ...(v.gm && r.loaded ? { loaded: true } : {}) };
     }),
     ...(mine ? { purseCp: s.purseCp, payFrom: s.payFrom } : {}),
     ...(v.gm ? { purseCp: s.kind === 'house' ? null : s.purseCp, payFrom: s.payFrom, accountId: s.accountId, npcId: s.npcId, control: s.control, temperament: s.temperament, sleight: s.sleight, cheats: s.cheats, loadedNext: s.loadedNext, tell: npc?.tell ?? '' } : {}),
@@ -235,12 +244,13 @@ function tableView(db: DB, row: TableRow, v: Viewer) {
   const moves = row.status === 'playing' ? Object.fromEntries(movesFor.map((id) => [id, legalMoves(def, st, id).map((m) => ({ move: m, label: moveLabel(def, st, id, m) }))])) : {};
   const out: any = {
     id: row.id, name: row.name, status: row.status, open: !!row.open, onScreen: !!row.on_screen,
-    game: { id: def.id, name: def.name, summary: def.summary, rules: def.rules, mode: def.mode, rounds: def.rounds, buyInCp: def.buyInCp, anteCp: def.anteCp, stake: def.stake ?? null, dice: def.dice, picks: def.picks ?? null, hidden: !!def.hidden, reroll: def.reroll ?? null, push: def.push ?? null, betting: def.betting ?? null, bankLabel: def.bankLabel ?? null },
+    game: { id: def.id, name: def.name, summary: def.summary, rules: def.rules, mode: def.mode, rounds: def.rounds, buyInCp: def.buyInCp, anteCp: def.anteCp, stake: def.stake ?? null, dice: { ...def.dice, kind: def.cards ? 'cards' : def.wheel ? 'wheel' : def.weights ? 'reels' : 'dice' }, picks: def.picks ?? null, hidden: !!def.hidden, reroll: def.reroll ?? null, push: def.push ?? null, betting: def.betting ?? null, bankLabel: def.bankLabel ?? null,
+      cards: def.cards ?? null, wheel: def.wheel ?? null, weights: def.weights ?? null, numberX: def.numberX ?? null, double: !!def.double, naturalX: def.naturalX ?? null, odds: odds(def), tableDiceOk: tableDiceOk(def) },
     round: st.round, phase: st.phase, potCp: st.potCp, bet: st.bet ? { current: st.bet.current, raises: st.bet.raises } : null,
     pending: pend, deadline: row.status === 'playing' ? row.deadline : null, turnSecs: st.opts.turnSecs,
     seats: st.seats.map((s) => seatView(db, def, st, s, v, { tells, npcs })),
     mySeats, moves, result: st.result, log: logFor(st, v.gm, 60),
-    options: { rakePct: st.opts.rakePct, tableLimitCp: st.opts.tableLimitCp, maxBetCp: st.opts.maxBetCp, cheating: st.opts.cheating, turnSecs: st.opts.turnSecs, tellDc: st.opts.tellDc },
+    options: { rakePct: st.opts.rakePct, tableLimitCp: st.opts.tableLimitCp, maxBetCp: st.opts.maxBetCp, cheating: st.opts.cheating, turnSecs: st.opts.turnSecs, tellDc: st.opts.tellDc, tableDice: st.opts.tableDice && tableDiceOk(def) },
     updatedAt: row.updated_at, version: row.version,
   };
   if (v.gm) {
@@ -262,7 +272,7 @@ const askOut = (a: any) => ({ id: a.id, kind: a.kind, accountId: a.account_id, s
 /** The table display (the players' screen): built for an anonymous player, whoever asks. */
 function screenView(db: DB, row: TableRow) {
   const t = tableView(db, row, { gm: false, accountId: null });
-  return { id: t.id, name: t.name, status: t.status, game: { name: t.game.name, summary: t.game.summary, rules: t.game.rules, mode: t.game.mode, rounds: t.game.rounds, dice: t.game.dice }, round: t.round, phase: t.phase, potCp: t.potCp, pending: t.pending, deadline: t.deadline, turnSecs: t.turnSecs, seats: t.seats.map(({ history, ...s }: any) => ({ ...s, last: history[history.length - 1] ?? null })), result: t.result, log: t.log.slice(-8) };
+  return { id: t.id, name: t.name, status: t.status, game: { name: t.game.name, summary: t.game.summary, rules: t.game.rules, mode: t.game.mode, rounds: t.game.rounds, dice: t.game.dice, cards: t.game.cards, wheel: t.game.wheel, weights: t.game.weights }, round: t.round, phase: t.phase, potCp: t.potCp, pending: t.pending, deadline: t.deadline, turnSecs: t.turnSecs, seats: t.seats.map(({ history, ...s }: any) => ({ ...s, last: history[history.length - 1] ?? null })), result: t.result, log: t.log.slice(-8) };
 }
 
 // ---- the feature ------------------------------------------------------------------------------------------------------
@@ -394,7 +404,7 @@ function routes(d: Deps) {
                 let s = s0; const coin: CoinMove[] = []; const lines: Applied['lines'] = [];
                 for (const id of late) {
                   const legal = legalMoves(df, s, id);
-                  const m = legal.find((x) => x.type === 'bank') ?? legal.find((x) => x.type === 'call' && (s.bet?.current ?? 0) <= (s.seats.find((y) => y.id === id)?.roundCp ?? 0)) ?? legal.find((x) => x.type === 'fold') ?? legal.find((x) => x.type === 'sit');
+                  const m = legal.find((x) => x.type === 'bank') ?? legal.find((x) => x.type === 'call' && (s.bet?.current ?? 0) <= (s.seats.find((y) => y.id === id)?.roundCp ?? 0)) ?? legal.find((x) => x.type === 'fold') ?? legal.find((x) => x.type === 'sit') ?? legal.find((x) => x.type === 'roll');
                   if (!m) continue;
                   const a = apply(df, s, id, m, rng);
                   s = a.state; coin.push(...a.coin); lines.push(...a.lines);
@@ -441,7 +451,7 @@ function routes(d: Deps) {
   r.get('/config', (_req, res) => {
     const s = S(res);
     const c = cfg(s);
-    const games = c.on ? gamesFor(db, W(res)).map((g) => ({ ...g.def, source: g.source, pack: g.pack ?? null })) : [];
+    const games = c.on ? gamesFor(db, W(res)).map((g) => gameOut(g.def, g.source, g.pack)) : [];
     res.json({ ...c, games, temperaments: TEMPERAMENTS.map((t) => ({ id: t, label: TEMPERAMENT_LABEL[t] })), tiers: TIERS.map((t) => ({ id: t, label: TIER_LABEL[t] })), ...(isGM(res) ? { limits: { npcs: LIMITS.npcs, seats: LIMITS.seats } } : {}) });
   });
 
@@ -477,9 +487,9 @@ function routes(d: Deps) {
     const tables = rows.map((row) => tableView(db, row, v)).filter((t) => v.gm || t.mySeats.length || (t.open && t.status === 'setup'));
     const lines = tables.map((t) => {
       const turn = t.pending.map((id: string) => t.seats.find((s: any) => s.id === id)?.name).filter(Boolean);
-      const board = t.seats.filter((s: any) => s.kind !== 'house' || t.game.mode === 'pot').map((s: any) => `${s.name}${s.you ? ' (you)' : ''} ${s.total}${s.hand && s.hand.value !== null ? ` [hand ${s.hand.dice.join(',')} = ${s.hand.value}${s.hand.done ? ', done' : ''}]` : ''}${s.status !== 'in' ? ` (${s.status})` : ''}${v.gm && s.temperament ? ` {${s.temperament}, purse ${coinText(s.purseCp ?? 0)}}` : ''}`).join('; ');
+      const board = t.seats.filter((s: any) => s.kind !== 'house' || t.game.mode === 'pot').map((s: any) => `${s.name}${s.you ? ' (you)' : ''} ${s.total}${s.hand && s.hand.value !== null ? ` [hand ${s.hand.faces.join(',')} = ${s.hand.value}${s.hand.done ? ', done' : ''}${s.hand.bustPct !== undefined ? `, ${s.hand.bustPct}% chance to bust on the next ${t.game.cards ? 'card' : 'roll'}` : ''}${s.hand.pickLabel ? `, on ${s.hand.pickLabel}` : ''}]` : s.hand?.faces?.some((f: unknown) => f !== null) ? ` [shows ${s.hand.faces.filter((f: unknown) => f !== null).join(',')}]` : ''}${s.status !== 'in' ? ` (${s.status})` : ''}${v.gm && s.temperament ? ` {${s.temperament}, purse ${coinText(s.purseCp ?? 0)}}` : ''}`).join('; ');
       const mine = t.mySeats.flatMap((id: string) => (t.moves[id] ?? []).map((m: any) => m.label));
-      return `${t.name} (${t.id}): ${t.game.name}, ${t.status}${t.status === 'playing' ? `, round ${t.round} of ${t.game.rounds}` : ''}. Pot ${coinText(t.potCp)}. ${board}.${turn.length ? ` Waiting on: ${turn.join(', ')}.` : ''}${mine.length ? ` Your moves: ${mine.join(' | ')}.` : ''}${t.result ? ` ${t.result.text}` : ''}`;
+      return `${t.name} (${t.id}): ${t.game.name}, ${t.status}${t.status === 'playing' ? `, round ${t.round} of ${t.game.rounds}` : ''}. Pot ${coinText(t.potCp)}. ${board}.${turn.length ? ` Waiting on: ${turn.join(', ')}.` : ''}${mine.length ? ` Your moves: ${mine.join(' | ')}.` : ''}${t.game.odds ? ` Odds: ${t.game.odds.note} ${t.game.odds.lines.map((l: any) => `${l.label} pays ${l.x}x, ${l.chancePct}%`).join('; ')}.` : ''}${t.result ? ` ${t.result.text}` : ''}`;
     });
     const recent = all<any>(db, 'SELECT table_name, summary, gm_summary, at FROM tavern_results WHERE world_id = ? ORDER BY at DESC LIMIT 5', w).map((x) => `${x.at.slice(0, 16)} ${v.gm ? x.gm_summary : x.summary}`);
     res.json({ text: [lines.length ? lines.join('\n') : 'No tavern game is running.', recent.length ? `Recent games:\n${recent.join('\n')}` : ''].filter(Boolean).join('\n\n'), tables: tables.map((t) => ({ id: t.id, name: t.name, game: t.game.name, status: t.status, round: t.round, potCp: t.potCp })), games: gamesFor(db, w).map((g) => ({ id: g.def.id, name: g.def.name, summary: g.def.summary })) });
@@ -500,7 +510,7 @@ function routes(d: Deps) {
 
   // ---- the world's own games (GM) ---------------------------------------------------------------------------------------
 
-  r.get('/games', requireGM, (_req, res) => { need(res); res.json(gamesFor(db, W(res)).map((g) => ({ ...g.def, source: g.source, pack: g.pack ?? null }))); });
+  r.get('/games', requireGM, (_req, res) => { need(res); res.json(gamesFor(db, W(res)).map((g) => gameOut(g.def, g.source, g.pack))); });
   r.post('/games', requireGM, (req, res) => {
     need(res);
     const w = W(res);
@@ -616,6 +626,7 @@ function routes(d: Deps) {
     if (b.turnSecs !== undefined) o.turnSecs = b.turnSecs ? n(b.turnSecs, 10, 600, 'turnSecs') : 0;
     if (b.tellDc !== undefined) o.tellDc = n(b.tellDc, 5, 30, 'tellDc');
     if (b.houseWatch !== undefined) o.houseWatch = n(b.houseWatch, -5, 15, 'houseWatch');
+    if (b.tableDice !== undefined) o.tableDice = !!b.tableDice;
     return o;
   };
   /** A game by id, with the table's own numbers on top (buy-in, rounds, stakes...). */
@@ -886,6 +897,33 @@ function routes(d: Deps) {
     res.json(tableView(db, rowOf(w, out!.row.id), viewerOf(res)));
   });
 
+  /** The House adds coin to the pot (a sweetener for a pot game in play). */
+  r.post('/tables/:tid/pot', requireGM, async (req, res) => {
+    need(res);
+    const w = W(res);
+    const cp = parseCoin(req.body?.cp ?? req.body?.amount);
+    if (cp === null || cp < 1) throw new HttpError(400, 'Say how much, like 5 gp');
+    const out = commit(w, String(req.params.tid), (row, df, st) => {
+      if (row.status !== 'playing' && row.status !== 'paused') throw new HttpError(409, 'The game is not on');
+      try { return sweeten(df, st, cp); } catch (e: any) { throw new HttpError(400, e.message); }
+    }, me(res));
+    audit(db, w, me(res), 'tavern.pot', `${out!.row.name}: +${coinText(cp)}`);
+    res.json(tableView(db, rowOf(w, out!.row.id), viewerOf(res)));
+  });
+
+  /** The House calls a cocked die: a seat's dice this round are rolled again, free. */
+  r.post('/tables/:tid/reroll', requireGM, async (req, res) => {
+    need(res);
+    const w = W(res);
+    const out = commit(w, String(req.params.tid), (row, df, st, rng) => {
+      if (row.status !== 'playing') throw new HttpError(409, 'The game is not playing');
+      try { return houseReroll(df, st, String(req.body?.seat ?? ''), rng); } catch (e: any) { throw new HttpError(400, e.message); }
+    }, me(res));
+    audit(db, w, me(res), 'tavern.reroll', `${out!.row.name}: seat ${req.body?.seat}`);
+    await kick(w, out!.row.id, waitQ(req));
+    res.json(tableView(db, rowOf(w, out!.row.id), viewerOf(res)));
+  });
+
   // ---- playing ----------------------------------------------------------------------------------------------------------
 
   // A player takes a seat at an open table (or gets up again before it starts).
@@ -920,12 +958,19 @@ function routes(d: Deps) {
   const parseMove = (v: any): Move => {
     if (!v || typeof v !== 'object') throw new HttpError(400, 'move is required, like { "type": "bank" }');
     switch (v.type) {
-      case 'bank': case 'push': case 'sit': case 'call': case 'fold': return { type: v.type };
-      case 'reroll': if (!Array.isArray(v.dice)) throw new HttpError(400, 'reroll needs dice: the positions of the dice to roll again, from 0'); return { type: 'reroll', dice: v.dice.map(Number) };
+      case 'bank': case 'sit': case 'call': case 'fold': case 'double': return { type: v.type };
+      case 'push': case 'roll': return { type: v.type, ...facesOf(v.faces) };
+      case 'reroll': if (!Array.isArray(v.dice)) throw new HttpError(400, 'reroll needs dice: the positions of the dice to roll again, from 0'); return { type: 'reroll', dice: v.dice.map(Number), ...facesOf(v.faces) };
       case 'stake': { const cp = parseCoin(v.cp ?? v.amount); if (cp === null) throw new HttpError(400, 'stake needs an amount'); return { type: 'stake', cp, ...(typeof v.pick === 'string' ? { pick: v.pick } : {}) }; }
       case 'raise': { const cp = parseCoin(v.cp ?? v.amount); if (cp === null) throw new HttpError(400, 'raise needs an amount'); return { type: 'raise', cp }; }
-      default: throw new HttpError(400, 'move.type must be bank, reroll, push, stake, sit, call, raise or fold');
+      default: throw new HttpError(400, 'move.type must be bank, roll, reroll, push, double, stake, sit, call, raise or fold');
     }
+  };
+  /** Faces a player rolled with real dice at the table (only when the GM turned table dice on; the engine checks them). */
+  const facesOf = (v: unknown): { faces?: number[] } => {
+    if (v === undefined || v === null) return {};
+    if (!Array.isArray(v) || v.length > 6) throw new HttpError(400, 'faces must list the faces you rolled');
+    return { faces: v.map((x) => Math.round(Number(x))) };
   };
 
   /** A move: a player for their own seat when it is their turn; the GM for any seat (NPCs it runs, a player at the table). */
@@ -942,7 +987,8 @@ function routes(d: Deps) {
       if (!seat) throw new HttpError(gm ? 404 : 403, gm ? 'No such seat' : 'You have no seat at this table');
       if (!gm && seat.control !== 'player') throw new HttpError(403, 'That is not your seat');
       if (!pending(st).includes(seat.id)) throw new HttpError(409, 'It is not your turn');
-      if (!isLegal(df, st, seat.id, m)) throw new HttpError(400, 'That move is not allowed now');
+      if ((m as any).faces && !st.opts.tableDice) throw new HttpError(400, 'The server rolls at this table: the GM has not turned on real dice');
+      if (!isLegal(df, st, seat.id, m)) throw new HttpError(400, (m as any).faces ? 'Those faces do not fit these dice' : 'That move is not allowed now');
       const a = apply(df, st, seat.id, m, rng);
       if (gm && seat.kind === 'npc') a.state.log.push({ round: a.state.round, seat: seat.id, gm: true, text: `The GM played ${seat.name}'s move.` });
       return a;
@@ -959,6 +1005,17 @@ function routes(d: Deps) {
   /** The d20 a player rolled at the table (the shared roll prompt's tapped face), or null to roll it here. */
   const faceOf = (v: unknown) => { if (v === undefined || v === null || v === '') return null; const n = Math.round(Number(v)); if (!Number.isInteger(n) || n < 1 || n > 20) throw new HttpError(400, 'd20 must be the face you rolled, from 1 to 20'); return n; };
 
+  /**
+   * A player's check at the table (d20 + bonus): the face they rolled at the table or one rolled here, then the
+   * world's house-rule roll hooks (a mod may change it, like any roll in the chat). Returns the total.
+   */
+  const check = (w: string, aid: string, skill: string, face: number | null, bonus: number, rng: { int(lo: number, hi: number): number }): number => {
+    const d20 = face ?? rng.int(1, 20);
+    const h = rollHooks(db, w, { expr: `1d20${bonus >= 0 ? '+' : ''}${bonus}`, terms: [{ term: '1d20', dice: [d20], sum: d20 }], total: d20 + bonus, note: `${skill} at the tavern` }, { accountId: aid, role: 'player' });
+    later(h.after);
+    return Number.isFinite(h.roll.total) ? h.roll.total : d20 + bonus;
+  };
+
   /** Call a cheat: Insight or Perception against their Sleight of Hand. Caught: out of the game, their stake stays in the pot. */
   r.post('/tables/:tid/accuse', requirePlayerOrGM, (req, res) => {
     need(res);
@@ -974,7 +1031,8 @@ function routes(d: Deps) {
       const t = st.seats.find((x) => x.id === b.seat);
       if (!t || t.id === s.id || t.status !== 'in' || t.kind === 'house') throw new HttpError(400, 'Pick another gambler at the table');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'accuse' AND target = ? AND round = ?", w, row.id, me(res), t.id, st.round)) throw new HttpError(409, `You already called ${t.name} out this round`);
-      const c = contest(rng, bonus, t.sleight, faceOf(b.d20));
+      // The player's total is already rolled (and passed the roll hooks): contest adds it to a face of 0.
+      const c = contest(rng, check(w, me(res), skillOf(b.skill), faceOf(b.d20), bonus, rng), t.sleight, 0);
       const caught = c.won && t.cheats > 0;
       const skill = skillOf(b.skill);
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'accuse', ?, ?, ?, ?, ?, ?)",
@@ -1009,7 +1067,7 @@ function routes(d: Deps) {
       if (!t) throw new HttpError(400, 'Pick a gambler at the table');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'tell' AND target = ?", w, row.id, me(res), t.id)) throw new HttpError(409, `You have already studied ${t.name} this game`);
       const tell = t.npcId ? one<any>(db, 'SELECT tell FROM tavern_npcs WHERE id = ?', t.npcId)?.tell ?? '' : '';
-      const roll = (faceOf(b.d20) ?? rng.int(1, 20)) + bonus;
+      const roll = check(w, me(res), skillOf(b.skill), faceOf(b.d20), bonus, rng);
       const seen = !!tell && roll >= st.opts.tellDc;
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'tell', ?, ?, ?, ?, ?, ?)",
         newId('tva_'), w, row.id, me(res), s.id, t.id, st.round, roll, st.opts.tellDc, seen ? 'noticed' : 'nothing', skillOf(b.skill), now());
@@ -1033,7 +1091,7 @@ function routes(d: Deps) {
       const s = mySeat(st, me(res));
       if (!s) throw new HttpError(403, 'Take a seat first');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'cheat' AND status = 'pending'", w, row.id, me(res))) throw new HttpError(409, 'Your last trick is still waiting on the GM');
-      const roll = (faceOf(b.d20) ?? rng.int(1, 20)) + bonus;
+      const roll = check(w, me(res), 'Sleight of Hand', faceOf(b.d20), bonus, rng);
       const aid = newId('tva_');
       const said = typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '';
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, status, created_at) VALUES (?, ?, ?, ?, ?, NULL, 'cheat', ?, ?, NULL, '', ?, 'pending', ?)", aid, w, row.id, me(res), s.id, st.round, roll, said, now());
@@ -1122,11 +1180,11 @@ addPanelSource((d: Deps, w: string, aid: string, gm: boolean): Panel[] => {
     const lines = [
       { label: t.game.name, value: t.status === 'playing' ? `Round ${t.round} of ${t.game.rounds}` : t.status === 'paused' ? 'Paused' : 'Seating' },
       { label: 'Pot', value: coinText(t.potCp) },
-      ...(mine ? [{ label: 'You', value: `${mine.hand?.dice?.length ? `${mine.hand.dice.join(' ')} = ${mine.hand.value ?? '?'}${mine.hand.bust ? ' bust' : ''} · ` : ''}score ${mine.total}` }] : []),
+      ...(mine ? [{ label: 'You', value: `${mine.hand?.dice?.length ? `${mine.hand.faces.join(' ')} = ${mine.hand.value ?? '?'}${mine.hand.bust ? ' bust' : ''} · ` : ''}score ${mine.total}` }] : []),
       { label: 'Turn', value: mine && t.moves[mine.id]?.length ? 'Yours' : turn.join(', ') || '-' },
     ];
     const moves: any[] = mine ? t.moves[mine.id] ?? [] : [];
-    const simple = moves.filter((m) => ['bank', 'push', 'call', 'fold', 'sit'].includes(m.move.type)).slice(0, 2);
+    const simple = moves.filter((m) => ['roll', 'bank', 'push', 'call', 'fold', 'sit'].includes(m.move.type)).slice(0, 2);
     out.push({ id: `tavern:${row.id}`, title: t.name, place: 'own', lines, buttons: simple.length ? simple.map((m) => ({ id: m.move.type, label: m.label.slice(0, 24) })) : [{ id: 'open:tavern', label: 'Open' }] });
   }
   return out;

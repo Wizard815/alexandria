@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { parseCoins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
-import { Avatar, DiceRow, History, Log, PHASE_LABEL, STATUS_LABEL, Timer, money } from './Dice.tsx';
+import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, money } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Config, GameEntry, Move, Npc, Seat, Table } from './types.ts';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
@@ -81,6 +81,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
   const [maxBet, setMaxBet] = useState('');
   const [turnSecs, setTurnSecs] = useState('60');
   const [cheating, setCheating] = useState(config.cheating);
+  const [tableDice, setTableDice] = useState(false);
   const [bias, setBias] = useState('0');
   const free = npcs.filter((n) => !n.tableId);
   const go = () => void act.run(async () => {
@@ -89,7 +90,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
     if (rounds.trim()) changes.rounds = Number(rounds);
     await w.call('POST', '/tavern/tables', {
       game, name: name || undefined, players: who, npcs: regulars, fill: Number(fill) || 0, tier: tier || undefined, mode, pace, useModels, onScreen, open, start, changes,
-      options: { rakePct: Number(rake) || 0, tableLimit: limit.trim() || null, maxBet: maxBet.trim() || null, turnSecs: Number(turnSecs) || 0, cheating, houseBias: Number(bias) || 0 },
+      options: { rakePct: Number(rake) || 0, tableLimit: limit.trim() || null, maxBet: maxBet.trim() || null, turnSecs: Number(turnSecs) || 0, cheating, houseBias: Number(bias) || 0, tableDice: !!g?.tableDiceOk && tableDice },
     });
     done();
   });
@@ -137,6 +138,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
             <Switch checked={cheating} onChange={setCheating} label="Cheating allowed (cheat gamblers, player tricks)" />
           </div>
         </details>
+        {g?.tableDiceOk && <Switch checked={tableDice} onChange={setTableDice} label="Players roll real dice at the table (they tap the faces; the server rolls for gamblers)" />}
         <Switch checked={useModels} onChange={setUseModels} label="Gamblers think with the AI models (rules when none answers)" />
         <Switch checked={onScreen} onChange={setOnScreen} label="Show on the players' screen" />
         <Switch checked={open} onChange={setOpen} label="Players can take a seat themselves" />
@@ -155,6 +157,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
   const [seatEdit, setSeatEdit] = useState<Seat | null>(null);
   const [adding, setAdding] = useState(false);
   const [showCoin, setShowCoin] = useState(false);
+  const [sweet, setSweet] = useState<string | null>(null);
   const base = `/tavern/tables/${t.id}`;
   const call = (method: string, path: string, body?: unknown, msg?: string) => act.run(async () => { await w.call(method as any, `${base}${path}`, body); if (msg) toast(msg); await reload(); });
   const play = (seat: Seat, m: Move) => void call('POST', '/move', { seat: seat.id, move: m });
@@ -187,11 +190,22 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           { label: t.onScreen ? 'Take off the players\u2019 screen' : 'Show on the players\u2019 screen', icon: 'fa-tv', run: () => void call('PATCH', '', { onScreen: !t.onScreen }) },
           { label: t.open ? 'Close to players (GM seats them)' : 'Open to players', icon: 'fa-chair', run: () => void call('PATCH', '', { open: !t.open }) },
           { label: t.useModels ? 'Gamblers use rules only' : 'Gamblers think with the AI models', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
+          { label: 'Add to the pot…', icon: 'fa-coins', hidden: t.game.mode !== 'pot' || (t.status !== 'playing' && t.status !== 'paused'), run: () => setSweet('') },
+          { label: t.options.tableDice ? 'The server rolls for players' : 'Players roll real dice at the table', icon: 'fa-dice', hidden: !t.game.tableDiceOk || t.status === 'done', run: () => void call('PATCH', '', { options: { tableDice: !t.options.tableDice } }, t.options.tableDice ? 'The server rolls now' : 'Players roll their own dice now') },
           { label: `Pace: ${PACE[((t.pace ?? 0) + 1) % PACE.length].toLowerCase()}`, icon: 'fa-gauge', run: () => void call('PATCH', '', { pace: ((t.pace ?? 0) + 1) % PACE.length }) },
           { label: 'Remove table', danger: true, hidden: t.status !== 'setup' && t.status !== 'done', disabled: act.busy, run: () => void act.run(async () => { await w.call('DELETE', base); await reload(); }) },
         ]} />
       </div>
 
+      {sweet !== null && (
+        <form className="row tv-stake-amount" onSubmit={(e) => { e.preventDefault(); void call('POST', '/pot', { cp: sweet }, `Added ${sweet} to the pot`).then(() => setSweet(null)); }}>
+          <label className="small">The House adds <input className="input" autoFocus value={sweet} placeholder="5 gp" onChange={(e) => setSweet(e.target.value)} data-testid="tavern-sweeten" /></label>
+          <button type="submit" className="btn small primary" disabled={act.busy || !sweet.trim()}>Add to the pot</button>
+          <button type="button" className="btn small ghost" onClick={() => setSweet(null)}>Cancel</button>
+        </form>
+      )}
+      {t.game.wheel && t.status !== 'setup' && <Wheel order={t.game.wheel} ball={lastSpin(t)} size={150} />}
+      {t.options.tableDice && t.status !== 'done' && <span className="tiny muted"><i className="fa-solid fa-dice" aria-hidden="true" /> Players roll real dice at this table.</span>}
       {t.status === 'playing' && t.pending.length > 0 && (
         <div className="small">Waiting on {t.pending.map(seatName).join(', ')}. <Timer deadline={t.deadline} total={t.turnSecs} /></div>
       )}
@@ -305,6 +319,11 @@ function SeatModal({ table: t, seat: s, npcs, onClose, done }: { table: Table; s
                 {s.status !== 'out' && s.status !== 'caught' && <button type="button" className="btn small danger" onClick={() => patch({ status: 'out' })}>Put out (loses what is in the pot)</button>}
               </div>
             </Field>
+            {t.game.dice.kind !== 'cards' && t.game.dice.kind !== 'wheel' && s.hand && s.hand.dice.length > 0 && !s.hand.revealed && t.status === 'playing' && (
+              <Field label="A cocked die" help="A die fell off the table or landed crooked: this seat's dice this round are rolled again, free.">
+                <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/reroll`, { seat: s.id }); done(); })} data-testid="tavern-cocked">Roll {s.name}'s dice again</button>
+              </Field>
+            )}
             <div className="cols">
               <Field label="Score"><input className="input" inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} /></Field>
               <Field label="This round's hand"><input className="input" inputMode="numeric" value={hand} placeholder="unchanged" onChange={(e) => setHand(e.target.value)} /></Field>
@@ -438,7 +457,7 @@ function Games({ config, reload }: { config: Config; reload: () => Promise<void>
             <div className="row between"><h3 style={{ margin: 0 }}>{g.name}</h3><span className={`chip tiny${g.source === 'world' ? ' gold' : g.source === 'pack' ? ' teal' : ''}`}>{g.source === 'world' ? 'Yours' : g.source === 'pack' ? g.pack ?? 'Pack' : 'Built in'}</span></div>
             <p className="small">{g.summary}</p>
             <span className="tiny muted">{g.dice.count}d{g.dice.sides} · {g.rounds} {g.rounds === 1 ? 'round' : 'rounds'} · {g.mode === 'house' ? 'against the House' : 'for the pot'}{g.buyInCp ? ` · buy-in ${money(g.buyInCp)}` : ''}{g.stake ? ` · bets ${money(g.stake.minCp)}–${money(g.stake.maxCp)}` : ''}</span>
-            <details><summary className="small">Rules</summary><ul className="small">{g.rules.map((r, i) => <li key={i}>{r}</li>)}</ul></details>
+            <details><summary className="small">Rules</summary><ul className="small">{g.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>{g.odds && <Paytable odds={g.odds} />}</details>
             <div className="row">
               <button type="button" className="btn small" onClick={() => setEdit({ game: g, copy: true })}>Copy</button>
               {g.source === 'world' && <>

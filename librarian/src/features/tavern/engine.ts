@@ -58,7 +58,8 @@ export function parseCoin(v: unknown): number | null {
 // ---- game definitions -----------------------------------------------------------------------------------------------
 
 export interface PickDef { id: string; label: string; faces: number[]; x: number }
-export interface PayDef { when: 'allSame' | 'pair' | 'face'; face?: number; x: number; label?: string }
+/** allSame (every die the same, or every die this face), pair (any two alike), face (this face shows), count (at least n of this face). */
+export interface PayDef { when: 'allSame' | 'pair' | 'face' | 'count'; face?: number; n?: number; x: number; label?: string }
 export interface GameDef {
   id: string;
   name: string;
@@ -92,9 +93,24 @@ export interface GameDef {
   /** house: a tie at the top goes to the House; split; rolloff (the tied seats roll a d20 until one is higher); push: the stake comes back. */
   tie: 'house' | 'split' | 'rolloff' | 'push';
   bankLabel?: string;
+  /**
+   * Cards instead of dice: a shoe of this many shuffled 52-card decks, dealt without putting cards back until the shoe
+   * runs low. Hands count like twenty-one (aces 1 or 11, faces 10). dice.count is how many cards a hand is dealt.
+   */
+  cards?: { decks: number };
+  /** A wheel: the pockets in their order round the wheel (to draw it). Faces run 0..sides-1 (dice.zero). */
+  wheel?: number[];
+  /** Uneven faces (slot reels): how many stops each face has on a reel. */
+  weights?: number[];
+  /** A wheel: a stake on one number (pick "n:17") pays this many times the stake back. */
+  numberX?: number;
+  /** Double down: on the first two cards, double the stake for exactly one more card. */
+  double?: boolean;
+  /** Twenty-one on the deal (the first two cards) pays this many times the stake back, unless the House has it too. */
+  naturalX?: number;
 }
 
-export const LIMITS = { dice: 6, sides: 100, rounds: 10, cp: 1_000_000, rules: 12, ruleText: 300, picks: 12, pays: 8, pushes: 30, rerolls: 10, raises: 6, seats: 16, npcs: 10, log: 400, history: 60 };
+export const LIMITS = { dice: 6, sides: 100, rounds: 10, cp: 1_000_000, rules: 12, ruleText: 300, picks: 16, pays: 8, pushes: 30, rerolls: 10, raises: 6, seats: 16, npcs: 10, log: 400, history: 60 };
 
 class GameError extends Error { status = 400; }
 const bad = (m: string) => new GameError(m);
@@ -117,7 +133,7 @@ export function parseGame(raw: unknown): GameDef {
   const id = text(o.id, 'id', 40);
   if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)) throw bad('id must be lowercase letters, digits and dashes');
   const d = o.dice ?? {};
-  const dice = { count: whole(d.count, 'dice.count', 1, LIMITS.dice), sides: whole(d.sides, 'dice.sides', 2, LIMITS.sides) } as GameDef['dice'];
+  const dice = { count: whole(d.count, 'dice.count', 1, LIMITS.dice), sides: o.cards ? 52 : whole(d.sides, 'dice.sides', 2, LIMITS.sides) } as GameDef['dice'];
   if (d.zero) dice.zero = true;
   if (d.faces !== undefined) {
     if (!Array.isArray(d.faces) || d.faces.length !== dice.sides) throw bad('dice.faces must name every face (as many names as sides)');
@@ -185,10 +201,11 @@ export function parseGame(raw: unknown): GameDef {
   if (o.pays !== undefined) {
     if (!Array.isArray(o.pays) || !o.pays.length || o.pays.length > LIMITS.pays) throw bad(`pays must be a list of 1 to ${LIMITS.pays}`);
     g.pays = o.pays.map((p: any, i: number) => {
-      if (!['allSame', 'pair', 'face'].includes(p?.when)) throw bad(`pays[${i}].when must be allSame, pair or face`);
+      if (!['allSame', 'pair', 'face', 'count'].includes(p?.when)) throw bad(`pays[${i}].when must be allSame, pair, face or count`);
       const out: PayDef = { when: p.when, x: xOf(p.x, `pays[${i}].x`) };
       if (p.when !== 'pair' && p.face !== undefined) out.face = whole(p.face, `pays[${i}].face`, lo, hi);
-      if (p.when === 'face' && out.face === undefined) throw bad(`pays[${i}] needs a face`);
+      if ((p.when === 'face' || p.when === 'count') && out.face === undefined) throw bad(`pays[${i}] needs a face`);
+      if (p.when === 'count') out.n = whole(p.n, `pays[${i}].n`, 1, dice.count, 1);
       if (p.label) out.label = text(p.label, `pays[${i}].label`, 40);
       return out;
     });
@@ -196,8 +213,77 @@ export function parseGame(raw: unknown): GameDef {
   if (g.win === 'picks' && !g.picks) throw bad('win: picks needs a list of picks');
   if (g.win === 'pays' && !g.pays) throw bad('win: pays needs a pay table');
   if (o.bankLabel) g.bankLabel = text(o.bankLabel, 'bankLabel', 20);
+  if (o.cards) {
+    if (dice.faces || dice.zero) throw bad('a card game has no die faces');
+    g.cards = { decks: whole(o.cards.decks, 'cards.decks', 1, 8, 1) };
+    if (g.reroll) throw bad('a card game draws cards (push: add), it has no re-rolls');
+  }
+  if (o.wheel !== undefined) {
+    if (!dice.zero || dice.count !== 1) throw bad('a wheel is one spin with faces from 0 (dice: { count: 1, zero: true })');
+    if (!Array.isArray(o.wheel) || o.wheel.length !== dice.sides) throw bad('wheel must list every pocket once, in order round the wheel');
+    const w = o.wheel.map((x: unknown, i: number) => whole(x, `wheel[${i}]`, 0, dice.sides - 1));
+    if (new Set(w).size !== w.length) throw bad('wheel lists a pocket twice');
+    g.wheel = w;
+  }
+  if (o.weights !== undefined) {
+    if (g.cards) throw bad('a card game has no weights');
+    if (!Array.isArray(o.weights) || o.weights.length !== dice.sides) throw bad('weights must give every face a number of stops');
+    g.weights = o.weights.map((x: unknown, i: number) => whole(x, `weights[${i}]`, 0, 100));
+    if (!g.weights!.some((x) => x > 0)) throw bad('weights need at least one stop');
+  }
+  if (o.numberX !== undefined) {
+    if (g.win !== 'picks') throw bad('numberX (a stake on one number) is for wheel games (win: picks)');
+    g.numberX = xOf(o.numberX, 'numberX');
+  }
+  if (o.double) {
+    if (mode !== 'house' || g.push?.mode !== 'add') throw bad('double down is for house games where you take more (push: add)');
+    g.double = true;
+  }
+  if (o.naturalX !== undefined) {
+    if (!g.cards || g.win !== 'beatHouse') throw bad('naturalX (twenty-one on the deal) is for card games against the House');
+    g.naturalX = xOf(o.naturalX, 'naturalX');
+  }
   return g;
 }
+
+// ---- cards ----------------------------------------------------------------------------------------------------------
+
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+/** A card is a number: rank = n % 13 (0 is the ace), suit = floor(n / 13) % 4. */
+export const cardRank = (c: number) => RANKS[((c % 13) + 13) % 13];
+export const cardSuit = (c: number) => SUITS[Math.floor(c / 13) % 4];
+export const cardName = (c: number) => `${cardRank(c)}${cardSuit(c)}`;
+/** Twenty-one count: aces 11 unless that busts the hand, then 1; faces 10. */
+export function twentyOne(cards: number[]): number {
+  let t = 0, aces = 0;
+  for (const c of cards) { const r = ((c % 13) + 13) % 13; if (r === 0) { t += 11; aces++; } else t += Math.min(10, r + 1); }
+  while (t > 21 && aces) { t -= 10; aces--; }
+  return t;
+}
+/** A soft hand: an ace still counted as 11. */
+export function softHand(cards: number[]): boolean {
+  let t = 0, aces = 0;
+  for (const c of cards) { const r = ((c % 13) + 13) % 13; if (r === 0) { t += 11; aces++; } else t += Math.min(10, r + 1); }
+  while (t > 21 && aces) { t -= 10; aces--; }
+  return aces > 0;
+}
+/** The pick a stake names: one of the game's picks, or "n:17" (a single number on a wheel). */
+export function pickOf(def: GameDef, id: string | null | undefined): PickDef | null {
+  if (!id) return null;
+  const named = def.picks?.find((p) => p.id === id);
+  if (named) return named;
+  const m = /^n:(\d{1,3})$/.exec(id);
+  if (!m || def.numberX === undefined) return null;
+  const n = Number(m[1]);
+  if (n < (def.dice.zero ? 0 : 1) || n > (def.dice.zero ? def.dice.sides - 1 : def.dice.sides)) return null;
+  return { id, label: `${n}${def.wheel ? ` ${pocketColour(n)}` : ''}`, faces: [n], x: def.numberX };
+}
+const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+/** The colour of a pocket on a 0..36 wheel. */
+export const pocketColour = (n: number) => (n === 0 ? 'green' : REDS.has(n) ? 'red' : 'black');
+/** Players may roll real dice at the table for this game (plain numbered dice only). */
+export const tableDiceOk = (def: GameDef) => !def.cards && !def.wheel && !def.weights && !def.dice.faces;
 
 /** Problems with a list of games, as sentences (empty: good). For a mod's content.tavernGames. */
 export function checkGames(v: unknown): string[] {
@@ -230,6 +316,9 @@ export interface Hand {
   /** House games: what came back this round (stake included). */
   paidCp: number;
   revealed: boolean;
+  /** Real dice at the table: the player has not rolled this hand yet. */
+  waiting?: boolean;
+  doubled?: boolean;
 }
 export interface Seat {
   id: string;
@@ -273,15 +362,17 @@ export interface Options {
   turnSecs: number;
   tellDc: number;
   houseWatch: number;
+  /** Players roll their own dice at the table and tap the faces (plain numbered dice games only). */
+  tableDice: boolean;
 }
-export const DEFAULT_OPTIONS: Options = { rakePct: 0, tableLimitCp: null, maxBetCp: null, cheating: true, cheatChance: 30, houseBias: 0, turnSecs: 0, tellDc: 13, houseWatch: 3 };
+export const DEFAULT_OPTIONS: Options = { rakePct: 0, tableLimitCp: null, maxBetCp: null, cheating: true, cheatChance: 30, houseBias: 0, turnSecs: 0, tellDc: 13, houseWatch: 3, tableDice: false };
 export interface Bet { current: number; toAct: string[]; raises: number }
 export interface Pot { cp: number; eligible: string[]; winners: string[]; rakeCp: number }
 export interface Result { pots: Pot[]; payouts: Record<string, number>; houseCp: number; text: string }
 export interface State {
   v: 1;
   round: number;
-  phase: 'setup' | 'stake' | 'bet' | 'act' | 'done';
+  phase: 'setup' | 'stake' | 'roll' | 'bet' | 'act' | 'done';
   seats: Seat[];
   potCp: number;
   bet: Bet | null;
@@ -291,11 +382,18 @@ export interface State {
   /** The House's net this game (what it took less what it paid). */
   houseCp: number;
   moves: number;
+  /** Card games: the shoe still to deal, top card last. Never shown to anyone. */
+  shoe?: number[];
+  /** Coin the House added to the pot (it goes to the main pot). */
+  bonusCp?: number;
 }
+/** faces: real dice rolled at the table (the faces the player tapped), used instead of the server's roll. */
 export type Move =
   | { type: 'bank' }
-  | { type: 'reroll'; dice: number[] }
-  | { type: 'push' }
+  | { type: 'reroll'; dice: number[]; faces?: number[] }
+  | { type: 'push'; faces?: number[] }
+  | { type: 'roll'; faces?: number[] }
+  | { type: 'double' }
   | { type: 'stake'; cp: number; pick?: string }
   | { type: 'sit' }
   | { type: 'call' }
@@ -327,14 +425,41 @@ export function newState(def: GameDef, seats: Seat[], opts: Partial<Options> = {
 
 const lowFace = (def: GameDef) => (def.dice.zero ? 0 : 1);
 const highFace = (def: GameDef) => (def.dice.zero ? def.dice.sides - 1 : def.dice.sides);
-const die = (def: GameDef, rng: Rng) => rng.int(lowFace(def), highFace(def));
-export const faceName = (def: GameDef, v: number) => def.dice.faces?.[v - lowFace(def)] ?? String(v);
+/** One face from a die (weighted when the game has reels). */
+function die(def: GameDef, rng: Rng): number {
+  if (!def.weights) return rng.int(lowFace(def), highFace(def));
+  const total = sum(def.weights);
+  let k = rng.int(1, total);
+  for (let i = 0; i < def.weights.length; i++) { k -= def.weights[i]; if (k <= 0) return lowFace(def) + i; }
+  return highFace(def);
+}
+export const faceName = (def: GameDef, v: number) => (def.cards ? cardName(v) : def.dice.faces?.[v - lowFace(def)] ?? String(v));
+
+/** Where the next die or card comes from: faces rolled at the table first, then the shoe (cards) or the rng. */
+export type Draw = () => number;
+function drawer(def: GameDef, st: State, rng: Rng, faces?: number[]): Draw {
+  const given = faces ? [...faces] : [];
+  return () => {
+    if (given.length) return given.shift()!;
+    if (!def.cards) return die(def, rng);
+    if (!st.shoe || st.shoe.length < Math.max(15, 52 * def.cards.decks * 0.25)) st.shoe = shuffled(def.cards.decks * 52, rng);
+    return st.shoe.pop()!;
+  };
+}
+/** 0..n-1 shuffled (Fisher-Yates on the seeded rng). */
+function shuffled(n: number, rng: Rng): number[] {
+  const a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { const j = rng.int(0, i); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+/** What the dice or cards add up to (twenty-one count for cards). */
+const points = (def: GameDef, dice: number[]) => (def.cards ? twentyOne(dice) : sum(dice));
 
 /** What a hand is worth now (0 when it busted). */
 export function handValue(def: GameDef, h: Pick<Hand, 'dice' | 'unbanked' | 'bust'>): number {
   if (h.bust) return 0;
   if (def.push?.mode === 'again') return h.unbanked;
-  const v = sum(h.dice);
+  const v = points(def, h.dice);
   return def.allSameX && allSame(h.dice) ? v * def.allSameX : v;
 }
 const bustSum = (def: GameDef, s: number) => !!def.bust?.sumIs?.includes(s);
@@ -344,27 +469,27 @@ const bustOver = (def: GameDef, s: number) => def.bust?.sumOver !== undefined &&
 const better = (def: GameDef, a: Hand, b: Hand) => (a.bust !== b.bust ? (a.bust ? b : a) : handValue(def, b) > handValue(def, a) ? b : a);
 
 /** Roll for a hand: kind roll (a fresh hand), push or reroll (dice indexes). Loaded: two tries, the better one kept. */
-function rollInto(def: GameDef, h: Hand, kind: 'roll' | 'push' | 'reroll', rng: Rng, idx: number[] = [], loaded = false): Hand {
+function rollInto(def: GameDef, h: Hand, kind: 'roll' | 'push' | 'reroll', draw: Draw, idx: number[] = [], loaded = false): Hand {
   const once = (): Hand => {
     const n: Hand = { ...h, dice: [...h.dice], hidden: [...h.hidden] };
     if (kind === 'roll') {
-      n.dice = Array.from({ length: def.dice.count }, () => die(def, rng));
+      n.dice = Array.from({ length: def.dice.count }, draw);
       n.unbanked = 0; n.bust = false;
       if (def.push?.mode === 'again') { const s = sum(n.dice); if (bustSum(def, s)) n.bust = true; else n.unbanked = s; }
-      else if (bustOver(def, sum(n.dice))) n.bust = true;
+      else if (bustOver(def, points(def, n.dice))) n.bust = true;
     } else if (kind === 'push') {
       if (def.push!.mode === 'again') {
-        n.dice = Array.from({ length: def.push!.dice }, () => die(def, rng));
+        n.dice = Array.from({ length: def.push!.dice }, draw);
         const s = sum(n.dice);
         if (bustSum(def, s)) { n.bust = true; n.unbanked = 0; } else n.unbanked += s;
       } else {
-        for (let i = 0; i < def.push!.dice; i++) n.dice.push(die(def, rng));
-        if (bustOver(def, sum(n.dice))) n.bust = true;
+        for (let i = 0; i < def.push!.dice; i++) n.dice.push(draw());
+        if (bustOver(def, points(def, n.dice))) n.bust = true;
       }
       n.pushes++;
     } else {
-      for (const i of idx) n.dice[i] = die(def, rng);
-      if (bustOver(def, sum(n.dice))) n.bust = true;
+      for (const i of idx) n.dice[i] = draw();
+      if (bustOver(def, points(def, n.dice))) n.bust = true;
       n.rerolls++;
     }
     return n;
@@ -381,6 +506,7 @@ const playing = (s: Seat) => s.status === 'in' && !s.sitOut && !s.folded;
 /** Seats that must move now (the House never: it plays by its rule). */
 export function pending(st: State): string[] {
   if (st.phase === 'stake') return st.seats.filter((s) => s.kind !== 'house' && playing(s) && s.hand && !s.hand.stakeCp).map((s) => s.id);
+  if (st.phase === 'roll') return st.seats.filter((s) => s.kind !== 'house' && playing(s) && s.hand?.waiting).map((s) => s.id);
   if (st.phase === 'bet') return st.bet?.toAct.length ? [st.bet.toAct[0]] : [];
   if (st.phase === 'act') return st.seats.filter((s) => s.kind !== 'house' && playing(s) && s.hand && !s.hand.done).map((s) => s.id);
   return [];
@@ -418,6 +544,7 @@ export function legalMoves(def: GameDef, st: State, seatId: string): Move[] {
     out.push({ type: 'sit' });
     return out;
   }
+  if (st.phase === 'roll') return [{ type: 'roll' }];
   if (st.phase === 'bet') {
     const b = st.bet!;
     const toCall = b.current - s.roundCp;
@@ -438,12 +565,37 @@ export function legalMoves(def: GameDef, st: State, seatId: string): Move[] {
     for (const set of sets) if (def.reroll.costCp * set.length <= room(st, s)) out.push({ type: 'reroll', dice: set });
   }
   if (def.push && s.hand.pushes < def.push.max) out.push({ type: 'push' });
+  if (def.double && s.hand.dice.length === def.dice.count && !s.hand.pushes && s.hand.stakeCp && room(st, s) >= s.hand.stakeCp) out.push({ type: 'double' });
   return out;
+}
+
+/** How many dice a move rolls (for faces rolled at the table). */
+function rollsFor(def: GameDef, m: Move): number {
+  if (m.type === 'roll') return def.dice.count;
+  if (m.type === 'push') return def.push?.dice ?? 0;
+  if (m.type === 'reroll') return m.dice.length;
+  return 0;
+}
+/** Faces rolled at the table are allowed: real dice on, a player's seat, a plain dice game, the right count, real faces. */
+function facesOk(def: GameDef, st: State, s: Seat, m: Move): boolean {
+  const faces = (m as any).faces as unknown;
+  if (faces === undefined) return true;
+  if (!st.opts.tableDice || s.kind !== 'player' || !tableDiceOk(def) || !Array.isArray(faces)) return false;
+  return faces.length === rollsFor(def, m) && faces.every((f) => Number.isInteger(f) && f >= lowFace(def) && f <= highFace(def));
 }
 
 /** Is this move allowed now? (Any set of dice may be re-rolled, not only the listed ones.) */
 export function isLegal(def: GameDef, st: State, seatId: string, m: Move): boolean {
   const legal = legalMoves(def, st, seatId);
+  const s0 = seatOf(st, seatId);
+  if (!m || !s0 || !facesOk(def, st, s0, m)) return false;
+  if (m.type === 'stake') {
+    // Any amount inside the limits, on any pick the game has (single numbers too on a wheel).
+    if (!legal.some((x) => x.type === 'stake')) return false;
+    const lim = def.stake!;
+    if (!Number.isInteger(m.cp) || m.cp < lim.minCp || m.cp > lim.maxCp || m.cp > room(st, s0)) return false;
+    return def.picks || def.numberX !== undefined ? !!pickOf(def, m.pick) : m.pick === undefined || m.pick === null;
+  }
   if (m?.type === 'reroll') {
     const s = seatOf(st, seatId);
     if (!s?.hand || !legal.some((x) => x.type === 'reroll')) return false;
@@ -464,7 +616,9 @@ export function moveLabel(def: GameDef, st: State, seatId: string, m: Move): str
     case 'bank': return h?.bust ? 'Done' : `${def.bankLabel ?? (def.push?.mode === 'add' ? 'Stand' : 'Bank')} ${h ? handValue(def, h) : 0}`;
     case 'reroll': return `Re-roll ${m.dice.map((i) => faceName(def, h?.dice[i] ?? 0)).join(', ')}${def.reroll?.costCp ? ` (${coinText(def.reroll.costCp * m.dice.length)})` : ''}`;
     case 'push': return def.push?.label ?? (def.push?.mode === 'add' ? 'Hit' : 'Roll again');
-    case 'stake': return `Stake ${coinText(m.cp)}${m.pick ? ` on ${def.picks?.find((p) => p.id === m.pick)?.label ?? m.pick}` : ''}`;
+    case 'roll': return `Roll ${def.dice.count}d${def.dice.sides}`;
+    case 'double': return `Double down (${coinText(h?.stakeCp ?? 0)} more)`;
+    case 'stake': return `Stake ${coinText(m.cp)}${m.pick ? ` on ${pickOf(def, m.pick)?.label ?? m.pick}` : ''}`;
     case 'sit': return 'Sit this round out';
     case 'call': { const toCall = (st.bet?.current ?? 0) - (s?.roundCp ?? 0); return toCall <= 0 ? 'Check' : toCall >= (s ? room(st, s) : 0) ? `All in (${coinText(s ? room(st, s) : 0)})` : `Call ${coinText(toCall)}`; }
     case 'raise': return `Raise to ${coinText((s?.roundCp ?? 0) + m.cp)}`;
@@ -475,6 +629,13 @@ export function moveLabel(def: GameDef, st: State, seatId: string, m: Move): str
 /** The chance a push busts this hand, worked out from the dice (exact for up to 4 dice). */
 export function bustChance(def: GameDef, h: Hand): number {
   if (!def.push || h.bust) return 0;
+  if (def.cards) {
+    // One more card from a full shoe (13 ranks, each as likely): close enough for advice.
+    if (def.bust?.sumOver === undefined) return 0;
+    let busts = 0;
+    for (let r = 0; r < 13; r++) if (twentyOne([...h.dice, r]) > def.bust.sumOver) busts++;
+    return busts / 13;
+  }
   const n = def.push.dice;
   const faces = highFace(def) - lowFace(def) + 1;
   if (n > 4 || faces ** n > 20000) return 0;
@@ -496,7 +657,9 @@ export function moveDoc(def: GameDef, st: State, seatId: string, m: Move): strin
     case 'bank': return `Bank now and keep ${v} points this round (safe, ends the turn).`;
     case 'push': { const p = Math.round(bustChance(def, h) * 100); return def.push!.mode === 'again' ? `Roll again: add another roll to the ${v} points not banked yet, with a ${p}% chance of losing them all (greedy, risky).` : `Hit: take another die on a hand worth ${v}, with a ${p}% chance of going bust (risky).`; }
     case 'reroll': return `Re-roll the dice showing ${m.dice.map((i) => h.dice[i]).join(', ')} for ${coinText((def.reroll?.costCp ?? 0) * m.dice.length)} into the pot, hoping to beat ${v}${def.allSameX ? ` (all dice the same multiplies by ${def.allSameX})` : ''}.`;
-    case 'stake': return `Stake ${coinText(m.cp)}${m.pick ? ` on ${def.picks?.find((p) => p.id === m.pick)?.label} (pays ${def.picks?.find((p) => p.id === m.pick)?.x}x)` : ''} this round.`;
+    case 'stake': { const p = pickOf(def, m.pick); return `Stake ${coinText(m.cp)}${p ? ` on ${p.label} (pays ${p.x}x the stake back, ${Math.round(pickChance(def, p) * 1000) / 10}% chance)` : ''} this round.`; }
+    case 'roll': return 'Roll your dice for this round.';
+    case 'double': return `Double the stake on a hand worth ${v} and take exactly one more card (bold; best on 10 or 11).`;
     case 'sit': return 'Sit this round out and keep the coin (cautious).';
     case 'call': return `${moveLabel(def, st, seatId, m)}: stay in the hand worth ${v} without raising.`;
     case 'raise': return `Raise by ${coinText(m.cp)} on a hand worth ${v} (bold; others must match or fold).`;
@@ -560,8 +723,9 @@ function startRound(def: GameDef, st: State, rng: Rng, coin: CoinMove[], lines: 
     s.hand = emptyHand();
   }
   if (def.mode === 'house') { st.phase = 'stake'; return; }
+  st.phase = 'act';
   rollAll(def, st, rng, lines);
-  openActions(def, st);
+  if ((st.phase as State['phase']) !== 'roll') openActions(def, st);
 }
 
 function loadedFor(st: State, s: Seat, rng: Rng): boolean {
@@ -579,16 +743,28 @@ function record(def: GameDef, st: State, s: Seat, kind: RollRec['kind'], loaded:
 }
 
 function rollAll(def: GameDef, st: State, rng: Rng, lines: Line[]) {
+  // A wheel spins once for the whole table; reels and dice roll for each seat.
+  const spin = def.wheel ? drawer(def, st, rng)() : null;
   for (const s of st.seats) {
     if (!s.hand || !playing(s)) continue;
-    const loaded = loadedFor(st, s, rng);
-    const stake = s.hand.stakeCp, pick = s.hand.pick;
-    s.hand = { ...rollInto(def, s.hand, 'roll', rng, [], loaded), stakeCp: stake, pick };
-    const hideN = s.kind === 'house' ? def.house?.hidden ?? 0 : def.hidden ? s.hand.dice.length : 0;
-    s.hand.hidden = [...Array(Math.min(hideN, s.hand.dice.length)).keys()];
-    record(def, st, s, s.kind === 'house' ? 'house' : 'roll', loaded, lines);
-    if (s.hand.bust) { s.hand.done = true; lines.push({ round: st.round, text: `${s.name} busts on the first roll.`, seat: s.id }); }
+    if (st.opts.tableDice && s.kind === 'player' && tableDiceOk(def)) { s.hand.waiting = true; continue; }
+    rollSeat(def, st, s, spin !== null ? () => spin : drawer(def, st, rng), spin === null && loadedFor(st, s, rng), lines);
   }
+  if (spin !== null) lines.push({ round: st.round, text: `The wheel stops on ${spin} ${pocketColour(spin)}.` });
+  if (st.seats.some((s) => s.hand?.waiting && playing(s))) st.phase = 'roll';
+}
+
+/** Deal or roll a seat's fresh hand. The House hides its last cards or dice (the hole card). */
+function rollSeat(def: GameDef, st: State, s: Seat, draw: Draw, loaded: boolean, lines: Line[]) {
+  const stake = s.hand!.stakeCp, pick = s.hand!.pick;
+  s.hand = { ...rollInto(def, s.hand!, 'roll', draw, [], loaded), stakeCp: stake, pick, waiting: false };
+  const n = s.hand.dice.length;
+  const hideN = Math.min(n, s.kind === 'house' ? def.house?.hidden ?? 0 : def.hidden ? n : 0);
+  s.hand.hidden = s.kind === 'house' ? [...Array(hideN).keys()].map((i) => n - hideN + i) : [...Array(hideN).keys()];
+  record(def, st, s, s.kind === 'house' ? 'house' : 'roll', loaded, lines);
+  if (s.hand.bust) { s.hand.done = true; lines.push({ round: st.round, text: `${s.name} busts on the first roll.`, seat: s.id }); }
+  // Twenty-one on the deal stands by itself: there is nothing better to draw for.
+  else if (def.cards && def.bust?.sumOver !== undefined && handValue(def, s.hand) === def.bust.sumOver && s.kind !== 'house') { s.hand.done = true; lines.push({ round: st.round, text: `${s.name} has ${def.bust.sumOver} on the deal.`, seat: s.id }); }
 }
 
 function openActions(def: GameDef, st: State) {
@@ -613,29 +789,47 @@ export function apply(def: GameDef, st0: State, seatId: string, m: Move, rng: Rn
   const say = (t: string, gm = false) => lines.push({ round: st.round, text: t, seat: s.id, ...(gm ? { gm: true } : {}) });
   switch (m.type) {
     case 'bank': h.done = true; say(h.bust ? `${s.name} is out of this round.` : `${s.name} ${def.push?.mode === 'add' ? 'stands on' : 'banks'} ${handValue(def, h)}.`); break;
+    case 'roll': {
+      // A player's own dice (tapped faces), or the server rolls them when they did not say.
+      const loaded = !m.faces && loadedFor(st, s, rng);
+      rollSeat(def, st, s, drawer(def, st, rng, m.faces), loaded, lines);
+      say(`${s.name} rolls${m.faces ? ' at the table' : ''}${def.hidden ? '' : `: ${s.hand!.dice.map((v) => faceName(def, v)).join(', ')}`}.`);
+      break;
+    }
+    case 'double': {
+      pay(st, s, h.stakeCp, 'bet', coin, `Double down at ${def.name}`);
+      h.stakeCp *= 2;
+      h.doubled = true;
+      const loaded = loadedFor(st, s, rng);
+      Object.assign(h, rollInto(def, h, 'push', drawer(def, st, rng), [], loaded));
+      record(def, st, s, 'push', loaded, lines);
+      h.done = true;
+      say(`${s.name} doubles down to ${coinText(h.stakeCp)} and draws ${faceName(def, h.dice[h.dice.length - 1])}${h.bust ? ': bust' : `: ${handValue(def, h)}`}.`);
+      break;
+    }
     case 'reroll': {
       const set = [...new Set(m.dice)].sort((a, b) => a - b);
       pay(st, s, (def.reroll?.costCp ?? 0) * set.length, 'fee', coin, `Re-roll at ${def.name}`);
-      const loaded = loadedFor(st, s, rng);
-      Object.assign(h, rollInto(def, h, 'reroll', rng, set, loaded));
+      const loaded = !m.faces && loadedFor(st, s, rng);
+      Object.assign(h, rollInto(def, h, 'reroll', drawer(def, st, rng, m.faces), set, loaded));
       record(def, st, s, 'reroll', loaded, lines);
       say(`${s.name} re-rolls ${set.length} ${set.length === 1 ? 'die' : 'dice'}${def.reroll?.costCp ? ` for ${coinText(def.reroll.costCp * set.length)}` : ''}${def.hidden ? '' : `: ${h.dice.map((v) => faceName(def, v)).join(', ')}`}.`);
       if (h.bust) { h.done = true; say(`${s.name} busts.`); } else if (h.rerolls >= def.reroll!.maxPerRound) { h.done = true; say(`${s.name} banks ${handValue(def, h)}.`); }
       break;
     }
     case 'push': {
-      const loaded = loadedFor(st, s, rng);
-      Object.assign(h, rollInto(def, h, 'push', rng, [], loaded));
+      const loaded = !m.faces && loadedFor(st, s, rng);
+      Object.assign(h, rollInto(def, h, 'push', drawer(def, st, rng, m.faces), [], loaded));
       record(def, st, s, 'push', loaded, lines);
       const shown = def.hidden ? '' : ` ${h.dice.map((v) => faceName(def, v)).join(', ')}`;
       if (h.bust) { h.done = true; say(`${s.name} rolls${shown} and busts${def.push!.mode === 'again' ? ', losing what was not banked' : ''}.`); }
-      else { say(`${s.name} rolls${shown}: ${handValue(def, h)}${def.push!.mode === 'again' ? ' not banked yet' : ''}.`); if (h.pushes >= def.push!.max) { h.done = true; say(`${s.name} banks ${handValue(def, h)}.`); } }
+      else { say(`${s.name} rolls${shown}: ${handValue(def, h)}${def.push!.mode === 'again' ? ' not banked yet' : ''}.`); if (h.pushes >= def.push!.max || (def.cards && handValue(def, h) === def.bust?.sumOver)) { h.done = true; say(`${s.name} banks ${handValue(def, h)}.`); } }
       break;
     }
     case 'stake': {
       pay(st, s, m.cp, 'bet', coin, `Stake at ${def.name}`);
       h.stakeCp = m.cp; h.pick = m.pick ?? null;
-      say(`${s.name} stakes ${coinText(m.cp)}${m.pick ? ` on ${def.picks?.find((p) => p.id === m.pick)?.label}` : ''}.`);
+      say(`${s.name} stakes ${coinText(m.cp)}${m.pick ? ` on ${pickOf(def, m.pick)?.label}` : ''}.`);
       break;
     }
     case 'sit': s.sitOut = true; s.hand = null; say(`${s.name} sits this round out.`); break;
@@ -675,6 +869,8 @@ function settleChecks(def: GameDef, st: State, rng: Rng, coin: CoinMove[], lines
     const log0 = lines.length;
     if (st.phase === 'stake' && !pending(st).length) {
       rollAll(def, st, rng, lines);
+      if ((st.phase as State['phase']) !== 'roll') openActions(def, st);
+    } else if (st.phase === 'roll' && !pending(st).length) {
       openActions(def, st);
     } else if (st.phase === 'bet') {
       const alive = st.seats.filter((s) => playing(s) && s.hand && s.kind !== 'house');
@@ -696,7 +892,7 @@ function housePlays(def: GameDef, st: State, rng: Rng, lines: Line[]) {
   if (def.push && def.house?.hitBelow !== undefined) {
     while (!h.hand.bust && handValue(def, h.hand) < def.house.hitBelow && h.hand.pushes < def.push.max) {
       const loaded = loadedFor(st, h, rng);
-      Object.assign(h.hand, rollInto(def, h.hand, 'push', rng, [], loaded));
+      Object.assign(h.hand, rollInto(def, h.hand, 'push', drawer(def, st, rng), [], loaded));
       record(def, st, h, 'house', loaded, lines);
     }
   }
@@ -725,12 +921,15 @@ function endRound(def: GameDef, st: State, rng: Rng, coin: CoinMove[], lines: Li
       let how = '';
       if (def.win === 'beatHouse') {
         const v = handValue(def, s.hand);
-        if (s.hand.bust) how = 'busts';
+        const natural = (x: Hand | null | undefined) => !!def.naturalX && !!x && !x.bust && !x.doubled && x.dice.length === def.dice.count && handValue(def, x) === 21;
+        if (natural(s.hand) && !natural(house?.hand)) { back = Math.floor(stake * def.naturalX!); how = 'twenty-one on the deal'; }
+        else if (natural(house?.hand) && !natural(s.hand)) how = 'loses to the House\'s twenty-one';
+        else if (s.hand.bust) how = 'busts';
         else if (house?.hand?.bust || v > hv) { back = stake * 2; how = 'beats the House'; }
         else if (v === hv) { if (def.tie === 'push') { back = stake; how = 'ties: stake back'; } else how = 'ties: the House takes it'; }
         else how = 'loses to the House';
       } else if (def.win === 'picks') {
-        const p = def.picks!.find((x) => x.id === s.hand!.pick);
+        const p = pickOf(def, s.hand!.pick);
         const face = s.hand.dice[0];
         if (p && p.faces.includes(face)) { back = Math.floor(stake * p.x); how = `wins on ${p.label}`; } else how = `loses on ${p?.label ?? 'a pick'}`;
       } else {
@@ -759,8 +958,9 @@ export function payFor(def: GameDef, dice: number[]): { x: number; label: string
     let hit = false;
     if (p.when === 'allSame') hit = allSame(dice) && (p.face === undefined || dice[0] === p.face);
     else if (p.when === 'pair') hit = dice.some((v) => count(v) >= 2);
+    else if (p.when === 'count') hit = count(p.face!) >= (p.n ?? 1);
     else hit = dice.includes(p.face!);
-    if (hit && p.x > best.x) best = { x: p.x, label: p.label ?? (p.when === 'allSame' ? 'all the same' : p.when === 'pair' ? 'a pair' : `a ${faceName(def, p.face!)}`) };
+    if (hit && p.x > best.x) best = { x: p.x, label: p.label ?? (p.when === 'allSame' ? 'all the same' : p.when === 'pair' ? 'a pair' : p.when === 'count' ? `${p.n ?? 1} ${faceName(def, p.face!)}` : `a ${faceName(def, p.face!)}`) };
   }
   return best;
 }
@@ -793,6 +993,7 @@ function settlePot(def: GameDef, st: State, rng: Rng, coin: CoinMove[], lines: L
   const r = st.round;
   const say = (t: string) => lines.push({ round: r, text: t });
   const pots = sidePots(st.seats);
+  if (st.bonusCp && pots.length) pots[0].cp += st.bonusCp;
   const payouts: Record<string, number> = {};
   const outPots: Pot[] = [];
   const house = st.seats.find((s) => s.kind === 'house');
@@ -899,6 +1100,84 @@ export function endEarly(def: GameDef, st0: State, refund: boolean, rng: Rng): A
   }
   st.log.push(...lines);
   return { state: st, coin, lines };
+}
+
+/** The House adds coin to the pot (a pot game in play): it goes to the main pot and counts against the House. */
+export function sweeten(def: GameDef, st0: State, cp: number): Applied {
+  if (def.mode !== 'pot') throw bad('Only a pot game has a pot to add to');
+  if (st0.phase === 'setup' || st0.phase === 'done') throw bad('Add to the pot while the game is on');
+  if (!Number.isInteger(cp) || cp < 1 || cp > LIMITS.cp) throw bad('Add a whole amount of coin');
+  const st = clone(st0);
+  st.potCp += cp;
+  st.bonusCp = (st.bonusCp ?? 0) + cp;
+  st.houseCp -= cp;
+  const l: Line = { round: st.round, text: `The House adds ${coinText(cp)} to the pot. It stands at ${coinText(st.potCp)}.` };
+  st.log.push(l);
+  return { state: st, coin: [], lines: [l] };
+}
+
+/** The House calls a cocked die: the seat's dice this round are rolled again, free (dice games, before the reveal). */
+export function houseReroll(def: GameDef, st0: State, seatId: string, rng: Rng): Applied {
+  if (def.cards || def.wheel) throw bad('Only dice can be rolled again');
+  const st = clone(st0);
+  const s = seatOf(st, seatId);
+  if (!s?.hand || s.hand.waiting || s.hand.revealed || !s.hand.dice.length) throw bad('That seat has no dice on the table this round');
+  if (!['roll', 'bet', 'act'].includes(st.phase)) throw bad('Nothing to roll again now');
+  const lines: Line[] = [{ round: st.round, seat: s.id, text: `The House calls a cocked die: ${s.name} rolls again.` }];
+  const keep = { rerolls: s.hand.rerolls, pushes: s.hand.pushes, done: s.hand.done };
+  rollSeat(def, st, s, drawer(def, st, rng), false, lines);
+  Object.assign(s.hand!, keep, { done: keep.done || s.hand!.bust });
+  if (!def.hidden && s.kind !== 'house') lines.push({ round: st.round, seat: s.id, text: `${s.name} now shows ${s.hand!.dice.map((v) => faceName(def, v)).join(', ')}.` });
+  st.log.push(...lines);
+  return { state: settleChecks(def, st, rng, [], lines), coin: [], lines };
+}
+
+// ---- odds (for the GM, the Squire and the rules card) ---------------------------------------------------------------------
+
+/** The chance one spin or roll lands on a pick. */
+export function pickChance(def: GameDef, p: PickDef): number {
+  const w = def.weights;
+  const lo = lowFace(def);
+  const total = w ? sum(w) : highFace(def) - lo + 1;
+  return p.faces.reduce((a, f) => a + (w ? w[f - lo] ?? 0 : 1), 0) / total;
+}
+
+export interface Odds { returnPct: number; edgePct: number; lines: { label: string; chancePct: number; x: number }[]; note: string }
+
+/**
+ * What a house game pays back on average for every coin staked (exact for wheels and reels). Null for pot games
+ * (the players win each other's coin) and for twenty-one, where it turns on how you play.
+ */
+export function odds(def: GameDef): Odds | null {
+  const pct = (x: number) => Math.round(x * 1000) / 10;
+  if (def.win === 'picks' && def.picks) {
+    const lines = def.picks.map((p) => ({ label: p.label, chancePct: pct(pickChance(def, p)), x: p.x }));
+    if (def.numberX !== undefined) lines.push({ label: 'One number', chancePct: pct(1 / def.dice.sides), x: def.numberX });
+    const ret = Math.max(...def.picks.map((p) => pickChance(def, p) * p.x), def.numberX !== undefined ? def.numberX / def.dice.sides : 0);
+    return { returnPct: pct(ret), edgePct: pct(1 - ret), lines, note: `Every pick pays back about ${pct(ret)}% of what is staked over time: the House keeps ${pct(1 - ret)}%.` };
+  }
+  if (def.win === 'pays' && def.pays) {
+    const lo = lowFace(def), n = highFace(def) - lo + 1;
+    if (n ** def.dice.count > 200000) return null;
+    const w = def.weights ?? Array(n).fill(1);
+    const total = sum(w) ** def.dice.count;
+    let ret = 0;
+    const hits = new Map<string, { chance: number; x: number }>();
+    const walk = (k: number, dice: number[], weight: number) => {
+      if (!weight) return;
+      if (k === def.dice.count) {
+        const x = payFor(def, dice);
+        ret += (weight / total) * x.x;
+        if (x.x) { const e = hits.get(x.label) ?? { chance: 0, x: x.x }; e.chance += weight / total; hits.set(x.label, e); }
+        return;
+      }
+      for (let f = 0; f < n; f++) walk(k + 1, [...dice, lo + f], weight * w[f]);
+    };
+    walk(0, [], 1);
+    const lines = [...hits.entries()].map(([label, e]) => ({ label, chancePct: pct(e.chance), x: e.x })).sort((a, b) => b.x - a.x);
+    return { returnPct: pct(ret), edgePct: pct(1 - ret), lines, note: `Pulls pay back about ${pct(ret)}% of what is staked over time: the House keeps ${pct(1 - ret)}%.` };
+  }
+  return null;
 }
 
 /** Contested roll: d20 + a against d20 + b; the first wins only when higher. */

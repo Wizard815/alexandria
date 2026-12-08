@@ -51,17 +51,19 @@ try {
   const said = c.messages?.at(-1)?.text ?? '';
   check(/Rusty Tankard|King's Gambit|pot/i.test(said), `GM: who is winning -> ${said.slice(0, 160)}`);
 
-  // ---- a table of gamblers playing with the model ----
-  const t0 = (await j('POST', `${P}/tavern/tables?wait=1`, gm, { game: 'dragons-hoard', name: 'Model table', fill: 4, start: true, pace: 0, useModels: true, changes: { rounds: 3, buyInCp: 100 } })).x;
-  let t = t0;
-  for (let i = 0; i < 60 && t.status !== 'done'; i++) { await new Promise((r) => setTimeout(r, 1000)); t = (await j('GET', `${P}/tavern/tables/${t0.id}?wait=1`, gm)).x; }
-  check(t.status === 'done' && !!t.result, `the model table finished: ${t.result?.text ?? t.status}`);
-  const all = (await j('GET', `${P}/tavern/tables/${t0.id}`, gm)).x.log;
-  const byModel = all.filter((l) => / chose ".*" \(the small model\)/.test(l.text)).length;
-  const byRules = all.filter((l) => / chose ".*" \(the rule\)/.test(l.text)).length;
-  const rejected = all.filter((l) => /not a legal move/.test(l.text)).length;
-  check(byModel > 0, `moves chosen by the model: ${byModel}, by the rules: ${byRules}, answers rejected: ${rejected}`);
-  console.log('  sample:', all.filter((l) => l.gm && / chose /.test(l.text)).slice(0, 4).map((l) => l.text).join(' | '));
+  // ---- tables of gamblers playing with the model: dice, real cards (hit, stand, double down) and the wheel ----
+  for (const [game, changes] of [['dragons-hoard', { rounds: 3, buyInCp: 100 }], ['giants-twenty-one', { rounds: 2 }], ['wyrms-wheel', { rounds: 2 }]]) {
+    const t0 = (await j('POST', `${P}/tavern/tables?wait=1`, gm, { game, name: `Model table ${game}`, fill: 4, start: true, pace: 0, useModels: true, changes })).x;
+    let t = t0;
+    for (let i = 0; i < 60 && t.status !== 'done'; i++) { await new Promise((r) => setTimeout(r, 1000)); t = (await j('GET', `${P}/tavern/tables/${t0.id}?wait=1`, gm)).x; }
+    check(t.status === 'done' && !!t.result, `${game}: the model table finished: ${t.result?.text ?? t.status}`);
+    const all = (await j('GET', `${P}/tavern/tables/${t0.id}`, gm)).x.log;
+    const byModel = all.filter((l) => / chose ".*" \(the small model\)/.test(l.text)).length;
+    const byRules = all.filter((l) => / chose ".*" \(the rule\)/.test(l.text)).length;
+    const rejected = all.filter((l) => /not a legal move/.test(l.text)).length;
+    check(byModel > 0, `${game}: moves chosen by the model: ${byModel}, by the rules: ${byRules}, answers rejected: ${rejected}`);
+    console.log(`  ${game}:`, all.filter((l) => l.gm && / chose /.test(l.text)).slice(0, 4).map((l) => l.text).join(' | '));
+  }
 } catch (e) {
   problems.push(`crashed: ${e.stack ?? e}`);
 } finally {

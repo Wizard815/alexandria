@@ -25,13 +25,31 @@ mod can add a pack under `content.tavernGames`.
 
 | Game | How it plays |
 | --- | --- |
-| Troll's Dice | Everyone and the House roll 2d8. Ties go to the House. |
+| Troll's Dice | Everyone and the House roll 2d8. Once, re-roll one or both dice at 5 sp a die, then stand. Ties go to the House. |
 | King's Gambit | 10 gp buy-in, 5 rounds of 4d4. Re-roll any dice at 1 gp each (into the pot). Four of a kind counts double. |
 | Dragon's Hoard | 5 rounds of pushing your luck on 2d6. Bank any time; a 7 loses what is not banked. |
 | Bones and Bluff | 3d6 under the cup, then bet: raise, call or fold. Triples double; best hand takes the pot. |
-| Giant's Twenty-One | Against the House: start on 2d10, hit for another d10, stand. Over 21 is bust; the House hits below 17. |
-| Wyrm's Wheel | A wheel of 0 to 36: bet red or black, odd or even, low or high, or the Wyrm's green 0. |
-| Gnome Reels | Three reels of Crown, Dragon, Goblet, Skull, Coin and Moon. Three crowns pay 12 times, any three alike 6 times, a pair half again. |
+| Giant's Twenty-One | Real cards from a four-deck shoe against the House: hit, stand, or double down on the first two cards. Aces 1 or 11; the House keeps its second card face down and draws below 17. Twenty-one on the deal pays 3 to 2. |
+| Wyrm's Wheel | A real single-zero wheel (0 to 36 in the true pocket order), one ball for the whole table: colours, odd or even, low or high (×2), dozens and columns (×3), or one number (×36). The House keeps 2.7%. |
+| Gnome Reels | Three weighted reels of 20 stops (1 Crown, 2 Dragons, 3 Goblets, 4 Skulls, 4 Coins, 6 Moons). Three crowns ×60, dragons ×30, goblets ×20, any three alike ×12, two crowns ×6, one crown ×2. Pays back about 93.5%. |
+
+**What changed in the overhaul (1.5.4).** The first versions came from a
+Python app and some were thin: twenty-one ran on 2d10, the wheel was a d37
+with a few colour bets, the reels were even dice with a pay table that lost
+nearly everything, and Troll's Dice had no choice to make. Now twenty-one
+deals real cards, the wheel spins once for everyone with every standard bet,
+the reels have weighted stops and a pay table worked out to a fair House
+edge, Troll's Dice has a paid re-roll, and every dice game can be played
+with **real dice at the table** (the GM turns it on per table: each player
+gets the app's one roll prompt and taps the faces they rolled; the server
+checks them and rolls for the gamblers). The odds (what each bet pays, how
+often, what the House keeps, a player's chance to bust on the next roll or
+card) show on the bet board, in the rules, and to the Squire.
+
+![Twenty-one with real cards](screenshots/tavern/tavern-cards.png)
+![A one-number bet on the wheel](screenshots/tavern/tavern-wheel-bet.png)
+![Real dice tapped at the table](screenshots/tavern/tavern-real-dice.png)
+![The wheel on the players' screen](screenshots/tavern/tavern-screen-wheel.png)
 
 A game's fields (see `librarian/src/features/tavern/engine.ts`, `parseGame`):
 
@@ -45,7 +63,11 @@ A game's fields (see `librarian/src/features/tavern/engine.ts`, `parseGame`):
 | `bust` | `{ sumIs: [7] }` or `{ sumOver: 21 }`. |
 | `betting` | `{ minRaiseCp, maxRaises }`: a betting round before the dice show. |
 | `house` | `{ hitBelow, hidden }`: the dealer draws below a number and hides some dice. |
-| `allSameX`, `picks`, `pays` | All alike multiplies the score; bets on sets of faces; payouts on pairs, three alike or a face. |
+| `allSameX`, `picks`, `pays` | All alike multiplies the score; bets on sets of faces; payouts on pairs, three alike, a face, or `count` (at least `n` of a face). |
+| `cards` | `{ decks }`: a shuffled shoe instead of dice; hands count like twenty-one. `dice.count` is the cards dealt. |
+| `double`, `naturalX` | Double down on the first cards; twenty-one on the deal pays this many times the stake back. |
+| `wheel`, `numberX` | The pockets in order round the wheel (one spin for the table); a stake on one number (`n:17`) pays this. |
+| `weights` | Stops per face on a reel (uneven faces, slot machines). |
 | `win`, `tie` | `highest`, `beatHouse`, `picks` or `pays`; ties go to the `house`, `split`, `rolloff` or `push`. |
 
 Every roll comes from a seeded generator on the server (the seed never
@@ -105,6 +127,13 @@ here or taps the d20 they rolled at the table.
   or refuses; allowed, their next roll is loaded, and the House rolls
   Perception to notice (the GM sees whether it did).
 
+These checks go through the world's house-rule roll hooks like any roll in
+the chat, so a mod that changes rolls changes them here too.
+
+The GM also has the House's own levers from the old app: **Add to the pot**
+(⋯ menu, pot games: the House sweetens the pot) and, on a seat's ⋯, **roll
+its dice again** for a cocked die (free, logged).
+
 ![A player's turn on the phone](screenshots/tavern/tavern-phone-turn.png)
 ![The players' screen](screenshots/tavern/tavern-screen.png)
 
@@ -113,7 +142,8 @@ here or taps the d20 they rolled at the table.
 `start_tavern_game` (GM only, through an approval card) sets up and starts
 a table: a game by name, players, how many gamblers, a buy-in.
 `tavern_status` reads every table in a few lines: the GM's view for the GM,
-a player's own view (their dice and moves) for a player helper. When a
+a player's own view (their dice or cards, their moves, their chance to
+bust, and what each bet pays and how often) for the Squire. When a
 game ends, a line goes to the table chat, to Minerva's memory and to the
 next session log.
 

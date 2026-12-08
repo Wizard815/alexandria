@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
-import { Avatar, DiceRow, History, Log, PHASE_LABEL, STATUS_LABEL, Timer, money, useLeft } from './Dice.tsx';
+import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, money, useLeft } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Ask, Config, Move, Seat, Table } from './types.ts';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
@@ -26,7 +26,7 @@ export function PlayerTavern() {
   const cur = tables.find((t) => t.id === sel) ?? mine.find((t) => t.status === 'playing' || t.status === 'paused') ?? mine[0] ?? tables[0];
   return (
     <div className="page stack tv-player">
-      <PageHead title="Tavern games" lead="Dice at the tavern: roll, push your luck, and keep an eye on the others." popout={false} />
+      <PageHead title="Tavern games" lead="Dice, cards and the wheel at the tavern: bet, push your luck, and keep an eye on the others." popout={false} />
       {tables.length > 1 && (
         <div className="row tv-tabs" role="tablist" aria-label="Tables">
           {tables.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t.id === cur?.id} className={`btn small${t.id === cur?.id ? ' primary' : ''}`} onClick={() => setSel(t.id)}>{t.name}{t.mySeats.length && t.moves[t.mySeats[0]]?.length ? ' •' : ''}</button>)}
@@ -82,9 +82,10 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
       {t.status !== 'setup' && (
         <>
           <div className={`tv-turn${myTurn ? ' you' : ''}`} aria-live="polite">
-            {t.status === 'paused' ? 'The game is paused.' : t.status === 'done' ? (t.result?.text ?? 'The game is over.') : myTurn ? (t.phase === 'stake' ? 'Your bet.' : t.phase === 'bet' ? 'Your call.' : 'Your roll!') : turn.length ? `Waiting on ${turn.join(', ')}.` : PHASE_LABEL[t.phase]}
+            {t.status === 'paused' ? 'The game is paused.' : t.status === 'done' ? (t.result?.text ?? 'The game is over.') : myTurn ? (t.phase === 'stake' ? 'Your bet.' : t.phase === 'roll' ? 'Roll your dice!' : t.phase === 'bet' ? 'Your call.' : t.game.dice.kind === 'cards' ? 'Hit or stand?' : 'Your roll!') : turn.length ? `Waiting on ${turn.join(', ')}.` : PHASE_LABEL[t.phase]}
           </div>
           {myTurn && <Timer deadline={t.deadline} total={t.turnSecs} />}
+          {t.game.wheel && <div className="row" style={{ justifyContent: 'center' }}><Wheel order={t.game.wheel} ball={lastSpin(t)} size={200} /></div>}
         </>
       )}
 
@@ -92,11 +93,16 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
         <div className="stack tight tv-me">
           <div className="row between">
             <span><b>You</b>{me.status !== 'in' ? <span className="chip red tiny"> {me.status}</span> : null}{me.folded ? <span className="chip tiny"> folded</span> : null}</span>
-            <span className="small muted">Score {me.total} · in {money(me.inCp)}{me.purseCp !== undefined ? ` · ${me.payFrom === 'party' ? 'party pouch' : 'purse'} ${money(me.purseCp)}` : ''}</span>
+            <span className="small muted">{t.game.mode === 'house' ? `Won ${money(me.wonCp)}` : `Score ${me.total}`} · in {money(me.inCp)}{me.purseCp !== undefined ? ` · ${me.payFrom === 'party' ? 'party pouch' : 'purse'} ${money(me.purseCp)}` : ''}</span>
           </div>
           {myTurn ? <MoveBar table={t} seat={me} play={(m) => void play(m)} busy={act.busy} /> : me.hand && me.hand.dice.length > 0 && (
-            <div className="row"><DiceRow dice={t.game.dice} values={me.hand.dice} size="lg" /><span className="tv-value">{me.hand.value ?? ''}{me.hand.bust ? ' · bust' : me.hand.done ? ' · done' : ''}</span></div>
+            <div className="row"><DiceRow dice={t.game.dice} values={me.hand.dice} size="lg" /><span className="tv-value">{t.game.wheel ? '' : me.hand.value ?? ''}{me.hand.bust ? ' · bust' : me.hand.done && !t.game.wheel ? ' · done' : ''}</span></div>
           )}
+          {(!me.hand || !me.hand.dice.length) && me.history.length > 0 && t.game.mode === 'house' && (() => {
+            const last = me.history[me.history.length - 1];
+            return <span className="row small muted" data-testid="tavern-last">Last {t.game.dice.kind === 'reels' ? 'pull' : t.game.dice.kind === 'wheel' ? 'spin' : 'hand'}: <DiceRow dice={t.game.dice} values={last.dice} size="sm" />{t.game.dice.kind === 'cards' && last.value !== null ? ` ${last.value}` : ''}{last.bust ? ' bust' : ''}</span>;
+          })()}
+          {!!me.hand?.stakeCp && <span className="small">Your bet: {money(me.hand.stakeCp)}{me.hand.pickLabel ? ` on ${me.hand.pickLabel}` : ''}{me.hand.doubled ? ' (doubled)' : ''}{me.hand.revealed ? (me.hand.paidCp ? ` · paid ${money(me.hand.paidCp)}` : ' · lost') : ''}</span>}
         </div>
       )}
 
@@ -106,7 +112,7 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
             <li key={s.id} className={`tv-seat${t.pending.includes(s.id) ? ' turn' : ''}${s.status !== 'in' ? ' out' : ''}`}>
               <Avatar seat={s} />
               <div className="stack tight grow" style={{ minWidth: 0 }}>
-                <span className="row between"><b className="tb-ellipsis">{s.name}</b><span className="small">{s.kind === 'house' && t.game.mode === 'house' ? '' : `Score ${s.total}`}</span></span>
+                <span className="row between"><b className="tb-ellipsis">{s.name}</b><span className="small">{t.game.mode === 'house' ? (s.kind === 'house' ? '' : s.wonCp ? `Won ${money(s.wonCp)}` : '') : `Score ${s.total}`}</span></span>
                 {s.hand && s.hand.dice.length > 0 && <span className="row"><DiceRow dice={t.game.dice} values={s.hand.dice} size="sm" /><span className="small muted">{s.hand.bust ? 'bust' : s.hand.value ?? ''}</span></span>}
                 {s.tell && <span className="tiny tv-tell"><i className="fa-solid fa-eye" aria-hidden="true" /> {s.name} {s.tell}</span>}
                 {s.status !== 'in' && <span className="tiny muted">{s.status === 'caught' ? 'Caught cheating' : s.status === 'paused' ? 'Sitting out' : 'Out'}</span>}
@@ -142,6 +148,7 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
         <summary>How {t.game.name} works</summary>
         <p className="small">{t.game.summary}</p>
         <ul className="small">{t.game.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>
+        {t.game.odds && <Paytable odds={t.game.odds} />}
       </details>
       {ask && <AskModal table={t} act={ask} onClose={() => setAsk(null)} done={(text) => { setAsk(null); toast(text); void reload(); }} />}
     </section>

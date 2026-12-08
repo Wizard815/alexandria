@@ -13,7 +13,7 @@
 import type { Deps } from '../../app.ts';
 import { chatJson, hasJob, rerank } from '../../core/ai.ts';
 import {
-  TEMPERAMENT_LABEL, bustChance, handValue, legalMoves, moveDoc, moveLabel, room, sameMove,
+  TEMPERAMENT_LABEL, bustChance, faceName, handValue, legalMoves, moveDoc, moveLabel, room, sameMove,
   type GameDef, type Move, type Rng, type Seat, type State, type Temperament,
 } from './engine.ts';
 
@@ -70,6 +70,8 @@ export function heuristic(def: GameDef, st: State, seatId: string, legal: Move[]
     if (!def.picks) return atAmount[0];
     const bold = atAmount.filter((m) => (def.picks!.find((p) => p.id === m.pick)?.x ?? 2) > 2);
     const safe = atAmount.filter((m) => (def.picks!.find((p) => p.id === m.pick)?.x ?? 2) <= 2);
+    // A wild gambler now and then puts the smallest stake on one number.
+    if (def.numberX !== undefined && mul >= 1.5 && rng.int(1, 10) <= 2) return { type: 'stake', cp: minCp, pick: `n:${rng.int(def.dice.zero ? 0 : 1, def.dice.zero ? def.dice.sides - 1 : def.dice.sides)}` };
     const pool = mul >= 1.5 && bold.length && rng.int(1, 10) <= 4 ? bold : safe.length ? safe : atAmount;
     return pool[rng.int(0, pool.length - 1)];
   }
@@ -88,6 +90,8 @@ export function heuristic(def: GameDef, st: State, seatId: string, legal: Move[]
   // act
   if (h.bust) return bank;
   const v = handValue(def, h);
+  const dbl = find('double');
+  if (dbl && (v === 11 || (v === 10 && mul >= 1) || (v === 9 && mul >= 1.5))) return dbl;
   const push = find('push');
   if (push && def.push) {
     if (def.push.mode === 'add') {
@@ -135,8 +139,10 @@ export function heuristic(def: GameDef, st: State, seatId: string, legal: Move[]
 export function situation(def: GameDef, st: State, s: Seat): string {
   const h = s.hand;
   const others = st.seats.filter((x) => x.id !== s.id && x.status !== 'out').map((x) => `${x.name} ${x.total}${x.hand?.done ? ' (done this round)' : ''}`).join(', ');
-  const hand = h ? `${h.dice.join(' and ')}${def.push?.mode === 'again' ? ` (${h.unbanked} not banked yet)` : ` (worth ${handValue(def, h)})`}${h.bust ? ', bust' : ''}` : 'no hand';
-  return `${def.name}, round ${st.round} of ${def.rounds}. ${s.name}'s total ${s.total}, purse ${Math.floor(room(st, s) / 100)} gp. Hand: ${hand}. Others: ${others || 'none'}. Pot ${Math.floor(st.potCp / 100)} gp.`;
+  const house = def.mode === 'house' ? st.seats.find((x) => x.kind === 'house' && x.hand) : undefined;
+  const shows = house?.hand ? ` The House shows ${house.hand.dice.filter((_, i) => !house.hand!.hidden.includes(i)).map((v) => faceName(def, v)).join(' and ')}.` : '';
+  const hand = h ? `${h.dice.map((v) => faceName(def, v)).join(' and ')}${def.push?.mode === 'again' ? ` (${h.unbanked} not banked yet)` : ` (worth ${handValue(def, h)})`}${h.bust ? ', bust' : ''}` : 'no hand';
+  return `${def.name}, round ${st.round} of ${def.rounds}. ${s.name}'s total ${s.total}, purse ${Math.floor(room(st, s) / 100)} gp. Hand: ${hand}. Others: ${others || 'none'}. Pot ${Math.floor(st.potCp / 100)} gp.${shows}`;
 }
 
 const temperamentOf = (s: Seat): Temperament => s.temperament ?? 'steady';
@@ -154,7 +160,7 @@ async function viaArbiter(d: Deps, def: GameDef, st: State, s: Seat, legal: Move
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
-const SYSTEM = 'You choose moves for NPC gamblers at a dice game in a tavern, in a tabletop role-playing game. Each gambler acts in character for their temperament. Pick only from each gambler\'s numbered options. Answer with JSON only: {"moves": {"<seat id>": <option number>}}.';
+const SYSTEM = 'You choose moves for NPC gamblers at a game of dice, cards or the wheel in a tavern, in a tabletop role-playing game. Each gambler acts in character for their temperament. Pick only from each gambler\'s numbered options. Answer with JSON only: {"moves": {"<seat id>": <option number>}}.';
 
 /** The small model, every NPC in one request. Returns the moves it chose and the answers it gave that were not allowed. */
 async function viaModel(d: Deps, def: GameDef, st: State, seats: Seat[], legal: Map<string, Move[]>): Promise<{ picked: Map<string, Move>; rejected: string[] }> {
