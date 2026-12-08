@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "skill-check-crits",
   "name": "Criticals on ability checks",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "A natural 20 on a check is the best outcome the task allows; a natural 1 is a setback, not an automatic failure.",
   "alexandria": ">=0.1",
@@ -13,6 +13,44 @@
       "assistant"
     ]
   },
+  "hooks": [
+    {
+      "id": "check-20",
+      "label": "Check crit",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "check"
+        ],
+        "natural": [
+          20
+        ]
+      },
+      "do": [
+        {
+          "chat": "Natural 20! {name} gets the best result the task allows."
+        }
+      ]
+    },
+    {
+      "id": "check-1",
+      "label": "Check fumble",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "check"
+        ],
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "Natural 1 on {name}'s check: add a complication."
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Critical checks (house rule)",

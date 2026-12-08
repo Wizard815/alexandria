@@ -35,6 +35,7 @@ import approvalsRoutes from './routes/approvals.ts';
 import modelRoutes from './routes/models.ts';
 import mcpServerRoutes from './routes/mcpServer.ts';
 import { FEATURES, applyFeatureSchemas } from './features/registry.ts';
+import { registerFeatureHooks } from './features/mods/codehooks.ts';
 
 export interface Deps {
   db: DB;
@@ -51,6 +52,8 @@ export interface Deps {
   jobs: Jobs;
   /** What the server is doing after it started listening (src/server.ts). `warming`: it answers, but is still getting ready. */
   startup: { warming: boolean; phase: string; since: number };
+  /** Express's Router, for code mods (core/codemods.ts) that live outside the app's node_modules. */
+  Router: typeof express.Router;
 }
 
 export interface AppOptions {
@@ -88,6 +91,7 @@ export function createApp(opts: AppOptions = {}) {
     testMcp: opts.testMcp,
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
+    Router: express.Router,
   };
   // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
   if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
@@ -176,6 +180,8 @@ export function createApp(opts: AppOptions = {}) {
   w.use('/whiteboard', whiteboardRoutes(deps));
   w.use('/broker', brokerRoutes(deps));
   w.use('/approvals', approvalsRoutes(deps));
+  // Hooks written in code (features and code mods): run where the feature's house rule is on (features/mods/codehooks.ts).
+  registerFeatureHooks(deps, FEATURES);
   for (const f of FEATURES) if (f.worldRoutes) w.use(`/${f.worldMount ?? f.id}`, f.worldRoutes(deps));
   app.use('/api/worlds/:world', w);
   app.get('/api/worlds', authenticate(db), listMyWorlds(deps));

@@ -765,8 +765,12 @@ const PLAYER_ROUTES = [
   'POST /mods/:id/records/:action', 'POST /mods/:id/prompts/round/:round/answer',
   // The quick helper: a question to the small model (it reads only what this player may see and changes nothing).
   'POST /helper/quick',
+  // Turn help: the player's own Squire options for their own turn, and rolling one of them.
+  'POST /helper/turn', 'POST /helper/turn/roll',
   // Each player names their own Squire and gives it a personality (their own row only).
   'PUT /helper/squire',
+  // The Squire watching the table: a player turns it on or off for themselves and decides their own nudges (404 otherwise).
+  'PUT /helper/watch', 'POST /helper/watch/:id',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).

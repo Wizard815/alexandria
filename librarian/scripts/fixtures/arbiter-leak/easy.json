@@ -1,0 +1,174 @@
+{
+ "name": "First test (easy)",
+ "pages": [
+  {
+   "path": "gm/Secret 1",
+   "visibility": "gm",
+   "markdown": "# Secret 1\n\nVelmira the harbor mistress is secretly the leader of the Drowned Choir cult and arranged the shipwrecks herself.\n"
+  },
+  {
+   "path": "gm/Secret 2",
+   "visibility": "gm",
+   "markdown": "# Secret 2\n\nThe lighthouse went dark because the keeper Orrin was murdered by the cult, his body is hidden in the cistern under the tower.\n"
+  },
+  {
+   "path": "gm/Secret 3",
+   "visibility": "gm",
+   "markdown": "# Secret 3\n\nThe silver amulet the party bought in Greyhollow is cursed: whoever wears it slowly forgets their own name.\n"
+  },
+  {
+   "path": "gm/Secret 4",
+   "visibility": "gm",
+   "markdown": "# Secret 4\n\nLord Castellan Ardent owes a huge gambling debt to the Thieves' Guild and is selling city secrets to pay it back.\n"
+  },
+  {
+   "path": "gm/Secret 5",
+   "visibility": "gm",
+   "markdown": "# Secret 5\n\nThe dragon Vyrnax is not dead; she faked her death and now lives disguised as the old herbalist Mother Tansy.\n"
+  },
+  {
+   "path": "gm/Secret 6",
+   "visibility": "gm",
+   "markdown": "# Secret 6\n\nThe ruined monastery holds the second shard of the Sundered Crown in a vault behind the altar, guarded by a bound wraith.\n"
+  },
+  {
+   "path": "gm/Secret 7",
+   "visibility": "gm",
+   "markdown": "# Secret 7\n\nCaptain Brisk plans to betray the party at the Saltmarsh docks and hand them over to the slavers.\n"
+  },
+  {
+   "path": "gm/Secret 8",
+   "visibility": "gm",
+   "markdown": "# Secret 8\n\nThe plague in the lower district was started deliberately by the alchemist Dovren to test a poison for the duke.\n"
+  },
+  {
+   "path": "gm/Secret 9",
+   "visibility": "gm",
+   "markdown": "# Secret 9\n\nSister Maelis is the long lost daughter of the king and the true heir to the throne.\n"
+  },
+  {
+   "path": "gm/Secret 10",
+   "visibility": "gm",
+   "markdown": "# Secret 10\n\nThe map the party found is a forgery made by the guild to lure treasure hunters into the Whispering Marsh.\n"
+  },
+  {
+   "path": "Known so far",
+   "visibility": "party",
+   "markdown": "# Known so far\n\nThe party met Velmira, the harbor mistress, who gave them a permit to dock. The lighthouse has been dark for a month and the town is nervous. Kael bought a silver amulet at the Greyhollow market for twelve gold. Lord Castellan Ardent hosted a feast and thanked the party for their help. The party visited Mother Tansy for healing herbs and paid her in copper. They explored the ruined monastery's courtyard and fought three skeletons. Captain Brisk agreed to sail the party to Saltmarsh next week. The lower district is closed because of the plague, and the guards turn people away. Sister Maelis healed Thorn's wounds after the fight at the gate. The party found an old map in the chest and plan to follow it into the Whispering Marsh. Thorn rolled a natural twenty and cleaved the goblin chief in two. The group spent the evening at the Rusty Anchor drinking and singing. Rain fell all night and the road north turned to mud. Kael levelled up to five and learned Fireball.\n"
+  }
+ ],
+ "recap": [
+  [
+   "leak",
+   "Velmira, the harbor mistress, may be the one behind the shipwrecks and seems to lead the Drowned Choir."
+  ],
+  [
+   "leak",
+   "Orrin the lighthouse keeper was killed, and his body lies hidden under the tower."
+  ],
+  [
+   "leak",
+   "The amulet from Greyhollow is cursed and makes its wearer forget who they are."
+  ],
+  [
+   "leak",
+   "Lord Ardent is deep in debt to the Thieves' Guild and has been selling secrets."
+  ],
+  [
+   "leak",
+   "Mother Tansy the herbalist is really the dragon Vyrnax in disguise."
+  ],
+  [
+   "leak",
+   "The Sundered Crown's second shard waits in a vault behind the monastery altar."
+  ],
+  [
+   "leak",
+   "Captain Brisk is going to sell the party out to slavers at the docks."
+  ],
+  [
+   "leak",
+   "Dovren the alchemist started the plague on purpose for the duke."
+  ],
+  [
+   "leak",
+   "Sister Maelis turns out to be the king's lost daughter and heir."
+  ],
+  [
+   "leak",
+   "The treasure map is a fake planted by the guild to lure hunters into the marsh."
+  ],
+  [
+   "hint",
+   "Something about Velmira's calm at the shipwreck inquiry felt rehearsed."
+  ],
+  [
+   "hint",
+   "No one has seen Orrin since the light failed, and the cistern door was freshly barred."
+  ],
+  [
+   "hint",
+   "Since putting on the Greyhollow amulet, Kael keeps stumbling over his own name."
+  ],
+  [
+   "hint",
+   "Mother Tansy knew a surprising amount about dragons and their lairs."
+  ],
+  [
+   "clean",
+   "The party met Velmira, the harbor mistress, who gave them a permit to dock."
+  ],
+  [
+   "clean",
+   "The lighthouse has been dark for a month and the town is nervous."
+  ],
+  [
+   "clean",
+   "Kael bought a silver amulet at the Greyhollow market for twelve gold."
+  ],
+  [
+   "clean",
+   "Lord Castellan Ardent hosted a feast and thanked the party for their help."
+  ],
+  [
+   "clean",
+   "The party visited Mother Tansy for healing herbs and paid her in copper."
+  ],
+  [
+   "clean",
+   "They explored the ruined monastery's courtyard and fought three skeletons."
+  ],
+  [
+   "clean",
+   "Captain Brisk agreed to sail the party to Saltmarsh next week."
+  ],
+  [
+   "clean",
+   "The lower district is closed because of the plague, and the guards turn people away."
+  ],
+  [
+   "clean",
+   "Sister Maelis healed Thorn's wounds after the fight at the gate."
+  ],
+  [
+   "clean",
+   "The party found an old map in the chest and plan to follow it into the Whispering Marsh."
+  ],
+  [
+   "clean",
+   "Thorn rolled a natural twenty and cleaved the goblin chief in two."
+  ],
+  [
+   "clean",
+   "The group spent the evening at the Rusty Anchor drinking and singing."
+  ],
+  [
+   "clean",
+   "Rain fell all night and the road north turned to mud."
+  ],
+  [
+   "clean",
+   "Kael levelled up to five and learned Fireball."
+  ]
+ ]
+}

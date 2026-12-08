@@ -9,6 +9,7 @@
 import { parseRange, parseVer } from './semver.ts';
 import { gmJson } from '../../core/gmcompat.ts';
 import { checkSystem, emptySystem, type System } from './system.ts';
+import { checkHooks, type Hook } from './hooks.ts';
 export const KIT_VERSION = 2;
 /** The mod API version this Alexandria offers (code mods, see the Workshop design). */
 export const MOD_API = 1;
@@ -27,6 +28,8 @@ export const PERMISSIONS = {
   'glossary': 'Add rule text to the glossary',
   'assistant.tools': 'Give the assistant tools',
   'records': 'Keep its own lists',
+  'rolls': 'Change dice rolls in chat',
+  'combat': 'Step in on combat damage',
   'net': 'Reach the internet',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -56,7 +59,7 @@ export interface Action {
   askReason: boolean;
   effect?: Effect;
 }
-export type When = 'longRest' | 'shortRest' | 'sessionStart' | 'sessionEnd';
+export type When = 'longRest' | 'shortRest' | 'nextDay' | 'sessionStart' | 'sessionEnd';
 export interface Trigger { on: When; resource: string; set?: Num | 'max'; add?: Num }
 export interface Command { word: string; args: string[]; action: string }
 export interface Rule { term: string; text: string }
@@ -72,6 +75,9 @@ export interface ModFile {
   summary: string;
   /** Mods in the same group are exclusive (e.g. 'magic': spell slots, spell points or MANA). */
   group: string;
+  /** Who it is for: the whole table (the GM turns it on for everyone), the GM alone (players never see it), or each
+   *  player (the GM allows it, then every player turns it on for themselves). */
+  audience: Audience;
   options: Record<string, OptionSpec>;
   resources: Resource[];
   actions: Action[];
@@ -100,7 +106,11 @@ export interface ModFile {
   /** Kit 2: content for another part of Alexandria to read while the rule is on, by key (DownTime reads
    *  content.downtimeEvents: an event pack). The part that owns a key checks it (registerModContent). */
   content: Record<string, unknown>;
+  /** Kit 2: hooks, the places inside Alexandria a rule steps in (rolls, combat damage; hooks.ts). */
+  hooks: Hook[];
 }
+export type Audience = 'table' | 'gm' | 'player';
+export const AUDIENCES: Record<Audience, string> = { table: 'the whole table', gm: 'the GM only', player: 'each player who turns it on' };
 export interface Assistant { words: string[]; gm: string; player: string; tools: string[] }
 
 export interface Checked { mod: ModFile | null; errors: string[] }
@@ -114,7 +124,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ICON = /^fa-[a-z0-9-]{1,40}$/;
 const WHO: readonly Who[] = ['gm', 'owner', 'player', 'any'];
 const WHOSE: readonly Whose[] = ['own', 'anyPlayer', 'gm'];
-const WHEN: readonly When[] = ['longRest', 'shortRest', 'sessionStart', 'sessionEnd'];
+const WHEN: readonly When[] = ['longRest', 'shortRest', 'nextDay', 'sessionStart', 'sessionEnd'];
 
 /**
  * Check and clean a mod. Never throws: every problem is a plain sentence in
@@ -160,9 +170,10 @@ export function checkMod(raw: unknown): Checked {
     author: text(o.author, 'author', 60),
     summary: text(o.summary, 'summary', 300),
     group: o.group === undefined || o.group === '' ? '' : slug(o.group, 'group'),
+    audience: o.audience === undefined ? 'table' : (['table', 'gm', 'player'].includes(o.audience) ? o.audience : (err('audience must be table, gm or player'), 'table')),
     options: {}, resources: [], actions: [], triggers: [], commands: [], sheet: null, gmBand: null, table: null, rules: [], presets: {},
     requires: { settings: [], mods: {} },
-    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {},
+    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {}, hooks: [],
   };
 
   // ---- options
@@ -251,6 +262,20 @@ export function checkMod(raw: unknown): Checked {
     mod.actions.push(action);
   });
   const hasAct = (id: string) => actIds.has(id);
+
+  // ---- who it is for: a GM-only rule shows nothing to players; a player rule cannot change the whole world
+  if (mod.audience === 'gm') {
+    if (o.sheet) err('audience "gm": a rule for the GM alone cannot show a card on player sheets (drop sheet, or use audience "table")');
+    if (Array.isArray(o.actions) && o.actions.some((a: any) => a?.by && a.by !== 'gm')) err('audience "gm": every action must be by "gm"');
+    if (Array.isArray(o.commands) && o.commands.length) err('audience "gm": chat words are for players too; use audience "table"');
+  }
+  if (mod.audience === 'player') {
+    if (o.presets && typeof o.presets === 'object' && Object.keys(o.presets).length) err('audience "player": presets change the whole world; a rule each player turns on for themselves cannot have them');
+    if (o.group) err('audience "player": groups are for world-wide systems');
+  }
+
+  // ---- hooks (rolls, combat)
+  { const h = checkHooks(o.hooks, intOpt, hasRes, (k) => k in mod.options); mod.hooks = h.hooks; for (const e of h.errors) err(e); }
 
   // ---- triggers
   list(o.triggers, 'triggers', MAX.triggers).forEach((t: any, i: number) => {
@@ -390,7 +415,7 @@ export function checkMod(raw: unknown): Checked {
     }
   }
 
-  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content']);
+  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'audience', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks']);
   for (const k of Object.keys(o)) if (!known.has(k)) err(`"${k}" is not part of a mod (see docs/MODS.md for the parts)`);
 
   if (o.version !== undefined && !parseVer(mod.version)) err(`version must look like 1.0.0 (major.minor.patch)`);
@@ -400,8 +425,8 @@ export function checkMod(raw: unknown): Checked {
 
 /** A checked rule back in the shape of a file (what is saved, exported and shown to the assistant). */
 export function toFile(mod: ModFile): Record<string, unknown> {
-  const { system, assistant, content, ...rest0 } = mod;
-  const rest = { ...rest0, ...(assistant ? { assistant } : {}), ...(Object.keys(content).length ? { content } : {}) };
+  const { system, assistant, content, hooks, ...rest0 } = mod;
+  const rest = { ...rest0, ...(assistant ? { assistant } : {}), ...(Object.keys(content).length ? { content } : {}), ...(hooks.length ? { hooks } : {}) };
   if (!system.records.length) return rest;
   return {
     ...rest,
@@ -427,6 +452,9 @@ export function impliedPermissions(mod: ModFile): Permission[] {
   if (mod.rules.length) p.add('glossary');
   if (mod.system.records.length) p.add('records');
   if (mod.assistant?.tools.length) p.add('assistant.tools');
+  if (mod.hooks.some((h) => h.on === 'roll')) p.add('rolls');
+  if (mod.hooks.some((h) => h.on !== 'roll')) p.add('combat');
+  if (mod.hooks.some((h) => h.do.some((d) => d.chat))) p.add('chat.post');
   if (mod.system.prompts.length || mod.system.recordActions.some((a) => a.effect?.chat) || mod.system.timers.some((t) => t.done.chat)) p.add('chat.post');
   if (mod.system.timers.some((t) => !t.on.startsWith('prompt:'))) p.add('clock.read');
   if (mod.system.views.some((v) => v.place === 'sheet')) p.add('sheet.card');

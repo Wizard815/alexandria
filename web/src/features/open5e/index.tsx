@@ -2,7 +2,8 @@
 // world. Not a mod: each world turns Open5e on as a house rule (World → House rules) to pull books itself, and turns a
 // library book on in World settings → Game module. The page lives with the modules feature.
 import type { WebFeature } from '../registry.ts';
-import ContentLibrary from '../modules/ContentLibrary.tsx';
+import { lazy } from 'react';
+const ContentLibrary = lazy(() => import('../modules/ContentLibrary.tsx'));
 
 const feature: WebFeature = {
   id: 'open5e',

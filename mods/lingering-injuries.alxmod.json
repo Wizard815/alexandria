@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "lingering-injuries",
   "name": "Lingering injuries",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "A critical hit or a drop to 0 HP can leave a lasting injury the GM records, until it heals or is healed by magic.",
   "alexandria": ">=0.1",
@@ -147,6 +147,36 @@
         "rest-days"
       ],
       "groupByPlayer": true
+    }
+  ],
+  "hooks": [
+    {
+      "id": "injury-down",
+      "label": "Lingering injury",
+      "on": "damage",
+      "if": {
+        "who": "pc",
+        "dropped": true
+      },
+      "do": [
+        {
+          "gmnote": "{name} dropped to 0 HP: give a lingering injury?"
+        }
+      ]
+    },
+    {
+      "id": "injury-crit",
+      "label": "Lingering injury",
+      "on": "damage",
+      "if": {
+        "who": "pc",
+        "crit": true
+      },
+      "do": [
+        {
+          "gmnote": "{name} took a critical hit: give a lingering injury?"
+        }
+      ]
     }
   ],
   "rules": [

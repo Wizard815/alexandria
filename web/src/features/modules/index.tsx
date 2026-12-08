@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import CompendiumPage from '../compendium/Compendium.tsx';
 import ModuleSettings from './Settings.tsx';
+import { lazy } from 'react';
+const CompendiumPage = lazy(() => import('../compendium/Compendium.tsx'));
 
 // The old Rules page is now the Compendium (it lists the modules' terms and everything else); links to rules?term=<id> still work.
 const feature: WebFeature = {

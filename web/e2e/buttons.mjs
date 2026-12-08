@@ -65,7 +65,9 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
   // A pop-out (the Screens page, a panel's ↗) opens a window: that is its effect. Close it, or its live connection starves the page.
   page.on('popup', (p) => { popups++; void p.close().catch(() => {}); });
 
-  const open = async (url) => { await page.goto(url); await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(250); };
+  // Pages load their code on first visit (React.lazy): wait for the page itself, not just the layout around it.
+  const loaded = () => page.waitForFunction(() => !document.querySelector('.page-loading'), null, { timeout: 10000 }).catch(() => {});
+  const open = async (url) => { await page.goto(url); await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {}); await loaded(); await page.waitForTimeout(250); };
   const snap = () => page.evaluate(() => window.__crawl.snap());
   const dead = (what) => {
     if (ALLOW_DEAD.some((re) => re.test(what))) return;
@@ -83,12 +85,13 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       const why = String(e.message);
       // The other crawl (GM and player run at once) can pop a dialog here at any moment (a request, a quick event). A dialog
       // is closable: Escape it and try once more; only a control still covered after that is a real problem.
-      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|role="dialog"|aria-modal/.test(why) && !retried) {
+      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|qg-back|role="dialog"|aria-modal/.test(why) && !retried) {
         await page.keyboard.press('Escape').catch(() => {});
         await page.waitForTimeout(300);
-        if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
+        if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, .qg-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
           await page.reload().catch(() => {});
           await page.locator('main, .page, #root > *').first().waitFor({ timeout: 10000 }).catch(() => {});
+          await loaded();
           await page.waitForTimeout(250);
         }
         return press(c, shot, true);
@@ -135,7 +138,7 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
     // Shell controls (menu, dock, top bar) are the same on every page: press them on the first page only.
     const todo = first.filter((c) => (shellDone ? c.region === 'main' : true)).filter((c) => clickable(c, seen)).sort((a, b) => (a.region === 'main' ? 0 : 1) - (b.region === 'main' ? 0 : 1));
     for (const c of first) if (!todo.includes(c)) seen.add(c.key + '#' + c.nth);
-    const overlayOpen = () => page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, [role=dialog], [aria-modal=true]')).catch(() => false);
+    const overlayOpen = () => page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, .qg-back, [role=dialog], [aria-modal=true]')).catch(() => false);
     for (const c of todo.slice(0, 40)) {
       // A dialog that mounted after the last click was judged (a lazy-loaded search box or modal) would cover this control: start clean.
       if (await overlayOpen()) await open(url);

@@ -7,6 +7,7 @@ import type { DB } from '../core/db.ts';
 import { registerSettings } from '../core/policy.ts';
 import type { Feature } from './types.ts';
 import { addHouseRules, setFeatureIds } from './mods/catalog.ts';
+import { codeModFailed, loadCodeMods } from '../core/codemods.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,12 +27,24 @@ async function load(): Promise<Feature[]> {
   return out;
 }
 
-export const FEATURES: Feature[] = await load();
+const BUILT_IN: Feature[] = await load();
 
 // Settings are registered once, at load, so DEFAULT_SETTINGS includes them everywhere.
-for (const f of FEATURES) if (f.settings) registerSettings(f.id, f.settings);
+for (const f of BUILT_IN) if (f.settings) registerSettings(f.id, f.settings);
 // House rules the features ship (spell points, spell crafting, ...), checked once; a bad one stops the start like a bad feature.
-for (const f of FEATURES) if (f.houseRules?.length) addHouseRules(f.id, f.houseRules);
+for (const f of BUILT_IN) if (f.houseRules?.length) addHouseRules(f.id, f.houseRules);
+
+// Code mods the server admin approved (core/codemods.ts) join the built-in parts, with the same contract. A code mod
+// whose settings clash or whose house rules do not check is left out (its error shows on Admin → Code mods).
+const CODE: Feature[] = [];
+for (const f of await loadCodeMods(new Set(BUILT_IN.map((x) => x.id)))) {
+  try {
+    if (f.settings) registerSettings(f.id, f.settings);
+    if (f.houseRules?.length) addHouseRules(f.id, f.houseRules);
+    CODE.push(f);
+  } catch (e: any) { codeModFailed(f.id.replace(/^code-/, ''), e?.message ?? String(e)); }
+}
+export const FEATURES: Feature[] = [...BUILT_IN, ...CODE];
 // The parts of Alexandria a house rule can be built for (targets.builtFor).
 setFeatureIds(FEATURES.map((f) => f.id));
 

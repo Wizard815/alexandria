@@ -72,19 +72,19 @@ try {
       await page.keyboard.press('Escape');
     }
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1
-      ? [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className}`).join(', ') || 'yes'
+      ? [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className} "${(e.textContent ?? '').trim().slice(0, 40)}"`).join(', ') || 'yes'
       : '');
     check(!sideways, `${name}: the page scrolls sideways (${sideways})`);
     await page.close();
   }
 
-  // Starting the session takes over: the button goes, the pre-flight no longer holds the models.
+  // Starting the session takes over: the button becomes Models (the in-session model popup), the pre-flight no longer holds the models.
   const { page } = await signIn(browser, base, 'gm', 'game master 123', { width: 1440, height: 900 });
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('pf-btn')), 'no Pre-flight button after a reload');
   await page.getByTestId('session-btn').click();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.getByTestId('pf-btn').waitFor({ state: 'detached', timeout: 8000 }).catch(() => problems.push('the Pre-flight button stayed after Start session'));
+  await page.waitForFunction(() => /Models/.test(document.querySelector('[data-testid=pf-btn]')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => problems.push('the Pre-flight button did not become Models after Start session'));
   const after = await api('GET', '/preflight');
   check(after.sessionRunning && !after.modelsHeld, `session start did not take the models over: ${JSON.stringify({ s: after.sessionRunning, h: after.modelsHeld })}`);
   await shot(page, 'desktop-4-session-started.png');

@@ -698,6 +698,30 @@ Qwen3 was not in this run. Every model sometimes
 invented details in "What next?" (a chest, a goal to escape a warehouse).
 Treat it as ideas for the player, not facts.
 
+### The Squire watches the table (player Active mode, no model)
+
+A player can tick **<Squire> watches the table for me** in the Squire panel (dock button). While a session records,
+each settled transcript line is read once by plain rules (`features/playerhelp/watch.ts`, no model call) for every
+player who turned it on, and their Squire nudges only them (event `squire-nudge`, a badge on the dock button):
+
+- **Rolls:** the GM calls for initiative, a save or a check (for everyone, or naming their character): their bonus
+  from their own sheet, with where it comes from.
+- **HP and conditions:** the GM says their character takes damage, is healed or becomes poisoned, prone...; or they
+  say "I take 4 damage" / "I'm down to 18 hit points": a change to their sheet, with the HP before and after.
+- **Coin:** the GM gives their character coin, or "each" of the party; or they say "I take the twelve silver": an
+  entry in their purse.
+- **Names:** a page title they may open is said: its first line and their own notebook notes that name it. Once per
+  name per session, at most one every 30 seconds.
+
+Changes are proposals: **Approve** sends them through the player's own routes (sheet vitals, `/live/ledger`, where
+"player changes need approval" still applies), **✕** dismisses. Nudges last 20 minutes. Never read: GM-only lines,
+GM-only or classified pages, a line naming only another player's character, a what-if or a price ("If Aiko takes 7",
+"costs 50 gold"). A room mic counts as the GM only when Active mode is told so. The GM turns it off for the world with
+the `squireWatch` setting. API: `GET /helper/watch`, `PUT /helper/watch {on}`, `POST /helper/watch/:id {status}`.
+
+On the 2-hour BloodEarth test transcript it made, per player, 8-9 roll nudges, 1-5 HP changes, 1 coin entry and 37
+name lines.
+
 ### The Squire notebook (a small wiki per player)
 
 The Squire keeps what a player tells it to: short **notes** (a debt, a reminder, how they like answers) and titled
@@ -713,6 +737,32 @@ by meaning through hidden vectors (`squire_vectors`, machine data nobody browses
 entry saved during a game session is embedded right away; otherwise it waits for the session's end (or a catch-up
 batch, `embedSquireWaiting`). API: `GET/POST /helper/notes`, `GET /helper/notes/search?q=`, `GET/PUT/DELETE
 /helper/notes/:id`. Real-model check: `web/e2e/notebook-real.mjs` (NOTEBOOK_REAL=1).
+
+### Turn help in a fight (both assistants, 1.5.3)
+
+Part of assistant mode, for both assistants; switches on GM → Active mode → Turn help.
+
+- **Minerva, creature turns** (job `gm`; world setting `creatureTurns`: `off`, `suggest` by default, or `auto`). When
+  the combat tracker reaches a creature the GM runs, a real d100 (never the model) picks its temper for the turn:
+  aggressive, cautious, cunning or wild, weighted by its stat block (Pack Tactics leans cunning, Rampage aggressive, a
+  beast wild) and its health. The model then picks the action, a target among its foes and the movement, from the
+  stat block (the page saved with it, else the rules modules), HP, conditions, the other combatants and the last
+  transcript lines. Attack, damage and save dice are rolled by the server. The card has Approve (damage through the
+  combatant PATCH, a condition), Reroll and Dismiss; `auto` applies it with an undo and logs it, but an effect that
+  waits on a save always asks. The agent tool `creature_turn` answers "what does the goblin do?". API: `GET
+  /active/turn?combatant=`, `POST /active/turn`, `POST /active/log/:id/reroll`.
+- **The Squire, your turn** (job `helper`; world setting `squireTurnHelp`, on by default, needs `quickHelper`). On a
+  player character's turn, that player alone gets 2 or 3 options in their Squire panel, in its name, personality and
+  caveman voice, from their own sheet and the fight as players see it (no hidden foes, no GM asides). An option that
+  names a sheet attack, spell, potion or check carries a roll for the shared roll prompt (`ui/DiceRoll.tsx`). API:
+  `GET/POST /helper/turn`, `POST /helper/turn/roll`.
+
+Each is one small call: one round, no tools, no thinking, at the GM's priority (2) or a player's (1), and only while
+combat runs in a live session (`worldInSession`). Otherwise, with no model set, or when the reply is not usable, the
+rules pick from the stat block's actions (Minerva) or scripted options come from the sheet (the Squire). Real check
+(Dec 2026, OpenRouter): `tencent/hy4-flash` for a creature turn 0.7-1.8 s, about 55 output tokens, $0.00004; the
+Squire on `prism-ml/ternary-bonsai-2-9b` 0.9-1.2 s, about 60 tokens, $0.00008. Given one list of combatants, hy4-flash
+once sent a goblin after its own wounded ally, so foes and allies are listed apart and a target must be a foe.
 
 ## Recommended local models (64 GB of VRAM)
 
@@ -777,6 +827,36 @@ Why these choices:
   that can follow an instruction and answer in JSON, which a reranker (it
   only returns a score per document) cannot do. Keep it small so the check
   is fast.
+- **Arbiter checks session recaps for secrets.** Is this recap line saying
+  what a GM-only note says? That is a score, not a decision in words, so when
+  Arbiter is set it is the recap leak judge and the audit model is not asked.
+  A reranker scores "same subject", not "says the secret", so the check first
+  drops GM sentences the players already know (a GM page also describes what
+  the party has seen), writes each secret so it stands alone ("He owes" on
+  Lord Ardent's page becomes "Lord Ardent owes"), scores each recap line both
+  ways against each secret, against the secret with its name swapped for the
+  description the players know, and against just its rare words, and takes
+  away what the line scores against what players know of the same person. A
+  line left at 0.17 or more is flagged for the GM, with the note it matched.
+  Tested with bge-reranker-v2-m3 on four test worlds, 66 recap lines (reworded
+  leaks with no names, subtle hints, lines about the same people that leak
+  nothing): every line right. It makes many small rerank calls (about
+  secrets x lines x 3), so it wants the reranker on a GPU; on a CPU it can take
+  minutes. Settings: `ALX_LEAK_JUDGE` `auto` (Arbiter, else the audit model;
+  also the audit model when Arbiter did not finish in time), `arbiter`,
+  `audit` or `both`; `ALX_ARBITER_LEAK_SCORE` (0.17);
+  `ALX_ARBITER_KNOWN_SCORE` (0.25, how close a party sentence must be for a
+  secret to count as known); `ALX_ARBITER_LEAK_NOTES` (64 GM sentences at
+  most); `ALX_ARBITER_PUBLIC` (48 party sentences); `ALX_ARBITER_LEAK_MS`
+  (60000). llama.cpp's `/rerank` returns raw scores; they are turned into 0
+  to 1 for you. A different reranker may need its own cut: try it on your own
+  server with `librarian/scripts/arbiter-leak-real.ts`.
+- **What players ask needs no leak judge model.** Their models are only
+  given what that player may read (Arbiter just puts those search hits in
+  order), so a secret is never in front of them. On top of that, a player
+  chat reply goes out one sentence at a time through the 8-word check
+  against GM-only text, and a Broker answer is checked for GM-only lines and
+  names before it is sent. Both are word checks: instant, no model.
 
 Leave those jobs on **Keep loaded** (Game night above), press **Copy Argos
 config**, and Argos keeps all of this resident for the whole session.
@@ -907,6 +987,33 @@ question (measure it with `web/e2e/helper-speed.mjs`):
   shortened as JSON (long text clipped, the last list items dropped and
   counted) rather than cut off in the middle, so a small window (4,096) no
   longer drops earlier results and makes the model search again.
+
+### Minerva's chat (1.5.3)
+
+Measured with `GM_SPEED=1 EMBED_SPEED=1 node e2e/helper-speed.mjs` (Hy4 Flash
+on OpenRouter, bge-base embeddings). Before, a lookup took 5-7 rounds and
+13-17 s: the last round spent 1,100-1,450 tokens thinking (6-7 s) before an
+answer it wrote in 300, and rounds 2-5 were `read_page` calls for pages the
+search had already found.
+
+- Minerva thinks on her first round (deciding what to look up) and on any
+  question that asks her to make something or weigh choices (an encounter,
+  an idea, a plan, "should", "why", a twist, a trap). Once tools have run, a
+  lookup's answer is written without thinking. A GM job set to
+  `reasoning: "on"` always thinks.
+- The context block carries the first 1,800 characters of the two best
+  library matches (500 before), so most lookups need no `read_page` round.
+- Search questions keep their embedding for an hour, per model
+  (`ALX_QUERY_EMBED_CACHE` entries, default 2,000; `0` turns it off). The
+  same names come up all session, and the query embedding is nearly all of a
+  semantic search's time (300-1,200 ms on a cloud model).
+
+Result, same five questions: lookups 13.6 / 16.6 / 6.8 / 5.9 s became
+4.7 / 3.9 / 4.4 / 5.1 s (3.0 / 4.5 / 3.6 / 3.5 s with
+`{"provider":{"sort":"throughput"}}` in the GM job options, which picks the
+fastest OpenRouter provider; providers run 40-200 tokens/s). An encounter
+idea still thinks and took 9.5 s with the fast provider. Answers kept their
+citations and facts.
 
 ### The session cache
 

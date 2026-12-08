@@ -1,12 +1,24 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
 const librarian = process.env.LIBRARIAN_URL ?? 'http://localhost:8090';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+/**
+ * Pages load their code on first visit (React.lazy), so index.html no longer names every built file. The service worker
+ * reads this list to keep all of them on the device for offline use (public/sw.js).
+ */
+const offlineList = (): Plugin => ({
+  name: 'alx-offline-list',
+  generateBundle(_o, bundle) {
+    const files = Object.keys(bundle).filter((f) => /^assets\/.+\.(js|css)$/.test(f) && !/owlbear-/.test(f)).map((f) => `/${f}`);
+    this.emitFile({ type: 'asset', fileName: 'offline-assets.json', source: JSON.stringify(files) });
+  },
+});
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), offlineList()],
   resolve: { alias: { '@alx/client': here('../packages/client/src/AlexandriaClient.ts') } },
   server: {
     port: 5173,

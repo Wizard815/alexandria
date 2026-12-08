@@ -11,7 +11,7 @@ export const ROLE_USES: Record<string, string> = {
   audit: 'Quick yes/no checks: question routing and spoiler checks. A small model is fine.',
   bible: 'Reads pages into the story bible as facts. A chat model, run in the background.',
   extra: 'Embeddings for search and the story bible. Keep it on nomic-embed-text-v1.5.',
-  rerank: 'Optional: reorders the top search results.',
+  rerank: 'Optional: reorders the top search results, and checks session recaps for GM secrets before players see them (a quick score, no thinking).',
   vision: 'Looks at maps and pictures.',
 };
 export const roleName = (job: string) => ROLE_NAMES[job] ?? job;

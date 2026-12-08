@@ -10,6 +10,7 @@ import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { listSessions } from '../audio/api.ts';
 import { isRoll, parseRoll } from './dice.ts';
+import { later, rollHooks } from '../../core/hooks.ts';
 
 export type Channel = 'table' | 'party';
 export const CHANNELS: readonly Channel[] = ['table', 'party'];
@@ -161,7 +162,12 @@ export function addMessage(db: DB, worldId: string, n: NewMessage) {
   let roll: string | null = null;
   if (n.share) { kind = 'share'; checkLinks(db, worldId, body, n.role); }
   else if (n.roll) { kind = 'roll'; roll = JSON.stringify(n.roll); }
-  else if (isRoll(body)) { kind = 'roll'; roll = JSON.stringify(parseRoll(body)); }
+  let afterRoll: (() => void)[] = [];
+  if (!n.share && !n.roll && isRoll(body)) {
+    // House rules may step in (a flanking bonus, brutal critical damage, a fumble note): features/mods/hooks.ts.
+    const h = rollHooks(db, worldId, parseRoll(body), { accountId: n.authorId, role: n.role });
+    kind = 'roll'; roll = JSON.stringify(h.roll); afterRoll = h.after;
+  }
   else checkLinks(db, worldId, body, n.role);
   if (n.replyTo) {
     const p = one<any>(db, 'SELECT id FROM sessionchat_messages WHERE id = ? AND session_id = ? AND channel = ? AND deleted_at IS NULL', n.replyTo, n.sessionId, n.channel);
@@ -174,6 +180,7 @@ export function addMessage(db: DB, worldId: string, n: NewMessage) {
   const row = { id: id('scm_'), world_id: worldId, session_id: n.sessionId, channel: n.channel, author_id: n.authorId, body, reply_to: n.replyTo ?? null, kind, roll, share, mentions: JSON.stringify(mentions), edited_at: null, deleted_at: null, hidden_at: null, hidden_by: null, at: now() };
   run(db, 'INSERT INTO sessionchat_messages (id, world_id, session_id, channel, author_id, body, reply_to, kind, roll, share, mentions, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     row.id, worldId, row.session_id, row.channel, row.author_id, row.body, row.reply_to, row.kind, row.roll, row.share, row.mentions, row.at);
+  later(afterRoll);
   return row;
 }
 

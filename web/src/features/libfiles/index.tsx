@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import AdminLibrary from './AdminLibrary.tsx';
+import { lazy } from 'react';
+const AdminLibrary = lazy(() => import('./AdminLibrary.tsx'));
 
 // Files in the library (see Files.tsx, used by the Library page) and the Library page of the gateway admin.
 // The admin menu entry is in lib/adminnames.ts (People & worlds group).

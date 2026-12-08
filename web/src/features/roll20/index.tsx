@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import Roll20Page from './Roll20Page.tsx';
+import { lazy } from 'react';
+const Roll20Page = lazy(() => import('./Roll20Page.tsx'));
 
 // GM → Setup → Roll20: connect a Roll20 game (see librarian/src/features/roll20).
 const feature: WebFeature = {

@@ -216,12 +216,15 @@ const feature: Feature = {
       const deviceId = str(b.deviceId, 'deviceId', { max: 200 });
       const label = str(b.label, 'label', { max: 60 });
       const mode = oneOf(b.mode, 'mode', MODES, 'always');
-      for (const k of ['playersTranscript', 'aside'] as const) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
+      for (const k of ['playersTranscript', 'aside', 'room'] as const) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
       // A player's mic is that player, always in the players' transcript and never an aside.
       const playersTranscript = gm ? b.playersTranscript !== false : true;
       const aside = gm ? b.aside === true : false;
-      const room = gm ? (b.room === undefined ? (mode === 'always' && !aside ? 1 : 0) : b.room ? 1 : 0) : 0;
       let row = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ? AND account_id = ? AND device_id = ?', w, me(res), deviceId);
+      // Room mic: hears the whole table and names no speaker. The GM says which (the setup page, or Active mode's "It's my own
+      // mic"); a mic re-registered without saying keeps what was set, unless its mode or aside changed. Untold, an always-on
+      // GM mic is a room mic.
+      const room = !gm ? 0 : b.room !== undefined ? (b.room ? 1 : 0) : row && row.mode === mode && !!row.aside === aside ? row.room : mode === 'always' && !aside ? 1 : 0;
       if (!gm) {
         // One mic per player: a different device replaces the old one.
         const mine = all<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ? AND account_id = ?', w, me(res));
@@ -238,6 +241,15 @@ const feature: Feature = {
         row = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', mid)!;
       }
       res.status(201).json(micOut(one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', row!.id)!));
+    });
+
+    // GM: say whether one of your own mics is a room mic (hears the whole table) or yours alone (your voice: Active mode and the wake word read it).
+    r.patch('/mics/:id', requireGM, (req, res) => {
+      const m = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ? AND world_id = ?', String(req.params.id), ctx(res).world.id);
+      if (!m || m.account_id !== me(res)) throw new HttpError(404, 'Mic not found');
+      if (typeof req.body?.room !== 'boolean') throw new HttpError(400, 'room must be true or false');
+      run(db, 'UPDATE audio_mics SET room = ? WHERE id = ?', req.body.room ? 1 : 0, m.id);
+      res.json(micOut(one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', m.id)!));
     });
 
     r.delete('/mics/:id', (req, res) => {
