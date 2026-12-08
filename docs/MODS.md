@@ -11,7 +11,7 @@ rules), one page with these tabs:
 
 - **In play**: every player's counters (rerolls, hero points) with Grant and
   Take back, and the log of every change with its reason.
-- **Mods**: every mod this world has in one list, house rules and the spell
+- **Rules**: every mod this world has in one list, house rules and the spell
   systems included, each with its switch, options, **Shows up in** and
   Export. **＋ New house rule** at the top of the House rules section makes one.
 - **Make or add one**: a **New house rule** (a name and a sentence) first, then

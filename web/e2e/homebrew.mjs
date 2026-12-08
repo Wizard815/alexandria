@@ -75,15 +75,15 @@ try {
   const ideas = await api(gmLogin.token, 'POST', `/mods/homebrew/${thin.id}/suggest`);
   check(ideas.settings?.some((x) => x.id === 'mana-long-rest' && x.value === 'half'), `the words suggest the mana switch (${JSON.stringify(ideas.settings)})`);
   await gm.reload();
-  await gm.getByRole('tab', { name: /^Mods/ }).click();
+  await gm.getByRole('tab', { name: /^Rules/ }).click();
   await gm.getByLabel('House rule Thin mana').getByRole('button', { name: /Thin mana/ }).first().click();
   await gm.getByLabel('House rule Thin mana').getByRole('button', { name: /Suggest extras/ }).click();
   await gm.getByLabel('Suggested extras').getByRole('button', { name: 'Add' }).first().click();
   await gm.getByText('Alexandria does it for you, while the rule is on').waitFor({ timeout: 8000 });
   const ws = await api(gmLogin.token, 'GET', '/settings');
   check(ws.spellManaRest?.long === 'half', `half mana on a long rest is on (${JSON.stringify(ws.spellManaRest)})`);
-  await gm.getByLabel('Changes in Alexandria').scrollIntoViewIfNeeded();
-  await gm.getByLabel('Changes in Alexandria').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await gm.getByLabel('Changes in Alexandria', { exact: true }).scrollIntoViewIfNeeded();
+  await gm.getByLabel('Changes in Alexandria', { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await shot(gm, '7-gm-house-rule-changes-mana');
   note('gm: a house rule flips half mana on a long rest');
 

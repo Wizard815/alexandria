@@ -36,7 +36,7 @@ export function GMHouseRules() {
       <PageHead title="Mods &amp; rules" lead="Your table’s own rules, from a reroll token to a whole spell system. Turn them on, reward players, or make your own." />
       <Tabs<Tab> label="Mods and rules" value={shown} onChange={setTab} items={[
         ['play', 'In play'],
-        ['rules', rules.data ? `Mods (${on} on of ${list.length})` : 'Mods'],
+        ['rules', rules.data ? `Rules (${on} on of ${list.length})` : 'Rules'],
         ...extra.map((t) => [t.key, t.title] as [Tab, string]),
         ['make', 'Make or add one'],
       ]} />

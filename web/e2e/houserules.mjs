@@ -97,7 +97,7 @@ try {
   note('gm: the change log has the grant and the reroll');
 
   // 5. The same page lists every rule (spell systems too) and adds a package someone shared.
-  await gm.getByRole('tab', { name: /^Mods/ }).click();
+  await gm.getByRole('tab', { name: /^Rules/ }).click();
   await gm.getByRole('switch', { name: 'Spell points on' }).waitFor({ timeout: 8000 });
   check(await gm.getByRole('switch', { name: 'MANA spell system on' }).count() === 1, 'the Rules tab lists the MANA system');
   await shot(gm, '6-gm-house-rules-all-rules');
@@ -113,7 +113,7 @@ try {
   await gm.getByText(/Looks good/).waitFor({ timeout: 8000 });
   await shot(gm, '7-gm-make-or-add-a-rule');
   await gm.getByRole('button', { name: 'Save to this world' }).click();
-  await gm.getByRole('tab', { name: /^Mods/ }).click();
+  await gm.getByRole('tab', { name: /^Rules/ }).click();
   await gm.getByRole('switch', { name: 'Hero points on' }).waitFor({ timeout: 8000 });
   note('gm: rules tab lists every rule; a shared package was added');
 
