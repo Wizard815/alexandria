@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ModFile } from './format.ts';
 import { MODS_DIR } from './catalog.ts';
+import { hookSays } from './hooks.ts';
 
-export const GUIDE_PARTS = ['start', 'counters', 'data', 'presets', 'manifest', 'assistant'] as const;
+export const GUIDE_PARTS = ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'] as const;
 export type GuidePart = typeof GUIDE_PARTS[number];
 
 const START = `# Making a house rule
@@ -21,7 +22,13 @@ A house rule is one JSON file (kit 2). Pick the smallest kind that does the job:
    Parts: records, recordActions, timers, prompts, views. Read part "data". A rule may use counters and data together.
 3. Presets: switch on a system Alexandria already has (spell points, the MANA spell system, spell crafting) with
    your own values. Parts: presets, options, requires, group. Read part "presets".
-If none of these can do it, it needs code: say so plainly and offer the closest rule you can make.
+4. Hooks: step in on rolls in chat and damage in the combat tracker (a bonus, critical damage, a chat line, a GM
+   note, a tag, a counter). Part: hooks. Read part "hooks". Switches (presets) change rests, death saves, monster health.
+If none of these can do it, it needs a code mod (installed by the server admin): say so plainly and offer the closest
+rule you can make.
+
+"audience": "table" (default, the GM turns it on for everyone), "gm" (for the GM alone; no sheet, chat words or
+player actions) or "player" (each player turns it on for themselves; no presets or group).
 
 Every file has: "kit": 2, "id" (lowercase-with-dashes), "name", "version" ("1.0.0"), "author", "summary"
 (one sentence a GM reads), and "rules": [{ "term", "text" }] with the rule in plain words for the glossary.
@@ -58,7 +65,7 @@ const COUNTERS = `# Counters
   "reroll": { "whose": "own" | "anyPlayer" | "gm", "keepBetter": false } rerolls the latest chat roll.
   A spend with nothing left and a give past max are refused for you; you never check that yourself.
 "triggers": [{ "on": "sessionStart", "resource": "hero", "add": 1 }]
-  on: longRest, shortRest, sessionStart, sessionEnd. "set": a number or "max", and/or "add".
+  on: longRest, shortRest, nextDay (the GM's Next day on the clock), sessionStart, sessionEnd. "set": a number or "max", and/or "add".
 "commands": [{ "word": "hero", "action": "spend" }]  makes /hero in chat run Spend.
   With "args": ["a", "b"] and "action": "use-$1", /hero a runs use-a. roll, me and help are taken.
 "sheet": { "title": "Hero points", "resources": ["hero"] }  the player's card and sheet show these counters.
@@ -85,7 +92,7 @@ const DATA = `# Data systems: records, recordActions, timers, prompts, views
     (the caller says how much; negative takes away). remove: deletes it.
   "where": { "status": "open" } only on records like this. "effect": { "chat": "...", "gmnote": "..." }.
   owner means the player who owns the record; on a create by owner the record becomes theirs.
-"timers": [{ "id", "record": "<kind>", "on": "longRest" | "shortRest" | "sessionStart" | "sessionEnd" |
+"timers": [{ "id", "record": "<kind>", "on": "longRest" | "shortRest" | "nextDay" | "sessionStart" | "sessionEnd" |
              "prompt:<prompt id>", "where"?, "field": "<int field>", "add": 1, "goal": "<field>" | number | "$opt",
              "done": { "set": { "status": "done" }, "chat": "{name} finished {activity.name}!" } }]
   Moves a number on every matching record; when it reaches goal, done runs once. A goal read from a field that
@@ -158,9 +165,26 @@ Settings on this server and their defaults:
 ${lines.join('\n')}`;
 }
 
+const HOOKS = `# Hooks: when, if, do
+
+"hooks": [{ "id": "flank", "label": "Flanking", "on": "roll", "if": { "kind": ["attack"], "word": "flank" }, "do": [{ "bonus": "$bonus" }] }]
+
+on "roll" (a /roll in session chat). if: kind (list of attack, damage, check, save, initiative, death, other: from the
+roll's words), natural (list of d20 faces), totalAtLeast (number or "$option"), word (a word in the roll's note),
+who (pc = a player's roll, monster = the GM's, any).
+on "damage" (damage in the combat tracker). if: who, amountAtLeast (number or "half" of max HP), crossedHalf (true:
+went to half HP or below), dropped (true: went to 0 HP), crit (true: the GM marked a critical hit).
+on "foesHalfDown" (the fall that brings half the foes down). if: {}.
+do (a list, each one thing): { "bonus": 2 | "$option" } (roll only), { "critDamage": "double" | "maxPlusRoll" | "max" }
+(roll only, damage dice), { "chat": "text" } (table chat, as the GM), { "gmnote": "text" } (only the GM sees it),
+{ "tag": { "name": "Bloodied", "rounds": 2 } } (damage only: a condition on the creature),
+{ "counter": { "resource": "<one of this rule's resources>", "add": 1 } } (roll or damage of a player character).
+Text fills {name} {total} {natural} {amount} {overflow} and option names. At most 16 hooks, 6 do each.
+Hooks work in every world: they need no "targets" and no "permissions".`;
+
 export function guideText(part: string | undefined, defaults: Record<string, unknown>, exampleIds: string[]): string {
   const p = (GUIDE_PARTS as readonly string[]).includes(part ?? '') ? part as GuidePart : 'start';
-  const body = p === 'counters' ? COUNTERS : p === 'data' ? DATA : p === 'manifest' ? MANIFEST : p === 'assistant' ? ASSISTANT : p === 'presets' ? presetsPart(defaults) : START;
+  const body = p === 'counters' ? COUNTERS : p === 'data' ? DATA : p === 'manifest' ? MANIFEST : p === 'assistant' ? ASSISTANT : p === 'presets' ? presetsPart(defaults) : p === 'hooks' ? HOOKS : START;
   const more = p === 'start' ? `\n\nParts: ${GUIDE_PARTS.join(', ')}. Example ids: ${exampleIds.join(', ')}.` : '';
   return body + more;
 }
@@ -185,7 +209,7 @@ export function exampleFiles(dir = EXAMPLES_DIR): Map<string, unknown> {
 // ---- preview: what a checked rule does, in plain words ----
 
 const WHO_SAYS: Record<string, string> = { gm: 'The GM', owner: 'A player (their own)', player: 'Any player', any: 'Anyone' };
-const WHEN_SAYS: Record<string, string> = { longRest: 'a long rest', shortRest: 'a short rest', sessionStart: 'the start of a session', sessionEnd: 'the end of a session' };
+const WHEN_SAYS: Record<string, string> = { longRest: 'a long rest', shortRest: 'a short rest', nextDay: 'the next day', sessionStart: 'the start of a session', sessionEnd: 'the end of a session' };
 const num = (v: unknown, opts: ModFile['options']) => typeof v === 'string' && v.startsWith('$') ? `${(opts[v.slice(1)] as any)?.default ?? v} (option ${v.slice(1)})` : String(v);
 const signed = (v: unknown, opts: ModFile['options']) => typeof v === 'number' ? (v >= 0 ? `+${v}` : String(v)) : num(v, opts);
 
@@ -217,7 +241,16 @@ export function previewMod(mod: ModFile): string[] {
     L.push(`${when[0].toUpperCase()}${when.slice(1)}: ${signed(t.add, o)} ${t.field} on each ${kindLabel(t.record)}; done when it reaches ${typeof t.goal === 'string' && !t.goal.startsWith('$') ? `its ${t.goal}` : num(t.goal, o)}${t.done.chat ? `, then posts "${t.done.chat}"` : ''}`);
   }
   for (const p of s.prompts) L.push(`The GM gets a ${p.button} button: every player is asked "${p.text || p.title}" with ${p.choices.map((c) => c.label).join(' / ')}`);
-  for (const v of s.views) L.push(`${v.place === 'gm' ? "A tab on the GM's Mods page" : v.place === 'sheet' ? "On the player's sheet" : "On the player's Mods page"}: ${v.title} (${v.columns.join(', ')})`);
+  for (const v of s.views) L.push(`${v.place === 'gm' ? "A tab on the GM's Mods & rules page" : v.place === 'sheet' ? "On the player's sheet" : "On the player's Mods & rules page"}: ${v.title} (${v.columns.join(', ')})`);
+  for (const h of mod.hooks ?? []) L.push(`Hook: ${hookSays(h, Object.fromEntries(Object.entries(o).map(([k, s]) => [k, s.default])))}`);
+  if (mod.audience === 'gm') L.push('For the GM alone: players never see it');
+  else if (mod.audience === 'player') L.push('Each player turns it on for themselves');
+  for (const [k, v] of Object.entries(mod.content)) {
+    if (k === 'downtimeEvents' && v && typeof v === 'object') {
+      const lists = Object.entries(v as Record<string, unknown>).filter(([, l]) => Array.isArray(l)) as [string, unknown[]][];
+      L.push(`Adds ${lists.reduce((n, [, l]) => n + l.length, 0)} DownTime random events to ${lists.map(([id]) => id === '_general' ? 'the general list' : id).join(', ')}`);
+    } else L.push(`Content for another part of Alexandria: ${k}`);
+  }
   const pre = Object.entries(mod.presets);
   if (pre.length) L.push(`While on, sets: ${pre.map(([k, v]) => `${k} = ${typeof v === 'string' && v.startsWith('$') ? num(v, o) : JSON.stringify(v).slice(0, 40)}`).join('; ')}`);
   if (mod.group) L.push(`Only one rule of the ${mod.group} group is on at a time`);

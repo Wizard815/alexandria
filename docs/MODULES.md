@@ -6,7 +6,7 @@ broker's free "Other" questions, the `lookup_rule` tool), to highlight
 keywords in recaps and notes, and to show a card when you hover a word.
 
 Two modules come with the app. Both are published under CC-BY-4.0 and their
-credit lines are shown in World settings → Game module and on the Rules page.
+credit lines are shown in World settings → Game module and in the Compendium (see [COMPENDIUM.md](COMPENDIUM.md)).
 
 | id | Name | Source |
 |----|------|--------|

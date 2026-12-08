@@ -1,6 +1,6 @@
 # Making mods: a short guide for Game Masters
 
-Mods are your table's own rules. You find them under **World → Mods**. There
+Mods are your table's own rules. You find them under **World → Mods & rules**. There
 are two sizes, and both live in the same list.
 
 ## House rule or full mod?
@@ -26,8 +26,8 @@ the same mod and adds what it needs.
 
 ## Make a house rule (about a minute)
 
-1. Go to **Mods → Make or add one → New house rule**, or use **＋ New house rule**
-   in the Mods list.
+1. Go to **Mods & rules → Make or add one → New house rule**, or use **＋ New house rule**
+   in the Rules list.
 2. Give it a name, then write the rule the way players should read it.
    **Start from** fills in an example.
 3. Press **Save and turn on**. It opens straight away and asks the assistant
@@ -48,12 +48,12 @@ model. You flip **A roll button** on yourself.
 
 ## Make a full mod
 
-1. Go to **Mods → Make or add one** and describe the rule to the assistant,
+1. Go to **Mods & rules → Make or add one** and describe the rule to the assistant,
    for example: "hero points: each player starts with 1, I grant them for
    good play, spend one to add a d6 to a roll."
 2. The assistant writes the mod, checks it, and tells you in plain words what
    it will do.
-3. Say yes and it is saved. Turn it on in the Mods list.
+3. Say yes and it is saved. Turn it on in the Rules list.
 
 You can also add a mod file someone shared with you (`.alxmod.json`) on the
 same tab.

@@ -48,16 +48,105 @@ CREATE TABLE IF NOT EXISTS bible_state (
 );
 `;
 
-const PROMPT_VERSION = 'bible1';
+// bible2: facts in the caveman voice (github.com/JuliusBrussee/caveman: few words, meaning kept), a JSON schema, and
+// small pieces for a small model. A new version reads every page again, in the background.
+export const PROMPT_VERSION = 'bible2';
 const MAX_TEXT = 6000;
 const MAX_FACTS = 30;
+/** A small model (0.5 to 2B) reads a page in pieces this long, and gives at most this many facts a piece. */
+const SMALL_PIECE = 1800;
+const SMALL_FACTS = 10;
 /** Scopes are taken in turn, a few pages each (the party's copy, then the GM's, in each turn), so none waits for the others to finish. */
 const ORDER: VecScope[] = ['party', 'gm', 'lifted', 'broker'];
 const PER_TURN = 3;
+/**
+ * Short pages are read several to a call (most of a world is short: half of BloodEarth's 875 pages are under 640
+ * characters, and each call costs the same instructions and the same wait whatever the page). A pack holds pages of
+ * ONE scope only, so a fact the model files under the wrong page is still text that scope's readers have. Lifted
+ * pages (each opened by some players only) are never packed. ALX_BIBLE_PACK sets the most pages a call (1 = off).
+ */
+const PACK_CHARS = 6000;
+const PACK_SCOPES: VecScope[] = ['party', 'gm', 'broker'];
+export const packMax = (d: Deps): number => { const n = Math.floor(Number(d.env.ALX_BIBLE_PACK ?? 8)); return Number.isFinite(n) ? Math.max(1, Math.min(16, n)) : 8; };
+/** A page of at least this many characters that got no fact in a pack is read again on its own. */
+const PACK_RECHECK = 400;
 
-const SYSTEM = `You build the "story bible" of a tabletop role-playing campaign. Read the page and list the durable facts it states about people, places, factions, items, events and lore.
-Answer with JSON only: {"facts":[{"subject":"the name the fact is about","kind":"person|place|faction|item|event|lore","fact":"one short sentence"}]}
-Use only what the page says. One fact per sentence, at most ${MAX_FACTS} facts, the subject always a proper name or a clear noun phrase. If the page holds no facts, answer {"facts":[]}.`;
+// The instructions stay in plain English (making the prompt itself terse makes answers worse); only the facts it writes
+// are short. Short facts are fewer tokens for a small model to write, and fewer for Minerva to read later.
+const systemFor = (max: number) => `You build the "story bible" of a tabletop role-playing campaign. Read the page and list the lasting facts it states about people, places, factions, items, events and lore.
+Answer with JSON only: {"facts":[{"subject":"name","kind":"person|place|faction|item|event|lore","fact":"short fact"}]}
+Rules:
+- Use only what the page says. Never guess.
+- subject: a name from the page, exactly as written.
+- fact: caveman style. Few words, no "the" or "a", present tense, under 15 words. Keep names, numbers and every "not", "never", "no" and "only".
+- One idea per fact. At most ${max} facts.
+Example: {"facts":[{"subject":"Old Brannoc","kind":"person","fact":"Blacksmith. Lost left hand to troll."},{"subject":"Iron Vale","kind":"place","fact":"Mining valley. Not safe after dark."}]}
+No facts on the page: {"facts":[]}.`;
+const systemForPack = (n: number) => `You build the "story bible" of a tabletop role-playing campaign. You get ${n} pages, each headed "### Page <number>: <title>". For each page, list the lasting facts it states about people, places, factions, items, events and lore.
+Answer with JSON only: {"facts":[{"page":1,"subject":"name","kind":"person|place|faction|item|event|lore","fact":"short fact"}]}
+Rules:
+- page: the number of the page the fact comes from. Never mix pages.
+- Use only what that page says. Never guess.
+- subject: a name from the page, exactly as written.
+- fact: caveman style. Few words, no "the" or "a", present tense, under 15 words. Keep names, numbers and every "not", "never", "no" and "only".
+- One idea per fact. At most ${MAX_FACTS} facts a page.
+Example: {"facts":[{"page":1,"subject":"Old Brannoc","kind":"person","fact":"Blacksmith. Lost left hand to troll."},{"page":2,"subject":"Iron Vale","kind":"place","fact":"Mining valley. Not safe after dark."}]}
+A page with no facts gets none.`;
+const PACK_SCHEMA = {
+  name: 'story_bible_pack',
+  schema: {
+    type: 'object', additionalProperties: false, required: ['facts'],
+    properties: {
+      facts: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false, required: ['page', 'subject', 'kind', 'fact'],
+          properties: { page: { type: 'integer' }, subject: { type: 'string' }, kind: { type: 'string', enum: [...KINDS] }, fact: { type: 'string' } },
+        },
+      },
+    },
+  },
+};
+const FACTS_SCHEMA = {
+  name: 'story_bible_facts',
+  schema: {
+    type: 'object', additionalProperties: false, required: ['facts'],
+    properties: {
+      facts: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false, required: ['subject', 'kind', 'fact'],
+          properties: { subject: { type: 'string' }, kind: { type: 'string', enum: [...KINDS] }, fact: { type: 'string' } },
+        },
+      },
+    },
+  },
+};
+
+/** Is the story bible's model a small one (0.5 to 2B)? The job option `smallModel` says so, else the name does ("qwen3-0.6b", "lfm-3-1.7b"). */
+export function isSmallModel(model: string, options?: Record<string, unknown>): boolean {
+  if (options?.smallModel === true) return true;
+  if (options?.smallModel === false) return false;
+  const m = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*b(?:\b|[-_:])/i.exec(model.replace(/a\d+(?:\.\d+)?b/gi, ''));
+  return !!m && Number(m[1]) > 0 && Number(m[1]) <= 2;
+}
+
+/** A page cut into pieces at paragraph (else sentence) ends, each at most `size` characters. */
+export function piecesOf(text: string, size: number): string[] {
+  const out: string[] = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+  for (const para of text.split(/\n\s*\n/)) {
+    const parts = para.length > size ? para.split(/(?<=[.!?])\s+/) : [para];
+    for (const part of parts) {
+      if (cur && cur.length + part.length + 2 > size) push();
+      cur = cur ? `${cur}\n\n${part}` : part;
+      while (cur.length > size) { out.push(cur.slice(0, size)); cur = cur.slice(size); }
+    }
+  }
+  push();
+  return out;
+}
 
 /** A subject name made comparable: no case, accents, punctuation or leading article. */
 export function normSubject(s: string): string {
@@ -252,8 +341,57 @@ async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: strin
     if (doneFacts >= batch || done.length >= parallel * 2) await flush();
   };
 
+  // Pages of one scope taken together while they fit (see PACK_CHARS); pages of another scope met on the way wait in `held`.
+  const small = isSmallModel(cfg.model, cfg.options);
+  const most = small ? 1 : packMax(d);
+  const held: Pending[] = [];
+  const sizeOf = (r: Pending) => Math.min(r.full.length, MAX_TEXT);
+  const packable = (r: Pending) => most > 1 && PACK_SCOPES.includes(r.scope) && sizeOf(r) < PACK_CHARS / 2;
+  const nextPack = (): Pending[] | null => {
+    const first = held.shift() ?? nextPage();
+    if (!first) return null;
+    if (!packable(first)) return [first];
+    const pack = [first];
+    let size = sizeOf(first);
+    const seen = [...held];
+    held.length = 0;
+    for (let pulls = 0; pack.length < most && pulls < most * 3; pulls++) {
+      const r = seen.shift() ?? nextPage();
+      if (!r) break;
+      if (r.scope === first.scope && packable(r) && size + sizeOf(r) <= PACK_CHARS) { pack.push(r); size += sizeOf(r); } else held.push(r);
+    }
+    held.push(...seen);
+    return pack;
+  };
+
+  const readPack = async (pack: Pending[]) => {
+    if (pack.length === 1) return readOne(pack[0]);
+    const t0 = Date.now();
+    let m = now.get(pack[0].world_id);
+    if (!m) now.set(pack[0].world_id, (m = new Map()));
+    for (const r of pack) m.set(`${r.id}|${r.scope}`, { pageId: r.id, title: r.title, scope: r.scope, since: new Date().toISOString() });
+    let got: Fact[][] | null;
+    try { got = await extractPack(d, pack, opts.signal); } finally { for (const r of pack) m.delete(`${r.id}|${r.scope}`); if (!m.size) now.delete(pack[0].world_id); }
+    if (opts.signal?.aborted) return;
+    // No usable answer for the pack: each page on its own (the usual failure handling applies there).
+    if (!got) { for (const r of pack) { if (stopped()) return; await readOne(r); } return; }
+    bad = 0;
+    const alone: Pending[] = [];
+    pack.forEach((r, i) => {
+      const facts = got![i];
+      // A page of some length the model gave nothing for (it may have run out of room, or skipped it): read on its own.
+      if (!facts.length && r.full.trim().length >= PACK_RECHECK) { alone.push(r); return; }
+      noteLog({ at: new Date().toISOString(), worldId: r.world_id, pageId: r.id, title: r.title, scope: r.scope, ok: true, facts: facts.length, ms: Date.now() - t0 });
+      read++;
+      done.push({ r, facts, twins: r.hash ? twinsOf.get(`${r.id}|${r.hash}`) ?? [] : [] });
+      doneFacts += facts.length;
+    });
+    for (const r of alone) { if (stopped()) break; await readOne(r); }
+    if (doneFacts >= batch || done.length >= parallel * 2) await flush();
+  };
+
   try {
-    await pool(parallel, () => (stopped() ? null : nextPage()), readOne, stopped);
+    await pool(parallel, () => (stopped() ? null : nextPack()), readPack, stopped);
   } finally {
     // What was read before a stop is kept (unless the stop was an abort: then nothing more is written).
     if (!opts.signal?.aborted) await flush().catch(() => {});
@@ -264,12 +402,69 @@ async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: strin
   return res;
 }
 
+/** Several short pages of one scope in one call: the facts of each, in order, or null when the model gave no usable answer. */
+async function extractPack(d: Deps, pack: Pending[], signal?: AbortSignal): Promise<Fact[][] | null> {
+  const user = pack.map((r, i) => `### Page ${i + 1}: ${r.title}\n\n${r.full.slice(0, MAX_TEXT).trim()}`).join('\n\n');
+  // About 25 tokens a fact; short pages give few facts.
+  const want = Math.min(4000, 900 + 350 * (pack.length - 1));
+  const j = await chatJson<any>(d, 'bible', [{ role: 'system', content: systemForPack(pack.length) }, { role: 'user', content: user }], signal, { maxTokens: jobBudget(d, 'bible', want), schema: PACK_SCHEMA });
+  if (!j || !Array.isArray(j.facts)) return null;
+  const per: any[][] = pack.map(() => []);
+  for (const f of j.facts) {
+    const n = Number(f?.page);
+    // A fact with no page, or a page that is not in the pack, is dropped.
+    if (Number.isInteger(n) && n >= 1 && n <= pack.length) per[n - 1].push(f);
+  }
+  return per.map((facts) => cleanFacts({ facts }));
+}
+
 async function extract(d: Deps, r: Pending, signal?: AbortSignal): Promise<Fact[] | null> {
   if (!r.full.trim()) return [];
   const text = r.full.length > MAX_TEXT ? r.full.slice(0, MAX_TEXT) : r.full;
-  const j = await chatJson<any>(d, 'bible', [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Page: ${r.title}\n\n${text}` }], signal, { maxTokens: jobBudget(d, 'bible', 900) });
-  if (!j || !Array.isArray(j.facts)) return null;
-  return cleanFacts(j);
+  const cfg = jobConfig(d, 'bible');
+  const small = !!cfg && isSmallModel(cfg.model, cfg.options);
+  const pieces = small ? piecesOf(text, SMALL_PIECE) : [text];
+  const max = small ? SMALL_FACTS : MAX_FACTS;
+  const all: Fact[] = [];
+  let answered = 0;
+  for (const piece of pieces) {
+    const j = await chatJson<any>(d, 'bible', [{ role: 'system', content: systemFor(max) }, { role: 'user', content: `Page: ${r.title}\n\n${piece}` }], signal, { maxTokens: jobBudget(d, 'bible', small ? 450 : 900), schema: FACTS_SCHEMA });
+    if (!j || !Array.isArray(j.facts)) continue;
+    answered++;
+    // A small model now and then makes up a name: a fact about a subject the page never names is dropped.
+    const page = normSubject(`${r.title} ${piece}`);
+    all.push(...(small ? j.facts.filter((f: any) => page.includes(normSubject(String(f?.subject ?? '')))) : j.facts));
+  }
+  if (!answered) return null;
+  return cleanFacts({ facts: all });
+}
+
+/**
+ * Give every fact without a vector one (after the Historian got a new embeddings model, or facts read before any was
+ * set), keeping the facts themselves (no page is read again by the chat model). Calls `onDone` as batches finish.
+ * Returns how many facts got a vector.
+ */
+export async function revectorFacts(d: Deps, worldId: string, signal?: AbortSignal, onDone?: (done: number, total: number) => void): Promise<number> {
+  if (!hasJob(d, 'extra')) return 0;
+  // Only facts with no vector: a new embeddings model clears them first (dropFactVectors), so a build stopped half way
+  // (a restart, Stop) carries on from where it was instead of embedding every fact again.
+  const rows = d.db.prepare('SELECT id, subject, kind, fact FROM bible_facts WHERE world_id = ? AND vec IS NULL ORDER BY id').all(worldId) as { id: number; subject: string; kind: FactKind; fact: string }[];
+  const batch = embedBatch(d);
+  let done = 0;
+  for (let i = 0; i < rows.length && !signal?.aborted; i += batch) {
+    const part = rows.slice(i, i + batch);
+    const vecs = await embedFacts(d, part, batch, signal);
+    if (!vecs) break;
+    tx(d.db, () => { part.forEach((r, k) => run(d.db, 'UPDATE bible_facts SET vec = ? WHERE id = ?', toBlob(vecs[k]), r.id)); });
+    done += part.length;
+    onDone?.(done, rows.length);
+  }
+  return done;
+}
+
+/** A new embeddings model: the facts' vectors no longer match it, so they are dropped (the facts are kept) for revectorFacts to make again. */
+export function dropFactVectors(d: Deps, worldId: string) {
+  run(d.db, 'UPDATE bible_facts SET vec = NULL WHERE world_id = ?', worldId);
 }
 
 /** Vectors of the facts for searching by meaning, `batch` facts a request; null when there is no embeddings model or it fails. */

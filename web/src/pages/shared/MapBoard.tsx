@@ -8,9 +8,11 @@ import { when } from '../../lib/format.ts';
 import { PageHead, ErrorBox, Field, VisChip, useAction, useToast } from '../../ui/index.tsx';
 import { ICONS, MarkLayer, RouteLayer, type Mark, type Pt } from '../player/mapParts.tsx';
 import { MAP_CSS, Ruler, SourcePins, distanceText, lengthOf, type Scale, type SourcePin } from './mapExtras.tsx';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
+import { rememberMapIds } from '../../lib/mapTabs.ts';
 
 interface ImportedMap { id: string; name: string; url: string; page: { id: string; title: string } | null }
 type Tool = 'select' | 'ruler' | 'pin' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog';
@@ -43,6 +45,12 @@ export default function MapBoard() {
   const [maps, setMaps] = store<string[]>(`alx.maps.${info.id}`, ['world']);
   const [mapId, setMapId] = store<string>(`alx.map.${info.id}`, maps[0] ?? 'world');
   const [bgs, setBgs] = store<Record<string, string>>(`alx.mapbg.${info.id}`, {});
+  // Maps this world already has on the server (another device, or before a reinstall) join the tabs.
+  useEffect(() => {
+    let on = true;
+    w.mapIds().then((r) => { if (on) { const merged = rememberMapIds(info.id, r.ids ?? []); if (merged) setMaps(merged); } }).catch(() => {});
+    return () => { on = false; };
+  }, [w, info.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Maps uploaded to the library (kind "map") that this viewer may see. A chosen one is kept as lib:<file id> and its ticket is looked up fresh.
   const libMaps = useLoad<{ id: string; name: string; url: string; pageTitle?: string }[]>(() => w.call('GET', '/files/maps').catch(() => []), [w], ['libfile']);
   // Maps imported from the world's sources (Kanka, LegendKeeper, a JSON API): the list the viewer may open, each with a fresh signed address.
@@ -106,6 +114,15 @@ export default function MapBoard() {
   const [plan, setPlan] = useState('route');
   const [layers, setLayers] = useState({ party: true, mine: true, gm: true, hidden: true });
   const [sel, setSel] = useState<string | null>(null);
+  // ?map=<id>&mark=<id> (from a Biblio article's "On the map"): open that map with that mark picked.
+  const [params] = useSearchParams();
+  useEffect(() => {
+    const m = params.get('map');
+    if (m && /^[\w:.-]{1,60}$/.test(m)) { if (!maps.includes(m)) setMaps([...maps, m]); if (m !== mapId) setMapId(m); }
+    const k = params.get('mark');
+    if (k) { setSel(k); setTool('select'); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   const [draft, setDraft] = useState<Pt[]>([]);
   const [pending, setPending] = useState<{ kind: 'pin' | 'note' | 'icon'; x: number; y: number } | null>(null);
   const [cursor, setCursor] = useState<Pt>({ x: 50, y: 50 });
@@ -267,7 +284,7 @@ export default function MapBoard() {
           {tool === 'ruler' && <RulerPanel key={picKey} points={ruler} aspect={aspect} scale={scale.data} canSet={isGM} onClear={() => setRuler([])}
             onSet={(width, unit) => act.run(async () => { await w.call('PUT', '/map/scale', { pic: picKey, width, unit }); await scale.reload(); toast('Scale saved'); })} />}
           {selected ? (
-            <MarkPanel m={selected} author={selected.author_id === me ? 'You' : nameOf(selected.author_id)} canEdit={selected.author_id === me} canErase={canErase(selected)} isGM={isGM}
+            <MarkPanel m={selected} author={selected.author_id === me ? 'You' : nameOf(selected.author_id)} canEdit={selected.author_id === me} canErase={canErase(selected)} isGM={isGM} slug={info.slug}
               onSave={(patch) => act.run(async () => { await w.call('PATCH', `/map/${encodeURIComponent(mapId)}/marks/${selected.id}`, patch); await marks.reload(); toast('Saved'); })}
               onErase={() => act.run(async () => { await w.removeMark(mapId, selected.id); setSel(null); await marks.reload(); })} />
           ) : null}
@@ -386,7 +403,7 @@ function PendingForm({ p, icon, busy, onPlace, onCancel }: { p: { kind: 'pin' | 
   );
 }
 
-function MarkPanel({ m, author, canEdit, canErase, isGM, onSave, onErase }: { m: Mark; author: string; canEdit: boolean; canErase: boolean; isGM: boolean; onSave: (p: Record<string, unknown>) => void; onErase: () => void }) {
+function MarkPanel({ m, author, canEdit, canErase, isGM, slug, onSave, onErase }: { m: Mark; author: string; canEdit: boolean; canErase: boolean; isGM: boolean; slug: string; onSave: (p: Record<string, unknown>) => void; onErase: () => void }) {
   const [label, setLabel] = useState(m.data.label ?? '');
   const [text, setText] = useState(m.data.text ?? '');
   useEffect(() => { setLabel(m.data.label ?? ''); setText(m.data.text ?? ''); }, [m.id, m.data.label, m.data.text]);
@@ -408,10 +425,34 @@ function MarkPanel({ m, author, canEdit, canErase, isGM, onSave, onErase }: { m:
           {m.kind === 'route' && <p className="small muted">{m.data.points?.length ?? 0} points</p>}
         </>
       )}
+      {m.data.page && (
+        <Link className="btn small primary" to={m.data.page.articleId ? `/w/${slug}/${isGM ? 'gm/' : ''}biblio?a=${encodeURIComponent(m.data.page.articleId)}` : `/w/${slug}/${isGM ? 'gm/' : ''}library?page=${encodeURIComponent(m.data.page.id)}`}>
+          <i className="fa-solid fa-book-atlas" aria-hidden="true" /> Open {m.data.page.title}
+        </Link>
+      )}
+      {(canEdit || isGM) && m.kind !== 'route' && <LinkPicker current={m.data.page?.articleId ?? ''} onPick={(articleId) => onSave(articleId ? { articleId } : { pageId: null })} />}
+      {/* Pin it to a clue board: the card opens the map at this mark. */}
+      {m.kind !== 'route' && <div className="row"><PinButton link={{ kind: 'mark', id: m.id }} title={String(m.data.label || m.data.text || kind).slice(0, 120)} text={m.data.label && m.data.text ? String(m.data.text) : ''} kind="place" /></div>}
       <div className="row">
         {isGM && m.visibility !== 'me' && <button type="button" className="btn small" onClick={() => onSave({ hidden: !m.hidden_by_gm })}>{m.hidden_by_gm ? 'Show to players' : 'Hide from players'}</button>}
         {canErase && <button type="button" className="btn small danger" onClick={onErase}>Erase</button>}
       </div>
     </section>
+  );
+}
+
+/** Which Biblio article a pin opens: the articles this viewer may read. */
+function LinkPicker({ current, onPick }: { current: string; onPick: (articleId: string) => void }) {
+  const { w } = useWorld();
+  const tree = useLoad<{ articles: { id: string; title: string }[] }>(() => w.call('GET', '/biblio').catch(() => ({ articles: [] })), [w], ['biblio']);
+  const list = [...(tree.data?.articles ?? [])].sort((a, b) => a.title.localeCompare(b.title));
+  if (!list.length) return null;
+  return (
+    <Field label="Opens a Biblio article">
+      <select className="input" value={current} onChange={(e) => onPick(e.target.value)} aria-label="Biblio article this mark opens">
+        <option value="">Nothing</option>
+        {list.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+      </select>
+    </Field>
   );
 }

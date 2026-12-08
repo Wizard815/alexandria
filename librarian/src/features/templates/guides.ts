@@ -38,7 +38,7 @@ function samePages(d: Deps, g: Template, ai: Viewer, max: number): { id: string;
 }
 
 const pageByTitle = (d: Deps, worldId: string, title: string): string | null =>
-  one<any>(d.db, 'SELECT id FROM pages WHERE world_id = ? AND title = ? COLLATE NOCASE', worldId, title)?.id ?? null;
+  one<any>(d.db, 'SELECT id FROM pages WHERE world_id = ? AND title = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1', worldId, title)?.id ?? null;
 
 /**
  * A web search for this guide in this chat in the last half hour (waiting or done), so a follow-up does not ask again:

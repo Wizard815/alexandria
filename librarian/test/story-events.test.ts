@@ -394,3 +394,72 @@ test('TestTemplates_SpellTemplateDraftsAndSaves', async () => {
   const ev = await ok('GET', TP(), T.gm);
   assert.equal((await call('POST', `${TP()}/${ev.templates.find((t: any) => t.kind === 'event').id}/spell`, T.gm, { prompt: 'x' })).status, 400);
 });
+
+test('TestStoryEvents_FillKeepsWhatTheDmWrote', async () => {
+  const { mergeFill } = await import('../src/features/encounters/draft.ts');
+  const orig = { start: 'a', nodes: [
+    { id: 'a', text: 'A kid tugs your purse.', options: [{ label: '', next: 'b', effects: [] }, { label: 'Let it go', next: null, effects: [{ kind: 'gmnote', text: '' }] }], game: null },
+    { id: 'b', text: '', options: [], game: { kind: 'check', skill: null, dc: 10, dcMax: 14, stakeCp: 0, winCp: 0, win: 'a', lose: 'a' } },
+    { id: 'c', text: '', options: [], game: null },
+  ] };
+  const model = { start: 'zz', nodes: [
+    { id: 'a', text: 'CHANGED', options: [{ label: 'Chase them', next: 'nowhere', effects: [{ kind: 'gold', cp: 5000 }] }, { label: 'CHANGED', effects: [{ kind: 'gmnote', text: 'The kid remembers you' }] }] },
+    { id: 'b', text: 'You sprint after them.', game: { skill: 'Athletics', dc: 30 } },
+    { id: 'c', text: 'The market goes quiet.', options: [{ label: 'Look around', next: 'ghost' }, { label: 'Leave', next: 'a', effects: [{ kind: 'lose', cp: 3 }] }] },
+    { id: 'new', text: 'An extra step', options: [] },
+  ] };
+  const { script, filled } = mergeFill(orig, model);
+  assert.equal(script.start, 'a');
+  assert.equal(script.nodes.length, 3, 'no step added');
+  const [a, b, c] = script.nodes;
+  assert.equal(a.text, 'A kid tugs your purse.');
+  assert.equal(a.options[0].label, 'Chase them');
+  assert.equal(a.options[0].next, 'b', 'the GM link stays');
+  assert.deepEqual(a.options[0].effects, [], 'an out-of-bounds effect is dropped');
+  assert.equal(a.options[1].label, 'Let it go');
+  assert.equal(a.options[1].effects[0].text, 'The kid remembers you');
+  assert.equal(b.text, 'You sprint after them.');
+  assert.equal(b.game.skill, 'Athletics');
+  assert.equal(b.game.dc, 10);
+  assert.equal(c.options.length, 2);
+  assert.equal(c.options[0].next, null, 'a link to a missing step ends');
+  assert.equal(c.options[1].next, 'a');
+  assert.equal(filled, 7);
+  // One step only.
+  const one = mergeFill(orig, model, 'c');
+  assert.equal(one.script.nodes[1].text, '');
+  assert.equal(one.script.nodes[2].text, 'The market goes quiet.');
+});
+
+test('TestStoryEvents_FillWithoutModel', async () => {
+  const r = await ok('POST', `${P()}/templates/fill`, T.gm, { kind: 'event', script: { start: 'a', nodes: [{ id: 'a', text: '', options: [] }] } });
+  assert.equal(r.usedModel, false);
+  assert.equal(r.filled, 0);
+  assert.equal(r.script.nodes[0].id, 'a');
+  assert.match(r.note, /No chat model/);
+  assert.equal((await call('POST', `${P()}/templates/fill`, T.jess, { script: { nodes: [] } })).status, 403);
+});
+
+test('TestStoryEvents_CustomBlocks', async () => {
+  const { insertBlock, BUILTIN_BLOCKS } = await import('../src/features/encounters/blocks.ts');
+  const list0 = await ok('GET', `${P()}/blocks`, T.gm);
+  assert.ok(list0.blocks.some((b: any) => b.name === 'Chase' && b.builtin));
+  const script = { start: 'go', nodes: [{ id: 'go', text: 'Grab it?', game: { kind: 'check', skill: 'Sleight of Hand', dc: 12, win: 'got', lose: 'go' }, options: [] }, { id: 'got', text: 'Yours.', options: [{ label: 'Pocket it', next: null }] }] };
+  const b = await ok('POST', `${P()}/blocks`, T.gm, { name: 'Snatch', note: 'Grab something', kind: 'event', script });
+  assert.equal(b.kind, 'event');
+  assert.equal((await ok('GET', `${P()}/blocks?kind=npc`, T.gm)).blocks.some((x: any) => x.id === b.id), false, 'an event block offered to an NPC encounter');
+  assert.equal((await ok('PUT', `${P()}/blocks/${b.id}`, T.gm, { name: 'Snatch it' })).name, 'Snatch it');
+  assert.equal((await call('POST', `${P()}/blocks`, T.gm, { name: '', script })).status, 400);
+  assert.equal((await call('PUT', `${P()}/blocks/builtin-block:chase`, T.gm, { name: 'x' })).status, 400);
+  assert.equal((await call('GET', `${P()}/blocks`, T.jess)).status, 403);
+  // Dropping a block in renames clashing steps and keeps its inner links.
+  const chase = BUILTIN_BLOCKS.find((x) => x.name === 'Chase')!.script;
+  const host = { start: 'chase', nodes: [{ id: 'chase', text: 'A thief!', options: [{ label: 'After them', next: null, effects: [] }], game: null }] };
+  const r = insertBlock(host as any, chase);
+  assert.equal(r.start, 'chase-2');
+  assert.equal(r.script.nodes.length, 4);
+  const g = r.script.nodes.find((n) => n.id === 'chase-2')!.game!;
+  assert.equal(g.win, 'caught');
+  assert.equal(g.lose, 'got-away');
+  await ok('DELETE', `${P()}/blocks/${b.id}`, T.gm);
+});

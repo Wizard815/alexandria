@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld, useLoad } from '../../lib/world.tsx';
-import { ErrorBox, useAction, useToast } from '../../ui/index.tsx';
+import { ErrorBox, MoreMenu, useAction, useToast } from '../../ui/index.tsx';
 import { progressText, type Progress } from './EmbeddingsCard.tsx';
 
 interface Scope { eligible: number; pending: number; indexed: number; facts: number }
@@ -38,13 +38,14 @@ export function BibleControls({ left, onChanged }: { left: string; onChanged: ()
       <div className="row between">
         <span><span className={`live-dot${busy ? '' : ' off'}`} /> <strong>{state}</strong>{left && <span className="small muted" data-testid="bible-progress"> · {left}</span>}</span>
         <span className="row" style={{ gap: 6 }}>
-          {busy ? <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/bible/stop'); await st.reload(); })}>Stop this run</button> : <>
-            <button type="button" className="btn small" disabled={act.busy || !s.configured} onClick={() => void readNow()}>Read 25 now</button>
-            <button type="button" className="btn small" disabled={act.busy || !s.configured} title="Every waiting page, several at once, as one job" onClick={() => void readAll()}>Read all now</button>
-          </>}
           <select className="input" style={{ width: 'auto', minHeight: 30 }} aria-label="When it reads" value={s.runs} onChange={(e) => void set(e.target.value)}><option value="session">During sessions</option><option value="always">Any time</option><option value="off">Paused</option></select>
-          <button type="button" className={`btn small${open === 'log' ? ' on' : ''}`} aria-expanded={open === 'log'} onClick={() => setOpen(open === 'log' ? null : 'log')}>Log</button>
-          <button type="button" className="btn small" disabled={act.busy} onClick={() => void check()}>Check it</button>
+          <MoreMenu label="the story bible" items={[
+            { label: 'Stop this run', icon: 'fa-stop', outside: true, hidden: !busy, disabled: act.busy, run: () => void act.run(async () => { await w.call('POST', '/bible/stop'); await st.reload(); }) },
+            { label: 'Read 25 now', icon: 'fa-book-open', outside: true, hidden: busy, disabled: act.busy || !s.configured, run: () => void readNow() },
+            { label: 'Read all now (every waiting page)', icon: 'fa-forward', hidden: busy, disabled: act.busy || !s.configured, run: () => void readAll() },
+            { label: open === 'log' ? 'Hide the log' : 'Show the log', icon: 'fa-list', run: () => setOpen(open === 'log' ? null : 'log') },
+            { label: 'Check it', icon: 'fa-stethoscope', disabled: act.busy, run: () => void check() },
+          ]} />
         </span>
       </div>
       <div className="row" style={{ gap: 18 }}>

@@ -2,6 +2,7 @@
 // for me. Flow: answer (choice or roll) -> "sent, waiting" -> outcome.
 // Players only ever see their own outcome; the DC and the other result text
 // never reach the browser (the librarian filters them).
+import { SheetDiceRoll } from '../../features/sheet/bonuses.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { useAction, ErrorBox } from '../../ui/index.tsx';
@@ -9,8 +10,12 @@ import { useAction, ErrorBox } from '../../ui/index.tsx';
 const CHECKS = ['recall', 'notice', 'save', 'read', 'group', 'contest'];
 const KIND_LABEL: Record<string, string> = {
   recall: 'Recall', notice: 'Notice', save: 'Saving throw', read: 'Read a person', group: 'Group check', contest: 'Contest',
-  choice: 'Timed choice', vote: 'Party vote', reaction: 'Reaction', twist: 'Twist of fate',
+  choice: 'Timed choice', vote: 'Party vote', reaction: 'Reaction', twist: 'Twist of fate', passive: 'Passive check',
 };
+
+/** "Perception check", "Dexterity saving throw". */
+const checkName = (ev: { kind: string; skill: string | null }) => (ev.kind === 'save' ? `${ev.skill} saving throw` : `${ev.skill} check`);
+const QE_CSS = `.qe-check { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-family: var(--font-head); font-size: 20px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; } .qe-check i { font-size: 18px; } .qe-timer { font-size: 18px; padding: 4px 12px; }`;
 
 interface QE {
   id: string; kind: string; title: string; prompt: string; options: string[]; skill: string | null;
@@ -60,8 +65,6 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
   const { w } = useWorld();
   const left = useCountdown(ev.status === 'open' ? ev.closes_at : null);
   const act = useAction();
-  const [roll, setRoll] = useState('');
-  const [mod, setMod] = useState('0');
   const isCheck = CHECKS.includes(ev.kind);
   const answered = !!ev.mine;
   const resolved = ev.status === 'resolved';
@@ -83,12 +86,16 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
   return (
     <div className="modal-back">
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ borderColor: 'var(--accent)', borderWidth: 2 }}>
-        <div className="row between">
-          <span className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--accent)' }}>
-            {KIND_LABEL[ev.kind] ?? ev.kind}{ev.skill ? ` · ${ev.skill}` : ''}
-          </span>
+        <style>{QE_CSS}</style>
+        <div className="row between" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
+          {/* What to roll is the first thing to read, big: a timer leaves no time to hunt for it. */}
+          {ev.kind === 'passive'
+            ? <span className="qe-check" data-testid="qe-passive"><i className="fa-solid fa-eye" aria-hidden="true" /> Passive {ev.skill ?? 'Perception'}</span>
+            : isCheck && ev.skill
+            ? <span className="qe-check" data-testid="qe-check"><i className="fa-solid fa-dice-d20" aria-hidden="true" /> {checkName(ev)}</span>
+            : <span className="tiny" style={{ letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--accent)' }}>{KIND_LABEL[ev.kind] ?? ev.kind}{ev.skill ? ` · ${ev.skill}` : ''}</span>}
           {left !== null && !answered && (
-            <span role="timer" aria-live="off" aria-label={`${left} seconds left`} className="chip gold" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
+            <span role="timer" aria-live="off" aria-label={`${left} seconds left`} className="chip gold qe-timer" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
               {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
             </span>
           )}
@@ -99,25 +106,15 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
           </div>
         )}
         <h2 id={titleId} style={{ fontSize: 23 }}>{ev.title}</h2>
+        {isCheck && ev.skill && <span className="tiny faint" style={{ marginTop: -8 }}>{KIND_LABEL[ev.kind] ?? ev.kind}</span>}
         <p className="read">{ev.prompt}</p>
 
         {!answered && !resolved && !timeUp && (
           isCheck ? (
             <div className="stack">
-              <div className="row">
-                <label className="field" style={{ width: 130 }}><span className="label">Your d20 roll</span>
-                  <input inputMode="numeric" value={roll} onChange={(e) => setRoll(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="1–20" />
-                </label>
-                <label className="field" style={{ width: 110 }}><span className="label">Modifier</span>
-                  <input inputMode="numeric" value={mod} onChange={(e) => setMod(e.target.value.replace(/[^\d-]/g, '').slice(0, 3))} />
-                </label>
-              </div>
-              <div className="row">
-                <button type="button" className="btn primary" disabled={act.busy || !roll || Number(roll) < 1 || Number(roll) > 20}
-                  onClick={() => void send({ roll: Number(roll), modifier: Number(mod) || 0 })}>Send my roll</button>
-                <button type="button" className="btn" disabled={act.busy} onClick={() => void send({ modifier: Number(mod) || 0 })}>Roll for me</button>
-                <button type="button" className="btn ghost" disabled={act.busy} onClick={() => void send({ pass: true })}>Pass</button>
-              </div>
+              <SheetDiceRoll check={ev.skill ? checkName(ev) : null} die={20} label={ev.skill || 'd20'} editBonus bonus={0} bonusLabel={ev.skill ? `${ev.skill} bonus` : 'Bonus'} busy={act.busy} testid="qe-roll"
+                onRoll={(x) => void send('rolls' in x ? { roll: x.rolls[0], modifier: x.bonus ?? 0 } : { modifier: x.bonus ?? 0 })}
+                extra={<button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void send({ pass: true })}>Pass</button>} />
               <span className="tiny faint">Your total goes to the GM. You only learn the result if the GM shares it.</span>
             </div>
           ) : (
@@ -149,7 +146,7 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
 
         {resolved && (
           <div className={ev.mine?.result === 'success' ? 'ok-box' : 'note'} role="status">
-            <strong>{!isCheck && ev.kind !== 'reaction' ? 'The GM has decided' : ev.mine?.result === 'success' ? (ev.kind === 'reaction' ? 'You were first' : 'It works') : ev.mine?.result === 'fail' ? 'Not this time' : 'Resolved'}</strong>
+            <strong>{ev.kind === 'passive' ? 'You notice it' : !isCheck && ev.kind !== 'reaction' ? 'The GM has decided' : ev.mine?.result === 'success' ? (ev.kind === 'reaction' ? 'You were first' : 'It works') : ev.mine?.result === 'fail' ? 'Not this time' : 'Resolved'}</strong>
             {ev.outcome && <p className="read" style={{ marginTop: 6 }}>{ev.outcome}</p>}
           </div>
         )}

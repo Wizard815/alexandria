@@ -2,7 +2,7 @@
 .ag-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 810; width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--panel, #1C222D); border-left: 1px solid var(--line-strong, #5A4E33); box-shadow: -8px 0 28px rgba(0, 0, 0, 0.4); color: var(--text, #EDE3CF); }
 .ag-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .ag-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 10px; gap: 8px; }
-.ag-ask { display: flex; flex-direction: column; height: calc(100vh - 220px); min-height: 360px; }
+.ag-ask { display: flex; flex-direction: column; height: calc(var(--vh100, 100vh) - 220px); min-height: 360px; }
 .ag-msg .md > :first-child { margin-top: 0; }
 .ag-msg .md > :last-child { margin-bottom: 0; }
 .ag-cursor { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--accent); animation: ag-blink 1s steps(2, start) infinite; }
@@ -64,8 +64,40 @@
 .ag-tree-menu { padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
 .ag-tree-menu > button, .ag-tree-menu > button.b { justify-content: flex-start; width: 100%; }
 
-/* The quick helper (a small second model) above the table helper's chat. */
+/* The quick helper (a small second model) above the Squire's full chat. */
 .quick-help { margin-bottom: 8px; }
 .quick-help input.grow { flex: 1; min-width: 0; width: auto; }
 .quick-answer, .quick-handoff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.quick-turn { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.quick-turn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.quick-turn-list li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .quick-link { min-height: 0; padding: 0 4px; text-decoration: underline; }
+/* Squire's instant lookups: a tidy grid of six, three a row on phones. */
+.quick-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px; }
+.quick-grid .btn { justify-content: center; gap: 6px; min-width: 0; }
+.quick-row { flex-wrap: wrap; }
+.quick-trait { font-weight: 400; }
+/* Squire in the dock: a panel above the dock button, a bottom sheet on phones. */
+.squire-panel { z-index: 811; width: min(440px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 170px)); overflow-y: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.squire-panel .squire-close { position: absolute; top: 6px; right: 6px; z-index: 1; }
+.squire-panel .quick-help > .row.between { padding-right: 34px; }
+.squire-btn { color: var(--accent-strong); }
+@media (max-width: 640px) {
+  .squire-panel.dock-panel { right: 8px; left: 8px; width: auto; max-height: min(70vh, calc(100vh - 150px)); }
+  .quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .quick-grid .btn { min-height: 44px; }
+}
+.ag-entry-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
+.ag-entry { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2, #232A37); max-height: 260px; overflow: auto; }
+.ag-entry .md { font-size: 13px; }
+.ag-entry .btn { margin-top: 6px; display: inline-flex; gap: 6px; align-items: center; }
+.ag-share { margin-left: 6px; }
+.btn.ag-share { min-height: 24px; padding: 0 8px; font-size: 12px; }
+/* The Squire watching the table: its switch and what it noticed, above the quick help in the dock panel. */
+.squire-panel .squire-watch { padding-right: 34px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.squire-nudges { list-style: none; margin: 0; padding: 0; }
+.squire-nudge { gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2, var(--panel)); }
+.squire-nudge > i { margin-top: 3px; color: var(--accent-strong); }
+.squire-nudge .grow p { margin: 0; }
+.squire-btn { position: relative; }
+.squire-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-strong); color: var(--bg, #000); font-size: 11px; line-height: 16px; text-align: center; font-weight: 700; }

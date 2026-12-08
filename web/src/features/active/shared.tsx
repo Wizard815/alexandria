@@ -9,7 +9,9 @@ export interface LogRow {
 export interface ActiveState {
   mode: 'assistant' | 'active'; effective: 'assistant' | 'active'; recording: boolean; sessionId: string | null; sessionOverride: 'assistant' | 'active' | null;
   wakeWord: string; cats: Record<string, Setting>; presets: Record<string, { name: string; cats: Record<string, Setting> }>; takeoverOn: boolean;
-  listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[];
+  listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[]; gmMics: { id: string; label: string; mode: string; room: boolean }[];
+  /** Turn help, both assistants: creature turns (off, suggest, auto) and each player's Squire on their turn. */
+  turns?: { creatures: 'off' | 'suggest' | 'auto'; squire: boolean; model: { gm: boolean; helper: boolean } };
 }
 
 export const CATEGORY_INFO: Record<string, { label: string; help: string }> = {
@@ -36,5 +38,5 @@ export function useActiveLog(limit = 100) {
 }
 
 export const when = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-export const triggerText = (r: LogRow) => (r.trigger === 'line' ? `${r.speaker || 'table'}: "${r.cue}"` : r.trigger === 'wake' ? `Spoken: "${r.cue}"` : r.trigger === 'chat' ? (r.category === 'command' ? `Command: ${r.cue}` : 'Chat or macro') : r.trigger);
+export const triggerText = (r: LogRow) => (r.trigger === 'turn' ? 'Creature turn (turn help)' : r.trigger === 'line' ? `${r.speaker || 'table'}: "${r.cue}"` : r.trigger === 'wake' ? `Spoken: "${r.cue}"` : r.trigger === 'chat' ? (r.category === 'command' ? `Command: ${r.cue}` : 'Chat or macro') : r.trigger);
 export const seesText = (v: string) => (v === 'players' ? 'Players see it' : v === 'table' ? 'Heard at the table' : 'GM only');

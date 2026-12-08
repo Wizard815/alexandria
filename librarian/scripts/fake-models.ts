@@ -48,6 +48,7 @@ function modelRecord(m: FakeModelSpec, status: string) {
   const caps: Record<string, unknown> = {};
   if (m.tools) caps.function_calling = true;
   if (m.reranker) caps.reranker = true;
+  if (m.inMods.includes('image')) caps.vision = true;
   if (m.inMods.includes('audio') && m.outMods.includes('text')) caps.audio_transcriptions = true;
   if (m.inMods.includes('text') && m.outMods.includes('audio')) caps.audio_speech = true;
   return {
@@ -91,6 +92,17 @@ function chatReply(body: any): { content: string | null; tool_calls?: any[]; fin
   const userText = rawUser.replace(/^<context>[\s\S]*?<\/context>\s*/, '');
   const agentContext = rawUser.match(/^<context>([\s\S]*?)<\/context>/)?.[1] ?? '';
 
+  // Handwriting intake (features/handwriting): a page read "like a vision model would", with a drawing and a word it could not read.
+  if (/^You transcribe handwritten notes/.test(text(messages[0]?.content))) {
+    const n = Number(/Page (\d+) of/.exec(rawUser)?.[1] ?? 1);
+    const pages = [
+      'Session 23, the harbour\nMet Odo Fennick at the quay, nervous as ever\nHe says the lighthouse lamp went dark a month ago\n[drawing: a tall tower on a cliff, with an arrow to a cave]\nVelmira pays the clerk to forget three cargoes [?]',
+      'Loot\n- 40 gp from the crates\n- a brass key, marked with a gull\nCaptain Brask wants a word tomorrow\nAsk Old Hennet about the blue light under the bay',
+      'Things to remember\nThe ferry leaves at dawn\nJessamine owes Tomas 5 sp\nThe password is "salt and [?]"',
+    ];
+    // A one-page "diary" gets the third page, so the player's notes look like their own.
+    return { content: /Page 1 of 1 of "[^"]*diary/i.test(rawUser) ? pages[2] : pages[(n - 1) % pages.length], finish: 'stop' };
+  }
   // A tool call when the last message is the user's and it names one of the tools.
   const tools: any[] = Array.isArray(body?.tools) ? body.tools : [];
   // Lines like `FAKE_CALL add_combatant {"name":"Goblin","hp":7}` in the user's message make the fake call those tools with those arguments (a script for demos and tests).
@@ -103,7 +115,7 @@ function chatReply(body: any): { content: string | null; tool_calls?: any[]; fin
     if (hit) return { content: null, finish: 'tool_calls', tool_calls: [{ id: 'call_fake_1', type: 'function', function: { name: hit, arguments: '{}' } }] };
   }
 
-  if (body?.response_format?.type === 'json_object') {
+  if (body?.response_format?.type === 'json_object' || (body?.response_format?.type === 'json_schema' && /story bible/i.test(messages.filter((m) => m?.role === 'system').map((m) => text(m.content)).join('\n')))) {
     const sys = messages.filter((m) => m?.role === 'system').map((m) => text(m.content)).join('\n');
     const m = sys.match(/^FAKE_JSON:\s*(\{.*\})\s*$/m);
     let out = '{}';
@@ -314,7 +326,8 @@ export function startFakeModels(port = 8300, host = '127.0.0.1', opts: { tokenDe
       }
       if (req.method === 'POST' && path === '/v1/rerank') {
         const docs: unknown[] = Array.isArray(body?.documents) ? body.documents : [];
-        const scored = docs.map((x, index) => ({ index, relevance_score: fakeRelevance(String(body?.query ?? ''), typeof x === 'string' ? x : String((x as any)?.text ?? '')) }));
+        // Raw logits like llama.cpp's /rerank (a cross-encoder): a shared word or two is far below a match.
+        const scored = docs.map((x, index) => ({ index, relevance_score: +(8 * fakeRelevance(String(body?.query ?? ''), typeof x === 'string' ? x : String((x as any)?.text ?? '')) - 6).toFixed(4) }));
         scored.sort((a, b) => b.relevance_score - a.relevance_score || a.index - b.index);
         return send(200, { model: body?.model ?? 'fake-rerank', results: scored.slice(0, Number(body?.top_n) > 0 ? Number(body.top_n) : scored.length), usage: { total_tokens: 1 } });
       }

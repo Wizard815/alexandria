@@ -53,7 +53,7 @@ try {
   // 1. World settings → House rules: inspiration rerolls on, then spell points (the GM confirms the settings it sets).
   const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await gm.goto(`${W}/gm/settings`);
-  await gm.getByRole('tab', { name: 'Mods' }).click();
+  await gm.getByRole('tab', { name: 'Mods & rules' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 5000 });
   await gm.getByRole('switch', { name: 'Spell points on' }).click();

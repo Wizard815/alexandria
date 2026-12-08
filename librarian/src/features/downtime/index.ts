@@ -20,13 +20,15 @@ import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.
 import * as clock from '../clock/api.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
-import { DEFAULT_TIER_DAYS, MAX_DAYS, TIERS, TIER_LABEL, checkActivity, checkPremade, checkReward, checkTierDays, hasReward, tierOf, type Activity } from './catalog.ts';
+import { DEFAULT_TIER_DAYS, MAX_DAYS, MAX_EVENTS, TIERS, TIER_LABEL, checkActivity, checkEvents, checkPremade, checkReward, checkTierDays, hasReward, tierOf, type Activity } from './catalog.ts';
 import './codex.ts';
 import { linkHandlers } from './hooks.ts';
+import { PACK_KEY, checkPack } from './library.ts';
 import {
-  PARTY, SCHEMA, activities, activity, addWork, applyPick, dayHours, daysFor, editTask, isOn, listTasks, mustTask, openRound, removeActivity, roundOut, roundRow,
-  isGroup, saveActivity, setMember, setStatus, span, startTask, taskOut, taskRow, tierDays, tx, undoPick, updateActivity, worldSettings, writeLog, type ActivityRow, type DayPick,
+  PARTY, SCHEMA, activities, activity, addWork, migrateRounds, applyPick, dayHours, daysFor, editTask, isOn, listTasks, mustTask, openRound, removeActivity, roundOut, roundRow,
+  isGroup, saveActivity, setMember, setStatus, span, spentDays, startTask, taskOut, taskRow, tierDays, tx, undoPick, updateActivity, worldSettings, writeLog, type ActivityRow, type DayPick,
 } from './store.ts';
+import { EVENTS_SCHEMA, announce, cancelPending, eventOut, eventRow, outcomeText, resolveEvent, rollForPick, takeBackEvents } from './events.ts';
 import { decideTier, rankActivities } from './suggest.ts';
 
 const enc = encodeURIComponent;
@@ -98,7 +100,11 @@ function routes(d: Deps) {
     const byId = taskRow(db, w, ref);
     if (byId) return mustTask(db, w, ref, viewer(res));
     const aid = whose(res, player);
-    const rows = listTasks(db, w, { accountId: aid ?? undefined, open: true, withGroup: true }).filter((x) => x.name.toLowerCase() === ref.trim().toLowerCase());
+    const open = listTasks(db, w, { accountId: aid ?? undefined, open: true, withGroup: true });
+    const q = ref.trim().toLowerCase();
+    let rows = open.filter((x) => x.name.toLowerCase() === q);
+    // "stronghold" for "Build a stronghold": a part of the name that only one open task has.
+    if (!rows.length && q.length >= 3) rows = open.filter((x) => x.name.toLowerCase().includes(q));
     if (rows.length === 1) return rows[0];
     if (rows.length > 1) throw new HttpError(409, `More than one task is called ${ref.slice(0, 60)}: use its id or name the player`);
     throw new HttpError(404, 'Task not found');
@@ -161,6 +167,10 @@ function routes(d: Deps) {
       ...base,
       round: round ? roundOut(db, w, round, viewer(res), nm, players(w)) : null,
       tasks,
+      events: all<any>(db, `SELECT * FROM downtime_events WHERE world_id = ? AND status = 'pending'${aid ? ' AND account_id = ?' : ''} ORDER BY created_at`, w, ...(aid ? [aid] : [])).map((x) => ({ ...eventOut(x), player: nm[x.account_id] ?? '' })),
+      // Downtime days each player has spent (not the days that only passed); the GM gets everyone's.
+      spent: Object.fromEntries(Object.entries(spentDays(db, w, gm ? aid : me(res))).map(([k, v]) => [k, { ...v, name: nm[k] ?? '' }])),
+      ...(gm ? { queued: all<any>(db, "SELECT * FROM downtime_rounds WHERE world_id = ? AND status = 'queued' ORDER BY world_start, created_at, rowid", w).map((x) => ({ id: x.id, days: x.days, kind: x.kind ?? 'downtime', note: x.note, worldLabel: x.world_label })) } : {}),
       ...(gm ? { waitingRewards: listTasks(db, w, { status: 'done' }).filter((x) => !x.reward_given_at && hasReward(checkReward(parseJson(x.reward, {})))).length, proposals: tasks.filter((t) => t.status === 'proposed').length } : {}),
     });
   });
@@ -182,6 +192,40 @@ function routes(d: Deps) {
     const a = updateActivity(db, W(res), String(req.params.id), req.body ?? {});
     changed(W(res), null);
     res.json(a);
+  });
+  /** One activity with its random events (its own, then the ones event packs add, each with `pack`). */
+  r.get('/activities/:id', requireGM, (req, res) => {
+    need(res);
+    const a = activity(db, W(res), String(req.params.id));
+    res.json({ ...a, tierLabel: TIER_LABEL[a.tier], events: a.events.map((e, i) => ({ n: i + 1, ...e })) });
+  });
+  /**
+   * Change an activity's own random events: add (a list), replace (the whole list), remove (titles or ids), set
+   * (change fields of one event by title or id) and eventChance. Pack events are left alone.
+   */
+  r.post('/activities/:id/events', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const aid = String(req.params.id);
+    const cur = activity(db, w, aid);
+    const b = req.body ?? {};
+    let own: any[] = cur.events.filter((e) => !e.pack).map(({ pack: _p, ...e }) => e);
+    const match = (e: any, key: unknown) => typeof key === 'string' && (e.id === key || e.title.toLowerCase() === key.trim().toLowerCase());
+    if (Array.isArray(b.replace)) own = b.replace;
+    const gone: string[] = [];
+    if (Array.isArray(b.remove)) for (const k of b.remove) { const i = own.findIndex((e) => match(e, k)); if (i < 0) throw new HttpError(404, `No event "${String(k)}" on ${cur.name}`); gone.push(own[i].title); own.splice(i, 1); }
+    if (b.set && typeof b.set === 'object') {
+      const i = own.findIndex((e) => match(e, b.set.event));
+      if (i < 0) throw new HttpError(404, `No event "${String(b.set.event)}" on ${cur.name}`);
+      const { event: _e, ...fields } = b.set;
+      own[i] = { ...own[i], ...fields, success: fields.success === undefined ? own[i].success : fields.success, failure: fields.failure === undefined ? own[i].failure : fields.failure };
+    }
+    if (Array.isArray(b.add)) own = [...own, ...b.add];
+    if (own.length > MAX_EVENTS) throw new HttpError(400, `At most ${MAX_EVENTS} events on one activity (this would make ${own.length})`);
+    const a = updateActivity(db, w, aid, { events: checkEvents(own), ...(b.eventChance !== undefined ? { eventChance: b.eventChance } : {}) });
+    audit(d, w, me(res), 'downtime.events', a.name);
+    changed(w, null);
+    res.json({ activity: a.id, name: a.name, events: a.events.filter((e) => !e.pack).length, fromPacks: a.events.filter((e) => e.pack).length, removed: gone, eventChance: a.eventChance });
   });
   r.delete('/activities/:id', requireGM, (req, res) => {
     removeActivity(db, W(res), String(req.params.id));
@@ -311,7 +355,9 @@ function routes(d: Deps) {
   function afterFinish(w: string, row: any) {
     if (!row || row.status !== 'done' || row.reward_given_at) return;
     const rw = checkReward(parseJson(row.reward, {}));
-    if (hasReward(rw) && featureSetting<boolean>(worldSettings(db, w), 'downtimeAutoReward') === true) giveReward(w, row, row.created_by ?? me0(w), 'given at once');
+    // An event still waiting on the task may fail the job: the reward waits for it.
+    const waiting = one(db, "SELECT 1 FROM downtime_events WHERE world_id = ? AND task_id = ? AND status = 'pending'", w, row.id);
+    if (hasReward(rw) && !waiting && featureSetting<boolean>(worldSettings(db, w), 'downtimeAutoReward') === true) giveReward(w, row, row.created_by ?? me0(w), 'given at once');
     hub.emit(w, 'downtime-done', { accountId: row.account_id, taskId: row.id, name: row.name, group: isGroup(row) }, isGroup(row) ? everyone : gmAnd(row.account_id));
   }
   const me0 = (w: string) => one<any>(db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'gm' LIMIT 1", w)?.account_id ?? null;
@@ -358,18 +404,91 @@ function routes(d: Deps) {
     need(res);
     const w = W(res);
     if (openRound(db, w)) throw new HttpError(409, 'A downtime round is already open: close it first');
-    const days = req.body?.days === undefined ? 1 : Number(req.body.days);
-    if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, 'days must be a whole number from 1 to 365');
-    const advance = typeof req.body?.advance === 'boolean' ? req.body.advance : featureSetting<boolean>(S(res), 'downtimeAdvanceClock') !== false;
-    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
-    const before = clock.getClock(db, w);
-    let entry: string | null = null;
-    if (advance) entry = clock.advance(db, hub, w, days * 1440, `Downtime: ${days} day${days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res)).id;
-    const rid = id('dtr_');
-    run(db, "INSERT INTO downtime_rounds (id, world_id, days, status, note, world_start, world_label, clock_entry, created_by, created_at) VALUES (?,?,?,'open',?,?,?,?,?,?)", rid, w, days, note, before.minutes, before.label, entry, me(res), now());
-    audit(d, w, me(res), 'downtime.round', `${days} days`);
+    const b = req.body ?? {};
+    const advance = typeof b.advance === 'boolean' ? b.advance : featureSetting<boolean>(S(res), 'downtimeAdvanceClock') !== false;
+    const rid = newRound(res, { days: b.days === undefined ? 1 : Number(b.days), travel: b.travel === true || b.kind === 'travel', hours: b.hours, note: b.note, advance, status: 'open' });
     roundChanged(w, rid, 'open');
     res.status(201).json({ round: roundView(res, roundRow(db, w, rid)) });
+  });
+
+  /** Minutes of downtime in each travel day: the world's downtimeTravelHours, or { hours }. 0: none. */
+  const travelMin = (res: Response, hours: unknown): number => {
+    const h = hours === undefined || hours === null ? Number(featureSetting<number>(S(res), 'downtimeTravelHours') ?? 2) : Number(hours);
+    if (!Number.isInteger(h) || h < 0 || h > dayHours(S(res))) throw new HttpError(400, `hours must be a whole number from 1 to ${dayHours(S(res))}`);
+    return h * 60;
+  };
+  /** A downtime or travel round: moves the clock first when asked, and starts open or queued (it opens when the one before it closes). */
+  function newRound(res: Response, o: { days: number; travel: boolean; hours?: unknown; note?: unknown; advance: boolean; status: 'open' | 'queued' }): string {
+    const w = W(res);
+    const days = o.days;
+    if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, 'days must be a whole number from 1 to 365');
+    const note = typeof o.note === 'string' ? o.note.trim().slice(0, 300) : '';
+    // Travel days: on the road, only a few hours a day go to downtime.
+    let dayMin: number | null = null;
+    if (o.travel) {
+      dayMin = travelMin(res, o.hours);
+      if (dayMin === 0) throw new HttpError(409, 'Travel days give no downtime in this world (travel hours is 0)');
+    }
+    const before = clock.getClock(db, w);
+    let entry: string | null = null;
+    if (o.advance) entry = clock.advance(db, hub, w, days * 1440, `${o.travel ? 'Travel' : 'Downtime'}: ${days} day${days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res)).id;
+    const rid = id('dtr_');
+    run(db, 'INSERT INTO downtime_rounds (id, world_id, days, status, note, world_start, world_label, clock_entry, created_by, created_at, kind, day_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', rid, w, days, o.status, note, before.minutes, before.label, entry, me(res), now(), o.travel ? 'travel' : 'downtime', dayMin);
+    audit(d, w, me(res), 'downtime.round', `${days} days${o.status === 'queued' ? ' (queued)' : ''}`);
+    return rid;
+  }
+  /** After a round closes: the next queued one (from a split of days) opens, and players get its popup. */
+  const openNext = (w: string) => {
+    if (openRound(db, w)) return;
+    const q = one<any>(db, "SELECT id FROM downtime_rounds WHERE world_id = ? AND status = 'queued' ORDER BY world_start, created_at, rowid LIMIT 1", w);
+    if (!q) return;
+    run(db, "UPDATE downtime_rounds SET status = 'open' WHERE id = ?", q.id);
+    roundChanged(w, q.id, 'open');
+  };
+
+  /**
+   * The GM passes several days and says what they were: { parts: [{ kind: downtime | travel | other, days, label?, hours? }], note? }.
+   * In order, each part moves the world clock (one log line each, like "Shopping: 1 day"). Downtime and travel parts
+   * become rounds: the first opens (unless one is open already), the rest wait and open one by one as the GM closes
+   * the one before. Only those days count as downtime (and so as study days for MANA); other days are only logged.
+   */
+  r.post('/days', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const b = req.body ?? {};
+    const raw: any[] = Array.isArray(b.parts) ? b.parts : [];
+    if (!raw.length || raw.length > 12) throw new HttpError(400, 'parts must list 1 to 12 kinds of days, like [{ kind: "downtime", days: 2 }, { kind: "travel", days: 3 }]');
+    const note = typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '';
+    const parts = raw.map((p, i) => {
+      const kind = ['downtime', 'travel', 'other'].includes(p?.kind) ? p.kind : typeof p?.label === 'string' && p.label.trim() ? 'other' : null;
+      if (!kind) throw new HttpError(400, `parts[${i}].kind must be downtime, travel or other`);
+      const days = Number(p?.days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, `parts[${i}].days must be a whole number from 1 to 365`);
+      const label = typeof p?.label === 'string' ? p.label.trim().slice(0, 80) : '';
+      if (kind === 'other' && !label) throw new HttpError(400, `parts[${i}] needs a label, like "Shopping"`);
+      return { kind: kind as 'downtime' | 'travel' | 'other', days, label, hours: p?.hours };
+    });
+    const total = parts.reduce((n, p) => n + p.days, 0);
+    if (total > 365) throw new HttpError(400, `At most 365 days at once (this is ${total})`);
+    // Travel with no downtime hours in this world is only logged.
+    for (const p of parts) if (p.kind === 'travel' && travelMin(res, p.hours) === 0) { p.kind = 'other'; p.label = p.label || 'Travel'; }
+    const start = clock.getClock(db, w);
+    let opened = !!openRound(db, w);
+    const out: any[] = [];
+    for (const p of parts) {
+      const at = clock.getClock(db, w).label;
+      if (p.kind === 'other') {
+        const e = clock.advance(db, hub, w, p.days * 1440, `${p.label}: ${p.days} day${p.days === 1 ? '' : 's'}${note ? ` (${note})` : ''}`, me(res));
+        out.push({ kind: 'other', label: p.label, days: p.days, from: at, clockEntry: e.id });
+        continue;
+      }
+      const status = opened ? 'queued' : 'open';
+      const rid = newRound(res, { days: p.days, travel: p.kind === 'travel', hours: p.hours, note: p.label || note, advance: true, status });
+      if (status === 'open') { opened = true; roundChanged(w, rid, 'open'); }
+      out.push({ kind: p.kind, label: p.label, days: p.days, from: at, round: rid, status });
+    }
+    changed(w, null);
+    res.status(201).json({ days: total, from: start.label, to: clock.getClock(db, w).label, parts: out, round: openRound(db, w) ? roundView(res, openRound(db, w)) : null });
   });
 
   /**
@@ -403,16 +522,21 @@ function routes(d: Deps) {
       }
       picks.push({ taskId: tid!, days });
     }
+    // A task still in the pick keeps its waiting event; the ones dropped lose theirs.
+    cancelPending(db, w, round.id, aid, me(res), new Set(picks.map((p) => p.taskId)));
     let result;
     try { result = applyPick(d, w, round, aid, picks, skip, me(res), typeof b.note === 'string' ? b.note.slice(0, 300) : ''); } catch (e) {
       // A pick that does not fit leaves no new empty tasks behind.
       for (const m of made) run(db, "UPDATE downtime_tasks SET status = 'removed', updated_at = ? WHERE id = ? AND done_min = 0", now(), m.id);
       throw e;
     }
+    // Something may happen on those days: a quick-time event for the player to roll. Rolled first, so a
+    // finished task's auto reward waits for an event that could fail the job.
+    const events = skip ? [] : rollForPick(d, w, round, aid, picks);
     for (const f of result.finished) afterFinish(w, f);
     changed(w, aid);
     roundChanged(w, round.id, 'open');
-    res.json({ round: roundView(res, roundRow(db, w, round.id)), finished: result.finished.map((x) => out(res, x)) });
+    res.json({ round: roundView(res, roundRow(db, w, round.id)), finished: result.finished.map((x) => out(res, x)), events });
   });
 
   /** The GM closes the round. Players who did not answer are logged as missed. */
@@ -426,24 +550,134 @@ function routes(d: Deps) {
       run(db, "UPDATE downtime_rounds SET status = 'closed', closed_at = ? WHERE id = ?", now(), round.id);
     });
     roundChanged(w, round.id, 'closed');
+    openNext(w);
     changed(w, null);
-    res.json({ round: roundView(res, roundRow(db, w, round.id)) });
+    res.json({ round: roundView(res, roundRow(db, w, round.id)), next: openRound(db, w) ? roundView(res, openRound(db, w)) : null });
   });
 
   /** The GM takes the round back: every pick is undone and the world clock goes back (when nothing moved it since). */
   r.post('/rounds/:rid/cancel', requireGM, (req, res) => {
     const w = W(res);
     const round = req.params.rid === 'current' ? openRound(db, w) : roundRow(db, w, String(req.params.rid));
-    if (!round || round.status !== 'open') throw new HttpError(404, 'No open downtime round');
+    if (!round || (round.status !== 'open' && round.status !== 'queued')) throw new HttpError(404, 'No open downtime round');
+    let taken = { undone: 0, sheetKept: [] as string[] };
     tx(db, () => {
       for (const p of all<any>(db, 'SELECT account_id FROM downtime_picks WHERE round_id = ?', round.id)) undoPick(d, w, round.id, p.account_id, me(res));
+      taken = takeBackEvents(d, w, round.id, me(res));
+      cancelPending(db, w, round.id, null, me(res));
       run(db, "UPDATE downtime_rounds SET status = 'cancelled', closed_at = ? WHERE id = ?", now(), round.id);
     });
     let clockBack = false;
     if (round.clock_entry) { try { clock.undo(db, hub, w, round.clock_entry, me(res)); clockBack = true; } catch { /* the clock moved since */ } }
     roundChanged(w, round.id, 'cancelled');
+    openNext(w);
     changed(w, null);
-    res.json({ ok: true, clockBack });
+    const nm = nameMap(w);
+    res.json({ ok: true, clockBack, eventsUndone: taken.undone, ...(taken.sheetKept.length ? { note: `HP and exhaustion from events stay on ${taken.sheetKept.map((a) => nm[a] ?? 'a player').join(', ')}'s sheet: change them there if you want them back` } : {}) });
+  });
+
+  // ---- random events: quick-time checks on downtime days ----
+
+  r.get('/events', (req, res) => {
+    guestNo(res);
+    const w = W(res);
+    const nm = nameMap(w);
+    const aid = whose(res, req.query.player);
+    const st = typeof req.query.status === 'string' && ['pending', 'success', 'failure', 'cancelled'].includes(req.query.status) ? req.query.status : null;
+    const where = ['world_id = ?'];
+    const args: unknown[] = [w];
+    if (aid) { where.push('account_id = ?'); args.push(aid); }
+    if (st) { where.push('status = ?'); args.push(st); }
+    if (typeof req.query.round === 'string' && req.query.round) { where.push('round_id = ?'); args.push(req.query.round === 'current' ? openRound(db, w)?.id ?? '' : req.query.round); }
+    const rows = all<any>(db, `SELECT * FROM downtime_events WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, ...args, Math.min(Math.max(Number(req.query.limit) || 50, 1), 200));
+    res.json({ events: rows.map((x) => ({ ...eventOut(x), player: nm[x.account_id] ?? '' })) });
+  });
+
+  function settle(res: Response, eid: string, how: { bonus?: number; total?: number; result?: 'success' | 'failure' }) {
+    const w = W(res);
+    const r = resolveEvent(d, w, eid, how, me(res));
+    announce(hub, w, r);
+    // The task may be finished now (the event added days), or was waiting on this event for its reward.
+    const t = taskRow(db, w, r.event.taskId);
+    if (t?.status === 'done' && !t.reward_given_at) afterFinish(w, t);
+    const nm = nameMap(w)[r.event.accountId] ?? 'Someone';
+    try { postChat(d, w, 'table', me(res), isGM(res) ? 'gm' : 'player', `🎲 ${nm}, during **${r.event.task}**: ${r.event.title}. ${r.event.note}`); } catch { /* no session running: the log has it */ }
+    return { ...r.event, outcomeText: outcomeText(r.outcome) };
+  }
+
+  /** Roll a pending event: { bonus } for d20 + bonus on the server, or { total } typed from the player's own dice. */
+  r.post('/events/:id/roll', requirePlayerOrGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const e = eventRow(db, w, String(req.params.id));
+    if (!e || (!isGM(res) && e.account_id !== me(res))) throw new HttpError(404, 'Event not found');
+    const n = (v: unknown, what: string, lo: number, hi: number) => { const x = Number(v); if (!Number.isInteger(x) || x < lo || x > hi) throw new HttpError(400, `${what} must be a whole number from ${lo} to ${hi}`); return x; };
+    const b = req.body ?? {};
+    const how = b.total !== undefined && b.total !== null && b.total !== '' ? { total: n(b.total, 'total', -10, 60) } : { bonus: b.bonus === undefined || b.bonus === null || b.bonus === '' ? 0 : n(b.bonus, 'bonus', -10, 30) };
+    res.json(settle(res, e.id, how));
+  });
+
+  /** The GM decides an event without a roll, or cancels it: { result: success | failure | cancel, note? }. */
+  // ---- sharing events: import a list (or a pack) into the editor, export the world's own lists as an event pack ----
+  /** Check events to import: a list, { events }, an exported file, or an event pack (its list for `activity`). */
+  r.post('/event-import', requireGM, (req, res) => {
+    need(res);
+    let data = req.body?.data;
+    const aid = typeof req.body?.activity === 'string' ? req.body.activity : '';
+    if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e: any) { throw new HttpError(400, `That is not valid JSON: ${e.message}`); } }
+    let list: unknown = data;
+    let from = 'list';
+    const pack = data?.content?.[PACK_KEY] ?? data?.[PACK_KEY];
+    if (pack) {
+      const errs = checkPack(pack);
+      if (errs.length) throw new HttpError(400, `That event pack has problems: ${errs.slice(0, 3).join('; ')}`);
+      const key = aid.startsWith('pre-') && pack[aid] ? aid : pack._general ? '_general' : '';
+      if (!key) throw new HttpError(400, `That pack has no events for this activity (it has ${Object.keys(pack).join(', ')})`);
+      list = pack[key];
+      from = key === aid ? 'pack' : 'pack-general';
+    } else if (data && !Array.isArray(data) && Array.isArray(data.events)) list = data.events;
+    if (!Array.isArray(list)) throw new HttpError(400, 'Paste a list of events, an exported events file, or an event pack');
+    if (list.length > MAX_EVENTS) throw new HttpError(400, `At most ${MAX_EVENTS} events on one activity`);
+    res.json({ events: checkEvents(list.map((e: any) => { const { pack: _p, ...rest } = e ?? {}; return rest; })), from });
+  });
+  /** The world's own event lists (the GM's edited ready-made activities, or one: ?activity=) as an event pack, a house rule file. */
+  r.get('/event-pack', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const only = typeof req.query.activity === 'string' ? req.query.activity : '';
+    const lists: Record<string, unknown[]> = {};
+    for (const a of activities(db, w)) {
+      if (!a.id.startsWith('pre-') || (only ? a.id !== only : !a.changed)) continue;
+      const own = a.events.filter((e) => !e.pack).map(({ pack: _p, ...e }) => e);
+      if (own.length) lists[a.id] = own;
+    }
+    if (!Object.keys(lists).length) throw new HttpError(409, only ? 'That activity has no events of its own to share' : 'No ready-made activity has events you changed yet: edit one first, or pick one to share');
+    const world = ctx(res).world as any;
+    const slug = String(world.slug ?? world.name ?? 'world').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'world';
+    const n = Object.values(lists).reduce((s, l) => s + l.length, 0);
+    const file = {
+      kit: 2, id: `${slug}-events`, name: `${String(world.name ?? 'World').slice(0, 50)} downtime events`, version: '1.0.0', author: '',
+      summary: `An event pack: ${n} DownTime random event${n === 1 ? '' : 's'} for ${Object.keys(lists).length} activit${Object.keys(lists).length === 1 ? 'y' : 'ies'}. Turn it on with DownTime and they join those activities' lists.`,
+      requires: { mods: { downtime: '*' } },
+      content: { [PACK_KEY]: lists },
+    };
+    res.json({ file, events: n });
+  });
+  r.post('/events/:id/decide', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const e = eventRow(db, w, String(req.params.id));
+    if (!e) throw new HttpError(404, 'Event not found');
+    const result = req.body?.result;
+    if (result === 'cancel') {
+      if (e.status !== 'pending') throw new HttpError(409, 'That event is already settled');
+      run(db, "UPDATE downtime_events SET status = 'cancelled', resolved_at = ?, resolved_by = ?, note = ? WHERE id = ?", now(), me(res), typeof req.body?.note === 'string' ? req.body.note.slice(0, 300) : 'Cancelled by the GM', e.id);
+      writeLog(db, w, { accountId: e.account_id, taskId: e.task_id, taskName: e.task_name, kind: 'event', roundId: e.round_id, by: me(res), note: `${eventOut(e).title}: cancelled` });
+      hub.emit(w, 'downtime-event', { accountId: e.account_id, ids: [e.id] }, gmAnd(e.account_id));
+      return res.json(eventOut(eventRow(db, w, e.id)));
+    }
+    if (result !== 'success' && result !== 'failure') throw new HttpError(400, 'result must be success, failure or cancel');
+    res.json(settle(res, e.id, { result }));
   });
 
   // ---- the helper model: rank and decide ----
@@ -479,13 +713,16 @@ const P = (description: string) => ({ type: 'string', description });
 
 const feature: Feature = {
   id: 'downtime',
-  schema: SCHEMA,
+  schema: SCHEMA + EVENTS_SCHEMA,
+  migrate: migrateRounds,
   settings: {
     downtimeOn: { type: 'boolean', default: false },
     downtimeDayHours: { type: 'int', default: 8, min: 1, max: 24 },
     downtimePlayerNew: { type: 'enum', values: ['approve', 'free', 'off'], default: 'approve' },
     downtimeAdvanceClock: { type: 'boolean', default: true },
     downtimeAutoReward: { type: 'boolean', default: false },
+    downtimeEventChance: { type: 'int', default: 10, min: 0, max: 100 },
+    downtimeTravelHours: { type: 'int', default: 2, min: 0, max: 24 },
     downtimeTierDays: { type: 'json', default: { ...DEFAULT_TIER_DAYS }, validate: checkTierDays },
     downtimePremade: { type: 'json', default: [], validate: checkPremade },
   },
@@ -512,6 +749,49 @@ const feature: Feature = {
       name: 'downtime_suggest', description: 'Rank downtime activities for what a character wants (e.g. "earn money", "get stronger") with the small helper model; returns the best three with a reason each.',
       props: { player: P('GM: which player'), want: P('What they want from their downtime') },
       call: (a) => ({ method: 'POST', path: '/downtime/suggest', body: { player: a.player, want: a.want } }),
+    },
+    {
+      name: 'downtime_events', description: 'Random downtime events (quick-time checks that happened on downtime days): the event, its check and DC, what success and failure do, and the result. status pending lists the ones waiting for a roll.',
+      props: { player: P('GM: one player'), status: { type: 'string', enum: ['pending', 'success', 'failure', 'cancelled'] } },
+      call: (a) => ({ method: 'GET', path: `/downtime/events?${[a.player && `player=${enc(a.player)}`, a.status && `status=${enc(a.status)}`].filter(Boolean).join('&')}` }),
+    },
+    {
+      name: 'downtime_activity_events', gmOnly: true,
+      description: "One downtime activity with its random events (quick-time checks that can happen on a day spent on it): each event's title, what happens, check and DC, and what success and failure do (gp, days of progress, damage, heal, exhaustion, item, noReward = the job fails). Events an event pack adds carry `pack`. Ready-made activity ids start with pre- (pre-cellar, pre-work...); see downtime_activities.",
+      props: { activity: P('Activity id, e.g. pre-cellar') }, required: ['activity'],
+      call: (a) => ({ method: 'GET', path: `/downtime/activities/${enc(a.activity)}` }),
+    },
+    {
+      name: 'downtime_event_edit', write: true, gmOnly: true,
+      description: 'Add, change or remove random events on a downtime activity (only its own; event packs are separate house rules). An event: { title, text, check (a skill like Athletics, or "" for no roll), dc, success: { text, gp, days, damage, heal, exhaustion, item, qty }, failure: { ..., noReward: true to fail the job } }. add appends events; set changes fields of one ({ event: title or id, ...fields }); remove takes titles or ids; replace swaps the whole list. eventChance is the percent chance per downtime day.',
+      props: {
+        activity: P('Activity id, e.g. pre-cellar'),
+        add: { type: 'array', items: { type: 'object' }, description: 'Events to add' },
+        set: { type: 'object', description: '{ event: title or id, ...fields to change }' },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Titles or ids to remove' },
+        replace: { type: 'array', items: { type: 'object' }, description: 'The whole new list' },
+        eventChance: { type: 'integer', description: 'Percent per day, 0-100' },
+      },
+      required: ['activity'],
+      call: (a) => ({ method: 'POST', path: `/downtime/activities/${enc(a.activity)}/events`, body: { add: a.add, set: a.set, remove: a.remove, replace: a.replace, eventChance: a.eventChance } }),
+    },
+    {
+      name: 'downtime_event_pack', gmOnly: true,
+      description: "Share the world's own random events as an event pack: a house rule file (content.downtimeEvents) another GM can add under House rules. Leave activity out for every ready-made activity whose events the GM changed.",
+      props: { activity: P('Only this activity (id)') },
+      call: (a) => ({ method: 'GET', path: `/downtime/event-pack${a.activity ? `?activity=${enc(a.activity)}` : ''}` }),
+    },
+    {
+      name: 'downtime_event_roll', playerOnly: true,
+      description: 'Roll your pending downtime event: bonus is your modifier for its check (the server rolls the d20), or total if you rolled your own dice.',
+      props: { event: P('Event id'), bonus: { type: 'integer' }, total: { type: 'integer' } }, required: ['event'],
+      call: (a) => ({ method: 'POST', path: `/downtime/events/${enc(a.event)}/roll`, body: { bonus: a.bonus, total: a.total } }),
+    },
+    {
+      name: 'downtime_event_decide', write: true, gmOnly: true,
+      description: 'Decide a pending downtime event without a roll (success or failure, applying its outcome) or cancel it.',
+      props: { event: P('Event id'), result: { type: 'string', enum: ['success', 'failure', 'cancel'] }, note: P('Why') }, required: ['event', 'result'],
+      call: (a) => ({ method: 'POST', path: `/downtime/events/${enc(a.event)}/decide`, body: { result: a.result, note: a.note } }),
     },
     {
       name: 'downtime_start', playerOnly: true,
@@ -566,9 +846,16 @@ const feature: Feature = {
     },
     {
       name: 'downtime_round', write: true, gmOnly: true,
-      description: 'Press Downtime: N days pass and every player gets a popup to pick their downtime (or skip, or make a new activity). Moves the world clock unless advance is false.',
-      props: { days: { type: 'integer', description: 'Days of downtime (default 1)' }, note: P('e.g. "Resting in Saltmarsh"'), advance: { type: 'boolean' } },
+      description: 'Press Downtime: N days pass and every player gets a popup to pick their downtime (or skip, or make a new activity). Moves the world clock unless advance is false. travel: true for days on the road, where only a few hours a day (the world\'s travel hours, or hours) go to downtime.',
+      props: { days: { type: 'integer', description: 'Days of downtime (default 1)' }, travel: { type: 'boolean', description: 'Travel days: only a few hours a day' }, hours: { type: 'integer', description: 'Travel: hours a day for downtime' }, note: P('e.g. "Resting in Saltmarsh"'), advance: { type: 'boolean' } },
       call: (a) => ({ method: 'POST', path: '/downtime/rounds', body: a }),
+    },
+    {
+      name: 'downtime_days', write: true, gmOnly: true,
+      description: 'Pass several days that were different kinds, in order, e.g. 10 days = 2 downtime, 3 travel, 1 shopping, 1 stealing something, 3 other. Each part moves the world clock and is logged; downtime and travel parts become Downtime rounds (the first opens now, the rest open one by one as the GM closes each). Only downtime and travel days count as downtime (and as MANA study days).',
+      props: { parts: { type: 'array', description: 'The days in order', items: { type: 'object', properties: { kind: { type: 'string', enum: ['downtime', 'travel', 'other'] }, days: { type: 'integer' }, label: P('For other days: what they were, like "Shopping"; for downtime or travel a short note') }, required: ['kind', 'days'] } }, note: P('Optional, goes on every log line') },
+      required: ['parts'],
+      call: (a) => ({ method: 'POST', path: '/downtime/days', body: a }),
     },
     {
       name: 'downtime_close_round', write: true, gmOnly: true,

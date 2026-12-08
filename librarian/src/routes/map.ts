@@ -7,6 +7,7 @@ import { one, all, run } from '../core/db.ts';
 import { requirePlayerOrGM } from '../core/auth.ts';
 import { canSee } from '../core/policy.ts';
 import { fogLayers, markUnderFog } from '../core/fog.ts';
+import { markLink, visibleMarks } from '../core/marks.ts';
 import { HttpError, id, now, oneOf, str } from '../core/util.ts';
 import { readOnOpen } from '../features/connections/ondemand.ts';
 import { ctx, isGM, me, readerFor, settings } from './_shared.ts';
@@ -74,17 +75,33 @@ export default function mapRoutes(d: Deps) {
     res.json({ read, left: Number(left) });
   });
 
+  // Every map this world already has, so a device that never opened one (a new phone, a reinstalled app, the app after the
+  // server moved address) still lists it: the map tabs themselves are only remembered on each device. A map exists once it
+  // has a mark, a fog layer or is on the table screen. Players get the maps that have a mark they can see; the GM every one.
+  r.get('/ids', (_req, res) => {
+    const w = ctx(res).world.id;
+    const gm = isGM(res);
+    const gmRows = () => {
+      try {
+        return all<any>(db, `SELECT map_id, MIN(at) AS at FROM (
+          SELECT map_id, created_at AS at FROM map_marks WHERE world_id = ?
+          UNION ALL SELECT map_id, updated_at AS at FROM fog_layers WHERE world_id = ?
+          UNION ALL SELECT map_id, updated_at AS at FROM table_display WHERE world_id = ? AND map_id IS NOT NULL
+        ) GROUP BY map_id ORDER BY at`, w, w, w);
+      } catch { // no fog feature tables
+        return all<any>(db, 'SELECT map_id, MIN(created_at) AS at FROM map_marks WHERE world_id = ? GROUP BY map_id ORDER BY at', w);
+      }
+    };
+    const rows = gm
+      ? gmRows()
+      : all<any>(db, `SELECT map_id, MIN(created_at) AS at FROM map_marks WHERE world_id = ?
+          AND ((visibility = 'party' AND hidden_by_gm = 0) OR (visibility = 'me' AND author_id = ?)) GROUP BY map_id ORDER BY at`, w, me(res));
+    const ids = ['world', ...rows.map((r) => String(r.map_id))].filter((m, i, a) => /^[\w:.-]{1,60}$/.test(m) && a.indexOf(m) === i);
+    res.json({ ids });
+  });
+
   r.get('/:mapId/marks', (req, res) => {
-    const c = ctx(res);
-    const v = readerFor(req, res);
-    const rows = all<any>(db, 'SELECT * FROM map_marks WHERE world_id = ? AND map_id = ? ORDER BY created_at', c.world.id, String(req.params.mapId));
-    // Fog is enforced here, not on the page: a mark under fog is never sent to anyone but the GM (and not to the GM's
-    // ?view=players table screen either), so a client that ignored the fog would still find nothing under it.
-    const fog = v.role === 'gm' ? [] : fogLayers(db, c.world.id, String(req.params.mapId));
-    res.json(rows
-      .filter((m) => canSee(v, m.visibility, m.author_id) && (v.role === 'gm' || !m.hidden_by_gm || m.author_id === v.accountId))
-      .map((m) => ({ ...m, data: JSON.parse(m.data), hidden_by_gm: !!m.hidden_by_gm }))
-      .filter((m) => !markUnderFog(fog, m)));
+    res.json(visibleMarks(d, ctx(res).world.id, readerFor(req, res), String(req.params.mapId)));
   });
 
   r.post('/:mapId/marks', requirePlayerOrGM, (req, res) => {
@@ -104,6 +121,9 @@ export default function mapRoutes(d: Deps) {
       data = { points: b.points.map((p: any, i: number) => point(p, `points[${i}]`)), arrow: b.arrow !== false, color: str(b.color, 'color', { max: 20, optional: true }) || null };
     } else {
       data = { ...point(b, 'position'), label: str(b.label, 'label', { max: 120, optional: true }) };
+      // A pin, note, icon or stop can open a page: a Biblio article or any library page the one placing it may open.
+      const link = markLink(d, c.world.id, c.viewer, b);
+      if (link) data.pageId = link;
       if (kind === 'note') data.text = str(b.text, 'text', { max: 500 });
       if (kind === 'icon') data.icon = oneOf(b.icon, 'icon', ICONS);
       if (kind === 'stop') {
@@ -119,7 +139,9 @@ export default function mapRoutes(d: Deps) {
     // Looked up per event, so fog turned on a moment ago still counts; players get nothing for a mark under fog.
     const fog = fogLayers(db, c.world.id, m.map_id);
     const covered = markUnderFog(fog, m);
-    d.hub.emit(c.world.id, 'map-mark', m, (v) => canSee(v, m.visibility, m.author_id) && (v.role === 'gm' || !covered));
+    // The event carries no page link: each client reloads its marks, and gets the link only if it may open the page.
+    const { pageId: _link, ...pub } = m.data as any;
+    d.hub.emit(c.world.id, 'map-mark', { ...m, data: pub }, (v) => canSee(v, m.visibility, m.author_id) && (v.role === 'gm' || !covered));
     res.status(201).json(m);
   });
 
@@ -139,6 +161,16 @@ export default function mapRoutes(d: Deps) {
       if (req.body.label !== undefined) data.label = str(req.body.label, 'label', { max: 120, optional: true });
       run(db, 'UPDATE map_marks SET data = ? WHERE id = ?', JSON.stringify(data), m.id);
     }
+    // The page it opens: the author, or the GM on any mark (pageId or articleId; null takes it off). Not on routes.
+    const link = markLink(d, c.world.id, c.viewer, req.body ?? {});
+    if (link !== undefined) {
+      if (m.author_id !== me(res) && !isGM(res)) throw new HttpError(403, 'Only the author or the GM can link a mark to a page');
+      if (m.kind === 'route') throw new HttpError(400, 'A route cannot open a page');
+      const data = { ...JSON.parse(String(one<any>(db, 'SELECT data FROM map_marks WHERE id = ?', m.id)!.data)) };
+      if (link) data.pageId = link; else delete data.pageId;
+      run(db, 'UPDATE map_marks SET data = ? WHERE id = ?', JSON.stringify(data), m.id);
+    }
+    if (link !== undefined || req.body?.text !== undefined || req.body?.label !== undefined) d.hub.emit(c.world.id, 'map-mark', { id: m.id, map_id: m.map_id }, (v) => canSee(v, m.visibility, m.author_id));
     res.json({ ok: true });
   });
 

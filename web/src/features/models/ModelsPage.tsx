@@ -10,14 +10,14 @@ import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
 
 type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
 type Location = 'local' | 'cloud';
-type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable';
+type Seen = 'loaded' | 'unloaded' | 'unknown' | 'missing' | 'unreachable' | 'embedding';
 
-interface Provider { id: string; name: string; kind: Kind; baseUrl: string; apiKey: string; location: Location; webUrl?: string; usedBy: string[]; backend?: { label: string; canHold: boolean; detected: string | null } }
+interface Provider { id: string; name: string; kind: Kind; baseUrl: string; apiKey: string; location: Location; webUrl?: string; usedBy: string[]; addedBy?: string | null; backend?: { label: string; canHold: boolean; detected: string | null } }
 interface FallbackView { providerId: string; model: string; options: Record<string, unknown>; allowCloud: boolean; location?: Location }
 interface Choice { providerId: string; model: string }
 interface JobView {
   job: string; uses: string; providerId: string; baseUrl: string; model: string; apiKey: string; options: Record<string, unknown>;
-  enabled: boolean; gameNight: 'hold' | 'ondemand'; fallback: FallbackView | null; fallbackBlocked: boolean;
+  enabled: boolean; gameNight: 'hold' | 'ondemand' | 'always'; fallback: FallbackView | null; fallbackBlocked: boolean;
   location: Location | null; lastChoice?: Record<Location, Choice | null>;
   source: 'saved' | 'env' | 'none' | 'chat'; effective: { baseUrl: string; model: string; hasKey: boolean; provider: string | null; location: Location; hasFallback: boolean } | null;
 }
@@ -31,7 +31,7 @@ const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Au
 const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'audit', 'audio', 'voice', 'extra', 'rerank'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
-const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable' };
+const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable', embedding: 'embeddings model: it cannot write text' };
 
 const StatusChip = ({ s }: { s?: Seen }) => (s ? <span className={`chip ${s === 'loaded' ? 'green' : s === 'unloaded' ? 'gold' : s === 'unknown' ? '' : 'red'}`} data-status={s}>{STATUS_TEXT[s]}</span> : null);
 const WhereChip = ({ l }: { l: Location }) => <span className={`chip ${l === 'cloud' ? 'red' : 'green'}`} data-where={l}>{l === 'cloud' ? 'Cloud' : 'Local'}</span>;
@@ -169,7 +169,7 @@ function ProviderCard({ p, onChanged, onFound }: { p: Provider; onChanged: () =>
         <div className="row"><h3 style={{ margin: 0 }}>{p.name}</h3><span className="chip">{KIND_NAMES[p.kind]}</span><LocChip l={p.location} />{p.backend?.detected && <span className="chip" title="What this server can do around a game session (Game night tab)" data-backend={p.backend.detected}>{p.backend.label}</span>}</div>
         {p.webUrl && <a className="small" href={p.webUrl} target="_blank" rel="noreferrer">Argos page ↗</a>}
       </div>
-      <p className="tiny muted" style={{ margin: 0 }}>{p.usedBy.length ? `Used by ${p.usedBy.join(', ')}.` : 'Not used by any job yet.'}</p>
+      <p className="tiny muted" style={{ margin: 0 }}>{p.usedBy.length ? `Used by ${p.usedBy.join(', ')}.` : 'Not used by any job yet.'}{p.addedBy ? ` Added by ${p.addedBy} (a GM).` : ''}</p>
       <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Base URL"><input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} inputMode="url" /></Field>
       <Field label="API key" help="Leave the dots to keep it; clear the box to remove it."><input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" /></Field>
@@ -247,10 +247,18 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
   const fb = providers.find((p) => p.id === fbProvider);
   const crossesToCloud = !!(hasFb && main && fb && main.location === 'local' && fb.location === 'cloud');
 
-  const save = () => a.run(async () => {
+  // A new embeddings model asks first (409 reindex): the answer is the card below.
+  const [reindex, setReindex] = useState<string | null>(null);
+  const save = (confirmReindex = false) => a.run(async () => {
     const fallback = hasFb && fbProvider ? { providerId: fbProvider, model: fbModel, allowCloud: crossesToCloud && allowCloud } : null;
-    await client.request('PUT', '/api/admin/models', { jobs: { [j.job]: { providerId, model, options: options.trim() || '{}', enabled, gameNight, fallback } } });
-    toast('Saved');
+    try {
+      await client.request('PUT', '/api/admin/models', { jobs: { [j.job]: { providerId, model, options: options.trim() || '{}', enabled, gameNight, fallback } }, ...(confirmReindex ? { confirmReindex: true } : {}) });
+    } catch (e: any) {
+      if (e?.status === 409) { setReindex(String(e.message)); return; }
+      throw e;
+    }
+    setReindex(null);
+    toast(confirmReindex ? 'Saved. Every world is being embedded again; the story bible keeps its facts.' : 'Saved');
     onSaved();
   });
   const call = (what: string, path: string) => a.run(async () => {
@@ -315,17 +323,27 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
       </div>
 
       {loc === 'local' && (
-        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after. See the Game night tab for what this server can do.">
-          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand')} aria-label={`${NAMES[j.job]} during a session`}>
+        <Field label="During a game session" help="Keep loaded: loaded when a session starts, held while it runs, unloaded after once its work is done. Load when needed: loaded on use. Outside a session either one is unloaded again once idle. Always loaded: never unloaded. See the Game night tab for what this server can do.">
+          <select value={gameNight} onChange={(e) => setGameNight(e.target.value as 'hold' | 'ondemand' | 'always')} aria-label={`${NAMES[j.job]} during a session`}>
             <option value="hold">Keep loaded</option>
             <option value="ondemand">Load when needed</option>
+            <option value="always">Always loaded</option>
           </select>
         </Field>
       )}
 
       <ErrorBox error={a.error} />
+      {reindex && (
+        <div className="error-box" role="alert" data-testid={`reindex-${j.job}`}>
+          {reindex}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button type="button" className="btn small primary" onClick={() => save(true)} disabled={a.busy}>Change it and re-embed every world</button>
+            <button type="button" className="btn small" onClick={() => setReindex(null)}>Keep the current model</button>
+          </div>
+        </div>
+      )}
       <div className="row">
-        <button type="button" className="btn primary" onClick={save} disabled={a.busy}>Save</button>
+        <button type="button" className="btn primary" onClick={() => save()} disabled={a.busy}>Save</button>
         <button type="button" className="btn" onClick={() => call('Test', `/api/admin/models/${j.job}/test`)} disabled={a.busy}>Test</button>
         {j.fallback && <button type="button" className="btn" onClick={() => call('Fallback test', `/api/admin/models/${j.job}/test?which=fallback`)} disabled={a.busy}>Test fallback</button>}
         <button type="button" className="btn" onClick={() => call('Warm up', `/api/admin/models/${j.job}/warm`)} disabled={a.busy} data-testid={`warm-${j.job}`}>Warm up</button>
@@ -342,6 +360,58 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
 
 type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls';
 const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls']];
+
+// What a world's GM may do in GM → Setup → Models, and which of these providers they may pick.
+/** The "Model calls" switch: off stops every model call Alexandria makes (local or cloud), not the server. */
+function ModelCallsCard() {
+  const { client } = useAuth();
+  const [on, setOn] = useState<boolean | null>(null);
+  const a = useAction();
+  useEffect(() => { void client.request<{ on: boolean }>('GET', '/api/admin/model-calls').then((r) => setOn(r.on)).catch(() => {}); }, [client]);
+  if (on === null) return null;
+  return (
+    <section className="card" aria-label="Model calls" data-testid="model-calls">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>Model calls</h2>
+        <Switch checked={on} label="Model calls" onChange={(v) => a.run(async () => setOn((await client.request<{ on: boolean }>('PUT', '/api/admin/model-calls', { on: v })).on))} />
+      </div>
+      <p className="muted small" style={{ margin: 0 }} role="status" aria-live="polite">
+        {on ? 'On. Off stops every model call (every job, the /v1 gateway and web research, local or cloud) without stopping Alexandria. Features carry on the way they do without a model, and it stays off after a restart.'
+          : 'Off: nothing goes to a model. Features carry on the way they do without one until you turn this back on.'}
+      </p>
+      <ErrorBox error={a.error} />
+    </section>
+  );
+}
+
+function GmAccessCard() {
+  const { client } = useAuth();
+  const [v, setV] = useState<{ level: 'off' | 'switch' | 'setup'; cloud: boolean; local: boolean } | null>(null);
+  const a = useAction();
+  useEffect(() => { void client.request<typeof v>('GET', '/api/admin/models/gm-access').then(setV).catch(() => {}); }, [client]);
+  const put = (b: Record<string, unknown>) => a.run(async () => setV(await client.request('PUT', '/api/admin/models/gm-access', b)));
+  if (!v) return null;
+  return (
+    <section className="card" aria-label="GMs and models" data-testid="gm-access">
+      <h2 style={{ margin: 0 }}>GMs and models</h2>
+      <p className="muted small" style={{ margin: 0 }}>A world’s Game Master can switch models from the table (GM → Setup → Models), for example when one goes down mid-session. Their changes are these same settings, and show here.</p>
+      <Field label="A GM may">
+        <select value={v.level} onChange={(e) => put({ level: e.target.value })} aria-label="What a GM may do">
+          <option value="off">Only look and test</option>
+          <option value="switch">Switch between the providers allowed below</option>
+          <option value="setup">Switch, and bring their own providers (local or cloud)</option>
+        </select>
+      </Field>
+      <div className="stack tight">
+        <span className="small">Providers set up here that GMs may pick:</span>
+        <label className="row small"><input type="checkbox" checked={v.local} onChange={(e) => put({ local: e.target.checked })} aria-label="GMs may use local providers" /> Local providers</label>
+        <label className="row small"><input type="checkbox" checked={v.cloud} onChange={(e) => put({ cloud: e.target.checked })} aria-label="GMs may use cloud providers" /> Cloud providers</label>
+        <span className="tiny muted">A provider a GM brought is always theirs to use.</span>
+      </div>
+      <ErrorBox error={a.error} />
+    </section>
+  );
+}
 
 export default function ModelsPage() {
   const { client } = useAuth();
@@ -381,6 +451,7 @@ export default function ModelsPage() {
       <PageHead title="Models" lead="Which model does each job, and what happens to the models around a game session.">
         <button type="button" className="btn small" onClick={() => void refreshStatus()}>Refresh status</button>
       </PageHead>
+      <ModelCallsCard />
       <Tabs label="Models sections" value={tab} onChange={pick} items={TABS} />
       <ErrorBox error={data.error} />
       <ErrorBox error={statusError} />
@@ -393,6 +464,7 @@ export default function ModelsPage() {
               <ArgosPreset jobs={jobs} onDone={reload} />
               {providers.map((p) => <ProviderCard key={p.id + p.name + p.baseUrl + p.location + p.apiKey} p={p} onChanged={reload} onFound={remember} />)}
               <AddProvider onDone={reload} />
+              <GmAccessCard />
               <h2 style={{ marginBottom: 0 }}>Jobs</h2>
               {jobs.map((j) => <JobRow key={JSON.stringify(j) + providers.length} j={j} providers={providers} models={models} status={status?.jobs[j.job]} onSaved={reload} />)}
             </>

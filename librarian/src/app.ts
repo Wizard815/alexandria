@@ -9,14 +9,14 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, withPriority } from './core/ai.ts';
+import { GM_PRIORITY, withAsker, withPriority } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
 import sourceRoutes from './routes/sources.ts';
 import jobRoutes from './routes/jobs.ts';
-import { accessRoutes, activityRoutes } from './routes/modelaccess.ts';
-import { ensureModelSchema, pruneCalls } from './core/modelcalls.ts';
+import { accessRoutes, activityRoutes, modelCallsRoutes } from './routes/modelaccess.ts';
+import { ensureModelSchema, pruneCalls, setModelCalls } from './core/modelcalls.ts';
 import { startScheduler } from './intake/sync.ts';
 import type { McpClient } from './core/mcp.ts';
 import worldRoutes, { listMyWorlds } from './routes/world.ts';
@@ -35,6 +35,7 @@ import approvalsRoutes from './routes/approvals.ts';
 import modelRoutes from './routes/models.ts';
 import mcpServerRoutes from './routes/mcpServer.ts';
 import { FEATURES, applyFeatureSchemas } from './features/registry.ts';
+import { registerFeatureHooks } from './features/mods/codehooks.ts';
 
 export interface Deps {
   db: DB;
@@ -51,6 +52,8 @@ export interface Deps {
   jobs: Jobs;
   /** What the server is doing after it started listening (src/server.ts). `warming`: it answers, but is still getting ready. */
   startup: { warming: boolean; phase: string; since: number };
+  /** Express's Router, for code mods (core/codemods.ts) that live outside the app's node_modules. */
+  Router: typeof express.Router;
 }
 
 export interface AppOptions {
@@ -88,7 +91,10 @@ export function createApp(opts: AppOptions = {}) {
     testMcp: opts.testMcp,
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
+    Router: express.Router,
   };
+  // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
+  if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
 
   const app = express();
   app.disable('x-powered-by');
@@ -155,6 +161,7 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/admin', authenticate(db), requireAdmin, sourceRoutes(deps));
   app.use('/api/admin/jobs', authenticate(db), requireAdmin, jobRoutes(deps));
   app.use('/api/admin/models/activity', authenticate(db), requireAdmin, activityRoutes(deps));
+  app.use('/api/admin/model-calls', authenticate(db), requireAdmin, modelCallsRoutes(deps));
   app.use('/api/admin/models/access', authenticate(db), requireAdmin, accessRoutes(deps));
   for (const f of FEATURES) if (f.adminRoutes) app.use(`/api/admin/${f.adminMount ?? f.id}`, authenticate(db), requireAdmin, f.adminRoutes(deps));
 
@@ -173,6 +180,8 @@ export function createApp(opts: AppOptions = {}) {
   w.use('/whiteboard', whiteboardRoutes(deps));
   w.use('/broker', brokerRoutes(deps));
   w.use('/approvals', approvalsRoutes(deps));
+  // Hooks written in code (features and code mods): run where the feature's house rule is on (features/mods/codehooks.ts).
+  registerFeatureHooks(deps, FEATURES);
   for (const f of FEATURES) if (f.worldRoutes) w.use(`/${f.worldMount ?? f.id}`, f.worldRoutes(deps));
   app.use('/api/worlds/:world', w);
   app.get('/api/worlds', authenticate(db), listMyWorlds(deps));
@@ -200,7 +209,7 @@ export function createApp(opts: AppOptions = {}) {
 
   app.use((_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
     console.error(err);
@@ -220,6 +229,10 @@ export function createApp(opts: AppOptions = {}) {
  * players' (core/ai.ts, the queue). Work that sets its own priority (background passes, tracked jobs) keeps it.
  */
 function gmGoesFirst(_req: Request, res: Response, next: NextFunction) {
-  if ((res.locals.w as WorldCtx | undefined)?.viewer.role !== 'gm') return next();
-  void withPriority(GM_PRIORITY, async () => next());
+  const w = res.locals.w as WorldCtx | undefined;
+  if (!w) return next();
+  // Who the model calls are for (the GM's Models popup lists who is asking which model).
+  const who = { worldId: w.world.id, accountId: w.viewer.accountId, role: w.viewer.role };
+  if (w.viewer.role !== 'gm') return void withAsker(who, () => next());
+  void withPriority(GM_PRIORITY, async () => withAsker(who, () => next()));
 }

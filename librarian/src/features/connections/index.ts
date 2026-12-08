@@ -13,6 +13,7 @@
 //   PUT               /api/admin/connections/:id/endpoints (the reviewed endpoint list)
 //   GET               /api/admin/connections/tiers/world/:world (each source's tiers: index, details, budget)
 //   PATCH             /api/admin/connections/tiers/:source (background budget, pause, fetch everything, spread the first scan, the connection's calls-per-minute/second limits)
+//   POST              /api/admin/connections/tiers/:source/lk-export (a LegendKeeper export, .lk: every page GM-only at once, then read through the API)
 //   GET               /api/worlds/:world/world-sources   (GM: the sources; players: nothing)
 //   GET               /api/worlds/:world/world-sources/depths (GM: pages not yet read in full)
 //   GET               /api/worlds/:world/world-sources/status (GM: why players see nothing, a refused key, a wait for the site)
@@ -20,7 +21,7 @@
 //
 // The world pages (overview, crawl, re-index) are in routes/sources.ts.
 // Secrets are never returned: the panel gets "••••" and sends it back to keep one.
-import { Router } from 'express';
+import express, { Router } from 'express';
 import type { Deps } from '../../app.ts';
 import type { Feature } from '../types.ts';
 import { all, one, run } from '../../core/db.ts';
@@ -30,15 +31,17 @@ import { ctx, isGM } from '../../routes/_shared.ts';
 import { pageLevel } from '../../core/levels.ts';
 import { ConfigError, type Connector } from '../../intake/connector.ts';
 import { CONNECTORS, connectorFor, makeMcpFactory } from '../../intake/registry.ts';
-import { AUDIENCE_LABEL, SECRET_MASK, connectionKeys, createConnection, getConnection, hasConnection, keepSecrets, maskedConfig, migrateSources, normAudience, splitConfig, type ConnectionRow } from '../../intake/connections.ts';
+import { AUDIENCE_LABEL, SECRET_MASK, connectionKeys, createConnection, effectiveConfig, getConnection, hasConnection, keepSecrets, maskedConfig, migrateSources, normAudience, splitConfig, type ConnectionRow } from '../../intake/connections.ts';
 import { BUILTIN_PRESETS, cleanPresetConfig, cleanPresetName, exportPreset, parsePresetImport, type Preset } from '../../intake/presets.ts';
 import { connectorContext } from '../../intake/sync.ts';
 import { gmOnly } from '../../core/events.ts';
 import { cleanEndpoints } from '../../intake/connectors/apiEndpoints.ts';
 import { discoverApi, guessMcpTools } from '../../intake/connectors/apiSetup.ts';
 import { startDetailWorker, tierSummary } from '../../intake/detail.ts';
-import { TIER_SCHEMA, depthsOf, ensureTierSchema, setSettings } from '../../intake/tiers.ts';
-import { CRAWL_SCHEMA } from './crawl.ts';
+import { TIER_SCHEMA, depthsOf, ensureTierSchema, getState, setSettings, storeEntry } from '../../intake/tiers.ts';
+import { CRAWL_SCHEMA, startCrawl } from './crawl.ts';
+import { LK_EXPORT_MAX, lkExportEntries, lkExportInfo, parseLkExport, saveLkExport } from '../../intake/connectors/lkexport.ts';
+import { prefixFor } from '../../intake/sync.ts';
 import { sourceSummary } from './summary.ts';
 import { worldStatus } from './status.ts';
 
@@ -269,6 +272,41 @@ const feature: Feature = {
       const out = { id: s.id, name: s.name, ...tierSummary(d, s) };
       d.hub.emit(s.world_id, 'tiers', { sources: [out] }, gmOnly);
       res.json(out);
+    });
+
+    // A LegendKeeper export (.lk) for a LegendKeeper source, sent as the file itself (application/octet-stream, gzip or JSON).
+    // Every page lands GM-only at once (depth summary); "fetch everything" is turned on so the background reader reads each
+    // page through the API, which says who may see it, using the export's text where it is current (no blocks call).
+    r.post('/tiers/:sid/lk-export', express.raw({ type: () => true, limit: LK_EXPORT_MAX }), async (req, res) => {
+      const s = one<any>(d.db, 'SELECT * FROM sources WHERE id = ?', String(req.params.sid));
+      if (!s) throw new HttpError(404, 'Source not found');
+      if (!String(s.kind).startsWith('legendkeeper')) throw new HttpError(400, 'A .lk export is for a LegendKeeper source');
+      if (!d.dataDir) throw new HttpError(400, 'This server keeps no data folder for the export');
+      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the .lk file itself (Content-Type: application/octet-stream)');
+      let exp;
+      try { exp = parseLkExport(req.body); } catch (e: any) { throw new HttpError(400, e.message); }
+      saveLkExport(d.dataDir, s.id, exp);
+      const cfg = effectiveConfig(d.db, s);
+      const prefix = prefixFor(String(s.kind), s.name);
+      let stored = 0;
+      let kept = 0;
+      const ids: string[] = [];
+      for (const e of lkExportEntries(exp, cfg)) {
+        // A page already read through the API keeps what the API said (its level above all); it is read again when it changes.
+        const ex = one<any>(d.db, 'SELECT depth FROM pages WHERE world_id = ? AND source_id = ? AND external_id = ?', s.world_id, s.id, e.externalId);
+        if (ex?.depth === 'full') { kept++; continue; }
+        const r = storeEntry({ db: d.db, library: d.library }, s.world_id, s.id, prefix, e, null);
+        if (r.id) { ids.push(r.id); stored++; }
+      }
+      if (ids.length) await d.library.rebuildPlayerCopiesAsync(s.world_id, { only: ids });
+      setSettings(d.db, s.id, { fetchAll: true });
+      // The API's listing (parents, hidden folders, tree order) is what the background reader checks pages against: list it now if it never was.
+      let listing = false;
+      if (!getState(d.db, s.id).cache) { try { startCrawl(d, s.world_id, { sourceIds: [s.id], by: (res.locals.auth as Auth)?.account?.id ?? null }); listing = true; } catch { /* a crawl is running: it lists the source */ } }
+      audit(d, res, 'source.lk-export', `${s.id} ${stored} pages from the export, ${kept} already read`, s.world_id);
+      const out = { id: s.id, name: s.name, ...tierSummary(d, s) };
+      d.hub.emit(s.world_id, 'tiers', { sources: [out] }, gmOnly);
+      res.json({ ok: true, pages: stored, alreadyRead: kept, exportedAt: exp.exportedAt, listing, export: lkExportInfo(d.dataDir, s.id), tiers: out });
     });
 
     // ---- presets (before /:cid) ----------------------------------------------

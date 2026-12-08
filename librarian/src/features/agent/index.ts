@@ -57,7 +57,7 @@ function routes(d: import('../../app.ts').Deps) {
   r.get('/chats', (req, res) => {
     caller(req, res);
     // Only the chats of the role asking: a GM who was once a player (or the reverse) is not shown the other role's chats.
-    // And only the chats of the voice asked for: the broker's ('') or the table helper's (?mode=helper).
+    // And only the chats of the voice asked for: the broker's ('') or the Squire's (?mode=helper).
     // Template chats are kept apart: no ?template lists the main chats, ?template=only every template chat,
     // ?template=<id> the chats started from one template.
     const mode = req.query.mode === 'helper' ? 'helper' : '';
@@ -78,7 +78,7 @@ function routes(d: import('../../app.ts').Deps) {
     // An incognito chat is not saved: it is never listed, and starting another one ends the last.
     if (req.body?.incognito === true) dropIncognito(d.db, c.worldId, c.accountId, c.harness, { all: true, keep: chat.id });
     if (req.body?.mode === 'helper' && c.harness === 'player') {
-      if (featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the table helper off');
+      if (featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the Squire chat off');
       run(d.db, "UPDATE agent_chats SET mode = 'helper' WHERE id = ?", chat.id);
     }
     res.status(201).json(chatView(d.db, chat.id));
@@ -164,7 +164,7 @@ function routes(d: import('../../app.ts').Deps) {
     if (chat.harness !== who.harness) throw new HttpError(403, 'This chat belongs to another role');
     // A player's helper chat (checked before anything is stored: a refused message leaves nothing behind).
     const mode = (one<any>(d.db, 'SELECT mode FROM agent_chats WHERE id = ?', chat.id)?.mode ?? '') === 'helper' && who.harness === 'player' ? 'helper' as const : undefined;
-    if (mode === 'helper' && featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the table helper off');
+    if (mode === 'helper' && featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the Squire chat off');
     const text = str(req.body?.text, 'text', { max: 8000 }).trim();
     if (!text) throw new HttpError(400, 'text is required');
     const page = str(req.body?.page, 'page', { max: 300, optional: true });
@@ -380,7 +380,7 @@ const feature: Feature = {
     const ccols = (db.prepare('PRAGMA table_info(agent_chats)').all() as any[]).map((c) => c.name);
     if (!ccols.includes('summary')) db.exec(`ALTER TABLE agent_chats ADD COLUMN summary TEXT NOT NULL DEFAULT ''`);
     if (!ccols.includes('summary_upto')) db.exec('ALTER TABLE agent_chats ADD COLUMN summary_upto INTEGER NOT NULL DEFAULT 0');
-    // A player's chat is with the broker ('') or with their table helper ('helper').
+    // A player's chat is with the broker ('') or with their Squire ('helper').
     if (!ccols.includes('mode')) db.exec(`ALTER TABLE agent_chats ADD COLUMN mode TEXT NOT NULL DEFAULT ''`);
     // Chats sit in folders (a path like "Bloodearth/Session 3", '' = top level) and template chats are kept apart.
     if (!ccols.includes('folder')) db.exec(`ALTER TABLE agent_chats ADD COLUMN folder TEXT NOT NULL DEFAULT ''`);

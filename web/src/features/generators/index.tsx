@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import GeneratorsPage from './GeneratorsPage.tsx';
+import { lazy } from 'react';
+const GeneratorsPage = lazy(() => import('./GeneratorsPage.tsx'));
 
 const feature: WebFeature = {
   id: 'generators',

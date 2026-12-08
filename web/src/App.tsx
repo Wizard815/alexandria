@@ -5,41 +5,10 @@ import { AdminLayout } from './layouts/AdminLayout.tsx';
 import { GMLayout } from './layouts/GMLayout.tsx';
 import { PlayerLayout } from './layouts/PlayerLayout.tsx';
 import { Setup, Login, Join, Reset } from './pages/auth/Auth.tsx';
-import AdminOverview from './pages/admin/Overview.tsx';
-import AdminAccounts from './pages/admin/Accounts.tsx';
-import AdminWorlds from './pages/admin/Worlds.tsx';
-import AdminAudit from './pages/admin/Audit.tsx';
 import { AccessHub, SearchHub, SourcesHub } from './pages/admin/Hubs.tsx';
 import { ADMIN_REDIRECTS } from './lib/adminnames.ts';
-import GMTable from './pages/gm/Table.tsx';
-import GMInbox from './pages/gm/Inbox.tsx';
-import GMCombat from './pages/gm/Combat.tsx';
-import GMQuickEvents from './pages/gm/QuickEvents.tsx';
-import GMParty from './pages/gm/Party.tsx';
-import GMPeople from './pages/gm/People.tsx';
-import GMRelations from './pages/gm/Relations.tsx';
-import GMSharing from './pages/gm/Sharing.tsx';
-import GMSettings from './pages/gm/Settings.tsx';
-import PlayerHome from './pages/player/Home.tsx';
-import PlayerLive from './pages/player/Live.tsx';
-import LibraryPage from './pages/library/LibraryPage.tsx';
-import PlayerBroker from './pages/broker/PlayerBroker.tsx';
-import GMBroker from './pages/broker/GMBroker.tsx';
-import PlayerPeople from './pages/player/People.tsx';
-import PlayerMe from './pages/player/Me.tsx';
-import PlayerInventory from './pages/player/Inventory.tsx';
-import PlayerAskGM from './pages/player/AskGM.tsx';
-import Messages from './pages/shared/Messages.tsx';
-import Calendar from './pages/shared/Calendar.tsx';
-import Whiteboard from './pages/shared/Whiteboard.tsx';
-import ConnectAI from './pages/shared/ConnectAI.tsx';
-import MapBoard from './pages/shared/MapBoard.tsx';
 import * as F from './features/registry.ts';
-import AssistantWindow from './features/agent/AssistantWindow.tsx';
-import PlayerScreen from './features/playerscreen/PlayerScreen.tsx';
-import PanelRoute from './features/screens/PanelRoute.tsx';
-import SideScreen from './features/screens/SideScreen.tsx';
-import TableScreen from './features/screens/TableScreen.tsx';
+import GetApp, { AppLinkFallback } from './features/apps/GetApp.tsx';
 
 export function App() {
   const { ready } = useAuth();
@@ -50,7 +19,11 @@ export function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/join" element={<Join />} />
       <Route path="/reset" element={<Reset />} />
+      <Route path="/get-app" element={<GetApp />} />
+      <Route path="/share" element={<SharePage />} />
+      <Route path="/app-link/*" element={<AppLinkFallback />} />
       <Route path="/" element={<Worlds />} />
+      <Route path="/biblio" element={<BiblioHome />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminOverview />} />
         <Route path="accounts" element={<AdminAccounts />} />
@@ -65,6 +38,7 @@ export function App() {
       </Route>
       <Route path="/w/:world" element={<WorldProvider><WorldOutlet /></WorldProvider>}>
         <Route path="assistant-window" element={<AssistantWindow />} />
+        <Route path="transcript-window" element={<TranscriptWindow />} />
         <Route path="screen/players" element={<PlayerScreen />} />
         <Route path="panel/:name" element={<PanelRoute />} />
         <Route path="screen/side" element={<SideScreen />} />
@@ -115,6 +89,62 @@ export function App() {
 }
 
 import { Outlet } from 'react-router-dom';
+import { lazy } from 'react';
+const LibraryPage = lazy(() => import('./pages/library/LibraryPage.tsx'));
+const PlayerBroker = lazy(() => import('./pages/broker/PlayerBroker.tsx'));
+const GMBroker = lazy(() => import('./pages/broker/GMBroker.tsx'));
+const Messages = lazy(() => import('./pages/shared/Messages.tsx'));
+const Calendar = lazy(() => import('./pages/shared/Calendar.tsx'));
+const Whiteboard = lazy(() => import('./pages/shared/Whiteboard.tsx'));
+const ConnectAI = lazy(() => import('./pages/shared/ConnectAI.tsx'));
+const MapBoard = lazy(() => import('./pages/shared/MapBoard.tsx'));
+const AssistantWindow = lazy(() => import('./features/agent/AssistantWindow.tsx'));
+const TranscriptWindow = lazy(() => import('./features/audio/TranscriptWindow.tsx'));
+const PlayerScreen = lazy(() => import('./features/playerscreen/PlayerScreen.tsx'));
+const PanelRoute = lazy(() => import('./features/screens/PanelRoute.tsx'));
+const SideScreen = lazy(() => import('./features/screens/SideScreen.tsx'));
+const TableScreen = lazy(() => import('./features/screens/TableScreen.tsx'));
+const SharePage = lazy(() => import('./features/apps/SharePage.tsx'));
+const AdminOverview = lazy(() => import('./pages/admin/Overview.tsx'));
+const AdminAccounts = lazy(() => import('./pages/admin/Accounts.tsx'));
+const AdminWorlds = lazy(() => import('./pages/admin/Worlds.tsx'));
+const AdminAudit = lazy(() => import('./pages/admin/Audit.tsx'));
+const GMTable = lazy(() => import('./pages/gm/Table.tsx'));
+const GMInbox = lazy(() => import('./pages/gm/Inbox.tsx'));
+const GMCombat = lazy(() => import('./pages/gm/Combat.tsx'));
+const GMQuickEvents = lazy(() => import('./pages/gm/QuickEvents.tsx'));
+const GMParty = lazy(() => import('./pages/gm/Party.tsx'));
+const GMPeople = lazy(() => import('./pages/gm/People.tsx'));
+const GMRelations = lazy(() => import('./pages/gm/Relations.tsx'));
+const GMSharing = lazy(() => import('./pages/gm/Sharing.tsx'));
+const GMSettings = lazy(() => import('./pages/gm/Settings.tsx'));
+const PlayerHome = lazy(() => import('./pages/player/Home.tsx'));
+const PlayerLive = lazy(() => import('./pages/player/Live.tsx'));
+const PlayerPeople = lazy(() => import('./pages/player/People.tsx'));
+const PlayerMe = lazy(() => import('./pages/player/Me.tsx'));
+const PlayerInventory = lazy(() => import('./pages/player/Inventory.tsx'));
+const PlayerAskGM = lazy(() => import('./pages/player/AskGM.tsx'));
+
+/** /biblio (or /Biblio): your world's Biblio, as its GM (to edit) or as a player. With several worlds, pick one. */
+function BiblioHome() {
+  const { me, needsSetup } = useAuth();
+  if (needsSetup) return <Navigate to="/setup" replace />;
+  if (!me) return <Navigate to="/login" replace />;
+  const to = (w: { slug: string; role: string }) => (w.role === 'gm' ? `/w/${w.slug}/gm/biblio` : `/w/${w.slug}/biblio`);
+  if (me.worlds.length === 1) return <Navigate to={to(me.worlds[0])} replace />;
+  return (
+    <div className="t-fantasy">
+      <div className="page" style={{ maxWidth: 720 }}>
+        <h1><i className="fa-solid fa-book-atlas" aria-hidden="true" /> Biblio</h1>
+        <p className="muted">{me.worlds.length ? 'Which world’s library?' : 'You are not in a world yet.'}</p>
+        <div className="card flush"><div className="list">
+          {me.worlds.map((w) => <Link key={w.id} className="list-item" to={to(w)}><span className="grow"><strong>{w.name}</strong></span><span className="chip">{w.role === 'gm' ? 'Game Master: edit' : 'Read'}</span></Link>)}
+        </div></div>
+      </div>
+    </div>
+  );
+}
+
 /** Old GM addresses (/w/:world/dm/...) keep working: same page under /gm, query and hash kept (OAuth return links too). */
 function OldGmPath() {
   const loc = useLocation();

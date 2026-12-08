@@ -3,12 +3,14 @@
 //   party: players only. Nobody else can read, list or receive it: not the
 //          GM, not an admin, not a GM's key, not the GM agent.
 // Every reader goes through canRead(); there is no other path to party rows.
+import type { Share } from './share.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { DEFAULT_SETTINGS } from '../../core/policy.ts';
 import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { listSessions } from '../audio/api.ts';
 import { isRoll, parseRoll } from './dice.ts';
+import { later, rollHooks } from '../../core/hooks.ts';
 
 export type Channel = 'table' | 'party';
 export const CHANNELS: readonly Channel[] = ['table', 'party'];
@@ -137,7 +139,8 @@ export function viewMessage(db: DB, m: any, v: Viewer, worldId: string) {
   const mentions: string[] = parseJson(m.mentions, []);
   return {
     id: m.id, sessionId: m.session_id, channel: m.channel as Channel, authorId: m.author_id, at: m.at,
-    kind: m.kind as 'text' | 'roll', body, roll: blank ? null : parseJson(m.roll, null),
+    kind: m.kind as 'text' | 'roll' | 'share', body, roll: blank ? null : parseJson(m.roll, null),
+    share: blank || !m.share ? null : parseJson(m.share, null),
     replyTo: reply, mentions, mentionsMe: mentions.includes(v.accountId),
     editedAt: m.edited_at, deleted, hidden, reactions: Object.values(reactions),
   };
@@ -147,16 +150,24 @@ export interface NewMessage {
   sessionId: string; channel: Channel; authorId: string; role: Role; body: string; replyTo?: string | null;
   /** A roll already made elsewhere (e.g. in Roll20): kept as it is instead of rolling the body again. */
   roll?: { expr: string; terms: { term: string; dice: number[]; sum: number }[]; total: number; note: string };
+  /** A shared thing (share.ts, already checked for the sharer): the body is the sharer's note. */
+  share?: Share;
 }
 
 export function addMessage(db: DB, worldId: string, n: NewMessage) {
-  const body = n.body.trim();
-  if (!body) throw new HttpError(400, 'Say something first');
+  const body = (n.share ? n.body.trim() || '' : n.body.trim());
+  if (!body && !n.share) throw new HttpError(400, 'Say something first');
   if (body.length > MAX_BODY) throw new HttpError(400, `Messages can be up to ${MAX_BODY} characters`);
-  let kind: 'text' | 'roll' = 'text';
+  let kind: 'text' | 'roll' | 'share' = 'text';
   let roll: string | null = null;
-  if (n.roll) { kind = 'roll'; roll = JSON.stringify(n.roll); }
-  else if (isRoll(body)) { kind = 'roll'; roll = JSON.stringify(parseRoll(body)); }
+  if (n.share) { kind = 'share'; checkLinks(db, worldId, body, n.role); }
+  else if (n.roll) { kind = 'roll'; roll = JSON.stringify(n.roll); }
+  let afterRoll: (() => void)[] = [];
+  if (!n.share && !n.roll && isRoll(body)) {
+    // House rules may step in (a flanking bonus, brutal critical damage, a fumble note): features/mods/hooks.ts.
+    const h = rollHooks(db, worldId, parseRoll(body), { accountId: n.authorId, role: n.role });
+    kind = 'roll'; roll = JSON.stringify(h.roll); afterRoll = h.after;
+  }
   else checkLinks(db, worldId, body, n.role);
   if (n.replyTo) {
     const p = one<any>(db, 'SELECT id FROM sessionchat_messages WHERE id = ? AND session_id = ? AND channel = ? AND deleted_at IS NULL', n.replyTo, n.sessionId, n.channel);
@@ -164,10 +175,12 @@ export function addMessage(db: DB, worldId: string, n: NewMessage) {
   }
   // Only people who can read the channel can be pinged by it.
   const pingable = new Set(all<any>(db, 'SELECT account_id, role FROM members WHERE world_id = ?', worldId).filter((m) => canRead({ accountId: m.account_id, role: m.role }, n.channel)).map((m) => m.account_id));
-  const mentions = kind === 'roll' ? [] : mentionIds(db, worldId, body).filter((a) => pingable.has(a) && a !== n.authorId);
-  const row = { id: id('scm_'), world_id: worldId, session_id: n.sessionId, channel: n.channel, author_id: n.authorId, body, reply_to: n.replyTo ?? null, kind, roll, mentions: JSON.stringify(mentions), edited_at: null, deleted_at: null, hidden_at: null, hidden_by: null, at: now() };
-  run(db, 'INSERT INTO sessionchat_messages (id, world_id, session_id, channel, author_id, body, reply_to, kind, roll, mentions, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    row.id, worldId, row.session_id, row.channel, row.author_id, row.body, row.reply_to, row.kind, row.roll, row.mentions, row.at);
+  const mentions = kind === 'roll' || !body ? [] : mentionIds(db, worldId, body).filter((a) => pingable.has(a) && a !== n.authorId);
+  const share = n.share ? JSON.stringify(n.share) : null;
+  const row = { id: id('scm_'), world_id: worldId, session_id: n.sessionId, channel: n.channel, author_id: n.authorId, body, reply_to: n.replyTo ?? null, kind, roll, share, mentions: JSON.stringify(mentions), edited_at: null, deleted_at: null, hidden_at: null, hidden_by: null, at: now() };
+  run(db, 'INSERT INTO sessionchat_messages (id, world_id, session_id, channel, author_id, body, reply_to, kind, roll, share, mentions, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    row.id, worldId, row.session_id, row.channel, row.author_id, row.body, row.reply_to, row.kind, row.roll, row.share, row.mentions, row.at);
+  later(afterRoll);
   return row;
 }
 

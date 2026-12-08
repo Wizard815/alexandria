@@ -13,6 +13,7 @@ import { DockButton } from '../../ui/Dock.tsx';
 import { useAction } from '../../ui/index.tsx';
 import { ACTIONS_CHANGED, announceActions } from '../agent/Chat.tsx';
 import { seesText, useActive, type LogRow } from './shared.tsx';
+import { TurnCardBody, TurnCardButtons, isTurnCard } from './TurnCard.tsx';
 import './active.css';
 
 export type ThoughtKind = 'heard' | 'plan' | 'look' | 'do' | 'ask' | 'skip' | 'done' | 'error';
@@ -120,7 +121,7 @@ export default function ThoughtsIsland() {
 
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const undo = (logId: string) => act.run(async () => { await w.call('POST', `/active/log/${logId}/undo`, {}); setUndone((u) => new Set(u).add(logId)); });
-  const decideCard = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await st.reload(); });
+  const decideCard = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject' | 'reroll') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await st.reload(); });
   const decideAction = (a: Pending, decision: 'approve' | 'reject') => act.run(async () => {
     try { await w.call('POST', `/agent/actions/${a.id}`, { decision }); } finally { loadPending(); announceActions(); }
   });
@@ -159,14 +160,15 @@ export default function ThoughtsIsland() {
             <div className="tiny muted">Waiting for you ({waiting})</div>
             {activeCards.map((c) => (
               <div key={c.id} className="th-card" data-testid="thoughts-card">
-                <div className="row" style={{ justifyContent: 'space-between' }}><span className="chip gold">Active</span><span className="tiny muted">{seesText(c.visible)}{c.expiresAt ? ` · ${left(c.expiresAt)}` : ''}</span></div>
+                <div className="row" style={{ justifyContent: 'space-between' }}><span className="chip gold">{isTurnCard(c) ? 'Turn' : 'Active'}</span><span className="tiny muted">{seesText(c.visible)}{c.expiresAt ? ` · ${left(c.expiresAt)}` : ''}</span></div>
+                {isTurnCard(c) ? <><TurnCardBody c={c} /><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decideCard(x, v)} /></> : <>
                 <strong>{c.summary}</strong>
                 {c.cue && <div className="tiny muted">{c.trigger === 'line' ? `${c.speaker || 'Table'} said: ` : ''}“{c.cue.slice(0, 110)}”</div>}
                 <div className="row">
                   <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decideCard(c, 'approve')}>Do it</button>
                   <button type="button" className="btn small" disabled={act.busy} onClick={() => void decideCard(c, 'dismiss')}>Dismiss</button>
                   <button type="button" className="btn small ghost" disabled={act.busy} title="Dismiss and never do this for that cue again" onClick={() => void decideCard(c, 'reject')}>Not this</button>
-                </div>
+                </div></>}
               </div>
             ))}
             {pending.map((a) => (

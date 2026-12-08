@@ -194,6 +194,10 @@ test('TestWorldLore_RestWritesCreateUpdateMoveDelete', async () => {
     assert.ok(row.body.includes('maps'));
     const list = await e.ok('GET', `/api/worlds/${e.W}/worldlore/pages`, e.T.gm);
     assert.deepEqual(list.map((p: any) => [p.title, p.level, p.writtenBy]), [['Odda the Fence', 'broker', 'agent']]);
+    // The Library may edit it in the app (the save goes to the source); a page written in Alexandria is not a source page.
+    assert.deepEqual(await e.ok('GET', `/api/worlds/${e.W}/worldlore/editable/${row.id}`, e.T.gm), { editable: true, source: 'LK' });
+    const own = await e.ok('PUT', `/api/worlds/${e.W}/library/pages`, e.T.gm, { path: 'Notes/Own', title: 'Own', body: 'x' });
+    assert.equal((await e.ok('GET', `/api/worlds/${e.W}/worldlore/editable/${own.id}`, e.T.gm)).editable, false);
 
     // Update by id: blocks replaced, name kept.
     await e.ok('POST', `/api/worlds/${e.W}/worldlore/pages`, e.T.gm, { id: row.id, markdown: 'Now she sells **charts**.', by: 'agent' });

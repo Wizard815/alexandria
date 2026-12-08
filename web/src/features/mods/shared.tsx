@@ -31,6 +31,12 @@ export interface HouseRule {
   form?: HomebrewForm;
   /** Game Master only: the note only Minerva sees, and the words that bring the mod up. */
   note?: string; words?: string[];
+  /** What it changes in Alexandria itself while it is on (switches), in words. */
+  changes?: { id: string; label: string; value: string; says: string }[];
+  /** Where it steps in on rolls and combat (hooks), in words. */
+  hooks?: { id: string; on: string; says: string }[];
+  /** Who it is for; for a player rule, whether this player turned it on (mine) or who did (GM: playersOn). */
+  audience?: 'table' | 'gm' | 'player'; mine?: boolean; playersOn?: string[];
   presets?: Record<string, unknown>; missing?: string[]; waiting?: string[];
   kit: number;
   targets: { builtFor: Target[]; worksWith: Target[] };

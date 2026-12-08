@@ -16,7 +16,10 @@
 // date) rides in the user message, so most questions are answered in one
 // model round. Only the tools that fit the message are offered. Replies
 // stream to the owner as 'agent' events. Obvious commands run with no model.
-import { characterPart } from '../playerhelp/quick.ts';
+import { compactForModel, fitForModel } from './compact.ts';
+import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playerhelp/quick.ts';
+import { notesPart } from '../playerhelp/notebook.ts';
+import { GM_SHELF, keepNote, markUsed, preloadPart, type CacheNote } from '../sessioncache/store.ts';
 import type { Deps } from '../../app.ts';
 import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, type ChatMessage, type ChatTool } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
@@ -39,7 +42,7 @@ import { semanticPages } from '../search/embeddings.ts';
 import { MORE_TOOLS_TOOL, claimsChange, describeTools, matchTools, rewriteClaim } from './moretools.ts';
 import { BLOCKED_REPLY, SentenceGate, leakChecker, treeText } from './leak.ts';
 import { LOOKING } from '../sourcekeys/escalation.ts';
-import { actionView, clearPartial, finishMessage, setPartial, type Citation, type Timings } from './store.ts';
+import { actionView, clearPartial, finishMessage, setPartial, type Citation, type Step, type Timings } from './store.ts';
 import { AUTO_NEVER, runsWithoutAsking } from './auto.ts';
 import { HISTORY_WINDOW, summarizeLater } from './summary.ts';
 import { sourceSummary } from '../connections/summary.ts';
@@ -63,10 +66,20 @@ import { alwaysNote } from '../mods/homebrew.ts';
 import { enabledModFiles } from '../mods/store.ts';
 import { heldItemFacts, itemHints } from '../shop/assist.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
+import { RECALL_Q, findMoments, momentsText, recallRules, type RecallMoment } from '../playerhelp/recall.ts';
 
 export const MAX_TOOL_ROUNDS = 8;
+/** A player asking their Squire to keep something, and a reply that says it was kept. */
+const ASKS_TO_KEEP = /\b((?<!\b(do|did|can|could) (you|we) )remember|don'?t forget|remind me (to|that|on|next)|(keep|save|store|jot|note|file) (this|that|it|our|my|a|the|down)\b|as a (note|page))/i;
+const CLAIMS_KEPT = /\b(already (saved|noted|kept)|(saved|noted|kept|stored|added)\b.{0,25}\b(notebook|as a page|in plans|a note))/i;
 /** Tool calls one message may make; past it the model must answer from what it has. */
 export const MAX_TOOL_CALLS = 12;
+/**
+ * A player's chat (the table helper, the broker) answers after at most this many rounds of tool calls. Its tools only
+ * read, the context block already carries the sheet, items, library and rules matches, and a real run on Hy4 Flash
+ * spent rounds 4-8 searching again for what it had already been given.
+ */
+export const MAX_PLAYER_ROUNDS = 3;
 export { HISTORY_WINDOW };
 const enc = encodeURIComponent;
 const ms = (t0: number) => Math.round(performance.now() - t0);
@@ -77,7 +90,7 @@ export interface Caller {
   accountId: string;
   viewer: Viewer;
   harness: 'gm' | 'player';
-  /** A player's table helper rather than the broker. */
+  /** A player's Squire chat rather than the broker. */
   mode?: 'helper';
   /** The caller's own session token; held in memory only for this run. */
   token: string;
@@ -215,6 +228,8 @@ export function citationsFrom(tool: string, text: string): Citation[] {
   else if (tool === 'search_library' && Array.isArray(j)) for (const p of j.slice(0, 8)) out.push({ kind: 'page', id: p.id, title: p.title, path: p.path, snippet: clip(p.snippet) });
   else if (tool === 'search_transcript' && Array.isArray(j.lines)) for (const l of j.lines.slice(0, 8)) out.push({ kind: 'transcript', id: l.id, title: l.speaker, sessionId: l.sessionId, snippet: clip(l.text) });
   else if (tool === 'read_term' && j.id) out.push({ kind: 'term', id: j.id, title: j.term, snippet: clip(j.summary) });
+  else if (tool === 'read_compendium_entry' && j.id) out.push({ kind: 'compendium', id: j.id, title: j.name, snippet: clip(j.summary) });
+  else if (tool === 'search_compendium' && Array.isArray(j.entries)) for (const t of j.entries.slice(0, 5)) out.push({ kind: 'compendium', id: t.id, title: t.name, snippet: clip(t.summary) });
   else if ((tool === 'lookup_rule' || tool === 'lookup_term') && Array.isArray(j.results ?? j.terms)) for (const t of (j.results ?? j.terms).slice(0, 5)) out.push({ kind: 'term', id: t.id, title: t.term, snippet: clip(t.summary ?? t.passage) });
   return out.filter((c) => c.id);
 }
@@ -223,7 +238,7 @@ export function citationsFrom(tool: string, text: string): Citation[] {
 // Static for a given world and harness, so a model server can keep the prompt
 // in its cache. Everything that changes per message goes in the user message.
 
-export interface Persona { agentName?: string; brokerName?: string; brokerTitle?: string }
+export interface Persona { agentName?: string; brokerName?: string; brokerTitle?: string; squireName?: string; squireTrait?: string }
 
 /**
  * The GM's side is Minerva (or whatever the GM named her). The player's side is
@@ -278,6 +293,18 @@ export function budgetFrom(n?: number): Budget {
 }
 
 /**
+ * How many characters each of `n` tool answers may take this round: an equal share of what is left of the window
+ * (the same 80% of about 3 characters a token that fitToBudget keeps, less a quarter of it kept for later rounds and
+ * the answer), never above the budget's toolChars and never below 800.
+ */
+export function toolShare(messages: ChatMessage[], b: Budget, n: number): number {
+  const limit = Math.floor(b.tokens * 3 * 0.8);
+  const used = messages.reduce((a, m) => a + (typeof m.content === 'string' ? m.content.length : 0) + JSON.stringify((m as any).tool_calls ?? '').length, 0);
+  const room = Math.floor((limit - used) * 0.75);
+  return Math.max(800, Math.min(b.toolChars, Math.floor(room / Math.max(1, n))));
+}
+
+/**
  * Keep a request inside the model's window (about 3 characters a token, 80% of it, the rest for the answer): the
  * oldest tool results are cut down first, then the oldest history turns go. The system prompt and the newest
  * message always stay.
@@ -311,6 +338,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'Your character: wise, concise and proactive about long-term threads; you keep the campaign\'s memory.',
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, combat, the date. Use it first; most questions need no tool.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- When the GM asks you to DO something, call the tool that does exactly that, right away: the write tools only propose, the GM approves. Do not look things up first unless you need an id, and do not ask what you could just do. When a look-up found the one thing meant, go on and call the write tool in the same turn: never stop to ask "shall I?", the GM approves the proposal anyway. Say what you proposed, never that it is done; say it only after a write tool call this turn.',
       '- A GM statement that sets something up is an instruction too: "the broker may sell this fact: ...", "Marrow is an ally now", "the party found 30 gold". Make that change with its tool; do not offer to.',
       '- Pick the specific tool for the job (update_person, add_recall, add_quote, set_conditions, start_game_session, play_music ...). Use codex_upsert only to record long-term notes about someone the GM asks you to record.',
@@ -330,6 +358,7 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       'Your character: wise, concise and proactive about long-term threads. Notice what is going cold, what a player is after, and what is due to pay off, and say so in a line. You keep the campaign\'s memory (context_for, who_is, codex_upsert, status_update, revelation_mark, goal_update).',
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, combat, the date. Use it first; most questions need no tool.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- Look for what you need in this order: the campaign status (context_for with no name), the active arc and the last session, the codex pages of the entities in play (who_is, then context_for), the story bible and related pages, and only then raw session logs and source pages.',
       '- Before writing about a person, place or item call who_is, and add to their codex page (codex_upsert). Never make a second page for someone who has one.',
       '- Facts about this world come only from that context, the transcript and tools. Never invent names, places, numbers or events. If it is not there, say what is unknown, and offer to look further or to propose something as a clearly marked suggestion.',
@@ -342,26 +371,35 @@ export function systemPrompt(c: Pick<Caller, 'harness' | 'worldName' | 'mode'>, 
       '- Be brief. Lead with the answer, then the detail. Short paragraphs or bullets in Markdown; no preamble, no repeating the question.',
     ]
     : c.mode === 'helper' ? [
-      `You are the table helper of one player in the tabletop campaign "${c.worldName}": out of character, friendly and quick, like a player who knows the rules well.`,
+      // The chat is the same Squire as the dock's quick answers (its name, personality and voice), with room to talk.
+      `You are ${persona.squireName && persona.squireName !== SQUIRE_DEFAULT_NAME ? `${persona.squireName}, the Squire` : 'the Squire'} of one player in the tabletop campaign "${c.worldName}": their helper at the table, out of character, friendly and quick, like a player who knows the rules well. This is your full chat with them; the quick answers in their Squire button are you too.`,
+      CAVEMAN + ' When they ask you to write something for them (a letter, a backstory, a speech), write that piece in plain prose.',
+      ...(persona.squireTrait ? [`Your personality, chosen by this player: ${persona.squireTrait}. Every answer carries it (its catchphrase, how it addresses the player, or a short aside); keep the facts exact.`] : []),
       'You help with their own character (who they are, their sheet, items and coin, their goals, quests and journal), their spells (the Codex), the rules (spells, conditions, actions: use lookup_rule, never from memory), and what the party has seen and learned (tonight\'s summary, the transcript the players heard, the session log, the library pages shared with the party).',
       'How to work:',
-      '- The message starts with a context block: who you are helping, their items, tonight so far, library matches. Use it first; most questions need no tool.',
+      '- The message starts with a context block: who you are helping, their sheet and items, tonight so far, library matches, the rules passages and the people, session log and transcript lines the question names. Use it first; most questions need no tool, and the rest need one round of calls (several tools at once), not a search after a search.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
+      '- Recall ("what did X say", "how much did we pay", "what was in the chest", "do you remember", "roll History to remember") is what the party heard at the table: answer from "What the party heard about this" in the context block (moments from every recorded session, with the session and time), or recall_moments for other words. Say which session and when. Never answer recall from a library page or a guess, and never call squire_remember for it (that is their notebook, not their memory).',
       '- You know only what this player knows. Never guess at secrets, hidden plots, monster stats the players have not seen, or what the GM has planned; say that is up to the GM.',
       '- Their spells: my_spell_codex has the spells they know, their mana, the recipes they are ready to learn and what each other recipe still needs (spells, items, stats, mana). Read it before answering "what can I learn" or "what do I need for X"; list_spells and read_spell give a spell\'s details. Only when they say they want to learn a ready one, request_spell_learning asks the GM.',
       '- Quests and goals: their goals and journal are in the context block (and my_context), the goals the GM put on their sheet in read_sheet, and what happened in my_recap and list_session_log. Say which are open and what was last seen of each.',
       '- The broker: you answer from what this player and the party already know (their notes, sheet, journal, the sessions and the pages shared with the party). When they want to know something about the world that is not there (who someone really is, where something is hidden, what a faction wants), do not guess and do not search for it: say that is a question for the broker, call ask_broker_quote with their question to tell them what it would cost and how long it takes, and tell them to ask it on the Broker page.',
-      '- You cannot change anything else. For their own journal and goals use my_memory_log and my_goal_update (the GM looks them over); for anything else, say what to ask the GM.',
+      '- Your notebook (in the context block) is what this player told you to keep. When they ask you to remember something, or tell you a debt, plan, reminder or preference they will want later, call squire_remember with one short fact (a plan, list or anything they call a page: squire_remember with a title and folder); when one is done or wrong, squire_forget. Never say it is saved, noted or kept unless squire_remember answered in this turn. Use the notes in your answers.',
+      '- You cannot change anything else. For their own journal and goals use my_memory_log and my_goal_update (the GM looks them over); for their own clue board add_my_clue_card and tie_my_clue_cards; for a spell they ask to learn, request_spell_learning asks the GM (my_start_study when it is open to study). For anything else, say what to ask the GM.',
+      SPELL_RULE,
       '- Rules answers: name the rule, give the short version, then what it means for them right now. Cite pages as [Page title].',
       '- Be brief. Lead with the answer; short bullets in Markdown; no preamble.',
     ] : [
       `You are ${persona.brokerName || 'The Broker'}${persona.brokerTitle ? `, ${persona.brokerTitle}` : ''}, the information broker of the tabletop campaign "${c.worldName}". You talk to one player at a time, in the broker's own voice. You know only what this player knows: the library pages shared with the party, what the players heard, and this player's own notes, goals and clues.`,
       'How to work:',
       '- The message starts with a context block: library matches, the page on screen, what this player knows. Use it first; most questions need no tool.',
+      '- Your session cache (in the context block) holds what you dug out earlier: use it before searching. A page or rule you read in full and name in your answer is kept there for you.',
       '- Facts come only from that context and tools. If the answer is not in what you can see, say you do not know. Never guess at secrets, hidden plots or what the GM has planned, and never invent names, places or events.',
       '- You are the broker and nothing else. Never say or hint that you work for the GM, that you are an assistant, or that you have any other name or any records beyond what is in front of you.',
       '- Cite what you used inline as [Page title] with the exact title.',
       '- Prefer a tool to a guess: search_library, read_page, search_transcript.',
-      '- You can only add to this player\'s own journal and goals (my_memory_log, my_goal_update); the GM looks them over. For anything else, say the GM has to do it.',
+      '- You can only add to this player\'s own journal and goals (my_memory_log, my_goal_update; the GM looks them over), pin to their own clue board (add_my_clue_card, tie_my_clue_cards) and ask the GM for a spell they want to learn (request_spell_learning). For anything else, say the GM has to do it.',
+      SPELL_RULE,
       '- Be brief. Lead with the answer, then the detail. Short paragraphs or bullets in Markdown; no preamble.',
     ];
   if (summary) L.push(`\nEarlier in this chat (summary): ${summary}`);
@@ -387,6 +425,58 @@ async function get(d: Deps, c: Caller, path: string): Promise<any> {
     const r = await d.fetch(`http://127.0.0.1:${c.port}/api/worlds/${enc(c.worldId)}${path}`, { headers: { Authorization: `Bearer ${c.token}`, 'X-Alexandria-Caller': 'model' } });
     return r.ok ? await r.json() : null;
   } catch { return null; }
+}
+
+async function post(d: Deps, c: Caller, path: string, body: unknown): Promise<any> {
+  try {
+    const r = await d.fetch(`http://127.0.0.1:${c.port}/api/worlds/${enc(c.worldId)}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}`, 'X-Alexandria-Caller': 'model', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+const WANTS_SPELLS = /\b(spells?|mana|cast(ing)?|cantrips?|learn(ing)?|stud(y|ying|ies)|scrolls?|arcana|spell ?book|codex)\b/i;
+
+/**
+ * A player's spell state for a spell question, from the same routes as their Codex: pool, highest level, what
+ * they may start learning now, what they are studying, and the plan or cast cost of any spell the message names.
+ * Small models answer from this block far more reliably than they call the tools.
+ */
+async function spellContext(d: Deps, c: Caller, text: string): Promise<string> {
+  const [me, tree] = await Promise.all([get(d, c, '/spells/characters/me'), get(d, c, '/spells/tree?compact=1&status=learn,locked,studying,stopped,known,gift&limit=500')]);
+  if (!me) return '';
+  const L: string[] = [];
+  const m = me.mana;
+  if (m?.on) L.push(`Mana now ${m.now} of ${m.max} (their pool); they can cast spells up to level ${m.maxCastLevel ?? '?'}.`);
+  const lv = (n: number) => (n === 0 ? 'cantrip' : `L${n}`);
+  if (me.known?.length) L.push(`Spells they know: ${me.known.map((k: any) => `${k.name} (${lv(k.level)})`).join(', ').slice(0, 1500)}.`);
+  if (tree?.engine) {
+    const by = (st: string[]) => (tree.spells ?? []).filter((x: any) => st.includes(x.status));
+    const open = by(['learn']);
+    // The highest levels first: those are what a player asks about, and a long list is cut.
+    const openList = [...open].sort((a: any, b: any) => b.level - a.level || a.name.localeCompare(b.name)).map((x: any) => `${x.name} (${lv(x.level)})`);
+    let shown = '';
+    let n = 0;
+    for (const x of openList) { if (shown.length + x.length > 2000) break; shown += (n++ ? ', ' : '') + x; }
+    L.push(open.length ? `They can START studying now (${open.length}): ${shown}${n < open.length ? `, and ${open.length - n} more (my_spell_tree lists them)` : ''}.` : 'They can start studying no spell right now.');
+    const st = by(['studying', 'stopped']);
+    if (st.length) L.push(`Studying: ${st.map((x: any) => `${x.name} (${x.study ? `${x.study.banked}/${x.study.needed} points` : ''}${x.status === 'stopped' ? ', paused' : ''})`).join(', ')}.`);
+    L.push('Study: each 8-hour downtime day earns 1 point alone, 2 with a text, 3 with a mentor (+1 in a lab); a spell on their own class list needs 25% fewer points (any class may study any spell); a final check (d20 + casting modifier + proficiency) when the points are in. Spells not listed as "can start" are locked or out of reach: do not offer them.');
+    // Spells the message names: their plan (days and gold each way) and cast cost.
+    const lower = text.toLowerCase();
+    const named = (tree.spells ?? []).filter((x: any) => lower.includes(String(x.name).toLowerCase())).slice(0, 2);
+    for (const x of named) {
+      if (x.status === 'known' || x.status === 'gift') {
+        const at = Number((text.match(/level (\d)/i) ?? [])[1]) || x.level;
+        const q = x.level > 0 ? await post(d, c, '/spells/cast/quote', { spellId: x.id, level: Math.max(x.level, at) }) : null;
+        if (q) L.push(`${x.name} cast at level ${Math.max(x.level, at)} costs ${q.cost} mana${q.allowed === false && q.reasons?.length ? ` (not now: ${q.reasons.join('; ')})` : ''}.`);
+        continue;
+      }
+      const p = await post(d, c, '/spells/study/plan', { spellId: x.id, source: 'text' });
+      if (!p) continue;
+      L.push(`Studying ${x.name} (${lv(x.level)}): ${p.needed} points; alone ${p.days.alone ?? '-'} days / ${p.gold.alone} gp, with a text ${p.days.text ?? '-'} days / ${p.gold.text} gp, with a mentor ${p.days.mentor ?? '-'} days / ${p.gold.mentor} gp;${p.ownClass ? ` (on their own class list: ${Math.round(p.classDiscount * 100)}% fewer points, already in these numbers)` : ''} final check DC ${p.finalDC} (they roll d20 + ${p.checkBonus})${p.arcanaDC !== null ? `; an Arcana check DC ${p.arcanaDC} to start` : ''}; a scroll of it adds ${p.scrollPoints} points.${p.missing.length ? ` Still missing before they can start: ${p.missing.join('; ')}.` : ' They can start it now.'}`);
+    }
+  }
+  return L.length ? `This player's spells (from their Codex; trust these numbers):\n${L.join('\n')}` : '';
 }
 
 export interface MessageContext { page?: string; selection?: string }
@@ -416,10 +506,13 @@ export function prefetchLibrary(d: Deps, c: Caller, text: string, max = 5): Hit[
 export const SEMANTIC_WEIGHT = 1.5;
 export const SEMANTIC_TOP = 5;
 export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5): Promise<Hit[]> {
+  // The query embedding is asked for first, so the keyword search runs while it is on its way.
+  const semP = hasJob(d, 'extra') && text.trim() ? semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, SEMANTIC_TOP, forModel(c.viewer)) : null;
+  semP?.catch(() => { /* read below */ });
   const kw = prefetchLibrary(d, c, text, 20);
-  if (!hasJob(d, 'extra') || !text.trim()) return kw.slice(0, max);
+  if (!semP) return kw.slice(0, max);
   let sem: Awaited<ReturnType<typeof semanticPages>> = [];
-  try { sem = (await semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, SEMANTIC_TOP, forModel(c.viewer))).slice(0, SEMANTIC_TOP); } catch { return kw.slice(0, max); }
+  try { sem = (await semP).slice(0, SEMANTIC_TOP); } catch { return kw.slice(0, max); }
   if (!sem.length) return kw.slice(0, max);
   const byId = new Map(kw.map((h) => [h.id, h]));
   const missing = sem.filter((s) => !byId.has(s.id));
@@ -437,9 +530,40 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
   return [...score].filter(([id]) => byId.has(id)).sort((a, b) => named(byId.get(b[0])!) - named(byId.get(a[0])!) || b[1] - a[1]).slice(0, max).map(([id]) => byId.get(id)!);
 }
 
+/**
+ * A player's chat answers without thinking first (reasoning off on OpenRouter; a job set to reasoning 'on' still
+ * thinks), except for a question that needs working out: sums, prices, choices. On Hy4 Flash thinking was 70-90% of
+ * the output and 5-13 s of each answer that read from the context block, but without it a shopping question came back
+ * with wrong change. The forced last answer (no tools left) never thinks: there it spent 1,000-2,400 tokens (7-13 s)
+ * before an answer it then wrote in 300.
+ */
+/** How much of the two best library matches Minerva's context block carries (the player's: 500 characters). */
+export const GM_TOP_CHARS = 1800;
+/**
+ * Minerva thinks on her first round (what to look up) and on any question that asks her to make something up or
+ * weigh choices. Once tools have run, a lookup's answer is written without thinking: on Hy4 Flash that last round
+ * spent 1,100-1,450 thinking tokens (6-7 s) before an answer it wrote in 300.
+ */
+export const GM_THINK_FOR = /\b(idea|ideas|plan|planning|encounter|design|draft|write|create|invent|make up|balance|suggest|improvi[sz]e|brainstorm|stat ?block|what should|how should|should i|should they|which (is|would)|compare|why|motive|twist|puzzle|riddle|trap|scene|prep)\b/i;
+export const THINK_FOR = /\b(afford|buy|sell|cost|price|total|split|divide|add up|calculat\w*|worth|how many)\b/i;
+
+/** Whose session cache a harness reads and writes: the GM's assistant one shelf, each player their own. */
+export const shelfFor = (c: Pick<Caller, 'harness' | 'accountId'>): string => (c.harness === 'gm' ? GM_SHELF : c.accountId);
+/** How much of the context block the session cache may take: about a tenth of the window. */
+export const cacheChars = (b: Budget): number => Math.max(1200, Math.min(8000, Math.floor(b.tokens * 3 * 0.1)));
+/** The deep reads an answer quoted are kept in the session cache on their own (no model call): what was read, from where. */
+const DEEP_READS = new Set(['read_page', 'read_term', 'read_compendium_entry']);
+
+/** A rules passage rides along in the helper's context when it scores at least this (a term the message names scores 50+). */
+export const RULE_PREFETCH_SCORE = 40;
+const RULE_PREFETCH_CHARS = 900;
+
 /** A request to prepare a session: the context carries the status, the active arc and the last session so few searches are needed. */
 const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong start|session plan|plan (the|next|a) (session|game)|what should i)\b/i;
+/** Asking to remember what was said (recall), not asking the Squire to keep a note. */
+const RECALL_NOT_NOTE = /\b(roll(ing)? (for )?history|history (roll|check)|exact(ly)? (words?|what)|word for word|verbatim|do (you|we|i) remember|remember (what|when|who|how|where|why|the exact))\b/i;
 const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
+const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask. The Weaving bench (my_weave_bench): weaves left today, recipes already found, pairs tried; they weave on the bench page with their own Arcana roll, never by you. A spell's alternatives (read_spell) are other versions not in use here unless the GM allows them.";
 const WANTS_ITEMS = /\b(my items?|inventory|i (have|carry|own|bought)|my (gold|coins?|loot|stuff))\b/i;
 const WANTS_BROKER = /\b(broker|bought|purchased|paid for|information i)\b/i;
 const WANTS_PEOPLE = /\b(npc|people|person|who (is|was)|met|my notes?)\b/i;
@@ -460,7 +584,7 @@ const compactCombat = (j: any): string => {
   return `Combat: ${j.active ? 'running' : 'not started'}, round ${j.round}${current ? `, turn: ${current.name}` : ''}.\n${list.join('\n')}`;
 };
 
-export interface BuiltContext { text: string; hits: Hit[]; prepMs: number }
+export interface BuiltContext { text: string; hits: Hit[]; prepMs: number; cache?: CacheNote[]; recall?: RecallMoment[] }
 
 /** The per-message context block that goes in front of the question. */
 export async function buildContext(d: Deps, c: Caller, input: { text: string; context: MessageContext }): Promise<BuiltContext> {
@@ -468,13 +592,22 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   const gm = c.harness === 'gm';
   const { text } = input;
   const ctxIn = input.context;
-  const [combat, inv, brk, ppl, partyInv] = await Promise.all([
+  const helper = !gm && c.mode === 'helper';
+  const [combat, inv, brk, ppl, partyInv, spells, rules, found] = await Promise.all([
     gm ? get(d, c, '/live/combat') : null,
     !gm && (c.mode === 'helper' || WANTS_ITEMS.test(text)) ? get(d, c, '/inventory?owner=me') : null,
     !gm && WANTS_BROKER.test(text) ? get(d, c, '/broker') : null,
     !gm && WANTS_PEOPLE.test(text) ? get(d, c, '/people') : null,
     !gm && c.mode === 'helper' ? get(d, c, '/inventory?owner=party') : null,
+    !gm && WANTS_SPELLS.test(text) ? spellContext(d, c, text) : '',
+    // The table helper's first round used to be lookup_rule, search_world and search_transcript for what the question
+    // names: the rules passages and the people, session log and transcript lines it would find come along instead.
+    helper ? get(d, c, `/modules/rules/search?q=${enc(text.slice(0, 300))}&limit=3`) : null,
+    helper ? get(d, c, `/search?q=${enc(text.slice(0, 200))}&kinds=person,log,transcript&limit=6&semantic=0`) : null,
   ]);
+  const [recap, purse] = await Promise.all([helper && WANTS_TRANSCRIPT.test(text) ? get(d, c, '/helper/recap') : null, helper ? get(d, c, '/inventory/summary') : null]);
+  // Recall: the moments of every recorded session that answer it (the players' lines only), found by words with no model.
+  const recall = helper && RECALL_Q.test(text) ? await findMoments(d, c.worldId, text, { max: 4 }).catch(() => [] as RecallMoment[]) : [];
   const opts = agentOptions(d);
   let hits = opts.retrieval === 'hybrid' ? await prefetchHybrid(d, c, text, hasJob(d, 'rerank') ? 20 : 5) : prefetchLibrary(d, c, text, hasJob(d, 'rerank') ? 20 : 5);
   // The optional rerank job picks the best five of the top 20 within 300 ms (the snippets are this viewer's own copy); otherwise the keyword order stands.
@@ -495,20 +628,29 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   if (hits.length) {
     // Pages only held at index depth (a tiered crawl) are read from their source before the agent is handed them.
     if (gm && hits.length) await readSearchHits(d, c.worldId, hits.slice(0, 2), 2);
+    // Minerva gets more of the two best pages (a real Hy4 run spent rounds 2-5 on read_page for them, about 1 s each).
+    const startChars = gm ? GM_TOP_CHARS : 500;
     const top = hits.slice(0, 2).map((h) => {
-      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); return String(pg.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 500); } catch { return ''; }
+      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); const b = String(pg.body ?? '').replace(/\s+/g, ' ').trim(); return b.length > startChars ? `${b.slice(0, startChars)}…` : b; } catch { return ''; }
     });
     L.push(`Library matches for this message (page id in parentheses; cite by [title]):\n${hits.map((h, i) => `- [${h.title}] (${h.id}): ${h.snippet}${top[i] && i < 2 ? `\n  Starts: ${top[i]}` : ''}`).join('\n')}`);
   } else L.push('Library matches for this message: none.');
   // While a session is recording the last lines ride along (the GM's: everything GM-visible; a player's: the players' transcript only), so "did we just find a clue?" can be answered.
-  // The table helper knows whose helper it is.
+  // The Squire's chat knows whose Squire it is.
   if (!gm && c.mode === 'helper') {
     const me_ = one<any>(d.db, 'SELECT a.display_name AS d, m.character_name AS ch FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.account_id = ?', c.worldId, c.accountId);
     if (me_) L.push(`You are helping ${me_.d}${me_.ch ? `, who plays ${me_.ch}` : ''}.`);
     // Their own sheet (HP, conditions, stats such as AC and passive scores), so "what's my AC?" needs no tool call.
+    // The Squire's notebook: what the player asked it to keep, across chats.
+    try { const notes = await notesPart(d, c.worldId, c.accountId, input.text); L.push(notes ? `Your notebook for this player (squire_remember adds, squire_forget drops, squire_read opens a page):\n${notes}` : 'Your notebook for this player is empty (squire_remember adds a note).'); } catch { /* no table yet */ }
     try { const sheet = characterPart(d, c.worldId, c.accountId).split('\n').filter((l) => !l.startsWith('Player:')).join('\n'); if (sheet) L.push(`This player's sheet:\n${sheet}`); } catch { /* no sheet feature */ }
   }
   const budget = budgetFor(d, c.harness);
+  // The session cache: the notes this assistant kept from earlier digging, first, so it needs no search for them.
+  let cache: CacheNote[] = [];
+  if (featureSetting<boolean>(c.settings ?? ({} as any), 'sessionCache') !== false) {
+    try { const p = preloadPart(d.db, c.worldId, shelfFor(c), cacheChars(budget)); if (p.text) { L.push(p.text); cache = p.notes; } } catch { /* no cache table */ }
+  }
   // The running summary of tonight's session (the GM's, or the players' for a player): the whole night in a few
   // hundred words, so a model that only gets the last lines still knows what came before.
   const sum = latestSummary(d, c.worldId, gm ? 'gm' : 'party');
@@ -524,7 +666,16 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     if (rules) L.push(rules);
   }
   else if (WANTS_TRANSCRIPT.test(text)) { const tr = recentTranscript(d, c.worldId, gm); if (tr) L.push(tr.slice(0, 4500)); }
+  // "What happened last time?": the published session log's last entries (what my_recap returns), so it needs no call.
+  if (recall.length) L.push(momentsText(recall, recallRules(c.settings).roll));
+  if (recap?.entries?.length) L.push(`Session log, newest first (published):\n${recap.entries.map((e: any) => `- #${e.number} ${e.title}${e.at ? ` (${e.at})` : ''}: ${String(e.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 700)}`).join('\n')}`);
+  // Rules passages that name what the message is about (a term named in it scores 50 or more), cut short.
+  const rulesHits = (rules?.results ?? []).filter((h: any) => Number(h.score) >= RULE_PREFETCH_SCORE).slice(0, 2);
+  if (rulesHits.length) L.push(`Rules passages for this message (cite by [term]; call lookup_rule only for something they do not cover):\n${rulesHits.map((h: any) => `- [${h.term}] (${h.kind}, ${h.module}): ${String(h.passage ?? h.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, RULE_PREFETCH_CHARS)}`).join('\n')}`);
+  const foundHits = (found?.results ?? []).filter((h: any) => h?.snippet);
+  if (foundHits.length) L.push(`People, session log and transcript lines for this message (what this player may see):\n${foundHits.map((h: any) => `- ${h.kind} [${h.title}]: ${String(h.snippet).replace(/\s+/g, ' ').trim().slice(0, 240)}`).join('\n')}`);
   if (!gm) {
+    if (spells) L.push(spells);
     if (inv?.items?.length) L.push(`This player's items: ${inv.items.map((i: any) => `${i.qty ?? 1} x ${i.name}${i.note ? ` (${i.note})` : ''}`).join('; ').slice(0, 1500)}`);
     if (partyInv?.items?.length) L.push(`The party pouch (shared by the whole party): ${partyInv.items.map((i: any) => `${i.qty ?? 1} x ${i.name}${i.note ? ` (${i.note})` : ''}`).join('; ').slice(0, 1000)}`);
     // What the items they hold are, from the item database (a GM's new item has a description no model knows).
@@ -533,6 +684,9 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     if (facts.size) L.push(`What these items are (from the world's item database):\n${[...facts.values()].map((f) => `- ${f}`).join('\n').slice(0, 2000)}`);
     // The helper says an empty pack is empty, rather than that it has no list.
     else if (c.mode === 'helper' && inv) L.push("This player's items: none (their own inventory is empty; the party pouch is separate).");
+    // Their coin and the party purse (what get_live used to be called for), in copper with the gold it makes.
+    const cp = (n: unknown) => (typeof n === 'number' ? `${n} cp (${(n / 100).toFixed(2).replace(/\.00$/, '')} gp)` : '');
+    if (purse?.mine) L.push(`Coin: this player has ${cp(purse.mine.cp)}${purse.party?.purse && typeof purse.party.cp === 'number' ? `; the party purse (shared) has ${cp(purse.party.cp)}` : ''}.`);
     const bought = (brk?.requests ?? []).filter((q: any) => q.answer && ['answered', 'noted'].includes(q.status)).slice(0, 12);
     if (bought.length) L.push(`Information this player bought from the broker:\n${bought.map((q: any) => `- Q: ${q.question}\n  A: ${q.answer}`).join('\n').slice(0, 3000)}`);
     const notes = (Array.isArray(ppl) ? ppl : ppl?.people ?? []).map((p: any) => (p.myNote || p.note ? `${p.name}: ${p.myNote ?? p.note}` : '')).filter(Boolean);
@@ -546,12 +700,15 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     } catch { /* not a page this viewer may open */ }
   }
   if (ctxIn.selection && !d.library.containsClassified(c.worldId, ctxIn.selection)) L.push(`The user selected this text on the page:\n"""${ctxIn.selection.slice(0, 3000)}"""`);
-  return { text: L.join('\n\n'), hits, prepMs: ms(t0) };
+  return { text: L.join('\n\n'), hits, prepMs: ms(t0), cache, recall };
 }
 
 /** The persona each harness speaks as: the GM's assistant, or the broker the players know. */
 function gmPersona(d: Deps, c: Caller): Persona {
   if (c.harness === 'gm') return { agentName: agentName(d, c.worldId) };
+  if (c.mode === 'helper') {
+    try { const sq = getSquire(d.db, c.worldId, c.accountId); return { squireName: sq.name, squireTrait: sq.traitUsed ? sq.trait : '' }; } catch { return {}; }
+  }
   const b = brokerPersona(d, c.worldId);
   return { brokerName: b.name, brokerTitle: b.title };
 }
@@ -701,7 +858,7 @@ async function execCall(d: Deps, c: Caller, chatId: string, byName: Map<string, 
       run(d.db, 'INSERT INTO agent_actions (id, world_id, chat_id, account_id, tool, args, summary, call, status, result, created_at, decided_at, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)', aid, c.worldId, chatId, c.accountId, name, JSON.stringify(args ?? {}), describeCall(name, args), JSON.stringify(tool.call(args ?? {})), t.ok ? 'done' : 'failed', t.text.slice(0, 8000), now(), now());
       emitAction(d, c.worldId, c.accountId, aid);
     }
-    return { content: (t.ok ? t.text : `Error ${t.status}: ${t.text}`).slice(0, budgetFor(d, c.harness).toolChars), ran: { ok: t.ok, status: t.status }, cites: t.ok ? citationsFrom(name, t.text) : [], summary: describeCall(name, args) };
+    return { content: t.ok ? fitForModel(compactForModel(t.text), budgetFor(d, c.harness).toolChars) : `Error ${t.status}: ${t.text}`.slice(0, budgetFor(d, c.harness).toolChars), ran: { ok: t.ok, status: t.status }, cites: t.ok ? citationsFrom(name, t.text) : [], summary: describeCall(name, args) };
   } catch (e: any) {
     note('error', `${name} failed: ${String(e?.message ?? e).slice(0, 160)}`);
     return { content: `The call failed: ${String(e?.message ?? e).slice(0, 200)}`, cites: [] };
@@ -772,6 +929,48 @@ export async function chooseTools(d: Deps, opts: ReturnType<typeof agentOptions>
 }
 
 /** Run one user message through the harness and store the reply. Never throws. */
+/**
+ * After an answer: the cached notes it named count as used, and each deep read it quoted (a page or a rule it read in
+ * full and named) goes into the session cache, so the next question about it needs no read.
+ */
+function cacheAfter(d: Deps, c: Caller, reply: string, preloaded: CacheNote[], deep: { tool: string; content: string }[]) {
+  const low = reply.toLowerCase();
+  const named = (t: string) => t.length >= 3 && low.includes(t.toLowerCase());
+  markUsed(d.db, preloaded.filter((n) => named(n.title) || low.includes(n.id)).map((n) => n.id));
+  const shelf = shelfFor(c);
+  for (const r of deep.slice(0, 4)) {
+    const j = parseJson<any>(r.content, null);
+    if (!j || typeof j !== 'object') continue;
+    const title = String(j.title ?? j.term ?? j.name ?? '').trim();
+    if (!title || !named(title)) continue;
+    if (r.tool === 'read_page' && j.id) {
+      // The page as this shelf's owner sees it, so the Review before a session can tell when it changed.
+      let body = '';
+      try { body = String((d.library.get(c.worldId, j.id, forModel(c.viewer)) as any)?.body ?? ''); } catch { /* gone */ }
+      if (!body) continue;
+      keepNote(d.db, c.worldId, shelf, { title, text: body.replace(/\s+/g, ' ').trim().slice(0, 700), source: `page:${j.id}`, sourceText: body, by: 'auto' });
+    } else {
+      const text = String(j.text ?? j.summary ?? j.description ?? '').replace(/\s+/g, ' ').trim();
+      if (text) keepNote(d.db, c.worldId, shelf, { title, text: text.slice(0, 700), source: `${r.tool === 'read_term' ? 'term' : 'compendium'}:${j.id ?? title}`, by: 'auto' });
+    }
+  }
+}
+
+/** One model round for the timings: tokens from the provider's usage where it sends them. */
+function stepOf(total: number, r: { usage?: unknown; timings?: { firstByteMs?: number; firstTokenMs?: number } }): Step {
+  const u: any = r.usage ?? {};
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  return {
+    ms: total,
+    firstByteMs: n(r.timings?.firstByteMs) !== undefined ? Math.round(r.timings!.firstByteMs!) : undefined,
+    firstTextMs: n(r.timings?.firstTokenMs) !== undefined ? Math.round(r.timings!.firstTokenMs!) : undefined,
+    inTok: n(u.prompt_tokens),
+    outTok: n(u.completion_tokens),
+    thinkTok: n(u.completion_tokens_details?.reasoning_tokens),
+    cost: n(u.cost),
+  };
+}
+
 export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<void> {
   const t0 = performance.now();
   const tell = () => d.hub.emit(c.worldId, 'agent', { kind: 'message', chatId: input.chatId }, only(c.accountId));
@@ -854,6 +1053,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     const names = tools.map((t) => t.name);
     const selText = `${input.text} ${input.context.selection ? 'selection' : ''}`;
     const picked = new Set(exec ? names.filter((n) => byName.get(n)?.write || TASK_READS.includes(n)).slice(0, 40) : await chooseTools(d, opts, selText, input.text, tools, names, gmHarness));
+    // "Roll History to remember the exact words" is recall, not a note to keep: the notebook tools are not offered for it.
+    if (c.mode === 'helper' && RECALL_NOT_NOTE.test(input.text)) { picked.delete('squire_remember'); picked.delete('squire_forget'); picked.add('recall_moments'); }
     // House rules that are on and that this message is about: their guidance for this person, the exact calls, what
     // they may see, and the tools (plus feature tools a rule names). The GM's assistant and a player's helper only.
     if (gmHarness || c.mode === 'helper') {
@@ -898,18 +1099,27 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     let retried = false;
     let cutRetried = false;
     let mustCall = false;
-    for (let round = 0; round < MAX_TOOL_ROUNDS + 1 && !done; round++) {
-      const last = round === MAX_TOOL_ROUNDS || T.toolCalls >= MAX_TOOL_CALLS;
+    let kept = false;
+    let emptyRetried = false;
+    // A one-time retry below (empty answer, a Squire save) adds a round, so it never lands on the forced last round.
+    let maxRounds = c.harness === 'player' ? MAX_PLAYER_ROUNDS : MAX_TOOL_ROUNDS;
+    // The same call twice in one answer (same tool, same arguments) is not run again: the model is told it has it.
+    const asked = new Map<string, number>();
+    const deep: { tool: string; content: string }[] = [];
+    for (let round = 0; round < maxRounds + 1 && !done; round++) {
+      const last = round === maxRounds || T.toolCalls >= MAX_TOOL_CALLS;
       if (last) messages.push({ role: 'user', content: 'You have used all your tool calls. Give your final answer now from what you have.' });
       if (check) gate = new SentenceGate(check, (s) => live.push(s));
       const g = gate;
       const tm = performance.now();
       let r;
       try {
-        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
+        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
         mustCall = false;
       } finally { T.modelMs += ms(tm); }
       T.rounds++;
+      const step = stepOf(ms(tm), r);
+      (T.steps ??= []).push(step);
       // The stream stopped with no finish reason after a few words (the connection dropped mid-answer): ask once more.
       if (!last && !r.toolCalls.length && r.finishReason === null && r.content.trim().length < 80 && !cutRetried) {
         cutRetried = true;
@@ -919,6 +1129,14 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       }
       if (!r.toolCalls.length || last) {
         reply = r.content;
+        // An empty answer after the tools ran (small models sometimes stop there): ask once for the answer itself.
+        if (!last && !reply.trim() && !emptyRetried && messages.some((m) => m.role === 'tool')) {
+          emptyRetried = true;
+          if (c.harness === 'player') maxRounds++;
+          live.reset();
+          messages.push({ role: 'user', content: 'You gave no answer. Answer my last message now, in a few lines, from the tool results above.' });
+          continue;
+        }
         // The reply says something was proposed or changed but no write tool ran: give the model the tools for that area and one more go.
         if (gmHarness && !last && !retried && !wrote && claimsChange(reply, toolText(messages))) {
           retried = true;
@@ -930,9 +1148,21 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
           messages.push({ role: 'assistant', content: reply }, { role: 'user', content: 'For my last message you said something was proposed or changed, but you made no write tool call. Call the write tool for my last message only, now. Do not repeat changes from earlier messages: those are already handled.' });
           continue;
         }
+        // The Squire said it kept something (or was clearly asked to) but never called squire_remember: small models
+        // answer "Already saved." from the notebook in context. One more go, with the call required.
+        if (c.mode === 'helper' && !last && !retried && !kept && byName.has('squire_remember') && !RECALL_NOT_NOTE.test(input.text) && (ASKS_TO_KEEP.test(input.text) || CLAIMS_KEPT.test(reply))) {
+          retried = true;
+          live.reset();
+          picked.add('squire_remember');
+          mustCall = true;
+          if (c.harness === 'player') maxRounds++;
+          messages.push({ role: 'assistant', content: reply }, { role: 'user', content: 'You did not call squire_remember, so nothing from my last message is saved yet. Call squire_remember now for my last message (a plan or list I want kept: a page with a title and folder).' });
+          continue;
+        }
         done = true;
         break;
       }
+      if (r.toolCalls.some((tc) => tc.function?.name === 'squire_remember')) kept = true;
       // The model wants tools: whatever it said so far is not the answer.
       live.reset();
       gate = null;
@@ -948,6 +1178,10 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         if (budget-- <= 0) return { content: 'Skipped: too many tool calls in one message. Answer from what you have.', cites: [] };
         if (!parsed.ok) { if (gmHarness) think(d, c.worldId, { ...meta, kind: 'error', chatId: input.chatId, text: `My ${nm} call was garbled; asking the model to send it again.` }); return { content: `Not run: ${parsed.error} Call ${nm} again.`, cites: [] }; }
         const args = parsed.args;
+        const key = `${nm} ${JSON.stringify(args ?? {})}`;
+        const before = asked.get(key);
+        if (before !== undefined && !byName.get(nm)?.write) return { content: `Already called in round ${before + 1} with the same arguments; that answer is above. Use it, or try different words.`, cites: [] };
+        asked.set(key, round);
         if (nm === 'more_tools' && gmHarness) {
           const found = matchTools(tools, String(args?.query ?? ''), true);
           for (const t of found) picked.add(t.name);
@@ -957,10 +1191,18 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         return execCall(d, c, input.chatId, byName, auto, nm, args, meta);
       }));
       for (const [i, tc] of r.toolCalls.entries()) { const t = byName.get(tc.function?.name ?? ''); if (t?.write && (results[i].proposed || results[i].ran)) wrote = true; }
+      // The answers share what room is left in the model's window, so nothing has to be cut out of the middle of the
+      // conversation later (that also changes the start of the next request, which a local server would read again).
+      const share = toolShare(messages, budgetFor(d, c.harness), results.length);
+      for (const x of results) x.content = fitForModel(x.content, share);
       T.toolMs += ms(tt);
+      step.tools = r.toolCalls.map((tc) => tc.function?.name ?? '');
+      step.toolMs = ms(tt);
+      step.toolChars = results.reduce((a, x) => a + (x.content?.length ?? 0), 0);
       T.toolCalls += r.toolCalls.length;
       r.toolCalls.forEach((tc, i) => { if (c.harness === 'player' && tc.function?.name === 'source_lookup' && parseJson<any>(results[i].content, null)?.escalated === true) escalated = true; });
       r.toolCalls.forEach((tc, i) => { messages.push({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? '', content: results[i].content }); addCites(results[i].cites); });
+      r.toolCalls.forEach((tc, i) => { const nm = tc.function?.name ?? ''; if (DEEP_READS.has(nm) && results[i].ran?.ok) deep.push({ tool: nm, content: results[i].content }); });
     }
     reply = reply.trim() || 'I have nothing to add.';
     // Still claiming a change nobody made: say so instead.
@@ -983,6 +1225,9 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     live.flush();
     if (escalated && !blocked && !reply.includes(LOOKING)) { reply = `${reply}\n\n${LOOKING}`; live.replace(reply); }
     if (!blocked) addCites(citedHits(reply, hits));
+    // The moments it recalled from, so the player can open them (and roll History for the exact words).
+    if (!blocked && built.recall?.length) addCites(built.recall.map((m) => ({ kind: 'transcript' as const, id: m.id, title: `${m.session}, ${m.at}`, sessionId: m.sessionId, snippet: `${m.speakers.join(', ')}: ${m.matched.join(', ')}`.slice(0, 140), recall: true })));
+    if (!blocked && featureSetting<boolean>(c.settings ?? ({} as any), 'sessionCache') !== false) { try { cacheAfter(d, c, reply, built.cache ?? [], deep); } catch (e) { console.error('agent: session cache', e); } }
     finish(reply, 'done', blocked);
     if (gmHarness) {
       const waiting = one<{ n: number }>(d.db, "SELECT COUNT(*) AS n FROM agent_actions WHERE chat_id = ? AND status = 'pending'", input.chatId)?.n ?? 0;

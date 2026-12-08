@@ -91,6 +91,13 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_RATE_LIMIT` | Requests per minute per IP for the API and MCP (default 900; 0 turns it off) |
 | `ALX_VAULTS_DIR` | Folders under this path can be added as Markdown-folder sources |
 | `ALX_MCP_STDIO` | Local MCP servers the librarian may start, as JSON: `{"kanka": {"command": ["uvx", "mcp-kanka"], "env": {"KANKA_TOKEN": "…", "KANKA_CAMPAIGN_ID": "…"}}}`. Only these commands can ever be started. |
+| `ALX_APPS_DIR` | Where this server keeps the app builds it offers signed-in people on This device (default: `<data>/apps`). Drop the release files in as they are named (`Alexandria-<version>-android.apk`, `...-windows-x64-setup.exe`, `...-macos-universal.dmg`, `...-linux-x64.tar.gz`); the apps offer an update when a newer version is here. |
+| `ALX_APPS_AUTO_FETCH` | `1` fetches the latest release's builds from GitHub 30 seconds after start and every 12 hours, replacing older builds of the same platform. Off by default; an admin can also fetch by hand (`POST /api/admin/apps/fetch`). |
+| `ALX_PUSH_CONTACT` | The contact web push services see for this server (`mailto:you@example.com` or an https address). Default: the project's GitHub page. |
+| `ALX_PUSH_HOSTS` | More push service hosts to accept, comma-separated (the browsers' own are built in). |
+| `ALX_APPS_MAX_MB` | The largest build an admin can upload in Admin, App builds (default 1536). A reverse proxy in front of the server needs to allow bodies that big too (nginx: `client_max_body_size 1536m;` for `/api/admin/apps/`). |
+| `ALX_APP_RELEASES_REPO` | The GitHub repository those builds come from (default `Wizard815/alexandria`). |
+| `ALX_APP_DOWNLOADS` | Where the public **Get the app** page (`/get-app`) sends people for the Android APK and the desktop installers (default: this project's GitHub releases page). Only an http(s) address is used. |
 | `ALX_WORLDANVIL_APP_KEY` | The World Anvil application key for every World Anvil connection that has none of its own (see CONNECTORS.md, "World Anvil"). |
 | `ALX_OBSIDIANPORTAL_KEY`, `ALX_OBSIDIANPORTAL_SECRET` | The Obsidian Portal app's consumer key and secret for every Obsidian Portal connection that has none of its own (see CONNECTORS.md, "Obsidian Portal"). |
 | `ALX_OBSIDIAN_BIN` | The Obsidian headless client for Obsidian Sync sources (default `ob` on the PATH). |
@@ -99,6 +106,9 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_MEMORY_MB` | The heap size the memory guard measures against (default: V8's limit, `NODE_OPTIONS=--max-old-space-size`) |
 | `ALX_AUDIO_STALE_MIN` | Minutes without a line or audio after which a recording session is closed (default 30; 0 turns it off) |
 | `ALX_V1_RATE_PER_MIN`, `ALX_V1_DAILY_REQUESTS`, `ALX_V1_DAILY_TOKENS` | Limits of a listed (non-GM) account or key on the `/v1` model gateway (20 a minute, 200 requests and 100 000 tokens a day). The GM and admin: `…_GM` (120, 5 000, 2 000 000; the older `…_DM` names still work). |
+| `ALX_HANDWRITING_MAX_MB` | Largest handwriting upload in MB (default 60) |
+| `ALX_PDFTOPPM_BIN`, `ALX_MAGICK_BIN` | `pdftoppm` (draws handwritten PDF pages) and ImageMagick, if not on the PATH. Photos use `ffmpeg` first. |
+| `ALX_HANDWRITING_PDF`, `ALX_HANDWRITING_PHOTO` | `embedded` / `none`: do without those tools (see HANDWRITING.md) |
 | `MODEL_BASE_URL`, `MODEL_API_KEY`, `LOCAL_LLM_URL` | Model endpoint for AI features (OpenAI, Ollama, LM Studio, Argos…) |
 
 Notes on local MCP servers:

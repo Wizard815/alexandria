@@ -159,7 +159,7 @@ function ImportBox({ onDone }: { onDone: () => void }) {
     <section className="card stack">
       <h3>Import a module</h3>
       <Tabs label="Import from" value={src} onChange={(s) => { setSrc(s); setReq(null); setPre(null); setDone(false); setKinds([]); }} items={[...(o5 ? [['open5e', 'Open5e'], ['dnd5eapi', '5e SRD API']] as [Src, string][] : []), ['json', 'JSON'], ['zip', 'Zip'], ['folder', 'Folder'], ['git', 'Git repo'], ['api', 'API']]} />
-      {!o5 && <p className="tiny muted">Turn on <strong>Open5e and the 5e SRD API</strong> under Mods to pull free books (Tome of Beasts, Deep Magic, the SRD ...) from here.</p>}
+      {!o5 && <p className="tiny muted">Turn on <strong>Open5e and the 5e SRD API</strong> under Mods &amp; rules to pull free books (Tome of Beasts, Deep Magic, the SRD ...) from here.</p>}
       <ErrorBox error={act.error ?? sources.error} />
       {src === 'open5e' && (
         <div className="stack tight">

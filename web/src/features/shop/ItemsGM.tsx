@@ -99,7 +99,7 @@ export default function ItemsGM() {
   );
 }
 
-function ItemModal({ item, cfg, onClose, onDone }: { item: Item | null; cfg: ShopConfig | null; onClose: () => void; onDone: (m: string) => void }) {
+export function ItemModal({ item, cfg, onClose, onDone }: { item: Item | null; cfg: ShopConfig | null; onClose: () => void; onDone: (m: string) => void }) {
   const { w } = useWorld();
   const [f, setF] = useState(() => ({
     name: item?.name ?? '', type: item?.type ?? 'gear', category: item?.category ?? '', rarity: item?.rarity ?? 'mundane', cost: item?.costCp !== null && item?.costCp !== undefined ? coins(item.costCp, 'gsc') : '',

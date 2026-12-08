@@ -11,8 +11,12 @@ import { HttpError, id, now, str } from '../../core/util.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
 import { addEvent, advance, deleteEvent, formatDate, getCalendar, getClock, updateEvent } from '../clock/api.ts';
 import type { Feature } from '../types.ts';
-import { cleanProposal, draftOut, draftSummary, entryOut, gather, gmNotes, resolveRange, reviseSummary, type DateProposal } from './api.ts';
+import { cleanProposal, draftOut, entryOut, reviseSummary, type DateProposal } from './api.ts';
+import { CLOSING_SCHEMA, approveAsIs, approveDraft, closingState, closingMigrate, startClosing } from './closing.ts';
+import { createDraft } from './drafts.ts';
+import { WRAP_SCHEMA, addWrapNote, checkWrapNotes, dropWrapNote, editWrapNote, wrapUp } from './wrapup.ts';
 import { fullLeakCheck } from './leak.ts';
+import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => { run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now()); };
 const MAX_MD = 100_000;
@@ -69,7 +73,20 @@ const feature: Feature = {
       unpublished_at TEXT,
       UNIQUE (world_id, number)
     );
-  `,
+  ` + CLOSING_SCHEMA + WRAP_SCHEMA,
+  settings: { recapClosesSession: { type: 'boolean', default: true } },
+  // When the table chat ends or the recording stops, the world is "ending" until the GM approves the recap (closing.ts).
+  start: (d: Deps) => startClosing(d),
+  // The day-by-day log (where people went, what they did), on drafts for the GM to edit and on published entries.
+  migrate: (db) => {
+    for (const t of ['sessionlog_drafts', 'sessionlog_entries']) {
+      const cols = all<{ name: string }>(db, `PRAGMA table_info(${t})`).map((c) => c.name);
+      if (!cols.includes('timeline')) db.exec(`ALTER TABLE ${t} ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'`);
+    }
+    const cols = all<{ name: string }>(db, 'PRAGMA table_info(sessionlog_drafts)').map((c) => c.name);
+    if (!cols.includes('approved_at')) db.exec('ALTER TABLE sessionlog_drafts ADD COLUMN approved_at TEXT');
+    closingMigrate(db);
+  },
   worldMount: 'sessionlog',
   worldRoutes: (d: Deps) => {
     const db = d.db;
@@ -99,6 +116,45 @@ const feature: Feature = {
       else d.hub.emit(worldId, 'sessionlog', { action, entry: { id: row.id } }, (v) => v.role !== 'gm');
     };
 
+    const approve = (worldId: string, row: any, by: string) => approveDraft(d, worldId, row.id, by);
+
+    // ---- the ending session (GM only) ----
+    r.get('/closing', requireGM, (_req, res) => res.json(closingState(db, ctx(res).world.id)));
+    // The wrap-up page: the session that ended, its recap, and the GM's notes for the next sessions (session cache).
+    r.get('/wrapup', requireGM, (_req, res) => res.json(wrapUp(d, ctx(res).world.id)));
+    r.post('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = addWrapNote(db, c.world.id, req.body ?? {});
+      audit(db, c.world.id, me(res), 'sessionlog.note', String(req.body?.for ?? 'gm'));
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.status(201).json({ notes });
+    });
+    r.put('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = editWrapNote(db, c.world.id, req.query.key, req.body ?? {});
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.json({ notes });
+    });
+    // The model reads the newest recap and flags the notes it settled or changed. Nothing is removed.
+    r.post('/wrapup/notes/check', requireGM, async (_req, res) => {
+      const c = ctx(res);
+      const out = await checkWrapNotes(d, c.world.id);
+      d.hub.emit(c.world.id, 'wrapup', { notes: out.notes.length }, gmOnly);
+      res.json(out);
+    });
+    r.delete('/wrapup/notes', requireGM, (req, res) => {
+      const c = ctx(res);
+      const notes = dropWrapNote(db, c.world.id, req.query.key);
+      d.hub.emit(c.world.id, 'wrapup', { notes: notes.length }, gmOnly);
+      res.json({ notes });
+    });
+    // Approve the model's recap as it is (no edit): finishes the ending session. Drafts it first if it is not there yet.
+    r.post('/closing/close', requireGM, async (_req, res) => {
+      const c = ctx(res);
+      const did = await approveAsIs(d, c.world.id, me(res));
+      res.json({ ...closingState(db, c.world.id), draftId: did });
+    });
+
     r.get('/', (_req, res) => {
       const c = ctx(res);
       const gm = isGM(res);
@@ -109,22 +165,13 @@ const feature: Feature = {
     // ---- drafts (GM only) ----
     r.get('/drafts', requireGM, (_req, res) => {
       const rows = all<any>(db, 'SELECT * FROM sessionlog_drafts WHERE world_id = ? ORDER BY created_at DESC', ctx(res).world.id);
-      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, usedModel: o.usedModel, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
+      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, approvedAt: o.approvedAt, usedModel: o.usedModel, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
     });
 
     r.post('/drafts', requireGM, async (req, res) => {
       const c = ctx(res);
-      const range = resolveRange(db, c.world.id, req.body ?? {});
-      const g = gather(db, c.world.id, range);
-      const out = await draftSummary(d, g);
-      const did = id('sld_');
       const title = typeof req.body?.title === 'string' && req.body.title.trim() ? str(req.body.title, 'title', { max: 200 }) : 'Session summary';
-      tx(db, () => {
-        run(db, `INSERT INTO sessionlog_drafts (id, world_id, title, audio_session_id, from_at, to_at, world_start_minutes, gm_notes, used_model, proposal, date_status, created_by, created_at, updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, did, c.world.id, title, g.audioSessionIds.length === 1 ? g.audioSessionIds[0] : null, g.from, g.to, g.worldStartMinutes, gmNotes(g), out.usedModel ? 1 : 0,
-          out.proposal ? JSON.stringify(out.proposal) : null, out.proposal ? 'pending' : 'none', me(res), now(), now());
-        run(db, 'INSERT INTO sessionlog_versions (id, draft_id, n, markdown, note, created_by, created_at) VALUES (?,?,?,?,?,?,?)', id('slv_'), did, 1, out.markdown, out.usedModel ? 'drafted by the model' : 'drafted from the data (no model)', me(res), now());
-      });
+      const did = await createDraft(d, c.world.id, req.body ?? {}, title, me(res));
       audit(db, c.world.id, me(res), 'sessionlog.draft', did);
       res.status(201).json(draftOut(db, draftRow(c.world.id, did), true));
     });
@@ -172,6 +219,41 @@ const feature: Feature = {
       res.json({ n: v.n, note: v.note, createdAt: v.created_at, markdown: v.markdown });
     });
 
+    // The day-by-day log: the GM edits the lines (or rebuilds them from the records) before publishing.
+    // Once published, the day by day is edited live: the published entry (and so the calendar) follows the draft.
+    const liveTimeline = (worldId: string, row: any) => {
+      const t = one<any>(db, 'SELECT timeline FROM sessionlog_drafts WHERE id = ?', row.id)?.timeline ?? '[]';
+      const n = run(db, 'UPDATE sessionlog_entries SET timeline = ? WHERE world_id = ? AND draft_id = ? AND unpublished_at IS NULL', t, worldId, row.id);
+      if (n) d.hub.emit(worldId, 'sessionlog', { action: 'timeline', draftId: row.id }, () => true);
+    };
+    r.put('/drafts/:id/timeline', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      const items = cleanTimeline(db, c.world.id, req.body?.items);
+      run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(items), now(), row.id);
+      liveTimeline(c.world.id, row);
+      res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+    r.post('/drafts/:id/timeline/rebuild', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      // Lines the GM wrote by hand stay; the ones built from the records are made again.
+      const built = buildTimeline(db, c.world.id, row.from_at, row.to_at);
+      const travel = readTimeline(row.timeline).filter((x) => x.id.startsWith('tl_man') || x.id.startsWith('tl_trv'));
+      run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(sortItems([...built, ...travel])), now(), row.id);
+      liveTimeline(c.world.id, row);
+      res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+
+    // Approve the recap: what finishes an ending session. Publishing approves it too.
+    r.post('/drafts/:id/approve', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = draftRow(c.world.id, String(req.params.id));
+      if (!draftOut(db, row).markdown.trim()) throw new HttpError(400, 'The summary is empty');
+      const closed = approve(c.world.id, row, me(res));
+      res.json({ ...draftOut(db, draftRow(c.world.id, row.id), true), sessionClosed: closed });
+    });
+
     // Accept (or edit, or decline) the proposed date change. Nothing moves without this.
     r.post('/drafts/:id/date', requireGM, (req, res) => {
       const c = ctx(res);
@@ -207,7 +289,10 @@ const feature: Feature = {
       for (const rest of merged.rests ?? []) {
         addEvent(db, d.hub, c.world.id, { title: rest.kind === 'long' ? 'Long rest' : 'Short rest', start: before + (rest.minutesIn ?? merged.minutes), visibility: 'party', kind: 'rest' }, me(res));
       }
-      run(db, "UPDATE sessionlog_drafts SET date_status = 'accepted', date_applied = ?, proposal = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...merged, reason, logId: entry.id, before, after }), JSON.stringify(merged), now(), row.id);
+      const tl: TimelineItem[] = readTimeline(row.timeline);
+      if (merged.travel) tl.push({ id: `tl_trv${Date.now().toString(36)}`, minutes: before, kind: 'went', text: `Travelled from ${merged.travel.from || '?'} to ${merged.travel.to || '?'}${merged.travel.route ? ` by ${merged.travel.route}` : ''}`, who: null });
+      for (const [i, rest] of (merged.rests ?? []).entries()) tl.push({ id: `tl_trv${Date.now().toString(36)}r${i}`, minutes: before + (rest.minutesIn ?? merged.minutes), kind: 'rest', text: rest.kind === 'long' ? 'Long rest' : 'Short rest', who: null });
+      run(db, "UPDATE sessionlog_drafts SET date_status = 'accepted', date_applied = ?, proposal = ?, timeline = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...merged, reason, logId: entry.id, before, after }), JSON.stringify(merged), JSON.stringify(sortItems(tl)), now(), row.id);
       audit(db, c.world.id, me(res), 'sessionlog.date', `${row.id} +${merged.minutes}m`);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
     });
@@ -215,8 +300,8 @@ const feature: Feature = {
     r.get('/drafts/:id/leakcheck', requireGM, async (req, res) => {
       const c = ctx(res);
       const row = draftRow(c.world.id, String(req.params.id));
-      const { overlaps, audited } = await fullLeakCheck(d, c.world.id, draftOut(db, row).markdown);
-      res.json({ overlaps, blocked: overlaps.some((o) => o.aside), audited });
+      const { overlaps, audited, judges } = await fullLeakCheck(d, c.world.id, draftOut(db, row).markdown);
+      res.json({ overlaps, blocked: overlaps.some((o) => o.aside), audited, judges });
     });
 
     r.post('/drafts/:id/publish', requireGM, async (req, res) => {
@@ -255,18 +340,20 @@ const feature: Feature = {
       }
       tx(db, () => {
         if (existing) {
-          run(db, 'UPDATE sessionlog_entries SET title = ?, version_n = ?, summary = ?, world_from_minutes = ?, world_to_minutes = ?, world_from_label = ?, world_to_label = ?, event_id = ?, published_at = ?, published_by = ?, unpublished_at = NULL WHERE id = ?',
-            draft.title, draft.version, draft.markdown, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res), eid);
+          run(db, 'UPDATE sessionlog_entries SET title = ?, version_n = ?, summary = ?, world_from_minutes = ?, world_to_minutes = ?, world_from_label = ?, world_to_label = ?, event_id = ?, published_at = ?, published_by = ?, unpublished_at = NULL, timeline = ? WHERE id = ?',
+            draft.title, draft.version, draft.markdown, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res), row.timeline ?? '[]', eid);
         } else {
           run(db, 'INSERT INTO sessionlog_entries (id, world_id, number, title, draft_id, version_n, summary, session_at, world_from_minutes, world_to_minutes, world_from_label, world_to_label, event_id, published_at, published_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             eid, c.world.id, number, draft.title, row.id, draft.version, draft.markdown, row.from_at, startMin, endMin, formatDate(def, startMin), formatDate(def, endMin), eventId, now(), me(res));
+          run(db, 'UPDATE sessionlog_entries SET timeline = ? WHERE id = ?', row.timeline ?? '[]', eid);
         }
         run(db, 'UPDATE sessionlog_drafts SET entry_id = ?, updated_at = ? WHERE id = ?', eid, now(), row.id);
       });
       const out = one<any>(db, 'SELECT * FROM sessionlog_entries WHERE id = ?', eid);
       audit(db, c.world.id, me(res), 'sessionlog.publish', `${eid} #${number}`);
       announce(c.world.id, 'published', out);
-      res.json({ ...entryOut(out), draftId: row.id, overlaps });
+      const closed = approve(c.world.id, draftRow(c.world.id, row.id), me(res));
+      res.json({ ...entryOut(out), draftId: row.id, overlaps, sessionClosed: closed });
     });
 
     r.post('/:id/unpublish', requireGM, (req, res) => {
@@ -296,6 +383,17 @@ const feature: Feature = {
     { name: 'read_session_log_draft', gmOnly: true, description: 'GM: one draft: its Markdown summary, the proposed date change and the versions.', props: { draftId: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'GET', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}` }) },
     { name: 'edit_session_log_draft', write: true, description: 'GM: replace the draft text and/or title (kept as a new version).', props: { draftId: { type: 'string' }, markdown: { type: 'string' }, title: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'PUT', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}`, body: { markdown: a.markdown, title: a.title } }) },
     { name: 'decide_session_date', write: true, description: "GM: accept (optionally with other minutes or a reason) or decline the in-world date change a draft proposes. Accept only what the draft proposes (dateStatus pending); with no proposal, say so, unless the GM gave the time (then pass minutes). Accepting moves the world clock.", props: { draftId: { type: 'string' }, accept: { type: 'boolean', description: 'false declines' }, minutes: { type: 'integer', description: 'Override the proposed minutes' }, reason: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/date`, body: { accept: a.accept !== false, minutes: a.minutes, reason: a.reason, requireProposal: true } }) },
+    {
+      name: 'edit_session_log_timeline', write: true,
+      description: "GM: replace a draft's day-by-day log (where the party went, what people did, who they met), published with the session log onto the world calendar. items: [{minutes (world clock minutes, see get_world_date), kind: went|did|met|rest, text, who (account id from list_members, or null for the party)}]. Read the draft first and keep its lines you do not change.",
+      props: { draftId: { type: 'string' }, items: { type: 'array', items: { type: 'object', properties: { minutes: { type: 'integer' }, kind: { type: 'string', enum: ['went', 'did', 'met', 'rest'] }, text: { type: 'string' }, who: { type: 'string' } }, required: ['minutes', 'text'] } } },
+      required: ['draftId', 'items'],
+      call: (a) => ({ method: 'PUT', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/timeline`, body: { items: a.items } }),
+    },
+    { name: 'approve_session_recap', write: true, description: 'GM: approve a recap draft without publishing it. When a session is ending (the table chat ended or the recording stopped), this finishes it and the after-session work runs (session cache, the embed and story bible batch). Publishing approves too.', props: { draftId: { type: 'string' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/approve` }) },
+    { name: 'session_closing_state', gmOnly: true, description: 'GM: whether the last session is still ending (waiting for its recap to be approved), since when, and the recap draft the model wrote for it (draftId).', props: {}, call: () => ({ method: 'GET', path: '/sessionlog/closing' }) },
+    { name: 'session_wrapup', gmOnly: true, description: "GM: the session that just ended: whether it is still ending, the recap draft, the table chat and the recording, the world date, and the GM's notes for the next sessions.", props: {}, call: () => ({ method: 'GET', path: '/sessionlog/wrapup' }) },
+    { name: 'add_next_session_note', write: true, description: "GM: leave a note for the next sessions. It goes into the session cache, so the assistants read it from then on. for: 'gm' (Minerva), 'players' (every player's Squire) or a player's account id. keep: true for a world note that always stays; otherwise it leaves after two sessions nobody used it.", props: { text: { type: 'string' }, title: { type: 'string' }, for: { type: 'string' }, keep: { type: 'boolean' } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/sessionlog/wrapup/notes', body: { text: a.text, title: a.title, for: a.for, keep: a.keep === true } }) },
     { name: 'publish_session_log', write: true, description: 'GM: publish a draft to the players as the next session log entry. Refused if it repeats GM asides; GM-only overlaps need force.', props: { draftId: { type: 'string' }, force: { type: 'boolean' } }, required: ['draftId'], call: (a) => ({ method: 'POST', path: `/sessionlog/drafts/${encodeURIComponent(String(a.draftId))}/publish`, body: { force: a.force === true ? true : undefined } }) },
     { name: 'list_session_log', description: 'The session log: published summaries of past sessions, newest first, with the in-world dates they cover. Players only ever see published entries.', props: {}, call: () => ({ method: 'GET', path: '/sessionlog' }) },
     {

@@ -4,7 +4,7 @@ import { timeShort, dateLong } from '../../lib/format.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, Loading } from '../../ui/index.tsx';
 
-export type ModuleType = 'character' | 'stats' | 'vitals' | 'mana' | 'rerolls' | 'inventory' | 'gm' | 'contacts' | 'notes' | 'recent' | 'text' | 'counters' | 'list' | 'downtime' | 'minimods';
+export type ModuleType = 'character' | 'skills' | 'stats' | 'vitals' | 'mana' | 'rerolls' | 'inventory' | 'gm' | 'contacts' | 'notes' | 'recent' | 'text' | 'counters' | 'list' | 'downtime' | 'minimods';
 export interface Module { id: string; type: ModuleType; title: string; wide: boolean; private: boolean; collapsed: boolean; data?: any }
 export interface Mana { on: boolean; now?: number | null; max?: number | null }
 export interface Sheet {
@@ -19,6 +19,7 @@ export interface LogLine { id: string; accountId: string; kind: string; before: 
 /** The kinds of module a player can add, with what each is for. */
 export const KINDS: { type: ModuleType; label: string; desc: string; icon: string }[] = [
   { type: 'character', label: 'Character', desc: 'Your character imported from D&D Beyond (house rule, unofficial)', icon: 'fa-id-card' },
+  { type: 'skills', label: 'Skills and bonuses', desc: 'Every check, save and skill bonus, with what adds to it (items, effects, conditions)', icon: 'fa-dice-d20' },
   { type: 'stats', label: 'Stats', desc: 'AC, initiative, speed, passive Perception, spell DC and your own numbers', icon: 'fa-shield-halved' },
   { type: 'vitals', label: 'Health', desc: 'HP, temporary HP and conditions', icon: 'fa-heart-pulse' },
   { type: 'mana', label: 'Mana', desc: 'Your mana pool, when the world uses it', icon: 'fa-droplet' },
@@ -34,7 +35,7 @@ export const KINDS: { type: ModuleType; label: string; desc: string; icon: strin
   { type: 'downtime', label: 'Downtime', desc: 'Your downtime tasks and how far along they are (DownTime house rule)', icon: 'fa-hourglass-half' },
   { type: 'minimods', label: 'House rules', desc: 'Roll buttons from your table\'s house rules', icon: 'fa-dice-d20' },
 ];
-export const SINGLE: ModuleType[] = ['character', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'recent', 'downtime', 'minimods'];
+export const SINGLE: ModuleType[] = ['character', 'skills', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'recent', 'downtime', 'minimods'];
 export const CAN_BE_PRIVATE: ModuleType[] = ['contacts', 'notes', 'text', 'counters', 'list'];
 export const CONDITIONS = ['Blinded', 'Charmed', 'Deafened', 'Exhaustion', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious', 'Concentrating', 'Blessed', 'Hasted'];
 
@@ -96,6 +97,12 @@ export function ChangeLog({ account, limit = 40 }: { account: string | null; lim
 }
 
 export const CSS = `
+/* A Compendium name on the Character module (terms.tsx), and its card. */
+.sht-term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; -webkit-touch-callout: none; user-select: none; }
+.sht-term:hover, .sht-term:focus-visible { color: var(--accent-strong, #D9B26A); outline: none; }
+.sht-pop { position: fixed; z-index: 960; width: min(300px, calc(100vw - 16px)); max-height: 270px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--panel-2, #232A37); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); font-size: 14px; color: var(--text); }
+.sht-pop .md { font-size: 13px; }
+.sht-pop-x { float: right; margin: -4px -6px 0 4px; }
 /* Rows of columns (see layout() in Sheet.tsx): read left to right, and a short card leaves no hole under it. */
 .sht-grid { display: flex; flex-direction: column; gap: 10px; }
 .sht-cols { display: flex; gap: 10px; align-items: flex-start; }

@@ -14,6 +14,7 @@ export const QUICK_KINDS: [string, string, string][] = [
   ['vote', 'Party vote', 'The party decides together'],
   ['reaction', 'Reaction', 'First to answer wins'],
   ['twist', 'Twist of fate', 'A sudden turn, players respond'],
+  ['passive', 'Passive check', 'No roll: only players whose passive score meets the DC see it'],
 ];
 export const CHECK_KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest'];
 export const OPTION_KINDS = ['choice', 'vote', 'reaction'];

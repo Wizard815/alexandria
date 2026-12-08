@@ -34,7 +34,7 @@ export interface RecordAction {
   where: Record<string, unknown>;
   effect?: { chat?: string; gmnote?: string };
 }
-export type TimerOn = 'longRest' | 'shortRest' | 'sessionStart' | 'sessionEnd' | `prompt:${string}`;
+export type TimerOn = 'longRest' | 'shortRest' | 'nextDay' | 'sessionStart' | 'sessionEnd' | `prompt:${string}`;
 export interface Timer {
   id: string; record: string; on: TimerOn; where: Record<string, unknown>;
   field: string; add: Num;
@@ -54,7 +54,7 @@ const MAX = { kinds: 8, fields: 16, seed: 300, actions: 24, timers: 8, prompts: 
 const SLUG = /^[a-z][a-zA-Z0-9-]{0,39}$/;
 const WHO: readonly Who[] = ['gm', 'owner', 'player', 'any'];
 const OPS: readonly RecordOp[] = ['create', 'set', 'add', 'remove'];
-const WHEN = ['longRest', 'shortRest', 'sessionStart', 'sessionEnd'];
+const WHEN = ['longRest', 'shortRest', 'nextDay', 'sessionStart', 'sessionEnd'];
 const PLACES: readonly ViewPlace[] = ['gm', 'sheet', 'player'];
 /** Fields every record has. */
 export const BUILTIN_FIELDS = ['id', 'player', 'createdAt', 'updatedAt'];

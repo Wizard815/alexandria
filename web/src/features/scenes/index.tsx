@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import ScenesPage from './ScenesPage.tsx';
 import TableScenes from './TableBlock.tsx';
+import { lazy } from 'react';
+const ScenesPage = lazy(() => import('./ScenesPage.tsx'));
 
 const feature: WebFeature = {
   id: 'scenes',

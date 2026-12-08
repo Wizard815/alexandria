@@ -26,6 +26,8 @@ import { cleanModules, DEFAULT_MODULES, shownTo, statEntries, type Module } from
 import { recentFor } from './recent.ts';
 import { changeReroll, REROLL_SCHEMA, rerollsOf } from './rerolls.ts';
 import { changeVitals, vitalsLog, vitalsOf, type VitalsChange } from './vitals.ts';
+import { BONUS_SCHEMA, BUILD, expireBonuses, addBonus, bonusSheet, bonusText, changeBonus, removeBonus, setMark, GROUP_TARGETS, SKILLS } from './bonuses.ts';
+import { RESTS_SCHEMA, ddbReset, finishRest, pendingRest, playersOf, restSheet, spendHitDice } from './rests.ts';
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 const CONDITIONS_MAX = 20;
@@ -71,6 +73,41 @@ function routes(d: Deps) {
     if (combat) { const s = settingsOf(db, worldId); d.hub.emitPer(worldId, 'combat', (v) => combatViewFor(db, worldId, v, s)); }
   };
 
+  // ---- rests: the world clock's short and long rests (features/clock emits `rest` to server listeners) ----
+  // Bonuses that last until a rest, or until a time on the world clock, end by themselves.
+  d.hub.tap((worldId, type, data: any) => {
+    if (type === 'rest' && (data?.kind === 'long' || data?.kind === 'short')) for (const aid of expireBonuses(db, worldId, { rest: data.kind })) changed(worldId, aid);
+    if (type === 'clock' && Number.isFinite(data?.minutes)) for (const aid of expireBonuses(db, worldId, { clock: data.minutes })) changed(worldId, aid);
+  });
+  d.hub.tap((worldId, type, data: any) => {
+    if (type !== 'rest' || (data?.kind !== 'long' && data?.kind !== 'short')) return;
+    const s = settingsOf(db, worldId);
+    const half = featureSetting<string>(s, 'sheetHitDiceLong') === 'half' ? 'half' : 'all';
+    for (const aid of playersOf(db, worldId)) {
+      if (!one(db, 'SELECT 1 FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid)) continue;
+      const out = restSheet(db, worldId, aid, data.kind, half, null);
+      changed(worldId, aid, out.hp);
+    }
+  });
+
+  /** Spend hit dice on a short rest: { counterId, rolls? | count? } (rolls = what the dice showed at the table). */
+  r.post('/:aid/hitdice', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const b = req.body ?? {};
+    // { counterId, rolls: [4, 2] } as rolled at the table, or { counterId, count: 2 } to roll here (count 1 by default), or { counterId, sum: 23, count: 6 } for a big pool.
+    const spend = b.sum !== undefined && b.sum !== null && b.sum !== '' ? { sum: Number(b.sum), count: Number(b.count) } : Array.isArray(b.rolls) ? { rolls: b.rolls.map(Number) } : b.roll !== undefined && b.roll !== null && b.roll !== '' ? { rolls: [Number(b.roll)] } : { count: b.count === undefined ? 1 : Number(b.count) };
+    const out = spendHitDice(db, W(res), aid, String(b.counterId ?? ''), spend, me(res));
+    changed(W(res), aid, out.combat);
+    res.json({ ...out, rest: pendingRest(db, W(res), aid) });
+  });
+  /** Done with the short rest (or not spending any hit dice). */
+  r.post('/:aid/rest/done', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    finishRest(db, W(res), aid);
+    changed(W(res), aid);
+    res.json({ ok: true });
+  });
+
   // ---- the GM's status bar: every player's health and mana ----
   r.get('/party', requireGM, (_req, res) => {
     const w = W(res);
@@ -101,7 +138,7 @@ function routes(d: Deps) {
     const aid = who(res, req.params.aid);
     const w = W(res);
     const own = aid === me(res);
-    res.json({ accountId: aid, ...nameOf(w, aid), mine: own, ...vitalsOf(db, w, aid), mana: manaOf(res, aid), rerolls: rerollsOf(db, settings(res), w, aid), modules: shownTo(modulesOf(w, aid), own), fromGm: gmNotes(w, aid) });
+    res.json({ accountId: aid, ...nameOf(w, aid), mine: own, ...vitalsOf(db, w, aid), rest: pendingRest(db, w, aid), mana: manaOf(res, aid), rerolls: rerollsOf(db, settings(res), w, aid), modules: shownTo(modulesOf(w, aid), own), fromGm: gmNotes(w, aid) });
   });
 
   // ---- notes and goals the GM sets for one player: only that player and the GM see them ----
@@ -162,7 +199,7 @@ function routes(d: Deps) {
     const w = W(res);
     const b = req.body ?? {};
     const gm = isGM(res);
-    if (featureSetting<boolean>(settings(res), 'sheetDdbImport') !== true) throw new HttpError(403, gm ? 'Turn on the D&D Beyond import under World → Mods first' : 'The GM has not turned on the D&D Beyond import in this world');
+    if (featureSetting<boolean>(settings(res), 'sheetDdbImport') !== true) throw new HttpError(403, gm ? 'Turn on the D&D Beyond import under World → Mods & rules first' : 'The GM has not turned on the D&D Beyond import in this world');
     let raw: unknown;
     let url = '';
     if (b.json !== undefined && b.json !== null && b.json !== '') {
@@ -180,6 +217,10 @@ function routes(d: Deps) {
     const applied: string[] = [];
     const notes: string[] = [];
     const s = settings(res);
+    // A MANA world: mana takes the place of spell slots, and spells are learned in the world (the codex).
+    const manaOn = manaRules(s).on;
+    if (manaOn && (ch.slots.length || ch.pact?.max)) notes.push("This world uses mana instead of spell slots, so your D&D Beyond slots are not used. Your mana comes from your class and level, and the Character module shows it where the slots were.");
+    if (manaOn && !gm && ch.spells.length) notes.push('Spells you can cast here are the ones in your codex. Your D&D Beyond spells are listed on the Character module; the GM can add them, or you can study them.');
     const out = tx(db, () => {
       // The Character module: replaced in place, or put first on the sheet.
       const mods = modulesOf(w, aid);
@@ -188,14 +229,21 @@ function routes(d: Deps) {
       let list = at >= 0 ? mods.map((m, i) => (i === at ? { ...m, data: ch } : m)) : [mod, ...mods];
       // Limited uses (Rage, Ki…) and hit dice as counters: an entry with the same name is updated, others are added.
       if (want.counters) {
-        const wanted = [...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used })),
+        // Spell slots too, so the player ticks them in play, unless the world uses mana instead of slots.
+        const slots = manaOn ? [] : [...ch.slots.map((x) => ({ label: `Spell slots L${x.level}`, max: x.max, value: x.max - x.used })),
+          ...(ch.pact && ch.pact.max ? [{ label: `Pact slots (L${ch.pact.level})`, max: ch.pact.max, value: ch.pact.max - ch.pact.used }] : [])];
+        const wanted = [...slots, ...ch.uses.map((u) => ({ label: u.name, max: u.max, value: u.max - u.used, ...(ddbReset(u.reset) ? { reset: ddbReset(u.reset) } : {}) })),
           ...ch.hitDice.map((h) => ({ label: `Hit dice (d${h.die})`, max: h.total, value: h.total - h.used }))].map((e) => ({ ...e, label: e.label.slice(0, 40) }));
-        if (wanted.length) {
-          const ci = list.findIndex((m) => m.type === 'counters');
-          const entries: any[] = ci >= 0 ? [...(list[ci].data?.entries ?? [])] : [];
+        const ci0 = list.findIndex((m) => m.type === 'counters');
+        // A mana world: slot counters from an earlier import go, so the sheet shows mana only.
+        const stale = manaOn && ci0 >= 0 && (list[ci0].data?.entries ?? []).some((x: any) => /^(spell slots L\d|pact slots)/i.test(String(x.label)));
+        if (wanted.length || stale) {
+          const ci = ci0;
+          const entries: any[] = (ci >= 0 ? [...(list[ci].data?.entries ?? [])] : [])
+            .filter((x: any) => !(manaOn && /^(spell slots L\d|pact slots)/i.test(String(x.label))));
           for (const e of wanted) {
             const j = entries.findIndex((x) => String(x.label).toLowerCase() === e.label.toLowerCase());
-            if (j >= 0) entries[j] = { ...entries[j], value: e.value, max: e.max };
+            if (j >= 0) entries[j] = { ...entries[j], value: e.value, max: e.max, ...((e as any).reset ? { reset: (e as any).reset } : {}) };
             else if (entries.length < 30) entries.push({ id: id('c'), ...e });
           }
           list = ci >= 0 ? list.map((m, i) => (i === ci ? { ...m, data: { entries } } : m)) : [...list, { id: 'counters', type: 'counters', title: 'Counters', wide: false, private: false, collapsed: false, data: { entries } }];
@@ -343,6 +391,60 @@ function routes(d: Deps) {
     res.json({ on: true, now: out.now, max: out.max });
   });
 
+  // ---- skills and bonuses: every d20 bonus with where it comes from (bonuses.ts) ----
+  r.get('/:aid/bonuses', (req, res) => {
+    const aid = who(res, req.params.aid);
+    const s = bonusSheet(db, W(res), aid, settings(res));
+    const own = ownBuild(res);
+    res.json({ ...s, canMark: own, canBonus: isGM(res), canBuild: own, buildSources: BUILD, ...(req.query.text ? { text: bonusText(s) } : {}) });
+  });
+  /** The player may keep their own build (proficiencies, and bonuses from feats, background, species, class or a
+   *  third-party option) unless the GM keeps ability scores in this world. Items, effects, conditions and edits stay the GM's. */
+  const ownBuild = (res: Response) => isGM(res) || featureSetting<boolean>(settings(res), 'spellPlayerStats') !== false;
+  const checkBuild = (res: Response, ...sources: unknown[]) => {
+    if (isGM(res)) return;
+    if (!ownBuild(res)) throw new HttpError(403, 'The GM keeps your build in this world');
+    if (sources.some((x) => !BUILD.includes(x as any))) throw new HttpError(403, `Only the GM adds bonuses from items, effects and conditions; you can add your own from ${BUILD.join(', ')}`);
+  };
+  const bonusById = (res: Response, aid: string, bid: string) => one<any>(db, 'SELECT source FROM sheet_bonuses WHERE id = ? AND world_id = ? AND account_id = ?', bid, W(res), aid);
+  // A bonus on a character: the GM's from an item, an effect, a condition, or a plain edit; the player's own from their build.
+  r.post('/:aid/bonuses', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    checkBuild(res, req.body?.source ?? 'gm');
+    const bid = tx(db, () => addBonus(db, W(res), aid, req.body ?? {}, me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
+    audit(db, W(res), me(res), 'sheet.bonus.add', `${aid}: ${bid}`);
+    changed(W(res), aid);
+    res.status(201).json({ id: bid, ...bonusSheet(db, W(res), aid, settings(res)) });
+  });
+  r.patch('/:aid/bonuses/:bid', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const was = bonusById(res, aid, String(req.params.bid));
+    if (!was) throw new HttpError(404, 'Bonus not found');
+    checkBuild(res, was.source, req.body?.source ?? was.source);
+    tx(db, () => changeBonus(db, W(res), aid, String(req.params.bid), req.body ?? {}, me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+  r.delete('/:aid/bonuses/:bid', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const was = bonusById(res, aid, String(req.params.bid));
+    if (!was) throw new HttpError(404, 'Bonus not found');
+    checkBuild(res, was.source);
+    tx(db, () => removeBonus(db, W(res), aid, String(req.params.bid), me(res), isGM(res) && aid !== me(res) ? 'gm' : 'sheet'));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+  // Proficient, expertise, half or none on a skill, save or initiative ({ key, mark }, mark null = back to the import).
+  // The GM always; the player too where they keep their own ability scores (spellPlayerStats).
+  r.post('/:aid/proficiency', requirePlayerOrGM, (req, res) => {
+    const aid = who(res, req.params.aid);
+    const gm = isGM(res);
+    if (!gm && featureSetting<boolean>(settings(res), 'spellPlayerStats') === false) throw new HttpError(403, 'The GM keeps proficiencies in this world');
+    tx(db, () => setMark(db, W(res), aid, String(req.body?.key ?? ''), req.body?.mark === undefined ? null : req.body.mark, me(res), gm && aid !== me(res) ? 'gm' : 'sheet', req.body?.from));
+    changed(W(res), aid);
+    res.json(bonusSheet(db, W(res), aid, settings(res)));
+  });
+
   // House rule: re-roll tokens. The GM gives or takes back; a player spends their own.
   r.post('/:aid/rerolls', requirePlayerOrGM, (req, res) => {
     const aid = who(res, req.params.aid);
@@ -396,12 +498,18 @@ const feature: Feature = {
     );
     CREATE INDEX IF NOT EXISTS sheet_gm_notes_player ON sheet_gm_notes (world_id, account_id);
     ${REROLL_SCHEMA}
+    ${RESTS_SCHEMA}
+    ${BONUS_SCHEMA}
   `,
   settings: {
     sheetRerolls: { type: 'boolean', default: false },
     sheetRerollCap: { type: 'int', default: 3, min: 1, max: 20 },
     // House rule "D&D Beyond import" (mods/dndbeyond-import.alxmod.json) turns it on.
     sheetDdbImport: { type: 'boolean', default: false },
+    // Hit dice back on a long rest: all of them (5e 2024) or half the total (the older rule).
+    sheetHitDiceLong: { type: 'enum', values: ['all', 'half'], default: 'all' },
+    // Exhaustion on the Skills and bonuses: -2 per level to every d20 test (2024), or disadvantage on checks, then saves (2014).
+    sheetExhaustion: { type: 'enum', values: ['2024', '2014'], default: '2024' },
   },
   houseRules: ['dndbeyond-import'],
   worldMount: 'sheet',
@@ -445,6 +553,47 @@ const feature: Feature = {
       description: "One character sheet: HP, max and temporary HP, conditions, mana, re-roll tokens, the notes and goals the GM set for that player, and the sheet modules (character summary, stats like AC, initiative, passive scores and spell DC, counters, checklists, notes). A player reads their own ('me'); the GM any player.",
       props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" } },
       call: ({ accountId }) => ({ method: 'GET', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}` }),
+    },
+    {
+      name: 'sheet_bonuses',
+      description: "Every d20 bonus on one character sheet, with where each comes from: ability checks, saving throws, all 18 skills, initiative and passive scores (ability modifier, proficiency or expertise, the Stats module, items, effects, conditions, GM edits, advantage or disadvantage). Use it to tell a player what to add to a roll and why. A player reads their own ('me'); the GM any player.",
+      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" } },
+      call: ({ accountId }) => ({ method: 'GET', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/bonuses?text=1` }),
+    },
+    {
+      name: 'add_sheet_bonus', write: true, gmOnly: true,
+      description: `GM: put a bonus or penalty on a player's skills, checks or saves, shown on their sheet and used by every roll prompt. From an item (counts only while they carry it), an effect (a spell, a blessing), a condition (counts only while they have it) or a plain GM edit. Target: a skill (Stealth), an ability check (Dexterity), a save (Wisdom save), initiative, passive Perception, or a group: ${Object.keys(GROUP_TARGETS).join(', ')}. mode set replaces the row's own number. Logged.`,
+      props: {
+        accountId: { type: 'string', description: 'The player: account id or character name' },
+        target: { type: 'string', description: `What it changes, e.g. Stealth, Dexterity, Wisdom save, initiative, passive Perception, all, checks, saves, skills, uses:dex. Skills: ${SKILLS.map((x) => x[1]).join(', ')}` },
+        amount: { type: 'integer', description: 'Plus or minus (0 with only advantage or disadvantage)' },
+        mode: { type: 'string', enum: ['add', 'set'] },
+        roll: { type: 'string', enum: ['adv', 'dis', 'fail', 'none'], description: 'Advantage, disadvantage or automatic fail' },
+        source: { type: 'string', enum: ['item', 'effect', 'condition', 'gm', 'feat', 'background', 'species', 'class', 'other'], description: 'Where it comes from; other = a third-party or homebrew option' },
+        label: { type: 'string', description: 'What it is, e.g. Bless, Cloak of Elvenkind' },
+        item: { type: 'string', description: 'With source item: the name of one of their items' },
+        condition: { type: 'string', description: 'With source condition: the condition it comes with' },
+        ref: { type: 'string', description: 'The Compendium entry id it comes from (from search_compendium), so the sheet shows its card' },
+        note: { type: 'string', description: 'Why, or when it applies' },
+        until: { type: 'string', enum: ['none', 'short', 'long', 'time'], description: 'How long it lasts: until removed (none), until the next short or long rest (short), until the next long rest (long), or for a while on the world clock (time, with minutes)' },
+        minutes: { type: 'integer', minimum: 1, description: 'With until time: how many in-world minutes from now (1 hour = 60, 8 hours = 480, a day = 1440)' },
+      },
+      required: ['accountId', 'target'],
+      call: ({ accountId, ...rest }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId))}/bonuses`, body: rest }),
+    },
+    {
+      name: 'remove_sheet_bonus', write: true, gmOnly: true,
+      description: "GM: take a bonus off a player's sheet (its id from sheet_bonuses, under bonuses).",
+      props: { accountId: { type: 'string' }, bonusId: { type: 'string', description: 'The bonus id (sbn_...)' } },
+      required: ['accountId', 'bonusId'],
+      call: ({ accountId, bonusId }) => ({ method: 'DELETE', path: `/sheet/${encodeURIComponent(String(accountId))}/bonuses/${encodeURIComponent(String(bonusId))}` }),
+    },
+    {
+      name: 'set_sheet_proficiency', write: true,
+      description: "Mark a player's skill, save or initiative as proficient, expertise, half (Jack of All Trades) or none; mark null goes back to what the D&D Beyond import says. The GM for anyone; a player for themselves where the GM lets players keep their own ability scores. Logged.",
+      props: { accountId: { type: 'string', description: "'me', or (GM) a player's account id or character name" }, key: { type: 'string', description: 'The skill, save (Wisdom save) or initiative' }, mark: { type: 'string', enum: ['none', 'half', 'prof', 'expert'] }, from: { type: 'string', description: 'Where it comes from, e.g. Background: Sage, Class: Rogue, Feat: Skilled' } },
+      required: ['key'],
+      call: ({ accountId, key, mark, from }) => ({ method: 'POST', path: `/sheet/${encodeURIComponent(String(accountId ?? 'me'))}/proficiency`, body: { key, mark: mark ?? null, from } }),
     },
     {
       name: 'sheet_log',

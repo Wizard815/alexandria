@@ -53,7 +53,7 @@ export function makeCtx(d: Deps, worldId: string, player: boolean, overrides: Ov
   const pageId = (ref: string): string | null => {
     const r = ref.trim();
     if (!r) return null;
-    return one<any>(d.db, `SELECT id FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ? OR path = ?) ORDER BY (id = ?) DESC, (path = ? OR path = ?) DESC, (visibility = 'party') DESC LIMIT 1`, worldId, r, r, r, `${r}.md`, r, r, `${r}.md`)?.id ?? null;
+    return one<any>(d.db, `SELECT id FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ? OR path = ?) ORDER BY (id = ?) DESC, (path = ? OR path = ?) DESC, updated_at DESC, (visibility = 'party') DESC LIMIT 1`, worldId, r, r, r, `${r}.md`, r, r, `${r}.md`)?.id ?? null;
   };
 
   const c: RenderCtx = {

@@ -132,6 +132,7 @@ export default function sourceRoutes(d: Deps) {
     const s = one<any>(db, 'SELECT * FROM sources WHERE id = ?', String(req.params.sid));
     if (!s) throw new HttpError(404, 'Source not found');
     const b = req.body ?? {};
+    if (s.kind === 'biblio' && b.enabled === false) throw new HttpError(409, "Biblio is this world's own library: it cannot be switched off. Set an article's level, or move it to the trash in Biblio.");
     let own = parse(s.config);
     if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) {
       const c = connectorFor(s.kind, own)!;
@@ -236,6 +237,7 @@ export default function sourceRoutes(d: Deps) {
   r.delete('/sources/:sid', (req, res) => {
     const s = one<any>(db, 'SELECT * FROM sources WHERE id = ?', String(req.params.sid));
     if (!s) throw new HttpError(404, 'Source not found');
+    if (s.kind === 'biblio') throw new HttpError(409, "Biblio is this world's own library, kept in Alexandria: it is not removed with the sources. Move its articles to the trash in Biblio instead.");
     stopSync(s.id);
     if (req.query.pages) d.library.removeMissing(s.world_id, s.id, new Set());
     run(db, 'DELETE FROM sources WHERE id = ?', s.id);
@@ -259,7 +261,18 @@ export default function sourceRoutes(d: Deps) {
     res.json({
       world: w, sources, levels, pages: Object.values(levels).reduce((a, b) => a + b, 0),
       embeddings: embeddingCoverage(d, w.id), crawl: latestCrawl(d, w.id), crawling: crawlRunning(w.id), status: worldStatus(d, w.id),
+      leftovers: d.library.leftovers(w.id),
     });
+  });
+
+  // Pages left behind by a source that was removed without its pages: frozen copies that no sync updates any more, and that
+  // often repeat the pages of the source that replaced it (players read the stale ones). Listed on the world page; removed on request.
+  r.delete('/worlds/:id/leftovers', (req, res) => {
+    const w = world(req);
+    const before = d.library.leftovers(w.id);
+    const removed = d.library.removeLeftovers(w.id);
+    audit(db, w.id, me(res), 'world.leftovers.delete', `${removed} pages (${before.folders.join(', ') || 'no folder'})`);
+    res.json({ ok: true, removed });
   });
 
   // The crawl: a first full sync of the world's sources, then embeddings for every page. Cancel it with /crawl/stop.

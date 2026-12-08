@@ -8,6 +8,7 @@ import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run } from '../../core/db.ts';
+import { gmOnly } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, id, int, now, oneOf, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
@@ -15,8 +16,11 @@ import type { Feature } from '../types.ts';
 import { DEFAULT_CONSENT_TEXT, HOLD_KINDS, MODES, SCHEMA, engine, lineView, migrateStt, type LineRow, type MicRow } from './engine.ts';
 import { SUMMARY_SCHEMA, getSummary, recordingSessions, updateBoth } from './summary.ts';
 import { RULES_SCHEMA, ruleNotes, rulesPass } from './rulescheck.ts';
-import { sttAssetRoutes, sttAssetsFor } from './sttassets.ts';
+import { sttAssetRoutes, sttAssetsFor, VOICE_MODEL } from './sttassets.ts';
 import { HANDOFF_SCHEMA, afterRecording, decideHandoff, handoffView, watchFinals } from './handoff.ts';
+import { LEVELS_RE } from './merge.ts';
+import { migrateVoices } from './voices.ts';
+import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
 
@@ -51,13 +55,19 @@ function scheduleBuild(d: Deps, eng: ReturnType<typeof engine>, sessionId: strin
 
 const feature: Feature = {
   id: 'audio',
-  schema: SCHEMA + SUMMARY_SCHEMA + RULES_SCHEMA + REC_SCHEMA + HANDOFF_SCHEMA,
-  migrate: (db) => { migrateRecordings(db); migrateStt(db); },
+  schema: SCHEMA + SUMMARY_SCHEMA + RULES_SCHEMA + REC_SCHEMA + HANDOFF_SCHEMA + BANNED_SCHEMA,
+  migrate: (db) => { migrateRecordings(db); migrateStt(db); migrateVoices(db); },
   settings: {
     recordingConsentText: { type: 'string', default: DEFAULT_CONSENT_TEXT, max: 2000 },
     audioRetentionDays: { type: 'int', default: 30, min: 1, max: 3650, nullable: true },
     // A short vocabulary prompt (names the players can read, dice words) sent with each chunk to the speech model.
     transcriptHint: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Misheard names put back by sound ("Ancelm" -> "Anselm"), checked against every name the players may read.
+    transcriptNameFix: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Chunks a device heard no voice in (only room noise) are not sent to the speech model.
+    transcriptVoiceGate: { type: 'enum', values: ['on', 'off'], default: 'on' },
+    // Voices on the table mic (voices.ts): devices send voice prints, table-mic lines become Voice 1-9 or Unknown.
+    transcriptVoices: { type: 'enum', values: ['on', 'off'], default: 'off' },
     // Minerva's quiet rules checks while recording (features/audio/rulescheck.ts).
     rulesCheck: { type: 'enum', values: ['on', 'off'], default: 'on' },
     // The words just before a chunk, sent as its prompt, for continuity across chunks.
@@ -105,6 +115,13 @@ const feature: Feature = {
       return s;
     };
 
+    // ---- clock -------------------------------------------------------------
+    // For devices to set their clocks by (several quick round trips, the fastest kept): the server's time in epoch ms
+    // with a fraction (a monotonic clock: microseconds, and no jumps when the system clock is adjusted).
+    r.get('/clock', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ t: performance.timeOrigin + performance.now() }); });
+
+    const voicesOn = (res: Response) => featureSetting(settings(res), 'transcriptVoices') === 'on';
+
     // ---- status -----------------------------------------------------------
     r.get('/status', (req, res) => {
       const c = ctx(res);
@@ -118,8 +135,8 @@ const feature: Feature = {
         serverNow: now(),
         consent: { text: String(featureSetting(settings(res), 'recordingConsentText') ?? ''), agreed: gm || consentOf(c.world.id, me(res)), required: !gm },
         retentionDays: featureSetting(settings(res), 'audioRetentionDays'),
-        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine') },
-        ...(gm ? { dropped: eng.dropped } : {}),
+        transcription: { stt: eng.sttMode(c.world.id), hint: featureSetting(settings(res), 'transcriptHint'), context: featureSetting(settings(res), 'transcriptContext'), refine: featureSetting(settings(res), 'transcriptRefine'), nameFix: featureSetting(settings(res), 'transcriptNameFix'), voiceGate: featureSetting(settings(res), 'transcriptVoiceGate'), voices: featureSetting(settings(res), 'transcriptVoices') },
+        ...(gm ? { dropped: eng.dropped, namesFixed: eng.namesFixed } : {}),
       });
     });
 
@@ -183,7 +200,7 @@ const feature: Feature = {
     // module import cannot send. Null when this server does not serve them (ALX_STT_ASSETS=off).
     r.get('/stt/assets', (_req, res) => {
       const c = ctx(res);
-      res.json({ mode: eng.sttMode(c.world.id), assets: sttAssetsFor(d, c.world.id, me(res)) });
+      res.json({ mode: eng.sttMode(c.world.id), assets: sttAssetsFor(d, c.world.id, me(res)), voices: voicesOn(res) ? VOICE_MODEL : null });
     });
 
     // The vocabulary prompt for a device's own speech model: names every player may read (never a GM-only or classified title).
@@ -199,12 +216,15 @@ const feature: Feature = {
       const deviceId = str(b.deviceId, 'deviceId', { max: 200 });
       const label = str(b.label, 'label', { max: 60 });
       const mode = oneOf(b.mode, 'mode', MODES, 'always');
-      for (const k of ['playersTranscript', 'aside'] as const) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
+      for (const k of ['playersTranscript', 'aside', 'room'] as const) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
       // A player's mic is that player, always in the players' transcript and never an aside.
       const playersTranscript = gm ? b.playersTranscript !== false : true;
       const aside = gm ? b.aside === true : false;
-      const room = gm ? (b.room === undefined ? (mode === 'always' && !aside ? 1 : 0) : b.room ? 1 : 0) : 0;
       let row = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ? AND account_id = ? AND device_id = ?', w, me(res), deviceId);
+      // Room mic: hears the whole table and names no speaker. The GM says which (the setup page, or Active mode's "It's my own
+      // mic"); a mic re-registered without saying keeps what was set, unless its mode or aside changed. Untold, an always-on
+      // GM mic is a room mic.
+      const room = !gm ? 0 : b.room !== undefined ? (b.room ? 1 : 0) : row && row.mode === mode && !!row.aside === aside ? row.room : mode === 'always' && !aside ? 1 : 0;
       if (!gm) {
         // One mic per player: a different device replaces the old one.
         const mine = all<MicRow>(db, 'SELECT * FROM audio_mics WHERE world_id = ? AND account_id = ?', w, me(res));
@@ -221,6 +241,15 @@ const feature: Feature = {
         row = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', mid)!;
       }
       res.status(201).json(micOut(one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', row!.id)!));
+    });
+
+    // GM: say whether one of your own mics is a room mic (hears the whole table) or yours alone (your voice: Active mode and the wake word read it).
+    r.patch('/mics/:id', requireGM, (req, res) => {
+      const m = one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ? AND world_id = ?', String(req.params.id), ctx(res).world.id);
+      if (!m || m.account_id !== me(res)) throw new HttpError(404, 'Mic not found');
+      if (typeof req.body?.room !== 'boolean') throw new HttpError(400, 'room must be true or false');
+      run(db, 'UPDATE audio_mics SET room = ? WHERE id = ?', req.body.room ? 1 : 0, m.id);
+      res.json(micOut(one<MicRow>(db, 'SELECT * FROM audio_mics WHERE id = ?', m.id)!));
     });
 
     r.delete('/mics/:id', (req, res) => {
@@ -289,6 +318,13 @@ const feature: Feature = {
       const lv = req.query.level === undefined ? 0.5 : Number(req.query.level);
       if (!Number.isFinite(lv)) throw new HttpError(400, 'level must be a number from 0 to 1');
       const level = Math.max(0, Math.min(1, lv));
+      // `speech`: the share of the chunk the device heard voice in (its voice gate). Left out by older apps: then unknown.
+      const sp = req.query.speech === undefined || req.query.speech === '' ? null : Number(req.query.speech);
+      if (sp !== null && !Number.isFinite(sp)) throw new HttpError(400, 'speech must be a number from 0 to 1');
+      const speech = sp === null ? null : Math.max(0, Math.min(1, sp));
+      // `lv`: the chunk's loudness every 100 ms (merge.ts encodeLevels), so the merge can tell a speaker's own mic from one across the room.
+      const levels = typeof req.query.lv === 'string' && req.query.lv ? req.query.lv : null;
+      if (levels !== null && !LEVELS_RE.test(levels)) throw new HttpError(400, 'lv must be level frames');
       const body = req.body;
       if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send the audio (audio/webm, audio/ogg or audio/wav) as the request body');
       const fmt = sniff(body);
@@ -307,7 +343,7 @@ const feature: Feature = {
       fs.mkdirSync(path.dirname(path.join(d.dataDir, rel)), { recursive: true });
       fs.writeFileSync(path.join(d.dataDir, rel), body);
       const cid = id('chk_');
-      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew);
+      run(db, "INSERT INTO audio_chunks (id, session_id, mic_id, seq, start_ms, end_ms, level, status, file, mime, created_at, skew_ms, speech, levels) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)", cid, s.id, mic.id, seq, start, end, level, rel, fmt.mime, now(), skew, speech, levels);
       const outcome = await eng.intake(cid, wait);
       res.status(201).json({ id: cid, status: one<any>(db, 'SELECT status FROM audio_chunks WHERE id = ?', cid)!.status, outcome });
     });
@@ -406,14 +442,82 @@ const feature: Feature = {
       res.json({ session: sessionOut(s), lines: rows.map((l) => lineView(l, gm, nm)) });
     });
 
+    // The transcript as a file's text: each person by line ("[0:12:03] Jess: ..."), or every word with its time and
+    // speaker (CSV, the word log). The app saves it; players get only what they may read.
+    r.get('/sessions/:sid/transcript', (req, res) => {
+      const c = ctx(res);
+      const s = sessionOf(res, String(req.params.sid));
+      const gm = isGM(res);
+      const format = oneOf(req.query.format ?? 'txt', 'format', ['txt', 'csv'] as const);
+      const rows = all<LineRow>(db, `SELECT * FROM audio_lines WHERE session_id = ? ${gm ? '' : "AND audience = 'players'"} ORDER BY start_ms, id`, s.id);
+      const nm = eng.nameOf(c.world.id);
+      const who = (l: LineRow) => (l.speaker_account ? nm(l.speaker_account) : l.speaker_label);
+      const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+      const base = `${s.name || 'Session'} transcript`.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'transcript';
+      if (format === 'txt') {
+        const head = `${s.name || 'Session'} (${s.started_at.slice(0, 10)})\n\n`;
+        return res.json({ file: `${base}.txt`, mime: 'text/plain', text: head + rows.map((l) => `[${clock(l.start_ms)}] ${who(l)}${gm && l.audience === 'gm' ? ' (GM only)' : ''}: ${l.text}`).join('\n') + '\n' });
+      }
+      // A word a spreadsheet would read as a formula (=, +, -, @) starts with ' instead.
+      const q = (v0: string) => { const v = /^[=+\-@]/.test(v0) ? `'${v0}` : v0; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+      const out = [gm ? 'start_s,end_s,speaker,word,confidence,line,gm_only' : 'start_s,end_s,speaker,word,confidence,line'];
+      rows.forEach((l, i) => {
+        const words = JSON.parse(l.words || '[]') as { w: string; s: number; e: number; c?: number }[];
+        for (const w of words) out.push([(w.s / 1000).toFixed(2), (w.e / 1000).toFixed(2), q(who(l)), q(w.w), w.c === undefined ? '' : w.c.toFixed(2), String(i + 1), ...(gm ? [l.audience === 'gm' ? 'yes' : ''] : [])].join(','));
+      });
+      res.json({ file: `${base} words.csv`, mime: 'text/csv', text: out.join('\n') + '\n' });
+    });
+
     r.patch('/lines/:id', requireGM, (req, res) => {
       const c = ctx(res);
       const l = one<LineRow>(db, 'SELECT * FROM audio_lines WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
       if (!l) throw new HttpError(404, 'Line not found');
       const to = oneOf(req.body?.audience, 'audience', ['players', 'gm', 'auto'] as const);
+      if (req.body?.ban !== undefined && typeof req.body.ban !== 'boolean') throw new HttpError(400, 'ban must be true or false');
       const next = eng.setAudience(l, to, c.world.id);
       audit(db, c.world.id, me(res), 'audio.line_audience', `${l.id} ${next.audience}`);
+      // Revoke and ban: Minerva picks the secret words out of the line; they wait on the banned list for the GM.
+      if (to === 'gm' && req.body?.ban === true) {
+        const by = me(res);
+        void suggestFromLine(d, c.world.id, l.id, l.text, by)
+          .then((rows) => { if (rows.length) d.hub.emit(c.world.id, 'transcript-banned', { suggested: rows.map(bannedView) }, gmOnly); })
+          .catch((e) => console.error('audio: ban suggestion failed', e));
+      }
       res.json(lineView(next, true, eng.nameOf(c.world.id)));
+    });
+
+    // ---- the banned list (GM only): words and phrases the players' transcript never shows --------------------
+    const bannedList = (worldId: string) => all<BannedRow>(db, "SELECT * FROM audio_banned WHERE world_id = ? ORDER BY status = 'suggested' DESC, created_at DESC", worldId).map(bannedView);
+    r.get('/banned', requireGM, (_req, res) => { res.json({ banned: bannedList(ctx(res).world.id) }); });
+    r.post('/banned', requireGM, (req, res) => {
+      const c = ctx(res);
+      const text = str(req.body?.text, 'text', { max: 200 });
+      const row = addBanned(db, c.world.id, text, { status: 'on', by: me(res), note: typeof req.body?.note === 'string' ? req.body.note : '' });
+      audit(db, c.world.id, me(res), 'audio.ban', row.text);
+      const hidden = eng.bannedChanged(c.world.id);
+      res.status(201).json({ entry: bannedView(row), hidden, banned: bannedList(c.world.id) });
+    });
+    r.patch('/banned/:id', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = one<BannedRow>(db, 'SELECT * FROM audio_banned WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
+      if (!row) throw new HttpError(404, 'Not on the banned list');
+      const text = req.body?.text === undefined ? row.text : str(req.body.text, 'text', { max: 200 }).replace(/\s+/g, ' ').trim();
+      if (!text) throw new HttpError(400, 'Nothing to ban: give a word or phrase');
+      const status = req.body?.status === undefined ? row.status : oneOf(req.body.status, 'status', ['on'] as const);
+      run(db, 'UPDATE audio_banned SET text = ?, status = ? WHERE id = ?', text, status, row.id);
+      audit(db, c.world.id, me(res), 'audio.ban', text);
+      const hidden = eng.bannedChanged(c.world.id);
+      res.json({ entry: bannedView({ ...row, text, status }), hidden, banned: bannedList(c.world.id) });
+    });
+    r.delete('/banned/:id', requireGM, (req, res) => {
+      const c = ctx(res);
+      const row = one<BannedRow>(db, 'SELECT * FROM audio_banned WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
+      if (!row) throw new HttpError(404, 'Not on the banned list');
+      run(db, 'DELETE FROM audio_banned WHERE id = ?', row.id);
+      audit(db, c.world.id, me(res), 'audio.unban', row.text);
+      // Lines already hidden stay hidden (fail closed); the GM can let one back with its Undo.
+      eng.bannedChanged(c.world.id);
+      res.json({ banned: bannedList(c.world.id) });
     });
 
     // ---- the final transcript ----------------------------------------------------------------------

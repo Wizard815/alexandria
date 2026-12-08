@@ -25,6 +25,14 @@ export const SCHEMA = `
     updated_by TEXT,
     PRIMARY KEY (world_id, id)
   );
+  -- Rules for each player (audience "player"): who turned one on for themselves.
+  CREATE TABLE IF NOT EXISTS mod_player_on (
+    world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+    mod_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (world_id, mod_id, account_id)
+  );
   CREATE TABLE IF NOT EXISTS mod_counts (
     world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
     mod_id TEXT NOT NULL,
@@ -184,11 +192,11 @@ function patchSettings(db: DB, worldId: string, patch: Record<string, unknown>):
   const keys = Object.keys(patch).filter(known);
   if (!keys.length) return false;
   let next;
-  // An object value (e.g. spellManaRest { long, short }) may be given in part: a house rule that changes only the long
-  // rest keeps the short rest as it is.
+  // An object value (e.g. spellManaRest { long, short }) may be given in part: a rule that changes only the long rest
+  // keeps the short rest as it is (a switch such as mana-long-rest sets one field, mods/switches.ts).
   const cur = worldSettings(db, worldId);
   const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-  const value = (k: string) => (plain(patch[k]) && plain(cur[k]) ? { ...(cur[k] as Record<string, unknown>), ...(patch[k] as Record<string, unknown>) } : patch[k]);
+  const value = (k: string) => (plain(patch[k]) && plain((cur as any)[k]) ? { ...((cur as any)[k] as Record<string, unknown>), ...(patch[k] as Record<string, unknown>) } : patch[k]);
   try { next = mergeSettings(cur as any, Object.fromEntries(keys.map((k) => [k, value(k)]))); } catch (e: any) { throw new HttpError(400, `This house rule sets a world setting the server refuses: ${e.message}`); }
   run(db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify(next), worldId);
   return true;
@@ -434,4 +442,31 @@ export function writeCounter(db: DB, worldId: string, modId: string, accountId: 
   if (!r) throw new HttpError(400, `${m.mod.name} has no ${resource}`);
   const before = count(db, worldId, m, accountId, r);
   if (before !== next) write(db, worldId, m, accountId, r, before, next, action, by, note);
+}
+
+/** A hook's counter change (hooks.ts): add to one of a rule's counters for a player, within 0 and its max. */
+export function hookCounter(db: DB, worldId: string, m: Installed, accountId: string, resource: string, add: number, hookId: string): boolean {
+  const r = m.mod.resources.find((x) => x.id === resource);
+  if (!r || !playerIds(db, worldId).includes(accountId)) return false;
+  const max = maxOf(r, m.options);
+  const before = count(db, worldId, m, accountId, r);
+  const after = Math.max(0, max === null ? before + add : Math.min(max, before + add));
+  if (after === before) return false;
+  write(db, worldId, m, accountId, r, before, after, `hook:${hookId}`, null, '');
+  return true;
+}
+
+/** Players who turned a player rule on for themselves. */
+export function playersOn(db: DB, worldId: string, modId: string): Set<string> {
+  try { return new Set(all<any>(db, 'SELECT account_id FROM mod_player_on WHERE world_id = ? AND mod_id = ?', worldId, modId).map((r) => r.account_id)); } catch { return new Set(); }
+}
+export function setPlayerOn(db: DB, worldId: string, modId: string, accountId: string, on: boolean) {
+  if (on) run(db, 'INSERT OR IGNORE INTO mod_player_on (world_id, mod_id, account_id, at) VALUES (?, ?, ?, ?)', worldId, modId, accountId, now());
+  else run(db, 'DELETE FROM mod_player_on WHERE world_id = ? AND mod_id = ? AND account_id = ?', worldId, modId, accountId);
+}
+/** Whether a rule applies to this player: a table rule that is on, or a player rule they turned on. Never a GM rule. */
+export function appliesTo(db: DB, worldId: string, m: Installed, accountId: string | null): boolean {
+  if (!m.enabled) return false;
+  if (m.mod.audience === 'player') return !!accountId && playersOn(db, worldId, m.mod.id).has(accountId);
+  return true;
 }

@@ -63,7 +63,7 @@ export function PrepCard() {
       </div>
       <p className="small muted">Before game night, the assistant writes each player a short note from what their character knows: last time, where they stand, their threads. You read each one before it goes out.</p>
       <div className="row" style={{ gap: 6, alignItems: 'flex-end' }}>
-        <input aria-label="A line from you for every player" placeholder="A line for everyone, e.g. We start in the crypt. Bring your sheets." value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
+        <input className="input" aria-label="A line from you for every player" placeholder="A line for everyone, e.g. We start in the crypt. Bring your sheets." value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
         <button className="btn small" disabled={act.busy} onClick={draft}>{act.busy ? 'Writing…' : drafts.length ? 'Draft again' : 'Draft for every player'}</button>
       </div>
       {!list.data?.model && <p className="tiny faint">No Players model is attached, so drafts are built from each player's notes for you to edit.</p>}

@@ -7,9 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../lib/auth.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Markdown } from '../../ui/index.tsx';
+import { CritMark } from '../initiative/parts.tsx';
 import { Blocks, Facts, LIB_CSS, type RenderCtx } from '../../pages/library/Blocks.tsx';
 
-interface Combatant { id: string; name: string; is_pc: boolean; effects: { name: string; rounds?: number }[]; health: string | null }
+interface Combatant { id: string; name: string; is_pc: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null; revealedAc?: string; down?: string | null }
 interface Combat { active: boolean; round: number; currentId?: string | null; combatants?: Combatant[] }
 interface Card { id: string; kind: string; z: number; data: any }
 interface Current { id: string; kind: 'youtube' | 'image' | 'video'; embed: string | null; youtubeId: string | null; url: string | null; sound?: boolean; loop?: boolean; playSecs?: number }
@@ -221,7 +222,7 @@ function Order({ combat, monsterHealth }: { combat: Combat; monsterHealth: strin
           {combat.combatants.map((x) => (
             <li key={x.id} className={x.id === combat.currentId ? 'current' : ''} aria-current={x.id === combat.currentId ? 'step' : undefined}>
               <span aria-hidden="true">{x.id === combat.currentId ? '▶' : ''}</span>
-              <span className="who">{x.name}{x.effects.length > 0 && <span className="fx">{x.effects.map((e) => (e.rounds ? `${e.name} (${e.rounds})` : e.name)).join(', ')}</span>}</span>
+              <span className="who">{x.name}<CritMark crit={x.crit} />{x.down && <span className="muted"> · {x.down === 'down' ? 'Down' : x.down === 'dying' ? 'Dying' : x.down === 'stable' ? 'Stable' : 'Dead'}</span>}{x.revealedAc && <span className="muted"> · AC {x.revealedAc}</span>}{x.effects.length > 0 && <span className="fx">{x.effects.map((e) => (e.rounds ? `${e.name} (${e.rounds})` : e.name)).join(', ')}</span>}</span>
               {x.health && (monsterHealth === 'bar' && /^\d+$/.test(x.health) ? <span className="ps-bar" role="img" aria-label={`${x.health} percent`}><span style={{ width: `${x.health}%` }} /></span> : <span className="muted">{x.health}</span>)}
             </li>
           ))}

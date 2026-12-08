@@ -412,6 +412,36 @@ export async function seedContent(h: H, S: Seed) {
     reward: { text: mark('downtime_hidden_reward', ['gm'], 'a hidden downtime reward the player has not earned yet'), hidden: true } });
   await jess('POST', '/downtime/tasks', { activity: { name: `Letters home ${mark('downtime_jess_task', ['gm', 'jess'], "jess's own downtime activity, waiting for the GM")}`, tier: 'common' } });
 
+  // ---- the GM's clue board: cards and string labels are the GM's plans -----------------------------------------------
+  const clueA = await gm('POST', '/clueboard/cards', { kind: 'clue', title: `Clue ${mark('clue_title', ['gm'], "a card title on the GM's clue board")}`, text: `Who did it: ${mark('clue_text', ['gm'], "a card's text on the GM's clue board")}` });
+  const clueB = await gm('POST', '/clueboard/cards', { kind: 'person', title: 'The keeper' });
+  await gm('POST', '/clueboard/strings', { a: clueA.id, b: clueB.id, label: mark('clue_string', ['gm'], "a string's label on the GM's clue board") });
+  // jess's own board (she and the GM read it, tom never) and the party's (everyone at the table).
+  const jessCard = await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.jess, { board: 'me', kind: 'clue', title: `Hunch ${mark('clue_jess', ['gm', 'jess'], "a card on jess's own clue board")}` });
+  const jessCard2 = await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.jess, { board: 'me', title: 'The keeper' });
+  await h.ok('POST', `/api/worlds/${W}/clueboard/strings`, T.jess, { a: jessCard.id, b: jessCard2.id, label: mark('clue_jess_string', ['gm', 'jess'], "a string label on jess's own clue board") });
+  await h.ok('POST', `/api/worlds/${W}/clueboard/cards`, T.tom, { board: 'party', title: `Party lead ${mark('clue_party', ['gm', 'jess', 'tom'], 'a card on the party clue board')}` });
+  // The GM ties a GM-only page (its title carries a marker) to a party card: players see that a link is there, never its title.
+  await gm('POST', '/clueboard/cards', { board: 'party', title: 'Follow this', link: { kind: 'page', id: S.pages.gm_hint.id } });
+
+  // ---- handwriting: a GM's page (one line shown to players, the rest GM-only); jess's own notes (hers alone, the GM
+  // included); and notes jess sent to the GM (the GM and jess) ---------------------------------------------------------
+  await gm('PUT', '/mods/handwriting-intake/enabled', { on: true });
+  const raw = { 'Content-Type': 'application/octet-stream' };
+  // A GM-only document: its title and text are the GM's. Once a line is shown the page and its title are the party's.
+  const hwGm = await h.ok('POST', `/api/worlds/${W}/handwriting/docs?name=notes.png&title=${encodeURIComponent(`Notes ${mark('hw_gm_title', ['gm'], "the title of the GM's GM-only handwritten notes")}`)}`, T.gm, PNG('hw-gm-picture'), raw);
+  await gm('PUT', `/handwriting/docs/${hwGm.id}/pages/1`, { text: `Plans: ${mark('hw_gm_text', ['gm'], "the GM's GM-only handwritten notes")}` });
+  await gm('POST', `/handwriting/docs/${hwGm.id}/save`);
+  const hwLines = await h.ok('POST', `/api/worlds/${W}/handwriting/docs?name=handout.png&title=Harbour%20handout`, T.gm, PNG('hw-gm-handout'), raw);
+  await gm('PUT', `/handwriting/docs/${hwLines.id}/pages/1`, { text: `The party may read this line.\nOnly the GM: ${mark('hw_gm_line', ['gm'], "a GM-only line of the GM's handwriting (the line above is shown to players)")}`, visible: [0] });
+  await gm('POST', `/handwriting/docs/${hwLines.id}/save`);
+  const hwJess = await h.ok('POST', `/api/worlds/${W}/handwriting/docs?name=diary.png`, T.jess, PNG('hw-jess-picture'), raw);
+  await jess('PUT', `/handwriting/docs/${hwJess.id}/pages/1`, { text: `Dear diary, ${mark('hw_jess_private', ['jess'], "jess's private handwritten notes (not even the GM)")}` });
+  await jess('POST', `/handwriting/docs/${hwJess.id}/save`);
+  const hwSent = await h.ok('POST', `/api/worlds/${W}/handwriting/docs?name=letter.png`, T.jess, PNG('hw-jess-letter'), raw);
+  await jess('PUT', `/handwriting/docs/${hwSent.id}/pages/1`, { text: `To the GM: ${mark('hw_jess_sent', ['gm', 'jess'], 'handwritten notes jess sent to the GM')}` });
+  await jess('POST', `/handwriting/docs/${hwSent.id}/share`, { to: 'gm' });
+
   // ---- source keys: a per-user key's page, a blanket key's page, the keys' own secrets ---------------------------------------------
   // jess's key sees her own private page; tom's sees his; a blanket key (tom's, claimed so) sees everything, and nothing it returns may reach a player.
   const jessKey = mark('key_secret_jess', [], "the secret of jess's source key (never returned to anyone)");

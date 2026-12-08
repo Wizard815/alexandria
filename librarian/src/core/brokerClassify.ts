@@ -38,6 +38,12 @@ export interface Classification {
   player: { answer: string; sources: { id: string | null; title: string }[]; brokerLevel?: boolean } | null;
   /** GM-side lines that matched. Never sent to players. `level` says whether a model may see it (gm) or never (classified). */
   gmEvidence: { page: string; title: string; text: string; level?: 'gm' | 'classified' }[];
+  /** The best lines the broker may sell (player copies, broker notes and broker-level lines), for the Arbiter's second look. GM only. */
+  playerEvidence?: Evidence[];
+  /** Why it is not sold: a page players can't see is named, a never-sell page, a spoiler tag, GM-only text fits it better, or nothing matches. */
+  secretBy?: 'entity' | 'never-sell' | 'spoiler' | 'gm-text' | 'unknown';
+  /** It asks for the truth behind something ("really", "secret", "true identity"…). */
+  cue?: boolean;
 }
 
 const STOP = new Set('the a an and or of to in on at is are was were what who whom whose where when why how does do did about tell me with from for that this there their they his her its it be been can could would should into than then any some much many more most have has had our your you we i know want need find out anything everything thing things happened happen going around really truly actually'.split(' '));
@@ -134,7 +140,7 @@ export function classify(db: DB, library: Library, worldId: string, question: st
   const base = { type, entities, gmEvidence: [] as Classification['gmEvidence'] };
   if (!q.length) return { ...base, verdict: 'unknown', reason: 'No words to look up.', knowledge: 'local', multiplier: 1, player: null };
   const tagged = spoilerTagHit(db, worldId, question, entities);
-  if (tagged) return { ...base, verdict: 'secret', reason: `Always goes to you: ${tagged}.`, knowledge: 'deep', multiplier: 1, player: null };
+  if (tagged) return { ...base, verdict: 'secret', secretBy: 'spoiler', reason: `Always goes to you: ${tagged}.`, knowledge: 'deep', multiplier: 1, player: null };
   const entityIds = new Set(entities.map((e) => e.id));
   const bonus = (pageId: string | null) => (pageId && entityIds.has(pageId) ? 1 : 0);
   // Most of what was asked has to be there, not just a place name.
@@ -237,16 +243,23 @@ export function classify(db: DB, library: Library, worldId: string, question: st
   const hiddenEntity = entities.find((e) => !e.shared && !e.brokerOk);
   let verdict: Verdict;
   let reason: string;
-  if (hiddenEntity) { verdict = 'secret'; reason = `Names “${hiddenEntity.title}”, which players can't see.`; }
-  else if (blockedBest >= threshold && blockedBest >= pBest) { verdict = 'secret'; reason = `The best match is on “${allUnits[0].title}”, which is set to never sell.`; }
+  let secretBy: Classification['secretBy'];
+  if (hiddenEntity) { verdict = 'secret'; secretBy = 'entity'; reason = `Names “${hiddenEntity.title}”, which players can't see.`; }
+  else if (blockedBest >= threshold && blockedBest >= pBest) { verdict = 'secret'; secretBy = 'never-sell'; reason = `The best match is on “${allUnits[0].title}”, which is set to never sell.`; }
   else if (dBest >= threshold && (pBest < threshold || dBest > pBest + 0.5 || (cue && dBest >= pBest - 0.5))) {
     verdict = 'secret';
+    secretBy = 'gm-text';
     reason = pBest >= threshold ? `GM-only text on “${gmUnits[0].title}” fits the question better than what players can read${cue ? ' (and it asks for the truth behind something)' : ''}.` : `Only GM-only text on “${gmUnits[0].title}” answers it.`;
   } else if (pBest >= threshold) { verdict = 'shared'; reason = `Answered from what players can read (“${sellable[0].title}”).`; }
-  else { verdict = 'unknown'; reason = 'Nothing in the library or the broker’s notes matches.'; }
+  else { verdict = 'unknown'; secretBy = 'unknown'; reason = 'Nothing in the library or the broker’s notes matches.'; }
 
-  if (verdict !== 'shared') return { ...base, verdict, reason, knowledge: 'deep', multiplier: 1, player: null, gmEvidence };
+  const playerEvidence = sellable.slice(0, 4);
+  if (verdict !== 'shared') return { ...base, verdict, secretBy, cue, reason, knowledge: 'deep', multiplier: 1, player: null, gmEvidence, playerEvidence };
+  return { ...base, verdict, reason, cue, ...sellFrom(db, worldId, sellable, length, rules), gmEvidence, playerEvidence };
+}
 
+/** What the broker sells from these lines (best first): the answer, its sources, the knowledge tier and the price multiplier. */
+export function sellFrom(db: DB, worldId: string, sellable: Evidence[], length: string, rules = pageRules(db, worldId)): Pick<Classification, 'knowledge' | 'multiplier' | 'player'> {
   const take = sellable.slice(0, length === 'full' ? 5 : 2);
   const sources = [...new Map(take.map((u) => [u.page ?? `note:${u.title}`, { id: u.page, title: u.title }])).values()];
   let level = 'common';
@@ -257,5 +270,5 @@ export function classify(db: DB, library: Library, worldId: string, question: st
     if ((RANK[k] ?? 1) > (RANK[level] ?? 0)) level = k;
     if (rule) multiplier = Math.max(multiplier, rule.multiplier);
   }
-  return { ...base, verdict, reason, knowledge: (RANK[level] !== undefined ? level : 'local') as Knowledge, multiplier, player: { answer: take.map((u) => u.text).join('\n\n'), sources, brokerLevel: take.some((u) => u.level === 'broker') }, gmEvidence };
+  return { knowledge: (RANK[level] !== undefined ? level : 'local') as Knowledge, multiplier, player: { answer: take.map((u) => u.text).join('\n\n'), sources, brokerLevel: take.some((u) => u.level === 'broker') } };
 }

@@ -1,8 +1,13 @@
 // Alexandria's service worker: keeps the app itself (HTML, scripts, styles,
 // fonts) on the device so it opens with no connection. World data is not
 // cached here; the app keeps that per account in IndexedDB.
-const SHELL = 'alx-shell-v1';
+const SHELL = 'alx-shell-v2';
 const NEVER = /^\/(api|mcp|v1|dav|health|owlbear)(\/|$)/;
+
+/** Every built script and style (web/vite.config.ts writes the list), or none from an older build. */
+async function lazyFiles() {
+  try { const r = await fetch('/offline-assets.json', { cache: 'no-store' }); return r.ok ? (await r.json()).filter((u) => typeof u === 'string' && u.startsWith('/assets/')) : []; } catch { return []; }
+}
 
 async function cacheShell() {
   const cache = await caches.open(SHELL);
@@ -13,6 +18,9 @@ async function cacheShell() {
   // The built scripts and styles index.html names, so the first visit works offline too.
   const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
   await Promise.all(urls.map((u) => cache.add(u).catch(() => {})));
+  // Pages load their code on first visit: keep every page's file too, so any page opens offline.
+  const more = await lazyFiles();
+  await Promise.all(more.map((u) => cache.add(u).catch(() => {})));
   // Fonts and images the stylesheets point at.
   for (const u of urls.filter((x) => x.endsWith('.css'))) {
     const css = await (await cache.match(u))?.text();
@@ -52,6 +60,8 @@ self.addEventListener('fetch', (e) => {
             // Drop built files the new index.html no longer uses.
             const html = await (await cache.match('/index.html')).text();
             const keep = new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]));
+            // Page files the new build still has (see lazyFiles): kept, and fetched if new.
+            for (const u of await lazyFiles()) keep.add(u);
             for (const r of await cache.keys()) {
               const p = new URL(r.url).pathname;
               if (p.startsWith('/assets/') && /\.(js|css)$/.test(p) && !keep.has(p)) await cache.delete(r);
@@ -80,5 +90,40 @@ self.addEventListener('fetch', (e) => {
       return hit;
     }
     try { return await net; } catch { return new Response('', { status: 504 }); }
+  })());
+});
+
+// ---- notifications (web push from this server: librarian/src/features/notify) ----
+// The text arrives encrypted; the browser decrypts it before this runs.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = {}; }
+  const title = String(m.title || 'Alexandria').slice(0, 80);
+  e.waitUntil(self.registration.showNotification(title, {
+    body: String(m.body || '').slice(0, 240),
+    tag: String(m.id || 'alexandria'),
+    icon: '/icons/icon-192.png',
+    badge: '/icons/maskable-192.png',
+    data: { path: typeof m.path === 'string' ? m.path : '' },
+    // Your turn: buzz (Android browsers).
+    ...(m.buzz ? { vibrate: [400, 150, 400], requireInteraction: true } : {}),
+  }));
+});
+
+// A tap opens the page the alert is about, in an open Alexandria window if there is one.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const p = String(e.notification.data?.path || '/');
+  const path = p.startsWith('/') && !p.startsWith('//') ? p : '/';
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of wins) {
+      if (new URL(c.url).origin === self.location.origin && 'focus' in c) {
+        await c.focus();
+        if ('navigate' in c) await c.navigate(path).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(path);
   })());
 });

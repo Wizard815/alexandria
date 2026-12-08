@@ -4,8 +4,8 @@
 import { useState, type ReactNode } from 'react';
 import { timeShort } from '../../lib/format.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { Empty, ErrorBox, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
-import { MakeHouseRule, RulesList } from './Settings.tsx';
+import { Empty, ErrorBox, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
 import { HomebrewRollsCard } from './Homebrew.tsx';
 import { houseRuleTabs } from '../registry.ts';
 import { GMSystemTab, ViewsFor } from './System.tsx';
@@ -33,8 +33,8 @@ export function GMHouseRules() {
   const extra1 = extra.find((t) => t.key === shown);
   return (
     <div className="stack">
-      <PageHead title="Mods" lead="Your table’s mods, from a one-line house rule to a whole spell system. Turn them on, reward players, or make your own." />
-      <Tabs<Tab> label="Mods" value={shown} onChange={setTab} items={[
+      <PageHead title="Mods &amp; rules" lead="Your table’s own rules, from a reroll token to a whole spell system. Turn them on, reward players, or make your own." />
+      <Tabs<Tab> label="Mods and rules" value={shown} onChange={setTab} items={[
         ['play', 'In play'],
         ['rules', rules.data ? `Mods (${on} on of ${list.length})` : 'Mods'],
         ...extra.map((t) => [t.key, t.title] as [Tab, string]),
@@ -61,7 +61,7 @@ function InPlay({ onRules }: { onRules: () => void }) {
     toast(`${nameOf(accountId)}: done`);
   });
   const labelOf = (modId: string, rid: string) => list.find((r) => r.id === modId)?.resources.find((x) => x.id === rid)?.label ?? rid;
-  const actionOf = (modId: string, aid: string) => (aid.startsWith('trigger:') ? { longRest: 'long rest', shortRest: 'short rest', sessionStart: 'session start', sessionEnd: 'session end' }[aid.slice(8)] ?? aid.slice(8) : list.find((r) => r.id === modId)?.actions.find((x) => x.id === aid)?.label ?? aid);
+  const actionOf = (modId: string, aid: string) => (aid.startsWith('trigger:') ? { longRest: 'long rest', shortRest: 'short rest', nextDay: 'next day', sessionStart: 'session start', sessionEnd: 'session end' }[aid.slice(8)] ?? aid.slice(8) : list.find((r) => r.id === modId)?.actions.find((x) => x.id === aid)?.label ?? aid);
   return (
     <div className="stack">
       <p className="small muted">Grant and take back tokens and points. Every change is logged with its reason. Systems like spell points have no counters here; they change the sheets and the Codex.</p>
@@ -133,7 +133,7 @@ export function MyHouseRulesCard() {
     toast('Used');
   });
   return (
-    <section className="card stack" aria-label="Mods">
+    <section className="card stack" aria-label="Mods and rules">
       {rules.map((r) => (
         <div key={r.id} className="stack tight">
           <div className="card-head"><h2>{r.sheet!.title}</h2></div>
@@ -154,11 +154,23 @@ export function MyHouseRulesCard() {
   );
 }
 
+/** A player rule (audience "player"): each player turns it on for themselves. */
+function MineSwitch({ r }: { r: HouseRule }) {
+  const { w } = useWorld();
+  const act = useAction();
+  return (
+    <div className="row small" style={{ gap: 8 }}>
+      <Switch checked={!!r.mine} label={`Use ${r.name}`} onChange={(v) => { if (!act.busy) void act.run(() => w.call('PUT', `/mods/${r.id}/mine`, { on: v })); }} />
+      {r.mine ? 'On for you' : 'Off for you: your GM allows it, turn it on to use it'}
+    </div>
+  );
+}
+
 export function PlayerHouseRules() {
   const { list, rules } = useHouseRules();
   return (
     <div className="stack">
-      <PageHead title="Mods" lead="The mods your table plays with on top of the game module." />
+      <PageHead title="Mods &amp; rules" lead="The rules your table plays with on top of the game module." />
       <ErrorBox error={rules.error} />
       <MyHouseRulesCard />
       <HomebrewRollsCard />
@@ -167,7 +179,9 @@ export function PlayerHouseRules() {
       {!rules.data ? <Loading /> : list.length === 0 ? <Empty>Your GM has no mods on.</Empty> : list.map((r) => (
         <section key={r.id} className="card stack">
           <h2 style={{ margin: 0 }}>{r.name}{r.homebrew && <span className="chip teal tiny" style={{ marginLeft: 8 }}>House rule</span>}</h2>
+          {r.audience === 'player' && <MineSwitch r={r} />}
           {!r.homebrew && <div className="small">{r.summary}</div>}
+          <Changes r={r} />
           {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
           {r.commands.length > 0 && <div className="tiny muted">In chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}
         </section>

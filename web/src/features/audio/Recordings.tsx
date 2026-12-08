@@ -87,6 +87,7 @@ function TrackRow({ t, audioRef, main }: { t: Track; audioRef?: (el: HTMLAudioEl
 
 /** One session: players, transcript beside them and downloads. */
 function SessionView({ s, lines, gm }: { s: { id: string; name: string; date: string; tracks?: Track[]; zipUrl?: string | null }; lines: Line[]; gm: boolean }) {
+  const { w } = useWorld();
   const main = useRef<HTMLAudioElement | null>(null);
   const [now, setNow] = useState(0);
   const tracks = s.tracks ?? [];
@@ -126,6 +127,7 @@ function SessionView({ s, lines, gm }: { s: { id: string; name: string; date: st
             <span className="row" style={{ gap: 6 }}>
               <button type="button" className="btn small" onClick={() => save(`${safeName(s.name)} - Transcript.md`, transcriptText(s.name, s.date, lines, true), 'text/markdown')}><i className="fa-solid fa-download" aria-hidden="true" /> .md</button>
               <button type="button" className="btn small" onClick={() => save(`${safeName(s.name)} - Transcript.txt`, transcriptText(s.name, s.date, lines, false), 'text/plain')}><i className="fa-solid fa-download" aria-hidden="true" /> .txt</button>
+              <button type="button" className="btn small" title="Every word with its time and who said it" onClick={() => void w.call<{ text: string }>('GET', `/audio/sessions/${s.id}/transcript`, undefined, { format: 'csv' }).then((r) => save(`${safeName(s.name)} - Words.csv`, r.text, 'text/csv')).catch(() => {})}><i className="fa-solid fa-download" aria-hidden="true" /> Word log (.csv)</button>
             </span>
           )}
         </div>

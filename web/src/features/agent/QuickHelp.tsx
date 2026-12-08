@@ -1,18 +1,36 @@
 // Squire, the quick helper: one-tap answers from a small second model (rules, my turn, my sheet, what next). It keeps no
 // chat; every tap starts fresh from the player's sheet, recent events and a few rules and library passages. When a
-// question needs more, it hands off: the text goes into the table helper's box, or to the broker. A question the
+// question needs more, it hands off: the text goes into the Squire's full chat box, or to the broker. A question the
 // player's character does not know the answer to can go to the broker in the background: it is priced like any
 // broker question, the player pays (or not), and the answer arrives on the Broker page as usual.
 // Each player may name their Squire and give it a personality trait (PUT /helper/squire); a trait that would change
 // what it may say is not used, and the card says so.
-import { useEffect, useState } from 'react';
+// The lookups (HP, pack, coin, slots, spells, stats) are answered by scripts from the sheet, with no model: instant.
+// The same card sits in the dock on every player page (SquireDock.tsx) and on the Ask page.
+// A recall answer ("what did the crane note say?") offers each moment's exact words for a History roll (RecallExact.tsx).
+// On the player's turn in a fight it leads with their Squire's options for the turn (TurnHelp.tsx).
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { coins } from '../../lib/format.ts';
+import { RecallExact } from './RecallExact.tsx';
+import TurnHelp from './TurnHelp.tsx';
 
-export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap';
+export type LookupTask = 'hp' | 'items' | 'coin' | 'slots' | 'spells' | 'stats';
+export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap' | LookupTask;
 export interface QuickHandoff { to: 'broker' | 'helper'; reason: string; question: string }
-interface Answer { task: QuickTask; answer: string; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] } }
+interface Answer { task: QuickTask; answer: string; scripted?: boolean; offer?: { importSpells: number }; handoff: QuickHandoff | null; model: string | null; ms: number; brief: { chars: number; sections: string[] }; recall?: { id: string; title: string }[] }
+
+/** Answered from the sheet by a script: no model, so instant and free. */
+const LOOKUPS: { task: LookupTask; label: string; icon: string }[] = [
+  { task: 'hp', label: 'HP', icon: 'fa-heart-pulse' },
+  { task: 'items', label: 'Pack', icon: 'fa-bag-shopping' },
+  { task: 'coin', label: 'Coin', icon: 'fa-coins' },
+  { task: 'slots', label: 'Slots', icon: 'fa-hourglass-half' },
+  { task: 'spells', label: 'Spells', icon: 'fa-wand-sparkles' },
+  { task: 'stats', label: 'Stats', icon: 'fa-shield-halved' },
+];
 
 const BUTTONS: { task: QuickTask; label: string; icon: string }[] = [
   { task: 'turn', label: 'My turn', icon: 'fa-dice-d20' },
@@ -64,11 +82,15 @@ function BrokerInBackground({ question, onChat }: { question: string; onChat: (q
   );
 }
 
+/** Fired when the player renames their Squire, so the dock button shows the new name. */
+export const SQUIRE_CHANGED = 'alx-squire-changed';
+
 interface SquireView { name: string; trait: string; traitUsed: boolean; traitNote: string }
 
 /** The player names their Squire and gives it a personality trait. */
 function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved: (s: SquireView) => void; onClose: () => void }) {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
+  const navigate = useNavigate();
   const [name, setName] = useState(squire.name === 'Squire' ? '' : squire.name);
   const [trait, setTrait] = useState(squire.trait);
   const [busy, setBusy] = useState(false);
@@ -76,7 +98,7 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { onSaved(await w.call<SquireView>('PUT', '/helper/squire', { name, trait })); onClose(); }
+    try { onSaved(await w.call<SquireView>('PUT', '/helper/squire', { name, trait })); window.dispatchEvent(new CustomEvent(SQUIRE_CHANGED)); onClose(); }
     catch (err: any) { setError(err?.message ?? String(err)); }
     finally { setBusy(false); }
   };
@@ -85,6 +107,7 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
       <label className="small">Name <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Squire" aria-label="Your Squire's name" /></label>
       <label className="small">Personality <input className="input" value={trait} onChange={(e) => setTrait(e.target.value)} maxLength={200} placeholder="e.g. a nervous halfling who loves pies" aria-label="Your Squire's personality" /></label>
       <p className="muted small" style={{ margin: 0 }}>Your Squire answers in this personality. It changes how it sounds, never what it may tell you.</p>
+      <p className="small" style={{ margin: 0 }}><i className="fa-solid fa-book-bookmark" aria-hidden="true" /> Memory: <a href={`/w/${info.slug}/squire-notebook`} onClick={(e) => { e.preventDefault(); navigate(`/w/${info.slug}/squire-notebook`); }} data-testid="squire-notebook-link">open your Squire notebook</a> (what it remembers for you).</p>
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="row" style={{ gap: 6 }}>
         <button type="submit" className="btn small primary" disabled={busy}>Save</button>
@@ -94,27 +117,57 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
   );
 }
 
-export default function QuickHelp({ onHandoff }: { onHandoff: (h: QuickHandoff) => void }) {
+export interface QuickStatus { on: boolean; available: boolean; model: string | null; squire?: SquireView | null }
+
+export default function QuickHelp({ onHandoff, dock = false }: { onHandoff: (h: QuickHandoff) => void; /** In the dock's panel: no card frame. */ dock?: boolean }) {
   const { w, info } = useWorld();
-  const [status, setStatus] = useState<{ on: boolean; available: boolean; model: string | null; squire?: SquireView | null } | null>(null);
+  const [status, setStatus] = useState<QuickStatus | null>(null);
   const [setup, setSetup] = useState(false);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<QuickTask | null>(null);
   const [res, setRes] = useState<Answer | null>(null);
   const [error, setError] = useState('');
+  const [imported, setImported] = useState('');
   const brokerOn = (info?.settings as any)?.brokerEnabled !== false;
   const settingOn = (info?.settings as any)?.quickHelper !== false;
+  const navigate = useNavigate();
+  // A lookup's spell names link to their Compendium entries ([[id|Name]]), "codex" to the player's codex.
+  const linkTo = useCallback((id: string) => (id === 'codex' ? `/w/${info.slug}/codex` : `/w/${info.slug}/compendium?entry=${encodeURIComponent(id)}`), [info.slug]);
+  const goLink = (e: React.MouseEvent) => {
+    const href = ((e.target as HTMLElement).closest?.('a.wikilink') as HTMLAnchorElement | null)?.getAttribute('href');
+    if (href?.startsWith('/')) { e.preventDefault(); navigate(href); }
+  };
 
   useEffect(() => { w.call<any>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w, settingOn]);
-  if (!settingOn || !status?.on || !status.available) return null;
+  // With no small model set up, the lookups still work (they need none); the rest hands off to the full chat.
+  if (!settingOn || !status?.on) return null;
   const squire = status.squire ?? null;
 
   const run = async (task: QuickTask, question = '') => {
-    setBusy(task); setError(''); setRes(null);
+    setBusy(task); setError(''); setRes(null); setImported('');
     try { setRes(await w.call<Answer>('POST', '/helper/quick', { task, question })); }
     catch (e: any) { setError(e?.message ?? String(e)); }
     finally { setBusy(null); }
   };
+  // A world with mana: the D&D Beyond spells the codex does not have can be imported from here (the GM's rules for
+  // player imports apply: added at once, on trial, or waiting for the GM). Then the Spells lookup runs again.
+  const importSpells = async () => {
+    setBusy('spells'); setError(''); setImported('');
+    try {
+      const p = await w.call<{ matched: { id: string; known: boolean }[]; unmatched: string[] }>('POST', '/spells/changes/preview', { source: 'sheet' });
+      const add = p.matched.filter((m) => !m.known).map((m) => m.id);
+      const c = await w.call<{ status: string; applied: boolean; spells: unknown[]; unmatched: string[] }>('POST', '/spells/changes', { kind: 'import', source: 'sheet', add, unmatched: p.unmatched });
+      const n = c.spells.length;
+      const left = c.unmatched.length ? ` ${c.unmatched.length} not found here went to your GM.` : '';
+      setBusy(null);
+      await run('spells');
+      setImported(c.status === 'approved' ? `Added ${n} to your codex.${left}` : c.applied ? `Added ${n} to your codex; your GM can keep or take them back.${left}` : `Sent to your GM to approve.${left}`);
+    } catch (e: any) {
+      setBusy(null);
+      setError(e?.status === 404 ? 'Importing spells is not set up in this world yet: ask your GM to add them to your codex.' : e?.message ?? 'Could not import them');
+    }
+  };
+
   const ask = (e: React.FormEvent) => {
     e.preventDefault();
     const t = q.trim();
@@ -123,34 +176,53 @@ export default function QuickHelp({ onHandoff }: { onHandoff: (h: QuickHandoff) 
   };
 
   return (
-    <section className="card quick-help" aria-label="Quick help" data-testid="quick-help">
+    <section className={`${dock ? '' : 'card '}quick-help`} aria-label={squire?.name ?? 'Squire'} data-testid="quick-help">
       <div className="row between">
-        <strong><i className="fa-solid fa-bolt" aria-hidden /> Quick help <span className="muted small" data-testid="squire-name">· {squire?.name ?? 'Squire'}</span></strong>
+        <strong><i className="fa-solid fa-hat-wizard" aria-hidden /> <span data-testid="squire-name">{squire?.name ?? 'Squire'}</span>{squire?.trait && squire.traitUsed && <span className="muted small quick-trait"> · {squire.trait}</span>}</strong>
         <span className="row" style={{ gap: 6 }}>
-          {status.model && <span className="muted small" title="The small model your Squire runs on">{status.model}</span>}
-          {squire && <button type="button" className="btn small ghost" onClick={() => setSetup((v) => !v)} aria-expanded={setup} title="Name your Squire and give it a personality" data-testid="squire-edit"><i className="fa-solid fa-pen" aria-hidden /> Your Squire</button>}
+          {status.model && !dock && <span className="muted small" title="The small model your Squire runs on">{status.model}</span>}
+          {squire && <button type="button" className="btn small ghost" onClick={() => setSetup((v) => !v)} aria-expanded={setup} title="Name your Squire and give it a personality" data-testid="squire-edit"><i className="fa-solid fa-pen" aria-hidden /> {dock ? 'Edit' : 'Your Squire'}</button>}
         </span>
       </div>
+      {/* On this player's turn in a fight: their Squire's options (assistant mode's turn help). */}
+      <TurnHelp />
       {setup && squire && <SquireSetup squire={squire} onSaved={(sq) => setStatus((st) => (st ? { ...st, squire: sq } : st))} onClose={() => setSetup(false)} />}
       {squire?.traitNote && !setup && <p className="muted small" style={{ margin: '4px 0' }} data-testid="squire-trait-note">{squire.traitNote}</p>}
-      <div className="row" style={{ gap: 6, margin: '6px 0' }}>
+      <div className="quick-grid" role="group" aria-label="Look up on your sheet">
+        {LOOKUPS.map((b) => (
+          <button key={b.task} type="button" className="btn small" disabled={!!busy} onClick={() => void run(b.task)} data-testid={`quick-${b.task}`} title={`${b.label}, straight from your sheet`}>
+            <i className={`fa-solid ${busy === b.task ? 'fa-spinner fa-spin' : b.icon}`} aria-hidden /> {b.label}
+          </button>
+        ))}
+      </div>
+      {status.available && <div className="row quick-row" style={{ gap: 6, margin: '6px 0' }}>
         {BUTTONS.map((b) => (
           <button key={b.task} type="button" className="btn small" disabled={!!busy} onClick={() => void run(b.task)} data-testid={`quick-${b.task}`}>
             <i className={`fa-solid ${busy === b.task ? 'fa-spinner fa-spin' : b.icon}`} aria-hidden /> {b.label}
           </button>
         ))}
-      </div>
+      </div>}
       <form className="row" onSubmit={ask} style={{ gap: 6 }}>
-        <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="A rules question, or anything quick" maxLength={400} aria-label="Quick question" />
+        <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder={status.available ? 'A rules question, or anything quick' : 'Ask for your HP, pack, slots…'} maxLength={400} aria-label="Quick question" />
         <button type="submit" className="btn small" disabled={!!busy || !q.trim()}>{busy === 'ask' || busy === 'rules' ? <i className="fa-solid fa-spinner fa-spin" aria-hidden /> : 'Ask'}</button>
       </form>
       {error && <p className="error small" role="alert">{error}</p>}
       {res && res.answer && (
-        <div className="quick-answer" data-testid="quick-answer">
-          <Markdown text={res.answer} />
+        <div className="quick-answer" data-testid="quick-answer" onClick={goLink}>
+          {imported && <p className="small" role="status" data-testid="quick-imported" style={{ margin: '0 0 6px', fontWeight: 600 }}>{imported}</p>}
+          <Markdown text={res.answer} linkTo={linkTo} />
+          {res.offer?.importSpells ? (
+            <p className="row small" style={{ gap: 6, margin: '0 0 6px' }}>
+              <span>Import {res.offer.importSpells === 1 ? 'it' : 'them'} into your codex?</span>
+              <button type="button" className="btn small primary" disabled={!!busy} onClick={() => void importSpells()} data-testid="quick-import-spells">Import</button>
+            </p>
+          ) : null}
+          {res.recall?.length ? <div className="quick-recall">{res.recall.slice(0, 2).map((m) => <RecallExact key={m.id} id={m.id} title={m.title} compact />)}</div> : null}
           <p className="muted small" style={{ margin: 0 }}>
-            {(res.ms / 1000).toFixed(1)} s · from {res.brief.sections.join(', ').toLowerCase() || 'nothing yet'}
-            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask the table helper instead</button>
+            {res.scripted
+              ? <span data-testid="quick-scripted"><i className="fa-solid fa-bolt" aria-hidden /> Instant, from your sheet</span>
+              : <>{(res.ms / 1000).toFixed(1)} s · from {res.brief.sections.join(', ').toLowerCase() || 'nothing yet'}</>}
+            {' · '}<button type="button" className="btn small ghost quick-link" onClick={() => onHandoff({ to: 'helper', reason: '', question: res.task === 'ask' || res.task === 'rules' ? q : '' })}>Ask in the full chat instead</button>
           </p>
         </div>
       )}
@@ -161,7 +233,7 @@ export default function QuickHelp({ onHandoff }: { onHandoff: (h: QuickHandoff) 
             ? <BrokerInBackground key={res.ms} question={res.handoff.question} onChat={(question) => onHandoff({ ...res.handoff!, question })} />
             : (
               <button type="button" className="btn small primary" onClick={() => onHandoff({ ...res.handoff!, to: 'helper' })}>
-                Ask the table helper
+                Ask in the full chat
               </button>
             )}
         </div>

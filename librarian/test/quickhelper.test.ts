@@ -10,6 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { run } from '../src/core/db.ts';
 import { parseHandoff, routeFirst, noBriefTalk, stripThinking, briefBudget, groundAnswer, squireTrait, quickSystem } from '../src/features/playerhelp/quick.ts';
+import { matchScript } from '../src/features/playerhelp/scripts.ts';
+import { saveCharacter } from '../src/features/spells/store.ts';
 
 let base = '';
 let server: any;
@@ -173,7 +175,7 @@ test('TestQuickHelper_ModelDownHandsOff', async () => {
   try {
     const r = await ok('POST', Q(), T.jess, { task: 'sheet' });
     assert.equal(r.handoff.to, 'helper');
-    assert.match(r.handoff.reason, /not answering/);
+    assert.match(r.handoff.reason, /slow right now/);
   } finally { down = false; }
 });
 
@@ -310,4 +312,189 @@ test('TestQuickHelper_UnusableSquireTraitFallsBack', async () => {
   assert.equal((await call('PUT', `/api/worlds/${W}/helper/squire`, T.jess, { trait: 'x'.repeat(201) })).status, 400);
   assert.equal((await call('PUT', `/api/worlds/${W}/helper/squire`, T.gm, { name: 'Nope' })).status, 403);
   await ok('PUT', `/api/worlds/${W}/helper/squire`, T.jess, { name: '', trait: '' });
+});
+
+// The constant lookups (HP, pack, coin, slots, spells, stats) are scripts: no model call, only the player's own rows.
+test('TestQuickHelper_ScriptsAnswerLookupsWithoutTheModel', async () => {
+  run(deps.db, "UPDATE items SET gm_note = 'Cursed: the rope strangles at midnight' WHERE world_id = ? AND name = 'Rope of climbing'", W);
+  const now = new Date().toISOString();
+  const modules = JSON.stringify([
+    { id: 'character', type: 'character', title: 'Character', data: { ac: 15, speed: 30, initiative: 2, prof: 2, passivePerception: 13, slots: [{ level: 1, max: 4, used: 1 }, { level: 2, max: 2, used: 2 }], uses: [{ name: 'Channel Divinity', max: 1, used: 0, reset: 'short rest' }], hitDice: [{ die: 8, total: 3, used: 1 }], spells: [{ name: 'Guidance', level: 0 }, { name: 'Cure Wounds', level: 1 }], spellDc: 13, spellAttack: 5 } },
+    { id: 'gm', type: 'gm', title: 'From the GM', data: { text: 'She is the lost heir of Saltmarsh' } },
+    { id: 'counters', type: 'counters', title: 'Counters', data: { entries: [{ id: 'k', label: 'Luck', value: 2, max: 3 }] } },
+  ]);
+  run(deps.db, 'INSERT OR REPLACE INTO sheets (world_id, account_id, hp, max_hp, temp_hp, conditions, modules, updated_at) VALUES (?, ?, 7, 20, 3, ?, ?, ?)', W, ID.jess, '["poisoned"]', modules, now);
+  sent.length = 0;
+  const hp = await ok('POST', Q(), T.jess, { task: 'hp' });
+  assert.equal(hp.scripted, true);
+  assert.equal(hp.model, null);
+  assert.match(hp.answer, /HP 7 \/ 20\*\* \+3 temp \(35%\)/);
+  assert.match(hp.answer, /poisoned/);
+  assert.match(hp.answer, /Hit dice: 2 of 3 d8/);
+  const items = await ok('POST', Q(), T.jess, { task: 'items' });
+  assert.match(items.answer, /Rope of climbing/);
+  assert.ok(!/Wand of secrets|strangles/.test(items.answer), "another player's items and the GM's note stay out");
+  const slots = await ok('POST', Q(), T.jess, { task: 'slots' });
+  assert.match(slots.answer, /L1 3\/4 · L2 0\/2/);
+  assert.match(slots.answer, /Channel Divinity 1\/1/);
+  assert.match(slots.answer, /Luck 2\/3/);
+  const spells = await ok('POST', Q(), T.jess, { task: 'spells' });
+  assert.match(spells.answer, /Cantrips: .*Guidance/);
+  assert.match(spells.answer, /Level 1: \[\[dnd-2024:spell-cure-wounds\|Cure Wounds\]\]/, 'each spell links to its Compendium entry');
+  assert.match(spells.answer, /Spell DC 13, attack \+5/);
+  const stats = await ok('POST', Q(), T.jess, { task: 'stats' });
+  assert.match(stats.answer, /AC 15, speed 30 ft, initiative \+2/);
+  assert.match((await ok('POST', Q(), T.jess, { task: 'coin' })).answer, /Coin:/);
+  for (const r of [hp, items, slots, spells, stats]) assert.ok(!/lost heir/.test(r.answer), 'the "From the GM" module is never read');
+  assert.equal(sent.length, 0, 'no model call for a lookup');
+  // A typed question that is only a lookup runs the script too; anything more goes to the model.
+  const typed = await ok('POST', Q(), T.jess, { task: 'ask', question: "What's in my pack?" });
+  assert.equal(typed.scripted, true);
+  assert.match(typed.answer, /Rope of climbing/);
+  assert.equal(sent.length, 0);
+  reply = 'Yes. Rope climbs on command.';
+  const more = await ok('POST', Q(), T.jess, { task: 'ask', question: 'Can I climb the tower with my rope?' });
+  assert.equal(more.scripted, false);
+  assert.equal(sent.length, 1, 'a real question goes to the model');
+});
+
+test('TestQuickHelper_ScriptWithNothingToReadAsksTheModel', async () => {
+  sent.length = 0;
+  // Nothing on the sheet at all: a plain answer, no model to guess.
+  const none = await ok('POST', Q(), T.tom, { task: 'hp' });
+  assert.equal(none.scripted, true);
+  assert.match(none.answer, /No HP on your sheet yet/);
+  assert.equal(sent.length, 0);
+  // Only the player's own notes on the topic: the model reads them.
+  run(deps.db, 'INSERT OR REPLACE INTO sheets (world_id, account_id, hp, max_hp, temp_hp, conditions, modules, updated_at) VALUES (?, ?, NULL, NULL, 0, ?, ?, ?)', W, ID.tom, '[]', JSON.stringify([{ id: 'n', type: 'text', title: 'Spell slots', data: { text: 'Level 1: 2 left' } }]), new Date().toISOString());
+  reply = 'Two level 1 slots left.';
+  const r = await ok('POST', Q(), T.tom, { task: 'slots' });
+  assert.equal(r.scripted, false);
+  assert.equal(r.task, 'slots');
+  assert.equal(sent.length, 1, 'Oskar keeps his slots in a note: the model reads it');
+  assert.match(userText(last()), /Question: What spell slots, mana or limited uses/);
+  assert.equal((await call('POST', Q(), T.jess, { task: 'nope' })).status, 400);
+});
+
+test('TestQuickHelper_MatchScript', () => {
+  const cases: [string, string | null][] = [
+    ["what's in my pack?", 'items'], ['inventory', 'items'], ['How much HP do I have left?', 'hp'], ['hit points', 'hp'],
+    ['spell slots left?', 'slots'], ['how much mana', 'slots'], ['how much gold do I have', 'coin'], ['what spells do I know', 'spells'],
+    ["what's my AC", 'stats'], ['armor class', 'stats'], ['How many weaves do I have left on my bench today?', 'weave'], ['what did I find weaving', 'weave'],
+    ['Can I climb with my rope?', null], ['What does Shield do?', null], ['who rules Saltmarsh', null], ['spell attack bonus', null], ['', null],
+  ];
+  for (const [q, want] of cases) assert.equal(matchScript(q), want, q);
+});
+
+test('TestQuickHelper_CavemanVoiceKeepsTheSquiresPersonality', () => {
+  const plain = quickSystem('Saltmarsh');
+  assert.match(plain, /smart caveman/);
+  assert.match(plain, /Never drop not, never, no, only/);
+  const pip = quickSystem('Saltmarsh', { name: 'Pip', trait: 'a nervous halfling who loves pies', traitUsed: true });
+  assert.match(pip, /You are Pip, the Squire/);
+  assert.match(pip, /smart caveman/);
+  assert.match(pip, /a nervous halfling who loves pies[\s\S]*personality beats the terse voice/);
+});
+
+// A MANA world: mana replaces spell slots, and spells are the ones learned in the codex.
+test('TestQuickHelper_ManaWorldShowsManaNotSlots', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true });
+  try {
+    saveCharacter(deps.db, W, ID.jess, { class: 'Wizard', level: 5 });
+    sent.length = 0;
+    const slots = await ok('POST', Q(), T.jess, { task: 'slots' });
+    assert.match(slots.answer, /\*\*Mana: \d+ \/ \d+\.\*\*/);
+    assert.ok(!/not spell slots/.test(slots.answer), 'no reminder that mana replaces slots on every answer');
+    assert.ok(!/L1 /.test(slots.answer), 'no slot line in a mana world');
+    const spells = await ok('POST', Q(), T.jess, { task: 'spells' });
+    assert.match(spells.answer, /\*\*Spells:\*\*[\s\S]*Minor Illusion/, 'the codex spells');
+    assert.match(spells.answer, /\d+ spells? from your D&D Beyond import (is|are) not in your codex/, 'imported spells the codex lacks are only counted');
+    assert.ok(!/Cure Wounds/.test(spells.answer), 'and not listed as theirs');
+    assert.ok(spells.offer?.importSpells > 0, 'the card offers to import them');
+    assert.equal(sent.length, 0);
+  } finally {
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false });
+  }
+  // Slots ticked on the sheet (the import's counters) win over the imported snapshot.
+  const sheet = await ok('GET', `/api/worlds/${W}/sheet/me`, T.jess);
+  const mods = sheet.modules.map((m: any) => (m.type === 'counters' ? { ...m, data: { entries: [...m.data.entries, { id: 's1', label: 'Spell slots L1', value: 1, max: 4 }] } } : m));
+  await ok('PUT', `/api/worlds/${W}/sheet/me/modules`, T.jess, { modules: mods });
+  const live = await ok('POST', Q(), T.jess, { task: 'slots' });
+  assert.match(live.answer, /Spell slots left:\*\* L1 1\/4/);
+});
+
+// The Weaving bench: weaves left and recipes found, from the bench's own rows, never the model.
+test('TestQuickHelper_WeavingBenchIsAScript', async () => {
+  sent.length = 0;
+  const off = await ok('POST', Q(), T.jess, { task: 'ask', question: 'how many weaves left today?' });
+  assert.equal(off.scripted, true);
+  assert.match(off.answer, /No Weaving bench in this world/);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: true, spellRulesOn: true });
+  try {
+    saveCharacter(deps.db, W, ID.jess, { class: 'Wizard', level: 5, abilities: { int: 14 } });
+    const on = await ok('POST', Q(), T.jess, { task: 'ask', question: 'How many weaves do I have left on my bench today?' });
+    assert.equal(on.scripted, true);
+    assert.match(on.answer, /Weaves left today: 3 of 3\*\* \(Intelligence modifier \+ 1\)/);
+    assert.match(on.answer, /No recipes found on your bench yet/);
+    assert.equal(sent.length, 0, 'no model');
+  } finally {
+    await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { spellMana: false, spellRulesOn: false });
+  }
+});
+
+test('TestQuickHelper_PlainLinksForDiscord', async () => {
+  const { plainLinks } = await import('../src/features/playerhelp/scripts.ts');
+  assert.equal(plainLinks('- Level 1: [[spell:abc|Cure Wounds]], [[codex]]'), '- Level 1: Cure Wounds, codex');
+});
+
+test('TestQuickHelper_KitReadsTheImportedAttacks', async () => {
+  const { kitPart } = await import('../src/features/playerhelp/quick.ts');
+  const modules = JSON.stringify([{ id: 'character', type: 'character', title: 'Character', data: { attacks: [{ name: 'Warhammer', hit: 4, damage: '1d8+2 bludgeoning', range: '' }], uses: [{ name: 'Channel Divinity', max: 1, used: 0, reset: 'short rest' }], feats: ['Lucky'] } }]);
+  run(deps.db, 'UPDATE sheets SET modules = ? WHERE world_id = ? AND account_id = ?', modules, W, ID.jess);
+  const kit = kitPart(deps, W, ID.jess);
+  assert.match(kit, /Attacks \(their sheet\): Warhammer \+4 to hit, 1d8\+2 bludgeoning/);
+  assert.match(kit, /Limited uses left: Channel Divinity 1\/1 \(short rest\)/);
+  assert.match(kit, /Features and feats: Lucky/);
+});
+
+test('TestQuickHelper_SquireNotebookIsPrivateAndInTheBrief', async () => {
+  const N = `/api/worlds/${W}/helper/notes`;
+  const n = await ok('POST', N, T.jess, { text: '  I owe Marrow   5 gold  ' });
+  assert.equal(n.text, 'I owe Marrow 5 gold');
+  assert.equal((await ok('POST', N, T.jess, { text: 'i owe marrow 5 gold' })).id, n.id, 'the same note is kept once');
+  assert.equal((await call('POST', N, T.jess, { text: 'x'.repeat(301) })).status, 400);
+  assert.equal((await call('POST', N, T.gm, { text: 'GM note' })).status, 403, 'the GM does not write a player notebook');
+  assert.equal((await ok('GET', N, T.tom)).length, 0, 'Tom has his own, empty');
+  assert.equal((await call('DELETE', `${N}/${n.id}`, T.tom)).status, 404, 'Tom cannot drop Jess\'s note');
+  assert.equal((await ok('GET', `${N}?account=${ID.jess}`, T.gm))[0].text, 'I owe Marrow 5 gold', 'the GM can read it');
+  // The Squire's brief carries it, matched to the question.
+  const b = await ok('GET', `/api/worlds/${W}/helper/quick/brief?task=ask&q=${encodeURIComponent('how much do I owe Marrow?')}`, T.jess);
+  assert.ok(b.sections.some((s: any) => s.label === 'Your notes for them' && /Marrow 5 gold/.test(s.text)));
+  // A page: titled, in a folder, editable; the same title again updates it.
+  assert.equal((await call('POST', N, T.jess, { kind: 'page', text: 'no title' })).status, 400);
+  const pg = await ok('POST', N, T.jess, { kind: 'page', title: 'Heist plan', folder: ' Plans / Saltmarsh ', text: 'Go in through the lighthouse cellar at low tide.' });
+  assert.equal(pg.folder, 'Plans/Saltmarsh');
+  const again = await ok('POST', `${N}?by=squire`, T.jess, { kind: 'page', title: 'heist plan', folder: 'Plans/Saltmarsh', text: 'Go in at low tide. Bring rope.' });
+  assert.equal(again.id, pg.id, 'same title, same page');
+  assert.match((await ok('GET', `${N}/${pg.id}`, T.jess)).text, /Bring rope/);
+  await ok('PUT', `${N}/${pg.id}`, T.jess, { title: 'Lighthouse heist' });
+  assert.equal((await call('PUT', `${N}/${pg.id}`, T.gm, { title: 'x' })).status, 403);
+  const found = await ok('GET', `${N}/search?q=${encodeURIComponent('when do we go to the lighthouse?')}`, T.jess);
+  assert.equal(found[0].id, pg.id, 'words find the page first');
+  // The GM (and Minerva's player_notebook) reads by character name, or searches every player at once; never writes or deletes.
+  assert.equal((await ok('GET', `${N}?account=Brindle`, T.gm)).length, 2, 'by character name');
+  const everyone = await ok('GET', `${N}/search?q=${encodeURIComponent('lighthouse')}`, T.gm);
+  assert.equal(everyone[0].id, pg.id);
+  assert.equal(everyone[0].player, 'Brindle', 'each hit says whose notebook');
+  assert.equal((await call('GET', `${N}?account=Nobody`, T.gm)).status, 400);
+  assert.equal((await call('DELETE', `${N}/${pg.id}`, T.gm)).status, 403, 'the GM only reads');
+  const { setSessionCache } = await import('../src/features/playerhelp/notebook.ts');
+  assert.equal(await ok('GET', `${N}/prep`, T.jess), null, 'no prep yet');
+  setSessionCache(deps.db, W, ID.jess, 'after:ses_x', 'Open: pay Marrow.');
+  assert.equal((await ok('GET', `${N}/prep`, T.jess)).text, 'Open: pay Marrow.', 'the player sees their prep');
+  assert.equal((await ok('GET', `${N}/prep?account=Brindle`, T.gm)).text, 'Open: pay Marrow.', 'the GM reads it');
+  assert.equal(await ok('GET', `${N}/prep`, T.tom), null, 'not Tom\'s');
+  await ok('DELETE', `${N}/${pg.id}`, T.jess);
+  await ok('DELETE', `${N}/${n.id}`, T.jess);
+  assert.equal((await ok('GET', N, T.jess)).length, 0);
 });

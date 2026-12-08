@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
 import KeysAdmin from './KeysAdmin.tsx';
-import MyKeys from './MyKeys.tsx';
+import { lazy } from 'react';
+const MyKeys = lazy(() => import('./MyKeys.tsx'));
 
 // Players: "My keys" (and their questions to the broker). The GM: a "Source keys" tab in World settings.
 // ShareButton.tsx is used by the library page.
