@@ -7,6 +7,8 @@
 - **Who a mod is for:** the whole table, the Game Master only, or players (the Game Master allows it, each player turns it on). <!-- PR #63 -->
 - **The mod editor:** Edit on every rule, with Blocks, Tree, File and an assistant box. Shipped rules stay protected: saving makes the world's own copy. <!-- PR #63 -->
 - **Code mods:** a folder with `codemod.json` and code that adds tables, settings, routes, tools and hooks. It only loads after the server admin approves it on Admin → Code mods, pinned to its files. See `docs/CODE_MODS.md`. <!-- PR #63 -->
+- **House rules in a sentence:** New house rule takes a name and the rule. It goes on at once, every assistant follows it, and Suggest extras offers a roll button (sheet, home page or phone), a chat word and Alexandria switches. "Half their mana back on a long rest" sets mana on a long rest to half while the rule is on. Minerva can make one too. Guide: `docs/MAKING_MODS.md`. <!-- PR #35 -->
+- **Mod panels on the phone widget:** a mod can show its counters and up to two buttons (a roll or an action) on the phone widget. <!-- PR #35 -->
 
 ### Squire
 - **The Squire watches the table:** a player turns it on in the Squire panel. While a session records, plain rules (no model) nudge that player with their bonus when a roll is called, a line about a name they can look up, and HP, condition and coin changes to approve with one press. It never reads Game Master-only lines or pages. <!-- PR #80 -->

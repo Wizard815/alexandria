@@ -18,7 +18,7 @@ import { shippedMods, targetInfo } from './catalog.ts';
 import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
-import { switchChanges, switchList, switchValue, SWITCHES } from './switches.ts';
+import { switchChanges, switchList, switchPresets, switchesOf, switchValue, SWITCHES } from './switches.ts';
 import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
 import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
 import { chatJson, hasJob } from '../../core/ai.ts';
@@ -28,8 +28,10 @@ import { canRead, type Channel } from '../sessionchat/chat.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
 import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
+import './widgets.ts';
 import { VERSION } from '../../version.ts';
-import { MAX_PACKAGE, MOD_API, PERMISSIONS, checkMod, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile } from './format.ts';
+import { SUGGEST_SYSTEM, cleanSuggestions, homebrewFile, nextVersion, rollExpr, ruleSuggestions, slugify } from './homebrew.ts';
+import { MAX_PACKAGE, MOD_API, PERMISSIONS, checkMod, commandActions, impliedPermissions, toFile, makePackage, presetValues, unpack, val, type Action, type ModFile, type SheetRoll } from './format.ts';
 import {
   MAX_OWN, SCHEMA, act, appliesTo, hookCounter, playersOn, setPlayerOn, tx as storeTx, counters, enabledMods, getMod, getModRaw, importMod, listMods, roomFor, planAct, playerIds, readLog, removeMod, runTriggers, setEnabled, setOptions,
   type Actor, type Installed,
@@ -48,6 +50,7 @@ function view(m: Installed, gm: boolean) {
     actions: mod.actions.map((a) => ({ id: a.id, label: a.label, by: a.by, resource: a.resource, askReason: a.askReason, reroll: a.effect?.reroll?.whose ?? null })),
     commands: commandActions(mod).map((c) => `/${c.word}${c.arg ? ` ${c.arg}` : ''}`),
     sheet: mod.sheet, gmBand: mod.gmBand, table: mod.table, rules: mod.rules,
+    rolls: mod.rolls, widgets: mod.widgets, homebrew: mod.homebrew, always: !!(mod.homebrew || mod.assistant?.always),
     // What it changes in Alexandria itself, in words (switches, mods/switches.ts): shown on the rule for everyone.
     changes: switchChanges(presetValues(mod, m.options)),
     // Where it steps in on rolls and combat (hooks), in words.
@@ -58,6 +61,8 @@ function view(m: Installed, gm: boolean) {
       recordActions: mod.system.recordActions.map((a) => ({ id: a.id, label: a.label, by: a.by, record: a.record, do: a.do, ask: a.ask, field: a.field ?? null, amount: a.amount ?? null, where: a.where })),
       prompts: mod.system.prompts, views: mod.system.views,
     } : null,
+    ...(gm && mod.homebrew ? { form: homebrewForm(mod) } : {}),
+    ...(gm ? { note: mod.assistant?.gm ?? '', words: mod.assistant?.words ?? [] } : {}),
     ...(gm ? { presets: presetValues(mod, m.options), missing: m.missing, waiting: m.waiting, needs: m.needs, alexandria: mod.alexandria || null, api: mod.api, permissions: impliedPermissions(mod).map((k) => PERMISSIONS[k]) } : {}),
   };
 }
@@ -86,6 +91,50 @@ function brief(list: Installed[], gm: boolean) {
     ...(gm ? { off: list.filter((m) => !m.enabled).map((m) => `${m.mod.name} (${m.mod.id}${m.source === 'imported' ? ', added by the GM' : ''})`) } : {}),
     note: 'Ask with a rule id (house_rule_records, house_rule_counters) for its details.',
   };
+}
+
+/** A homebrew rule back in the quick form's fields, to edit it. */
+function homebrewForm(mod: ModFile) {
+  const text = mod.rules[0]?.text ?? '';
+  const dm = mod.assistant?.gm ?? '';
+  const r = mod.rolls[0];
+  return {
+    name: mod.name, text, gm: dm.startsWith(text) ? dm.slice(text.length).trim() : '',
+    words: mod.assistant?.words ?? [],
+    roll: r ? { label: r.label, kind: r.kind, mode: r.mode, places: r.places, word: r.word } : null,
+    settings: switchesOf(mod.presets),
+  };
+}
+
+/** The attacks on a player's Character module (from the D&D Beyond import), as { name, hit }. */
+export function sheetAttacks(db: DB, worldId: string, accountId: string): { name: string; hit: number }[] {
+  const mods = parseJson<any[]>(one<any>(db, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, accountId)?.modules, []);
+  const c = Array.isArray(mods) ? mods.find((m) => m?.type === 'character') : null;
+  return Array.isArray(c?.data?.attacks) ? c.data.attacks.filter((a: any) => a && typeof a.name === 'string').map((a: any) => ({ name: a.name, hit: Number.isInteger(a.hit) ? a.hit : 0 })) : [];
+}
+
+/**
+ * The chat line for a house rule's roll: a d20 with the rule's advantage or disadvantage plus a weapon's attack bonus
+ * (`attack`, an index into the Character module's attacks, or a weapon name) or a typed bonus. Rolled on the server.
+ */
+export function rollLine(db: DB, worldId: string, m: Installed, roll: SheetRoll, accountId: string, pick: { attack?: unknown; bonus?: unknown }): { body: string; expr: string; note: string } {
+  let bonus = 0;
+  let what = '';
+  if (roll.kind === 'attack' && pick.attack !== undefined && pick.attack !== null && pick.attack !== '') {
+    const all = sheetAttacks(db, worldId, accountId);
+    const atk = typeof pick.attack === 'number' || /^\d+$/.test(String(pick.attack)) ? all[Number(pick.attack)] : all.find((a) => a.name.toLowerCase().startsWith(String(pick.attack).toLowerCase()));
+    if (!atk) throw new HttpError(404, 'That attack is not on your Character module');
+    bonus = atk.hit;
+    what = atk.name;
+  } else if (pick.bonus !== undefined && pick.bonus !== null && pick.bonus !== '') {
+    const n = Number(pick.bonus);
+    if (!Number.isInteger(n) || n < -30 || n > 30) throw new HttpError(400, 'bonus must be a whole number from -30 to 30');
+    bonus = n;
+  }
+  const mode = roll.mode === 'normal' ? '' : ` at ${roll.mode}`;
+  const note = `${what ? `${what}: ` : ''}${roll.label}${mode}${roll.note ? `, ${roll.note}` : ''} (${m.mod.name})`;
+  const expr = rollExpr(roll.mode, bonus);
+  return { body: `/roll ${expr} ${note}`.slice(0, 400), expr, note };
 }
 
 /** A player by account id, character name or display name. */
@@ -438,6 +487,128 @@ function routes(d: Deps) {
     res.json({ ok: true, errors: [], notes, draft: keepDraft(W(res), mods), preview: mods.length === 1 ? previewMod(mods[0]) : mods.map((m) => ({ id: m.id, lines: previewMod(m) })), mod: toFile(mods[0]), mods: mods.map(toFile), package: info });
   });
 
+  // ---- homebrew rules: the quick form (a name and a sentence, optionally a roll button) ----
+
+  r.post('/homebrew', requireGM, (req, res) => {
+    const b = req.body ?? {};
+    const w = W(res);
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!name) throw new HttpError(400, 'Give the rule a name');
+    if (!text) throw new HttpError(400, 'Say what the rule does');
+    const have = listMods(db, w);
+    let id = typeof b.id === 'string' && b.id ? b.id : '';
+    const cur = id ? have.find((m) => m.mod.id === id) : undefined;
+    if (id && (!cur || !cur.mod.homebrew || cur.source !== 'imported')) throw new HttpError(404, 'No homebrew rule with that id in this world');
+    if (!id) {
+      const root = `hb-${slugify(name) || 'rule'}`;
+      id = root;
+      for (let n = 2; have.some((m) => m.mod.id === id); n++) id = `${root.slice(0, 36)}-${n}`;
+    }
+    const words = Array.isArray(b.words) ? b.words.filter((x: unknown) => typeof x === 'string').slice(0, 24) : typeof b.words === 'string' ? b.words.split(',').slice(0, 24) : [];
+    // Switches it flips in Alexandria ({ "mana-long-rest": "half" }), worked out against this world's settings.
+    let sw: { presets: Record<string, unknown>; needs: string[] } = { presets: {}, needs: [] };
+    if (b.settings && typeof b.settings === 'object' && !Array.isArray(b.settings)) {
+      const picked = Object.fromEntries(Object.entries(b.settings).filter(([, v]) => typeof v === 'string' && v)) as Record<string, string>;
+      // A rule that is on already holds these settings: work from the values it put back when it goes off.
+      const baseSettings = { ...worldSettings(db, w), ...(cur?.enabled ? cur.saved : {}) };
+      try { sw = switchPresets(picked, baseSettings); } catch (e: any) { throw new HttpError(400, e.message); }
+    } else if (cur) sw = { presets: cur.mod.presets, needs: cur.mod.requires.settings.filter((k) => !(k in cur.mod.presets)) };
+    const file = homebrewFile(id, { name, text, gm: typeof b.gm === 'string' ? b.gm : '', words, roll: b.roll && typeof b.roll === 'object' ? b.roll : null, presets: sw.presets, needs: sw.needs }, cur ? nextVersion(cur.mod.version) : '1.0.0');
+    const word = (file.rolls as SheetRoll[] | undefined)?.[0]?.word;
+    if (word) {
+      const taken = enabledMods(db, w).find((m) => m.mod.id !== id && (commandActions(m.mod).some((c) => c.word === word) || m.mod.rolls.some((x) => x.word === word)));
+      if (taken) throw new HttpError(409, `/${word} is already used by ${taken.mod.name}; pick another chat word`);
+    }
+    const out = importMod(db, w, file, me(res));
+    audit(db, w, me(res), out.updated ? 'mods.update' : 'mods.import', `${id} (homebrew)`);
+    // A new rule goes on at once (the quick form is for rules the table plays with now); an edit keeps its switch.
+    const on = typeof b.on === 'boolean' ? b.on : cur ? cur.enabled : true;
+    // A rule that is on and changes its switches: off (the old values come back) and on again (the new ones apply).
+    const presetsChanged = !!cur && JSON.stringify(cur.mod.presets) !== JSON.stringify(sw.presets);
+    if (on && cur?.enabled && presetsChanged) { setEnabled(db, w, id, false, me(res)); setEnabled(db, w, id, true, me(res)); changedSettings(w); }
+    else if (on !== !!cur?.enabled) { const r2 = setEnabled(db, w, id, on, me(res)); if (r2.settingsChanged) changedSettings(w); }
+    changedList(w);
+    res.status(cur ? 200 : 201).json(view(getMod(db, w, id), true));
+  });
+
+  // What could go with a saved homebrew rule: the Game Master's chat model suggests a roll button, a note for the
+  // assistant and words; without a model (or when it says nothing usable) word rules suggest a roll button.
+  const suggest = async (req: any, res: Response) => {
+    const m = getMod(db, W(res), String(req.params.id));
+    if (m.source !== 'imported') throw new HttpError(409, 'Only this world\'s own mods can take extras; save a copy of a built-in mod first');
+    const text = ruleText(m.mod.rules, 1500) || m.mod.summary;
+    const raw = await chatJson(d, 'gm', [
+      { role: 'system', content: SUGGEST_SYSTEM },
+      { role: 'user', content: JSON.stringify({ name: m.mod.name, rule: text }) },
+    ], undefined, { maxTokens: 500 }).catch(() => null);
+    const fromModel = raw ? cleanSuggestions(raw, 'model') : null;
+    const out = fromModel && (fromModel.roll || fromModel.gm || fromModel.words || fromModel.settings) ? fromModel : ruleSuggestions(m.mod.name, text);
+    // Leave out what the mod already has.
+    if (out.roll && m.mod.rolls.length) out.roll = null;
+    const own = m.mod.homebrew ? (m.mod.assistant?.gm ?? '').slice((m.mod.rules[0]?.text ?? '').length).trim() : (m.mod.assistant?.gm ?? '');
+    if (out.gm && own) out.gm = null;
+    if (out.settings) { const have = switchesOf(m.mod.presets); out.settings = out.settings.filter((x) => have[x.id] !== x.value); if (!out.settings.length) out.settings = null; }
+    if (out.words) { const have = new Set(m.mod.assistant?.words ?? []); out.words.list = out.words.list.filter((w) => !have.has(w)); if (!out.words.list.length) out.words = null; }
+    res.json(out);
+  };
+  // What could go with a mod: the GM's chat model suggests a roll button, a note for the assistant and words; without
+  // a model (or when it says nothing usable) word rules suggest a roll button. Any of this world's own mods.
+  r.post('/:id/suggest', requireGM, suggest);
+  r.post('/homebrew/:id/suggest', requireGM, suggest);
+
+  /**
+   * Add or change the extras of one of this world's own mods (not a house rule: those go through POST /homebrew):
+   * { roll?: { label, kind, mode, places, word } | null, gm?: string, words?: string[] }. Raises the version.
+   */
+  r.put('/:id/extras', requireGM, (req, res) => {
+    const w = W(res);
+    const m = getMod(db, w, String(req.params.id));
+    if (m.source !== 'imported') throw new HttpError(409, 'Only this world\'s own mods can take extras; save a copy of a built-in mod first');
+    if (m.mod.homebrew) throw new HttpError(400, 'A house rule is changed with POST /homebrew');
+    const b = req.body ?? {};
+    const file: any = toFile(m.mod);
+    if (b.roll !== undefined) {
+      const rest = (file.rolls ?? []).filter((x: any) => x.id !== 'roll');
+      file.rolls = b.roll ? [{ id: 'roll', note: '', places: ['sheet'], word: '', ...b.roll }, ...rest].slice(0, 6) : rest;
+      if (!file.rolls.length) delete file.rolls;
+    }
+    if (b.gm !== undefined || b.words !== undefined) {
+      const a = file.assistant ?? { words: [], gm: '', player: '', tools: [] };
+      if (typeof b.gm === 'string') a.gm = b.gm.trim().slice(0, 1200);
+      if (Array.isArray(b.words)) a.words = [...new Set([...(a.words ?? []), ...b.words.filter((x: unknown) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()).filter((x: string) => x.length >= 3)])].slice(0, 24);
+      file.assistant = a;
+    }
+    const word = file.rolls?.find((x: any) => x.id === 'roll')?.word;
+    if (word) {
+      const taken = enabledMods(db, w).find((x) => x.mod.id !== m.mod.id && (commandActions(x.mod).some((c) => c.word === word) || x.mod.rolls.some((y) => y.word === word)));
+      if (taken) throw new HttpError(409, `/${word} is already used by ${taken.mod.name}; pick another chat word`);
+    }
+    file.version = nextVersion(m.mod.version);
+    importMod(db, w, file, me(res));
+    audit(db, w, me(res), 'mods.update', `${m.mod.id} (extras)`);
+    changedList(w);
+    res.json(view(getMod(db, w, m.mod.id), true));
+  });
+
+  /**
+   * Roll a rule's sheet button: { attack?: index into the Character module's attacks, bonus?: number }. The server
+   * rolls the d20 the rule says (advantage, disadvantage or neither) and posts it in table chat as the roller.
+   */
+  r.post('/:id/rolls/:roll', requirePlayerOrGM, (req, res) => {
+    const w = W(res);
+    const m = getModRaw(db, w, String(req.params.id));
+    if (!m.enabled) throw new HttpError(409, `${m.mod.name} is not on`);
+    const roll = m.mod.rolls.find((x) => x.id === String(req.params.roll));
+    if (!roll) throw new HttpError(404, `${m.mod.name} has no roll ${String(req.params.roll).slice(0, 40)}`);
+    const who = actor(res);
+    const line = rollLine(db, w, m, roll, who.accountId, req.body ?? {});
+    const posted = postChat(d, w, 'table', who.accountId, who.role, line.body);
+    const out = parseJson<any>(posted.roll, null);
+    res.json({ id: posted.id, total: out?.total ?? null, expr: out?.expr ?? line.expr, note: line.note });
+  });
+  r.get('/attacks', requirePlayerOrGM, (_req, res) => { res.json({ attacks: sheetAttacks(db, W(res), me(res)) }); });
+
   r.post('/import', requireGM, (req, res) => {
     const draft = typeof req.body?.draft === 'string' && req.body.mod === undefined ? takeDraft(W(res), req.body.draft) : null;
     if (typeof req.body?.draft === 'string' && req.body.mod === undefined && !draft) throw new HttpError(404, `No checked draft ${req.body.draft.slice(0, 60)} (drafts last an hour): check the file again with house_rule_check`);
@@ -571,6 +742,18 @@ function afterEffects(d: Deps, w: string, m: Installed, a: Action, who: Actor, t
 
 // ---- chat words ("/reroll personal") --------------------------------------------------------------------------------
 
+// A house rule roll's chat word: "/bastrike" (a plain d20 the rule's way), "/bastrike 5" (plus 5) or "/bastrike longsword".
+addCommandResolver((d, call) => {
+  for (const m of enabledMods(d.db, call.worldId)) {
+    const roll = m.mod.rolls.find((r) => r.word && r.word === call.word);
+    if (!roll) continue;
+    const a = call.args.join(' ');
+    const pick = /^[+-]?\d+$/.test(a) ? { bonus: Number(a) } : a && roll.kind === 'attack' ? { attack: a } : {};
+    return { body: rollLine(d.db, call.worldId, m, roll, call.viewer.accountId, pick).body };
+  }
+  return null;
+});
+
 addCommandResolver((d, call) => {
   const { db } = d;
   const mods = enabledMods(db, call.worldId);
@@ -702,6 +885,20 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: `/mods/${enc(a.mod)}/act`, body: { action: a.action, rollId: a.rollId, atTable: a.atTable, note: a.note } }),
     },
     {
+      name: 'make_house_rule', write: true, gmOnly: true,
+      description: "Make (or change) a house rule: one change to the 5e rules at this table in a sentence, such as \"you can make one weapon attack with your bonus action, at disadvantage\". It is on at once and every assistant keeps it in mind. Use this, not the house_rule_* file tools, when the GM's rule fits in a few sentences and needs no counters, lists or prompts. text is the rule as players read it. Add roll only when the rule changes a d20 roll a player makes (a roll button on their sheet and a chat word). Add settings when the rule changes something Alexandria already does, e.g. half mana back on a long rest is { \"mana-long-rest\": \"half\" }. To change one, pass its id (hb-...) from house_rules.",
+      props: {
+        name: { type: 'string', description: 'Short name, e.g. Bonus action strike' },
+        text: { type: 'string', description: 'The rule as players read it, one to three sentences' },
+        gm: { type: 'string', description: 'Optional note only the GM assistant sees: how to rule edge cases' },
+        roll: { type: 'object', description: 'Optional roll button: { label (at most 30 letters), kind: attack (a weapon attack) or d20 (a check or save), mode: normal, advantage or disadvantage, places: [sheet, home], word: a chat word without the slash }' },
+        settings: { type: 'object', description: `Optional switches in Alexandria the rule changes, { switchId: value }. Only when the rule really changes one: ${SWITCHES.map((w) => `${w.id} (${w.label}: ${w.values.map((v) => v.value).join('/')})`).join('; ')}` },
+        id: { type: 'string', description: 'Only to change an existing house rule' },
+      },
+      required: ['name', 'text'],
+      call: (a) => ({ method: 'POST', path: '/mods/homebrew', body: { id: a.id, name: a.name, text: a.text, gm: a.gm, roll: a.roll, settings: a.settings } }),
+    },
+    {
       name: 'house_rule_guide', gmOnly: true,
       description: 'How to write a house rule file (a mod): read it before making or changing one. Part start (default) says which kind fits and how to work; counters (points and tokens), data (lists, tasks, progress, a popup for each player such as downtime), presets (switch on spell points, MANA and other systems with world settings), manifest (targets, requires, conflicts) and assistant (how the GM assistant and the player helper help with the rule) give every field.',
       props: { part: { type: 'string', enum: ['start', 'counters', 'data', 'presets', 'hooks', 'manifest', 'assistant'], description: 'Which part (default start)' } },
@@ -721,7 +918,7 @@ const feature: Feature = {
     },
     {
       name: 'house_rule_save', write: true, gmOnly: true,
-      description: "Save a checked house rule to the world (it starts off; the GM turns it on under House rules → Rules). Pass draft, the id house_rule_check gave, so exactly the checked file is saved; or the whole mod. Saving a rule with an existing id replaces it and keeps its counters. One rule or a package (several).",
+      description: "Save a checked house rule to the world (it starts off; the GM turns it on under Mods → Mods). Pass draft, the id house_rule_check gave, so exactly the checked file is saved; or the whole mod. Saving a rule with an existing id replaces it and keeps its counters. One rule or a package (several).",
       props: { draft: { type: 'string', description: 'The draft id from house_rule_check (preferred)' }, mod: { type: 'object', description: 'The mod file, or a package of several, when there is no draft' } },
       call: (a) => ({ method: 'POST', path: '/mods/import', body: a.draft ? { draft: a.draft } : { mod: a.mod } }),
     },

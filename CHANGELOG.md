@@ -16,6 +16,10 @@ Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
   admin approves (Admin → Code mods), and a mod editor with Blocks, Tree,
   File and an assistant box; 13 shipped rules that were words only now act
   (#63)
+- House rules in a sentence: two-field form, on at once, always known to
+  every assistant; Suggest extras adds a roll button (sheet, home, phone), a
+  chat word and switches ("half mana on a long rest"); Minerva tool
+  `make_house_rule`; mod phone widget panels; guide docs/MAKING_MODS.md (#35)
 - The Squire watches the table (players turn it on in the Squire panel):
   while a session records, plain rules read the transcript and nudge that
   player with their roll bonus when the GM calls for one, a line about a name

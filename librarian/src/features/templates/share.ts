@@ -27,7 +27,7 @@ export function makePackage(list: (Template | TemplateInput)[], o: { name?: stri
 export function readPackage(raw: unknown): TemplateInput[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'That is not a templates file');
   const r = raw as any;
-  const items: unknown[] = r.type === PACKAGE_TYPE ? (Array.isArray(r.templates) ? r.templates : []) : r.type === 'alexandria-house-rules' ? (() => { throw new HttpError(400, 'That is a house rules file: import it under House rules'); })() : [r];
+  const items: unknown[] = r.type === PACKAGE_TYPE ? (Array.isArray(r.templates) ? r.templates : []) : r.type === 'alexandria-house-rules' ? (() => { throw new HttpError(400, 'That is a house rules file: import it under Mods'); })() : [r];
   if (!items.length) throw new HttpError(400, 'The package holds no templates');
   if (items.length > MAX_IMPORT) throw new HttpError(400, `A package holds at most ${MAX_IMPORT} templates`);
   const out: TemplateInput[] = [];

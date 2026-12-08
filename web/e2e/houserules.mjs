@@ -107,8 +107,8 @@ try {
   const pkg = { type: 'alexandria-house-rules', kit: 1, name: 'Table extras', author: 'Another GM', mods: [hero] };
   await gm.getByRole('tab', { name: 'Make or add one' }).click();
   await gm.getByRole('button', { name: 'Hero points' }).click();
-  check((await gm.getByLabel('Describe your house rule').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
-  await gm.getByLabel('House rule file').fill(JSON.stringify(pkg, null, 2));
+  check((await gm.getByLabel('Describe your mod').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
+  await gm.getByLabel('Mod file').fill(JSON.stringify(pkg, null, 2));
   await gm.getByRole('button', { name: 'Check' }).click();
   await gm.getByText(/Looks good/).waitFor({ timeout: 8000 });
   await shot(gm, '7-gm-make-or-add-a-rule');

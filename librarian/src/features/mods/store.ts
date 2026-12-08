@@ -168,6 +168,8 @@ export function getModRaw(db: DB, worldId: string, modId: string): Installed {
 }
 
 export const enabledMods = (db: DB, worldId: string) => listMods(db, worldId).filter((m) => m.enabled);
+/** The files of the rules that are on, or none when the house rules tables are not there yet. */
+export function enabledModFiles(db: DB, worldId: string): ModFile[] { try { return enabledMods(db, worldId).map((m) => m.mod); } catch { return []; } }
 
 function upsert(db: DB, worldId: string, modId: string, source: string, fields: { json?: string | null; enabled?: boolean; options?: unknown; saved?: unknown }, by: string | null) {
   const cur = one<any>(db, 'SELECT * FROM mods WHERE world_id = ? AND id = ?', worldId, modId);
@@ -235,6 +237,15 @@ export function setEnabled(db: DB, worldId: string, modId: string, on: boolean, 
       const saved = Object.fromEntries(Object.keys(presets).filter(known).map((k) => [k, cur[k]]));
       out.settingsChanged = patchSettings(db, worldId, presets) || out.settingsChanged;
       upsert(db, worldId, modId, m.source, { enabled: true, saved }, by);
+      // A system turned on after a house rule that changes one of its settings (MANA after "half mana on a long rest"):
+      // the house rule's change stays on top.
+      if (!m.mod.homebrew) {
+        for (const h of enabledMods(db, worldId).filter((x) => x.mod.homebrew && x.mod.id !== modId)) {
+          const hp = presetValues(h.mod, h.options);
+          const shared = Object.fromEntries(Object.entries(hp).filter(([k]) => k in presets));
+          if (Object.keys(shared).length) out.settingsChanged = patchSettings(db, worldId, shared) || out.settingsChanged;
+        }
+      }
       seedRecords(db, worldId, m);
     } else {
       // Rules that need each other (a loop) are turned off once each: the chain holds those already on the way off.

@@ -456,6 +456,7 @@ const ARGS: Record<string, Maker> = {
   house_rule_my_record: async () => ({ mod: await coverageSystem(), action: 'start', values: { what: 'Mend nets' } }),
   house_rule_file: () => ({ mod: 'hero-points' }),
   house_rule_guide: () => ({ part: 'data' }),
+  make_house_rule: () => ({ name: 'Coverage strike', text: 'You can make one weapon attack with your bonus action, at disadvantage.' }),
   house_rule_save: () => ({ mod: { kit: 1, id: 'coverage-points', name: 'Coverage points', resources: [{ id: 'pt', label: 'Point' }], actions: [{ id: 'give', label: 'Give', by: 'gm', resource: 'pt', add: 1 }] } }),
 };
 
@@ -515,6 +516,8 @@ test('Coverage: every tool can be offered to the model by some message', () => {
     ['open the crypt for the players', ['look_at_map', 'reveal_fog']],
     ['give Jess a personal reroll for that speech', ['house_rule_grant']],
     ['write a house rule for hero points', ['house_rule_check', 'house_rule_save']],
+    ['make a house rule: you can swing with your bonus action at disadvantage', ['make_house_rule']],
+    ['add a homebrew rule that potions are a bonus action', ['make_house_rule']],
     ['start a downtime round for 3 days', ['downtime_round']],
     ['pass 10 days: 2 of downtime, 3 travelling and 1 shopping', ['downtime_days']],
     ['Mira lost two days of crafting to the fever', ['downtime_time']],
