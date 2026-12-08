@@ -44,6 +44,7 @@ every world.
 | D&D Beyond import | | Import on the player sheet reads a public D&D Beyond character into the Character and Stats modules, HP, counters and Inventory (`sheetDdbImport`). Unofficial: D&D Beyond has no official API, so it can break without notice; it never writes back. |
 | Handwriting intake | | Handwritten notes (a PDF, phone photos, a reMarkable, Scrybble or Obsidian folder) are read by Oracle, checked by their owner and saved as library pages. The Game Master's stay Game Master only until shown, whole or line by line; a player's are theirs alone until shared. See [HANDWRITING.md](HANDWRITING.md). |
 | DownTime | | Downtime activities from common to legendary: the GM presses Downtime when days pass and each player picks what to work on. See [DOWNTIME.md](DOWNTIME.md). |
+| Tavern games | | Dice games at the tavern with the players and NPC gamblers: purses, tells, loaded dice, a House screen for the GM and big buttons on the phone. See [TAVERN.md](TAVERN.md). |
 
 Table rules, the house rules 5e tables use most (from house-rule surveys and
 threads on EN World, TheGamer, ScreenRant and GamersDecide). Each one is off
@@ -295,7 +296,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `conflicts` | Kit 2: ids of rules that cannot be on at the same time. Turning this one on turns them off, like a `group`. |
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). |
-| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). The part that owns a key checks it. |
+| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). `tavernGames` is a list of tavern games (see docs/TAVERN.md). The part that owns a key checks it. |
 | `api` | Kit 2: the mod API version a code mod was written against (data rules leave it out). |
 
 Limits: 128 KB per file, 12 resources, 24 actions, 12 triggers, 8 commands, 16
