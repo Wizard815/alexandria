@@ -413,6 +413,8 @@ await step('handwriting: the Game Master\'s notebook (some lines shown to player
   } else console.log(`    handwriting pages are ${doc.status}: ${doc.error ?? 'not read'}`);
   const diary = makePdf([{ text: 'Things to remember\nThe ferry leaves at dawn\nJessamine owes Tomas 5 sp\nThe password is salt and ...' }], { font: 'Times-Italic' });
   await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('My diary.pdf')}&wait=1`, jess.token, undefined, raw(diary));
+});
+
 await step('Tavern games: the house rule, regulars and two tables', async () => {
   await call('PUT', `${W}/mods/tavern-games/enabled`, gm, { on: true });
   await call('POST', `${W}/tavern/npcs`, gm, { name: 'Brann Duskwind', blurb: 'A dwarf caravan guard who never leaves the corner table.', tier: 'merchant', purse: '80 gp', temperament: 'cheat', sleight: 5, tell: 'keeps glancing at their sleeve between rolls' });

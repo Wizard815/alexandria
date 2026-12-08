@@ -32,6 +32,7 @@ import { registerModContent } from '../mods/format.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
 import { addPanelPress, addPanelSource, type Panel } from '../../core/panels.ts';
+import { addAlertSource } from '../../core/alerts.ts';
 import { stateOf as minervaState } from '../minerva/store.ts';
 import { memoryLog } from '../minerva/after.ts';
 import {
@@ -955,6 +956,8 @@ function routes(d: Deps) {
   const mySeat = (st: State, aid: string) => st.seats.find((s) => s.kind === 'player' && s.accountId === aid && s.status === 'in');
   const bonusOf = (v: unknown) => { const n = Math.round(Number(v ?? 0)); if (!Number.isFinite(n) || n < -5 || n > 15) throw new HttpError(400, 'bonus must be your skill bonus, from -5 to 15'); return n; };
   const skillOf = (v: unknown) => (v === 'perception' ? 'Perception' : 'Insight');
+  /** The d20 a player rolled at the table (the shared roll prompt's tapped face), or null to roll it here. */
+  const faceOf = (v: unknown) => { if (v === undefined || v === null || v === '') return null; const n = Math.round(Number(v)); if (!Number.isInteger(n) || n < 1 || n > 20) throw new HttpError(400, 'd20 must be the face you rolled, from 1 to 20'); return n; };
 
   /** Call a cheat: Insight or Perception against their Sleight of Hand. Caught: out of the game, their stake stays in the pot. */
   r.post('/tables/:tid/accuse', requirePlayerOrGM, (req, res) => {
@@ -971,7 +974,7 @@ function routes(d: Deps) {
       const t = st.seats.find((x) => x.id === b.seat);
       if (!t || t.id === s.id || t.status !== 'in' || t.kind === 'house') throw new HttpError(400, 'Pick another gambler at the table');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'accuse' AND target = ? AND round = ?", w, row.id, me(res), t.id, st.round)) throw new HttpError(409, `You already called ${t.name} out this round`);
-      const c = contest(rng, bonus, t.sleight);
+      const c = contest(rng, bonus, t.sleight, faceOf(b.d20));
       const caught = c.won && t.cheats > 0;
       const skill = skillOf(b.skill);
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'accuse', ?, ?, ?, ?, ?, ?)",
@@ -1006,7 +1009,7 @@ function routes(d: Deps) {
       if (!t) throw new HttpError(400, 'Pick a gambler at the table');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'tell' AND target = ?", w, row.id, me(res), t.id)) throw new HttpError(409, `You have already studied ${t.name} this game`);
       const tell = t.npcId ? one<any>(db, 'SELECT tell FROM tavern_npcs WHERE id = ?', t.npcId)?.tell ?? '' : '';
-      const roll = rng.int(1, 20) + bonus;
+      const roll = (faceOf(b.d20) ?? rng.int(1, 20)) + bonus;
       const seen = !!tell && roll >= st.opts.tellDc;
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'tell', ?, ?, ?, ?, ?, ?)",
         newId('tva_'), w, row.id, me(res), s.id, t.id, st.round, roll, st.opts.tellDc, seen ? 'noticed' : 'nothing', skillOf(b.skill), now());
@@ -1030,7 +1033,7 @@ function routes(d: Deps) {
       const s = mySeat(st, me(res));
       if (!s) throw new HttpError(403, 'Take a seat first');
       if (one(db, "SELECT 1 FROM tavern_asks WHERE world_id = ? AND table_id = ? AND account_id = ? AND kind = 'cheat' AND status = 'pending'", w, row.id, me(res))) throw new HttpError(409, 'Your last trick is still waiting on the GM');
-      const roll = rng.int(1, 20) + bonus;
+      const roll = (faceOf(b.d20) ?? rng.int(1, 20)) + bonus;
       const aid = newId('tva_');
       const said = typeof b.note === 'string' ? b.note.trim().slice(0, 200) : '';
       run(db, "INSERT INTO tavern_asks (id, world_id, table_id, account_id, seat, target, kind, round, roll, against, outcome, note, status, created_at) VALUES (?, ?, ?, ?, ?, NULL, 'cheat', ?, ?, NULL, '', ?, 'pending', ?)", aid, w, row.id, me(res), s.id, st.round, roll, said, now());
@@ -1127,6 +1130,18 @@ addPanelSource((d: Deps, w: string, aid: string, gm: boolean): Panel[] => {
     out.push({ id: `tavern:${row.id}`, title: t.name, place: 'own', lines, buttons: simple.length ? simple.map((m) => ({ id: m.move.type, label: m.label.slice(0, 24) })) : [{ id: 'open:tavern', label: 'Open' }] });
   }
   return out;
+});
+// "Your turn" at a tavern table, as a notification (the glance alerts): once per turn, for the player whose move it is.
+addAlertSource((d: Deps, w: string, slug: string, aid: string, gm: boolean) => {
+  if (gm || !isOn(worldSettings(d.db, w))) return [];
+  const rows = all<TableRow>(d.db, "SELECT * FROM tavern_tables WHERE world_id = ? AND status = 'playing' ORDER BY updated_at DESC LIMIT 6", w);
+  return rows.flatMap((row) => {
+    const st: State = JSON.parse(row.state);
+    const seat = st.seats.find((s) => s.kind === 'player' && s.accountId === aid && s.control === 'player');
+    if (!seat || !pending(st).includes(seat.id)) return [];
+    const def: GameDef = JSON.parse(row.def);
+    return [{ id: `tavern:${row.id}:${st.round}:${st.moves}`, kind: 'turn' as const, title: 'Your turn at the tavern', body: `${row.name}: ${def.name}, round ${st.round} of ${def.rounds}. Pot ${coinText(st.potCp)}.`, path: `/w/${slug}/tavern` }];
+  });
 });
 addPanelPress('tavern', (d, w, aid, panelId, button, gm) => {
   if (gm) return { ok: false, text: 'The GM plays from the House screen' };

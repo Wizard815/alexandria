@@ -9,6 +9,8 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast }
 import { Avatar, DiceRow, History, Log, PHASE_LABEL, STATUS_LABEL, Timer, money, useLeft } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Ask, Config, Move, Seat, Table } from './types.ts';
+import { SheetDiceRoll } from '../sheet/bonuses.tsx';
+import type { DiceSpend } from '../../ui/DiceRoll.tsx';
 import './tavern.css';
 
 type Act = { kind: 'tell' | 'accuse' | 'cheat'; seat?: Seat };
@@ -165,11 +167,13 @@ function AskModal({ table: t, act: a, onClose, done }: { table: Table; act: Act;
   const { w } = useWorld();
   const run = useAction();
   const [skill, setSkill] = useState<'insight' | 'perception'>(a.kind === 'tell' ? 'perception' : 'insight');
-  const [bonus, setBonus] = useState('0');
   const [note, setNote] = useState('');
   const title = a.kind === 'tell' ? `Watch ${a.seat!.name}` : a.kind === 'accuse' ? `Call ${a.seat!.name} a cheat` : 'Try a trick';
-  const go = () => void run.run(async () => {
-    const body = { seat: a.seat?.id, skill, bonus: Number(bonus) || 0, note };
+  const check = a.kind === 'cheat' ? 'Sleight of Hand' : skill === 'perception' ? 'Perception' : 'Insight';
+  // The app's one roll prompt: roll here (the server rolls) or tap the d20 rolled at the table. The bonus starts from
+  // the sheet's Skills and bonuses, and the player may change it.
+  const roll = (x: DiceSpend) => void run.run(async () => {
+    const body = { seat: a.seat?.id, skill, bonus: x.bonus ?? 0, note, ...('rolls' in x ? { d20: x.rolls[0] } : {}) };
     const r: any = await w.call('POST', `/tavern/tables/${t.id}/${a.kind}`, body);
     done(r?.text ?? 'Done');
   });
@@ -177,8 +181,8 @@ function AskModal({ table: t, act: a, onClose, done }: { table: Table; act: Act;
     <Modal title={title} onClose={onClose}>
       <div className="stack">
         <p className="small muted">
-          {a.kind === 'tell' ? `Roll ${skill === 'perception' ? 'Perception' : 'Insight'} to spot a habit that gives them away. You can study each gambler once a game.`
-            : a.kind === 'accuse' ? `Your ${skill === 'insight' ? 'Insight' : 'Perception'} against their Sleight of Hand. Catch a cheat and they are thrown out; call it wrong and nothing happens, but they will know.`
+          {a.kind === 'tell' ? `Roll ${check} to spot a habit that gives them away. You can study each gambler once a game.`
+            : a.kind === 'accuse' ? `Your ${check} against their Sleight of Hand. Catch a cheat and they are thrown out; call it wrong and nothing happens, but they will know.`
               : 'Roll Sleight of Hand now. The Game Master decides whether it works, and the House may notice.'}
         </p>
         {a.kind !== 'cheat' && (
@@ -186,10 +190,10 @@ function AskModal({ table: t, act: a, onClose, done }: { table: Table; act: Act;
             {(['perception', 'insight'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={skill === k} className={`btn small${skill === k ? ' primary' : ''}`} onClick={() => setSkill(k)}>{k === 'perception' ? 'Perception' : 'Insight'}</button>)}
           </div>
         )}
-        <Field label={a.kind === 'cheat' ? 'Your Sleight of Hand bonus' : 'Your bonus'}><input className="input" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value.replace(/[^0-9-]/g, ''))} /></Field>
         {a.kind === 'cheat' && <Field label="What you do (the GM reads it)"><input className="input" value={note} maxLength={200} placeholder="Palm a die and swap it" onChange={(e) => setNote(e.target.value)} /></Field>}
+        <SheetDiceRoll key={check} check={check} die={20} label={check} editBonus bonusLabel={`${check} bonus`} busy={run.busy} onRoll={roll} testid="tavern-roll"
+          extra={<button type="button" className="btn ghost" onClick={onClose}>Cancel</button>} />
         <ErrorBox error={run.error} />
-        <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={run.busy} onClick={go}>Roll</button></div>
       </div>
     </Modal>
   );

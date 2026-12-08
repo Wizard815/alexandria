@@ -81,16 +81,18 @@ try {
   const watchBtn = jess.page.getByRole('button', { name: /watch/i }).first();
   if (await watchBtn.isVisible().catch(() => false)) {
     await watchBtn.click();
-    await jess.page.getByRole('dialog').getByRole('button', { name: 'Roll' }).click();
+    // The shared roll prompt: this time she rolled a real d20 at the table and taps its face.
+    await jess.page.getByTestId('tavern-roll-table').click();
+    await jess.page.getByTestId('tavern-roll-face-17').click();
     await jess.page.waitForTimeout(600);
   }
   // Ask to cheat; the GM sees the request.
   const trick = jess.page.getByRole('button', { name: /try a trick/i });
   if (await trick.isVisible().catch(() => false)) {
     await trick.click();
-    await jess.page.getByRole('dialog').getByLabel(/Sleight of Hand bonus/).fill('6');
+    await jess.page.getByTestId('tavern-roll-bonus').fill('6');
     await jess.page.getByRole('dialog').getByLabel(/What you do/).fill('Palm a die and swap it');
-    await jess.page.getByRole('dialog').getByRole('button', { name: 'Roll' }).click();
+    await jess.page.getByTestId('tavern-roll-here').click();
     await jess.page.waitForTimeout(800);
     await gm.page.getByRole('button', { name: 'Let it happen' }).first().waitFor({ timeout: 8000 });
     await shot(gm.page, 'tavern-house-trick');

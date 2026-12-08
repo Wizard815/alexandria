@@ -902,8 +902,9 @@ export function endEarly(def: GameDef, st0: State, refund: boolean, rng: Rng): A
 }
 
 /** Contested roll: d20 + a against d20 + b; the first wins only when higher. */
-export function contest(rng: Rng, a: number, b: number): { a: number; b: number; won: boolean } {
-  const x = rng.int(1, 20) + a, y = rng.int(1, 20) + b;
+/** a's d20 + bonus against b's. `face`: a's d20 was rolled at the table (1 to 20), so only b's is rolled here. */
+export function contest(rng: Rng, a: number, b: number, face?: number | null): { a: number; b: number; won: boolean } {
+  const x = (face ?? rng.int(1, 20)) + a, y = rng.int(1, 20) + b;
   return { a: x, b: y, won: x > y };
 }
 

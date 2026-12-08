@@ -10,11 +10,12 @@ from the party pouch, and whether cheating is allowed.
 
 | Who | Where | What they get |
 | --- | --- | --- |
-| Game Master | **Tavern games** (Play menu) | The House screen: tables, the gambler roster, the games, past games. Every hidden die, purse, temperament, loaded roll and tell. |
+| Game Master | **Tavern games** (Play menu) | The House screen: tables, the gambler roster, the games, past games. Every hidden die, purse, temperament, loaded roll and tell. A table's controls (start, pause, end, the players' screen, pace...) are under its ⋯ menu. |
 | Player | **Tavern** (player menu, and a card on Home when it is their turn) | Their own seat on the phone: big buttons, the pot, whose turn, a turn timer, every roll. |
 | The table | The players' screen (TV) | Each table the GM puts on it: open dice, the pot, whose turn, the last thing that happened. |
 | The GM's Table | A Tavern games block | Each table playing, its pot, whose turn, and tricks waiting on the GM. |
 | Home-screen panel | The Android panel widget (pick a Tavern table) | The game, round, pot, your dice and score, whose turn; Bank / Roll again buttons on your turn. |
+| Notifications | "Your turn at the tavern" (the *Your turn* alert) | On the page, the Android app and web push, once per turn. |
 
 ## The games
 
@@ -91,6 +92,10 @@ move), can turn the models off for a table, and can switch any gambler to
 **I click its moves**.
 
 ## Cheating and tells
+
+Each of these uses the app's one roll prompt: the bonus starts from the
+sheet's Skills and bonuses (the player may change it), and the player rolls
+here or taps the d20 they rolled at the table.
 
 - **Watch** a gambler: Perception or Insight against the table's DC (13).
   Spotted, the tell shows to that player only.

@@ -10,6 +10,7 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useActi
 import { Avatar, DiceRow, History, Log, PHASE_LABEL, STATUS_LABEL, Timer, money } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Config, GameEntry, Move, Npc, Seat, Table } from './types.ts';
+import { MoreMenu } from '../../ui/MoreMenu.tsx';
 import './tavern.css';
 
 const PACE = ['Instant', '1 second', '2 seconds', '3 seconds'];
@@ -174,21 +175,21 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
         </div>
       </div>
       <ErrorBox error={act.error} />
-      <div className="row wrap">
-        {t.status === 'setup' && <button type="button" className="btn primary small" disabled={act.busy} onClick={() => void call('POST', '/start', undefined, 'Started')}>Start</button>}
-        {t.status === 'playing' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void call('POST', '/pause')}>Pause</button>}
-        {t.status === 'paused' && <button type="button" className="btn primary small" disabled={act.busy} onClick={() => void call('POST', '/resume')}>Resume</button>}
-        {(t.status === 'playing' || t.status === 'paused') && <>
-          <button type="button" className="btn small" disabled={act.busy} onClick={() => void call('POST', '/end', { refund: false }, 'Scored as it stands')}>End and score</button>
-          <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void call('POST', '/end', { refund: true }, 'Money handed back')}>End, money back</button>
-        </>}
-        {t.status === 'done' && <button type="button" className="btn primary small" disabled={act.busy} onClick={() => void call('POST', '/again', { start: false })}>Play again</button>}
-        {(t.status === 'setup' || t.status === 'done') && <button type="button" className="btn small danger" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('DELETE', base); await reload(); })}>Remove table</button>}
-        <span className="grow" />
-        <label className="small"><input type="checkbox" checked={t.onScreen} onChange={(e) => void call('PATCH', '', { onScreen: e.target.checked })} /> On the players' screen</label>
-        <label className="small"><input type="checkbox" checked={t.open} onChange={(e) => void call('PATCH', '', { open: e.target.checked })} /> Open to players</label>
-        <label className="small"><input type="checkbox" checked={!!t.useModels} onChange={(e) => void call('PATCH', '', { useModels: e.target.checked })} /> AI gamblers</label>
-        <select className="input small" style={{ width: 'auto' }} aria-label="Pace" value={t.pace ?? 0} onChange={(e) => void call('PATCH', '', { pace: Number(e.target.value) })}>{PACE.map((p, i) => <option key={i} value={i}>{p}</option>)}</select>
+      <div className="row between">
+        <span className="small muted">{t.onScreen ? 'On the players\u2019 screen' : 'Not on the screen'} · {t.open ? 'open to players' : 'GM seats people'} · {t.useModels ? 'AI gamblers' : 'rules only'} · pace {PACE[t.pace ?? 0].toLowerCase()}</span>
+        <MoreMenu label={t.name} testid="tavern-more" items={[
+          { label: 'Start', outside: true, tone: 'primary', hidden: t.status !== 'setup', disabled: act.busy, run: () => void call('POST', '/start', undefined, 'Started') },
+          { label: 'Pause', outside: true, hidden: t.status !== 'playing', disabled: act.busy, run: () => void call('POST', '/pause') },
+          { label: 'Resume', outside: true, tone: 'primary', hidden: t.status !== 'paused', disabled: act.busy, run: () => void call('POST', '/resume') },
+          { label: 'End and score', short: 'End', outside: true, hidden: t.status !== 'playing' && t.status !== 'paused', disabled: act.busy, run: () => void call('POST', '/end', { refund: false }, 'Scored as it stands') },
+          { label: 'End, money back', hidden: t.status !== 'playing' && t.status !== 'paused', disabled: act.busy, run: () => void call('POST', '/end', { refund: true }, 'Money handed back') },
+          { label: 'Play again', outside: true, tone: 'primary', hidden: t.status !== 'done', disabled: act.busy, run: () => void call('POST', '/again', { start: false }) },
+          { label: t.onScreen ? 'Take off the players\u2019 screen' : 'Show on the players\u2019 screen', icon: 'fa-tv', run: () => void call('PATCH', '', { onScreen: !t.onScreen }) },
+          { label: t.open ? 'Close to players (GM seats them)' : 'Open to players', icon: 'fa-chair', run: () => void call('PATCH', '', { open: !t.open }) },
+          { label: t.useModels ? 'Gamblers use rules only' : 'Gamblers think with the AI models', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
+          { label: `Pace: ${PACE[((t.pace ?? 0) + 1) % PACE.length].toLowerCase()}`, icon: 'fa-gauge', run: () => void call('PATCH', '', { pace: ((t.pace ?? 0) + 1) % PACE.length }) },
+          { label: 'Remove table', danger: true, hidden: t.status !== 'setup' && t.status !== 'done', disabled: act.busy, run: () => void act.run(async () => { await w.call('DELETE', base); await reload(); }) },
+        ]} />
       </div>
 
       {t.status === 'playing' && t.pending.length > 0 && (

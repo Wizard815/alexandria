@@ -509,6 +509,24 @@ test('TestTavern_APlayerBanksFromTheHomeScreenPanel', async () => {
   assert.ok(v.seats.find((s: any) => s.you).hand.done, 'her hand is banked');
 });
 
+test('TestTavern_YourTurnIsANotificationAndTableDiceCount', async () => {
+  let t: any = null;
+  for (const seed of ['al-1', 'al-2', 'al-3', 'al-4', 'al-5', 'al-6']) {
+    t = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'dragons-hoard', name: 'Alert table', seed, players: [ID.jess], fill: 1, start: true, changes: { rounds: 1 } });
+    if (t.status === 'playing') break;
+  }
+  assert.equal(t.status, 'playing');
+  const alerts = (await ok('GET', `/api/worlds/${W}/glance`, T.jess)).alerts;
+  const a = alerts.find((x: any) => x.id.startsWith(`tavern:${t.id}:`));
+  assert.ok(a && a.kind === 'turn' && /tavern/.test(a.path), 'her turn at the table is a "your turn" alert');
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/glance`, T.tom)).alerts.some((x: any) => x.id.startsWith(`tavern:${t.id}:`)), 'not for Tomas');
+  // A d20 she rolled at the table: 17 + 2 against the DC.
+  const npc = t.seats.find((s: any) => s.kind === 'npc');
+  const r = await ok('POST', `${V()}/tables/${t.id}/tell`, T.jess, { seat: npc.id, skill: 'perception', bonus: 2, d20: 17 });
+  assert.equal(r.roll, 19);
+  assert.equal((await call('POST', `${V()}/tables/${t.id}/accuse`, T.jess, { seat: npc.id, bonus: 0, d20: 21 })).status, 400, 'a d20 shows 1 to 20');
+});
+
 test('TestTavern_TenAutomatedNpcsPlayToTheEnd', async () => {
   const before = all<any>(deps.db, 'SELECT COALESCE(SUM(purse_cp), 0) AS n FROM tavern_npcs WHERE world_id = ?', W)[0].n;
   const t = await ok('POST', `${V()}/tables?wait=1`, T.gm, { game: 'dragons-hoard', seed: 'ten-1', fill: 10, start: true });
