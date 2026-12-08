@@ -13,7 +13,7 @@
 import type { Deps } from '../../app.ts';
 import { chatJson, hasJob, rerank } from '../../core/ai.ts';
 import {
-  TEMPERAMENT_LABEL, bustChance, faceName, handValue, legalMoves, moveDoc, moveLabel, room, sameMove,
+  TEMPERAMENT_LABEL, bustChance, faceName, handValue, unseenFor, legalMoves, moveDoc, moveLabel, room, sameMove,
   type GameDef, type Move, type Rng, type Seat, type State, type Temperament,
 } from './engine.ts';
 
@@ -99,7 +99,7 @@ export function heuristic(def: GameDef, st: State, seatId: string, legal: Move[]
       const bar = def.bust?.sumOver ? Math.round((target / 21) * def.bust.sumOver) : target;
       return v < bar ? push : bank;
     }
-    const p = bustChance(def, h);
+    const p = bustChance(def, h, def.cards ? unseenFor(st, s.id) : undefined);
     if (p <= 0) return v < 30 * mul ? push : bank;
     // Mean of a roll that does not bust.
     const lo = def.dice.zero ? 0 : 1, hi = def.dice.zero ? def.dice.sides - 1 : def.dice.sides;

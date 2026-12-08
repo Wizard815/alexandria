@@ -7,10 +7,11 @@ import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { parseCoins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
-import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, money } from './Dice.tsx';
+import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, lastSpinRec, money } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Config, GameEntry, Move, Npc, Seat, Table } from './types.ts';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
+import { BlackjackTable } from './Blackjack.tsx';
 import './tavern.css';
 
 const PACE = ['Instant', '1 second', '2 seconds', '3 seconds'];
@@ -76,6 +77,8 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
   const [start, setStart] = useState(false);
   const [buyIn, setBuyIn] = useState('');
   const [rounds, setRounds] = useState('');
+  const [decks, setDecks] = useState('');
+  const [cut, setCut] = useState('');
   const [rake, setRake] = useState('0');
   const [limit, setLimit] = useState('');
   const [maxBet, setMaxBet] = useState('');
@@ -88,6 +91,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
     const changes: Record<string, unknown> = {};
     if (buyIn.trim()) { const cp = parseCoins(buyIn); if (cp === null) throw new Error('Buy-in: an amount like 10 gp'); changes.buyInCp = cp; }
     if (rounds.trim()) changes.rounds = Number(rounds);
+    if (g?.cards && (decks.trim() || cut.trim())) changes.cards = { ...(decks.trim() ? { decks: Number(decks) } : {}), ...(cut.trim() ? { cut: Number(cut) } : {}) };
     await w.call('POST', '/tavern/tables', {
       game, name: name || undefined, players: who, npcs: regulars, fill: Number(fill) || 0, tier: tier || undefined, mode, pace, useModels, onScreen, open, start, changes,
       options: { rakePct: Number(rake) || 0, tableLimit: limit.trim() || null, maxBet: maxBet.trim() || null, turnSecs: Number(turnSecs) || 0, cheating, houseBias: Number(bias) || 0, tableDice: !!g?.tableDiceOk && tableDice },
@@ -123,6 +127,12 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
           <Field label="Buy-in" help={g ? `Default ${money(g.buyInCp)}` : undefined}><input className="input" value={buyIn} placeholder={g ? money(g.buyInCp) : ''} onChange={(e) => setBuyIn(e.target.value)} /></Field>
           <Field label="Rounds" help={g ? `Default ${g.rounds}` : undefined}><input className="input" inputMode="numeric" value={rounds} placeholder={g ? String(g.rounds) : ''} onChange={(e) => setRounds(e.target.value.replace(/\D/g, ''))} /></Field>
         </div>
+        {g?.cards && (
+          <div className="cols">
+            <Field label="Decks in the shoe" help={`1 to 8. Default ${g.cards.decks}.`}><input className="input" inputMode="numeric" value={decks} placeholder={String(g.cards.decks)} onChange={(e) => setDecks(e.target.value.replace(/\D/g, ''))} /></Field>
+            <Field label="Cut card (% dealt)" help={`The shoe is shuffled when this much has been dealt, 40 to 95. Default ${g.cards.cut ?? 75}.`}><input className="input" inputMode="numeric" value={cut} placeholder={String(g.cards.cut ?? 75)} onChange={(e) => setCut(e.target.value.replace(/\D/g, ''))} /></Field>
+          </div>
+        )}
         <details>
           <summary className="small">House edge, limits and timer</summary>
           <div className="stack" style={{ marginTop: 8 }}>
@@ -173,7 +183,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           <span className="small muted">{t.game.name} · {STATUS_LABEL[t.status]}{t.status !== 'setup' ? ` · round ${t.round} of ${t.game.rounds} · ${PHASE_LABEL[t.phase]}` : ''}</span>
         </div>
         <div className="row">
-          <div className="tv-pot"><span className="tiny muted">Pot</span><b>{money(t.potCp)}</b></div>
+          {t.game.mode === 'pot' && <div className="tv-pot"><span className="tiny muted">Pot</span><b>{money(t.potCp)}</b></div>}
           {!!t.houseCp && <div className="tv-pot"><span className="tiny muted">House</span><b>{money(t.houseCp)}</b></div>}
         </div>
       </div>
@@ -190,6 +200,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           { label: t.onScreen ? 'Take off the players\u2019 screen' : 'Show on the players\u2019 screen', icon: 'fa-tv', run: () => void call('PATCH', '', { onScreen: !t.onScreen }) },
           { label: t.open ? 'Close to players (GM seats them)' : 'Open to players', icon: 'fa-chair', run: () => void call('PATCH', '', { open: !t.open }) },
           { label: t.useModels ? 'Gamblers use rules only' : 'Gamblers think with the AI models', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
+          { label: 'Shuffle the shoe now', icon: 'fa-shuffle', hidden: !t.shoe || t.status === 'done' || t.phase === 'act', run: () => void call('POST', '/shuffle', undefined, 'Shuffled') },
           { label: 'Add to the pot…', icon: 'fa-coins', hidden: t.game.mode !== 'pot' || (t.status !== 'playing' && t.status !== 'paused'), run: () => setSweet('') },
           { label: t.options.tableDice ? 'The server rolls for players' : 'Players roll real dice at the table', icon: 'fa-dice', hidden: !t.game.tableDiceOk || t.status === 'done', run: () => void call('PATCH', '', { options: { tableDice: !t.options.tableDice } }, t.options.tableDice ? 'The server rolls now' : 'Players roll their own dice now') },
           { label: `Pace: ${PACE[((t.pace ?? 0) + 1) % PACE.length].toLowerCase()}`, icon: 'fa-gauge', run: () => void call('PATCH', '', { pace: ((t.pace ?? 0) + 1) % PACE.length }) },
@@ -204,7 +215,8 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           <button type="button" className="btn small ghost" onClick={() => setSweet(null)}>Cancel</button>
         </form>
       )}
-      {t.game.wheel && t.status !== 'setup' && <Wheel order={t.game.wheel} ball={lastSpin(t)} size={150} />}
+      {t.game.dice.kind === 'cards' && t.game.mode === 'house' && t.status !== 'setup' && <BlackjackTable table={t} />}
+      {t.game.wheel && t.status !== 'setup' && <Wheel order={t.game.wheel} ball={lastSpin(t)} spinKey={lastSpinRec(t)?.round} size={150} />}
       {t.options.tableDice && t.status !== 'done' && <span className="tiny muted"><i className="fa-solid fa-dice" aria-hidden="true" /> Players roll real dice at this table.</span>}
       {t.status === 'playing' && t.pending.length > 0 && (
         <div className="small">Waiting on {t.pending.map(seatName).join(', ')}. <Timer deadline={t.deadline} total={t.turnSecs} /></div>

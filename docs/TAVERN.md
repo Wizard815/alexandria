@@ -46,7 +46,24 @@ checks them and rolls for the gamblers). The odds (what each bet pays, how
 often, what the House keeps, a player's chance to bust on the next roll or
 card) show on the bet board, in the rules, and to the Squire.
 
+**How it looks.** Twenty-one is laid out as a blackjack table: the House
+deals at the top (hole card face down), every gambler's spot along the felt
+with their chip and cards, your spot at the bottom, and no pot (each spot
+plays the House alone). The shoe is real: a set number of decks (1 to 8),
+cards never come back until it is shuffled, and a cut card (40 to 95% in)
+says when; the dealer shuffles before the next hand, a "Play again" keeps the
+shoe, and the GM can **Shuffle the shoe now** from the ⋯ menu. The meter on
+the felt shows the cards left and the cut card; a player's bust chance counts
+only cards they have not seen. The wheel is a roulette wheel (wooden rim,
+gold frets, turret, a ball that spins round and drops into its pocket,
+tilted in 3D), bets go on a felt table (0 on top, three columns, dozens and
+even-money bets down the side, "2 to 1" under the columns; lying down on
+wide screens) with a chip on the bet. Dice drop onto the table and tumble in
+3D: d6 cubes with pips, and d4, d8, d10, d12 and d20 shapes.
+
 ![Twenty-one with real cards](screenshots/tavern/tavern-cards.png)
+![The roulette wheel](screenshots/tavern/tavern-wheel.png)
+![3D dice dropping](screenshots/tavern/tavern-dice-dropping.png)
 ![A one-number bet on the wheel](screenshots/tavern/tavern-wheel-bet.png)
 ![Real dice tapped at the table](screenshots/tavern/tavern-real-dice.png)
 ![The wheel on the players' screen](screenshots/tavern/tavern-screen-wheel.png)
@@ -64,7 +81,7 @@ A game's fields (see `librarian/src/features/tavern/engine.ts`, `parseGame`):
 | `betting` | `{ minRaiseCp, maxRaises }`: a betting round before the dice show. |
 | `house` | `{ hitBelow, hidden }`: the dealer draws below a number and hides some dice. |
 | `allSameX`, `picks`, `pays` | All alike multiplies the score; bets on sets of faces; payouts on pairs, three alike, a face, or `count` (at least `n` of a face). |
-| `cards` | `{ decks }`: a shuffled shoe instead of dice; hands count like twenty-one. `dice.count` is the cards dealt. |
+| `cards` | `{ decks, cut }`: a shuffled shoe instead of dice (cut: percent dealt before the shuffle, default 75); hands count like twenty-one. `dice.count` is the cards dealt. |
 | `double`, `naturalX` | Double down on the first cards; twenty-one on the deal pays this many times the stake back. |
 | `wheel`, `numberX` | The pockets in order round the wheel (one spin for the table); a stake on one number (`n:17`) pays this. |
 | `weights` | Stops per face on a reel (uneven faces, slot machines). |

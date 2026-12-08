@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { parseCoins } from '../../lib/format.ts';
 import { DiceRoll, type DiceSpend } from '../../ui/DiceRoll.tsx';
 import { Die, money, pocket } from './Dice.tsx';
+import { RouletteTable, standardWheel } from './Roulette.tsx';
 import type { Move, Seat, Table } from './types.ts';
 
 export function SeatDice({ table, seat, pick, setPick, size = 'lg' }: { table: Table; seat: Seat; pick?: number[]; setPick?: (p: number[]) => void; size?: 'sm' | 'md' | 'lg' }) {
@@ -13,7 +14,7 @@ export function SeatDice({ table, seat, pick, setPick, size = 'lg' }: { table: T
   const toggle = (i: number) => setPick?.(pick?.includes(i) ? pick.filter((x) => x !== i) : [...(pick ?? []), i].sort((a, b) => a - b));
   return (
     <span className={`tv-dice${table.game.dice.kind === 'cards' ? ' cards' : ''}`}>
-      {h.dice.map((v, i) => <Die key={i} dice={table.game.dice} v={v} size={size} on={pick?.includes(i)} onClick={setPick ? () => toggle(i) : undefined} />)}
+      {h.dice.map((v, i) => <Die key={`${i}:${v}`} dice={table.game.dice} v={v} size={size} on={pick?.includes(i)} onClick={setPick ? () => toggle(i) : undefined} rollKey={`${table.round}:${h.rerolls}:${h.pushes}:${i}:${v}`} />)}
     </span>
   );
 }
@@ -22,7 +23,7 @@ export function SeatDice({ table, seat, pick, setPick, size = 'lg' }: { table: T
 function Odds({ table, pick }: { table: Table; pick: string }) {
   const o = table.game.odds;
   if (!o) return null;
-  const line = pick.startsWith('n:') ? o.lines.find((l) => l.label === 'One number') : o.lines.find((l) => l.label === table.game.picks?.find((p) => p.id === pick)?.label);
+  const line = pick.startsWith('n:') && !table.game.picks?.some((p) => p.id === pick) ? o.lines.find((l) => l.label === 'One number') : o.lines.find((l) => l.label === table.game.picks?.find((p) => p.id === pick)?.label);
   return <p className="tv-odds">{line ? <>Pays <b>×{line.x}</b> · wins <b>{line.chancePct}%</b> of the time · </> : null}The House keeps {o.edgePct}%.</p>;
 }
 
@@ -38,22 +39,28 @@ function StakeBoard({ table, stakes, play, busy, big }: { table: Table; stakes: 
   const max = Math.min(g.stake?.maxCp ?? Infinity, Math.max(...amounts, 0) || Infinity);
   const tooBig = !!g.stake && (want < g.stake.minCp || want > g.stake.maxCp);
   const btn = `btn${big ? ' tv-big' : ' small'}`;
-  const pickLabel = pickId.startsWith('n:') ? pickId.slice(2) : picks?.find((p) => p.id === pickId)?.label;
+  const pickLabel = pickId.startsWith('n:') ? pickId.slice(2) : pickId === 'green' && g.wheel ? '0' : picks?.find((p) => p.id === pickId)?.label;
   const send = () => play({ type: 'stake', cp: want, ...(picks || g.numberX ? { pick: pickId } : {}) });
   return (
     <div className="stack tight" data-testid="tavern-stake">
-      {picks && (
-        <div className="row tv-picks" role="radiogroup" aria-label="Bet on">
-          {picks.map((p) => <button key={p.id} type="button" role="radio" aria-checked={pickId === p.id} className={`btn small${pickId === p.id ? ' primary' : ''}`} onClick={() => setPickId(p.id)}>{p.label} ×{p.x}</button>)}
-        </div>
-      )}
-      {g.numberX && g.wheel && (
-        <details className="tv-more">
-          <summary>One number (pays ×{g.numberX})</summary>
-          <div className="tv-board" role="radiogroup" aria-label="Bet on one number">
-            {[...Array(g.wheel.length).keys()].map((n) => <button key={n} type="button" role="radio" aria-checked={pickId === `n:${n}`} className={pocket(n)} onClick={() => setPickId(`n:${n}`)} data-testid={`tavern-number-${n}`}>{n}</button>)}
-          </div>
-        </details>
+      {g.wheel && standardWheel(g.wheel) && picks ? (
+        <RouletteTable picks={picks} numberX={g.numberX} pickId={pickId} setPick={setPickId} chipCp={want || g.stake?.minCp || 0} />
+      ) : (
+        <>
+          {picks && (
+            <div className="row tv-picks" role="radiogroup" aria-label="Bet on">
+              {picks.map((p) => <button key={p.id} type="button" role="radio" aria-checked={pickId === p.id} className={`btn small${pickId === p.id ? ' primary' : ''}`} onClick={() => setPickId(p.id)}>{p.label} ×{p.x}</button>)}
+            </div>
+          )}
+          {g.numberX && g.wheel && (
+            <details className="tv-more">
+              <summary>One number (pays ×{g.numberX})</summary>
+              <div className="tv-board" role="radiogroup" aria-label="Bet on one number">
+                {[...Array(g.wheel.length).keys()].map((n) => <button key={n} type="button" role="radio" aria-checked={pickId === `n:${n}`} className={pocket(n)} onClick={() => setPickId(`n:${n}`)} data-testid={`tavern-number-${n}`}>{n}</button>)}
+              </div>
+            </details>
+          )}
+        </>
       )}
       <Odds table={table} pick={pickId} />
       <div className="row tv-amounts" role="radiogroup" aria-label="Stake">
@@ -72,7 +79,7 @@ function StakeBoard({ table, stakes, play, busy, big }: { table: Table; stakes: 
   );
 }
 
-export function MoveBar({ table, seat, play, busy, big = true }: { table: Table; seat: Seat; play: (m: Move) => void; busy: boolean; big?: boolean }) {
+export function MoveBar({ table, seat, play, busy, big = true, hideHand = false }: { table: Table; seat: Seat; play: (m: Move) => void; busy: boolean; big?: boolean; hideHand?: boolean }) {
   const moves = table.moves[seat.id] ?? [];
   const [pick, setPick] = useState<number[]>([]);
   // With real dice: the move waiting for the faces rolled at the table.
@@ -113,7 +120,7 @@ export function MoveBar({ table, seat, play, busy, big = true }: { table: Table;
   const h = seat.hand;
   return (
     <div className="stack tight tv-moves" data-testid={`moves-${seat.id}`}>
-      {!rerolls.length && h && h.dice.length > 0 && (
+      {!rerolls.length && !hideHand && h && h.dice.length > 0 && (
         <span className="row"><SeatDice table={table} seat={seat} size={big ? 'lg' : 'md'} />{h.value !== null && <span className="tv-value">{h.value}</span>}</span>
       )}
       {rerolls.length > 0 && (

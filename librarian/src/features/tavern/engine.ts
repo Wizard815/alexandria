@@ -97,7 +97,7 @@ export interface GameDef {
    * Cards instead of dice: a shoe of this many shuffled 52-card decks, dealt without putting cards back until the shoe
    * runs low. Hands count like twenty-one (aces 1 or 11, faces 10). dice.count is how many cards a hand is dealt.
    */
-  cards?: { decks: number };
+  cards?: { decks: number; cut?: number };
   /** A wheel: the pockets in their order round the wheel (to draw it). Faces run 0..sides-1 (dice.zero). */
   wheel?: number[];
   /** Uneven faces (slot reels): how many stops each face has on a reel. */
@@ -215,7 +215,8 @@ export function parseGame(raw: unknown): GameDef {
   if (o.bankLabel) g.bankLabel = text(o.bankLabel, 'bankLabel', 20);
   if (o.cards) {
     if (dice.faces || dice.zero) throw bad('a card game has no die faces');
-    g.cards = { decks: whole(o.cards.decks, 'cards.decks', 1, 8, 1) };
+    // cut: how far into the shoe the cut card sits (percent): when it comes out, the dealer shuffles before the next hand.
+    g.cards = { decks: whole(o.cards.decks, 'cards.decks', 1, 8, 1), cut: whole(o.cards.cut, 'cards.cut', 40, 95, 75) };
     if (g.reroll) throw bad('a card game draws cards (push: add), it has no re-rolls');
   }
   if (o.wheel !== undefined) {
@@ -282,6 +283,33 @@ export function pickOf(def: GameDef, id: string | null | undefined): PickDef | n
 const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 /** The colour of a pocket on a 0..36 wheel. */
 export const pocketColour = (n: number) => (n === 0 ? 'green' : REDS.has(n) ? 'red' : 'black');
+/** The shoe: cards left, its size, where the cut card sits (cards left when it comes out), shuffles so far. */
+export function shoeOf(def: GameDef, st: Pick<State, 'shoe' | 'shuffles'>): { left: number; size: number; cutAt: number; shuffles: number } | null {
+  if (!def.cards) return null;
+  const size = def.cards.decks * 52;
+  return { left: st.shoe?.length ?? size, size, cutAt: Math.round(size * (1 - (def.cards.cut ?? 75) / 100)), shuffles: st.shuffles ?? 0 };
+}
+const cutReached = (def: GameDef, st: State) => !st.shoe || st.shoe.length <= shoeOf(def, st)!.cutAt;
+
+/** The dealer shuffles the whole shoe now (the GM's call, between hands). */
+export function shuffleShoe(def: GameDef, st0: State, rng: Rng): Applied {
+  if (!def.cards) throw bad('Only a card game has a shoe');
+  if (st0.phase === 'act' || st0.phase === 'bet') throw bad('Shuffle between hands');
+  const st = clone(st0);
+  st.shoe = shuffled(def.cards.decks * 52, rng);
+  st.shuffles = (st.shuffles ?? 0) + 1;
+  const l: Line = { round: st.round, text: 'The dealer shuffles the shoe.' };
+  st.log.push(l);
+  return { state: st, coin: [], lines: [l] };
+}
+
+/** Cards a seat has not seen: the shoe and every card face down that is not its own. What a card counter could know. */
+export function unseenFor(st: State, seatId: string): number[] {
+  const out = [...(st.shoe ?? [])];
+  for (const s of st.seats) if (s.id !== seatId && s.hand && !s.hand.revealed) for (const i of s.hand.hidden) out.push(s.hand.dice[i]);
+  return out;
+}
+
 /** Players may roll real dice at the table for this game (plain numbered dice only). */
 export const tableDiceOk = (def: GameDef) => !def.cards && !def.wheel && !def.weights && !def.dice.faces;
 
@@ -386,6 +414,8 @@ export interface State {
   shoe?: number[];
   /** Coin the House added to the pot (it goes to the main pot). */
   bonusCp?: number;
+  /** Card games: how many times the shoe has been shuffled. */
+  shuffles?: number;
 }
 /** faces: real dice rolled at the table (the faces the player tapped), used instead of the server's roll. */
 export type Move =
@@ -442,7 +472,8 @@ function drawer(def: GameDef, st: State, rng: Rng, faces?: number[]): Draw {
   return () => {
     if (given.length) return given.shift()!;
     if (!def.cards) return die(def, rng);
-    if (!st.shoe || st.shoe.length < Math.max(15, 52 * def.cards.decks * 0.25)) st.shoe = shuffled(def.cards.decks * 52, rng);
+    // The shoe only runs dry mid-hand if someone set the cut card very deep: then shuffle on the spot.
+    if (!st.shoe?.length) { st.shoe = shuffled(def.cards.decks * 52, rng); st.shuffles = (st.shuffles ?? 0) + 1; }
     return st.shoe.pop()!;
   };
 }
@@ -627,14 +658,13 @@ export function moveLabel(def: GameDef, st: State, seatId: string, m: Move): str
 }
 
 /** The chance a push busts this hand, worked out from the dice (exact for up to 4 dice). */
-export function bustChance(def: GameDef, h: Hand): number {
+export function bustChance(def: GameDef, h: Hand, unseen?: number[]): number {
   if (!def.push || h.bust) return 0;
   if (def.cards) {
-    // One more card from a full shoe (13 ranks, each as likely): close enough for advice.
+    // One more card from what this player has not seen (the shoe and face-down cards), else from a full deck.
     if (def.bust?.sumOver === undefined) return 0;
-    let busts = 0;
-    for (let r = 0; r < 13; r++) if (twentyOne([...h.dice, r]) > def.bust.sumOver) busts++;
-    return busts / 13;
+    const pool = unseen?.length ? unseen : [...Array(13).keys()];
+    return pool.filter((c) => twentyOne([...h.dice, c]) > def.bust!.sumOver!).length / pool.length;
   }
   const n = def.push.dice;
   const faces = highFace(def) - lowFace(def) + 1;
@@ -655,7 +685,7 @@ export function moveDoc(def: GameDef, st: State, seatId: string, m: Move): strin
   const v = handValue(def, h);
   switch (m.type) {
     case 'bank': return `Bank now and keep ${v} points this round (safe, ends the turn).`;
-    case 'push': { const p = Math.round(bustChance(def, h) * 100); return def.push!.mode === 'again' ? `Roll again: add another roll to the ${v} points not banked yet, with a ${p}% chance of losing them all (greedy, risky).` : `Hit: take another die on a hand worth ${v}, with a ${p}% chance of going bust (risky).`; }
+    case 'push': { const p = Math.round(bustChance(def, h, def.cards ? unseenFor(st, seatId) : undefined) * 100); return def.push!.mode === 'again' ? `Roll again: add another roll to the ${v} points not banked yet, with a ${p}% chance of losing them all (greedy, risky).` : `Hit: take another ${def.cards ? 'card' : 'die'} on a hand worth ${v}, with a ${p}% chance of going bust (risky).`; }
     case 'reroll': return `Re-roll the dice showing ${m.dice.map((i) => h.dice[i]).join(', ')} for ${coinText((def.reroll?.costCp ?? 0) * m.dice.length)} into the pot, hoping to beat ${v}${def.allSameX ? ` (all dice the same multiplies by ${def.allSameX})` : ''}.`;
     case 'stake': { const p = pickOf(def, m.pick); return `Stake ${coinText(m.cp)}${p ? ` on ${p.label} (pays ${p.x}x the stake back, ${Math.round(pickChance(def, p) * 1000) / 10}% chance)` : ''} this round.`; }
     case 'roll': return 'Roll your dice for this round.';
@@ -707,6 +737,12 @@ function startRound(def: GameDef, st: State, rng: Rng, coin: CoinMove[], lines: 
   const r = st.round;
   const say = (t: string, gm = false, seat?: string) => lines.push({ round: r, text: t, ...(gm ? { gm: true } : {}), ...(seat ? { seat } : {}) });
   say(`Round ${r} of ${def.rounds}.`);
+  if (def.cards && cutReached(def, st)) {
+    const first = !st.shoe;
+    st.shoe = shuffled(def.cards.decks * 52, rng);
+    st.shuffles = (st.shuffles ?? 0) + 1;
+    say(first ? `The dealer shuffles ${def.cards.decks} ${def.cards.decks === 1 ? 'deck' : 'decks'} into the shoe and places the cut card.` : 'The cut card came out: the dealer shuffles the shoe before this hand.');
+  }
   for (const s of st.seats) {
     s.roundCp = 0;
     s.hand = null;

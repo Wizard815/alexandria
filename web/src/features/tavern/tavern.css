@@ -106,15 +106,6 @@ button.tv-die.on { border-color: var(--accent); background: var(--accent-bg); co
 .tv-die.reel i { font-size: 1.1em; }
 .tv-die.reel small { font-size: 9px; font-weight: 500; color: var(--muted); }
 .tv-die.reel.sm small { display: none; }
-.tv-wheel { display: block; }
-.tv-wedge { stroke: var(--panel); stroke-width: 1; }
-.tv-wedge.red { fill: #b3261e; }
-.tv-wedge.black { fill: #1d1d1f; }
-.tv-wedge.green { fill: #1b7a3d; }
-.tv-wedge.hit { stroke: var(--accent); stroke-width: 3; }
-.tv-wedge-n { fill: #fff; font-weight: 600; }
-.tv-ball { fill: #fff; stroke: #888; }
-.tv-wheel-hub { fill: var(--accent-strong); font-weight: 700; }
 .tv-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 3px; }
 .tv-board button { min-height: 34px; min-width: 0; padding: 0; font-size: 14px; border-radius: 6px; border: 2px solid transparent; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
 .tv-board button.red { background: #b3261e; }
@@ -129,3 +120,93 @@ button.tv-die.on { border-color: var(--accent); background: var(--accent-bg); co
 .tv-stake-amount input { width: 9em; }
 .tv-bust { font-size: 13px; color: var(--muted); text-align: center; }
 .tv-bust.high { color: var(--danger-text); }
+
+/* The roulette: the wheel and the felt. */
+.tv-wheel { display: block; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45)); }
+.tv-wheel-turn { transition: transform 4s cubic-bezier(0.15, 0.6, 0.2, 1); }
+.tv-wheel-ball { transition: transform 4s cubic-bezier(0.2, 0.55, 0.25, 1); }
+.tv-wedge { stroke: #c9a24a; stroke-width: 0.6; }
+.tv-wedge.red { fill: #a61e18; }
+.tv-wedge.black { fill: #141414; }
+.tv-wedge.green { fill: #14803c; }
+.tv-wedge.hit { stroke: #fff3c4; stroke-width: 2; }
+.tv-wedge-n { fill: #fdf6e3; font-weight: 700; font-family: Georgia, serif; }
+@media (prefers-reduced-motion: reduce) { .tv-wheel-turn, .tv-wheel-ball { transition: none; } }
+.tv-felt-wrap { width: 100%; }
+.tv-felt { display: grid; gap: 0; padding: 10px; border-radius: 14px; background: radial-gradient(ellipse at 50% 40%, #1f7a43, #0f4a27 75%); border: 6px solid #5a3218; box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.5); }
+.tv-felt.tall { grid-template-columns: 1fr 1fr repeat(3, 1.4fr); grid-auto-rows: minmax(34px, auto); max-width: 420px; margin: 0 auto; }
+.tv-felt.wide { grid-template-columns: 1.1fr repeat(12, 1fr) 1.2fr; grid-auto-rows: minmax(40px, auto); }
+.tv-felt-cell { position: relative; display: grid; place-items: center; min-width: 0; padding: 2px; margin: 0; border: 1px solid rgba(255, 246, 220, 0.75); background: transparent; color: #fdf6e3; font: 700 15px/1 Georgia, serif; cursor: pointer; }
+.tv-felt-cell.red .tv-felt-label, .tv-felt-cell.black .tv-felt-label { display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: 50%; }
+.tv-felt-cell.red .tv-felt-label { background: #a61e18; }
+.tv-felt-cell.black .tv-felt-label { background: #141414; }
+.tv-felt-cell.zero { background: #14803c; border-radius: 40% 40% 0 0; font-size: 18px; }
+.tv-felt.wide .tv-felt-cell.zero { border-radius: 40% 0 0 40%; }
+.tv-felt-cell.out { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.tv-felt.tall .tv-felt-cell.side .tv-felt-label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.tv-felt-cell.diamond .tv-felt-label { width: 1.5em; height: 2.4em; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.tv-felt-cell.diamond.red .tv-felt-label { background: #c62820; }
+.tv-felt-cell.diamond.black .tv-felt-label { background: #0a0a0a; }
+.tv-felt.wide .tv-felt-cell.diamond .tv-felt-label { width: 2.4em; height: 1.5em; }
+.tv-felt-cell:hover { background: rgba(255, 255, 255, 0.08); }
+.tv-felt-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tv-felt-cell[aria-checked='true'] { background: rgba(255, 230, 150, 0.16); }
+.tv-chip { position: absolute; z-index: 1; top: -8px; right: -8px; display: grid; place-items: center; min-width: 2.6em; height: 2.6em; padding: 0 3px; border-radius: 50%; background: radial-gradient(circle, #f6d37a 52%, #fff 53% 60%, #c8962e 61%); border: 2px dashed #fff8e0; color: #3a2408; font: 700 9px/1 system-ui, sans-serif; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55); pointer-events: none; animation: tv-chip-drop 0.25s ease-out; }
+@keyframes tv-chip-drop { from { transform: translateY(-14px) scale(1.2); opacity: 0; } to { transform: none; opacity: 1; } }
+.tv-wheel-3d { display: flex; justify-content: center; perspective: 700px; margin: -18px 0 -30px; }
+.tv-wheel-3d .tv-wheel { transform: rotateX(38deg); }
+
+/* Blackjack: the House on top, the spots along the felt, you at the bottom, the shoe in the corner. */
+.tv-bj { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 10px 16px; border-radius: 50% 50% 18px 18px / 26% 26% 18px 18px; background: radial-gradient(ellipse at 50% 30%, #1f7a43, #0f4a27 80%); border: 7px solid #5a3218; box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5); color: #fdf6e3; }
+.tv-bj-dealer { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.tv-bj-rule { margin: 0; padding: 3px 10px; border-top: 1px solid rgba(253, 246, 227, 0.4); border-bottom: 1px solid rgba(253, 246, 227, 0.4); font: italic 600 11px/1.3 Georgia, serif; letter-spacing: 0.03em; color: #f3dc9a; text-align: center; }
+.tv-bj-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+.tv-bj-spot { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 92px; padding: 6px 8px; border-radius: 12px; border: 1px dashed rgba(253, 246, 227, 0.45); }
+.tv-bj-spot.you { border: 2px solid #f3dc9a; min-width: 150px; }
+.tv-bj-spot.turn { box-shadow: 0 0 0 2px var(--accent), 0 0 14px rgba(243, 220, 154, 0.5); }
+.tv-bj-spot.out { opacity: 0.5; }
+.tv-bj-cards { min-height: 48px; display: flex; align-items: center; }
+.tv-bj-spot.you .tv-bj-cards { min-height: 72px; }
+.tv-bj-cards .tv-dice.cards .tv-card + .tv-card { margin-left: -14px; }
+.tv-bj-cards .tv-dice.cards { gap: 0; flex-wrap: nowrap; }
+.tv-bj-empty { width: 34px; height: 48px; border-radius: 6px; border: 1px dashed rgba(253, 246, 227, 0.35); }
+.tv-bj-prev { display: inline-flex; align-items: center; gap: 4px; opacity: 0.55; }
+.tv-bj-name { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.tv-bj-value { min-width: 1.8em; padding: 1px 6px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); font-weight: 700; text-align: center; }
+.tv-bj .muted { color: rgba(253, 246, 227, 0.7); }
+.tv-bj .ok { color: #9be7a6; }
+.tv-bad { color: #ffaba3; }
+.tv-chip.inline { position: static; top: auto; right: auto; min-width: 2.4em; height: 2.4em; font-size: 8px; animation: none; }
+.tv-shoe { position: absolute; top: 10px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 34%; text-align: right; }
+.tv-shoe-bar { position: relative; width: 74px; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.4); overflow: visible; }
+.tv-shoe-bar > span { display: block; height: 100%; border-radius: 4px; background: #e9d9a8; }
+.tv-shoe-bar > i { position: absolute; top: -3px; width: 3px; height: 14px; background: #d63b2f; border-radius: 1px; }
+@media (max-width: 480px) { .tv-shoe { position: static; align-items: center; max-width: none; } }
+
+/* 3D dice: a drop, a tumble, a bounce, then the rolled face up. */
+.tv3 { position: relative; display: inline-block; width: var(--px); height: var(--px); padding: 0; margin: 0 2px; border: 0; background: none; perspective: 420px; vertical-align: middle; cursor: default; }
+button.tv3 { cursor: pointer; }
+.tv3::after { content: ''; position: absolute; left: 10%; right: 10%; bottom: -8%; height: 16%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.55), transparent 70%); animation: tv3-shadow 0.9s ease-out var(--delay) backwards; }
+.tv3-cube { position: absolute; inset: 0; transform-style: preserve-3d; transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(var(--rx)) rotateY(var(--ry)); animation: tv3-tumble 0.95s cubic-bezier(0.25, 0.7, 0.3, 1) var(--delay) backwards; }
+@keyframes tv3-tumble {
+  0% { opacity: 0; transform: translateY(calc(var(--px) * -2.4)) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + var(--sx))) rotateY(calc(var(--ry) + var(--sy))); }
+  12% { opacity: 1; }
+  62% { transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + 38deg)) rotateY(calc(var(--ry) + 24deg)); }
+  80% { transform: translateY(calc(var(--px) * -0.28)) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + 9deg)) rotateY(calc(var(--ry) + 5deg)); }
+  100% { transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(var(--rx)) rotateY(var(--ry)); }
+}
+@keyframes tv3-shadow { 0% { opacity: 0; transform: scale(0.3); } 62% { opacity: 1; transform: scale(1); } 80% { transform: scale(0.8); } }
+.tv3-face { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 14%; border-radius: 18%; background: linear-gradient(145deg, #fffaf0, #e8dcc2); box-shadow: inset 0 0 calc(var(--px) * 0.12) rgba(120, 90, 40, 0.45); backface-visibility: hidden; }
+.tv3-face i { display: block; }
+.tv3-face i.pip { margin: 14%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4a1410, #12060a); }
+.tv3.loaded .tv3-face, .tv3.loaded .tv3-slice.top { box-shadow: inset 0 0 0 2px var(--danger); }
+.tv3-slice { position: absolute; inset: 0; display: grid; place-items: center; background: #cbb88f; }
+.tv3-slice.top { background: linear-gradient(145deg, #fffaf0, #e2d3b0); }
+.tv3-slice b { color: #3a1a0e; font: 700 calc(var(--px) * 0.36) / 1 Georgia, serif; }
+.tv3.d4 .tv3-slice b { padding-top: 34%; font-size: calc(var(--px) * 0.3); }
+.tv3.d8 .tv3-slice b, .tv3.d10 .tv3-slice b { font-size: calc(var(--px) * 0.3); }
+.tv3.on .tv3-cube { translate: 0 calc(var(--px) * -0.12); }
+.tv3.on .tv3-face, .tv3.on .tv3-slice.top { box-shadow: inset 0 0 0 3px var(--accent); }
+.tv3.on::after { opacity: 0.4; }
+button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .tv3-cube, .tv3::after { animation: none; } }

@@ -15,7 +15,7 @@ export interface Game {
   picks: { id: string; label: string; faces: number[]; x: number }[] | null; hidden: boolean;
   reroll: { costCp: number; maxPerRound: number } | null; push: { mode: string; dice: number; max: number; label?: string } | null;
   betting: { minRaiseCp: number; maxRaises: number } | null; bankLabel: string | null;
-  cards?: { decks: number } | null; wheel?: number[] | null; weights?: number[] | null; numberX?: number | null; double?: boolean; naturalX?: number | null;
+  cards?: { decks: number; cut?: number } | null; wheel?: number[] | null; weights?: number[] | null; numberX?: number | null; double?: boolean; naturalX?: number | null;
   odds?: Odds | null; tableDiceOk?: boolean;
 }
 export interface GameEntry extends Game { source: 'builtin' | 'pack' | 'world'; pack: string | null; win?: string; tie?: string }
@@ -45,6 +45,8 @@ export interface Table {
   game: Game; round: number; phase: 'setup' | 'stake' | 'roll' | 'bet' | 'act' | 'done'; potCp: number; bet: { current: number; raises: number } | null;
   pending: string[]; deadline: string | null; turnSecs: number; seats: Seat[]; mySeats: string[];
   moves: Record<string, { move: Move; label: string }[]>; result: Result | null; log: Line[]; options: Options;
+  /** Card games: the shoe (cards left, its size, the cut card, shuffles so far). */
+  shoe?: { left: number; size: number; cutAt: number; shuffles: number } | null;
   updatedAt: string; version: number;
   asks?: Ask[];
   // GM only
@@ -52,4 +54,4 @@ export interface Table {
 }
 export interface Config { on: boolean; playerJoin: boolean; partyPouch: boolean; cheating: boolean; games: GameEntry[]; temperaments: { id: string; label: string }[]; tiers: { id: string; label: string }[]; limits?: { npcs: number; seats: number } }
 export interface Npc { id: string; name: string; blurb: string; portrait: string; tier: string; purseCp: number; temperament: string; sleight: number; tell: string; personId: string | null; tableId: string | null }
-export interface ScreenTable { id: string; name: string; status: Table['status']; game: Pick<Game, 'name' | 'summary' | 'rules' | 'mode' | 'rounds' | 'dice' | 'cards' | 'wheel' | 'weights'>; round: number; phase: Table['phase']; potCp: number; pending: string[]; deadline: string | null; turnSecs: number; seats: (Omit<Seat, 'history'> & { last: RollRec | null })[]; result: Result | null; log: Line[] }
+export interface ScreenTable { id: string; name: string; status: Table['status']; game: Pick<Game, 'name' | 'summary' | 'rules' | 'mode' | 'rounds' | 'dice' | 'cards' | 'wheel' | 'weights'>; round: number; phase: Table['phase']; potCp: number; shoe?: Table['shoe']; pending: string[]; deadline: string | null; turnSecs: number; seats: (Omit<Seat, 'history'> & { last: RollRec | null })[]; result: Result | null; log: Line[] }

@@ -8,9 +8,9 @@ export const money = (cp: number | null | undefined) => coins(cp ?? 0);
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const SUITS = ['♠', '♥', '♦', '♣'];
 const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
-const REDS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-/** The colour of a pocket on the wheel. */
-export const pocket = (n: number) => (n === 0 ? 'green' : REDS.has(n) ? 'red' : 'black');
+import { pocket } from './Roulette.tsx';
+import { Die3D } from './Dice3D.tsx';
+export { Wheel, pocket } from './Roulette.tsx';
 const SYMBOL: Record<string, string> = { Crown: 'fa-crown', Dragon: 'fa-dragon', Goblet: 'fa-wine-glass', Skull: 'fa-skull', Coin: 'fa-coins', Moon: 'fa-moon' };
 
 export function face(d: GameDice, v: number | null): string {
@@ -19,9 +19,13 @@ export function face(d: GameDice, v: number | null): string {
   return d.faces?.[v - (d.zero ? 0 : 1)] ?? String(v);
 }
 
-/** One die, card, pocket or reel. `onClick` turns it into a toggle (choosing dice to re-roll). */
-export function Die({ dice, v, size = 'md', on, onClick, loaded }: { dice: GameDice; v: number | null; size?: 'sm' | 'md' | 'lg'; on?: boolean; onClick?: () => void; loaded?: boolean }) {
+/** One die, card, pocket or reel. `onClick` turns it into a toggle (choosing dice to re-roll). `rollKey` changes on
+ * every new roll: plain dice drop and tumble in 3D again (the small history dice stay flat). */
+export function Die({ dice, v, size = 'md', on, onClick, loaded, rollKey }: { dice: GameDice; v: number | null; size?: 'sm' | 'md' | 'lg'; on?: boolean; onClick?: () => void; loaded?: boolean; rollKey?: string }) {
   const label = face(dice, v);
+  if ((!dice.kind || dice.kind === 'dice') && !dice.faces && v !== null && size !== 'sm') {
+    return <Die3D sides={dice.sides} v={v} size={size} rollKey={rollKey ?? ''} on={on} onClick={onClick} loaded={loaded} label={`Die showing ${label}${loaded ? ', loaded' : ''}`} />;
+  }
   if (dice.kind === 'cards') {
     if (v === null) return <span className={`tv-card ${size} back`} aria-label="A card face down" />;
     const suit = Math.floor(v / 13) % 4;
@@ -35,29 +39,10 @@ export function Die({ dice, v, size = 'md', on, onClick, loaded }: { dice: GameD
   return <span className={cls} aria-label={v === null ? 'Hidden die' : `${dice.kind === 'reels' ? 'Reel' : 'Die'} showing ${label}`}>{body}</span>;
 }
 
-export function DiceRow({ dice, values, size, loaded }: { dice: GameDice; values: (number | null)[]; size?: 'sm' | 'md' | 'lg'; loaded?: boolean }) {
-  return <span className={`tv-dice${dice.kind === 'cards' ? ' cards' : ''}`}>{values.map((v, i) => <Die key={i} dice={dice} v={v} size={size} loaded={loaded} />)}</span>;
+export function DiceRow({ dice, values, size, loaded, rollKey }: { dice: GameDice; values: (number | null)[]; size?: 'sm' | 'md' | 'lg'; loaded?: boolean; rollKey?: string }) {
+  return <span className={`tv-dice${dice.kind === 'cards' ? ' cards' : ''}`}>{values.map((v, i) => <Die key={`${i}:${v}`} dice={dice} v={v} size={size} loaded={loaded} rollKey={`${rollKey ?? ''}:${i}:${v}`} />)}</span>;
 }
 
-/** The wheel drawn in its true pocket order, the ball on the last spin. */
-export function Wheel({ order, ball, size = 180 }: { order: number[]; ball: number | null; size?: number }) {
-  const r = size / 2, n = order.length, inner = r * 0.62;
-  const at = (i: number, rad: number) => { const a = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2; return [r + rad * Math.cos(a), r + rad * Math.sin(a)]; };
-  const wedge = (i: number) => {
-    const a0 = (i / n) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 1) / n) * Math.PI * 2 - Math.PI / 2;
-    const p = (a: number, rad: number) => `${r + rad * Math.cos(a)} ${r + rad * Math.sin(a)}`;
-    return `M ${p(a0, inner)} L ${p(a0, r - 1)} A ${r - 1} ${r - 1} 0 0 1 ${p(a1, r - 1)} L ${p(a1, inner)} A ${inner} ${inner} 0 0 0 ${p(a0, inner)} Z`;
-  };
-  const bi = ball === null ? -1 : order.indexOf(ball);
-  return (
-    <svg className="tv-wheel" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={ball === null ? 'The wheel, not spun yet' : `The wheel: the ball is on ${ball} ${pocket(ball)}`}>
-      {order.map((x, i) => <path key={x} d={wedge(i)} className={`tv-wedge ${pocket(x)}${i === bi ? ' hit' : ''}`} />)}
-      {order.map((x, i) => { const [tx, ty] = at(i, (r + inner) / 2); return <text key={`t${x}`} x={tx} y={ty} className="tv-wedge-n" fontSize={size / 22} textAnchor="middle" dominantBaseline="central">{x}</text>; })}
-      {bi >= 0 && (() => { const [bx, by] = at(bi, inner - size * 0.05); return <circle cx={bx} cy={by} r={size * 0.03} className="tv-ball" />; })()}
-      <text x={r} y={r} textAnchor="middle" dominantBaseline="central" className="tv-wheel-hub" fontSize={size / 7}>{ball ?? ''}</text>
-    </svg>
-  );
-}
 
 export function Avatar({ seat }: { seat: Pick<Seat, 'name' | 'portrait' | 'kind'> }) {
   if (seat.portrait) return <img className="tv-avatar" src={seat.portrait} alt="" referrerPolicy="no-referrer" />;
@@ -133,10 +118,14 @@ export function Paytable({ odds }: { odds: Odds }) {
 
 /** Where the ball landed last on a wheel table (everyone shares one spin a round). */
 export function lastSpin(t: { seats: { history?: RollRec[]; last?: RollRec | null }[] }): number | null {
+  return lastSpinRec(t)?.dice[0] ?? null;
+}
+/** The record of the last spin (its round tells a new spin from the same number coming up again). */
+export function lastSpinRec(t: { seats: { history?: RollRec[]; last?: RollRec | null }[] }): RollRec | null {
   let best: RollRec | null = null;
   for (const s of t.seats) {
     const r = s.history?.[s.history.length - 1] ?? s.last ?? null;
     if (r && r.dice[0] !== null && (!best || r.round > best.round)) best = r;
   }
-  return best ? best.dice[0] : null;
+  return best;
 }

@@ -15,7 +15,7 @@ import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { balance } from '../src/core/coin.ts';
 import {
-  apply, cardName, checkGames, coinText, houseReroll, odds, sweeten, twentyOne, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
+  apply, cardName, checkGames, coinText, houseReroll, odds, shoeOf, shuffleShoe, sweeten, twentyOne, unseenFor, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
   type GameDef, type Move, type Rng, type State,
 } from '../src/features/tavern/engine.ts';
 import { decide, heuristic } from '../src/features/tavern/brains.ts';
@@ -701,5 +701,32 @@ test('TestTavern_RealDiceTheWheelAndTheHouseOverHttp', async () => {
     assert.equal(house.faces[1], null, 'the hole card stays face down');
     assert.equal(typeof hand.bustPct, 'number');
     assert.match((await ok('GET', `${V()}/status`, T.jess)).text, /chance to bust on the next card/);
+  }
+});
+
+test('TestTavern_ARealShoeWithACutCard', () => {
+  const tw = parseGame({ ...MOD.content.tavernGames.find((g: any) => g.id === 'giants-twenty-one'), cards: { decks: 1, cut: 50 }, rounds: 10 });
+  let st = start(tw, newState(tw, [npc('a'), npc('b')]), makeRng('shoe')).state;
+  assert.equal(shoeOf(tw, st)!.left, 52, 'one fresh deck, nothing dealt yet');
+  assert.equal(shoeOf(tw, st)!.cutAt, 26);
+  assert.match(st.log.map((l) => l.text).join('\n'), /shuffles 1 deck/);
+  // Cards come out of the shoe and never come back until the shuffle.
+  const seen: number[] = [];
+  let shuffledAgain = false;
+  for (let g = 0; st.phase !== 'done' && g < 400; g++) {
+    const before = st.shuffles;
+    const id = pending(st)[0];
+    st = apply(tw, st, id, st.phase === 'stake' ? { type: 'stake', cp: 100 } : { type: 'bank' }, makeRng(`m${g}`)).state;
+    if (st.shuffles !== before) { shuffledAgain = true; assert.ok(seen.length >= 26, `the shoe is shuffled only after the cut card (${seen.length} dealt)`); seen.length = 0; }
+    if (st.shoe) seen.length = 52 - st.shoe.length;
+  }
+  assert.ok(shuffledAgain, 'after the cut card the dealer shuffles before a hand');
+  // What a player could know: the shoe and the House's hole card, never their own cards.
+  st = start(tw, newState(tw, [npc('a')]), makeRng('u')).state;
+  st = apply(tw, st, 'a', { type: 'stake', cp: 100 }, makeRng('u2')).state;
+  if (st.phase === 'act') {
+    const un = unseenFor(st, 'a');
+    assert.equal(un.length, st.shoe!.length + 1, 'the shoe plus the hole card');
+    assert.throws(() => shuffleShoe(tw, st, makeRng('x')), /between hands/);
   }
 });
