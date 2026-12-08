@@ -67,8 +67,29 @@ try {
     await shot(page, `${name}-2-table-ready.png`);
     if (name === 'desktop') {
       await page.getByTestId('pf-btn').click();
-      await shows(page.locator('.pf-panel'));
+      await shows(page.locator('.pf-sheet'));
       await shot(page, `${name}-3-panel.png`);
+      // Run again redoes only what did not pass: the models (ok) keep their lines, the table checks (a warning) run again.
+      const before = await api('GET', '/preflight');
+      const left = before.run.steps.filter((s) => !['ok', 'skip'].includes(s.state)).length;
+      const runBtn = page.locator('.pf-sheet').getByTestId('pf-run');
+      check(left ? /Redo \d+ not ready/.test(await runBtn.innerText()) : /Check everything again/.test(await runBtn.innerText()), `${name}: Run again does not say what it redoes: ${await runBtn.innerText()}`);
+      if (left) {
+        await runBtn.click();
+        await page.waitForFunction(() => document.documentElement.dataset.gmMode === 'ready' || document.querySelector('.pf-btn.pf-fail'), null, { timeout: 30_000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 500));
+        const after = await api('GET', '/preflight');
+        const lines = (v) => JSON.stringify(v.run.steps.find((s) => s.id === 'models')?.lines);
+        check(lines(after) === lines(before), `${name}: the models were checked again although they passed`);
+        check(after.run.done, `${name}: the redo did not finish`);
+        note(`${name}: Run again redid ${left} step(s), the models kept their result`);
+      }
+      // One step's refresh button.
+      await page.getByTestId('pf-btn').click().catch(() => {});
+      if (!(await page.locator('.pf-sheet').isVisible())) await page.getByTestId('pf-btn').click();
+      await page.locator('.pf-sheet [data-step="table"]').getByTestId('pf-refresh-table').click();
+      await page.waitForFunction(() => document.querySelector('.pf-sheet [data-step="table"]')?.getAttribute('data-state') !== 'run', null, { timeout: 15_000 }).catch(() => problems.push(`${name}: the table refresh did not finish`));
+      await shot(page, `${name}-3b-refresh.png`);
       await page.keyboard.press('Escape');
     }
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1

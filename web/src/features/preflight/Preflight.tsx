@@ -9,7 +9,7 @@ import { TableCard } from '../../ui/TableCard.tsx';
 import './preflight.css';
 
 type State = 'wait' | 'run' | 'ok' | 'warn' | 'fail' | 'skip';
-interface Line { text: string; state?: State; link?: string }
+interface Line { text: string; state?: State; link?: string; key?: string }
 interface Step { id: string; label: string; state: State; note?: string; lines?: Line[]; link?: string; progress?: number }
 interface Run { id: number; startedAt: string; finishedAt: string | null; steps: Step[]; ready: boolean; done: boolean; stopped: boolean; holdUntil: string | null }
 export interface PreflightView { run: Run | null; sessionRunning: boolean; modelsHeld: boolean }
@@ -46,17 +46,32 @@ function useRun(reload: () => Promise<void>) {
   const { w, info } = useWorld();
   const nav = useNavigate();
   const act = useAction();
-  const run = () => act.run(async () => { await w.call('POST', '/preflight'); await reload(); nav(`/w/${info.slug}/gm`); });
+  /** body: {} runs every step; { redo: 'failed' } only what did not pass; { step, line? } one step or one line of it. */
+  const run = (body: Record<string, string> = {}) => act.run(async () => { await w.call('POST', '/preflight', body); await reload(); if (!body.step) nav(`/w/${info.slug}/gm`); });
   const standDown = () => act.run(async () => { await w.call('POST', '/preflight/stand-down'); await reload(); });
   return { act, run, standDown };
 }
 
-export function PreflightList({ v }: { v: PreflightView }) {
+/** Check one step (or one line of it) again. Only while nothing else runs. */
+function Refresh({ body, label, busy, onRun }: { body: Record<string, string>; label: string; busy: boolean; onRun: (b: Record<string, string>) => void }) {
+  return (
+    <button type="button" className="icon-btn pf-refresh" disabled={busy} onClick={() => onRun(body)} aria-label={label} title={label} data-testid={`pf-refresh-${body.step}${body.line ? '-line' : ''}`}>
+      <i className="fa-solid fa-rotate-right" aria-hidden="true" />
+    </button>
+  );
+}
+
+export function PreflightList({ v, reload }: { v: PreflightView; reload?: () => Promise<void> }) {
   const { info } = useWorld();
   const base = `/w/${info.slug}/gm`;
+  const { act, run } = useRun(reload ?? (async () => {}));
   const r = v.run;
   if (!r) return null;
+  const busy = act.busy || !r.done || r.stopped;
+  const onRun = (b: Record<string, string>) => void run(b);
   return (
+    <>
+    {act.error && <ErrorBox error={act.error} />}
     <ul className="pf-list" data-testid="pf-list">
       {r.steps.map((s) => (
         <li key={s.id} className={`pf-step pf-${s.state}`} data-step={s.id} data-state={s.state}>
@@ -64,19 +79,21 @@ export function PreflightList({ v }: { v: PreflightView }) {
             <Mark s={s.state} />
             <b>{s.label}</b>
             {s.link && s.state !== 'ok' && <Link to={`${base}/${s.link}`} className="small pf-fix">Fix →</Link>}
+            {reload && <Refresh body={{ step: s.id }} label={`Check ${s.label.toLowerCase()} again`} busy={busy} onRun={onRun} />}
           </div>
           {s.note && <div className="small muted pf-note">{s.note}</div>}
           {s.state === 'run' && s.progress !== undefined && <progress className="pf-bar" max={1} value={s.progress} />}
           {!!s.lines?.length && (
             <ul className="pf-lines">
               {s.lines.map((l, i) => (
-                <li key={i} className="small"><Mark s={l.state ?? 'ok'} /> <span>{l.text}</span>{l.link && l.state !== 'ok' && <> <Link to={`${base}/${l.link}`}>Open</Link></>}</li>
+                <li key={l.key ?? i} className="small"><Mark s={l.state ?? 'ok'} /> <span className="grow">{l.text}</span>{l.link && l.state !== 'ok' && <Link to={`${base}/${l.link}`}>Open</Link>}{reload && l.key && l.state !== 'ok' && <Refresh body={{ step: s.id, line: l.key }} label="Check this one again" busy={busy} onRun={onRun} />}</li>
               ))}
             </ul>
           )}
         </li>
       ))}
     </ul>
+    </>
   );
 }
 
@@ -92,13 +109,16 @@ function summary(v: PreflightView): string {
 
 function Actions({ v, reload, onDone }: { v: PreflightView; reload: () => Promise<void>; onDone?: () => void }) {
   const { act, run, standDown } = useRun(reload);
-  const r = v.run;
+  const r = v.run && !v.run.stopped ? v.run : null;
+  // Run again redoes only what did not pass; when everything passed it is a fresh check of everything.
+  const left = r ? r.steps.filter((s) => s.state !== 'ok' && s.state !== 'skip').length : 0;
+  const label = !r ? 'Run pre-flight' : left ? `Redo ${left} not ready` : 'Check everything again';
   return (
     <>
       <ErrorBox error={act.error} />
       <div className="row">
-        <button type="button" className="btn small primary" disabled={act.busy || (!!r && !r.done)} onClick={() => void run().then(onDone)} data-testid="pf-run">
-          <i className="fa-solid fa-plane-departure" aria-hidden="true" /> {r && !r.stopped ? 'Run again' : 'Run pre-flight'}
+        <button type="button" className="btn small primary" disabled={act.busy || (!!r && !r.done)} onClick={() => void run(r && left ? { redo: 'failed' } : {}).then(onDone)} data-testid="pf-run" title={r && left ? 'Only the steps that failed or need a look; the ones that passed keep their result' : undefined}>
+          <i className="fa-solid fa-plane-departure" aria-hidden="true" /> {label}
         </button>
         {r && !r.stopped && <button type="button" className="btn small" disabled={act.busy} onClick={() => void standDown()} data-testid="pf-stand-down">Stand down</button>}
       </div>
@@ -236,7 +256,7 @@ export function PreflightButton() {
           {!inSession && (
             <>
               <p className="small muted">{r ? summary(v) : 'Gets the session ready without starting it: loads and tests the models, reads what changed in the library, refreshes the session cache and checks the table. The chat, the recording and the players’ “In session” sign wait for Start session.'}</p>
-              {r && <PreflightList v={v} />}
+              {r && <PreflightList v={v} reload={pf.reload} />}
               {r?.holdUntil && v.modelsHeld && <p className="tiny faint">Models stay loaded until {time(r.holdUntil)} if no session starts.</p>}
               <Actions v={v} reload={pf.reload} onDone={() => setOpen(false)} />
             </>
@@ -276,7 +296,7 @@ export function PreflightBlock() {
   return (
     <TableCard id="preflight" title="Pre-flight" icon="fa-plane-departure" tone={!r.done ? 'gold' : r.ready ? 'teal' : 'red'} badge={!r.done ? 'getting ready' : r.ready ? 'ready' : 'needs fixing'}>
       <p className="small">{summary(v)}</p>
-      <PreflightList v={v} />
+      <PreflightList v={v} reload={pf.reload} />
       <Actions v={v} reload={pf.reload} />
     </TableCard>
   );
