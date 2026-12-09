@@ -197,7 +197,15 @@ try {
   // The wheel on the players' screen.
   await tv.reload();
   await tv.locator('.tv-screen .tv-wheel').first().waitFor({ timeout: 10000 }).catch(() => problems.push('the wheel is not on the players\' screen'));
+  await tv.waitForTimeout(400);
+  await shot(tv, 'tavern-screen-dice-rolling');
+  await tv.waitForTimeout(1600);
   await shot(tv, 'tavern-screen-wheel');
+  if (SHOTS) {
+    // Close-ups of the solids: the TV dice at rest and the d4s on a phone.
+    await tv.locator('.tv3').first().locator('xpath=..').screenshot({ path: path.join(SHOTS, 'tavern-dice-closeup-d6.png') }).catch(() => {});
+    await jess.page.locator('.tv3').first().locator('xpath=..').screenshot({ path: path.join(SHOTS, 'tavern-dice-closeup-d4.png') }).catch(() => {});
+  }
   // The House screen: add to the pot (a pot game).
   await gm.page.goto(`${W}/gm/tavern`);
   await gm.page.getByRole('heading', { name: 'The Salty Dog' }).waitFor({ timeout: 10000 });

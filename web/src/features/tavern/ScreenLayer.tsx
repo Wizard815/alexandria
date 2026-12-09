@@ -26,7 +26,7 @@ export default function TavernScreen() {
             {t.seats.map((s) => (
               <div key={s.id} className={`tv-screen-seat${t.pending.includes(s.id) ? ' turn' : ''}${s.status !== 'in' ? ' out' : ''}`}>
                 <span className="row" style={{ gap: '0.4em', flexWrap: 'nowrap' }}><Avatar seat={s} /><b className="tb-ellipsis">{s.name}</b></span>
-                {s.hand && s.hand.dice.length > 0 && !t.game.wheel ? <DiceRow dice={t.game.dice} values={s.hand.dice} size="md" /> : !s.hand?.stakeCp ? <span className="faint">…</span> : null}
+                {s.hand && s.hand.dice.length > 0 && !t.game.wheel ? <DiceRow dice={t.game.dice} values={s.hand.dice} size="lg" /> : !s.hand?.stakeCp ? <span className="faint">…</span> : null}
                 {!!s.hand?.stakeCp && <span className="small">Bet {money(s.hand.stakeCp)}{s.hand.pickLabel ? ` on ${s.hand.pickLabel}` : ''}{s.hand.doubled ? ' (doubled)' : ''}</span>}
                 <span className="tv-screen-score">{[s.hand?.bust ? 'bust' : t.game.wheel ? '' : String(s.hand?.value ?? ''), t.game.mode === 'pot' ? `score ${s.total}` : s.kind !== 'house' && s.wonCp ? `won ${money(s.wonCp)}` : ''].filter(Boolean).join(' · ')}</span>
                 {s.status === 'caught' && <span className="chip red">Caught cheating</span>}

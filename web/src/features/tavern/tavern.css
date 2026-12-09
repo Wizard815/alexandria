@@ -184,29 +184,18 @@ button.tv-die.on { border-color: var(--accent); background: var(--accent-bg); co
 @media (max-width: 480px) { .tv-shoe { position: static; align-items: center; max-width: none; } }
 
 /* 3D dice: a drop, a tumble, a bounce, then the rolled face up. */
-.tv3 { position: relative; display: inline-block; width: var(--px); height: var(--px); padding: 0; margin: 0 2px; border: 0; background: none; perspective: 420px; vertical-align: middle; cursor: default; }
+.tv3 { position: relative; display: inline-block; width: var(--px); height: var(--px); padding: 0; margin: 0 3px; border: 0; border-radius: 50%; background: none; perspective: calc(var(--px) * 9); vertical-align: middle; cursor: default; }
 button.tv3 { cursor: pointer; }
-.tv3::after { content: ''; position: absolute; left: 10%; right: 10%; bottom: -8%; height: 16%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.55), transparent 70%); animation: tv3-shadow 0.9s ease-out var(--delay) backwards; }
-.tv3-cube { position: absolute; inset: 0; transform-style: preserve-3d; transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(var(--rx)) rotateY(var(--ry)); animation: tv3-tumble 0.95s cubic-bezier(0.25, 0.7, 0.3, 1) var(--delay) backwards; }
-@keyframes tv3-tumble {
-  0% { opacity: 0; transform: translateY(calc(var(--px) * -2.4)) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + var(--sx))) rotateY(calc(var(--ry) + var(--sy))); }
-  12% { opacity: 1; }
-  62% { transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + 38deg)) rotateY(calc(var(--ry) + 24deg)); }
-  80% { transform: translateY(calc(var(--px) * -0.28)) rotateX(-18deg) rotateY(24deg) rotateX(calc(var(--rx) + 9deg)) rotateY(calc(var(--ry) + 5deg)); }
-  100% { transform: translateY(0) rotateX(-18deg) rotateY(24deg) rotateX(var(--rx)) rotateY(var(--ry)); }
-}
-@keyframes tv3-shadow { 0% { opacity: 0; transform: scale(0.3); } 62% { opacity: 1; transform: scale(1); } 80% { transform: scale(0.8); } }
-.tv3-face { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 14%; border-radius: 18%; background: linear-gradient(145deg, #fffaf0, #e8dcc2); box-shadow: inset 0 0 calc(var(--px) * 0.12) rgba(120, 90, 40, 0.45); backface-visibility: hidden; }
+.tv3-shadow { position: absolute; left: 12%; right: 12%; bottom: -6%; height: 18%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.6), transparent 70%); pointer-events: none; }
+.tv3-body { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+/* One face of the solid, placed in space by matrix3d and cut to its shape by clip-path. */
+.tv3-face { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; background: radial-gradient(circle at 50% 50%, #fffaf0 0%, #f1e6cc 55%, #d9c79f 100%); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.tv3-face b { color: #3a1a0e; font-family: Georgia, serif; font-weight: 700; line-height: 1; }
+.tv3-face.pips { grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 21%; box-sizing: border-box; place-items: stretch; background: radial-gradient(circle, #fffaf0 30%, #e6d8b8 70%); }
 .tv3-face i { display: block; }
-.tv3-face i.pip { margin: 14%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4a1410, #12060a); }
-.tv3.loaded .tv3-face, .tv3.loaded .tv3-slice.top { box-shadow: inset 0 0 0 2px var(--danger); }
-.tv3-slice { position: absolute; inset: 0; display: grid; place-items: center; background: #cbb88f; }
-.tv3-slice.top { background: linear-gradient(145deg, #fffaf0, #e2d3b0); }
-.tv3-slice b { color: #3a1a0e; font: 700 calc(var(--px) * 0.36) / 1 Georgia, serif; }
-.tv3.d4 .tv3-slice b { padding-top: 34%; font-size: calc(var(--px) * 0.3); }
-.tv3.d8 .tv3-slice b, .tv3.d10 .tv3-slice b { font-size: calc(var(--px) * 0.3); }
-.tv3.on .tv3-cube { translate: 0 calc(var(--px) * -0.12); }
-.tv3.on .tv3-face, .tv3.on .tv3-slice.top { box-shadow: inset 0 0 0 3px var(--accent); }
-.tv3.on::after { opacity: 0.4; }
-button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
-@media (prefers-reduced-motion: reduce) { .tv3-cube, .tv3::after { animation: none; } }
+.tv3-face i.pip { margin: 16%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4a1410, #12060a); }
+.tv3.loaded .tv3-face b { color: var(--danger); }
+.tv3.loaded .tv3-face i.pip { background: radial-gradient(circle at 35% 35%, #b03a2e, #4a0c08); }
+.tv3.on { box-shadow: 0 0 0 2px var(--accent), 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
+.tv3.on .tv3-body { translate: 0 calc(var(--px) * -0.1); }
+button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
