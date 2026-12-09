@@ -167,6 +167,6 @@ span.tb-ellipsis, a.tb-ellipsis { display: inline-block; max-width: 100%; vertic
 a.so-tile:hover { border-color: var(--accent); }
 .so-tile.red { border-color: color-mix(in srgb, var(--danger-text, #E39AA6) 60%, var(--line)); }
 .so-tile.gold { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
-.so-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #9aa); }
+.so-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #9aa); }
 .so-value { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .so-heard { display: flex; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); }
