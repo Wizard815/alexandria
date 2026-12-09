@@ -11,17 +11,17 @@
 import { HttpError } from '../../core/util.ts';
 import { cleanCharacter } from './ddb.ts';
 
-export const TYPES = ['character', 'skills', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'contacts', 'notes', 'recent', 'text', 'counters', 'list', 'downtime'] as const;
+export const TYPES = ['character', 'skills', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'contacts', 'notes', 'recent', 'text', 'counters', 'list', 'downtime', 'minimods'] as const;
 export type ModuleType = (typeof TYPES)[number];
 /** Modules that show the player's own live data once; the GM always sees them. */
-const SINGLE: ModuleType[] = ['character', 'skills', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'recent', 'downtime'];
+const SINGLE: ModuleType[] = ['character', 'skills', 'stats', 'vitals', 'mana', 'rerolls', 'inventory', 'gm', 'recent', 'downtime', 'minimods'];
 const CAN_BE_PRIVATE: ModuleType[] = ['contacts', 'notes', 'text', 'counters', 'list'];
 const MAX_MODULES = 24;
 const MAX_JSON = 128_000;
 
 export interface Module { id: string; type: ModuleType; title: string; wide: boolean; private: boolean; collapsed: boolean; data?: any }
 
-const TITLES: Record<ModuleType, string> = { character: 'Character', skills: 'Skills and bonuses', stats: 'Stats', vitals: 'Health', mana: 'Mana', inventory: 'Inventory', rerolls: 'Re-rolls', gm: 'From the GM', contacts: 'People', notes: 'Quick notes', recent: 'Recently', text: 'Notes', counters: 'Counters', list: 'Checklist', downtime: 'Downtime' };
+const TITLES: Record<ModuleType, string> = { character: 'Character', skills: 'Skills and bonuses', stats: 'Stats', vitals: 'Health', mana: 'Mana', inventory: 'Inventory', rerolls: 'Re-rolls', gm: 'From the GM', contacts: 'People', notes: 'Quick notes', recent: 'Recently', text: 'Notes', counters: 'Counters', list: 'Checklist', downtime: 'Downtime', minimods: 'House rules' };
 
 /** The Stats module's rows on a new sheet; the D&D Beyond import fills the same labels. */
 export const STAT_LABELS = ['AC', 'Initiative', 'Speed', 'Proficiency', 'Passive Perception', 'Passive Insight', 'Passive Investigation', 'Spell save DC', 'Spell attack'];

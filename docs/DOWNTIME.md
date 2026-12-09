@@ -3,7 +3,7 @@
 DownTime tracks what characters do between adventures: working a job,
 research, crafting, training, a legendary vigil, building a stronghold. It is
 a house rule (`mods/downtime.alxmod.json`): the GM turns it on under
-**House rules**, and its options set the length of a downtime day, whether
+**Mods**, and its options set the length of a downtime day, whether
 players may make new activities, whether the Downtime button moves the world
 clock, and whether rewards are given at once.
 
@@ -13,7 +13,7 @@ clock, and whether rewards are given at once.
 
 Every activity has a tier, and the tier sets how long it takes unless the
 activity says otherwise. The GM changes the lengths on the Downtime page
-(Activities) or the House rules page (DownTime activities tab).
+(Activities) or the Mods page (DownTime activities tab).
 
 | Tier | Default length |
 | --- | --- |

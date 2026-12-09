@@ -3,6 +3,7 @@
 import type { WebFeature } from '../registry.ts';
 import { GMHouseRules, MyHouseRulesCard, PlayerHouseRules } from './Pages.tsx';
 import HouseRulesSettings from './Settings.tsx';
+import { HomebrewRollsCard } from './Homebrew.tsx';
 import { RerollAction } from './shared.tsx';
 import { PromptOverlay, ViewsFor } from './System.tsx';
 
@@ -15,7 +16,7 @@ const feature: WebFeature = {
   gmNav: [{ to: 'house-rules' }],
   playerNav: [{ to: 'house-rules', label: 'Mods & rules', icon: 'fa-dice' }],
   settings: { title: 'Mods & rules', component: HouseRulesSettings },
-  playerHome: [MyHouseRulesCard, SheetViews],
+  playerHome: [MyHouseRulesCard, HomebrewRollsCard, SheetViews],
   overlay: PromptOverlay,
   chatActions: [RerollAction],
 };

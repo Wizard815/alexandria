@@ -6,6 +6,7 @@ import { timeShort } from '../../lib/format.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
+import { HomebrewRollsCard } from './Homebrew.tsx';
 import { houseRuleTabs } from '../registry.ts';
 import { GMSystemTab, ViewsFor } from './System.tsx';
 import { Chip, useHouseRules, type HouseRule, type LogLine } from './shared.tsx';
@@ -18,6 +19,7 @@ type Tab = string; // 'play' | 'rules' | 'make' | `x:<mod>:<title>` for a system
 export function GMHouseRules() {
   const { list, rules } = useHouseRules();
   const [tab, setTab] = useState<Tab | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   const on = list.filter((r) => r.enabled).length;
   const extra: { key: string; title: string; render: () => ReactNode }[] = [
     ...houseRuleTabs.filter((t) => list.some((r) => r.id === t.mod && r.enabled)).map((t) => ({ key: `x:${t.mod}:${t.title}`, title: t.title, render: () => { const C = t.component; return <C />; } })),
@@ -40,8 +42,8 @@ export function GMHouseRules() {
       ]} />
       {extra1?.render()}
       {shown === 'play' && <InPlay onRules={() => setTab('rules')} />}
-      {shown === 'rules' && <RulesList />}
-      {shown === 'make' && <MakeHouseRule />}
+      {shown === 'rules' && <RulesList fresh={fresh} />}
+      {shown === 'make' && <MakeHouseRule onMade={(id) => { setFresh(id ?? null); setTab('rules'); }} />}
     </div>
   );
 }
@@ -65,7 +67,7 @@ function InPlay({ onRules }: { onRules: () => void }) {
       <p className="small muted">Grant and take back tokens and points. Every change is logged with its reason. Systems like spell points have no counters here; they change the sheets and the Codex.</p>
       <ErrorBox error={counts.error ?? act.error} />
       {!counts.data ? <Loading /> : rules.length === 0 ? (
-        <Empty>No house rule with counters is on. <button type="button" className="btn small" onClick={onRules}>See all rules</button></Empty>
+        <Empty>No mod with counters is on. <button type="button" className="btn small" onClick={onRules}>See all mods</button></Empty>
       ) : (
         <>
           <label className="stack tight">
@@ -171,13 +173,14 @@ export function PlayerHouseRules() {
       <PageHead title="Mods &amp; rules" lead="The rules your table plays with on top of the game module." />
       <ErrorBox error={rules.error} />
       <MyHouseRulesCard />
+      <HomebrewRollsCard />
       <ViewsFor place="sheet" />
       <ViewsFor place="player" />
-      {!rules.data ? <Loading /> : list.length === 0 ? <Empty>Your GM has no house rules on.</Empty> : list.map((r) => (
+      {!rules.data ? <Loading /> : list.length === 0 ? <Empty>Your GM has no mods on.</Empty> : list.map((r) => (
         <section key={r.id} className="card stack">
-          <h2 style={{ margin: 0 }}>{r.name}</h2>
+          <h2 style={{ margin: 0 }}>{r.name}{r.homebrew && <span className="chip teal tiny" style={{ marginLeft: 8 }}>House rule</span>}</h2>
           {r.audience === 'player' && <MineSwitch r={r} />}
-          <div className="small">{r.summary}</div>
+          {!r.homebrew && <div className="small">{r.summary}</div>}
           <Changes r={r} />
           {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
           {r.commands.length > 0 && <div className="tiny muted">In chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}

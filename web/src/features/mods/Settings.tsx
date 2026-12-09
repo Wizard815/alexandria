@@ -7,6 +7,7 @@ import { askAssistant } from '../agent/prefill.ts';
 import { ErrorBox, Loading, MoreMenu, Switch, useAction, useToast } from '../../ui/index.tsx';
 import ModEditor from './Editor.tsx';
 import { GROUP_LABEL, useHouseRules, type HouseRule, type OptionSpec } from './shared.tsx';
+import { MiniModCard, ModExtras, NewMiniMod, showsIn } from './Homebrew.tsx';
 
 export default function HouseRulesSettings() {
   return (
@@ -26,22 +27,28 @@ function saveFile(name: string, data: unknown) {
 }
 
 /** Every rule this world has (systems by group, then table rules), each with its switch, options and export. */
-export function RulesList() {
+export function RulesList({ fresh }: { fresh?: string | null } = {}) {
   const { isGM, w } = useWorld();
   const { rules, list } = useHouseRules();
   const { toastNode, toast } = useToast();
   const act = useAction();
+  // A house rule just made opens at once, with Suggest extras running, so the roll button and places are the next thing seen.
+  const [opened, setOpened] = useState<string | null>(fresh ?? null);
+  const [justMade, setJustMade] = useState<string | null>(fresh ?? null);
+  const [making, setMaking] = useState(false);
   if (rules.loading && !rules.data) return <Loading />;
   const groups = [...new Set(list.map((r) => r.group).filter(Boolean))] as string[];
-  const loose = list.filter((r) => !r.group);
+  const minis = list.filter((r) => !r.group && r.homebrew && r.source === 'imported');
+  const loose = list.filter((r) => !r.group && !minis.includes(r));
   const done = (t: string) => { toast(t); void rules.reload(); };
   const on = list.filter((r) => r.enabled);
   const exportOn = () => act.run(async () => saveFile('house-rules', await w.call<any>('GET', '/mods/export')));
   return (
     <div className="stack">
       <p className="small muted">
-        House rules are your table’s own rules. Each one is a small file: turn it on and it adds what it needs, such as counters on the
-        players’ sheets, a chat word like <code>/reroll</code>, rule text for hover cards and the assistant, or a whole system like spell points.
+        Mods are your table’s own rules, from a one-line house rule to a whole system. Each one is a small file: turn it on and it adds what it
+        needs, such as counters or a roll button on the players’ sheets, a chat word like <code>/reroll</code>, rule text for hover cards and the
+        assistants, or a whole system like spell points.
       </p>
       <ErrorBox error={rules.error} />
       {groups.map((g) => (
@@ -51,13 +58,24 @@ export function RulesList() {
           {list.filter((r) => r.group === g).map((r) => <RuleCard key={r.id} r={r} all={list} gm={isGM} onDone={done} />)}
         </section>
       ))}
+      {isGM && (
+        <section className="stack" aria-label="House rules">
+          <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0 }}>House rules</h3>
+            <button type="button" className="btn small" aria-expanded={making} onClick={() => setMaking(!making)}>{making ? 'Close' : '＋ New house rule'}</button>
+          </div>
+          {making && <NewMiniMod onMade={(id) => { setMaking(false); setOpened(id); setJustMade(id); }} />}
+          {minis.length === 0 && !making && <p className="tiny muted">None yet. A house rule is one change to the 5e rules in a sentence, like a bonus action attack at disadvantage.</p>}
+          {minis.map((r) => <MiniModCard key={r.id} r={r} open={opened === r.id} justMade={justMade === r.id} onOpen={() => setOpened(opened === r.id ? null : r.id)} onDone={done} />)}
+        </section>
+      )}
       <section className="card stack">
-        <h3>Table rules</h3>
+        <h3>Table mods</h3>
         {loose.map((r) => <RuleCard key={r.id} r={r} all={list} gm={isGM} onDone={done} />)}
       </section>
       {isGM && on.length > 0 && (
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" className="btn small" disabled={act.busy} onClick={() => void exportOn()}>Export the {on.length} rule{on.length > 1 ? 's' : ''} that {on.length > 1 ? 'are' : 'is'} on</button>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => void exportOn()}>Export the {on.length} mod{on.length > 1 ? 's' : ''} that {on.length > 1 ? 'are' : 'is'} on</button>
           <span className="tiny muted">One package file (.alxmod.json) another GM can add under Make or add one.</span>
         </div>
       )}
@@ -78,7 +96,7 @@ const IDEAS: [string, string][] = [
 ];
 
 /** Make a rule with the assistant, or add a file someone shared, plus where whole systems come from. */
-export function MakeHouseRule() {
+export function MakeHouseRule({ onMade }: { onMade?: (id?: string) => void } = {}) {
   const { isGM } = useWorld();
   const { rules } = useHouseRules();
   const { toastNode, toast } = useToast();
@@ -87,10 +105,15 @@ export function MakeHouseRule() {
   const ask = () => askAssistant(`Make a house rule for my table: ${idea.trim()}\nRead house_rule_guide first and look at a close example with house_rule_file. Write it as a house rule file, check it with house_rule_check until it has no errors, tell me what it does from the check's preview, and save it with house_rule_save once I agree.`);
   return (
     <div className="stack">
+      <p className="small muted" aria-label="Which kind">
+        Which one? If the rule is “you can do X”, make a <strong>house rule</strong>. If it is “each player has X of these” (tokens, points,
+        days), it needs to keep count, so make a <strong>full mod</strong>. A house rule can grow into a full mod later.
+      </p>
+      <NewMiniMod onMade={onMade} />
       <section className="card stack">
-        <h3>Make one with the assistant</h3>
-        <p className="tiny muted">Say the rule in your own words. The assistant writes the file, checks it, shows it to you and saves it when you agree. It starts off; turn it on under Rules.</p>
-        <textarea className="input" rows={3} aria-label="Describe your house rule" value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="My players get hero points: one per session, spend one to add 1d6 to a roll." />
+        <h3>Make a full mod with the assistant</h3>
+        <p className="tiny muted">Say the rule in your own words. The assistant writes the file, checks it, shows it to you and saves it when you agree. It starts off; turn it on under Mods.</p>
+        <textarea className="input" rows={3} aria-label="Describe your mod" value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="My players get hero points: one per session, spend one to add 1d6 to a roll." />
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {IDEAS.map(([label, text]) => <button key={label} type="button" className="btn small" onClick={() => setIdea(text)}>{label}</button>)}
           <button type="button" className="btn small primary" disabled={!idea.trim()} onClick={ask}>Ask the assistant</button>
@@ -102,7 +125,7 @@ export function MakeHouseRule() {
         <p className="small">
           A rule file can add counters, actions, rerolls, chat words, rest and session triggers, sheet cards, rule text and world settings.
           A rule that needs new code, like a whole spell system, is built as an Alexandria feature: a folder under <code>librarian/src/features</code> (and
-          <code> web/src/features</code> for screens) that ships its switch as a house rule, the way spell points, MANA and spell crafting do. It then shows up under Rules like any other.
+          <code> web/src/features</code> for screens) that ships its switch as a house rule, the way spell points, MANA and spell crafting do. It then shows up under Mods like any other.
           See <code>docs/MODS.md</code> and <code>docs/FEATURES.md</code>.
         </p>
         <p className="small">
@@ -119,6 +142,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
   const { w } = useWorld();
   const act = useAction();
   const [open, setOpen] = useState(false);
+  const [places, setPlaces] = useState(false);
   const [editing, setEditing] = useState(false);
   const needs = r.needs ?? r.missing ?? [];
   const blocked = needs.length > 0;
@@ -157,6 +181,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
             <MoreMenu label={r.name} items={[
               { label: open ? 'Hide details' : 'Options and details', icon: open ? 'fa-chevron-up' : 'fa-sliders', outside: true, hidden: !(Object.keys(r.optionSpecs).length > 0 || Object.keys(r.presets ?? {}).length > 0 || r.rules.length > 0 || (r.targets?.builtFor.length ?? 0) > 0 || (r.targets?.worksWith.length ?? 0) > 0), run: () => setOpen(!open) },
               { label: 'Edit this mod', short: 'Edit', icon: 'fa-pen', outside: true, testid: `edit-${r.id}`, run: () => setEditing(true) },
+              { label: places ? 'Hide where it shows' : r.source === 'imported' ? 'Shows up in and extras' : 'Shows up in', icon: 'fa-location-dot', run: () => setPlaces(!places) },
               { label: 'Export this mod', icon: 'fa-file-export', disabled: act.busy, run: () => void download() },
               { label: 'Remove from this world', icon: 'fa-trash', danger: true, hidden: r.source !== 'imported', disabled: act.busy, run: () => void remove() },
             ]} />
@@ -166,6 +191,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
       </div>
       <div className="small">{r.summary}</div>
       {r.audience && r.audience !== 'table' && <div className="tiny muted">{r.audience === 'gm' ? 'For the GM only: players never see it.' : `Each player turns it on for themselves once you allow it${r.playersOn ? ` (${r.playersOn.length} on)` : ''}.`}</div>}
+      {gm && <div className="tiny muted">Shows up in: {showsIn(r).join(', ')}</div>}
       <Changes r={r} />
       {/* For the Game Master the "Built for" / "Works with" chips live under Options and details; a missing part or a needed rule stays in sight. */}
       {(() => {
@@ -186,6 +212,7 @@ function RuleCard({ r, all, gm, onDone }: { r: HouseRule; all: HouseRule[]; gm: 
       <ErrorBox error={act.error} />
       {open && gm && <Details r={r} onDone={onDone} />}
       {editing && gm && <ModEditor id={r.id} onClose={() => setEditing(false)} onSaved={onDone} />}
+      {places && gm && <ModExtras r={r} onDone={onDone} />}
     </div>
   );
 }
@@ -260,14 +287,14 @@ function ImportBox({ onDone }: { onDone: (t: string) => void }) {
     const n = check?.mods?.length ?? 1;
     await w.call('POST', '/mods/import', { mod: parse() });
     setText(''); setCheck(null);
-    onDone(n > 1 ? `${n} house rules saved. Turn them on under Rules.` : 'House rule saved. Turn it on under Rules.');
+    onDone(n > 1 ? `${n} mods saved. Turn them on under Mods.` : 'Mod saved. Turn it on under Mods.');
   });
   const file = async (f: File | undefined) => { if (f) { setText(await f.text()); setCheck(null); } };
   return (
     <section className="card stack">
-      <h3>Add a house rule</h3>
+      <h3>Add a mod file</h3>
       <p className="tiny muted">Open or paste a rule file or package (.alxmod.json) someone shared. It is checked first, and every rule in it starts off. The format is in docs/MODS.md.</p>
-      <textarea className="input" rows={6} aria-label="House rule file" value={text} onChange={(e) => { setText(e.target.value); setCheck(null); }} placeholder='{ "kit": 1, "id": "hero-points", "name": "Hero points", ... }' style={{ fontFamily: 'monospace', fontSize: 12 }} />
+      <textarea className="input" rows={6} aria-label="Mod file" value={text} onChange={(e) => { setText(e.target.value); setCheck(null); }} placeholder='{ "kit": 1, "id": "hero-points", "name": "Hero points", ... }' style={{ fontFamily: 'monospace', fontSize: 12 }} />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <label className="btn small">Open a file<input type="file" accept=".json,application/json" hidden onChange={(e) => void file(e.target.files?.[0])} /></label>
         <button type="button" className="btn small" disabled={act.busy || !text.trim()} onClick={() => void run()}>Check</button>
