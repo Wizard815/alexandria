@@ -70,7 +70,9 @@ export function MinervaBlock() {
         <span className="tiny muted grow">{active ? (s?.recording ? 'Listening and acting by your Auto / Ask settings.' : 'On, but nothing is recording.') : 'Acts only when you ask.'}</span>
       </div>
 
-      <WaitingList cards={cards} pending={pending} reloadCards={st.reload} reloadPending={loadPending} testId="mv-waiting" itemId="mv" />
+      {/* Chat proposals keep their buttons in the chat and the thoughts window: here they are a count, so one change never has two Approve buttons on a page. */}
+      <WaitingList cards={cards} pending={[]} reloadCards={st.reload} reloadPending={loadPending} testId="mv-waiting" itemId="mv" />
+      {pending.length > 0 && <div className="row small" data-testid="mv-chat-waiting"><i className="fa-solid fa-hand" aria-hidden="true" /> {pending.length} change{pending.length === 1 ? '' : 's'} from the chat wait for your OK <span className="grow" /><button type="button" className="btn small" onClick={openThoughts}>Review</button></div>}
 
       <div className="mv-section">
         <div className="tiny muted mv-h">What she did</div>
