@@ -222,8 +222,8 @@ export function ActionCard({ a, phone, auto, decide, tools = {} }: { a: Act; pho
   const icon = st === 'done' ? 'fa-circle-check' : st === 'running' ? 'fa-spinner fa-spin' : st === 'failed' ? 'fa-triangle-exclamation' : 'fa-ban';
   const result = a.result && a.result !== '{}' ? a.result : '';
   return (
-    <div className={phone ? 'c' : 'card'} style={{ padding: phone ? undefined : '8px 12px', opacity: st === 'rejected' ? 0.7 : 1, borderColor: st === 'failed' ? 'var(--danger-text)' : undefined }} role="group" aria-label={`Action ${st}`} data-testid="action-card" data-status={st}>
-      <div className={phone ? 'tx' : undefined}><i className={`fa-solid ${icon}`} aria-hidden="true" /> <strong>{label}</strong> <span className="muted">· {title}</span></div>
+    <div className={phone ? 'c' : 'card'} style={{ padding: phone ? undefined : '8px 12px', minWidth: 0, opacity: st === 'rejected' ? 0.7 : 1, borderColor: st === 'failed' ? 'var(--danger-text)' : undefined }} role="group" aria-label={`Action ${st}`} data-testid="action-card" data-status={st}>
+      <div className={phone ? 'tx' : undefined} style={phone ? undefined : { minWidth: 0, overflowWrap: 'anywhere' }}><i className={`fa-solid ${icon}`} aria-hidden="true" /> <strong>{label}</strong> <span className="muted">· {title}</span></div>
       {visible && <span className={phone ? 'pill red' : 'chip red'}>{visible}</span>}
       {(result || st === 'failed') && st !== 'running' && <details className={phone ? 'tiny' : 'tiny muted'} open={st === 'failed' && result.length < 200}><summary>Result</summary><pre className="ag-result">{result.slice(0, 1500) || 'No details.'}</pre></details>}
     </div>

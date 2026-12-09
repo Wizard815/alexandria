@@ -2,6 +2,7 @@
 // session in the GM's top bar; the same list is a block on the Table. Running it takes the GM's pages to session mode:
 // the Table in the Play area, with Start session lit up once everything checks out.
 import { useEffect, useRef, useState } from 'react';
+import { MinervaBlock } from '../active/MinervaBlock.tsx';
 import { Link, useNavigate } from 'react-router-dom';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
@@ -287,10 +288,12 @@ export function PreflightBlock() {
   const v = pf.data;
   if (!v) return null;
   const r = v.run && !v.run.stopped ? v.run : null;
-  if (v.sessionRunning || !r) {
+  // Once the session runs, pre-flight is done with: the block becomes Minerva's (her thoughts, actions and quick help).
+  if (v.sessionRunning) return <MinervaBlock />;
+  if (!r) {
     return (
       <TableCard id="preflight" title="Pre-flight" icon="fa-plane-departure"
-        quiet={v.sessionRunning ? 'The session is running.' : <>Get ready without starting. <button type="button" className="btn small" disabled={act.busy} onClick={() => void run()} data-testid="pf-run-table">Run pre-flight</button></>} />
+        quiet={<>Get ready without starting. <button type="button" className="btn small" disabled={act.busy} onClick={() => void run()} data-testid="pf-run-table">Run pre-flight</button></>} />
     );
   }
   return (

@@ -93,7 +93,7 @@ try {
       await page.keyboard.press('Escape');
     }
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1
-      ? [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className} "${(e.textContent ?? '').trim().slice(0, 40)}"`).join(', ') || 'yes'
+      ? [...document.querySelectorAll('body *')].filter((e) => { if (e.getBoundingClientRect().right <= window.innerWidth + 1) return false; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return false; return true; }).slice(0, 4).map((e) => `${e.tagName}.${e.className} "${(e.textContent ?? '').trim().slice(0, 40)}"`).join(', ') || 'yes'
       : '');
     check(!sideways, `${name}: the page scrolls sideways (${sideways})`);
     await page.close();
@@ -110,6 +110,29 @@ try {
   check(after.sessionRunning && !after.modelsHeld, `session start did not take the models over: ${JSON.stringify({ s: after.sessionRunning, h: after.modelsHeld })}`);
   await shot(page, 'desktop-4-session-started.png');
   note('Start session takes over from the pre-flight');
+
+  // In session the Pre-flight block becomes Minerva's, and the Session block an overview of the night.
+  check(await shows(page.getByTestId('tb-minerva')), 'the Pre-flight block did not become Minerva in session');
+  check(!(await page.getByTestId('tb-preflight').isVisible().catch(() => false)), 'the Pre-flight block is still there in session');
+  check(await shows(page.getByTestId('session-overview')), 'no session overview in the Session block');
+  for (const t of ['so-here', 'so-combat', 'so-minerva', 'so-sound']) check(await shows(page.getByTestId(t), 2000), `session overview has no ${t}`);
+  check(await shows(page.getByTestId('mv-quick')), 'Minerva has no quick help');
+  check(await page.getByTestId('mv-mode-assistant').isVisible(), 'Minerva has no mode switch');
+  await page.getByTestId('mv-mode-active').click();
+  await page.waitForFunction(() => document.querySelector('[data-testid=mv-mode-active]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 }).catch(() => problems.push('the Minerva block could not switch to Active'));
+  await page.getByTestId('mv-mode-assistant').click();
+  await page.getByTestId('mv-q-npc').click();
+  await page.getByTestId('mv-answer').waitFor({ timeout: 30_000 }).catch(() => problems.push('a quick action did not answer'));
+  await shot(page, 'desktop-5-minerva-block.png');
+  // The thoughts window: Actions only, and see-through.
+  await page.getByTestId('mv-open-thoughts').click();
+  await page.getByTestId('thoughts').waitFor({ timeout: 5000 }).catch(() => problems.push('Open thoughts did not open the window'));
+  await page.getByTestId('thoughts-opacity').click();
+  const bg = await page.getByTestId('thoughts').evaluate((e) => getComputedStyle(e).backgroundColor);
+  check(/rgba\(.*, 0\.8\d*\)|color\(srgb .* \/ 0\.8/.test(bg), `the thoughts window did not become see-through (${bg})`);
+  await page.locator('.th-filter').selectOption('actions');
+  await shot(page, 'desktop-6-thoughts-see-through.png');
+  note('in session: Minerva block, session overview, see-through thoughts');
 
   // Stand down (no session): the hold ends.
   await api('POST', '/sessionchat/sessions/end');

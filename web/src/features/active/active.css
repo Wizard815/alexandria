@@ -47,3 +47,29 @@
 .th-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .th-src { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 @media (max-width: 640px) { .th-island { left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(68px + env(safe-area-inset-bottom)) !important; width: auto !important; height: min(50vh, calc(100vh - 150px)) !important; resize: none; } }
+/* See-through: only the window's background fades (--th-alpha), so the text stays readable over the page. */
+.th-island.see-through { background: color-mix(in srgb, var(--panel, #1C222D) var(--th-alpha, 100%), transparent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.th-island.see-through .th-head, .th-island.see-through .th-status { background: transparent; }
+.th-island.see-through .th-card { background: color-mix(in srgb, var(--panel, #1C222D) min(100%, calc(var(--th-alpha, 100%) + 15%)), transparent); }
+.th-island.see-through .th-text { text-shadow: 0 0 3px var(--panel, #1C222D), 0 0 6px var(--panel, #1C222D); }
+/* An action Minerva ran stands out from her thinking. */
+.th-item.k-do { border-left: 3px solid var(--teal, #86CFC4); padding-left: 6px; font-weight: 600; }
+.th-item.k-ask { border-left: 3px solid var(--accent); padding-left: 6px; }
+.th-item.k-error { border-left: 3px solid var(--danger-text, #E39AA6); padding-left: 6px; }
+
+/* The Minerva block on the Table in session (MinervaBlock.tsx). */
+.mv-mode { align-items: center; gap: 8px; }
+.mv-section { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.mv-h { align-items: center; text-transform: uppercase; letter-spacing: 0.04em; }
+.mv-done, .mv-thoughts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mv-done-row { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: start; font-size: 13px; line-height: 1.35; }
+.mv-done-row > i { margin-top: 3px; color: var(--teal, #86CFC4); }
+.mv-done-row.s-failed > i { color: var(--danger-text, #E39AA6); }
+.mv-done-row.s-undone { color: var(--muted); text-decoration: line-through; }
+.mv-done-row.s-undone > i { color: var(--muted); }
+.mv-thoughts li { font-size: 12.5px; line-height: 1.35; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mv-thoughts li.k-ask { color: var(--text); }
+.mv-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.mv-ask input { flex: 1; min-width: 0; }
+.mv-answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2, #232A37); max-height: 220px; overflow: auto; }
+.tb-card .th-waiting { padding: 0; border: 0; }
