@@ -199,3 +199,11 @@ button.tv3 { cursor: pointer; }
 .tv3.on { box-shadow: 0 0 0 2px var(--accent), 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
 .tv3.on .tv3-body { translate: 0 calc(var(--px) * -0.1); }
 button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* Casinos on the House screen. */
+.tv-casino.sim { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.tv-casino-crowd { display: flex; flex-wrap: wrap; gap: 0.4em 1.2em; }
+.tv-casino .tv-pot .pos { color: var(--ok, #6fbf73); }
+.tv-casino .tv-pot .neg { color: var(--danger); }
+.tv-casino-join { padding: 0.6em 0.8em; border: 1px dashed var(--line); border-radius: 10px; }
+.tv-screen-casino { opacity: 0.75; font-weight: normal; }

@@ -82,6 +82,17 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
         </div>
       )}
 
+      {t.status !== 'setup' && !me && t.casino?.sim && (
+        <div className="row between tv-casino-join" data-testid="tavern-casino-join">
+          {t.waiting?.some((x) => x.you) ? <>
+            <span className="small"><span className="chip gold">Waiting</span> You sit down when this game ends.</span>
+            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void call(() => w.call('POST', `/tavern/tables/${t.id}/leave`))}>Stop waiting</button>
+          </> : config.playerJoin && t.open ? <>
+            <span className="small">{t.casino.name}: {t.status === 'done' ? 'between games' : 'a game is on'}. Join the next one.</span>
+            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void call(() => w.call('POST', `/tavern/tables/${t.id}/join`, { payFrom }))}>Join the next game</button>
+          </> : null}
+        </div>
+      )}
       {t.status !== 'setup' && (
         <>
           <div className={`tv-turn${myTurn ? ' you' : ''}`} aria-live="polite">

@@ -416,6 +416,8 @@ export interface State {
   bonusCp?: number;
   /** Card games: how many times the shoe has been shuffled. */
   shuffles?: number;
+  /** How long the last player took over a move (seconds): NPCs read a fast, sure move or a long pause. */
+  tempo?: { seat: string; name: string; secs: number; round: number };
 }
 /** faces: real dice rolled at the table (the faces the player tapped), used instead of the server's roll. */
 export type Move =
@@ -1109,6 +1111,37 @@ export function override(st0: State, seatId: string, o: { total?: number; hand?:
   const lines: Line[] = [];
   if (o.total !== undefined) { s.total = Math.round(o.total); lines.push({ round: st.round, seat: s.id, text: `The House sets ${s.name}'s score to ${s.total}.` }); }
   if (o.hand !== undefined && s.hand) { s.hand.unbanked = Math.round(o.hand); s.hand.bust = false; s.hand.dice = s.hand.dice.length ? s.hand.dice : [Math.round(o.hand)]; lines.push({ round: st.round, seat: s.id, text: `The House rules ${s.name}'s hand is worth ${Math.round(o.hand)}.` }); }
+  if (gmNote) lines.push({ round: st.round, seat: s.id, text: gmNote.slice(0, 200), gm: true });
+  st.log.push(...lines);
+  return { state: st, coin: [], lines };
+}
+
+/**
+ * The GM fixes a hand: the dice or cards it shows now (a glitch, a misread table die). Cards come out of the shoe and
+ * the old ones go back under it. Bust and the unbanked count follow the new faces; the last roll record matches them.
+ */
+export function editHand(def: GameDef, st0: State, seatId: string, faces: number[], gmNote = ''): Applied {
+  const st = clone(st0);
+  const s = seatOf(st, seatId);
+  if (!s?.hand) throw bad('That seat has no hand this round');
+  const h = s.hand;
+  if (!Array.isArray(faces) || faces.length !== h.dice.length || !faces.length) throw bad(`Give ${h.dice.length} ${def.cards ? 'cards' : 'faces'}, one for each`);
+  const hi = def.cards ? def.cards.decks * 52 - 1 : highFace(def), lo = def.cards ? 0 : lowFace(def);
+  if (faces.some((x) => !Number.isInteger(x) || x < lo || x > hi)) throw bad(def.cards ? 'Not a card of this shoe' : `Faces run from ${lo} to ${hi}`);
+  if (def.cards) {
+    st.shoe = st.shoe ?? [];
+    for (const c of faces) { const i = st.shoe.indexOf(c); if (i >= 0) st.shoe.splice(i, 1); }
+    for (const c of h.dice) if (!faces.includes(c)) st.shoe.unshift(c);
+  }
+  const old = h.dice;
+  h.dice = [...faces];
+  if (def.push?.mode === 'again') {
+    const was = sum(old), now = sum(faces);
+    if (bustSum(def, now)) { h.bust = true; h.unbanked = 0; } else { h.unbanked = Math.max(0, (h.bust ? 0 : h.unbanked) + (h.bust ? now : now - was)); h.bust = false; }
+  } else h.bust = bustOver(def, points(def, h.dice));
+  const rec = [...s.history].reverse().find((r) => r.round === st.round && r.kind !== 'house');
+  if (rec) { rec.dice = [...faces]; rec.value = handValue(def, h); rec.bust = h.bust; }
+  const lines: Line[] = [{ round: st.round, seat: s.id, text: `The House corrects ${s.name}'s ${def.cards ? 'cards' : 'dice'} to ${faces.map((v) => faceName(def, v)).join(', ')}.` }];
   if (gmNote) lines.push({ round: st.round, seat: s.id, text: gmNote.slice(0, 200), gm: true });
   st.log.push(...lines);
   return { state: st, coin: [], lines };

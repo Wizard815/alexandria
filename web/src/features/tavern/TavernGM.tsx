@@ -12,6 +12,7 @@ import { MoveBar } from './Moves.tsx';
 import type { Config, GameEntry, Move, Npc, Seat, Table } from './types.ts';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
 import { BlackjackTable } from './Blackjack.tsx';
+import { Casinos } from './Casinos.tsx';
 import './tavern.css';
 
 const PACE = ['Instant', '1 second', '2 seconds', '3 seconds'];
@@ -19,14 +20,15 @@ const TEMPER: Record<string, string> = { cautious: 'Cautious', steady: 'Steady',
 
 export default function TavernGM() {
   const { w, info } = useWorld();
-  const [tab, setTab] = useState<'tables' | 'npcs' | 'games' | 'results'>('tables');
+  const [tab, setTab] = useState<'casinos' | 'tables' | 'npcs' | 'games' | 'results'>('tables');
   const config = useLoad<Config>(() => w.call('GET', '/tavern/config'), [w], ['settings']);
   const on = (info.settings as any).tavernOn === true;
   return (
     <div className="page wide stack tv-house">
       <PageHead title="Tavern games" lead="The House: dice games at the tavern with the players and NPC gamblers. You see every hidden die, purse and loaded roll; the players see only their own." />
       {!on ? <Empty>Tavern games are off. Turn on the Tavern games rule under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</Empty> : !config.data ? <><ErrorBox error={config.error} />{!config.error && <Loading />}</> : <>
-        <Tabs label="Tavern" value={tab} onChange={setTab} items={[['tables', 'Tables'], ['npcs', 'Gamblers'], ['games', 'Games'], ['results', 'Past games']]} />
+        <Tabs label="Tavern" value={tab} onChange={setTab} items={[['casinos', 'Casinos'], ['tables', 'Tables'], ['npcs', 'Gamblers'], ['games', 'Games'], ['results', 'Past games']]} />
+        {tab === 'casinos' && <Casinos config={config.data} />}
         {tab === 'tables' && <Tables config={config.data} />}
         {tab === 'npcs' && <Gamblers config={config.data} />}
         {tab === 'games' && <Games config={config.data} reload={config.reload} />}
@@ -168,6 +170,8 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
   const [adding, setAdding] = useState(false);
   const [showCoin, setShowCoin] = useState(false);
   const [sweet, setSweet] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<null | 'rounds' | 'pot'>(null);
+  const [fixVal, setFixVal] = useState('');
   const base = `/tavern/tables/${t.id}`;
   const call = (method: string, path: string, body?: unknown, msg?: string) => act.run(async () => { await w.call(method as any, `${base}${path}`, body); if (msg) toast(msg); await reload(); });
   const play = (seat: Seat, m: Move) => void call('POST', '/move', { seat: seat.id, move: m });
@@ -180,7 +184,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
       <div className="card-head">
         <div className="stack tight">
           <h2 style={{ margin: 0 }}>{t.name}</h2>
-          <span className="small muted">{t.game.name} · {STATUS_LABEL[t.status]}{t.status !== 'setup' ? ` · round ${t.round} of ${t.game.rounds} · ${PHASE_LABEL[t.phase]}` : ''}</span>
+          <span className="small muted">{t.casino ? `${t.casino.name}${t.casino.highLimit ? ', high limit' : ''}${t.casino.sim ? ' (simulating)' : ''} · ` : ''}{t.game.name} · {STATUS_LABEL[t.status]}{t.status !== 'setup' ? ` · round ${t.round} of ${t.game.rounds} · ${PHASE_LABEL[t.phase]}` : ''}</span>
         </div>
         <div className="row">
           {t.game.mode === 'pot' && <div className="tv-pot"><span className="tiny muted">Pot</span><b>{money(t.potCp)}</b></div>}
@@ -200,6 +204,9 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           { label: t.onScreen ? 'Take off the players\u2019 screen' : 'Show on the players\u2019 screen', icon: 'fa-tv', run: () => void call('PATCH', '', { onScreen: !t.onScreen }) },
           { label: t.open ? 'Close to players (GM seats them)' : 'Open to players', icon: 'fa-chair', run: () => void call('PATCH', '', { open: !t.open }) },
           { label: t.useModels ? 'Gamblers use rules only' : 'Gamblers think with the AI models', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
+          { label: 'Undo this round', icon: 'fa-rotate-left', hidden: t.status === 'setup', disabled: act.busy, run: () => void call('POST', '/undo', undefined, 'Put back as the round began. Paused: Resume when ready.') },
+          { label: 'Change the rounds…', icon: 'fa-list-ol', hidden: t.status === 'done', run: () => { setFixing('rounds'); setFixVal(String(t.game.rounds)); } },
+          { label: 'Set the pot…', icon: 'fa-sack-dollar', hidden: t.game.mode !== 'pot' || (t.status !== 'playing' && t.status !== 'paused'), run: () => { setFixing('pot'); setFixVal(''); } },
           { label: 'Shuffle the shoe now', icon: 'fa-shuffle', hidden: !t.shoe || t.status === 'done' || t.phase === 'act', run: () => void call('POST', '/shuffle', undefined, 'Shuffled') },
           { label: 'Add to the pot…', icon: 'fa-coins', hidden: t.game.mode !== 'pot' || (t.status !== 'playing' && t.status !== 'paused'), run: () => setSweet('') },
           { label: t.options.tableDice ? 'The server rolls for players' : 'Players roll real dice at the table', icon: 'fa-dice', hidden: !t.game.tableDiceOk || t.status === 'done', run: () => void call('PATCH', '', { options: { tableDice: !t.options.tableDice } }, t.options.tableDice ? 'The server rolls now' : 'Players roll their own dice now') },
@@ -213,6 +220,13 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           <label className="small">The House adds <input className="input" autoFocus value={sweet} placeholder="5 gp" onChange={(e) => setSweet(e.target.value)} data-testid="tavern-sweeten" /></label>
           <button type="submit" className="btn small primary" disabled={act.busy || !sweet.trim()}>Add to the pot</button>
           <button type="button" className="btn small ghost" onClick={() => setSweet(null)}>Cancel</button>
+        </form>
+      )}
+      {fixing && (
+        <form className="row tv-stake-amount" onSubmit={(e) => { e.preventDefault(); void call('POST', '/fix', fixing === 'rounds' ? { rounds: Number(fixVal) } : { pot: fixVal }, fixing === 'rounds' ? `Now ${fixVal} rounds` : `The pot is ${fixVal}`).then(() => setFixing(null)); }}>
+          <label className="small">{fixing === 'rounds' ? 'Rounds in this game' : 'The pot is'} <input className="input" autoFocus value={fixVal} placeholder={fixing === 'rounds' ? '3' : '20 gp'} inputMode={fixing === 'rounds' ? 'numeric' : undefined} onChange={(e) => setFixVal(e.target.value)} data-testid="tavern-fix-value" /></label>
+          <button type="submit" className="btn small primary" disabled={act.busy || !fixVal.trim()}>Set</button>
+          <button type="button" className="btn small ghost" onClick={() => setFixing(null)}>Cancel</button>
         </form>
       )}
       {t.game.dice.kind === 'cards' && t.game.mode === 'house' && t.status !== 'setup' && <BlackjackTable table={t} />}
@@ -298,7 +312,10 @@ function SeatModal({ table: t, seat: s, npcs, onClose, done }: { table: Table; s
   const [hand, setHand] = useState('');
   const [note, setNote] = useState('');
   const [swap, setSwap] = useState('');
+  const [purse, setPurse] = useState(s.purseCp === null || s.purseCp === undefined ? '' : money(s.purseCp));
+  const [faces, setFaces] = useState<number[]>((s.hand?.dice ?? []).map((x) => x ?? 0));
   const path = `/tavern/tables/${t.id}/seats/${s.id}`;
+  const fix = (body: unknown) => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/fix`, { seat: s.id, note, ...(body as object) }); done(); });
   const patch = (body: unknown) => void act.run(async () => { await w.call('PATCH', path, body); done(); });
   const swaps = npcs.filter((n) => n.id !== s.npcId && (!n.tableId || n.tableId !== t.id));
   return (
@@ -342,7 +359,20 @@ function SeatModal({ table: t, seat: s, npcs, onClose, done }: { table: Table; s
             </div>
             <Field label="Why (the log)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/override`, { seat: s.id, total: total === String(s.total) ? undefined : total, hand: hand || undefined, note }); done(); })}>Set the score</button>
+            {s.hand && s.hand.dice.length > 0 && t.status === 'playing' && (
+              <Field label={t.game.dice.kind === 'cards' ? 'Fix the cards' : 'Fix the dice'} help="A glitch or a misread die: set what the hand shows now. Cards come out of the shoe; the old ones go back under it.">
+                <div className="row" data-testid="tavern-fix-hand">
+                  {faces.map((v, i) => <FacePick key={i} game={t.game} value={v} onChange={(x) => setFaces((f) => f.map((y, j) => (j === i ? x : y)))} />)}
+                  <button type="button" className="btn small" disabled={act.busy} onClick={() => fix({ faces })}>Set the hand</button>
+                </div>
+              </Field>
+            )}
           </>
+        )}
+        {s.kind !== 'house' && t.status !== 'done' && (
+          <Field label="Purse" help={s.kind === 'player' ? 'A player\u2019s purse is their coin: the change goes in the party ledger as a GM fix.' : 'What this gambler carries. The change is logged.'}>
+            <div className="row"><input className="input" value={purse} onChange={(e) => setPurse(e.target.value)} data-testid="tavern-fix-purse" /><button type="button" className="btn small" disabled={act.busy || !purse.trim()} onClick={() => fix({ purse })}>Set the purse</button></div>
+          </Field>
         )}
         <ErrorBox error={act.error} />
       </div>
@@ -518,4 +548,21 @@ function Results() {
       <ul className="tv-results">{list.data.map((r) => <li key={r.id}><span className="tiny faint">{when(r.at)}</span> <b>{r.table}</b> <span className="muted">({r.game}, {money(r.movedCp)} moved)</span><div className="small">{r.summary}</div></li>)}</ul>
     </section>
   );
+}
+
+/** One die face or card to pick, for the GM's hand fix. Cards: rank and suit (the first deck of the shoe). */
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+function FacePick({ game, value, onChange }: { game: Table['game']; value: number; onChange: (v: number) => void }) {
+  if (game.dice.kind === 'cards') {
+    const rank = ((value % 13) + 13) % 13, suit = Math.floor(value / 13) % 4;
+    return (
+      <span className="row tight">
+        <select className="input" aria-label="Rank" value={rank} onChange={(e) => onChange(Number(e.target.value) + suit * 13)}>{RANKS.map((r, i) => <option key={r} value={i}>{r}</option>)}</select>
+        <select className="input" aria-label="Suit" value={suit} onChange={(e) => onChange(rank + Number(e.target.value) * 13)}>{SUITS.map((x, i) => <option key={x} value={i}>{x}</option>)}</select>
+      </span>
+    );
+  }
+  const lo = game.dice.zero ? 0 : 1, hi = game.dice.zero ? game.dice.sides - 1 : game.dice.sides;
+  return <select className="input" aria-label="Face" value={value} onChange={(e) => onChange(Number(e.target.value))}>{Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((v) => <option key={v} value={v}>{game.dice.faces?.[v - lo] ?? v}</option>)}</select>;
 }

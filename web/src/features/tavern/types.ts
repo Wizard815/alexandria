@@ -49,9 +49,20 @@ export interface Table {
   shoe?: { left: number; size: number; cutAt: number; shuffles: number } | null;
   updatedAt: string; version: number;
   asks?: Ask[];
+  /** A casino's table: its name, whether it is simulating; players waiting for the next game. */
+  casino?: { id: string; name: string; place: string; sim: boolean; legal: boolean; highLimit: boolean } | null;
+  waiting?: { name: string; you: boolean }[];
   // GM only
   pace?: number; useModels?: boolean; houseCp?: number; coin?: Coin[];
 }
 export interface Config { on: boolean; playerJoin: boolean; partyPouch: boolean; cheating: boolean; games: GameEntry[]; temperaments: { id: string; label: string }[]; tiers: { id: string; label: string }[]; limits?: { npcs: number; seats: number } }
 export interface Npc { id: string; name: string; blurb: string; portrait: string; tier: string; purseCp: number; temperament: string; sleight: number; tell: string; personId: string | null; tableId: string | null }
-export interface ScreenTable { id: string; name: string; status: Table['status']; game: Pick<Game, 'name' | 'summary' | 'rules' | 'mode' | 'rounds' | 'dice' | 'cards' | 'wheel' | 'weights'>; round: number; phase: Table['phase']; potCp: number; shoe?: Table['shoe']; pending: string[]; deadline: string | null; turnSecs: number; seats: (Omit<Seat, 'history'> & { last: RollRec | null })[]; result: Result | null; log: Line[] }
+export interface ScreenTable { id: string; name: string; status: Table['status']; game: Pick<Game, 'name' | 'summary' | 'rules' | 'mode' | 'rounds' | 'dice' | 'cards' | 'wheel' | 'weights'>; round: number; phase: Table['phase']; potCp: number; shoe?: Table['shoe']; pending: string[]; deadline: string | null; turnSecs: number; seats: (Omit<Seat, 'history'> & { last: RollRec | null })[]; result: Result | null; log: Line[]; casino?: { name: string; place: string; sim: boolean } | null }
+
+export interface Casino {
+  id: string; name: string; place: string; people: number; highPct: number; townGp: number; size: 'den' | 'hall' | 'grand'; sizeLabel: string; legal: boolean; taxPct: number; raidPct: number;
+  sim: boolean; busy: boolean; startCp: number; bankCp: number;
+  tables: { id: string; name: string; game: string; status: Table['status']; highLimit: boolean; round: number; rounds: number; seated: number; players: string[]; waiting: number; onScreen: boolean }[];
+  crowd: { total: number; seated: number; broke: number; high: number; purseCp: number };
+  richest: { id: string; name: string; purseCp: number; high: boolean }[];
+}

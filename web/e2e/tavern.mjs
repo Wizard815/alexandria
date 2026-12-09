@@ -210,6 +210,58 @@ try {
   await gm.page.goto(`${W}/gm/tavern`);
   await gm.page.getByRole('heading', { name: 'The Salty Dog' }).waitFor({ timeout: 10000 });
   await shot(gm.page, 'tavern-house-all');
+
+  // A casino: the GM makes one from the six answers, plays an hour ahead, and simulates it.
+  await gm.page.getByRole('tab', { name: 'Casinos' }).click();
+  await gm.page.getByTestId('tavern-new-casino').click();
+  await gm.page.getByTestId('casino-name').fill('The Gilded Wyrm');
+  await gm.page.getByLabel('Where').fill('Saltreach docks');
+  await gm.page.getByTestId('casino-people').fill('24');
+  await gm.page.getByTestId('casino-high').fill('20');
+  await gm.page.getByTestId('casino-town').fill('30');
+  await gm.page.getByRole('radio', { name: 'Hall' }).click();
+  await gm.page.getByRole('switch', { name: /Legal house/ }).click().catch(() => gm.page.getByText('Legal house').click());
+  await shot(gm.page, 'tavern-casino-new');
+  await gm.page.getByTestId('casino-generate').click();
+  const card = gm.page.getByTestId('tavern-casino');
+  await card.waitFor({ timeout: 10000 });
+  const casino = (await api(gmTok, 'GET', '/tavern/casinos')).casinos[0];
+  check(casino && casino.legal === false && casino.tables.length >= 3, `the casino is an illegal hall with its tables: ${JSON.stringify(casino && { legal: casino.legal, tables: casino.tables.length })}`);
+  check(casino?.crowd.total === 24, 'its crowd is the size the GM asked');
+  await card.getByRole('button', { name: 'Play an hour now' }).click();
+  await gm.page.getByTestId('tavern-casino-summary').waitFor({ timeout: 60000 });
+  check(/The house (made|lost)/.test(await gm.page.getByTestId('tavern-casino-summary').innerText()), 'playing ahead says how the house did');
+  await card.getByRole('button', { name: 'Simulate' }).click();
+  await card.getByTestId('tavern-casino-state').getByText(/Simulating/).waitFor({ timeout: 8000 });
+  await gm.page.waitForTimeout(1500);
+  await card.screenshot({ path: SHOTS ? path.join(SHOTS, 'tavern-casino.png') : '/dev/null' }).catch(() => {});
+  // A player sees the running tables and joins the next game.
+  await jess.page.goto(`${W}/tavern`);
+  const cTable = (await api(jessTok, 'GET', '/tavern/tables')).tables.find((t) => t.casino && !t.mySeats.length && t.status !== 'setup');
+  if (check(!!cTable, 'the player sees a running casino table')) {
+    await jess.page.getByRole('tab', { name: cTable.name, exact: true }).click().catch(() => {});
+    await jess.page.getByTestId('tavern-casino-join').waitFor({ timeout: 8000 });
+    await shot(jess.page, 'tavern-casino-join');
+    await jess.page.getByRole('button', { name: 'Join the next game' }).click();
+    await jess.page.getByText('You sit down when this game ends.').waitFor({ timeout: 8000 });
+  }
+  // The GM's fixes on a table of the casino: set a gambler's purse, then undo the round.
+  await gm.page.getByRole('tab', { name: 'Tables' }).click();
+  const sim = (await api(gmTok, 'GET', '/tavern/tables')).tables.find((t) => t.casino && t.status === 'playing' && t.seats.some((x) => x.kind === 'npc'));
+  if (check(!!sim, 'a casino table is playing')) {
+    const sec = gm.page.locator('section[data-testid="tavern-table"]', { has: gm.page.getByRole('heading', { name: sim.name, exact: true }) });
+    const nps = sim.seats.find((x) => x.kind === 'npc');
+    await sec.getByRole('button', { name: `Change ${nps.name}'s seat` }).click();
+    await gm.page.getByTestId('tavern-fix-purse').fill('123 gp');
+    await shot(gm.page, 'tavern-fix-seat');
+    await gm.page.getByRole('button', { name: 'Set the purse' }).click();
+    await gm.page.waitForTimeout(500);
+    const after = await api(gmTok, 'GET', `/tavern/tables/${sim.id}`);
+    check(after.seats.find((x) => x.id === nps.id)?.purseCp === 12300 || after.log.some((l) => /set .* purse to 123 gp/.test(l.text)), 'the GM set the gambler\'s purse');
+    await api(gmTok, 'POST', `/tavern/casinos/${casino.id}/sim`, { on: false });
+    const u = await api(gmTok, 'POST', `/tavern/tables/${sim.id}/undo`).catch((e) => ({ error: e.message }));
+    check(u.status === 'paused' || /nothing before|Nothing to undo/.test(u.error ?? ''), `undo puts the round back: ${u.status ?? u.error}`);
+  }
 } catch (e) {
   problems.push(`crashed: ${e.stack ?? e}`);
 } finally {

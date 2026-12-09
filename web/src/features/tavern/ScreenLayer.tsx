@@ -16,7 +16,7 @@ export default function TavernScreen() {
       {tables.map((t) => (
         <section key={t.id} className="tv-screen-table">
           <div className="tv-screen-head">
-            <span><b>{t.name}</b> · {t.game.name}</span>
+            <span><b>{t.name}</b> · {t.game.name}{t.casino ? <span className="tv-screen-casino"> · {t.casino.name}</span> : null}</span>
             <span>{t.status === 'playing' ? `Round ${t.round} of ${t.game.rounds} · ${PHASE_LABEL[t.phase]}` : t.status === 'paused' ? 'Paused' : t.status === 'done' ? 'Game over' : 'Taking seats'}</span>
             {t.game.mode === 'pot' && <span className="tv-screen-pot">Pot {money(t.potCp)}</span>}
           </div>

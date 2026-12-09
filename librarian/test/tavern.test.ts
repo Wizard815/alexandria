@@ -15,10 +15,11 @@ import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { balance } from '../src/core/coin.ts';
 import {
-  apply, cardName, checkGames, coinText, houseReroll, odds, shoeOf, shuffleShoe, sweeten, twentyOne, unseenFor, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
+  apply, cardName, checkGames, editHand, coinText, houseReroll, odds, shoeOf, shuffleShoe, sweeten, twentyOne, unseenFor, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
   type GameDef, type Move, type Rng, type State,
 } from '../src/features/tavern/engine.ts';
-import { decide, heuristic } from '../src/features/tavern/brains.ts';
+import { decide, heuristic, tempoMul } from '../src/features/tavern/brains.ts';
+import { crowd, shuffleCrowd, tablePlan } from '../src/features/tavern/casino.ts';
 import { makeRng } from '../src/features/tavern/rng.ts';
 import { momentsFor } from '../src/features/sessionlog/hooks.ts';
 
@@ -729,4 +730,130 @@ test('TestTavern_ARealShoeWithACutCard', () => {
     assert.equal(un.length, st.shoe!.length + 1, 'the shoe plus the hole card');
     assert.throws(() => shuffleShoe(tw, st, makeRng('x')), /between hands/);
   }
+});
+
+// ---- casinos, the simulation and the GM's fixes ----------------------------------------------------------------------
+
+test('TestTavern_ACrowdFollowsTheTownAndTheHouse', () => {
+  const rng = makeRng('crowd-1');
+  const people = crowd(rng, { people: 40, highPct: 25, townGp: 20, legal: false });
+  assert.equal(people.length, 40);
+  const highs = people.filter((p) => p.high);
+  assert.equal(highs.length, 10);
+  assert.ok(highs.every((p) => p.purseCp >= 20 * 10 * 100), 'high rollers carry ten times the town or more');
+  assert.ok(people.filter((p) => !p.high).every((p) => p.purseCp <= 20 * 2 * 100 && p.purseCp >= 500), 'low rollers carry a quarter to twice the town');
+  const legalCheats = crowd(makeRng('c'), { people: 120, highPct: 0, townGp: 10, legal: true }).filter((p) => p.temperament === 'cheat').length;
+  const denCheats = crowd(makeRng('c'), { people: 120, highPct: 0, townGp: 10, legal: false }).filter((p) => p.temperament === 'cheat').length;
+  assert.ok(denCheats > legalCheats, `an illegal den draws more cheats (${denCheats} vs ${legalCheats})`);
+  const plan = tablePlan(makeRng('p'), ['a', 'b', 'c'], 'grand');
+  assert.ok(plan.length >= 6 && plan.length <= 10);
+  assert.equal(plan.filter((t) => t.highLimit).length, 1, 'a grand casino has a high-limit room');
+  assert.equal(tablePlan(makeRng('p'), ['a'], 'den').some((t) => t.highLimit), false);
+  const moved = shuffleCrowd(makeRng('m'), [{ npcId: 'x', name: 'Broke', purseCp: 5, high: false, wonCp: 0 }, { npcId: 'y', name: 'Rich', purseCp: 99999, high: true, wonCp: 0 }], 100, false, true);
+  assert.ok(moved.lines.some((l) => /Broke is out of coin/.test(l)));
+  assert.ok(!moved.stay.some((m) => m.name === 'Broke'));
+});
+
+test('TestTavern_PlayersTimingAndTheGmsHandFix', () => {
+  const def = game('kings-gambit');
+  const st = start(def, newState(def, [npc('a'), npc('b')]), makeRng('t')).state;
+  assert.equal(tempoMul(st, st.seats[1]), 1);
+  st.tempo = { seat: 'a', name: 'A', secs: 2, round: st.round };
+  assert.ok(tempoMul(st, st.seats[1]) < 1, 'a fast, sure move makes the others careful');
+  st.tempo = { seat: 'a', name: 'A', secs: 40, round: st.round };
+  assert.ok(tempoMul(st, st.seats[1]) > 1, 'a long pause makes them bold');
+  assert.equal(tempoMul(st, st.seats[0]), 1, 'nobody reads their own timing');
+  const seat = st.seats.find((s) => s.hand && s.hand.dice.length)!;
+  const faces = seat.hand!.dice.map(() => 4);
+  const a = editHand(def, st, seat.id, faces, 'a cocked die');
+  assert.deepEqual(a.state.seats.find((s) => s.id === seat.id)!.hand!.dice, faces);
+  assert.ok(a.lines.some((l) => /corrects/.test(l.text)));
+  assert.throws(() => editHand(def, st, seat.id, [4]), /Give/);
+  assert.throws(() => editHand(def, st, seat.id, faces.map(() => 99)), /Faces run/);
+});
+
+let casinoId = '';
+test('TestTavern_ACasinoIsMadeFromSixAnswers', async () => {
+  const c = await ok('POST', `${V()}/casinos`, T.gm, { name: 'The Gilded Wyrm', place: 'Saltreach', people: 24, highPct: 25, townGp: 30, size: 'hall', legal: false, tables: 3 });
+  casinoId = c.id;
+  assert.equal(c.tables.length, 3);
+  assert.equal(c.tables.filter((t: any) => t.highLimit).length, 1, 'a hall has a high-limit room');
+  assert.equal(c.crowd.total, 24);
+  assert.equal(c.crowd.high, 6);
+  assert.ok(c.tables.every((t: any) => t.seated >= 2), 'the crowd sits down at every table');
+  assert.equal(c.bankCp, c.startCp);
+  assert.equal(c.legal, false);
+  assert.ok(c.raidPct > 0, 'an illegal den risks raids');
+  const t = await ok('GET', `${V()}/tables/${c.tables[0].id}`, T.gm);
+  assert.equal(t.casino.name, 'The Gilded Wyrm');
+  assert.equal(t.options.maxBetCp, null, 'no limits in a den');
+  assert.ok(t.game.rounds <= 3, 'short games, so the crowd moves');
+  // Players see the casino's tables only once it is running.
+  const pl = await ok('GET', `${V()}/tables`, T.jess);
+  assert.equal(pl.tables.filter((x: any) => x.casino).length, 3, 'open tables taking seats are listed');
+  assert.equal((await call('POST', `${V()}/casinos`, T.jess, { name: 'Nope' })).status, 403);
+});
+
+test('TestTavern_FastForwardPlaysAnHourAndKeepsEveryCopper', async () => {
+  const sum = () => all<any>(deps.db, 'SELECT COALESCE(SUM(purse_cp), 0) AS n FROM tavern_npcs WHERE casino_id = ?', casinoId)[0].n;
+  const c0 = (await ok('GET', `${V()}/casinos`, T.gm)).casinos.find((c: any) => c.id === casinoId);
+  const before = sum() + c0.bankCp;
+  const out = await ok('POST', `${V()}/casinos/${casinoId}/fast`, T.gm, { minutes: 10 });
+  assert.ok(out.games >= 3, out.text);
+  assert.match(out.text, /The house (made|lost)/);
+  // Coin only moves between the crowd and the house (pot games mid-game aside: every table is between games now).
+  assert.equal(sum() + out.casino.bankCp, before, 'not a copper made or lost');
+  assert.ok(all<any>(deps.db, 'SELECT 1 FROM tavern_tables WHERE casino_id = ? AND use_models = 1', casinoId).length === 0, 'no model plays a table without a player');
+});
+
+test('TestTavern_APlayerSitsDownAndTheTableGoesLive', async () => {
+  const c = await ok('POST', `${V()}/casinos/${casinoId}/sim`, T.gm, { on: true });
+  assert.equal(c.sim, true);
+  const tid = c.tables.find((t: any) => !t.highLimit).id;
+  const t = await ok('GET', `${V()}/tables/${tid}`, T.jess);
+  assert.ok(t.casino.sim, 'a running casino table is open to players');
+  // Mid-game (or between games): she waits for the next one.
+  if (t.status !== 'setup') {
+    const w = await ok('POST', `${V()}/tables/${tid}/join`, T.jess, {});
+    assert.ok(w.waiting.some((x: any) => x.you), 'she waits for the next game');
+    if (w.status === 'playing') await ok('POST', `${V()}/tables/${tid}/end`, T.gm, { refund: true });
+  } else await ok('POST', `${V()}/tables/${tid}/join`, T.jess, {});
+  // The next step of the simulation seats her (the result has had its moment on the screen).
+  run(deps.db, "UPDATE tavern_tables SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?", tid);
+  await ok('POST', `${V()}/casinos/${casinoId}/sim`, T.gm, { on: true });
+  const live = await ok('GET', `${V()}/tables/${tid}`, T.jess);
+  assert.ok(live.seats.some((s: any) => s.you), `she has a seat: ${live.status} ${live.seats.map((s: any) => s.name).join(', ')}`);
+  const row = one<any>(deps.db, 'SELECT use_models, pace FROM tavern_tables WHERE id = ?', tid);
+  assert.equal(row.use_models, 1, 'a table with a player plays for real');
+  // The session ends: the simulation stops.
+  deps.hub.emit(W, 'session-end', {}, () => false);
+  assert.equal(one<any>(deps.db, 'SELECT sim FROM tavern_casinos WHERE id = ?', casinoId).sim, 0);
+});
+
+test('TestTavern_TheGmFixesAndUndoesARound', async () => {
+  give(ID.tom, 5000);
+  const t = await ok('POST', `${V()}/tables`, T.gm, { game: 'kings-gambit', seed: 'undo-1', players: [ID.tom], fill: 1, mode: 'gm', changes: { buyInCp: 300, rounds: 3 }, start: true });
+  const tom = t.seats.find((s: any) => s.name === 'Tomas');
+  const npcSeat = t.seats.find((s: any) => s.kind === 'npc');
+  const atStart = balance(deps.db, W, ID.tom);
+  assert.equal((await call('POST', `${V()}/tables/${t.id}/undo`, T.gm)).status, 409, 'nothing before the first round');
+  // Tom re-rolls (coin out) and banks; the round moves on.
+  await ok('POST', `${V()}/tables/${t.id}/move`, T.tom, { move: { type: 'reroll', dice: [0] } });
+  assert.ok(balance(deps.db, W, ID.tom) < atStart);
+  // The GM fixes: the NPC's purse, Tom's dice, the rounds, the pot.
+  const g = await ok('POST', `${V()}/tables/${t.id}/fix`, T.gm, { seat: npcSeat.id, purse: '77 gp' });
+  assert.equal(one<any>(deps.db, 'SELECT purse_cp FROM tavern_npcs WHERE id = ?', g.seats.find((s: any) => s.id === npcSeat.id).npcId).purse_cp, 7700);
+  const hand = g.seats.find((s: any) => s.id === tom.id).hand.dice;
+  const f = await ok('POST', `${V()}/tables/${t.id}/fix`, T.gm, { seat: tom.id, faces: hand.map(() => g.game.dice.sides), note: 'misread' });
+  assert.deepEqual(f.seats.find((s: any) => s.id === tom.id).hand.dice, hand.map(() => g.game.dice.sides));
+  assert.equal((await ok('POST', `${V()}/tables/${t.id}/fix`, T.gm, { rounds: 4 })).game.rounds, 4);
+  assert.equal((await ok('POST', `${V()}/tables/${t.id}/fix`, T.gm, { pot: '50 gp' })).potCp, 5000);
+  assert.equal((await call('POST', `${V()}/tables/${t.id}/fix`, T.tom, { pot: '1 gp' })).status, 403, 'only the GM fixes');
+  // Undo: back to the start of round one, every coin since handed back.
+  const u = await ok('POST', `${V()}/tables/${t.id}/undo`, T.gm);
+  assert.equal(u.status, 'paused');
+  assert.equal(u.round, 1);
+  assert.equal(balance(deps.db, W, ID.tom), atStart, "Tom's re-roll is given back");
+  assert.ok(u.log.some((l: any) => /takes back/.test(l.text)));
+  await ok('POST', `${V()}/tables/${t.id}/resume`, T.gm);
 });

@@ -32,7 +32,19 @@ const RISK: Record<Temperament, number> = { cautious: 0.55, steady: 1, reckless:
 const leader = (st: State, s: Seat) => st.seats.filter((x) => x.id !== s.id && x.status !== 'out' && x.status !== 'caught').reduce((m, x) => Math.max(m, x.total), 0);
 const riskOf = (st: State, s: Seat) => {
   const t = s.temperament ?? 'steady';
-  return t === 'sore-loser' && s.total < leader(st, s) ? 1.7 : RISK[t];
+  const base = t === 'sore-loser' && s.total < leader(st, s) ? 1.7 : RISK[t];
+  return base * tempoMul(st, s);
+};
+/** A player's timing, read by the others this round: a fast, sure move makes them careful; a long pause makes them bold. */
+export function tempoMul(st: State, s: Seat): number {
+  const t = st.tempo;
+  if (!t || t.round !== st.round || t.seat === s.id) return 1;
+  return t.secs <= 5 ? 0.85 : t.secs >= 25 ? 1.2 : 1;
+}
+const tempoLine = (st: State, s: Seat) => {
+  const t = st.tempo;
+  if (!t || t.round !== st.round || t.seat === s.id || (t.secs > 5 && t.secs < 25)) return '';
+  return t.secs <= 5 ? ` ${t.name} made their last move fast and sure.` : ` ${t.name} thought a long time (${t.secs} s) over their last move.`;
 };
 
 // ---- the rule ---------------------------------------------------------------------------------------------------------
@@ -142,7 +154,7 @@ export function situation(def: GameDef, st: State, s: Seat): string {
   const house = def.mode === 'house' ? st.seats.find((x) => x.kind === 'house' && x.hand) : undefined;
   const shows = house?.hand ? ` The House shows ${house.hand.dice.filter((_, i) => !house.hand!.hidden.includes(i)).map((v) => faceName(def, v)).join(' and ')}.` : '';
   const hand = h ? `${h.dice.map((v) => faceName(def, v)).join(' and ')}${def.push?.mode === 'again' ? ` (${h.unbanked} not banked yet)` : ` (worth ${handValue(def, h)})`}${h.bust ? ', bust' : ''}` : 'no hand';
-  return `${def.name}, round ${st.round} of ${def.rounds}. ${s.name}'s total ${s.total}, purse ${Math.floor(room(st, s) / 100)} gp. Hand: ${hand}. Others: ${others || 'none'}. Pot ${Math.floor(st.potCp / 100)} gp.${shows}`;
+  return `${def.name}, round ${st.round} of ${def.rounds}. ${s.name}'s total ${s.total}, purse ${Math.floor(room(st, s) / 100)} gp. Hand: ${hand}. Others: ${others || 'none'}. Pot ${Math.floor(st.potCp / 100)} gp.${shows}${tempoLine(st, s)}`;
 }
 
 const temperamentOf = (s: Seat): Temperament => s.temperament ?? 'steady';

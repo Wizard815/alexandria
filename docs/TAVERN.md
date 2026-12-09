@@ -164,6 +164,32 @@ bust, and what each bet pays and how often) for the Squire. When a
 game ends, a line goes to the table chat, to Minerva's memory and to the
 next session log.
 
+## Casinos
+
+A casino is a place with its own crowd and tables. On the House screen, **Casinos → New casino** asks six things and **Generate the casino** builds it:
+
+| Answer | What it does |
+| --- | --- |
+| Name and where | Shown on the House screen and the players' screen |
+| People in the house | The crowd: that many NPC gamblers |
+| High rollers (%) | The share of the crowd with big purses |
+| Average money in town (gp) | A low roller carries a quarter to twice this; a high roller 10 to 50 times it. Table stakes scale with it |
+| How big | Den: 1 to 2 tables. Hall: 3 to 5 and a high-limit room. Grand: 6 to 10 and a high-limit room |
+| Legal or illegal | Legal: posted limits, guards (cheats are caught more), the town takes 5% of a win of 10 gp or more. Illegal: no limits, more cheats, the house may cock a die, and a raid chance each hour (10% by default) |
+
+The **house bank** starts at twice what the crowd carries and moves with every game (taxes and GM fixes aside).
+
+**Simulate** keeps every table going with no model calls: NPCs play by temperament, a few seconds a move. Between games the crowd moves: broke gamblers go home, some wander to another table, big winners head for the high-limit room, and free gamblers fill empty seats. A player can **Join the next game** at a running table; when that game ends they are seated, the table plays for real (Arbiter and model brains, a turn timer) and the NPCs read the player's timing: a fast, sure move makes them careful, a long pause makes them bold. **Play an hour now** plays about a round every 30 seconds of game time at once and reports winners, losers, who went broke and what the house made. The simulation stops when the session ends, on **Stop**, or when the watch raids an illegal den (every game ends with the stakes handed back).
+
+## Fixing a table
+
+The GM can fix any table, and each fix is logged with the old and new value:
+
+- **Purse** (a seat's ⋯): set a gambler's purse, or a player's (the difference goes in the ledger as a GM fix).
+- **Fix the dice / cards** (a seat's ⋯ during play): set what a hand shows. Cards come out of the shoe and the old ones go under it.
+- **Change the rounds…** and **Set the pot…** (the table's ⋯ menu).
+- **Undo this round**: back to how the current round began (or, if nothing happened yet, the round before). Every coin since is handed back: ledger rows, NPC purses, results. The table is paused after; press Resume. The last 10 rounds are kept per table.
+
 ## Privacy
 
 Players never see a gambler's purse, temperament or cheat flag, the
