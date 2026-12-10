@@ -10,6 +10,9 @@ assistants together.
 - **Routes with terrain**: a route is drawn point by point, so it can follow a
   road, bend round mountains or go up a river. Every leg has a terrain, and
   terrain changes how long the leg takes.
+- **Trips (travel plans)**: a trip from one place to another, for now or for
+  later. Keep as many as you like; one is the active trip. Routes are proposed
+  for a trip, and the approved one becomes its route.
 - **Proposed routes**: anyone may propose a route; it becomes the party's route
   when the GM approves it or enough players vote yes.
 - **The travel log**: the GM and players write in it during a session. It goes
@@ -44,6 +47,24 @@ desert 1.5, swamp, mountains and snow 2, river upstream 1.5, river downstream
 
 ## Play
 
+- **Plan a trip.** Travel → Add → 🗺 **Trip plan**: from, to, and why. Players
+  can plan too (when `travelPlayersPropose` is on), so the party can think
+  about a trip for later without anyone moving. Open the trip and press
+  🧭 **Propose a route**: the Map opens with that trip picked.
+- **A trip's route.** When a route for a trip wins its vote (or the GM picks
+  **Choose for this trip**), it becomes the trip's route. Nobody moves yet.
+- **Make active.** The GM makes one trip active. The party marker goes to the
+  start of its route (or where they paused on it). **Travel a day** sets out.
+  Making another trip active pauses this one; it keeps how far they got, and
+  making it active again picks up there (the log says "Back on the road").
+- **Swap direction.** ⇄ on a trip trades from and to and walks every route of
+  it the other way: rivers flip (upstream becomes downstream). Under way, the
+  party stays on the same spot; the distance left becomes the distance done.
+- **Move the marker.** GM: on the Map, with **Select**, drag the 🛡 marker.
+  Only the marker moves; the place name and the route stay (the next Travel a
+  day puts them back on the route). The 🛡 **Party** tool still puts the party
+  somewhere new (and leaves the route).
+
 - **Draw a route.** Map → 🧭 **Travel**. Pick the terrain, click the next
   bend, change the terrain when the land changes, double-click (or Enter) at
   the end. Name it and say where it goes (a library page helps shops and
@@ -64,6 +85,23 @@ desert 1.5, swamp, mountains and snow 2, river upstream 1.5, river downstream
 - **Put the party somewhere.** Map → 🛡 **Party** (GM), or a log entry
   "We arrived" / "We camped" with a place. Moving the party by hand leaves the
   route they were on.
+
+## The party on LegendKeeper
+
+For a map that came from a LegendKeeper source with an API key: Map → 🛡
+**Party** → **Show the party on LegendKeeper**. Alexandria makes a shield pin
+"The party" on that LegendKeeper map (or uses a pin you name by id).
+
+- When the party marker moves in Alexandria on that map (Travel a day, the
+  Party tool, a drag, an accepted arrival), the pin moves in LegendKeeper.
+  Calls are at least 0.6 s apart; the last spot wins.
+- When someone drags the pin in LegendKeeper, **Pull from LegendKeeper** (on
+  the Map's Party tool and the Travel page) moves the party marker there. The
+  GM opening Travel also checks, at most once a minute. Only the marker moves.
+- What goes wrong: the API key must be allowed to edit maps, and LegendKeeper
+  API keys need the project owner on a paid plan. A legacy tiled map has no
+  image bounds, so it cannot be linked. The last error shows under the
+  Party tool.
 
 ## Minerva
 

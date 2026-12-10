@@ -203,7 +203,12 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
   const click = (p: Pt): boolean => {
     if (tool === 'travel') {
       if (drawn) return true;
-      setDraft((d) => { if (d.length) setLegs((l) => [...l, terrain]); return [...d, p]; });
+      setDraft((d) => {
+        const last = d[d.length - 1];
+        if (last && Math.abs(last.x - p.x) < 0.3 && Math.abs(last.y - p.y) < 0.3) return d; // a double-click's second click
+        if (d.length) setLegs((l) => [...l, terrain]);
+        return [...d, p];
+      });
       return true;
     }
     if (tool === 'poi' || tool === 'party') { setPending({ kind: tool, at: p }); return true; }
@@ -268,12 +273,44 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
   } else if (pending?.kind === 'party') {
     panel = <PartyForm busy={act.busy} onCancel={cancel} error={act.error}
       onSave={(f) => void act.run(async () => { await w.call('PUT', '/travel/where', { ...f, mapId, x: pending.at.x, y: pending.at.y }); cancel(); await travel.reload(); })} />;
+  } else if (tool === 'party' && isGM && data) {
+    panel = <LkPanel data={data} mapId={mapId} picKey={picKey} reload={() => void travel.reload()} />;
   } else if (route) {
     panel = <RouteCard r={route} onClose={() => setSelRoute(null)} reload={() => void travel.reload()} />;
   } else if (poi) {
     panel = <PoiCard p={poi} onClose={() => setSelPoi(null)} reload={() => void travel.reload()} />;
   }
   return { data, allowed, click, finish, cancel, layer, panel, move, drawing: tool === 'travel' && draft.length > 0 && !drawn };
+}
+
+/** GM, Party tool: the party's pin on the LegendKeeper map this picture came from, kept in step both ways. */
+export function LkPanel({ data, mapId, picKey, reload }: { data: Overview; mapId: string; picKey: string; reload: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [pinId, setPinId] = useState('');
+  const l = data.legendKeeper ?? null;
+  const here = l && l.mapId === mapId;
+  const fromSource = picKey.startsWith('imp:');
+  return (
+    <section className="card stack tight" aria-label="The party on LegendKeeper" data-testid="travel-lk">
+      <h3>🛡 The party on LegendKeeper</h3>
+      {here ? <>
+        <span className="small">A shield pin “The party” on the LegendKeeper map follows the marker here. When someone moves it there, Pull brings the marker back here (Travel also checks once a minute).</span>
+        {l!.error && <span className="small" style={{ color: 'var(--red, #e88)' }}>Last try: {l!.error}</span>}
+        <span className="tiny muted">{l!.pushedAt ? `Sent ${new Date(l!.pushedAt).toLocaleTimeString()}. ` : ''}{l!.pulledAt ? `Read ${new Date(l!.pulledAt).toLocaleTimeString()}.` : ''}</span>
+        <div className="row">
+          <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/travel/lk/pull'); reload(); })}>Pull from LegendKeeper</button>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('DELETE', '/travel/lk'); reload(); })}>Unlink</button>
+        </div>
+      </> : fromSource ? <>
+        <span className="small">This map came from a source. If it is a LegendKeeper map (API key), Alexandria can keep a pin for the party there, moving it both ways.</span>
+        {l && <span className="tiny muted">Linking here replaces the link on map “{l.mapId}”.</span>}
+        <input className="input" aria-label="Use an existing pin (its id, optional)" maxLength={64} value={pinId} onChange={(e) => setPinId(e.target.value.trim())} placeholder="Existing pin id (optional; else a new one)" />
+        <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/travel/lk', { mapId, pic: picKey, featureId: pinId || undefined }); reload(); })}>Show the party on LegendKeeper</button>
+      </> : <span className="small muted">Pick this map’s picture from a LegendKeeper source to mirror the party there.</span>}
+      <ErrorBox error={act.error} />
+    </section>
+  );
 }
 
 function RouteForm({ busy, isGM, plans, startPlan, onSave, onCancel }: { busy: boolean; isGM: boolean; plans: Plan[]; startPlan: string; onSave: (f: Record<string, unknown>) => void; onCancel: () => void }) {

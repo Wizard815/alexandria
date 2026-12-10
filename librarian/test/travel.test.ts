@@ -206,6 +206,7 @@ test('TravelComments_AndPresence: talk under a proposal, take your own words bac
 });
 
 test('TravelPlans_LaterAndSwap: plans wait for later, a voted route is chosen not travelled, the active one sets out, swap turns it round', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { travelApprove: 'majority', travelPlayersPropose: true, travelPlayerLog: 'review' });
   // Leave any route from earlier tests behind.
   await ok('PUT', `${B()}/where`, T.gm, { placeLabel: 'Riverford', mapId: 'world', x: 10, y: 20 });
   const later = await ok('POST', `${B()}/plans`, T.cy, { fromLabel: 'Riverford', toLabel: 'Saltmarsh', note: 'After the festival' });

@@ -41,6 +41,8 @@ export interface Overview {
     unit: string; perDay: number; approve: 'gm' | 'any' | 'majority' | 'all'; playerLog: 'review' | 'free' | 'off'; playersPropose: boolean; advanceClock: boolean;
     terrains: { id: Terrain; label: string; factor: number }[]; poiKinds: string[]; places: { id: string; label: string }[];
   };
+  /** GM only: the party's pin on a LegendKeeper map, when linked. */
+  legendKeeper?: { mapId: string; pic: string; featureId: string; pushedAt: string | null; pulledAt: string | null; error: string | null } | null;
   where: Where; plans: Plan[]; routes: Route[]; pois: Poi[]; log: LogEntry[]; pending: LogEntry[];
 }
 
@@ -49,7 +51,7 @@ export interface Presence { id: string; name: string; mapId: string; gone: boole
 /** A colour per person, the same on every screen. */
 export const personColor = (id: string) => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 75% 62%)`; };
 
-export const TRAVEL_EVENTS = ['travel', 'travel-near', 'travel-pending', 'map-scale', 'clock'];
+export const TRAVEL_EVENTS = ['travel', 'lk', 'travel-near', 'travel-pending', 'map-scale', 'clock'];
 
 export function useTravel() {
   const { w } = useWorld();

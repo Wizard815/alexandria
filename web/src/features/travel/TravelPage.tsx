@@ -38,6 +38,7 @@ function WhereBody({ data, reload }: { data: Overview; reload: () => void }) {
           onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', {}); reload(); })}>{ready ? 'Set out: travel a day' : 'Travel a day'}</button>}
         {isGM && road && <button type="button" className="btn small" disabled={act.busy || road.days == null} onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', { days: 0.5 }); reload(); })}>Half a day</button>}
         <Link className="btn small" to={`${base}map?map=${encodeURIComponent(v.mapId)}`}>Show on the map</Link>
+        {isGM && data.legendKeeper && <button type="button" className="btn small" disabled={act.busy} title={data.legendKeeper.error ?? 'Read the party pin from LegendKeeper'} onClick={() => void act.run(async () => { await w.call('POST', '/travel/lk/pull'); reload(); })}>Pull from LegendKeeper</button>}
       </div>
       <ErrorBox error={act.error} />
     </>

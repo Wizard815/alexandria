@@ -29,6 +29,8 @@ import {
   type Leg, type LogKind, type PlanRow, type PoiRow, type Pt, type RouteRow, type Terrain,
 } from './store.ts';
 
+import { LK_SCHEMA, lkLink, lkPull, lkPush, lkRow, lkUnlink, lkView } from './lk.ts';
+
 export { partyWhere, travelForLog } from './store.ts';
 
 // Shops open where the party is (features/shop `arriveAt`, from the shops work). Looked up at start, so travel works
@@ -208,6 +210,9 @@ function routes(d: Deps) {
       place_label: p.placeLabel === undefined ? cur.place_label : p.placeLabel, place_page_id: p.placePageId === undefined ? cur.place_page_id : p.placePageId,
       route_id: p.routeId === undefined ? cur.route_id : p.routeId,
     }, now());
+    // The party's pin on a linked LegendKeeper map follows.
+    const s2 = stateRow(db, W(res));
+    if (s2.x != null && s2.y != null && (s2.x !== cur.x || s2.y !== cur.y || s2.map_id !== cur.map_id)) lkPush(d, W(res), s2.map_id, { x: s2.x, y: s2.y });
   };
   /** After a change: if the party's place is not what it was, tell the shops (arrive in the new town, leave the old). */
   const tellShops = (res: Response, before: { place_label: string; place_page_id: string | null }) => {
@@ -356,7 +361,11 @@ function routes(d: Deps) {
       pois: all<PoiRow>(db, 'SELECT * FROM travel_pois WHERE world_id = ? ORDER BY name', w).filter((p) => poiVisible(res, p)).map((p) => poiView(res, p)),
       log: logList(res),
       pending: isGM(res) ? all<any>(db, "SELECT * FROM travel_log WHERE world_id = ? AND status = 'pending' ORDER BY at", w).map((l) => logView(res, l, names(db, w))) : [],
+      ...(isGM(res) ? { legendKeeper: lkView(lkRow(db, w)) } : {}),
     });
+    // The GM looking at travel reads the LegendKeeper pin back, at most once a minute, in the background.
+    const l = isGM(res) ? lkRow(db, w) : null;
+    if (l && (!l.pulled_at || Date.now() - Date.parse(l.pulled_at) > 60_000)) void pullLk(res).catch(() => {});
   });
   r.get('/where', (_req, res) => { res.json(whereView(res)); });
   /** What is around the party: the POIs near them (three times their radius), the terrain, and which story events fit. */
@@ -477,8 +486,17 @@ function routes(d: Deps) {
     if (!gm && S_(res).travelPlayersPropose === false) throw new HttpError(403, 'Only the GM plans routes in this world');
     const b = req.body ?? {};
     if (!Array.isArray(b.points) || b.points.length < 2 || b.points.length > MAX_POINTS) throw new HttpError(400, `A route needs 2 to ${MAX_POINTS} points`);
-    const points = b.points.map((p: any, i: number) => pt(p, `points[${i}]`));
-    const legs = legsIn(b.legs, points.length - 1);
+    // A double-click to finish lands two clicks on one spot: drop legs with no length (and their terrain).
+    const raw: Pt[] = b.points.map((p: any, i: number) => pt(p, `points[${i}]`));
+    const rawLegs = legsIn(b.legs, raw.length - 1);
+    const points: Pt[] = [raw[0]];
+    const legs: Leg[] = [];
+    for (let i = 1; i < raw.length; i++) {
+      const prev = points[points.length - 1];
+      if (Math.abs(raw[i].x - prev.x) < 0.05 && Math.abs(raw[i].y - prev.y) < 0.05) continue;
+      points.push(raw[i]); legs.push(rawLegs[i - 1]);
+    }
+    if (points.length < 2) throw new HttpError(400, 'A route needs two different points');
     const page = pageOf(res, b.toPageId);
     const plan = b.planId ? planRow(db, w, String(b.planId)) : null;
     if (plan && (!canSeePlan(res, plan) || plan.status === 'done')) throw new HttpError(400, 'That plan is not open for routes');
@@ -753,6 +771,38 @@ function routes(d: Deps) {
     res.json({ ok: true });
   });
 
+  // ---- the party's pin on a LegendKeeper map ----
+
+  /** Read the pin; when someone moved it in LegendKeeper, the party marker goes there (place name and route stay). */
+  const pullLk = async (res: Response) => {
+    const got = await lkPull(d, W(res));
+    if (!got) return null;
+    const s = stateRow(db, W(res));
+    const differs = s.map_id !== got.mapId || s.x == null || Math.abs(s.x - got.at.x) > 0.05 || Math.abs((s.y ?? 0) - got.at.y) > 0.05;
+    if (got.moved && differs) {
+      setPlace(res, { mapId: got.mapId, x: got.at.x, y: got.at.y });
+      remember(res);
+      changed(W(res), 'where');
+    }
+    return { ...got, applied: got.moved && differs };
+  };
+  r.get('/lk', requireGM, (_req, res) => { res.json(lkView(lkRow(db, W(res)))); });
+  r.post('/lk', requireGM, async (req, res) => {
+    const b = req.body ?? {};
+    const mapId = mapIdOf(b.mapId);
+    const pic = str(b.pic, 'pic', { max: 200 });
+    const s = stateRow(db, W(res));
+    const row = await lkLink(d, W(res), { mapId, pic, featureId: b.featureId ? str(b.featureId, 'featureId', { max: 64 }) : null, at: s.map_id === mapId && s.x != null && s.y != null ? { x: s.x, y: s.y } : null });
+    changed(W(res), 'lk');
+    res.status(201).json(lkView(row));
+  });
+  r.post('/lk/pull', requireGM, async (_req, res) => {
+    if (!lkRow(db, W(res))) throw new HttpError(400, 'No LegendKeeper pin is linked');
+    const got = await pullLk(res);
+    res.json({ ...got, where: whereView(res), legendKeeper: lkView(lkRow(db, W(res))) });
+  });
+  r.delete('/lk', requireGM, (_req, res) => { lkUnlink(db, W(res)); changed(W(res), 'lk'); res.json({ ok: true }); });
+
   // ---- travelling ----
 
   r.post('/day', requireGM, (req, res) => {
@@ -933,7 +983,7 @@ const tools: McpTool[] = [
 
 const feature: Feature = {
   id: 'travel',
-  schema: SCHEMA,
+  schema: SCHEMA + LK_SCHEMA,
   migrate(db) {
     const cols = all<{ name: string }>(db, 'PRAGMA table_info(travel_routes)').map((c) => c.name);
     if (!cols.includes('plan_id')) db.exec('ALTER TABLE travel_routes ADD COLUMN plan_id TEXT');
