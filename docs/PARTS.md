@@ -5,7 +5,7 @@ addons) plus things a world can add:
 
 | Word | What it is | Example |
 | --- | --- | --- |
-| Base System | What every world has: sign-in, worlds, world sources, the library, search, the SRD 5.2 game module, the mod manager | Search |
+| Base System | What every world has: sign-in, worlds, world sources, the library, search, game modules and the Compendium, table chat and dice, notifications, the addon manager | Search |
 | Addon | A part a world can turn on or off | Player sheet, Minerva, Discord bot |
 | Plugin | An addon that lives under another and needs it | MANA under Spells |
 | Rules | House rules: the rule files in [`mods/`](../mods/README.md) | Inspiration rerolls |
