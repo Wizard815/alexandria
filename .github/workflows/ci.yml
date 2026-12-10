@@ -61,4 +61,5 @@ jobs:
           node e2e/trades.mjs
           node e2e/owlbear.mjs
           node e2e/banned.mjs
+          node e2e/travel.mjs
           node e2e/spellgain.mjs

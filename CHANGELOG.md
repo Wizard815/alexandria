@@ -5,6 +5,14 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Party travel: where the party is (map marker, place page), routes drawn leg by
+  leg with terrain (mountains, swamps, river up or downstream) and distance in
+  miles or km, proposals the party votes on, Travel a day (map, clock, log),
+  a travel log for the GM and players that feeds the session log and the
+  assistants, and points of interest made by hand or by Minerva
+  ([docs/TRAVEL.md](docs/TRAVEL.md))
+
 ## 1.5.0-beta.3 (BetaV1.5.3)
 
 Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
