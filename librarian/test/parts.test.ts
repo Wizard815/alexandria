@@ -53,7 +53,9 @@ test('TestParts_TheWholeSetFits', () => {
 // Base System parts that still need an addon (2026-12-10). Steps 2 and 3 of the plan remove these; a new one fails
 // here, because it would make that addon impossible to turn off. Remove a line when its link is gone.
 const KNOWN_BASE_NEEDS = [
-  'mods>sessionchat', 'modules>shop', 'modules>spells', 'notify>glance', 'search>bible',
+  // search>bible: the bulk index build (embeddings + story bible in one job) lives in search; splitting embeddings out
+  // into the Story memory addon removes it.
+  'search>bible',
 ];
 
 test('TestParts_BaseNeedsOnlyShrink', () => {

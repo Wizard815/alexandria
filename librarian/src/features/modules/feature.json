@@ -4,8 +4,5 @@
   "kind": "base",
   "addon": "find-and-rules",
   "addonName": "Find and rules",
-  "requires": {
-    "shop": "^1",
-    "spells": "^1"
-  }
+  "requires": {}
 }

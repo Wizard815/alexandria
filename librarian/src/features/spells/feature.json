@@ -5,6 +5,7 @@
   "addon": "spells",
   "addonName": "Spells (Codex)",
   "requires": {
+    "compendium": "^1",
     "handwriting": "^1",
     "modules": "^1",
     "sheet": "^1"

@@ -1,12 +1,10 @@
 {
   "name": "Compendium",
   "version": "1.0.0",
-  "kind": "addon",
-  "addon": "compendium",
-  "addonName": "Compendium",
+  "kind": "base",
+  "addon": "find-and-rules",
+  "addonName": "Find and rules",
   "requires": {
-    "modules": "^1",
-    "shop": "^1",
-    "spells": "^1"
+    "modules": "^1"
   }
 }

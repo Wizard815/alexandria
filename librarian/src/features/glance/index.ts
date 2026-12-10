@@ -28,6 +28,7 @@ import { getClock } from '../clock/api.ts';
 import { character } from '../spells/store.ts';
 import { DEFAULT_POOL, poolMax, poolNow } from '../spells/mana.ts';
 import { kindsFor } from '../notify/store.ts';
+import { addAlertSource, type Alert } from '../notify/alerts.ts';
 import { answerQuick, isCheck } from '../../core/quickAnswer.ts';
 import { buzzFor } from '../notify/store.ts';
 import { panelsFor, pressPanel } from '../../core/panels.ts';
@@ -48,9 +49,12 @@ const safe = <T>(f: () => T, fallback: T): T => { try { return f(); } catch { re
 const count = (d: Deps, sql: string, ...args: unknown[]): number => safe(() => one<{ n: number }>(d.db, sql, ...args)?.n ?? 0, 0);
 
 /** Something worth a notification: shown once per id, opens path when tapped. */
-export interface Alert { id: string; kind: 'turn' | 'quick' | 'night' | 'reply' | 'request'; title: string; body: string; path: string; actions?: { id: string; label: string }[]; buzz?: boolean }
+export type { Alert };
 
 interface QuickRow { id: string; kind: string; title: string; audience: string; closes_at: string | null; created_at: string }
+
+// Notifications (Base System) push the glance's alerts.
+addAlertSource((d, res) => (glance(d, res).alerts ?? []) as Alert[]);
 
 export function glance(d: Deps, res: any) {
   const c = ctx(res);
