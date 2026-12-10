@@ -494,7 +494,7 @@ export function prefetchLibrary(d: Deps, c: Caller, text: string, max = 5): Hit[
     for (const t of [...terms].sort((a, b) => b.length - a.length).slice(0, 3)) for (const h of find(t)) if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
   }
   hits = hits.slice(0, max);
-  return hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: String(h.snippet ?? '').replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim() }));
+  return hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: String(h.snippet ?? '').replace(/\\?[[\]]/g, '').replace(/\s+/g, ' ').trim() }));
 }
 
 /**
@@ -520,7 +520,7 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
     // The semantic side only returns pages this viewer may open; the row is read for its title and path, the passage is the chunk that matched.
     const rows = all<any>(d.db, `SELECT id, path, title FROM pages WHERE world_id = ? AND id IN (${missing.map(() => '?').join(',')})`, c.worldId, ...missing.map((m) => m.id));
     const info = new Map(rows.map((r) => [r.id, r]));
-    for (const m of missing) { const r = info.get(m.id); if (r) byId.set(m.id, { id: r.id, path: r.path, title: r.title, snippet: m.text.replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200) }); }
+    for (const m of missing) { const r = info.get(m.id); if (r) byId.set(m.id, { id: r.id, path: r.path, title: r.title, snippet: m.text.replace(/\\?[[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200) }); }
   }
   const score = new Map<string, number>();
   kw.forEach((h, i) => score.set(h.id, (score.get(h.id) ?? 0) + 1 / (60 + i + 1)));
