@@ -13,7 +13,7 @@ export interface Citation { kind: string; id: string; title: string; path?: stri
 export interface Timings { totalMs: number; firstTokenMs?: number; modelMs: number; toolMs: number; gatewayMs: number; rounds: number; toolCalls: number; fast?: boolean }
 export interface GuideStep { kind: string; label: string; status: 'done' | 'waiting' | 'skipped' | 'blocked'; detail?: string }
 export interface GuideNote { id: string; name: string; version: number; why: string; steps: GuideStep[] }
-export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[] }
+export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[]; /** Sent to (user) or written by (assistant) the GM's ALT model: its name. */ alt?: string }
 
 const STEP_ICON: Record<GuideStep['status'], string> = { done: 'fa-circle-check', waiting: 'fa-hourglass-half', skipped: 'fa-circle-minus', blocked: 'fa-ban' };
 /** "Using guide: Towns" above a reply, with what each of the guide's steps did. */
@@ -33,7 +33,7 @@ export function GuideBox({ guides, phone }: { guides: GuideNote[]; phone?: boole
 }
 export interface Act { id: string; tool: string; summary: string; call: unknown; args?: Record<string, unknown>; status: string; result: string | null; createdAt: string; auto?: boolean; alwaysAsk?: boolean; decidedAt?: string | null }
 /** `incognito`: not saved; never listed, and deleted when it is left. */
-export interface ChatState { id: string; messages: Msg[]; actions: Act[]; busy: boolean; incognito?: boolean }
+export interface ChatState { id: string; messages: Msg[]; actions: Act[]; busy: boolean; incognito?: boolean; quick?: boolean }
 export interface Live { text: string; status: string; queue?: string }
 /** A chat in the list: `folder` is its path ('' = top level), `template` the template it was started from ('' = a main chat). */
 export interface ChatRow { id: string; title: string; updatedAt: string; folder?: string; template?: string }
@@ -289,23 +289,24 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
         const exact = recalled.length > 0 && <div className="ag-recall">{recalled.map((c) => <RecallExact key={c.id} id={c.id} title={c.title} />)}</div>;
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
         const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
+        const altTag = m.alt ? <span className="ag-alt-tag" title={m.role === 'user' ? `Sent to the ALT model (${m.alt})` : `Written by the ALT model (${m.alt}); no tools ran`} data-testid="ag-alt-tag"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT{m.role === 'assistant' ? ` · ${m.alt}` : ''}</span> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
         if (phone) {
           return (
-            <div key={m.id} className={`msg ag-msg${m.role === 'user' ? ' me' : ''}`} onClick={onLink}>
+            <div key={m.id} className={`msg ag-msg${m.role === 'user' ? ' me' : ''}${m.alt ? ' ag-alt' : ''}`} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} phone /> : null}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="sub"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="b" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
               {sources}
               {exact}
-              <div className="sub ag-stamp">{stamp}{timing ? <> · {timing}</> : null}{share}</div>
+              <div className="sub ag-stamp">{altTag}{altTag && stamp ? ' · ' : null}{stamp}{timing ? <> · {timing}</> : null}{share}</div>
             </div>
           );
         }
         return (
           <div key={m.id} className="stack tight" style={{ alignItems: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
-            <div className="card ag-msg" style={{ padding: '8px 12px', maxWidth: '92%', borderColor: m.role === 'user' ? 'var(--accent)' : undefined }} onClick={onLink}>
+            <div className={`card ag-msg${m.alt ? ' ag-alt' : ''}`} style={{ padding: '8px 12px', maxWidth: '92%', borderColor: m.role === 'user' ? 'var(--accent)' : undefined }} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} /> : null}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="tiny muted"> Using {live.status}…</span>}
@@ -313,7 +314,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
             </div>
             {sources}
             {exact}
-            <span className="tiny muted">{stamp}{timing ? <> · {timing}</> : null}{share}</span>
+            <span className="tiny muted">{altTag}{altTag && stamp ? ' · ' : null}{stamp}{timing ? <> · {timing}</> : null}{share}</span>
           </div>
         );
       })}

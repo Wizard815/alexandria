@@ -24,7 +24,7 @@ import { registerPreflightStep, type StepCtx, type StepLine, type StepState } fr
 /** The names the Game Master sees for each AI role (web features/models/roles.ts). */
 export const ROLE_NAMES: Record<Job, string> = {
   gm: 'Minerva', chat: 'Chat', player: 'The Broker', helper: 'Squire', audit: 'Rules check', bible: 'Story bible',
-  extra: 'Historian (search)', rerank: 'Arbiter', audio: 'Transcription', voice: 'Voice', vision: 'Oracle',
+  extra: 'Historian (search)', rerank: 'Arbiter', audio: 'Transcription', voice: 'Voice', vision: 'Oracle', alt: 'ALT',
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

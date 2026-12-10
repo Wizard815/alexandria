@@ -718,7 +718,7 @@ const withContext = (ctx: string, question: string) => `<context>\n${ctx}\n</con
 // ---- live delivery ---------------------------------------------------------------
 
 /** Sends the reply to its owner as it is written, a burst at most every 40 ms. */
-class Live {
+export class Live {
   private pending = '';
   private shown = '';
   private last = 0;
@@ -778,6 +778,8 @@ const running = new Map<string, AbortController>();
 /** The end of a player's answer that was cut short because the GM needed the model. */
 export const PAUSED_FOR_GM = '_Paused so the GM could go first. Ask again in a moment._';
 export const stopRun = (chatId: string): boolean => { const a = running.get(chatId); if (!a) return false; a.abort(); return true; };
+/** A run outside runAgent (the ALT model, alt.ts) that the Stop button can end: call the returned function when it is done. */
+export const trackRun = (chatId: string, ac: AbortController): (() => void) => { running.set(chatId, ac); return () => { if (running.get(chatId) === ac) running.delete(chatId); }; };
 
 /** Tell the owner's screens about an action (a new card, or a decision): the card travels with the event, so no screen re-reads the chat. */
 export function emitAction(d: Deps, worldId: string, accountId: string, actionId: string) {
@@ -1265,7 +1267,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
  * and the running summary of what came before.
  */
 export function historyFor(d: Deps, chatId: string, window = HISTORY_WINDOW): { messages: ChatMessage[]; summary: string } {
-  const rows = all<any>(d.db, `SELECT rowid AS rid, role, content, created_at FROM agent_messages WHERE chat_id = ? AND status = 'done' AND content <> '' ORDER BY rowid`, chatId);
+  const rows = all<any>(d.db, `SELECT rowid AS rid, role, content, created_at, alt FROM agent_messages WHERE chat_id = ? AND status = 'done' AND content <> '' ORDER BY rowid`, chatId);
   const chat = one<any>(d.db, 'SELECT summary, summary_upto FROM agent_chats WHERE id = ?', chatId);
   const upto = chat?.summary_upto ?? 0;
   const firstNew = rows.findIndex((r) => r.rid > upto);
@@ -1274,6 +1276,8 @@ export function historyFor(d: Deps, chatId: string, window = HISTORY_WINDOW): { 
   // starts replying like that without calling anything. Each earlier reply is tagged with the changes its turn really made.
   const acts = all<any>(d.db, 'SELECT tool, status, created_at FROM agent_actions WHERE chat_id = ? ORDER BY created_at', chatId);
   const tagged = rows.map((r, i) => {
+    // What the GM asked the ALT model and its answer (alt.ts) stay in the chat, marked, so "use that" works next turn.
+    if (r.alt) return { role: r.role, content: r.role === 'user' ? `[sent to the ALT model, ${r.alt}] ${r.content}` : `[the ALT model (${r.alt}) wrote this, not you; no tools ran]\n${r.content}` };
     if (r.role !== 'assistant') return { role: r.role, content: r.content };
     const from = [...rows.slice(0, i)].reverse().find((x) => x.role === 'user')?.created_at ?? '';
     const to = rows.slice(i + 1).find((x) => x.role === 'user')?.created_at ?? '\uffff';

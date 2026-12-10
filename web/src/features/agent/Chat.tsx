@@ -66,9 +66,17 @@ export interface ChatProps {
   onEditQuick?: () => void;
   /** Text put in the box for the user to check and send (the quick helper's handoff). A new `n` fills it again. */
   prefill?: { text: string; n: number } | null;
+  /**
+   * The GM's quick chat (QuickChat.tsx): a temporary chat, one at a time, deleted when it is closed. No chat list, no
+   * quick prompts, and it takes no "Ask the assistant" text from other pages (the docked assistant does).
+   */
+  quick?: boolean;
 }
 
-export default function Chat({ harness, page, placeholder, mode, template, phone, header, context, attachable, quickPrompts, onEditQuick, prefill }: ChatProps) {
+/** The GM's ALT model, when one is set (GET /agent/status): the ALT button sends a request there instead. */
+export interface AltModel { model: string; location: 'local' | 'cloud' }
+
+export default function Chat({ harness, page, placeholder, mode, template, phone, header, context, attachable, quickPrompts, onEditQuick, prefill, quick }: ChatProps) {
   const { w, info, on, isGM } = useWorld();
   const { world = '' } = useParams();
   const navigate = useNavigate();
@@ -81,6 +89,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const [live, setLive] = useState<Live | null>(null);
   const [model, setModel] = useState<boolean | null>(null);
   const [alwaysAsk, setAlwaysAsk] = useState<string[]>([]);
+  const [alt, setAlt] = useState<AltModel | null>(null);
   // The tools the GM let run without a card (agentAutoApprove), kept live by the settings event.
   const trusted: string[] = Array.isArray((info.settings as any)?.agentAutoApprove) ? (info.settings as any).agentAutoApprove : [];
   // Auto mode: the world's setting (kept live by the settings event). `autoNow` shows a tap at once, until the server's answer arrives.
@@ -92,7 +101,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const [away, setAway] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const loadSeq = useRef(0);
-  const lastSent = useRef('');
+  const lastSent = useRef<{ text: string; alt: boolean }>({ text: '', alt: false });
   const { busy, error, setError, run } = useAction();
   const { client } = useAuth();
   const [aloud] = useReadAloud();
@@ -114,10 +123,10 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     if (cur?.incognito && cur.id !== next) void wRef.current.call('DELETE', `/agent/chats/${cur.id}`).catch(() => {});
   }, []);
   useEffect(() => () => leaveIncognito(), [leaveIncognito]);
-  const key = KEY(info.id, [harness, mode, template && `tpl-${template}`].filter(Boolean).join('-'));
+  const key = KEY(info.id, [harness, mode, template && `tpl-${template}`, quick && 'quick'].filter(Boolean).join('-'));
   // The list asked for (the broker's or the helper's; main chats or one template's) and what a new chat is made with.
   const listPath = (tpl?: string) => { const q = new URLSearchParams(); if (mode) q.set('mode', mode); if (tpl) q.set('template', tpl); const t = q.toString(); return `/agent/chats${t ? `?${t}` : ''}`; };
-  const newBody = (folder?: string) => ({ ...(mode ? { mode } : {}), ...(template ? { template } : {}), ...(folder ? { folder } : {}) });
+  const newBody = (folder?: string) => (quick ? { quick: true } : { ...(mode ? { mode } : {}), ...(template ? { template } : {}), ...(folder ? { folder } : {}) });
   // Folders outside a session, recent chats during one (or whichever the GM picked).
   const [view, setViewState] = useState<ChatView>(rememberedView);
   const setView = (v: ChatView) => { setViewState(v); rememberView(v); };
@@ -141,9 +150,11 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     (async () => {
       try {
         const st = await w.call<any>('GET', '/agent/status');
-        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); }
+        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); setAlt(st.alt?.model ? st.alt : null); }
         const id = remembered(key);
         if (id) { try { const c = await w.call<ChatState>('GET', `/agent/chats/${id}`); if (alive) setChat(c); return; } catch { /* a deleted chat: start fresh */ } }
+        // The quick chat never opens an older chat: it starts empty.
+        if (quick) return;
         const list = await w.call<{ chats: { id: string }[] }>('GET', listPath(template));
         if (list.chats[0]) { remember(key, list.chats[0].id); const c = await w.call<ChatState>('GET', `/agent/chats/${list.chats[0].id}`); if (alive) setChat(c); }
       } catch (e: any) { if (alive) setError(e.message); }
@@ -151,7 +162,11 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     return () => { alive = false; };
   }, [w, key, setError]);
 
+  // The ALT model can be set or changed while the chat is open (Admin → Models, the GM's Setup → Models).
+  useEffect(() => on(['models-changed'], () => { void w.call<any>('GET', '/agent/status').then((st) => setAlt(st.alt?.model ? st.alt : null)).catch(() => {}); }), [on, w]);
+
   const refreshList = useCallback(() => {
+    if (quick) return;
     w.call<{ chats: ChatRow[] }>('GET', listPath(template)).then((r) => setList(r.chats ?? [])).catch(() => {});
     // The main chat also lists every template chat, in the tree's own Templates branch (never mixed in with the rest).
     if (!template) w.call<{ chats: ChatRow[] }>('GET', listPath('only')).then((r) => setTplList((r.chats ?? []).filter((c) => !!c.template))).catch(() => {});
@@ -173,7 +188,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   }, [w, key, setError, leaveIncognito]);
   // The notice for a spoken request asks for its chat to be shown.
   useEffect(() => {
-    const h = (e: Event) => { const id = (e as CustomEvent).detail?.chatId; if (id && harness === 'gm') void open(id); };
+    const h = (e: Event) => { const id = (e as CustomEvent).detail?.chatId; if (id && harness === 'gm' && !quick) void open(id); };
     window.addEventListener(OPEN_CHAT, h);
     return () => window.removeEventListener(OPEN_CHAT, h);
   }, [open, harness]);
@@ -202,13 +217,13 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   }, [w, page]);
   // A request put in the box from elsewhere (a template's "Ask the assistant"): shown, not sent.
   useEffect(() => {
-    if (harness !== 'gm') return;
+    if (harness !== 'gm' || quick) return;
     const fill = (t: string) => { if (!t) return; setText(t); setTimeout(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }, 30); };
     fill(takePrefill());
     const onFill = (e: Event) => { takePrefill(); fill(String((e as CustomEvent).detail ?? '')); };
     window.addEventListener(PREFILL_EVENT, onFill);
     return () => window.removeEventListener(PREFILL_EVENT, onFill);
-  }, [harness]);
+  }, [harness, quick]);
   useEffect(() => {
     const t = prefill?.text ?? '';
     if (!t) return;
@@ -228,7 +243,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
         const sel = window.getSelection();
         const s = (sel?.toString() ?? '').trim();
         const node = sel?.anchorNode instanceof Element ? sel.anchorNode : sel?.anchorNode?.parentElement;
-        if (s && s.length > 2 && !node?.closest('.ag-panel')) setSelection(s.slice(0, 3000));
+        if (s && s.length > 2 && !node?.closest('.ag-panel, .ag-quickchat')) setSelection(s.slice(0, 3000));
       }, 250);
     };
     document.addEventListener('selectionchange', check);
@@ -282,10 +297,11 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
   }, [text, phone]);
 
-  const send = (override?: string) => run(async () => {
+  // `toAlt`: this one request goes to the ALT model instead (with the same page, selection and chat).
+  const send = (override?: string, toAlt = false) => run(async () => {
     const body = (override ?? text).trim();
     if (!body) return;
-    lastSent.current = body;
+    lastSent.current = { text: body, alt: toAlt };
     if (phone) buzz(10);
     // What the phone attaches is read now, so a fight that moved on since it was picked is not described by old numbers.
     const extra = context ? await context.get().catch(() => undefined) : undefined;
@@ -298,7 +314,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     const sel = [selection, extra].filter(Boolean).join('\n\n').slice(0, 3000);
     setSelection('');
     try {
-      setChat(await w.call<ChatState>('POST', `/agent/chats/${id}/messages`, { text: body, page: attachedPage, selection: sel || undefined }));
+      setChat(await w.call<ChatState>('POST', `/agent/chats/${id}/${toAlt ? 'alt' : 'messages'}`, { text: body, page: attachedPage, selection: sel || undefined }));
     } catch (e) {
       // Nothing was sent: the words come back to the box, the input stays usable, and the error shows above it.
       setLive(null);
@@ -307,7 +323,9 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
       throw e;
     }
   });
-  const retry = () => { if (lastSent.current) void send(lastSent.current); };
+  const retry = () => { if (lastSent.current.text) void send(lastSent.current.text, lastSent.current.alt); };
+  const canAlt = !!alt && isGM && harness === 'gm';
+  const altTitle = alt ? `Send to the ALT model instead: ${alt.model}${alt.location === 'cloud' ? ' (cloud: this message, the chat and its context leave your server)' : ''}. Alt+Enter` : '';
   const stop = () => { if (chat) void w.call('POST', `/agent/chats/${chat.id}/stop`, {}).catch((e: any) => setError(e.message)); };
   const fresh = (folder?: string) => run(async () => { leaveIncognito(); const c = await w.call<ChatState>('POST', '/agent/chats', newBody(folder)); remember(key, c.id); setChat(c); setLive(null); stopSpeaking(); refreshList(); });
   const move = (id: string, folder: string) => run(async () => { await w.call('PATCH', `/agent/chats/${id}`, { folder }); refreshList(); });
@@ -453,20 +471,23 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
             {isGM && <MicButton hold disabled={busy || working} onText={addText} onError={setError} />}
             {working
               ? <button type="button" className="b danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /></button>
-              : <button type="submit" className="b primary" disabled={busy || !text.trim()} aria-label="Send"><i className="fa-solid fa-paper-plane" aria-hidden="true" /></button>}
+              : <>{canAlt && <button type="button" className="b ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt">ALT</button>}
+                <button type="submit" className="b primary" disabled={busy || !text.trim()} aria-label="Send"><i className="fa-solid fa-paper-plane" aria-hidden="true" /></button></>}
           </form>
         </div>
       </div>
     );
   }
 
-  const quick = QUICK[harness].filter((q) => q.needs !== 'page' || attachedPage);
+  const quickActs = quick ? [] : QUICK[harness].filter((q) => q.needs !== 'page' || attachedPage);
+  // The quick chat keeps its own input apart, so Ctrl+K still finds the docked assistant's box.
+  const inputAttr = quick ? { 'data-ag-quick-input': '' } : { 'data-ag-input': '' };
   return (
     <div className="stack" style={{ minHeight: 0, flex: 1 }}>
       {noModel}
-      {modeSwitch}
-      {nav()}
-      {incogBar()}
+      {!quick && modeSwitch}
+      {!quick && nav()}
+      {!quick && incogBar()}
       <div className="stack" style={{ overflowY: 'auto', flex: 1, minHeight: 120, position: 'relative' }} aria-live="polite" ref={log} onScroll={onScroll} data-testid="ag-log">
         {!chat?.messages.length && <p className="tiny muted">{hello}</p>}
         {messages}
@@ -482,20 +503,21 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
         {selection && <span className="chip gold" title={selection}><i className="fa-solid fa-i-cursor" aria-hidden="true" /> “{selection.slice(0, 40)}{selection.length > 40 ? '…' : ''}” <button type="button" className="ag-x" aria-label="Do not send the selection" onClick={() => setSelection('')}>×</button></span>}
         {isGM && combat?.active && <span className="chip teal" title="The fight now is sent with your message"><i className="fa-solid fa-khanda" aria-hidden="true" /> Combat, round {combat.round}</span>}
       </div>
-      <div className="row ag-quick" aria-label="Quick actions">
-        {quick.map((q) => <button key={q.label} type="button" className="chip ag-quick-btn" disabled={busy || working} onClick={() => { if (q.send) void send(q.send); else { setText(q.fill ?? ''); focusInput(); } }}>{q.label}</button>)}
+      {!quick && <div className="row ag-quick" aria-label="Quick actions">
+        {quickActs.map((q) => <button key={q.label} type="button" className="chip ag-quick-btn" disabled={busy || working} onClick={() => { if (q.send) void send(q.send); else { setText(q.fill ?? ''); focusInput(); } }}>{q.label}</button>)}
         <button type="button" className="chip ag-quick-btn" onClick={() => void fresh()}>New chat</button>
         {!template && <button type="button" className="chip ag-quick-btn" title="Not saved, deleted when you leave it" onClick={() => void incognito()}><i className="fa-solid fa-user-secret" aria-hidden="true" /> Incognito</button>}
         {isGM && harness === 'gm' && <AloudToggle note={aloudNote} />}
-      </div>
+      </div>}
       <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <label className="grow" style={{ flex: 1 }}><span className="sr-only">Message</span>
-          <textarea ref={box} data-ag-input rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(); } }} />
+          <textarea ref={box} {...inputAttr} rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(undefined, e.altKey && canAlt); } }} />
         </label>
         {isGM && <MicButton disabled={busy || working} onText={addText} />}
         {working
           ? <button type="button" className="btn small danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
-          : <button type="submit" className="btn primary small" disabled={busy || !text.trim()}>Send</button>}
+          : <>{canAlt && <button type="button" className="btn small ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT</button>}
+            <button type="submit" className="btn primary small" disabled={busy || !text.trim()}>Send</button></>}
       </form>
     </div>
   );

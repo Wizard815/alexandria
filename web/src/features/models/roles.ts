@@ -1,7 +1,7 @@
 // What the GM calls each model job: the AI role names (labels only; job ids stay the same everywhere else).
 export const ROLE_NAMES: Record<string, string> = {
   gm: 'Minerva', chat: 'Chat (default)', player: 'The Broker', helper: 'Squire', audit: 'Audit', bible: 'Story bible',
-  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice',
+  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice', alt: 'ALT',
 };
 export const ROLE_USES: Record<string, string> = {
   gm: 'Your assistant at the table.',
@@ -13,6 +13,7 @@ export const ROLE_USES: Record<string, string> = {
   extra: 'Embeddings for search and the story bible. Keep it on nomic-embed-text-v1.5.',
   rerank: 'Optional: reorders the top search results, and checks session recaps for GM secrets before players see them (a quick score, no thinking).',
   vision: 'Looks at maps and pictures.',
+  alt: 'Optional: a second model (often a fast frontier one). The ALT button in your chats and the quick chat sends one request to it, with the chat and its context. No button until it is set.',
 };
 export const roleName = (job: string) => ROLE_NAMES[job] ?? job;
 

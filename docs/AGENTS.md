@@ -108,6 +108,15 @@ tested with a fake model but were not measured on the real model: off by default
   The pop-out is the same conversation as the panel. In the installed
   [desktop app](../desktop/README.md) the pop-out can be kept always on top, and
   Ctrl+Shift+Space (Cmd on macOS) shows it from any program.
+- **Quick chat:** Alt+K (Option+K on a Mac), the speech-bubble button in the dock or in the
+  panel's header opens a small popup for one quick thing. It is a temporary chat (never listed,
+  deleted when closed) and there is only ever one: the rotate button starts it over, the minus
+  button (or Alt+K again) hides it and brings it back as it was. It does not touch the panel's
+  chat or its incognito chat.
+- **ALT:** when an ALT model is set ([MODELS.md](MODELS.md), the `alt` job) an ALT button sits
+  beside Send in every GM chat, the quick chat included (Alt+Enter on the desktop). It sends that
+  one request, with the chat and its context, to the ALT model instead of Minerva; the answer is
+  marked ALT in the chat and Minerva sees it next turn. Unset, there is no button.
 - **Voice:** the mic button beside Send records a request (up to a minute) and the world's own
   speech model (the audio job) turns it into text in the box; nothing goes to a browser or cloud
   dictation service. GM only. The wake word ("Minerva, ...") still works from the GM's mic while

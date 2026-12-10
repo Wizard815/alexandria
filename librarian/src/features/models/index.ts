@@ -62,6 +62,7 @@ const USES: Record<Job, string> = {
   bible: 'Reading pages for the story bible. Not set: the Chat model',
   helper: 'Squire, the players’ quick helper: a small model (4B or less) for rules, turn options and sheet summaries. Not set: The Broker (players) model',
   vision: 'Oracle, map vision: a model that can see pictures reads a map (where the rooms are) so the assistant uncovers fog in the right place. Not set: Minerva’s model (the GM assistant), if it can see pictures',
+  alt: 'ALT: a second model the GM sends one request to with the ALT button in Minerva’s chats and the quick chat (often a fast frontier model). It gets the message, the chat so far and Minerva’s context for it (GM notes included) and has no tools. Not set: no ALT button',
 };
 
 const saved = (d: Deps, job: Job) => one<Row>(d.db, 'SELECT * FROM models_jobs WHERE job = ?', job);

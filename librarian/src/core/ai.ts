@@ -31,9 +31,9 @@ import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
 /** Jobs that answer in text. */
-export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision';
+export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
 export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
@@ -42,9 +42,14 @@ export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'
  * model first; map vision: the GM assistant's model first).
  */
 export const CHAT_PARTS: Job[] = ['gm', 'player', 'bible', 'helper', 'vision'];
-export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS];
+/**
+ * Text jobs that only ever use a model of their own (never the chat model): the GM's ALT model, a second model (often a
+ * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere.
+ */
+export const OWN_ONLY: Job[] = ['alt'];
+export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS, ...OWN_ONLY];
 const isPart = (job: Job) => CHAT_PARTS.includes(job);
-const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job);
+const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job) || OWN_ONLY.includes(job);
 
 /** Where a provider runs: 'local' keeps world text on your machines, 'cloud' sends it to a third party. */
 export type Location = 'local' | 'cloud';
@@ -204,7 +209,7 @@ function envResolver(d: Deps, job: Job): JobConfig | null {
   const J = job.toUpperCase();
   const own = e[`ALX_MODEL_${J}_URL`];
   // Rerank is optional and not every server has it: only an explicit URL turns it on.
-  const base = own || (job === 'rerank' || isPart(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
+  const base = own || (job === 'rerank' || isPart(job) || OWN_ONLY.includes(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
   const model = e[`ALX_MODEL_${J}_MODEL`] || (isText(job) ? e.MODEL_NAME || '' : '');
   if (!base) return null;
   let options: Record<string, unknown> | undefined;
@@ -219,7 +224,7 @@ export function setJobResolver(r: Resolver | null) { resolver = r ?? envResolver
 export function ownJobConfig(d: Deps, job: Job): JobConfig | null { return resolver(d, job) ?? (resolver === envResolver ? null : envResolver(d, job)); }
 export function jobConfig(d: Deps, job: Job): JobConfig | null { return ownJobConfig(d, job) ?? (job === 'helper' ? ownJobConfig(d, 'player') : null) ?? (job === 'vision' ? ownJobConfig(d, 'gm') : null) ?? (isPart(job) ? ownJobConfig(d, 'chat') : null); }
 /** Every job that has settings of its own: the six, and the parts of chat that were given another model. */
-export const activeJobs = (d: Deps): Job[] => [...JOBS, ...CHAT_PARTS.filter((j) => ownJobConfig(d, j))];
+export const activeJobs = (d: Deps): Job[] => [...JOBS, ...[...CHAT_PARTS, ...OWN_ONLY].filter((j) => ownJobConfig(d, j))];
 export const hasJob = (d: Deps, job: Job) => !!jobConfig(d, job);
 
 const PIN = Symbol.for('alexandria.ai.pin');
