@@ -51,13 +51,14 @@ function CasinoCard({ casino: c, reload }: { casino: Casino; reload: () => Promi
       <ErrorBox error={act.error} />
       <div className="row between">
         <span className="small" data-testid="tavern-casino-state">
-          {c.sim ? <><i className="fa-solid fa-circle-play" aria-hidden="true" /> Simulating: the tables play themselves.</> : c.busy ? 'Playing ahead…' : 'Stopped.'}
+          {c.sim ? <><i className="fa-solid fa-circle-play" aria-hidden="true" /> Simulating: the tables play themselves.</> : c.busy ? 'Playing ahead…' : 'Stopped.'} {c.open ? 'Open to players.' : 'Hidden from players.'}
         </span>
         <MoreMenu label={c.name} testid="tavern-casino-more" items={[
           { label: 'Simulate', icon: 'fa-play', outside: true, tone: 'primary', hidden: c.sim, disabled: act.busy, run: () => void call('POST', '/sim', { on: true }, 'Simulating') },
           { label: 'Stop', icon: 'fa-stop', outside: true, hidden: !c.sim, disabled: act.busy, run: () => void call('POST', '/sim', { on: false }, 'Stopped') },
           { label: 'Play an hour now', icon: 'fa-forward', outside: true, disabled: act.busy || c.busy, run: () => void act.run(async () => { const r: any = await w.call('POST', `${base}/fast`, { minutes: 60 }); setSummary(r.text); await reload(); }) },
           { label: 'The watch raids it now', icon: 'fa-shield-halved', hidden: c.legal, disabled: act.busy, run: () => void act.run(async () => { const r: any = await w.call('POST', `${base}/raid`); setSummary(r.text); await reload(); }) },
+          { label: c.open ? 'Close to players' : 'Open to players', icon: 'fa-door-open', outside: !c.open, run: () => void call('PATCH', '', { open: !c.open }, c.open ? 'Players no longer see it' : 'Players can see it and join') },
           { label: 'Change the rules…', icon: 'fa-pen', run: () => setEditing(true) },
           { label: 'Remove casino', danger: true, disabled: act.busy, run: () => void call('DELETE', '', undefined, 'Removed') },
         ]} />
@@ -92,40 +93,39 @@ function CasinoCard({ casino: c, reload }: { casino: Casino; reload: () => Promi
   );
 }
 
-const SIZE_HELP: Record<string, string> = { den: 'A back room: one or two tables.', hall: 'Three to five tables and a high-limit room.', grand: 'Six to ten tables and a high-limit room.' };
 
 function NewCasino({ config, onClose, done }: { config: Config; onClose: () => void; done: () => void }) {
   const { w } = useWorld();
   const act = useAction();
-  const [f, setF] = useState({ name: '', place: '', people: '30', highPct: '10', townGp: '40', size: 'hall', legal: true });
+  // Only the crowd's size is asked; anything left blank is rolled, and everything can be changed afterwards.
+  const [f, setF] = useState({ people: '30', name: '', place: '', highPct: '', townGp: '', size: '', legal: '' as '' | 'yes' | 'no' });
   const [games, setGames] = useState<string[]>(config.games.map((g) => g.id));
-  const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const body = () => ({ people: Number(f.people), name: f.name || undefined, place: f.place || undefined, highPct: f.highPct === '' ? undefined : Number(f.highPct), townGp: f.townGp === '' ? undefined : Number(f.townGp), size: f.size || undefined, legal: f.legal === '' ? undefined : f.legal === 'yes', games });
   return (
     <Modal title="New casino" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('POST', '/tavern/casinos', { ...f, people: Number(f.people), highPct: Number(f.highPct), townGp: Number(f.townGp), games }); done(); }); }}>
-        <div className="cols">
-          <Field label="Name"><input className="input" required value={f.name} placeholder="The Gilded Wyrm" onChange={(e) => set('name', e.target.value)} data-testid="casino-name" /></Field>
-          <Field label="Where"><input className="input" value={f.place} placeholder="Saltreach, the docks" onChange={(e) => set('place', e.target.value)} /></Field>
-        </div>
-        <div className="cols">
-          <Field label="People in the house" help="How many gamblers come on a night."><input className="input" inputMode="numeric" value={f.people} onChange={(e) => set('people', e.target.value)} data-testid="casino-people" /></Field>
-          <Field label="High rollers (%)" help="The rest are low rollers."><input className="input" inputMode="numeric" value={f.highPct} onChange={(e) => set('highPct', e.target.value)} data-testid="casino-high" /></Field>
-          <Field label="Average money in town (gp)" help="What a low roller carries, about. High rollers carry 10 to 50 times it."><input className="input" inputMode="numeric" value={f.townGp} onChange={(e) => set('townGp', e.target.value)} data-testid="casino-town" /></Field>
-        </div>
-        <Field label="How big" help={SIZE_HELP[f.size]}>
-          <div className="row" role="radiogroup" aria-label="How big">
-            {(['den', 'hall', 'grand'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={f.size === s} className={`btn small${f.size === s ? ' primary' : ''}`} onClick={() => set('size', s)}>{s === 'den' ? 'Den' : s === 'hall' ? 'Hall' : 'Grand'}</button>)}
-          </div>
-        </Field>
-        <Field label="Legal or illegal" help={f.legal ? 'Posted limits, guards who throw cheats out, and the town takes 5% of big wins.' : 'No limits, more cheats, the house may cock a die, and the watch may raid it.'}>
-          <Switch checked={f.legal} onChange={(v) => set('legal', v)} label={f.legal ? 'Legal house' : 'Illegal den'} />
-        </Field>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('POST', '/tavern/casinos', body()); done(); }); }}>
+        <Field label="How many people come" help="The rest is rolled at random: a name, how rich they are, how big the place is, legal or not. You can change any of it after."><input className="input" inputMode="numeric" value={f.people} onChange={(e) => set('people', e.target.value)} data-testid="casino-people" /></Field>
         <details>
-          <summary className="small">Games at its tables ({games.length})</summary>
-          <div className="row">{config.games.map((g) => <label key={g.id} className="small"><input type="checkbox" checked={games.includes(g.id)} onChange={(e) => setGames((x) => (e.target.checked ? [...x, g.id] : x.filter((y) => y !== g.id)))} /> {g.name}</label>)}</div>
+          <summary className="small">Choose more yourself</summary>
+          <div className="stack">
+            <div className="cols">
+              <Field label="Name"><input className="input" value={f.name} placeholder="random" onChange={(e) => set('name', e.target.value)} data-testid="casino-name" /></Field>
+              <Field label="Where"><input className="input" value={f.place} placeholder="Saltreach, the docks" onChange={(e) => set('place', e.target.value)} /></Field>
+            </div>
+            <div className="cols">
+              <Field label="Average money in town (gp)" help="Low rollers carry about this; high rollers 10 to 50 times it."><input className="input" inputMode="numeric" value={f.townGp} placeholder="random" onChange={(e) => set('townGp', e.target.value)} data-testid="casino-town" /></Field>
+              <Field label="High rollers (%)"><input className="input" inputMode="numeric" value={f.highPct} placeholder="random" onChange={(e) => set('highPct', e.target.value)} data-testid="casino-high" /></Field>
+            </div>
+            <div className="cols">
+              <Field label="How big"><select className="input" value={f.size} onChange={(e) => set('size', e.target.value)} data-testid="casino-size"><option value="">From the crowd</option><option value="den">Den (1 to 2 tables)</option><option value="hall">Hall (3 to 5, high-limit room)</option><option value="grand">Grand (6 to 10, high-limit room)</option></select></Field>
+              <Field label="Legal or illegal"><select className="input" value={f.legal} onChange={(e) => set('legal', e.target.value)} data-testid="casino-legal"><option value="">Random</option><option value="yes">Legal: limits, guards, a town tax</option><option value="no">Illegal: no limits, cheats, raids</option></select></Field>
+            </div>
+            <div className="row">{config.games.map((g) => <label key={g.id} className="small"><input type="checkbox" checked={games.includes(g.id)} onChange={(e) => setGames((x) => (e.target.checked ? [...x, g.id] : x.filter((y) => y !== g.id)))} /> {g.name}</label>)}</div>
+          </div>
         </details>
         <ErrorBox error={act.error} />
-        <button type="submit" className="btn primary" disabled={act.busy || !f.name.trim() || !games.length} data-testid="casino-generate">Generate the casino</button>
+        <button type="submit" className="btn primary" disabled={act.busy || !Number(f.people) || !games.length} data-testid="casino-generate">Make the casino</button>
       </form>
     </Modal>
   );

@@ -166,7 +166,7 @@ next session log.
 
 ## Casinos
 
-A casino is a place with its own crowd and tables. On the House screen, **Casinos → New casino** asks six things and **Generate the casino** builds it:
+A casino is a place with its own crowd and tables. On the House screen, **Casinos → New casino** asks only how many people come; everything else is rolled at random unless the GM sets it under **Choose more yourself**, and all of it can be changed after. Players see none of a casino until the GM presses **Open to players**. The choices:
 
 | Answer | What it does |
 | --- | --- |
@@ -185,7 +185,7 @@ The **house bank** starts at twice what the crowd carries and moves with every g
 
 The GM can fix any table, and each fix is logged with the old and new value:
 
-- **Purse** (a seat's ⋯): set a gambler's purse, or a player's (the difference goes in the ledger as a GM fix).
+- **Score, purse, dice or cards** (a seat's ⋯, one Save): set a gambler's purse, or a player's (the difference goes in the ledger as a GM fix).
 - **Fix the dice / cards** (a seat's ⋯ during play): set what a hand shows. Cards come out of the shoe and the old ones go under it.
 - **Change the rounds…** and **Set the pot…** (the table's ⋯ menu).
 - **Undo this round**: back to how the current round began (or, if nothing happened yet, the round before). Every coin since is handed back: ledger rows, NPC purses, results. The table is paused after; press Resume. The last 10 rounds are kept per table.

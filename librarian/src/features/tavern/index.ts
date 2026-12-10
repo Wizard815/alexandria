@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS tavern_casinos (
   raid_pct INTEGER NOT NULL DEFAULT 0,
   bank_cp INTEGER NOT NULL DEFAULT 0,
   sim INTEGER NOT NULL DEFAULT 0,
+  open INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -187,7 +188,7 @@ interface TableRow {
   version: number; created_by: string; created_at: string; updated_at: string;
   casino_id: string | null; high_limit: number; waiting: string;
 }
-interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; created_at: string; updated_at: string }
+interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; created_at: string; updated_at: string }
 interface NpcRow { id: string; world_id: string; name: string; blurb: string; portrait: string; tier: Tier; purse_cp: number; temperament: Temperament; sleight: number; tell: string; person_id: string | null; table_id: string | null; casino_id?: string | null; high?: number; created_at: string; updated_at: string }
 
 const audit = (db: DB, worldId: string, accountId: string | null, action: string, detail = '') =>
@@ -305,10 +306,12 @@ function tableView(db: DB, row: TableRow, v: Viewer) {
   return out;
 }
 /** The casino a table belongs to (name, place, simulating), or null. */
+/** A table a player without a seat may see: open and taking seats; a casino's only once the GM opened the casino to players. */
+const playerSees = (t: any) => t.open && (t.casino ? t.casino.open && (t.status === 'setup' || t.casino.sim) : t.status === 'setup');
 function casinoOf(db: DB, row: TableRow) {
   if (!row.casino_id) return null;
   const c = one<CasinoRow>(db, 'SELECT * FROM tavern_casinos WHERE id = ?', row.casino_id);
-  return c ? { id: c.id, name: c.name, place: c.place, sim: !!c.sim, legal: !!c.legal, highLimit: !!row.high_limit } : null;
+  return c ? { id: c.id, name: c.name, place: c.place, sim: !!c.sim, open: !!c.open, legal: !!c.legal, highLimit: !!row.high_limit } : null;
 }
 /** Players waiting for the next game at a casino table that is already playing. */
 const waitingOf = (row: Pick<TableRow, 'waiting'>): { accountId: string; payFrom: 'self' | 'party' }[] => (parseJson(row.waiting, []) as any[]).filter((x) => x && typeof x.accountId === 'string');
@@ -523,7 +526,7 @@ function routes(d: Deps) {
     const w = W(res);
     const v = viewerOf(res);
     const rows = all<TableRow>(db, `SELECT * FROM tavern_tables WHERE world_id = ? ${req.query.all ? '' : "AND (status != 'done' OR updated_at > ?)"} ORDER BY created_at DESC LIMIT 40`, w, ...(req.query.all ? [] : [new Date(Date.now() - 6 * 3600_000).toISOString()]));
-    const list = rows.map((row) => tableView(db, row, v)).filter((t) => v.gm || t.mySeats.length || (t.open && (t.status === 'setup' || t.casino?.sim)));
+    const list = rows.map((row) => tableView(db, row, v)).filter((t) => v.gm || t.mySeats.length || playerSees(t));
     res.json({ tables: list, config: cfg(S(res)) });
   });
 
@@ -537,7 +540,7 @@ function routes(d: Deps) {
       if (waitQ(req)) await p;
     }
     const t = tableView(db, rowOf(row.world_id, row.id), v);
-    if (!v.gm && !t.mySeats.length && !(t.open && (t.status === 'setup' || t.casino?.sim)) && !t.onScreen) throw new HttpError(404, 'No such table');
+    if (!v.gm && !t.mySeats.length && !playerSees(t) && !t.onScreen) throw new HttpError(404, 'No such table');
     res.json(t);
   });
 
@@ -1010,7 +1013,9 @@ function routes(d: Deps) {
     if (!cfg(S(res)).playerJoin) throw new HttpError(403, 'Your GM seats people at the tables');
     const out = commit(w, String(req.params.tid), (row, _df, st) => {
       // A casino table in the middle of a game: wait for the next one (the simulation seats you then).
-      if (row.open && row.status !== 'setup' && row.casino_id && one(db, 'SELECT 1 FROM tavern_casinos WHERE id = ? AND sim = 1', row.casino_id)) {
+      const casino = row.casino_id ? one<CasinoRow>(db, 'SELECT * FROM tavern_casinos WHERE id = ?', row.casino_id) : null;
+      if (casino && !casino.open) throw new HttpError(403, 'This casino is not open to players yet');
+      if (row.open && row.status !== 'setup' && casino?.sim) {
         if (st.seats.some((x) => x.kind === 'player' && x.accountId === me(res) && x.status === 'in')) throw new HttpError(409, 'You already have a seat here');
         const list = waitingOf(row).filter((x) => x.accountId !== me(res));
         if (req.body?.payFrom === 'party' && !cfg(S(res)).partyPouch) throw new HttpError(403, 'Playing from the party pouch is off in this world');
@@ -1330,7 +1335,7 @@ function routes(d: Deps) {
     const people = all<NpcRow>(db, 'SELECT * FROM tavern_npcs WHERE casino_id = ? ORDER BY purse_cp DESC', c.id);
     return {
       id: c.id, name: c.name, place: c.place, people: c.people, highPct: c.high_pct, townGp: c.town_gp, size: c.size, sizeLabel: SIZE_LABEL[c.size], legal: !!c.legal, taxPct: c.tax_pct, raidPct: c.raid_pct,
-      sim: !!c.sim, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
+      sim: !!c.sim, open: !!c.open, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
       tables: tables.map((t) => { const st: State = JSON.parse(t.state); const def: GameDef = JSON.parse(t.def); return { id: t.id, name: t.name, game: def.name, status: t.status, highLimit: !!t.high_limit, round: st.round, rounds: def.rounds, seated: st.seats.filter((s) => s.kind !== 'house').length, players: st.seats.filter((s) => s.kind === 'player').map((s) => s.name), waiting: waitingOf(t).length, onScreen: !!t.on_screen }; }),
       crowd: { total: people.length, seated: people.filter((n) => n.table_id).length, broke: people.filter((n) => n.purse_cp < 100).length, high: people.filter((n) => n.high).length, purseCp: people.reduce((a, n) => a + n.purse_cp, 0) },
       richest: people.slice(0, 5).map((n) => ({ id: n.id, name: n.name, purseCp: n.purse_cp, high: !!n.high })),
@@ -1359,6 +1364,21 @@ function routes(d: Deps) {
     return tid;
   }
 
+  /** What the GM left blank is rolled: a name, the high rollers, the town's money, the size (from the crowd), legal or not. */
+  const NAMES = ['The Gilded Wyrm', 'The Lucky Drake', 'The Copper Crown', 'The Broken Die', 'The Silver Stag', 'The Rat and Rook', 'The Painted Lady', 'The Last Coin'];
+  const rollBlanks = (b: any) => {
+    const rng = makeRng(randomBytes(6).toString('hex'));
+    const blank = (v: unknown) => v === undefined || v === null || v === '';
+    const people = blank(b.people) ? 30 : Number(b.people);
+    return {
+      ...b, people,
+      name: blank(b.name) ? NAMES[rng.int(0, NAMES.length - 1)] : b.name,
+      highPct: blank(b.highPct) ? rng.int(5, 25) : b.highPct,
+      townGp: blank(b.townGp) ? rng.int(10, 80) : b.townGp,
+      size: blank(b.size) ? (people <= 12 ? 'den' : people <= 45 ? 'hall' : 'grand') : b.size,
+      legal: b.legal === undefined || b.legal === null || b.legal === '' ? rng.int(1, 10) <= 7 : b.legal,
+    };
+  };
   const cleanCasino = (b: any, base?: CasinoRow) => {
     const int = (v: unknown, lo: number, hi: number, at: string, d: number) => { if (v === undefined || v === null || v === '') return d; const x = Math.round(Number(v)); if (!Number.isFinite(x) || x < lo || x > hi) throw new HttpError(400, `${at} must be from ${lo} to ${hi}`); return x; };
     const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 60) : base?.name;
@@ -1381,7 +1401,7 @@ function routes(d: Deps) {
   r.post('/casinos', requireGM, (req, res) => {
     need(res);
     const w = W(res);
-    const b = req.body ?? {};
+    const b = rollBlanks(req.body ?? {});
     const x = cleanCasino(b);
     if (all(db, 'SELECT 1 FROM tavern_casinos WHERE world_id = ?', w).length >= 8) throw new HttpError(400, 'A world keeps up to 8 casinos');
     const npcCount = one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM tavern_npcs WHERE world_id = ?', w)!.n;
@@ -1417,7 +1437,8 @@ function routes(d: Deps) {
     const w = W(res);
     const c = casinoRow(w, String(req.params.cid));
     const x = cleanCasino({ ...req.body, size: undefined }, c);
-    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, now(), c.id);
+    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, now(), c.id);
+    if (req.body?.open !== undefined) changed({ id: c.id, world_id: w });
     // Legal or not changes how every table is watched and limited (from the next game on).
     if (req.body?.legal !== undefined && !!req.body.legal !== !!c.legal) {
       for (const t of casinoTables(c)) {
@@ -1746,6 +1767,7 @@ const feature: Feature = {
     if (!cols('tavern_tables').includes('casino_id')) db.exec('ALTER TABLE tavern_tables ADD COLUMN casino_id TEXT');
     if (!cols('tavern_tables').includes('high_limit')) db.exec('ALTER TABLE tavern_tables ADD COLUMN high_limit INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('waiting')) db.exec("ALTER TABLE tavern_tables ADD COLUMN waiting TEXT NOT NULL DEFAULT '[]'");
+    if (!cols('tavern_casinos').includes('open')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN open INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_npcs').includes('casino_id')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN casino_id TEXT');
     if (!cols('tavern_npcs').includes('high')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
   },

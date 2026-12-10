@@ -207,3 +207,13 @@ button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px
 .tv-casino .tv-pot .neg { color: var(--danger); }
 .tv-casino-join { padding: 0.6em 0.8em; border: 1px dashed var(--line); border-radius: 10px; }
 .tv-screen-casino { opacity: 0.75; font-weight: normal; }
+
+/* The player's overview of every game. */
+.tv-group { margin: 0.4em 0 0; font-size: 1.05rem; }
+.tv-game-grid { display: grid; gap: 0.6em; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.tv-game-card { display: flex; gap: 0.8em; align-items: center; text-align: left; padding: 0.8em 0.9em; border: 1px solid var(--line); border-radius: 12px; background: var(--card, rgba(255, 255, 255, 0.03)); color: inherit; font: inherit; cursor: pointer; min-height: 72px; }
+.tv-game-card:hover, .tv-game-card:focus-visible { border-color: var(--accent); }
+.tv-game-card.mine { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.tv-game-card.turn { box-shadow: 0 0 0 2px var(--accent); }
+.tv-game-kind { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: rgba(0, 0, 0, 0.25); color: var(--accent); font-size: 1.1rem; }
+.tv-back { align-self: flex-start; }

@@ -3,7 +3,7 @@
 // Everything comes from the player's own view of the table: other seats' hidden dice, purses, temperaments and cheats
 // never reach this page.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, lastSpinRec, money, useLeft } from './Dice.tsx';
@@ -16,24 +16,58 @@ import './tavern.css';
 
 type Act = { kind: 'tell' | 'accuse' | 'cheat'; seat?: Seat };
 
+/** Every game the player can see, at a glance: your own first (your turn on top), then each casino's tables, then the rest. */
+function Overview({ tables, pick }: { tables: Table[]; pick: (id: string) => void }) {
+  const yourTurn = (t: Table) => t.mySeats.some((id) => t.moves[id]?.length);
+  const mine = tables.filter((t) => t.mySeats.length || t.waiting?.some((x) => x.you)).sort((a, b) => Number(yourTurn(b)) - Number(yourTurn(a)));
+  const rest = tables.filter((t) => !mine.includes(t));
+  const groups = new Map<string, Table[]>();
+  for (const t of rest) { const k = t.casino?.name ?? 'At the tavern'; groups.set(k, [...(groups.get(k) ?? []), t]); }
+  const card = (t: Table) => {
+    const seated = t.seats.filter((s) => s.kind !== 'house').length;
+    const state = yourTurn(t) ? 'Your turn' : t.mySeats.length ? 'You are playing' : t.waiting?.some((x) => x.you) ? 'You are next in' : t.status === 'setup' ? 'Taking seats' : t.status === 'done' ? 'Between games' : `Round ${t.round} of ${t.game.rounds}`;
+    const stakes = t.game.mode === 'pot' ? (t.game.buyInCp ? `Buy-in ${money(t.game.buyInCp)}` : 'No buy-in') : t.game.stake ? `Bets ${money(t.game.stake.minCp)} to ${money(t.game.stake.maxCp)}` : 'Against the House';
+    return (
+      <button key={t.id} type="button" className={`tv-game-card${yourTurn(t) ? ' turn' : ''}${t.mySeats.length ? ' mine' : ''}`} onClick={() => pick(t.id)} data-testid="tavern-game-card">
+        <span className="tv-game-kind" aria-hidden="true"><i className={`fa-solid ${t.game.dice.kind === 'cards' ? 'fa-heart' : t.game.dice.kind === 'wheel' ? 'fa-circle-dot' : t.game.dice.kind === 'reels' ? 'fa-gem' : 'fa-dice'}`} /></span>
+        <span className="stack tight">
+          <b>{t.name}</b>
+          <span className="small muted">{t.game.name}{t.casino?.highLimit ? ' · high limit' : ''} · {stakes}</span>
+          <span className="small">{state} · {seated} at the table{t.game.mode === 'pot' && t.potCp ? ` · pot ${money(t.potCp)}` : ''}</span>
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div className="stack" data-testid="tavern-overview">
+      {mine.length > 0 && <section className="stack tight"><h2 className="tv-group">Your games</h2><div className="tv-game-grid">{mine.map(card)}</div></section>}
+      {[...groups.entries()].map(([name, list]) => (
+        <section key={name} className="stack tight"><h2 className="tv-group">{name}</h2><div className="tv-game-grid">{list.map(card)}</div></section>
+      ))}
+    </div>
+  );
+}
+
 export function PlayerTavern() {
   const { w, info } = useWorld();
   const list = useLoad<{ tables: Table[]; config: Config }>(() => w.call('GET', '/tavern/tables'), [w], ['tavern', 'settings', 'coin']);
-  const [sel, setSel] = useState('');
+  // The open game lives in the address (?table=), so a reload or a shared link keeps it.
+  const [params, setParams] = useSearchParams();
+  const sel = params.get('table') ?? '';
+  const setSel = (id: string) => setParams(id ? { table: id } : {});
   if ((info.settings as any).tavernOn !== true) return <div className="page stack"><PageHead title="Tavern games" /><Empty>There are no tavern games in this world.</Empty></div>;
   if (!list.data) return <div className="page"><ErrorBox error={list.error} />{!list.error && <Loading what="the tables" />}</div>;
   const tables = list.data.tables;
-  const mine = tables.filter((t) => t.mySeats.length);
-  const cur = tables.find((t) => t.id === sel) ?? mine.find((t) => t.status === 'playing' || t.status === 'paused') ?? mine[0] ?? tables[0];
+  const cur = tables.length === 1 ? tables[0] : tables.find((t) => t.id === sel);
   return (
     <div className="page stack tv-player">
       <PageHead title="Tavern games" lead="Dice, cards and the wheel at the tavern: bet, push your luck, and keep an eye on the others." popout={false} />
-      {tables.length > 1 && (
-        <div className="row tv-tabs" role="tablist" aria-label="Tables">
-          {tables.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t.id === cur?.id} className={`btn small${t.id === cur?.id ? ' primary' : ''}`} onClick={() => setSel(t.id)}>{t.name}{t.mySeats.length && t.moves[t.mySeats[0]]?.length ? ' •' : ''}</button>)}
-        </div>
-      )}
-      {!cur ? <Empty>No table is open right now. Your Game Master opens them.</Empty> : <PlayerTable key={cur.id} table={cur} config={list.data.config} reload={list.reload} />}
+      {!tables.length ? <Empty>No games are open right now. Your Game Master opens them.</Empty>
+        : !cur ? <Overview tables={tables} pick={setSel} />
+        : <>
+          {tables.length > 1 && <button type="button" className="btn small ghost tv-back" onClick={() => setSel('')} data-testid="tavern-all-games"><i className="fa-solid fa-arrow-left" aria-hidden="true" /> All games</button>}
+          <PlayerTable key={cur.id} table={cur} config={list.data.config} reload={list.reload} />
+        </>}
     </div>
   );
 }

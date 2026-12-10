@@ -50,7 +50,7 @@ export interface Table {
   updatedAt: string; version: number;
   asks?: Ask[];
   /** A casino's table: its name, whether it is simulating; players waiting for the next game. */
-  casino?: { id: string; name: string; place: string; sim: boolean; legal: boolean; highLimit: boolean } | null;
+  casino?: { id: string; name: string; place: string; sim: boolean; open: boolean; legal: boolean; highLimit: boolean } | null;
   waiting?: { name: string; you: boolean }[];
   // GM only
   pace?: number; useModels?: boolean; houseCp?: number; coin?: Coin[];
@@ -61,7 +61,7 @@ export interface ScreenTable { id: string; name: string; status: Table['status']
 
 export interface Casino {
   id: string; name: string; place: string; people: number; highPct: number; townGp: number; size: 'den' | 'hall' | 'grand'; sizeLabel: string; legal: boolean; taxPct: number; raidPct: number;
-  sim: boolean; busy: boolean; startCp: number; bankCp: number;
+  sim: boolean; open: boolean; busy: boolean; startCp: number; bankCp: number;
   tables: { id: string; name: string; game: string; status: Table['status']; highLimit: boolean; round: number; rounds: number; seated: number; players: string[]; waiting: number; onScreen: boolean }[];
   crowd: { total: number; seated: number; broke: number; high: number; purseCp: number };
   richest: { id: string; name: string; purseCp: number; high: boolean }[];

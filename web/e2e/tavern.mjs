@@ -35,6 +35,15 @@ function watch(page, who) {
   page.on('pageerror', (e) => problems.push(`${who} page error on ${page.url()}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text()) && !/40[09]/.test(m.text())) problems.push(`${who} console on ${page.url()}: ${m.text()}`); });
 }
+/** The player's overview: back to All games, then the game's card. */
+async function openGame(page, name) {
+  const back = page.getByTestId('tavern-all-games');
+  await page.getByTestId('tavern-overview').or(back).first().waitFor({ timeout: 10000 });
+  if (await back.isVisible().catch(() => false)) await back.click();
+  await page.getByTestId('tavern-overview').waitFor({ timeout: 10000 });
+  await page.getByTestId('tavern-game-card').filter({ has: page.locator('b', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).first().click();
+  await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 8000 });
+}
 async function signIn(user, pass, opts) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage();
@@ -65,7 +74,9 @@ try {
   // Jess on her phone: her turn, big buttons.
   const jess = await signIn('jess', 'player pass 123', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await jess.page.goto(`${W}/tavern`);
-  await jess.page.getByRole('heading', { name: 'The Salty Dog' }).waitFor({ timeout: 10000 });
+  await jess.page.getByTestId('tavern-overview').waitFor({ timeout: 10000 });
+  await shot(jess.page, 'tavern-overview-start');
+  await openGame(jess.page, 'The Salty Dog');
   const pText = await jess.page.locator('body').innerText();
   check(!/Cheat\b|Cautious|Reckless|Sore loser|purse 80 gp|loaded/.test(pText.replace(/Call cheat|Try a trick/g, '')), `the player sees no gambler secrets: ${pText.slice(0, 200)}`);
   // Play until it is not her turn any more (a push or two, then bank).
@@ -145,7 +156,7 @@ try {
   const wheel = await mk('wyrms-wheel', 'The Wheel', { onScreen: true, changes: { rounds: 3 } });
   const reels = await mk('gnome-reels', 'Gnome Reels', { fill: 0, changes: { rounds: 3 } });
   const bones = await mk('kings-gambit', 'Real Bones', { fill: 1, changes: { buyInCp: 0, rounds: 1 }, options: { tableDice: true } });
-  const tab = async (name) => { await jess.page.getByRole('tab', { name: new RegExp(name) }).click(); await jess.page.getByRole('heading', { name }).waitFor({ timeout: 8000 }); };
+  const tab = (name) => openGame(jess.page, name);
   await jess.page.reload();
   // Twenty-one: stake, then the cards are real cards (the House's hole card face down).
   await tab('The Card Room');
@@ -214,14 +225,15 @@ try {
   // A casino: the GM makes one from the six answers, plays an hour ahead, and simulates it.
   await gm.page.getByRole('tab', { name: 'Casinos' }).click();
   await gm.page.getByTestId('tavern-new-casino').click();
+  await gm.page.getByTestId('casino-people').fill('24');
+  await shot(gm.page, 'tavern-casino-new');
+  await gm.page.getByText('Choose more yourself').click();
   await gm.page.getByTestId('casino-name').fill('The Gilded Wyrm');
   await gm.page.getByLabel('Where').fill('Saltreach docks');
-  await gm.page.getByTestId('casino-people').fill('24');
   await gm.page.getByTestId('casino-high').fill('20');
   await gm.page.getByTestId('casino-town').fill('30');
-  await gm.page.getByRole('radio', { name: 'Hall' }).click();
-  await gm.page.getByRole('switch', { name: /Legal house/ }).click().catch(() => gm.page.getByText('Legal house').click());
-  await shot(gm.page, 'tavern-casino-new');
+  await gm.page.getByTestId('casino-size').selectOption('hall');
+  await gm.page.getByTestId('casino-legal').selectOption('no');
   await gm.page.getByTestId('casino-generate').click();
   const card = gm.page.getByTestId('tavern-casino');
   await card.waitFor({ timeout: 10000 });
@@ -231,6 +243,8 @@ try {
   await card.getByRole('button', { name: 'Play an hour now' }).click();
   await gm.page.getByTestId('tavern-casino-summary').waitFor({ timeout: 60000 });
   check(/The house (made|lost)/.test(await gm.page.getByTestId('tavern-casino-summary').innerText()), 'playing ahead says how the house did');
+  await card.getByRole('button', { name: 'Open to players' }).click();
+  await card.getByTestId('tavern-casino-state').getByText(/Open to players/).waitFor({ timeout: 8000 });
   await card.getByRole('button', { name: 'Simulate' }).click();
   await card.getByTestId('tavern-casino-state').getByText(/Simulating/).waitFor({ timeout: 8000 });
   await gm.page.waitForTimeout(1500);
@@ -239,7 +253,9 @@ try {
   await jess.page.goto(`${W}/tavern`);
   const cTable = (await api(jessTok, 'GET', '/tavern/tables')).tables.find((t) => t.casino && !t.mySeats.length && t.status !== 'setup');
   if (check(!!cTable, 'the player sees a running casino table')) {
-    await jess.page.getByRole('tab', { name: cTable.name, exact: true }).click().catch(() => {});
+    await jess.page.getByTestId('tavern-overview').waitFor({ timeout: 10000 });
+    await shot(jess.page, 'tavern-overview');
+    await openGame(jess.page, cTable.name);
     await jess.page.getByTestId('tavern-casino-join').waitFor({ timeout: 8000 });
     await shot(jess.page, 'tavern-casino-join');
     await jess.page.getByRole('button', { name: 'Join the next game' }).click();
@@ -247,14 +263,20 @@ try {
   }
   // The GM's fixes on a table of the casino: set a gambler's purse, then undo the round.
   await gm.page.getByRole('tab', { name: 'Tables' }).click();
-  const sim = (await api(gmTok, 'GET', '/tavern/tables')).tables.find((t) => t.casino && t.status === 'playing' && t.seats.some((x) => x.kind === 'npc'));
+  let sim = null;
+  for (let i = 0; i < 20 && !sim; i++) {
+    sim = (await api(gmTok, 'GET', '/tavern/tables')).tables.find((t) => t.casino && t.status === 'playing' && t.seats.some((x) => x.kind === 'npc'));
+    if (!sim) await gm.page.waitForTimeout(1000);
+  }
+  if (sim) await api(gmTok, 'POST', `/tavern/tables/${sim.id}/pause`).catch(() => {});
+  if (sim) { await gm.page.reload(); sim = await api(gmTok, 'GET', `/tavern/tables/${sim.id}`); }
   if (check(!!sim, 'a casino table is playing')) {
     const sec = gm.page.locator('section[data-testid="tavern-table"]', { has: gm.page.getByRole('heading', { name: sim.name, exact: true }) });
     const nps = sim.seats.find((x) => x.kind === 'npc');
     await sec.getByRole('button', { name: `Change ${nps.name}'s seat` }).click();
     await gm.page.getByTestId('tavern-fix-purse').fill('123 gp');
     await shot(gm.page, 'tavern-fix-seat');
-    await gm.page.getByRole('button', { name: 'Set the purse' }).click();
+    await gm.page.getByTestId('tavern-fix-save').click();
     await gm.page.waitForTimeout(500);
     const after = await api(gmTok, 'GET', `/tavern/tables/${sim.id}`);
     check(after.seats.find((x) => x.id === nps.id)?.purseCp === 12300 || after.log.some((l) => /set .* purse to 123 gp/.test(l.text)), 'the GM set the gambler\'s purse');

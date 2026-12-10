@@ -309,71 +309,69 @@ function SeatModal({ table: t, seat: s, npcs, onClose, done }: { table: Table; s
   const { w } = useWorld();
   const act = useAction();
   const [total, setTotal] = useState(String(s.total));
-  const [hand, setHand] = useState('');
+  const purse0 = s.purseCp === null || s.purseCp === undefined ? '' : money(s.purseCp);
+  const [purse, setPurse] = useState(purse0);
+  const faces0 = (s.hand?.dice ?? []).map((x) => x ?? 0);
+  const [faces, setFaces] = useState<number[]>(faces0);
   const [note, setNote] = useState('');
   const [swap, setSwap] = useState('');
-  const [purse, setPurse] = useState(s.purseCp === null || s.purseCp === undefined ? '' : money(s.purseCp));
-  const [faces, setFaces] = useState<number[]>((s.hand?.dice ?? []).map((x) => x ?? 0));
   const path = `/tavern/tables/${t.id}/seats/${s.id}`;
-  const fix = (body: unknown) => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/fix`, { seat: s.id, note, ...(body as object) }); done(); });
   const patch = (body: unknown) => void act.run(async () => { await w.call('PATCH', path, body); done(); });
   const swaps = npcs.filter((n) => n.id !== s.npcId && (!n.tableId || n.tableId !== t.id));
+  const playing = t.status === 'playing' || t.status === 'paused';
+  const canHand = playing && !!s.hand && s.hand.dice.length > 0;
+  // One Save: only what changed is sent (the score, the purse, the hand), with the reason for the log.
+  const changes = {
+    ...(total !== String(s.total) ? { total: Number(total) } : {}),
+    ...(purse.trim() && purse !== purse0 ? { purse } : {}),
+    ...(canHand && faces.some((x, i) => x !== faces0[i]) ? { faces } : {}),
+  };
+  const save = () => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/fix`, { seat: s.id, note, ...changes }); done(); });
   return (
     <Modal title={s.name} onClose={onClose}>
-      <div className="stack">
-        {s.history.length > 0 && <details><summary className="small">Every roll ({s.history.length})</summary><History dice={t.game.dice} history={s.history} /></details>}
-        {s.kind === 'npc' && (
-          <Field label="Who plays this gambler">
-            <div className="row">
-              <button type="button" className={`btn small${s.control === 'auto' ? ' primary' : ''}`} onClick={() => patch({ control: 'auto' })}>It plays itself</button>
-              <button type="button" className={`btn small${s.control === 'gm' ? ' primary' : ''}`} onClick={() => patch({ control: 'gm' })}>I click its moves</button>
-            </div>
-          </Field>
+      <div className="stack tv-seat-edit">
+        {s.kind !== 'house' && t.status !== 'done' && (
+          <div className="cols">
+            {playing && <Field label="Score"><input className="input" inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} /></Field>}
+            <Field label="Purse"><input className="input" value={purse} onChange={(e) => setPurse(e.target.value)} data-testid="tavern-fix-purse" /></Field>
+          </div>
         )}
-        {t.status === 'setup' ? (
-          <>
-            {s.kind === 'npc' && swaps.length > 0 && (
-              <Field label="Swap for another gambler" help="One waiting at another table changes places with this one.">
-                <div className="row"><select className="input" value={swap} onChange={(e) => setSwap(e.target.value)}><option value="">Pick a gambler</option>{swaps.map((n) => <option key={n.id} value={n.id}>{n.name} ({money(n.purseCp)}){n.tableId ? ' · at another table' : ''}</option>)}</select><button type="button" className="btn small" disabled={!swap || act.busy} onClick={() => patch({ npcId: swap })}>Swap</button></div>
-              </Field>
-            )}
-            <button type="button" className="btn small danger" disabled={act.busy} onClick={() => patch({ status: 'remove' })}>Take this seat away</button>
-          </>
-        ) : t.status !== 'done' && (
-          <>
-            <Field label="In the game">
-              <div className="row">
-                {s.status !== 'in' && s.status !== 'caught' && <button type="button" className="btn small" onClick={() => patch({ status: 'in' })}>Back in</button>}
-                {s.status === 'in' && <button type="button" className="btn small" onClick={() => patch({ status: 'paused' })}>Sit out a while</button>}
-                {s.status !== 'out' && s.status !== 'caught' && <button type="button" className="btn small danger" onClick={() => patch({ status: 'out' })}>Put out (loses what is in the pot)</button>}
-              </div>
-            </Field>
-            {t.game.dice.kind !== 'cards' && t.game.dice.kind !== 'wheel' && s.hand && s.hand.dice.length > 0 && !s.hand.revealed && t.status === 'playing' && (
-              <Field label="A cocked die" help="A die fell off the table or landed crooked: this seat's dice this round are rolled again, free.">
-                <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/reroll`, { seat: s.id }); done(); })} data-testid="tavern-cocked">Roll {s.name}'s dice again</button>
-              </Field>
-            )}
-            <div className="cols">
-              <Field label="Score"><input className="input" inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} /></Field>
-              <Field label="This round's hand"><input className="input" inputMode="numeric" value={hand} placeholder="unchanged" onChange={(e) => setHand(e.target.value)} /></Field>
-            </div>
-            <Field label="Why (the log)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-            <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/override`, { seat: s.id, total: total === String(s.total) ? undefined : total, hand: hand || undefined, note }); done(); })}>Set the score</button>
-            {s.hand && s.hand.dice.length > 0 && t.status === 'playing' && (
-              <Field label={t.game.dice.kind === 'cards' ? 'Fix the cards' : 'Fix the dice'} help="A glitch or a misread die: set what the hand shows now. Cards come out of the shoe; the old ones go back under it.">
-                <div className="row" data-testid="tavern-fix-hand">
-                  {faces.map((v, i) => <FacePick key={i} game={t.game} value={v} onChange={(x) => setFaces((f) => f.map((y, j) => (j === i ? x : y)))} />)}
-                  <button type="button" className="btn small" disabled={act.busy} onClick={() => fix({ faces })}>Set the hand</button>
-                </div>
-              </Field>
-            )}
-          </>
+        {canHand && (
+          <Field label={t.game.dice.kind === 'cards' ? 'Cards' : 'Dice'}>
+            <div className="row" data-testid="tavern-fix-hand">{faces.map((v, i) => <FacePick key={i} game={t.game} value={v} onChange={(x) => setFaces((f) => f.map((y, j) => (j === i ? x : y)))} />)}</div>
+          </Field>
         )}
         {s.kind !== 'house' && t.status !== 'done' && (
-          <Field label="Purse" help={s.kind === 'player' ? 'A player\u2019s purse is their coin: the change goes in the party ledger as a GM fix.' : 'What this gambler carries. The change is logged.'}>
-            <div className="row"><input className="input" value={purse} onChange={(e) => setPurse(e.target.value)} data-testid="tavern-fix-purse" /><button type="button" className="btn small" disabled={act.busy || !purse.trim()} onClick={() => fix({ purse })}>Set the purse</button></div>
-          </Field>
+          <>
+            <Field label="Why (for the log)"><input className="input" value={note} placeholder="optional" onChange={(e) => setNote(e.target.value)} /></Field>
+            <button type="button" className="btn primary" disabled={act.busy || !Object.keys(changes).length} onClick={save} data-testid="tavern-fix-save">Save changes</button>
+          </>
         )}
+        <details className="tv-more">
+          <summary className="small">More: who plays it, sit out, swap{playing ? ', a cocked die' : ''}</summary>
+          <div className="stack">
+            {s.kind === 'npc' && (
+              <div className="row">
+                <button type="button" className={`btn small${s.control === 'auto' ? ' primary' : ''}`} onClick={() => patch({ control: 'auto' })}>It plays itself</button>
+                <button type="button" className={`btn small${s.control === 'gm' ? ' primary' : ''}`} onClick={() => patch({ control: 'gm' })}>I click its moves</button>
+              </div>
+            )}
+            {t.status === 'setup' ? (
+              <div className="row">
+                {s.kind === 'npc' && swaps.length > 0 && <><select className="input" aria-label="Swap for" value={swap} onChange={(e) => setSwap(e.target.value)}><option value="">Swap for…</option>{swaps.map((n) => <option key={n.id} value={n.id}>{n.name} ({money(n.purseCp)})</option>)}</select><button type="button" className="btn small" disabled={!swap || act.busy} onClick={() => patch({ npcId: swap })}>Swap</button></>}
+                <button type="button" className="btn small danger" disabled={act.busy} onClick={() => patch({ status: 'remove' })}>Take the seat away</button>
+              </div>
+            ) : playing && (
+              <div className="row">
+                {s.status !== 'in' && s.status !== 'caught' && <button type="button" className="btn small" onClick={() => patch({ status: 'in' })}>Back in</button>}
+                {s.status === 'in' && <button type="button" className="btn small" onClick={() => patch({ status: 'paused' })}>Sit out</button>}
+                {s.status !== 'out' && s.status !== 'caught' && <button type="button" className="btn small danger" onClick={() => patch({ status: 'out' })}>Put out</button>}
+                {t.game.dice.kind !== 'cards' && t.game.dice.kind !== 'wheel' && canHand && !s.hand!.revealed && t.status === 'playing' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/tavern/tables/${t.id}/reroll`, { seat: s.id }); done(); })} data-testid="tavern-cocked">Cocked die: roll again</button>}
+              </div>
+            )}
+            {s.history.length > 0 && <History dice={t.game.dice} history={s.history} />}
+          </div>
+        </details>
         <ErrorBox error={act.error} />
       </div>
     </Modal>

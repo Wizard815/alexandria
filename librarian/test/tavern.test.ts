@@ -788,9 +788,16 @@ test('TestTavern_ACasinoIsMadeFromSixAnswers', async () => {
   assert.equal(t.casino.name, 'The Gilded Wyrm');
   assert.equal(t.options.maxBetCp, null, 'no limits in a den');
   assert.ok(t.game.rounds <= 3, 'short games, so the crowd moves');
-  // Players see the casino's tables only once it is running.
+  // Players see none of it until the GM opens the casino to them.
+  assert.equal((await ok('GET', `${V()}/tables`, T.jess)).tables.filter((x: any) => x.casino).length, 0, 'closed to players at first');
+  assert.equal((await call('POST', `${V()}/tables/${c.tables[0].id}/join`, T.jess, {})).status, 403);
+  await ok('PATCH', `${V()}/casinos/${c.id}`, T.gm, { open: true });
   const pl = await ok('GET', `${V()}/tables`, T.jess);
   assert.equal(pl.tables.filter((x: any) => x.casino).length, 3, 'open tables taking seats are listed');
+  // Only a crowd size: the rest is rolled.
+  const quick = await ok('POST', `${V()}/casinos`, T.gm, { people: 8 });
+  assert.ok(quick.name && quick.townGp >= 10 && quick.size === 'den' && quick.crowd.total === 8, JSON.stringify(quick).slice(0, 200));
+  await ok('DELETE', `${V()}/casinos/${quick.id}`, T.gm);
   assert.equal((await call('POST', `${V()}/casinos`, T.jess, { name: 'Nope' })).status, 403);
 });
 
