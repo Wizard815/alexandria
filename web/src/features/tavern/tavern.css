@@ -189,9 +189,9 @@ button.tv3 { cursor: pointer; }
 .tv3-shadow { position: absolute; left: 12%; right: 12%; bottom: -6%; height: 18%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.6), transparent 70%); pointer-events: none; }
 .tv3-body { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
 /* One face of the solid, placed in space by matrix3d and cut to its shape by clip-path. */
-.tv3-face { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; background: radial-gradient(circle at 50% 50%, #fffaf0 0%, #f1e6cc 55%, #d9c79f 100%); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.tv3-face b { color: #3a1a0e; font-family: Georgia, serif; font-weight: 700; line-height: 1; }
-.tv3-face.pips { grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 21%; box-sizing: border-box; place-items: stretch; background: radial-gradient(circle, #fffaf0 30%, #e6d8b8 70%); }
+.tv3-face { position: absolute; left: 50%; top: 50%; display: block; background: no-repeat center / 100% 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.tv3-face b { position: absolute; transform: translate(-50%, -50%); color: #3a1a0e; font-family: Georgia, serif; font-weight: 700; line-height: 1; }
+.tv3-face.pips { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 9%; box-sizing: border-box; }
 .tv3-face i { display: block; }
 .tv3-face i.pip { margin: 16%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4a1410, #12060a); }
 .tv3.loaded .tv3-face b { color: var(--danger); }

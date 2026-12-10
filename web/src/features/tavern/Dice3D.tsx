@@ -153,15 +153,23 @@ export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded
       <span ref={shadow} className="tv3-shadow" aria-hidden="true" />
       <span ref={body} className="tv3-body" aria-hidden="true">
         {sol.faces.map((f, i) => {
-          const sz = sol.half * 2 * scale;
-          const clip = `polygon(${f.pts.map(([x, y]) => `${(50 + (x / (sol.half * 2)) * 100).toFixed(2)}% ${(50 + (y / (sol.half * 2)) * 100).toFixed(2)}%`).join(', ')})`;
-          const [rot3, ctr] = f.m.split('|');
-          const t = ctr.split(',').map((x) => (Number(x) * scale).toFixed(2)).join(',');
+          // Each face is an element the size of its own outline, drawn by an SVG polygon (no clip-path: it breaks
+          // in 3D in some browsers), centred on the outline's box and placed in space by matrix3d.
+          const xs = f.pts.map((p) => p[0]), ys = f.pts.map((p) => p[1]);
+          const x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
+          const cx = x0 + bw / 2, cy = y0 + bh / 2;
+          const [rot3, c0] = f.m.split('|');
+          const ctr = c0.split(',').map(Number);
+          const t = [0, 1, 2].map((k) => ((ctr[k] + f.e1[k] * cx + f.e2[k] * cy) * scale).toFixed(2)).join(',');
+          const w = bw * scale, h = bh * scale;
+          const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${x0} ${y0} ${bw} ${bh}' preserveAspectRatio='none'><defs><radialGradient id='g' cx='50%' cy='45%' r='70%'><stop offset='0' stop-color='%23fffaf0'/><stop offset='0.6' stop-color='%23efe3c6'/><stop offset='1' stop-color='%23d6c398'/></radialGradient></defs><polygon points='${f.pts.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ')}' fill='url(%23g)' stroke='%23b9a06c' stroke-width='${(0.02).toFixed(3)}' stroke-linejoin='round'/></svg>`;
+          // The number sits on the face's centre (the middle of its corners), not the middle of its box.
+          const lx = ((0 - x0) / bw) * 100, ly = ((0 - y0) / bh) * 100;
           return (
             <span key={i} ref={(e) => { faceEls.current[i] = e; }} className={`tv3-face${kind === 6 ? ' pips' : ''}`}
-              style={{ width: sz, height: sz, marginLeft: -sz / 2, marginTop: -sz / 2, clipPath: clip, transform: `matrix3d(${rot3},${t},1)` }}>
+              style={{ width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, backgroundImage: `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}")`, transform: `matrix3d(${rot3},${t},1)` }}>
               {kind === 6 ? Array.from({ length: 9 }, (_, q) => <i key={q} className={PIPS[f === shown ? Math.min(6, Math.max(1, v)) : f.value]?.includes(q) ? 'pip' : ''} />)
-                : <b style={{ fontSize: Math.max(7, f.r * scale * (kind === 4 ? 0.7 : kind === 20 ? 0.62 : 0.55)) }}>{f === shown ? v : f.value}</b>}
+                : <b style={{ left: `${lx}%`, top: `${ly}%`, fontSize: Math.max(7, f.r * scale * (kind === 4 ? 0.7 : kind === 20 ? 0.62 : 0.55)) }}>{f === shown ? v : f.value}</b>}
             </span>
           );
         })}
