@@ -193,7 +193,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
       </div>
       <ErrorBox error={act.error} />
       <div className="row between">
-        <span className="small muted">{t.onScreen ? 'On the players\u2019 screen' : 'Not on the screen'} · {t.open ? 'open to players' : 'GM seats people'} · {t.useModels ? 'AI gamblers' : 'rules only'} · pace {PACE[t.pace ?? 0].toLowerCase()}</span>
+        <span className="small muted">{t.onScreen ? 'On the players\u2019 screen' : 'Not on the screen'} · {t.open ? 'open to players' : 'GM seats people'} · {t.useModels ? 'NPCs: Advanced' : 'NPCs: Simple'} · pace {PACE[t.pace ?? 0].toLowerCase()}</span>
         <MoreMenu label={t.name} testid="tavern-more" items={[
           { label: 'Start', outside: true, tone: 'primary', hidden: t.status !== 'setup', disabled: act.busy, run: () => void call('POST', '/start', undefined, 'Started') },
           { label: 'Pause', outside: true, hidden: t.status !== 'playing', disabled: act.busy, run: () => void call('POST', '/pause') },
@@ -203,7 +203,7 @@ function HouseTable({ table: t, npcs, config, reload }: { table: Table; npcs: Np
           { label: 'Play again', outside: true, tone: 'primary', hidden: t.status !== 'done', disabled: act.busy, run: () => void call('POST', '/again', { start: false }) },
           { label: t.onScreen ? 'Take off the players\u2019 screen' : 'Show on the players\u2019 screen', icon: 'fa-tv', run: () => void call('PATCH', '', { onScreen: !t.onScreen }) },
           { label: t.open ? 'Close to players (GM seats them)' : 'Open to players', icon: 'fa-chair', run: () => void call('PATCH', '', { open: !t.open }) },
-          { label: t.useModels ? 'Gamblers use rules only' : 'Gamblers think with the AI models', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
+          { label: t.useModels ? 'NPCs: switch to Simple (a script, free)' : 'NPCs: switch to Advanced (the Arbiter and model)', icon: 'fa-brain', run: () => void call('PATCH', '', { useModels: !t.useModels }) },
           { label: 'Undo this round', icon: 'fa-rotate-left', hidden: t.status === 'setup', disabled: act.busy, run: () => void call('POST', '/undo', undefined, 'Put back as the round began. Paused: Resume when ready.') },
           { label: 'Change the rounds…', icon: 'fa-list-ol', hidden: t.status === 'done', run: () => { setFixing('rounds'); setFixVal(String(t.game.rounds)); } },
           { label: 'Set the pot…', icon: 'fa-sack-dollar', hidden: t.game.mode !== 'pot' || (t.status !== 'playing' && t.status !== 'paused'), run: () => { setFixing('pot'); setFixVal(''); } },
