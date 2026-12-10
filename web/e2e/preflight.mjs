@@ -125,9 +125,11 @@ try {
   await page.getByTestId('mv-answer').waitFor({ timeout: 30_000 }).catch(() => problems.push('a quick action did not answer'));
   await shot(page, 'desktop-5-minerva-block.png');
   // The thoughts window: Actions only, and see-through.
+  await page.getByTestId('mv-tab-think').click();
   await page.getByTestId('mv-open-thoughts').click();
   await page.getByTestId('thoughts').waitFor({ timeout: 5000 }).catch(() => problems.push('Open thoughts did not open the window'));
   await page.getByTestId('thoughts-opacity').click();
+  await page.mouse.move(1300, 200); await page.evaluate(() => (document.activeElement)?.blur?.()); await new Promise((r) => setTimeout(r, 400));
   const bg = await page.getByTestId('thoughts').evaluate((e) => getComputedStyle(e).backgroundColor);
   check(/rgba\(.*, 0\.8\d*\)|color\(srgb .* \/ 0\.8/.test(bg), `the thoughts window did not become see-through (${bg})`);
   await page.locator('.th-filter').selectOption('actions');

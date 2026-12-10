@@ -7,6 +7,7 @@ import { useAction } from '../../ui/index.tsx';
 import { seesText, useActive, useActiveLog, type LogRow } from './shared.tsx';
 import ThoughtsIsland, { useThoughtPrefs } from './Thoughts.tsx';
 import { TurnCardBody, TurnCardButtons, isTurnCard } from './TurnCard.tsx';
+import { useMinervaBlockShown } from './Waiting.tsx';
 import './active.css';
 
 export function ConfirmCards({ phone = false }: { phone?: boolean }) {
@@ -65,7 +66,9 @@ export default function ActiveOverlay() {
   const { info } = useWorld();
   const loc = useLocation();
   const th = useThoughtPrefs();
+  const block = useMinervaBlockShown();
   if (info?.role !== 'gm' || /\/gm\/phone\/?$/.test(loc.pathname)) return null;
   // With Minerva's thoughts open, the cards and what she did are in that window: not twice on screen.
-  return <><ThoughtsIsland />{!th.open && <><ConfirmCards /><UndoToasts /></>}</>;
+  // On the Table in session, the Minerva block holds the cards; the short undo toast still shows.
+  return <><ThoughtsIsland />{!th.open && <>{!block && <ConfirmCards />}<UndoToasts /></>}</>;
 }

@@ -1,6 +1,6 @@
 // What waits for the GM: Active-mode cards (creature turns included) and the assistant's proposals, with their buttons.
 // Shared by Minerva's thoughts window and the Minerva block on the Table, so a decision never needs another page.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { useAction } from '../../ui/index.tsx';
 import { ACTIONS_CHANGED, announceActions } from '../agent/Chat.tsx';
@@ -26,7 +26,7 @@ export function usePending() {
 /** Active-mode cards that are the assistant's own proposals are shown once, as the proposal. */
 export const ownCards = (cards: LogRow[]) => cards.filter((c) => !c.ruleKey?.startsWith('agent:'));
 
-export function WaitingList({ cards, pending, reloadCards, reloadPending, testId = 'thoughts-waiting', itemId = 'thoughts' }: { cards: LogRow[]; pending: Pending[]; reloadCards: () => unknown; reloadPending: () => void; testId?: string; itemId?: string }) {
+export function WaitingList({ cards, pending, reloadCards, reloadPending, testId = 'thoughts-waiting', itemId = 'thoughts', compact = false }: { cards: LogRow[]; pending: Pending[]; reloadCards: () => unknown; reloadPending: () => void; testId?: string; itemId?: string; compact?: boolean }) {
   const { w } = useWorld();
   const act = useAction();
   const decideCard = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject' | 'reroll') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await reloadCards(); });
@@ -36,12 +36,12 @@ export function WaitingList({ cards, pending, reloadCards, reloadPending, testId
   const waiting = cards.length + pending.length;
   if (!waiting) return null;
   return (
-    <section className="th-waiting" aria-label="Waiting for you" data-testid={testId}>
-      <div className="tiny muted">Waiting for you ({waiting})</div>
+    <section className={`th-waiting${compact ? ' compact' : ''}`} aria-label="Waiting for you" data-testid={testId}>
+      {!compact && <div className="tiny muted">Waiting for you ({waiting})</div>}
       {cards.map((c) => (
         <div key={c.id} className="th-card" data-testid={`${itemId}-card`}>
           <div className="row" style={{ justifyContent: 'space-between' }}><span className="chip gold">{isTurnCard(c) ? 'Turn' : 'Active'}</span><span className="tiny muted">{seesText(c.visible)}{c.expiresAt ? ` · ${left(c.expiresAt)}` : ''}</span></div>
-          {isTurnCard(c) ? <><TurnCardBody c={c} /><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decideCard(x, v)} /></> : <>
+          {isTurnCard(c) && compact ? <><strong className="mv-card-sum">{c.summary}</strong><details className="tiny muted"><summary>Dice and details</summary><TurnCardBody c={c} /></details><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decideCard(x, v)} /></> : isTurnCard(c) ? <><TurnCardBody c={c} /><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decideCard(x, v)} /></> : <>
           <strong>{c.summary}</strong>
           {c.cue && <div className="tiny muted">{c.trigger === 'line' ? `${c.speaker || 'Table'} said: ` : ''}“{c.cue.slice(0, 110)}”</div>}
           <div className="row">
@@ -84,3 +84,11 @@ export function DoneList({ rows, reload, limit = 6, testId = 'minerva-done' }: {
     </ol>
   );
 }
+
+// While the Table's Minerva block is on screen it holds the waiting cards, so the floating cards stay away (not twice).
+let blocks = 0;
+const blockSubs = new Set<() => void>();
+export function useMinervaBlockMounted() {
+  useEffect(() => { blocks++; blockSubs.forEach((f) => f()); return () => { blocks--; blockSubs.forEach((f) => f()); }; }, []);
+}
+export const useMinervaBlockShown = () => useSyncExternalStore((f) => { blockSubs.add(f); return () => { blockSubs.delete(f); }; }, () => blocks > 0);

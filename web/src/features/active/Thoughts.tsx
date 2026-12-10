@@ -132,7 +132,8 @@ export default function ThoughtsIsland() {
   if (!p.open) return pill;
 
   const opacity = OPACITY.includes(p.opacity) ? p.opacity : 1;
-  const style = { width: p.w, height: p.h, '--th-alpha': `${Math.round(opacity * 100)}%` } as React.CSSProperties;
+  // The blur is set here, not in active.css: the CSS minifier drops the unprefixed backdrop-filter and mangles the list.
+  const style = { width: p.w, height: p.h, '--th-alpha': `${Math.round(opacity * 100)}%`, ...(opacity < 1 ? { backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' } : {}) } as React.CSSProperties;
   if (p.corner) Object.assign(style, { [p.corner[0] === 'b' ? 'bottom' : 'top']: p.corner[0] === 'b' ? 68 : 16, [p.corner[1] === 'r' ? 'right' : 'left']: p.corner[1] === 'r' ? 'var(--dock-right, 16px)' : 16 });
   else Object.assign(style, { left: Math.min(p.x, Math.max(0, window.innerWidth - 120)), top: Math.min(p.y, Math.max(0, window.innerHeight - 60)) });
 
@@ -150,7 +151,7 @@ export default function ThoughtsIsland() {
         <button type="button" className="th-btn" aria-label="Close Minerva's thoughts" onClick={close}>—</button>
       </div>
       <div className={`th-status ${status.cls}`} role="status" data-testid="thoughts-status"><span className="act-dot" aria-hidden="true" /> {status.text}</div>
-      <WaitingList cards={activeCards} pending={pending} reloadCards={st.reload} reloadPending={loadPending} />
+      <WaitingList cards={activeCards} pending={pending} reloadCards={st.reload} reloadPending={loadPending} compact />
       {act.error && <div className="tiny" style={{ color: 'var(--danger-text)', padding: '0 12px' }}>{act.error}</div>}
       <div className="th-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         {!shown.length && <p className="tiny muted">Nothing yet. When I hear something at the table or work on a request, my reasoning shows here: what I made of it, what I looked up, and why I did it, asked you, or let it go.</p>}
