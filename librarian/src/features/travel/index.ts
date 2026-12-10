@@ -7,6 +7,9 @@
 //   would move the party (arrived, camped, moved, with a place) waits for the GM when travelPlayerLog is 'review'.
 // - A proposal becomes the route the party travels when the GM approves it, or when enough players vote yes
 //   (travelApprove: gm | any | majority | all). Most players voting no turns it down.
+// - Travel plans: a trip for now or later (from, to). Routes are proposed for a plan; the approved one becomes that plan's
+//   route ('chosen') without moving anyone. The GM makes one plan active: the party sets out on its route (or picks up
+//   where they paused). Swap direction turns a plan and its routes around (river upstream becomes downstream).
 // Live events: 'travel' (everyone: something in travel changed) and 'travel-near' (GM: the party came near POIs).
 import { Router, type Response } from 'express';
 import type { Feature, McpTool } from '../types.ts';
@@ -22,8 +25,8 @@ import { GM_SHELF, keepNote } from '../sessioncache/store.ts';
 import { PLACES, PLACE_LABEL, type Place } from '../encounters/script.ts';
 import {
   LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
-  distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, poiRow, pointAt, pointsOf, routeRow, saveState, stateRow, stretch, travelSettings,
-  type Leg, type LogKind, type PoiRow, type Pt, type RouteRow, type Terrain,
+  distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, planRow, poiRow, pointAt, pointsOf, reversed, routeRow, saveState, stateRow, stretch, travelSettings,
+  type Leg, type LogKind, type PlanRow, type PoiRow, type Pt, type RouteRow, type Terrain,
 } from './store.ts';
 
 export { partyWhere, travelForLog } from './store.ts';
@@ -37,6 +40,7 @@ const shopApi: { arriveAt?: (d: Deps, w: string, where: { pageId?: string | null
 const MAX_POINTS = 300;
 const MAX_POIS = 500;
 const MAX_ROUTES = 200;
+const MAX_PLANS = 100;
 const enc = encodeURIComponent;
 const S = (description: string) => ({ type: 'string', description });
 const N = (description: string) => ({ type: 'number', description });
@@ -104,9 +108,9 @@ function routes(d: Deps) {
     const plan = planFor(db, rt, ts);
     const pts = pointsOf(rt);
     const nm = names(db, W(res));
-    const pos = rt.status === 'active' ? pointAt(pts, plan, rt.progress) : null;
+    const pos = rt.status === 'active' || (rt.status === 'chosen' && rt.progress > 0) ? pointAt(pts, plan, rt.progress) : null;
     return {
-      id: rt.id, name: rt.name, mapId: rt.map_id, pic: rt.pic, aspect: rt.aspect, points: pts, legs: plan.legs,
+      id: rt.id, planId: rt.plan_id, name: rt.name, mapId: rt.map_id, pic: rt.pic, aspect: rt.aspect, points: pts, legs: plan.legs,
       dist: plan.dist, days: plan.days, unit: plan.unit, perDay: plan.perDay, scaled: plan.scaled,
       distText: fmtDist(plan.dist, plan.unit), daysText: fmtDays(plan.days),
       toLabel: rt.to_label, toPage: pageView(res, rt.to_page_id), status: rt.status, visibility: rt.visibility,
@@ -120,6 +124,23 @@ function routes(d: Deps) {
     };
   };
   const canSeeRoute = (res: Response, rt: RouteRow) => isGM(res) || rt.visibility === 'party';
+  const canSeePlan = (res: Response, p: PlanRow) => isGM(res) || p.visibility === 'party';
+  const planView = (res: Response, p: PlanRow) => {
+    const nm = names(db, W(res));
+    const rts = all<RouteRow>(db, "SELECT * FROM travel_routes WHERE plan_id = ? AND status IN ('proposed', 'chosen', 'active')", p.id).filter((rt) => canSeeRoute(res, rt));
+    const chosen = p.route_id ? rts.find((rt) => rt.id === p.route_id) ?? null : null;
+    const plan = chosen ? planFor(db, chosen, TS(res)) : null;
+    return {
+      id: p.id, name: p.name, status: p.status, visibility: p.visibility, note: p.note,
+      fromLabel: p.from_label || null, fromPage: pageView(res, p.from_page_id), toLabel: p.to_label || null, toPage: pageView(res, p.to_page_id),
+      mapId: p.map_id, from: p.from_x != null ? { x: p.from_x, y: p.from_y } : null, to: p.to_x != null ? { x: p.to_x, y: p.to_y } : null,
+      routeId: chosen?.id ?? null, proposals: rts.filter((rt) => rt.status === 'proposed').length,
+      distText: plan ? fmtDist(plan.dist, plan.unit) : null, daysText: plan ? fmtDays(plan.days) : null,
+      left: plan?.days == null || !chosen ? null : Math.max(0, plan.days - chosen.progress) + chosen.extra_days,
+      started: !!chosen && chosen.progress > 0,
+      createdBy: p.created_by ? (p.created_by === me(res) ? 'You' : nm[p.created_by] ?? 'GM') : null, mine: p.created_by === me(res), createdAt: p.created_at,
+    };
+  };
   const poiVisible = (res: Response, p: PoiRow) => isGM(res) || !p.hidden || !!p.found_at;
   const poiView = (res: Response, p: PoiRow) => {
     const gm = isGM(res);
@@ -140,6 +161,7 @@ function routes(d: Deps) {
       placeLabel: s.place_label || null, placePage: pageView(res, s.place_page_id), mapId: s.map_id, x: s.x, y: s.y,
       route: rt ? { id: rt.id, name: rt.name, toLabel: rt.to_label, toPage: pageView(res, rt.to_page_id), dayOn: Math.floor(rt.progress) + 1, left: plan!.days == null ? null : Math.max(0, plan!.days - rt.progress) + rt.extra_days } : null,
       terrain, terrainLabel: terrain ? TERRAIN_LABEL[terrain as Terrain] : null, place: terrain ? TERRAIN_PLACE[terrain as Terrain] : null,
+      plan: (() => { const p = one<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? AND status = 'active'", W(res)); return p ? { id: p.id, name: p.name, fromLabel: p.from_label || null, toLabel: p.to_label || null } : null; })(),
       onTheRoad: !!rt && !s.place_label, updatedAt: s.updated_at || null,
     };
   };
@@ -200,25 +222,56 @@ function routes(d: Deps) {
       if (!hit && (before.place_label || before.place_page_id)) shopApi.arriveAt(d, W(res), null, o);
     } catch { /* shops are a help; travel never fails for them */ }
   };
+  /** The party leaves the route they are on: a plan's route waits ('chosen', progress kept) to be picked up again. */
+  const pauseActive = (w: string, except: string | null) => {
+    run(db, "UPDATE travel_routes SET status = CASE WHEN plan_id IS NULL THEN 'replaced' ELSE 'chosen' END, updated_at = ? WHERE world_id = ? AND status = 'active' AND id != ?", now(), w, except ?? '');
+    run(db, "UPDATE travel_plans SET status = 'open', updated_at = ? WHERE world_id = ? AND status = 'active' AND (route_id IS NULL OR route_id != ?)", now(), w, except ?? '');
+  };
   const activate = (res: Response, rt: RouteRow) => {
     const before0 = stateRow(db, W(res));
     const w = W(res);
+    // A paused plan route picks up where they stopped; anything else starts from its first point.
+    const resume = rt.status === 'chosen' && rt.progress > 0;
+    const plan = rt.plan_id ? one<PlanRow>(db, 'SELECT * FROM travel_plans WHERE id = ?', rt.plan_id) : null;
     tx(db, () => {
-      run(db, "UPDATE travel_routes SET status = 'replaced', updated_at = ? WHERE world_id = ? AND status = 'active' AND id != ?", now(), w, rt.id);
-      run(db, "UPDATE travel_routes SET status = 'active', visibility = 'party', progress = 0, passed = '[]', updated_at = ? WHERE id = ?", now(), rt.id);
+      pauseActive(w, rt.id);
+      if (plan) {
+        run(db, "UPDATE travel_routes SET status = 'proposed', updated_at = ? WHERE plan_id = ? AND status = 'chosen' AND id != ?", now(), plan.id, rt.id);
+        run(db, "UPDATE travel_plans SET status = 'active', route_id = ?, updated_at = ? WHERE id = ?", rt.id, now(), plan.id);
+      }
+      run(db, `UPDATE travel_routes SET status = 'active', visibility = 'party'${resume ? '' : ", progress = 0, passed = '[]'"}, updated_at = ? WHERE id = ?`, now(), rt.id);
       const from = stateRow(db, w);
-      const start = pointsOf(rt)[0];
-      addLog(w, { kind: 'depart', text: `Set out${from.place_label ? ` from ${from.place_label}` : ''} for ${rt.to_label || rt.name || 'the next stop'}${rt.name && rt.to_label ? ` by ${rt.name}` : ''}.`, placeLabel: from.place_label, placePageId: from.place_page_id, mapId: rt.map_id, x: start.x, y: start.y, routeId: rt.id, by: me(res) });
-      setPlace(res, { mapId: rt.map_id, x: start.x, y: start.y, placeLabel: '', placePageId: null, routeId: rt.id });
+      const pts = pointsOf(rt);
+      const at = resume ? pointAt(pts, planFor(db, rt, TS(res)), rt.progress).at : pts[0];
+      const dest = rt.to_label || plan?.to_label || rt.name || 'the next stop';
+      addLog(w, { kind: 'depart', text: resume ? `Back on the road to ${dest}.` : `Set out${from.place_label ? ` from ${from.place_label}` : ''} for ${dest}${rt.name && rt.to_label ? ` by ${rt.name}` : ''}.`, placeLabel: from.place_label, placePageId: from.place_page_id, mapId: rt.map_id, x: at.x, y: at.y, routeId: rt.id, by: me(res) });
+      setPlace(res, { mapId: rt.map_id, x: at.x, y: at.y, placeLabel: '', placePageId: null, routeId: rt.id });
     });
     remember(res);
     tellShops(res, before0);
+  };
+  /** A route won its vote (or the GM approved it). On its own it is travelled now; in a plan it becomes that plan's
+   * route and waits: the party sets out on it with Travel a day (or Set out) once the plan is the active one. */
+  const choose = (res: Response, rt: RouteRow) => {
+    const plan = rt.plan_id ? one<PlanRow>(db, 'SELECT * FROM travel_plans WHERE id = ?', rt.plan_id) : null;
+    if (!plan) { activate(res, rt); return 'active'; }
+    const pts = pointsOf(rt);
+    const a = pts[0], b = pts[pts.length - 1];
+    tx(db, () => {
+      run(db, "UPDATE travel_routes SET status = 'proposed', updated_at = ? WHERE plan_id = ? AND status = 'chosen' AND id != ?", now(), plan.id, rt.id);
+      run(db, "UPDATE travel_routes SET status = 'chosen', progress = 0, passed = '[]', updated_at = ? WHERE id = ?", now(), rt.id);
+      run(db, 'UPDATE travel_plans SET route_id = ?, map_id = ?, from_x = ?, from_y = ?, to_x = ?, to_y = ?, status = ?, updated_at = ? WHERE id = ?',
+        rt.id, rt.map_id, a.x, a.y, b.x, b.y, plan.status === 'done' ? 'open' : plan.status, now(), plan.id);
+      // The active plan's marker waits at the start of its new route.
+      if (plan.status === 'active' && !stateRow(db, W(res)).route_id) setPlace(res, { mapId: rt.map_id, x: a.x, y: a.y });
+    });
+    return 'chosen';
   };
   /** After a vote: on when enough players said yes, off when most said no. */
   const settleVotes = (res: Response, rt: RouteRow) => {
     const mode = String(S_(res).travelApprove ?? 'majority');
     const v = votesOf(rt, W(res), me(res), mode);
-    if (v.needed != null && v.yes >= v.needed && v.players > 0) { activate(res, rt); return 'active'; }
+    if (v.needed != null && v.yes >= v.needed && v.players > 0) return choose(res, rt);
     if (v.players > 0 && v.no > v.players / 2) { run(db, "UPDATE travel_routes SET status = 'rejected', updated_at = ? WHERE id = ?", now(), rt.id); return 'rejected'; }
     return rt.status;
   };
@@ -228,7 +281,12 @@ function routes(d: Deps) {
     const before0 = stateRow(db, W(res));
     const w = W(res);
     const s = stateRow(db, w);
-    const rt = s.route_id ? one<RouteRow>(db, "SELECT * FROM travel_routes WHERE id = ? AND world_id = ? AND status = 'active'", s.route_id, w) : null;
+    let rt = s.route_id ? one<RouteRow>(db, "SELECT * FROM travel_routes WHERE id = ? AND world_id = ? AND status = 'active'", s.route_id, w) : null;
+    // The active plan's chosen route: the first day sets out on it.
+    if (!rt) {
+      const ready = one<RouteRow>(db, "SELECT r.* FROM travel_plans p JOIN travel_routes r ON r.id = p.route_id WHERE p.world_id = ? AND p.status = 'active' AND r.status = 'chosen'", w);
+      if (ready) { activate(res, ready); rt = routeRow(db, w, ready.id); }
+    }
     if (!rt) throw new HttpError(400, 'The party has no route yet. Approve a route first');
     const ts = TS(res);
     const plan = planFor(db, rt, ts);
@@ -261,6 +319,7 @@ function routes(d: Deps) {
       if (done) {
         addLog(w, { kind: 'arrive', text: `Arrived at ${rt.to_label || 'the end of the route'}.`, placeLabel: rt.to_label, placePageId: rt.to_page_id, mapId: rt.map_id, x: pos.at.x, y: pos.at.y, routeId: rt.id, by: me(res) });
         setPlace(res, { mapId: rt.map_id, x: pos.at.x, y: pos.at.y, placeLabel: rt.to_label || '', placePageId: rt.to_page_id, routeId: null });
+        if (rt.plan_id) run(db, "UPDATE travel_plans SET status = 'done', updated_at = ? WHERE id = ?", now(), rt.plan_id);
       } else setPlace(res, { mapId: rt.map_id, x: pos.at.x, y: pos.at.y, ...(after > before ? { placeLabel: '', placePageId: null } : {}) });
     });
     // The clock keeps its own transaction (and log line).
@@ -281,7 +340,7 @@ function routes(d: Deps) {
     const w = W(res);
     const ts = TS(res);
     const s = S_(res);
-    const rts = all<RouteRow>(db, "SELECT * FROM travel_routes WHERE world_id = ? AND (status IN ('proposed', 'active') OR updated_at > ?) ORDER BY status = 'active' DESC, created_at DESC LIMIT 60", w, new Date(Date.now() - 30 * 864e5).toISOString())
+    const rts = all<RouteRow>(db, "SELECT * FROM travel_routes WHERE world_id = ? AND (status IN ('proposed', 'chosen', 'active') OR updated_at > ?) ORDER BY status = 'active' DESC, created_at DESC LIMIT 60", w, new Date(Date.now() - 30 * 864e5).toISOString())
       .filter((rt) => canSeeRoute(res, rt));
     res.json({
       on: s.travelOn !== false,
@@ -291,6 +350,8 @@ function routes(d: Deps) {
         poiKinds: POI_KINDS, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })),
       },
       where: whereView(res),
+      plans: all<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? AND (status != 'done' OR updated_at > ?) ORDER BY status = 'active' DESC, created_at LIMIT ?", w, new Date(Date.now() - 30 * 864e5).toISOString(), MAX_PLANS)
+        .filter((p) => canSeePlan(res, p)).map((p) => planView(res, p)),
       routes: rts.map((rt) => routeView(res, rt)),
       pois: all<PoiRow>(db, 'SELECT * FROM travel_pois WHERE world_id = ? ORDER BY name', w).filter((p) => poiVisible(res, p)).map((p) => poiView(res, p)),
       log: logList(res),
@@ -328,7 +389,7 @@ function routes(d: Deps) {
     const mapId = b.mapId === undefined ? undefined : mapIdOf(b.mapId);
     // Moving by hand leaves the route (unless keepRoute): the party is wherever the GM put them.
     setPlace(res, { mapId, ...(spot ? spot : {}), placeLabel, placePageId: page?.id ?? null, ...(b.keepRoute ? {} : { routeId: null }) });
-    if (!b.keepRoute) run(db, "UPDATE travel_routes SET status = 'replaced', updated_at = ? WHERE world_id = ? AND status = 'active'", now(), W(res));
+    if (!b.keepRoute) pauseActive(W(res), null);
     if (b.log !== false) addLog(W(res), { kind: placeLabel ? 'arrive' : 'move', text: placeLabel ? `The party is at ${placeLabel}.` : 'The party moved.', placeLabel, placePageId: page?.id ?? null, mapId: mapId ?? stateRow(db, W(res)).map_id, x: spot?.x ?? null, y: spot?.y ?? null, by: me(res) });
     remember(res);
     tellShops(res, before0);
@@ -418,19 +479,24 @@ function routes(d: Deps) {
     const points = b.points.map((p: any, i: number) => pt(p, `points[${i}]`));
     const legs = legsIn(b.legs, points.length - 1);
     const page = pageOf(res, b.toPageId);
+    const plan = b.planId ? planRow(db, w, String(b.planId)) : null;
+    if (plan && (!canSeePlan(res, plan) || plan.status === 'done')) throw new HttpError(400, 'That plan is not open for routes');
     if ((one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM travel_routes WHERE world_id = ? AND status = 'proposed'", w)?.n ?? 0) >= MAX_ROUTES) throw new HttpError(400, 'Too many proposals waiting; settle some first');
     const rt: RouteRow = {
       id: newId('tr_'), world_id: w, map_id: mapIdOf(b.mapId), pic: str(b.pic ?? 'none', 'pic', { max: 200 }) || 'none', aspect: num(b.aspect ?? 1.6, 'aspect', 0.1, 10)!,
       name: str(b.name, 'name', { max: 120, optional: true }).trim(), points: JSON.stringify(points), legs: JSON.stringify(legs),
-      to_label: str(b.toLabel, 'toLabel', { max: 120, optional: true }).trim() || page?.title || '', to_page_id: page?.id ?? null,
-      status: 'proposed', visibility: gm && b.visibility === 'gm' ? 'gm' : 'party', progress: 0, extra_days: 0, passed: '[]',
+      to_label: str(b.toLabel, 'toLabel', { max: 120, optional: true }).trim() || page?.title || plan?.to_label || '', to_page_id: page?.id ?? plan?.to_page_id ?? null,
+      status: 'proposed', visibility: gm && b.visibility === 'gm' ? 'gm' : plan?.visibility ?? 'party', plan_id: plan?.id ?? null, progress: 0, extra_days: 0, passed: '[]',
       note: str(b.note, 'note', { max: 500, optional: true }).trim(), proposed_by: me(res), created_at: now(), updated_at: now(),
     };
-    run(db, 'INSERT INTO travel_routes (id, world_id, map_id, pic, aspect, name, points, legs, to_label, to_page_id, status, visibility, progress, extra_days, passed, note, proposed_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      rt.id, rt.world_id, rt.map_id, rt.pic, rt.aspect, rt.name, rt.points, rt.legs, rt.to_label, rt.to_page_id, rt.status, rt.visibility, 0, 0, '[]', rt.note, rt.proposed_by, rt.created_at, rt.updated_at);
+    run(db, 'INSERT INTO travel_routes (id, world_id, map_id, pic, aspect, name, points, legs, to_label, to_page_id, status, visibility, progress, extra_days, passed, note, proposed_by, created_at, updated_at, plan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      rt.id, rt.world_id, rt.map_id, rt.pic, rt.aspect, rt.name, rt.points, rt.legs, rt.to_label, rt.to_page_id, rt.status, rt.visibility, 0, 0, '[]', rt.note, rt.proposed_by, rt.created_at, rt.updated_at, rt.plan_id);
+    // A plan with no spots yet takes them from its first route, so its marker has somewhere to stand.
+    if (plan && plan.from_x == null) run(db, 'UPDATE travel_plans SET map_id = ?, from_x = ?, from_y = ?, to_x = ?, to_y = ? WHERE id = ?', rt.map_id, points[0].x, points[0].y, points[points.length - 1].x, points[points.length - 1].y, plan.id);
     // A player's own proposal counts as their yes.
     if (!gm) { run(db, 'INSERT OR REPLACE INTO travel_votes (route_id, account_id, yes, at) VALUES (?, ?, 1, ?)', rt.id, me(res), now()); settleVotes(res, rt); }
-    if (gm && b.activate === true) activate(res, rt);
+    if (gm && b.activate === true) activate(res, routeRow(db, w, rt.id));
+    else if (gm && b.choose === true) choose(res, routeRow(db, w, rt.id));
     changed(w, 'route');
     res.status(201).json(routeView(res, routeRow(db, w, rt.id)));
   });
@@ -470,13 +536,15 @@ function routes(d: Deps) {
   r.post('/routes/:rid/approve', requireGM, (req, res) => {
     const rt = routeRow(db, W(res), String(req.params.rid));
     if (rt.status === 'active') throw new HttpError(400, 'The party is already on this route');
-    activate(res, rt);
+    // In a plan, approving a route makes it the plan's route; "go": true (or an active plan) sets out on it now.
+    if (req.body?.go === true) activate(res, rt); else choose(res, rt);
     changed(W(res), 'route');
     res.json(routeView(res, routeRow(db, W(res), rt.id)));
   });
   r.post('/routes/:rid/reject', requireGM, (req, res) => {
     const rt = routeRow(db, W(res), String(req.params.rid));
     run(db, "UPDATE travel_routes SET status = 'rejected', updated_at = ? WHERE id = ?", now(), rt.id);
+    run(db, 'UPDATE travel_plans SET route_id = NULL, updated_at = ? WHERE route_id = ?', now(), rt.id);
     if (rt.status === 'active') setPlace(res, { routeId: null });
     changed(W(res), 'route');
     res.json(routeView(res, routeRow(db, W(res), rt.id)));
@@ -485,8 +553,165 @@ function routes(d: Deps) {
     const rt = routeRow(db, W(res), String(req.params.rid));
     if (!isGM(res) && (rt.proposed_by !== me(res) || rt.status !== 'proposed')) throw new HttpError(404, 'No such proposal of yours');
     run(db, 'DELETE FROM travel_routes WHERE id = ?', rt.id);
+    run(db, 'UPDATE travel_plans SET route_id = NULL, updated_at = ? WHERE route_id = ?', now(), rt.id);
     if (stateRow(db, W(res)).route_id === rt.id) setPlace(res, { routeId: null });
     changed(W(res), 'route');
+    res.json({ ok: true });
+  });
+
+  // ---- turning around ----
+
+  /** Days of travel from the start that covers `dist` of a plan (null distances: by share of the legs). */
+  const daysAtDist = (plan: ReturnType<typeof planFor>, dist: number) => {
+    let left = dist, days = 0;
+    for (const l of plan.legs) {
+      if (l.dist == null || l.days == null) return null;
+      if (left <= l.dist) return days + (l.dist > 0 ? (left / l.dist) * l.days : 0);
+      left -= l.dist; days += l.days;
+    }
+    return days;
+  };
+  /** Walk a route the other way. A route under way keeps the party's spot: the distance left becomes the distance done. */
+  const reverseRoute = (res: Response, rt: RouteRow, labels?: { to: string; toPage: string | null }) => {
+    const ts = TS(res);
+    const old = planFor(db, rt, ts);
+    const r2 = reversed(pointsOf(rt), legsOf(rt));
+    const flipped: RouteRow = { ...rt, points: JSON.stringify(r2.points), legs: JSON.stringify(r2.legs) };
+    let progress = 0;
+    if (rt.progress > 0 && old.dist != null) {
+      const done = distBetween(old, 0, rt.progress).dist ?? 0;
+      progress = daysAtDist(planFor(db, flipped, ts), Math.max(0, old.dist - done)) ?? 0;
+    }
+    run(db, 'UPDATE travel_routes SET points = ?, legs = ?, progress = ?, to_label = ?, to_page_id = ?, updated_at = ? WHERE id = ?',
+      flipped.points, flipped.legs, progress, labels ? labels.to : rt.to_label, labels ? labels.toPage : rt.to_page_id, now(), rt.id);
+    return routeRow(db, rt.world_id, rt.id);
+  };
+  r.post('/routes/:rid/reverse', (req, res) => {
+    const w = W(res);
+    const rt = routeRow(db, w, String(req.params.rid));
+    if (!canSeeRoute(res, rt)) throw new HttpError(404, 'No such route');
+    if (!isGM(res) && (rt.proposed_by !== me(res) || rt.status !== 'proposed')) throw new HttpError(403, 'Only the GM or whoever proposed it, while it is still a proposal');
+    const plan = rt.plan_id ? one<PlanRow>(db, 'SELECT * FROM travel_plans WHERE id = ?', rt.plan_id) : null;
+    const toLabel = req.body?.toLabel === undefined ? (plan ? (rt.to_label === plan.to_label ? plan.from_label : plan.to_label) : rt.to_label) : str(req.body.toLabel, 'toLabel', { max: 120, optional: true }).trim();
+    const after = reverseRoute(res, rt, { to: toLabel, toPage: toLabel === plan?.from_label ? plan?.from_page_id ?? null : toLabel === plan?.to_label ? plan?.to_page_id ?? null : rt.to_page_id });
+    if (rt.status === 'active') { addLog(w, { kind: 'move', text: `Turned around, now heading for ${after.to_label || 'where they came from'}.`, mapId: rt.map_id, routeId: rt.id, by: me(res) }); remember(res); }
+    changed(w, 'route');
+    res.json(routeView(res, after));
+  });
+
+  // ---- travel plans: trips for now or later, each with routes proposed for it ----
+
+  const planFields = (res: Response, b: any, cur?: PlanRow) => {
+    const fromPage = b.fromPageId === undefined ? undefined : pageOf(res, b.fromPageId);
+    const toPage = b.toPageId === undefined ? undefined : pageOf(res, b.toPageId);
+    const fromLabel = b.fromLabel === undefined ? (fromPage ? fromPage.title : cur?.from_label ?? '') : str(b.fromLabel, 'fromLabel', { max: 120, optional: true }).trim() || fromPage?.title || '';
+    const toLabel = b.toLabel === undefined ? (toPage ? toPage.title : cur?.to_label ?? '') : str(b.toLabel, 'toLabel', { max: 120, optional: true }).trim() || toPage?.title || '';
+    const name = b.name === undefined ? cur?.name ?? '' : str(b.name, 'name', { max: 120, optional: true }).trim();
+    if (!name && !toLabel) throw new HttpError(400, 'Give the plan a name or where it goes');
+    const spot = (k: 'from' | 'to') => b[k] === undefined ? (cur ? { x: cur[`${k}_x`], y: cur[`${k}_y`] } : { x: null, y: null }) : b[k] === null ? { x: null, y: null } : pt(b[k], k);
+    return {
+      name: name || `To ${toLabel}`, from_label: fromLabel, from_page_id: fromPage === undefined ? cur?.from_page_id ?? null : fromPage?.id ?? null,
+      to_label: toLabel, to_page_id: toPage === undefined ? cur?.to_page_id ?? null : toPage?.id ?? null,
+      map_id: b.mapId === undefined ? cur?.map_id ?? null : mapIdOf(b.mapId), from: spot('from'), to: spot('to'),
+      note: b.note === undefined ? cur?.note ?? '' : str(b.note, 'note', { max: 500, optional: true }).trim(),
+      visibility: isGM(res) && (b.visibility === 'gm' || b.visibility === 'party') ? b.visibility : cur?.visibility ?? 'party',
+    };
+  };
+  const mayEditPlan = (res: Response, p: PlanRow) => isGM(res) || (p.created_by === me(res) && p.status === 'open' && !p.route_id);
+  r.get('/plans', (_req, res) => {
+    res.json(all<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? ORDER BY status = 'active' DESC, created_at", W(res)).filter((p) => canSeePlan(res, p)).map((p) => planView(res, p)));
+  });
+  r.post('/plans', (req, res) => {
+    const w = W(res);
+    if (!isGM(res) && S_(res).travelPlayersPropose === false) throw new HttpError(403, 'Only the GM plans travel in this world');
+    if ((one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM travel_plans WHERE world_id = ? AND status != 'done'", w)?.n ?? 0) >= MAX_PLANS) throw new HttpError(400, `A world keeps at most ${MAX_PLANS} open plans`);
+    const f = planFields(res, req.body ?? {});
+    const pid = newId('tp_');
+    run(db, 'INSERT INTO travel_plans (id, world_id, name, from_label, from_page_id, to_label, to_page_id, map_id, from_x, from_y, to_x, to_y, status, visibility, note, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      pid, w, f.name, f.from_label, f.from_page_id, f.to_label, f.to_page_id, f.map_id, f.from.x, f.from.y, f.to.x, f.to.y, 'open', f.visibility, f.note, me(res), now(), now());
+    changed(w, 'plan');
+    res.status(201).json(planView(res, planRow(db, w, pid)));
+  });
+  r.patch('/plans/:pid', (req, res) => {
+    const w = W(res);
+    const p = planRow(db, w, String(req.params.pid));
+    if (!canSeePlan(res, p) || !mayEditPlan(res, p)) throw new HttpError(403, 'Only the GM, or whoever made it before a route is chosen');
+    const f = planFields(res, req.body ?? {}, p);
+    run(db, 'UPDATE travel_plans SET name = ?, from_label = ?, from_page_id = ?, to_label = ?, to_page_id = ?, map_id = ?, from_x = ?, from_y = ?, to_x = ?, to_y = ?, note = ?, visibility = ?, updated_at = ? WHERE id = ?',
+      f.name, f.from_label, f.from_page_id, f.to_label, f.to_page_id, f.map_id, f.from.x, f.from.y, f.to.x, f.to.y, f.note, f.visibility, now(), p.id);
+    changed(w, 'plan');
+    res.json(planView(res, planRow(db, w, p.id)));
+  });
+  /** Make this the trip the party is on. The party marker goes to where the plan's route starts (or where they paused
+   * on it); Travel a day, or Set out, starts them walking. Any other trip under way is paused, keeping its progress. */
+  r.post('/plans/:pid/activate', requireGM, (req, res) => {
+    const w = W(res);
+    const p = planRow(db, w, String(req.params.pid));
+    if (p.status === 'active') throw new HttpError(400, 'This plan is already the active one');
+    const rt = p.route_id ? one<RouteRow>(db, "SELECT * FROM travel_routes WHERE id = ? AND status = 'chosen'", p.route_id) : null;
+    const at = rt && rt.progress > 0 ? pointAt(pointsOf(rt), planFor(db, rt, TS(res)), rt.progress).at : rt ? pointsOf(rt)[0] : p.from_x != null ? { x: p.from_x, y: p.from_y! } : null;
+    const before0 = stateRow(db, w);
+    tx(db, () => {
+      pauseActive(w, null);
+      run(db, "UPDATE travel_plans SET status = 'active', updated_at = ? WHERE id = ?", now(), p.id);
+      const mid = rt && rt.progress > 0;
+      setPlace(res, {
+        ...(rt ? { mapId: rt.map_id } : p.map_id ? { mapId: p.map_id } : {}), ...(at ?? {}), routeId: null,
+        ...(mid ? { placeLabel: '', placePageId: null } : p.from_label ? { placeLabel: p.from_label, placePageId: p.from_page_id } : {}),
+      });
+    });
+    remember(res);
+    tellShops(res, before0);
+    changed(w, 'plan');
+    res.json(planView(res, planRow(db, w, p.id)));
+  });
+  /** Stop for now: the plan goes back on the list and its route keeps how far they got. */
+  r.post('/plans/:pid/pause', requireGM, (req, res) => {
+    const w = W(res);
+    const p = planRow(db, w, String(req.params.pid));
+    if (p.status !== 'active') throw new HttpError(400, 'That plan is not the active one');
+    tx(db, () => {
+      pauseActive(w, null);
+      if (stateRow(db, w).route_id === p.route_id) setPlace(res, { routeId: null });
+    });
+    remember(res);
+    changed(w, 'plan');
+    res.json(planView(res, planRow(db, w, p.id)));
+  });
+  /** Swap direction: from and to trade places, and every route of the plan is walked the other way. */
+  r.post('/plans/:pid/reverse', (req, res) => {
+    const w = W(res);
+    const p = planRow(db, w, String(req.params.pid));
+    if (!canSeePlan(res, p) || !mayEditPlan(res, p)) throw new HttpError(403, 'Only the GM, or whoever made it before a route is chosen');
+    const rts = all<RouteRow>(db, "SELECT * FROM travel_routes WHERE plan_id = ? AND status IN ('proposed', 'chosen', 'active')", p.id);
+    tx(db, () => {
+      run(db, 'UPDATE travel_plans SET from_label = ?, from_page_id = ?, to_label = ?, to_page_id = ?, from_x = ?, from_y = ?, to_x = ?, to_y = ?, name = ?, updated_at = ? WHERE id = ?',
+        p.to_label, p.to_page_id, p.from_label, p.from_page_id, p.to_x, p.to_y, p.from_x, p.from_y,
+        p.name === `To ${p.to_label}` && p.from_label ? `To ${p.from_label}` : p.name, now(), p.id);
+      for (const rt of rts) reverseRoute(res, rt, { to: p.from_label || (rt.to_label === p.to_label ? '' : rt.to_label), toPage: p.from_page_id });
+      const act = rts.find((rt) => rt.status === 'active');
+      if (act) addLog(w, { kind: 'move', text: `Turned around, now heading for ${p.from_label || 'where they came from'}.`, mapId: act.map_id, routeId: act.id, by: me(res) });
+      // Not set out yet: the marker stands at the new start.
+      else if (p.status === 'active' && p.to_x != null) setPlace(res, { x: p.to_x, y: p.to_y, ...(p.to_label ? { placeLabel: p.to_label, placePageId: p.to_page_id } : {}) });
+    });
+    if (p.status === 'active') remember(res);
+    changed(w, 'plan');
+    res.json(planView(res, planRow(db, w, p.id)));
+  });
+  r.delete('/plans/:pid', (req, res) => {
+    const w = W(res);
+    const p = planRow(db, w, String(req.params.pid));
+    if (!canSeePlan(res, p) || !mayEditPlan(res, p)) throw new HttpError(403, 'Only the GM, or whoever made it before a route is chosen');
+    tx(db, () => {
+      if (all(db, "SELECT 1 FROM travel_routes WHERE plan_id = ? AND status = 'active'", p.id).length) {
+        run(db, "UPDATE travel_routes SET status = 'replaced' WHERE plan_id = ? AND status = 'active'", p.id);
+        setPlace(res, { routeId: null });
+      }
+      run(db, "DELETE FROM travel_routes WHERE plan_id = ? AND status IN ('proposed', 'chosen')", p.id);
+      run(db, 'UPDATE travel_routes SET plan_id = NULL WHERE plan_id = ?', p.id);
+      run(db, 'DELETE FROM travel_plans WHERE id = ?', p.id);
+    });
+    changed(w, 'plan');
     res.json({ ok: true });
   });
 
@@ -708,6 +933,11 @@ const tools: McpTool[] = [
 const feature: Feature = {
   id: 'travel',
   schema: SCHEMA,
+  migrate(db) {
+    const cols = all<{ name: string }>(db, 'PRAGMA table_info(travel_routes)').map((c) => c.name);
+    if (!cols.includes('plan_id')) db.exec('ALTER TABLE travel_routes ADD COLUMN plan_id TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS travel_routes_plan ON travel_routes (plan_id)');
+  },
   settings: {
     travelOn: { type: 'boolean', default: true },
     travelUnit: { type: 'enum', values: ['miles', 'km'], default: 'miles' },

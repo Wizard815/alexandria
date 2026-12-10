@@ -39,9 +39,30 @@ CREATE TABLE IF NOT EXISTS travel_routes (
   note TEXT NOT NULL DEFAULT '',
   proposed_by TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  plan_id TEXT
 );
 CREATE INDEX IF NOT EXISTS travel_routes_world ON travel_routes (world_id, status);
+CREATE TABLE IF NOT EXISTS travel_plans (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT '',
+  from_label TEXT NOT NULL DEFAULT '',
+  from_page_id TEXT,
+  to_label TEXT NOT NULL DEFAULT '',
+  to_page_id TEXT,
+  map_id TEXT,
+  from_x REAL, from_y REAL,
+  to_x REAL, to_y REAL,
+  status TEXT NOT NULL DEFAULT 'open',
+  route_id TEXT,
+  visibility TEXT NOT NULL DEFAULT 'party',
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS travel_plans_world ON travel_plans (world_id, status);
 CREATE TABLE IF NOT EXISTS travel_votes (
   route_id TEXT NOT NULL REFERENCES travel_routes(id) ON DELETE CASCADE,
   account_id TEXT NOT NULL,
@@ -245,7 +266,29 @@ export function distToPath(p: Pt, path: Pt[], aspect: number): number {
 export interface RouteRow {
   id: string; world_id: string; map_id: string; pic: string; aspect: number; name: string; points: string; legs: string;
   to_label: string; to_page_id: string | null; status: string; visibility: string; progress: number; extra_days: number;
-  passed: string; note: string; proposed_by: string | null; created_at: string; updated_at: string;
+  passed: string; note: string; proposed_by: string | null; created_at: string; updated_at: string; plan_id: string | null;
+}
+/** A trip the party may take, now or later: from, to, and the route chosen for it (players propose routes per plan). */
+export interface PlanRow {
+  id: string; world_id: string; name: string; from_label: string; from_page_id: string | null; to_label: string; to_page_id: string | null;
+  map_id: string | null; from_x: number | null; from_y: number | null; to_x: number | null; to_y: number | null;
+  status: string; route_id: string | null; visibility: string; note: string; created_by: string | null; created_at: string; updated_at: string;
+}
+export const planRow = (db: DB, w: string, pid: string) => {
+  const r = one<PlanRow>(db, 'SELECT * FROM travel_plans WHERE id = ? AND world_id = ?', pid, w);
+  if (!r) throw new HttpError(404, 'No such travel plan');
+  return r;
+};
+/** Rivers flow one way: going back up a river you came down is the slow way. */
+export const FLIP: Partial<Record<Terrain, Terrain>> = { 'river-up': 'river-down', 'river-down': 'river-up' };
+/** The same path walked the other way: points and legs reversed, river legs flipped. */
+export function reversed(points: Pt[], legs: Leg[]): { points: Pt[]; legs: Leg[] } {
+  const n = points.length - 1;
+  const full = Array.from({ length: n }, (_, i) => legs[i] ?? { terrain: 'road' as Terrain });
+  return {
+    points: [...points].reverse(),
+    legs: full.reverse().map((l) => ({ ...l, terrain: FLIP[l.terrain] ?? l.terrain })),
+  };
 }
 export interface PoiRow {
   id: string; world_id: string; map_id: string; x: number; y: number; radius: number; name: string; kind: string; note: string;

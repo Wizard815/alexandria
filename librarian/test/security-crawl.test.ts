@@ -781,7 +781,8 @@ const PLAYER_ROUTES = [
   // Travel: a player writes in the travel log (their arrivals wait for the GM) and takes back their own entry, proposes a
   // route, changes or deletes their own proposal while it is one, and votes (features/travel checks each).
   'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
-  'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence',
+  'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence', 'POST /travel/routes/:rid/reverse',
+  'POST /travel/plans', 'PATCH /travel/plans/:pid', 'DELETE /travel/plans/:pid', 'POST /travel/plans/:pid/reverse',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;

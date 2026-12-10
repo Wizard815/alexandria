@@ -204,3 +204,59 @@ test('TravelComments_AndPresence: talk under a proposal, take your own words bac
   assert.equal((await call('POST', `${B()}/presence`, T.ana, { mapId: 'world', x: 500, y: 1 })).status, 400);
   assert.equal((await call('POST', `${B()}/presence`, T.ana, { mapId: 'world', x: 1, y: 1, legs: ['lava'] })).status, 400);
 });
+
+test('TravelPlans_LaterAndSwap: plans wait for later, a voted route is chosen not travelled, the active one sets out, swap turns it round', async () => {
+  // Leave any route from earlier tests behind.
+  await ok('PUT', `${B()}/where`, T.gm, { placeLabel: 'Riverford', mapId: 'world', x: 10, y: 20 });
+  const later = await ok('POST', `${B()}/plans`, T.cy, { fromLabel: 'Riverford', toLabel: 'Saltmarsh', note: 'After the festival' });
+  assert.equal(later.name, 'To Saltmarsh');
+  assert.equal(later.status, 'open');
+  const now_ = await ok('POST', `${B()}/plans`, T.gm, { name: 'Up the Glimmer', fromLabel: 'Riverford', toLabel: 'Highwater' });
+  // A route for the later plan: voted in, it becomes that plan's route, and nobody moves.
+  const r1 = await ok('POST', `${B()}/routes`, T.ana, { planId: later.id, pic: 'imp:atlas', aspect: 1, points: [{ x: 10, y: 20 }, { x: 10, y: 40 }], legs: [{ terrain: 'road' }] });
+  assert.equal(r1.toLabel, 'Saltmarsh', 'takes the plan destination');
+  const chosen = await ok('POST', `${B()}/routes/${r1.id}/vote`, T.bo, { yes: true });
+  assert.equal(chosen.status, 'chosen');
+  let ov = await ok('GET', B(), T.cy);
+  assert.equal(ov.where.placeLabel, 'Riverford', 'the party did not leave');
+  assert.equal(ov.where.route, null);
+  assert.equal(ov.plans.find((p: any) => p.id === later.id).routeId, r1.id);
+  assert.equal((await call('POST', `${B()}/plans/${later.id}/activate`, T.ana)).status, 403, 'only the GM picks the trip');
+  // The river plan: 48 miles upstream (2 days at 1.5x = 3 days).
+  const r2 = await ok('POST', `${B()}/routes`, T.gm, { planId: now_.id, pic: 'imp:atlas', aspect: 1, points: [{ x: 10, y: 20 }, { x: 20, y: 20 }, { x: 30, y: 20 }], legs: [{ terrain: 'river-up' }, { terrain: 'river-up' }] });
+  await ok('POST', `${B()}/routes/${r2.id}/approve`, T.gm, {});
+  await ok('POST', `${B()}/plans/${now_.id}/activate`, T.gm);
+  ov = await ok('GET', B(), T.gm);
+  assert.equal(ov.where.plan.id, now_.id);
+  assert.equal(ov.where.x, 10, 'marker at the start');
+  // Travel a day sets out on the chosen route.
+  const d1 = await ok('POST', `${B()}/day`, T.gm, { days: 1.5, clock: false });
+  assert.equal(d1.route.status, 'active');
+  assert.equal(d1.where.x, 20, 'half way up the river');
+  // Swap direction: the river now runs with them; the spot stays, the distance left is the distance done.
+  const sw = await ok('POST', `${B()}/plans/${now_.id}/reverse`, T.gm);
+  assert.equal(sw.fromLabel, 'Highwater');
+  assert.equal(sw.toLabel, 'Riverford');
+  ov = await ok('GET', B(), T.gm);
+  const back = ov.routes.find((r: any) => r.id === r2.id);
+  assert.deepEqual(back.legs.map((l: any) => l.terrain), ['river-down', 'river-down']);
+  assert.equal(back.toLabel, 'Riverford');
+  assert.ok(Math.abs(back.at.x - 20) < 0.01, 'still at the same spot');
+  assert.ok(Math.abs(back.left - 0.75) < 0.01, '24 miles downstream at 0.75x is 0.75 days');
+  // Pausing for the later plan keeps the river trip where it was.
+  await ok('POST', `${B()}/plans/${later.id}/activate`, T.gm);
+  ov = await ok('GET', B(), T.gm);
+  assert.equal(ov.plans.find((p: any) => p.id === now_.id).status, 'open');
+  assert.equal(ov.routes.find((r: any) => r.id === r2.id).status, 'chosen');
+  assert.ok(ov.plans.find((p: any) => p.id === now_.id).started);
+  await ok('POST', `${B()}/plans/${now_.id}/activate`, T.gm);
+  const d2 = await ok('POST', `${B()}/day`, T.gm, { days: 1, clock: false });
+  assert.equal(d2.arrived, true);
+  assert.equal(d2.where.placeLabel, 'Riverford');
+  ov = await ok('GET', B(), T.gm);
+  assert.equal(ov.plans.find((p: any) => p.id === now_.id).status, 'done');
+  assert.ok(ov.log.some((l: any) => /Back on the road/.test(l.text)));
+  // A player deletes their own plan only while no route is chosen.
+  assert.equal((await call('DELETE', `${B()}/plans/${later.id}`, T.cy)).status, 403);
+  await ok('DELETE', `${B()}/plans/${later.id}`, T.gm);
+});
