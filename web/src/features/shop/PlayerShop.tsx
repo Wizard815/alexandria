@@ -4,20 +4,23 @@
 // Prices, stock and the shop list follow the GM live. Prices are this player's
 // own: the town's price level, their reputation with the keeper and any deal
 // (from haggling, or given by the GM). Haggle asks the keeper for a percentage
-// off one line.
+// off one line. The menu groups shops by what they sell (Magic, Weapons, Armor,
+// Alchemy, Spells, Craftsmen ...) and puts the shops of the town the party is
+// in first, under "Here in …".
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { coins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { PayChoice, pickPayFrom, type PayFrom, type PayOptions } from '../../pages/broker/shared.tsx';
-import { rarityLabel, STATUS_LABEL, statusChip, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
+import { rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
 import './shop.css';
 
 export default function PlayerShop() {
   const { w, info, isGM } = useWorld();
   const [sp, setSp] = useSearchParams();
-  const list = useLoad<{ shops: Shop[]; config: ShopConfig }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'settings']);
+  const list = useLoad<{ shops: Shop[]; config: ShopConfig; here?: Here | null; groups?: { id: string; label: string }[] }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'settings', 'shop-here']);
+  const [group, setGroup] = useState('');
   const sid = sp.get('shop') ?? '';
   const shops = list.data?.shops ?? [];
   const pick = sid && shops.some((s) => s.id === sid) ? sid : shops.length === 1 ? shops[0].id : '';
@@ -34,13 +37,7 @@ export default function PlayerShop() {
       {!shops.length ? <Empty>No shop is open to you right now. Your GM opens shops when you reach one.</Empty> : (
         <div className="cols">
           <nav className="col-1 stack" aria-label="Shops">
-            {shops.map((s) => (
-              <button key={s.id} type="button" data-testid="shop-card" className={`card shop-pick${s.id === pick ? ' on' : ''}`} onClick={() => setSp(s.id === pick ? {} : { shop: s.id })} aria-pressed={s.id === pick}>
-                <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
-                <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''}</span>
-                {s.status === 'open' && <span className="tiny faint">{s.stockCount ?? 0} thing{s.stockCount === 1 ? '' : 's'} for sale</span>}
-              </button>
-            ))}
+            <ShopMenu shops={shops} groups={list.data.groups ?? []} here={list.data.here ?? null} group={group} setGroup={setGroup} pick={pick} onPick={(id) => setSp(id === pick ? {} : { shop: id })} />
           </nav>
           <div className="col-2 stack loose">
             {pick ? <ShopView key={pick} id={pick} config={list.data.config} /> : <Empty>Pick a shop.</Empty>}
@@ -49,6 +46,37 @@ export default function PlayerShop() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The shop menu: where the party is, a chip per kind of shop, then the shops (the town's first). */
+function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shops: Shop[]; groups: { id: string; label: string }[]; here: Here | null; group: string; setGroup: (g: string) => void; pick: string; onPick: (id: string) => void }) {
+  const present = groups.filter((g) => shops.some((s) => s.group === g.id));
+  const shown = shops.filter((s) => !group || s.group === group);
+  const atHere = shown.filter((s) => s.here);
+  const rest = shown.filter((s) => !s.here);
+  const card = (s: Shop) => (
+    <button key={s.id} type="button" data-testid="shop-card" className={`card shop-pick${s.id === pick ? ' on' : ''}`} onClick={() => onPick(s.id)} aria-pressed={s.id === pick}>
+      <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
+      <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''}{!s.here && s.town ? ` · ${s.town.name}` : ''}</span>
+      {s.status === 'open' && <span className="tiny faint">{s.stockCount ?? 0} thing{s.stockCount === 1 ? '' : 's'} for sale</span>}
+    </button>
+  );
+  return (
+    <>
+      {here && <div className="shop-here" data-testid="shop-here"><i className="fa-solid fa-location-dot" aria-hidden="true" /> <span><strong>Here in {here.name}</strong>{here.prices ? <span className="small muted"> · prices {here.prices}</span> : null}{here.description ? <><br /><span className="small muted">{here.description}</span></> : null}</span></div>}
+      {present.length > 1 && (
+        <div className="shop-groups" role="group" aria-label="Kinds of shop">
+          <button type="button" className={`chip${!group ? ' on' : ''}`} aria-pressed={!group} onClick={() => setGroup('')}>All</button>
+          {present.map((g) => <button key={g.id} type="button" className={`chip${group === g.id ? ' on' : ''}`} aria-pressed={group === g.id} data-testid="shop-group" onClick={() => setGroup(group === g.id ? '' : g.id)}>{g.label}</button>)}
+        </div>
+      )}
+      {!!atHere.length && rest.length > 0 && <span className="tiny muted shop-sec">Here</span>}
+      {atHere.map(card)}
+      {!!atHere.length && rest.length > 0 && <span className="tiny muted shop-sec">Elsewhere</span>}
+      {rest.map(card)}
+      {!shown.length && <Empty>No shop of that kind is open to you.</Empty>}
+    </>
   );
 }
 

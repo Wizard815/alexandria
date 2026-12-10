@@ -435,6 +435,7 @@ function Editor({ initial, onDone, shop }: { initial: Tpl; onDone: () => void; s
 
 function TemplateFields({ t, setT, sp }: { t: Tpl; setT: (t: Tpl) => void; sp: (patch: any) => void }) {
   const s = t.spec ?? {};
+  const slug = useWorld().info.slug;
   const usesTriggers = t.kind === 'guide' || t.kind === 'generator' || t.kind === 'library' || t.kind === 'shop' || t.kind === 'event' || t.kind === 'spell';
   const chips = (all: string[], have: string[], key: string, label?: (x: string) => string) => (
     <div className="row wrap" role="group">
@@ -485,7 +486,11 @@ function TemplateFields({ t, setT, sp }: { t: Tpl; setT: (t: Tpl) => void; sp: (
         </div>
         <Field label="Request for the assistant"><textarea rows={3} value={s.prompt ?? ''} onChange={(e) => sp({ prompt: e.target.value })} /></Field>
       </>}
-      {t.kind === 'shop' && <>
+      {t.kind === 'shop' && Array.isArray(s.blocks) && s.blocks.length > 0 && <div className="stack tight">
+        <p className="small" style={{ margin: 0 }}>Built from blocks: edit it on <a href={`/w/${slug}/gm/shops?tab=templates`}>Shops → Templates</a> (Blocks and Tree views). The fields below are written from the blocks.</p>
+        <div className="row"><button type="button" className="btn ghost small" onClick={() => sp({ blocks: [] })}>Edit as plain text instead</button></div>
+      </div>}
+      {t.kind === 'shop' && !(Array.isArray(s.blocks) && s.blocks.length > 0) && <>
         <Field label="Shop type"><input value={s.shopType ?? ''} onChange={(e) => sp({ shopType: e.target.value })} placeholder="apothecary" /></Field>
         <Field label="Guide for the shop generator" help="E.g. “12 items, markup 20%, no magic, max rarity rare”, and the flavour you want."><textarea rows={4} value={s.guide ?? ''} onChange={(e) => sp({ guide: e.target.value })} /></Field>
         <Field label="Typical stock" help="One per line."><textarea rows={3} value={(s.stock ?? []).join('\n')} onChange={(e) => sp({ stock: lines(e.target.value) })} /></Field>

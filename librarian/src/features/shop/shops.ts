@@ -10,9 +10,15 @@ import type { Viewer } from '../../core/policy.ts';
 import { getClock } from '../clock/api.ts';
 import type { ItemRow } from './items.ts';
 
-export const SHOP_KINDS = ['general', 'blacksmith', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'curio', 'tavern', 'fence'] as const;
+export const SHOP_KINDS = ['general', 'blacksmith', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'curio', 'tavern', 'fence'] as const;
 export type ShopKind = (typeof SHOP_KINDS)[number];
-export const KIND_LABEL: Record<ShopKind, string> = { general: 'General store', blacksmith: 'Blacksmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', alchemist: 'Alchemist (potions)', enchanter: 'Enchanter', magic: 'Magic shop', curio: 'Trinkets and curios', tavern: 'Tavern shop', fence: 'Fence' };
+export const KIND_LABEL: Record<ShopKind, string> = { general: 'General store', blacksmith: 'Blacksmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', alchemist: 'Alchemist (potions)', enchanter: 'Enchanter', magic: 'Magic shop', scribe: 'Spell scribe (scrolls)', craftsman: 'Master craftsman', curio: 'Trinkets and curios', tavern: 'Tavern shop', fence: 'Fence' };
+/** The players' shop menu groups shops by what they sell. */
+export const SHOP_GROUPS = ['magic', 'weapons', 'armor', 'alchemy', 'spells', 'craftsmen', 'general', 'other'] as const;
+export type ShopGroup = (typeof SHOP_GROUPS)[number];
+export const GROUP_LABEL: Record<ShopGroup, string> = { magic: 'Magic', weapons: 'Weapons', armor: 'Armor', alchemy: 'Alchemy', spells: 'Spells', craftsmen: 'Craftsmen', general: 'General goods', other: 'Other' };
+export const KIND_GROUP: Record<ShopKind, ShopGroup> = { general: 'general', blacksmith: 'weapons', weaponsmith: 'weapons', armorer: 'armor', alchemist: 'alchemy', enchanter: 'magic', magic: 'magic', scribe: 'spells', craftsman: 'craftsmen', curio: 'other', tavern: 'general', fence: 'other' };
+export const groupOf = (kind: string): ShopGroup => KIND_GROUP[kind as ShopKind] ?? 'other';
 export const STATUSES = ['hidden', 'closed', 'open'] as const;
 export type ShopStatus = (typeof STATUSES)[number];
 export const RESTOCK_RULES = ['manual', 'days'] as const;
@@ -85,6 +91,8 @@ export interface ShopRow {
   restocked_at: string | null; sell_pct: number | null; gen: string; created_at: string; updated_at: string;
   /** Added later (market.ts migrate): the town, the keeper's purse (null: never runs out) and how far they will haggle. */
   town_id?: string | null; gold_cp?: number | null; barter_pct?: number;
+  /** Added later (here.ts migrate): what the shop does when the party arrives in its town: open, closed, or stay (left as it is). */
+  here_status?: string;
 }
 export interface StockRow { id: string; shop_id: string; world_id: string; item_id: string; price_cp: number | null; qty: number | null; base_qty: number | null; hidden: number; gm_note: string; sort: number }
 
@@ -158,7 +166,7 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
   const k = keeperOf(s);
   const town = townFor(db, s);
   const out: any = {
-    id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, description: s.description, status: s.status,
+    id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
     keeper: k.name ? { name: k.name ?? '', race: k.race ?? '', role: k.role ?? '', look: k.look ?? '', voice: k.voice ?? '', personality: k.personality ?? '' } : null,
     location: locationFor(d, s, viewer), sellPct: null as number | null,
     // The town's name, its public description and its prices in words; never its GM notes or the exact level.
@@ -176,7 +184,8 @@ export function gmShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer) {
   const town = townFor(db, s);
   const tp = town?.price_pct ?? 0;
   return {
-    id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, description: s.description, status: s.status,
+    id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
+    hereStatus: s.here_status ?? 'open',
     keeper: k, locationPageId: s.location_page_id, location: locationFor(d, s, viewer), markupPct: s.markup_pct, haggle: s.haggle, gmNotes: s.gm_notes,
     restock: { rule: s.restock_rule, days: s.restock_days, at: s.restocked_at }, sellPct: s.sell_pct, gen: parseJson<Record<string, unknown>>(s.gen, {}),
     townId: s.town_id ?? null, town: town ? { id: town.id, name: town.name, pricePct: town.price_pct, prices: priceWord(town.price_pct) } : null, goldCp: s.gold_cp ?? null, barterPct: s.barter_pct ?? 0,

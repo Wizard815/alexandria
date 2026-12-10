@@ -23,7 +23,7 @@ import { genNpc } from '../generators/npc.ts';
 import { placeName } from '../generators/names.ts';
 import { loadWorld } from '../generators/world.ts';
 import { enabledIds } from '../modules/store.ts';
-import { ensureSeeded, MAGIC_ORDER, type ItemRow } from './items.ts';
+import { ensureSeeded, MAGIC_ORDER, nameKey, type ItemRow } from './items.ts';
 import { KIND_LABEL, SHOP_KINDS, type Keeper, type ShopKind } from './shops.ts';
 
 export const SIZES = ['hamlet', 'village', 'town', 'city', 'metropolis'] as const;
@@ -34,7 +34,10 @@ const SIZE_COUNT: Record<Size, number> = { hamlet: 6, village: 9, town: 12, city
 const SIZE_MARKUP: Record<Size, number> = { hamlet: 10, village: 5, town: 0, city: 0, metropolis: -5 };
 export const levelCap = (level: number) => (level >= 17 ? 5 : level >= 11 ? 4 : level >= 5 ? 3 : 2);
 
-export interface ShopOpts { kind?: string; size?: string; level?: number | string; theme?: string; seed?: string | number; count?: number | string; name?: string; enrich?: boolean; flavour?: string }
+export interface ShopOpts {
+  /** Item names the shop always stocks (a template's stock list), found by name in the item database. */
+  stock?: string[];
+  kind?: string; size?: string; level?: number | string; theme?: string; seed?: string | number; count?: number | string; name?: string; enrich?: boolean; flavour?: string }
 export interface DraftLine { itemId: string; name: string; type: string; rarity: string; costCp: number | null; priceCp: number | null; qty: number | null; hidden: boolean }
 export interface ShopDraft {
   seed: string; kind: ShopKind; kindLabel: string; size: Size; level: number; theme: string; maxRarity: string;
@@ -44,20 +47,22 @@ export interface ShopDraft {
   poolSize: number; enriched: boolean; guided: boolean; notes: string[];
 }
 
-const NAME_KIND: Record<ShopKind, 'magic shop' | 'smithy' | 'tavern' | 'guild'> = { general: 'guild', blacksmith: 'smithy', weaponsmith: 'smithy', armorer: 'smithy', alchemist: 'magic shop', enchanter: 'magic shop', magic: 'magic shop', curio: 'guild', tavern: 'tavern', fence: 'guild' };
+const NAME_KIND: Record<ShopKind, 'magic shop' | 'smithy' | 'tavern' | 'guild'> = { general: 'guild', blacksmith: 'smithy', weaponsmith: 'smithy', armorer: 'smithy', alchemist: 'magic shop', enchanter: 'magic shop', magic: 'magic shop', scribe: 'magic shop', craftsman: 'smithy', curio: 'guild', tavern: 'tavern', fence: 'guild' };
 const CURIO_NAMES = ['Curiosities', 'Trinkets', 'Oddments', 'Knick-knacks', 'Wonders', 'Baubles'];
 /** The keeper's purse by settlement, in gold; a kind multiplies it. */
 const SIZE_GOLD: Record<Size, number> = { hamlet: 40, village: 150, town: 800, city: 4000, metropolis: 15000 };
-const KIND_GOLD: Record<ShopKind, number> = { general: 1, blacksmith: 1.5, weaponsmith: 1.5, armorer: 2, alchemist: 1.5, enchanter: 4, magic: 5, curio: 0.8, tavern: 0.5, fence: 2 };
+const KIND_GOLD: Record<ShopKind, number> = { general: 1, blacksmith: 1.5, weaponsmith: 1.5, armorer: 2, alchemist: 1.5, enchanter: 4, magic: 5, scribe: 3, craftsman: 2, curio: 0.8, tavern: 0.5, fence: 2 };
 /** How far a keeper of this kind will haggle, in percent (before reputation). */
-const KIND_BARTER: Record<ShopKind, [number, number]> = { general: [8, 15], blacksmith: [5, 12], weaponsmith: [5, 12], armorer: [5, 10], alchemist: [5, 15], enchanter: [3, 8], magic: [0, 6], curio: [10, 25], tavern: [0, 8], fence: [15, 30] };
+const KIND_BARTER: Record<ShopKind, [number, number]> = { general: [8, 15], blacksmith: [5, 12], weaponsmith: [5, 12], armorer: [5, 10], alchemist: [5, 15], enchanter: [3, 8], magic: [0, 6], scribe: [2, 8], craftsman: [3, 10], curio: [10, 25], tavern: [0, 8], fence: [15, 30] };
 const GENERAL_NAMES = ['Provisions', 'Sundries', 'Goods', 'Supply', 'Trading Post', 'Mercantile', 'Outfitters'];
 const ALCH_NAMES = ['Apothecary', 'Alembic', 'Tinctures', 'Remedies', 'Still', 'Phial'];
+const SCRIBE_NAMES = ['Scriptorium', 'Quill and Scroll', 'Inkwell', 'Scroll Shop', 'Copy House', 'Folio'];
+const CRAFT_NAMES = ['Workshop', 'Fine Work', 'Masterworks', 'Bench', 'Craft Hall', 'Commissions'];
 const FENCE_NAMES = ['Curios', 'Second-hand Goods', 'Pawnshop', 'Bric-a-brac', 'Odds and Ends', 'Salvage'];
-const NPC_PRESET: Record<ShopKind, string> = { general: 'shopkeeper', blacksmith: 'dwarf', weaponsmith: 'dwarf', armorer: 'dwarf', alchemist: 'shopkeeper', enchanter: 'wizard', magic: 'wizard', curio: 'shopkeeper', tavern: 'tavern-keeper', fence: 'rogue' };
+const NPC_PRESET: Record<ShopKind, string> = { general: 'shopkeeper', blacksmith: 'dwarf', weaponsmith: 'dwarf', armorer: 'dwarf', alchemist: 'shopkeeper', enchanter: 'wizard', magic: 'wizard', scribe: 'wizard', craftsman: 'dwarf', curio: 'shopkeeper', tavern: 'tavern-keeper', fence: 'rogue' };
 const ROLE: Record<ShopKind, string[]> = {
   general: ['general-store owner', 'shopkeeper', 'trader'], blacksmith: ['blacksmith', 'armourer', 'weaponsmith'], alchemist: ['alchemist', 'apothecary', 'herbalist'],
-  weaponsmith: ['weaponsmith', 'bladesmith', 'bowyer and fletcher'], armorer: ['armorer', 'mail-maker', 'shieldwright'], enchanter: ['enchanter', 'runecarver', 'arcane artificer'], curio: ['curio dealer', 'trinket seller', 'collector of oddities'],
+  weaponsmith: ['weaponsmith', 'bladesmith', 'bowyer and fletcher'], armorer: ['armorer', 'mail-maker', 'shieldwright'], enchanter: ['enchanter', 'runecarver', 'arcane artificer'], scribe: ['spell scribe', 'scroll copyist', 'arcane calligrapher'], craftsman: ['master craftsman', 'artisan', 'guild master of the craft'], curio: ['curio dealer', 'trinket seller', 'collector of oddities'],
   magic: ['curio dealer', 'enchanter', 'arcane trader'], tavern: ['tavern keeper', 'innkeeper', 'cellarer'], fence: ['pawnbroker', 'fence', 'dealer in second-hand goods'],
 };
 const DESC: Record<ShopKind, string[]> = {
@@ -70,6 +75,8 @@ const DESC: Record<ShopKind, string[]> = {
   weaponsmith: ['Blades on every wall, bows strung along the rafters, and a grindstone that never stops.', 'A long, narrow forge where every sword is tested on a straw man before it is sold.', 'Spears in barrels, axes on hooks and a target out back for trying a bow.'],
   armorer: ['Suits of mail on wooden stands watch the door like a row of silent guards.', 'Hammer on steel all day; helms, gauntlets and shields cover every bench.', 'A fitting room with a mirror and a rack of padded gambesons in every size.'],
   enchanter: ['Runes glow faintly on the counter; a half-finished ring turns slowly in the air.', 'A quiet workshop of chalk circles, silver wire and humming glass.', 'Scrolls in pigeonholes, wands in velvet and a smell of hot copper.'],
+  scribe: ['Desks of copyists bent over scrolls; the ink smells faintly of lightning.', 'Pigeonholes of rolled scrolls, each tied with a ribbon whose colour shows its circle.', 'A hushed shop where a bell is rung before anyone may speak above a whisper.'],
+  craftsman: ['A bright workshop where one piece sits finished on a velvet cloth and a dozen wait half done.', 'Tools hung in perfect rows; the master inspects every piece twice before it leaves.', 'A guild sign over the door and a waiting list chalked on the wall for commissions.'],
   curio: ['Every shelf is a jumble: music boxes, glass eyes, bent spoons and a stuffed owl.', 'Tiny drawers floor to ceiling, each holding one odd and wonderful thing.', 'A bell over the door that plays a different note for every customer.'],
 };
 const HAGGLE: Record<ShopKind, string[]> = {
@@ -81,6 +88,8 @@ const HAGGLE: Record<ShopKind, string[]> = {
   weaponsmith: ['Will knock 10% off for anyone who can show real skill with the blade (Athletics or a weapon check, DC 13).', 'Haggles over arrows, never over swords.', 'Takes old weapons in trade at a third of their value.'],
   armorer: ['Prices are fixed, but a fitting is free and so is mending dents for a month.', 'Will haggle 10% for a soldier or guard (DC 12 with proof).', 'Refuses to sell to anyone who insults the craft.'],
   enchanter: ['Prices are set by the guild; a favour or a rare component can change them.', 'Gives 5% off to a fellow spellcaster (Arcana DC 15).', 'Will enchant an item the party brings, for the price of the scroll plus a fee.'],
+  scribe: ['Copies a spell the buyer brings at half the scroll price (Arcana DC 13 to prove it is real).', 'Never haggles over scrolls; gives a free spare quill with every purchase.', 'Trades scrolls for rare inks or a spellbook page of equal worth.'],
+  craftsman: ['Takes commissions: a custom piece costs 50% more and takes a game week.', 'Will knock 10% off for a buyer who shows real skill in the craft (tool check DC 14).', 'Prices are fixed; a fine piece is worth waiting for.'],
   curio: ['Loves to haggle and loses on purpose to anyone who tells a good story (DC 10).', 'Every price is a guess; the keeper goes down fast if pushed (DC 11).', 'Trades one trinket for another of any kind, no coin needed.'],
   fence: ['Asks no questions and expects none (Insight DC 14 shows the price is padded 20%).', 'Buys stolen goods at a quarter of their value; sells at full.', 'Haggles hard (DC 15); a failed attempt means the item is suddenly "promised to someone else".'],
 };
@@ -130,6 +139,18 @@ function fit(kind: ShopKind, it: ItemRow): number {
     case 'enchanter':
       if (!magic) return it.type === 'gear' && /arcane focus|crystal|orb|component|ink|parchment|focus|spellbook/.test(n) ? 0.5 : 0;
       return ({ ring: 3, wand: 2.5, staff: 2, rod: 2, 'wondrous item': 2, scroll: 1.5, weapon: 1.5, armor: 1.5, shield: 1, ammunition: 0.8, potion: 0.3 } as Record<string, number>)[it.type] ?? 0.5;
+    case 'scribe':
+      if (it.type === 'scroll') return 3;
+      if (magic) return it.type === 'wondrous item' && /book|tome|manual|quill|ink/.test(n) ? 1 : 0;
+      if (it.type === 'gear' && /spellbook|ink|parchment|paper|quill|scroll case|component|book|sealing wax|arcane focus/.test(n)) return 2;
+      if (it.type === 'tool' && /calligrapher|cartographer/.test(n)) return 1;
+      return 0;
+    case 'craftsman':
+      if (magic) return ['weapon', 'armor', 'shield'].includes(it.type) && it.rarity === 'uncommon' ? 0.4 : 0;
+      if (['weapon', 'armor', 'shield'].includes(it.type)) return 2;
+      if (it.type === 'tool') return 2.5;
+      if (it.type === 'gear' && /fine|signet|lock|chest|lantern|mirror|spyglass|hourglass|scale|case|instrument|jewel|ring|chain/.test(n)) return 1.5;
+      return 0;
     case 'curio':
       if (magic) return it.rarity === 'common' ? (it.type === 'wondrous item' ? 2 : 0.6) : it.type === 'wondrous item' ? 0.4 : 0;
       if (it.type === 'tool' && /instrument|lute|flute|drum|horn|lyre|viol|bagpipes|dulcimer|pan flute|shawm|gaming|dice|card|disguise/.test(n)) return 1.5;
@@ -159,7 +180,7 @@ const loadItems = (db: DB, worldId: string) => all<ItemRow>(db, 'SELECT * FROM s
  * The item database is filled from the SRD on first use, so a new world can generate at once.
  */
 export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}, guide?: string): Promise<ShopDraft> {
-  const kind = String(opts.kind ?? 'general').toLowerCase().replace(/[\s_]+/g, '-').replace(/-shop$/, '').replace(/^tavern-?.*/, 'tavern').replace(/^(general-store|store)$/, 'general').replace(/^(smith|smithy)$/, 'blacksmith').replace(/^armou?rer$/, 'armorer').replace(/^(weapons?|bladesmith|bowyer|fletcher)$/, 'weaponsmith').replace(/^(apothecary|potions?|potion-maker|potion-making)$/, 'alchemist').replace(/^(enchant|enchanting|enchantment|enchantments|runesmith)$/, 'enchanter').replace(/^(trinkets?|curios?|curiosit(y|ies)|oddit(y|ies)|misc|miscellaneous)$/, 'curio') as ShopKind;
+  const kind = String(opts.kind ?? 'general').toLowerCase().replace(/[\s_]+/g, '-').replace(/-shop$/, '').replace(/^tavern-?.*/, 'tavern').replace(/^(general-store|store)$/, 'general').replace(/^(smith|smithy)$/, 'blacksmith').replace(/^armou?rer$/, 'armorer').replace(/^(weapons?|bladesmith|bowyer|fletcher)$/, 'weaponsmith').replace(/^(apothecary|potions?|potion-maker|potion-making)$/, 'alchemist').replace(/^(enchant|enchanting|enchantment|enchantments|runesmith)$/, 'enchanter').replace(/^(spell-?scribe|scribe|scrolls?|spells?|spell-?shop|scriptorium|bookseller|books?)$/, 'scribe').replace(/^(master-?craftsman|craftsman|craftsmen|crafter|artisan|workshop|special-?craftsman)$/, 'craftsman').replace(/^(trinkets?|curios?|curiosit(y|ies)|oddit(y|ies)|misc|miscellaneous)$/, 'curio') as ShopKind;
   if (!(SHOP_KINDS as readonly string[]).includes(kind)) throw new RangeError(`kind must be one of ${SHOP_KINDS.join(', ')}`);
   const size = String(opts.size ?? 'town').toLowerCase() as Size;
   if (!(SIZES as readonly string[]).includes(size)) throw new RangeError(`size must be one of ${SIZES.join(', ')}`);
@@ -191,11 +212,23 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
     }
     pool.push({ it, w });
   }
-  if (!pool.length) notes.push('No item in the item database fits this shop yet. Import items (Items page) or pick another kind.');
+  if (!pool.length && !(opts.stock ?? []).length) notes.push('No item in the item database fits this shop yet. Import items (Items page) or pick another kind.');
 
-  // Weighted draw without repeats.
-  const bag = pool.slice();
+  // Items the template names come first, whatever the kind (a craftsman may sell anything the GM lists).
   const picked: ItemRow[] = [];
+  const named = (opts.stock ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 30);
+  if (named.length) {
+    const byKey = new Map(loadItems(d.db, worldId).map((it) => [nameKey(it.name), it] as const));
+    const missing: string[] = [];
+    for (const nm of named) {
+      const it = byKey.get(nameKey(nm));
+      if (!it || it.cost_cp === null) { missing.push(nm); continue; }
+      if (!picked.includes(it)) picked.push(it);
+    }
+    if (missing.length) notes.push(`Not in the item database (add them on the Items page): ${missing.join(', ')}.`);
+  }
+  // Weighted draw without repeats.
+  const bag = pool.filter((b) => !picked.includes(b.it));
   while (picked.length < want && bag.length) {
     const total = bag.reduce((n, b) => n + b.w, 0);
     let x = r() * total;
@@ -234,6 +267,8 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
     const first = keeper.name!.split(' ')[0];
     if (kind === 'general') name = `${first}'s ${pick(r, GENERAL_NAMES)}`;
     else if (kind === 'alchemist') name = chance(r, 0.5) ? `The ${placeName('magic shop', 'common', r, avoid).replace(/^The /, '')} ${pick(r, ALCH_NAMES)}` : `${first}'s ${pick(r, ALCH_NAMES)}`;
+    else if (kind === 'scribe') name = chance(r, 0.5) ? `${first}'s ${pick(r, SCRIBE_NAMES)}` : `The ${pick(r, SCRIBE_NAMES)}`;
+    else if (kind === 'craftsman') name = `${first}'s ${pick(r, CRAFT_NAMES)}`;
     else if (kind === 'fence') name = `${first}'s ${pick(r, FENCE_NAMES)}`;
     else if (kind === 'curio') name = `${first}'s ${pick(r, CURIO_NAMES)}`;
     else name = placeName(NAME_KIND[kind], String(opts.flavour ?? 'common'), r, avoid);
