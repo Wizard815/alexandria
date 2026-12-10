@@ -1,0 +1,13 @@
+{
+  "name": "Sculpting",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "generators",
+  "addonName": "Generators and templates",
+  "requires": {
+    "agent": "^1",
+    "clock": "^1",
+    "modules": "^1",
+    "quickgen": "^1"
+  }
+}

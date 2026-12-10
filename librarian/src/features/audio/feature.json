@@ -1,0 +1,12 @@
+{
+  "name": "Audio and transcript",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "transcription",
+  "addonName": "Transcription",
+  "requires": {
+    "minerva": "^1",
+    "modules": "^1",
+    "sound": "^1"
+  }
+}

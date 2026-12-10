@@ -1,0 +1,12 @@
+{
+  "name": "Spells",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "spells",
+  "addonName": "Spells (Codex)",
+  "requires": {
+    "handwriting": "^1",
+    "modules": "^1",
+    "sheet": "^1"
+  }
+}

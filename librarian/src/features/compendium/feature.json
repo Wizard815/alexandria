@@ -1,0 +1,12 @@
+{
+  "name": "Compendium",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "compendium",
+  "addonName": "Compendium",
+  "requires": {
+    "modules": "^1",
+    "shop": "^1",
+    "spells": "^1"
+  }
+}

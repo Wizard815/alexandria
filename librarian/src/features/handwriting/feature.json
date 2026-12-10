@@ -1,0 +1,12 @@
+{
+  "name": "Handwriting",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "oracle",
+  "addonName": "Oracle (handwriting)",
+  "requires": {
+    "audio": "^1",
+    "fog": "^1",
+    "sound": "^1"
+  }
+}

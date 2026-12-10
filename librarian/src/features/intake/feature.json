@@ -1,0 +1,10 @@
+{
+  "name": "Intake",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "world-connection",
+  "addonName": "World connection",
+  "requires": {
+    "sound": "^1"
+  }
+}

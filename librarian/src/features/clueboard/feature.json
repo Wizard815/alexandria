@@ -1,0 +1,11 @@
+{
+  "name": "Clue boards",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "clueboard",
+  "addonName": "Clue boards",
+  "requires": {
+    "compendium": "^1",
+    "minerva": "^1"
+  }
+}

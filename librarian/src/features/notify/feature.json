@@ -1,0 +1,10 @@
+{
+  "name": "Notifications",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "platform",
+  "addonName": "Platform",
+  "requires": {
+    "glance": "^1"
+  }
+}

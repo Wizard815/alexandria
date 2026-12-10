@@ -1,0 +1,11 @@
+{
+  "name": "Initiative",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "combat",
+  "addonName": "Combat",
+  "requires": {
+    "modules": "^1",
+    "sheet": "^1"
+  }
+}

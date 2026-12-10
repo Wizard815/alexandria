@@ -1,0 +1,12 @@
+{
+  "name": "Session chat",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "session-chat",
+  "addonName": "Session chat and dice",
+  "requires": {
+    "audio": "^1",
+    "compendium": "^1",
+    "modules": "^1"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "Library sharing",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "world-connection",
+  "addonName": "World connection",
+  "requires": {
+    "libfiles": "^1",
+    "sound": "^1"
+  }
+}

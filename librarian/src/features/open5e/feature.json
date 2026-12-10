@@ -1,0 +1,10 @@
+{
+  "name": "Open5e and SRD API",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "open5e",
+  "addonName": "Open5e books",
+  "requires": {
+    "modules": "^1"
+  }
+}
