@@ -246,7 +246,7 @@ export default function MapBoard() {
 
       <div className="cols">
         <div className="col-3 stack">
-          <div className="map-zoom"><div ref={area} {...NO_DOCK} onPointerMove={tool === 'ruler' && ruler.length ? (e) => setHover(snap(point(e))) : undefined} onPointerLeave={() => setHover(null)} role="application" aria-label={`Map ${mapId}. ${HINT[tool]} Arrow keys move the cursor, Enter places.`} tabIndex={0}
+          <div className="map-zoom"><div ref={area} {...NO_DOCK} onPointerMove={(e) => { if (tool === 'ruler' && ruler.length) setHover(snap(point(e))); else if (tool === 'travel') tv.move(point(e)); }} onPointerLeave={() => setHover(null)} role="application" aria-label={`Map ${mapId}. ${HINT[tool]} Arrow keys move the cursor, Enter places.`} tabIndex={0}
             onClick={onAreaClick} onDoubleClick={(e) => { if (tool === 'route') { e.preventDefault(); finishRoute(); } else if (tool === 'travel') { e.preventDefault(); tv.finish(); } }} onKeyDown={onKey}
             onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
             style={{

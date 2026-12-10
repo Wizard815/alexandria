@@ -12,6 +12,7 @@ export interface Route {
   progress: number; delay: number; at: Pt | null; leg: number | null; left: number | null;
   votes: { yes: number; no: number; needed: number | null; players: number; mine: number | null };
   proposedBy: string | null; mine: boolean; note: string; createdAt: string;
+  comments: { id: string; by: string; mine: boolean; text: string; at: string }[];
 }
 export interface Poi {
   id: string; mapId: string; x: number; y: number; radius: number; name: string; kind: string; note: string; page: PageRef | null; found: boolean; place: string | null;
@@ -34,6 +35,11 @@ export interface Overview {
   };
   where: Where; routes: Route[]; pois: Poi[]; log: LogEntry[]; pending: LogEntry[];
 }
+
+/** Someone else's pointer and the route they are drawing right now (live, never stored). */
+export interface Presence { id: string; name: string; mapId: string; gone: boolean; x: number | null; y: number | null; draft: Pt[]; legs: Terrain[]; gm: boolean; seen: number }
+/** A colour per person, the same on every screen. */
+export const personColor = (id: string) => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 75% 62%)`; };
 
 export const TRAVEL_EVENTS = ['travel', 'travel-near', 'travel-pending', 'map-scale', 'clock'];
 

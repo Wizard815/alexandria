@@ -1,7 +1,9 @@
 // End-to-end test of party travel: the GM draws a route on the map leg by leg (road, then mountains) and puts it to
 // the party, sets the scale, a player votes for it, then another one; the GM drops a point of interest, presses Travel
 // a day, and a player logs where they camped, which the GM accepts.
+// Then a player draws on the map while another watches their pointer and drawing live, and the party talks under a proposal.
 // Run from web/: npm run build && node e2e/travel.mjs   (TR_PORT, default 19841). TR_SHOTS=<dir> saves screenshots.
+// TR_MAP=<picture> uploads that picture as the world's map first (for screenshots on a real map).
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, root, startScript, tmpDir, signIn } from './lib.mjs';
@@ -25,6 +27,10 @@ const browser = await chromium.launch();
 try {
   const gmTok = (await api('POST', '/api/auth/login', undefined, { username: 'gm', password: 'game master 123' })).token;
   const A = '/api/worlds/saltreach';
+  if (process.env.TR_MAP) {
+    const r = await fetch(`${base}${A}/files?name=${encodeURIComponent(path.basename(process.env.TR_MAP))}&kind=map&level=party`, { method: 'POST', headers: { Authorization: `Bearer ${gmTok}` }, body: fs.readFileSync(process.env.TR_MAP) });
+    check(r.ok, `the map picture uploads (${r.status})`);
+  }
   const { page: gm } = await signIn(browser, base, 'gm', 'game master 123', { width: 1440, height: 1000 });
   await gm.goto(`${W}/gm/map`);
   await closeQuick(gm);
@@ -101,6 +107,48 @@ try {
   ov = await api('GET', `${A}/travel/where`, gmTok);
   check(ov.placeLabel === 'Old bridge', 'the accepted camp moves the party');
   note('GM: accepted the camp');
+
+  // Live: Tomas draws with the Travel tool; Jessamine sees his pointer and his drawing as he goes.
+  const { page: tm } = await signIn(browser, base, 'tom', 'player pass 123', { width: 1280, height: 900 });
+  await pl.goto(`${W}/map`);
+  await closeQuick(pl);
+  await pl.getByRole('application').waitFor({ timeout: 10000 });
+  await tm.goto(`${W}/map`);
+  await closeQuick(tm);
+  const tarea = tm.getByRole('application');
+  await tarea.waitFor({ timeout: 10000 });
+  await tm.getByRole('button', { name: /Travel$/ }).click();
+  await tm.getByTestId('travel-draw').waitFor({ timeout: 8000 });
+  const tb = await tarea.boundingBox();
+  const tat = (x, y) => [tb.x + tb.width * x, tb.y + tb.height * y];
+  await tm.getByTestId('travel-draw').getByRole('combobox', { name: 'Terrain of the next leg' }).selectOption('river-up');
+  await tm.mouse.click(...tat(0.55, 0.6));
+  await tm.mouse.move(...tat(0.62, 0.5), { steps: 4 });
+  await tm.mouse.click(...tat(0.65, 0.48));
+  await tm.mouse.move(...tat(0.7, 0.4), { steps: 6 });
+  check(await pl.getByTestId('travel-cursor').filter({ hasText: 'Tomas' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'Jessamine sees Tomas\u2019s pointer');
+  check(await pl.getByTestId('travel-other-draft').waitFor({ state: 'attached', timeout: 8000 }).then(() => true, () => false), 'and the route he is drawing');
+  await tm.mouse.dblclick(...tat(0.72, 0.38));
+  const tdraw = tm.getByTestId('travel-draw');
+  await tdraw.getByRole('textbox', { name: 'Going to' }).fill('Sapporo');
+  await tdraw.getByRole('textbox', { name: /Why this way/ }).fill('Up the river is safer');
+  await tdraw.getByRole('button', { name: 'Propose to the party' }).click();
+  await tdraw.waitFor({ state: 'detached', timeout: 8000 });
+  // Jessamine answers under the proposal; the line's label counts votes and comments.
+  const lbl = pl.getByTestId('travel-label').filter({ hasText: 'Sapporo' });
+  await lbl.waitFor({ timeout: 8000 });
+  await lbl.click();
+  const rc = pl.getByTestId('travel-route').filter({ hasText: 'Sapporo' });
+  await rc.getByRole('textbox', { name: 'Comment on this route' }).fill('Too close to the orc camp');
+  await rc.getByRole('button', { name: 'Say' }).click();
+  await rc.getByTestId('travel-comments').filter({ hasText: 'Too close to the orc camp' }).waitFor({ timeout: 8000 });
+  check(await lbl.filter({ hasText: '💬1' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'the line shows the comment count');
+  check(/👍1/.test(await lbl.innerText()), 'the line shows Tomas\u2019s own yes');
+  await tm.mouse.move(...tat(0.4, 0.3));
+  await shot(pl, 'travel-live-player');
+  await tm.getByRole('button', { name: /Select/ }).click();
+  check(await pl.getByTestId('travel-cursor').filter({ hasText: 'Tomas' }).waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'the pointer goes when he puts the tool down');
+  note('Live: pointer and drawing seen, comment on the line');
 
   const { page: ph } = await signIn(browser, base, 'ana', 'player pass 123', { width: 390, height: 844 }, true);
   await ph.goto(`${W}/travel`);

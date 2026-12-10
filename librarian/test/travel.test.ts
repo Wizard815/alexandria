@@ -182,3 +182,21 @@ test('TravelShops_Arrive: arriving in a town opens it for shops, leaving on a ro
   await ok('POST', `${B()}/routes`, T.gm, { points: [{ x: 70, y: 70 }, { x: 80, y: 70 }], legs: [{ terrain: 'road', dist: 10 }], toLabel: 'Nowhere', activate: true });
   assert.equal((await ok('GET', `/api/worlds/${W}/shop/here`, T.gm)).here, null, 'setting out leaves town');
 });
+
+test('TravelComments_AndPresence: talk under a proposal, take your own words back; live pointers are checked, never stored', async () => {
+  const p = await ok('POST', `${B()}/routes`, T.ana, { points: [{ x: 5, y: 5 }, { x: 9, y: 9 }], toLabel: 'The ford' });
+  let v = await ok('POST', `${B()}/routes/${p.id}/comments`, T.bo, { text: 'Too close to the orc camp' });
+  v = await ok('POST', `${B()}/routes/${p.id}/comments`, T.ana, { text: 'The river is faster though' });
+  assert.deepEqual(v.comments.map((c: any) => c.text), ['Too close to the orc camp', 'The river is faster though']);
+  assert.equal(v.comments[1].by, 'You');
+  const bos = v.comments[0].id;
+  assert.equal((await call('DELETE', `${B()}/routes/${p.id}/comments/${bos}`, T.ana)).status, 404, 'not your words');
+  await ok('DELETE', `${B()}/routes/${p.id}/comments/${bos}`, T.bo);
+  assert.equal((await call('POST', `${B()}/routes/${p.id}/comments`, T.bo, { text: '' })).status, 400);
+  const secret = await ok('POST', `${B()}/routes`, T.gm, { visibility: 'gm', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] });
+  assert.equal((await call('POST', `${B()}/routes/${secret.id}/comments`, T.ana, { text: 'hm' })).status, 404, 'a GM draft takes no player comments');
+  await ok('POST', `${B()}/presence`, T.ana, { mapId: 'world', x: 10, y: 20, draft: [{ x: 1, y: 1 }, { x: 3, y: 3 }], legs: ['forest'] });
+  await ok('POST', `${B()}/presence`, T.ana, { mapId: 'world', gone: true });
+  assert.equal((await call('POST', `${B()}/presence`, T.ana, { mapId: 'world', x: 500, y: 1 })).status, 400);
+  assert.equal((await call('POST', `${B()}/presence`, T.ana, { mapId: 'world', x: 1, y: 1, legs: ['lava'] })).status, 400);
+});

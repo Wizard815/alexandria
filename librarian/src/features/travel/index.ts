@@ -115,6 +115,8 @@ function routes(d: Deps) {
       votes: votesOf(rt, W(res), me(res), String(S_(res).travelApprove ?? 'majority')),
       proposedBy: rt.proposed_by ? (rt.proposed_by === me(res) ? 'You' : nm[rt.proposed_by] ?? 'Someone') : null,
       mine: rt.proposed_by === me(res), note: rt.note, createdAt: rt.created_at,
+      comments: all<any>(db, 'SELECT * FROM (SELECT *, rowid AS n FROM travel_comments WHERE route_id = ? ORDER BY at DESC, rowid DESC LIMIT 50) ORDER BY at, n', rt.id)
+        .map((c) => ({ id: c.id, by: c.account_id === me(res) ? 'You' : nm[c.account_id] ?? 'GM', mine: c.account_id === me(res), text: c.text, at: c.at })),
     };
   };
   const canSeeRoute = (res: Response, rt: RouteRow) => isGM(res) || rt.visibility === 'party';
@@ -472,6 +474,43 @@ function routes(d: Deps) {
     run(db, 'DELETE FROM travel_routes WHERE id = ?', rt.id);
     if (stateRow(db, W(res)).route_id === rt.id) setPlace(res, { routeId: null });
     changed(W(res), 'route');
+    res.json({ ok: true });
+  });
+
+  // ---- comments on a route (a proposal's talk: "too close to the orc camp", "the river is faster") ----
+
+  r.post('/routes/:rid/comments', (req, res) => {
+    const w = W(res);
+    const rt = routeRow(db, w, String(req.params.rid));
+    if (!canSeeRoute(res, rt)) throw new HttpError(404, 'No such route');
+    const text = str(req.body?.text, 'text', { max: 300 }).trim();
+    if (!text) throw new HttpError(400, 'text is required');
+    if ((one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM travel_comments WHERE route_id = ?', rt.id)?.n ?? 0) >= 200) throw new HttpError(400, 'This route has 200 comments already');
+    run(db, 'INSERT INTO travel_comments (id, world_id, route_id, account_id, text, at) VALUES (?, ?, ?, ?, ?, ?)', newId('tc_'), w, rt.id, me(res), text, now());
+    d.hub.emit(w, 'travel', { what: 'comment' }, rt.visibility === 'gm' ? gmOnly : everyone);
+    res.status(201).json(routeView(res, routeRow(db, w, rt.id)));
+  });
+  r.delete('/routes/:rid/comments/:cid', (req, res) => {
+    const w = W(res);
+    const c = one<any>(db, 'SELECT * FROM travel_comments WHERE id = ? AND world_id = ? AND route_id = ?', String(req.params.cid), w, String(req.params.rid));
+    if (!c || (!isGM(res) && c.account_id !== me(res))) throw new HttpError(404, 'No such comment of yours');
+    run(db, 'DELETE FROM travel_comments WHERE id = ?', c.id);
+    changed(w, 'comment');
+    res.json({ ok: true });
+  });
+
+  // ---- live: where each person's pointer is and the route they are drawing, while they use the Travel tool ----
+  // Nothing is stored. A player's goes to everyone; the GM's only to the GM unless they share it (their plans stay theirs).
+  r.post('/presence', (req, res) => {
+    const w = W(res);
+    const b = req.body ?? {};
+    const gone = b.gone === true;
+    const cur = !gone && b.x !== undefined && b.x !== null ? pt(b, 'presence') : null;
+    const draft = !gone && Array.isArray(b.draft) ? b.draft.slice(0, MAX_POINTS).map((p: any, i: number) => pt(p, `draft[${i}]`)) : [];
+    const legs = !gone && Array.isArray(b.legs) ? b.legs.slice(0, MAX_POINTS).map((t: unknown, i: number) => oneOf(t, `legs[${i}]`, TERRAINS)) : [];
+    const who = me(res);
+    const data = { id: who, name: isGM(res) ? 'GM' : names(db, w)[who] ?? 'Someone', mapId: mapIdOf(b.mapId), gone, x: cur?.x ?? null, y: cur?.y ?? null, draft, legs, gm: isGM(res) };
+    d.hub.emit(w, 'travel-presence', data, (v) => v.accountId !== who && (!isGM(res) || b.share === true || v.role === 'gm'));
     res.json({ ok: true });
   });
 

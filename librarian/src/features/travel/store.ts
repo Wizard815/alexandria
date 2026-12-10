@@ -49,6 +49,15 @@ CREATE TABLE IF NOT EXISTS travel_votes (
   at TEXT NOT NULL,
   PRIMARY KEY (route_id, account_id)
 );
+CREATE TABLE IF NOT EXISTS travel_comments (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  route_id TEXT NOT NULL REFERENCES travel_routes(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS travel_comments_route ON travel_comments (route_id, at);
 CREATE TABLE IF NOT EXISTS travel_log (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
