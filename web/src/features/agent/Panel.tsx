@@ -74,7 +74,7 @@ function Panel() {
         <strong style={{ flex: 1 }}><i className="fa-solid fa-comments" aria-hidden="true" /> Assistant</strong>
         <button type="button" className={`btn small${tab === 'chat' ? ' on' : ''}`} onClick={() => setTab('chat')}>Chat</button>
         <button type="button" className={`btn small${tab === 'statblock' ? ' on' : ''}`} onClick={() => setTab('statblock')}>Statblock</button>
-        <button type="button" className="btn small ghost" aria-label="Open the quick chat" title="Quick chat (Alt+K): one temporary chat for a quick thing" data-testid="ag-quick-chat" onClick={openQuickChat}><i className="fa-solid fa-comment-dots" aria-hidden="true" /></button>
+        <button type="button" className="btn small ghost" aria-label="Open the quick chat" title="Quick chat (Alt+K): one temporary chat for a quick thing" data-testid="ag-quick-chat" onClick={openQuickChat}><i className="fa-solid fa-feather-pointed" aria-hidden="true" /></button>
         <button type="button" className="btn small ghost" aria-label="Pop the assistant out into its own window" title="Pop out (its own window: a second screen, beside other apps)" data-testid="ag-popout" onClick={() => { window.open(`/w/${encodeURIComponent(world ?? '')}/assistant-window`, 'alx-assistant', 'popup,width=460,height=800'); set(false); }}><i className="fa-solid fa-up-right-from-square" aria-hidden="true" /></button>
         <button type="button" className="btn small ghost" aria-label="Collapse the assistant" onClick={() => set(false)}><i className="fa-solid fa-chevron-right" aria-hidden="true" /></button>
       </header>

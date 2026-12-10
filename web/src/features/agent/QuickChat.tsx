@@ -54,11 +54,11 @@ function QuickChatPopup() {
   const shown = state === 'shown';
   return (
     <>
-      <DockButton order={21} icon="fa-comment-dots" label={shown ? 'Hide the quick chat (Alt+K)' : 'Quick chat with the assistant (Alt+K)'} title="Quick chat (Alt+K): one temporary chat" active={shown} badge={state === 'hidden' ? '•' : undefined} onClick={() => (shown ? hide() : show())} testId="dock-quick-chat" />
+      <DockButton order={21} icon="fa-feather-pointed" label={shown ? 'Hide the quick chat (Alt+K)' : 'Quick chat with the assistant (Alt+K)'} title="Quick chat (Alt+K): one temporary chat" active={shown} badge={state === 'hidden' ? '•' : undefined} onClick={() => (shown ? hide() : show())} text="Quick" testId="dock-quick-chat" />
       {state !== 'closed' && (
         <section className="ag-quickchat dock-panel" hidden={!shown} aria-label="Quick chat" data-testid="quick-chat">
           <header className="ag-head">
-            <strong style={{ flex: 1 }}><i className="fa-solid fa-comment-dots" aria-hidden="true" /> Quick chat</strong>
+            <strong style={{ flex: 1 }}><i className="fa-solid fa-feather-pointed" aria-hidden="true" /> Quick chat</strong>
             <button type="button" className="btn small ghost" title="Start over: this chat is deleted" aria-label="New quick chat" onClick={() => { setN((x) => x + 1); focus(); }} data-testid="quick-chat-new"><i className="fa-solid fa-rotate" aria-hidden="true" /></button>
             <button type="button" className="btn small ghost" title="Hide (Alt+K brings it back as it was)" aria-label="Hide the quick chat" onClick={hide} data-testid="quick-chat-hide"><i className="fa-solid fa-minus" aria-hidden="true" /></button>
             <button type="button" className="btn small ghost" title="Close: this chat is deleted" aria-label="Close the quick chat" onClick={close} data-testid="quick-chat-close"><i className="fa-solid fa-xmark" aria-hidden="true" /></button>
