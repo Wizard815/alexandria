@@ -386,6 +386,19 @@ function routes(d: Deps) {
     changed(W(res), 'log');
     res.json({ ok: true });
   });
+  /** Fix an entry's words or place name (the GM any entry, a player their own). It does not move the party again. */
+  r.patch('/log/:lid', (req, res) => {
+    const l = one<any>(db, 'SELECT * FROM travel_log WHERE id = ? AND world_id = ?', String(req.params.lid), W(res));
+    if (!l || (!isGM(res) && (l.by !== me(res) || l.visibility !== 'party'))) throw new HttpError(404, 'No such entry of yours');
+    const b = req.body ?? {};
+    const text = b.text === undefined ? l.text : str(b.text, 'text', { max: 500 }).trim();
+    if (!text) throw new HttpError(400, 'text is required');
+    const placeLabel = b.placeLabel === undefined ? l.place_label : str(b.placeLabel, 'placeLabel', { max: 120, optional: true }).trim();
+    const visibility = isGM(res) && (b.visibility === 'gm' || b.visibility === 'party') ? b.visibility : l.visibility;
+    run(db, 'UPDATE travel_log SET text = ?, place_label = ?, visibility = ? WHERE id = ?', text, placeLabel, visibility, l.id);
+    changed(W(res), 'log');
+    res.json(logView(res, one<any>(db, 'SELECT * FROM travel_log WHERE id = ?', l.id), names(db, W(res))));
+  });
   r.delete('/log/:lid', (req, res) => {
     const l = one<any>(db, 'SELECT * FROM travel_log WHERE id = ? AND world_id = ?', String(req.params.lid), W(res));
     if (!l || (!isGM(res) && (l.by !== me(res) || l.visibility !== 'party'))) throw new HttpError(404, 'No such entry of yours');

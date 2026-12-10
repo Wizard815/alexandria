@@ -780,7 +780,7 @@ const PLAYER_ROUTES = [
   'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
   // Travel: a player writes in the travel log (their arrivals wait for the GM) and takes back their own entry, proposes a
   // route, changes or deletes their own proposal while it is one, and votes (features/travel checks each).
-  'POST /travel/log', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
+  'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
   'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */

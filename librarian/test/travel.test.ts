@@ -123,6 +123,10 @@ test('TravelLog_PlayerReview: a player’s arrival waits for the GM, a plain not
   assert.equal((await ok('GET', B(), T.gm)).pending.length, 1);
   assert.equal((await call('POST', `${B()}/log/${arr.id}/accept`, T.bo)).status, 403);
   await ok('POST', `${B()}/log/${arr.id}/accept`, T.gm);
+  const fixed = await ok('PATCH', `${B()}/log/${note.id}`, T.bo, { text: 'Bo bought rope and a lantern in Greystone.' });
+  assert.equal(fixed.text, 'Bo bought rope and a lantern in Greystone.');
+  assert.equal((await call('PATCH', `${B()}/log/${note.id}`, T.cy, { text: 'mine now' })).status, 404, 'not your entry');
+  await ok('PATCH', `${B()}/log/${arr.id}`, T.gm, { text: 'Reached the Old Mill at dusk.' });
   assert.equal((await ok('GET', `${B()}/where`, T.gm)).placeLabel, 'Old Mill');
   const { gather } = await import('../src/features/sessionlog/api.ts');
   const g = gather(made.deps.db, W, { from: '1970-01-01T00:00:00.000Z', to: new Date(Date.now() + 1000).toISOString(), sessionIds: [] } as any);

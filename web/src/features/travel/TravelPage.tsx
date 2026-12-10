@@ -83,6 +83,31 @@ function LogForm({ data, reload }: { data: Overview; reload: () => void }) {
   );
 }
 
+/** One log line; the GM edits any, a player their own. */
+function LogRow({ l, reload }: { l: Overview['log'][number]; reload: () => void }) {
+  const { w, isGM } = useWorld();
+  const act = useAction();
+  const [edit, setEdit] = useState<{ text: string; placeLabel: string } | null>(null);
+  const canEdit = isGM || l.mine;
+  if (edit) return (
+    <li>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (edit.text.trim()) void act.run(async () => { await w.call('PATCH', `/travel/log/${l.id}`, edit); setEdit(null); reload(); }); }}>
+        <input className="input grow" aria-label="Entry" maxLength={500} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} autoFocus />
+        {(l.placeLabel || l.kind === 'arrive' || l.kind === 'camp') && <input className="input" style={{ width: 160 }} aria-label="Place" maxLength={120} value={edit.placeLabel} onChange={(e) => setEdit({ ...edit, placeLabel: e.target.value })} />}
+        <button type="submit" className="btn small primary" disabled={act.busy || !edit.text.trim()}>Save</button>
+        <button type="button" className="btn small" onClick={() => setEdit(null)}>Cancel</button>
+      </form>
+      <ErrorBox error={act.error} />
+    </li>
+  );
+  return (
+    <li className="row between" style={{ opacity: l.status === 'pending' ? 0.6 : 1 }}>
+      <span className="small"><span className="chip">{LOG_LABEL[l.kind] ?? l.kind}</span> {l.text}{l.visibility === 'gm' && <span className="chip red" style={{ marginLeft: 6 }}>GM only</span>}{l.status === 'pending' && <span className="chip" style={{ marginLeft: 6 }}>Waiting for the GM</span>}</span>
+      <span className="row tiny faint" style={{ gap: 6 }}>{l.by} · {when(l.at)}{canEdit && <button type="button" className="btn small ghost" aria-label={`Edit: ${l.text}`} onClick={() => setEdit({ text: l.text, placeLabel: l.placeLabel ?? '' })}>✎</button>}</span>
+    </li>
+  );
+}
+
 function PoiDrafts({ reload }: { reload: () => void }) {
   const { w } = useWorld();
   const act = useAction();
@@ -151,12 +176,7 @@ export default function TravelPage() {
             <LogForm data={d} reload={reload} />
             {d.log.length ? (
               <ol className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }} data-testid="travel-log">
-                {d.log.map((l) => (
-                  <li key={l.id} className="row between" style={{ opacity: l.status === 'pending' ? 0.6 : 1 }}>
-                    <span className="small"><span className="chip">{LOG_LABEL[l.kind] ?? l.kind}</span> {l.text}{l.visibility === 'gm' && <span className="chip red" style={{ marginLeft: 6 }}>GM only</span>}{l.status === 'pending' && <span className="chip" style={{ marginLeft: 6 }}>Waiting for the GM</span>}</span>
-                    <span className="tiny faint">{l.by} · {when(l.at)}</span>
-                  </li>
-                ))}
+                {d.log.map((l) => <LogRow key={l.id} l={l} reload={reload} />)}
               </ol>
             ) : <Empty>Nothing logged yet.</Empty>}
           </section>
