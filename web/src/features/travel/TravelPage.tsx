@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
-import { Empty, ErrorBox, Field, Loading, PageHead, useAction, useToast } from '../../ui/index.tsx';
+import { ErrorBox, Field, Loading, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
-import { LOG_LABEL, POI_GLYPH, fmtDays, useTravel, type Overview, type Where } from './api.ts';
+import { LOG_LABEL, POI_GLYPH, fmtDays, useTravel, type Overview, type Plan, type Where } from './api.ts';
 import { PoiCard, RouteCard, TRAVEL_CSS } from './map.tsx';
 
 export function whereText(v: Where): string {
@@ -16,27 +16,112 @@ export function whereText(v: Where): string {
   return 'Nowhere yet';
 }
 
-/** Where the party is, in one card (also on the GM's Table and the player home page). */
-export function WhereCard({ data, reload, compact = false }: { data: Overview; reload: () => void; compact?: boolean }) {
+/** Where the party is: the place, the trip, days left and the GM's travel buttons. */
+function WhereBody({ data, reload }: { data: Overview; reload: () => void }) {
   const { w, isGM, info } = useWorld();
   const act = useAction();
   const v = data.where;
   const active = data.routes.find((r) => r.status === 'active') ?? null;
+  // The active plan's route waiting to set out: Travel a day starts them on it.
+  const ready = !active && v.plan ? data.routes.find((r) => r.status === 'chosen' && r.planId === v.plan!.id) ?? null : null;
+  const road = active ?? ready;
+  const base = `/w/${info.slug}/${isGM ? 'gm/' : ''}`;
+  return (
+    <>
+      <b style={{ fontSize: 20 }}>{v.placePage ? <Link to={`${base}library?page=${encodeURIComponent(v.placePage.id)}`}>{whereText(v)}</Link> : whereText(v)}</b>
+      {v.plan && <span className="small" data-testid="travel-trip">Trip: <b>{v.plan.name}</b>{v.plan.fromLabel || v.plan.toLabel ? ` (${v.plan.fromLabel ?? '?'} → ${v.plan.toLabel ?? '?'})` : ''}{ready ? `, ${ready.distText}, ${ready.daysText}. Not set out yet.` : !active ? '. No route chosen yet.' : ''}</span>}
+      {v.route && <span className="small muted">{v.terrainLabel ? `${v.terrainLabel}. ` : ''}{v.route.left != null ? `About ${fmtDays(v.route.left)} to go.` : ''}</span>}
+      {active?.days != null && <div className="travel-bar" role="progressbar" aria-label="Of the way there" aria-valuenow={Math.round((active.progress / active.days) * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${Math.min(100, (active.progress / active.days) * 100)}%` }} /></div>}
+      <div className="row">
+        {isGM && road && <button type="button" className="btn small primary" disabled={act.busy || road.days == null} data-testid="travel-day"
+          title={road.days == null ? 'Set the map scale with the Ruler first' : 'Move the party a day along the route, move the clock, log it'}
+          onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', {}); reload(); })}>{ready ? 'Set out: travel a day' : 'Travel a day'}</button>}
+        {isGM && road && <button type="button" className="btn small" disabled={act.busy || road.days == null} onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', { days: 0.5 }); reload(); })}>Half a day</button>}
+        <Link className="btn small" to={`${base}map?map=${encodeURIComponent(v.mapId)}`}>Show on the map</Link>
+      </div>
+      <ErrorBox error={act.error} />
+    </>
+  );
+}
+
+/** Where the party is, in one card (on the GM's Table and the player home page). */
+export function WhereCard({ data, reload, compact = false }: { data: Overview; reload: () => void; compact?: boolean }) {
+  const { isGM, info } = useWorld();
   const base = `/w/${info.slug}/${isGM ? 'gm/' : ''}`;
   return (
     <section className="card gold" aria-labelledby="travel-where-h" data-testid="travel-where">
       <div className="card-head"><h3 id="travel-where-h">🛡 Where the party is</h3>{compact && <Link className="small" to={`${base}travel`}>Travel →</Link>}</div>
-      <b style={{ fontSize: 20 }}>{v.placePage ? <Link to={`${base}library?page=${encodeURIComponent(v.placePage.id)}`}>{whereText(v)}</Link> : whereText(v)}</b>
-      {v.route && <span className="small muted">{v.terrainLabel ? `${v.terrainLabel}. ` : ''}{v.route.left != null ? `About ${fmtDays(v.route.left)} to go.` : ''}</span>}
-      <div className="row">
-        {isGM && active && <button type="button" className="btn small primary" disabled={act.busy || active.days == null} data-testid="travel-day"
-          title={active.days == null ? 'Set the map scale with the Ruler first' : 'Move the party a day along the route, move the clock, log it'}
-          onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', {}); reload(); })}>Travel a day</button>}
-        {isGM && active && <button type="button" className="btn small" disabled={act.busy || active.days == null} onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', { days: 0.5 }); reload(); })}>Half a day</button>}
-        <Link className="btn small" to={`${base}map?map=${encodeURIComponent(v.mapId)}`}>Show on the map</Link>
-      </div>
-      <ErrorBox error={act.error} />
+      <WhereBody data={data} reload={reload} />
     </section>
+  );
+}
+
+/** One trip plan: where from and to, its chosen route or how many are proposed, and what the GM can do with it. */
+function PlanRow({ p, data, reload }: { p: Plan; data: Overview; reload: () => void }) {
+  const { w, isGM, info } = useWorld();
+  const act = useAction();
+  const [open, setOpen] = useState(p.status === 'active');
+  const rts = data.routes.filter((r) => r.planId === p.id && ['proposed', 'chosen', 'active'].includes(r.status));
+  const go = (fn: () => Promise<unknown>) => void act.run(async () => { await fn(); reload(); });
+  const canEdit = isGM || (p.mine && p.status === 'open' && !p.routeId);
+  const base = `/w/${info.slug}/${isGM ? 'gm/' : ''}`;
+  const mapHref = `${base}map?map=${encodeURIComponent(p.mapId ?? data.where.mapId)}&plan=${encodeURIComponent(p.id)}`;
+  return (
+    <li className="travel-plan" data-testid="travel-plan">
+      <div className="row between">
+        <button type="button" className="btn ghost small travel-plan-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span> <b>{p.name}</b>
+          <span className="small muted">{p.fromLabel || p.toLabel ? ` ${p.fromLabel ?? '?'} → ${p.toLabel ?? '?'}` : ''}</span>
+        </button>
+        <span className={`chip${p.status === 'active' ? ' gold' : ''}`}>{p.status === 'active' ? 'Active' : p.status === 'done' ? 'Done' : p.started ? 'Paused' : 'Later'}</span>
+      </div>
+      <span className="small muted">{p.routeId ? `${p.distText} · ${p.daysText}${p.left != null && p.started ? ` · ${fmtDays(p.left)} left` : ''}` : p.proposals ? `${p.proposals} route${p.proposals === 1 ? '' : 's'} proposed` : 'No routes yet'}{p.createdBy ? ` · by ${p.createdBy}` : ''}{p.visibility === 'gm' ? ' · GM only' : ''}</span>
+      {p.note && <span className="small">{p.note}</span>}
+      {open && (
+        <div className="stack tight">
+          <div className="row">
+            {p.status !== 'done' && <Link className="btn small" to={mapHref}>🧭 Propose a route</Link>}
+            {isGM && p.status === 'open' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/activate`))}>Make active</button>}
+            {isGM && p.status === 'active' && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/pause`))}>Pause</button>}
+            {canEdit && p.status !== 'done' && <button type="button" className="btn small" disabled={act.busy} title="From and to trade places; routes are walked the other way" onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/reverse`))}>⇄ Swap direction</button>}
+            {canEdit && <button type="button" className="btn small danger" disabled={act.busy} onClick={() => go(() => w.call('DELETE', `/travel/plans/${p.id}`))}>Delete</button>}
+          </div>
+          {rts.map((r) => <RouteCard key={r.id} r={r} reload={reload} flat />)}
+          <ErrorBox error={act.error} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+function PlanForm({ reload, done }: { reload: () => void; done: () => void }) {
+  const { w, isGM } = useWorld();
+  const act = useAction();
+  const [f, setF] = useState({ name: '', fromLabel: '', fromPageId: null as string | null, toLabel: '', toPageId: null as string | null, note: '', gmOnly: false });
+  const up = (p: Partial<typeof f>) => setF({ ...f, ...p });
+  return (
+    <form className="stack tight" data-testid="plan-form" onSubmit={(e) => {
+      e.preventDefault();
+      void act.run(async () => {
+        await w.call('POST', '/travel/plans', { name: f.name, fromLabel: f.fromLabel, fromPageId: f.fromPageId, toLabel: f.toLabel, toPageId: f.toPageId, note: f.note, ...(isGM ? { visibility: f.gmOnly ? 'gm' : 'party' } : {}) });
+        setF({ name: '', fromLabel: '', fromPageId: null, toLabel: '', toPageId: null, note: '', gmOnly: false });
+        reload(); done();
+      });
+    }}>
+      <div className="row">
+        <input className="input grow" aria-label="From" maxLength={120} value={f.fromLabel} onChange={(e) => up({ fromLabel: e.target.value })} placeholder="From (e.g. Riverford)" />
+        <input className="input grow" aria-label="To" maxLength={120} value={f.toLabel} onChange={(e) => up({ toLabel: e.target.value })} placeholder="To (e.g. Saltmarsh)" />
+      </div>
+      <div className="row">
+        <PagePicker value={f.toPageId} onChange={(id) => up({ toPageId: id })} label="Destination page (optional)" help="" onPick={(p) => { if (!f.toLabel) up({ toLabel: p.title, toPageId: p.id }); }} />
+      </div>
+      <input className="input" aria-label="Name" maxLength={120} value={f.name} onChange={(e) => up({ name: e.target.value })} placeholder="Name (optional), e.g. After the festival" />
+      <input className="input" aria-label="Why" maxLength={500} value={f.note} onChange={(e) => up({ note: e.target.value })} placeholder="Why go (optional)" />
+      {isGM && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={f.gmOnly} onChange={(e) => up({ gmOnly: e.target.checked })} /> GM only for now</label>}
+      <span className="tiny muted">A plan can wait for later. Everyone proposes routes for it on the map; the approved one becomes its route. {isGM ? 'Make it active when the party sets off.' : 'The GM makes it active when the party sets off.'}</span>
+      <div className="row"><button type="submit" className="btn small primary" disabled={act.busy || (!f.toLabel.trim() && !f.name.trim())}>Save plan</button></div>
+      <ErrorBox error={act.error} />
+    </form>
   );
 }
 
@@ -142,23 +227,30 @@ export default function TravelPage() {
   const travel = useTravel();
   const act = useAction();
   const reload = () => void travel.reload();
+  const [add, setAdd] = useState<'log' | 'plan' | 'poi'>('log');
   const d = travel.data;
   if (!d) return <div className="page"><PageHead title="Travel" /><ErrorBox error={travel.error} />{travel.loading && <Loading />}</div>;
-  const active = d.routes.filter((r) => r.status === 'active');
-  const proposed = d.routes.filter((r) => r.status === 'proposed');
+  const loose = d.routes.filter((r) => !r.planId && (r.status === 'proposed' || r.status === 'active'));
+  const plans = d.plans.filter((p) => p.status !== 'done');
   const base = `/w/${info.slug}/${isGM ? 'gm/' : ''}`;
+  const canLog = isGM || d.settings.playerLog !== 'off';
+  const canPlan = isGM || d.settings.playersPropose;
+  const tabs: ['log' | 'plan' | 'poi', string][] = [...(canLog ? [['log', '✎ Log entry'] as ['log', string]] : []), ...(canPlan ? [['plan', '🗺 Trip plan'] as ['plan', string]] : []), ...(isGM ? [['poi', '✦ Point of interest'] as ['poi', string]] : [])];
+  const tab = tabs.some(([k]) => k === add) ? add : tabs[0]?.[0];
   return (
-    <div className="page wide">
-      <style>{TRAVEL_CSS}</style>
-      <PageHead title="Travel" lead={isGM ? 'Where the party is, the road ahead, and what they find along the way. Draw routes and points of interest on the Map.' : 'Where the party is, the road ahead and the travel log. Propose a route on the Map.'} />
+    <div className="page wide travel-page">
+      <style>{TRAVEL_CSS}{PAGE_CSS}</style>
+      <PageHead title="Travel" lead={isGM ? 'Where the party is, the trips ahead and what they find on the way.' : 'Where the party is, the trips ahead and the travel log.'} />
       <ErrorBox error={travel.error ?? act.error} />
       {!d.on && <p className="small muted">Travel is off for players. Turn it on in World settings → Travel.</p>}
-      <div className="cols">
-        <div className="col-2 stack loose">
-          <WhereCard data={d} reload={reload} />
+      <div className="travel-panels">
+        {/* Everything to read, in one panel: where, the trip, plans, the log, places. */}
+        <section className="card gold stack" aria-labelledby="travel-where-h" data-testid="travel-where">
+          <h3 id="travel-where-h">🛡 Where the party is</h3>
+          <WhereBody data={d} reload={reload} />
           {isGM && d.pending.length > 0 && (
-            <section className="card" aria-labelledby="travel-pending-h">
-              <h3 id="travel-pending-h">Waiting for you</h3>
+            <div className="travel-part" aria-labelledby="travel-pending-h">
+              <h4 id="travel-pending-h">Waiting for you</h4>
               {d.pending.map((l) => (
                 <div key={l.id} className="row between">
                   <span className="small"><b>{l.by}</b>: {l.text}{l.placeLabel ? ` (${l.placeLabel})` : ''}</span>
@@ -168,36 +260,58 @@ export default function TravelPage() {
                   </span>
                 </div>
               ))}
-            </section>
+            </div>
           )}
-          <section className="card" aria-labelledby="travel-log-h">
-            <h3 id="travel-log-h">Travel log</h3>
-            <p className="tiny muted">Goes into the session notes, the recap and the assistants’ memory of where you are.</p>
-            <LogForm data={d} reload={reload} />
+          <div className="travel-part" aria-labelledby="travel-plans-h">
+            <h4 id="travel-plans-h">Trips</h4>
+            {plans.length ? <ul className="travel-plans">{plans.map((p) => <PlanRow key={p.id} p={p} data={d} reload={reload} />)}</ul>
+              : <span className="small muted">No trips planned. {canPlan ? 'Add one below; it can wait for later.' : ''}</span>}
+            {loose.map((r) => <RouteCard key={r.id} r={r} reload={reload} flat />)}
+          </div>
+          <div className="travel-part" aria-labelledby="travel-log-h">
+            <h4 id="travel-log-h">Travel log</h4>
             {d.log.length ? (
               <ol className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }} data-testid="travel-log">
-                {d.log.map((l) => <LogRow key={l.id} l={l} reload={reload} />)}
+                {d.log.slice(0, 30).map((l) => <LogRow key={l.id} l={l} reload={reload} />)}
               </ol>
-            ) : <Empty>Nothing logged yet.</Empty>}
+            ) : <span className="small muted">Nothing logged yet.</span>}
+          </div>
+          <details className="travel-part" open={!isGM ? undefined : d.pois.length < 6}>
+            <summary><h4 style={{ display: 'inline' }}>Points of interest ({d.pois.length})</h4></summary>
+            {d.pois.length ? d.pois.map((p) => <PoiCard key={p.id} p={p} reload={reload} />) : <span className="small muted">{isGM ? 'Add them on the map with the ✦ POI tool, or ask Minerva below.' : 'None found yet.'}</span>}
+          </details>
+        </section>
+        {/* Everything to add, in the other. */}
+        {tabs.length > 0 && (
+          <section className="card stack" aria-labelledby="travel-add-h" data-testid="travel-add">
+            <h3 id="travel-add-h">Add</h3>
+            <div className="tabs" role="tablist" aria-label="What to add">
+              {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`btn small${tab === k ? ' on' : ''}`} onClick={() => setAdd(k)}>{l}</button>)}
+            </div>
+            {tab === 'log' && <><LogForm data={d} reload={reload} /><span className="tiny muted">Goes into the session notes, the recap and the assistants’ memory of where you are.</span></>}
+            {tab === 'plan' && <PlanForm reload={reload} done={() => setAdd('log')} />}
+            {tab === 'poi' && <><PoiDrafts reload={reload} /><span className="tiny muted">Or place one by hand on the <Link to={`${base}map?map=${encodeURIComponent(d.where.mapId)}`}>map</Link> with the ✦ POI tool.</span></>}
+            {isGM && <TravelSettingsHint />}
           </section>
-        </div>
-        <aside className="col-1 stack loose">
-          {active.map((r) => <RouteCard key={r.id} r={r} reload={reload} />)}
-          <section className="stack tight" aria-labelledby="travel-prop-h">
-            <h3 id="travel-prop-h">Proposed routes</h3>
-            {proposed.length ? proposed.map((r) => <RouteCard key={r.id} r={r} reload={reload} />) : <span className="small muted">None. <Link to={`${base}map?map=${encodeURIComponent(d.where.mapId)}`}>Draw one on the map</Link> with the 🧭 Travel tool.</span>}
-          </section>
-          <section className="card" aria-labelledby="travel-poi-h">
-            <h3 id="travel-poi-h">Points of interest</h3>
-            {isGM && <PoiDrafts reload={reload} />}
-            {d.pois.length ? d.pois.map((p) => <PoiCard key={p.id} p={p} reload={reload} />) : <span className="small muted">{isGM ? 'Add them on the map with the ✦ POI tool, or ask Minerva.' : 'None found yet.'}</span>}
-          </section>
-          {isGM && <TravelSettingsHint />}
-        </aside>
+        )}
       </div>
     </div>
   );
 }
+
+const PAGE_CSS = `
+.travel-panels { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1000px) { .travel-panels { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); } .travel-panels > section:last-child { position: sticky; top: 12px; } }
+.travel-part { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
+.travel-part h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #9aa3b5); }
+.travel-part summary { cursor: pointer; }
+.travel-plans { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.travel-plan { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.travel-plan-head { padding: 0; min-height: 0; text-align: left; white-space: normal; }
+.travel-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.travel-bar > span { display: block; height: 100%; background: var(--accent, #D9B26A); }
+.travel-page .tabs { flex-wrap: wrap; }
+`;
 
 function TravelSettingsHint() {
   const { info } = useWorld();

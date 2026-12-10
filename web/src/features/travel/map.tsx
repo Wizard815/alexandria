@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Field, useAction } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
-import { POI_GLYPH, TERRAIN_COLOR, TERRAIN_GLYPH, fmtDays, fmtDist, personColor, useTravel, type Overview, type Poi, type Presence, type Pt, type Route, type Terrain } from './api.ts';
+import { POI_GLYPH, TERRAIN_COLOR, TERRAIN_GLYPH, fmtDays, fmtDist, personColor, useTravel, type Overview, type Plan, type Poi, type Presence, type Pt, type Route, type Terrain } from './api.ts';
 
 export type TravelTool = 'travel' | 'poi' | 'party';
 export const TRAVEL_TOOLS: [TravelTool, string, string][] = [['travel', '🧭', 'Travel'], ['poi', '✦', 'POI'], ['party', '🛡', 'Party']];
@@ -32,12 +32,18 @@ function midOf(pts: Pt[]): Pt {
   return pts[0];
 }
 
-export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, selPoi, onRoute, onPoi, poiActive, others = [] }: {
+const planName = (data: Overview, r: Route) => { const p = r.planId ? data.plans.find((x) => x.id === r.planId) : null; return p ? p.name : null; };
+
+export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, selPoi, onRoute, onPoi, poiActive, others = [], onPartyDrop }: {
   data: Overview | null; mapId: string; aspect: number; draft: Pt[]; draftLegs: Terrain[]; selRoute: string | null; selPoi: string | null;
   onRoute: (r: Route) => void; onPoi: (p: Poi) => void; poiActive: boolean; others?: Presence[];
+  /** GM: drag the party marker (Select tool); called with the spot it was dropped on. */
+  onPartyDrop?: (p: Pt) => void;
 }) {
+  const [drag, setDrag] = useState<Pt | null>(null);
   if (!data?.on) return null;
-  const routes = data.routes.filter((r) => r.mapId === mapId && (r.status === 'active' || r.status === 'proposed'));
+  // The active trip and the routes proposed or chosen for open plans (a later plan's route shows thin, so the table sees it).
+  const routes = data.routes.filter((r) => r.mapId === mapId && (r.status === 'active' || r.status === 'proposed' || r.status === 'chosen'));
   const pois = data.pois.filter((p) => p.mapId === mapId);
   const w = data.where;
   const line = (a: Pt, b: Pt) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
@@ -51,7 +57,7 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
               <g key={i}>
                 <line {...line(r.points[i], b)} stroke="transparent" strokeWidth={14} vectorEffect="non-scaling-stroke" />
                 <line {...line(r.points[i], b)} stroke={TERRAIN_COLOR[r.legs[i]?.terrain ?? 'road']} strokeWidth={r.status === 'active' ? (selRoute === r.id ? 6 : 5) : selRoute === r.id ? 4 : 3}
-                  strokeDasharray={r.status === 'proposed' ? '7 5' : undefined} strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={r.visibility === 'gm' ? 0.6 : 0.95} />
+                  strokeDasharray={r.status === 'proposed' ? '7 5' : r.status === 'chosen' ? '1 4' : undefined} strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={r.visibility === 'gm' ? 0.6 : 0.95} />
               </g>
             ))}
             <circle cx={r.points[r.points.length - 1].x} cy={r.points[r.points.length - 1].y} r={0.8} fill={r.status === 'active' ? '#F5E6B8' : '#D9B26A'} />
@@ -84,9 +90,11 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
         return (
           <button key={`lbl${r.id}`} type="button" className={`travel-label${selRoute === r.id ? ' on' : ''}`} data-testid="travel-label" data-mark={poiActive ? r.id : undefined}
             style={{ left: `${at.x}%`, top: `${at.y}%`, borderColor: color, pointerEvents: poiActive ? 'auto' : 'none' }} onClick={(e) => { e.stopPropagation(); onRoute(r); }}
-            aria-label={`${r.name || r.toLabel || 'Route'}: ${r.status === 'proposed' ? `${r.votes.yes} yes, ${r.votes.no} no` : 'travelling'}, ${r.comments.length} comments`}>
+            aria-label={`${r.name || r.toLabel || 'Route'}: ${r.status === 'proposed' ? `${r.votes.yes} yes, ${r.votes.no} no` : r.status === 'chosen' ? 'planned' : 'travelling'}, ${r.comments.length} comments`}>
             {r.status === 'active'
               ? <><span aria-hidden="true">🛡</span> {r.toLabel || r.name || 'Route'}{r.left != null ? ` · ${fmtDays(r.left)}` : ''}</>
+              : r.status === 'chosen'
+              ? <><span aria-hidden="true">📌</span> {planName(data, r) ?? r.toLabel ?? 'Planned'}{r.left != null ? ` · ${fmtDays(r.left)}` : ''}</>
               : <>{r.proposedBy && <b>{r.proposedBy}</b>} {r.toLabel && <span>→ {r.toLabel}</span>} <span>👍{r.votes.yes}</span> <span>👎{r.votes.no}</span>{r.votes.needed != null && <span className="faint">/{r.votes.needed}</span>}</>}
             {r.comments.length > 0 && <span title={r.comments[r.comments.length - 1].text}> 💬{r.comments.length}</span>}
           </button>
@@ -99,7 +107,16 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
         </span>
       ))}
       {w.mapId === mapId && w.x != null && w.y != null && (
-        <span className="travel-party" data-testid="travel-party" style={{ left: `${w.x}%`, top: `${w.y}%` }} title={w.placeLabel ?? (w.route ? `On the road to ${w.route.toLabel || w.route.name}` : 'The party')}>
+        <span className={`travel-party${onPartyDrop ? ' drag' : ''}${drag ? ' dragging' : ''}`} data-testid="travel-party" style={{ left: `${(drag ?? w).x}%`, top: `${(drag ?? w).y}%` }}
+          title={onPartyDrop ? 'Drag to move the party marker' : w.placeLabel ?? (w.route ? `On the road to ${w.route.toLabel || w.route.name}` : 'The party')}
+          onPointerDown={onPartyDrop ? (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ x: w.x!, y: w.y! }); } : undefined}
+          onPointerMove={onPartyDrop ? (e) => {
+            if (!drag) return;
+            const r = e.currentTarget.parentElement!.getBoundingClientRect();
+            setDrag({ x: Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)), y: Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)) });
+          } : undefined}
+          onPointerUp={onPartyDrop ? (e) => { e.stopPropagation(); if (drag && (Math.abs(drag.x - w.x!) > 0.2 || Math.abs(drag.y - w.y!) > 0.2)) onPartyDrop({ x: Math.round(drag.x * 100) / 100, y: Math.round(drag.y * 100) / 100 }); setDrag(null); } : undefined}
+          onClick={onPartyDrop ? (e) => e.stopPropagation() : undefined}>
           <span aria-hidden="true">🛡</span><span className="sr-only">The party is here</span>
         </span>
       )}
@@ -110,6 +127,8 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
 export const TRAVEL_CSS = `
 .travel-poi { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 4px; border-radius: 999px; background: rgba(18,22,31,.85); border: 1px solid rgba(217,178,106,.6); color: #F5E6B8; font-size: 12px; cursor: pointer; z-index: 2; white-space: nowrap; }
 .travel-poi-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.travel-party.drag { pointer-events: auto; cursor: grab; touch-action: none; }
+.travel-party.dragging { cursor: grabbing; animation: none; transform: translate(-50%, -60%) scale(1.15); }
 .travel-party { position: absolute; transform: translate(-50%, -60%); font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.7)); pointer-events: none; z-index: 4; animation: travel-bob 2.4s ease-in-out infinite; }
 .travel-label { position: absolute; transform: translate(-50%, -135%); display: inline-flex; gap: 5px; align-items: center; padding: 2px 8px; border-radius: 8px; background: rgba(18,22,31,.88); border: 1px solid; color: #F5E6B8; font-size: 12px; white-space: nowrap; cursor: pointer; z-index: 3; }
 .travel-label.on { box-shadow: 0 0 0 2px var(--accent); }
@@ -121,6 +140,8 @@ export const TRAVEL_CSS = `
 @keyframes travel-bob { 50% { transform: translate(-50%, -72%); } }
 @media (prefers-reduced-motion: reduce) { .travel-party { animation: none; } }
 .travel-legs { display: grid; gap: 4px; }
+.travel-sub { padding: 10px 0; border-top: 1px solid var(--line); }
+.travel-sub h3 { font-size: 15px; }
 .travel-leg { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
 .travel-leg > span:first-child { display: inline-flex; gap: 6px; align-items: center; }
 .travel-chip { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
@@ -140,6 +161,8 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
   const [selRoute, setSelRoute] = useState<string | null>(null);
   const [selPoi, setSelPoi] = useState<string | null>(null);
   useEffect(() => { setDraft([]); setLegs([]); setDrawn(false); setPending(null); }, [tool, mapId]);
+  // "Propose a route" on a plan opens the map with ?plan=<id>: new routes go to that plan.
+  const planPick = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('plan');
 
   // Live: everyone else's pointer and drawing while they use the Travel tool (gone after 8 s of quiet).
   const { on } = useWorld();
@@ -194,7 +217,8 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
 
   const layer = (
     <TravelLayer data={data} mapId={mapId} aspect={aspect} draft={draft} draftLegs={legs} selRoute={selRoute} selPoi={selPoi} others={Object.values(others)}
-      poiActive={tool === 'select'} onRoute={(r) => { setSelPoi(null); setSelRoute(r.id); }} onPoi={(p) => { setSelRoute(null); setSelPoi(p.id); }} />
+      poiActive={tool === 'select'} onRoute={(r) => { setSelPoi(null); setSelRoute(r.id); }} onPoi={(p) => { setSelRoute(null); setSelPoi(p.id); }}
+      onPartyDrop={isGM && tool === 'select' ? (p) => void act.run(async () => { await w.call('PUT', '/travel/where', { mapId, x: p.x, y: p.y, keepPlace: true, log: false }); await travel.reload(); }) : undefined} />
   );
 
   let panel: ReactNode = null;
@@ -224,7 +248,7 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
         {Object.values(others).filter((o) => o.mapId === mapId).length > 0 && <span className="tiny muted" data-testid="travel-others">Also planning: {Object.values(others).filter((o) => o.mapId === mapId).map((o) => o.name).join(', ')}</span>}
         <p className="tiny muted">{draft.length < 2 ? 'Click the map to start. Each click adds a bend: follow the road, go round the mountains, up or down the river.' : drawn ? 'Name it and say where it goes.' : 'Double-click or press Enter when you get there.'} Distance uses the map scale ({unit}).</p>
         {drawn ? (
-          <RouteForm busy={act.busy} isGM={isGM} onCancel={cancel} onSave={(f) => void act.run(async () => {
+          <RouteForm busy={act.busy} isGM={isGM} plans={data.plans.filter((p) => p.status !== 'done')} startPlan={planPick ?? data.where.plan?.id ?? ''} onCancel={cancel} onSave={(f) => void act.run(async () => {
             await w.call('POST', '/travel/routes', { ...f, mapId, pic: picKey, aspect, points: draft, legs: legs.map((t) => ({ terrain: t })) });
             cancel(); await travel.reload(); onDone();
           })} />
@@ -252,21 +276,38 @@ export function useTravelOnMap({ mapId, picKey, aspect, tool, onDone }: { mapId:
   return { data, allowed, click, finish, cancel, layer, panel, move, drawing: tool === 'travel' && draft.length > 0 && !drawn };
 }
 
-function RouteForm({ busy, isGM, onSave, onCancel }: { busy: boolean; isGM: boolean; onSave: (f: Record<string, unknown>) => void; onCancel: () => void }) {
+function RouteForm({ busy, isGM, plans, startPlan, onSave, onCancel }: { busy: boolean; isGM: boolean; plans: Plan[]; startPlan: string; onSave: (f: Record<string, unknown>) => void; onCancel: () => void }) {
+  const [planId, setPlan] = useState(plans.some((p) => p.id === startPlan) ? startPlan : '');
+  const plan = plans.find((p) => p.id === planId) ?? null;
   const [name, setName] = useState('');
   const [toLabel, setTo] = useState('');
   const [toPageId, setPage] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [mode, setMode] = useState<'propose' | 'activate' | 'draft'>('propose');
+  const modes = ([['propose', 'Put to the party'], ['activate', plan ? 'Make it the plan’s route' : 'Travel it now'], ['draft', 'Keep it to myself']] as const);
   return (
-    <form className="stack tight" onSubmit={(e) => { e.preventDefault(); onSave({ name, toLabel, toPageId, note, ...(isGM ? { activate: mode === 'activate', visibility: mode === 'draft' ? 'gm' : 'party' } : {}) }); }}>
+    <form className="stack tight" onSubmit={(e) => {
+      e.preventDefault();
+      onSave({ name, toLabel: toLabel || undefined, toPageId, note, planId: planId || undefined, ...(isGM ? { [plan ? 'choose' : 'activate']: mode === 'activate', visibility: mode === 'draft' ? 'gm' : 'party' } : {}) });
+    }}>
+      {plans.length > 0 && (
+        <Field label="For which trip">
+          <select value={planId} onChange={(e) => setPlan(e.target.value)} aria-label="For which trip" data-testid="route-plan">
+            <option value="">No plan (a route on its own)</option>
+            {plans.map((p) => <option key={p.id} value={p.id}>{p.status === 'active' ? '▶ ' : ''}{p.name}{p.fromLabel ? ` (from ${p.fromLabel})` : ''}</option>)}
+          </select>
+        </Field>
+      )}
       <Field label="Name (optional)"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="The river road" /></Field>
-      <Field label="Going to"><input maxLength={120} value={toLabel} onChange={(e) => setTo(e.target.value)} placeholder="Greystone" /></Field>
-      <PagePicker value={toPageId} onChange={setPage} label="Its page (optional)" help="Shops and Minerva use it to know where the party arrives" onPick={(p) => { if (!toLabel) setTo(p.title); }} />
+      {!plan && <>
+        <Field label="Going to"><input maxLength={120} value={toLabel} onChange={(e) => setTo(e.target.value)} placeholder="Greystone" /></Field>
+        <PagePicker value={toPageId} onChange={setPage} label="Its page (optional)" help="Shops and Minerva use it to know where the party arrives" onPick={(p) => { if (!toLabel) setTo(p.title); }} />
+      </>}
+      {plan && <span className="small muted">Going to {plan.toLabel || 'the plan’s end'}. Once approved it becomes this plan’s route; nobody moves until the GM sets out.</span>}
       <Field label="Why this way (optional)"><input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       {isGM && (
         <div className="row" role="radiogroup" aria-label="What to do with it">
-          {([['propose', 'Put to the party'], ['activate', 'Travel it now'], ['draft', 'Keep it to myself']] as const).map(([v, l]) => (
+          {modes.map(([v, l]) => (
             <button key={v} type="button" role="radio" aria-checked={mode === v} className={`btn small${mode === v ? ' on' : ''}`} onClick={() => setMode(v)}>{l}</button>
           ))}
         </div>
@@ -324,16 +365,16 @@ function PartyForm({ busy, onSave, onCancel, error }: { busy: boolean; onSave: (
   );
 }
 
-export function RouteCard({ r, onClose, reload }: { r: Route; onClose?: () => void; reload: () => void }) {
+export function RouteCard({ r, onClose, reload, flat = false }: { r: Route; onClose?: () => void; reload: () => void; flat?: boolean }) {
   const { w, isGM, info } = useWorld();
   const act = useAction();
   const go = (fn: () => Promise<unknown>) => void act.run(async () => { await fn(); reload(); });
   const pct = r.days ? Math.min(100, Math.round((r.progress / r.days) * 100)) : 0;
   return (
-    <section className="card" aria-label={`Route ${r.name || r.toLabel}`} data-testid="travel-route">
+    <section className={flat ? 'travel-sub stack tight' : 'card'} aria-label={`Route ${r.name || r.toLabel}`} data-testid="travel-route">
       <div className="card-head">
         <h3>{r.name || (r.toLabel ? `To ${r.toLabel}` : 'A route')}</h3>
-        <span className={`chip${r.status === 'active' ? ' gold' : ''}`}>{r.status === 'active' ? 'Travelling' : r.status === 'proposed' ? (r.visibility === 'gm' ? 'GM draft' : 'Proposed') : r.status}</span>
+        <span className={`chip${r.status === 'active' ? ' gold' : ''}`}>{r.status === 'active' ? 'Travelling' : r.status === 'chosen' ? (r.progress > 0 ? 'Paused' : 'The plan’s route') : r.status === 'proposed' ? (r.visibility === 'gm' ? 'GM draft' : 'Proposed') : r.status}</span>
       </div>
       <span className="small">{r.toLabel && <>To <b>{r.toPage ? <Link to={`/w/${info.slug}/${isGM ? 'gm/' : ''}library?page=${encodeURIComponent(r.toPage.id)}`}>{r.toLabel}</Link> : r.toLabel}</b> · </>}{r.distText} · {r.daysText}{r.delay > 0 ? ` (+${fmtDays(r.delay)} held up)` : ''}</span>
       {!r.scaled && r.dist == null && <span className="tiny muted">No distance yet: {isGM ? 'set the map scale with the Ruler.' : 'the GM sets the map scale.'}</span>}
@@ -342,7 +383,7 @@ export function RouteCard({ r, onClose, reload }: { r: Route; onClose?: () => vo
           <div key={i} className="travel-leg"><span><span className="travel-chip" style={{ background: TERRAIN_COLOR[l.terrain] }} />{TERRAIN_GLYPH[l.terrain]} {l.label}</span><span className="tiny muted">{fmtDist(l.dist, r.unit)} · {fmtDays(l.days)}</span></div>
         ))}
       </div>
-      {r.status === 'active' && r.days != null && <div className="small" aria-label="Progress">Day {Math.floor(r.progress) + 1}. {pct}% of the way{r.left != null ? `, about ${fmtDays(r.left)} left` : ''}.</div>}
+      {(r.status === 'active' || (r.status === 'chosen' && r.progress > 0)) && r.days != null && <div className="small" aria-label="Progress">Day {Math.floor(r.progress) + 1}. {pct}% of the way{r.left != null ? `, about ${fmtDays(r.left)} left` : ''}.</div>}
       {r.note && <p className="small muted">{r.note}</p>}
       <RouteComments r={r} reload={reload} />
       {r.status === 'proposed' && r.visibility === 'party' && (
@@ -353,9 +394,11 @@ export function RouteCard({ r, onClose, reload }: { r: Route; onClose?: () => vo
           <button type="button" className={`btn small${r.votes.mine === 1 ? ' on' : ''}`} disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/vote`, { yes: true }))}>👍 Go this way</button>
           <button type="button" className={`btn small${r.votes.mine === 0 ? ' on' : ''}`} disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/vote`, { yes: false }))}>👎 Not this way</button>
         </>}
-        {isGM && r.status === 'proposed' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/approve`))}>Travel this route</button>}
-        {isGM && r.status === 'active' && <button type="button" className="btn small primary" disabled={act.busy || r.days == null} data-testid="travel-day" onClick={() => go(() => w.call('POST', '/travel/day', {}))}>Travel a day</button>}
-        {isGM && (r.status === 'proposed' || r.status === 'active') && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/reject`))}>{r.status === 'active' ? 'Stop' : 'Turn down'}</button>}
+        {isGM && r.status === 'proposed' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/approve`))}>{r.planId ? 'Choose for this trip' : 'Travel this route'}</button>}
+        {isGM && r.status === 'chosen' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/approve`, { go: true }))}>{r.progress > 0 ? 'Back on the road' : 'Set out now'}</button>}
+        {!r.planId && (isGM || (r.mine && r.status === 'proposed')) && ['proposed', 'chosen', 'active'].includes(r.status) && <button type="button" className="btn small" disabled={act.busy} title="Walk it the other way (river upstream becomes downstream)" onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/reverse`))}>⇄ Swap direction</button>}
+        {isGM && !flat && r.status === 'active' && <button type="button" className="btn small primary" disabled={act.busy || r.days == null} data-testid="travel-day" onClick={() => go(() => w.call('POST', '/travel/day', {}))}>Travel a day</button>}
+        {isGM && (r.status === 'proposed' || r.status === 'active' || r.status === 'chosen') && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/routes/${r.id}/reject`))}>{r.status === 'active' ? 'Stop' : 'Turn down'}</button>}
         {(isGM || (r.mine && r.status === 'proposed')) && <button type="button" className="btn small danger" disabled={act.busy} onClick={() => go(async () => { await w.call('DELETE', `/travel/routes/${r.id}`); onClose?.(); })}>Delete</button>}
         {onClose && <button type="button" className="btn small ghost" onClick={onClose}>Close</button>}
       </div>

@@ -388,8 +388,9 @@ function routes(d: Deps) {
     const spot = hasSpot ? pt(b, 'where') : null;
     const mapId = b.mapId === undefined ? undefined : mapIdOf(b.mapId);
     // Moving by hand leaves the route (unless keepRoute): the party is wherever the GM put them.
-    setPlace(res, { mapId, ...(spot ? spot : {}), placeLabel, placePageId: page?.id ?? null, ...(b.keepRoute ? {} : { routeId: null }) });
-    if (!b.keepRoute) pauseActive(W(res), null);
+    // keepPlace: only the marker moves (the GM dragging it on the map); the place name and the route stay.
+    setPlace(res, { mapId, ...(spot ? spot : {}), ...(b.keepPlace === true ? {} : { placeLabel, placePageId: page?.id ?? null }), ...(b.keepRoute || b.keepPlace === true ? {} : { routeId: null }) });
+    if (!b.keepRoute && b.keepPlace !== true) pauseActive(W(res), null);
     if (b.log !== false) addLog(W(res), { kind: placeLabel ? 'arrive' : 'move', text: placeLabel ? `The party is at ${placeLabel}.` : 'The party moved.', placeLabel, placePageId: page?.id ?? null, mapId: mapId ?? stateRow(db, W(res)).map_id, x: spot?.x ?? null, y: spot?.y ?? null, by: me(res) });
     remember(res);
     tellShops(res, before0);

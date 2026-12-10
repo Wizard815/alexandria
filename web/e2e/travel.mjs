@@ -150,13 +150,76 @@ try {
   check(await pl.getByTestId('travel-cursor').filter({ hasText: 'Tomas' }).waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'the pointer goes when he puts the tool down');
   note('Live: pointer and drawing seen, comment on the line');
 
+  // Trips for later: Jessamine plans one, proposes a route for it from the map, the GM chooses it, makes it the active trip
+  // and swaps its direction. Nobody moves until they set out.
+  await pl.goto(`${W}/travel`);
+  await closeQuick(pl);
+  await pl.getByTestId('travel-add').getByRole('tab', { name: /Trip plan/ }).click();
+  const pf2 = pl.getByTestId('plan-form');
+  await pf2.getByRole('textbox', { name: 'From' }).fill('Old bridge');
+  await pf2.getByRole('textbox', { name: 'To' }).fill('Saltmarsh');
+  await pf2.getByRole('textbox', { name: 'Why' }).fill('After the festival');
+  await pf2.getByRole('button', { name: 'Save plan' }).click();
+  const prow = pl.getByTestId('travel-plan').filter({ hasText: 'To Saltmarsh' });
+  await prow.waitFor({ timeout: 8000 });
+  check(/Later/.test(await prow.innerText()), 'a new plan waits for later');
+  await prow.getByRole('button', { name: /To Saltmarsh/ }).click();
+  await prow.getByRole('link', { name: /Propose a route/ }).click();
+  const parea = pl.getByRole('application');
+  await parea.waitFor({ timeout: 10000 });
+  await pl.getByRole('button', { name: /Travel$/ }).click();
+  const pb = await parea.boundingBox();
+  const pat = (x, y) => [pb.x + pb.width * x, pb.y + pb.height * y];
+  await pl.mouse.click(...pat(0.45, 0.5));
+  await pl.mouse.click(...pat(0.3, 0.7));
+  await pl.mouse.dblclick(...pat(0.2, 0.8));
+  const pdraw = pl.getByTestId('travel-draw');
+  const planId = await pdraw.getByTestId('route-plan').inputValue();
+  check(!!planId, 'the route form picks the plan it came from');
+  await pdraw.getByRole('button', { name: 'Propose to the party' }).click();
+  await pdraw.waitFor({ state: 'detached', timeout: 8000 });
+  ov = await api('GET', `${A}/travel`, gmTok);
+  const pr = ov.routes.find((r) => r.planId === planId);
+  check(pr && pr.toLabel === 'Saltmarsh', 'the route goes to the plan’s end');
+  const ch = await api('POST', `${A}/travel/routes/${pr.id}/approve`, gmTok, {});
+  check(ch.status === 'chosen', `approving a plan's route chooses it without moving anyone (${ch.status})`);
+  check((await api('GET', `${A}/travel/where`, gmTok)).placeLabel === 'Old bridge', 'the party has not left');
+  await gm.goto(`${W}/gm/travel`);
+  await closeQuick(gm);
+  const grow = gm.getByTestId('travel-plan').filter({ hasText: 'To Saltmarsh' });
+  await grow.getByRole('button', { name: /To Saltmarsh/ }).click();
+  await grow.getByRole('button', { name: 'Make active' }).click();
+  await gm.getByTestId('travel-trip').filter({ hasText: 'To Saltmarsh' }).waitFor({ timeout: 8000 });
+  check(await gm.getByRole('button', { name: /Set out: travel a day/ }).count() === 1, 'the active trip is ready to set out');
+  await grow.getByRole('button', { name: /Swap direction/ }).first().click();
+  await gm.getByTestId('travel-plan').filter({ hasText: 'Saltmarsh → Old bridge' }).filter({ hasText: 'To Old bridge' }).waitFor({ timeout: 8000 });
+  await shot(gm, 'travel-plans-gm');
+  note('Plans: made for later, route chosen, made active, swapped');
+
+  // The GM drags the party marker on the map; the place name stays.
+  await gm.goto(`${W}/gm/map`);
+  await closeQuick(gm);
+  await gm.getByRole('application').waitFor({ timeout: 10000 });
+  await gm.getByRole('button', { name: /Select/ }).click();
+  const before = await api('GET', `${A}/travel/where`, gmTok);
+  const mk = await gm.getByTestId('travel-party').boundingBox();
+  await gm.mouse.move(mk.x + mk.width / 2, mk.y + mk.height / 2);
+  await gm.mouse.down();
+  await gm.mouse.move(mk.x + mk.width / 2 + 120, mk.y + mk.height / 2 + 40, { steps: 8 });
+  await gm.mouse.up();
+  await gm.waitForTimeout(800);
+  const moved = await api('GET', `${A}/travel/where`, gmTok);
+  check(Math.abs(moved.x - before.x) > 3, `dragging moves the party marker (${before.x} -> ${moved.x})`);
+  check(moved.placeLabel === before.placeLabel, 'and keeps where they are');
+  note('Drag: party marker moved');
+
   const { page: ph } = await signIn(browser, base, 'ana', 'player pass 123', { width: 390, height: 844 }, true);
   await ph.goto(`${W}/travel`);
   await closeQuick(ph);
   await ph.getByTestId('travel-where').waitFor({ timeout: 8000 });
   const overflow = await ph.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check(overflow <= 2, `no sideways scroll on a phone (${overflow}px)`);
-  await shot(ph, 'travel-phone');
+  if (SHOTS) await ph.screenshot({ path: path.join(SHOTS, 'travel-phone.png'), fullPage: true });
 } catch (e) {
   problems.push(String(e?.stack ?? e));
 } finally {

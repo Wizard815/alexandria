@@ -6,9 +6,9 @@ export type Terrain = 'road' | 'plains' | 'trail' | 'forest' | 'hills' | 'desert
 export interface PageRef { id: string; title: string }
 export interface Leg { terrain: Terrain; label: string; dist: number | null; days: number | null }
 export interface Route {
-  id: string; name: string; mapId: string; pic: string; aspect: number; points: Pt[]; legs: Leg[];
+  id: string; planId: string | null; name: string; mapId: string; pic: string; aspect: number; points: Pt[]; legs: Leg[];
   dist: number | null; days: number | null; unit: string; perDay: number; scaled: boolean; distText: string; daysText: string;
-  toLabel: string; toPage: PageRef | null; status: 'proposed' | 'active' | 'done' | 'rejected' | 'replaced'; visibility: 'party' | 'gm';
+  toLabel: string; toPage: PageRef | null; status: 'proposed' | 'chosen' | 'active' | 'done' | 'rejected' | 'replaced'; visibility: 'party' | 'gm';
   progress: number; delay: number; at: Pt | null; leg: number | null; left: number | null;
   votes: { yes: number; no: number; needed: number | null; players: number; mine: number | null };
   proposedBy: string | null; mine: boolean; note: string; createdAt: string;
@@ -22,6 +22,14 @@ export interface Where {
   placeLabel: string | null; placePage: PageRef | null; mapId: string; x: number | null; y: number | null;
   route: { id: string; name: string; toLabel: string; toPage: PageRef | null; dayOn: number; left: number | null } | null;
   terrain: Terrain | null; terrainLabel: string | null; place: string | null; onTheRoad: boolean; updatedAt: string | null;
+  plan: { id: string; name: string; fromLabel: string | null; toLabel: string | null } | null;
+}
+/** A trip for now or later: routes are proposed for it, the approved one is its route, one plan is the active trip. */
+export interface Plan {
+  id: string; name: string; status: 'open' | 'active' | 'done'; visibility: 'party' | 'gm'; note: string;
+  fromLabel: string | null; fromPage: PageRef | null; toLabel: string | null; toPage: PageRef | null;
+  mapId: string | null; from: Pt | null; to: Pt | null; routeId: string | null; proposals: number;
+  distText: string | null; daysText: string | null; left: number | null; started: boolean; createdBy: string | null; mine: boolean; createdAt: string;
 }
 export interface LogEntry {
   id: string; kind: string; text: string; placeLabel: string | null; placePage: PageRef | null; mapId: string | null; x: number | null; y: number | null;
@@ -33,7 +41,7 @@ export interface Overview {
     unit: string; perDay: number; approve: 'gm' | 'any' | 'majority' | 'all'; playerLog: 'review' | 'free' | 'off'; playersPropose: boolean; advanceClock: boolean;
     terrains: { id: Terrain; label: string; factor: number }[]; poiKinds: string[]; places: { id: string; label: string }[];
   };
-  where: Where; routes: Route[]; pois: Poi[]; log: LogEntry[]; pending: LogEntry[];
+  where: Where; plans: Plan[]; routes: Route[]; pois: Poi[]; log: LogEntry[]; pending: LogEntry[];
 }
 
 /** Someone else's pointer and the route they are drawing right now (live, never stored). */
