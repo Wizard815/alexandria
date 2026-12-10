@@ -6,7 +6,6 @@
   "addonName": "Oracle (handwriting)",
   "requires": {
     "audio": "^1",
-    "fog": "^1",
-    "sound": "^1"
+    "fog": "^1"
   }
 }

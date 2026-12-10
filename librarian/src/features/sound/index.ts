@@ -19,7 +19,7 @@ import { MIME, sniff, serveFile } from './files.ts';
 import { scan, withOverrides, nearest, nearestLayer, libraryHint, CORNERS, type Index, type Track } from './library.ts';
 import { sendSound, TARGETS, toPlayers, type Target } from './send.ts';
 import * as spotify from './spotify.ts';
-import { mintTicket, readTicket } from './ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sound_moods (

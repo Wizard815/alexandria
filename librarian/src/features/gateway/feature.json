@@ -5,9 +5,7 @@
   "addon": "platform",
   "addonName": "Platform",
   "requires": {
-    "agent": "^1",
     "gatewaystatus": "^1",
-    "search": "^1",
-    "sourcekeys": "^1"
+    "search": "^1"
   }
 }

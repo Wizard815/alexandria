@@ -5,7 +5,6 @@
   "addon": "world-connection",
   "addonName": "World connection",
   "requires": {
-    "libfiles": "^1",
-    "sound": "^1"
+    "libfiles": "^1"
   }
 }

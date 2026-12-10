@@ -6,7 +6,6 @@
   "addonName": "World connection",
   "requires": {
     "gatewaystatus": "^1",
-    "libshare": "^1",
-    "sound": "^1"
+    "libshare": "^1"
   }
 }

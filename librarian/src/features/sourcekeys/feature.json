@@ -5,6 +5,7 @@
   "addon": "squire",
   "addonName": "Squire",
   "requires": {
-    "broker2": "^1"
+    "broker2": "^1",
+    "gateway": "^1"
   }
 }

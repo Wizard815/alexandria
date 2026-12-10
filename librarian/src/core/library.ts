@@ -8,7 +8,7 @@ import { type DB, one, all, run, tx } from './db.ts';
 import { type FM, type FMValue, joinFrontmatter, splitFrontmatter } from './frontmatter.ts';
 import { audienceOf, copyOfMarkdown, frontmatterFor, redactMarkdown, scrubHiddenLinks, scrubHiddenValues, secretHints, type Viewer } from './policy.ts';
 import { imageUrlOf, imageVisibleTo, imagesForPage, importedRelations } from '../intake/records.ts';
-import { mintTicket } from '../features/sound/ticket.ts';
+import { mintTicket } from './ticket.ts';
 import { folderLifted } from '../features/libshare/grants.ts';
 import { type Block, type Entry, type Mention, type PropertyGroup, blocksToMarkdown, markdownToBlocks, mentionsIn } from '../intake/model.ts';
 import { blocksFor, playerProperties, propertiesFor } from '../intake/player.ts';

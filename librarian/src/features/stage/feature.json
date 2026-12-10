@@ -5,7 +5,6 @@
   "addon": "stage",
   "addonName": "Stage and players' TV",
   "requires": {
-    "itemcards": "^1",
-    "sound": "^1"
+    "itemcards": "^1"
   }
 }

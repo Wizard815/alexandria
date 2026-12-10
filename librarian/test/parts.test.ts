@@ -53,7 +53,6 @@ test('TestParts_TheWholeSetFits', () => {
 // Base System parts that still need an addon (2026-12-10). Steps 2 and 3 of the plan remove these; a new one fails
 // here, because it would make that addon impossible to turn off. Remove a line when its link is gone.
 const KNOWN_BASE_NEEDS = [
-  'gateway>agent', 'gateway>sourcekeys', 'intake>sound', 'libfiles>sound', 'libshare>sound',
   'mods>sessionchat', 'modules>shop', 'modules>spells', 'notify>glance', 'search>bible',
 ];
 
