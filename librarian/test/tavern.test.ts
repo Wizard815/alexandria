@@ -18,7 +18,7 @@ import {
   apply, cardName, checkGames, editHand, coinText, houseReroll, odds, shoeOf, shuffleShoe, sweeten, twentyOne, unseenFor, endEarly, handValue, isLegal, legalMoves, newSeat, newState, parseCoin, parseGame, payFor, pending, sidePots, start,
   type GameDef, type Move, type Rng, type State,
 } from '../src/features/tavern/engine.ts';
-import { decide, heuristic, tempoMul } from '../src/features/tavern/brains.ts';
+import { decide, heuristic, situation, tempoMul } from '../src/features/tavern/brains.ts';
 import { crowd, shuffleCrowd, tablePlan } from '../src/features/tavern/casino.ts';
 import { makeRng } from '../src/features/tavern/rng.ts';
 import { momentsFor } from '../src/features/sessionlog/hooks.ts';
@@ -863,4 +863,25 @@ test('TestTavern_TheGmFixesAndUndoesARound', async () => {
   assert.equal(balance(deps.db, W, ID.tom), atStart, "Tom's re-roll is given back");
   assert.ok(u.log.some((l: any) => /takes back/.test(l.text)));
   await ok('POST', `${V()}/tables/${t.id}/resume`, T.gm);
+});
+
+test('TestTavern_AnNpcOnlyKnowsWhatTheTableCanSee', () => {
+  // Bones and Bluff: every hand face down until the round ends. Twenty-one: the House's hole card face down.
+  const bluff = game('bones-and-bluff');
+  const a = start(bluff, newState(bluff, [npc('a'), npc('b')]), makeRng('peek-1')).state;
+  const other = a.seats.find((s) => s.id === 'b')!;
+  const text = situation(bluff, a, a.seats.find((s) => s.id === 'a')!);
+  assert.ok(!text.includes(String(other.hand!.dice.join(' and '))) || other.hand!.dice.join(' and ') === a.seats[0].hand!.dice.join(' and '), 'another seat\'s face-down dice are not in what the model is told');
+  assert.ok(!/B .*\[/.test(text), text);
+  const tw = game('giants-twenty-one');
+  const r2 = makeRng('peek-2');
+  let t = start(tw, newState(tw, [npc('a', 'steady')]), r2).state;
+  for (let i = 0; i < 3 && t.phase !== 'act'; i++) t = apply(tw, t, 'a', legalMoves(tw, t, 'a')[0], r2).state;
+  assert.equal(t.phase, 'act');
+  const house = t.seats.find((s) => s.kind === 'house')!;
+  const told = situation(tw, t, t.seats.find((s) => s.id === 'a')!);
+  const hole = house.hand!.hidden.map((i) => cardName(house.hand!.dice[i]));
+  const shown = house.hand!.dice.filter((_, i) => !house.hand!.hidden.includes(i)).map(cardName);
+  assert.ok(hole.length && shown.every((c) => told.includes(c)), told);
+  assert.ok(hole.every((c) => shown.includes(c) || !told.includes(c)), `the hole card stays hidden: ${told}`);
 });
