@@ -19,6 +19,7 @@ import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction, use
 import { PagePicker } from '../itemcards/PagePicker.tsx';
 import { ENTRY_LABEL, type EntryKind, HERE_LABEL, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
 import ShopTemplates from './TemplatesGM.tsx';
+import { HoursField, type Hours } from '../../ui/HoursField.tsx';
 import './shop.css';
 
 type Tab = 'shops' | 'towns' | 'templates' | 'generate' | 'orders' | 'settings';
@@ -41,7 +42,7 @@ export default function ShopsGM() {
 
 function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id: string) => void }) {
   const { w } = useWorld();
-  const list = useLoad<{ shops: Shop[]; here: Here | null }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'shop-here', 'shop-towns']);
+  const list = useLoad<{ shops: Shop[]; here: Here | null }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'shop-here', 'shop-towns', 'clock']);
   const towns = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns']);
   const act = useAction();
   const { toast, toastNode } = useToast();
@@ -120,7 +121,7 @@ function PartyHere({ here, towns, onMoved }: { here: Here | null; towns: Town[];
 
 function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: () => void }) {
   const { w, info } = useWorld();
-  const shop = useLoad<Shop>(() => w.call('GET', `/shop/shops/${encodeURIComponent(id)}`), [w, id], ['shop', 'shop-items']);
+  const shop = useLoad<Shop>(() => w.call('GET', `/shop/shops/${encodeURIComponent(id)}`), [w, id], ['shop', 'shop-items', 'clock']);
   const towns = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns']);
   const act = useAction();
   const { toast, toastNode } = useToast();
@@ -136,7 +137,7 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
   const path = `/shop/shops/${encodeURIComponent(s.id)}`;
   const run = (fn: () => Promise<unknown>, msg?: string) => act.run(async () => { await fn(); await shop.reload(); if (msg) toast(msg); });
   const save = () => run(async () => {
-    await w.call('PATCH', path, { name: form.name, kind: form.kind, description: form.description, markupPct: form.markupPct ?? 0, haggle: form.haggle, gmNotes: form.gmNotes, locationPageId: form.locationPageId ?? null, keeper: form.keeper ?? {}, restock: form.restock, sellPct: form.sellPct ?? null, townId: form.townId ?? null, goldCp: form.goldCp ?? null, barterPct: form.barterPct ?? 0, hereStatus: form.hereStatus ?? 'open', entry: form.entry ?? { kind: 'none' } });
+    await w.call('PATCH', path, { name: form.name, kind: form.kind, description: form.description, markupPct: form.markupPct ?? 0, haggle: form.haggle, gmNotes: form.gmNotes, locationPageId: form.locationPageId ?? null, keeper: form.keeper ?? {}, restock: form.restock, sellPct: form.sellPct ?? null, townId: form.townId ?? null, goldCp: form.goldCp ?? null, barterPct: form.barterPct ?? 0, hereStatus: form.hereStatus ?? 'open', entry: form.entry ?? { kind: 'none' }, hours: form.hours && 'from' in form.hours ? form.hours : { always: true, from: 0, to: 0 } });
     setDirty(false);
   }, 'Saved');
   const status = (st: Shop['status']) => run(() => w.call('POST', `${path}/status`, { status: st }), st === 'open' ? 'Open: players can buy now' : st === 'closed' ? 'Closed: players see the sign, not the stock' : 'Hidden from players');
@@ -170,6 +171,8 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
           {form.restock?.rule === 'days' && <Field label="Every (game days)"><input type="number" min={1} max={3650} value={form.restock.days} onChange={(e) => upd({ restock: { ...form.restock!, days: Math.max(1, Math.floor(Number(e.target.value) || 1)) } })} /></Field>}
           {cfg.sellBack && <Field label="Buys back at %" help={`Blank: the world's ${cfg.sellPct}%`}><input type="number" min={0} max={100} value={form.sellPct ?? ''} onChange={(e) => upd({ sellPct: e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })} /></Field>}
         </div>
+        <HoursField testid="shop-hours" value={form.hours && 'from' in form.hours ? form.hours : { always: true, from: 0, to: 0 }} onChange={(h) => upd({ hours: h as Hours })} />
+        {s.afterHours && <p className="small muted" data-testid="shop-after-hours"><i className="fa-solid fa-moon" aria-hidden="true" /> Right now players see: {s.afterHours}</p>}
         <GettingIn shop={s} entry={form.entry ?? { kind: 'none' }} onChange={(entry) => upd({ entry })} onChanged={() => void shop.reload()} />
         <Field label="Description (players see it)"><textarea rows={2} maxLength={2000} value={form.description} onChange={(e) => upd({ description: e.target.value })} /></Field>
         <Field label="Library page" help="A library page about the shop; players see it only if they can open that page."><PagePicker value={form.locationPageId ?? null} onChange={(v) => upd({ locationPageId: v })} /></Field>

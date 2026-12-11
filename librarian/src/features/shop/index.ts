@@ -31,7 +31,8 @@ import { firstLeak, makeCtx } from '../sculpt/ctx.ts';
 import { priceText } from '../generators/tavern.ts';
 import { getClock } from '../clock/api.ts';
 import * as I from './items.ts';
-import { SCHEMA as SHOP_SCHEMA, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
+import { cleanHours } from '../../core/hours.ts';
+import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
@@ -250,7 +251,7 @@ function routes(d: Deps) {
     for (const s of rows) settleRestock(db, s);
     const here = H.partyTown(db, W(res));
     if (isGM(res)) return res.json({ shops: rows.map((s) => { const v = gmShop(d, db, s, ctx(res).viewer); return { ...v, stockCount: v.stock.length, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: here ? { townId: here.id, name: here.name, via: here.via, at: here.at } : null });
-    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: s.status === 'open' && (!v.door || v.door.inside) ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: H.hereForPlayer(db, W(res)), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })) });
+    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: v.status === 'open' && (!v.door || v.door.inside) ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: H.hereForPlayer(db, W(res)), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })) });
   });
 
   r.get('/shops/:sid', (req, res) => {
@@ -298,17 +299,18 @@ function routes(d: Deps) {
       gold: b.goldCp === undefined ? cur?.gold_cp ?? null : b.goldCp === null || b.goldCp === '' ? null : int(b.goldCp, 'goldCp', { min: 0, max: 10_000_000_000 }),
       barter: b.barterPct === undefined ? cur?.barter_pct ?? 10 : int(b.barterPct, 'barterPct', { min: 0, max: 90 })!,
       entry: b.entry === undefined ? cur?.entry ?? '{}' : JSON.stringify(E.cleanEntry(b.entry)),
+      hours: b.hours === undefined ? cur?.hours ?? '{}' : JSON.stringify(cleanHours(b.hours)),
       here: b.hereStatus === undefined ? cur?.here_status ?? 'open' : oneOf(b.hereStatus, 'hereStatus', H.HERE_STATUSES),
     };
     const t = now();
     if (cur) {
-      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, here_status = ?, entry = ?, updated_at = ? WHERE id = ?',
-        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, t, cur.id);
+      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, here_status = ?, entry = ?, hours = ?, updated_at = ? WHERE id = ?',
+        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, v.hours, t, cur.id);
       return cur.id;
     }
     const sid = newId('shp_');
-    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, here_status, entry, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
+    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, here_status, entry, hours, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, v.hours, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
     return sid;
   }
 
@@ -540,6 +542,7 @@ function routes(d: Deps) {
     const s = shopFor(res, String(req.params.sid));
     if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1000 })!;
     const to = b.to === 'party' ? 'party' : 'me';
@@ -610,6 +613,7 @@ function routes(d: Deps) {
     const s = shopFor(res, String(req.params.sid));
     if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1_000_000 })!;
     const inv = one<any>(db, `SELECT * FROM items WHERE id = ? AND world_id = ? AND status = 'approved'`, str(b.itemId, 'itemId', { max: 80 }), w);
@@ -926,6 +930,7 @@ function routes(d: Deps) {
     const s = shopFor(res, String(req.params.sid));
     if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const st = one<StockRow>(db, 'SELECT * FROM shop_stock WHERE id = ? AND shop_id = ?', str(b.stockId, 'stockId', { max: 80 }), s.id);
     if (!st || st.hidden) throw new HttpError(404, 'That is not for sale here');

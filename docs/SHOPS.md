@@ -138,6 +138,16 @@ never the code word, the stock or the stock count, and cannot buy, sell or
 haggle until they are in. Each player gets in on their own; the GM's
 Inside ticks let anyone in free or turn them out.
 
+## Opening hours
+
+Each shop has **Opening hours** on the world clock: open all day and night
+(the default) or from one time to another (past midnight is fine, e.g. 6 PM
+to 4 AM). Outside them an open shop shows players a closed sign ("Closed.
+Opens at 8 AM."), no stock, and buying, selling and haggling answer 409. The
+GM still sees the status they set, plus `openNow`, `closesInMin` and the
+sign players see. Pages refresh when the clock moves. Casinos use the same
+helper (`core/hours.ts`, `ui/HoursField.tsx`).
+
 ## Shop templates
 
 Shops → Templates. **Describe the shop** fills the blocks from plain words

@@ -34,6 +34,8 @@ export type HereStatus = (typeof HERE_STATUSES)[number];
 const cols = (db: DB, t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
 export function migrate(db: DB) {
   if (!cols(db, 'shops').includes('here_status')) db.exec(`ALTER TABLE shops ADD COLUMN here_status TEXT NOT NULL DEFAULT 'open'`);
+  // Opening hours on the world clock (core/hours.ts); '{}' is open all day and night.
+  if (!cols(db, 'shops').includes('hours')) db.exec(`ALTER TABLE shops ADD COLUMN hours TEXT NOT NULL DEFAULT '{}'`);
 }
 
 interface HereRow { world_id: string; town_id: string | null; since_min: number | null; via: string; by_id: string | null; at: string }

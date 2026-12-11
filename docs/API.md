@@ -284,7 +284,7 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | GET | `/items/export` | GM | `?format=json\|csv` |
 | GET | `/shops` | player, GM | The list (players: open and closed shops only), each with `group` and `here` (in the party's town), plus `here` (GM: `{townId, name, via, at}`; players: `{name, description, prices}`) |
 | GET | `/shops/:sid` | player, GM | One shop; the GM's has `keeper.secret`, `haggle`, `gmNotes`, hidden lines and line `gmNote`s |
-| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, entry?: {kind: none\|fee\|password\|secret, feeCp?, password?, hint?}, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
+| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, hours?: {always, from, to} (minutes after midnight), entry?: {kind: none\|fee\|password\|secret, feeCp?, password?, hint?}, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
 | PATCH | `/shops/:sid` | GM | The fields to change |
 | POST | `/shops/:sid/status` | GM | `{status: hidden\|closed\|open}` |
 | DELETE | `/shops/:sid` | GM | 409 while purchases wait |

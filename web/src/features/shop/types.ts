@@ -1,3 +1,4 @@
+import type { Hours } from '../../ui/HoursField.tsx';
 // Shapes the Shop API answers with (librarian/src/features/shop).
 export interface Keeper { name?: string; race?: string; role?: string; look?: string; voice?: string; personality?: string; secret?: string; pageId?: string | null }
 export interface Line {
@@ -15,6 +16,7 @@ export interface Shop {
   /** Players: what it takes to get in, and whether they are in. */
   door?: { kind: EntryKind; feeCp: number | null; hint: string; inside: boolean } | null;
   /** GM: the door rule (with the code word) and who is in. */
+  hours?: Hours | { label: string; always: boolean }; openNow?: boolean; closesInMin?: number | null; afterHours?: string | null; sign?: string;
   entry?: Entry; entries?: { accountId: string; how: string; at: string }[];
   keeper: Keeper | null; location: { id: string; title: string } | null; stock: Line[]; stockCount?: number; sellPct?: number | null;
   town?: { id?: string; name: string; description?: string; prices: string; pricePct?: number } | null; haggles?: boolean;

@@ -170,6 +170,25 @@ try {
   await gm.getByTestId('shop-entry').waitFor();
   await gm.getByTestId('shop-entry').scrollIntoViewIfNeeded();
   await shot(gm, '9-gm-getting-in.png');
+  // 8. Opening hours: the GM sets them, outside them the player sees a closed sign, live.
+  const clk = await api(tokGM, 'GET', '/clock');
+  const day = ((clk.minutes % 1440) + 1440) % 1440;
+  await gm.getByTestId('shop-hours-mode').scrollIntoViewIfNeeded();
+  await gm.getByTestId('shop-hours-mode').selectOption('set');
+  const hh = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  await gm.getByTestId('shop-hours-from').fill(hh((day + 120) % 1440));
+  await gm.getByTestId('shop-hours-to').fill(hh((day + 180) % 1440));
+  await gm.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await gm.getByTestId('shop-after-hours').waitFor({ timeout: 10000 });
+  await gm.getByTestId('shop-hours-mode').scrollIntoViewIfNeeded();
+  await shot(gm, '10-gm-hours.png');
+  await ph.goto(`${W}/shop?shop=${oakShop.shop.id}`);
+  await ph.getByTestId('shop-closed-sign').waitFor({ timeout: 10000 });
+  check(/Opens at/.test(await ph.getByTestId('shop-closed-sign').innerText()), 'the player sees the closed sign');
+  await shot(ph, '11-player-closed-sign.png');
+  await api(tokGM, 'POST', '/clock/advance', { minutes: 125 });
+  await ph.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
+  check(true, 'the doors open when the clock reaches the hour');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {

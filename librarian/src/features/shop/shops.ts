@@ -10,6 +10,7 @@ import type { Viewer } from '../../core/policy.ts';
 import { getClock } from '../clock/api.ts';
 import type { ItemRow } from './items.ts';
 import { entriesOf, entryOf, isIn, playerDoor } from './entry.ts';
+import { cleanHours, closedSign, closesIn, hoursLabel, openAt } from '../../core/hours.ts';
 
 export const SHOP_KINDS = ['general', 'blacksmith', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'curio', 'tavern', 'fence'] as const;
 export type ShopKind = (typeof SHOP_KINDS)[number];
@@ -96,7 +97,14 @@ export interface ShopRow {
   here_status?: string;
   /** Added later (entry.ts migrate): what it takes to get in (fee, code word, secret way). */
   entry?: string;
+  /** Added later (here.ts migrate): opening hours on the world clock (core/hours.ts). */
+  hours?: string;
 }
+
+/** Open to players right now: its status is open and the world clock is inside its opening hours. */
+export const openNow = (db: DB, s: Pick<ShopRow, 'status' | 'world_id' | 'hours'>) => s.status === 'open' && openAt(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes);
+/** A closed sign for a shop that is open but outside its hours (null otherwise). */
+export const afterHours = (db: DB, s: Pick<ShopRow, 'status' | 'world_id' | 'hours'>) => (s.status === 'open' && !openNow(db, s) ? closedSign(cleanHours(s.hours ?? '{}')) : null);
 export interface StockRow { id: string; shop_id: string; world_id: string; item_id: string; price_cp: number | null; qty: number | null; base_qty: number | null; hidden: number; gm_note: string; sort: number }
 
 /** The list price of one, in copper: a line's own price, else the item's cost x the town's price level x the shop's markup. null: not for sale. */
@@ -179,7 +187,12 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
   // A shop with a door rule shows its door (never the code word) and no stock until this player is in.
   const inside = isIn(db, s, viewer.accountId);
   out.door = playerDoor(entryOf(s), inside);
-  if (withStock && s.status === 'open' && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, town?.price_pct ?? 0));
+  // Outside its opening hours an open shop shows players a closed sign ("Closed. Opens at 6 PM.").
+  const h = cleanHours(s.hours ?? '{}');
+  const sign = afterHours(db, s);
+  out.hours = { label: hoursLabel(h), always: h.always };
+  if (sign) { out.status = 'closed'; out.sign = sign; }
+  if (withStock && s.status === 'open' && !sign && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, town?.price_pct ?? 0));
   else out.stock = [];
   return out;
 }
@@ -191,6 +204,7 @@ export function gmShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer) {
   const tp = town?.price_pct ?? 0;
   return {
     id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
+    hours: cleanHours(s.hours ?? '{}'), openNow: openNow(db, s), closesInMin: s.status === 'open' ? (Number.isFinite(closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes)) ? closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes) : null) : null, afterHours: afterHours(db, s),
     hereStatus: s.here_status ?? 'open', entry: entryOf(s), entries: entriesOf(db, s.id).map((x) => ({ accountId: x.account_id, how: x.how, at: x.at })),
     keeper: k, locationPageId: s.location_page_id, location: locationFor(d, s, viewer), markupPct: s.markup_pct, haggle: s.haggle, gmNotes: s.gm_notes,
     restock: { rule: s.restock_rule, days: s.restock_days, at: s.restocked_at }, sellPct: s.sell_pct, gen: parseJson<Record<string, unknown>>(s.gen, {}),

@@ -19,7 +19,7 @@ import './shop.css';
 export default function PlayerShop() {
   const { w, info, isGM } = useWorld();
   const [sp, setSp] = useSearchParams();
-  const list = useLoad<{ shops: Shop[]; config: ShopConfig; here?: Here | null; groups?: { id: string; label: string }[] }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'settings', 'shop-here']);
+  const list = useLoad<{ shops: Shop[]; config: ShopConfig; here?: Here | null; groups?: { id: string; label: string }[] }>(() => w.call('GET', '/shop/shops'), [w], ['shop', 'settings', 'shop-here', 'clock']);
   const [group, setGroup] = useState('');
   const sid = sp.get('shop') ?? '';
   const shops = list.data?.shops ?? [];
@@ -60,6 +60,7 @@ function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shop
     <button key={s.id} type="button" data-testid="shop-card" className={`card shop-pick${s.id === pick ? ' on' : ''}`} onClick={() => onPick(s.id)} aria-pressed={s.id === pick}>
       <div className="row between"><strong>{s.door && !s.door.inside && <i className="fa-solid fa-lock" aria-label="Locked" style={{ marginRight: 6 }} />}{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
       <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''}{!s.here && s.town ? ` · ${s.town.name}` : ''}</span>
+      {s.sign && <span className="tiny faint" data-testid="shop-sign"><i className="fa-solid fa-moon" aria-hidden="true" /> {s.sign}</span>}
       {s.status === 'open' && <span className="tiny faint">{s.stockCount ?? 0} thing{s.stockCount === 1 ? '' : 's'} for sale</span>}
     </button>
   );
@@ -105,7 +106,7 @@ function Door({ shop, onIn }: { shop: Shop; onIn: () => void }) {
 
 function ShopView({ id, config }: { id: string; config: ShopConfig }) {
   const { w, info } = useWorld();
-  const shop = useLoad<Shop>(() => w.call('GET', `/shop/shops/${encodeURIComponent(id)}`), [w, id], ['shop', 'settings']);
+  const shop = useLoad<Shop>(() => w.call('GET', `/shop/shops/${encodeURIComponent(id)}`), [w, id], ['shop', 'settings', 'clock']);
   const opts = useLoad<PayOptions>(() => w.call('GET', '/shop/pay-options'), [w], ['coin', 'settings']);
   const [buying, setBuying] = useState<Line | null>(null);
   const [selling, setSelling] = useState(false);
@@ -143,7 +144,7 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
         )}
         {opts.data && <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}><span className="small">My coin: <strong>{money(opts.data.self.cp)}</strong></span>{opts.data.party.cp !== null && <span className="small">Party pouch: <strong>{money(opts.data.party.cp)}</strong></span>}</div>}
       </section>
-      {s.status !== 'open' ? <Empty>The shutters are down: this shop is closed for now.</Empty> : s.door && !s.door.inside ? <Door shop={s} onIn={() => void shop.reload()} /> : (
+      {s.status !== 'open' ? <Empty>{s.sign ? <span data-testid="shop-closed-sign">The shutters are down. {s.sign}</span> : 'The shutters are down: this shop is closed for now.'}</Empty> : s.door && !s.door.inside ? <Door shop={s} onIn={() => void shop.reload()} /> : (
         <section className="card stack" aria-labelledby="stock-h">
           <div className="card-head"><h2 id="stock-h">For sale</h2>{config.approval && <span className="chip">Your GM approves purchases</span>}</div>
           {!s.stock.length ? <Empty>The shelves are bare.</Empty> : (

@@ -217,3 +217,35 @@ test('TestShopPlaces_GettingInTakesAFeeACodeWordOrTheGM', async () => {
   // A bad rule is refused.
   assert.equal((await call('POST', `${P()}/shops`, T.gm, { name: 'x', entry: { kind: 'fee' } })).status, 400);
 });
+
+test('TestShopPlaces_OpeningHoursCloseTheShopOnTheWorldClock', async () => {
+  const item = (await ok('GET', `${P()}/items?q=dagger&limit=1`, T.gm)).items[0];
+  const sid = (await ok('POST', `${P()}/shops`, T.gm, { name: 'Early Bakery', kind: 'general', status: 'open' })).id as string;
+  await ok('POST', `${P()}/shops/${sid}/stock`, T.gm, { itemId: item.id, qty: 5 });
+  const line = (await ok('GET', `${P()}/shops/${sid}`, T.gm)).stock[0].id;
+  const m = (await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes as number;
+  const day = ((m % 1440) + 1440) % 1440;
+  // Open from two hours from now for an hour: closed right now.
+  await ok('PATCH', `${P()}/shops/${sid}`, T.gm, { hours: { always: false, from: (day + 120) % 1440, to: (day + 180) % 1440 } });
+  const shut = await ok('GET', `${P()}/shops/${sid}`, T.jess);
+  assert.equal(shut.status, 'closed');
+  assert.match(shut.sign, /^Closed\. Opens at /);
+  assert.deepEqual(shut.stock, []);
+  const listed = (await ok('GET', `${P()}/shops`, T.jess)).shops.find((x: any) => x.id === sid);
+  assert.equal(listed.status, 'closed');
+  assert.equal(listed.stockCount, 0);
+  assert.equal((await call('POST', `${P()}/shops/${sid}/buy`, T.jess, { stockId: line })).status, 409);
+  const gm = await ok('GET', `${P()}/shops/${sid}`, T.gm);
+  assert.equal(gm.status, 'open', 'the GM still sees the status they set');
+  assert.equal(gm.openNow, false);
+  assert.match(gm.afterHours, /Opens at/);
+  // Two hours pass: the doors open.
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { minutes: 125 });
+  const open = await ok('GET', `${P()}/shops/${sid}`, T.jess);
+  assert.equal(open.status, 'open');
+  assert.equal(open.stock.length, 1);
+  assert.equal((await ok('GET', `${P()}/shops/${sid}`, T.gm)).closesInMin, 55);
+  // Open all day and night again.
+  await ok('PATCH', `${P()}/shops/${sid}`, T.gm, { hours: { always: true } });
+  assert.equal((await ok('GET', `${P()}/shops/${sid}`, T.gm)).hours.always, true);
+});
