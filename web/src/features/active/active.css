@@ -47,3 +47,41 @@
 .th-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .th-src { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 @media (max-width: 640px) { .th-island { left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(68px + env(safe-area-inset-bottom)) !important; width: auto !important; height: min(50vh, calc(100vh - 150px)) !important; resize: none; } }
+/* See-through: only the window's background fades (--th-alpha), so the text stays readable over the page. */
+.th-island.see-through { background: color-mix(in srgb, var(--panel, #1C222D) var(--th-alpha, 100%), transparent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); transition: background-color 0.15s; }
+/* The page behind is only a blurred hint, so its text never reads as part of the window; pointing at the window makes it solid. */
+.th-island.see-through:hover, .th-island.see-through:focus-within { background: var(--panel, #1C222D); }
+.th-island.see-through .th-waiting, .th-island.see-through .th-card { background: var(--panel, #1C222D); }
+.th-island.see-through .th-head, .th-island.see-through .th-status { background: transparent; }
+.th-island.see-through .th-text { text-shadow: 0 0 3px var(--panel, #1C222D), 0 0 6px var(--panel, #1C222D); }
+/* An action Minerva ran stands out from her thinking. */
+.th-item.k-do { border-left: 3px solid var(--teal, #86CFC4); padding-left: 6px; font-weight: 600; }
+.th-item.k-ask { border-left: 3px solid var(--accent); padding-left: 6px; }
+.th-item.k-error { border-left: 3px solid var(--danger-text, #E39AA6); padding-left: 6px; }
+
+/* The Minerva block on the Table in session (MinervaBlock.tsx): one short card, then tabs, so it stays as tall as its neighbours. */
+.mv-mode { align-items: center; gap: 8px; flex-wrap: nowrap; }
+.mv-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mv-more { align-items: center; gap: 6px; }
+.mv-tabs { align-self: flex-start; }
+.mv-pane { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.mv-done, .mv-thoughts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mv-done-row { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: start; font-size: 13px; line-height: 1.35; }
+.mv-done-row > i { margin-top: 3px; color: var(--teal, #86CFC4); }
+.mv-done-row.s-failed > i { color: var(--danger-text, #E39AA6); }
+.mv-done-row.s-undone { color: var(--muted); text-decoration: line-through; }
+.mv-done-row.s-undone > i { color: var(--muted); }
+.mv-thoughts li { font-size: 13px; line-height: 1.35; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mv-thoughts li.k-ask { color: var(--text); }
+.mv-quick { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.mv-quick::-webkit-scrollbar { display: none; }
+.mv-quick .btn { flex: 0 0 auto; white-space: nowrap; }
+.mv-ask input { flex: 1; min-width: 0; }
+.mv-answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2, #232A37); }
+.tb-card .th-waiting { padding: 0; border: 0; }
+.th-waiting.compact .th-card { padding: 6px 8px; gap: 4px; }
+.mv-card-sum { font-size: 14px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Phones: the quick help is one row that slides sideways instead of four rows of buttons. */
+@media (max-width: 760px) {
+  .mv-pane { max-height: 260px; }
+}
