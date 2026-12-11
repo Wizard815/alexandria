@@ -191,7 +191,7 @@ try {
   await grow.getByRole('button', { name: 'Make active' }).click();
   await gm.getByTestId('travel-trip').filter({ hasText: 'To Saltmarsh' }).waitFor({ timeout: 8000 });
   check(await gm.getByRole('button', { name: /Set out: travel a day/ }).count() === 1, 'the active trip is ready to set out');
-  await grow.getByRole('button', { name: /Swap direction/ }).first().click();
+  await grow.getByRole('button', { name: /Swap/ }).first().click();
   await gm.getByTestId('travel-plan').filter({ hasText: 'Saltmarsh → Old bridge' }).filter({ hasText: 'To Old bridge' }).waitFor({ timeout: 8000 });
   await shot(gm, 'travel-plans-gm');
   note('Plans: made for later, route chosen, made active, swapped');

@@ -69,22 +69,21 @@ function PlanRow({ p, data, reload }: { p: Plan; data: Overview; reload: () => v
   const mapHref = `${base}map?map=${encodeURIComponent(p.mapId ?? data.where.mapId)}&plan=${encodeURIComponent(p.id)}`;
   return (
     <li className="travel-plan" data-testid="travel-plan">
-      <div className="row between">
-        <button type="button" className="btn ghost small travel-plan-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <div className="travel-plan-top">
+        <button type="button" className="travel-plan-head" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span aria-hidden="true">{open ? '▾' : '▸'}</span> <b>{p.name}</b>
-          <span className="small muted">{p.fromLabel || p.toLabel ? ` ${p.fromLabel ?? '?'} → ${p.toLabel ?? '?'}` : ''}</span>
+          {(p.fromLabel || p.toLabel) && <span className="small muted"> {p.fromLabel ?? '?'} → {p.toLabel ?? '?'}</span>}
         </button>
         <span className={`chip${p.status === 'active' ? ' gold' : ''}`}>{p.status === 'active' ? 'Active' : p.status === 'done' ? 'Done' : p.started ? 'Paused' : 'Later'}</span>
       </div>
-      <span className="small muted">{p.routeId ? `${p.distText} · ${p.daysText}${p.left != null && p.started ? ` · ${fmtDays(p.left)} left` : ''}` : p.proposals ? `${p.proposals} route${p.proposals === 1 ? '' : 's'} proposed` : 'No routes yet'}{p.createdBy ? ` · by ${p.createdBy}` : ''}{p.visibility === 'gm' ? ' · GM only' : ''}</span>
-      {p.note && <span className="small">{p.note}</span>}
+      <span className="small muted">{p.routeId ? `${p.distText} · ${p.daysText}${p.left != null && p.started ? ` · ${fmtDays(p.left)} left` : ''}` : p.proposals ? `${p.proposals} route${p.proposals === 1 ? '' : 's'} proposed` : 'No routes yet'}{p.createdBy ? ` · by ${p.createdBy}` : ''}{p.visibility === 'gm' ? ' · GM only' : ''}{p.note ? ` · ${p.note}` : ''}</span>
       {open && (
         <div className="stack tight">
-          <div className="row">
+          <div className="travel-acts">
             {p.status !== 'done' && <Link className="btn small" to={mapHref}>🧭 Propose a route</Link>}
             {isGM && p.status === 'open' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/activate`))}>Make active</button>}
             {isGM && p.status === 'active' && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/pause`))}>Pause</button>}
-            {canEdit && p.status !== 'done' && <button type="button" className="btn small" disabled={act.busy} title="From and to trade places; routes are walked the other way" onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/reverse`))}>⇄ Swap direction</button>}
+            {canEdit && p.status !== 'done' && <button type="button" className="btn small" disabled={act.busy} title="From and to trade places; routes are walked the other way" onClick={() => go(() => w.call('POST', `/travel/plans/${p.id}/reverse`))}>⇄ Swap</button>}
             {canEdit && <button type="button" className="btn small danger" disabled={act.busy} onClick={() => go(() => w.call('DELETE', `/travel/plans/${p.id}`))}>Delete</button>}
           </div>
           {rts.map((r) => <RouteCard key={r.id} r={r} reload={reload} flat />)}
@@ -245,8 +244,8 @@ export default function TravelPage() {
       <ErrorBox error={travel.error ?? act.error} />
       {!d.on && <p className="small muted">Travel is off for players. Turn it on in World settings → Travel.</p>}
       <div className="travel-panels">
-        {/* Everything to read, in one panel: where, the trip, plans, the log, places. */}
-        <section className="card gold stack" aria-labelledby="travel-where-h" data-testid="travel-where">
+        {/* Now: where the party is, what waits for the GM, and the log. */}
+        <section className="card gold stack travel-now" aria-labelledby="travel-where-h" data-testid="travel-where">
           <h3 id="travel-where-h">🛡 Where the party is</h3>
           <WhereBody data={d} reload={reload} />
           {isGM && d.pending.length > 0 && (
@@ -263,12 +262,6 @@ export default function TravelPage() {
               ))}
             </div>
           )}
-          <div className="travel-part" aria-labelledby="travel-plans-h">
-            <h4 id="travel-plans-h">Trips</h4>
-            {plans.length ? <ul className="travel-plans">{plans.map((p) => <PlanRow key={p.id} p={p} data={d} reload={reload} />)}</ul>
-              : <span className="small muted">No trips planned. {canPlan ? 'Add one below; it can wait for later.' : ''}</span>}
-            {loose.map((r) => <RouteCard key={r.id} r={r} reload={reload} flat />)}
-          </div>
           <div className="travel-part" aria-labelledby="travel-log-h">
             <h4 id="travel-log-h">Travel log</h4>
             {d.log.length ? (
@@ -277,14 +270,10 @@ export default function TravelPage() {
               </ol>
             ) : <span className="small muted">Nothing logged yet.</span>}
           </div>
-          <details className="travel-part" open={!isGM ? undefined : d.pois.length < 6}>
-            <summary><h4 style={{ display: 'inline' }}>Points of interest ({d.pois.length})</h4></summary>
-            {d.pois.length ? d.pois.map((p) => <PoiCard key={p.id} p={p} reload={reload} />) : <span className="small muted">{isGM ? 'Add them on the map with the ✦ POI tool, or ask Minerva below.' : 'None found yet.'}</span>}
-          </details>
         </section>
         {/* Everything to add, in the other. */}
         {tabs.length > 0 && (
-          <section className="card stack" aria-labelledby="travel-add-h" data-testid="travel-add">
+          <section className="card stack travel-add" aria-labelledby="travel-add-h" data-testid="travel-add">
             <h3 id="travel-add-h">Add</h3>
             <div className="tabs" role="tablist" aria-label="What to add">
               {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`btn small${tab === k ? ' on' : ''}`} onClick={() => setAdd(k)}>{l}</button>)}
@@ -295,20 +284,42 @@ export default function TravelPage() {
             {isGM && <TravelSettingsHint />}
           </section>
         )}
+        {/* Later: trips and proposed routes, and the points of interest. */}
+        <section className="card stack travel-later" aria-labelledby="travel-later-h" data-testid="travel-later">
+          <h3 id="travel-later-h">Trips and proposed routes</h3>
+          <div className="stack tight" aria-labelledby="travel-later-h">
+            {plans.length ? <ul className="travel-plans">{plans.map((p) => <PlanRow key={p.id} p={p} data={d} reload={reload} />)}</ul>
+              : <span className="small muted">No trips planned. {canPlan ? 'Add one below; it can wait for later.' : ''}</span>}
+            {loose.map((r) => <RouteCard key={r.id} r={r} reload={reload} flat />)}
+          </div>
+          <details className="travel-part" open={!isGM ? undefined : d.pois.length < 6}>
+            <summary><h4 style={{ display: 'inline' }}>Points of interest ({d.pois.length})</h4></summary>
+            {d.pois.length ? d.pois.map((p) => <PoiCard key={p.id} p={p} reload={reload} />) : <span className="small muted">{isGM ? 'Add them on the map with the ✦ POI tool, or ask Minerva below.' : 'None found yet.'}</span>}
+          </details>
+        </section>
       </div>
     </div>
   );
 }
 
 const PAGE_CSS = `
-.travel-panels { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 1000px) { .travel-panels { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); } .travel-panels > section:last-child { position: sticky; top: 12px; } }
+.travel-panels { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; grid-template-areas: 'now' 'add' 'later'; }
+.travel-now { grid-area: now; } .travel-add { grid-area: add; } .travel-later { grid-area: later; }
+@media (min-width: 1000px) { .travel-panels { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); grid-template-areas: 'now add' 'later add'; } .travel-add { position: sticky; top: 12px; } }
 .travel-part { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
 .travel-part h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #9aa3b5); }
 .travel-part summary { cursor: pointer; }
 .travel-plans { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .travel-plan { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
-.travel-plan-head { padding: 0; min-height: 0; text-align: left; white-space: normal; }
+.travel-plan-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.travel-plan-head { flex: 1; min-width: 0; padding: 2px 0; margin: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; line-height: 1.35; }
+.travel-plan-top .chip { flex-shrink: 0; }
+.travel-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.travel-acts .btn { min-height: 36px; padding: 4px 10px; }
+.travel-plan .travel-sub { padding: 8px 0 0; }
+.travel-plan .travel-sub h3 { font-size: 14px; }
+.travel-page .travel-sub .row .btn { min-height: 36px; padding: 4px 10px; }
+.travel-page .travel-sub .row { gap: 6px; }
 .travel-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
 .travel-bar > span { display: block; height: 100%; background: var(--accent, #D9B26A); }
 .travel-page .tabs { flex-wrap: wrap; }
