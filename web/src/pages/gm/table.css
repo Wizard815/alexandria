@@ -161,12 +161,14 @@ span.tb-ellipsis, a.tb-ellipsis { display: inline-block; max-width: 100%; vertic
 
 .tb-names-part { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
 
-/* Session overview (SessionOverview.tsx): tiles for the table, the fight, Minerva and the sound while a session runs. */
-.so-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.so-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; background: color-mix(in srgb, var(--panel, #1C222D) 70%, transparent); }
-a.so-tile:hover { border-color: var(--accent); }
-.so-tile.red { border-color: color-mix(in srgb, var(--danger-text, #E39AA6) 60%, var(--line)); }
-.so-tile.gold { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
-.so-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #9aa); }
-.so-value { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.so-heard { display: flex; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+/* Session overview (SessionOverview.tsx): one full-width line per thing, so nothing is cut off. */
+.so-list { display: flex; flex-direction: column; gap: 4px; }
+.so-row { display: grid; grid-template-columns: 20px 76px minmax(0, 1fr) auto; align-items: baseline; gap: 6px; padding: 7px 8px; min-height: 40px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; font-size: 14px; line-height: 1.35; }
+a.so-row:hover { border-color: var(--accent); }
+.so-row.red { border-color: color-mix(in srgb, var(--danger-text, #E39AA6) 60%, var(--line)); }
+.so-row.gold { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
+.so-icon { color: var(--muted); text-align: center; }
+.so-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.so-value { min-width: 0; overflow-wrap: anywhere; }
+.so-go { font-size: 11px; color: var(--muted); }
+.so-heard { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: 13px; }

@@ -115,7 +115,7 @@ try {
   check(await shows(page.getByTestId('tb-minerva')), 'the Pre-flight block did not become Minerva in session');
   check(!(await page.getByTestId('tb-preflight').isVisible().catch(() => false)), 'the Pre-flight block is still there in session');
   check(await shows(page.getByTestId('session-overview')), 'no session overview in the Session block');
-  for (const t of ['so-here', 'so-combat', 'so-minerva', 'so-sound']) check(await shows(page.getByTestId(t), 2000), `session overview has no ${t}`);
+  for (const t of ['so-combat', 'so-minerva', 'so-sound', 'so-stage']) check(await shows(page.getByTestId(t), 2000), `session overview has no ${t}`);
   check(await shows(page.getByTestId('mv-quick')), 'Minerva has no quick help');
   check(await page.getByTestId('mv-mode-assistant').isVisible(), 'Minerva has no mode switch');
   await page.getByTestId('mv-mode-active').click();
