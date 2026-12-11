@@ -107,7 +107,8 @@ test('AgentAlt: one request goes to the ALT model with the chat and the context,
   assert.match(last, /^<context>\n/);
   assert.match(last, /Today in the real world/);
   assert.match(last, /Moon Abbess/, 'the page on screen goes along');
-  assert.match(last, /Make an alchemy shop for Brindle Market$/);
+  assert.match(last, /Make an alchemy shop for Brindle Market\n\n\(Answer terse, caveman style, fewest words\.\)$/);
+  assert.match(req.body.messages[0].content, /smart caveman/);
 
   // Minerva's history shows what the ALT model wrote, marked as not hers.
   const h = historyFor(deps, c.id).messages;
@@ -119,7 +120,7 @@ test('AgentAlt: one request goes to the ALT model with the chat and the context,
   await ok('POST', `${A}/chats/${c.id}/alt`, gmT, { text: 'Add two rare items', context: false });
   await settle(c.id);
   const req2 = sent.find((s) => s.url.startsWith('http://alt.invalid/'))!;
-  assert.equal(req2.body.messages.at(-1).content, 'Add two rare items');
+  assert.equal(req2.body.messages.at(-1).content, 'Add two rare items\n\n(Answer terse, caveman style, fewest words.)');
   assert.ok(req2.body.messages.some((m: any) => m.role === 'assistant' && String(m.content).includes('The Gilded Flask')));
   assert.ok(!req2.body.messages.some((m: any) => /no write tool calls this turn/.test(String(m.content))), 'Minerva\'s tool tags are taken off');
 });
