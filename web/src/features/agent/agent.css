@@ -101,3 +101,18 @@
 .squire-nudge .grow p { margin: 0; }
 .squire-btn { position: relative; }
 .squire-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-strong); color: var(--bg, #000); font-size: 11px; line-height: 16px; text-align: center; font-weight: 700; }
+
+/* The ALT model (a second model the GM sends one request to): its button beside Send and its messages in the chat. */
+.ag-alt-btn { border-color: var(--gold, #c9a227); color: var(--gold, #c9a227); font-weight: 600; }
+.ag-alt-btn:disabled { opacity: .5; }
+.ag-msg.ag-alt { border-left: 3px solid var(--gold, #c9a227); }
+.ag-alt-tag { color: var(--gold, #c9a227); font-weight: 600; }
+
+/* The quick chat: a small floating window (one temporary chat), a bottom sheet on phones. */
+.ag-quickchat { width: min(420px, calc(100vw - 24px)); height: min(540px, calc(100vh - 140px)); display: flex; flex-direction: column; background: var(--bg-raised, var(--bg, #161616)); border: 1px solid var(--line-strong, var(--line, #444)); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.ag-quickchat[hidden] { display: none; }
+.ag-quickchat .ag-head { padding: 8px 10px; gap: 6px; border-bottom: 1px solid var(--line, #333); }
+.ag-quickchat .ag-qbody { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 10px 10px; }
+@media (max-width: 640px) {
+  .ag-quickchat.dock-panel { left: 0; right: 0; bottom: 0; width: 100%; height: 70vh; border-radius: 12px 12px 0 0; z-index: 820; }
+}

@@ -27,8 +27,8 @@ interface TestResult { ok: boolean; ms: number; sample?: string; error?: string 
 interface Status { providers: Record<string, { ok: boolean; error?: string }>; jobs: Record<string, { primary?: Seen; fallback?: Seen }> }
 interface All { jobs: JobView[]; providers: Provider[] }
 
-const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)' };
-const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'audit', 'audio', 'voice', 'extra', 'rerank'];
+const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)', alt: 'ALT (the GM’s second model, optional)' };
+const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'alt', 'audit', 'audio', 'voice', 'extra', 'rerank'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
 const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable', embedding: 'embeddings model: it cannot write text' };

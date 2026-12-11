@@ -16,6 +16,7 @@ import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { sessionLines, listSessions } from '../audio/api.ts';
 import { budgetFor, describeCall, emitAction, harnessTools, historyFor, runAgent, runTool, stopRun, type Caller } from './harness.ts';
 import { ALWAYS_ASK } from './auto.ts';
+import { altInfo, startAlt } from './alt.ts';
 import { fastPlan } from './intent.ts';
 import { checkArgs } from './toolargs.ts';
 import { think } from '../active/thoughts.ts';
@@ -50,7 +51,7 @@ function routes(d: import('../../app.ts').Deps) {
 
   r.get('/status', (_req, res) => {
     const s = settings(res);
-    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [] });
+    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [], alt: isGM(res) ? altInfo(d) : null });
   });
 
   // ---- chats ----
@@ -73,10 +74,13 @@ function routes(d: import('../../app.ts').Deps) {
     const chat = newChat(d.db, c.worldId, c.accountId, c.harness, str(req.body?.title, 'title', { max: 120, optional: true }), {
       folder: req.body?.folder === undefined ? '' : chatFolder(req.body.folder),
       template: str(req.body?.template, 'template', { max: 80, optional: true }).trim(),
-      incognito: req.body?.incognito === true,
+      // The GM's quick chat (a small popup beside the assistant) is an incognito chat of its own kind.
+      incognito: req.body?.incognito === true || (req.body?.quick === true && c.harness === 'gm'),
     });
-    // An incognito chat is not saved: it is never listed, and starting another one ends the last.
-    if (req.body?.incognito === true) dropIncognito(d.db, c.worldId, c.accountId, c.harness, { all: true, keep: chat.id });
+    const quick = req.body?.quick === true && c.harness === 'gm';
+    if (quick) run(d.db, "UPDATE agent_chats SET mode = 'quick' WHERE id = ?", chat.id);
+    // An incognito chat is not saved: it is never listed, and starting another one ends the last (only one quick chat at a time too).
+    if (req.body?.incognito === true || quick) dropIncognito(d.db, c.worldId, c.accountId, c.harness, { all: true, keep: chat.id, quick });
     if (req.body?.mode === 'helper' && c.harness === 'player') {
       if (featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the Squire chat off');
       run(d.db, "UPDATE agent_chats SET mode = 'helper' WHERE id = ?", chat.id);
@@ -193,6 +197,24 @@ function routes(d: import('../../app.ts').Deps) {
       // Queued behind other requests to the same model: the asker sees "Waiting for the model (N ahead)".
       (ahead) => d.hub.emit(who.worldId, 'agent', { chatId: chat.id, messageId: reply.id, kind: 'queue', ahead, text: `Waiting for the model (${ahead} ahead)` }, only(who.accountId)),
     );
+    res.status(202).json(chatView(d.db, chat.id));
+  });
+
+  // The ALT button (GM): this one request goes to the ALT model instead of the assistant (alt.ts). Same body as a message,
+  // plus `context: false` to send the request and the chat without the context block.
+  r.post('/chats/:id/alt', requireGM, (req, res) => {
+    const who = caller(req, res);
+    const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
+    if (!chat) throw new HttpError(404, 'Chat not found');
+    if (chat.harness !== 'gm') throw new HttpError(403, 'The ALT model is for the GM\'s chats');
+    if (!altInfo(d)) throw new HttpError(503, 'No ALT model is set (Admin → Models, or GM → Setup → Models).');
+    const text = str(req.body?.text, 'text', { max: 8000 }).trim();
+    if (!text) throw new HttpError(400, 'text is required');
+    const page = str(req.body?.page, 'page', { max: 300, optional: true });
+    const selection = str(req.body?.selection, 'selection', { max: 3000, optional: true });
+    if (one(d.db, `SELECT 1 FROM agent_messages WHERE chat_id = ? AND status = 'working' AND created_at > ?`, chat.id, new Date(Date.now() - 10 * 60_000).toISOString())) throw new HttpError(409, 'The assistant is still answering the last message');
+    if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', text.slice(0, 60), chat.id);
+    startAlt(d, who, { chatId: chat.id, text, context: { page: page || undefined, selection: selection || undefined }, withContext: req.body?.context !== false });
     res.status(202).json(chatView(d.db, chat.id));
   });
 
@@ -377,6 +399,8 @@ const feature: Feature = {
     if (!mcols.includes('timings')) db.exec('ALTER TABLE agent_messages ADD COLUMN timings TEXT');
     // The guides a reply followed (features/templates).
     if (!mcols.includes('guides')) db.exec('ALTER TABLE agent_messages ADD COLUMN guides TEXT');
+    // A message to or from the GM's ALT model (alt.ts): the model's name.
+    if (!mcols.includes('alt')) db.exec('ALTER TABLE agent_messages ADD COLUMN alt TEXT');
     const ccols = (db.prepare('PRAGMA table_info(agent_chats)').all() as any[]).map((c) => c.name);
     if (!ccols.includes('summary')) db.exec(`ALTER TABLE agent_chats ADD COLUMN summary TEXT NOT NULL DEFAULT ''`);
     if (!ccols.includes('summary_upto')) db.exec('ALTER TABLE agent_chats ADD COLUMN summary_upto INTEGER NOT NULL DEFAULT 0');

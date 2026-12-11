@@ -81,7 +81,7 @@ function needUsable(d: Deps, res: any, pid: string, what: string): ProviderRow {
 }
 
 /** The roles the GM picks a model for, in the order shown. Speech and voice stay in Admin → Models (they rarely go down mid-game and need options). */
-export const GM_ROLES: Job[] = ['gm', 'chat', 'player', 'helper', 'audit', 'bible', 'extra', 'rerank', ...(ALL_JOBS.includes('vision' as Job) ? ['vision' as Job] : [])];
+export const GM_ROLES: Job[] = ['gm', 'chat', 'player', 'helper', 'audit', 'bible', 'extra', 'rerank', ...(ALL_JOBS.includes('vision' as Job) ? ['vision' as Job] : []), 'alt'];
 /** Roles that may follow another one instead of having a model of their own. */
 const FOLLOWS: Partial<Record<Job, Job>> = { gm: 'chat', player: 'chat', bible: 'chat', helper: 'player' };
 
