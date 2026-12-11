@@ -116,8 +116,19 @@ CREATE TABLE IF NOT EXISTS travel_pois (
   found_at TEXT,
   made_by TEXT NOT NULL DEFAULT 'gm',
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  trig TEXT NOT NULL DEFAULT '',
+  fired_at TEXT
 );
+CREATE TABLE IF NOT EXISTS travel_triggers (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  poi_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  result TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS travel_triggers_world ON travel_triggers (world_id, status);
 CREATE INDEX IF NOT EXISTS travel_pois_world ON travel_pois (world_id, map_id);
 `;
 
@@ -293,8 +304,24 @@ export function reversed(points: Pt[], legs: Leg[]): { points: Pt[]; legs: Leg[]
 export interface PoiRow {
   id: string; world_id: string; map_id: string; x: number; y: number; radius: number; name: string; kind: string; note: string;
   gm_note: string; effect: string; extra_days: number; place: string; template_id: string | null; page_id: string | null;
-  hidden: number; found_at: string | null; made_by: string; created_at: string; updated_at: string;
+  hidden: number; found_at: string | null; made_by: string; created_at: string; updated_at: string; trig: string; fired_at: string | null;
 }
+/**
+ * What happens when the party comes into a POI's reach (Wizard, 2026-12-11):
+ * - what 'event': a story event (the POI's templateId, or a random one that fits its place) goes to the players.
+ * - what 'check': a quick check (a Dexterity save, a Perception check...) for the players.
+ * - who: the whole party, one player at random, `count` at random, or the players listed in `ids`.
+ * - mode 'auto' runs it at once; 'ask' puts it in the GM's "Waiting for you" with Run and Skip.
+ * - once: only the first time the party comes near (default); off, every time.
+ */
+export interface Trigger {
+  what: 'event' | 'check';
+  mode: 'auto' | 'ask';
+  who: 'party' | 'one' | 'some' | 'list';
+  count?: number; ids?: string[]; once: boolean;
+  check?: { kind: 'save' | 'notice' | 'group' | 'passive'; skill: string; dc: number; prompt: string; successText?: string; failText?: string };
+}
+export const CHECK_KINDS = ['save', 'notice', 'group', 'passive'] as const;
 export interface StateRow { world_id: string; map_id: string; x: number | null; y: number | null; place_label: string; place_page_id: string | null; route_id: string | null; updated_at: string }
 
 export const routeRow = (db: DB, w: string, rid: string) => {

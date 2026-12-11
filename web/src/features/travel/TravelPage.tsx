@@ -26,6 +26,12 @@ function WhereBody({ data, reload }: { data: Overview; reload: () => void }) {
   const ready = !active && v.plan ? data.routes.find((r) => r.status === 'chosen' && r.planId === v.plan!.id) ?? null : null;
   const road = active ?? ready;
   const base = `/w/${info.slug}/${isGM ? 'gm/' : ''}`;
+  const [sent, setSent] = useState<{ name: string; status: string; text: string }[]>([]);
+  const travel = (body: Record<string, unknown>, path = '/travel/day') => void act.run(async () => {
+    const r = await w.call<any>('POST', path, body);
+    setSent(r.triggers ?? r.moved?.triggers ?? []);
+    reload();
+  });
   return (
     <>
       <b style={{ fontSize: 20 }}>{v.placePage ? <Link to={`${base}library?page=${encodeURIComponent(v.placePage.id)}`}>{whereText(v)}</Link> : whereText(v)}</b>
@@ -35,13 +41,60 @@ function WhereBody({ data, reload }: { data: Overview; reload: () => void }) {
       <div className="row">
         {isGM && road && <button type="button" className="btn small primary" disabled={act.busy || road.days == null} data-testid="travel-day"
           title={road.days == null ? 'Set the map scale with the Ruler first' : 'Move the party a day along the route, move the clock, log it'}
-          onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', {}); reload(); })}>{ready ? 'Set out: travel a day' : 'Travel a day'}</button>}
-        {isGM && road && <button type="button" className="btn small" disabled={act.busy || road.days == null} onClick={() => void act.run(async () => { await w.call('POST', '/travel/day', { days: 0.5 }); reload(); })}>Half a day</button>}
+          onClick={() => travel({})}>{ready ? 'Set out: travel a day' : 'Travel a day'}</button>}
+        {isGM && road && <button type="button" className="btn small" disabled={act.busy || road.days == null} onClick={() => travel({ days: 0.5 })}>Half a day</button>}
         <Link className="btn small" to={`${base}map?map=${encodeURIComponent(v.mapId)}`}>Show on the map</Link>
         {isGM && data.legendKeeper && <button type="button" className="btn small" disabled={act.busy} title={data.legendKeeper.error ?? 'Read the party pin from LegendKeeper'} onClick={() => void act.run(async () => { await w.call('POST', '/travel/lk/pull'); reload(); })}>Pull from LegendKeeper</button>}
       </div>
+      {sent.length > 0 && (
+        <div className="stack tight" data-testid="travel-sent" role="status">
+          {sent.map((x, i) => <span key={i} className="small">⚡ <b>{x.name}</b>: {x.status === 'waiting' ? `waiting for you (${x.text})` : x.status === 'failed' ? `could not send: ${x.text}` : x.text.replace(/^[^:]*: /, '')}</span>)}
+        </div>
+      )}
+      {isGM && <TimeAndPace data={data} busy={act.busy} onTime={(hours, travelHours) => travel({ hours, travelHours }, '/travel/time')} />}
       <ErrorBox error={act.error} />
     </>
+  );
+}
+
+/** GM: the pace (here, not only in settings) and "time passes, part of it on the road". */
+function TimeAndPace({ data, busy, onTime }: { data: Overview; busy: boolean; onTime: (hours: number, travelHours: number) => void }) {
+  const { w, info, reloadInfo } = useWorld();
+  const act = useAction();
+  const s = info.settings as unknown as Record<string, unknown>;
+  const [open, setOpen] = useState(false);
+  const [hours, setHours] = useState('8');
+  const [road, setRoad] = useState('8');
+  const [own, setOwn] = useState(s.travelPerDay == null ? '' : String(s.travelPerDay));
+  const pace = s.travelPerDay != null ? 'own' : String(s.travelPace ?? 'normal');
+  const unit = data.settings.unit;
+  const per = { miles: { slow: 18, normal: 24, fast: 30 }, km: { slow: 30, normal: 40, fast: 50 } }[unit === 'km' ? 'km' : 'miles'];
+  const hoursPerDay = Number(s.travelHoursPerDay) > 0 ? Number(s.travelHoursPerDay) : 8;
+  const set = (patch: Record<string, unknown>) => act.run(async () => { await w.updateSettings(patch as any); await reloadInfo(); });
+  const h = Number(hours), t = Number(road);
+  return (
+    <details className="travel-part" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="travel-time">
+      <summary><h4 style={{ display: 'inline' }}>Pace and time</h4> <span className="small muted">· {data.settings.perDay} {unit} a day</span></summary>
+      <div className="tabs" role="radiogroup" aria-label="Pace">
+        {(['slow', 'normal', 'fast'] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={pace === k} className={`btn small${pace === k ? ' on' : ''}`} disabled={act.busy}
+            onClick={() => void set({ travelPace: k, travelPerDay: null })}>{k[0].toUpperCase() + k.slice(1)} ({per[k]})</button>
+        ))}
+      </div>
+      <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); const n = Math.round(Number(own)); if (n > 0) void set({ travelPerDay: n }); }}>
+        <label className="row small" style={{ gap: 6 }}>Our own: <input className="input" style={{ width: 70, minHeight: 34 }} inputMode="numeric" aria-label="Distance a day" value={own} onChange={(e) => setOwn(e.target.value)} placeholder={String(per.normal)} /> {unit} a day</label>
+        <button type="submit" className="btn small" disabled={act.busy || !(Number(own) > 0)}>Use it</button>
+      </form>
+      <form className="stack tight" onSubmit={(e) => { e.preventDefault(); if (h > 0 && t >= 0 && t <= h) onTime(h, t); }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <label className="row small" style={{ gap: 6 }}>Time passes <input className="input" style={{ width: 64, minHeight: 34 }} inputMode="decimal" aria-label="Hours that pass" value={hours} onChange={(e) => setHours(e.target.value)} /> h,</label>
+          <label className="row small" style={{ gap: 6 }}>on the road <input className="input" style={{ width: 64, minHeight: 34 }} inputMode="decimal" aria-label="Hours of travel" value={road} onChange={(e) => setRoad(e.target.value)} /> h</label>
+          <button type="submit" className="btn small primary" disabled={busy || !(h > 0) || !(t >= 0) || t > h}>Go</button>
+        </div>
+        <span className="tiny muted">The clock moves {h > 0 ? h : '?'} h. {t > 0 ? `The party moves ${Math.round((t / hoursPerDay) * data.settings.perDay * 10) / 10} ${unit} along the route (${hoursPerDay} h of travel is a day's ${data.settings.perDay} ${unit}).` : 'Nobody moves.'}</span>
+      </form>
+      <ErrorBox error={act.error} />
+    </details>
   );
 }
 
@@ -248,6 +301,20 @@ export default function TravelPage() {
         <section className="card gold stack travel-now" aria-labelledby="travel-where-h" data-testid="travel-where">
           <h3 id="travel-where-h">🛡 Where the party is</h3>
           <WhereBody data={d} reload={reload} />
+          {isGM && (d.triggers?.length ?? 0) > 0 && (
+            <div className="travel-part" aria-labelledby="travel-trig-h" data-testid="travel-triggers">
+              <h4 id="travel-trig-h">⚡ The party came near</h4>
+              {d.triggers!.map((t) => (
+                <div key={t.id} className="row between">
+                  <span className="small"><b>{t.name}</b>: {t.text}</span>
+                  <span className="row" style={{ gap: 4 }}>
+                    <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/travel/triggers/${t.id}/run`); reload(); })}>Run</button>
+                    <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/travel/triggers/${t.id}/skip`); reload(); })}>Skip</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {isGM && d.pending.length > 0 && (
             <div className="travel-part" aria-labelledby="travel-pending-h">
               <h4 id="travel-pending-h">Waiting for you</h4>

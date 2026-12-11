@@ -14,7 +14,10 @@ semver; a version with a `-` is a pre-release.
   Trips for now or later (routes proposed per trip, one active trip, pause and
   pick up, swap direction), comments and votes on the route lines, live
   pointers while planning, editable log entries, a draggable party marker, and
-  the party as a pin on a LegendKeeper map (both ways).
+  the party as a pin on a LegendKeeper map (both ways). Zone triggers on
+  points of interest (a story event or a check for the party, one, some or
+  picked players), pace on the Travel page, "time passes" with part of it on
+  the road, and the marker walking the route.
   ([docs/TRAVEL.md](docs/TRAVEL.md))
 
 ## 1.5.0-beta.3 (BetaV1.5.3)

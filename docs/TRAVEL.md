@@ -40,6 +40,7 @@ assistants together.
 | `travelPlayersPropose` | on | Players may draw and propose routes. |
 | `travelPlayerLog` | review | Players' arrivals and camps: `review` (the GM accepts first), `free`, `off`. |
 | `travelAdvanceClock` | on | Travel a day moves the world clock a day. |
+| `travelHoursPerDay` | 8 | Hours on the road that make a day's travel (for "Time passes"). |
 
 Terrain speeds by default: road and plains 1, trail 1.25, forest, hills and
 desert 1.5, swamp, mountains and snow 2, river upstream 1.5, river downstream
@@ -85,6 +86,39 @@ desert 1.5, swamp, mountains and snow 2, river upstream 1.5, river downstream
 - **Put the party somewhere.** Map → 🛡 **Party** (GM), or a log entry
   "We arrived" / "We camped" with a place. Moving the party by hand leaves the
   route they were on.
+
+## Pace and time passing
+
+On the Travel page (GM), **Pace and time**:
+
+- **Pace**: Slow, Normal or Fast (the 5e numbers), or your own distance a day.
+  The same as World settings → Travel, one tap away.
+- **Time passes**: how many hours pass, and how many of them were on the road.
+  The world clock moves the whole time once. The party moves along its route
+  as far as those hours take them: `travelHoursPerDay` hours (8) is a day's
+  travel at the pace. Six hours with four on the road at 24 miles a day moves
+  them 12 miles.
+
+On the Map the 🛡 marker walks along the route's bends to its new spot.
+
+## Zone triggers
+
+A point of interest can start something when the party comes into its reach
+(Travel a day, Time passes, the Party tool or dragging the marker):
+
+- **A story event**: its own story event, or a random one that fits its place.
+- **A check**: a saving throw, a skill check, a group check or a passive score
+  (no roll), with the ability or skill and the DC. It goes out as a quick
+  event, so players roll on their usual prompt and you resolve it as always.
+- **Who**: the whole party, one player at random, some players at random, or
+  the players you pick.
+- **When**: right away, or **Ask me first** (it waits under "The party came
+  near" on the Travel page with Run and Skip).
+- **Only the first time** (on by default). Changing the trigger, or **Arm
+  again**, lets it go off again. **⚡ Run now** sends it wherever the party is.
+
+What goes wrong: a random story event needs at least one event that fits the
+place; when none does, the trigger says it could not send.
 
 ## The party on LegendKeeper
 

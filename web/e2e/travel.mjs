@@ -79,8 +79,13 @@ try {
   const pf = gm.getByTestId('poi-form');
   await pf.getByRole('textbox', { name: 'Name' }).fill('Rockslide');
   await pf.getByRole('textbox', { name: 'What players see' }).fill('Fresh rubble across the path.');
+  await pf.getByRole('radio', { name: 'A check' }).click();
+  await pf.getByRole('spinbutton', { name: 'DC' }).fill('13');
+  await pf.getByRole('combobox', { name: 'Who' }).selectOption('one');
   await pf.getByRole('button', { name: 'Save' }).click();
   await gm.getByTestId('travel-poi').filter({ hasText: 'Rockslide' }).waitFor({ timeout: 8000 });
+  const rock = (await api('GET', `${A}/travel/pois`, gmTok)).find((p) => p.name === 'Rockslide');
+  check(rock?.trigger?.what === 'check' && rock.trigger.check.dc === 13 && rock.trigger.who === 'one', `the POI keeps its trigger (${JSON.stringify(rock?.trigger)})`);
   check(await gm.getByTestId('travel-party').count() === 1, 'the party marker is on the map');
   await gm.getByRole('button', { name: /Select/ }).click();
   await shot(gm, 'travel-map-gm');
@@ -88,6 +93,19 @@ try {
   await closeQuick(gm);
   await gm.getByTestId('travel-where').getByRole('button', { name: 'Travel a day' }).click();
   await gm.getByTestId('travel-log').filter({ hasText: 'Day 1 on the road to Greystone' }).waitFor({ timeout: 8000 });
+  // Pace and time: Fast from the Travel page, then 6 hours pass with 4 on the road.
+  const tp = gm.getByTestId('travel-time');
+  await tp.locator('summary').click();
+  await tp.getByRole('radio', { name: /Fast/ }).click();
+  await gm.waitForTimeout(600);
+  check((await api('GET', `${A}/travel`, gmTok)).settings.perDay === 30, 'Fast pace is 30 miles a day');
+  const x0 = (await api('GET', `${A}/travel/where`, gmTok)).x;
+  await tp.getByRole('textbox', { name: 'Hours that pass' }).fill('6');
+  await tp.getByRole('textbox', { name: 'Hours of travel' }).fill('4');
+  await tp.getByRole('button', { name: 'Go' }).click();
+  await gm.waitForTimeout(800);
+  const x1 = (await api('GET', `${A}/travel/where`, gmTok)).x;
+  check(x1 !== x0, `four hours on the road move the party (${x0} -> ${x1})`);
   note('GM: POI added, travelled a day');
 
   // A player logs a camp; the GM accepts it and the party is there.

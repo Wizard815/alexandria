@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Field, useAction } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
+import { TriggerForm } from './TriggerForm.tsx';
 import { POI_GLYPH, TERRAIN_COLOR, TERRAIN_GLYPH, fmtDays, fmtDist, personColor, useTravel, type Overview, type Plan, type Poi, type Presence, type Pt, type Route, type Terrain } from './api.ts';
 
 export type TravelTool = 'travel' | 'poi' | 'party';
@@ -32,6 +33,54 @@ function midOf(pts: Pt[]): Pt {
   return pts[0];
 }
 
+/** Where on a path a spot sits: the leg and how far along it (0-1), and how far off the line it is. */
+function onPath(pts: Pt[], p: Pt) {
+  let best = { leg: 0, t: 0, d: Infinity };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+    const d = Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+    if (d < best.d) best = { leg: i, t, d };
+  }
+  return best;
+}
+/**
+ * The party marker's shown spot: when it moves along the route it is on, it walks the line, bends and all, instead of
+ * jumping (about a second, longer for a long way). Anything else (a new place, a drag) moves straight there.
+ */
+function useSlide(target: Pt | null, route: Pt[] | null): Pt | null {
+  const [shown, setShown] = useState<Pt | null>(target);
+  const last = useRef<Pt | null>(target);
+  useEffect(() => {
+    const from = last.current;
+    last.current = target;
+    if (!target || !from || !route || route.length < 2 || (from.x === target.x && from.y === target.y)
+      || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) { setShown(target); return; }
+    const a = onPath(route, from), b = onPath(route, target);
+    if (a.d > 0.5 || b.d > 0.5 || b.leg < a.leg || (b.leg === a.leg && b.t < a.t)) { setShown(target); return; }
+    const path = [from, ...route.slice(a.leg + 1, b.leg + 1), target];
+    const lens = path.slice(1).map((q, i) => Math.hypot(q.x - path[i].x, q.y - path[i].y));
+    const total = lens.reduce((x, y) => x + y, 0);
+    if (!(total > 0)) { setShown(target); return; }
+    const ms = Math.min(2500, 700 + total * 40);
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      let left = e * total, i = 0;
+      while (i < lens.length - 1 && left > lens[i]) { left -= lens[i]; i++; }
+      const f = lens[i] ? Math.min(1, left / lens[i]) : 1;
+      setShown({ x: path[i].x + (path[i + 1].x - path[i].x) * f, y: path[i].y + (path[i + 1].y - path[i].y) * f });
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target?.x, target?.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown;
+}
+
 const planName = (data: Overview, r: Route) => { const p = r.planId ? data.plans.find((x) => x.id === r.planId) : null; return p ? p.name : null; };
 
 export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, selPoi, onRoute, onPoi, poiActive, others = [], onPartyDrop }: {
@@ -41,6 +90,10 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
   onPartyDrop?: (p: Pt) => void;
 }) {
   const [drag, setDrag] = useState<Pt | null>(null);
+  const wh = data?.where;
+  // The route they are on, or the one they just finished (the last day ends on it too).
+  const walking = data?.routes.find((r) => r.status === 'active' && r.mapId === mapId) ?? data?.routes.find((r) => r.status === 'done' && r.mapId === mapId) ?? null;
+  const slid = useSlide(wh && wh.mapId === mapId && wh.x != null && wh.y != null ? { x: wh.x, y: wh.y } : null, walking?.points ?? null);
   if (!data?.on) return null;
   // The active trip and the routes proposed or chosen for open plans (a later plan's route shows thin, so the table sees it).
   const routes = data.routes.filter((r) => r.mapId === mapId && (r.status === 'active' || r.status === 'proposed' || r.status === 'chosen'));
@@ -107,7 +160,7 @@ export function TravelLayer({ data, mapId, aspect, draft, draftLegs, selRoute, s
         </span>
       ))}
       {w.mapId === mapId && w.x != null && w.y != null && (
-        <span className={`travel-party${onPartyDrop ? ' drag' : ''}${drag ? ' dragging' : ''}`} data-testid="travel-party" style={{ left: `${(drag ?? w).x}%`, top: `${(drag ?? w).y}%` }}
+        <span className={`travel-party${onPartyDrop ? ' drag' : ''}${drag ? ' dragging' : ''}`} data-testid="travel-party" style={{ left: `${(drag ?? slid ?? w).x}%`, top: `${(drag ?? slid ?? w).y}%` }}
           title={onPartyDrop ? 'Drag to move the party marker' : w.placeLabel ?? (w.route ? `On the road to ${w.route.toLabel || w.route.name}` : 'The party')}
           onPointerDown={onPartyDrop ? (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ x: w.x!, y: w.y! }); } : undefined}
           onPointerMove={onPartyDrop ? (e) => {
@@ -140,6 +193,8 @@ export const TRAVEL_CSS = `
 @keyframes travel-bob { 50% { transform: translate(-50%, -72%); } }
 @media (prefers-reduced-motion: reduce) { .travel-party { animation: none; } }
 .travel-legs { display: grid; gap: 4px; }
+.travel-trigger { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0; }
+.travel-trigger legend { padding: 0 4px; }
 .travel-sub { padding: 10px 0; border-top: 1px solid var(--line); }
 .travel-sub h3 { font-size: 15px; }
 .travel-leg { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
@@ -358,7 +413,7 @@ function RouteForm({ busy, isGM, plans, startPlan, onSave, onCancel }: { busy: b
 }
 
 export function PoiForm({ kinds, places, busy, onSave, onCancel, error, start }: { kinds: string[]; places: { id: string; label: string }[]; busy: boolean; onSave: (f: Record<string, unknown>) => void; onCancel: () => void; error: string | null; start?: Partial<Poi> }) {
-  const [f, setF] = useState({ name: start?.name ?? '', kind: start?.kind ?? 'landmark', note: start?.note ?? '', gmNote: start?.gmNote ?? '', effect: start?.effect ?? '', extraDays: start?.extraDays ?? 0, place: start?.place ?? '', hidden: start?.hidden ?? false, radius: start?.radius ?? 4 });
+  const [f, setF] = useState({ name: start?.name ?? '', kind: start?.kind ?? 'landmark', note: start?.note ?? '', gmNote: start?.gmNote ?? '', effect: start?.effect ?? '', extraDays: start?.extraDays ?? 0, place: start?.place ?? '', hidden: start?.hidden ?? false, radius: start?.radius ?? 4, trigger: (start?.trigger ?? null) as Poi['trigger'] });
   const up = (p: Partial<typeof f>) => setF({ ...f, ...p });
   return (
     <form className="card gold stack tight" onSubmit={(e) => { e.preventDefault(); if (f.name.trim()) onSave({ ...f, place: f.place || null }); }} data-testid="poi-form">
@@ -378,6 +433,7 @@ export function PoiForm({ kinds, places, busy, onSave, onCancel, error, start }:
       <Field label="Story events that fit here">
         <select value={f.place} onChange={(e) => up({ place: e.target.value })}><option value="">Same as the terrain</option>{places.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
       </Field>
+      <TriggerForm value={f.trigger ?? null} onChange={(t) => up({ trigger: t })} />
       <ErrorBox error={error} />
       <div className="row end">
         <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
@@ -459,8 +515,11 @@ export function PoiCard({ p, onClose, reload }: { p: Poi; onClose?: () => void; 
       {isGM && p.gmNote && <p className="small muted"><b>GM:</b> {p.gmNote}</p>}
       {isGM && p.effect && <p className="small"><b>Nearby:</b> {p.effect}{p.extraDays ? ` (holds them up ${fmtDays(p.extraDays)})` : ''}</p>}
       {p.page && <Link className="small" to={`/w/${info.slug}/${isGM ? 'gm/' : ''}library?page=${encodeURIComponent(p.page.id)}`}>Open {p.page.title}</Link>}
+      {isGM && p.triggerText && <p className="small" data-testid="poi-trigger">⚡ <b>When they come near:</b> {p.triggerText}{p.firedAt && p.trigger?.once ? ' (done)' : ''}</p>}
       {isGM && (
         <div className="row">
+          {p.trigger && <button type="button" className="btn small" disabled={act.busy} title="Send it now, wherever the party is" onClick={() => go(() => w.call('POST', `/travel/pois/${p.id}/fire`))}>⚡ Run now</button>}
+          {p.trigger?.once && p.firedAt && <button type="button" className="btn small" disabled={act.busy} title="Let it go off again next time they come near" onClick={() => go(() => w.call('PATCH', `/travel/pois/${p.id}`, { rearm: true }))}>Arm again</button>}
           {p.hidden && !p.found && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/pois/${p.id}/reveal`))}>The party found it</button>}
           {(p.templateId || p.place) && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', '/encounters', { accountIds: 'party', ...(p.templateId ? { templateId: p.templateId } : { place: p.place }) }))}>Run a story event here</button>}
           <button type="button" className="btn small" onClick={() => setEdit(true)}>Edit</button>

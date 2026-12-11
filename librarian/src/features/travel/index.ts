@@ -24,11 +24,13 @@ import { advance, getClock } from '../clock/api.ts';
 import { GM_SHELF, keepNote } from '../sessioncache/store.ts';
 import { PLACES, PLACE_LABEL, type Place } from '../encounters/script.ts';
 import {
-  LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
+  CHECK_KINDS, LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
   distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, planRow, poiRow, pointAt, pointsOf, reversed, routeRow, saveState, stateRow, stretch, travelSettings,
-  type Leg, type LogKind, type PlanRow, type PoiRow, type Pt, type RouteRow, type Terrain,
+  type Leg, type LogKind, type PlanRow, type PoiRow, type Trigger, type Pt, type RouteRow, type Terrain,
 } from './store.ts';
 
+import { selfCall } from '../sculpt/outputs.ts';
+import type { Request } from 'express';
 import { LK_SCHEMA, lkLink, lkPull, lkPush, lkRow, lkUnlink, lkView } from './lk.ts';
 
 export { partyWhere, travelForLog } from './store.ts';
@@ -43,6 +45,7 @@ const MAX_POINTS = 300;
 const MAX_POIS = 500;
 const MAX_ROUTES = 200;
 const MAX_PLANS = 100;
+const fmtHours = (h: number) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${Math.round(h * 10) / 10} hour${h === 1 ? '' : 's'}`);
 const enc = encodeURIComponent;
 const S = (description: string) => ({ type: 'string', description });
 const N = (description: string) => ({ type: 'number', description });
@@ -149,7 +152,7 @@ function routes(d: Deps) {
     return {
       id: p.id, mapId: p.map_id, x: p.x, y: p.y, radius: p.radius, name: p.name, kind: p.kind, note: p.note,
       page: pageView(res, p.page_id), found: !!p.found_at, place: p.place || null,
-      ...(gm ? { gmNote: p.gm_note, effect: p.effect, extraDays: p.extra_days, templateId: p.template_id, hidden: !!p.hidden, madeBy: p.made_by } : {}),
+      ...(gm ? { gmNote: p.gm_note, effect: p.effect, extraDays: p.extra_days, templateId: p.template_id, hidden: !!p.hidden, madeBy: p.made_by, trigger: trigOf(p), triggerText: trigOf(p) ? trigText(W(res), trigOf(p)!, p) : null, firedAt: p.fired_at } : {}),
     };
   };
   const whereView = (res: Response) => {
@@ -336,8 +339,115 @@ function routes(d: Deps) {
     tellShops(res, before0);
     changed(w, 'day');
     if (near.length) d.hub.emit(w, 'travel-near', { pois: near.map((p) => p.id) }, gmOnly);
-    return { where: whereView(res), route: routeView(res, routeRow(db, w, rt.id)), near: near.map((p) => poiView(res, p)), arrived: after >= total - 1e-9 && delay <= 1e-9 };
+    return { where: whereView(res), route: routeView(res, routeRow(db, w, rt.id)), near: near.map((p) => poiView(res, p)), arrived: after >= total - 1e-9 && delay <= 1e-9, nearRows: near };
   };
+
+  // ---- zone triggers: what starts when the party comes into a POI's reach ----
+
+  const players = (w: string) => memberIds(db, w, ['player']);
+  const inside = (p: PoiRow, at: { x: number | null; y: number | null }) => at.x != null && at.y != null && distToPath(p, [{ x: at.x, y: at.y! }], 1.6) <= p.radius / 100;
+  const trigOf = (p: PoiRow): Trigger | null => (p.trig ? parseJson<Trigger | null>(p.trig, null) : null);
+  function triggerIn(w: string, v: any): Trigger {
+    if (!v || typeof v !== 'object') throw new HttpError(400, 'trigger must be an object');
+    const what = oneOf(v.what, 'trigger.what', ['event', 'check'] as const);
+    const who = v.who === undefined ? 'party' : oneOf(v.who, 'trigger.who', ['party', 'one', 'some', 'list'] as const);
+    const out: Trigger = { what, mode: v.mode === 'ask' ? 'ask' : 'auto', who, once: v.once !== false };
+    if (who === 'some') out.count = num(v.count ?? 2, 'trigger.count', 1, 20)!;
+    if (who === 'list') {
+      const ps = new Set(players(w));
+      const ids = Array.isArray(v.ids) ? [...new Set(v.ids.map(String))] as string[] : [];
+      if (!ids.length || ids.some((x) => !ps.has(x))) throw new HttpError(400, 'trigger.ids must be players in this world');
+      out.ids = ids;
+    }
+    if (what === 'check') {
+      const c = v.check ?? {};
+      out.check = {
+        kind: c.kind === undefined ? 'save' : oneOf(c.kind, 'trigger.check.kind', CHECK_KINDS), skill: str(c.skill ?? 'Dexterity', 'trigger.check.skill', { max: 40 }).trim() || 'Dexterity',
+        dc: num(c.dc ?? 12, 'trigger.check.dc', 1, 40)!, prompt: str(c.prompt, 'trigger.check.prompt', { max: 500, optional: true }).trim(),
+        ...(c.successText ? { successText: str(c.successText, 'trigger.check.successText', { max: 1000 }).trim() } : {}),
+        ...(c.failText ? { failText: str(c.failText, 'trigger.check.failText', { max: 1000 }).trim() } : {}),
+      };
+    }
+    return out;
+  }
+  /** "Dexterity save DC 13 for one player", for the GM. */
+  const trigText = (w: string, t: Trigger, p: PoiRow) => {
+    const nm = names(db, w);
+    const whom = t.who === 'party' ? 'the whole party' : t.who === 'one' ? 'one player at random' : t.who === 'some' ? `${t.count} players at random` : (t.ids ?? []).map((x) => nm[x] ?? 'a player').join(', ');
+    const what = t.what === 'check' && t.check ? `${t.check.skill} ${t.check.kind === 'save' ? 'save' : t.check.kind === 'passive' ? '(passive)' : t.check.kind === 'group' ? 'group check' : 'check'} DC ${t.check.dc}` : p.template_id ? 'its story event' : `a random ${p.place ? PLACE_LABEL[p.place as Place].toLowerCase() : 'story'} event`;
+    return `${what} for ${whom}${t.mode === 'ask' ? ', after you say so' : ''}${t.once ? ', once' : ''}`;
+  };
+  const pick = <T,>(xs: T[], n: number) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); };
+  /** Send what the trigger says, as the GM (story events and quick checks keep their own rules and screens). */
+  const fireOne = async (req: Request, res: Response, p: PoiRow, t: Trigger) => {
+    const w = W(res);
+    const all_ = players(w);
+    const to = t.who === 'party' ? all_ : t.who === 'one' ? pick(all_, 1) : t.who === 'some' ? pick(all_, t.count ?? 2) : (t.ids ?? []).filter((x) => all_.includes(x));
+    if (!to.length) throw new HttpError(400, 'No players to send it to');
+    const terrain = whereView(res).place;
+    if (t.what === 'event') {
+      await selfCall(req, w, 'POST', '/encounters', p.template_id ? { accountIds: to, templateId: p.template_id } : { accountIds: to, place: p.place || terrain || 'road', from: 'any' });
+    } else {
+      const c = t.check!;
+      await selfCall(req, w, 'POST', '/quick-events', {
+        kind: c.kind, title: p.name, prompt: c.prompt || `${p.name}: make a ${c.skill} ${c.kind === 'save' ? 'saving throw' : 'check'}.`, skill: c.skill, dc: c.dc,
+        ...(t.who === 'party' ? {} : { audience: to }), ...(c.successText ? { successText: c.successText } : {}), ...(c.failText ? { failText: c.failText } : {}),
+      });
+    }
+    const nm = names(db, w);
+    const text = `${p.name}: ${trigText(w, { ...t, mode: 'auto', once: false }, p).replace(/ for .*$/, '')} sent to ${t.who === 'party' ? 'the party' : to.map((x) => nm[x] ?? 'a player').join(', ')}.`;
+    addLog(w, { kind: 'poi', text, mapId: p.map_id, x: p.x, y: p.y, poiId: p.id, visibility: 'gm', by: me(res) });
+    return text;
+  };
+  /** The party came into these POIs' reach: run the automatic triggers, queue the ones that ask the GM first. */
+  const zoneTriggers = async (req: Request, res: Response, pois: PoiRow[]) => {
+    const w = W(res);
+    const out: { poiId: string; name: string; status: 'sent' | 'waiting' | 'failed'; text: string }[] = [];
+    for (const p of pois) {
+      const t = trigOf(p);
+      if (!t || (t.once && p.fired_at)) continue;
+      run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', now(), p.id);
+      if (t.mode === 'ask') {
+        run(db, 'INSERT INTO travel_triggers (id, world_id, poi_id, status, at) VALUES (?, ?, ?, ?, ?)', newId('tt_'), w, p.id, 'waiting', now());
+        out.push({ poiId: p.id, name: p.name, status: 'waiting', text: trigText(w, t, p) });
+        continue;
+      }
+      try { out.push({ poiId: p.id, name: p.name, status: 'sent', text: await fireOne(req, res, p, t) }); }
+      catch (e: any) { out.push({ poiId: p.id, name: p.name, status: 'failed', text: String(e?.message ?? e) }); }
+    }
+    if (out.length) { d.hub.emit(w, 'travel-trigger', { triggers: out }, gmOnly); changed(w, 'trigger'); }
+    return out;
+  };
+  const waitingTriggers = (res: Response) => all<any>(db, "SELECT p.*, t.id AS tid, t.at AS tat FROM travel_triggers t JOIN travel_pois p ON p.id = t.poi_id WHERE t.world_id = ? AND t.status = 'waiting' ORDER BY t.at", W(res))
+    .map((row) => { const t = trigOf(row); return { id: row.tid, poiId: row.id, name: row.name, text: t ? trigText(W(res), t, row) : '', at: row.tat }; });
+  r.post('/triggers/:tid/run', requireGM, async (req, res) => {
+    const w = W(res);
+    const row = one<any>(db, "SELECT * FROM travel_triggers WHERE id = ? AND world_id = ? AND status = 'waiting'", String(req.params.tid), w);
+    if (!row) throw new HttpError(404, 'Nothing waiting with that id');
+    const p = poiRow(db, w, row.poi_id);
+    const t = trigOf(p);
+    if (!t) throw new HttpError(400, 'That point of interest has no trigger any more');
+    const text = await fireOne(req, res, p, t);
+    run(db, "UPDATE travel_triggers SET status = 'done', result = ? WHERE id = ?", text, row.id);
+    changed(w, 'trigger');
+    res.json({ ok: true, text });
+  });
+  r.post('/triggers/:tid/skip', requireGM, (req, res) => {
+    const n = run(db, "UPDATE travel_triggers SET status = 'skipped' WHERE id = ? AND world_id = ? AND status = 'waiting'", String(req.params.tid), W(res));
+    if (!n) throw new HttpError(404, 'Nothing waiting with that id');
+    changed(W(res), 'trigger');
+    res.json({ ok: true });
+  });
+  /** GM: run a POI's trigger now, wherever the party is (to try it, or because they came another way). */
+  r.post('/pois/:pid/fire', requireGM, async (req, res) => {
+    const p = poiRow(db, W(res), String(req.params.pid));
+    const t = trigOf(p);
+    if (!t) throw new HttpError(400, 'This point of interest has no trigger');
+    const text = await fireOne(req, res, p, t);
+    run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', now(), p.id);
+    changed(W(res), 'trigger');
+    res.json({ ok: true, text });
+  });
 
   // ---- read ----
 
@@ -361,7 +471,7 @@ function routes(d: Deps) {
       pois: all<PoiRow>(db, 'SELECT * FROM travel_pois WHERE world_id = ? ORDER BY name', w).filter((p) => poiVisible(res, p)).map((p) => poiView(res, p)),
       log: logList(res),
       pending: isGM(res) ? all<any>(db, "SELECT * FROM travel_log WHERE world_id = ? AND status = 'pending' ORDER BY at", w).map((l) => logView(res, l, names(db, w))) : [],
-      ...(isGM(res) ? { legendKeeper: lkView(lkRow(db, w)) } : {}),
+      ...(isGM(res) ? { legendKeeper: lkView(lkRow(db, w)), triggers: waitingTriggers(res) } : {}),
     });
     // The GM looking at travel reads the LegendKeeper pin back, at most once a minute, in the background.
     const l = isGM(res) ? lkRow(db, w) : null;
@@ -388,7 +498,7 @@ function routes(d: Deps) {
 
   // ---- the party's spot ----
 
-  r.put('/where', requireGM, (req, res) => {
+  r.put('/where', requireGM, async (req, res) => {
     const before0 = stateRow(db, W(res));
     const b = req.body ?? {};
     const page = pageOf(res, b.placePageId);
@@ -404,7 +514,12 @@ function routes(d: Deps) {
     remember(res);
     tellShops(res, before0);
     changed(W(res), 'where');
-    res.json(whereView(res));
+    // Coming into a POI's reach by hand (the Party tool, a drag) counts too.
+    const after0 = stateRow(db, W(res));
+    const entered = spot && after0.x != null ? all<PoiRow>(db, "SELECT * FROM travel_pois WHERE world_id = ? AND map_id = ? AND trig != ''", W(res), after0.map_id)
+      .filter((p) => inside(p, after0) && !(before0.map_id === after0.map_id && before0.x != null && inside(p, before0))) : [];
+    const triggers = entered.length ? await zoneTriggers(req, res, entered) : [];
+    res.json({ ...whereView(res), ...(triggers.length ? { triggers } : {}) });
   });
 
   // ---- travel log ----
@@ -805,9 +920,28 @@ function routes(d: Deps) {
 
   // ---- travelling ----
 
-  r.post('/day', requireGM, (req, res) => {
+  r.post('/day', requireGM, async (req, res) => {
     const days = num(req.body?.days ?? 1, 'days', 0.05, 30)!;
-    res.json(travelDays(res, days, req.body?.clock !== false));
+    const { nearRows, ...out } = travelDays(res, days, req.body?.clock !== false);
+    res.json({ ...out, triggers: await zoneTriggers(req, res, nearRows) });
+  });
+  /**
+   * Time passes (hours), and some of it was travel: the world clock moves the whole time once, and the party moves as
+   * far along its route as that many hours of travel take them (a travel day is travelHoursPerDay hours, 8 by default).
+   */
+  r.post('/time', requireGM, async (req, res) => {
+    const hours = num(req.body?.hours, 'hours', 0, 24 * 30)!;
+    const travelHours = num(req.body?.travelHours ?? 0, 'travelHours', 0, hours)!;
+    const perDay = Number(S_(res).travelHoursPerDay) > 0 ? Number(S_(res).travelHoursPerDay) : 8;
+    const w = W(res);
+    let moved: any = null;
+    if (travelHours > 0) {
+      const { nearRows, ...out } = travelDays(res, Math.min(30, travelHours / perDay), false);
+      moved = { ...out, triggers: await zoneTriggers(req, res, nearRows) };
+    }
+    const minutes = Math.round(hours * 60);
+    if (minutes >= 1 && S_(res).travelAdvanceClock !== false) advance(db, d.hub, w, minutes, travelHours > 0 ? `Time passes: ${fmtHours(hours)}, ${fmtHours(travelHours)} of it on the road` : `Time passes: ${fmtHours(hours)}`, me(res));
+    res.json({ where: whereView(res), moved });
   });
 
   // ---- points of interest ----
@@ -830,6 +964,7 @@ function routes(d: Deps) {
       place, template_id: templateId,
       page_id: b.pageId === undefined ? cur?.page_id ?? null : pageOf(res, b.pageId)?.id ?? null,
       hidden: b.hidden === undefined ? cur?.hidden ?? 0 : b.hidden ? 1 : 0,
+      trig: b.trigger === undefined ? cur?.trig ?? '' : b.trigger === null || b.trigger === '' ? '' : JSON.stringify(triggerIn(W(res), b.trigger)),
     };
   };
   r.get('/pois', (req, res) => {
@@ -841,8 +976,8 @@ function routes(d: Deps) {
     if ((one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM travel_pois WHERE world_id = ?', w)?.n ?? 0) >= MAX_POIS) throw new HttpError(400, `A world holds at most ${MAX_POIS} points of interest`);
     const f = poiFields(res, b);
     const pid = newId('poi_');
-    run(db, 'INSERT INTO travel_pois (id, world_id, map_id, x, y, radius, name, kind, note, gm_note, effect, extra_days, place, template_id, page_id, hidden, made_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      pid, w, f.map_id, f.x, f.y, f.radius, f.name, f.kind, f.note, f.gm_note, f.effect, f.extra_days, f.place, f.template_id, f.page_id, f.hidden, madeBy, now(), now());
+    run(db, 'INSERT INTO travel_pois (id, world_id, map_id, x, y, radius, name, kind, note, gm_note, effect, extra_days, place, template_id, page_id, hidden, made_by, created_at, updated_at, trig) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      pid, w, f.map_id, f.x, f.y, f.radius, f.name, f.kind, f.note, f.gm_note, f.effect, f.extra_days, f.place, f.template_id, f.page_id, f.hidden, madeBy, now(), now(), f.trig);
     return poiRow(db, w, pid);
   };
   r.post('/pois', requireGM, (req, res) => {
@@ -856,8 +991,9 @@ function routes(d: Deps) {
   r.patch('/pois/:pid', requireGM, (req, res) => {
     const cur = poiRow(db, W(res), String(req.params.pid));
     const f = poiFields(res, req.body ?? {}, cur);
-    run(db, 'UPDATE travel_pois SET map_id = ?, x = ?, y = ?, radius = ?, name = ?, kind = ?, note = ?, gm_note = ?, effect = ?, extra_days = ?, place = ?, template_id = ?, page_id = ?, hidden = ?, updated_at = ? WHERE id = ?',
-      f.map_id, f.x, f.y, f.radius, f.name, f.kind, f.note, f.gm_note, f.effect, f.extra_days, f.place, f.template_id, f.page_id, f.hidden, now(), cur.id);
+    // A changed trigger is armed again.
+    run(db, `UPDATE travel_pois SET map_id = ?, x = ?, y = ?, radius = ?, name = ?, kind = ?, note = ?, gm_note = ?, effect = ?, extra_days = ?, place = ?, template_id = ?, page_id = ?, hidden = ?, trig = ?, updated_at = ?${f.trig !== cur.trig || req.body?.rearm === true ? ', fired_at = NULL' : ''} WHERE id = ?`,
+      f.map_id, f.x, f.y, f.radius, f.name, f.kind, f.note, f.gm_note, f.effect, f.extra_days, f.place, f.template_id, f.page_id, f.hidden, f.trig, now(), cur.id);
     changed(W(res), 'poi');
     res.json(poiView(res, poiRow(db, W(res), cur.id)));
   });
@@ -964,18 +1100,19 @@ const tools: McpTool[] = [
     call: (a) => ({ method: 'PUT', path: '/travel/where', body: a }),
   },
   {
-    name: 'travel_day', write: true, description: 'GM: the party travels along its route for some days (default 1): moves them on the map, moves the world clock, logs it, and lists points of interest they came near.',
+    name: 'travel_day', write: true, description: 'GM: the party travels along its route for some days (default 1): moves them on the map, moves the world clock, logs it, lists points of interest they came near, and runs their zone triggers (story events or checks; ones set to ask wait for the GM).',
     props: { days: N('Days of travel, e.g. 1 or 0.5'), clock: { type: 'boolean', description: 'Move the world clock too (default true)' } }, call: (a) => ({ method: 'POST', path: '/travel/day', body: a }),
   },
   { name: 'poi_list', description: 'Points of interest on the maps that you may see (the GM sees hidden ones and their secrets).', props: { mapId: S('Only this map') }, call: (a) => ({ method: 'GET', path: `/travel/pois${a.mapId ? `?mapId=${enc(a.mapId)}` : ''}` }) },
   {
     name: 'poi_add', write: true, description: 'GM: add a point of interest on a map. It changes what happens near it: effect (text), extraDays (delay when the party passes), place (which story events fit there), templateId (a story event to run). hidden: players only see it once revealed.',
-    props: { name: S('Name'), mapId: S('Map id (default world)'), x: N('0-100 across'), y: N('0-100 down'), radius: N('How near counts, in % of the map width (default 4)'), kind: { type: 'string', enum: [...POI_KINDS] }, note: S('What players see'), gmNote: S('GM only'), effect: S('What changes nearby'), extraDays: N('Delay in days'), place: { type: 'string', enum: [...PLACES] }, templateId: S('Story event / encounter template id'), hidden: { type: 'boolean' } },
+    props: { name: S('Name'), mapId: S('Map id (default world)'), x: N('0-100 across'), y: N('0-100 down'), radius: N('How near counts, in % of the map width (default 4)'), kind: { type: 'string', enum: [...POI_KINDS] }, note: S('What players see'), gmNote: S('GM only'), effect: S('What changes nearby'), extraDays: N('Delay in days'), place: { type: 'string', enum: [...PLACES] }, templateId: S('Story event / encounter template id'), hidden: { type: 'boolean' },
+      trigger: { type: 'object', description: 'What starts when the party comes into its reach: { what: "event" (its templateId, or a random event for its place) | "check", mode: "auto" | "ask" (the GM presses Run), who: "party" | "one" | "some" (with count) | "list" (with ids), once: true, check: { kind: "save" | "notice" | "group" | "passive", skill: "Dexterity", dc: 13, prompt } }' } },
     required: ['name', 'x', 'y'], call: (a) => ({ method: 'POST', path: '/travel/pois', body: { ...a, madeBy: 'agent' } }),
   },
   {
     name: 'poi_update', write: true, description: 'GM: change a point of interest (any field of poi_add).',
-    props: { poiId: S('POI id'), name: S('Name'), note: S('What players see'), gmNote: S('GM only'), effect: S('What changes nearby'), extraDays: N('Delay in days'), hidden: { type: 'boolean' }, x: N('0-100'), y: N('0-100'), radius: N('Radius') },
+    props: { poiId: S('POI id'), name: S('Name'), note: S('What players see'), gmNote: S('GM only'), effect: S('What changes nearby'), extraDays: N('Delay in days'), hidden: { type: 'boolean' }, x: N('0-100'), y: N('0-100'), radius: N('Radius'), trigger: { type: 'object', description: 'Same as poi_add; null removes it' } },
     required: ['poiId'], call: (a) => { const { poiId, ...rest } = a; return { method: 'PATCH', path: `/travel/pois/${enc(poiId)}`, body: rest }; },
   },
   { name: 'poi_reveal', write: true, description: 'GM: the party found this point of interest; players see it from now on.', props: { poiId: S('POI id') }, required: ['poiId'], call: (a) => ({ method: 'POST', path: `/travel/pois/${enc(a.poiId)}/reveal` }) },
@@ -988,6 +1125,9 @@ const feature: Feature = {
     const cols = all<{ name: string }>(db, 'PRAGMA table_info(travel_routes)').map((c) => c.name);
     if (!cols.includes('plan_id')) db.exec('ALTER TABLE travel_routes ADD COLUMN plan_id TEXT');
     db.exec('CREATE INDEX IF NOT EXISTS travel_routes_plan ON travel_routes (plan_id)');
+    const pcols = all<{ name: string }>(db, 'PRAGMA table_info(travel_pois)').map((c) => c.name);
+    if (!pcols.includes('trig')) db.exec("ALTER TABLE travel_pois ADD COLUMN trig TEXT NOT NULL DEFAULT ''");
+    if (!pcols.includes('fired_at')) db.exec('ALTER TABLE travel_pois ADD COLUMN fired_at TEXT');
   },
   settings: {
     travelOn: { type: 'boolean', default: true },
@@ -1008,6 +1148,7 @@ const feature: Feature = {
     travelPlayerLog: { type: 'enum', values: ['review', 'free', 'off'], default: 'review' },
     travelPlayersPropose: { type: 'boolean', default: true },
     travelAdvanceClock: { type: 'boolean', default: true },
+    travelHoursPerDay: { type: 'int', default: 8, min: 1, max: 24 },
   },
   worldMount: 'travel',
   worldRoutes: routes,

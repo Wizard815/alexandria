@@ -17,6 +17,12 @@ export interface Route {
 export interface Poi {
   id: string; mapId: string; x: number; y: number; radius: number; name: string; kind: string; note: string; page: PageRef | null; found: boolean; place: string | null;
   gmNote?: string; effect?: string; extraDays?: number; templateId?: string | null; hidden?: boolean; madeBy?: string;
+  trigger?: Trigger | null; triggerText?: string | null; firedAt?: string | null;
+}
+/** What starts when the party comes into a POI's reach. */
+export interface Trigger {
+  what: 'event' | 'check'; mode: 'auto' | 'ask'; who: 'party' | 'one' | 'some' | 'list'; count?: number; ids?: string[]; once: boolean;
+  check?: { kind: 'save' | 'notice' | 'group' | 'passive'; skill: string; dc: number; prompt: string; successText?: string; failText?: string };
 }
 export interface Where {
   placeLabel: string | null; placePage: PageRef | null; mapId: string; x: number | null; y: number | null;
@@ -41,6 +47,8 @@ export interface Overview {
     unit: string; perDay: number; approve: 'gm' | 'any' | 'majority' | 'all'; playerLog: 'review' | 'free' | 'off'; playersPropose: boolean; advanceClock: boolean;
     terrains: { id: Terrain; label: string; factor: number }[]; poiKinds: string[]; places: { id: string; label: string }[];
   };
+  /** GM only: zone triggers waiting for the GM to run or skip. */
+  triggers?: { id: string; poiId: string; name: string; text: string; at: string }[];
   /** GM only: the party's pin on a LegendKeeper map, when linked. */
   legendKeeper?: { mapId: string; pic: string; featureId: string; pushedAt: string | null; pulledAt: string | null; error: string | null } | null;
   where: Where; plans: Plan[]; routes: Route[]; pois: Poi[]; log: LogEntry[]; pending: LogEntry[];
@@ -51,7 +59,7 @@ export interface Presence { id: string; name: string; mapId: string; gone: boole
 /** A colour per person, the same on every screen. */
 export const personColor = (id: string) => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return `hsl(${h % 360} 75% 62%)`; };
 
-export const TRAVEL_EVENTS = ['travel', 'lk', 'travel-near', 'travel-pending', 'map-scale', 'clock'];
+export const TRAVEL_EVENTS = ['travel', 'lk', 'travel-trigger', 'travel-near', 'travel-pending', 'map-scale', 'clock'];
 
 export function useTravel() {
   const { w } = useWorld();

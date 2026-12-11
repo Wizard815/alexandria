@@ -261,3 +261,50 @@ test('TravelPlans_LaterAndSwap: plans wait for later, a voted route is chosen no
   assert.equal((await call('DELETE', `${B()}/plans/${later.id}`, T.cy)).status, 403);
   await ok('DELETE', `${B()}/plans/${later.id}`, T.gm);
 });
+
+test('TravelZones_TriggersAndTime: entering a POI sends a check to one player, an ask trigger waits for the GM, time passes with part of it travel', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { travelApprove: 'gm', travelAdvanceClock: true });
+  await ok('PUT', `${B()}/where`, T.gm, { placeLabel: 'Eastgate', mapId: 'world', x: 50, y: 80 });
+  // A road east: 24 miles (one travel day) per 10% of the width.
+  const rt = await ok('POST', `${B()}/routes`, T.gm, { pic: 'imp:atlas', aspect: 1, points: [{ x: 50, y: 80 }, { x: 70, y: 80 }], legs: [{ terrain: 'road' }], toLabel: 'Fenmoor', activate: true });
+  assert.equal(rt.status, 'active');
+  // A rope bridge 5% along: one player makes a Dexterity save. A shrine further on asks the GM first.
+  const bridge = await ok('POST', `${B()}/pois`, T.gm, { name: 'Rope bridge', x: 55, y: 80, radius: 2, trigger: { what: 'check', who: 'one', check: { kind: 'save', skill: 'Dexterity', dc: 13 } } });
+  assert.match(bridge.triggerText, /Dexterity save DC 13 for one player at random, once/);
+  const shrine = await ok('POST', `${B()}/pois`, T.gm, { name: 'Shrine', x: 62, y: 80, radius: 1, trigger: { what: 'check', mode: 'ask', who: 'party', check: { kind: 'notice', skill: 'Perception', dc: 15 } } });
+  assert.equal((await call('POST', `${B()}/pois`, T.gm, { name: 'Bad', x: 1, y: 1, trigger: { what: 'check', who: 'list', ids: ['nobody'] } })).status, 400);
+  const clock0 = (await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes;
+  // Six hours pass, four of them on the road: half a travel day, 12 miles, past the bridge.
+  const t1 = await ok('POST', `${B()}/time`, T.gm, { hours: 6, travelHours: 4 });
+  assert.ok(Math.abs(t1.where.x - 55) < 0.01, `half a day along (${t1.where.x})`);
+  assert.equal((await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes - clock0, 360, 'the clock moved the whole six hours');
+  assert.equal(t1.moved.triggers.length, 1);
+  assert.equal(t1.moved.triggers[0].status, 'sent', JSON.stringify(t1.moved.triggers));
+  const quick = await ok('GET', `/api/worlds/${W}/quick-events`, T.gm);
+  const q = quick.find((e: any) => e.title === 'Rope bridge');
+  assert.ok(q, 'the check went out');
+  assert.equal(q.audience.length, 1, 'to one player');
+  assert.equal(q.dc, 13);
+  // On to the shrine: it waits for the GM.
+  const d2 = await ok('POST', `${B()}/day`, T.gm, { days: 1, clock: false });
+  assert.deepEqual(d2.triggers.map((t: any) => [t.name, t.status]), [['Shrine', 'waiting']]);
+  const ov = await ok('GET', B(), T.gm);
+  assert.equal(ov.triggers.length, 1);
+  assert.equal((await ok('GET', B(), T.ana)).triggers, undefined, 'players do not see waiting triggers');
+  await ok('POST', `${B()}/triggers/${ov.triggers[0].id}/run`, T.gm);
+  assert.ok((await ok('GET', `/api/worlds/${W}/quick-events`, T.gm)).some((e: any) => e.title === 'Shrine' && e.skill === 'Perception'));
+  assert.equal((await ok('GET', B(), T.gm)).triggers.length, 0);
+  // Once: going back over the bridge by hand does not send it again; a changed trigger is armed again.
+  const n0 = (await ok('GET', `/api/worlds/${W}/quick-events`, T.gm)).length;
+  const back = await ok('PUT', `${B()}/where`, T.gm, { mapId: 'world', x: 55, y: 80, keepPlace: true, log: false });
+  assert.equal(back.triggers, undefined);
+  await ok('PATCH', `${B()}/pois/${bridge.id}`, T.gm, { trigger: { what: 'check', who: 'party', check: { kind: 'save', skill: 'Strength', dc: 10 } } });
+  await ok('PUT', `${B()}/where`, T.gm, { mapId: 'world', x: 40, y: 40, keepPlace: true, log: false });
+  const again = await ok('PUT', `${B()}/where`, T.gm, { mapId: 'world', x: 55.5, y: 80, keepPlace: true, log: false });
+  assert.equal(again.triggers?.[0]?.status, 'sent', 'dragging the marker into the zone fires the new trigger');
+  assert.equal((await ok('GET', `/api/worlds/${W}/quick-events`, T.gm)).length, n0 + 1);
+  // A story event: a random one that fits the POI's place goes to the party.
+  const camp = await ok('POST', `${B()}/pois`, T.gm, { name: 'Bandit camp', x: 90, y: 10, place: 'woods', trigger: { what: 'event' } });
+  const fired = await ok('POST', `${B()}/pois/${camp.id}/fire`, T.gm);
+  assert.match(fired.text, /Bandit camp: a random woods event sent to the party/i);
+});
