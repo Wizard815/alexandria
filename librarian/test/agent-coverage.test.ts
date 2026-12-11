@@ -20,6 +20,7 @@ import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { allTools, toolsFor } from '../src/routes/mcpServer.ts';
 import { offerableTools, selectTools } from '../src/features/agent/intent.ts';
+import { putBoard } from '../src/features/battlemap/board.ts';
 import { startFakeModels } from '../scripts/fake-models.ts';
 import { toneWav } from './soundTone.ts';
 
@@ -234,6 +235,9 @@ const foundryToken = () => once('ftoken', async () => {
   return 'mk_covtoken';
 });
 
+// A battle board an Owlbear room sent, with one token Alexandria may move.
+const covBoard = () => once('covboard', async () => { putBoard(deps.db, W, 'owlbear', { id: 'covroom', name: 'Cove', feet: 5, canMove: true }, [{ id: 'cov-tok', name: 'Cove goblin', x: 0.5, y: 0.5 }]); return 'covroom'; });
+
 /** Arguments that need real ids or values. A tool not listed gets values made from its schema. */
 // DownTime: the house rule on, a fresh task per tool, a round open or closed as the tool needs.
 const dtOn = () => once('downtime-on', async () => { await gm('PUT', '/mods/downtime/enabled', { on: true }); return true; });
@@ -261,6 +265,9 @@ const ARGS: Record<string, Maker> = {
   foundry_send_handout: () => ({ page: ID.saltmarsh }),
   foundry_send_map: async () => ({ pic: await foundryPic(), name: 'Cove' }),
   foundry_move_token: async () => ({ token: await foundryToken(), x: 40, y: 60 }),
+  board_move_token: async () => ({ board: `owlbear:${await covBoard()}`, token: 'cov-tok', x: 2.5, y: 2.5 }),
+  link_token: async () => ({ combatant: await combatant('Goblin 1'), token: `owlbear:${await covBoard()}:cov-tok` }),
+  look_at_table: () => once('tablelink', async () => { await gm('POST', '/tablelink/key', {}); return 'ok'; }).then(() => ({})),
   roll20_send_handout: () => ({ page: ID.saltmarsh }),
   owlbear_link: () => once('owlbear', async () => { await gm('POST', '/owlbear/key', {}); return 'ok'; }).then(() => ({ lead: 'alexandria' })),
   search_library: () => ({ query: 'Saltmarsh' }),

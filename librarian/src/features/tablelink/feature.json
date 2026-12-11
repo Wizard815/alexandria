@@ -1,0 +1,8 @@
+{
+  "name": "Table Link",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "tablelink",
+  "addonName": "Table Link (Arkenforge and real minis)",
+  "requires": { "battlemap": "^1", "fog": "^1" }
+}

@@ -11,15 +11,16 @@
 //        which the bridge reads and hides.
 //
 // It reports: player characters (name, owners, HP), HP and temporary HP
-// changes, token status marker changes, and rolls. It applies: HP and marker
-// pushes, handouts, and chat lines from Alexandria.
+// changes, token status marker changes, rolls, and where every token stands on
+// the players' page (for Alexandria's battle board). It applies: HP and marker
+// pushes, handouts, chat lines and token moves from Alexandria.
 //
 // GM commands: !alx status · !alx sync (send the character list again) ·
 // !alx reset (forget queued events)
 /* global on, sendChat, findObjs, getObj, createObj, playerIsGM, state, log, Campaign */
 var AlexandriaBridge = AlexandriaBridge || (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var CHUNK = 1800;
   var MAX_QUEUE = 300;
   var BRIDGE_TIMEOUT = 90 * 1000;
@@ -171,6 +172,37 @@ var AlexandriaBridge = AlexandriaBridge || (function () {
     }, DEBOUNCE);
   }
 
+  // ---- the battle board: where tokens stand on the players' page ----
+  // In grid squares (token centers): a square is 70 px times the page's snapping increment.
+  function pageGrid(page) {
+    var inc = Number(page.get('snapping_increment')) || 1;
+    return { cell: 70 * inc, cols: (Number(page.get('width')) || 0) / inc, rows: (Number(page.get('height')) || 0) / inc, feet: Number(page.get('scale_number')) || 5 };
+  }
+  function boardNow() {
+    if (st().config.tokens === false) return;
+    var pid = Campaign().get('playerpageid'), page = pid && getObj('page', pid);
+    if (!page) return;
+    var g = pageGrid(page);
+    var toks = findObjs({ _type: 'graphic', _subtype: 'token', _pageid: pid, layer: 'objects' })
+      .concat(findObjs({ _type: 'graphic', _subtype: 'token', _pageid: pid, layer: 'gmlayer' }));
+    var list = toks.slice(0, 300).map(function (t) {
+      var rep = t.get('represents'), ch = rep ? getObj('character', rep) : null;
+      return { id: t.id, name: t.get('name') || (ch ? ch.get('name') : ''), x: t.get('left') / g.cell, y: t.get('top') / g.cell, w: t.get('width') / g.cell, h: t.get('height') / g.cell, hidden: t.get('layer') === 'gmlayer', character: ch ? ch.id : null };
+    });
+    // Only the newest board waits in the queue.
+    var s = st();
+    s.queue = s.queue.filter(function (e) { return e.t !== 'tokens'; });
+    emit({ t: 'tokens', page: { id: pid, name: page.get('name'), cols: g.cols, rows: g.rows, feet: g.feet }, list: list });
+  }
+  var boardTimer = null;
+  function boardSoon() { if (boardTimer) clearTimeout(boardTimer); boardTimer = setTimeout(function () { boardTimer = null; boardNow(); }, 700); }
+  function applyMove(m) {
+    var t = getObj('graphic', m.token), page = t && getObj('page', t.get('_pageid'));
+    if (!page) return;
+    var g = pageGrid(page);
+    t.set({ left: m.x * g.cell, top: m.y * g.cell });
+  }
+
   // ---- applying Alexandria's changes ----
   // Changes made by a Mod script fire no change events, so nothing applied here is sent back.
   function setAttr(charId, name, cur, max) {
@@ -234,6 +266,7 @@ var AlexandriaBridge = AlexandriaBridge || (function () {
         if (m.config) s.config = m.config;
         whisper({ t: 'hi', version: VERSION, instance: s.instance, campaign: '' });
         snapshot();
+        boardNow();
         flush();
         break;
       case 'ping':
@@ -246,6 +279,8 @@ var AlexandriaBridge = AlexandriaBridge || (function () {
         (m.pushes || []).forEach(applyPush);
         (m.items || []).forEach(applyItem);
         (m.rolls || []).forEach(applyRoll);
+        // Moves made here fire no change event: the board is sent again.
+        if ((m.moves || []).length) { m.moves.forEach(applyMove); boardSoon(); }
         break;
       case 'resend':
         flush();
@@ -319,6 +354,7 @@ var AlexandriaBridge = AlexandriaBridge || (function () {
     });
     on('change:graphic', function (obj, prev) {
       var c = st().config, rep = obj.get('represents');
+      if (c.tokens !== false && obj.get('_pageid') === Campaign().get('playerpageid') && ['left', 'top', 'width', 'height', 'layer', 'name'].some(function (k) { return obj.get(k) !== prev[k]; })) boardSoon();
       if (!rep) return;
       if (c.conditions && obj.get('statusmarkers') !== prev.statusmarkers) later('markers', rep);
       // A bar linked to an attribute is reported by the attribute change.
@@ -326,10 +362,13 @@ var AlexandriaBridge = AlexandriaBridge || (function () {
       if (c.hp && !obj.get(b + '_link') && (obj.get(b + '_value') !== prev[b + '_value'] || obj.get(b + '_max') !== prev[b + '_max'])) later('vitals', rep, obj.id);
     });
     on('add:character', function () { if (bridgeOnline()) setTimeout(snapshot, 2000); });
+    on('add:graphic', function () { boardSoon(); });
+    on('destroy:graphic', function () { boardSoon(); });
+    on('change:campaign:playerpageid', function () { boardSoon(); });
     log('Alexandria ' + VERSION + ' ready. Start the Alexandria bridge in the GM\'s browser.');
   }
 
-  return { init: init, VERSION: VERSION, _test: { encode: encode, decode: decode, fromBridge: fromBridge, onChat: onChat, st: st } };
+  return { init: init, VERSION: VERSION, _test: { encode: encode, decode: decode, fromBridge: fromBridge, onChat: onChat, st: st, boardNow: boardNow } };
 }());
 
 on('ready', function () { AlexandriaBridge.init(); });

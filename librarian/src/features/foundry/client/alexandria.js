@@ -11,7 +11,7 @@
 // They are kept in the GM's own browser (client scope), so players never
 // receive the key.
 const ID = 'alexandria-bridge';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const POLL_MS = 2000;
 const API = '/api/foundry/bridge';
 
@@ -143,6 +143,8 @@ export class Bridge {
     return {
       id: s.id, name: s.name, img: s.background?.src ?? null, width: s.width, height: s.height, active: !!s.active,
       gridFrac: d && d.sceneWidth ? (s.grid?.size ?? d.size) / d.sceneWidth : null,
+      // Feet (or the scene's unit) in one square, for Alexandria's battle board.
+      gridDist: s.grid?.distance ?? null,
     };
   }
   tokenData(t) {
@@ -155,7 +157,7 @@ export class Bridge {
       id: t.id, name: t.name, actorId: t.actorId ?? t.actor?.id ?? null,
       x: round(Math.min(100, Math.max(0, ((cx - d.sceneX) / d.sceneWidth) * 100))),
       y: round(Math.min(100, Math.max(0, ((cy - d.sceneY) / d.sceneHeight) * 100))),
-      w: Math.min(1, (t.width * size) / d.sceneWidth), hidden: !!t.hidden, disposition: t.disposition,
+      w: Math.min(1, (t.width * size) / d.sceneWidth), h: Math.min(1, (t.height * size) / d.sceneHeight), hidden: !!t.hidden, disposition: t.disposition,
       player: !!t.actor?.hasPlayerOwner,
     };
   }

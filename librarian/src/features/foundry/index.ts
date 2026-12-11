@@ -45,13 +45,14 @@ import { sniffFile } from '../libfiles/sniff.ts';
 import { addMessage, canRead, currentSession, viewMessage } from '../sessionchat/chat.ts';
 import { changeVitals, vitalsOf, type VitalsChange } from '../sheet/vitals.ts';
 import type { Feature } from '../types.ts';
+import { addBoardSource, type Board } from '../battlemap/board.ts';
 import {
   activity, agree, conditionsFromStatuses, firstTime, forget, guessAccount, linkOf, linksOf, mapIdFor, pendingPushes, pos,
   revealAround, rollFrom, samePos, statusMap, validateStatuses, type FRoll,
 } from './sync.ts';
 
 export const MODULE_ID = 'alexandria-bridge';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT = path.join(here, 'client');
 const KEY_PREFIX = 'alx_fvtt_';
@@ -67,7 +68,7 @@ const int = (v: unknown): number | null | undefined => (v === undefined ? undefi
 const strList = (v: unknown, max = 40) => (Array.isArray(v) ? v.slice(0, max).map((x) => String(x ?? '').trim().slice(0, 60)).filter(Boolean) : []);
 const text = (v: unknown, max: number) => String(v ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max);
 
-interface SceneRow { world_id: string; scene_id: string; name: string; img: string | null; width: number | null; height: number | null; grid_frac: number | null; active: number; map_id: string | null; pic: string | null; fog_sent: number; seen_at: string }
+interface SceneRow { world_id: string; scene_id: string; name: string; img: string | null; width: number | null; height: number | null; grid_frac: number | null; grid_dist?: number | null; tokens_at?: string | null; active: number; map_id: string | null; pic: string | null; fog_sent: number; seen_at: string }
 const sceneOf = (db: DB, w: string, id: string) => one<SceneRow>(db, 'SELECT * FROM foundry_scenes WHERE world_id = ? AND scene_id = ?', w, id);
 const scenesOf = (db: DB, w: string) => all<SceneRow>(db, 'SELECT * FROM foundry_scenes WHERE world_id = ? ORDER BY active DESC, name COLLATE NOCASE', w);
 
@@ -148,6 +149,63 @@ function reveal(d: Deps, w: string, sc: SceneRow, p: { x: number; y: number }, s
   return true;
 }
 
+/** Ask Foundry to move a token (0-100 map grid); the mark shows the move at once. Returns whether fog was uncovered. */
+function queueMove(d: Deps, w: string, t: TokenRow, mark: any, p: { x: number; y: number }, s: WorldSettings): boolean {
+  const db = d.db;
+  const data = parseJson<any>(mark.data, {});
+  const before = { x: data.x, y: data.y };
+  run(db, 'UPDATE map_marks SET data = ? WHERE id = ?', JSON.stringify({ ...data, x: p.x, y: p.y }), mark.id);
+  run(db, 'UPDATE foundry_tokens SET want_x = ?, want_y = ? WHERE world_id = ? AND scene_id = ? AND token_id = ?', p.x, p.y, w, t.scene_id, t.token_id);
+  run(db, 'UPDATE foundry_scenes SET tokens_at = ? WHERE world_id = ? AND scene_id = ?', now(), w, t.scene_id);
+  const sc = sceneOf(db, w, t.scene_id);
+  const uncovered = !!sc && data.token?.player === true && reveal(d, w, sc, p, s);
+  emitMark(d, w, mark.map_id, mark.id, !!mark.hidden_by_gm, [before, p]);
+  activity(db, w, 'out', `${data.label ?? 'A token'} moved from Alexandria${uncovered ? ' (fog uncovered)' : ''}`);
+  ping(d, w);
+  return uncovered;
+}
+
+// ---- the battle board (features/battlemap): linked scenes' tokens, in grid squares ----
+
+/** Squares across and down a scene: from its grid square (a fraction of the width) and its shape. */
+function sceneGrid(sc: SceneRow): { cols: number; rows: number } | null {
+  if (!sc.grid_frac || sc.grid_frac <= 0) return null;
+  const cols = 1 / sc.grid_frac;
+  const shape = sc.width && sc.height ? sc.height / sc.width : 1;
+  return { cols, rows: cols * shape };
+}
+
+addBoardSource({
+  name: 'foundry',
+  label: 'Foundry VTT',
+  boards: (d, w) => {
+    const out: Board[] = [];
+    for (const sc of all<SceneRow>(d.db, 'SELECT * FROM foundry_scenes WHERE world_id = ? AND map_id IS NOT NULL', w)) {
+      const g = sceneGrid(sc);
+      if (!g) continue;
+      const tokens = all<any>(d.db, 'SELECT m.data, m.hidden_by_gm FROM foundry_tokens t JOIN map_marks m ON m.id = t.mark_id WHERE t.world_id = ? AND t.scene_id = ?', w, sc.scene_id).map((m) => {
+        const x = parseJson<any>(m.data, {});
+        const tk = x.token ?? {};
+        const wSq = Math.max(0.5, Math.round((Number(tk.size) || 0) * g.cols * 2) / 2 || 1);
+        const hSq = tk.tall ? Math.max(0.5, Math.round(Number(tk.tall) * g.rows * 2) / 2) : wSq;
+        return { id: String(tk.id ?? ''), name: String(x.label ?? 'Token'), x: (Number(x.x) / 100) * g.cols, y: (Number(x.y) / 100) * g.rows, w: wSq, h: hSq, hidden: !!m.hidden_by_gm, side: tk.disposition === 1 ? 'friend' as const : tk.disposition === -1 ? 'foe' as const : tk.disposition === 0 ? 'neutral' as const : null, account: tk.account ?? null };
+      }).filter((t) => t.id && Number.isFinite(t.x) && Number.isFinite(t.y));
+      out.push({ source: 'foundry', id: sc.scene_id, name: sc.name || 'Scene', cols: g.cols, rows: g.rows, feet: sc.grid_dist || 5, at: sc.tokens_at || sc.seen_at, tokens, canMove: true });
+    }
+    return out;
+  },
+  move: (d, w, sceneId, tokenId, x, y) => {
+    const sc = sceneOf(d.db, w, sceneId);
+    const g = sc ? sceneGrid(sc) : null;
+    const t = one<TokenRow>(d.db, 'SELECT * FROM foundry_tokens WHERE world_id = ? AND scene_id = ? AND token_id = ?', w, sceneId, tokenId);
+    const mark = t ? one<any>(d.db, 'SELECT * FROM map_marks WHERE id = ?', t.mark_id) : null;
+    if (!sc || !g || !t || !mark) throw new HttpError(404, 'No such token');
+    const p = pos((x / g.cols) * 100, (y / g.rows) * 100);
+    if (!p) throw new HttpError(400, 'That square is off the map');
+    queueMove(d, w, t, mark, p, settingsOf(d.db, w));
+  },
+});
+
 /** One token from Foundry onto the map. Returns whether it moved (or is new). */
 function upsertToken(d: Deps, w: string, owner: string, sc: SceneRow, t: any, s: WorldSettings): { moved: boolean; name: string } | null {
   const db = d.db;
@@ -159,17 +217,19 @@ function upsertToken(d: Deps, w: string, owner: string, sc: SceneRow, t: any, s:
   const link = actor ? linkOf(db, w, actor) : null;
   const name = text(t.name, 80) || 'Token';
   const size = Math.min(1, Math.max(0, Number(t.w) || 0));
+  const tall = Math.min(1, Math.max(0, Number(t.h) || 0));
   const disposition = [-1, 0, 1].includes(Number(t.disposition)) ? Number(t.disposition) : 0;
   const hidden = t.hidden === true;
   const mark = row ? one<any>(db, 'SELECT * FROM map_marks WHERE id = ?', row.mark_id) : null;
   // A move Alexandria asked for and Foundry has not made yet wins over an older position from Foundry.
   const at = row && row.want_x !== null && row.want_y !== null ? { x: row.want_x, y: row.want_y } : p;
-  const data = { x: at.x, y: at.y, label: name, token: { scene: sc.scene_id, id: t.id, actor, account: link?.account_id ?? null, size, disposition, player: t.player === true } };
+  const data = { x: at.x, y: at.y, label: name, token: { scene: sc.scene_id, id: t.id, actor, account: link?.account_id ?? null, size, ...(tall ? { tall } : {}), disposition, player: t.player === true } };
   if (mark) {
     const old = parseJson<any>(mark.data, {});
     const moved = !samePos(old, at);
     if (JSON.stringify(old) === JSON.stringify(data) && !!mark.hidden_by_gm === hidden && mark.map_id === sc.map_id) return { moved: false, name };
     run(db, 'UPDATE map_marks SET data = ?, hidden_by_gm = ?, map_id = ? WHERE id = ?', JSON.stringify(data), hidden ? 1 : 0, sc.map_id, mark.id);
+    if (moved) run(db, 'UPDATE foundry_scenes SET tokens_at = ? WHERE world_id = ? AND scene_id = ?', now(), w, sc.scene_id);
     emitMark(d, w, sc.map_id, mark.id, hidden && !!mark.hidden_by_gm, [old, at]);
     return { moved, name };
   }
@@ -177,6 +237,7 @@ function upsertToken(d: Deps, w: string, owner: string, sc: SceneRow, t: any, s:
   const id = newId('mk_');
   run(db, "INSERT INTO map_marks (id, world_id, map_id, author_id, kind, data, visibility, hidden_by_gm, created_at) VALUES (?, ?, ?, ?, 'pin', ?, 'party', ?, ?)", id, w, sc.map_id, owner, JSON.stringify(data), hidden ? 1 : 0, now());
   run(db, 'INSERT INTO foundry_tokens (world_id, scene_id, token_id, mark_id) VALUES (?, ?, ?, ?)', w, sc.scene_id, t.id, id);
+  run(db, 'UPDATE foundry_scenes SET tokens_at = ? WHERE world_id = ? AND scene_id = ?', now(), w, sc.scene_id);
   emitMark(d, w, sc.map_id, id, hidden, [at]);
   return { moved: true, name };
 }
@@ -239,6 +300,9 @@ function applyEvent(d: Deps, w: string, owner: string, s: WorldSettings, e: any)
         const vals = [text(x.name, 120) || 'Scene', typeof x.img === 'string' ? x.img.slice(0, 500) : null, int(x.width) ?? null, int(x.height) ?? null, Number.isFinite(gf) && gf > 0 && gf <= 1 ? gf : null, x.active === true ? 1 : 0, now()];
         if (sceneOf(db, w, id)) run(db, 'UPDATE foundry_scenes SET name = ?, img = ?, width = ?, height = ?, grid_frac = ?, active = ?, seen_at = ? WHERE world_id = ? AND scene_id = ?', ...vals, w, id);
         else run(db, 'INSERT INTO foundry_scenes (name, img, width, height, grid_frac, active, seen_at, world_id, scene_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...vals, w, id);
+        // Feet in one grid square (module 1.1+), for the battle board's distances.
+        const gd = Number(x.gridDist);
+        run(db, 'UPDATE foundry_scenes SET grid_dist = ? WHERE world_id = ? AND scene_id = ?', Number.isFinite(gd) && gd > 0 && gd <= 1000 ? gd : null, w, id);
       }
       // Scenes deleted in Foundry go, with their tokens.
       if (e.complete !== false) for (const sc of scenesOf(db, w)) if (!ids.has(sc.scene_id)) { dropTokens(d, w, sc.scene_id); run(db, 'DELETE FROM foundry_scenes WHERE world_id = ? AND scene_id = ?', w, sc.scene_id); }
@@ -600,14 +664,7 @@ function worldRoutes(d: Deps) {
     }
     const p = pos(req.body?.x, req.body?.y);
     if (!p) throw new HttpError(400, 'x and y must be numbers from 0 to 100');
-    const before = { x: data.x, y: data.y };
-    run(db, 'UPDATE map_marks SET data = ? WHERE id = ?', JSON.stringify({ ...data, x: p.x, y: p.y }), mark.id);
-    run(db, 'UPDATE foundry_tokens SET want_x = ?, want_y = ? WHERE world_id = ? AND scene_id = ? AND token_id = ?', p.x, p.y, w, t.scene_id, t.token_id);
-    const sc = sceneOf(db, w, t.scene_id);
-    const uncovered = !!sc && data.token?.player === true && reveal(d, w, sc, p, s);
-    emitMark(d, w, mark.map_id, mark.id, !!mark.hidden_by_gm, [before, p]);
-    activity(db, w, 'out', `${data.label ?? 'A token'} moved from Alexandria${uncovered ? ' (fog uncovered)' : ''}`);
-    ping(d, w);
+    const uncovered = queueMove(d, w, t, mark, p, s);
     res.json({ ok: true, x: p.x, y: p.y, uncovered });
   });
 
@@ -788,6 +845,8 @@ const feature: Feature = {
       width INTEGER,
       height INTEGER,
       grid_frac REAL,
+      grid_dist REAL,
+      tokens_at TEXT,
       active INTEGER NOT NULL DEFAULT 0,
       map_id TEXT,
       pic TEXT,
@@ -844,6 +903,12 @@ const feature: Feature = {
     foundryMaxPath: { type: 'string', default: 'system.attributes.hp.max', max: 120 },
     foundryTempPath: { type: 'string', default: 'system.attributes.hp.temp', max: 120 },
     foundryStatuses: { type: 'json', default: {}, validate: validateStatuses },
+  },
+  // Scenes from before the battle board: feet per square and when a token last moved.
+  migrate: (db) => {
+    const cols = (db.prepare('PRAGMA table_info(foundry_scenes)').all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('grid_dist')) db.exec('ALTER TABLE foundry_scenes ADD COLUMN grid_dist REAL');
+    if (!cols.includes('tokens_at')) db.exec('ALTER TABLE foundry_scenes ADD COLUMN tokens_at TEXT');
   },
   worldMount: 'foundry',
   worldRoutes,

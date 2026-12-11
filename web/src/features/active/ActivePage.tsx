@@ -1,6 +1,7 @@
 // GM → Active mode: the mode switch, per-category auto / ask / off, takeover
 // presets, the wake word, and the command log with undo, reject and "wrong".
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { CATEGORY_INFO, seesText, triggerText, useActive, useActiveLog, when, type Setting } from './shared.tsx';
@@ -99,6 +100,11 @@ function Settings() {
               {(['off', 'suggest', 'auto'] as const).map((o) => <button key={o} type="button" aria-pressed={s.turns!.creatures === o} disabled={act.busy} onClick={() => void setWorld({ creatureTurns: o })}>{o[0].toUpperCase() + o.slice(1)}</button>)}
             </div>
           </div>
+          <div className="act-cat">
+            <div><strong>Transcript lines a creature turn reads</strong><div className="tiny muted">The last lines said at the table go with each creature turn, so it fits what just happened. More lines: more context, but a slower, costlier call. 0 reads none.</div></div>
+            <input type="number" min={0} max={40} aria-label="Transcript lines a creature turn reads" defaultValue={s.turns.lines ?? 8} key={s.turns.lines ?? 8} disabled={act.busy} style={{ width: 70 }} onBlur={(e) => { const n = Math.max(0, Math.min(40, Math.round(Number(e.target.value)))); if (Number.isFinite(n) && n !== (s.turns!.lines ?? 8)) void setWorld({ creatureTurnLines: n }); }} />
+          </div>
+          <p className="tiny muted" style={{ margin: 0 }}>On a battle board (Foundry, Roll20, Owlbear Rodeo, or Arkenforge and real minis through Table Link), creature turns use real distances: who it can reach, how far it moves, Pack Tactics, long range. <Link to="../board">Battle board</Link></p>
           <label className="row"><input type="checkbox" checked={s.turns.squire} disabled={act.busy} onChange={(e) => void setWorld(e.target.checked ? { squireTurnHelp: true, quickHelper: true } : { squireTurnHelp: false })} /> Each player's Squire offers 2 or 3 options on their turn, from their own sheet (only that player sees them)</label>
         </div>
       )}

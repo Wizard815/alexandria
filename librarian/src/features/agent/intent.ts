@@ -33,6 +33,8 @@ const CATEGORIES: Category[] = [
   { re: /\b(suggest|recommend|what (can|should) i do|pick (my|for)|my downtime|join (the|a) (group|party)|(start|begin) (an? )?(activit\w*|task|project))\b/i, tools: ['downtime_activities', 'downtime_suggest', 'downtime_pick', 'downtime_start', 'downtime_log'] },
   { re: /\b(random event|quick[- ]?time|what happened (in|during) (my |their |the )?down ?time|roll (for |my |the )?(event|check)|rats? in the cellar)\b/i, tools: ['downtime_events', 'downtime_event_roll', 'downtime_event_decide'] },
   { re: /\b(down ?time|activit(y|ies)|tasks?|projects?|crafting queue|reputation|a (downtime )?day passes|house rule (list|records?))\b/i, tools: ['house_rules', 'house_rule_records', 'house_rule_record_act', 'house_rule_prompt', 'house_rule_my_record'] },
+  // The battle board (features/battlemap, tablelink): where everyone stands, distances, reach, real minis.
+  { re: /\b(battle ?(board|map|grid)|how far|distance|in (reach|range)|within (reach|range|\d+ ?(ft|feet))|next to|adjacent|flank\w*|where (is|are) (everyone|everybody|the \w+)|positions?|squares? away|minis?\b|miniatures?|material plane|arkenforge|table link|ir bases?)\b/i, tools: ['read_board', 'board_move_token', 'link_token', 'look_at_table', 'tablelink_status', 'get_combat'] },
   { re: /\bfoundry\b|\bvtt\b|\b(move|drag|put) (the |my |our )?[\w' -]{0,30}token\b|\btokens?\b.*\b(scene|map)\b/i, tools: ['foundry_status', 'foundry_move_token', 'foundry_send_map', 'foundry_send_handout', 'foundry_say', 'list_pages'] },
   { re: /\broll ?20\b/i, tools: ['roll20_status', 'roll20_send_handout', 'roll20_say', 'list_pages'] },
   { re: /\bowlbear\b|\bvtt\b|\bvirtual table(top)?\b/i, tools: ['owlbear_status', 'owlbear_link'] },

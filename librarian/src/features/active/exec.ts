@@ -15,6 +15,8 @@ export const ALLOWED = new Set([
   'set_combat', 'next_turn', 'damage_combatant', 'heal_combatant', 'set_conditions', 'add_combatant', 'remove_combatant', 'set_initiative',
   'give_temp_hp', 'set_concentration', 'concentration_save', 'death_save', 'set_combatant_state',
   'add_item', 'add_coin', 'advance_world_time', 'inventory_patch', 'inventory_delete', 'clock_undo',
+  // A creature turn card moving its token on the battle board (features/battlemap), when the GM turned that on.
+  'board_move_token',
 ]);
 
 const ports = new WeakMap<Deps, number>();
@@ -121,6 +123,7 @@ export function undoFor(c: Call, before: Snap, r: CallResult): Call[] | null {
         // A turn timer points at a combatant id, and this one gets a new id: keep the round counts only.
         effects: b.effects.map((e: any) => ({ name: e.name, ...(e.rounds ? { rounds: e.rounds } : {}) })), ...(b.account_id ? { accountId: b.account_id } : {}) } }] : null;
     }
+    case 'board_move_token': return j.from && j.board && j.token ? [{ tool: 'board_move_token', args: { board: j.board, token: j.token, x: j.from.x, y: j.from.y } }] : null;
     case 'set_initiative': { const b = before.combat.list.find((x) => x.id === c.args.combatant); return b ? [{ tool: 'set_initiative', args: { combatant: b.id, value: b.initiative } }] : null; }
     case 'add_item': { const id = j.id ?? j.item?.id; return id ? [{ tool: 'inventory_delete', args: { id } }] : null; }
     case 'add_coin': return typeof c.args.amountCp === 'number' ? [{ tool: 'add_coin', args: { owner: c.args.owner, amountCp: -c.args.amountCp, note: 'Undone' } }] : null;
