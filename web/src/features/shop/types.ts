@@ -12,6 +12,10 @@ export interface Shop {
   id: string; name: string; kind: string; kindLabel: string; group?: string; description: string; status: 'hidden' | 'closed' | 'open';
   /** In the town the party is in now (Shops list). */
   here?: boolean;
+  /** Players: what it takes to get in, and whether they are in. */
+  door?: { kind: EntryKind; feeCp: number | null; hint: string; inside: boolean } | null;
+  /** GM: the door rule (with the code word) and who is in. */
+  entry?: Entry; entries?: { accountId: string; how: string; at: string }[];
   keeper: Keeper | null; location: { id: string; title: string } | null; stock: Line[]; stockCount?: number; sellPct?: number | null;
   town?: { id?: string; name: string; description?: string; prices: string; pricePct?: number } | null; haggles?: boolean;
   you?: { standing: string; repPct: number; deals: Deal[] };
@@ -45,3 +49,7 @@ export interface Item {
 export const STATUS_LABEL: Record<string, string> = { hidden: 'Hidden', closed: 'Closed', open: 'Open' };
 export const statusChip = (s: string) => (s === 'open' ? 'chip green' : s === 'closed' ? 'chip gold' : 'chip red');
 export const rarityLabel = (r: string) => (r === 'mundane' ? '' : r.replace(/^./, (c) => c.toUpperCase()));
+
+export type EntryKind = 'none' | 'fee' | 'password' | 'secret';
+export interface Entry { kind: EntryKind; feeCp?: number; password?: string; hint?: string }
+export const ENTRY_LABEL: Record<EntryKind, string> = { none: 'Walk in', fee: 'Entry fee', password: 'Code word', secret: 'Secret way (you let them in)' };

@@ -35,7 +35,8 @@ import { SCHEMA as SHOP_SCHEMA, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RU
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
-import { guideOf, specFromBlocks } from './blocks.ts';
+import * as E from './entry.ts';
+import { blocksFromText, guideOf, specFromBlocks } from './blocks.ts';
 import { getTemplate, listTemplates, createTemplate } from '../templates/store.ts';
 import { cleanTemplate } from '../templates/spec.ts';
 import { shopKindFor } from '../templates/shop.ts';
@@ -249,7 +250,7 @@ function routes(d: Deps) {
     for (const s of rows) settleRestock(db, s);
     const here = H.partyTown(db, W(res));
     if (isGM(res)) return res.json({ shops: rows.map((s) => { const v = gmShop(d, db, s, ctx(res).viewer); return { ...v, stockCount: v.stock.length, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: here ? { townId: here.id, name: here.name, via: here.via, at: here.at } : null });
-    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: s.status === 'open' ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: H.hereForPlayer(db, W(res)), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })) });
+    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: s.status === 'open' && (!v.door || v.door.inside) ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: H.hereForPlayer(db, W(res)), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })) });
   });
 
   r.get('/shops/:sid', (req, res) => {
@@ -296,17 +297,18 @@ function routes(d: Deps) {
       town: b.townId === undefined ? cur?.town_id ?? null : checkTown(res, b.townId),
       gold: b.goldCp === undefined ? cur?.gold_cp ?? null : b.goldCp === null || b.goldCp === '' ? null : int(b.goldCp, 'goldCp', { min: 0, max: 10_000_000_000 }),
       barter: b.barterPct === undefined ? cur?.barter_pct ?? 10 : int(b.barterPct, 'barterPct', { min: 0, max: 90 })!,
+      entry: b.entry === undefined ? cur?.entry ?? '{}' : JSON.stringify(E.cleanEntry(b.entry)),
       here: b.hereStatus === undefined ? cur?.here_status ?? 'open' : oneOf(b.hereStatus, 'hereStatus', H.HERE_STATUSES),
     };
     const t = now();
     if (cur) {
-      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, here_status = ?, updated_at = ? WHERE id = ?',
-        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, t, cur.id);
+      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, here_status = ?, entry = ?, updated_at = ? WHERE id = ?',
+        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, t, cur.id);
       return cur.id;
     }
     const sid = newId('shp_');
-    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, here_status, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
+    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, here_status, entry, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
     return sid;
   }
 
@@ -536,6 +538,7 @@ function routes(d: Deps) {
   r.post('/shops/:sid/buy', (req, res) => {
     const w = W(res);
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1000 })!;
@@ -605,6 +608,7 @@ function routes(d: Deps) {
     const c = cfg(res);
     if (!c.sellBack) throw new HttpError(403, 'Selling to shops is off in this world');
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1_000_000 })!;
@@ -749,6 +753,13 @@ function routes(d: Deps) {
 
   r.get('/templates', requireGM, (_req, res) => {
     res.json({ templates: listTemplates(db, W(res), 'shop').map((t) => { const sp: any = t.spec; return { id: t.id, name: t.name, description: t.description, enabled: t.enabled, version: t.version, shopType: sp.shopType ?? '', kind: shopKindFor(String(sp.shopType ?? '')) ?? null, stock: sp.stock ?? [], guide: sp.guide ?? '', priceNotes: sp.priceNotes ?? '', blocks: sp.blocks ?? null, updatedAt: t.updatedAt }; }) });
+  });
+  /** "Describe the shop": a GM's plain sentence -> template blocks to check and edit (no model). { text } */
+  r.post('/templates/describe', requireGM, (req, res) => {
+    const text = str(req.body?.text, 'text', { max: 2000 });
+    seed(res);
+    const names = all<{ name: string }>(db, 'SELECT name FROM shop_items WHERE world_id = ?', W(res)).map((x) => x.name);
+    res.json({ blocks: blocksFromText(text, names) });
   });
   /** A shop becomes a template: its kind, the items on its shelves, its markup and its feel. { name? } */
   r.post('/shops/:sid/template', requireGM, (req, res) => {
@@ -913,6 +924,7 @@ function routes(d: Deps) {
     if (!c.haggle) throw new HttpError(403, 'Haggling is off in this world');
     if (isGM(res)) throw new HttpError(400, 'Players haggle; set a deal for a player instead');
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
     const b = req.body ?? {};
     const st = one<StockRow>(db, 'SELECT * FROM shop_stock WHERE id = ? AND shop_id = ?', str(b.stockId, 'stockId', { max: 80 }), s.id);
@@ -947,6 +959,50 @@ function routes(d: Deps) {
     res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: said, deal: deal ? M.dealOut(deal, it.name) : null });
   });
 
+  // ================= getting in: entry fee, code word, secret way =================
+
+  /** A player at the door: { password? }. A fee is paid from their own coin into the keeper's purse. */
+  r.post('/shops/:sid/enter', (req, res) => {
+    const w = W(res);
+    const s = shopFor(res, String(req.params.sid));
+    const who = me(res);
+    const e = E.entryOf(s);
+    if (isGM(res) || E.isIn(db, s, who)) return res.json({ inside: true });
+    if (e.kind === 'secret') throw new HttpError(403, 'There is no obvious way in. Find it in the game, and your GM lets you in.');
+    if (e.kind === 'password') {
+      const said = E.key(str(req.body?.password, 'password', { max: 120 }));
+      if (said !== E.key(e.password ?? '')) {
+        audit(db, w, who, 'shop.enter.wrong', s.name);
+        throw new HttpError(403, 'Wrong word. The door stays shut.');
+      }
+      E.letIn(db, w, s.id, who, 'password');
+    } else if (e.kind === 'fee') {
+      const fee = e.feeCp ?? 0;
+      const note = `Entry fee: ${s.name}`.slice(0, 200);
+      tx(db, () => {
+        if (spendable(db, w, who) < fee) throw new HttpError(402, `Not enough coin: getting in costs ${money(fee)}`);
+        run(db, 'INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('led_'), w, who, -fee, note, who, now(), 'approved');
+        if (s.gold_cp !== null && s.gold_cp !== undefined) run(db, 'UPDATE shops SET gold_cp = gold_cp + ? WHERE id = ?', fee, s.id);
+        E.letIn(db, w, s.id, who, 'fee');
+      });
+      coinChanged(w, who, who, note);
+    }
+    audit(db, w, who, 'shop.enter', `${s.name} (${e.kind})`);
+    d.hub.emit(w, 'shop', { id: s.id }, gmAnd(who));
+    res.json({ inside: true });
+  });
+  /** GM: let a player in (the secret way, or waive the fee) or turn them out. { accountId, inside } */
+  r.post('/shops/:sid/entries', requireGM, (req, res) => {
+    const w = W(res);
+    const s = shopFor(res, String(req.params.sid));
+    const aid = str(req.body?.accountId, 'accountId', { max: 80 });
+    if (!one(db, `SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role = 'player'`, w, aid)) throw new HttpError(400, 'Pick a player of this world');
+    if (req.body?.inside === false) E.turnOut(db, s.id, aid); else E.letIn(db, w, s.id, aid, 'gm');
+    audit(db, w, me(res), req.body?.inside === false ? 'shop.entry.out' : 'shop.entry.in', `${s.name}: ${names(db, w)[aid] ?? aid}`);
+    d.hub.emit(w, 'shop', { id: s.id }, gmAnd(aid));
+    res.json(gmShop(d, db, one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', s.id)!, ctx(res).viewer));
+  });
+
   // ================= sending a shop to players (an NPC offers their wares) =================
 
   /** { to: [accountId] | 'all', open?: true (opens a hidden or closed shop), message? }: the shop pops up on those players' screens. */
@@ -956,6 +1012,8 @@ function routes(d: Deps) {
     const to = b.to === 'all' || b.to === undefined ? 'all' as const : Array.isArray(b.to) ? b.to.slice(0, 50).map((x: unknown, i: number) => str(x, `to[${i}]`, { max: 80 })) : [str(b.to, 'to', { max: 80 })];
     const was = playerVisible(s);
     const out = M.presentShop(d, W(res), s.id, { to, open: b.open === true, message: str(b.message, 'message', { max: 300, optional: true }), by: me(res) });
+    // A secret shop sent to players: the keeper found them, so they are in.
+    if (E.entryOf(s).kind === 'secret') for (const aid of out.sentTo) E.letIn(db, W(res), s.id, aid, 'sent');
     audit(db, W(res), me(res), 'shop.present', `${s.name} -> ${out.sentTo.length} player(s)${out.opened ? ' (opened)' : ''}`);
     if (out.opened) shopEvent(W(res), out.shop, was);
     res.json({ ok: true, sentTo: out.sentTo, opened: out.opened, shop: gmShop(d, db, out.shop, ctx(res).viewer) });
@@ -966,8 +1024,8 @@ function routes(d: Deps) {
 
 const feature: Feature = {
   id: 'shop',
-  schema: I.SCHEMA + SHOP_SCHEMA + M.SCHEMA + H.SCHEMA,
-  migrate: (db) => { M.migrate(db); H.migrate(db); },
+  schema: I.SCHEMA + SHOP_SCHEMA + M.SCHEMA + H.SCHEMA + E.SCHEMA,
+  migrate: (db) => { M.migrate(db); H.migrate(db); E.migrate(db); },
   settings: {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },

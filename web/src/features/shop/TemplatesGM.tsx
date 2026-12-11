@@ -158,6 +158,7 @@ function Builder({ cfg, initial, onSaved, onGone, onMake }: { cfg: ShopConfig; i
         <Field label="Name"><input value={d.name} maxLength={80} placeholder="Elven jeweller" data-testid="tpl-name" onChange={(e) => upd({ name: e.target.value })} /></Field>
         <Field label="Description (for you)"><input value={d.description} maxLength={300} onChange={(e) => upd({ description: e.target.value })} /></Field>
       </div>
+      <Describe onBlocks={(bs) => { if (d.blocks.length <= 2 || confirm('Replace the blocks with the ones from your description?')) upd({ blocks: bs, name: d.name || 'New shop template' }); }} />
       {view === 'blocks' ? (
         <div className="stack">
           {SECTIONS.map((s) => (
@@ -182,6 +183,24 @@ function Builder({ cfg, initial, onSaved, onGone, onMake }: { cfg: ShopConfig; i
       </div>
       {toastNode}
     </section>
+  );
+}
+
+/** "Describe the shop": plain words in, blocks out (no model), so nobody has to learn the blocks first. */
+function Describe({ onBlocks }: { onBlocks: (bs: TplBlock[]) => void }) {
+  const { w } = useWorld();
+  const [text, setText] = useState('');
+  const act = useAction();
+  return (
+    <div className="stack tight" data-testid="tpl-describe">
+      <Field label="Describe the shop" help="Say it in your own words; the blocks below fill in for you to check. Kind, how many things, cheap or pricey, how rare, items by name, who runs it.">
+        <textarea rows={2} maxLength={2000} value={text} placeholder="A pricey elven scroll shop, about 10 things, nothing above rare, always has a Spellbook, run by a nervous gnome" onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn small" data-testid="tpl-describe-go" disabled={act.busy || !text.trim()} onClick={() => void act.run(async () => { const r = await w.call<{ blocks: TplBlock[] }>('POST', '/shop/templates/describe', { text }); onBlocks(r.blocks); })}>Fill the blocks</button>
+      </div>
+      <ErrorBox error={act.error} />
+    </div>
   );
 }
 

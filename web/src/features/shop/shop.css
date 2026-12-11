@@ -39,3 +39,10 @@
 .shop-loc-head strong { font-size: 14px; }
 .shop-loc.here .shop-loc-head strong { color: var(--accent-strong); }
 .shop-tpl-tree { min-height: 160px; }
+/* Phone: a picked shop takes the whole screen; "All shops" goes back to the menu. */
+.shop-back { display: none; align-self: flex-start; }
+@media (max-width: 695px) {
+  .shop-cols.picked > .col-1 { display: none; }
+  .shop-cols.picked .shop-back { display: inline-flex; gap: 6px; }
+}
+.shop-door h2 i { color: var(--accent-strong); }

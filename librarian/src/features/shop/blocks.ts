@@ -36,3 +36,67 @@ export function specFromBlocks(blocks: ShopBlock[]): { shopType: string; stock: 
 /** The text the generator reads from a shop template's spec (its kind is passed on its own, its stock as names). */
 export const guideOf = (sp: { shopType?: string; guide?: string; priceNotes?: string }) =>
   [sp.shopType ? `Shop type: ${sp.shopType}.` : '', sp.guide ?? '', sp.priceNotes ? `Prices: ${sp.priceNotes}` : ''].filter(Boolean).join('\n');
+
+// ---- a plain sentence -> blocks ("Describe the shop"), with no model ----
+
+const KIND_WORDS: [RegExp, ShopKind][] = [
+  [/\b(spell ?scribe|scribes?|scrolls?|scriptorium|spell ?shop|spells? for sale|bookseller)\b/, 'scribe'],
+  [/\b(craftsm[ae]n|artisans?|workshop|crafter|commissions?|leatherworker|jeweller|jeweler|carpenter|tinker|glassblower|luthier)\b/, 'craftsman'],
+  [/\b(armou?rers?|armou?ry|armou?r shop)\b/, 'armorer'],
+  [/\b(weaponsmiths?|bladesmiths?|bowyers?|fletchers?|weapons? shop)\b/, 'weaponsmith'],
+  [/\b(blacksmiths?|smithy|forge)\b/, 'blacksmith'],
+  [/\b(alchemists?|apothecar(?:y|ies)|potions?|herbalists?|remedies)\b/, 'alchemist'],
+  [/\b(enchanters?|enchanting|runesmiths?|runecarvers?)\b/, 'enchanter'],
+  [/\b(magic shop|magic items?|arcane|wizard'?s? shop)\b/, 'magic'],
+  [/\b(fences?|pawn ?shop|pawnbrokers?|black ?market|thieves'? market|stolen)\b/, 'fence'],
+  [/\b(curios?|trinkets?|oddities|knick-?knacks)\b/, 'curio'],
+  [/\b(tavern|inn|alehouse)\b/, 'tavern'],
+  [/\b(general store|provisions?|supplies|trading post|outfitters?)\b/, 'general'],
+];
+const NUMBERS: Record<string, number> = { three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, 'a dozen': 12 };
+
+/**
+ * Blocks from a GM's plain description, e.g. "a pricey elven scroll shop, about 10 things, nothing above rare, always
+ * has a Spellbook, run by a nervous gnome". Reads the kind, a count, a markup or discount, a rarity cap, "no magic",
+ * item names found in the world's item database, the keeper ("run by ...", "owned by ..."), and keeps the rest as the
+ * theme. Pure and offline; the GM checks and edits the blocks before saving.
+ */
+export function blocksFromText(text: string, itemNames: string[] = []): ShopBlock[] {
+  const raw = String(text ?? '').trim().slice(0, 2000);
+  const t = raw.toLowerCase();
+  const out: ShopBlock[] = [];
+  const kind = KIND_WORDS.find(([re]) => re.test(t))?.[1];
+  out.push({ kind: 'kind', text: kind ?? 'general' });
+  // Items it always stocks: names from the item database that appear in the text, longest first.
+  const found: string[] = [];
+  let rest = ` ${t} `;
+  for (const n of [...itemNames].filter((x) => x.length >= 4).sort((a, b) => b.length - a.length)) {
+    const k = n.toLowerCase();
+    const at = rest.indexOf(k);
+    if (at < 0 || /[a-z]/.test(rest[at - 1] ?? '') || /[a-z]/.test(rest[at + k.length] ?? '')) continue;
+    found.push(n);
+    rest = rest.slice(0, at) + ' '.repeat(k.length) + rest.slice(at + k.length);
+    if (found.length >= 30) break;
+  }
+  // Kind words alone ("potion", "scroll") are not items unless named fully; keep what the database matched.
+  for (const n of found) out.push({ kind: 'item', text: n });
+  const num = /\b(\d{1,2}|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|a dozen)\s+(?:items?|things|wares|pieces|lines)\b/.exec(t);
+  if (num) out.push({ kind: 'count', text: '', n: /^\d/.test(num[1]) ? Number(num[1]) : NUMBERS[num[1]] });
+  const pct = /\b(\d{1,3})\s*%\s*(markup|more|dearer|over|above|cheaper|off|discount|less|below)/.exec(t) ?? /\b(markup|discount)\s*(?:of)?\s*(\d{1,3})\s*%?/.exec(t);
+  if (pct) {
+    const n = Number(/\d/.test(pct[1]) ? pct[1] : pct[2]);
+    const word = /\d/.test(pct[1]) ? pct[2] : pct[1];
+    out.push({ kind: 'markup', text: '', n: /cheaper|off|discount|less|below/.test(word) ? -n : n });
+  } else if (/\b(pricey|expensive|overpriced|dear|steep)\b/.test(t)) out.push({ kind: 'markup', text: '', n: 20 });
+  else if (/\b(cheap|bargains?|discount|budget)\b/.test(t)) out.push({ kind: 'markup', text: '', n: -15 });
+  if (/\b(no magic|nothing magical|mundane only|only mundane|non-?magical)\b/.test(t)) out.push({ kind: 'nomagic', text: '' });
+  else {
+    const r = /\b(?:nothing (?:above|over|rarer than)|up to|max(?:imum)?(?: rarity)?|at most)\s+(very rare|uncommon|common|rare|legendary)\b/.exec(t)
+      ?? /\b(very rare|uncommon|common|rare|legendary)\s+(?:at most|max(?:imum)?|tops)\b/.exec(t);
+    if (r) out.push({ kind: 'rarity', text: r[1] });
+  }
+  const keeper = /\b(?:run|owned|kept|tended|managed) by\s+([^.,;]{3,120})/.exec(raw);
+  if (keeper) out.push({ kind: 'keeper', text: keeper[1].trim() });
+  out.push({ kind: 'theme', text: raw.slice(0, 600) });
+  return out;
+}

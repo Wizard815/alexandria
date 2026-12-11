@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { generateShop } from '../src/features/shop/gen.ts';
 import { arriveAt } from '../src/features/shop/index.ts';
-import { specFromBlocks } from '../src/features/shop/blocks.ts';
+import { blocksFromText, specFromBlocks } from '../src/features/shop/blocks.ts';
 
 let base = '';
 let server: any;
@@ -157,4 +157,63 @@ test('TestShopPlaces_PartyArrivingOpensTheTownsShops', async () => {
   await ok('POST', `${P()}/here`, T.gm, { townId: town.id });
   await ok('DELETE', `${P()}/towns/${town.id}`, T.gm);
   assert.equal((await ok('GET', `${P()}/here`, T.gm)).here, null, 'deleting the town the party is in leaves them on the road');
+});
+
+test('TestShopPlaces_DescribeTheShopFillsTheBlocks', async () => {
+  const bs = blocksFromText('A pricey elven scroll shop, about 10 things, nothing above rare, always has a Spellbook, run by a nervous gnome', ['Spellbook', 'Book', 'Longsword']);
+  const of = (k: string) => bs.filter((b) => b.kind === k);
+  assert.equal(of('kind')[0].text, 'scribe');
+  assert.deepEqual(of('item').map((b) => b.text), ['Spellbook'], 'whole names only, longest first');
+  assert.equal(of('count')[0].n, 10);
+  assert.equal(of('markup')[0].n, 20);
+  assert.equal(of('rarity')[0].text, 'rare');
+  assert.equal(of('keeper')[0].text, 'a nervous gnome');
+  const cheap = blocksFromText('a cheap blacksmith, 15% off, no magic, a dozen items');
+  assert.equal(cheap[0].text, 'blacksmith');
+  assert.equal(cheap.find((b) => b.kind === 'markup')!.n, -15);
+  assert.ok(cheap.some((b) => b.kind === 'nomagic'));
+  assert.equal(cheap.find((b) => b.kind === 'count')!.n, 12);
+  // Over the API, with the world's item database; players cannot.
+  const r = await ok('POST', `${P()}/templates/describe`, T.gm, { text: 'an armorer that always has Chain Mail and a Shield' });
+  assert.equal(r.blocks[0].text, 'armorer');
+  assert.ok(r.blocks.some((b: any) => b.kind === 'item' && b.text === 'Chain Mail'));
+  assert.equal((await call('POST', `${P()}/templates/describe`, T.jess, { text: 'x' })).status, 403);
+});
+
+test('TestShopPlaces_GettingInTakesAFeeACodeWordOrTheGM', async () => {
+  const mk = async (name: string, entry: unknown) => (await ok('POST', `${P()}/shops`, T.gm, { name, kind: 'fence', status: 'open', entry, goldCp: 1000 })).id as string;
+  const item = (await ok('GET', `${P()}/items?q=dagger&limit=1`, T.gm)).items[0];
+  const fee = await mk('Velvet Door', { kind: 'fee', feeCp: 500, hint: 'Five gold at the door.' });
+  const pw = await mk('Rat Cellar', { kind: 'password', password: 'Moonless Night', hint: 'Knock twice.' });
+  const sec = await mk('Under the Bridge', { kind: 'secret', hint: 'Somewhere near the river.' });
+  for (const sid of [fee, pw, sec]) await ok('POST', `${P()}/shops/${sid}/stock`, T.gm, { itemId: item.id, qty: 5 });
+  // At the door: no stock, no code word, no buying.
+  const door = await ok('GET', `${P()}/shops/${pw}`, T.jess);
+  assert.deepEqual(door.stock, []);
+  assert.equal(door.door.inside, false);
+  assert.equal(door.door.hint, 'Knock twice.');
+  assert.ok(!JSON.stringify(door).toLowerCase().includes('moonless'), 'the code word never reaches a player');
+  const line = (await ok('GET', `${P()}/shops/${pw}`, T.gm)).stock[0].id;
+  assert.equal((await call('POST', `${P()}/shops/${pw}/buy`, T.jess, { stockId: line })).status, 403);
+  // Code word: case and punctuation ignored.
+  assert.equal((await call('POST', `${P()}/shops/${pw}/enter`, T.jess, { password: 'full moon' })).status, 403);
+  await ok('POST', `${P()}/shops/${pw}/enter`, T.jess, { password: 'moonless-night!' });
+  assert.equal((await ok('GET', `${P()}/shops/${pw}`, T.jess)).stock.length, 1);
+  assert.deepEqual((await ok('GET', `${P()}/shops/${pw}`, T.tom)).stock, [], 'each player gets in on their own');
+  // Fee: from their own coin, into the purse.
+  assert.equal((await call('POST', `${P()}/shops/${fee}/enter`, T.tom, {})).status, 402);
+  await ok('POST', `/api/worlds/${W}/live/ledger`, T.gm, { owner: ID.tom, amountCp: 800, note: 'test' });
+  const before = (await ok('GET', `${P()}/shops/${fee}`, T.gm)).goldCp;
+  await ok('POST', `${P()}/shops/${fee}/enter`, T.tom, {});
+  assert.equal((await ok('GET', `${P()}/shops/${fee}`, T.gm)).goldCp, before + 500);
+  // Secret: only the GM lets them in, and can turn them out.
+  assert.equal((await call('POST', `${P()}/shops/${sec}/enter`, T.jess, {})).status, 403);
+  await ok('POST', `${P()}/shops/${sec}/entries`, T.gm, { accountId: ID.jess });
+  assert.equal((await ok('GET', `${P()}/shops/${sec}`, T.jess)).stock.length, 1);
+  const g = await ok('POST', `${P()}/shops/${sec}/entries`, T.gm, { accountId: ID.jess, inside: false });
+  assert.equal(g.entries.length, 0);
+  assert.equal(g.entry.kind, 'secret');
+  assert.equal((await call('POST', `${P()}/shops/${sec}/entries`, T.jess, { accountId: ID.jess })).status, 403);
+  // A bad rule is refused.
+  assert.equal((await call('POST', `${P()}/shops`, T.gm, { name: 'x', entry: { kind: 'fee' } })).status, 400);
 });

@@ -84,6 +84,18 @@ try {
   const tpl = tpls.find((t) => t.name === 'Elven scroll house');
   check(tpl && tpl.kind === 'scribe' && tpl.stock.includes('Longsword') && /8 items/.test(tpl.guide) && /max rarity uncommon/.test(tpl.guide), `the template's fields come from the blocks: ${JSON.stringify(tpl)}`);
 
+  // 1b. Or just describe it: plain words fill the blocks.
+  await gm.getByTestId('tpl-new').click();
+  const b2 = gm.getByTestId('shop-tpl-builder');
+  await b2.getByTestId('tpl-describe').locator('textarea').fill('A pricey dwarven armorer, about 10 things, nothing above uncommon, always has Chain Mail and a Shield, run by a grumpy old smith');
+  await b2.getByTestId('tpl-describe-go').click();
+  await b2.getByTestId('tpl-sec-stock').getByRole('combobox', { name: 'Item it always stocks' }).first().waitFor({ timeout: 10000 });
+  check((await b2.getByTestId('tpl-sec-kind').getByRole('combobox', { name: 'Kind of shop' }).inputValue()) === 'armorer', 'the description picks the kind');
+  check((await b2.getByTestId('tpl-sec-stock').getByRole('combobox', { name: 'Item it always stocks' }).count()) === 2, 'and the two named items');
+  await shot(gm, '1b-template-describe.png');
+  await gm.getByTestId('shop-tpl').filter({ hasText: 'Elven scroll house' }).click();
+  await b.getByTestId('tpl-name').waitFor();
+
   // 2. The same template in Tree view; tap a node to edit it.
   await b.getByRole('tab', { name: 'Tree' }).click();
   await gm.getByTestId('shop-tpl-tree').waitFor();
@@ -106,6 +118,7 @@ try {
 
   // 4. The party arrives in Brindle: its shops open (the alchemist shows closed), Oakhollow's stay hidden.
   await gm.goto(`${W}/gm/shops`);
+  await gm.getByTestId('party-here-override').locator('summary').click();
   await gm.getByTestId('party-here-pick').selectOption(brindle.id);
   await gm.getByTestId('party-here-go').click();
   await gm.getByText(/The party is in Brindle/).first().waitFor({ timeout: 10000 });
@@ -141,6 +154,22 @@ try {
   await ph.getByTestId('shop-here').waitFor({ timeout: 10000 });
   check(/Oakhollow/.test(await ph.getByTestId('shop-here').innerText()), 'the phone follows the move');
   check((await ph.getByTestId('shop-card').count()) === 2, 'Oakhollow\'s shop and the general list only');
+  // 7. A shop with a code word: the door, then the stock. On a phone the picked shop fills the screen.
+  await api(tokGM, 'PATCH', `/shop/shops/${oakShop.shop.id}`, { entry: { kind: 'password', password: 'Silver Moth', hint: 'A moth is painted on the door. The keeper waits for a word.' } });
+  await ph.goto(`${W}/shop?shop=${oakShop.shop.id}`);
+  await ph.getByTestId('shop-door').waitFor({ timeout: 10000 });
+  check(!(await ph.getByTestId('shop-card').first().isVisible()), 'on a phone the list hides while a shop is open');
+  check(await ph.getByTestId('shop-back').isVisible(), 'with an All shops button');
+  await shot(ph, '8-player-door-phone.png');
+  await ph.getByTestId('door-word').fill('silver moth');
+  await ph.getByTestId('door-say').click();
+  await ph.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
+  await ph.getByTestId('shop-back').click();
+  await ph.getByTestId('shop-card').first().waitFor();
+  await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByTestId('shop-entry').waitFor();
+  await gm.getByTestId('shop-entry').scrollIntoViewIfNeeded();
+  await shot(gm, '9-gm-getting-in.png');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {

@@ -284,7 +284,7 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | GET | `/items/export` | GM | `?format=json\|csv` |
 | GET | `/shops` | player, GM | The list (players: open and closed shops only), each with `group` and `here` (in the party's town), plus `here` (GM: `{townId, name, via, at}`; players: `{name, description, prices}`) |
 | GET | `/shops/:sid` | player, GM | One shop; the GM's has `keeper.secret`, `haggle`, `gmNotes`, hidden lines and line `gmNote`s |
-| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
+| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, entry?: {kind: none\|fee\|password\|secret, feeCp?, password?, hint?}, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
 | PATCH | `/shops/:sid` | GM | The fields to change |
 | POST | `/shops/:sid/status` | GM | `{status: hidden\|closed\|open}` |
 | DELETE | `/shops/:sid` | GM | 409 while purchases wait |
@@ -307,6 +307,9 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | GET | `/towns` | GM | Towns (locations) with `pricePct`, `prices` (in words), `size`, `description`, `gmNotes`, `locationPageId`, `here`, `shops` (with `hereStatus`), plus `here` |
 | GET | `/here` | player, GM | Where the party is: GM `{here: {townId, name, via, at} \| null}`, players `{here: {name, description, prices} \| null}` |
 | POST | `/here` | GM | `{townId \| pageId \| name, via?: gm\|travel\|session-log}` moves the party there (its shops open per `hereStatus`, the last town's hide); `{townId: null}` leaves town. 404 when no town matches → `{here, left, opened, closed, hidden}` |
+| POST | `/templates/describe` | GM | `{text}` → `{blocks}`: template blocks from a plain description (no model) |
+| POST | `/shops/:sid/enter` | player | `{password?}`: get in (fee from own coin → 402 when short; wrong word or secret way → 403) |
+| POST | `/shops/:sid/entries` | GM | `{accountId, inside}`: let a player in, or turn them out |
 | GET | `/templates` | GM | Shop templates: `{id, name, shopType, kind, stock, guide, priceNotes, blocks}` |
 | POST | `/shops/:sid/template` | GM | `{name?}`: save the shop as a shop template (kind, shelves, markup, top rarity, feel) → 201 `{template: {id, name}}` |
 | POST | `/towns` | GM | `{name, size?, pricePct? (-90..500), description?, gmNotes?, locationPageId?, shopIds?}` |

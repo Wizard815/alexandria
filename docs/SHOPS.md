@@ -91,8 +91,11 @@ its shops at their own prices.
 
 ## Where the party is
 
-Shops → Shops (the bar above the list) or Shops → Locations: **Party is
-here** marks the location the party is in. Every shop bound to it follows
+The party's location follows the party's marker on the map (the travel
+log moves it with `arriveAt`). The bar above the Shops list shows where it
+came from (the map marker, the session log, or set by hand); **Change by
+hand (GM only)** there, or **Party is here** on Shops → Locations, overrides
+it. Players can never move it. Every shop bound to it follows
 its **When the party is here** setting:
 
 | Setting | When the party arrives | When they leave |
@@ -123,9 +126,26 @@ none matches (nothing moves). `setPartyTown`, `partyTown`, `findTown` and
 `hereForPlayer` are exported too. Live events: `shop` for each shop that
 changed, `shop-here` (players: the town's name only), `shop-towns` (GM).
 
+## Getting in
+
+A shop can ask something at the door (the shop's **Getting in**): walk in
+(the default), an **entry fee** (paid once from the player's own coin, into
+the keeper's purse), a **code word** (GM only; players type it, case and
+punctuation ignored; a wrong word is logged for the GM), or a **secret way**
+(no button: the GM ticks the player under Inside when they find it; sending
+the shop to players lets them in too). Players see the door and its hint,
+never the code word, the stock or the stock count, and cannot buy, sell or
+haggle until they are in. Each player gets in on their own; the GM's
+Inside ticks let anyone in free or turn them out.
+
 ## Shop templates
 
-Shops → Templates. A template is a recipe the generator follows every time,
+Shops → Templates. **Describe the shop** fills the blocks from plain words
+("a pricey dwarven armorer, about 10 things, nothing above uncommon, always
+has Chain Mail and a Shield, run by a grumpy old smith"): the kind, a count,
+cheap or pricey or a percent, a rarity cap or no magic, items named in the
+item database, the keeper ("run by …") and the rest as the theme. No model;
+check and edit the blocks, then save. A template is a recipe the generator follows every time,
 built from blocks in two views on the same data: **Blocks** (a card per
 part with "+ Add") and **Tree** (a node graph: the shop, its four parts,
 a node per block; tap a node to edit it, "+" adds one).

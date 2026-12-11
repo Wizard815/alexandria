@@ -35,11 +35,12 @@ export default function PlayerShop() {
     <div className="page shop-page">
       <PageHead title="Shop" lead={isGM ? 'What players see: open and closed shops, never hidden ones.' : 'Browse what is for sale and buy with your own coin or the party pouch.'} />
       {!shops.length ? <Empty>No shop is open to you right now. Your GM opens shops when you reach one.</Empty> : (
-        <div className="cols">
+        <div className={`cols shop-cols${pick ? ' picked' : ''}`}>
           <nav className="col-1 stack" aria-label="Shops">
             <ShopMenu shops={shops} groups={list.data.groups ?? []} here={list.data.here ?? null} group={group} setGroup={setGroup} pick={pick} onPick={(id) => setSp(id === pick ? {} : { shop: id })} />
           </nav>
           <div className="col-2 stack loose">
+            {pick && shops.length > 1 && <button type="button" className="btn ghost small shop-back" data-testid="shop-back" onClick={() => setSp({})}><i className="fa-solid fa-arrow-left" aria-hidden="true" /> All shops</button>}
             {pick ? <ShopView key={pick} id={pick} config={list.data.config} /> : <Empty>Pick a shop.</Empty>}
             <MyOrders />
           </div>
@@ -57,7 +58,7 @@ function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shop
   const rest = shown.filter((s) => !s.here);
   const card = (s: Shop) => (
     <button key={s.id} type="button" data-testid="shop-card" className={`card shop-pick${s.id === pick ? ' on' : ''}`} onClick={() => onPick(s.id)} aria-pressed={s.id === pick}>
-      <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
+      <div className="row between"><strong>{s.door && !s.door.inside && <i className="fa-solid fa-lock" aria-label="Locked" style={{ marginRight: 6 }} />}{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
       <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''}{!s.here && s.town ? ` · ${s.town.name}` : ''}</span>
       {s.status === 'open' && <span className="tiny faint">{s.stockCount ?? 0} thing{s.stockCount === 1 ? '' : 's'} for sale</span>}
     </button>
@@ -77,6 +78,28 @@ function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shop
       {rest.map(card)}
       {!shown.length && <Empty>No shop of that kind is open to you.</Empty>}
     </>
+  );
+}
+
+/** The door of a shop that asks something to get in: pay the fee, say the code word, or find the secret way. */
+function Door({ shop, onIn }: { shop: Shop; onIn: () => void }) {
+  const { w, info } = useWorld();
+  const [word, setWord] = useState('');
+  const act = useAction();
+  const d = shop.door!;
+  const enter = (body: object) => act.run(async () => { await w.call('POST', `/shop/shops/${encodeURIComponent(shop.id)}/enter`, body); onIn(); });
+  return (
+    <section className="card stack shop-door" data-testid="shop-door">
+      <h2 style={{ margin: 0 }}><i className="fa-solid fa-door-closed" aria-hidden="true" /> {d.kind === 'fee' ? 'Entry fee' : d.kind === 'password' ? 'A word at the door' : 'No way in that you can see'}</h2>
+      {d.hint && <p className="read" style={{ margin: 0 }}>{d.hint}</p>}
+      {d.kind === 'fee' && <div className="row"><button type="button" className="btn primary" data-testid="door-pay" disabled={act.busy} onClick={() => void enter({})}>Pay {coins(d.feeCp ?? 0, info.settings.coins)} to go in</button></div>}
+      {d.kind === 'password' && <form className="row" style={{ gap: 8, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); if (word.trim()) void enter({ password: word }); }}>
+        <input value={word} maxLength={120} placeholder="Say the word…" aria-label="Code word" data-testid="door-word" onChange={(e) => setWord(e.target.value)} style={{ flex: '1 1 160px' }} />
+        <button type="submit" className="btn primary" data-testid="door-say" disabled={act.busy || !word.trim()}>Say it</button>
+      </form>}
+      {d.kind === 'secret' && <span className="small muted">Find the way in during play; your GM lets you in.</span>}
+      <ErrorBox error={act.error} />
+    </section>
   );
 }
 
@@ -120,7 +143,7 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
         )}
         {opts.data && <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}><span className="small">My coin: <strong>{money(opts.data.self.cp)}</strong></span>{opts.data.party.cp !== null && <span className="small">Party pouch: <strong>{money(opts.data.party.cp)}</strong></span>}</div>}
       </section>
-      {s.status !== 'open' ? <Empty>The shutters are down: this shop is closed for now.</Empty> : (
+      {s.status !== 'open' ? <Empty>The shutters are down: this shop is closed for now.</Empty> : s.door && !s.door.inside ? <Door shop={s} onIn={() => void shop.reload()} /> : (
         <section className="card stack" aria-labelledby="stock-h">
           <div className="card-head"><h2 id="stock-h">For sale</h2>{config.approval && <span className="chip">Your GM approves purchases</span>}</div>
           {!s.stock.length ? <Empty>The shelves are bare.</Empty> : (

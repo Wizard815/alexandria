@@ -17,7 +17,7 @@ import { useLoad, useWorld } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
-import { HERE_LABEL, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
+import { ENTRY_LABEL, type EntryKind, HERE_LABEL, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
 import ShopTemplates from './TemplatesGM.tsx';
 import './shop.css';
 
@@ -97,10 +97,14 @@ function PartyHere({ here, towns, onMoved }: { here: Here | null; towns: Town[];
     onMoved(r.here ? `The party is in ${r.here.name}: ${r.opened.length} open${r.closed.length ? `, ${r.closed.length} closed` : ''}${r.hidden.length ? `, ${r.hidden.length} hidden in ${r.left ?? 'the last town'}` : ''}` : `On the road: ${r.hidden.length} shop${r.hidden.length === 1 ? '' : 's'} hidden`);
   });
   if (!towns.length) return null;
+  const from = here?.via === 'travel' ? 'from the map marker' : here?.via === 'session-log' ? 'from the session log' : here ? 'set by hand' : '';
   return (
     <div className="card stack tight" data-testid="party-here">
-      <span className="small">{here ? <><i className="fa-solid fa-location-dot" aria-hidden="true" /> The party is in <strong>{here.name}</strong></> : 'The party is on the road (in no location).'}</span>
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <span className="small">{here ? <><i className="fa-solid fa-location-dot" aria-hidden="true" /> The party is in <strong>{here.name}</strong> <span className="tiny muted">({from})</span></> : 'The party is on the road (in no location).'}</span>
+      <span className="tiny muted">This follows the party's marker on the map. Change it here only to override.</span>
+      <details className="small" data-testid="party-here-override">
+      <summary>Change by hand (GM only)</summary>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
         <select value={to} aria-label="Move the party to" data-testid="party-here-pick" onChange={(e) => setTo(e.target.value)} style={{ flex: '1 1 140px' }}>
           <option value="">{here ? 'Move the party to…' : 'The party arrives in…'}</option>
           {towns.filter((t) => t.id !== here?.townId).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -108,6 +112,7 @@ function PartyHere({ here, towns, onMoved }: { here: Here | null; towns: Town[];
         <button type="button" className="btn small primary" data-testid="party-here-go" disabled={act.busy || !to} onClick={() => void move(to)}>Party is here</button>
         {here && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void move(null)}>Leave town</button>}
       </div>
+      </details>
       <ErrorBox error={act.error} />
     </div>
   );
@@ -131,7 +136,7 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
   const path = `/shop/shops/${encodeURIComponent(s.id)}`;
   const run = (fn: () => Promise<unknown>, msg?: string) => act.run(async () => { await fn(); await shop.reload(); if (msg) toast(msg); });
   const save = () => run(async () => {
-    await w.call('PATCH', path, { name: form.name, kind: form.kind, description: form.description, markupPct: form.markupPct ?? 0, haggle: form.haggle, gmNotes: form.gmNotes, locationPageId: form.locationPageId ?? null, keeper: form.keeper ?? {}, restock: form.restock, sellPct: form.sellPct ?? null, townId: form.townId ?? null, goldCp: form.goldCp ?? null, barterPct: form.barterPct ?? 0, hereStatus: form.hereStatus ?? 'open' });
+    await w.call('PATCH', path, { name: form.name, kind: form.kind, description: form.description, markupPct: form.markupPct ?? 0, haggle: form.haggle, gmNotes: form.gmNotes, locationPageId: form.locationPageId ?? null, keeper: form.keeper ?? {}, restock: form.restock, sellPct: form.sellPct ?? null, townId: form.townId ?? null, goldCp: form.goldCp ?? null, barterPct: form.barterPct ?? 0, hereStatus: form.hereStatus ?? 'open', entry: form.entry ?? { kind: 'none' } });
     setDirty(false);
   }, 'Saved');
   const status = (st: Shop['status']) => run(() => w.call('POST', `${path}/status`, { status: st }), st === 'open' ? 'Open: players can buy now' : st === 'closed' ? 'Closed: players see the sign, not the stock' : 'Hidden from players');
@@ -165,6 +170,7 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
           {form.restock?.rule === 'days' && <Field label="Every (game days)"><input type="number" min={1} max={3650} value={form.restock.days} onChange={(e) => upd({ restock: { ...form.restock!, days: Math.max(1, Math.floor(Number(e.target.value) || 1)) } })} /></Field>}
           {cfg.sellBack && <Field label="Buys back at %" help={`Blank: the world's ${cfg.sellPct}%`}><input type="number" min={0} max={100} value={form.sellPct ?? ''} onChange={(e) => upd({ sellPct: e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })} /></Field>}
         </div>
+        <GettingIn shop={s} entry={form.entry ?? { kind: 'none' }} onChange={(entry) => upd({ entry })} onChanged={() => void shop.reload()} />
         <Field label="Description (players see it)"><textarea rows={2} maxLength={2000} value={form.description} onChange={(e) => upd({ description: e.target.value })} /></Field>
         <Field label="Library page" help="A library page about the shop; players see it only if they can open that page."><PagePicker value={form.locationPageId ?? null} onChange={(v) => upd({ locationPageId: v })} /></Field>
         <Field label="Haggle note (GM only)"><input value={form.haggle ?? ''} maxLength={1000} onChange={(e) => upd({ haggle: e.target.value })} /></Field>
@@ -230,6 +236,41 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
       </section>
       {toastNode}
     </>
+  );
+}
+
+/** Getting in: walk in, an entry fee, a code word, or a secret way the GM opens per player. Who is in, with Let in / Turn out. */
+function GettingIn({ shop, entry, onChange, onChanged }: { shop: Shop; entry: NonNullable<Shop['entry']>; onChange: (e: NonNullable<Shop['entry']>) => void; onChanged: () => void }) {
+  const { w, members } = useWorld();
+  const act = useAction();
+  const players = members.filter((m) => m.role === 'player');
+  const inside = new Set((shop.entries ?? []).map((x) => x.accountId));
+  const saved = shop.entry?.kind ?? 'none';
+  const set = (aid: string, on: boolean) => act.run(async () => { await w.call('POST', `/shop/shops/${encodeURIComponent(shop.id)}/entries`, { accountId: aid, inside: on }); onChanged(); });
+  return (
+    <div className="stack tight" data-testid="shop-entry">
+      <div className="shop-grid">
+        <Field label="Getting in" help="Players see the door and its hint, not the stock, until they are in.">
+          <select value={entry.kind} data-testid="shop-entry-kind" onChange={(e) => onChange({ ...entry, kind: e.target.value as EntryKind })}>{(Object.keys(ENTRY_LABEL) as EntryKind[]).map((k) => <option key={k} value={k}>{ENTRY_LABEL[k]}</option>)}</select>
+        </Field>
+        {entry.kind === 'fee' && <Field label="Fee (into the keeper's purse)"><input type="text" aria-label="Entry fee" defaultValue={entry.feeCp ? coins(entry.feeCp, 'gsc') : ''} placeholder="5 gp" onBlur={(e) => { const cp = parseCoins(e.target.value.trim()); if (cp !== null) onChange({ ...entry, feeCp: cp }); }} /></Field>}
+        {entry.kind === 'password' && <Field label="Code word (GM only)" help="Case and punctuation do not matter."><input value={entry.password ?? ''} maxLength={120} data-testid="shop-entry-word" onChange={(e) => onChange({ ...entry, password: e.target.value })} /></Field>}
+        {entry.kind !== 'none' && <Field label="Hint at the door (players see it)"><input value={entry.hint ?? ''} maxLength={300} placeholder="A plain door with a carved rat. Knock twice." onChange={(e) => onChange({ ...entry, hint: e.target.value })} /></Field>}
+      </div>
+      {saved !== 'none' && players.length > 0 && (
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <span className="small muted">Inside:</span>
+          {players.map((p) => (
+            <label key={p.id} className="row small" style={{ gap: 4 }}>
+              <input type="checkbox" checked={inside.has(p.id)} disabled={act.busy} onChange={(e) => void set(p.id, e.target.checked)} aria-label={`${p.character_name || p.display_name} is inside`} />
+              {p.character_name || p.display_name}
+            </label>
+          ))}
+          <span className="tiny faint">{saved === 'secret' ? 'Tick a player when they find the way in. Sending the shop to them lets them in too.' : `Ticking lets them in free (no ${saved === 'fee' ? 'fee' : 'word'}).`}</span>
+        </div>
+      )}
+      <ErrorBox error={act.error} />
+    </div>
   );
 }
 
