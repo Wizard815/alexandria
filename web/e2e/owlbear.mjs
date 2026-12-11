@@ -54,6 +54,8 @@ window.addEventListener('message', (e) => {
     case 'OBR_PLAYER_GET_ID': return reply({ id: f.user });
     case 'OBR_SCENE_IS_READY': return reply({ ready: true });
     case 'OBR_SCENE_GRID_GET_DPI': return reply({ dpi: 150 });
+    case 'OBR_SCENE_GRID_GET_SCALE': return reply({ raw: '5ft', parsed: { multiplier: 5, unit: 'ft', digits: 0 } });
+    case 'OBR_SCENE_GET_METADATA': return reply({ metadata: {} });
     case 'OBR_SCENE_FOG_GET_FILLED': return reply({ filled: obr.filled });
     case 'OBR_ROOM_GET_METADATA': return reply({ metadata: obr.roomMeta });
     case 'OBR_ROOM_SET_METADATA': obr.roomMeta = { ...obr.roomMeta, ...d.update }; reply({}); return emit('room', 'OBR_ROOM_METADATA_EVENT_CHANGE', { metadata: obr.roomMeta });
