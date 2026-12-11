@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, Switch, useAction, useToast } from '../../ui/index.tsx';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
+import { HoursField, type Hours } from '../../ui/HoursField.tsx';
 import { STATUS_LABEL, money } from './Dice.tsx';
 import type { Casino, Config } from './types.ts';
 
@@ -41,7 +42,7 @@ function CasinoCard({ casino: c, reload }: { casino: Casino; reload: () => Promi
       <div className="card-head">
         <div className="stack tight">
           <h2 style={{ margin: 0 }}>{c.name}</h2>
-          <span className="small muted">{c.place ? `${c.place} · ` : ''}{c.sizeLabel} · {c.people} people · town average {c.townGp} gp</span>
+          <span className="small muted">{c.town ? `${c.town} · ` : c.place ? `${c.place} · ` : ''}{c.hoursLabel} · {c.sizeLabel} · {c.people} people · town average {c.townGp} gp</span>
         </div>
         <div className="row">
           <span className={`chip${c.legal ? ' gold' : ' red'}`}>{c.legal ? `Legal${c.taxPct ? ` · ${c.taxPct}% tax` : ''}` : `Illegal${c.raidPct ? ` · ${c.raidPct}% raid an hour` : ''}`}</span>
@@ -51,7 +52,7 @@ function CasinoCard({ casino: c, reload }: { casino: Casino; reload: () => Promi
       <ErrorBox error={act.error} />
       <div className="row between">
         <span className="small" data-testid="tavern-casino-state">
-          {c.sim ? <><i className="fa-solid fa-circle-play" aria-hidden="true" /> Simulating: the tables play themselves.</> : c.busy ? 'Playing ahead…' : 'Stopped.'} {c.open ? 'Open to players.' : 'Hidden from players.'}
+          {c.sim ? <><i className="fa-solid fa-circle-play" aria-hidden="true" /> Simulating: the tables play themselves.</> : c.busy ? 'Playing ahead…' : 'Stopped.'} {!c.open ? 'Hidden from players.' : c.playersCanJoin ? 'Open to players now.' : !c.inHours ? `Open to players, but ${c.sign ?? 'closed now'}` : `Open to players once the party is in ${c.town ?? 'its location'}.`}
         </span>
         <MoreMenu label={c.name} testid="tavern-casino-more" items={[
           { label: 'Simulate', icon: 'fa-play', outside: true, tone: 'primary', hidden: c.sim, disabled: act.busy, run: () => void call('POST', '/sim', { on: true }, 'Simulating') },
@@ -94,14 +95,31 @@ function CasinoCard({ casino: c, reload }: { casino: Casino; reload: () => Promi
 }
 
 
+/** A place from the Shops page's Locations: the casino opens to players only while the party is there. */
+function PlaceField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { w } = useWorld();
+  const towns = useLoad<{ towns: { id: string; name: string }[] }>(() => w.call('GET', '/shop/towns').catch(() => ({ towns: [] })), [w], ['shop-towns']);
+  const list = towns.data?.towns ?? [];
+  return (
+    <Field label="Location" help={list.length ? 'Players find it only while the party is in this place (Shops page, Party is here).' : 'Add places on the Shops page (Locations) to tie a casino to one.'}>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)} data-testid="casino-location">
+        <option value="">Anywhere (no location)</option>
+        {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+    </Field>
+  );
+}
+
 function NewCasino({ config, onClose, done }: { config: Config; onClose: () => void; done: () => void }) {
   const { w } = useWorld();
   const act = useAction();
   // Only the crowd's size is asked; anything left blank is rolled, and everything can be changed afterwards.
   const [f, setF] = useState({ people: '30', name: '', place: '', highPct: '', townGp: '', size: '', legal: '' as '' | 'yes' | 'no' });
   const [games, setGames] = useState<string[]>(config.games.map((g) => g.id));
+  const [townId, setTownId] = useState('');
+  const [hours, setHours] = useState<Hours | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const body = () => ({ people: Number(f.people), name: f.name || undefined, place: f.place || undefined, highPct: f.highPct === '' ? undefined : Number(f.highPct), townGp: f.townGp === '' ? undefined : Number(f.townGp), size: f.size || undefined, legal: f.legal === '' ? undefined : f.legal === 'yes', games });
+  const body = () => ({ townId: townId || undefined, hours: hours ?? undefined, people: Number(f.people), name: f.name || undefined, place: f.place || undefined, highPct: f.highPct === '' ? undefined : Number(f.highPct), townGp: f.townGp === '' ? undefined : Number(f.townGp), size: f.size || undefined, legal: f.legal === '' ? undefined : f.legal === 'yes', games });
   return (
     <Modal title="New casino" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('POST', '/tavern/casinos', body()); done(); }); }}>
@@ -112,6 +130,10 @@ function NewCasino({ config, onClose, done }: { config: Config; onClose: () => v
             <div className="cols">
               <Field label="Name"><input className="input" value={f.name} placeholder="random" onChange={(e) => set('name', e.target.value)} data-testid="casino-name" /></Field>
               <Field label="Where"><input className="input" value={f.place} placeholder="Saltreach, the docks" onChange={(e) => set('place', e.target.value)} /></Field>
+            </div>
+            <div className="cols">
+              <PlaceField value={townId} onChange={setTownId} />
+              <HoursField value={hours} onChange={setHours} allowRandom testid="casino-hours" />
             </div>
             <div className="cols">
               <Field label="Average money in town (gp)" help="Low rollers carry about this; high rollers 10 to 50 times it."><input className="input" inputMode="numeric" value={f.townGp} placeholder="random" onChange={(e) => set('townGp', e.target.value)} data-testid="casino-town" /></Field>
@@ -134,13 +156,17 @@ function NewCasino({ config, onClose, done }: { config: Config; onClose: () => v
 function EditCasino({ casino: c, onClose, done }: { casino: Casino; onClose: () => void; done: () => void }) {
   const { w } = useWorld();
   const act = useAction();
-  const [f, setF] = useState({ name: c.name, place: c.place, legal: c.legal, taxPct: String(c.taxPct), raidPct: String(c.raidPct), townGp: String(c.townGp), simple: c.simple });
+  const [f, setF] = useState({ name: c.name, place: c.place, legal: c.legal, taxPct: String(c.taxPct), raidPct: String(c.raidPct), townGp: String(c.townGp), simple: c.simple, townId: c.townId ?? '', hours: c.hours as Hours | null });
   return (
     <Modal title={`Rules of ${c.name}`} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('PATCH', `/tavern/casinos/${c.id}`, { ...f, taxPct: Number(f.taxPct), raidPct: Number(f.raidPct), townGp: Number(f.townGp) }); done(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('PATCH', `/tavern/casinos/${c.id}`, { ...f, townId: f.townId || null, taxPct: Number(f.taxPct), raidPct: Number(f.raidPct), townGp: Number(f.townGp) }); done(); }); }}>
         <div className="cols">
           <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Where"><input className="input" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} /></Field>
+        </div>
+        <div className="cols">
+          <PlaceField value={f.townId} onChange={(v) => setF({ ...f, townId: v })} />
+          <HoursField value={f.hours} onChange={(v) => setF({ ...f, hours: v })} testid="casino-hours" />
         </div>
         <Switch checked={f.legal} onChange={(v) => setF({ ...f, legal: v })} label={f.legal ? 'Legal house' : 'Illegal den'} />
         <div className="cols">

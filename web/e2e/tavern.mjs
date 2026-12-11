@@ -230,6 +230,9 @@ try {
   await gm.page.getByText('Choose more yourself').click();
   await gm.page.getByTestId('casino-name').fill('The Gilded Wyrm');
   await gm.page.getByLabel('Where').fill('Saltreach docks');
+  await gm.page.getByTestId('casino-hours-mode').selectOption('set');
+  await shot(gm.page, 'tavern-casino-hours');
+  await gm.page.getByTestId('casino-hours-mode').selectOption('always');
   await gm.page.getByTestId('casino-high').fill('20');
   await gm.page.getByTestId('casino-town').fill('30');
   await gm.page.getByTestId('casino-size').selectOption('hall');
@@ -260,6 +263,19 @@ try {
     await shot(jess.page, 'tavern-casino-join');
     await jess.page.getByRole('button', { name: 'Join the next game' }).click();
     await jess.page.getByText('You sit down when this game ends.').waitFor({ timeout: 8000 });
+    await api(jessTok, 'POST', `/tavern/tables/${cTable.id}/leave`).catch(() => {});
+  }
+  // Closing time: hours that leave out the world clock's hour now. The player sees the closed sign, not the tables.
+  {
+    const clock = await api(gmTok, 'GET', '/clock').catch(() => null);
+    const hr = Math.floor(((clock?.minutes ?? clock?.clock?.minutes ?? 0) % 1440) / 60);
+    await api(gmTok, 'PATCH', `/tavern/casinos/${casino.id}`, { hours: { from: ((hr + 2) % 24) * 60, to: ((hr + 6) % 24) * 60 } });
+    await jess.page.goto(`${W}/tavern`);
+    const closed = await jess.page.getByTestId('tavern-casino-closed').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+    check(closed, 'outside its hours the player sees the closed sign');
+    await shot(jess.page, 'tavern-casino-closed');
+    check((await fetch(`${base}/api/worlds/${WID}/tavern/tables/${cTable?.id}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jessTok}` }, body: '{}' })).status === 403, 'a closed casino takes no players');
+    await api(gmTok, 'PATCH', `/tavern/casinos/${casino.id}`, { hours: { always: true } });
   }
   // The GM's fixes on a table of the casino: set a gambler's purse, then undo the round.
   await gm.page.getByRole('tab', { name: 'Tables' }).click();

@@ -34,6 +34,8 @@ import { addMoments } from '../sessionlog/hooks.ts';
 import { addPanelPress, addPanelSource, type Panel } from '../../core/panels.ts';
 import { addAlertSource } from '../../core/alerts.ts';
 import { later, rollHooks } from '../../core/hooks.ts';
+import { cleanHours, closedSign, closesIn, hoursLabel, openAt, opensIn } from '../../core/hours.ts';
+import { getClock } from '../clock/api.ts';
 import { stateOf as minervaState } from '../minerva/store.ts';
 import { memoryLog } from '../minerva/after.ts';
 import {
@@ -164,6 +166,8 @@ CREATE TABLE IF NOT EXISTS tavern_casinos (
   sim INTEGER NOT NULL DEFAULT 0,
   open INTEGER NOT NULL DEFAULT 0,
   simple INTEGER NOT NULL DEFAULT 0,
+  town_id TEXT,
+  hours TEXT NOT NULL DEFAULT '{"always":true,"from":0,"to":0}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -189,7 +193,7 @@ interface TableRow {
   version: number; created_by: string; created_at: string; updated_at: string;
   casino_id: string | null; high_limit: number; waiting: string;
 }
-interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; simple: number; created_at: string; updated_at: string }
+interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; simple: number; town_id: string | null; hours: string; created_at: string; updated_at: string }
 interface NpcRow { id: string; world_id: string; name: string; blurb: string; portrait: string; tier: Tier; purse_cp: number; temperament: Temperament; sleight: number; tell: string; person_id: string | null; table_id: string | null; casino_id?: string | null; high?: number; created_at: string; updated_at: string }
 
 const audit = (db: DB, worldId: string, accountId: string | null, action: string, detail = '') =>
@@ -308,11 +312,39 @@ function tableView(db: DB, row: TableRow, v: Viewer) {
 }
 /** The casino a table belongs to (name, place, simulating), or null. */
 /** A table a player without a seat may see: open and taking seats; a casino's only once the GM opened the casino to players. */
-const playerSees = (t: any) => t.open && (t.casino ? t.casino.open && (t.status === 'setup' || t.casino.sim) : t.status === 'setup');
+// A casino's sign (open or closed) shows only to a party that is there.
+const playerSees = (t: any) => t.open && (t.casino ? (t.casino.open || !!t.casino.sign) && (t.status === 'setup' || t.casino.sim) : t.status === 'setup');
+
+/**
+ * Can players walk in right now? Three things: the GM opened it to players, the party is in its location (when it has
+ * one), and the world clock is inside its hours. The party's location is the shops' "Party is here" (shop_here); a
+ * world without it (older builds) counts a casino with a location as always reachable.
+ */
+export function doorsOf(db: DB, c: CasinoRow) {
+  const hours = cleanHours(c.hours);
+  let minutes = 0;
+  try { minutes = getClock(db, c.world_id).minutes; } catch { /* no clock: midnight */ }
+  let here = true, town: string | null = null;
+  if (c.town_id) {
+    try { town = one<{ name: string }>(db, 'SELECT name FROM shop_towns WHERE id = ?', c.town_id)?.name ?? null; } catch { /* no shops */ }
+    try { here = one<{ town_id: string | null }>(db, 'SELECT town_id FROM shop_here WHERE world_id = ?', c.world_id)?.town_id === c.town_id; } catch { here = true; }
+  }
+  const inHours = openAt(hours, minutes);
+  return {
+    hours, inHours, here, town, minutes,
+    usable: !!c.open && here && inHours,
+    sign: c.open && here && !inHours ? closedSign(hours) : null,
+    opensInMin: opensIn(hours, minutes), closesInMin: closesIn(hours, minutes),
+    why: !c.open ? 'This casino is not open to players yet' : !here ? `The party is not in ${town ?? 'that place'}` : !inHours ? closedSign(hours) : '',
+  };
+}
+
 function casinoOf(db: DB, row: TableRow) {
   if (!row.casino_id) return null;
   const c = one<CasinoRow>(db, 'SELECT * FROM tavern_casinos WHERE id = ?', row.casino_id);
-  return c ? { id: c.id, name: c.name, place: c.place, sim: !!c.sim, open: !!c.open, legal: !!c.legal, highLimit: !!row.high_limit } : null;
+  if (!c) return null;
+  const dr = doorsOf(db, c);
+  return { id: c.id, name: c.name, place: c.place || dr.town || '', sim: !!c.sim, open: dr.usable, sign: dr.sign, hours: hoursLabel(dr.hours), legal: !!c.legal, highLimit: !!row.high_limit };
 }
 /** Players waiting for the next game at a casino table that is already playing. */
 const waitingOf = (row: Pick<TableRow, 'waiting'>): { accountId: string; payFrom: 'self' | 'party' }[] => (parseJson(row.waiting, []) as any[]).filter((x) => x && typeof x.accountId === 'string');
@@ -1019,7 +1051,7 @@ function routes(d: Deps) {
     const out = commit(w, String(req.params.tid), (row, _df, st) => {
       // A casino table in the middle of a game: wait for the next one (the simulation seats you then).
       const casino = row.casino_id ? one<CasinoRow>(db, 'SELECT * FROM tavern_casinos WHERE id = ?', row.casino_id) : null;
-      if (casino && !casino.open) throw new HttpError(403, 'This casino is not open to players yet');
+      if (casino) { const dr = doorsOf(db, casino); if (!dr.usable) throw new HttpError(403, dr.why); }
       if (row.open && row.status !== 'setup' && casino?.sim) {
         if (st.seats.some((x) => x.kind === 'player' && x.accountId === me(res) && x.status === 'in')) throw new HttpError(409, 'You already have a seat here');
         const list = waitingOf(row).filter((x) => x.accountId !== me(res));
@@ -1340,6 +1372,7 @@ function routes(d: Deps) {
     const people = all<NpcRow>(db, 'SELECT * FROM tavern_npcs WHERE casino_id = ? ORDER BY purse_cp DESC', c.id);
     return {
       id: c.id, name: c.name, place: c.place, people: c.people, highPct: c.high_pct, townGp: c.town_gp, size: c.size, sizeLabel: SIZE_LABEL[c.size], legal: !!c.legal, taxPct: c.tax_pct, raidPct: c.raid_pct,
+      ...(() => { const dr = doorsOf(db, c); return { townId: c.town_id, town: dr.town, hours: dr.hours, hoursLabel: hoursLabel(dr.hours), inHours: dr.inHours, partyHere: dr.here, playersCanJoin: dr.usable, sign: dr.sign }; })(),
       sim: !!c.sim, open: !!c.open, simple: !!c.simple, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
       tables: tables.map((t) => { const st: State = JSON.parse(t.state); const def: GameDef = JSON.parse(t.def); return { id: t.id, name: t.name, game: def.name, status: t.status, highLimit: !!t.high_limit, round: st.round, rounds: def.rounds, seated: st.seats.filter((s) => s.kind !== 'house').length, players: st.seats.filter((s) => s.kind === 'player').map((s) => s.name), waiting: waitingOf(t).length, onScreen: !!t.on_screen }; }),
       crowd: { total: people.length, seated: people.filter((n) => n.table_id).length, broke: people.filter((n) => n.purse_cp < 100).length, high: people.filter((n) => n.high).length, purseCp: people.reduce((a, n) => a + n.purse_cp, 0) },
@@ -1375,7 +1408,7 @@ function routes(d: Deps) {
     const rng = makeRng(randomBytes(6).toString('hex'));
     const blank = (v: unknown) => v === undefined || v === null || v === '';
     const people = blank(b.people) ? 30 : Number(b.people);
-    return {
+    const out: any = {
       ...b, people,
       name: blank(b.name) ? NAMES[rng.int(0, NAMES.length - 1)] : b.name,
       highPct: blank(b.highPct) ? rng.int(5, 25) : b.highPct,
@@ -1383,6 +1416,20 @@ function routes(d: Deps) {
       size: blank(b.size) ? (people <= 12 ? 'den' : people <= 45 ? 'hall' : 'grand') : b.size,
       legal: b.legal === undefined || b.legal === null || b.legal === '' ? rng.int(1, 10) <= 7 : b.legal,
     };
+    // Hours: a legal house mostly keeps hours (noon to 2 AM); a den mostly opens after dark (8 PM to 6 AM); some never close.
+    if (b.hours === undefined || b.hours === null || b.hours === '') {
+      const legal = !!out.legal;
+      out.hours = rng.int(1, 10) <= (legal ? 6 : 5) ? (legal ? { from: 720, to: 120 } : { from: 1200, to: 360 }) : { always: true };
+    }
+    return out;
+  };
+  /** A location from the shops' list (Locations), or null for none. */
+  const townOk = (w: string, v: unknown): string | null => {
+    if (v === null || v === '' || v === undefined) return null;
+    let t: { id: string } | undefined;
+    try { t = one<{ id: string }>(db, 'SELECT id FROM shop_towns WHERE id = ? AND world_id = ?', String(v), w); } catch { /* no shops */ }
+    if (!t) throw new HttpError(400, 'No such location');
+    return t.id;
   };
   const cleanCasino = (b: any, base?: CasinoRow) => {
     const int = (v: unknown, lo: number, hi: number, at: string, d: number) => { if (v === undefined || v === null || v === '') return d; const x = Math.round(Number(v)); if (!Number.isFinite(x) || x < lo || x > hi) throw new HttpError(400, `${at} must be from ${lo} to ${hi}`); return x; };
@@ -1397,6 +1444,8 @@ function routes(d: Deps) {
       townGp: int(b.townGp, 1, LIMITS_CASINO.townGp, 'townGp', base?.town_gp ?? 40),
       taxPct: int(b.taxPct, 0, 50, 'taxPct', base?.tax_pct ?? (legal ? 5 : 0)),
       raidPct: int(b.raidPct, 0, 100, 'raidPct', base?.raid_pct ?? (legal ? 0 : 10)),
+      hours: b.hours === undefined ? (base?.hours ?? JSON.stringify(cleanHours(null))) : JSON.stringify(cleanHours(b.hours)),
+      townId: b.townId === undefined ? base?.town_id ?? null : townOk(base?.world_id ?? b.worldId, b.townId),
     };
   };
 
@@ -1406,7 +1455,7 @@ function routes(d: Deps) {
   r.post('/casinos', requireGM, (req, res) => {
     need(res);
     const w = W(res);
-    const b = rollBlanks(req.body ?? {});
+    const b = rollBlanks({ ...(req.body ?? {}), worldId: w });
     const x = cleanCasino(b);
     if (all(db, 'SELECT 1 FROM tavern_casinos WHERE world_id = ?', w).length >= 8) throw new HttpError(400, 'A world keeps up to 8 casinos');
     const npcCount = one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM tavern_npcs WHERE world_id = ?', w)!.n;
@@ -1419,8 +1468,8 @@ function routes(d: Deps) {
       // The house starts with enough to cover a bad night: twice what the whole crowd carries, at least 100 gp.
       const people = crowd(rng, x);
       const bank = Math.max(10000, people.reduce((a, p) => a + p.purseCp, 0) * 2);
-      run(db, 'INSERT INTO tavern_casinos (id, world_id, name, place, people, high_pct, town_gp, size, legal, tax_pct, raid_pct, bank_cp, sim, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
-        cid, w, x.name, x.place, x.people, x.highPct, x.townGp, x.size, x.legal ? 1 : 0, x.taxPct, x.raidPct, bank, now(), now());
+      run(db, 'INSERT INTO tavern_casinos (id, world_id, name, place, people, high_pct, town_gp, size, legal, tax_pct, raid_pct, bank_cp, sim, town_id, hours, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
+        cid, w, x.name, x.place, x.people, x.highPct, x.townGp, x.size, x.legal ? 1 : 0, x.taxPct, x.raidPct, bank, x.townId, x.hours, now(), now());
       for (const p of people) {
         const n = insertNpc(w, fromDraft(p));
         run(db, 'UPDATE tavern_npcs SET casino_id = ?, high = ? WHERE id = ?', cid, p.high ? 1 : 0, n.id);
@@ -1442,7 +1491,9 @@ function routes(d: Deps) {
     const w = W(res);
     const c = casinoRow(w, String(req.params.cid));
     const x = cleanCasino({ ...req.body, size: undefined }, c);
-    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, simple = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, req.body?.simple === undefined ? c.simple : req.body.simple ? 1 : 0, now(), c.id);
+    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, simple = ?, town_id = ?, hours = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, req.body?.simple === undefined ? c.simple : req.body.simple ? 1 : 0, x.townId, x.hours, now(), c.id);
+    // Where and when it opens changes what players see.
+    if (req.body?.townId !== undefined || req.body?.hours !== undefined) for (const t of casinoTables(c)) changed(t);
     if (req.body?.open !== undefined) changed({ id: c.id, world_id: w });
     // Legal or not changes how every table is watched and limited (from the next game on).
     if (req.body?.legal !== undefined && !!req.body.legal !== !!c.legal) {
@@ -1574,6 +1625,8 @@ function routes(d: Deps) {
     if (row.use_models !== models || row.pace !== pace) run(db, 'UPDATE tavern_tables SET use_models = ?, pace = ? WHERE id = ?', models, pace, row.id);
     if (row.status === 'paused') return 'idle';
     if (row.status === 'playing') { if (!driving.has(row.id)) void drive(w, row.id); return 'playing'; }
+    // Closing time: the games running now finish, no new ones start until it opens again.
+    if (!force && !doorsOf(db, c).inHours) return 'idle';
     const idle = Date.now() - Date.parse(row.updated_at);
     // Let a result show a moment on the screen; give a player who just sat down a moment too.
     if (!force && row.status === 'done' && idle < 8000) return 'waiting';
@@ -1774,6 +1827,8 @@ const feature: Feature = {
     if (!cols('tavern_tables').includes('high_limit')) db.exec('ALTER TABLE tavern_tables ADD COLUMN high_limit INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('waiting')) db.exec("ALTER TABLE tavern_tables ADD COLUMN waiting TEXT NOT NULL DEFAULT '[]'");
     if (!cols('tavern_casinos').includes('open')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN open INTEGER NOT NULL DEFAULT 0');
+    if (!cols('tavern_casinos').includes('town_id')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN town_id TEXT');
+    if (!cols('tavern_casinos').includes('hours')) db.exec(`ALTER TABLE tavern_casinos ADD COLUMN hours TEXT NOT NULL DEFAULT '{"always":true,"from":0,"to":0}'`);
     if (!cols('tavern_casinos').includes('simple')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN simple INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('keep_simple')) db.exec('ALTER TABLE tavern_tables ADD COLUMN keep_simple INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_npcs').includes('casino_id')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN casino_id TEXT');
@@ -1785,6 +1840,13 @@ const feature: Feature = {
     // The simulation stops when the session ends.
     d.hub.tap((w: string, type: string) => {
       if (type === 'session-end' || type === 'session-closed') { try { run(d.db, 'UPDATE tavern_casinos SET sim = 0 WHERE world_id = ? AND sim = 1', w); } catch { /* no table yet */ } }
+      // The clock moved or the party moved: casino doors may have opened or shut. Players' lists refresh.
+      if (type === 'clock' || type === 'shop-here') {
+        try {
+          const ids = all<{ id: string }>(d.db, "SELECT t.id FROM tavern_tables t JOIN tavern_casinos c ON c.id = t.casino_id WHERE c.world_id = ? AND (c.town_id IS NOT NULL OR c.hours NOT LIKE '%\"always\":true%')", w);
+          for (const { id } of ids) d.hub.emit(w, 'tavern', { id }, everyone);
+        } catch { /* no table yet */ }
+      }
     });
     return b.router;
   },

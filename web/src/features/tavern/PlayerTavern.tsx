@@ -41,9 +41,15 @@ function Overview({ tables, pick }: { tables: Table[]; pick: (id: string) => voi
   return (
     <div className="stack" data-testid="tavern-overview">
       {mine.length > 0 && <section className="stack tight"><h2 className="tv-group">Your games</h2><div className="tv-game-grid">{mine.map(card)}</div></section>}
-      {[...groups.entries()].map(([name, list]) => (
-        <section key={name} className="stack tight"><h2 className="tv-group">{name}</h2><div className="tv-game-grid">{list.map(card)}</div></section>
-      ))}
+      {[...groups.entries()].map(([name, list]) => {
+        const sign = list[0].casino?.sign;
+        return (
+          <section key={name} className="stack tight">
+            <h2 className="tv-group">{name}{list[0].casino?.hours && <span className="small muted"> · {list[0].casino.hours}</span>}</h2>
+            {sign ? <p className="small" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {sign}</p> : <div className="tv-game-grid">{list.map(card)}</div>}
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -105,6 +111,8 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
           <p className="small muted">{buyIn ? `Buy-in ${money(buyIn)}.` : t.game.stake ? `Bets from ${money(t.game.stake.minCp)} to ${money(t.game.stake.maxCp)}.` : 'No buy-in.'} Seated: {t.seats.filter((s) => s.kind !== 'house').map((s) => s.name).join(', ') || 'nobody yet'}.</p>
           {me ? (
             <div className="row"><span className="chip gold">You have a seat</span><button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void call(() => w.call('POST', `/tavern/tables/${t.id}/leave`))}>Get up</button></div>
+          ) : t.casino?.sign ? (
+            <p className="small"><span className="chip red">Closed</span> {t.casino.sign}</p>
           ) : t.open && config.playerJoin ? (
             <div className="row">
               {config.partyPouch && (
@@ -116,7 +124,8 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
         </div>
       )}
 
-      {t.status !== 'setup' && !me && t.casino?.sim && (
+      {t.status !== 'setup' && !me && t.casino?.sign && <p className="small tv-casino-join" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {t.casino.sign}</p>}
+      {t.status !== 'setup' && !me && t.casino?.sim && !t.casino.sign && (
         <div className="row between tv-casino-join" data-testid="tavern-casino-join">
           {t.waiting?.some((x) => x.you) ? <>
             <span className="small"><span className="chip gold">Waiting</span> You sit down when this game ends.</span>

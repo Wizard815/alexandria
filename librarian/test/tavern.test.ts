@@ -21,6 +21,8 @@ import {
 import { decide, heuristic, situation, tempoMul } from '../src/features/tavern/brains.ts';
 import { crowd, shuffleCrowd, tablePlan } from '../src/features/tavern/casino.ts';
 import { makeRng } from '../src/features/tavern/rng.ts';
+import { cleanHours, closedSign, hoursLabel, openAt, opensIn } from '../src/core/hours.ts';
+import { getClock } from '../src/features/clock/api.ts';
 import { momentsFor } from '../src/features/sessionlog/hooks.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -774,7 +776,7 @@ test('TestTavern_PlayersTimingAndTheGmsHandFix', () => {
 
 let casinoId = '';
 test('TestTavern_ACasinoIsMadeFromSixAnswers', async () => {
-  const c = await ok('POST', `${V()}/casinos`, T.gm, { name: 'The Gilded Wyrm', place: 'Saltreach', people: 24, highPct: 25, townGp: 30, size: 'hall', legal: false, tables: 3 });
+  const c = await ok('POST', `${V()}/casinos`, T.gm, { name: 'The Gilded Wyrm', place: 'Saltreach', people: 24, highPct: 25, townGp: 30, size: 'hall', legal: false, tables: 3, hours: { always: true } });
   casinoId = c.id;
   assert.equal(c.tables.length, 3);
   assert.equal(c.tables.filter((t: any) => t.highLimit).length, 1, 'a hall has a high-limit room');
@@ -811,6 +813,52 @@ test('TestTavern_FastForwardPlaysAnHourAndKeepsEveryCopper', async () => {
   // Coin only moves between the crowd and the house (pot games mid-game aside: every table is between games now).
   assert.equal(sum() + out.casino.bankCp, before, 'not a copper made or lost');
   assert.ok(all<any>(deps.db, 'SELECT 1 FROM tavern_tables WHERE casino_id = ? AND use_models = 1', casinoId).length === 0, 'no model plays a table without a player');
+});
+
+test('TestHours_OpenAndClosedOnTheWorldClock', () => {
+  const day = cleanHours({ from: '08:00', to: '19:00' });
+  assert.deepEqual(day, { always: false, from: 480, to: 1140 });
+  assert.equal(openAt(day, 479), false); assert.equal(openAt(day, 480), true); assert.equal(openAt(day, 1139), true); assert.equal(openAt(day, 1140), false);
+  assert.equal(openAt(day, 1440 * 30 + 600), true, 'any day of the year');
+  const night = cleanHours({ from: 1080, to: 240 });
+  assert.equal(openAt(night, 23 * 60), true); assert.equal(openAt(night, 120), true); assert.equal(openAt(night, 12 * 60), false);
+  assert.equal(opensIn(night, 12 * 60), 360);
+  assert.equal(hoursLabel(night), '6 PM to 4 AM'); assert.equal(closedSign(day), 'Closed. Opens at 8 AM.');
+  assert.equal(cleanHours({ from: 300, to: 300 }).always, true, 'the same time twice is all day');
+  assert.equal(cleanHours('nonsense').always, true);
+});
+
+test('TestTavern_ACasinoKeepsHoursAndAPlace', async () => {
+  const setHour = (h: number) => { const m = getClock(deps.db, W).minutes; run(deps.db, 'UPDATE clock_worlds SET minutes = ? WHERE world_id = ?', Math.floor(m / 1440) * 1440 + h * 60, W); };
+  setHour(12);
+  const c = await ok('POST', `${V()}/casinos`, T.gm, { name: 'The Late Lamp', people: 8, legal: true, hours: { from: '18:00', to: '04:00' } });
+  assert.equal(c.hoursLabel, '6 PM to 4 AM');
+  await ok('PATCH', `${V()}/casinos/${c.id}`, T.gm, { open: true });
+  const tid = c.tables[0].id;
+  // Noon: the doors are shut. Players see the sign, and cannot sit down.
+  let t = (await ok('GET', `${V()}/tables`, T.jess)).tables.find((x: any) => x.id === tid);
+  assert.equal(t.casino.open, false); assert.equal(t.casino.sign, 'Closed. Opens at 6 PM.');
+  const shut = await call('POST', `${V()}/tables/${tid}/join`, T.jess, {});
+  assert.equal(shut.status, 403);
+  // Evening: open.
+  setHour(20);
+  t = (await ok('GET', `${V()}/tables`, T.jess)).tables.find((x: any) => x.id === tid);
+  assert.equal(t.casino.open, true); assert.equal(t.casino.sign, null);
+  // Bound to a location: only open to a party that is there (the shops' "Party is here").
+  const town = 'tw_hours_test';
+  run(deps.db, "INSERT INTO shop_towns (id, world_id, name, size, price_pct, description, gm_notes, location_page_id, created_at, updated_at) VALUES (?, ?, 'Brindle', 'town', 100, '', '', NULL, '2026-01-01', '2026-01-01')", town, W);
+  assert.equal((await call('PATCH', `${V()}/casinos/${c.id}`, T.gm, { townId: 'nope' })).status, 400);
+  const bound = await ok('PATCH', `${V()}/casinos/${c.id}`, T.gm, { townId: town });
+  assert.equal(bound.town, 'Brindle');
+  deps.db.exec('CREATE TABLE IF NOT EXISTS shop_here (world_id TEXT PRIMARY KEY, town_id TEXT, since_min INTEGER, via TEXT, by_id TEXT, at TEXT)');
+  run(deps.db, "INSERT OR REPLACE INTO shop_here (world_id, town_id, via, at) VALUES (?, NULL, 'gm', '')", W);
+  assert.ok(!(await ok('GET', `${V()}/tables`, T.jess)).tables.some((x: any) => x.id === tid), 'the party is elsewhere: not listed');
+  assert.match((await call('POST', `${V()}/tables/${tid}/join`, T.jess, {})).text, /not in Brindle/);
+  run(deps.db, 'UPDATE shop_here SET town_id = ? WHERE world_id = ?', town, W);
+  t = (await ok('GET', `${V()}/tables`, T.jess)).tables.find((x: any) => x.id === tid);
+  assert.equal(t?.casino.open, true, 'the party is in Brindle');
+  deps.db.exec('DROP TABLE shop_here');
+  await ok('DELETE', `${V()}/casinos/${c.id}`, T.gm);
 });
 
 test('TestTavern_APlayerSitsDownAndTheTableGoesLive', async () => {
