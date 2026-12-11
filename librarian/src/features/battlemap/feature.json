@@ -1,0 +1,10 @@
+{
+  "name": "Battle board",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "parent": "fog",
+  "addon": "maps",
+  "addonName": "Maps and fog",
+  "requires": {},
+  "worksWith": { "foundry": "^1", "roll20": "^1", "owlbear": "^1", "tablelink": "^1", "active": "^1" }
+}

@@ -5,6 +5,18 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Battle board: Minerva plays creature turns from real token positions
+  (reach, range, how far it moves, Dash, falling back, Pack Tactics
+  advantage, long range, opportunity attacks); read_board, board_move_token
+  and link_token tools; GM → Play → Battle board
+- Token positions from Foundry VTT (module 1.1, with Material Plane minis),
+  Roll20 (Mod and bridge 1.1, with or without Pro) and Owlbear Rodeo
+  (extension 1.1), with moves back
+- Table Link: a companion app on the GM's PC for Arkenforge and real minis
+  (Material Plane sensor, screen look read by Oracle)
+- Setting for how many transcript lines a creature turn reads (default 8)
+
 ## 1.5.0-beta.3 (BetaV1.5.3)
 
 Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)

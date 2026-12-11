@@ -35,7 +35,7 @@
   // Filled in when the GM downloads this from Alexandria's Roll20 page.
   var PRESET_URL = '__ALX_URL__';
   var PRESET_KEY = '__ALX_KEY__';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var SYNC_MS = 2500;
   var PING_MS = 30000;
   var CHUNK = 1500;
@@ -303,8 +303,36 @@
     } catch (e) { status('Could not read the game here: ' + e.message, true); }
     setTimeout(watchFree, WATCH_MS);
   }
+  // The battle board without the Mod: token positions on the players' page, read from the GM's own tab.
+  var lastBoard = '';
+  function pageOf(id) { var c = camp(); return c && c.pages ? list(c.pages).filter(function (p) { return p.id === id; })[0] || null : null; }
+  function gridOf(p) { var inc = Number(p.get('snapping_increment')) || 1; return { cell: 70 * inc, cols: (Number(p.get('width')) || 0) / inc, rows: (Number(p.get('height')) || 0) / inc, feet: Number(p.get('scale_number')) || 5 }; }
+  function boardFree() {
+    if (mode !== 'free') return;
+    try {
+      var c = camp(), pid = c && c.get ? c.get('playerpageid') : '', p = pid && pageOf(pid);
+      if (p && p.thegraphics && cfgMod.tokens !== false) {
+        var g = gridOf(p);
+        var toks = list(p.thegraphics).filter(function (t) { var l = t.get('layer'); return (l === 'objects' || l === 'gmlayer') && t.get('subtype') !== 'card'; }).slice(0, 300).map(function (t) {
+          var rep = t.get('represents');
+          return { id: t.id, name: t.get('name') || '', x: t.get('left') / g.cell, y: t.get('top') / g.cell, w: t.get('width') / g.cell, h: t.get('height') / g.cell, hidden: t.get('layer') === 'gmlayer', character: rep || null };
+        });
+        var key = pid + JSON.stringify(toks);
+        if (key !== lastBoard) { lastBoard = key; pending = pending.filter(function (e) { return e.t !== 'tokens'; }); emit({ t: 'tokens', page: { id: pid, name: p.get('name'), cols: g.cols, rows: g.rows, feet: g.feet }, list: toks }); }
+      }
+    } catch (e) { status('Could not read the tokens here: ' + e.message, true); }
+    setTimeout(boardFree, WATCH_MS);
+  }
+
   function applyFree(r) {
     var ok = true;
+    (r.moves || []).forEach(function (m) {
+      try {
+        var c = camp(), t = null;
+        (c && c.pages ? list(c.pages) : []).forEach(function (p) { if (!t && p.thegraphics) t = list(p.thegraphics).filter(function (x) { return x.id === m.token; })[0] || null; });
+        if (t) { var g = gridOf(pageOf(t.get('page_id')) || camp().activePage()); save(t, { left: m.x * g.cell, top: m.y * g.cell }); lastBoard = ''; }
+      } catch (e) { ok = false; }
+    });
     (r.pushes || []).forEach(function (p) {
       var ch = allChars().filter(function (c) { return c.id === p.id; })[0];
       if (!ch) return;
@@ -376,13 +404,13 @@
     if (mode === 'wait') { setTimeout(sync, SYNC_MS); return; }
     api('/sync', { modVersion: modVersion, mode: mode }).then(function (r) {
       if (r.config) cfgMod = r.config;
-      var busy = (r.pushes && r.pushes.length) || (r.items && r.items.length) || (r.rolls && r.rolls.length);
+      var busy = (r.pushes && r.pushes.length) || (r.items && r.items.length) || (r.rolls && r.rolls.length) || (r.moves && r.moves.length);
       if (mode === 'free') {
         if (busy) applyFree(r);
         status('Connected (no Mod script)');
         return;
       }
-      if (busy) { toMod({ t: 'sync', config: r.config, pushes: r.pushes, items: r.items, rolls: r.rolls }); lastPing = Date.now(); }
+      if (busy) { toMod({ t: 'sync', config: r.config, pushes: r.pushes, items: r.items, rolls: r.rolls, moves: r.moves }); lastPing = Date.now(); }
       else if (Date.now() - lastPing > PING_MS) { toMod({ t: 'ping' }); lastPing = Date.now(); }
       status('Connected');
     }, function (e) { status(e.message, true); }).then(function () { setTimeout(sync, SYNC_MS); });
@@ -392,7 +420,7 @@
     mode = 'free';
     api('/hello', { bridgeVersion: VERSION, mode: 'free', campaign: gameName() }).then(function (r) {
       if (r.config) cfgMod = r.config;
-      if (camp()) { snapshotFree(); watchFree(); }
+      if (camp()) { snapshotFree(); watchFree(); boardFree(); }
       else status('Connected (no Mod script): rolls and chat only', false);
     }, function (e) { status(e.message, true); });
   }

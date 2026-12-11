@@ -25,12 +25,15 @@ import { ctx, me } from '../../routes/_shared.ts';
 import { fogOf, saveFog, tableOf } from '../fog/index.ts';
 import { libfileOnDisk, mayRead } from '../libfiles/index.ts';
 import type { Feature } from '../types.ts';
+import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
+import { parseJson } from '../../core/util.ts';
+import { dropBoards, putBoard, takeMoves } from '../battlemap/board.ts';
 import { fogRects, readMask, stateFromMask } from './mask.ts';
 
 const KEY_PREFIX = 'alx_obr_';
 /** An extension seen within this long is "connected" (it asks every 2 s while the room is open). */
 const ONLINE_MS = 20_000;
-export const EXTENSION_VERSION = '1.0.0';
+export const EXTENSION_VERSION = '1.1.0';
 
 type Lead = 'alexandria' | 'owlbear';
 interface Link {
@@ -75,8 +78,12 @@ function status(d: Deps, l: Link) {
     link: { follow: !!l.follow, mapId: l.map_id, pic: l.pic, lead: l.lead, cells: l.cells },
     target: t,
     fog: f ? { enabled: f.enabled, version: f.version } : null,
+    // Whether the GM's extension sends token positions for the battle board (setting owlbearTokens).
+    tokens: tokensOn(d.db, l.world_id),
   };
 }
+
+const tokensOn = (db: DB, worldId: string) => featureSetting<boolean>({ ...DEFAULT_SETTINGS, ...parseJson(one<any>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings ?? '{}', {}) }, 'owlbearTokens') !== false;
 
 const LEADS: Lead[] = ['alexandria', 'owlbear'];
 
@@ -222,6 +229,19 @@ function appRoutes(app: Express, d: Deps) {
     res.json({ ok: true, version });
   });
 
+  // The battle board: the room's character tokens, in grid squares (the extension divides by the scene's grid DPI).
+  // The answer carries the moves Alexandria asked for (a creature turn card), which the extension makes.
+  r.put('/tokens', (req, res) => {
+    const l = L(res);
+    if (!tokensOn(db, l.world_id)) { res.json({ ok: false, moves: [] }); return; }
+    const id = l.room || 'room';
+    const b = req.body ?? {};
+    const changed = putBoard(db, l.world_id, 'owlbear', { id, name: cleanName(b.name, 120) || 'Owlbear Rodeo scene', cols: null, rows: null, feet: Number(b.feet) || 5, canMove: true }, Array.isArray(b.tokens) ? b.tokens : []);
+    dropBoards(db, l.world_id, 'owlbear', [id]);
+    if (changed) d.hub.emit(l.world_id, 'battlemap', { kind: 'board' }, gmOnly);
+    res.json({ ok: true, moves: takeMoves(db, l.world_id, 'owlbear') });
+  });
+
   app.use('/api/owlbear', r);
 }
 
@@ -296,6 +316,10 @@ const feature: Feature = {
       pushed_at TEXT
     );
   `,
+  settings: {
+    // Send character token positions to the battle board, and take moves back (features/battlemap).
+    owlbearTokens: { type: 'boolean', default: true },
+  },
   worldMount: 'owlbear',
   worldRoutes,
   appRoutes,

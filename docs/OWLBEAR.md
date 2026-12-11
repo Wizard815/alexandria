@@ -36,3 +36,7 @@ Play a casual online session on an [Owlbear Rodeo](https://www.owlbear.rodeo) ta
 - Server: `librarian/src/features/owlbear/` (`/api/owlbear/*` with the `alx_obr_` key; GM routes at `/api/worlds/:w/owlbear`; MCP tools `owlbear_status`, `owlbear_link`).
 - Extension: `web/owlbear/*.html` and `web/src/owlbear/` (Owlbear SDK 3), built with the web app and served at `/owlbear/`. The background page runs the GM's sync; the popover is the button's panel. A Web Lock keeps one sync per browser.
 - Tests: `librarian/test/owlbear.test.ts`, `web/e2e/owlbear.mjs` (`OBR_SHOTS=dir` saves screenshots).
+
+## Battle board
+
+The extension (1.1+) sends the tokens on the Character and Mount layers, in grid squares, with the scene's grid scale, about half a second after one moves; Alexandria can move a token back (a creature turn card, `board_move_token`). Setting `owlbearTokens` turns it off. See [BATTLE_BOARD.md](BATTLE_BOARD.md).

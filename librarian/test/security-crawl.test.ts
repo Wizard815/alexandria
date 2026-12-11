@@ -853,7 +853,7 @@ test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
 
 test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   const bad: string[] = [];
-  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
+  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/tablelink\/|^\/api\/foundry\/bridge/.test(r.path));
   for (const [label, key] of [['jess read key', S.K.jessRead], ['gm read key', S.K.gmRead]] as const) {
     for (const r of writes) for (const url of urlsFor(r).slice(0, 4)) {
       const res = await call(r.method, url, key, {});
@@ -867,6 +867,8 @@ test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   for (const r of routes.filter((x) => x.path.startsWith('/api/roll20/bridge'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // The Owlbear Rodeo extension's routes take only an Owlbear link key: any other key is not signed in there.
   for (const r of routes.filter((x) => x.path.startsWith('/api/owlbear/') && !x.path.startsWith('/api/owlbear/pic'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, r.method === 'GET' ? undefined : {})).status, 401, r.path);
+  // Table Link's companion routes take only a Table Link key.
+  for (const r of routes.filter((x) => x.path.startsWith('/api/tablelink/') && x.method !== 'GET')) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // A write key whose owner is a player is read-only too: players cannot make one.
   const made = await call('POST', '/api/keys', S.T.jess, { scope: 'scribe', worldId: S.W, label: 'sneaky', access: 'write' });
   assert.equal(made.status, 403);

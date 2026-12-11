@@ -55,6 +55,8 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Foundry VTT](FOUNDRY.md) | The bridge module: maps, tokens, fog, HP, conditions |
 | [Roll20](ROLL20.md) | With or without Pro |
 | [Owlbear Rodeo](OWLBEAR.md) | Map and fog of war on an Owlbear table |
+| [Table Link](TABLE_LINK.md) | Arkenforge and real minis (Material Plane) on the battle board |
+| [Battle board](BATTLE_BOARD.md) | Where tokens stand, for creature turns: distances, reach, range |
 
 ## Build on Alexandria
 
