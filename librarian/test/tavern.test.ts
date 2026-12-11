@@ -832,6 +832,20 @@ test('TestTavern_APlayerSitsDownAndTheTableGoesLive', async () => {
   assert.ok(live.seats.some((s: any) => s.you), `she has a seat: ${live.status} ${live.seats.map((s: any) => s.name).join(', ')}`);
   const row = one<any>(deps.db, 'SELECT use_models, pace FROM tavern_tables WHERE id = ?', tid);
   assert.equal(row.use_models, 1, 'a table with a player plays for real');
+  // The GM keeps this table on Simple: it stays Simple with her sitting there.
+  const kept = await ok('PATCH', `${V()}/tables/${tid}`, T.gm, { useModels: false });
+  assert.equal(kept.keepSimple, true);
+  await ok('POST', `${V()}/casinos/${casinoId}/sim`, T.gm, { on: true });
+  assert.equal(one<any>(deps.db, 'SELECT use_models FROM tavern_tables WHERE id = ?', tid).use_models, 0, 'Simple is kept with a player');
+  // Back to Advanced with a player; then the whole casino set to Simple wins again.
+  await ok('PATCH', `${V()}/tables/${tid}`, T.gm, { useModels: true });
+  await ok('POST', `${V()}/casinos/${casinoId}/sim`, T.gm, { on: true });
+  assert.equal(one<any>(deps.db, 'SELECT use_models FROM tavern_tables WHERE id = ?', tid).use_models, 1);
+  const cs = await ok('PATCH', `${V()}/casinos/${casinoId}`, T.gm, { simple: true });
+  assert.equal(cs.simple, true);
+  await ok('POST', `${V()}/casinos/${casinoId}/sim`, T.gm, { on: true });
+  assert.equal(one<any>(deps.db, 'SELECT use_models FROM tavern_tables WHERE id = ?', tid).use_models, 0, 'a Simple casino stays Simple');
+  await ok('PATCH', `${V()}/casinos/${casinoId}`, T.gm, { simple: false });
   // The session ends: the simulation stops.
   deps.hub.emit(W, 'session-end', {}, () => false);
   assert.equal(one<any>(deps.db, 'SELECT sim FROM tavern_casinos WHERE id = ?', casinoId).sim, 0);

@@ -134,7 +134,7 @@ function NewCasino({ config, onClose, done }: { config: Config; onClose: () => v
 function EditCasino({ casino: c, onClose, done }: { casino: Casino; onClose: () => void; done: () => void }) {
   const { w } = useWorld();
   const act = useAction();
-  const [f, setF] = useState({ name: c.name, place: c.place, legal: c.legal, taxPct: String(c.taxPct), raidPct: String(c.raidPct), townGp: String(c.townGp) });
+  const [f, setF] = useState({ name: c.name, place: c.place, legal: c.legal, taxPct: String(c.taxPct), raidPct: String(c.raidPct), townGp: String(c.townGp), simple: c.simple });
   return (
     <Modal title={`Rules of ${c.name}`} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('PATCH', `/tavern/casinos/${c.id}`, { ...f, taxPct: Number(f.taxPct), raidPct: Number(f.raidPct), townGp: Number(f.townGp) }); done(); }); }}>
@@ -148,6 +148,7 @@ function EditCasino({ casino: c, onClose, done }: { casino: Casino; onClose: () 
             : <Field label="Chance of a raid in an hour (%)"><input className="input" inputMode="numeric" value={f.raidPct} onChange={(e) => setF({ ...f, raidPct: e.target.value })} /></Field>}
           <Field label="Average money in town (gp)" help="For new tables and the crowd's next visit."><input className="input" inputMode="numeric" value={f.townGp} onChange={(e) => setF({ ...f, townGp: e.target.value })} /></Field>
         </div>
+        <Switch checked={f.simple} onChange={(v) => setF({ ...f, simple: v })} label={f.simple ? 'NPCs stay Simple at every table, even with a player (free)' : 'NPCs go Advanced at a table once a player sits down'} />
         <ErrorBox error={act.error} />
         <button type="submit" className="btn primary" disabled={act.busy}>Save</button>
       </form>

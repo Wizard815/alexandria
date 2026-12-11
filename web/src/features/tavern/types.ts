@@ -53,7 +53,7 @@ export interface Table {
   casino?: { id: string; name: string; place: string; sim: boolean; open: boolean; legal: boolean; highLimit: boolean } | null;
   waiting?: { name: string; you: boolean }[];
   // GM only
-  pace?: number; useModels?: boolean; houseCp?: number; coin?: Coin[];
+  pace?: number; useModels?: boolean; keepSimple?: boolean; houseCp?: number; coin?: Coin[];
 }
 export interface Config { on: boolean; playerJoin: boolean; partyPouch: boolean; cheating: boolean; games: GameEntry[]; temperaments: { id: string; label: string }[]; tiers: { id: string; label: string }[]; limits?: { npcs: number; seats: number } }
 export interface Npc { id: string; name: string; blurb: string; portrait: string; tier: string; purseCp: number; temperament: string; sleight: number; tell: string; personId: string | null; tableId: string | null }
@@ -61,7 +61,7 @@ export interface ScreenTable { id: string; name: string; status: Table['status']
 
 export interface Casino {
   id: string; name: string; place: string; people: number; highPct: number; townGp: number; size: 'den' | 'hall' | 'grand'; sizeLabel: string; legal: boolean; taxPct: number; raidPct: number;
-  sim: boolean; open: boolean; busy: boolean; startCp: number; bankCp: number;
+  sim: boolean; open: boolean; simple: boolean; busy: boolean; startCp: number; bankCp: number;
   tables: { id: string; name: string; game: string; status: Table['status']; highLimit: boolean; round: number; rounds: number; seated: number; players: string[]; waiting: number; onScreen: boolean }[];
   crowd: { total: number; seated: number; broke: number; high: number; purseCp: number };
   richest: { id: string; name: string; purseCp: number; high: boolean }[];

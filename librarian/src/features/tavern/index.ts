@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS tavern_casinos (
   bank_cp INTEGER NOT NULL DEFAULT 0,
   sim INTEGER NOT NULL DEFAULT 0,
   open INTEGER NOT NULL DEFAULT 0,
+  simple INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -184,11 +185,11 @@ CREATE INDEX IF NOT EXISTS tavern_snaps_table ON tavern_snaps (table_id, at);
 
 interface TableRow {
   id: string; world_id: string; name: string; game_id: string; def: string; state: string; status: 'setup' | 'playing' | 'paused' | 'done';
-  open: number; on_screen: number; pace: number; use_models: number; seed: string; rng_n: number; deadline: string | null; deadline_key: string | null;
+  open: number; on_screen: number; pace: number; use_models: number; keep_simple?: number; seed: string; rng_n: number; deadline: string | null; deadline_key: string | null;
   version: number; created_by: string; created_at: string; updated_at: string;
   casino_id: string | null; high_limit: number; waiting: string;
 }
-interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; created_at: string; updated_at: string }
+interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; simple: number; created_at: string; updated_at: string }
 interface NpcRow { id: string; world_id: string; name: string; blurb: string; portrait: string; tier: Tier; purse_cp: number; temperament: Temperament; sleight: number; tell: string; person_id: string | null; table_id: string | null; casino_id?: string | null; high?: number; created_at: string; updated_at: string }
 
 const audit = (db: DB, worldId: string, accountId: string | null, action: string, detail = '') =>
@@ -292,7 +293,7 @@ function tableView(db: DB, row: TableRow, v: Viewer) {
     casino: casinoOf(db, row), waiting: waitingOf(row).map((x) => ({ name: names(db, row.world_id)[x.accountId] ?? 'A player', you: x.accountId === v.accountId })),
   };
   if (v.gm) {
-    out.pace = row.pace; out.useModels = !!row.use_models; out.houseCp = st.houseCp;
+    out.pace = row.pace; out.useModels = !!row.use_models; out.keepSimple = !!row.keep_simple; out.houseCp = st.houseCp;
     out.options = { ...out.options, cheatChance: st.opts.cheatChance, houseBias: st.opts.houseBias, houseWatch: st.opts.houseWatch };
     out.asks = all<any>(db, 'SELECT * FROM tavern_asks WHERE world_id = ? AND table_id = ? ORDER BY created_at DESC LIMIT 40', row.world_id, row.id).map(askOut);
     out.coin = all<any>(db, 'SELECT seat, who, cp, reason, at FROM tavern_coin WHERE world_id = ? AND table_id = ? ORDER BY at DESC, rowid DESC LIMIT 60', row.world_id, row.id);
@@ -791,7 +792,11 @@ function routes(d: Deps) {
     if (b.open !== undefined) { sets.push('open = ?'); vals.push(b.open ? 1 : 0); }
     if (b.onScreen !== undefined) { sets.push('on_screen = ?'); vals.push(b.onScreen ? 1 : 0); }
     if (b.pace !== undefined) { sets.push('pace = ?'); vals.push(Math.max(0, Math.min(3, Math.round(Number(b.pace)) || 0))); }
-    if (b.useModels !== undefined) { sets.push('use_models = ?'); vals.push(b.useModels ? 1 : 0); }
+    if (b.useModels !== undefined) {
+      sets.push('use_models = ?'); vals.push(b.useModels ? 1 : 0);
+      // At a casino the simulation picks the mode; the GM's Simple sticks there, even once a player sits down.
+      if (row.casino_id) { sets.push('keep_simple = ?'); vals.push(b.useModels ? 0 : 1); }
+    }
     if (sets.length) run(db, `UPDATE tavern_tables SET ${sets.join(', ')}, version = version + 1, updated_at = ? WHERE id = ?`, ...vals, now(), row.id);
     if (b.options || (b.game && row.status === 'setup')) {
       commit(w, row.id, (_r, _df, st) => {
@@ -1335,7 +1340,7 @@ function routes(d: Deps) {
     const people = all<NpcRow>(db, 'SELECT * FROM tavern_npcs WHERE casino_id = ? ORDER BY purse_cp DESC', c.id);
     return {
       id: c.id, name: c.name, place: c.place, people: c.people, highPct: c.high_pct, townGp: c.town_gp, size: c.size, sizeLabel: SIZE_LABEL[c.size], legal: !!c.legal, taxPct: c.tax_pct, raidPct: c.raid_pct,
-      sim: !!c.sim, open: !!c.open, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
+      sim: !!c.sim, open: !!c.open, simple: !!c.simple, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
       tables: tables.map((t) => { const st: State = JSON.parse(t.state); const def: GameDef = JSON.parse(t.def); return { id: t.id, name: t.name, game: def.name, status: t.status, highLimit: !!t.high_limit, round: st.round, rounds: def.rounds, seated: st.seats.filter((s) => s.kind !== 'house').length, players: st.seats.filter((s) => s.kind === 'player').map((s) => s.name), waiting: waitingOf(t).length, onScreen: !!t.on_screen }; }),
       crowd: { total: people.length, seated: people.filter((n) => n.table_id).length, broke: people.filter((n) => n.purse_cp < 100).length, high: people.filter((n) => n.high).length, purseCp: people.reduce((a, n) => a + n.purse_cp, 0) },
       richest: people.slice(0, 5).map((n) => ({ id: n.id, name: n.name, purseCp: n.purse_cp, high: !!n.high })),
@@ -1437,7 +1442,7 @@ function routes(d: Deps) {
     const w = W(res);
     const c = casinoRow(w, String(req.params.cid));
     const x = cleanCasino({ ...req.body, size: undefined }, c);
-    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, now(), c.id);
+    run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, simple = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, req.body?.simple === undefined ? c.simple : req.body.simple ? 1 : 0, now(), c.id);
     if (req.body?.open !== undefined) changed({ id: c.id, world_id: w });
     // Legal or not changes how every table is watched and limited (from the next game on).
     if (req.body?.legal !== undefined && !!req.body.legal !== !!c.legal) {
@@ -1564,7 +1569,8 @@ function routes(d: Deps) {
     const st: State = JSON.parse(row.state);
     const live = st.seats.some((s) => s.kind === 'player' && s.status === 'in') || (row.status !== 'playing' && waitingOf(row).length > 0);
     // A table with a player plays for real: the models, a gentle pace. Without one it runs on the rules alone.
-    const models = live ? 1 : 0, pace = force ? 0 : live ? 1 : 2;
+    // The GM can keep a table (or the whole casino) on Simple, player or not.
+    const models = live && !row.keep_simple && !c.simple ? 1 : 0, pace = force ? 0 : live ? 1 : 2;
     if (row.use_models !== models || row.pace !== pace) run(db, 'UPDATE tavern_tables SET use_models = ?, pace = ? WHERE id = ?', models, pace, row.id);
     if (row.status === 'paused') return 'idle';
     if (row.status === 'playing') { if (!driving.has(row.id)) void drive(w, row.id); return 'playing'; }
@@ -1768,6 +1774,8 @@ const feature: Feature = {
     if (!cols('tavern_tables').includes('high_limit')) db.exec('ALTER TABLE tavern_tables ADD COLUMN high_limit INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('waiting')) db.exec("ALTER TABLE tavern_tables ADD COLUMN waiting TEXT NOT NULL DEFAULT '[]'");
     if (!cols('tavern_casinos').includes('open')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN open INTEGER NOT NULL DEFAULT 0');
+    if (!cols('tavern_casinos').includes('simple')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN simple INTEGER NOT NULL DEFAULT 0');
+    if (!cols('tavern_tables').includes('keep_simple')) db.exec('ALTER TABLE tavern_tables ADD COLUMN keep_simple INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_npcs').includes('casino_id')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN casino_id TEXT');
     if (!cols('tavern_npcs').includes('high')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN high INTEGER NOT NULL DEFAULT 0');
   },
