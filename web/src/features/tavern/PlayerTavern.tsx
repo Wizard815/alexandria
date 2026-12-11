@@ -46,7 +46,7 @@ function Overview({ tables, pick }: { tables: Table[]; pick: (id: string) => voi
         return (
           <section key={name} className="stack tight">
             <h2 className="tv-group">{name}{list[0].casino?.hours && <span className="small muted"> · {list[0].casino.hours}</span>}</h2>
-            {sign ? <p className="small" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {sign}</p> : <div className="tv-game-grid">{list.map(card)}</div>}
+            {sign ? <p className="small" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {sign.replace(/^Closed\. /, '')}</p> : <div className="tv-game-grid">{list.map(card)}</div>}
           </section>
         );
       })}
@@ -112,7 +112,7 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
           {me ? (
             <div className="row"><span className="chip gold">You have a seat</span><button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void call(() => w.call('POST', `/tavern/tables/${t.id}/leave`))}>Get up</button></div>
           ) : t.casino?.sign ? (
-            <p className="small"><span className="chip red">Closed</span> {t.casino.sign}</p>
+            <p className="small"><span className="chip red">Closed</span> {t.casino.sign.replace(/^Closed\. /, '')}</p>
           ) : t.open && config.playerJoin ? (
             <div className="row">
               {config.partyPouch && (
@@ -124,7 +124,7 @@ function PlayerTable({ table: t, config, reload }: { table: Table; config: Confi
         </div>
       )}
 
-      {t.status !== 'setup' && !me && t.casino?.sign && <p className="small tv-casino-join" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {t.casino.sign}</p>}
+      {t.status !== 'setup' && !me && t.casino?.sign && <p className="small tv-casino-join" data-testid="tavern-casino-closed"><span className="chip red">Closed</span> {t.casino.sign.replace(/^Closed\. /, '')}</p>}
       {t.status !== 'setup' && !me && t.casino?.sim && !t.casino.sign && (
         <div className="row between tv-casino-join" data-testid="tavern-casino-join">
           {t.waiting?.some((x) => x.you) ? <>

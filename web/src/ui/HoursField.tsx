@@ -13,17 +13,17 @@ export function HoursField({ value, onChange, allowRandom, label = 'Opening hour
   const mode = value === null ? 'random' : value.always ? 'always' : 'set';
   return (
     <Field label={label} help="On the world clock. Outside these hours players see a closed sign and cannot join.">
-      <div className="row">
-        <select className="input" value={mode} data-testid={`${testid}-mode`} onChange={(e) => onChange(e.target.value === 'random' ? null : e.target.value === 'always' ? { always: true, from: 0, to: 0 } : { always: false, from: value && !value.always ? value.from : 18 * 60, to: value && !value.always ? value.to : 4 * 60 })}>
+      <div className="row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+        <select className="input" style={{ width: 'auto', flex: '1 1 10em' }} value={mode} data-testid={`${testid}-mode`} onChange={(e) => onChange(e.target.value === 'random' ? null : e.target.value === 'always' ? { always: true, from: 0, to: 0 } : { always: false, from: value && !value.always ? value.from : 18 * 60, to: value && !value.always ? value.to : 4 * 60 })}>
           {allowRandom && <option value="random">Random</option>}
           <option value="always">Open all day and night</option>
           <option value="set">Opens and closes</option>
         </select>
-        {value && !value.always && <>
-          <input className="input" type="time" aria-label="Opens at" value={hhmm(value.from)} onChange={(e) => onChange({ ...value, from: mins(e.target.value) })} data-testid={`${testid}-from`} />
+        {value && !value.always && <span className="row" style={{ flexWrap: 'nowrap', gap: '0.5rem', alignItems: 'center' }}>
+          <input className="input" style={{ width: '9em', flex: '0 0 auto' }} type="time" aria-label="Opens at" value={hhmm(value.from)} onChange={(e) => onChange({ ...value, from: mins(e.target.value) })} data-testid={`${testid}-from`} />
           <span className="small muted">to</span>
-          <input className="input" type="time" aria-label="Closes at" value={hhmm(value.to)} onChange={(e) => onChange({ ...value, to: mins(e.target.value) })} data-testid={`${testid}-to`} />
-        </>}
+          <input className="input" style={{ width: '9em', flex: '0 0 auto' }} type="time" aria-label="Closes at" value={hhmm(value.to)} onChange={(e) => onChange({ ...value, to: mins(e.target.value) })} data-testid={`${testid}-to`} />
+        </span>}
       </div>
     </Field>
   );

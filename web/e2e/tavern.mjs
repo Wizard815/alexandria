@@ -229,7 +229,7 @@ try {
   await shot(gm.page, 'tavern-casino-new');
   await gm.page.getByText('Choose more yourself').click();
   await gm.page.getByTestId('casino-name').fill('The Gilded Wyrm');
-  await gm.page.getByLabel('Where').fill('Saltreach docks');
+  await gm.page.getByLabel('Where', { exact: true }).fill('Saltreach docks');
   await gm.page.getByTestId('casino-hours-mode').selectOption('set');
   await shot(gm.page, 'tavern-casino-hours');
   await gm.page.getByTestId('casino-hours-mode').selectOption('always');

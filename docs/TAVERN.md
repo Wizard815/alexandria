@@ -181,6 +181,17 @@ The **house bank** starts at twice what the crowd carries and moves with every g
 
 **Simulate** keeps every table going with no model calls: NPCs play by temperament, a few seconds a move. Between games the crowd moves: broke gamblers go home, some wander to another table, big winners head for the high-limit room, and free gamblers fill empty seats. A player can **Join the next game** at a running table; when that game ends they are seated, the table plays for real (Arbiter and model brains, a turn timer) and the NPCs read the player's timing: a fast, sure move makes them careful, a long pause makes them bold. To keep the free script at a table even with a player, pick **NPCs: keep Simple, even with a player** in that table's menu; for every table at once, turn on the Simple switch in **Change the rules…**. **Play an hour now** plays about a round every 30 seconds of game time at once and reports winners, losers, who went broke and what the house made. The simulation stops when the session ends, on **Stop**, or when the watch raids an illegal den (every game ends with the stakes handed back).
 
+### Where and when a casino opens
+
+Each casino can have a **Location** (a place from the Shops page's Locations) and **Opening hours** on the world clock: open all day and night, or from one time to another (past midnight is fine, such as 6 PM to 4 AM). Set both under **Choose more yourself** when you make it, or later in **Change the rules…**. Left blank, the hours are rolled: legal houses mostly keep noon to 2 AM, dens mostly 8 PM to 6 AM, and some never close.
+
+Players can join a casino only when all three hold: the GM opened it to players, the party is in its location (the Shops page's **Party is here**, which travel moves too), and the clock is inside its hours. Outside its hours players at that location see **Closed, opens at …** and cannot join; games already running finish, and the simulation starts no new ones until it opens. Moving the clock or the party updates players' screens at once. The hours use the shared `core/hours.ts`, which shops use as well.
+
+### A one-off game at the bar
+
+For a single game the players start with a few NPCs, and no casino, use **Tables → New table**: pick the game, add the players and how many gamblers, and Start. When it is over, remove it or press **Play again**.
+
+
 ## Fixing a table
 
 The GM can fix any table, and each fix is logged with the old and new value:
