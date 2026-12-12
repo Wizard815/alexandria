@@ -10,6 +10,7 @@ import { FogCanvas, FOG_ASPECT, pickPicture, pictureStyle, useFog, useMapPicture
 import { MarkLayer, RouteLayer, type Mark } from '../player/mapParts.tsx';
 import { lsGet, lsSet } from './shared.tsx';
 import { CritMark } from '../../features/initiative/parts.tsx';
+import { SessionOverview } from './SessionOverview.tsx';
 
 const since = (iso: string) => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
@@ -30,6 +31,8 @@ export function SessionBlock() {
   const started = session?.startedAt ?? session?.started_at ?? rec?.startedAt ?? rec?.started_at ?? null;
   const next = (cal.data ?? []).find((s: any) => s.status === 'scheduled' && s.ends_at >= new Date().toISOString());
   const title = session?.title || rec?.title || '';
+  // While a session runs, the block is the session's overview; the next game night comes back once it ends.
+  if (running) return <SessionOverview title={title} started={started} recording={!!rec} />;
   return (
     <TableCard id="session" title="Session" icon="fa-dice-d20" link={['calendar', 'Game nights']} tone={running ? 'live' : undefined}>
       {running ? (

@@ -11,19 +11,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useWorld } from '../../lib/world.tsx';
 import { DockButton } from '../../ui/Dock.tsx';
 import { useAction } from '../../ui/index.tsx';
-import { ACTIONS_CHANGED, announceActions } from '../agent/Chat.tsx';
-import { seesText, useActive, type LogRow } from './shared.tsx';
-import { TurnCardBody, TurnCardButtons, isTurnCard } from './TurnCard.tsx';
+import { useActive, type LogRow } from './shared.tsx';
+import { ownCards, usePending, WaitingList } from './Waiting.tsx';
 import './active.css';
 
 export type ThoughtKind = 'heard' | 'plan' | 'look' | 'do' | 'ask' | 'skip' | 'done' | 'error';
 export interface Thought { id: string; at: string; source: 'active' | 'assistant' | 'task' | 'wake'; kind: ThoughtKind; text: string; detail?: string; runId?: string; logId?: string; actionId?: string; chatId?: string; undoable?: boolean }
 interface Feed { thoughts: Thought[]; heard: Thought | null; recording: boolean; mode: 'assistant' | 'active'; auto: boolean }
-interface Pending { id: string; chatId: string; tool: string; summary: string; createdAt: string; alwaysAsk?: boolean }
 
 type Corner = 'br' | 'bl' | 'tr' | 'tl';
-interface Prefs { x: number; y: number; w: number; h: number; corner: Corner | null; open: boolean; filter: 'all' | 'active' | 'assistant'; dismissedFor: string; autoOpen: boolean }
-const DEFAULTS: Prefs = { x: 40, y: 120, w: 360, h: 380, corner: 'bl', open: false, filter: 'all', dismissedFor: '', autoOpen: true };
+interface Prefs { x: number; y: number; w: number; h: number; corner: Corner | null; open: boolean; filter: 'all' | 'active' | 'assistant' | 'actions'; dismissedFor: string; autoOpen: boolean; opacity: number }
+const DEFAULTS: Prefs = { x: 40, y: 120, w: 360, h: 380, corner: 'bl', open: false, filter: 'all', dismissedFor: '', autoOpen: true, opacity: 1 };
+/** See-through steps for the window's background (the text stays solid). */
+const OPACITY = [1, 0.85, 0.7, 0.55, 0.4];
 const KEY = 'alx.thoughts.prefs';
 const CORNERS: Corner[] = ['bl', 'br', 'tr', 'tl'];
 
@@ -35,21 +35,20 @@ const setPrefs = (p: Partial<Prefs>, save = true) => {
   if (save) { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } }
   subs.forEach((f) => f());
 };
+/** Open the window (the Table's Minerva block has a button for it). */
+export const openThoughts = () => setPrefs({ open: true });
 export const useThoughtPrefs = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => prefs);
 
 const ICON: Record<ThoughtKind, string> = { heard: 'fa-ear-listen', plan: 'fa-lightbulb', look: 'fa-magnifying-glass', do: 'fa-circle-check', ask: 'fa-hand', skip: 'fa-circle-minus', done: 'fa-flag-checkered', error: 'fa-triangle-exclamation' };
 const SOURCE: Record<Thought['source'], string> = { active: 'Active', assistant: 'Chat', task: 'Task', wake: 'Spoken' };
 const clock = (iso: string) => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); };
-const left = (iso: string | null) => { if (!iso) return ''; const s = Math.round((Date.parse(iso) - Date.now()) / 1000); return s <= 0 ? 'expiring' : s < 60 ? `${s} s left` : `${Math.round(s / 60)} min left`; };
 
 /** The feed and what is waiting, kept live by the 'thought', 'agent' and 'active' events. */
 function useThoughts(enabled: boolean) {
   const { w, on } = useWorld();
   const [feed, setFeed] = useState<Feed | null>(null);
-  const [pending, setPending] = useState<Pending[]>([]);
   const loadFeed = useCallback(() => { if (enabled) void w.call<Feed>('GET', '/active/thoughts').then(setFeed).catch(() => {}); }, [w, enabled]);
-  const loadPending = useCallback(() => { void w.call<{ actions: Pending[] }>('GET', '/agent/actions?status=pending').then((r) => setPending((r.actions ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt)))).catch(() => {}); }, [w]);
-  useEffect(() => { loadFeed(); loadPending(); }, [loadFeed, loadPending]);
+  useEffect(() => { loadFeed(); }, [loadFeed]);
   useEffect(() => on(['thought'], (e) => {
     const t = e.data as Thought;
     setFeed((f) => {
@@ -58,11 +57,9 @@ function useThoughts(enabled: boolean) {
       return { ...f, thoughts: [...f.thoughts.filter((x) => x.id !== t.id), t].slice(-200) };
     });
   }), [on]);
-  // Proposals come and go with the assistant's events; the mode and recording with the settings and Active mode's.
-  useEffect(() => on(['agent'], (e) => { const k = (e.data as any)?.kind; if (k === 'action' || k === 'message') loadPending(); }), [on, loadPending]);
+  // The mode and recording come with the settings and Active mode's events.
   useEffect(() => on(['settings', 'recording'], loadFeed), [on, loadFeed]);
-  useEffect(() => { window.addEventListener(ACTIONS_CHANGED, loadPending); return () => window.removeEventListener(ACTIONS_CHANGED, loadPending); }, [loadPending]);
-  return { feed, pending, loadFeed, loadPending };
+  return { feed, loadFeed };
 }
 
 export default function ThoughtsIsland() {
@@ -73,7 +70,8 @@ export default function ThoughtsIsland() {
   const auto = (info.settings as any)?.agentAuto === true;
   const active = st.data?.effective === 'active';
   const on = active || auto;
-  const { feed, pending, loadPending } = useThoughts(true);
+  const { feed } = useThoughts(true);
+  const { pending, load: loadPending } = usePending();
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [, tick] = useState(0);
@@ -87,10 +85,9 @@ export default function ThoughtsIsland() {
   useEffect(() => { if (!p.open) return; const t = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(t); }, [p.open]);
 
   const cards: LogRow[] = st.data?.cards ?? [];
-  // Active-mode cards that are the assistant's own proposals are shown once, as the proposal.
-  const activeCards = cards.filter((c) => !c.ruleKey?.startsWith('agent:'));
+  const activeCards = ownCards(cards);
   const waiting = activeCards.length + pending.length;
-  const shown = useMemo(() => (feed?.thoughts ?? []).filter((t) => p.filter === 'all' || (p.filter === 'active' ? t.source === 'active' || t.source === 'wake' : t.source === 'assistant' || t.source === 'task')), [feed, p.filter]);
+  const shown = useMemo(() => (feed?.thoughts ?? []).filter((t) => p.filter === 'all' || (p.filter === 'actions' ? t.kind === 'do' || t.kind === 'error' || t.kind === 'ask' : p.filter === 'active' ? t.source === 'active' || t.source === 'wake' : t.source === 'assistant' || t.source === 'task')), [feed, p.filter]);
   // Follow the newest thought, unless the GM scrolled up to read.
   const follow = useRef(true);
   useEffect(() => { const el = body.current; if (el && follow.current) el.scrollTop = el.scrollHeight; }, [shown.length, p.open, waiting]);
@@ -121,10 +118,6 @@ export default function ThoughtsIsland() {
 
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const undo = (logId: string) => act.run(async () => { await w.call('POST', `/active/log/${logId}/undo`, {}); setUndone((u) => new Set(u).add(logId)); });
-  const decideCard = (c: LogRow, verb: 'approve' | 'dismiss' | 'reject' | 'reroll') => act.run(async () => { await w.call('POST', `/active/log/${c.id}/${verb}`, {}); await st.reload(); });
-  const decideAction = (a: Pending, decision: 'approve' | 'reject') => act.run(async () => {
-    try { await w.call('POST', `/agent/actions/${a.id}`, { decision }); } finally { loadPending(); announceActions(); }
-  });
 
   const status = (() => {
     if (feed?.mode === 'active' || active) {
@@ -138,52 +131,28 @@ export default function ThoughtsIsland() {
   const pill = <DockButton order={30} icon="fa-brain" label={p.open ? "Close Minerva's thoughts" : "Open Minerva's thoughts"} title={waiting ? `Minerva's thoughts: ${waiting} waiting for you` : "Minerva's thoughts"} active={p.open} live={on} badge={waiting || undefined} onClick={() => (p.open ? close() : setPrefs({ open: true }))} testId="dock-thoughts" />;
   if (!p.open) return pill;
 
-  const style: React.CSSProperties = { width: p.w, height: p.h };
+  const opacity = OPACITY.includes(p.opacity) ? p.opacity : 1;
+  // The blur is set here, not in active.css: the CSS minifier drops the unprefixed backdrop-filter and mangles the list.
+  const style = { width: p.w, height: p.h, '--th-alpha': `${Math.round(opacity * 100)}%`, ...(opacity < 1 ? { backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' } : {}) } as React.CSSProperties;
   if (p.corner) Object.assign(style, { [p.corner[0] === 'b' ? 'bottom' : 'top']: p.corner[0] === 'b' ? 68 : 16, [p.corner[1] === 'r' ? 'right' : 'left']: p.corner[1] === 'r' ? 'var(--dock-right, 16px)' : 16 });
   else Object.assign(style, { left: Math.min(p.x, Math.max(0, window.innerWidth - 120)), top: Math.min(p.y, Math.max(0, window.innerHeight - 60)) });
 
   return (
-    <>{pill}<div className="th-island" style={style} ref={box} role="complementary" aria-label="Minerva's thoughts" data-testid="thoughts">
+    <>{pill}<div className={`th-island${opacity < 1 ? ' see-through' : ''}`} style={style} ref={box} role="complementary" aria-label="Minerva's thoughts" data-testid="thoughts">
       <div className="th-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         <i className="fa-solid fa-brain" aria-hidden="true" /> <strong>Minerva's thoughts</strong>
         <span className="th-sp" />
         <select className="th-filter" aria-label="Show" value={p.filter} onChange={(e) => setPrefs({ filter: e.target.value as Prefs['filter'] })}>
-          <option value="all">All</option><option value="active">Active mode</option><option value="assistant">Chat and tasks</option>
+          <option value="all">All</option><option value="actions">Actions only</option><option value="active">Active mode</option><option value="assistant">Chat and tasks</option>
         </select>
         <button type="button" className={`th-btn${p.autoOpen ? ' on' : ''}`} aria-pressed={p.autoOpen} title={p.autoOpen ? 'Opens by itself when Active mode or Auto is switched on. Tap to open it only from the dock.' : 'Opens only from the dock. Tap to open it by itself when Active mode or Auto is switched on.'} aria-label="Open by itself when Active mode or Auto is on" onClick={() => setPrefs({ autoOpen: !p.autoOpen })}><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /></button>
+        <button type="button" className={`th-btn${opacity < 1 ? ' on' : ''}`} data-testid="thoughts-opacity" title={`See-through: ${Math.round(opacity * 100)}%. Tap for the next step.`} aria-label={`Window opacity ${Math.round(opacity * 100)} percent, tap to change`} onClick={() => setPrefs({ opacity: OPACITY[(OPACITY.indexOf(opacity) + 1) % OPACITY.length] })}><i className="fa-solid fa-circle-half-stroke" aria-hidden="true" /></button>
         <button type="button" className="th-btn" title="Lock to the next corner" aria-label="Lock to the next corner" onClick={() => setPrefs({ corner: CORNERS[(CORNERS.indexOf(p.corner ?? 'tl') + 1) % 4] })}>⌖</button>
         <button type="button" className="th-btn" aria-label="Close Minerva's thoughts" onClick={close}>—</button>
       </div>
       <div className={`th-status ${status.cls}`} role="status" data-testid="thoughts-status"><span className="act-dot" aria-hidden="true" /> {status.text}</div>
-      {waiting > 0 && (
-          <section className="th-waiting" aria-label="Waiting for you" data-testid="thoughts-waiting">
-            <div className="tiny muted">Waiting for you ({waiting})</div>
-            {activeCards.map((c) => (
-              <div key={c.id} className="th-card" data-testid="thoughts-card">
-                <div className="row" style={{ justifyContent: 'space-between' }}><span className="chip gold">{isTurnCard(c) ? 'Turn' : 'Active'}</span><span className="tiny muted">{seesText(c.visible)}{c.expiresAt ? ` · ${left(c.expiresAt)}` : ''}</span></div>
-                {isTurnCard(c) ? <><TurnCardBody c={c} /><TurnCardButtons c={c} busy={act.busy} decide={(x, v) => void decideCard(x, v)} /></> : <>
-                <strong>{c.summary}</strong>
-                {c.cue && <div className="tiny muted">{c.trigger === 'line' ? `${c.speaker || 'Table'} said: ` : ''}“{c.cue.slice(0, 110)}”</div>}
-                <div className="row">
-                  <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decideCard(c, 'approve')}>Do it</button>
-                  <button type="button" className="btn small" disabled={act.busy} onClick={() => void decideCard(c, 'dismiss')}>Dismiss</button>
-                  <button type="button" className="btn small ghost" disabled={act.busy} title="Dismiss and never do this for that cue again" onClick={() => void decideCard(c, 'reject')}>Not this</button>
-                </div></>}
-              </div>
-            ))}
-            {pending.map((a) => (
-              <div key={a.id} className="th-card" data-testid="thoughts-action">
-                <div className="row" style={{ justifyContent: 'space-between' }}><span className="chip teal">Chat</span><span className="tiny muted">{a.alwaysAsk ? 'always asks first' : clock(a.createdAt)}</span></div>
-                <strong>{a.summary}</strong>
-                <div className="row">
-                  <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decideAction(a, 'approve')}>Approve</button>
-                  <button type="button" className="btn small" disabled={act.busy} onClick={() => void decideAction(a, 'reject')}>Reject</button>
-                </div>
-              </div>
-            ))}
-            {act.error && <div className="tiny" style={{ color: 'var(--danger-text)' }}>{act.error}</div>}
-          </section>
-      )}
+      <WaitingList cards={activeCards} pending={pending} reloadCards={st.reload} reloadPending={loadPending} compact />
+      {act.error && <div className="tiny" style={{ color: 'var(--danger-text)', padding: '0 12px' }}>{act.error}</div>}
       <div className="th-body" ref={body} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         {!shown.length && <p className="tiny muted">Nothing yet. When I hear something at the table or work on a request, my reasoning shows here: what I made of it, what I looked up, and why I did it, asked you, or let it go.</p>}
         <ol className="th-feed" aria-label="What I am thinking" data-testid="thoughts-feed">

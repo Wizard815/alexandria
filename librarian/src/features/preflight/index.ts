@@ -3,7 +3,10 @@
 // and the players' "In session" sign wait for the real Start session.
 //
 // GET  /api/worlds/:world/preflight              GM: the last pre-flight of this world (or run: null)
-// POST /api/worlds/:world/preflight              GM: run it (again); 202 with the list, then 'preflight' events
+// POST /api/worlds/:world/preflight              GM: run it; 202 with the list, then 'preflight' events
+//      body { redo: 'failed' }                    only the steps that did not pass last time (fail, warn, or cut short);
+//                                                 the ones that passed keep their result and are not run again
+//      body { step: 'models', line?: key }        just this step (its refresh button), or one line of it (one model)
 // POST /api/worlds/:world/preflight/stand-down   GM: stop, and let the models go if nothing else needs them
 //
 // The models stay held (game night, models/lifecycle.ts, marked by: 'preflight') for ALX_PREFLIGHT_HOURS (3) or until
@@ -14,6 +17,7 @@ import type { Feature } from '../types.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { gmOnly } from '../../core/events.ts';
 import { ctx } from '../../routes/_shared.ts';
+import { HttpError } from '../../core/util.ts';
 import { lifecycleTick, manualBy, sessionLive, setManual } from '../models/lifecycle.ts';
 import { holdHours, registerBuiltIns } from './builtins.ts';
 import { preflightSteps, type StepView } from './steps.ts';
@@ -39,13 +43,26 @@ const view = (d: Deps, r: PreflightRun | undefined) => {
 };
 const tell = (d: Deps, worldId: string) => d.hub.emit(worldId, 'preflight', view(d, runs.get(worldId)), gmOnly);
 
-/** Run every step at once; each reports as it goes. Resolves when all are done (tests wait on it). */
-export async function runPreflight(d: Deps, worldId: string, by: string | null = null): Promise<PreflightRun> {
+/** Which steps a redo runs again: 'failed' = whatever did not pass; a step id = that one. */
+export type Redo = { redo?: 'failed'; step?: string; line?: string };
+const PASSED = new Set(['ok', 'skip']);
+
+/** Run the steps at once; each reports as it goes. Resolves when all are done (tests wait on it). */
+export async function runPreflight(d: Deps, worldId: string, by: string | null = null, opts: Redo = {}): Promise<PreflightRun> {
   handOverOnStart(d);
   const steps = preflightSteps(d, worldId);
+  const last = runs.get(worldId);
+  const before = last && !last.stopped ? new Map(last.steps.map((s) => [s.id, s])) : new Map<string, StepView>();
+  if (opts.step && !steps.some((s) => s.id === opts.step)) throw new HttpError(400, `No pre-flight step "${String(opts.step).slice(0, 30)}"`);
+  // A step is kept as it was when this is a redo and it is not one to redo.
+  const redo = (id: string) => {
+    if (opts.step) return id === opts.step || !before.has(id);
+    if (opts.redo === 'failed') { const b = before.get(id); return !b || !PASSED.has(b.state); }
+    return true;
+  };
   const r: PreflightRun = {
     id: ++seq, startedAt: new Date().toISOString(), finishedAt: null, by,
-    steps: steps.map((s) => ({ id: s.id, label: s.label, state: 'wait' })),
+    steps: steps.map((s) => (redo(s.id) ? { id: s.id, label: s.label, state: 'wait' as const, ...(before.get(s.id)?.lines ? { lines: before.get(s.id)!.lines } : {}) } : before.get(s.id)!)),
     ready: false, done: false, stopped: false,
     holdUntil: view(d, undefined).sessionRunning ? null : new Date(Date.now() + holdHours(d) * 3_600_000).toISOString(),
   };
@@ -55,12 +72,15 @@ export async function runPreflight(d: Deps, worldId: string, by: string | null =
   const finished = new Map<string, Promise<void>>();
   const one = async (i: number): Promise<void> => {
     const s = steps[i];
+    if (!redo(s.id)) return;
     const set = (patch: Partial<StepView>) => { if (stale()) return; r.steps[i] = { ...r.steps[i], ...patch }; tell(d, worldId); };
     await Promise.all((s.after ?? []).map((id) => finished.get(id)));
     if (stale()) return;
     set({ state: 'run' });
     try {
-      const out = await s.run({ d, worldId, stale, update: set });
+      // A step's own refresh button checks the whole step; a redo of what failed, or one line, keeps the lines that passed.
+      const prev = opts.redo === 'failed' || (opts.step === s.id && opts.line) ? before.get(s.id) : undefined;
+      const out = await s.run({ d, worldId, stale, update: set, prev, line: opts.step === s.id ? opts.line : undefined });
       set({ progress: undefined, ...out });
     } catch (e: any) {
       set({ state: 'fail', note: String(e?.message ?? e).slice(0, 200) });
@@ -109,9 +129,12 @@ const feature: Feature = {
   worldRoutes: (d: Deps) => {
     const r = Router();
     r.get('/', requireGM, (_req, res) => { res.json(view(d, runs.get(ctx(res).world.id))); });
-    r.post('/', requireGM, (_req, res) => {
+    r.post('/', requireGM, (req, res) => {
       const w = ctx(res).world.id;
-      const p = runPreflight(d, w, (res.locals.auth as Auth).account.id);
+      const b = req.body ?? {};
+      const opts: Redo = { ...(b.redo === 'failed' ? { redo: 'failed' as const } : {}), ...(typeof b.step === 'string' && b.step ? { step: b.step } : {}), ...(typeof b.line === 'string' && b.line ? { line: b.line.slice(0, 300) } : {}) };
+      if (opts.step && !preflightSteps(d, w).some((s) => s.id === opts.step)) throw new HttpError(400, `No pre-flight step "${opts.step.slice(0, 30)}"`);
+      const p = runPreflight(d, w, (res.locals.auth as Auth).account.id, opts);
       p.catch(() => {});
       res.status(202).json(view(d, runs.get(w)));
     });
