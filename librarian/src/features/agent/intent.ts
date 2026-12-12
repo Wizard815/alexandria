@@ -146,6 +146,7 @@ const CATEGORIES: Category[] = [
   { re: /\b(record(ing)?|start (the |a )?(session|game|game night)|end (the |a )?(session|game|game night)|open the table|close the table|game session)\b/i, tools: ['start_recording', 'stop_recording', 'recording_status', 'start_game_session', 'end_game_session', 'get_game_session'] },
   { re: /\b(macros?|hotkeys?|shortcuts?|trigger)\b/i, tools: ['list_macros', 'run_macro'] },
   { re: /\b(map|pins?|marks?|markers?|route|waypoints?)\b/i, tools: ['list_map_marks', 'add_map_mark', 'hide_map_mark', 'delete_map_mark'] },
+  { re: /\b(travel\w*|journey|on the road|where (is|are) (the party|we|they)|where we are|route|destination|arriv\w*|set (out|off)|camp(ed|ing)?|days? (of travel|on the road)|how far|miles|km|kilomet\w*|points? of interest|pois?|landmarks?|what'?s around|nearby|along the (way|road|route))\b/i, tools: ['travel_where', 'travel_overview', 'travel_around', 'travel_log_add', 'travel_move_party', 'travel_day', 'poi_list', 'poi_add', 'poi_update', 'poi_reveal'] },
   { re: /\b(item cards?|link .* (to )?(a )?page|magic items?)\b/i, tools: ['get_item_card', 'link_item_page'] },
   { re: /\b(sources?|connections?|connected|sync(ed|s)?|imported|where (does|did) .*(library|lore|pages?) come from)\b/i, tools: ['world_sources'] },
   { re: /\b(story bible|bible|what do we know|what is|tell me about|history of|related|similar)\b/i, tools: ['story_bible', 'related_pages', 'search_world'] },

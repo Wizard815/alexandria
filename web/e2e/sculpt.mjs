@@ -53,7 +53,7 @@ try {
     await dlg.getByText('Monsters').first().waitFor({ timeout: 10000 });
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) problems.push(`${label}: the sheet scrolls sideways`);
     await dlg.getByRole('button', { name: 'Run it' }).click();
-    await dlg.getByText(/in initiative/).waitFor({ timeout: 10000 });
+    await dlg.getByText(/\d+ in initiative/).waitFor({ timeout: 10000 });
     await dlg.getByRole('button', { name: 'Close' }).click();
     await page.waitForTimeout(600);
     if (!((await rows()) > before)) problems.push(`${label}: Run it added nobody to initiative`);

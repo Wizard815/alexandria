@@ -218,6 +218,8 @@ const sheetNote = () => once('sheet-note', async () => (await gm('POST', `/sheet
 const movableItem = () => once('movable', async () => (await gm('POST', '/inventory', { owner: ID.tom, name: 'Rope', qty: 3, reason: 'Bought' })).id as string);
 
 const shopId = () => once('shop', async () => (await gm('POST', '/shop/generate', { kind: 'general', size: 'town', seed: 'cov', save: true, status: 'open' })).shop.id as string);
+const poiId = () => once('poi', async () => (await gm('POST', '/travel/pois', { name: 'Coverage cairn', x: 50, y: 50 })).id as string);
+const travelRoute = () => once('travelroute', async () => { await gm('POST', '/travel/routes', { points: [{ x: 10, y: 10 }, { x: 20, y: 10 }], legs: [{ terrain: 'road', dist: 48 }], toLabel: 'Coverage Ford', activate: true }); return 'ok'; });
 const shopItem = () => once('shopitem', async () => (await gm('POST', '/shop/items', { name: 'Coverage Lantern', cost: '2 gp' })).id as string);
 
 // Foundry: a map picture in the library, and a token on a linked scene (as the bridge module would have sent).
@@ -412,6 +414,9 @@ const ARGS: Record<string, Maker> = {
   my_who_is: () => ({ name: 'jess' }),
   my_goal_update: () => ({ goal: 'Find my brother', heat: 'on' }),
   read_shop: async () => ({ shop: await shopId() }),
+  travel_day: async () => { await travelRoute(); return { days: 1, clock: false }; },
+  poi_update: async () => ({ poiId: await poiId(), note: 'Mossy.' }),
+  poi_reveal: async () => ({ poiId: await poiId() }),
   edit_item: async () => ({ item: await shopItem(), cost: '3 gp' }),
   stock_shop: async () => ({ shop: await shopId(), items: [{ item_id: await shopItem(), qty: 2 }] }),
   set_shop_status: async () => ({ shop: await shopId(), status: 'open' }),
