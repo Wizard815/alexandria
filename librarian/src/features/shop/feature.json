@@ -10,6 +10,7 @@
     "generators": "^1",
     "modules": "^1",
     "quickgen": "^1",
-    "sculpt": "^1"
+    "sculpt": "^1",
+    "templates": "^1"
   }
 }

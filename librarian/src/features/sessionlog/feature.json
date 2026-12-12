@@ -10,6 +10,7 @@
     "clock": "^1",
     "handwriting": "^1",
     "minerva": "^1",
-    "sessioncache": "^1"
+    "sessioncache": "^1",
+    "travel": "^1"
   }
 }
