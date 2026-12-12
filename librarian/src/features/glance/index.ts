@@ -31,6 +31,7 @@ import { kindsFor } from '../notify/store.ts';
 import { addAlertSource, type Alert } from '../notify/alerts.ts';
 import { answerQuick, isCheck } from '../../core/quickAnswer.ts';
 import { buzzFor } from '../notify/store.ts';
+import { extraAlerts } from '../../core/alerts.ts';
 import { panelsFor, pressPanel } from '../../core/panels.ts';
 import { registerBuiltInPanels } from './panels.ts';
 
@@ -156,6 +157,7 @@ export function glance(d: Deps, res: any) {
     const mins = (Date.parse(next.startsAt) - Date.now()) / 60000;
     if (mins > 0 && mins <= 60) alerts.push({ id: `night:${nextRow.id}`, kind: 'night', title: `${next.title} starts soon`, body: `${c.world.name}, in ${Math.max(1, Math.round(mins))} minutes${next.location ? ` at ${next.location}` : ''}`, path: `${base}/calendar` });
   }
+  for (const a of extraAlerts(d, w, c.world.slug, self, gm)) alerts.push({ ...a, ...(a.kind === 'turn' && buzzFor(d.db, self) ? { buzz: true } : {}) });
   const since = new Date(Date.now() - 864e5).toISOString();
   if (gm) {
     for (const r of safe(() => all<any>(d.db, `SELECT id, title FROM requests WHERE world_id = ? AND status = 'open' AND created_at > ? ORDER BY created_at DESC LIMIT 5`, w, since), [])) {
