@@ -200,6 +200,18 @@ try {
   await api(tokGM, 'POST', '/clock/advance', { minutes: 125 });
   await ph.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
   check(true, 'the doors open when the clock reaches the hour');
+  // 10. Side by side: what a player sees on a computer, and the GM's normal shop page (from the top, whole page).
+  await api(tokGM, 'PATCH', `/shop/shops/${oakShop.shop.id}`, { hours: { always: true } });
+  const { page: pd } = await signIn('jess', 'player pass 123', { width: 1366, height: 900 });
+  await pd.goto(`${W}/shop`);
+  await pd.getByTestId('shop-card').first().waitFor({ timeout: 10000 });
+  await pd.screenshot({ path: path.join(SHOTS, '13-player-shop-menu.png'), fullPage: true });
+  await pd.goto(`${W}/shop?shop=${oakShop.shop.id}`);
+  await pd.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
+  await pd.screenshot({ path: path.join(SHOTS, '14-player-shop-open.png'), fullPage: true });
+  await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByTestId('shop-entry').waitFor();
+  await gm.screenshot({ path: path.join(SHOTS, '15-gm-shop-page.png'), fullPage: true });
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {
