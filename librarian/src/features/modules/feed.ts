@@ -3,11 +3,11 @@
 // tree have them) and items into the shop's item database (so shops can
 // stock them). Monsters and conditions need nothing: the encounter builder,
 // initiative and rules cards read every enabled module directly.
+//
+// Game modules are part of the Base System, so they never import an addon:
+// the Spells and Shop addons register a feeder here (addFeeder).
 import type { Deps } from '../../app.ts';
-import { tx } from '../../core/db.ts';
-import { readImport, saveImport } from '../spells/importers.ts';
-import { ensureSeeded, importItems, moduleItems } from '../shop/items.ts';
-import { enabledIds, moduleDoc } from './store.ts';
+import { moduleDoc } from './store.ts';
 
 export interface Feed { spells?: boolean; items?: boolean; replace?: boolean }
 export interface FeedResult {
@@ -15,6 +15,17 @@ export interface FeedResult {
   items?: { added: number; updated: number; skipped: number };
   warnings: string[];
 }
+
+/** An addon that takes one kind of a module's terms into its own store. */
+export interface Feeder {
+  /** The Feed flag that asks for it, and the FeedResult key it fills. */
+  key: 'spells' | 'items';
+  /** The term kind it takes. */
+  kind: string;
+  run(d: Deps, worldId: string, moduleId: string, opts: { replace: boolean; by: string }): { counts: any; warnings?: string[] };
+}
+const feeders = new Map<string, Feeder>();
+export function addFeeder(f: Feeder) { feeders.set(f.key, f); }
 
 export function readFeed(v: unknown): Feed | null {
   if (!v || typeof v !== 'object') return null;
@@ -28,19 +39,12 @@ export function feedModule(d: Deps, worldId: string, moduleId: string, feed: Fee
   const out: FeedResult = { warnings: [] };
   if (!m) return out;
   const has = (k: string) => m.doc.terms.some((t) => t.kind === k);
-  if (feed.spells && has('spell')) {
-    const read = readImport(d, worldId, { type: 'module', moduleId });
-    const r = tx(d.db, () => saveImport(d, worldId, read, feed.replace === true));
-    out.spells = { added: r.added.length, replaced: r.replaced.length, skipped: r.skipped.length };
-    out.warnings.push(...read.warnings.slice(0, 10));
-    d.hub.emit(worldId, 'spells', {}, () => true);
-  }
-  if (feed.items && has('item')) {
-    // The world's SRD baseline goes in first (once), so a book's copy of a basic item does not shadow it.
-    ensureSeeded(d.db, worldId, enabledIds(d.db, worldId));
-    const r = importItems(d.db, worldId, moduleItems(d.db, worldId, moduleId), { onDuplicate: feed.replace ? 'update' : 'skip', by });
-    out.items = { added: r.added, updated: r.updated, skipped: r.skipped };
-    d.hub.emit(worldId, 'shop-items', {}, (v) => v.role === 'gm');
+  for (const key of ['spells', 'items'] as const) {
+    const f = feeders.get(key);
+    if (!feed[key] || !f || !has(f.kind)) continue;
+    const r = f.run(d, worldId, moduleId, { replace: feed.replace === true, by });
+    out[key] = r.counts;
+    out.warnings.push(...(r.warnings ?? []));
   }
   return out;
 }

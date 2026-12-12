@@ -18,7 +18,7 @@ import path from 'node:path';
 import { createApp } from '../src/app.ts';
 import { all, one } from '../src/core/db.ts';
 import { toolsFor } from '../src/routes/mcpServer.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 import {
   EventTap, MODEL_ENV, MODEL_HOST, baseOf, hay, markersIn, noteRead, readBy, classifiedIn, client, fakeModels, leaksFor, listRoutes, markers, recordMounts, tok, txt,
   type Marker, type RouteDef, type Who,

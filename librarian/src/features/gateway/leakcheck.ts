@@ -10,7 +10,7 @@ import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { now, parseJson } from '../../core/util.ts';
-import { gmOnlyGrams, grams, treeText } from '../agent/leak.ts';
+import { gmOnlyGrams, grams, treeText } from '../../core/leak.ts';
 import { globalSearch } from '../search/global.ts';
 
 export const SCHEMA = `

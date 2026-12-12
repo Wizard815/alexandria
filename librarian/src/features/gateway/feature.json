@@ -1,0 +1,11 @@
+{
+  "name": "Gateway summaries",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "platform",
+  "addonName": "Platform",
+  "requires": {
+    "gatewaystatus": "^1",
+    "search": "^1"
+  }
+}

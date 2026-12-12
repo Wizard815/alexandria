@@ -1,0 +1,11 @@
+{
+  "name": "Mods and house rules",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "mod-manager",
+  "addonName": "Mod manager",
+  "requires": {
+    "modules": "^1",
+    "sessionchat": "^1"
+  }
+}

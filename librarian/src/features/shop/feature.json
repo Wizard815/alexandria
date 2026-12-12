@@ -1,0 +1,15 @@
+{
+  "name": "Shop",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "shop",
+  "addonName": "Shop and items",
+  "requires": {
+    "clock": "^1",
+    "compendium": "^1",
+    "generators": "^1",
+    "modules": "^1",
+    "quickgen": "^1",
+    "sculpt": "^1"
+  }
+}

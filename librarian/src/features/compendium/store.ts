@@ -6,10 +6,11 @@
 //   books) and each import. Each is its own source, on or off per world.
 // - rule text from the world's mods (house rules and mini-mods), which the
 //   mods feature adds to the glossary.
-// - the world spell list's own spells (homebrew and imports), the same rows
-//   the Codex and the MANA spell tree read. Spells copied in from a module
-//   that is already listed are not shown twice.
-// - the item database's custom items (not the copies of module items).
+// - entries addons add with addEntryProvider: the Spells addon adds the world
+//   spell list's own spells (homebrew and imports, the rows the Codex and the
+//   MANA spell tree read; copies of a listed module's spells are not shown
+//   twice), the Shop addon the item database's custom items. The Compendium
+//   is part of the Base System, so it never imports an addon.
 //
 // What a viewer gets: the GM sees everything. A player sees module and mod
 // entries (monster cards without the hidden numbers, as on the Rules page),
@@ -17,13 +18,9 @@
 // custom items (the item database is the GM's).
 import type { DB } from '../../core/db.ts';
 import { all, run } from '../../core/db.ts';
-import { featureSetting, type WorldSettings } from '../../core/policy.ts';
-import { clip } from '../modules/format.ts';
+import type { WorldSettings } from '../../core/policy.ts';
 import { playerCard } from '../modules/hide.ts';
 import { available, enabledIds, leftOut, moduleDoc, worldModules, type MergedTerm } from '../modules/store.ts';
-import { fromTerm, itemOut, type ItemRow } from '../shop/items.ts';
-import { catalog, editionOf, knownIds, setVersion, type WorldSpell } from '../spells/store.ts';
-import { nameKey, spellLine } from '../spells/format.ts';
 
 /** core: the base rules; book: an add-on from the content library; import: the GM's own import; mod: a world mod's rule text; homebrew: made in this world. */
 export type SourceType = 'core' | 'book' | 'import' | 'mod' | 'homebrew';
@@ -72,8 +69,35 @@ export interface Source { id: string; name: string; type: SourceType; on: boolea
 
 export interface Viewer { gm: boolean; accountId: string; settings: WorldSettings }
 
-const itemType = (t: string) => (t === 'weapon' || t === 'ammunition' ? 'weapon' : t === 'armor' || t === 'shield' ? 'armor' : t);
-const spellType = (level: number, school: string) => `${level === 0 ? 'Cantrip' : `Level ${level}`}${school ? ` ${school}` : ''}`;
+export const itemType = (t: string) => (t === 'weapon' || t === 'ammunition' ? 'weapon' : t === 'armor' || t === 'shield' ? 'armor' : t);
+export const spellType = (level: number, school: string) => `${level === 0 ? 'Cantrip' : `Level ${level}`}${school ? ` ${school}` : ''}`;
+/** What a provider gets to leave out copies of what the modules already list: the names of the modules' spells and of the modules (as written). */
+export interface ProviderContext { moduleSpells: string[]; moduleNames: string[] }
+/** An addon's own entries in the Compendium (world spells, custom items...). Ids start with its prefix ("spell:"). */
+export interface EntryProvider {
+  prefix: string;
+  /** Where its entries go in the list, after the modules' (lower first). */
+  order: number;
+  entries(db: DB, worldId: string, v: Viewer, ctx: ProviderContext): Entry[];
+  /** How new each of its entries is (higher wins a version tie), by entry id. */
+  editions?(db: DB, worldId: string): Map<string, number>;
+  /** Its own picks of versions (the Codex's Alternatives), by entry id. */
+  picks?(db: DB, worldId: string): { id: string; role: 'main' | 'allowed' }[];
+  /** Follows a GM pick made in the Compendium. */
+  setVersion?(db: DB, worldId: string, e: Entry, role: 'main' | 'allowed' | null): void;
+  /** One entry in full. */
+  detail(db: DB, worldId: string, e: Entry, v: Viewer): { text: string; data: unknown; attribution: string } | null;
+  /** The finer type of a module term of a kind it knows (items: weapon, armor ...). */
+  termType?(t: MergedTerm): string | null;
+}
+const providers: EntryProvider[] = [];
+/** An addon adds its own entries. One per prefix; a second one with the same prefix replaces the first. */
+export function addEntryProvider(p: EntryProvider) {
+  const i = providers.findIndex((x) => x.prefix === p.prefix);
+  if (i >= 0) providers[i] = p; else providers.push(p);
+  providers.sort((a, b) => a.order - b.order);
+}
+const providerOf = (id: string) => providers.find((p) => id.startsWith(p.prefix));
 
 // Module entries, built once per merged term list (it changes identity whenever a module, its order or a mod changes).
 const moduleCache = new WeakMap<MergedTerm[], Entry[]>();
@@ -100,7 +124,9 @@ function moduleEntries(db: DB, worldId: string): Entry[] {
     const sourceType: SourceType = t.moduleId.startsWith('house-') ? 'mod' : m?.builtin ? 'core' : m?.server ? 'book' : 'import';
     const data: any = t.data && typeof t.data === 'object' ? t.data : {};
     let type = '';
-    if (t.kind === 'item') { try { type = itemType(fromTerm(t).type); } catch { type = 'item'; } }
+    const typed = providers.map((p) => { try { return p.termType?.(t) ?? null; } catch { return null; } }).find((x) => x);
+    if (typed) type = typed;
+    else if (t.kind === 'item') type = 'item';
     else if (t.kind === 'spell' && Number.isInteger(data.level)) type = spellType(data.level, String(data.school ?? ''));
     else if (t.kind === 'monster' && data.type) type = String(data.type).slice(0, 40);
     // Feats, backgrounds and species are "other" terms: Open5e books mark them in their data, the SRD files open a feat
@@ -117,38 +143,6 @@ function moduleEntries(db: DB, worldId: string): Entry[] {
 const extraTerms = new WeakMap<MergedTerm[], Map<string, MergedTerm>>();
 const termByRef = (db: DB, worldId: string, ref: string): MergedTerm | undefined => { const w = worldModules(db, worldId); moduleEntries(db, worldId); return w.byRef.get(ref) ?? extraTerms.get(w.terms)?.get(ref); };
 
-const spellSource = (s: WorldSpell) => `spells:${nameKey(s.source) || 'homebrew'}`;
-
-function spellEntries(db: DB, worldId: string, v: Viewer, moduleSpells: Set<string>, moduleNames: Set<string>): Entry[] {
-  const pub = featureSetting<boolean>(v.settings, 'spellsPublicSrd') === true;
-  const known = v.gm ? new Set<string>() : knownIds(db, worldId, v.accountId);
-  return catalog(db, worldId, pub, { all: true })
-    // The SRD 5.2.1 spells are the core module's own spells; listed again only when the core module is off.
-    .filter((s) => !(s.id.startsWith('srd:') && moduleSpells.has(nameKey(s.name))))
-    // A copy of a spell from a module the world shows anyway (fed into the Codex) is the same spell.
-    .filter((s) => !(s.kind === 'import' && moduleSpells.has(nameKey(s.name)) && s.source && moduleNames.has(nameKey(s.source))))
-    .filter((s) => v.gm || s.public || known.has(s.id))
-    .map((s): Entry => ({
-      id: `spell:${s.id}`, name: s.name, kind: 'spell', type: spellType(s.level, s.school), summary: clip(spellLine(s) + (s.text ? `. ${s.text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ')}` : ''), 300),
-      aliases: [], source: spellSource(s), sourceName: (s as { book?: string }).book || s.source || 'Homebrew',
-      sourceType: s.id.startsWith('srd:') ? 'core' : s.id.startsWith('book:') ? 'book' : s.kind === 'import' ? 'import' : 'homebrew',
-      ...(v.gm ? { public: s.public, editable: s.builtin ? undefined : ('spell' as const) } : {}),
-    }));
-}
-
-function itemRows(db: DB, worldId: string): ItemRow[] {
-  const modules = new Set(available(db, worldId).map((m) => m.id));
-  return all<ItemRow>(db, 'SELECT * FROM shop_items WHERE world_id = ? ORDER BY name COLLATE NOCASE', worldId).filter((r) => !modules.has(r.source));
-}
-
-function itemEntries(db: DB, worldId: string, v: Viewer): Entry[] {
-  if (!v.gm) return [];
-  return itemRows(db, worldId).map((r): Entry => ({
-    id: `item:${r.id}`, name: r.name, kind: 'item', type: itemType(r.type), summary: clip([r.properties, r.description].filter(Boolean).join('. ').replace(/\s+/g, ' '), 300),
-    aliases: [], source: `items:${r.source}`, sourceName: r.source_label || 'Custom', sourceType: r.source === 'custom' ? 'homebrew' : 'import', editable: 'item',
-  }));
-}
-
 /**
  * Every entry this viewer may see: module entries first (in the world's order), then the world's own spells and items.
  * One version per kind and name: the GM's pick, else (spells) the Codex's pick, else the newest edition (the module
@@ -156,10 +150,10 @@ function itemEntries(db: DB, worldId: string, v: Viewer): Entry[] {
  */
 export function entries(db: DB, worldId: string, v: Viewer, opts: { all?: boolean } = {}): Entry[] {
   const mods = moduleEntries(db, worldId).map((e) => ({ ...e }));
-  const moduleSpells = new Set(mods.filter((e) => e.kind === 'spell').map((e) => nameKey(e.name)));
-  const moduleNames = new Set(worldModules(db, worldId).enabled.map((m) => nameKey(m.name)));
-  const spells = spellEntries(db, worldId, v, moduleSpells, moduleNames);
-  const list = [...mods, ...spells, ...itemEntries(db, worldId, v)];
+  const moduleSpells = mods.filter((e) => e.kind === 'spell').map((e) => e.name);
+  const moduleNames = worldModules(db, worldId).enabled.map((m) => m.name);
+  const own = providers.flatMap((p) => p.entries(db, worldId, v, { moduleSpells, moduleNames }));
+  const list = [...mods, ...own];
   markVersions(db, worldId, list);
   return opts.all ? list : list.filter((e) => e.inUse !== false);
 }
@@ -168,18 +162,18 @@ function markVersions(db: DB, worldId: string, list: Entry[]) {
   const picks = all<{ entry_id: string; role: string }>(db, 'SELECT entry_id, role FROM compendium_versions WHERE world_id = ?', worldId);
   const main = new Set(picks.filter((p) => p.role === 'main').map((p) => p.entry_id));
   const allowed = new Set(picks.filter((p) => p.role === 'allowed').map((p) => p.entry_id));
-  // The Codex's own say on spells (Alternatives there): its main copy, and copies it allows.
-  const codex = all<{ spell_id: string; role: string }>(db, 'SELECT spell_id, role FROM spells_versions WHERE world_id = ?', worldId);
-  for (const c of codex) (c.role === 'main' ? main : allowed).add(`spell:${c.spell_id}`);
+  // An addon's own say on its entries (the Codex's Alternatives): its main copy, and copies it allows.
+  for (const p of providers) for (const c of p.picks?.(db, worldId) ?? []) (c.role === 'main' ? main : allowed).add(c.id);
   const edition = new Map(worldModules(db, worldId).enabled.map((m) => [m.id, moduleEdition(m)]));
-  const spellEd = new Map(catalog(db, worldId, false, { all: true }).map((s) => [`spell:${s.id}`, editionOf(s)]));
-  const ed = (e: Entry) => (e.id.startsWith('spell:') ? spellEd.get(e.id) ?? 0 : e.id.startsWith('item:') ? 0 : edition.get(e.source) ?? 0);
+  const ownEd = new Map<string, number>();
+  for (const p of providers) for (const [k, n] of p.editions?.(db, worldId) ?? []) ownEd.set(k, n);
+  const ed = (e: Entry) => (providerOf(e.id) ? ownEd.get(e.id) ?? 0 : edition.get(e.source) ?? 0);
   const groups = new Map<string, Entry[]>();
   for (const e of list) { const k = groupKey(e); const g = groups.get(k); if (g) g.push(e); else groups.set(k, [e]); }
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     // A GM pick in the Compendium beats a Codex pick: look for one first.
-    const pick = g.find((e) => main.has(e.id) && !e.id.startsWith('spell:') ) ?? g.find((e) => main.has(e.id)) ?? g.reduce((a, b) => (ed(b) > ed(a) ? b : a));
+    const pick = g.find((e) => main.has(e.id) && !providerOf(e.id)) ?? g.find((e) => main.has(e.id)) ?? g.reduce((a, b) => (ed(b) > ed(a) ? b : a));
     for (const e of g) e.inUse = e === pick || allowed.has(e.id);
     for (const e of g) e.alternatives = g.filter((x) => x !== e).map((x) => ({ id: x.id, sourceName: x.sourceName, inUse: x.inUse !== false, main: x === pick }));
   }
@@ -191,8 +185,8 @@ export function setEntryVersion(db: DB, worldId: string, e: Entry, role: 'main' 
   if (role === 'main') run(db, "DELETE FROM compendium_versions WHERE world_id = ? AND group_key = ? AND role = 'main'", worldId, k);
   if (role) run(db, 'INSERT INTO compendium_versions (world_id, entry_id, group_key, role) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, entry_id) DO UPDATE SET role = excluded.role, group_key = excluded.group_key', worldId, e.id, k, role);
   else run(db, 'DELETE FROM compendium_versions WHERE world_id = ? AND entry_id = ?', worldId, e.id);
-  // A spell from the world's list: the Codex follows, so both show the same version.
-  if (e.id.startsWith('spell:')) setVersion(db, worldId, e.name, e.id.slice(6), role);
+  // An addon's own entry (a spell from the world's list): the addon follows, so both show the same version.
+  providerOf(e.id)?.setVersion?.(db, worldId, e, role);
 }
 
 /** `type` may list several types with commas (species,trait). */
@@ -271,26 +265,17 @@ export function sources(db: DB, worldId: string, v: Viewer): Source[] {
 export function entry(db: DB, worldId: string, id: string, v: Viewer): (Entry & { text: string; data: unknown; attribution: string }) | null {
   const e = entries(db, worldId, v, { all: true }).find((x) => x.id === id);
   if (!e) return null;
-  if (id.startsWith('spell:')) {
-    const s = catalog(db, worldId, false, { all: true }).find((x) => x.id === id.slice(6))!;
-    const facts = [`*${spellType(s.level, s.school)}${s.ritual ? ' (ritual)' : ''}*`, `**Casting time:** ${s.castingTime || '—'}`, `**Range:** ${s.range || '—'}`, `**Components:** ${[s.components.v && 'V', s.components.s && 'S', s.components.m && `M${s.material ? ` (${s.material})` : ''}`].filter(Boolean).join(', ') || '—'}`, `**Duration:** ${s.concentration ? 'Concentration, ' : ''}${s.duration || '—'}`, s.classes.length ? `**Classes:** ${s.classes.join(', ')}` : ''].filter(Boolean).join('  \n');
-    return { ...e, text: `${facts}\n\n${s.text}`, data: { level: s.level, school: s.school, classes: s.classes, spellId: s.id, ...(v.gm ? { gmNotes: s.gmNotes } : {}) }, attribution: s.attribution };
-  }
-  if (id.startsWith('item:')) {
-    const r = itemRows(db, worldId).find((x) => x.id === id.slice(5))!;
-    const o = itemOut(r);
-    const facts = [`*${[o.type, o.rarity !== 'mundane' ? o.rarity : '', o.attunement ? 'requires attunement' : ''].filter(Boolean).join(', ')}*`, o.costCp !== null ? `**Cost:** ${o.costCp % 100 === 0 ? `${o.costCp / 100} gp` : `${o.costCp} cp`}` : '', o.weight !== null ? `**Weight:** ${o.weight} lb.` : '', o.properties ? `**Properties:** ${o.properties}` : ''].filter(Boolean).join('  \n');
-    return { ...e, text: `${facts}\n\n${o.description}`, data: { itemId: o.id, gmNotes: o.gmNotes, tags: o.tags }, attribution: o.attribution };
-  }
+  const p = providerOf(id);
+  if (p) { const d = p.detail(db, worldId, e, v); return d ? { ...e, ...d } : null; }
   const t = termByRef(db, worldId, id)!;
   const m = worldModules(db, worldId).enabled.find((x) => x.id === t.moduleId);
   const full = { ...e, text: t.text, data: t.data ?? null, attribution: m?.attribution ?? '' };
   return v.gm ? full : playerCard(full, v.settings);
 }
 
-/** Entries named in a text (whole words, case aside), for highlights: only the world's own spells and items, since module terms are matched by the modules feature. */
+/** Entries named in a text (whole words, case aside), for highlights: only the entries addons add (spells, items), since module terms are matched by the modules feature. */
 export function ownNamesIn(db: DB, worldId: string, v: Viewer, text: string): { start: number; end: number; text: string; term: string; kind: string; source: 'compendium'; id: string }[] {
-  const own = entries(db, worldId, v).filter((e) => e.id.startsWith('spell:') || e.id.startsWith('item:')).filter((e) => e.name.length >= 3);
+  const own = entries(db, worldId, v).filter((e) => !!providerOf(e.id)).filter((e) => e.name.length >= 3);
   if (!own.length || !text) return [];
   const out: ReturnType<typeof ownNamesIn> = [];
   const lower = text.toLowerCase();

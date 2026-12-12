@@ -1,0 +1,8 @@
+{
+  "name": "World clock",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "world-clock",
+  "addonName": "World clock and calendar",
+  "requires": {}
+}

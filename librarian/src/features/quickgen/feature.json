@@ -1,0 +1,10 @@
+{
+  "name": "Quick generators",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "shop",
+  "addonName": "Shop and items",
+  "requires": {
+    "modules": "^1"
+  }
+}

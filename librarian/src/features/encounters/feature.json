@@ -1,0 +1,12 @@
+{
+  "name": "Encounters",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "encounters",
+  "addonName": "NPC encounters",
+  "requires": {
+    "minerva": "^1",
+    "shop": "^1",
+    "templates": "^1"
+  }
+}

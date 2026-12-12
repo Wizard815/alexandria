@@ -10,7 +10,7 @@ import { HttpError, id as newId, now, oneOf, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { serveFile } from '../sound/files.ts';
 import { TARGETS, toPlayers, type Target } from '../sound/send.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 import { findPreset, lineFor, migrateVoice, speakLine } from './line.ts';
 import { npcKey, npcSchema, startNpcVoices } from './npc.ts';
 
