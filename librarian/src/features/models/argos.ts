@@ -137,7 +137,8 @@ export function suggestJobs(models: DiscoveredModel[]): Suggestions {
   one('voice', 'voice', 'Audio out (text to speech)', 'No text to speech model (audio out) was listed.');
   one('extra', 'extra', 'Its name or description says it makes embeddings (bge-m3 is preferred: it did best for search and tool picking)', 'No embeddings model was listed (none is named like one: embed, bge, e5, gte, MiniLM).');
   one('rerank', 'rerank', 'Marked as a reranker', 'No reranker was listed. Search keeps its keyword order, which is fine.');
-  for (const j of JOBS) out[j] ??= unset('Not decided.');
+  // Bard (listen) is its own service (bard/), never an Argos model, so Argos suggests nothing for it.
+  for (const j of JOBS) if (j !== 'listen') out[j] ??= unset('Not decided.');
   return out;
 }
 

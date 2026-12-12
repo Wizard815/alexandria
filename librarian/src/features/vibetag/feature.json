@@ -1,0 +1,9 @@
+{
+  "name": "Music tagger",
+  "version": "0.1.0",
+  "kind": "plugin",
+  "parent": "sound",
+  "addon": "sound",
+  "addonName": "Sound",
+  "requires": {}
+}
