@@ -261,3 +261,28 @@ test('TestShopPlaces_WorldPriceLevelScalesEveryPrice', async () => {
   assert.equal((await ok('GET', `${P()}/config`, T.gm)).worldPricePct, 60);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopWorldPricePct: 0 });
 });
+
+test('TestShopPlaces_HaggleAsksForAPersuasionCheck', async () => {
+  const items = (await ok('GET', `${P()}/items?q=a&limit=2&type=weapon`, T.gm)).items;
+  const sid = (await ok('POST', `${P()}/shops`, T.gm, { name: 'Haggle Hall', kind: 'general', status: 'open', barterPct: 20 })).id as string;
+  for (const it of items) await ok('POST', `${P()}/shops/${sid}/stock`, T.gm, { itemId: it.id, qty: 5 });
+  const lines = (await ok('GET', `${P()}/shops/${sid}`, T.gm)).stock.map((l: any) => l.id);
+  // A modest ask (half the limit or less) is agreed with no roll.
+  assert.equal((await ok('POST', `${P()}/shops/${sid}/haggle`, T.tom, { stockId: lines[0], pct: 5 })).mood, 'agreed');
+  // In between: the keeper asks for a Persuasion check (DC 15 here, never shown), then the total decides.
+  const ask = await ok('POST', `${P()}/shops/${sid}/haggle`, T.jess, { stockId: lines[0], pct: 15 });
+  assert.equal(ask.needRoll, true);
+  assert.equal(ask.check, 'Persuasion');
+  assert.ok(!('dc' in ask), 'the DC stays hidden');
+  const won = await ok('POST', `${P()}/shops/${sid}/haggle`, T.jess, { stockId: lines[0], pct: 15, total: 15 });
+  assert.equal(won.accepted, true);
+  assert.equal(won.pct, 15);
+  const lost = await ok('POST', `${P()}/shops/${sid}/haggle`, T.jess, { stockId: lines[1], pct: 15, total: 14 });
+  assert.equal(lost.accepted, false);
+  assert.equal(lost.pct, 10, 'refused with a counter-offer of half the limit');
+  // Too greedy: refused without a roll. The GM can turn rolling off (the old hidden chance comes back).
+  assert.equal((await ok('POST', `${P()}/shops/${sid}/haggle`, T.tom, { stockId: lines[1], pct: 45 })).mood, 'insulted');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopHaggleRoll: false });
+  assert.equal((await ok('GET', `${P()}/config`, T.gm)).haggleRoll, false);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopHaggleRoll: true });
+});

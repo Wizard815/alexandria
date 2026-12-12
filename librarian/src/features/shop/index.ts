@@ -75,6 +75,8 @@ const cfg = (res: Response) => {
     partyPurse: !!s.partyPurse, coins: String(s.coins ?? 'gsc'),
     haggle: featureSetting<boolean>(s, 'shopHaggle') !== false,
     repEffect: Number(featureSetting<number>(s, 'shopRepEffect') ?? 10),
+    haggleRoll: featureSetting<boolean>(s, 'shopHaggleRoll') !== false,
+    haggleDcAdd: Number(featureSetting<number>(s, 'shopHaggleDcAdd') ?? 0),
     worldPricePct: Number(featureSetting<number>(s, 'shopWorldPricePct') ?? 0),
   };
 };
@@ -126,7 +128,7 @@ function routes(d: Deps) {
   // ---- settings players need to see ----
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, worldPricePct: c.worldPricePct, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
+    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, worldPricePct: c.worldPricePct, haggleRoll: c.haggleRoll, haggleDcAdd: c.haggleDcAdd, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
   });
 
   // ================= the item database (GM only) =================
@@ -939,13 +941,24 @@ function routes(d: Deps) {
     const keeper = keeperOf(s).name || 'The keeper';
     const it = one<I.ItemRow>(db, 'SELECT * FROM shop_items WHERE id = ?', st.item_id)!;
     const buyer = me(res);
+    // Rolled haggling: an ask between "easy yes" and "too greedy" needs a Persuasion check. The first call says so;
+    // the player rolls in the standard roll prompt and sends { total, crit? } with the same ask. The DC stays hidden.
+    const dc = c.haggleRoll ? M.haggleDc(askPct, s.barter_pct ?? 0, M.repOf(db, s.id, buyer)?.rep ?? 0, c.haggleDcAdd) : null;
+    // { total, crit? } from dice rolled at the table or tapped in; { modifier } = "roll here", the server rolls the d20.
+    const nat = b.total == null && b.modifier != null && dc !== null ? 1 + Math.floor(Math.random() * 20) : null;
+    const total = nat !== null ? nat + int(b.modifier, 'modifier', { min: -20, max: 30 })! : b.total === undefined || b.total === null || b.total === '' ? null : int(b.total, 'total', { min: -20, max: 99 })!;
+    const crit = nat === 20 ? 'high' : nat === 1 ? 'low' : b.crit === 'high' || b.crit === 'low' ? b.crit as 'high' | 'low' : undefined;
+    if (dc !== null && total === null) {
+      if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND source IN ('haggle', 'counter', 'refused') AND created_min > ?`, s.id, buyer, st.id, getNow(w) - M.DEAL_MINUTES)) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
+      return res.json({ needRoll: true, check: 'Persuasion', askedPct: askPct, message: `${keeper} weighs your offer of ${askPct}% off ${it.name}. Make a Persuasion check.` });
+    }
     const out = tx(db, () => {
       M.settleDeals(db, w);
       const nowMin = getNow(w);
       if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND status = 'active' AND source IN ('haggle', 'counter')`, s.id, buyer, st.id)) throw new HttpError(409, `You already have a deal on ${it.name}`);
       if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND source IN ('haggle', 'counter', 'refused') AND created_min > ?`, s.id, buyer, st.id, nowMin - M.DEAL_MINUTES)) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
       const rep = M.repOf(db, s.id, buyer)?.rep ?? 0;
-      const h = M.haggleOutcome({ askPct, barterPct: s.barter_pct ?? 0, rep, roll: Math.random() });
+      const h = M.haggleOutcome({ askPct, barterPct: s.barter_pct ?? 0, rep, roll: Math.random(), ...(dc !== null && total !== null ? { check: { total, dc, crit } } : {}) });
       if (h.mood === 'never') return { h, deal: null };
       let deal: M.DealRow | null = null;
       if (h.accepted) deal = M.addDeal(db, s, { accountId: buyer, stockId: st.id, pct: h.pct, source: 'haggle', minutes: M.DEAL_MINUTES, askedPct: askPct });
@@ -960,9 +973,10 @@ function routes(d: Deps) {
       : h.mood === 'grudging' ? `${keeper} sighs, and agrees: ${askPct}% off ${it.name}.`
       : h.mood === 'insulted' ? `${keeper} is insulted by the offer and will not deal on ${it.name} today.`
       : `${keeper} shakes their head${h.counterPct ? `, but offers ${h.counterPct}% off ${it.name}` : ''}.`;
-    audit(db, w, buyer, 'shop.haggle', `${s.name}: ${it.name} asked ${askPct}% -> ${h.mood}${deal ? ` ${deal.pct}%` : ''}`);
+    audit(db, w, buyer, 'shop.haggle', `${s.name}: ${it.name} asked ${askPct}%${dc !== null && total !== null ? ` (Persuasion ${total}${crit ? ` nat ${crit === 'high' ? 20 : 1}` : ''} vs DC ${dc})` : ''} -> ${h.mood}${deal ? ` ${deal.pct}%` : ''}`);
     if (h.mood !== 'never') { d.hub.emit(w, 'shop', { id: s.id }, gmAnd(buyer)); d.hub.emit(w, 'shop-haggle', { shopId: s.id }, (v) => v.role === 'gm'); }
-    res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: said, deal: deal ? M.dealOut(deal, it.name) : null });
+    const rolled = total !== null && dc !== null ? `Persuasion ${total}${nat !== null ? ` (d20 ${nat})` : ''}. ` : '';
+    res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: rolled + said, ...(total !== null && dc !== null ? { total } : {}), deal: deal ? M.dealOut(deal, it.name) : null });
   });
 
   // ================= getting in: entry fee, code word, secret way =================
@@ -1036,6 +1050,8 @@ const feature: Feature = {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },
     shopWorldPricePct: { type: 'int', default: 0, min: -90, max: 500 },
+    shopHaggleRoll: { type: 'boolean', default: true },
+    shopHaggleDcAdd: { type: 'int', default: 0, min: -10, max: 10 },
     shopApproval: { type: 'boolean', default: false },
     shopPartyPay: { type: 'boolean', default: true },
     shopSellBack: { type: 'boolean', default: false },

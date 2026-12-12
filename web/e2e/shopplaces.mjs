@@ -212,6 +212,18 @@ try {
   await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
   await gm.getByTestId('shop-entry').waitFor();
   await gm.screenshot({ path: path.join(SHOTS, '15-gm-shop-page.png'), fullPage: true });
+  // 11. Haggling with a Persuasion check: Quill & Lantern haggles up to 4%, so asking 3% needs a roll.
+  await pd.getByTestId('haggle-btn').first().click();
+  await pd.getByRole('slider', { name: 'Percent off to ask for' }).fill('3');
+  await pd.getByTestId('haggle-go').click();
+  await pd.getByTestId('haggle-roll').waitFor({ timeout: 10000 });
+  check(/Persuasion/.test(await pd.getByTestId('haggle-roll').innerText()), 'the keeper asks for a Persuasion check');
+  await shot(pd, '16-player-haggle-roll.png');
+  await pd.getByTestId('haggle-dice-bonus').fill('5');
+  await pd.getByTestId('haggle-dice-here').click();
+  await pd.getByTestId('haggle-roll').waitFor({ state: 'hidden', timeout: 10000 });
+  await pd.waitForTimeout(400);
+  await shot(pd, '17-player-haggle-result.png');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {

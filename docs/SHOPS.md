@@ -236,6 +236,15 @@ least) plus their reputation / 10 is how far they will go:
 | up to twice it | refused (-2 rep) with the counter-offer |
 | more | insulted (-5 rep), nothing |
 
+With **Haggling takes a Persuasion check** on (world setting
+`shopHaggleRoll`, default on), the middle row is a roll instead of hidden
+chance: the keeper asks for a Persuasion check in the standard roll prompt
+(roll in the app, tap the dice, or type a table roll). The DC runs from 10
+at half the limit to 20 at the limit, plus `shopHaggleDcAdd` (-10..10); a
+natural 20 wins, a natural 1 loses. Players never see the DC; the GM's log
+shows the total and the DC. No assistant or model is involved, so it works
+when Minerva is off.
+
 A player gets one haggle per line per game day (the keeper remembers), and
 cannot haggle over a line they already have a deal on. The world setting
 `shopHaggle` turns haggling off. The haggle note stays the GM's own flavour
