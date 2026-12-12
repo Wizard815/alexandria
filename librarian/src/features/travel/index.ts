@@ -1031,7 +1031,7 @@ function routes(d: Deps) {
     let usedModel = false;
     if (hasJob(d, 'chat')) {
       const j: any = await chatJson(d, 'chat', [
-        { role: 'system', content: `You invent points of interest for a tabletop role-playing game GM, ${around}. Answer with JSON only: {"pois": [{"name": "short name", "kind": one of ${POI_KINDS.join('|')}, "note": "what the players see, one or two sentences", "gmNote": "the secret or the hook, for the GM only", "effect": "how it changes travel or what happens nearby, short", "extraDays": number of days it delays the party if they stop or get held up (0 if none), "place": one of ${PLACES.join('|')} (which kind of story event fits there), "hidden": true if the party must find it, "leg": ${rt ? `which leg it sits by (0 to ${Math.max(0, pts.length - 2)})` : '0'}, "t": 0 to 1, how far along that leg}]}. Make ${count}. Fit each to its leg's terrain.` },
+        { role: 'system', content: `You invent points of interest for a tabletop role-playing game GM, ${around}. Answer with JSON only: {"pois": [{"name": "short name", "kind": one of ${POI_KINDS.join('|')}, "note": "what the players see, one or two sentences", "gmNote": "the secret or the hook, for the GM only", "effect": "how it changes travel or what happens nearby, short", "extraDays": number of days it delays the party if they stop or get held up (0 if none), "place": one of ${PLACES.join('|')} (which kind of story event fits there), "hidden": true if the party must find it, "leg": ${rt ? `which leg it sits by (0 to ${Math.max(0, pts.length - 2)})` : '0'}, "t": 0 to 1, how far along that leg, "reach": how near counts, in % of the map width (1 to 10, 4 is a few miles), "trigger": optional, what starts when the party comes within reach: {"what": "check", "who": "party"|"one"|"some", "count": 2, "mode": "auto"|"ask", "check": {"kind": "save"|"notice"|"group"|"passive", "skill": "Dexterity" or a skill like "Perception", "dc": 10 to 20, "prompt": "what the players read"}} or {"what": "event", "who": "party", "mode": "ask"} for a story event of its place; leave it out when nothing should happen by itself}]}. Make ${count}. Fit each to its leg's terrain. Give dangers a check or an event.` },
         { role: 'user', content: `${legsText ? `The route:\n${legsText}\n` : ''}${prompt ? `The GM asks: ${prompt}` : 'Make them varied: something useful, something dangerous, something strange.'}` },
       ], undefined, { maxTokens: 1800, noThink: true }).catch(() => null);
       if (j && Array.isArray(j.pois)) { drafts = j.pois.slice(0, count); usedModel = true; }
@@ -1053,7 +1053,10 @@ function routes(d: Deps) {
         name: String(p.name ?? 'Something on the way').slice(0, 120), kind: (POI_KINDS as readonly string[]).includes(p.kind) ? p.kind : 'landmark',
         note: String(p.note ?? '').slice(0, 1000), gmNote: String(p.gmNote ?? '').slice(0, 2000), effect: String(p.effect ?? '').slice(0, 500),
         extraDays: Math.max(0, Math.min(30, Number(p.extraDays) || 0)), place: (PLACES as readonly string[]).includes(p.place) ? p.place : null,
-        hidden: p.hidden === true, mapId: rt?.map_id ?? s.map_id, x: clamp(at.x + Math.cos(ang) * off), y: clamp(at.y + Math.sin(ang) * off), radius: 4, madeBy: 'agent',
+        hidden: p.hidden === true, mapId: rt?.map_id ?? s.map_id, x: clamp(at.x + Math.cos(ang) * off), y: clamp(at.y + Math.sin(ang) * off),
+        radius: Math.max(1, Math.min(10, Number(p.reach) || 4)), madeBy: 'agent',
+        // A trigger the model got wrong is dropped, not fatal: the GM can add one.
+        ...(p.trigger ? (() => { try { const t = triggerIn(w, { ...p.trigger, who: p.trigger.who === 'list' ? 'party' : p.trigger.who }); return { trigger: t, triggerText: trigText(w, t, { template_id: null, place: p.place ?? '' } as any) }; } catch { return {}; } })() : {}),
       };
     });
     res.json({ drafts: out, usedModel });
@@ -1080,7 +1083,10 @@ function fallbackPois(count: number, terrains: Terrain[]): any[] {
   const pool = terrains.flatMap((t, leg) => (FALLBACK[t] ?? FALLBACK.road!).map((f) => ({ f, leg })));
   for (let i = 0; i < count && pool.length; i++) {
     const { f, leg } = pool.splice((i * 7) % pool.length, 1)[0];
-    out.push({ name: f[0], kind: f[1], note: f[2], place: f[3], leg, t: 0.5, hidden: f[1] === 'mystery', extraDays: f[1] === 'danger' && /rubble|rapids/i.test(f[2]) ? 0.5 : 0 });
+    // Dangers ask one player for a save; mysteries let the party notice something (the GM says when).
+    const trigger = f[1] === 'danger' ? { what: 'check', who: 'one', mode: 'auto', check: { kind: 'save', skill: /web|lights/i.test(f[2]) ? 'Wisdom' : 'Dexterity', dc: 12, prompt: f[2] } }
+      : f[1] === 'mystery' ? { what: 'check', who: 'party', mode: 'ask', check: { kind: 'notice', skill: 'Perception', dc: 13, prompt: f[2] } } : undefined;
+    out.push({ name: f[0], kind: f[1], note: f[2], place: f[3], leg, t: 0.5, hidden: f[1] === 'mystery', extraDays: f[1] === 'danger' && /rubble|rapids/i.test(f[2]) ? 0.5 : 0, ...(trigger ? { trigger } : {}) });
   }
   return out;
 }

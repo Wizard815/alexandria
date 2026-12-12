@@ -164,12 +164,19 @@ test('TravelRoute_RulesAndRights: GM-only drafts, turning down, rights and setti
 test('TravelPois_Suggest: without a model, Minerva’s POI button still gives drafts along the route', async () => {
   const rt = await ok('POST', `${B()}/routes`, T.gm, { pic: 'imp:atlas', aspect: 1, points: [{ x: 40, y: 40 }, { x: 60, y: 40 }], legs: [{ terrain: 'forest' }], activate: true });
   assert.equal(rt.status, 'active');
-  const s = await ok('POST', `${B()}/pois/suggest`, T.gm, { count: 2 });
+  const s = await ok('POST', `${B()}/pois/suggest`, T.gm, { count: 3 });
   assert.equal(s.usedModel, false);
-  assert.equal(s.drafts.length, 2);
+  assert.equal(s.drafts.length, 3);
   assert.ok(s.drafts.every((p: any) => p.x >= 38 && p.x <= 62));
+  // The danger comes with a save for one player, the mystery with a check the GM runs.
+  const web = s.drafts.find((p: any) => p.kind === 'danger');
+  assert.equal(web.trigger.what, 'check');
+  assert.equal(web.trigger.who, 'one');
+  assert.match(web.triggerText, /save DC 12 for one player/);
+  assert.equal(s.drafts.find((p: any) => p.kind === 'mystery').trigger.mode, 'ask');
   const saved = await ok('POST', `${B()}/pois`, T.gm, { pois: s.drafts });
-  assert.equal(saved.length, 2);
+  assert.equal(saved.length, 3);
+  assert.equal(saved.find((p: any) => p.kind === 'danger').trigger.check.kind, 'save', 'kept drafts keep their trigger');
   assert.equal(saved[0].madeBy, 'agent');
   const around = await ok('GET', `${B()}/around`, T.gm);
   assert.equal(around.where.terrain, 'forest');
