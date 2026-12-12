@@ -109,9 +109,10 @@ try {
   check(arrived, `${itemName} appeared in the open Inventory tab without a reload`);
   const coinAfter = await api(tokJess, 'GET', '/inventory/summary');
   check(coinAfter.mine.cp < coinBefore.mine.cp, `coin went down (${coinBefore.mine.cp} -> ${coinAfter.mine.cp})`);
-  const shown = await inv.evaluate(() => document.body.innerText);
   const fmt = (cp) => { const gp = Math.floor(cp / 100), sp = Math.floor((cp % 100) / 10), c = cp % 10; return [gp && `${gp.toLocaleString()} gp`, sp && `${sp} sp`, c && `${c} cp`].filter(Boolean).join(' ') || '0 cp'; };
-  check(shown.includes(fmt(coinAfter.mine.cp)), `the Inventory tab shows the new coin ${fmt(coinAfter.mine.cp)} live`);
+  // The live update can land a moment after the purchase answer; wait for it rather than read once.
+  const shownLive = await inv.waitForFunction((want) => document.body.innerText.includes(want), fmt(coinAfter.mine.cp), { timeout: 8000 }).then(() => true, () => false);
+  check(shownLive, `the Inventory tab shows the new coin ${fmt(coinAfter.mine.cp)} live`);
   const qtyAfter = (await lines.nth(pickIdx).getByTestId('shop-qty').innerText()).trim();
   check(qtyAfter !== qtyBefore || qtyBefore === 'plenty', `the stock went down on the phone (${qtyBefore} -> ${qtyAfter})`);
 
