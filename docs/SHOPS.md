@@ -89,6 +89,12 @@ cheap, fair, a little dear, dear, steep), never the number or the GM notes.
 Generating a shop in a town takes the town's size. Deleting a town leaves
 its shops at their own prices.
 
+The GM's Shops tab lists shops under their location. Only the party's
+location (and the picked shop's) starts open; tap a location's name to fold
+or unfold it, and the app remembers. With more than four locations a search
+box and Close all appear. A shop hidden because the party is elsewhere says
+"Hidden: party away".
+
 ## Where the party is
 
 The party's location follows the party's marker on the map (the travel
