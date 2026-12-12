@@ -25,7 +25,8 @@ Notes: [docs/releases/BetaV1.5.4.md](docs/releases/BetaV1.5.4.md)
   ([docs/TRAVEL.md](docs/TRAVEL.md)) (#87)
 - Shops by location: a players' shop menu by kind, "Here in …" first, Party
   is here opens a location's shops, Spell scribe and Master craftsman kinds,
-  and shop templates with Blocks and Tree views (#85)
+  shop templates with Blocks and Tree views, a world price level, and haggling
+  with a Persuasion check (#85)
 - Tavern games: dice and card games with players and NPC gamblers, 3D dice,
   casinos with hours, Simulate and Undo, behind the Tavern games house rule
   (#43)

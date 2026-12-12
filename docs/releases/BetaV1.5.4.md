@@ -5,6 +5,7 @@
 ### Travel and places
 - **Party travel:** where the party is (a map marker, a place page and a card on the Table and the player home page), routes drawn leg by leg with terrain and real distance from the map scale, trips planned for now or later, proposals the party votes on, Travel a day (map, world clock and travel log), a travel log the Game Master and players write in, points of interest with zone triggers, and the party as a pin on a LegendKeeper map. Minerva can make points of interest along a route. See `docs/TRAVEL.md`. <!-- PR #87 -->
 - **Shops by location:** a players' shop menu by kind (Magic, Weapons, Armor, Alchemy, Spells, Craftsmen ...), "Here in Brindle" on top, shops grouped by location in the Game Master's list, Party is here opens a location's shops, and new Spell scribe and Master craftsman kinds. Travel opens the shops of the town the party reaches. <!-- PR #85 -->
+- **Haggling takes a Persuasion check:** an ask between an easy yes and too greedy asks the player for a Persuasion check in the standard roll prompt (`shopHaggleRoll`, `shopHaggleDcAdd`). A world price level sets how common coin is. <!-- PR #85 -->
 - **Shop templates:** a builder with Blocks and Tree views; "Make a shop from it" and "Save as template". See `docs/SHOPS.md`. <!-- PR #85 -->
 
 ### At the table
