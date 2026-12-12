@@ -46,9 +46,17 @@ function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id:
   const towns = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns']);
   const act = useAction();
   const { toast, toastNode } = useToast();
+  const [find, setFind] = useState('');
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '{}') ?? {}; } catch { return {}; } });
   const create = () => act.run(async () => { const s = await w.call<Shop>('POST', '/shop/shops', { name: 'New shop', kind: 'general', status: 'hidden' }); await list.reload(); pick(s.id); });
   if (!list.data) return <><ErrorBox error={list.error} />{!list.error && <Loading />}</>;
   const shops = list.data.shops;
+  const q = find.trim().toLowerCase();
+  const groups = groupByTown(shops, towns.data?.towns ?? []).map((g) => (q && !g.name.toLowerCase().includes(q) ? { ...g, shops: g.shops.filter((s) => s.name.toLowerCase().includes(q) || (s.kindLabel ?? '').toLowerCase().includes(q)) } : g)).filter((g) => g.shops.length);
+  // Folded by default, except the party's location, the picked shop's and any search hit; the GM's own folds are kept.
+  const isOpen = (g: { id: string | null; here: boolean; shops: Shop[] }) => { const k = g.id ?? 'general'; if (q) return true; if (k in folds) return folds[k]; return g.here || g.shops.some((s) => s.id === sel); };
+  const setFold = (next: Record<string, boolean>) => { setFolds(next); try { localStorage.setItem(FOLDS_KEY, JSON.stringify(next)); } catch { /* private mode */ } };
+  const many = groups.length > 4;
   return (
     <div className="cols">
       <nav className="col-1 stack" aria-label="Shops">
@@ -59,23 +67,33 @@ function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id:
         <ErrorBox error={act.error} />
         <PartyHere here={list.data.here} towns={towns.data?.towns ?? []} onMoved={(m) => { toast(m); void list.reload(); }} />
         {!shops.length && <Empty>No shops yet. Generate one, or start an empty one.</Empty>}
-        {groupByTown(shops, towns.data?.towns ?? []).map((g) => (
-          <div key={g.id ?? 'general'} className={`shop-loc${g.here ? ' here' : ''}`} data-testid="gm-shop-loc">
-            <div className="shop-loc-head"><strong>{g.here && <i className="fa-solid fa-location-dot" aria-hidden="true" />} {g.name}</strong>{g.here ? <span className="chip green">Party is here</span> : g.id ? <span className="tiny muted">{g.shops.length} shop{g.shops.length === 1 ? '' : 's'}</span> : <span className="tiny muted">not tied to a place</span>}</div>
-            {g.shops.map((s) => (
+        {many && <div className="row" style={{ gap: 8 }}>
+          <input type="search" value={find} placeholder="Find a shop or location…" aria-label="Find a shop or location" data-testid="gm-shop-find" onChange={(e) => setFind(e.target.value)} style={{ flex: '1 1 160px' }} />
+          <button type="button" className="btn small ghost" data-testid="gm-shop-fold-all" onClick={() => setFold(Object.fromEntries(groups.map((g) => [g.id ?? 'general', false])))}>Close all</button>
+        </div>}
+        {groups.map((g) => { const open = isOpen(g); const k = g.id ?? 'general'; const live = g.shops.filter((s) => s.status === 'open').length; return (
+          <div key={k} className={`shop-loc${g.here ? ' here' : ''}${open ? '' : ' folded'}`} data-testid="gm-shop-loc">
+            <button type="button" className="shop-loc-head" aria-expanded={open} data-testid="gm-shop-loc-head" onClick={() => setFold({ ...folds, [k]: !open })}>
+              <strong><i className={`fa-solid fa-chevron-${open ? 'down' : 'right'} shop-loc-caret`} aria-hidden="true" />{g.here && <i className="fa-solid fa-location-dot" aria-hidden="true" />} {g.name}</strong>
+              <span className="row" style={{ gap: 6 }}>{g.here && <span className="chip green">Party is here</span>}<span className="tiny muted">{`${g.shops.length} shop${g.shops.length === 1 ? '' : 's'}${live ? ` · ${live} open` : ''}${g.id ? '' : ' · not tied to a place'}`}</span></span>
+            </button>
+            {open && g.shops.map((s) => (
               <button key={s.id} type="button" className={`card shop-pick${s.id === sel ? ' on' : ''}`} data-testid="gm-shop" onClick={() => pick(s.id === sel ? '' : s.id)}>
-                <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
+                <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)} title={s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden because the party is not in this location. It opens when they arrive.' : undefined}>{s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden: party away' : STATUS_LABEL[s.status]}</span></div>
                 <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''} · {s.stockCount ?? 0} lines</span>
               </button>
             ))}
           </div>
-        ))}
+        ); })}
+        {q && !groups.length && <Empty>No shop or location matches.</Empty>}
         {toastNode}
       </nav>
       <div className="col-2 stack loose">{sel ? <ShopEditor key={sel} id={sel} cfg={cfg} onGone={() => pick('')} /> : shops.length ? <Empty>Pick a shop to edit its stock and keeper, or open it to players.</Empty> : null}</div>
     </div>
   );
 }
+
+const FOLDS_KEY = 'alx-shop-folds';
 
 /** Shops by location: the party's town first, then the others by name, then the general list (no town). */
 function groupByTown(shops: Shop[], towns: Town[]) {

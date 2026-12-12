@@ -35,7 +35,9 @@
 .shop-groups .chip.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
 .shop-sec { text-transform: uppercase; letter-spacing: 0.06em; margin-top: 4px; }
 .shop-loc { display: flex; flex-direction: column; gap: 6px; }
-.shop-loc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 2px; }
+.shop-loc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 2px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; border-radius: 6px; }
+.shop-loc-head:hover { background: var(--bg-soft, rgba(255,255,255,.04)); }
+.shop-loc-caret { width: 14px; margin-right: 6px; font-size: 11px; opacity: .7; }
 .shop-loc-head strong { font-size: 14px; }
 .shop-loc.here .shop-loc-head strong { color: var(--accent-strong); }
 .shop-tpl-tree { min-height: 160px; }

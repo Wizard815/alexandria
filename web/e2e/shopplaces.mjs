@@ -182,6 +182,17 @@ try {
   await gm.getByTestId('shop-after-hours').waitFor({ timeout: 10000 });
   await gm.getByTestId('shop-hours-mode').scrollIntoViewIfNeeded();
   await shot(gm, '10-gm-hours.png');
+  // 9. Other locations fold away (only the party's is open); tap a name to open it. Hidden ones say why.
+  await gm.evaluate(() => localStorage.removeItem('alx-shop-folds'));
+  await gm.goto(`${W}/gm/shops`);
+  await gm.getByTestId('gm-shop-loc').first().waitFor();
+  const shown = await gm.getByTestId('gm-shop').count();
+  const brindleHead = gm.getByTestId('gm-shop-loc-head').filter({ hasText: 'Brindle' });
+  check((await brindleHead.getAttribute('aria-expanded')) === 'false', 'a location the party is not in starts folded');
+  await brindleHead.click();
+  await gm.waitForFunction((n) => document.querySelectorAll('[data-testid=gm-shop]').length > n, shown);
+  check(/party away/.test(await gm.getByTestId('gm-shop-loc').filter({ hasText: 'Brindle' }).innerText()), 'hidden shops say the party is away');
+  await shot(gm, '12-gm-folded-locations.png');
   await ph.goto(`${W}/shop?shop=${oakShop.shop.id}`);
   await ph.getByTestId('shop-closed-sign').waitFor({ timeout: 10000 });
   check(/Opens at/.test(await ph.getByTestId('shop-closed-sign').innerText()), 'the player sees the closed sign');
