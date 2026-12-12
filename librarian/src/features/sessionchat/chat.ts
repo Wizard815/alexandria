@@ -8,9 +8,15 @@ import { type DB, all, one, run } from '../../core/db.ts';
 import { DEFAULT_SETTINGS } from '../../core/policy.ts';
 import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
-import { listSessions } from '../audio/api.ts';
 import { isRoll, parseRoll } from './dice.ts';
 import { later, rollHooks } from '../../core/hooks.ts';
+
+/** A recording a game night can follow (the Transcription addon registers its sessions with addRecordings). */
+export interface Recording { id: string; name: string; active: boolean; startedAt: string; stoppedAt?: string | null }
+const recordingSources: ((db: DB, worldId: string) => Recording[])[] = [];
+/** An addon that records sessions lists them here, so a game night starts and ends with its recording. */
+export function addRecordings(f: (db: DB, worldId: string) => Recording[]) { if (!recordingSources.includes(f)) recordingSources.push(f); }
+const listSessions = (db: DB, worldId: string): Recording[] => recordingSources.flatMap((f) => { try { return f(db, worldId); } catch { return []; } });
 
 export type Channel = 'table' | 'party';
 export const CHANNELS: readonly Channel[] = ['table', 'party'];

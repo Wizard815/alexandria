@@ -5,6 +5,37 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+## 1.5.0-beta.4 (BetaV1.5.4)
+
+Notes: [docs/releases/BetaV1.5.4.md](docs/releases/BetaV1.5.4.md)
+
+### Added
+- Party travel: where the party is (map marker, place page), routes drawn leg by
+  leg with terrain (mountains, swamps, river up or downstream) and distance in
+  miles or km, proposals the party votes on, Travel a day (map, clock, log),
+  a travel log for the GM and players that feeds the session log and the
+  assistants, and points of interest made by hand or by Minerva.
+  Trips for now or later (routes proposed per trip, one active trip, pause and
+  pick up, swap direction), comments and votes on the route lines, live
+  pointers while planning, editable log entries, a draggable party marker, and
+  the party as a pin on a LegendKeeper map (both ways). Zone triggers on
+  points of interest (a story event or a check for the party, one, some or
+  picked players), pace on the Travel page, "time passes" with part of it on
+  the road, and the marker walking the route.
+  ([docs/TRAVEL.md](docs/TRAVEL.md)) (#87)
+- Shops by location: a players' shop menu by kind, "Here in …" first, Party
+  is here opens a location's shops, Spell scribe and Master craftsman kinds,
+  and shop templates with Blocks and Tree views (#85)
+- Tavern games: dice and card games with players and NPC gamblers, 3D dice,
+  casinos with hours, Simulate and Undo, behind the Tavern games house rule
+  (#43)
+- GM quick chat (Alt+K) and an optional ALT model for a second short answer
+  (#86)
+- Pre-flight redoes only what failed, with a refresh button per step and per
+  model (#83)
+- Parts: a feature.json for every feature (addon, version, needs), checked
+  at start, listed at GET /api/admin/parts; no switches yet (#84)
+
 ## 1.5.0-beta.3 (BetaV1.5.3)
 
 Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)

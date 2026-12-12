@@ -1,0 +1,11 @@
+{
+  "name": "Roll20",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "roll20",
+  "addonName": "Roll20",
+  "requires": {
+    "sessionchat": "^1",
+    "sheet": "^1"
+  }
+}

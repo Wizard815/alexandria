@@ -7,7 +7,9 @@ import { guideText } from './spec.ts';
 import type { Template } from './store.ts';
 
 const KINDS: [RegExp, string][] = [
-  [/\b(smith|forge|armou?r|weapon)/i, 'blacksmith'], [/\b(alchem|apothec|herb|potion|remed)/i, 'alchemist'], [/\b(magic|arcane|wizard|enchant|curio)/i, 'magic'],
+  [/\b(scribe|scrolls?|spell ?shop|spells|scriptorium|bookseller)/i, 'scribe'], [/\b(craftsm[ae]n|artisan|workshop|crafter|commission)/i, 'craftsman'],
+  [/\barmou?r(er|y)?\b/i, 'armorer'], [/\b(weaponsmith|bladesmith|bowyer|fletcher|weapons?)\b/i, 'weaponsmith'],
+  [/\b(smith|forge)/i, 'blacksmith'], [/\b(alchem|apothec|herb|potion|remed)/i, 'alchemist'], [/\b(magic|arcane|wizard|enchant|curio)/i, 'magic'],
   [/\b(tavern|inn|alehouse)/i, 'tavern'], [/\b(fence|pawn|black ?market|second-hand|salvage)/i, 'fence'], [/\b(general|store|provision|supply|trading)/i, 'general'],
 ];
 /** The shop generator's kind for a template's free-text shop type ("apothecary" is alchemist); undefined lets it choose. */
@@ -20,5 +22,6 @@ export const shopGuide = (t: Template): string => guideText(t);
 export async function generateShopWithTemplate(d: Deps, worldId: string, t: Template, opts: ShopOpts = {}): Promise<ShopDraft> {
   const sp: any = t.spec;
   const kind = opts.kind ?? shopKindFor(String(sp.shopType ?? ''));
-  return generateShop(d, worldId, { ...(kind ? { kind } : {}), ...opts }, shopGuide(t));
+  const stock = Array.isArray(sp.stock) ? sp.stock.map(String) : [];
+  return generateShop(d, worldId, { ...(kind ? { kind } : {}), ...(stock.length ? { stock } : {}), ...opts }, shopGuide(t));
 }

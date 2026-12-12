@@ -1,0 +1,10 @@
+{
+  "name": "Compendium",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "find-and-rules",
+  "addonName": "Find and rules",
+  "requires": {
+    "modules": "^1"
+  }
+}

@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { calendarsFor, timelinesFor } from '../src/intake/records.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 import { discoverApi, endpointUsable, guessRole, mapFields, mapRoleFields } from '../src/intake/connectors/apiSetup.ts';
 import { privateHost } from '../src/intake/connectors/api.ts';
 import { cleanEndpoints } from '../src/intake/connectors/apiEndpoints.ts';

@@ -16,7 +16,7 @@ import { HttpError, id, now, secret, sha256 } from '../../core/util.ts';
 import type { Feature } from '../types.ts';
 import { ctx, isGM, readerFor } from '../../routes/_shared.ts';
 import { RECORDS_SCHEMA, calendarsFor, imageVisibleTo, initRecords, mapImagesFor, markersFor, timelinesFor } from '../../intake/records.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 import { capabilityUnion, connectorFor } from '../../intake/registry.ts';
 import { prefixFor, runSync } from '../../intake/sync.ts';
 import { cleanEntry } from '../../intake/push.ts';

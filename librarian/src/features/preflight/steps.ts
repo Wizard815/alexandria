@@ -8,7 +8,11 @@ import type { Deps } from '../../app.ts';
 export type StepState = 'wait' | 'run' | 'ok' | 'warn' | 'fail' | 'skip';
 
 /** One line under a step: a model, a count, a thing to fix. */
-export interface StepLine { text: string; state?: StepState; link?: string }
+export interface StepLine {
+  text: string; state?: StepState; link?: string;
+  /** Set when this one line can be checked again on its own (a model): the GM's refresh button on the line. */
+  key?: string;
+}
 
 export interface StepView {
   id: string; label: string; state: StepState;
@@ -28,6 +32,13 @@ export interface StepCtx {
   update: (patch: Partial<Omit<StepView, 'id' | 'label'>>) => void;
   /** True once a newer pre-flight started or the GM stood down: stop waiting and return. */
   stale: () => boolean;
+  /**
+   * This step as the last pre-flight left it, when this is a redo. A step with keyed lines checks again only the lines
+   * that were not ok (or just `line`), and keeps the rest as they were.
+   */
+  prev?: StepView;
+  /** Check only this line (its key): the refresh button on one line. */
+  line?: string;
 }
 
 export interface PreflightStep {

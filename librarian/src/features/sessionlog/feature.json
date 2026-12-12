@@ -1,0 +1,16 @@
+{
+  "name": "Session log",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "transcription",
+  "addonName": "Transcription",
+  "requires": {
+    "audio": "^1",
+    "bible": "^1",
+    "clock": "^1",
+    "handwriting": "^1",
+    "minerva": "^1",
+    "sessioncache": "^1",
+    "travel": "^1"
+  }
+}

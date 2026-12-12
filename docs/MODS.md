@@ -117,6 +117,7 @@ their bonus. A mod that is off is left out of every assistant's context.
 | D&D Beyond import | | Import on the player sheet reads a public D&D Beyond character into the Character and Stats modules, HP, counters and Inventory (`sheetDdbImport`). Unofficial: D&D Beyond has no official API, so it can break without notice; it never writes back. |
 | Handwriting intake | | Handwritten notes (a PDF, phone photos, a reMarkable, Scrybble or Obsidian folder) are read by Oracle, checked by their owner and saved as library pages. The Game Master's stay Game Master only until shown, whole or line by line; a player's are theirs alone until shared. See [HANDWRITING.md](HANDWRITING.md). |
 | DownTime | | Downtime activities from common to legendary: the GM presses Downtime when days pass and each player picks what to work on. See [DOWNTIME.md](DOWNTIME.md). |
+| Tavern games | | Dice games at the tavern with the players and NPC gamblers: purses, tells, loaded dice, a House screen for the GM and big buttons on the phone. See [TAVERN.md](TAVERN.md). |
 
 Table rules, the house rules 5e tables use most (from house-rule surveys and
 threads on EN World, TheGamer, ScreenRant and GamersDecide). Each one is off
@@ -368,7 +369,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `conflicts` | Kit 2: ids of rules that cannot be on at the same time. Turning this one on turns them off, like a `group`. |
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
-| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). The part that owns a key checks it. |
+| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). `tavernGames` is a list of tavern games (see docs/TAVERN.md). The part that owns a key checks it. |
 | `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home, phone], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it; `phone` gives it a panel in the phone's home-screen widget. |
 | `homebrew` | `true` for a house rule (it has the House rule badge and its quick form in the Mods list). |
 | `widgets` | Up to 4 panels for the phone's home-screen widget: `{ id, title, place?: own \| character \| table, show: [...] }`. `show` lists, in order, `{ resource, label? }` (the viewer's counter, with a bar when it has a max), `{ records: kind, label? }` (how many records they have) and at most two buttons: `{ roll: rollId }` or `{ action: actionId }` (a player's own action, not a reroll). `own` is a panel of its own; `character` and `table` add its lines to those widgets. The GM's panels list every player's counters and have no buttons. See `librarian/src/core/panels.ts`. |

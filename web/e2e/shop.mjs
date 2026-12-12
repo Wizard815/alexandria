@@ -69,14 +69,16 @@ try {
   // 2. A player on a phone: the open shop is there, the hidden one is not.
   const { ctx: pctx, page: pl } = await signIn('jess', 'player pass 123', { width: 390, height: 844 }, true);
   await pl.goto(`${W}/shop`);
-  await pl.getByTestId('shop-card').first().waitFor({ timeout: 10000 });
-  const cards = await pl.getByTestId('shop-card').allInnerTexts();
+  // On a phone the shop list folds away once a shop is picked (one open shop is picked at once).
+  await pl.getByTestId('shop-card').first().waitFor({ state: 'attached', timeout: 10000 });
+  const cards = await pl.getByTestId('shop-card').allTextContents();
   check(cards.some((t) => t.includes(draftName)), `the player sees ${draftName}: ${cards.join(' | ')}`);
   check(!(await pl.content()).includes('Secret Den'), 'the hidden shop is not in the page');
   check(!cards.some((t) => t.includes(hidden.shop.name)), 'the hidden shop is not listed');
   const hiddenRes = await fetch(`${base}/api/worlds/${world.id}/shop/shops/${hidden.shop.id}`, { headers: { Authorization: 'Bearer ' + tokJess } });
   check(hiddenRes.status === 404, `the hidden shop is a 404 for the player (got ${hiddenRes.status})`);
-  await pl.getByTestId('shop-card').filter({ hasText: draftName }).click();
+  const mine = pl.getByTestId('shop-card').filter({ hasText: draftName });
+  if (await mine.getAttribute('aria-pressed') !== 'true') await mine.click();
   await pl.getByTestId('shop-line').first().waitFor();
   // No sideways scrolling on the phone.
   const wide = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

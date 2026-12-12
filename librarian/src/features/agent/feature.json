@@ -1,0 +1,24 @@
+{
+  "name": "Assistant",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "minerva",
+  "addonName": "Minerva",
+  "requires": {
+    "active": "^1",
+    "audio": "^1",
+    "clock": "^1",
+    "connections": "^1",
+    "minerva": "^1",
+    "mods": "^1",
+    "modules": "^1",
+    "playerhelp": "^1",
+    "sculpt": "^1",
+    "search": "^1",
+    "sessioncache": "^1",
+    "shop": "^1",
+    "sound": "^1",
+    "sourcekeys": "^1",
+    "templates": "^1"
+  }
+}

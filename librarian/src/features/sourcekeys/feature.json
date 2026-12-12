@@ -1,0 +1,11 @@
+{
+  "name": "Source keys",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "squire",
+  "addonName": "Squire",
+  "requires": {
+    "broker2": "^1",
+    "gateway": "^1"
+  }
+}

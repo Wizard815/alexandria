@@ -1,6 +1,6 @@
 [package]
 name = "alexandria-desktop"
-version = "1.5.0-beta.3"
+version = "1.5.0-beta.4"
 description = "Alexandria desktop app"
 edition = "2021"
 rust-version = "1.77"

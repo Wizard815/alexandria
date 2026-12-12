@@ -1,0 +1,11 @@
+{
+  "name": "Library files",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "world-connection",
+  "addonName": "World connection",
+  "requires": {
+    "gatewaystatus": "^1",
+    "libshare": "^1"
+  }
+}

@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, type Viewer, type WorldSettings } from '../../core/po
 import { parseJson } from '../../core/util.ts';
 import { blocksToMarkdown, type Block, type PropertyGroup } from '../../intake/model.ts';
 import { excerpt } from '../itemcards/index.ts';
-import { mintTicket } from '../sound/ticket.ts';
+import { mintTicket } from '../../core/ticket.ts';
 
 export const KINDS = ['image', 'combat', 'person', 'shop', 'place', 'event', 'text', 'drawing'] as const;
 export type Kind = (typeof KINDS)[number];

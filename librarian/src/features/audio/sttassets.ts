@@ -21,7 +21,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Deps } from '../../app.ts';
 import { one } from '../../core/db.ts';
 import { HttpError } from '../../core/util.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 
 export const STT_LIB_VERSION = '3.8.1';
 const LIB_FILES = new Set(['transformers.min.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']);

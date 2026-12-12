@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { one, all, run } from '../src/core/db.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 import { sniffFile } from '../src/features/libfiles/sniff.ts';
 import { kankaAssetName } from '../src/features/libfiles/remote.ts';
 

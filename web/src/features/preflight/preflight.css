@@ -18,7 +18,7 @@
 /* Session mode: once the pre-flight passes, Start session is the next thing to press. */
 :root[data-gm-mode="ready"] .dmx-session.primary { box-shadow: 0 0 0 2px var(--ok); }
 /* The popup from the bottom: pre-flight and the model glance. */
-.pf-sheet { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 70; width: min(560px, calc(100vw - 24px)); max-height: min(72vh, 640px); overflow: auto;
+.pf-sheet { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 70; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 96px); overflow: auto;
   display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 -8px 40px rgba(0,0,0,.55);
   animation: pf-up .18s ease-out; }
 @keyframes pf-up { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
@@ -37,3 +37,8 @@
 @media (max-width: 430px) { .dmx-top .pf-btn { display: none; } }
 /* Narrow top bars (a phone zoomed out, a folded phone): the Pre-flight / Models button and Recap keep their icons only. */
 @media (max-width: 700px) { .dmx-top .pf-btn > span:not(.pf-llm), .dmx-top .dmx-recap > span { display: none; } }
+/* Check one step or one model again. */
+.pf-list .pf-refresh { width: 28px; height: 28px; min-width: 28px; font-size: 12px; }
+.pf-list .pf-lines li .pf-refresh { width: 24px; height: 24px; min-width: 24px; margin-left: 4px; }
+.pf-lines .grow { flex: 1; }
+@media (max-width: 430px) { .pf-list .pf-refresh { width: 36px; height: 36px; min-width: 36px; } }

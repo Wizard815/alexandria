@@ -1,0 +1,8 @@
+{
+  "name": "Admin sign-in",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "platform",
+  "addonName": "Platform",
+  "requires": {}
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Item cards",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "stage",
+  "addonName": "Stage and players' TV",
+  "requires": {}
+}

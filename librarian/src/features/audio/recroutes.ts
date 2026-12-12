@@ -12,7 +12,7 @@ import { HttpError, int, now, oneOf, parseJson } from '../../core/util.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
 import { serveFile } from '../sound/files.ts';
 import { engine } from './engine.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 import {
   type SessionRow, type TrackRow, buildProgress, chunkFiles, cleanFileName, deleteSessionAudio, deletesAt, effectiveDays, enqueueBuild, ffmpegAvailable, fmtTime, isBuilding, localDate,
   sessionJsonDoc, transcriptMarkdown,

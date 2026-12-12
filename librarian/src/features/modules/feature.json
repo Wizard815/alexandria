@@ -1,0 +1,8 @@
+{
+  "name": "Game modules",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "find-and-rules",
+  "addonName": "Find and rules",
+  "requires": {}
+}

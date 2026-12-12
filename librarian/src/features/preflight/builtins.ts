@@ -58,7 +58,11 @@ async function models(c: StepCtx) {
   const holds = new Map(lifecycleView(d).holds.map((h) => [h.key, h]));
   // One tiny request per model in use ("Reply with the single word: ready"), all at once. A local model that loads on
   // first use is not loaded just for the test: on a single GPU that would push out the ones held for the session.
-  const lines: StepLine[] = await Promise.all(targets.map(async (t): Promise<StepLine> => {
+  // A redo checks again only the models that were not ok last time (or the one line the GM refreshed); the rest keep their line.
+  const was = new Map((c.prev?.lines ?? []).filter((l) => l.key).map((l) => [l.key!, l]));
+  const again = (key: string) => (c.line ? key === c.line : !c.prev || was.get(key)?.state !== 'ok');
+  const lines: StepLine[] = await Promise.all(targets.map(async (t): Promise<StepLine> => ({ ...(again(t.key) || !was.has(t.key) ? await check(t) : was.get(t.key)!), key: t.key })));
+  async function check(t: (typeof targets)[number]): Promise<StepLine> {
     const name = t.jobs.map((j) => ROLE_NAMES[j] ?? j).join(', ');
     const h = holds.get(t.key);
     if (h?.state === 'failed') return { text: `${name}: ${t.model} did not load${h.error ? ` (${h.error.slice(0, 120)})` : ''}`, state: 'fail', link: 'models' };
@@ -74,7 +78,7 @@ async function models(c: StepCtx) {
     return backup?.ok
       ? { text: `${name}: ${t.model} is down (${why}); the backup answers`, state: 'warn', link: 'models' }
       : { text: `${name}: ${t.model} is down (${why})${hasBackup ? ', and so is the backup' : ''}`, state: 'fail', link: 'models' };
-  }));
+  }
   const state = worst(lines.map((l) => l.state));
   const bad = lines.filter((l) => l.state !== 'ok').length;
   return { state, lines, link: state === 'ok' ? undefined : 'models', note: state === 'ok' ? `${targets.length} model${targets.length === 1 ? '' : 's'} ready.` : `${bad} of ${targets.length} need a look.` };

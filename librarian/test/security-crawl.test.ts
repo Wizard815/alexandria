@@ -18,7 +18,7 @@ import path from 'node:path';
 import { createApp } from '../src/app.ts';
 import { all, one } from '../src/core/db.ts';
 import { toolsFor } from '../src/routes/mcpServer.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 import {
   EventTap, MODEL_ENV, MODEL_HOST, baseOf, hay, markersIn, noteRead, readBy, classifiedIn, client, fakeModels, leaksFor, listRoutes, markers, recordMounts, tok, txt,
   type Marker, type RouteDef, type Who,
@@ -118,6 +118,11 @@ const SPEC: Record<string, string> = {
   'spells:sid': 'SELECT spell_id FROM spells_known WHERE world_id = ?',
   'spells:rid': 'SELECT id FROM spells_recipes WHERE world_id = ?',
   'spells:lid': 'SELECT id FROM spells_learn WHERE world_id = ?',
+  'tavern:tid': 'SELECT id FROM tavern_tables WHERE world_id = ?',
+  'tavern:nid': 'SELECT id FROM tavern_npcs WHERE world_id = ?',
+  'tavern:gid': "SELECT id FROM tavern_games WHERE world_id = ? UNION SELECT 'kings-gambit'",
+  'tavern:sid': "SELECT 's1' UNION SELECT 's2' UNION SELECT 's3'",
+  'tavern:askId': 'SELECT id FROM tavern_asks WHERE world_id = ?',
   'handwriting:id': 'SELECT id FROM handwriting_docs WHERE world_id = ?',
   'handwriting:n': 'SELECT 1 UNION SELECT 2',
   'handwriting:sid': 'SELECT id FROM handwriting_sources WHERE world_id = ?',
@@ -749,7 +754,7 @@ const PLAYER_ROUTES = [
   'POST /source-keys/', 'DELETE /source-keys/:id', 'POST /source-keys/:id/refresh', 'POST /source-keys/escalations', 'POST /library/pages/:id/share/', 'DELETE /library/pages/:id/share/',
   'POST /minerva/me/journal', 'POST /minerva/me/capture', 'POST /minerva/me/goals', 'POST /minerva/me/share', 'POST /minerva/me/note', 'PUT /minerva/me/note', 'DELETE /minerva/me/note',
   'POST /libshare/seen',
-  'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle',
+  'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle', 'POST /shop/shops/:sid/enter',
   'POST /actions/run', 'POST /actions/macros/:id/run', 'POST /actions/bindings', 'DELETE /actions/bindings/:id', 'PUT /lights/me',
   // World calendar: a player adds their own events (private or party) and changes or removes only their own (checked per event).
   'POST /clock/events', 'PATCH /clock/events/:id', 'DELETE /clock/events/:id',
@@ -775,9 +780,16 @@ const PLAYER_ROUTES = [
   'PUT /helper/watch', 'POST /helper/watch/:id',
   // Discord: a player gets their own one-time link code and unlinks their own Discord account.
   'POST /discord/me/code', 'DELETE /discord/me',
+  // Tavern Games: a player sits down and gets up, moves for their own seat on their own turn, calls a cheat, looks for a tell and asks to cheat.
+  'POST /tavern/tables/:tid/join', 'POST /tavern/tables/:tid/leave', 'POST /tavern/tables/:tid/move', 'POST /tavern/tables/:tid/accuse', 'POST /tavern/tables/:tid/tell', 'POST /tavern/tables/:tid/cheat',
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
   'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
   'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
+  // Travel: a player writes in the travel log (their arrivals wait for the GM) and takes back their own entry, proposes a
+  // route, changes or deletes their own proposal while it is one, and votes (features/travel checks each).
+  'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
+  'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence', 'POST /travel/routes/:rid/reverse',
+  'POST /travel/plans', 'PATCH /travel/plans/:pid', 'DELETE /travel/plans/:pid', 'POST /travel/plans/:pid/reverse',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;
@@ -962,7 +974,7 @@ test('TestSecurityCrawl_PlayersStillGetNothingAfterEverythingElseHasRun', async 
 });
 
 /** Seeded secrets that no HTTP response carries to anyone (bytes of a picture), so they are checked another way. */
-const NOT_IN_JSON = new Set(['gm_search_query', 'libfile_party', 'libfile_gm_on_party', 'libfile_broker', 'libfile_classified', 'libfile_on_dmpage', 'stage_image', 'item_image', 'import_image_party', 'import_image_gm', 'import_image_dmpage', 'audit_path', 'key_secret_jess', 'key_secret_tom', 'key_secret_blanket']);
+const NOT_IN_JSON = new Set(['gm_search_query', 'libfile_party', 'libfile_gm_on_party', 'libfile_broker', 'libfile_classified', 'libfile_on_dmpage', 'stage_image', 'item_image', 'import_image_party', 'import_image_gm', 'import_image_dmpage', 'audit_path', 'key_secret_jess', 'key_secret_tom', 'key_secret_blanket', 'tavern_seed']);
 
 test('TestSecurityCrawl_EverySeededSecretCanBeReadByWhoOwnsIt', () => {
   // A crawl that never saw a secret proves nothing about it. Every marker was read, in some response or stream,

@@ -1,0 +1,16 @@
+{
+  "$comment": "Game systems a world can pick. bundled: ships with Alexandria (open license). link: Alexandria only links to where to get it; the GM imports what they own. Checked 2026-12-10; see docs/GAME_SYSTEMS.md. Not legal advice: check each license before shipping data.",
+  "systems": [
+    { "id": "5e-srd-5.2", "name": "5e SRD 5.2", "status": "bundled", "license": "CC-BY-4.0", "module": "srd-2024", "default": true },
+    { "id": "5e-srd-5.1", "name": "5e SRD 5.1", "status": "bundled", "license": "CC-BY-4.0", "module": "srd-2014" },
+    { "id": "pf2e", "name": "Pathfinder 2e (Remaster)", "status": "planned-bundle", "license": "ORC", "note": "Rules only; proper nouns (setting names, gods, places) are Reserved Material and are left out.", "url": "https://paizo.com/orclicense" },
+    { "id": "sf2e", "name": "Starfinder 2e", "status": "planned-bundle", "license": "ORC", "note": "Rules only; proper nouns are Reserved Material.", "url": "https://paizo.com/orclicense" },
+    { "id": "brp", "name": "Basic Roleplaying", "status": "planned-bundle", "license": "ORC", "note": "The Basic Roleplaying engine only; Call of Cthulhu is not covered.", "url": "https://chaosium.com/orclicense" },
+    { "id": "fate", "name": "Fate Core / Fate Accelerated", "status": "planned-bundle", "license": "CC-BY-3.0", "url": "https://fate-srd.com/official-licensing-fate/cc" },
+    { "id": "blades", "name": "Blades in the Dark (SRD)", "status": "verify", "license": "CC-BY-3.0 (to confirm)", "url": "https://bladesinthedark.com/basics" },
+    { "id": "daggerheart", "name": "Daggerheart", "status": "link", "license": "DPCGL", "note": "Digital tools must be on Darrington Press's whitelist; link only until Alexandria is added.", "url": "https://darringtonpress.com/license" },
+    { "id": "cypher", "name": "Cypher System", "status": "link", "license": "Cypher System Open License", "note": "Written for tabletop products; ask Monte Cook Games before bundling.", "url": "https://col.montecookgames.com/" },
+    { "id": "lancer", "name": "Lancer", "status": "link", "license": "Lancer Third Party License", "note": "Mechanics may be built on; Massif's text and art need their permission.", "url": "https://massifpress.com/legal" },
+    { "id": "pokemon-fan", "name": "Pokemon fan systems", "status": "link", "license": "none (Nintendo / The Pokemon Company property)", "note": "Never bundled." }
+  ]
+}

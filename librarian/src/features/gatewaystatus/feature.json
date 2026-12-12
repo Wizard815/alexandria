@@ -1,0 +1,11 @@
+{
+  "name": "Gateway status",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "platform",
+  "addonName": "Platform",
+  "requires": {
+    "gateway": "^1",
+    "libfiles": "^1"
+  }
+}

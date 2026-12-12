@@ -108,6 +108,8 @@ export const CONCISE: Record<string, string> = {
   create_shopkeeper: 'Use to make a new shopkeeper NPC, for a shop or on its own. Example: "give the alchemist a new owner".',
   stock_shop: 'Use to put items on a shop\'s shelves or restock it. Example: "add five Potions of Healing to the alchemist".',
   set_shop_status: 'Use to open a shop to players, close it, or hide it. Example: "open the blacksmith for the players".',
+  set_party_location: 'Use when the party arrives in a town (its shops open) or leaves it. Example: "the party reached Brindle".',
+  list_shop_templates: 'Use to find a shop template before generating a shop from it. Example: "make a shop from my elven jeweller template".',
   present_shop: 'Use when a merchant or shopkeeper approaches players and offers their wares: it pops the shop up on their screens. Example: "have the peddler show Jess his wares".',
   shop_memory: 'Use to see what a shopkeeper thinks of each player: reputation, spending, haggles and deals. Example: "how does the blacksmith feel about Tom?".',
   give_shop_deal: 'Use to give a player a discount at a shop. Example: "give Jess 15% off at the armorer for saving his son".',

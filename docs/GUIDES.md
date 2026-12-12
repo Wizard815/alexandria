@@ -21,6 +21,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Templates and guides](TEMPLATES.md) | Starter templates, import and export, template chats |
 | [Sculpting templates](SCULPTING.md) | Building your own templates |
 | [NPC encounters](ENCOUNTERS.md) | NPCs who walk up to a player, story events by place, Blocks and Tree views |
+| [Party travel](TRAVEL.md) | Where the party is, routes with terrain and votes, the travel log, points of interest |
 | [World calendar](CALENDAR.md) | The in-world clock, rests, moons, and GM, party and private events |
 | [DownTime](DOWNTIME.md) | Activities, random events, travel days, event packs |
 | [Shops](SHOPS.md) | Towns, shopkeepers who remember, haggling, trades |
