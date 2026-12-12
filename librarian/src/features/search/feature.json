@@ -1,0 +1,12 @@
+{
+  "name": "Search",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "find-and-rules",
+  "addonName": "Find and rules",
+  "requires": {
+    "bible": "^1",
+    "gatewaystatus": "^1",
+    "modules": "^1"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Combat reveal",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "combat",
+  "addonName": "Combat",
+  "requires": {
+    "spells": "^1"
+  }
+}

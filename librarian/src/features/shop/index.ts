@@ -31,6 +31,8 @@ import { firstLeak, makeCtx } from '../sculpt/ctx.ts';
 import { priceText } from '../generators/tavern.ts';
 import { getClock } from '../clock/api.ts';
 import * as I from './items.ts';
+import './compendium.ts';
+import './feed.ts';
 import { SCHEMA as SHOP_SCHEMA, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';

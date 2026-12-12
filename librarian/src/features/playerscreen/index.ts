@@ -34,7 +34,7 @@ import { everyone } from '../../core/events.ts';
 import { combatViewFor } from '../../core/combatView.ts';
 import { HttpError, id as newId, int, now, oneOf, str } from '../../core/util.ts';
 import { ctx, me } from '../../routes/_shared.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 import { mayRead } from '../libfiles/index.ts';
 import { sendRanged } from '../libfiles/stream.ts';
 import { normLevel } from '../../core/levels.ts';

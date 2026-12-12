@@ -23,6 +23,11 @@ import { migrateVoices } from './voices.ts';
 import { BANNED_SCHEMA, addBanned, bannedView, suggestFromLine, type BannedRow } from './banned.ts';
 import { REC_SCHEMA, enqueueBuild, migrateRecordings, resetStuckBuilds, sweepRecordings } from './recordings.ts';
 import { recordingMedia, recordingRoutes } from './recroutes.ts';
+import { addRecordings } from '../sessionchat/chat.ts';
+import { listSessions as recordingList } from './api.ts';
+
+// Game nights (session chat, Base System) start and end with a recording.
+addRecordings((db, worldId) => recordingList(db, worldId));
 
 // (app.ts cannot be imported by a feature: it is waiting on the registry.)
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => { run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now()); };

@@ -1,6 +1,6 @@
 // Notifications: each person picks which alerts they get (your turn, a quick event for
 // them, game night soon, a reply to their request, a new request for the GM). The alerts
-// themselves come from the glance (features/glance), so every app agrees on them:
+// themselves come from addons (notify/alerts.ts; today the glance, features/glance), so every app agrees on them:
 // - the page shows them as system notifications while the app runs (web/src/features/apps/Notifier.tsx),
 // - the Android app checks the glance in the background every 15 minutes (NotifyWorker.kt),
 // - browsers and the iPhone home-screen app get web push from here, even when closed.
@@ -18,7 +18,7 @@ import type { Deps } from '../../app.ts';
 import { all, one, run } from '../../core/db.ts';
 import { authenticate, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { glance, type Alert } from '../glance/index.ts';
+import { alertsNow, type Alert } from './alerts.ts';
 import { buzzFor, kindsFor, SCHEMA, setKinds } from './store.ts';
 import { pushHostOk, sendPush, vapid } from './webpush.ts';
 
@@ -32,7 +32,7 @@ const subject = (d: Deps) => {
 export function alertsFor(d: Deps, accountId: string, world: { id: string; slug: string; name: string; settings: string }, role: string): Alert[] {
   const res = { locals: { w: { world, viewer: { accountId, role } } } } as unknown as Response;
   const kinds = kindsFor(d.db, accountId);
-  return ((glance(d, res).alerts ?? []) as Alert[]).filter((a) => kinds[a.kind]);
+  return alertsNow(d, res).filter((a) => kinds[a.kind]);
 }
 
 let sweeping = false;

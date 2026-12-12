@@ -2,7 +2,7 @@
 //
 //   GET /overview      what the Overview page needs on top of /api/admin/overview: people waiting on a GM,
 //                      what the guards stopped, devices, recent activity
-//   GET /source-keys   every world's source keys and escalated questions, as metadata only
+//   GET /source-keys   every world's source keys and escalated questions (served by the Source keys addon)
 //   GET /guard         the page levels across worlds and what the guards stopped in the last 7 days
 //   GET /devices       lights, macros, triggers, microphones and speakers per world (counts and names)
 //   GET /leak-check    the runtime leak check's history; POST /leak-check/run starts one (also nightly)
@@ -19,9 +19,7 @@ import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
-import { names } from '../../routes/_shared.ts';
-import { effectiveStatus, type EscRow } from '../sourcekeys/escalation.ts';
-import { keyView, worldKeys } from '../sourcekeys/store.ts';
+import { waitingCounts } from './overview.ts';
 import type { Auth } from '../../core/auth.ts';
 import { HttpError } from '../../core/util.ts';
 import { SCHEMA as LEAK_SCHEMA, closeStale, lastFinished, listRuns, startRun } from './leakcheck.ts';
@@ -77,10 +75,11 @@ const feature: Feature = {
 
     r.get('/overview', (_req, res) => {
       const roles = rows<{ role: string; n: number }>(db, 'SELECT role, COUNT(DISTINCT account_id) AS n FROM members GROUP BY role');
-      const open = rows<EscRow>(db, `SELECT * FROM sourcekeys_escalations WHERE status = 'open'`).filter((e) => effectiveStatus(d, e) === 'open');
       res.json({
         waiting: {
-          questions: open.filter((e) => !e.broker_request_id).length,
+          // Questions waiting on the GM come from the Source keys addon (sourcekeys registers the count).
+          questions: 0,
+          ...waitingCounts(d),
           brokerDeals: count(db, `SELECT COUNT(*) AS n FROM broker_requests WHERE status = 'pricing'`),
         },
         roles: Object.fromEntries(roles.map((x) => [x.role, x.n])),
@@ -101,24 +100,6 @@ const feature: Feature = {
         activity: rows<any>(db, `SELECT a.id, a.action, a.at, w.name AS world FROM audit a LEFT JOIN worlds w ON w.id = a.world_id
           WHERE a.action IN (${Object.keys(ACTIVITY).map(() => '?').join(',')}) ORDER BY a.id DESC LIMIT 8`, ...Object.keys(ACTIVITY))
           .map((a) => ({ id: a.id, at: a.at, world: a.world ?? null, what: ACTIVITY[a.action] })),
-      });
-    });
-
-    r.get('/source-keys', (_req, res) => {
-      const worlds = all<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM worlds ORDER BY name');
-      res.json({
-        worlds: worlds.map((w) => {
-          const nm = names(db, w.id);
-          const keys = worldKeys(db, w.id).filter((k) => !k.revoked).map((k) => {
-            const v = keyView(db, k, nm, { gm: false }) as Record<string, any>;
-            return { ...v, userNames: (v.users as string[]).map((u) => nm[u] ?? 'Someone') };
-          });
-          const escalations = rows<EscRow>(db, 'SELECT * FROM sourcekeys_escalations WHERE world_id = ? ORDER BY created_at DESC LIMIT 100', w.id).map((e) => ({
-            id: e.id, asker: nm[e.account_id] ?? 'Someone', question: e.question, origin: e.origin, mode: e.mode, status: effectiveStatus(d, e),
-            costCp: e.cost_cp, sessions: e.sessions, createdAt: e.created_at, resolvedAt: e.resolved_at,
-          }));
-          return { ...w, keys, escalations };
-        }),
       });
     });
 
