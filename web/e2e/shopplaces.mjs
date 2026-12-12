@@ -200,6 +200,30 @@ try {
   await api(tokGM, 'POST', '/clock/advance', { minutes: 125 });
   await ph.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
   check(true, 'the doors open when the clock reaches the hour');
+  // 10. Side by side: what a player sees on a computer, and the GM's normal shop page (from the top, whole page).
+  await api(tokGM, 'PATCH', `/shop/shops/${oakShop.shop.id}`, { hours: { always: true } });
+  const { page: pd } = await signIn('jess', 'player pass 123', { width: 1366, height: 900 });
+  await pd.goto(`${W}/shop`);
+  await pd.getByTestId('shop-card').first().waitFor({ timeout: 10000 });
+  await pd.screenshot({ path: path.join(SHOTS, '13-player-shop-menu.png'), fullPage: true });
+  await pd.goto(`${W}/shop?shop=${oakShop.shop.id}`);
+  await pd.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
+  await pd.screenshot({ path: path.join(SHOTS, '14-player-shop-open.png'), fullPage: true });
+  await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByTestId('shop-entry').waitFor();
+  await gm.screenshot({ path: path.join(SHOTS, '15-gm-shop-page.png'), fullPage: true });
+  // 11. Haggling with a Persuasion check: Quill & Lantern haggles up to 4%, so asking 3% needs a roll.
+  await pd.getByTestId('haggle-btn').first().click();
+  await pd.getByRole('slider', { name: 'Percent off to ask for' }).fill('3');
+  await pd.getByTestId('haggle-go').click();
+  await pd.getByTestId('haggle-roll').waitFor({ timeout: 10000 });
+  check(/Persuasion/.test(await pd.getByTestId('haggle-roll').innerText()), 'the keeper asks for a Persuasion check');
+  await shot(pd, '16-player-haggle-roll.png');
+  await pd.getByTestId('haggle-dice-bonus').fill('5');
+  await pd.getByTestId('haggle-dice-here').click();
+  await pd.getByTestId('haggle-roll').waitFor({ state: 'hidden', timeout: 10000 });
+  await pd.waitForTimeout(400);
+  await shot(pd, '17-player-haggle-result.png');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {

@@ -14,6 +14,8 @@ import { coins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { PayChoice, pickPayFrom, type PayFrom, type PayOptions } from '../../pages/broker/shared.tsx';
 import { rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
+import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import './shop.css';
 
 export default function PlayerShop() {
@@ -226,10 +228,28 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
   const [pct, setPct] = useState(10);
   const act = useAction();
   const price = line.priceCp ?? 0;
-  const ask = () => act.run(async () => {
-    const r = await w.call<{ message: string }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/haggle`, { stockId: line.id, pct });
+  // The keeper may ask for a Persuasion check first: then the roll prompt shows and the total goes with the same ask.
+  const [rolling, setRolling] = useState<{ message: string; check: string; pct: number } | null>(null);
+  const ask = (extra: Record<string, unknown> = {}) => act.run(async () => {
+    const r = await w.call<{ message: string; needRoll?: boolean; check?: string }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/haggle`, { stockId: line.id, pct: rolling?.pct ?? pct, ...extra });
+    if (r.needRoll) { setRolling({ message: r.message, check: r.check ?? 'Persuasion', pct }); return; }
     onDone(r.message);
   });
+  if (rolling) return (
+    <Modal title={`Haggle over ${line.name}`} onClose={onClose}>
+      <div className="stack" data-testid="haggle-roll">
+        <span>{rolling.message}</span>
+        <SheetDiceRoll check={rolling.check} die={20} label={rolling.check} editBonus bonusLabel={`${rolling.check} bonus`} busy={act.busy} testid="haggle-dice"
+          onRoll={(x) => {
+            const nat = naturalOf(x);
+            if ('rolls' in x) void ask({ total: checkTotal(x), ...(nat ? { crit: nat } : {}) });
+            else void ask({ modifier: x.bonus ?? 0 });
+          }} />
+        <ErrorBox error={act.error} />
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Never mind</button></div>
+      </div>
+    </Modal>
+  );
   return (
     <Modal title={`Haggle over ${line.name}`} onClose={onClose}>
       <div className="stack">

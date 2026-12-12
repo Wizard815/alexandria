@@ -77,6 +77,16 @@ its line.
 stages it; the card holds only what players could see, and is refused if it
 repeats GM-only words.
 
+## World price level
+
+Item costs come from the item database (the 5e book prices). The world
+setting **World price level** (`shopWorldPricePct`, Shops → Settings,
+-90 to 500, default 0) says how common coin is in this world: 60 means gold
+is 1.6 times as common, so every price is 1.6 times the book price, and
+shops pay that much more when they buy. A location's price level and a
+shop's markup go on top, each multiplying: world +60%, town +20%, markup
++25% gives 1.6 × 1.2 × 1.25 = 2.4 times the book price.
+
 ## Locations (towns) and their price level
 
 Shops → Locations (the API and tools still say town). A town has a name, a size, a **price level** in percent
@@ -225,6 +235,15 @@ least) plus their reputation / 10 is how far they will go:
 | up to all of it | agreed by chance, from 100% down to 30% at the limit; otherwise refused (-1 rep) with a counter-offer of half the limit |
 | up to twice it | refused (-2 rep) with the counter-offer |
 | more | insulted (-5 rep), nothing |
+
+With **Haggling takes a Persuasion check** on (world setting
+`shopHaggleRoll`, default on), the middle row is a roll instead of hidden
+chance: the keeper asks for a Persuasion check in the standard roll prompt
+(roll in the app, tap the dice, or type a table roll). The DC runs from 10
+at half the limit to 20 at the limit, plus `shopHaggleDcAdd` (-10..10); a
+natural 20 wins, a natural 1 loses. Players never see the DC; the GM's log
+shows the total and the DC. No assistant or model is involved, so it works
+when Minerva is off.
 
 A player gets one haggle per line per game day (the keeper remembers), and
 cannot haggle over a line they already have a deal on. The world setting

@@ -124,7 +124,11 @@ export function townFor(db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: strin
   if (!s.town_id) return null;
   return one<any>(db, 'SELECT id, name, description, price_pct FROM shop_towns WHERE id = ? AND world_id = ?', s.town_id, s.world_id) ?? null;
 }
-export const townPctOf = (db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }) => townFor(db, s)?.price_pct ?? 0;
+/** The world's price level (setting shopWorldPricePct): how common coin is in this world. +60 = gold is 1.6x as common, so everything costs 1.6x. */
+export const worldPricePct = (db: DB, worldId: string): number => { const v = Number(parseJson<Record<string, unknown>>(one<any>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings, {}).shopWorldPricePct ?? 0); return Number.isFinite(v) ? Math.max(-90, Math.min(500, Math.round(v))) : 0; };
+/** World price level and the town's together, as one percent (they multiply: +60% world, +20% town = +92%). */
+export const levelPct = (worldPct: number, townPct: number) => Math.round(((100 + worldPct) * (100 + townPct)) / 100 - 100);
+export const townPctOf = (db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }) => levelPct(worldPricePct(db, s.world_id), townFor(db, s)?.price_pct ?? 0);
 
 export const keeperOf = (s: ShopRow): Keeper => parseJson<Keeper>(s.keeper, {});
 
@@ -192,7 +196,7 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
   const sign = afterHours(db, s);
   out.hours = { label: hoursLabel(h), always: h.always };
   if (sign) { out.status = 'closed'; out.sign = sign; }
-  if (withStock && s.status === 'open' && !sign && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, town?.price_pct ?? 0));
+  if (withStock && s.status === 'open' && !sign && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, levelPct(worldPricePct(db, s.world_id), town?.price_pct ?? 0)));
   else out.stock = [];
   return out;
 }
@@ -201,7 +205,7 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
 export function gmShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer) {
   const k = keeperOf(s);
   const town = townFor(db, s);
-  const tp = town?.price_pct ?? 0;
+  const tp = levelPct(worldPricePct(db, s.world_id), town?.price_pct ?? 0);
   return {
     id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
     hours: cleanHours(s.hours ?? '{}'), openNow: openNow(db, s), closesInMin: s.status === 'open' ? (Number.isFinite(closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes)) ? closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes) : null) : null, afterHours: afterHours(db, s),
