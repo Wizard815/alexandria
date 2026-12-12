@@ -5,6 +5,21 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Party travel: where the party is (map marker, place page), routes drawn leg by
+  leg with terrain (mountains, swamps, river up or downstream) and distance in
+  miles or km, proposals the party votes on, Travel a day (map, clock, log),
+  a travel log for the GM and players that feeds the session log and the
+  assistants, and points of interest made by hand or by Minerva
+  Trips for now or later (routes proposed per trip, one active trip, pause and
+  pick up, swap direction), comments and votes on the route lines, live
+  pointers while planning, editable log entries, a draggable party marker, and
+  the party as a pin on a LegendKeeper map (both ways). Zone triggers on
+  points of interest (a story event or a check for the party, one, some or
+  picked players), pace on the Travel page, "time passes" with part of it on
+  the road, and the marker walking the route.
+  ([docs/TRAVEL.md](docs/TRAVEL.md))
+
 ## 1.5.0-beta.3 (BetaV1.5.3)
 
 Notes: [docs/releases/BetaV1.5.3.md](docs/releases/BetaV1.5.3.md)
