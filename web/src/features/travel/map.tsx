@@ -428,7 +428,7 @@ export function PoiForm({ kinds, places, busy, onSave, onCancel, error, start }:
       <Field label="What changes nearby" help="E.g. the ford is flooded, wolves hunt here, prices are doubled"><input maxLength={500} value={f.effect} onChange={(e) => up({ effect: e.target.value })} /></Field>
       <div className="row">
         <label className="row small" style={{ gap: 6 }}>Holds them up <input className="input" style={{ width: 64, minHeight: 30 }} type="number" min={0} max={30} step={0.25} value={f.extraDays} onChange={(e) => up({ extraDays: Number(e.target.value) || 0 })} /> days</label>
-        <label className="row small" style={{ gap: 6 }}>Reach <input className="input" style={{ width: 64, minHeight: 30 }} type="number" min={0.5} max={50} step={0.5} value={f.radius} onChange={(e) => up({ radius: Number(e.target.value) || 4 })} /> %</label>
+        <label className="row small" style={{ gap: 6 }} title="The zone around it (the dashed circle): coming this near counts, for delays and triggers">Reach <input className="input" style={{ width: 64, minHeight: 30 }} type="number" min={0.5} max={50} step={0.5} value={f.radius} onChange={(e) => up({ radius: Number(e.target.value) || 4 })} /> %</label>
       </div>
       <Field label="Story events that fit here">
         <select value={f.place} onChange={(e) => up({ place: e.target.value })}><option value="">Same as the terrain</option>{places.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>

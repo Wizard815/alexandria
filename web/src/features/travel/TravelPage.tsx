@@ -263,7 +263,7 @@ function PoiDrafts({ reload }: { reload: () => void }) {
           <span className="tiny muted">{used ? 'Made by Minerva along the route.' : 'No model set up, so these come from the built-in lists.'} Keep the ones you like.</span>
           {drafts.map((p, i) => (
             <div key={i} className="row between card flush" style={{ padding: '6px 10px' }}>
-              <span className="small"><b>{POI_GLYPH[p.kind] ?? '•'} {p.name}</b>{p.hidden ? ' (hidden)' : ''}. {p.note} {p.gmNote && <span className="muted">GM: {p.gmNote}</span>}</span>
+              <span className="small"><b>{POI_GLYPH[p.kind] ?? '•'} {p.name}</b>{p.hidden ? ' (hidden)' : ''}. {p.note} {p.gmNote && <span className="muted">GM: {p.gmNote}</span>}{p.triggerText && <span className="small"> ⚡ {p.triggerText}</span>}</span>
               <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/travel/pois', p); setDrafts(drafts.filter((_, j) => j !== i)); reload(); })}>Keep</button>
             </div>
           ))}
