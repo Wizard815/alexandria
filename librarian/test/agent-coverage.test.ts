@@ -421,6 +421,7 @@ const ARGS: Record<string, Maker> = {
   give_shop_deal: async () => ({ shop: await shopId(), player: ID.jess, pct: 10, days: 2 }),
   present_shop: async () => ({ shop: await shopId(), players: [ID.jess], message: 'Fine wares, friend!', open: true }),
   set_town: () => ({ name: 'Coverage Harbour', size: 'town', price_pct: 20 }),
+  set_party_location: () => ({ leave: true }),
   house_rule_grant: async () => { await gm('PUT', '/mods/inspiration-rerolls/enabled', { on: true }); return { mod: 'inspiration-rerolls', player: ID.tom, resource: 'gm', note: 'Stayed in character' }; },
   downtime_suggest: async () => { await dtOn(); return { player: 'jess', want: 'earn money' }; },
   downtime_start: async () => { await dtOn(); return { activityId: 'pre-carouse' }; },

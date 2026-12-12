@@ -48,8 +48,9 @@ attribution.
 ## Shops
 
 A shop has a name, a kind (general store, blacksmith, weaponsmith, armorer,
-alchemist for potions, enchanter, magic shop, trinkets and curios, tavern
-shop, fence), a **town** (see below), the **keeper's purse** and how far
+alchemist for potions, enchanter, magic shop, spell scribe for scrolls,
+master craftsman, trinkets and curios, tavern shop, fence), a **location**
+(a town; see below; a shop in no location is on the **general list**), the **keeper's purse** and how far
 the keeper **haggles**, a description, a **shopkeeper** card (name,
 race, trade, look, voice, personality, and a GM-only secret; "Save keeper as
 NPC page" writes a GM-only library page and links it), a **location** (a
@@ -76,9 +77,9 @@ its line.
 stages it; the card holds only what players could see, and is refused if it
 repeats GM-only words.
 
-## Towns and their price level
+## Locations (towns) and their price level
 
-Shops → Towns. A town has a name, a size, a **price level** in percent
+Shops → Locations (the API and tools still say town). A town has a name, a size, a **price level** in percent
 (+25 for a town under siege, -10 for a cheap market town), a description
 players can read and GM notes. Every shop in a town follows its level at
 once, on top of its own markup: price = cost × (100 + town %) × (100 +
@@ -87,6 +88,101 @@ the town's name, its description and the prices in words (cheap, a little
 cheap, fair, a little dear, dear, steep), never the number or the GM notes.
 Generating a shop in a town takes the town's size. Deleting a town leaves
 its shops at their own prices.
+
+## Where the party is
+
+The party's location follows the party's marker on the map (the travel
+log moves it with `arriveAt`). The bar above the Shops list shows where it
+came from (the map marker, the session log, or set by hand); **Change by
+hand (GM only)** there, or **Party is here** on Shops → Locations, overrides
+it. Players can never move it. Every shop bound to it follows
+its **When the party is here** setting:
+
+| Setting | When the party arrives | When they leave |
+|---|---|---|
+| Opens (default) | open | hidden |
+| Shows closed | closed | hidden |
+| Leave as is | untouched | untouched |
+
+Shops on the general list (no location) are never touched. **Leave town**
+puts the party on the road: the last location's shops hide. Deleting the
+location the party is in leaves them on the road. Players see "Here in
+*name*" (with its public description and prices in words) at the top of
+their shop menu, the shops there first; never the location's id or GM notes.
+
+The GM's Shops list groups shops by location, the party's first, then the
+general list. The assistant moves the party with `set_party_location`
+(always asks). Other features move it from code (the travel log and the
+session log):
+
+```ts
+import { arriveAt } from '../features/shop/index.ts';
+arriveAt(d, worldId, { pageId }, { by: accountId, via: 'travel' }); // or { townId } or { name: 'Brindle' }; null leaves town
+```
+
+`arriveAt` finds the location by id, by its **library page** (set on the
+location) or by name (case and punctuation ignored), and returns null when
+none matches (nothing moves). `setPartyTown`, `partyTown`, `findTown` and
+`hereForPlayer` are exported too. Live events: `shop` for each shop that
+changed, `shop-here` (players: the town's name only), `shop-towns` (GM).
+
+## Getting in
+
+A shop can ask something at the door (the shop's **Getting in**): walk in
+(the default), an **entry fee** (paid once from the player's own coin, into
+the keeper's purse), a **code word** (GM only; players type it, case and
+punctuation ignored; a wrong word is logged for the GM), or a **secret way**
+(no button: the GM ticks the player under Inside when they find it; sending
+the shop to players lets them in too). Players see the door and its hint,
+never the code word, the stock or the stock count, and cannot buy, sell or
+haggle until they are in. Each player gets in on their own; the GM's
+Inside ticks let anyone in free or turn them out.
+
+## Opening hours
+
+Each shop has **Opening hours** on the world clock: open all day and night
+(the default) or from one time to another (past midnight is fine, e.g. 6 PM
+to 4 AM). Outside them an open shop shows players a closed sign ("Closed.
+Opens at 8 AM."), no stock, and buying, selling and haggling answer 409. The
+GM still sees the status they set, plus `openNow`, `closesInMin` and the
+sign players see. Pages refresh when the clock moves. Casinos use the same
+helper (`core/hours.ts`, `ui/HoursField.tsx`).
+
+## Shop templates
+
+Shops → Templates. **Describe the shop** fills the blocks from plain words
+("a pricey dwarven armorer, about 10 things, nothing above uncommon, always
+has Chain Mail and a Shield, run by a grumpy old smith"): the kind, a count,
+cheap or pricey or a percent, a rarity cap or no magic, items named in the
+item database, the keeper ("run by …") and the rest as the theme. No model;
+check and edit the blocks, then save. A template is a recipe the generator follows every time,
+built from blocks in two views on the same data: **Blocks** (a card per
+part with "+ Add") and **Tree** (a node graph: the shop, its four parts,
+a node per block; tap a node to edit it, "+" adds one).
+
+| Part | Blocks |
+|---|---|
+| Kind of shop | one kind, or another trade in words ("leatherworker") |
+| Always stocks | items by name, stocked whatever the kind (a name not in the item database is reported, not invented) |
+| Rules | how many items, markup or discount, rarity cap, no magic |
+| Feel | theme, the keeper's manner, price notes, a free note |
+
+The server writes the generator's fields (shop type, stock, guide, price
+notes) from the blocks, so the Templates page lists the same template
+("Edit as plain text instead" there drops the blocks). **Make a shop from
+it** opens Generate with the template picked; Generate's "From a template"
+does the same. **Save as template** on a shop makes a template of its kind,
+its shelves, its markup, its top rarity and its feel. "Ask Minerva" puts a
+request in the assistant's box; `create_gm_template` takes `spec.blocks`,
+and `list_shop_templates` + `generate_shop` with `template` make a shop
+from one.
+
+## The players' shop menu
+
+The menu groups shops by what they sell: Magic (enchanter, magic shop),
+Weapons (blacksmith, weaponsmith), Armor, Alchemy, Spells (spell scribe),
+Craftsmen, General goods (general store, tavern) and Other (curios,
+fence). A chip per group present filters the list.
 
 ## What a keeper remembers
 
@@ -148,7 +244,7 @@ players it was sent to get it.
 
 ## The shop generator
 
-Shops → Generate, the `generate_shop` agent tool, or from code:
+Shops → Generate (optionally from a template), the `generate_shop` agent tool, or from code:
 
 ```ts
 import { generateShop } from '../features/shop/gen.ts'; // also re-exported by features/shop/index.ts
@@ -162,7 +258,9 @@ const draft = await generateShop(d, worldId, { kind: 'magic', size: 'city', leve
   legendary). The count follows the size (6 to 20). A fence keeps most of
   its better pieces under the counter.
 - Each kind stocks its own things: a weaponsmith weapons and ammunition, an
-  armorer armor and shields, an enchanter rings, wands, staffs, scrolls and
+  armorer armor and shields, a spell scribe spell scrolls, inks, parchment
+  and spellbooks, a master craftsman fine mundane arms, armor and the tools
+  of a trade, an enchanter rings, wands, staffs, scrolls and
   magic arms, a curio shop trinkets, instruments, games and common wondrous
   items. "armourer", "potions", "enchantment", "trinkets" and the like are
   read as the nearest kind.
@@ -177,6 +275,8 @@ const draft = await generateShop(d, worldId, { kind: 'magic', size: 'city', leve
   words weigh the draw like a theme, and plain directives are read:
   `12 items`, `markup 20%`, `discount 10%`, `no magic`,
   `max rarity rare`. With a model the guide is also the model's brief.
+- `stock` (a list of item names, a template's "always stocks") puts those
+  items on the shelves first, whatever the kind.
 - A draft is not saved. Saving regenerates from the same seed, hidden from
   players unless "Open it to players when saved" is ticked.
 
@@ -228,9 +328,10 @@ page.
 `search_items`, `list_shops`, `read_shop` (reads), and `create_item`,
 `edit_item`, `generate_shop`, `create_shopkeeper`, `stock_shop` (add lines or
 restock), `set_shop_status`, `list_towns` (read), `set_town`, `shop_memory`
-(read), `give_shop_deal`, `present_shop` (writes: proposed to the GM like every
-write tool; `set_shop_status` and `present_shop` always ask, even in Auto
-mode). Players' agents only
+(read), `list_shop_templates` (read), `give_shop_deal`, `present_shop`,
+`set_party_location` (writes: proposed to the GM like every write tool;
+`set_shop_status`, `present_shop` and `set_party_location` always ask, even
+in Auto mode). Players' agents only
 get `list_shops` and `read_shop`, with the player view.
 
 New items reach the assistant without new words in its tool picker. When a
