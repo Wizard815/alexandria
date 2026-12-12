@@ -27,6 +27,8 @@ import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, ty
 import { LINES_SCHEMA, MAX_LINES, PROFILE_FORMAT, PROFILE_SETTINGS, linesOfSpells, deleteLine, forgetSpell, lineById, lineByName, lines, normalizeLine, readProfile, saveLine, setLineSpells, setSpellLines } from './lines.ts';
 import { eligibility, holding, normalizeRecipe, recipeById, recipes, tiers, type Eligibility, type Recipe } from './craft.ts';
 import { readImport, saveImport } from './importers.ts';
+import './compendium.ts';
+import './feed.ts';
 import { changeRoutes, studyRoom } from './changes.ts';
 import { DEFAULT_PICKS, DEFAULT_STUDY_LIMIT, EDIT_MODES, GAIN_SCHEMA, checkPicks, checkStudyLimit, migrateGain } from './gain.ts';
 import { costlyOf, fitsComponent, loreHint, matchComponents, weaveTags, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveWay, waysIn, type Catalyst, type WeaveSpell } from './weave.ts';

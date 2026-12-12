@@ -1,0 +1,14 @@
+{
+  "name": "Tavern games",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "tavern",
+  "addonName": "Tavern games",
+  "requires": {
+    "clock": "^1",
+    "minerva": "^1",
+    "mods": "^1",
+    "sessionchat": "^1",
+    "sessionlog": "^1"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Parts and versions",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "mod-manager",
+  "addonName": "Mod manager",
+  "requires": {}
+}

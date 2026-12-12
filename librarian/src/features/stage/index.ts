@@ -17,7 +17,7 @@ import { balance, money, spendable } from '../../core/coin.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { HttpError, id as newId, int, now, oneOf, parseJson, str } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
-import { readTicket } from '../sound/ticket.ts';
+import { readTicket } from '../../core/ticket.ts';
 import { KINDS, PLAYER, canHave, dataFor, project, stockOf, worldSettings, type CardRow, type Kind } from './cards.ts';
 
 const schema = `

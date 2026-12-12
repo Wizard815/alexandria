@@ -415,6 +415,14 @@ await step('handwriting: the Game Master\'s notebook (some lines shown to player
   await call('POST', `${W}/handwriting/docs?name=${encodeURIComponent('My diary.pdf')}&wait=1`, jess.token, undefined, raw(diary));
 });
 
+await step('Tavern games: the house rule, regulars and two tables', async () => {
+  await call('PUT', `${W}/mods/tavern-games/enabled`, gm, { on: true });
+  await call('POST', `${W}/tavern/npcs`, gm, { name: 'Brann Duskwind', blurb: 'A dwarf caravan guard who never leaves the corner table.', tier: 'merchant', purse: '80 gp', temperament: 'cheat', sleight: 5, tell: 'keeps glancing at their sleeve between rolls' });
+  await call('POST', `${W}/tavern/npcs/generate`, gm, { count: 5 });
+  await call('POST', `${W}/tavern/tables?wait=1`, gm, { game: 'dragons-hoard', name: 'The Salty Dog', players: [jess.id, ana.id], fill: 3, onScreen: true, start: true, pace: 0, changes: { buyInCp: 200 } });
+  await call('POST', `${W}/tavern/tables`, gm, { game: 'kings-gambit', name: 'The back room', fill: 4, open: true, changes: { buyInCp: 300 } });
+});
+
 console.log(`
 Alexandria demo is running: ${base}
 

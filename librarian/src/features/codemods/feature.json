@@ -1,0 +1,8 @@
+{
+  "name": "Code mods",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "mod-manager",
+  "addonName": "Mod manager",
+  "requires": {}
+}

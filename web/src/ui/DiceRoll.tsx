@@ -18,7 +18,7 @@ export const checkTotal = (s: DiceSpend): number | null => ('rolls' in s ? s.rol
 /** A natural 20 or 1 on a tapped d20. */
 export const naturalOf = (s: DiceSpend): 'high' | 'low' | null => ('rolls' in s && s.rolls.length === 1 ? (s.rolls[0] === 20 ? 'high' : s.rolls[0] === 1 ? 'low' : null) : null);
 
-export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, editBonus = false, bonusLabel, sumAbove = 4, hint, extra, tableOnly = false, advantage = null, onRoll, testid = `roll-d${die}` }: {
+export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, bonus, editBonus = false, bonusLabel, sumAbove = 4, hint, extra, tableOnly = false, advantage = null, fixed = false, onRoll, testid = `roll-d${die}` }: {
   die: number;
   /** Most dice this roll may use (1 for a single check). */
   max?: number;
@@ -43,6 +43,8 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   extra?: ReactNode;
   /** The sheet says this roll has advantage or disadvantage (or fails): shown as a reminder, the player rolls the dice. */
   advantage?: 'adv' | 'dis' | 'fail' | null;
+  /** Exactly `max` dice (a game's hand): no count stepper, and the faces go once every die is tapped. */
+  fixed?: boolean;
   onRoll: (s: DiceSpend) => void;
   testid?: string;
 }) {
@@ -55,7 +57,7 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
   const typed = useRef(false);
   useEffect(() => { if (!typed.current && bonus !== undefined) setB(String(bonus)); }, [bonus]);
   const [sum, setSum] = useState('');
-  const n = Math.max(1, Math.min(count, max));
+  const n = fixed ? Math.max(1, max) : Math.max(1, Math.min(count, max));
   const off = busy || disabled || max < 1;
   const bonusNow = editBonus ? (b === '' || b === '-' ? 0 : Number(b)) : bonus;
   const sign = (x: number) => (x >= 0 ? `+ ${x}` : `− ${Math.abs(x)}`);
@@ -78,7 +80,7 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
             {bonus !== undefined && bonusNow !== bonus && <span className="tiny muted" data-testid={`${testid}-bonus-changed`}>sheet says {sign(bonus)}</span>}
           </label>
         )}
-        {max > 1 && (
+        {max > 1 && !fixed && (
           <span className="row" role="group" aria-label={`How many d${die}`} style={{ gap: 2 }}>
             <button type="button" className="btn small" style={{ minWidth: 36 }} disabled={off || n <= 1} onClick={() => setCount(n - 1)} aria-label="One fewer">−</button>
             <span className="small" style={{ minWidth: 22, textAlign: 'center' }} data-testid={`${testid}-count`}>{n}</span>
@@ -105,7 +107,7 @@ export function DiceRoll({ die, max = 1, label, busy = false, disabled = false, 
           {picked.length > 0 && (
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="small" data-testid={`${testid}-picked`}>{picked.join(', ')}{bonusNow ? ` (${sign(bonusNow)} each)` : ''}</span>
-              <button type="button" className="btn small primary" disabled={busy} onClick={() => send({ rolls: picked })} data-testid={`${testid}-use`}>Use {picked.length} {picked.length === 1 ? 'die' : 'dice'}</button>
+              {!fixed && <button type="button" className="btn small primary" disabled={busy} onClick={() => send({ rolls: picked })} data-testid={`${testid}-use`}>Use {picked.length} {picked.length === 1 ? 'die' : 'dice'}</button>}
               <button type="button" className="btn small ghost" disabled={busy} onClick={() => setPicked([])}>Clear</button>
             </div>
           )}

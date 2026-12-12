@@ -1,0 +1,12 @@
+{
+  "name": "Pre-flight",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "ai-models",
+  "addonName": "AI models",
+  "requires": {
+    "bible": "^1",
+    "models": "^1",
+    "search": "^1"
+  }
+}

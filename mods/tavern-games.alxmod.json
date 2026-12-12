@@ -1,0 +1,673 @@
+{
+  "kit": 2,
+  "id": "tavern-games",
+  "name": "Tavern Games",
+  "version": "1.1.0",
+  "author": "Wizard",
+  "summary": "Games at the tavern: dice (Troll's Dice, King's Gambit, Dragon's Hoard, Bones and Bluff), real cards (Giant's Twenty-One), a roulette wheel and slot reels, with a real pot, NPC gamblers, a House screen for the GM and big buttons or real dice for players.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [
+      "tavern"
+    ],
+    "worksWith": [
+      "sheet",
+      "inventory",
+      "assistant",
+      "table"
+    ]
+  },
+  "options": {
+    "playerJoin": {
+      "type": "boolean",
+      "default": true,
+      "label": "Players can take a seat at an open table themselves",
+      "help": "Off: only the GM seats them."
+    },
+    "partyPouch": {
+      "type": "boolean",
+      "default": false,
+      "label": "Players may play from the party pouch",
+      "help": "Needs the party pouch on in this world."
+    },
+    "cheating": {
+      "type": "boolean",
+      "default": true,
+      "label": "Cheating at the tables",
+      "help": "Cheat NPCs use loaded dice now and then, players can call it, and players can ask to cheat too."
+    }
+  },
+  "presets": {
+    "tavernOn": true,
+    "tavernPlayerJoin": "$playerJoin",
+    "tavernPartyPouch": "$partyPouch",
+    "tavernCheating": "$cheating"
+  },
+  "rules": [
+    {
+      "term": "Tavern Games",
+      "text": "Games at the tavern, played on the server: Troll's Dice (2d8 against the House, one paid re-roll, ties to the House), King's Gambit (5 rounds of 4d4, re-roll at 1 gp a die, four of a kind doubles), Dragon's Hoard (5 rounds of pushing your luck on 2d6, a 7 loses what is not banked), Bones and Bluff (3d6 under the cup with raise, call and fold), Giant's Twenty-One (real cards: hit, stand, double down), the Wyrm's Wheel (0 to 36: colours, dozens, columns, one number) and Gnome Reels (a slot machine). Buy-ins and stakes come out of your own coin, and winnings go back to it. When the GM says so, you roll your own dice at the table and tap the faces."
+    },
+    {
+      "term": "Calling a cheat",
+      "text": "If you think a gambler is using loaded dice, call it: roll Insight or Perception against their Sleight of Hand. Catch a cheat and they are thrown out of the game and lose what they put in. You can also try to notice a gambler's tell with Perception or Insight."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "tavern game",
+      "tavern games",
+      "dice game",
+      "gambling",
+      "gamble",
+      "troll's dice",
+      "king's gambit",
+      "dragon's hoard",
+      "bones and bluff",
+      "twenty-one",
+      "the wheel",
+      "gnome reels",
+      "the pot",
+      "buy-in",
+      "gamblers",
+      "blackjack",
+      "roulette",
+      "slots",
+      "double down"
+    ],
+    "tools": [
+      "start_tavern_game",
+      "tavern_status"
+    ],
+    "gm": "start_tavern_game sets up a dice game at the tavern (Troll's Dice, King's Gambit, Dragon's Hoard, Bones and Bluff, Giant's Twenty-One, The Wyrm's Wheel, Gnome Reels): it seats the players at the table, fills seats with NPC gamblers and starts it; the server rolls every die and deals every card (or players roll real dice when the GM turns that on). tavern_status says what is on, the pot, the scores and whose turn it is. Never make up rolls or scores: read them with tavern_status.",
+    "player": "To help at a tavern game, read tavern_status: it shows the pot, the scores, your own dice or cards, your legal moves, your chance to bust and, for the wheel and the reels, what each bet pays and how often. Explain the odds in plain words (in Dragon's Hoard a 7 comes up 1 time in 6; on the wheel red wins 18 times in 37). Never guess another gambler's purse or hidden dice or cards."
+  },
+  "content": {
+    "tavernGames": [
+      {
+        "id": "trolls-dice",
+        "name": "Troll's Dice",
+        "summary": "Everyone and the House roll 2d8. Once, you may re-roll one or both dice for 5 sp a die. Highest wins; ties go to the House.",
+        "rules": [
+          "Everyone at the table, the House too, puts the buy-in into the pot.",
+          "Each seat and the House roll 2d8.",
+          "Once, you may re-roll one or both of your dice at 5 sp a die, paid into the pot. Then stand.",
+          "The highest roll takes the pot.",
+          "A tie at the top goes to the House."
+        ],
+        "dice": {
+          "count": 2,
+          "sides": 8
+        },
+        "rounds": 1,
+        "mode": "pot",
+        "buyInCp": 100,
+        "anteCp": 0,
+        "house": {},
+        "win": "highest",
+        "tie": "house",
+        "reroll": {
+          "costCp": 50,
+          "maxPerRound": 1
+        },
+        "bankLabel": "Stand"
+      },
+      {
+        "id": "kings-gambit",
+        "name": "King's Gambit",
+        "summary": "Five rounds of 4d4. Re-roll dice at 1 gp each into the pot, then bank. Four of a kind doubles the round.",
+        "rules": [
+          "Everyone buys in for 10 gp (or what the table agrees).",
+          "Each of 5 rounds, everyone rolls 4d4.",
+          "You may re-roll any of your dice at 1 gp a die, paid into the pot, up to 3 times a round, then bank.",
+          "Four of a kind doubles that round's score.",
+          "After 5 rounds the highest total takes the pot. A tie splits it."
+        ],
+        "dice": {
+          "count": 4,
+          "sides": 4
+        },
+        "rounds": 5,
+        "mode": "pot",
+        "buyInCp": 1000,
+        "anteCp": 0,
+        "reroll": {
+          "costCp": 100,
+          "maxPerRound": 3
+        },
+        "allSameX": 2,
+        "win": "highest",
+        "tie": "split"
+      },
+      {
+        "id": "dragons-hoard",
+        "name": "Dragon's Hoard",
+        "summary": "Five rounds of pushing your luck on 2d6. Bank any time; a 7 loses everything not banked.",
+        "rules": [
+          "Everyone buys in for 10 gp (or what the table agrees).",
+          "Each of 5 rounds, roll 2d6 again and again, adding up the rolls.",
+          "Bank at any point to keep what you have rolled this round.",
+          "A 7 loses everything not yet banked this round.",
+          "After 5 rounds the highest total takes the pot. A tie splits it."
+        ],
+        "dice": {
+          "count": 2,
+          "sides": 6
+        },
+        "rounds": 5,
+        "mode": "pot",
+        "buyInCp": 1000,
+        "anteCp": 0,
+        "push": {
+          "mode": "again",
+          "dice": 2,
+          "max": 20,
+          "label": "Roll again"
+        },
+        "bust": {
+          "sumIs": [
+            7
+          ]
+        },
+        "win": "highest",
+        "tie": "split"
+      },
+      {
+        "id": "bones-and-bluff",
+        "name": "Bones and Bluff",
+        "summary": "Roll 3d6 under the cup, then bet: raise, call or fold. Triples double. Best hand takes the pot.",
+        "rules": [
+          "Everyone antes 1 gp into the pot.",
+          "Each seat rolls 3d6 under a cup: only you see your dice.",
+          "Bet in turn: check or call, raise, or fold. Three raises at most.",
+          "Show the dice: the highest total takes the pot. Three of a kind doubles the total.",
+          "Anyone who cannot cover a raise goes all in, and a side pot is made for the rest."
+        ],
+        "dice": {
+          "count": 3,
+          "sides": 6
+        },
+        "rounds": 1,
+        "mode": "pot",
+        "buyInCp": 0,
+        "anteCp": 100,
+        "hidden": true,
+        "betting": {
+          "minRaiseCp": 100,
+          "maxRaises": 3
+        },
+        "allSameX": 2,
+        "win": "highest",
+        "tie": "split"
+      },
+      {
+        "id": "giants-twenty-one",
+        "name": "Giant's Twenty-One",
+        "summary": "Twenty-one with real cards against the House: hit, stand or double down. Twenty-one on the deal pays 3 to 2.",
+        "rules": [
+          "Stake against the House each hand (5 hands), from a shoe of four shuffled decks.",
+          "You are dealt two cards. Aces count 1 or 11, faces count 10.",
+          "Hit for another card, stand, or double down on your first two cards: double the stake for exactly one more card.",
+          "Over 21 is bust and loses the stake.",
+          "The House shows one card and keeps one face down, then draws until it has 17 or more.",
+          "Beat the House to win your stake again; a tie gives the stake back. Twenty-one on the deal pays 3 to 2."
+        ],
+        "dice": {
+          "count": 2,
+          "sides": 52
+        },
+        "rounds": 5,
+        "mode": "house",
+        "buyInCp": 0,
+        "anteCp": 0,
+        "stake": {
+          "minCp": 100,
+          "maxCp": 2000
+        },
+        "house": {
+          "hitBelow": 17,
+          "hidden": 1
+        },
+        "push": {
+          "mode": "add",
+          "dice": 1,
+          "max": 8,
+          "label": "Hit"
+        },
+        "bust": {
+          "sumOver": 21
+        },
+        "win": "beatHouse",
+        "tie": "push",
+        "bankLabel": "Stand",
+        "cards": {
+          "decks": 4
+        },
+        "double": true,
+        "naturalX": 2.5
+      },
+      {
+        "id": "wyrms-wheel",
+        "name": "The Wyrm's Wheel",
+        "summary": "A real wheel of 0 to 36 in the true pocket order. Bet a colour, odd or even, low or high, a dozen, a column or one number.",
+        "rules": [
+          "Each of 5 spins, stake on one bet against the House. The ball lands the same for everyone.",
+          "Red, black, odd, even, low (1-18) and high (19-36) pay 2 times the stake back.",
+          "A dozen or a column pays 3 times.",
+          "One number pays 36 times. The green 0 is the Wyrm's eye.",
+          "On a 0, every bet but the 0 loses."
+        ],
+        "dice": {
+          "count": 1,
+          "sides": 37,
+          "zero": true
+        },
+        "rounds": 5,
+        "mode": "house",
+        "buyInCp": 0,
+        "anteCp": 0,
+        "stake": {
+          "minCp": 100,
+          "maxCp": 2000
+        },
+        "picks": [
+          {
+            "id": "red",
+            "label": "Red",
+            "faces": [
+              1,
+              3,
+              5,
+              7,
+              9,
+              12,
+              14,
+              16,
+              18,
+              19,
+              21,
+              23,
+              25,
+              27,
+              30,
+              32,
+              34,
+              36
+            ],
+            "x": 2
+          },
+          {
+            "id": "black",
+            "label": "Black",
+            "faces": [
+              2,
+              4,
+              6,
+              8,
+              10,
+              11,
+              13,
+              15,
+              17,
+              20,
+              22,
+              24,
+              26,
+              28,
+              29,
+              31,
+              33,
+              35
+            ],
+            "x": 2
+          },
+          {
+            "id": "odd",
+            "label": "Odd",
+            "faces": [
+              1,
+              3,
+              5,
+              7,
+              9,
+              11,
+              13,
+              15,
+              17,
+              19,
+              21,
+              23,
+              25,
+              27,
+              29,
+              31,
+              33,
+              35
+            ],
+            "x": 2
+          },
+          {
+            "id": "even",
+            "label": "Even",
+            "faces": [
+              2,
+              4,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26,
+              28,
+              30,
+              32,
+              34,
+              36
+            ],
+            "x": 2
+          },
+          {
+            "id": "low",
+            "label": "Low (1-18)",
+            "faces": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18
+            ],
+            "x": 2
+          },
+          {
+            "id": "high",
+            "label": "High (19-36)",
+            "faces": [
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36
+            ],
+            "x": 2
+          },
+          {
+            "id": "dozen-1",
+            "label": "1st dozen (1-12)",
+            "faces": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12
+            ],
+            "x": 3
+          },
+          {
+            "id": "dozen-2",
+            "label": "2nd dozen (13-24)",
+            "faces": [
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "x": 3
+          },
+          {
+            "id": "dozen-3",
+            "label": "3rd dozen (25-36)",
+            "faces": [
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36
+            ],
+            "x": 3
+          },
+          {
+            "id": "column-1",
+            "label": "1st column",
+            "faces": [
+              1,
+              4,
+              7,
+              10,
+              13,
+              16,
+              19,
+              22,
+              25,
+              28,
+              31,
+              34
+            ],
+            "x": 3
+          },
+          {
+            "id": "column-2",
+            "label": "2nd column",
+            "faces": [
+              2,
+              5,
+              8,
+              11,
+              14,
+              17,
+              20,
+              23,
+              26,
+              29,
+              32,
+              35
+            ],
+            "x": 3
+          },
+          {
+            "id": "column-3",
+            "label": "3rd column",
+            "faces": [
+              3,
+              6,
+              9,
+              12,
+              15,
+              18,
+              21,
+              24,
+              27,
+              30,
+              33,
+              36
+            ],
+            "x": 3
+          },
+          {
+            "id": "green",
+            "label": "The Wyrm's eye (0)",
+            "faces": [
+              0
+            ],
+            "x": 36
+          }
+        ],
+        "win": "picks",
+        "tie": "push",
+        "wheel": [
+          0,
+          32,
+          15,
+          19,
+          4,
+          21,
+          2,
+          25,
+          17,
+          34,
+          6,
+          27,
+          13,
+          36,
+          11,
+          30,
+          8,
+          23,
+          10,
+          5,
+          24,
+          16,
+          33,
+          1,
+          20,
+          14,
+          31,
+          9,
+          22,
+          18,
+          29,
+          7,
+          28,
+          12,
+          35,
+          3,
+          26
+        ],
+        "numberX": 36
+      },
+      {
+        "id": "gnome-reels",
+        "name": "Gnome Reels",
+        "summary": "A gnomish slot machine: three reels with few crowns and many moons. Three crowns pay 60 times; any crown pays something.",
+        "rules": [
+          "Stake against the House and pull: three reels spin (5 pulls).",
+          "Each reel has 20 stops: 1 Crown, 2 Dragons, 3 Goblets, 4 Skulls, 4 Coins and 6 Moons.",
+          "Three crowns pay 60 times the stake, three dragons 30, three goblets 20, any other three of a kind 12.",
+          "Two crowns pay 6 times, one crown 2 times.",
+          "Anything else loses the stake. Over time the reels keep about 6.5% for the House."
+        ],
+        "dice": {
+          "count": 3,
+          "sides": 6,
+          "faces": [
+            "Crown",
+            "Dragon",
+            "Goblet",
+            "Skull",
+            "Coin",
+            "Moon"
+          ]
+        },
+        "rounds": 5,
+        "mode": "house",
+        "buyInCp": 0,
+        "anteCp": 0,
+        "stake": {
+          "minCp": 10,
+          "maxCp": 500
+        },
+        "pays": [
+          {
+            "when": "allSame",
+            "face": 1,
+            "x": 60,
+            "label": "three crowns"
+          },
+          {
+            "when": "allSame",
+            "face": 2,
+            "x": 30,
+            "label": "three dragons"
+          },
+          {
+            "when": "allSame",
+            "face": 3,
+            "x": 20,
+            "label": "three goblets"
+          },
+          {
+            "when": "allSame",
+            "x": 12,
+            "label": "three of a kind"
+          },
+          {
+            "when": "count",
+            "face": 1,
+            "n": 2,
+            "x": 6,
+            "label": "two crowns"
+          },
+          {
+            "when": "count",
+            "face": 1,
+            "n": 1,
+            "x": 2,
+            "label": "a crown"
+          }
+        ],
+        "win": "pays",
+        "tie": "push",
+        "weights": [
+          1,
+          2,
+          3,
+          4,
+          4,
+          6
+        ]
+      }
+    ]
+  }
+}

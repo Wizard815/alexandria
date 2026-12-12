@@ -90,6 +90,7 @@ iPhone and iPad use the website (Share, Add to Home Screen).
 
 Everything is in **[docs/GUIDES.md](docs/GUIDES.md)**. The ones people reach for first:
 
+- [Parts: Base System, addons, plugins and rules](docs/PARTS.md) (versions and needs of every part)
 - [House rules and writing your own mod](docs/MODS.md), with [every built-in rule](mods/README.md) and [examples to copy](mods/examples/)
 - [Models](docs/MODELS.md): local or cloud, one per job, backups
 - [Compendium](docs/COMPENDIUM.md), [DownTime](docs/DOWNTIME.md), [NPC encounters and story events](docs/ENCOUNTERS.md), [Biblio](docs/BIBLIO.md)

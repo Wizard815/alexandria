@@ -52,6 +52,7 @@ export const GM_NAMES: Record<string, GMName> = {
   people: { group: 'world', label: 'People', icon: 'fa-user-group', desc: 'Everyone the party has met.' },
   relations: { group: 'world', label: 'Relations', icon: 'fa-diagram-project', desc: 'Who is related to, or a member of, whom.' },
   map: { group: 'world', label: 'Map', icon: 'fa-map', desc: 'Pins and notes on the map; hide or erase any.' },
+  travel: { group: 'run', label: 'Travel', icon: 'fa-route', desc: 'Where the party is, routes with terrain, the travel log and points of interest.' },
   compendium: { group: 'world', label: 'Compendium', icon: 'fa-book-atlas', desc: 'Every spell, weapon, item, monster and rule: core rules, add-on books, mods and homebrew, with sources.' },
   items: { group: 'world', label: 'Items', icon: 'fa-box-open', desc: 'The item database shops stock from: SRD items, your own and imports.' },
   'house-rules': { group: 'world', label: 'Mods & rules', icon: 'fa-dice', desc: 'Mods and your table’s own rules: rerolls, hero points, spell points, whole systems like DownTime. Turn them on, grant and track them here.' },

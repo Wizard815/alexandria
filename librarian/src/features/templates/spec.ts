@@ -1,6 +1,7 @@
 // What a GM template is: its kind, the shape of each kind's spec, and how a spec is cleaned (every write goes through
 // cleanTemplate, so the store only ever holds a valid template). Pure: no database, no model.
 import { HttpError } from '../../core/util.ts';
+import { BLOCK_KINDS, specFromBlocks } from '../shop/blocks.ts';
 
 export const KINDS = ['guide', 'generator', 'macro', 'assist', 'shop', 'library', 'event', 'spell'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -46,7 +47,8 @@ export interface GuideSpec {
 export interface GeneratorSpec { generator: string; fields: { name: string; hint: string }[]; sections: string[]; instructions: string; folder: string }
 export interface MacroSpec { prompt: string; params: { name: string; label: string; default: string }[]; mode: 'do' | 'propose'; tools: string }
 export interface AssistSpec { layout: 'one' | 'cols' | 'rows' | 'grid' | 'side'; panes: string[]; prompt: string }
-export interface ShopSpec { guide: string; stock: string[]; priceNotes: string; shopType: string }
+import type { ShopBlock } from '../shop/blocks.ts';
+export interface ShopSpec { guide: string; stock: string[]; priceNotes: string; shopType: string; blocks?: ShopBlock[] }
 export interface LibrarySpec { folder: string; titlePattern: string; sections: string[]; tags: string[]; body: string }
 /** How the assistant makes quick events (small things that happen to a player) for this world. */
 export interface EventSpec {
@@ -139,7 +141,15 @@ export function cleanSpec(kind: Kind, v: any): Spec {
       layout: oneOf(o.layout, ['one', 'cols', 'rows', 'grid', 'side'] as const, 'cols'),
       panes: list(o.panes, 4, 40).filter((p) => /^[a-z0-9-]*$/.test(p)), prompt: s(o.prompt, 2000),
     };
-    case 'shop': return { guide: s(o.guide, 4000), stock: list(o.stock, 30, 80), priceNotes: s(o.priceNotes, 500), shopType: s(o.shopType, 60) };
+    case 'shop': {
+      // blocks: the Shops page builder's pieces (Blocks and Tree views), kept so the GM can edit them again; the other
+      // fields are what the generator reads, written from the blocks by the builder.
+      const blocks = (Array.isArray(o.blocks) ? o.blocks : []).filter((b: any) => b && (BLOCK_KINDS as readonly string[]).includes(String(b.kind))).slice(0, 60)
+        .map((b: any) => ({ kind: String(b.kind), text: s(b.text, 600), ...(Number.isFinite(Number(b.n)) && b.n !== null && b.n !== '' ? { n: Math.max(-90, Math.min(1000, Math.round(Number(b.n)))) } : {}) }));
+      // With blocks, the blocks are the template: the generator's fields are written from them, so the two never disagree.
+      if (blocks.length) return specFromBlocks(blocks);
+      return { guide: s(o.guide, 4000), stock: list(o.stock, 30, 80), priceNotes: s(o.priceNotes, 500), shopType: s(o.shopType, 60) };
+    }
     case 'library': return {
       folder: s(o.folder, 120).replace(/^\/+|\/+$/g, ''), titlePattern: s(o.titlePattern, 120), sections: list(o.sections, 20, 80),
       tags: list(o.tags, 12, 40), body: s(o.body, 8000),

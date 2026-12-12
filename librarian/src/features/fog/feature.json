@@ -1,0 +1,10 @@
+{
+  "name": "Fog of war",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "maps",
+  "addonName": "Maps and fog",
+  "requires": {
+    "models": "^1"
+  }
+}

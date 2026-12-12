@@ -423,7 +423,7 @@ test('Stt_assets: nothing is served or downloaded without a signed-in member\'s 
     }
   }
   // A ticket minted for another kind of file is not a speech ticket.
-  const { mintTicket } = await import('../src/features/sound/ticket.ts');
+  const { mintTicket } = await import('../src/core/ticket.ts');
   const other = mintTicket({ w: deps.db.prepare('SELECT world_id FROM members LIMIT 1').get().world_id, k: 'track', f: '', a: ID.jess });
   assert.equal((await call('GET', `/api/stt/${other}/lib/transformers.min.js`)).status, 404);
   // Someone who has left the world loses it.

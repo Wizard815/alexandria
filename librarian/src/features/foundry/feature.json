@@ -1,0 +1,13 @@
+{
+  "name": "Foundry",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "foundry",
+  "addonName": "Foundry VTT",
+  "requires": {
+    "fog": "^1",
+    "libfiles": "^1",
+    "sessionchat": "^1",
+    "sheet": "^1"
+  }
+}

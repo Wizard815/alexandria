@@ -15,7 +15,7 @@ import { createApp } from '../src/app.ts';
 import { one, run } from '../src/core/db.ts';
 import { engine } from '../src/features/audio/engine.ts';
 import { buildsIdle, cleanFileName, planMic } from '../src/features/audio/recordings.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 
 const HAVE_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
 const needFfmpeg = HAVE_FFMPEG ? {} : { skip: 'ffmpeg is not installed here, so the recording build cannot be tested' };

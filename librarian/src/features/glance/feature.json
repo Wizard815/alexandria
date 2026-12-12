@@ -1,0 +1,14 @@
+{
+  "name": "At a glance",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "phone",
+  "addonName": "Phone extras",
+  "requires": {
+    "clock": "^1",
+    "notify": "^1",
+    "sessionchat": "^1",
+    "sheet": "^1",
+    "spells": "^1"
+  }
+}

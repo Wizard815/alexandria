@@ -1,0 +1,14 @@
+{
+  "name": "Generators",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "generators",
+  "addonName": "Generators and templates",
+  "requires": {
+    "agent": "^1",
+    "bible": "^1",
+    "modules": "^1",
+    "quickgen": "^1",
+    "sculpt": "^1"
+  }
+}
