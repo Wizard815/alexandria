@@ -31,13 +31,22 @@ import { firstLeak, makeCtx } from '../sculpt/ctx.ts';
 import { priceText } from '../generators/tavern.ts';
 import { getClock } from '../clock/api.ts';
 import * as I from './items.ts';
-import { SCHEMA as SHOP_SCHEMA, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
+import { cleanHours } from '../../core/hours.ts';
+import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
+import * as H from './here.ts';
+import * as E from './entry.ts';
+import { blocksFromText, guideOf, specFromBlocks } from './blocks.ts';
+import { getTemplate, listTemplates, createTemplate } from '../templates/store.ts';
+import { cleanTemplate } from '../templates/spec.ts';
+import { shopKindFor } from '../templates/shop.ts';
 
 export { generateShop } from './gen.ts';
 /** For other features (NPC encounters): put a shop on players' screens. See market.ts presentShop. */
 export { presentShop, type PresentOpts } from './market.ts';
+/** For other features (the travel log, the session log): the party arrives in a town and its shops open. See here.ts. */
+export { arriveAt, findTown, partyTown, setPartyTown, hereForPlayer, type Moved } from './here.ts';
 
 /** The audit log (features write it directly: importing app.ts from a feature would be an import cycle). */
 const audit = (db: DB, worldId: string, accountId: string | null, action: string, detail = '') =>
@@ -116,7 +125,7 @@ function routes(d: Deps) {
   // ---- settings players need to see ----
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), sizes: SIZES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
+    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
   });
 
   // ================= the item database (GM only) =================
@@ -240,8 +249,9 @@ function routes(d: Deps) {
   r.get('/shops', (_req, res) => {
     const rows = all<ShopRow>(db, 'SELECT * FROM shops WHERE world_id = ? ORDER BY name COLLATE NOCASE', W(res));
     for (const s of rows) settleRestock(db, s);
-    if (isGM(res)) return res.json({ shops: rows.map((s) => { const v = gmShop(d, db, s, ctx(res).viewer); return { ...v, stockCount: v.stock.length, stock: undefined }; }), config: cfg(res) });
-    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: s.status === 'open' ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined }; }), config: cfg(res) });
+    const here = H.partyTown(db, W(res));
+    if (isGM(res)) return res.json({ shops: rows.map((s) => { const v = gmShop(d, db, s, ctx(res).viewer); return { ...v, stockCount: v.stock.length, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: here ? { townId: here.id, name: here.name, via: here.via, at: here.at } : null });
+    res.json({ shops: rows.filter(playerVisible).map((s) => { const v = playerShop(d, db, s, ctx(res).viewer, false)!; return { ...v, stockCount: v.status === 'open' && (!v.door || v.door.inside) ? (one<any>(db, 'SELECT count(*) AS n FROM shop_stock WHERE shop_id = ? AND hidden = 0', s.id)!.n as number) : 0, stock: undefined, here: !!here && s.town_id === here.id }; }), config: cfg(res), here: H.hereForPlayer(db, W(res)), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })) });
   });
 
   r.get('/shops/:sid', (req, res) => {
@@ -288,16 +298,19 @@ function routes(d: Deps) {
       town: b.townId === undefined ? cur?.town_id ?? null : checkTown(res, b.townId),
       gold: b.goldCp === undefined ? cur?.gold_cp ?? null : b.goldCp === null || b.goldCp === '' ? null : int(b.goldCp, 'goldCp', { min: 0, max: 10_000_000_000 }),
       barter: b.barterPct === undefined ? cur?.barter_pct ?? 10 : int(b.barterPct, 'barterPct', { min: 0, max: 90 })!,
+      entry: b.entry === undefined ? cur?.entry ?? '{}' : JSON.stringify(E.cleanEntry(b.entry)),
+      hours: b.hours === undefined ? cur?.hours ?? '{}' : JSON.stringify(cleanHours(b.hours)),
+      here: b.hereStatus === undefined ? cur?.here_status ?? 'open' : oneOf(b.hereStatus, 'hereStatus', H.HERE_STATUSES),
     };
     const t = now();
     if (cur) {
-      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, updated_at = ? WHERE id = ?',
-        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, t, cur.id);
+      run(db, 'UPDATE shops SET name = ?, kind = ?, description = ?, keeper = ?, location_page_id = ?, markup_pct = ?, haggle = ?, gm_notes = ?, status = ?, restock_rule = ?, restock_days = ?, sell_pct = ?, town_id = ?, gold_cp = ?, barter_pct = ?, here_status = ?, entry = ?, hours = ?, updated_at = ? WHERE id = ?',
+        v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, v.hours, t, cur.id);
       return cur.id;
     }
     const sid = newId('shp_');
-    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
+    run(db, 'INSERT INTO shops (id, world_id, name, kind, description, keeper, location_page_id, markup_pct, haggle, gm_notes, status, restock_rule, restock_days, sell_pct, town_id, gold_cp, barter_pct, here_status, entry, hours, gen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sid, W(res), v.name, v.kind, v.description, JSON.stringify(k), v.location, v.markup, v.haggle, v.gmNotes, v.status, v.rule, v.days, v.sellPct, v.town, v.gold, v.barter, v.here, v.entry, v.hours, JSON.stringify(b.gen && typeof b.gen === 'object' ? b.gen : {}), t, t);
     return sid;
   }
 
@@ -416,14 +429,21 @@ function routes(d: Deps) {
   /** { kind, size, level, theme, seed, count, name, enrich, guide, save, status } -> a draft, or with save the new shop. */
   r.post('/generate', requireGM, async (req, res) => {
     const b = req.body ?? {};
-    const guide = typeof b.guide === 'string' ? b.guide.slice(0, 8000) : undefined;
+    // A shop template (Shops → Templates) gives its kind, its guide and the items it always stocks; the GM's guide adds to it.
+    const tpl = b.templateId ? getTemplate(db, W(res), str(b.templateId, 'templateId', { max: 80 })) : null;
+    if (b.templateId && (!tpl || tpl.kind !== 'shop')) throw new HttpError(400, 'Pick a shop template of this world');
+    const tsp: any = tpl?.spec ?? {};
+    const guide = [tpl ? guideOf(tsp) : '', typeof b.guide === 'string' ? b.guide.slice(0, 8000) : ''].filter(Boolean).join('\n') || undefined;
+    const kind = b.kind ?? (tpl ? shopKindFor(String(tsp.shopType ?? '')) : undefined);
+    const stock = Array.isArray(b.stock) ? b.stock.slice(0, 30).map(String) : Array.isArray(tsp.stock) ? tsp.stock : undefined;
     const townId = checkTown(res, b.townId);
     const town = townId ? one<M.TownRow>(db, 'SELECT * FROM shop_towns WHERE id = ?', townId)! : null;
-    const draft = await guard(() => generateShop(d, W(res), { kind: b.kind, size: b.size ?? town?.size, level: b.level, theme: b.theme, seed: b.seed, count: b.count, name: b.name, enrich: b.enrich === true, flavour: b.flavour }, guide));
+    const draft = await guard(() => generateShop(d, W(res), { kind, stock, size: b.size ?? town?.size, level: b.level, theme: b.theme, seed: b.seed, count: b.count, name: b.name, enrich: b.enrich === true, flavour: b.flavour }, guide));
+    if (tpl) (draft as any).template = { id: tpl.id, name: tpl.name };
     if (b.save !== true) return res.json({ draft });
     let sid = '';
     tx(db, () => {
-      sid = writeShop(res, { name: draft.name, kind: draft.kind, description: draft.description, keeper: draft.keeper, markupPct: draft.markupPct, haggle: draft.haggle, gmNotes: draft.gmNotes, status: b.status ?? 'hidden', locationPageId: b.locationPageId ?? town?.location_page_id ?? undefined, townId, goldCp: draft.goldCp, barterPct: draft.barterPct, gen: { seed: draft.seed, size: draft.size, level: draft.level, theme: draft.theme } });
+      sid = writeShop(res, { name: draft.name, kind: draft.kind, description: draft.description, keeper: draft.keeper, markupPct: draft.markupPct, haggle: draft.haggle, gmNotes: draft.gmNotes, status: b.status ?? 'hidden', locationPageId: b.locationPageId ?? town?.location_page_id ?? undefined, townId, goldCp: draft.goldCp, barterPct: draft.barterPct, gen: { seed: draft.seed, size: draft.size, level: draft.level, theme: draft.theme, ...(tpl ? { templateId: tpl.id } : {}) }, hereStatus: b.hereStatus });
       addStock(sid, W(res), draftStock(draft));
     });
     const s = one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', sid)!;
@@ -520,7 +540,9 @@ function routes(d: Deps) {
   r.post('/shops/:sid/buy', (req, res) => {
     const w = W(res);
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1000 })!;
     const to = b.to === 'party' ? 'party' : 'me';
@@ -589,7 +611,9 @@ function routes(d: Deps) {
     const c = cfg(res);
     if (!c.sellBack) throw new HttpError(403, 'Selling to shops is off in this world');
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const qty = int(b.qty ?? 1, 'qty', { min: 1, max: 1_000_000 })!;
     const inv = one<any>(db, `SELECT * FROM items WHERE id = ? AND world_id = ? AND status = 'approved'`, str(b.itemId, 'itemId', { max: 80 }), w);
@@ -711,9 +735,61 @@ function routes(d: Deps) {
 
   // ================= towns: a price level for every shop in them =================
 
+  // ================= where the party is (a town turns its shops on) =================
+
+  /** Players: the town's public name, description and prices in words. GM: the town id, how it was set and when. */
+  r.get('/here', (_req, res) => {
+    if (!isGM(res)) return res.json({ here: H.hereForPlayer(db, W(res)) });
+    const t = H.partyTown(db, W(res));
+    res.json({ here: t ? { townId: t.id, name: t.name, via: t.via, at: t.at } : null });
+  });
+  /** { townId | pageId | name } moves the party there (its shops open); { townId: null } leaves town. */
+  r.post('/here', requireGM, (req, res) => {
+    const b = req.body ?? {};
+    const leaving = b.townId === null || b.leave === true;
+    const t = leaving ? null : H.findTown(db, W(res), { townId: b.townId ? str(b.townId, 'townId', { max: 80 }) : null, pageId: b.pageId ? str(b.pageId, 'pageId', { max: 300 }) : null, name: b.name ? str(b.name, 'name', { max: 120 }) : null });
+    if (!leaving && !t) throw new HttpError(404, 'No town matches: pick one of the Locations on the Shops page');
+    const out = H.setPartyTown(d, W(res), t?.id ?? null, { by: me(res), via: b.via === 'travel' || b.via === 'session-log' ? b.via : 'gm' });
+    res.json({ here: t ? { townId: t.id, name: t.name } : null, left: out.left ? out.left.name : null, opened: out.opened, closed: out.closed, hidden: out.hidden });
+  });
+
+  // ================= shop templates (Shops → Templates; stored with the world's other templates) =================
+
+  r.get('/templates', requireGM, (_req, res) => {
+    res.json({ templates: listTemplates(db, W(res), 'shop').map((t) => { const sp: any = t.spec; return { id: t.id, name: t.name, description: t.description, enabled: t.enabled, version: t.version, shopType: sp.shopType ?? '', kind: shopKindFor(String(sp.shopType ?? '')) ?? null, stock: sp.stock ?? [], guide: sp.guide ?? '', priceNotes: sp.priceNotes ?? '', blocks: sp.blocks ?? null, updatedAt: t.updatedAt }; }) });
+  });
+  /** "Describe the shop": a GM's plain sentence -> template blocks to check and edit (no model). { text } */
+  r.post('/templates/describe', requireGM, (req, res) => {
+    const text = str(req.body?.text, 'text', { max: 2000 });
+    seed(res);
+    const names = all<{ name: string }>(db, 'SELECT name FROM shop_items WHERE world_id = ?', W(res)).map((x) => x.name);
+    res.json({ blocks: blocksFromText(text, names) });
+  });
+  /** A shop becomes a template: its kind, the items on its shelves, its markup and its feel. { name? } */
+  r.post('/shops/:sid/template', requireGM, (req, res) => {
+    const s = shopFor(res, String(req.params.sid));
+    const lines = stockRows(db, s.id);
+    const rank = ['mundane', 'common', 'uncommon', 'rare', 'very rare', 'legendary'];
+    const top = lines.reduce((n, l) => Math.max(n, rank.indexOf(l.item.rarity)), 0);
+    const blocks = [
+      { kind: 'kind', text: s.kind },
+      ...lines.slice(0, 30).map((l) => ({ kind: 'item', text: l.item.name })),
+      { kind: 'count', text: '', n: Math.max(1, Math.min(60, lines.length)) },
+      ...(s.markup_pct ? [{ kind: 'markup', text: '', n: s.markup_pct }] : []),
+      top <= 0 ? { kind: 'nomagic', text: '' } : { kind: 'rarity', text: rank[top] },
+      ...(s.description ? [{ kind: 'theme', text: s.description.slice(0, 600) }] : []),
+      ...(keeperOf(s).personality ? [{ kind: 'keeper', text: String(keeperOf(s).personality).slice(0, 600) }] : []),
+    ];
+    const name = (typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : `${s.name} (template)`).slice(0, 80);
+    const spec = specFromBlocks(blocks);
+    const t = createTemplate(db, W(res), cleanTemplate({ kind: 'shop', name, description: `Made from the shop ${s.name}.`, triggers: [], enabled: true, spec }), me(res));
+    audit(db, W(res), me(res), 'shop.template', `${s.name} -> ${t.name}`);
+    res.status(201).json({ template: { id: t.id, name: t.name } });
+  });
+
   const townOut = (t: M.TownRow) => ({
     id: t.id, name: t.name, size: t.size, pricePct: t.price_pct, prices: priceWord(t.price_pct), description: t.description, gmNotes: t.gm_notes, locationPageId: t.location_page_id,
-    shops: all<{ id: string; name: string; status: string }>(db, 'SELECT id, name, status FROM shops WHERE town_id = ? ORDER BY name COLLATE NOCASE', t.id),
+    shops: all<{ id: string; name: string; status: string; hereStatus: string }>(db, 'SELECT id, name, status, here_status AS hereStatus FROM shops WHERE town_id = ? ORDER BY name COLLATE NOCASE', t.id),
     createdAt: t.created_at, updatedAt: t.updated_at,
   });
   const townFor = (res: Response, tid: string) => {
@@ -725,7 +801,8 @@ function routes(d: Deps) {
   const townShopsChanged = (w: string, tid: string) => { for (const s of all<ShopRow>(db, 'SELECT * FROM shops WHERE town_id = ?', tid)) shopEvent(w, s); };
 
   r.get('/towns', requireGM, (_req, res) => {
-    res.json({ towns: all<M.TownRow>(db, 'SELECT * FROM shop_towns WHERE world_id = ? ORDER BY name COLLATE NOCASE', W(res)).map(townOut), sizes: SIZES });
+    const here = H.partyTown(db, W(res));
+    res.json({ towns: all<M.TownRow>(db, 'SELECT * FROM shop_towns WHERE world_id = ? ORDER BY name COLLATE NOCASE', W(res)).map((t) => ({ ...townOut(t), here: here?.id === t.id })), sizes: SIZES, here: here ? { townId: here.id, name: here.name, via: here.via, at: here.at } : null });
   });
   function writeTown(res: Response, b: any, cur?: M.TownRow) {
     const v = {
@@ -768,6 +845,7 @@ function routes(d: Deps) {
     const shops = all<ShopRow>(db, 'SELECT * FROM shops WHERE town_id = ?', cur.id);
     tx(db, () => {
       run(db, 'UPDATE shops SET town_id = NULL WHERE town_id = ?', cur.id);
+      run(db, 'UPDATE shop_here SET town_id = NULL WHERE town_id = ?', cur.id);
       run(db, 'DELETE FROM shop_towns WHERE id = ?', cur.id);
     });
     audit(db, W(res), me(res), 'shop.town.delete', cur.name);
@@ -850,7 +928,9 @@ function routes(d: Deps) {
     if (!c.haggle) throw new HttpError(403, 'Haggling is off in this world');
     if (isGM(res)) throw new HttpError(400, 'Players haggle; set a deal for a player instead');
     const s = shopFor(res, String(req.params.sid));
+    if (!isGM(res) && !E.isIn(db, s, me(res))) throw new HttpError(403, 'You are not inside this shop yet');
     if (s.status !== 'open') throw new HttpError(409, 'This shop is closed');
+    if (!isGM(res) && afterHours(db, s)) throw new HttpError(409, afterHours(db, s)!);
     const b = req.body ?? {};
     const st = one<StockRow>(db, 'SELECT * FROM shop_stock WHERE id = ? AND shop_id = ?', str(b.stockId, 'stockId', { max: 80 }), s.id);
     if (!st || st.hidden) throw new HttpError(404, 'That is not for sale here');
@@ -884,6 +964,50 @@ function routes(d: Deps) {
     res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: said, deal: deal ? M.dealOut(deal, it.name) : null });
   });
 
+  // ================= getting in: entry fee, code word, secret way =================
+
+  /** A player at the door: { password? }. A fee is paid from their own coin into the keeper's purse. */
+  r.post('/shops/:sid/enter', (req, res) => {
+    const w = W(res);
+    const s = shopFor(res, String(req.params.sid));
+    const who = me(res);
+    const e = E.entryOf(s);
+    if (isGM(res) || E.isIn(db, s, who)) return res.json({ inside: true });
+    if (e.kind === 'secret') throw new HttpError(403, 'There is no obvious way in. Find it in the game, and your GM lets you in.');
+    if (e.kind === 'password') {
+      const said = E.key(str(req.body?.password, 'password', { max: 120 }));
+      if (said !== E.key(e.password ?? '')) {
+        audit(db, w, who, 'shop.enter.wrong', s.name);
+        throw new HttpError(403, 'Wrong word. The door stays shut.');
+      }
+      E.letIn(db, w, s.id, who, 'password');
+    } else if (e.kind === 'fee') {
+      const fee = e.feeCp ?? 0;
+      const note = `Entry fee: ${s.name}`.slice(0, 200);
+      tx(db, () => {
+        if (spendable(db, w, who) < fee) throw new HttpError(402, `Not enough coin: getting in costs ${money(fee)}`);
+        run(db, 'INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('led_'), w, who, -fee, note, who, now(), 'approved');
+        if (s.gold_cp !== null && s.gold_cp !== undefined) run(db, 'UPDATE shops SET gold_cp = gold_cp + ? WHERE id = ?', fee, s.id);
+        E.letIn(db, w, s.id, who, 'fee');
+      });
+      coinChanged(w, who, who, note);
+    }
+    audit(db, w, who, 'shop.enter', `${s.name} (${e.kind})`);
+    d.hub.emit(w, 'shop', { id: s.id }, gmAnd(who));
+    res.json({ inside: true });
+  });
+  /** GM: let a player in (the secret way, or waive the fee) or turn them out. { accountId, inside } */
+  r.post('/shops/:sid/entries', requireGM, (req, res) => {
+    const w = W(res);
+    const s = shopFor(res, String(req.params.sid));
+    const aid = str(req.body?.accountId, 'accountId', { max: 80 });
+    if (!one(db, `SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role = 'player'`, w, aid)) throw new HttpError(400, 'Pick a player of this world');
+    if (req.body?.inside === false) E.turnOut(db, s.id, aid); else E.letIn(db, w, s.id, aid, 'gm');
+    audit(db, w, me(res), req.body?.inside === false ? 'shop.entry.out' : 'shop.entry.in', `${s.name}: ${names(db, w)[aid] ?? aid}`);
+    d.hub.emit(w, 'shop', { id: s.id }, gmAnd(aid));
+    res.json(gmShop(d, db, one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', s.id)!, ctx(res).viewer));
+  });
+
   // ================= sending a shop to players (an NPC offers their wares) =================
 
   /** { to: [accountId] | 'all', open?: true (opens a hidden or closed shop), message? }: the shop pops up on those players' screens. */
@@ -893,6 +1017,8 @@ function routes(d: Deps) {
     const to = b.to === 'all' || b.to === undefined ? 'all' as const : Array.isArray(b.to) ? b.to.slice(0, 50).map((x: unknown, i: number) => str(x, `to[${i}]`, { max: 80 })) : [str(b.to, 'to', { max: 80 })];
     const was = playerVisible(s);
     const out = M.presentShop(d, W(res), s.id, { to, open: b.open === true, message: str(b.message, 'message', { max: 300, optional: true }), by: me(res) });
+    // A secret shop sent to players: the keeper found them, so they are in.
+    if (E.entryOf(s).kind === 'secret') for (const aid of out.sentTo) E.letIn(db, W(res), s.id, aid, 'sent');
     audit(db, W(res), me(res), 'shop.present', `${s.name} -> ${out.sentTo.length} player(s)${out.opened ? ' (opened)' : ''}`);
     if (out.opened) shopEvent(W(res), out.shop, was);
     res.json({ ok: true, sentTo: out.sentTo, opened: out.opened, shop: gmShop(d, db, out.shop, ctx(res).viewer) });
@@ -903,8 +1029,8 @@ function routes(d: Deps) {
 
 const feature: Feature = {
   id: 'shop',
-  schema: I.SCHEMA + SHOP_SCHEMA + M.SCHEMA,
-  migrate: M.migrate,
+  schema: I.SCHEMA + SHOP_SCHEMA + M.SCHEMA + H.SCHEMA + E.SCHEMA,
+  migrate: (db) => { M.migrate(db); H.migrate(db); E.migrate(db); },
   settings: {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },
@@ -950,9 +1076,9 @@ const feature: Feature = {
     },
     {
       name: 'generate_shop', write: true,
-      description: 'Generate a shop (no model needed) and save it, hidden from players until opened: kind general, blacksmith, weaponsmith, armorer, alchemist (potions), enchanter, magic, curio (trinkets), tavern or fence; town (an id from list_towns) puts it in that town and takes its size; settlement size hamlet, village, town, city or metropolis; party level 1-20 (default: the party). Stock is drawn from the item database (rarity limited by size and level), the shopkeeper comes from the NPC generator. A theme or guide steers it ("12 items", "markup 20%", "no magic", "max rarity rare", or words like "elven", "fire").',
-      props: { kind: S('Shop kind', { enum: [...SHOP_KINDS] }), size: S('Settlement size', { enum: [...SIZES] }), town: S('Optional town id'), level: N('Party level 1-20'), theme: S('Optional theme words'), guide: S('Optional instructions that steer the shop'), name: S('Optional shop name'), seed: S('Optional seed'), open: B('Open it to players at once') },
-      call: (a) => ({ method: 'POST', path: '/shop/generate', body: { kind: a.kind ?? 'general', size: a.size ?? (a.town ? undefined : 'town'), townId: a.town, level: a.level, theme: a.theme, guide: a.guide, name: a.name, seed: a.seed, save: true, status: a.open === true ? 'open' : 'hidden' } }),
+      description: 'Generate a shop (no model needed) and save it, hidden from players until opened: kind general, blacksmith, weaponsmith, armorer, alchemist (potions), enchanter, magic, scribe (spell scrolls), craftsman (a master of a craft), curio (trinkets), tavern or fence; template (a shop template id or name from list_shop_templates) gives the kind, the items it always stocks and its guide; town (an id from list_towns) puts it in that town and takes its size; settlement size hamlet, village, town, city or metropolis; party level 1-20 (default: the party). Stock is drawn from the item database (rarity limited by size and level), the shopkeeper comes from the NPC generator. A theme or guide steers it ("12 items", "markup 20%", "no magic", "max rarity rare", or words like "elven", "fire").',
+      props: { kind: S('Shop kind', { enum: [...SHOP_KINDS] }), template: S('Optional shop template id'), size: S('Settlement size', { enum: [...SIZES] }), town: S('Optional town id'), level: N('Party level 1-20'), theme: S('Optional theme words'), guide: S('Optional instructions that steer the shop'), name: S('Optional shop name'), seed: S('Optional seed'), open: B('Open it to players at once') },
+      call: (a) => ({ method: 'POST', path: '/shop/generate', body: { kind: a.kind ?? (a.template ? undefined : 'general'), templateId: a.template, size: a.size ?? (a.town ? undefined : 'town'), townId: a.town, level: a.level, theme: a.theme, guide: a.guide, name: a.name, seed: a.seed, save: true, status: a.open === true ? 'open' : 'hidden' } }),
     },
     {
       name: 'create_shopkeeper', write: true,
@@ -983,6 +1109,18 @@ const feature: Feature = {
         const body = Object.fromEntries(Object.entries({ name: a.name, size: a.size, pricePct: a.price_pct, description: a.description, gmNotes: a.gm_notes }).filter(([, v]) => v !== undefined));
         return a.town ? { method: 'PATCH', path: `/shop/towns/${enc(String(a.town))}`, body } : { method: 'POST', path: '/shop/towns', body: { name: 'New town', ...body } };
       },
+    },
+    {
+      name: 'list_shop_templates', gmOnly: true,
+      description: "The GM's shop templates (Shops → Templates): id, name, shop type, the items each always stocks and its guide. Pass an id to generate_shop as template.",
+      props: {},
+      call: () => ({ method: 'GET', path: '/shop/templates' }),
+    },
+    {
+      name: 'set_party_location', write: true,
+      description: "Say which town the party is in now, for shops: every shop bound to that town opens (or shows closed, per the shop's setting) and the shops of the town they left are hidden again. Give town (an id from list_towns) or its name; leave: true when they leave town for the road. Shops in no town are never touched.",
+      props: { town: S('Town id or name'), leave: B('The party left town (no town now)') },
+      call: (a) => ({ method: 'POST', path: '/shop/here', body: a.leave === true ? { townId: null } : /^twn_/.test(String(a.town ?? '')) ? { townId: a.town } : { name: a.town } }),
     },
     {
       name: 'shop_memory', gmOnly: true,

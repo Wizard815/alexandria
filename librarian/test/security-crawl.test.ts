@@ -749,7 +749,7 @@ const PLAYER_ROUTES = [
   'POST /source-keys/', 'DELETE /source-keys/:id', 'POST /source-keys/:id/refresh', 'POST /source-keys/escalations', 'POST /library/pages/:id/share/', 'DELETE /library/pages/:id/share/',
   'POST /minerva/me/journal', 'POST /minerva/me/capture', 'POST /minerva/me/goals', 'POST /minerva/me/share', 'POST /minerva/me/note', 'PUT /minerva/me/note', 'DELETE /minerva/me/note',
   'POST /libshare/seen',
-  'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle',
+  'POST /shop/shops/:sid/buy', 'POST /shop/shops/:sid/sell', 'POST /shop/orders/:oid/cancel', 'POST /shop/shops/:sid/haggle', 'POST /shop/shops/:sid/enter',
   'POST /actions/run', 'POST /actions/macros/:id/run', 'POST /actions/bindings', 'DELETE /actions/bindings/:id', 'PUT /lights/me',
   // World calendar: a player adds their own events (private or party) and changes or removes only their own (checked per event).
   'POST /clock/events', 'PATCH /clock/events/:id', 'DELETE /clock/events/:id',

@@ -282,9 +282,9 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | GET | `/sources` | GM | Game modules with items to import, and their credit lines |
 | POST | `/items/import` | GM | `{type: module, module}` \| `{type: json, json}` \| `{type: csv, csv}`, plus `onDuplicate: skip\|update`, `preview`, and for files `source`, `sourceLabel`, `attribution` → `{added, updated, skipped, errors[], sample[], duplicates[]}` |
 | GET | `/items/export` | GM | `?format=json\|csv` |
-| GET | `/shops` | player, GM | The list (players: open and closed shops only) |
+| GET | `/shops` | player, GM | The list (players: open and closed shops only), each with `group` and `here` (in the party's town), plus `here` (GM: `{townId, name, via, at}`; players: `{name, description, prices}`) |
 | GET | `/shops/:sid` | player, GM | One shop; the GM's has `keeper.secret`, `haggle`, `gmNotes`, hidden lines and line `gmNote`s |
-| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
+| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, hours?: {always, from, to} (minutes after midnight), entry?: {kind: none\|fee\|password\|secret, feeCp?, password?, hint?}, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
 | PATCH | `/shops/:sid` | GM | The fields to change |
 | POST | `/shops/:sid/status` | GM | `{status: hidden\|closed\|open}` |
 | DELETE | `/shops/:sid` | GM | 409 while purchases wait |
@@ -294,7 +294,7 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | POST | `/shops/:sid/stage` | GM | `{show}`: the stock as a stage card (shown on the players' TV with `show: true`) |
 | POST | `/shops/:sid/keeper-page` | GM | Save the keeper as a GM-only NPC page and link it |
 | POST | `/keeper` | GM | `{shopId?, kind?, seed?, race?, gender?, savePage?}`: a keeper from the NPC generator (given to the shop when `shopId`) |
-| POST | `/generate` | GM | `{kind, size, townId? (takes its size), level?, theme?, guide?, seed?, count?, name?, enrich?, save?, status?}` → `{draft}`, or with `save: true` also `{shop}` (hidden unless `status`) |
+| POST | `/generate` | GM | `{templateId? (a shop template: its kind, always-stocked items and guide), kind, stock? (item names always stocked), size, townId? (takes its size), level?, theme?, guide?, seed?, count?, name?, enrich?, save?, status?}` → `{draft}`, or with `save: true` also `{shop}` (hidden unless `status`) |
 | GET | `/pay-options` | player, GM | Like the broker's: `self {cp, available}`, `party {cp, available, allowed, reason}` |
 | POST | `/shops/:sid/buy` | player, GM | `{stockId, qty?, from?: self\|party, to?: me\|party}` → 201, or 202 `{pending: true}` with `shopApproval`. 402 not enough coin, 409 sold out or closed, 404 hidden. |
 | POST | `/shops/:sid/sell` | player | `{itemId, qty?}` (an approved item of yours or the party's) → 202; 403 unless `shopSellBack` |
@@ -304,9 +304,16 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | POST | `/shops/:sid/deals` | GM | `{accountId, stockId? (blank: the whole shop), pct (1-90), days? (blank: until used), note?}` |
 | DELETE | `/shops/:sid/deals/:did` | GM | Cancel a deal |
 | POST | `/shops/:sid/present` | GM | `{to: [accountId] \| 'all', message?, open?}`: the shop pops up on those players' screens (live event `shop-present`). 409 for a hidden or closed shop unless `open: true`, which opens it |
-| GET | `/towns` | GM | Towns with `pricePct`, `prices` (in words), `size`, `description`, `gmNotes`, `shops` |
+| GET | `/towns` | GM | Towns (locations) with `pricePct`, `prices` (in words), `size`, `description`, `gmNotes`, `locationPageId`, `here`, `shops` (with `hereStatus`), plus `here` |
+| GET | `/here` | player, GM | Where the party is: GM `{here: {townId, name, via, at} \| null}`, players `{here: {name, description, prices} \| null}` |
+| POST | `/here` | GM | `{townId \| pageId \| name, via?: gm\|travel\|session-log}` moves the party there (its shops open per `hereStatus`, the last town's hide); `{townId: null}` leaves town. 404 when no town matches → `{here, left, opened, closed, hidden}` |
+| POST | `/templates/describe` | GM | `{text}` → `{blocks}`: template blocks from a plain description (no model) |
+| POST | `/shops/:sid/enter` | player | `{password?}`: get in (fee from own coin → 402 when short; wrong word or secret way → 403) |
+| POST | `/shops/:sid/entries` | GM | `{accountId, inside}`: let a player in, or turn them out |
+| GET | `/templates` | GM | Shop templates: `{id, name, shopType, kind, stock, guide, priceNotes, blocks}` |
+| POST | `/shops/:sid/template` | GM | `{name?}`: save the shop as a shop template (kind, shelves, markup, top rarity, feel) → 201 `{template: {id, name}}` |
 | POST | `/towns` | GM | `{name, size?, pricePct? (-90..500), description?, gmNotes?, locationPageId?, shopIds?}` |
-| PATCH/DELETE | `/towns/:tid` | GM | Change a town (its shops' prices follow live); deleting leaves its shops at their own prices |
+| PATCH/DELETE | `/towns/:tid` | GM | Change a town (its shops' prices follow live); deleting leaves its shops at their own prices (and the party on the road if they were there) |
 | GET | `/orders` | player, GM | Players: their own; GM: all (`?status=pending`) |
 | POST | `/orders/:oid` | GM | `{action: approve\|reject, priceCp?}` (`priceCp`: a sale's total) |
 | POST | `/orders/:oid/cancel` | player | Take back your own pending purchase or sale |
