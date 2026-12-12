@@ -41,7 +41,7 @@ export interface Memory {
   players: { accountId: string; name: string; rep: number; standing: string; repPct: number; spentCp: number; soldCp: number; purchases: number; hagglesWon: number; hagglesLost: number; note: string; lastAt: string | null }[];
   deals: Deal[];
 }
-export interface ShopConfig { haggle?: boolean; repEffect?: number; approval: boolean; sellBack: boolean; sellPct: number; partyPay: boolean; coins: 'gsc' | 'all' | 'gold'; kinds: { id: string; label: string }[]; groups?: { id: string; label: string }[]; sizes: string[]; model?: boolean; types?: string[]; rarities?: string[] }
+export interface ShopConfig { haggle?: boolean; repEffect?: number; worldPricePct?: number; approval: boolean; sellBack: boolean; sellPct: number; partyPay: boolean; coins: 'gsc' | 'all' | 'gold'; kinds: { id: string; label: string }[]; groups?: { id: string; label: string }[]; sizes: string[]; model?: boolean; types?: string[]; rarities?: string[] }
 export interface Order { id: string; kind: 'buy' | 'sell'; shopId: string; shopName: string; itemName: string; qty: number; unitCp: number; totalCp: number; from: 'self' | 'party' | null; to: 'me' | 'party'; status: string; by: string; byName: string; at: string; decidedAt: string | null }
 export interface Item {
   id: string; name: string; type: string; category: string; rarity: string; costCp: number | null; weight: number | null; description: string; properties: string;

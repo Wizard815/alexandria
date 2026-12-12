@@ -32,7 +32,7 @@ import { priceText } from '../generators/tavern.ts';
 import { getClock } from '../clock/api.ts';
 import * as I from './items.ts';
 import { cleanHours } from '../../core/hours.ts';
-import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
+import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, worldPricePct, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
@@ -75,6 +75,7 @@ const cfg = (res: Response) => {
     partyPurse: !!s.partyPurse, coins: String(s.coins ?? 'gsc'),
     haggle: featureSetting<boolean>(s, 'shopHaggle') !== false,
     repEffect: Number(featureSetting<number>(s, 'shopRepEffect') ?? 10),
+    worldPricePct: Number(featureSetting<number>(s, 'shopWorldPricePct') ?? 0),
   };
 };
 
@@ -125,7 +126,7 @@ function routes(d: Deps) {
   // ---- settings players need to see ----
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
+    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, worldPricePct: c.worldPricePct, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
   });
 
   // ================= the item database (GM only) =================
@@ -622,7 +623,7 @@ function routes(d: Deps) {
     if (one(db, `SELECT 1 FROM shop_orders WHERE inv_item_id = ? AND kind = 'sell' AND status = 'pending'`, inv.id)) throw new HttpError(409, 'That item is already offered for sale');
     const known = one<I.ItemRow>(db, 'SELECT * FROM shop_items WHERE world_id = ? AND name_key = ?', w, I.nameKey(inv.name));
     const pct = sellPctFor(res, s);
-    const unit = known?.cost_cp !== null && known?.cost_cp !== undefined ? Math.floor((known.cost_cp * pct) / 100) : 0;
+    const unit = known?.cost_cp !== null && known?.cost_cp !== undefined ? Math.floor((known.cost_cp * (100 + worldPricePct(db, w)) * pct) / 10_000) : 0;
     if (s.gold_cp !== null && s.gold_cp !== undefined && s.gold_cp < unit * qty) throw new HttpError(409, `${keeperOf(s).name || 'The keeper'} cannot afford that right now`);
     const oid = newId('sho_');
     run(db, `INSERT INTO shop_orders (id, world_id, shop_id, item_id, kind, account_id, payer, dest, qty, unit_cp, total_cp, inv_item_id, item_name, status, note, created_at) VALUES (?, ?, ?, ?, 'sell', ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
@@ -1034,6 +1035,7 @@ const feature: Feature = {
   settings: {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },
+    shopWorldPricePct: { type: 'int', default: 0, min: -90, max: 500 },
     shopApproval: { type: 'boolean', default: false },
     shopPartyPay: { type: 'boolean', default: true },
     shopSellBack: { type: 'boolean', default: false },

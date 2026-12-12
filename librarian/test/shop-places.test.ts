@@ -249,3 +249,15 @@ test('TestShopPlaces_OpeningHoursCloseTheShopOnTheWorldClock', async () => {
   await ok('PATCH', `${P()}/shops/${sid}`, T.gm, { hours: { always: true } });
   assert.equal((await ok('GET', `${P()}/shops/${sid}`, T.gm)).hours.always, true);
 });
+
+test('TestShopPlaces_WorldPriceLevelScalesEveryPrice', async () => {
+  const item = (await ok('GET', `${P()}/items?q=dagger&limit=1`, T.gm)).items[0];
+  const sid = (await ok('POST', `${P()}/shops`, T.gm, { name: 'Coin Test', kind: 'general', status: 'open' })).id as string;
+  await ok('POST', `${P()}/shops/${sid}/stock`, T.gm, { itemId: item.id, qty: 5 });
+  const before = (await ok('GET', `${P()}/shops/${sid}`, T.jess)).stock[0].priceCp as number;
+  assert.equal(before, item.costCp, 'book price with no levels');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopWorldPricePct: 60 });
+  assert.equal((await ok('GET', `${P()}/shops/${sid}`, T.jess)).stock[0].priceCp, Math.round(item.costCp * 1.6), 'gold 1.6x as common: 1.6x the price');
+  assert.equal((await ok('GET', `${P()}/config`, T.gm)).worldPricePct, 60);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopWorldPricePct: 0 });
+});
