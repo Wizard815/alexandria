@@ -93,6 +93,8 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Spells | `/spells/*`: the Codex (search every field), mana, spell crafting; see [SPELLS.md](SPELLS.md) |
 | Compendium | `GET /compendium?q=&kind=&source=&sourceType=&text=1`, `GET /compendium/sources`, `GET /compendium/entry/:id`, `POST /compendium/match`: everything the world has, from every source; see [COMPENDIUM.md](COMPENDIUM.md) |
 
+A check-in from `PUT /live/presence` lasts 3 minutes (`ALX_PRESENCE_TTL_MS`). An open `GET /events` stream from the same person renews it on every keep-alive ping, so a client stays checked in while its stream is open; a client without a stream must check in again before it runs out. Stale check-ins are dropped from `GET /live`, the glance, pre-flight and the table chat session.
+
 ### Information broker (`/api/worlds/:world/broker`)
 
 Players ask what a piece of information costs, then pay with the money the

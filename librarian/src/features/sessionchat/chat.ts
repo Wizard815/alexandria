@@ -5,6 +5,7 @@
 // Every reader goes through canRead(); there is no other path to party rows.
 import type { Share } from './share.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
+import { prunePresence } from '../../core/presence.ts';
 import { DEFAULT_SETTINGS } from '../../core/policy.ts';
 import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
@@ -38,6 +39,7 @@ export function readable(v: Viewer): Channel[] { return CHANNELS.filter((c) => c
  * something is going on that began after the last chat session ended.
  */
 export function currentSession(db: DB, worldId: string): any | null {
+  prunePresence(db, worldId);
   let open = one<any>(db, 'SELECT * FROM sessionchat_sessions WHERE world_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1', worldId);
   if (open) {
     // A session that started with the recording or the room ends with it.

@@ -8,6 +8,12 @@ semver; a version with a `-` is a pre-release.
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
+### Fixed
+- A closed tab no longer leaves a phantom person checked in on /live (and a
+  table chat session that never ends): a check-in lasts 3 minutes
+  (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open
+  event stream
+
 ## 1.5.0-beta.4 (BetaV1.5.4)
 
 Notes: [docs/releases/BetaV1.5.4.md](docs/releases/BetaV1.5.4.md)
