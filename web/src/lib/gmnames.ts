@@ -100,6 +100,8 @@ export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
   'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord',
+  // The table and story addons: one tap away under More (star one to keep it on the strip).
+  'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
 ]);
 
 /** The page's name, for a page header or a picker: the same words as the menu. */

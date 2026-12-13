@@ -1,0 +1,8 @@
+/* The Pause button sits bottom left; on a phone above the bottom tab bar or area rail and the dock, never on top of them. */
+.safety-pause { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 800; opacity: 0.75; }
+@media (max-width: 760px), (pointer: coarse) and (min-width: 761px) and (max-width: 1180px) and (min-aspect-ratio: 2/3) and (max-aspect-ratio: 3/2) {
+  body:has(.bottomnav) .safety-pause { bottom: calc(var(--nav-h, 58px) + 66px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 760px) {
+  body:has(.dmx-rail) .safety-pause { bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
+}

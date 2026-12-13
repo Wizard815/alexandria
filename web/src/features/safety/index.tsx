@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction } from '../../ui/index.tsx';
+import './safety.css';
 
 type Level = 'fine' | 'veil' | 'line' | '';
 interface Topic { id: string; label: string; group: string }
@@ -260,8 +261,7 @@ function PauseOverlay() {
   }
   if (!s.live) return null;
   return (
-    <button type="button" className="btn small" title="Pause the table (nobody is told who pressed it)" aria-label="Pause the table"
-      style={{ position: 'fixed', left: 12, bottom: 'calc(12px + env(safe-area-inset-bottom))', zIndex: 800, opacity: 0.75 }}
+    <button type="button" className="btn small safety-pause" title="Pause the table (nobody is told who pressed it)" aria-label="Pause the table"
       disabled={act.busy} onClick={() => void act.run(() => w.call('POST', '/safety/pause', { kind: 'pause' }))}>
       <i className="fa-solid fa-shield-heart" /> Pause
     </button>
