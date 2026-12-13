@@ -36,7 +36,7 @@ function FactionsPage() {
           <>
             <button type="button" className="btn primary" onClick={() => setEditing({ name: '', tier: 2, clockSize: 6, mode: 'threat', visibility: 'gm' })}>New faction</button>
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run(async () => setMoves((await w.call<{ moves: any[] }>('POST', '/factions/turn', {})).moves))}>Run a faction turn</button>
-            <select aria-label="Faction turns on the world clock" value={d.cadence} onChange={(e) => void act.run(() => w.call('PUT', '/factions/settings', { cadence: e.target.value }))}>
+            <select className="input" style={{ width: 'auto' }} aria-label="Faction turns on the world clock" value={d.cadence} onChange={(e) => void act.run(() => w.call('PUT', '/factions/settings', { cadence: e.target.value }))}>
               <option value="off">Turns: by hand only</option><option value="weekly">Turns: every week</option><option value="daily">Turns: every day</option>
             </select>
             <button type="button" className="btn ghost" onClick={() => askAssistant('Suggest three factions for this world (name, goal, home town, tier 1-5, clock size) that would clash with what the party is doing: ')}>Ask Minerva</button>
@@ -102,13 +102,13 @@ function Editor({ f, onClose }: { f: Partial<Faction>; onClose: () => void }) {
   return (
     <Modal title={f.id ? `Edit ${f.name}` : 'New faction'} onClose={onClose}>
       <div className="stack">
-        <Field label="Name"><input value={d.name} maxLength={80} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
-        <Field label="Who they are"><textarea rows={2} maxLength={1000} value={d.about} onChange={(e) => setD({ ...d, about: e.target.value })} /></Field>
-        <Field label="Their goal"><input value={d.goal} maxLength={300} placeholder="Take the harbour, wake the old god…" onChange={(e) => setD({ ...d, goal: e.target.value })} /></Field>
+        <Field label="Name"><input className="input" value={d.name} maxLength={80} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
+        <Field label="Who they are"><textarea className="input" rows={2} maxLength={1000} value={d.about} onChange={(e) => setD({ ...d, about: e.target.value })} /></Field>
+        <Field label="Their goal"><input className="input" value={d.goal} maxLength={300} placeholder="Take the harbour, wake the old god…" onChange={(e) => setD({ ...d, goal: e.target.value })} /></Field>
         <div className="row wrap">
-          <Field label="Home town" help="Their rumours and jobs show up here"><input value={d.town} maxLength={120} onChange={(e) => setD({ ...d, town: e.target.value })} /></Field>
-          <Field label="Tier" help="1 a gang, 5 an empire"><select value={d.tier} onChange={(e) => setD({ ...d, tier: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
-          <Field label="Clock" help="Steps to their goal"><select value={d.clockSize} onChange={(e) => setD({ ...d, clockSize: Number(e.target.value) })}>{[4, 6, 8, 10, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+          <Field label="Home town" help="Their rumours and jobs show up here"><input className="input" value={d.town} maxLength={120} onChange={(e) => setD({ ...d, town: e.target.value })} /></Field>
+          <Field label="Tier" help="1 a gang, 5 an empire"><select className="input" value={d.tier} onChange={(e) => setD({ ...d, tier: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+          <Field label="Clock" help="Steps to their goal"><select className="input" value={d.clockSize} onChange={(e) => setD({ ...d, clockSize: Number(e.target.value) })}>{[4, 6, 8, 10, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
         </div>
         <Field label="How they move">
           <div className="tabs" role="radiogroup" aria-label="How they move">
@@ -119,9 +119,9 @@ function Editor({ f, onClose }: { f: Partial<Faction>; onClose: () => void }) {
         <Field label="Does the party know of them?"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} labels={{ gm: 'Not yet', party: 'Yes' }} /></Field>
         <Switch checked={d.goalKnown} onChange={(v) => setD({ ...d, goalKnown: v })} label="The party knows their goal (they see the clock too)" />
         {f.id && (
-          <Field label="State"><select value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}><option value="active">Active</option><option value="done">Goal reached</option><option value="broken">Broken</option></select></Field>
+          <Field label="State"><select className="input" value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}><option value="active">Active</option><option value="done">Goal reached</option><option value="broken">Broken</option></select></Field>
         )}
-        <Field label="GM notes"><textarea rows={2} maxLength={4000} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
+        <Field label="GM notes"><textarea className="input" rows={2} maxLength={4000} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
         <ErrorBox error={act.error} />
         <div className="row between">
           <button type="button" className="btn primary" disabled={act.busy || !d.name.trim()} onClick={() => void save()}>Save</button>

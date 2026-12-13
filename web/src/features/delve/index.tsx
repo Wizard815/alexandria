@@ -69,7 +69,7 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
               <button type="button" className="btn" disabled={act.busy} onClick={() => void turn('search')}>Search</button>
               <button type="button" className="btn" disabled={act.busy} onClick={() => void turn('rest')}>Rest (6 turns)</button>
               <button type="button" className="btn" disabled={act.busy} onClick={() => void turn('other')}>Other</button>
-              <input aria-label="What the party does" value={note} maxLength={300} placeholder="What the party does (optional)" onChange={(e) => setNote(e.target.value)} />
+              <input className="input grow" style={{ width: 'auto', flex: '1 1 200px' }} aria-label="What the party does" value={note} maxLength={300} placeholder="What the party does (optional)" onChange={(e) => setNote(e.target.value)} />
             </div>
             <div className="row wrap">
               <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(() => w.call('PATCH', `/delve/d/${r.id}`, { depth: r.depth + 1 }))}>Go down a level</button>
@@ -111,14 +111,14 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
             {isGM && (
               <div className="row">
                 <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(() => w.call('POST', `/delve/d/${r.id}/rooms/${rm.id}/enter`, {}))}>Enter</button>
-                <select aria-label={`${rm.name}: state`} value={rm.state} onChange={(e) => void act.run(() => w.call('PATCH', `/delve/d/${r.id}/rooms/${rm.id}`, { state: e.target.value }))}>{Object.entries(STATE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <select className="input" style={{ width: 'auto' }} aria-label={`${rm.name}: state`} value={rm.state} onChange={(e) => void act.run(() => w.call('PATCH', `/delve/d/${r.id}/rooms/${rm.id}`, { state: e.target.value }))}>{Object.entries(STATE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
               </div>
             )}
           </div>
         ))}
         {isGM && (
           <div className="row">
-            <input aria-label="New room" value={room} maxLength={80} placeholder="Room name" onChange={(e) => setRoom(e.target.value)} />
+            <input className="input grow" style={{ width: 'auto', flex: '1 1 200px' }} aria-label="New room" value={room} maxLength={80} placeholder="Room name" onChange={(e) => setRoom(e.target.value)} />
             <button type="button" className="btn small" disabled={act.busy || !room.trim()} onClick={() => void act.run(async () => { await w.call('POST', `/delve/d/${r.id}/rooms`, { name: room }); setRoom(''); })}>Add room</button>
           </div>
         )}
@@ -165,17 +165,17 @@ function TrapEditor({ run, onClose }: { run: Run; onClose: () => void }) {
   return (
     <Modal title="New trap" onClose={onClose}>
       <div className="stack">
-        <Field label="Name"><input value={t.name} maxLength={80} onChange={(e) => setT({ ...t, name: e.target.value })} /></Field>
+        <Field label="Name"><input className="input" value={t.name} maxLength={80} onChange={(e) => setT({ ...t, name: e.target.value })} /></Field>
         <Tabs value={view} onChange={setView} label="Trap view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
         {view === 'blocks' ? (
           <div className="stack">
-            <Block tone="gold" icon="fa-hand-pointer"><BlockRow><span>When</span><input aria-label="Trigger" value={t.trigger} maxLength={300} placeholder="someone steps on the third flagstone" onChange={(e) => setT({ ...t, trigger: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="teal" icon="fa-dice-d20"><BlockRow><span>Check</span><input aria-label="Check" value={t.check} maxLength={120} placeholder="DEX save DC 13" onChange={(e) => setT({ ...t, check: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="red" icon="fa-burst"><BlockRow><span>On a fail</span><input aria-label="Effect" value={t.effect} maxLength={500} placeholder="2d10 slashing, half on a success" onChange={(e) => setT({ ...t, effect: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="purple" icon="fa-hourglass"><BlockRow><span>Acts in initiative on</span><input aria-label="Initiative" type="number" min={-10} max={40} value={t.initiative} placeholder="(no)" onChange={(e) => setT({ ...t, initiative: e.target.value })} style={{ width: 80 }} /></BlockRow></Block>
+            <Block tone="gold" icon="fa-hand-pointer"><BlockRow><span>When</span><input className="input blk-grow" aria-label="Trigger" value={t.trigger} maxLength={300} placeholder="someone steps on the third flagstone" onChange={(e) => setT({ ...t, trigger: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
+            <Block tone="teal" icon="fa-dice-d20"><BlockRow><span>Check</span><input className="input blk-grow" aria-label="Check" value={t.check} maxLength={120} placeholder="DEX save DC 13" onChange={(e) => setT({ ...t, check: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
+            <Block tone="red" icon="fa-burst"><BlockRow><span>On a fail</span><input className="input blk-grow" aria-label="Effect" value={t.effect} maxLength={500} placeholder="2d10 slashing, half on a success" onChange={(e) => setT({ ...t, effect: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
+            <Block tone="purple" icon="fa-hourglass"><BlockRow><span>Acts in initiative on</span><input className="input blk-grow" aria-label="Initiative" type="number" min={-10} max={40} value={t.initiative} placeholder="(no)" onChange={(e) => setT({ ...t, initiative: e.target.value })} style={{ width: 80 }} /></BlockRow></Block>
           </div>
         ) : <NodeGraph nodes={nodes} start="trig" label={`How ${t.name || 'the trap'} works`} testid="trap-tree" />}
-        <Field label="In room"><select value={t.roomId} onChange={(e) => setT({ ...t, roomId: e.target.value })}><option value="">(anywhere)</option>{run.rooms.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}</select></Field>
+        <Field label="In room"><select className="input" value={t.roomId} onChange={(e) => setT({ ...t, roomId: e.target.value })}><option value="">(anywhere)</option>{run.rooms.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}</select></Field>
         <ErrorBox error={act.error} />
         <div className="row">
           <button type="button" className="btn primary" disabled={act.busy || !t.name.trim()} onClick={() => void save()}>Save</button>
@@ -195,15 +195,15 @@ function NewDelve({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="New delve" onClose={onClose}>
       <div className="stack">
-        <Field label="Name"><input value={d.name} maxLength={80} placeholder="The Sunken Crypt" onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
-        <Field label="Where"><input value={d.place} maxLength={120} onChange={(e) => setD({ ...d, place: e.target.value })} /></Field>
+        <Field label="Name"><input className="input" value={d.name} maxLength={80} placeholder="The Sunken Crypt" onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
+        <Field label="Where"><input className="input" value={d.place} maxLength={120} onChange={(e) => setD({ ...d, place: e.target.value })} /></Field>
         <div className="row wrap">
-          <Field label="Encounter check every" help="turns (0: never)"><input type="number" min={0} max={12} value={d.checkEvery} onChange={(e) => setD({ ...d, checkEvery: Number(e.target.value) })} style={{ width: 70 }} /></Field>
-          <Field label="Restock after" help="days"><input type="number" min={0} max={365} value={d.restockDays} onChange={(e) => setD({ ...d, restockDays: Number(e.target.value) })} style={{ width: 70 }} /></Field>
+          <Field label="Encounter check every" help="turns (0: never)"><input className="input" type="number" min={0} max={12} value={d.checkEvery} onChange={(e) => setD({ ...d, checkEvery: Number(e.target.value) })} style={{ width: 70 }} /></Field>
+          <Field label="Restock after" help="days"><input className="input" type="number" min={0} max={365} value={d.restockDays} onChange={(e) => setD({ ...d, restockDays: Number(e.target.value) })} style={{ width: 70 }} /></Field>
         </div>
         <div className="row wrap">
-          <Field label="Encounter table" help="A 1 on the encounter die rolls here (made for you if missing)"><input list="delve-tables" value={d.encounterTable} onChange={(e) => setD({ ...d, encounterTable: e.target.value })} /></Field>
-          <Field label="Sign table" help="A 2 rolls here"><input list="delve-tables" value={d.signTable} onChange={(e) => setD({ ...d, signTable: e.target.value })} /></Field>
+          <Field label="Encounter table" help="A 1 on the encounter die rolls here (made for you if missing)"><input className="input" list="delve-tables" value={d.encounterTable} onChange={(e) => setD({ ...d, encounterTable: e.target.value })} /></Field>
+          <Field label="Sign table" help="A 2 rolls here"><input className="input" list="delve-tables" value={d.signTable} onChange={(e) => setD({ ...d, signTable: e.target.value })} /></Field>
           <datalist id="delve-tables">{names.map((n) => <option key={n} value={n} />)}</datalist>
         </div>
         <ErrorBox error={act.error} />

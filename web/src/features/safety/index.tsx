@@ -97,7 +97,7 @@ function Mine({ s, reload }: { s: State; reload: () => Promise<void> }) {
       ))}
       <div className="card stack">
         <Field label="Anything else the GM should know" help="Only the GM reads this (unless you stay anonymous, then nobody does).">
-          <textarea rows={3} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== s.mine.note && void save({ note })} />
+          <textarea className="input" rows={3} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== s.mine.note && void save({ note })} />
         </Field>
         <Switch checked={s.mine.anonymous} onChange={(v) => void save({ anonymous: v })} label="Stay anonymous: my answers count in the table summary, but the GM does not see them as mine" />
         <div className="row between">
@@ -133,10 +133,10 @@ function TableView({ s, reload }: { s: State; reload: () => Promise<void> }) {
             {qs.map((q, i) => (
               <div key={i} className="stack">
                 <div className="row">
-                  <input aria-label={`Question ${i + 1}`} value={q.q} maxLength={200} onChange={(e) => setQs(qs.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} style={{ flex: 1 }} />
+                  <input className="input" aria-label={`Question ${i + 1}`} value={q.q} maxLength={200} onChange={(e) => setQs(qs.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} style={{ flex: 1 }} />
                   <button type="button" className="btn small" aria-label={`Remove question ${i + 1}`} onClick={() => setQs(qs.filter((_, j) => j !== i))}><i className="fa-solid fa-xmark" /></button>
                 </div>
-                <textarea aria-label={`Answer ${i + 1}`} rows={2} value={q.a} maxLength={1000} placeholder="Your answer for the table" onChange={(e) => setQs(qs.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} />
+                <textarea className="input" aria-label={`Answer ${i + 1}`} rows={2} value={q.a} maxLength={1000} placeholder="Your answer for the table" onChange={(e) => setQs(qs.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} />
               </div>
             ))}
             <div className="row">
@@ -158,7 +158,7 @@ function TableView({ s, reload }: { s: State; reload: () => Promise<void> }) {
             </div>
           ))}
           <div className="row">
-            <input aria-label="New topic" value={newTopic} maxLength={80} placeholder="Add a topic, e.g. Clowns" onChange={(e) => setNewTopic(e.target.value)} />
+            <input className="input grow" style={{ width: 'auto', flex: '1 1 200px' }} aria-label="New topic" value={newTopic} maxLength={80} placeholder="Add a topic, e.g. Clowns" onChange={(e) => setNewTopic(e.target.value)} />
             <button type="button" className="btn small" disabled={act.busy || !newTopic.trim()} onClick={() => void act.run(async () => { await w.call('POST', '/safety/topics', { label: newTopic }); setNewTopic(''); await reload(); })}>Add</button>
             <button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/safety/starters', {}); await reload(); })}>Put back the starter topics</button>
           </div>
@@ -206,7 +206,7 @@ function CheckIn({ s, reload }: { s: State; reload: () => Promise<void> }) {
       <div className="tabs" role="radiogroup" aria-label="How did it feel">
         {Object.entries(MOOD).map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={mood === k} className={`btn${mood === k ? ' on' : ''}`} onClick={() => setMood(k)}>{label}</button>)}
       </div>
-      <textarea aria-label="Anything to add" rows={3} maxLength={1000} placeholder="Anything to add (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <textarea className="input" aria-label="Anything to add" rows={3} maxLength={1000} placeholder="Anything to add (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
       <Switch checked={anon} onChange={setAnon} label="Send without my name" />
       <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', '/safety/checkin/answer', { mood, note, anonymous: anon }); await reload(); })}>Send</button>
     </div>

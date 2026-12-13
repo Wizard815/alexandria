@@ -79,7 +79,7 @@ function RumourCard({ r, onEdit }: { r: Rumour; onEdit: () => void }) {
       {isGM && r.truthNote && <span className="small"><b>Really:</b> {r.truthNote}</span>}
       {isGM && (
         <div className="row wrap">
-          <select aria-label="Tell" value={to} onChange={(e) => setTo(e.target.value)}>
+          <select className="input" style={{ width: 'auto' }} aria-label="Tell" value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="party">The whole party</option>
             {members.filter((m) => m.role !== 'gm').map((m) => <option key={m.id} value={m.id}>{m.character_name || m.display_name}</option>)}
           </select>
@@ -107,26 +107,26 @@ function Editor({ r, towns, onClose }: { r: Partial<Rumour>; towns: string[]; on
   return (
     <Modal title={r.id ? 'Edit rumour' : 'New rumour'} onClose={onClose}>
       <div className="stack">
-        <Field label="What people say"><textarea rows={2} maxLength={600} value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} /></Field>
+        <Field label="What people say"><textarea className="input" rows={2} maxLength={600} value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} /></Field>
         <Field label="Is it true?">
           <div className="tabs" role="radiogroup" aria-label="Is it true">
             {(Object.keys(TRUTH) as Truth[]).map((t) => <button key={t} type="button" role="radio" aria-checked={d.truth === t} className={`btn small${d.truth === t ? ' on' : ''}`} onClick={() => setD({ ...d, truth: t })}>{TRUTH[t][0]}</button>)}
           </div>
         </Field>
-        <Field label="What is really going on" help="Only you see this"><textarea rows={2} maxLength={1000} value={d.truthNote} onChange={(e) => setD({ ...d, truthNote: e.target.value })} /></Field>
+        <Field label="What is really going on" help="Only you see this"><textarea className="input" rows={2} maxLength={1000} value={d.truthNote} onChange={(e) => setD({ ...d, truthNote: e.target.value })} /></Field>
         <div className="row wrap">
-          <Field label="Town"><input list="rumour-towns" value={d.town} maxLength={120} onChange={(e) => setD({ ...d, town: e.target.value })} /><datalist id="rumour-towns">{towns.map((t) => <option key={t} value={t} />)}</datalist></Field>
-          <Field label="Who spreads it"><input value={d.source} maxLength={120} placeholder="a dockhand, the innkeeper…" onChange={(e) => setD({ ...d, source: e.target.value })} /></Field>
+          <Field label="Town"><input className="input" list="rumour-towns" value={d.town} maxLength={120} onChange={(e) => setD({ ...d, town: e.target.value })} /><datalist id="rumour-towns">{towns.map((t) => <option key={t} value={t} />)}</datalist></Field>
+          <Field label="Who spreads it"><input className="input" value={d.source} maxLength={120} placeholder="a dockhand, the innkeeper…" onChange={(e) => setD({ ...d, source: e.target.value })} /></Field>
         </div>
         <div className="row wrap">
           <Field label="Aimed at" help="A hook for one character: they hear it first">
-            <select value={d.about} onChange={(e) => setD({ ...d, about: e.target.value })}>
+            <select className="input" value={d.about} onChange={(e) => setD({ ...d, about: e.target.value })}>
               <option value="">(nobody)</option>
               {members.filter((m) => m.role !== 'gm').map((m) => <option key={m.id} value={m.id}>{m.character_name || m.display_name}</option>)}
             </select>
           </Field>
           <Field label="State">
-            <select value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}>
+            <select className="input" value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}>
               <option value="draft">Draft (nobody can hear it yet)</option><option value="circulating">Going round</option><option value="spent">Died out</option><option value="debunked">Debunked</option>
             </select>
           </Field>
@@ -196,8 +196,8 @@ function Sheets() {
       {edit && (
         <Modal title={`Edit ${edit.title}`} onClose={() => setEdit(null)}>
           <div className="stack">
-            <Field label="Title"><input value={edit.title} maxLength={120} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></Field>
-            <Field label="Text" help="Markdown: ## for a heading, - for a list"><textarea rows={14} maxLength={20000} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></Field>
+            <Field label="Title"><input className="input" value={edit.title} maxLength={120} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></Field>
+            <Field label="Text" help="Markdown: ## for a heading, - for a list"><textarea className="input" rows={14} maxLength={20000} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></Field>
             <div className="row">
               <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('PATCH', `/rumours/sheets/${edit.id}`, { title: edit.title, body: edit.body }); setEdit(null); })}>Save</button>
               <button type="button" className="btn ghost" onClick={() => askAssistant(`Rewrite this broadsheet in the voice of a town crier, keep every fact and add nothing secret:\n\n${edit.body}`)}>Ask Minerva</button>

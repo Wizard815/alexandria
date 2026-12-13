@@ -93,12 +93,12 @@ function RegionEditor({ r, climates, onClose }: { r: Partial<Region>; climates: 
   return (
     <Modal title={r.id ? `Edit ${r.name}` : 'New region'} onClose={onClose}>
       <div className="stack">
-        <Field label="Name"><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Name"><input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Climate" help={climates.find((c) => c.key === climate)?.about}>
-          <select value={climate} onChange={(e) => setClimate(e.target.value)}>{climates.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
+          <select className="input" value={climate} onChange={(e) => setClimate(e.target.value)}>{climates.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
         </Field>
         <Field label="Places in it" help="Comma separated, as Party travel names them. When the party is at one, this region's weather is theirs.">
-          <input value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="Sandport, The Glass Oasis" />
+          <input className="input" value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="Sandport, The Glass Oasis" />
         </Field>
         <ErrorBox error={act.error} />
         <div className="row between">

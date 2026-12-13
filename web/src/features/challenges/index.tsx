@@ -66,10 +66,10 @@ function ChallengesPage() {
       </PageHead>
       <ErrorBox error={act.error} />
       <h3>Start from a template</h3>
-      <div className="row wrap">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10 }}>
         {list.data.templates.map((t) => (
-          <button key={t.key} type="button" className="card" style={{ textAlign: 'left', maxWidth: 240 }} disabled={act.busy} onClick={() => void fromTemplate(t.key)}>
-            <b>{t.title}</b><br /><span className="small muted">{t.about}</span><br /><span className="small">{t.goal} points</span>
+          <button key={t.key} type="button" className="card" style={{ textAlign: 'left', font: 'inherit', color: 'inherit', display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }} disabled={act.busy} onClick={() => void fromTemplate(t.key)}>
+            <b>{t.title}</b><span className="small muted" style={{ flex: 1 }}>{t.about}</span><span className="small">{t.goal} points</span>
           </button>
         ))}
       </div>
@@ -111,12 +111,12 @@ function Runner({ c, compact = false }: { c: Challenge; compact?: boolean }) {
   return (
     <div className="stack" style={{ gap: 6 }}>
       <div className="row wrap">
-        <select aria-label="Skill" value={skill} onChange={(e) => setSkill(e.target.value)}>
+        <select className="input" style={{ width: 'auto' }} aria-label="Skill" value={skill} onChange={(e) => setSkill(e.target.value)}>
           {c.skills.map((k) => <option key={k.name} value={k.name}>{k.name}{k.dcNow ? ` (DC ${k.dcNow})` : ''}</option>)}
           {!c.skills.length && <option value="">Check</option>}
         </select>
         {!compact && (
-          <select aria-label="Who rolled" value={who} onChange={(e) => setWho(e.target.value)}>
+          <select className="input" style={{ width: 'auto' }} aria-label="Who rolled" value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="">(the table)</option>
             {players.map((m) => <option key={m.id} value={m.id}>{m.character_name || m.display_name}</option>)}
           </select>
@@ -156,21 +156,21 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
   return (
     <Modal title="Set up the challenge" onClose={onClose}>
       <div className="stack">
-        <Field label="Title"><input value={d.title} maxLength={80} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
+        <Field label="Title"><input className="input" value={d.title} maxLength={80} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
         <div className="row wrap">
           <Field label="Points to win">
             <div className="row">
-              <input type="number" min={1} max={100} value={d.goal} onChange={(e) => setD({ ...d, goal: num(e.target.value) || 1 })} style={{ width: 70 }} />
+              <input className="input" type="number" min={1} max={100} value={d.goal} onChange={(e) => setD({ ...d, goal: num(e.target.value) || 1 })} style={{ width: 70 }} />
               {Object.entries(sizes).map(([k, v]) => <button key={k} type="button" className={`btn small${d.goal === v ? ' on' : ''}`} onClick={() => setD({ ...d, goal: v })}>{k} ({v})</button>)}
             </div>
           </Field>
-          <Field label="Rounds" help="0: no limit"><input type="number" min={0} max={50} value={d.rounds} onChange={(e) => setD({ ...d, rounds: num(e.target.value) })} style={{ width: 70 }} /></Field>
-          <Field label="DC rise on a repeat"><input type="number" min={0} max={10} value={d.repeatStep} onChange={(e) => setD({ ...d, repeatStep: num(e.target.value) })} style={{ width: 70 }} /></Field>
+          <Field label="Rounds" help="0: no limit"><input className="input" type="number" min={0} max={50} value={d.rounds} onChange={(e) => setD({ ...d, rounds: num(e.target.value) })} style={{ width: 70 }} /></Field>
+          <Field label="DC rise on a repeat"><input className="input" type="number" min={0} max={10} value={d.repeatStep} onChange={(e) => setD({ ...d, repeatStep: num(e.target.value) })} style={{ width: 70 }} /></Field>
         </div>
         <div className="row wrap">
-          <Field label="Opposition"><select value={d.oppRule} onChange={(e) => setD({ ...d, oppRule: e.target.value as Draft['oppRule'] })}>{Object.entries(OPP_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-          {d.oppRule !== 'none' && <Field label="It wins at"><input type="number" min={0} max={100} value={d.oppGoal} onChange={(e) => setD({ ...d, oppGoal: num(e.target.value) })} style={{ width: 70 }} /></Field>}
-          {d.oppRule === 'perRound' && <Field label="Per round"><input type="number" min={0} max={20} value={d.oppPerRound} onChange={(e) => setD({ ...d, oppPerRound: num(e.target.value) })} style={{ width: 70 }} /></Field>}
+          <Field label="Opposition"><select className="input" value={d.oppRule} onChange={(e) => setD({ ...d, oppRule: e.target.value as Draft['oppRule'] })}>{Object.entries(OPP_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          {d.oppRule !== 'none' && <Field label="It wins at"><input className="input" type="number" min={0} max={100} value={d.oppGoal} onChange={(e) => setD({ ...d, oppGoal: num(e.target.value) })} style={{ width: 70 }} /></Field>}
+          {d.oppRule === 'perRound' && <Field label="Per round"><input className="input" type="number" min={0} max={20} value={d.oppPerRound} onChange={(e) => setD({ ...d, oppPerRound: num(e.target.value) })} style={{ width: 70 }} /></Field>}
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} labels={{ gm: 'Only me', party: 'Bar on players’ screens' }} /></Field>
         <Tabs value={view} onChange={setView} label="Editor view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
@@ -180,8 +180,8 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
             {d.skills.map((k, i) => (
               <Block key={`s${i}`} edit tone="teal" icon="fa-dice-d20" onRemove={() => setD({ ...d, skills: d.skills.filter((_, j) => j !== i) })} removeLabel={`Remove ${k.name || 'skill'}`}>
                 <BlockRow>
-                  <input aria-label={`Skill ${i + 1}`} value={k.name} maxLength={40} placeholder="Skill" onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-                  <label className="row">DC <input type="number" min={1} max={40} value={k.dc} onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, dc: num(e.target.value) || 1 } : x)) })} style={{ width: 60 }} /></label>
+                  <input className="input" aria-label={`Skill ${i + 1}`} value={k.name} maxLength={40} placeholder="Skill" onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                  <label className="row">DC <input className="input" type="number" min={1} max={40} value={k.dc} onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, dc: num(e.target.value) || 1 } : x)) })} style={{ width: 60 }} /></label>
                 </BlockRow>
               </Block>
             ))}
@@ -190,8 +190,8 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
             {d.thresholds.map((t, i) => (
               <Block key={`t${i}`} edit tone="gold" icon="fa-bullseye" onRemove={() => setD({ ...d, thresholds: d.thresholds.filter((_, j) => j !== i) })} removeLabel={`Remove threshold ${i + 1}`}>
                 <BlockRow>
-                  <label className="row">At <input type="number" min={1} max={100} value={t.at} onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, at: num(e.target.value) } : x)) })} style={{ width: 60 }} /></label>
-                  <input aria-label={`Threshold ${i + 1} text`} value={t.text} maxLength={300} placeholder="What happens (players see it when reached)" onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} style={{ flex: 1 }} />
+                  <label className="row">At <input className="input" type="number" min={1} max={100} value={t.at} onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, at: num(e.target.value) } : x)) })} style={{ width: 60 }} /></label>
+                  <input className="input" aria-label={`Threshold ${i + 1} text`} value={t.text} maxLength={300} placeholder="What happens (players see it when reached)" onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} style={{ flex: 1 }} />
                 </BlockRow>
               </Block>
             ))}
@@ -204,14 +204,14 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
         <div className="row wrap">
           {cues.map((k) => (
             <Field key={k} label={CUE_LABEL[k] ?? k}>
-              <select value={d.sounds[k] ?? ''} onChange={(e) => setD({ ...d, sounds: { ...d.sounds, [k]: e.target.value } })}>
+              <select className="input" value={d.sounds[k] ?? ''} onChange={(e) => setD({ ...d, sounds: { ...d.sounds, [k]: e.target.value } })}>
                 <option value="">(none)</option>
                 {(sfx.data?.sfx ?? []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
               </select>
             </Field>
           ))}
         </div>
-        <Field label="GM notes"><textarea rows={2} maxLength={2000} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
+        <Field label="GM notes"><textarea className="input" rows={2} maxLength={2000} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
         <ErrorBox error={act.error} />
         <div className="row">
           <button type="button" className="btn primary" disabled={act.busy} onClick={() => void save()}>Save</button>
@@ -255,6 +255,21 @@ function PlayerBar() {
   const [rolling, setRolling] = useState<{ c: Challenge; skill: string } | null>(null);
   const [last, setLast] = useState<string>('');
   const act = useAction();
+  const bar = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  // Sit just under the player's top bar and push the page down by the bar's height, so nothing is covered.
+  useEffect(() => {
+    const el = bar.current;
+    const head = document.querySelector<HTMLElement>('.player > header.topbar');
+    const main = document.querySelector<HTMLElement>('.player > main');
+    if (!el || !main) return;
+    const fit = () => { setTop(head?.offsetHeight ?? 0); main.style.paddingTop = `${el.offsetHeight}px`; };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    if (head) ro.observe(head);
+    return () => { ro.disconnect(); main.style.paddingTop = ''; };
+  });
   if (isGM) return null;
   const running = list.data?.challenges.filter((c) => c.status === 'running') ?? [];
   const ended = list.data?.challenges.find((c) => c.status === 'ended' && c.log.length && Date.now() - new Date(c.log[c.log.length - 1].at).getTime() < 60_000);
@@ -265,7 +280,7 @@ function PlayerBar() {
     setRolling(null);
   });
   return (
-    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 700, background: 'var(--panel, #111)', borderBottom: '1px solid var(--line, #333)', padding: '6px 12px' }} data-testid="challenge-bar">
+    <div ref={bar} style={{ position: 'fixed', top, left: 0, right: 0, zIndex: 19, background: 'var(--panel, #111)', borderBottom: '1px solid var(--line, #333)', padding: '6px 12px' }} data-testid="challenge-bar">
       {running.map((c) => (
         <div key={c.id} className="stack" style={{ gap: 4 }}>
           <div className="row between wrap">

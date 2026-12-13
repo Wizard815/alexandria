@@ -129,7 +129,7 @@ function QuestCard({ q, onEdit }: { q: Quest; onEdit: () => void }) {
           {full.log?.map((l, i) => <div key={i} className="muted"><span>{new Date(l.at).toLocaleDateString()}</span> · {l.kind === 'note' ? <i>{l.text}</i> : l.text}</div>)}
           {isGM && full.gmNotes && <p><b>GM notes:</b> {full.gmNotes}</p>}
           <div className="row">
-            <input aria-label="Add a note" value={note} maxLength={500} placeholder={isGM ? 'A note' : 'A note (you and the GM see it)'} onChange={(e) => setNote(e.target.value)} />
+            <input className="input grow" style={{ width: 'auto', flex: '1 1 200px' }} aria-label="Add a note" value={note} maxLength={500} placeholder={isGM ? 'A note' : 'A note (you and the GM see it)'} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn small" disabled={act.busy || !note.trim()} onClick={() => void act.run(async () => { setFull(await w.call<Quest>('POST', `/quests/q/${q.id}/note`, { text: note })); setNote(''); })}>Add</button>
           </div>
         </div>
@@ -166,23 +166,23 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   return (
     <Modal title={d.id ? 'Edit quest' : 'New quest'} onClose={onClose}>
       <div className="stack">
-        <Field label="Title"><input value={d.title} maxLength={120} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
-        <Field label="What it is about"><textarea rows={2} maxLength={2000} value={d.summary} onChange={(e) => setD({ ...d, summary: e.target.value })} /></Field>
+        <Field label="Title"><input className="input" value={d.title} maxLength={120} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
+        <Field label="What it is about"><textarea className="input" rows={2} maxLength={2000} value={d.summary} onChange={(e) => setD({ ...d, summary: e.target.value })} /></Field>
         <div className="row wrap">
           <Field label="Given by">
-            <select value={d.giverId} onChange={(e) => setD({ ...d, giverId: e.target.value })}>
+            <select className="input" value={d.giverId} onChange={(e) => setD({ ...d, giverId: e.target.value })}>
               <option value="">(someone not in People)</option>
               {people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
-          {!d.giverId && <Field label="Their name"><input value={d.giverName} maxLength={80} onChange={(e) => setD({ ...d, giverName: e.target.value })} /></Field>}
-          <Field label="Place" help="A town has a job board for its posted jobs"><input value={d.place} maxLength={120} onChange={(e) => setD({ ...d, place: e.target.value })} /></Field>
+          {!d.giverId && <Field label="Their name"><input className="input" value={d.giverName} maxLength={80} onChange={(e) => setD({ ...d, giverName: e.target.value })} /></Field>}
+          <Field label="Place" help="A town has a job board for its posted jobs"><input className="input" value={d.place} maxLength={120} onChange={(e) => setD({ ...d, place: e.target.value })} /></Field>
         </div>
         <div className="row wrap">
-          {!d.id && <Field label="Starts as"><select value={d.status} onChange={(e) => setD({ ...d, status: e.target.value as Status })}>{(['active', 'posted', 'rumoured'] as Status[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</select></Field>}
-          <Field label="Reward (gp)"><input type="number" min={0} step="0.01" value={d.gp} onChange={(e) => setD({ ...d, gp: e.target.value })} /></Field>
-          <Field label="Other reward"><input value={d.rewardText} maxLength={300} placeholder="a favour, a map…" onChange={(e) => setD({ ...d, rewardText: e.target.value })} /></Field>
-          <Field label="Deadline" help={d.id ? 'Days from now; empty keeps it' : 'Days from now on the world clock'}><input type="number" min={0} step="0.5" value={d.deadlineDays} onChange={(e) => setD({ ...d, deadlineDays: e.target.value })} /></Field>
+          {!d.id && <Field label="Starts as"><select className="input" value={d.status} onChange={(e) => setD({ ...d, status: e.target.value as Status })}>{(['active', 'posted', 'rumoured'] as Status[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</select></Field>}
+          <Field label="Reward (gp)"><input className="input" type="number" min={0} step="0.01" value={d.gp} onChange={(e) => setD({ ...d, gp: e.target.value })} /></Field>
+          <Field label="Other reward"><input className="input" value={d.rewardText} maxLength={300} placeholder="a favour, a map…" onChange={(e) => setD({ ...d, rewardText: e.target.value })} /></Field>
+          <Field label="Deadline" help={d.id ? 'Days from now; empty keeps it' : 'Days from now on the world clock'}><input className="input" type="number" min={0} step="0.5" value={d.deadlineDays} onChange={(e) => setD({ ...d, deadlineDays: e.target.value })} /></Field>
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} /></Field>
         <Tabs value={view} onChange={setView} label="Steps view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
@@ -191,7 +191,7 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
             {d.steps.map((s, i) => (
               <Block key={i} edit tone={s.hidden ? 'red' : 'teal'} icon={s.hidden ? 'fa-eye-slash' : 'fa-shoe-prints'} onRemove={() => setD({ ...d, steps: d.steps.filter((_, j) => j !== i) })} removeLabel={`Remove step ${i + 1}`}>
                 <BlockRow>
-                  <input aria-label={`Step ${i + 1}`} placeholder="What the party has to do" value={s.text} maxLength={300} onChange={(e) => setStep(i, { text: e.target.value })} style={{ flex: 1 }} />
+                  <input className="input grow" aria-label={`Step ${i + 1}`} placeholder="What the party has to do" value={s.text} maxLength={300} onChange={(e) => setStep(i, { text: e.target.value })} style={{ flex: 1 }} />
                   <label className="row"><input type="checkbox" checked={s.hidden} onChange={(e) => setStep(i, { hidden: e.target.checked })} /> Hidden</label>
                 </BlockRow>
               </Block>
@@ -201,7 +201,7 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
         ) : (
           <NodeGraph nodes={nodes} start="q" label={`The steps of ${d.title || 'this quest'}`} testid="quest-tree" />
         )}
-        <Field label="GM notes" help="Only you see these"><textarea rows={2} maxLength={4000} value={d.gmNotes} onChange={(e) => setD({ ...d, gmNotes: e.target.value })} /></Field>
+        <Field label="GM notes" help="Only you see these"><textarea className="input" rows={2} maxLength={4000} value={d.gmNotes} onChange={(e) => setD({ ...d, gmNotes: e.target.value })} /></Field>
         <ErrorBox error={act.error} />
         <div className="row between">
           <div className="row">

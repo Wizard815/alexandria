@@ -51,7 +51,7 @@ function TablesPage() {
       {list.loading && !list.data ? <Loading what="tables" /> : tab === 'tables' ? (
         <>
           <div className="tables-bar">
-            <input type="search" placeholder="Find a table or tag" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a table" />
+            <input className="input grow" style={{ width: 'auto', flex: '1 1 220px' }} type="search" placeholder="Find a table or tag" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a table" />
             {isGM && <>
               <button type="button" className="btn" onClick={() => setEditing(blank())}>New table</button>
               <button type="button" className="btn ghost" onClick={() => setImporting(true)}>Paste a table</button>
@@ -92,7 +92,7 @@ function TableCardView({ t, onEdit }: { t: TableSum; onEdit?: () => void }) {
         <button type="button" className="btn small" disabled={act.busy} onClick={() => roll()}>Roll</button>
         <button type="button" className="btn ghost small" disabled={act.busy} onClick={() => roll('chat')} title="Roll and post the result in table chat">Roll to chat</button>
         {t.die !== 'weights' && <span className="tables-own">
-          <input type="number" inputMode="numeric" aria-label="I rolled" placeholder="I rolled" value={own} onChange={(e) => setOwn(e.target.value)} />
+          <input className="input" style={{ width: 100 }} type="number" inputMode="numeric" aria-label="I rolled" placeholder="I rolled" value={own} onChange={(e) => setOwn(e.target.value)} />
           <button type="button" className="btn ghost small" disabled={act.busy || !own} onClick={() => roll(undefined, Number(own))}>Use</button>
         </span>}
         {onEdit && <button type="button" className="btn ghost small" onClick={onEdit}>Edit</button>}
@@ -147,9 +147,9 @@ function Editor({ draft, all, onClose }: { draft: Draft; all: TableSum[]; onClos
     <Modal title={d.id ? `Edit ${draft.name}` : 'New table'} onClose={onClose}>
       <div className="tables-form">
         <div className="tables-form-row">
-          <Field label="Name"><input value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={80} /></Field>
-          <Field label="Die"><select value={d.die} onChange={(e) => setD({ ...d, die: e.target.value as Die })}>{DICE.map((x) => <option key={x} value={x}>{DIE_LABEL[x]}</option>)}</select></Field>
-          <Field label="Tags" help="Comma separated"><input value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} /></Field>
+          <Field label="Name"><input className="input" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={80} /></Field>
+          <Field label="Die"><select className="input" value={d.die} onChange={(e) => setD({ ...d, die: e.target.value as Die })}>{DICE.map((x) => <option key={x} value={x}>{DIE_LABEL[x]}</option>)}</select></Field>
+          <Field label="Tags" help="Comma separated"><input className="input" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} /></Field>
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} /></Field>
         <Tabs value={view} onChange={setView} label="Editor view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
@@ -159,9 +159,9 @@ function Editor({ draft, all, onClose }: { draft: Draft; all: TableSum[]; onClos
               <Block key={i} edit tone="gold" icon="fa-dice" onRemove={() => setD({ ...d, rows: d.rows.filter((_, j) => j !== i) })} removeLabel={`Remove row ${i + 1}`}>
                 <BlockRow>
                   {d.die === 'weights'
-                    ? <label className="tables-num">Weight <input type="number" min={0} value={r.weight} onChange={(e) => setRow(i, { weight: Number(e.target.value) })} /></label>
-                    : <><label className="tables-num">From <input type="number" value={r.min} onChange={(e) => setRow(i, { min: Number(e.target.value) })} /></label>
-                      <label className="tables-num">to <input type="number" value={r.max} onChange={(e) => setRow(i, { max: Number(e.target.value) })} /></label></>}
+                    ? <label className="tables-num">Weight <input className="input" style={{ width: 80 }} type="number" min={0} value={r.weight} onChange={(e) => setRow(i, { weight: Number(e.target.value) })} /></label>
+                    : <><label className="tables-num">From <input className="input" style={{ width: 80 }} type="number" value={r.min} onChange={(e) => setRow(i, { min: Number(e.target.value) })} /></label>
+                      <label className="tables-num">to <input className="input" style={{ width: 80 }} type="number" value={r.max} onChange={(e) => setRow(i, { max: Number(e.target.value) })} /></label></>}
                   <input className="tables-text" aria-label={`Row ${i + 1} text`} placeholder="What it says. [[Other table]] rolls on it, `1d6` rolls dice." value={r.text} onChange={(e) => setRow(i, { text: e.target.value })} />
                 </BlockRow>
               </Block>
@@ -193,7 +193,7 @@ function ImportBox({ onClose, onUse }: { onClose: () => void; onUse: (d: Draft) 
   return (
     <Modal title="Paste a table" onClose={onClose}>
       <p className="muted">Paste lines like “1-3 Goblins” or “01–05. Wolves”, a CSV, a Foundry roll table export, or a plain list (one row per line).</p>
-      <textarea rows={10} value={text} onChange={(e) => { setText(e.target.value); setPrev(null); }} aria-label="Table text" />
+      <textarea className="input" rows={10} value={text} onChange={(e) => { setText(e.target.value); setPrev(null); }} aria-label="Table text" />
       <ErrorBox error={act.error} />
       <div className="tables-actions"><button type="button" className="btn" disabled={act.busy || !text.trim()} onClick={read}>Read it</button></div>
       {prev && (
@@ -223,8 +223,8 @@ function Decks({ decks }: { decks: Deck[] }) {
       <ErrorBox error={act.error} />
       {isGM && (making ? (
         <div className="card tables-form">
-          <Field label="Deck name"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
-          <Field label="Cards" help="One card per line"><textarea rows={6} value={cards} onChange={(e) => setCards(e.target.value)} /></Field>
+          <Field label="Deck name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
+          <Field label="Cards" help="One card per line"><textarea className="input" rows={6} value={cards} onChange={(e) => setCards(e.target.value)} /></Field>
           <Field label="Who can see it"><VisibilityPicker value={vis} onChange={setVis} /></Field>
           <div className="tables-actions"><button type="button" className="btn" disabled={act.busy || !name.trim()} onClick={make}>Make the deck</button><button type="button" className="btn ghost" onClick={() => setMaking(false)}>Cancel</button></div>
         </div>
@@ -235,7 +235,7 @@ function Decks({ decks }: { decks: Deck[] }) {
           <div className="tables-actions">
             {isGM && <>
               <button type="button" className="btn small" disabled={act.busy || !x.drawCount} onClick={() => go(x, 'draw', { to: 'table' })}>Draw face up</button>
-              <select aria-label="Deal a card to" value="" onChange={(e) => e.target.value && go(x, 'draw', { to: e.target.value })}>
+              <select className="input" style={{ width: 'auto' }} aria-label="Deal a card to" value="" onChange={(e) => e.target.value && go(x, 'draw', { to: e.target.value })}>
                 <option value="">Deal to…</option>{players.map((p) => <option key={p.id} value={p.id}>{nameOf(p.id)}</option>)}
               </select>
               <button type="button" className="btn ghost small" disabled={act.busy} onClick={() => go(x, 'shuffle')}>Shuffle discards in</button>
