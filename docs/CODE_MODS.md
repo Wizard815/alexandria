@@ -101,13 +101,17 @@ A big code mod (a whole system, like the Auto-Life living world) can say more in
   its house rules is on. A `gm` page is a tab on the GM's Mods page (with the
   plugin switches above it); an `everyone` page is also listed for players on
   their home page. A page is served sandboxed: no cookies, no same-origin and
-  no network of its own, only inline script and style. It talks to Alexandria
+  no network of its own, only inline script and style. Inside the app it is
+  drawn from `srcdoc` (some browsers, like the Claude app's own and some ad
+  blockers, block every frame load by URL): its inline scripts are served as
+  same-origin files from `/codemod-pages/<id>/<page>/script/<n>.js` and a
+  `<script src>` to anywhere else is dropped. It talks to Alexandria
   through the frame bridge, with the viewer's own rights and only to the mod's
   own routes:
   - page to app: `{ type: 'alx:call', id, method, path, body }`, where `path`
     starts with `/codemods/<id>/`. The answer is `{ type: 'alx:reply', id, ok,
     data | error }`.
-  - app to page: `{ type: 'alx:hello', world, gm, mod, plugins }` on load and
+  - app to page: `{ type: 'alx:hello', world, gm, mod, plugins, theme }` on load and
     after a plugin change.
   - page to app: `{ type: 'alx:listen', types: [...] }` for live events
     (`alx:event`), and `{ type: 'alx:height', height }` to fit the frame.

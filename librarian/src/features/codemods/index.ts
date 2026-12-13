@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS codemod_plugins (
   PRIMARY KEY (world_id, mod, plugin)
 );`;
 
+const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+
+/** The page's file in its loaded mod folder, or a 404 sent. */
+function pageFile(req: { params: Record<string, unknown> }, res: import('express').Response): string | null {
+  const m = loadedCodeMod(String(req.params.mod));
+  const pg = m?.manifest.pages.find((p) => p.id === String(req.params.page));
+  if (!m || !pg) { res.status(404).type('text/plain').send('No such code mod page'); return null; }
+  const file = path.resolve(m.folder, pg.file);
+  if (!file.startsWith(path.resolve(m.folder) + path.sep) || !fs.existsSync(file)) { res.status(404).type('text/plain').send('The page file is missing'); return null; }
+  return file;
+}
+
 const view = (m: ReturnType<typeof scanCodeMods>[number]) => ({
   id: m.id, name: m.manifest?.name ?? m.id, version: m.manifest?.version ?? null, author: m.manifest?.author ?? '', summary: m.manifest?.summary ?? '',
   approved: m.approved, changed: m.changed, loaded: m.loaded, error: m.error,
@@ -161,16 +173,36 @@ const feature: Feature = {
   // to Alexandria only through the frame bridge (web/src/features/codemods/ModPage.tsx), which allows calls to that
   // mod's own routes in the open world with the viewer's own rights.
   appRoutes: (app) => {
+    // A page opened on its own (a normal tab): sandboxed by its own CSP.
     app.get('/codemod-pages/:mod/:page', (req, res) => {
-      const m = loadedCodeMod(String(req.params.mod));
-      const pg = m?.manifest.pages.find((p) => p.id === String(req.params.page));
-      if (!m || !pg) return res.status(404).type('text/plain').send('No such code mod page');
-      const file = path.resolve(m.folder, pg.file);
-      if (!file.startsWith(path.resolve(m.folder) + path.sep) || !fs.existsSync(file)) return res.status(404).type('text/plain').send('The page file is missing');
+      const file = pageFile(req, res);
+      if (!file) return;
       res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'");
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'no-cache');
       res.type('html').send(fs.readFileSync(file));
+    });
+    // Inside Alexandria the page is drawn from srcdoc, not loaded by URL: some browsers (the Claude app's own, ad
+    // blockers) refuse every frame load. A srcdoc frame takes on the app's CSP (no inline scripts), so the page's inline
+    // scripts move to script files here, and the app adds a stricter CSP of its own on top (web ModFrame).
+    app.get('/codemod-pages/:mod/:page/frame', (req, res) => {
+      const file = pageFile(req, res);
+      if (!file) return;
+      const base = `/codemod-pages/${req.params.mod}/${req.params.page}/script/`;
+      let n = 0;
+      const html = fs.readFileSync(file, 'utf8').replace(SCRIPT, (_all, attrs: string) => (/\bsrc\s*=/i.test(attrs) ? '' : `<script src="${base}${n++}.js"></script>`));
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json({ html, scripts: n });
+    });
+    app.get('/codemod-pages/:mod/:page/script/:n.js', (req, res) => {
+      const file = pageFile(req, res);
+      if (!file) return;
+      const want = Number(req.params.n);
+      const code = [...fs.readFileSync(file, 'utf8').matchAll(SCRIPT)].filter((m) => !/\bsrc\s*=/i.test(m[1])).map((m) => m[2])[want];
+      if (code === undefined) return res.status(404).type('text/plain').send('No such script');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('application/javascript').send(code);
     });
   },
 };

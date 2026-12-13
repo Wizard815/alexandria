@@ -41,6 +41,25 @@ function theme() {
   };
 }
 
+function useFrameDoc(mod: string, page: string) {
+  const [doc, setDoc] = useState<{ html: string | null; error: unknown }>({ html: null, error: null });
+  useEffect(() => {
+    let live = true;
+    const base = `/codemod-pages/${encodeURIComponent(mod)}/${encodeURIComponent(page)}`;
+    fetch(`${base}/frame`, { credentials: 'same-origin' })
+      .then(async (r) => { if (!r.ok) throw new Error((await r.text()) || `The page did not load (${r.status})`); return r.json() as Promise<{ html: string }>; })
+      .then(({ html }) => {
+        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${location.origin}${base}/script/; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
+        const at = html.search(/<head[^>]*>/i);
+        const withCsp = at < 0 ? csp + html : html.replace(/<head[^>]*>/i, (h) => h + csp);
+        if (live) setDoc({ html: withCsp, error: null });
+      })
+      .catch((error) => { if (live) setDoc({ html: null, error }); });
+    return () => { live = false; };
+  }, [mod, page]);
+  return doc;
+}
+
 export function ModFrame({ mod, page, title, plugins }: { mod: string; page: string; title: string; plugins: ModPlugin[] }) {
   const { w, info, isGM, on } = useWorld();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -73,8 +92,14 @@ export function ModFrame({ mod, page, title, plugins }: { mod: string; page: str
   useEffect(() => on(['*'], (ev) => { if (listening.current.includes(ev.type)) frame.current?.contentWindow?.postMessage({ type: 'alx:event', event: { type: ev.type, data: ev.data } }, '*'); }), [on]);
   useEffect(() => { hello.current(); }, [plugins.map((p) => `${p.id}:${p.enabled}`).join(',')]);
 
+  // Drawn from srcdoc, not loaded by URL: some browsers (the Claude app's own, some ad blockers) refuse every frame
+  // load. The page's scripts come as same-origin files (the app's CSP allows no inline script), and a CSP of its own
+  // lets it load nothing else and reach no network: it still talks only through the bridge.
+  const doc = useFrameDoc(mod, page);
+  if (doc.error) return <ErrorBox error={String((doc.error as Error)?.message ?? doc.error)} />;
+  if (doc.html === null) return <p className="small muted">Loading {title}…</p>;
   return (
-    <iframe ref={frame} title={title} src={`/codemod-pages/${encodeURIComponent(mod)}/${encodeURIComponent(page)}`}
+    <iframe ref={frame} title={title} srcDoc={doc.html}
       sandbox="allow-scripts allow-forms" onLoad={() => hello.current()}
       style={{ width: '100%', height, border: 0, background: 'transparent' }} />
   );

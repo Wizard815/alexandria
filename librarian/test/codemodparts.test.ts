@@ -34,7 +34,7 @@ export default {
   health: async () => ({ ok: true, detail: '1 world loaded' }),
   worldRoutes: (d) => { const r = d.Router(); r.get('/status', (_q, res) => res.json({ ok: true })); r.get('/seen', (_q, res) => res.json({ seen })); return r; },
 };`,
-  'pages/gm.html': '<!doctype html><p>GM page</p>',
+  'pages/gm.html': '<!doctype html><head></head><p>GM page</p><script>window.a = 1;</script><script src="https://evil.example/x.js"></script><script>window.b = 2;</script>',
   'pages/news.html': '<!doctype html><p>News page</p>',
 });
 write('badpage', { 'codemod.json': JSON.stringify({ id: 'badpage', name: 'Bad', api: 1, pages: [{ id: 'x', file: '../secret.html' }] }), 'index.mjs': 'export default {}' });
@@ -124,6 +124,17 @@ test('TestCodeModParts_PagesAreServedSandboxed', async () => {
   assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN', 'framed by Alexandria only');
   assert.equal((await call('GET', '/health')).headers.get('x-frame-options'), 'DENY', 'everything else stays unframeable');
   assert.equal((await call('GET', '/codemod-pages/living/nope')).status, 404);
+  // Inside the app the page is drawn from srcdoc: inline scripts become same-origin files, outside scripts are dropped.
+  const f = await call('GET', '/codemod-pages/living/gm/frame');
+  assert.equal(f.status, 200);
+  const html = (f.body as any).html as string;
+  assert.match(html, /<p>GM page<\/p><script src="\/codemod-pages\/living\/gm\/script\/0\.js"><\/script><script src="\/codemod-pages\/living\/gm\/script\/1\.js"><\/script>$/);
+  assert.doesNotMatch(html, /evil|window\.a/);
+  const s1 = await call('GET', '/codemod-pages/living/gm/script/1.js');
+  assert.equal(s1.status, 200);
+  assert.equal(String(s1.body), 'window.b = 2;');
+  assert.match(s1.headers.get('content-type') ?? '', /javascript/);
+  assert.equal((await call('GET', '/codemod-pages/living/gm/script/2.js')).status, 404);
   assert.equal((await call('GET', '/codemod-pages/badpage/x')).status, 404, 'a mod that did not load serves nothing');
 });
 
