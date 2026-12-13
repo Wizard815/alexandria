@@ -440,8 +440,14 @@ function Tune({ cfg }: { cfg: BrokerConfig }) {
         <ErrorBox error={act.error} />
         {res && (
           <div className="stack tight" style={{ padding: 10, background: 'var(--panel-2)', borderRadius: 8 }}>
+            {res.shield && (
+              <span className="small" data-testid="broker-shield">
+                Prompt Shield: {res.shield.flagged ? <strong>reads like {res.shield.label === 'JAILBREAK' ? 'a jailbreak' : 'a prompt injection'}</strong> : 'reads like a normal question'} (attack {Math.round(res.shield.attack * 100)}%, cut {Math.round(res.shield.cut * 100)}%).
+                {res.suggested && <> Never sold automatically; the Arbiter suggests <strong>{res.suggested.tierName}</strong>{res.suggested.costCp !== null ? <> at {coins(res.suggested.costCp, info.settings.coins)}</> : ''}.</>}
+              </span>
+            )}
             <Judged c={res} />
-            <span className="small">{res.verdict === 'shared' ? <>Would sell as <strong>{res.tier_name}</strong> for {res.cost_cp === null ? 'a price you set' : coins(res.cost_cp, info.settings.coins)}.</> : cfg.unknown === 'refuse' ? 'Would be turned away.' : 'Would come to you to price or refuse.'}</span>
+            <span className="small">{res.shield?.flagged ? 'Would come to you to price or refuse.' : res.verdict === 'shared' ? <>Would sell as <strong>{res.tier_name}</strong> for {res.cost_cp === null ? 'a price you set' : coins(res.cost_cp, info.settings.coins)}.</> : cfg.unknown === 'refuse' ? 'Would be turned away.' : 'Would come to you to price or refuse.'}</span>
             {res.player && <div className="small read" style={{ whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--accent)', paddingLeft: 8 }}>{res.player.answer}<div className="tiny faint">From: {res.player.sources.map((s) => s.title).join(', ')}</div></div>}
           </div>
         )}
@@ -467,7 +473,28 @@ function Tune({ cfg }: { cfg: BrokerConfig }) {
         ))}
       </section>
       <Spoilers />
+      <ShieldStopped />
     </div>
+  );
+}
+
+/** What the Prompt Shield stopped or held in this world (shown only when a shield is running). */
+function ShieldStopped() {
+  const { w } = useWorld();
+  const ev = useLoad(() => w.call<{ active: string | null; events: { id: number; kind: string; action: string; label: string; score: number; excerpt: string; at: string; who: string | null }[] }>('GET', '/promptshield/events').catch(() => null), [w]);
+  if (!ev.data?.active && !ev.data?.events.length) return null;
+  const did: Record<string, string> = { blocked: 'stopped', removed: 'left out', held: 'held for you', noted: 'noted' };
+  return (
+    <section className="col-3 card" aria-labelledby="shield-h" data-testid="shield-events">
+      <h2 id="shield-h">Stopped by the Prompt Shield</h2>
+      <p className="small muted">Player messages and Broker questions that read like attempts to give the assistants new instructions, and world text left out for the same reason. Only you see the words.</p>
+      {!ev.data.events.length ? <p className="small muted">Nothing yet.</p> : ev.data.events.slice(0, 30).map((e) => (
+        <div key={e.id} className="list-item stack tight" style={{ alignItems: 'flex-start', textAlign: 'left' }}>
+          <span className="tiny faint">{new Date(e.at).toLocaleString()} · {e.who ?? (e.kind === 'world' ? 'world text' : 'someone')} · {e.kind} {did[e.action] ?? e.action} · {e.label.toLowerCase()} {Math.round(e.score * 100)}%</span>
+          <span className="small" style={{ overflowWrap: 'anywhere' }}>{e.excerpt}</span>
+        </div>
+      ))}
+    </section>
   );
 }
 

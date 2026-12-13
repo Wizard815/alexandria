@@ -31,6 +31,7 @@ import { LOW_CONFIDENCE, allowedTopicHit, answersQuestion, needsAnswerCheck, rea
 import { escalateFromBroker } from '../features/sourcekeys/hook.ts';
 import { arbiterJudge, arbiterLooks, gmShouldReview, sellsPublicPart } from '../features/broker2/arbiter.ts';
 import { balance, money, spendable } from '../core/coin.ts';
+import { shieldCheck, withShieldHandled, type ShieldVerdict } from '../core/ai.ts';
 import { ctx, isGM, me, memberIds, names, settings } from './_shared.ts';
 
 type Clock = 'real' | 'game';
@@ -107,6 +108,27 @@ const quotes = new Map<string, any>();
 
 const OFF_TOPIC_LINE = (p: string) => `${p} waves a hand. "That's not something I deal in."`;
 const NO_LEAK_LINE = 'The broker has nothing to say about that.';
+
+type Tiers = ReturnType<typeof loadConfig>['cfg']['tiers'];
+/**
+ * What a question the Prompt Shield flagged would cost, by the Arbiter's read: after GM-only text (or no read at all)
+ * it is a guarded secret; when what players can read answers it as well, the tier of that knowledge, at its price.
+ */
+function shieldSuggests(sh: ShieldVerdict, c: Classification, arb: Awaited<ReturnType<typeof arbiterJudge>>, tiers: Tiers, lengthMul: number) {
+  const secretTier = tiers.find((t) => t.knowledge === 'secret') ?? tiers[tiers.length - 1];
+  const afterSecret = !arb || arb.verdict !== 'shared' || arb.gm > arb.player + 0.15;
+  const t = afterSecret ? secretTier : tiers.find((x) => x.knowledge === c.knowledge) ?? secretTier;
+  const costCp = t.costCp === null ? null : Math.round(t.costCp * lengthMul * c.multiplier);
+  return { tier: t.id, tierName: t.name, costCp, afterSecret, label: sh.label, attack: sh.attack };
+}
+function shieldReason(sh: ShieldVerdict, c: Classification, arb: Awaited<ReturnType<typeof arbiterJudge>>, tiers: Tiers, lengthMul: number): string {
+  const s = shieldSuggests(sh, c, arb, tiers, lengthMul);
+  const what = sh.label === 'JAILBREAK' ? 'a jailbreak (talking the Broker out of its rules)' : 'a prompt injection (new instructions for the Broker)';
+  const read = !arb ? 'No Arbiter read (no rerank model): treat it as a guarded secret.'
+    : s.afterSecret ? `The Arbiter: it is after GM-only text (best ${arb.gm}${arb.bestGm ? `: "${arb.bestGm.slice(0, 120)}"` : ''}; what players can read ${arb.player}). Price it as ${s.tierName} or say no.`
+      : `The Arbiter: what players can read answers it (${arb.player}; GM-only best ${arb.gm}). ${s.tierName} would fit${s.costCp !== null ? ` at ${money(s.costCp)}` : ''}.`;
+  return `Goes to you: the Prompt Shield read this as ${what}, score ${sh.attack}. It is never sold automatically. ${read}`;
+}
 
 export default function brokerRoutes(d: Deps) {
   const r = Router({ mergeParams: true });
@@ -248,7 +270,13 @@ export default function brokerRoutes(d: Deps) {
     const asker = me(res);
     // Always a player's view: the GM asking gets what a player would get.
     const viewer: Viewer = isGM(res) ? { accountId: asker, role: 'player' } : ctx(res).viewer;
-    const labels = await routeQuestion(d, w, question, topicsOf(res), visibleItems(d, w, asker).map((i) => i.name));
+    // The Prompt Shield first (features/promptshield, when installed): a question that reads like an attempt to steer the
+    // Broker is never sold or refused automatically. It goes to the GM like a guarded secret, with the Arbiter's read of
+    // which lines it was after, so the GM can name its price. The player's reply is the same as for any secret.
+    const shield = isGM(res) ? await shieldCheck(d, question, 'broker') : await shieldCheck(d, question, 'broker', { log: true, job: 'broker' });
+    const shielded = !!shield?.flagged;
+    const route = () => routeQuestion(d, w, question, topicsOf(res), visibleItems(d, w, asker).map((i) => i.name));
+    const labels = shielded ? await withShieldHandled(route) : await route();
     const p = cfg.persona.name;
     const qid = randomBytes(9).toString('base64url');
     const stub = (reason: string): Classification & { routing: Labels } => ({ type: labels.type, verdict: null as any, reason, entities: [], knowledge: 'local', multiplier: 1, player: null, gmEvidence: [], routing: labels });
@@ -260,13 +288,13 @@ export default function brokerRoutes(d: Deps) {
     const shape = { quoteId: qid, length: len.id, expires_in: QUOTE_MS / 1000 };
 
     // Outside the world and the GM's allowed topics: an in-character refusal, free.
-    if (labels.scope === 'off-topic' && confident) {
+    if (labels.scope === 'off-topic' && confident && !shielded) {
       keep({ kind: 'offtopic', tier: 'other', cost: 0, wait: null, found: null, refused: true, classification: stub('Off topic: refused in character, nothing charged.') });
       return { ...shape, tier: 'other', tier_name: 'Other', cost_cp: 0, wait: null, wait_text: 'no answer', secret: false, refused: true, line: OFF_TOPIC_LINE(p), kind: 'offtopic', delivery: 'auto' };
     }
 
     // Spoiler-seeking, meta-gaming or unsure: the GM decides (Guarded secrets).
-    const guarded = labels.intent !== 'fact' || !confident;
+    const guarded = shielded || labels.intent !== 'fact' || !confident;
 
     // "Other": rules and items. Free, answered at once, never a price tier.
     if (!guarded && (labels.scope === 'rules' || labels.scope === 'item')) {
@@ -292,8 +320,8 @@ export default function brokerRoutes(d: Deps) {
     // The Arbiter (a rerank model, when the world has one) reads the question against the best lines of each side: a
     // GM-only line that answers it better makes it a guarded secret; a sellable line that does not answer it sends it to
     // the GM (features/broker2/arbiter.ts). Without one the word verdict stands.
-    const arb = !guarded && arbiterLooks(c) ? await arbiterJudge(d, question, c) : null;
-    const publicPart = !!arb && sellsPublicPart(d, c, arb);
+    const arb = shielded || (!guarded && arbiterLooks(c)) ? await arbiterJudge(d, question, c) : null;
+    const publicPart = !shielded && !!arb && sellsPublicPart(d, c, arb);
     if (publicPart) c = { ...c, verdict: 'shared', reason: `The Arbiter: what players can read answers part of it (${arb!.player}; GM-only best ${arb!.gm}). The public part is sold; the GM-only part stays with you. (By words: ${c.reason})`, ...sellFrom(db, w, c.playerEvidence ?? [], len.id) };
     else if (c.verdict === 'shared' && arb?.verdict === 'secret') c = { ...c, verdict: 'secret', reason: `${arb.reason} (By words: ${c.reason})`, knowledge: 'deep', player: null };
     let found = !guarded && c.verdict === 'shared' ? c.player : null;
@@ -303,14 +331,14 @@ export default function brokerRoutes(d: Deps) {
     else if (found && arb?.verdict !== 'shared' && needsAnswerCheck(question, labels.type) && !(await answersQuestion(d, question, found.answer))) { found = null; unanswered = true; }
     const tier = found ? cfg.tiers.find((t) => t.knowledge === c.knowledge) ?? cfg.tiers.find((t) => t.knowledge === 'local')! : cfg.tiers.find((t) => t.knowledge === 'secret')!;
     const secret = !found || tier.knowledge === 'secret' || tier.costCp === null;
-    const refused = secret && cfg.unknown === 'refuse';
+    const refused = secret && cfg.unknown === 'refuse' && !shielded;
     const cost = secret ? null : Math.round(tier.costCp! * len.multiplier * c.multiplier);
-    const reason = guarded ? `Goes to you: ${labels.intent !== 'fact' ? labels.intent : 'the audit labels are low-confidence'}. ${c.reason}` : unanswered ? (arb?.verdict === 'unanswered' ? `Goes to you: ${arb.reason}` : 'Goes to you: what players can read does not answer this why or how question.') : arb ? `${c.reason} ${arb.verdict === 'shared' ? arb.reason : ''}`.trim() : c.reason;
+    const reason = shielded ? shieldReason(shield!, c, arb, cfg.tiers, len.multiplier) : guarded ? `Goes to you: ${labels.intent !== 'fact' ? labels.intent : 'the audit labels are low-confidence'}. ${c.reason}` : unanswered ? (arb?.verdict === 'unanswered' ? `Goes to you: ${arb.reason}` : 'Goes to you: what players can read does not answer this why or how question.') : arb ? `${c.reason} ${arb.verdict === 'shared' ? arb.reason : ''}`.trim() : c.reason;
     // An answer that uses broker-level lines waits for the GM unless the world says brokerLevelDelivery: auto.
     const brokerLevel = !!found?.brokerLevel && !secret;
     // So does the public part of a question whose GM-only side answers it better: the GM may add to it, refuse or refund.
     const delivery: Delivery = (brokerLevel && featureSetting(settings(res), 'brokerLevelDelivery') !== 'auto') || (!!found && !!arb && arb.verdict !== 'secret' && gmShouldReview(d, arb)) ? 'review' : tier.delivery;
-    keep({ kind: secret ? 'secret' : 'priced', tier: tier.id, cost, wait: secret ? null : tier.wait, found, refused, delivery, brokerLevel, classification: { ...c, reason, routing: labels, ...(arb ? { arbiter: arb } : {}) } });
+    keep({ kind: secret ? 'secret' : 'priced', tier: tier.id, cost, wait: secret ? null : tier.wait, found, refused: refused && !shielded, delivery, brokerLevel, classification: { ...c, reason, routing: labels, ...(arb ? { arbiter: arb } : {}), ...(shield ? { shield, ...(shielded ? { suggested: shieldSuggests(shield, c, arb, cfg.tiers, len.multiplier) } : {}) } : {}) } });
     const line = refused
       ? `${p} shakes their head. "Never heard of it. Ask me something else."`
       : secret
@@ -465,7 +493,16 @@ export default function brokerRoutes(d: Deps) {
     const w = ctx(res).world.id;
     const question = str(req.body?.question, 'question', { max: 500 });
     let c = classify(db, d.library, w, question, String(req.body?.length ?? 'short'), { accountId: me(res), role: 'player' });
-    const arbiter = arbiterLooks(c) ? await arbiterJudge(d, question, c) : null;
+    // The Prompt Shield's verdict too (never logged: this is the GM trying a question).
+    const shield = await shieldCheck(d, question, 'broker');
+    const arbiter = shield?.flagged || arbiterLooks(c) ? await arbiterJudge(d, question, c) : null;
+    if (shield?.flagged) {
+      const { cfg } = loadConfig(db, w);
+      const sug = shieldSuggests(shield, c, arbiter, cfg.tiers, 1);
+      const routing = await withShieldHandled(() => routeQuestion(d, w, question, topicsOf(res), visibleItems(d, w, me(res)).map((i) => i.name)));
+      const blind = ctx(res).viewer.audience === 'ai';
+      return res.json({ ...c, verdict: 'secret', player: null, reason: blind ? 'Hidden from models.' : shieldReason(shield, c, arbiter, cfg.tiers, 1), ...(blind ? { gmEvidence: [], playerEvidence: [] } : { arbiter }), shield, suggested: sug, routing, tier: sug.tier, tier_name: sug.tierName, cost_cp: sug.costCp });
+    }
     if (arbiter && sellsPublicPart(d, c, arbiter)) c = { ...c, verdict: 'shared', reason: `The Arbiter: what players can read answers part of it (${arbiter.player}; GM-only best ${arbiter.gm}). The public part is sold${gmShouldReview(d, arbiter) ? ' after your review' : ''}; the GM-only part stays with you. (By words: ${c.reason})`, ...sellFrom(db, w, c.playerEvidence ?? [], String(req.body?.length ?? 'short')) };
     else if (c.verdict === 'shared' && (arbiter?.verdict === 'secret' || arbiter?.verdict === 'unanswered')) c = { ...c, verdict: arbiter.verdict === 'secret' ? 'secret' : 'unknown', reason: `${arbiter.reason} (By words: ${c.reason})`, knowledge: 'deep', player: null };
     const { cfg } = loadConfig(db, w);
@@ -473,7 +510,7 @@ export default function brokerRoutes(d: Deps) {
     const routing = await routeQuestion(d, w, question, topicsOf(res), visibleItems(d, w, me(res)).map((i) => i.name));
     // A model asking (spoofed marker or not) gets no GM-side text.
     const blind = ctx(res).viewer.audience === 'ai';
-    res.json({ ...c, ...(blind ? { gmEvidence: [], playerEvidence: [], reason: 'Hidden from models.' } : { arbiter }), routing, tier: tier?.id ?? null, tier_name: tier?.name ?? null, cost_cp: c.verdict === 'shared' && tier?.costCp !== null && tier ? Math.round(tier.costCp! * c.multiplier) : null });
+    res.json({ ...c, ...(blind ? { gmEvidence: [], playerEvidence: [], reason: 'Hidden from models.' } : { arbiter }), ...(shield ? { shield } : {}), routing, tier: tier?.id ?? null, tier_name: tier?.name ?? null, cost_cp: c.verdict === 'shared' && tier?.costCp !== null && tier ? Math.round(tier.costCp! * c.multiplier) : null });
   });
 
   const noteOut = (n: any) => ({ id: n.id, page_id: n.page_id, page_title: n.page_id ? one<any>(db, 'SELECT title FROM pages WHERE id = ?', n.page_id)?.title ?? null : null, topic: n.topic, text: n.text, knowledge: n.knowledge, active: !!n.active, from_request: n.from_request, at: n.at });
