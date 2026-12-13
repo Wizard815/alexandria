@@ -258,6 +258,8 @@ const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
   roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
   draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
+  start_challenge: () => ({ template: 'chase', title: `Coverage chase ${Math.random().toString(36).slice(2, 8)}` }),
+  score_challenge: async () => ({ challengeId: (await gm('POST', '/challenges/c', { template: 'heist', start: true, title: `Coverage heist ${Math.random().toString(36).slice(2, 8)}` })).id, skill: 'Stealth', outcome: 'success' }),
   make_quest: () => ({ title: `Coverage quest ${Math.random().toString(36).slice(2, 8)}`, steps: ['Find the well'] }),
   set_quest_status: async () => ({ questId: (await gm('POST', '/quests/q', { title: `Coverage status ${Math.random().toString(36).slice(2, 8)}` })).id, status: 'done' }),
   make_table: () => ({ name: `Coverage table ${Math.random().toString(36).slice(2, 8)}`, die: 'd4', rows: [{ min: 1, max: 4, text: 'a thing' }] }),

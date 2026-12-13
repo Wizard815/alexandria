@@ -1,0 +1,13 @@
+{
+  "name": "Scene challenges",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "scene-challenges",
+  "addonName": "Scene challenges",
+  "requires": {},
+  "worksWith": {
+    "lights": "^1",
+    "sessionchat": "^1",
+    "sessionlog": "^1"
+  }
+}
