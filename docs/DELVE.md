@@ -54,3 +54,12 @@ to go out, a light goes out.
 ## Assistants
 
 `delve_status` (everyone; players see the party's view) and `delve_turn` (GM).
+
+## Game view (Lantern Deep)
+
+Install the [Lantern Deep](https://github.com/Wizard815/alexandria-delve-game) code mod and the Delve page gets
+**Game** and **Lists** tabs. **Game** shows the delve as a little pixel dungeon built from its rooms: the Game Master
+clicks a room and the party walks there (a turn per room, with the same encounter checks, burning lights, restocks
+and traps as the buttons), quick fights for small encounters, Search, Rest by a campfire, a torch. Players watch the
+same dungeon with only the rooms they found. **Open in a window** pops it out for a second screen. **Lists** is the
+page as it was. Without the mod the page is unchanged.

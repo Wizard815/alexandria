@@ -2,7 +2,7 @@
 // the world clock, burns the lights and rolls the encounter die when a check is due (on the run's own random tables).
 // Rooms go from unexplored to cleared and may restock; traps are built once (as Blocks or a Tree), sprung, and can join
 // initiative. Players see the lights (and light their own), the rooms they found, sprung traps and the party log.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction } from '../../ui/index.tsx';
@@ -46,6 +46,51 @@ function DelvePage() {
   );
 }
 
+
+interface GameInfo { version: string; built: boolean; play: string }
+
+/** The Lantern Deep code mod (github.com/Wizard815/alexandria-delve-game) installed and built? Quietly null if not. */
+function useGameInfo() {
+  const { w } = useWorld();
+  const [info, setInfo] = useState<GameInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    w.call<GameInfo>('GET', '/codemods/delve-game/info').then((x) => { if (live && x?.built) setInfo(x); }).catch(() => { /* the mod is not installed */ });
+    return () => { live = false; };
+  }, [w]);
+  return info;
+}
+
+/**
+ * The game, in a frame on this page or in its own window. The game page says hello by postMessage; it is answered
+ * (same origin only) with what it needs to call the Delve routes as this viewer: the world's API path, the token, the
+ * role and the run. The token never goes in a URL.
+ */
+function GameView({ r, info }: { r: Run; info: GameInfo }) {
+  const { w, isGM } = useWorld();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const popup = useRef<Window | null>(null);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.data?.type !== 'delve-game:hello') return;
+      if (e.source !== frame.current?.contentWindow && e.source !== popup.current) return;
+      (e.source as Window).postMessage({ type: 'delve-game:config', config: { api: w.path(''), token: w.client.token ?? '', role: isGM ? 'gm' : 'player', run: r.id } }, window.location.origin);
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [w, isGM, r.id]);
+  const url = `${info.play}?run=${encodeURIComponent(r.id)}`;
+  return (
+    <div className="card stack delve-game">
+      <div className="row between wrap">
+        <span className="small muted">{isGM ? 'Click a room to walk the party there: a turn per room, the torches burn, the die rolls when a check is due.' : 'Where the party is. Light your own torch from here too.'}</span>
+        <button type="button" className="btn small ghost" onClick={() => { popup.current = window.open(url, 'delve-game', 'popup,width=1280,height=720'); }}><i className="fa-solid fa-up-right-from-square" /> Open in a window</button>
+      </div>
+      <iframe ref={frame} src={url} title="Delve game view" style={{ width: '100%', aspectRatio: '16 / 9', maxHeight: '72vh', border: 0, borderRadius: 8, background: '#0d0a12' }} allow="autoplay; fullscreen" />
+    </div>
+  );
+}
+
 function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
   const { w, isGM, me } = useWorld();
   const act = useAction();
@@ -55,8 +100,13 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
   const [trapEdit, setTrapEdit] = useState(false);
   const turn = (action: string) => act.run(async () => { const out = await w.call<{ rolls: any[] }>('POST', `/delve/d/${r.id}/turn`, { action, note }); setRolls(out.rolls); setNote(''); });
   const running = r.status === 'running';
+  const game = useGameInfo();
+  const [view, setView] = useState<'game' | 'lists'>('game');
+  const showGame = !!game && view === 'game';
   return (
     <div className="stack">
+      {game && <Tabs value={view} onChange={setView} label="Delve view" items={[['game', 'Game'], ['lists', 'Lists']]} />}
+      {showGame && <GameView r={r} info={game} />}
       <div className="card stack">
         <div className="row between wrap">
           <div><b>{r.name}</b>{r.place && <span className="muted"> · {r.place}</span>} <Chip>Level {r.depth}</Chip></div>
