@@ -35,8 +35,8 @@ import { backendOf, inspect, isHosted, load, ping, providerSettings, release, ty
 /** hold: loaded for a session; ondemand: the server loads it on first use; always: loaded at all times, never unloaded. */
 export type Policy = 'hold' | 'ondemand' | 'always';
 export const POLICIES: Policy[] = ['hold', 'ondemand', 'always'];
-/** Defaults: the models a table actually waits on stay loaded; voice and rerank load when needed. */
-export const POLICY_DEFAULTS: Record<Job, Policy> = { chat: 'hold', audit: 'hold', audio: 'hold', extra: 'hold', voice: 'ondemand', rerank: 'ondemand', gm: 'hold', player: 'hold', bible: 'ondemand', helper: 'hold', vision: 'ondemand', alt: 'ondemand' };
+/** Defaults: the models a table actually waits on stay loaded; voice, rerank and Bard (listen, which unloads itself) load when needed. */
+export const POLICY_DEFAULTS: Record<Job, Policy> = { chat: 'hold', audit: 'hold', audio: 'hold', extra: 'hold', voice: 'ondemand', rerank: 'ondemand', gm: 'hold', player: 'hold', bible: 'ondemand', helper: 'hold', vision: 'ondemand', alt: 'ondemand', listen: 'ondemand' };
 
 export function getPolicy(db: DB, job: Job): Policy {
   const v = metaGet(db, `policy:${job}`);

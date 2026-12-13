@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PageHead, ErrorBox, Empty, Loading, Tabs, Field, useAction, useToast } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Listeners, SpotifyTab, SpeakersTab } from './SoundMore.tsx';
+import { TaggerTab } from './Tagger.tsx';
 import type { Target } from './engine.ts';
 
 export interface Track { id: string; path: string; area: string; sub: string; title: string; duration: number | null; mood: { x: number; y: number; src: string } | null }
@@ -30,14 +31,14 @@ function TargetPick({ value, onChange }: { value: Target; onChange: (t: Target) 
 
 export default function SoundBoard() {
   const { w, info } = useWorld();
-  const [tab, setTab] = useState<'music' | 'ambience' | 'pads' | 'listeners' | 'spotify' | 'speakers'>(() => (new URLSearchParams(window.location.search).has('state') ? 'spotify' : 'music'));
+  const [tab, setTab] = useState<'music' | 'ambience' | 'pads' | 'listeners' | 'spotify' | 'speakers' | 'tagger'>(() => (new URLSearchParams(window.location.search).has('state') ? 'spotify' : 'music'));
   const lib = useLoad(() => w.call<Library>('GET', '/sound/library'), [w]);
   const L = lib.data;
   return (
     <div className="page">
       <PageHead title="Sound" lead="Music, ambience and effects. Players hear them only if they switch it on." />
       <ErrorBox error={lib.error} />
-      <Tabs label="Sound sections" value={tab} onChange={setTab} items={[['music', 'Music'], ['ambience', 'Ambience'], ['pads', 'Effects'], ['listeners', 'Listeners'], ['spotify', 'Spotify'], ['speakers', 'Speakers']]} />
+      <Tabs label="Sound sections" value={tab} onChange={setTab} items={[['music', 'Music'], ['ambience', 'Ambience'], ['pads', 'Effects'], ['listeners', 'Listeners'], ['spotify', 'Spotify'], ['speakers', 'Speakers'], ['tagger', 'Tagger']]} />
       {lib.loading && !L ? <Loading what="the sound library" /> : null}
       {L && !L.configured && <Empty>This gateway has no data folder, so there is no sound library yet.</Empty>}
       {L && tab === 'music' && <MusicTab lib={L} reload={lib.reload} />}
@@ -46,6 +47,7 @@ export default function SoundBoard() {
       {tab === 'listeners' && <Listeners />}
       {tab === 'spotify' && <SpotifyTab />}
       {tab === 'speakers' && <SpeakersTab />}
+      {tab === 'tagger' && <TaggerTab />}
     </div>
   );
 }

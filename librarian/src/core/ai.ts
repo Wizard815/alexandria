@@ -11,6 +11,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 //   voice  text to speech  (POST {base}/audio/speech)
 //   extra  embeddings      (POST {base}/embeddings)
 //   rerank optional: reorders search hits (POST {base}/rerank)
+//   listen optional: Bard, the music listener (a CLAP model: POST {base}/clap/audio and {base}/clap/text, see bard/)
 //
 // A job may name a fallback (JobConfig.fallback). When the main provider
 // cannot answer (no connection, a timeout, a 5xx, a model that is unloaded
@@ -31,10 +32,10 @@ import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
 /** Jobs that answer in text. */
 export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
-export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'];
+export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
  * the players' quick helper (a small second model, features/playerhelp/quick.ts) and map vision (a model that can
@@ -208,8 +209,8 @@ function envResolver(d: Deps, job: Job): JobConfig | null {
   const e = d.env;
   const J = job.toUpperCase();
   const own = e[`ALX_MODEL_${J}_URL`];
-  // Rerank is optional and not every server has it: only an explicit URL turns it on.
-  const base = own || (job === 'rerank' || isPart(job) || OWN_ONLY.includes(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
+  // Rerank and listen are optional and not every server has them: only an explicit URL turns them on.
+  const base = own || (job === 'rerank' || job === 'listen' || isPart(job) || OWN_ONLY.includes(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
   const model = e[`ALX_MODEL_${J}_MODEL`] || (isText(job) ? e.MODEL_NAME || '' : '');
   if (!base) return null;
   let options: Record<string, unknown> | undefined;
@@ -705,10 +706,12 @@ interface Sent { r: globalThis.Response; guard: Guard; attempts: number; ttfbMs:
 async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal): Promise<Sent> {
   if (!modelCallsOn(d.db)) throw new ModelCallsOff(job);
   const headers: Record<string, string> = {};
-  if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  const bytes = body instanceof Uint8Array;
+  if (bytes) headers['Content-Type'] = 'application/octet-stream';
+  else if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
   Object.assign(headers, argosHeaders(c));
-  const payload = body instanceof FormData ? body : JSON.stringify(body);
+  const payload = body instanceof FormData || bytes ? body as FormData | Uint8Array : JSON.stringify(body);
   const ms = timeoutFor(job, c);
   for (let n = 0; ; n++) {
     const guard = new Guard(ms, signal);
@@ -1246,6 +1249,46 @@ export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role
       if (e?.message === 'no vector') return texts.map(() => []);
       throw e;
     }
+  }, { signal });
+}
+
+// ---- listen: Bard, the music listener ----------------------------------------
+// A CLAP model (bard/): audio clips and short texts land in one space, so a clip can be scored against tag words.
+// Clips are raw float32 PCM, mono, 48 kHz, all the same length; the model is the job's model name (a short name such
+// as "music-speech" or "general", or the full id), so one Bard serves both.
+
+export const LISTEN_RATE = 48_000;
+
+const vectorsOf = (j: any, want: number, job: Job): number[][] => {
+  const e = j?.embeddings;
+  if (!Array.isArray(e) || e.length !== want || e.some((v: unknown) => !Array.isArray(v) || !v.length || (v as unknown[]).some((x) => typeof x !== 'number'))) throw new ModelUnavailable(job, 'Bard sent no vectors');
+  return e as number[][];
+};
+
+/** One vector per clip. */
+export async function listenAudio(d: Deps, clips: Float32Array[], signal?: AbortSignal): Promise<{ vectors: number[][]; model: string }> {
+  if (!clips.length) return { vectors: [], model: jobConfig(d, 'listen')?.model ?? '' };
+  const len = clips[0].length;
+  if (clips.some((c) => c.length !== len)) throw new Error('listenAudio: every clip must be the same length');
+  const all = new Float32Array(len * clips.length);
+  clips.forEach((c, i) => all.set(c, i * len));
+  // Little-endian float32 on the wire (every platform Node runs on stores Float32Array little-endian).
+  const body = new Uint8Array(all.buffer);
+  return viaChain(d, 'listen', () => {}, async (c, sig) => {
+    const q = new URLSearchParams({ clips: String(clips.length), ...(c.model && c.model !== 'default' ? { model: c.model } : {}) });
+    const r = await post(d, 'listen', c, `/clap/audio?${q}`, body, sig);
+    const j: any = await r.json().catch(() => ({}));
+    return { vectors: vectorsOf(j, clips.length, 'listen'), model: typeof j.model === 'string' && j.model ? j.model : c.model };
+  }, { signal });
+}
+
+/** One vector per text (tag words such as "tense orchestral battle music"). */
+export async function listenText(d: Deps, texts: string[], signal?: AbortSignal): Promise<{ vectors: number[][]; model: string }> {
+  if (!texts.length) return { vectors: [], model: jobConfig(d, 'listen')?.model ?? '' };
+  return viaChain(d, 'listen', () => screenOutgoing(d, 'listen', texts), async (c, sig) => {
+    const r = await post(d, 'listen', c, '/clap/text', { texts, ...(c.model && c.model !== 'default' ? { model: c.model } : {}) }, sig);
+    const j: any = await r.json().catch(() => ({}));
+    return { vectors: vectorsOf(j, texts.length, 'listen'), model: typeof j.model === 'string' && j.model ? j.model : c.model };
   }, { signal });
 }
 
