@@ -258,6 +258,7 @@ const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
   roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
   draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
+  tick_faction: async () => ({ factionId: (await gm('POST', '/factions/f', { name: `Coverage guild ${Math.random().toString(36).slice(2, 8)}` })).id, by: 1 }),
   set_weather: async () => { const r = (await gm('GET', '/weather')).regions[0]; return { regionId: r.id, label: r.ladder[0].label }; },
   start_challenge: () => ({ template: 'chase', title: `Coverage chase ${Math.random().toString(36).slice(2, 8)}` }),
   score_challenge: async () => ({ challengeId: (await gm('POST', '/challenges/c', { template: 'heist', start: true, title: `Coverage heist ${Math.random().toString(36).slice(2, 8)}` })).id, skill: 'Stealth', outcome: 'success' }),
