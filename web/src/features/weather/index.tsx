@@ -120,7 +120,7 @@ function WeatherChip() {
   // /w/<world>/gm/... or /w/<world>/...: the weather page sits beside the page we are on.
   const m = /^(\/w\/[^/]+\/(?:gm\/)?)/.exec(loc.pathname);
   return (
-    <Link to={`${m?.[1] ?? ''}weather`} className="chip" title={`${here.name}: ${here.today.label}. ${here.today.effects}`} aria-label={`Weather: ${here.today.label}`} style={{ textDecoration: 'none' }}>
+    <Link to={`${m?.[1] ?? ''}weather`} className="chip weather-chip" data-testid="weather-chip" title={`${here.name}: ${here.today.label}. ${here.today.effects}`} aria-label={`Weather: ${here.today.label}`} style={{ textDecoration: 'none' }}>
       <i className={`fa-solid ${here.today.icon}`} aria-hidden="true" /> <span className="hide-narrow">{here.today.label}</span>
     </Link>
   );

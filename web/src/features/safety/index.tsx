@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction } from '../../ui/index.tsx';
-import './safety.css';
+import { DockButton } from '../../ui/Dock.tsx';
 
 type Level = 'fine' | 'veil' | 'line' | '';
 interface Topic { id: string; label: string; group: string }
@@ -261,10 +261,8 @@ function PauseOverlay() {
   }
   if (!s.live) return null;
   return (
-    <button type="button" className="btn small safety-pause" title="Pause the table (nobody is told who pressed it)" aria-label="Pause the table"
-      disabled={act.busy} onClick={() => void act.run(() => w.call('POST', '/safety/pause', { kind: 'pause' }))}>
-      <i className="fa-solid fa-shield-heart" /> Pause
-    </button>
+    <DockButton order={2} icon="fa-shield-heart" label="Pause the table" title="Pause the table (nobody is told who pressed it)" text="Pause" testId="dock-safety-pause"
+      onClick={() => { if (!act.busy) void act.run(() => w.call('POST', '/safety/pause', { kind: 'pause' })); }} />
   );
 }
 
