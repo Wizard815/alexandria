@@ -7,6 +7,7 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+- Pictures in the assistant chats (GM and players): attach, paste or drop up to 4; a chat model that can see gets them, otherwise the Oracle describes them for it ([docs/AGENTS.md](docs/AGENTS.md))
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

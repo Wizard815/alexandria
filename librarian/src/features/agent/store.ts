@@ -145,7 +145,10 @@ export function chatView(db: DB, chatId: string) {
   // A run that died with the server never finishes: show it as failed.
   const stale = new Date(Date.now() - 10 * 60_000).toISOString();
   run(db, `UPDATE agent_messages SET status = 'error', content = 'The agent was interrupted. Ask again.' WHERE chat_id = ? AND status = 'working' AND created_at < ?`, chatId, stale);
-  const msgs = all<any>(db, 'SELECT * FROM agent_messages WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map(messageView);
+  // Pictures sent with a message (pictures.ts): ids only, the screen fetches each from /chats/:id/pictures/:pic.
+  const pics = new Map<string, string[]>();
+  for (const p of all<{ id: string; message_id: string }>(db, 'SELECT id, message_id FROM agent_pictures WHERE chat_id = ? AND message_id IS NOT NULL ORDER BY created_at, rowid', chatId)) pics.set(p.message_id, [...(pics.get(p.message_id) ?? []), p.id]);
+  const msgs = all<any>(db, 'SELECT * FROM agent_messages WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map((m) => ({ ...messageView(m), ...(pics.has(m.id) ? { pictures: pics.get(m.id) } : {}) }));
   const actions = all<any>(db, 'SELECT * FROM agent_actions WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map(actionView);
   return { id: c.id, harness: c.harness, title: c.title, incognito: !!c.incognito, ...(c.mode === 'quick' ? { quick: true } : {}), createdAt: c.created_at, updatedAt: c.updated_at, messages: msgs, actions, busy: msgs.some((m) => m.status === 'working') };
 }

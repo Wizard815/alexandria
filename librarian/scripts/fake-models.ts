@@ -103,6 +103,10 @@ function chatReply(body: any): { content: string | null; tool_calls?: any[]; fin
     // A one-page "diary" gets the third page, so the player's notes look like their own.
     return { content: /Page 1 of 1 of "[^"]*diary/i.test(rawUser) ? pages[2] : pages[(n - 1) % pages.length], finish: 'stop' };
   }
+  // Pictures in a chat (features/agent/pictures.ts): the Oracle describes a picture for a chat model that cannot see.
+  if (/^You describe pictures/.test(text(messages[0]?.content))) {
+    return { content: 'A handwritten notebook page titled "Session 23 - the harbour". Lines: "Met Odo Fennick at the quay, nervous"; "Lighthouse lamp went dark a month ago"; "Velmira pays the clerk to forget cargoes"; "Captain Brask wants a word tomorrow".', finish: 'stop' };
+  }
   // A tool call when the last message is the user's and it names one of the tools.
   const tools: any[] = Array.isArray(body?.tools) ? body.tools : [];
   // Lines like `FAKE_CALL add_combatant {"name":"Goblin","hp":7}` in the user's message make the fake call those tools with those arguments (a script for demos and tests).

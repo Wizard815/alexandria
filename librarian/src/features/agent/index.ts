@@ -24,6 +24,7 @@ import { speakable } from './speakable.ts';
 import { logAgentCall, logAgentCommand } from '../active/log.ts';
 import { tryChatCommand } from '../active/commands.ts';
 import { addMessage, actionView, chatFolder, chatView, dropIncognito, newChat, ownChat, SCHEMA } from './store.ts';
+import { attachPictures, loosePictures, MAX_PICTURE_BYTES, pictureBytes, pictureRoute, savePicture, SCHEMA as PICTURES_SCHEMA } from './pictures.ts';
 import { researchNote } from '../templates/web.ts';
 import { getTemplate } from '../templates/store.ts';
 import { buildStatblock, mod, normalizeStatblock, rollInitiative, saveStatblockPage, statblockFromBody, type Statblock } from './statblock.ts';
@@ -161,6 +162,33 @@ function routes(d: import('../../app.ts').Deps) {
     }
   });
 
+  // A picture for the next message in this chat (the raw bytes as the body). Only the chat's owner can add or fetch one.
+  r.post('/chats/:id/pictures', express.raw({ type: () => true, limit: MAX_PICTURE_BYTES }), (req, res) => {
+    const who = caller(req, res);
+    const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
+    if (!chat) throw new HttpError(404, 'Chat not found');
+    if (chat.harness !== who.harness) throw new HttpError(403, 'This chat belongs to another role');
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) throw new HttpError(403, 'The GM has turned pictures off in player chats');
+    res.status(201).json(savePicture(d, chat.id, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)));
+  });
+  r.get('/chats/:id/pictures/:pic', (req, res) => {
+    caller(req, res);
+    const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
+    const p = chat ? pictureBytes(d, chat.id, String(req.params.pic)) : null;
+    if (!p) throw new HttpError(404, 'Picture not found');
+    res.setHeader('Content-Type', p.mime);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(Buffer.from(p.data));
+  });
+  // Whether pictures can go in this chat now, and which model will see them (the attach button shows this).
+  r.get('/pictures', async (req, res) => {
+    const who = caller(req, res);
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) return res.json({ ok: false, why: 'The GM has turned pictures off in player chats' });
+    try { const route = await pictureRoute(d, who.harness); res.json({ ok: true, how: route.how, model: route.model, sure: route.sure }); }
+    catch (e) { if (e instanceof HttpError) return res.json({ ok: false, why: e.message }); throw e; }
+  });
+
   r.post('/chats/:id/messages', async (req, res) => {
     const who = caller(req, res);
     const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
@@ -169,12 +197,18 @@ function routes(d: import('../../app.ts').Deps) {
     // A player's helper chat (checked before anything is stored: a refused message leaves nothing behind).
     const mode = (one<any>(d.db, 'SELECT mode FROM agent_chats WHERE id = ?', chat.id)?.mode ?? '') === 'helper' && who.harness === 'player' ? 'helper' as const : undefined;
     if (mode === 'helper' && featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the Squire chat off');
-    const text = str(req.body?.text, 'text', { max: 8000 }).trim();
-    if (!text) throw new HttpError(400, 'text is required');
+    // Pictures uploaded to this chat first (POST /chats/:id/pictures); a message may be only pictures.
+    const picIds = loosePictures(d, chat.id, req.body?.pictures);
+    if (picIds.length && who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) throw new HttpError(403, 'The GM has turned pictures off in player chats');
+    const typed = str(req.body?.text, 'text', { max: 8000, optional: picIds.length > 0 }).trim();
+    if (!typed && !picIds.length) throw new HttpError(400, 'text is required');
+    const text = typed || (picIds.length === 1 ? 'What is in this picture?' : 'What is in these pictures?');
     const page = str(req.body?.page, 'page', { max: 300, optional: true });
     const selection = str(req.body?.selection, 'selection', { max: 3000, optional: true });
+    // Which model sees the pictures, checked before anything is stored (a refused message leaves nothing behind).
+    const picRoute = picIds.length ? await pictureRoute(d, who.harness) : null;
     // /takeover, /auto music on and the like: Active mode's own commands, no model needed.
-    const cmdReply = who.harness === 'gm' ? tryChatCommand(d, W(res), text) : null;
+    const cmdReply = who.harness === 'gm' && !picIds.length ? tryChatCommand(d, W(res), text) : null;
     if (cmdReply !== null) {
       addMessage(d.db, chat.id, 'user', text, {});
       if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', text.slice(0, 60), chat.id);
@@ -183,17 +217,18 @@ function routes(d: import('../../app.ts').Deps) {
       return res.status(202).json(chatView(d.db, chat.id));
     }
     // Dice, the date, "next turn" and the like are answered by a rule, so they work with no model at all.
-    const fast = fastPlan(text, who.harness === 'gm');
+    const fast = picIds.length ? null : fastPlan(text, who.harness === 'gm');
     if (!fast) needModel();
     if (one(d.db, `SELECT 1 FROM agent_messages WHERE chat_id = ? AND status = 'working' AND created_at > ?`, chat.id, new Date(Date.now() - 10 * 60_000).toISOString())) throw new HttpError(409, 'The assistant is still answering the last message');
     const { messages: history, summary } = historyFor(d, chat.id, budgetFor(d).history);
-    addMessage(d.db, chat.id, 'user', text, { context: { page: page || undefined, selection: selection || undefined } });
-    if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', text.slice(0, 60), chat.id);
+    const asked = addMessage(d.db, chat.id, 'user', text, { context: { page: page || undefined, selection: selection || undefined } });
+    attachPictures(d, asked.id, picIds);
+    if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', (typed || 'Picture').slice(0, 60), chat.id);
     const reply = addMessage(d.db, chat.id, 'assistant', '', { status: 'working' });
     // The GM's questions go before players' when the model server is busy (core/ai.ts, the queue).
     void withPriority(
       who.harness === 'gm' ? 2 : 1,
-      () => runAgent(d, { ...who, mode }, { chatId: chat.id, replyId: reply.id, text, context: { page: page || undefined, selection: selection || undefined }, history, summary, fast }),
+      () => runAgent(d, { ...who, mode }, { chatId: chat.id, replyId: reply.id, text, context: { page: page || undefined, selection: selection || undefined }, history, summary, fast, ...(picRoute ? { pictures: { ids: picIds, route: picRoute } } : {}) }),
       // Queued behind other requests to the same model: the asker sees "Waiting for the model (N ahead)".
       (ahead) => d.hub.emit(who.worldId, 'agent', { chatId: chat.id, messageId: reply.id, kind: 'queue', ahead, text: `Waiting for the model (${ahead} ahead)` }, only(who.accountId)),
     );
@@ -386,7 +421,7 @@ const COMBAT_NOTE = 'Combat ids come from get_combat.';
 const COND_ITEM = { anyOf: [{ type: 'string' }, { type: 'object', properties: { name: { type: 'string' }, rounds: { type: 'integer' }, untilEndOf: { type: 'string' }, untilStartOf: { type: 'string' } }, required: ['name'] }] };
 const feature: Feature = {
   id: 'agent',
-  schema: SCHEMA,
+  schema: SCHEMA + PICTURES_SCHEMA,
   migrate(db) {
     // An action approved just before the server stopped never finished: say so instead of showing it as running forever.
     try { db.prepare(`UPDATE agent_actions SET status = 'failed', result = ? WHERE status = 'running'`).run(JSON.stringify({ error: 'The server restarted before this finished. Check whether it happened, then ask again.' })); } catch { /* table not made yet */ }
@@ -422,6 +457,8 @@ const feature: Feature = {
     agentPlayerChat: { type: 'boolean', default: true },
     // A player's own out-of-character helper (their character, items, rules, what the party learned), beside the broker.
     agentPlayerHelper: { type: 'boolean', default: true },
+    // Players may send pictures in their chats (their Squire and the table helper). The GM's chat always can.
+    agentPlayerPictures: { type: 'boolean', default: true },
     combatRemoveDefeated: { type: 'boolean', default: false },
   },
   worldMount: 'agent',
