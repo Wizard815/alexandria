@@ -271,7 +271,8 @@ test('TestLive_CombatViewHidesHealthAndHidden', async () => {
   await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, turn: 1 });
   const v = await ok('GET', `/api/worlds/${W}/live/combat`, T.jess);
   const s = JSON.stringify(v);
-  assert.ok(!s.includes('Sniper') && !s.includes('31') && !s.includes('"hp"'));
+  // 31 as a value (Mira's hp), not as part of a random id or a timestamp, which made this fail now and then.
+  assert.ok(!s.includes('Sniper') && !/[:,[]31[,}\]]/.test(s) && !s.includes('"hp"'));
   assert.equal(v.combatants.find((c: any) => c.name === 'Dock thug').health, 'Bloodied');
   assert.equal(v.combatants.find((c: any) => c.name === 'Mira').health, null, 'no health for the party');
   assert.equal(v.myTurn, true);
