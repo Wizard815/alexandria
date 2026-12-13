@@ -94,6 +94,9 @@ try {
   await gm.getByTestId('grid-kind').selectOption('hex-pointy');
   await gm.getByTestId('grid-save').click();
   await gm.locator('svg[data-testid="map-grid"][data-kind="hex-pointy"]').waitFor();
+  await area.scrollIntoViewIfNeeded();
+  await gm.evaluate(() => window.scrollTo(0, 0));
+  await gm.getByTestId('map-grid-panel').evaluate((el) => el.closest('aside')?.scrollTo?.(0, 0));
   await shot(gm, '4-map-hex-grid', false);
   const read = (await api('GET', '/battlemap')).boards.find((b) => b.key.startsWith('alexandria:arena|'));
   check(read, 'still a board on hexes');
