@@ -8,6 +8,7 @@ import { Empty, ErrorBox, Loading, PageHead, Switch, Tabs, useAction, useToast }
 import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
 import { HomebrewRollsCard } from './Homebrew.tsx';
 import { houseRuleTabs } from '../registry.ts';
+import { GMModTab, useCodeModParts } from '../codemods/ModPage.tsx';
 import { GMSystemTab, ViewsFor } from './System.tsx';
 import { Chip, useHouseRules, type HouseRule, type LogLine } from './shared.tsx';
 
@@ -20,10 +21,13 @@ export function GMHouseRules() {
   const { list, rules } = useHouseRules();
   const [tab, setTab] = useState<Tab | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
+  const codeParts = useCodeModParts();
   const on = list.filter((r) => r.enabled).length;
   const extra: { key: string; title: string; render: () => ReactNode }[] = [
     ...houseRuleTabs.filter((t) => list.some((r) => r.id === t.mod && r.enabled)).map((t) => ({ key: `x:${t.mod}:${t.title}`, title: t.title, render: () => { const C = t.component; return <C />; } })),
     // A data system's own tab: its prompt buttons and the views it puts on the GM's page.
+    // A code mod's own pages (its plugin switches on top), while it is on in this world.
+    ...(codeParts.data?.mods ?? []).filter((m) => m.active).flatMap((m) => m.pages.map((p) => ({ key: `x:code:${m.id}:${p.id}`, title: p.title, render: () => <GMModTab mod={m} page={p} reload={() => void codeParts.reload()} /> }))),
     ...list.filter((r) => r.enabled && r.system && (r.system.views.some((v) => v.place === 'gm') || r.system.prompts.length)).map((r) => ({
       key: `x:sys:${r.id}`, title: r.system!.views.find((v) => v.place === 'gm')?.title ?? r.name, render: () => <GMSystemTab rule={r} />,
     })),

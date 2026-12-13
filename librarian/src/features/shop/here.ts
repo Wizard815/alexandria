@@ -12,9 +12,10 @@
 import type { Deps } from '../../app.ts';
 import { type DB, all, one, run, tx } from '../../core/db.ts';
 import { HttpError, now } from '../../core/util.ts';
+import { arrivedHooks } from '../../core/hooks.ts';
 import { getClock } from '../clock/api.ts';
 import type { TownRow } from './market.ts';
-import { playerVisible, priceWord, type ShopRow } from './shops.ts';
+import { liveTownPct, playerVisible, priceWord, type ShopRow } from './shops.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS shop_here (
@@ -92,6 +93,7 @@ export function setPartyTown(d: Deps, worldId: string, townId: string | null, o:
   d.hub.emit(worldId, 'shop-here', { town: town ? { name: town.name } : null }, (v) => v.role === 'player');
   d.hub.emit(worldId, 'shop-here', { townId: town?.id ?? null, name: town?.name ?? null, via: o.via ?? 'gm' }, (v) => v.role === 'gm');
   d.hub.emit(worldId, 'shop-towns', {}, (v) => v.role === 'gm');
+  if ((prev?.id ?? null) !== (town?.id ?? null)) arrivedHooks(db, worldId, town ? { id: town.id, name: town.name, pageId: town.location_page_id ?? null } : null, String(o.via ?? 'gm'));
   return out;
 }
 
@@ -105,5 +107,5 @@ export function arriveAt(d: Deps, worldId: string, where: { townId?: string | nu
 /** What a player may know of where the party is: the town's name, its public description and its prices in words. */
 export const hereForPlayer = (db: DB, worldId: string) => {
   const t = partyTown(db, worldId);
-  return t ? { name: t.name, description: t.description, prices: priceWord(t.price_pct) } : null;
+  return t ? { name: t.name, description: t.description, prices: priceWord(liveTownPct(db, worldId, t)) } : null;
 };

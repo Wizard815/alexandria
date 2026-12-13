@@ -135,7 +135,8 @@ export function createApp(opts: AppOptions = {}) {
   });
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // A code mod's page (features/codemods) is shown in a frame inside Alexandria itself; nothing else may be framed.
+    res.setHeader('X-Frame-Options', req.path.startsWith('/codemod-pages/') ? 'SAMEORIGIN' : 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
