@@ -591,7 +591,9 @@ resources that still exist. The ids of rules that come with Alexandria are
 taken, and a package with one of them is refused whole.
 
 To make a rule built in for everyone on a server, put the file (rule or
-package) in `mods/` instead.
+package) in `mods/` instead. To share rules together with templates, library
+pages, places and encounters as one install, use a
+[collection](COLLECTIONS.md).
 
 Mods are free to share. You can link to a donation page such as Ko-fi, but a
 mod shared through Alexandria can't be paid-only or locked. The built-in rules

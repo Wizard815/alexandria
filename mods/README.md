@@ -73,6 +73,7 @@ for the format.
 | `dramatic-moments.alxmod.json` | Dramatic moments | One tap for a boss reveal, crit or last breath: chat line plus a lights/sound/stage cue note; hooks on natural 20 and drops to 0 (hooks, chat words) |
 | `solo-oracle.alxmod.json` | Solo and GM-less oracle | Yes/no oracle roll buttons with odds, scene twist, NPC reaction and action-word tables; Ironsworn credit (rolls, rules tables, data system) |
 | `handout-shop.alxmod.json` | Handout and print shop | A grid of handouts (letter, wanted poster, map scrap, terminal, note) the GM reveals to chat; players see revealed ones (data system) |
+| `atlas-import.alxmod.json` | Atlas import | GM only: Azgaar and Watabou map files become Travel places, routes with distances and terrain, regions and shop places, previewed first and safe to repeat (atlas feature, see [docs/ATLAS_IMPORT.md](../docs/ATLAS_IMPORT.md)) |
 
 `examples/` holds rules that are not built in. The assistant reads them as
 patterns when it makes a rule for you (`house_rule_file`), and you can paste
@@ -117,3 +118,14 @@ A rule that switches on a feature's settings (spell points, MANA, spell
 crafting) is claimed by that feature by id in its `houseRules`, so it shows
 the feature it belongs to. A rule that needs new code is built as a feature:
 see "For developers" in [docs/MODS.md](../docs/MODS.md).
+
+## Collections
+
+Several of these rules can be shared and installed together as a
+[collection](../docs/COLLECTIONS.md): one `.alxcollection.json` file that carries
+rules, templates and guides (and, for an adventure pack, pages, people, places
+and encounters). The collections that come with Alexandria live in
+[`collections/`](../collections/), for example `gritty-survival` (Gritty
+realism rests, Seventh stat pack, Expedition kit, Harvest and Craft, Lingering
+injuries). The GM adds one under **Mods → Collections**; a rule in it that is
+already in this folder is only turned on, not copied.
