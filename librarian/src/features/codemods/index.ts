@@ -10,7 +10,7 @@ import { Router } from 'express';
 import { HttpError, now } from '../../core/util.ts';
 import { run } from '../../core/db.ts';
 import { requireGM } from '../../core/auth.ts';
-import { codeModsDir, loadedCodeMod, loadedCodeMods, pluginOn, readApprovals, scanCodeMods, writeApprovals } from '../../core/codemods.ts';
+import { codeModsDir, pageForFrame, loadedCodeMod, loadedCodeMods, pluginOn, readApprovals, scanCodeMods, writeApprovals } from '../../core/codemods.ts';
 import { all } from '../../core/db.ts';
 import { ctx, isGM } from '../../routes/_shared.ts';
 import type { Deps } from '../../app.ts';
@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS codemod_plugins (
   PRIMARY KEY (world_id, mod, plugin)
 );`;
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 
 /** The page's file in its loaded mod folder, or a 404 sent. */
 function pageFile(req: { params: Record<string, unknown> }, res: import('express').Response): string | null {
@@ -183,26 +182,13 @@ const feature: Feature = {
       res.type('html').send(fs.readFileSync(file));
     });
     // Inside Alexandria the page is drawn from srcdoc, not loaded by URL: some browsers (the Claude app's own, ad
-    // blockers) refuse every frame load. A srcdoc frame takes on the app's CSP (no inline scripts), so the page's inline
-    // scripts move to script files here, and the app adds a stricter CSP of its own on top (web ModFrame).
+    // blockers) refuse every frame load, and some load no script by URL into it. Its inline scripts stay inline and
+    // run by hash (the app's CSP lists them, core/codemods codeModPageHashes); a <script src> is dropped.
     app.get('/codemod-pages/:mod/:page/frame', (req, res) => {
       const file = pageFile(req, res);
       if (!file) return;
-      const base = `/codemod-pages/${req.params.mod}/${req.params.page}/script/`;
-      let n = 0;
-      const html = fs.readFileSync(file, 'utf8').replace(SCRIPT, (_all, attrs: string) => (/\bsrc\s*=/i.test(attrs) ? '' : `<script src="${base}${n++}.js"></script>`));
       res.setHeader('Cache-Control', 'no-cache');
-      res.json({ html, scripts: n });
-    });
-    app.get('/codemod-pages/:mod/:page/script/:n.js', (req, res) => {
-      const file = pageFile(req, res);
-      if (!file) return;
-      const want = Number(req.params.n);
-      const code = [...fs.readFileSync(file, 'utf8').matchAll(SCRIPT)].filter((m) => !/\bsrc\s*=/i.test(m[1])).map((m) => m[2])[want];
-      if (code === undefined) return res.status(404).type('text/plain').send('No such script');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.type('application/javascript').send(code);
+      res.json(pageForFrame(file));
     });
   },
 };

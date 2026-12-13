@@ -1,6 +1,7 @@
 // Code mods as super addons (core/codemods.ts, features/codemods, core/hooks.ts): plugins listed in codemod.json are
 // parts and per-world switches, pages are served sandboxed, health and release tags show on Admin → Code mods, and the
 // clock, arrival and town price hooks reach a code mod only where its house rule is on.
+import { createHash } from 'node:crypto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,8 +59,10 @@ const ok = async (method: string, url: string, token?: string, body?: unknown) =
   return r.body;
 };
 
+let codeModPageHashes: () => string[] = () => [];
 before(async () => {
   const lib = await import('../src/core/codemods.ts');
+  codeModPageHashes = lib.codeModPageHashes;
   lib.writeApprovals({ living: lib.folderHash(path.join(dir, 'living')), badpage: lib.folderHash(path.join(dir, 'badpage')) });
   const { createApp } = await import('../src/app.ts');
   const tags = [{ name: 'v2.2.0' }, { name: 'v2.10.1' }, { name: 'nightly' }, { name: 'v3.0.0-rc1' }];
@@ -124,17 +127,15 @@ test('TestCodeModParts_PagesAreServedSandboxed', async () => {
   assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN', 'framed by Alexandria only');
   assert.equal((await call('GET', '/health')).headers.get('x-frame-options'), 'DENY', 'everything else stays unframeable');
   assert.equal((await call('GET', '/codemod-pages/living/nope')).status, 404);
-  // Inside the app the page is drawn from srcdoc: inline scripts become same-origin files, outside scripts are dropped.
+  // Inside the app the page is drawn from srcdoc: inline scripts stay and run by hash, outside scripts are dropped.
   const f = await call('GET', '/codemod-pages/living/gm/frame');
   assert.equal(f.status, 200);
-  const html = (f.body as any).html as string;
-  assert.match(html, /<p>GM page<\/p><script src="\/codemod-pages\/living\/gm\/script\/0\.js"><\/script><script src="\/codemod-pages\/living\/gm\/script\/1\.js"><\/script>$/);
-  assert.doesNotMatch(html, /evil|window\.a/);
-  const s1 = await call('GET', '/codemod-pages/living/gm/script/1.js');
-  assert.equal(s1.status, 200);
-  assert.equal(String(s1.body), 'window.b = 2;');
-  assert.match(s1.headers.get('content-type') ?? '', /javascript/);
-  assert.equal((await call('GET', '/codemod-pages/living/gm/script/2.js')).status, 404);
+  const { html, hashes } = f.body as { html: string; hashes: string[] };
+  assert.match(html, /<p>GM page<\/p><script>window\.a = 1;<\/script><script>window\.b = 2;<\/script>$/);
+  assert.doesNotMatch(html, /evil/);
+  const want = (code: string) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`;
+  assert.deepEqual(hashes, [want('window.a = 1;'), want('window.b = 2;')]);
+  assert.deepEqual(codeModPageHashes().filter((h) => hashes.includes(h)), hashes, 'the app CSP lists every mod page script hash');
   assert.equal((await call('GET', '/codemod-pages/badpage/x')).status, 404, 'a mod that did not load serves nothing');
 });
 

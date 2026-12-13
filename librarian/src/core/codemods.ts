@@ -108,6 +108,38 @@ const MANIFESTS = new Map<string, { manifest: CodeModManifest; folder: string }>
 export const loadedCodeMod = (id: string) => MANIFESTS.get(id) ?? null;
 export const loadedCodeMods = () => [...MANIFESTS.entries()].map(([id, v]) => ({ id, ...v }));
 
+/** A page's <script> tags: [attributes, inline code]. */
+export const PAGE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const hasSrc = (attrs: string) => /\bsrc\s*=/i.test(attrs);
+const sha = (code: string) => `'sha256-${crypto.createHash('sha256').update(code, 'utf8').digest('base64')}'`;
+
+/** A page as Alexandria draws it (srcdoc): outside <script src> dropped, inline scripts kept, and their CSP hashes. */
+export function pageForFrame(file: string): { html: string; hashes: string[] } {
+  const hashes: string[] = [];
+  const html = fs.readFileSync(file, 'utf8').replace(PAGE_SCRIPT, (all, attrs: string, code: string) => {
+    if (hasSrc(attrs)) return '';
+    hashes.push(sha(code));
+    return all;
+  });
+  return { html, hashes };
+}
+
+let hashMemo: string[] | null = null;
+/** The CSP hashes of every loaded mod page's inline scripts. A srcdoc frame takes on the app page's CSP, so the app's
+ *  script-src lists exactly these (and nothing else inline): some browsers load no script by URL into such a frame. */
+export function codeModPageHashes(): string[] {
+  if (hashMemo) return hashMemo;
+  const out = new Set<string>();
+  for (const { manifest, folder } of MANIFESTS.values()) {
+    for (const pg of manifest.pages) {
+      const file = path.resolve(folder, pg.file);
+      if (!file.startsWith(path.resolve(folder) + path.sep)) continue;
+      try { for (const h of pageForFrame(file).hashes) out.add(h); } catch { /* a missing file serves a 404 anyway */ }
+    }
+  }
+  return (hashMemo = [...out]);
+}
+
 export function readApprovals(dir = codeModsDir()): Record<string, string> {
   try { const o = JSON.parse(fs.readFileSync(path.join(dir, 'approved.json'), 'utf8')); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
 }
@@ -136,7 +168,7 @@ export function scanCodeMods(dir = codeModsDir()): CodeModInfo[] {
 const LOADED = new Set<string>();
 const LOAD_ERRORS = new Map<string, string>();
 /** A code mod that loaded but could not join (a setting that clashes, a house rule that does not check). */
-export function codeModFailed(id: string, why: string) { LOADED.delete(id); MANIFESTS.delete(id); LOAD_ERRORS.set(id, `Did not load: ${why}`); }
+export function codeModFailed(id: string, why: string) { LOADED.delete(id); MANIFESTS.delete(id); hashMemo = null; LOAD_ERRORS.set(id, `Did not load: ${why}`); }
 
 // --- Plugins: per-world switches inside a code mod ----------------------------------------------------------------
 // Kept in codemod_plugins (features/codemods makes the table); a world with no row has the plugin's default. A code mod
@@ -164,6 +196,7 @@ export async function loadCodeMods(builtInIds: Set<string>): Promise<Feature[]> 
       out.push({ ...f, id: fid, worldMount: f.worldMount ?? `codemods/${m.manifest.id}`, adminMount: f.adminMount ?? `codemods/${m.manifest.id}` });
       LOADED.add(m.manifest.id);
       MANIFESTS.set(m.manifest.id, { manifest: m.manifest, folder: m.folder });
+      hashMemo = null;
     } catch (e: any) {
       LOAD_ERRORS.set(m.id, `Did not load: ${e?.message ?? e}`);
     }

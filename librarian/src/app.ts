@@ -1,3 +1,4 @@
+import { codeModPageHashes } from './core/codemods.ts';
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
 import express, { type Request, type Response, type NextFunction } from 'express';
@@ -198,8 +199,10 @@ export function createApp(opts: AppOptions = {}) {
     // The players' screen alone may embed YouTube (privacy-enhanced domain, nothing else) and load YouTube's IFrame Player API script
     // (so it can start and unmute each queued video after the one click that unlocks sound); every other page stays frame-free and script-free of it.
     const screenCsp = csp.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https://www.youtube.com").replace("frame-ancestors 'none'", "frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
-    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : csp);
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', csp); } } }));
+    // Code mod pages are drawn in srcdoc frames, which take on this CSP: their inline scripts are allowed by hash only.
+    const withMods = (c: string) => { const h = codeModPageHashes(); return h.length ? c.replace("script-src 'self' 'wasm-unsafe-eval'", `script-src 'self' 'wasm-unsafe-eval' ${h.join(' ')}`) : c; };
+    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : withMods(csp));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', cspFor('/')); } } }));
     // Any other GET that is not an API path is a page of the app.
     app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');

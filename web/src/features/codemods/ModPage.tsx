@@ -47,9 +47,9 @@ function useFrameDoc(mod: string, page: string) {
     let live = true;
     const base = `/codemod-pages/${encodeURIComponent(mod)}/${encodeURIComponent(page)}`;
     fetch(`${base}/frame`, { credentials: 'same-origin' })
-      .then(async (r) => { if (!r.ok) throw new Error((await r.text()) || `The page did not load (${r.status})`); return r.json() as Promise<{ html: string }>; })
-      .then(({ html }) => {
-        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${location.origin}${base}/script/; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
+      .then(async (r) => { if (!r.ok) throw new Error((await r.text()) || `The page did not load (${r.status})`); return r.json() as Promise<{ html: string; hashes: string[] }>; })
+      .then(({ html, hashes }) => {
+        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hashes.join(' ') || "'none'"}; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
         const at = html.search(/<head[^>]*>/i);
         const withCsp = at < 0 ? csp + html : html.replace(/<head[^>]*>/i, (h) => h + csp);
         if (live) setDoc({ html: withCsp, error: null });
@@ -93,8 +93,8 @@ export function ModFrame({ mod, page, title, plugins }: { mod: string; page: str
   useEffect(() => { hello.current(); }, [plugins.map((p) => `${p.id}:${p.enabled}`).join(',')]);
 
   // Drawn from srcdoc, not loaded by URL: some browsers (the Claude app's own, some ad blockers) refuse every frame
-  // load. The page's scripts come as same-origin files (the app's CSP allows no inline script), and a CSP of its own
-  // lets it load nothing else and reach no network: it still talks only through the bridge.
+  // load, and some fetch no script by URL into it. The page's own inline scripts run by hash (the app's CSP lists
+  // them), and a CSP of its own lets it load nothing else and reach no network: it talks only through the bridge.
   const doc = useFrameDoc(mod, page);
   if (doc.error) return <ErrorBox error={String((doc.error as Error)?.message ?? doc.error)} />;
   if (doc.html === null) return <p className="small muted">Loading {title}…</p>;
