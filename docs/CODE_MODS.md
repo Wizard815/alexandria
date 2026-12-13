@@ -103,9 +103,11 @@ A big code mod (a whole system, like the Auto-Life living world) can say more in
   their home page. A page is served sandboxed: no cookies, no same-origin and
   no network of its own, only inline script and style. Inside the app it is
   drawn from `srcdoc` (some browsers, like the Claude app's own and some ad
-  blockers, block every frame load by URL): its inline scripts are served as
-  same-origin files from `/codemod-pages/<id>/<page>/script/<n>.js` and a
-  `<script src>` to anywhere else is dropped. It talks to Alexandria
+  blockers, block every frame load by URL, and some load no script by URL
+  into such a frame): its inline scripts stay inline and run by hash (the
+  app's CSP lists the hash of every loaded mod page script), and any
+  `<script src>` is dropped. Keep all script inline, with no `on...=""`
+  attributes (set handlers from script instead). It talks to Alexandria
   through the frame bridge, with the viewer's own rights and only to the mod's
   own routes:
   - page to app: `{ type: 'alx:call', id, method, path, body }`, where `path`
