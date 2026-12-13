@@ -28,6 +28,16 @@ the last 50 are kept and any can be restored (a restore is a new version too).
 Turning a template on or off is not a new version. A template that repeats
 classified text is refused when it is saved: templates go into model requests.
 
+## Blocks or Tree
+
+A guide's steps have two views, like every builder in Alexandria (story
+events, encounters, macros, quick events). **Blocks** stacks the steps as
+coloured blocks (library gold, neighbouring places teal, example pages
+purple, web research red, instructions green); drag one by its grip, or use
+↑ ↓, to change the order, and **+ Step** adds one. **Tree** shows the request
+coming in, each step, and the page going out, wired in order: drag a step's
+dot onto another step to run that one next, and click a step to edit it.
+
 ## Spell lines
 
 A spell template keeps spell lines as names (Fire, Frost…): a drafted spell
