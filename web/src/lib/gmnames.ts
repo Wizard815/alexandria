@@ -27,6 +27,7 @@ export const GM_NAMES: Record<string, GMName> = {
   scenes: { group: 'run', label: 'Scenes', icon: 'fa-clapperboard', desc: 'One button sets the TV, sound, lights and map.' },
   encounters: { group: 'run', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
   generators: { group: 'run', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
+  quests: { group: 'run', label: 'Quests', icon: 'fa-scroll', desc: 'The quest log and each town’s job board: steps, hidden steps, rewards, deadlines and the party’s votes.' },
   tables: { group: 'run', label: 'Tables', icon: 'fa-dice-d6', desc: 'Your own random tables and card decks: roll, draw, deal, and paste tables in.' },
   macros: { group: 'run', label: 'Macros', icon: 'fa-bolt-lightning', desc: 'Named sequences of actions, run from a button or key.' },
   recordings: { group: 'run', label: 'Recordings', icon: 'fa-record-vinyl', desc: 'Play, download and clear each session’s audio and transcript.' },
