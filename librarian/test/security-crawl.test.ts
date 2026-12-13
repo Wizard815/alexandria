@@ -778,6 +778,8 @@ const PLAYER_ROUTES = [
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
   'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
   'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
+  // Map grid tokens: a player places their own token (party side, theirs only) and moves only their own (403 otherwise).
+  'POST /battlemap/pieces', 'PUT /battlemap/pieces/:id',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;

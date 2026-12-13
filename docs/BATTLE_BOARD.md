@@ -4,11 +4,20 @@ Minerva plays a creature's turn from where everyone really stands: who it can re
 
 | Where you play | How positions reach Alexandria | Can Alexandria move a token? |
 | --- | --- | --- |
+| Alexandria's own map, no VTT | Put a square or hex grid on the map picture and place tokens on it (below) | Yes |
 | Foundry VTT | The Alexandria Bridge module (1.1+) already sends tokens on linked scenes ([FOUNDRY.md](FOUNDRY.md)) | Yes |
 | Foundry + real minis (Material Plane) | Material Plane moves the Foundry tokens; the bridge sends them on | Yes in Foundry (move the mini by hand) |
 | Roll20 | The Mod script (1.1+) sends the players' page; without Pro, the bridge reads it from the GM's tab ([ROLL20.md](ROLL20.md)) | Yes |
 | Owlbear Rodeo | The extension (1.1+) sends the Character and Mount layers ([OWLBEAR.md](OWLBEAR.md)) | Yes |
 | Arkenforge, real minis on a TV | Table Link, a companion app on the GM's PC ([TABLE_LINK.md](TABLE_LINK.md)) | No: the card says where |
+
+## A grid on Alexandria's map
+
+Open **Map**, pick the map picture, and in the **Grid** card choose **Squares**, **Hexes, point up** or **Hexes, flat side up**. Set how many cells go across the picture and the feet per cell, then nudge it with **Shift across** and **Shift down** until the lines sit on the picture's own grid. **Lines** sets how strong they are, and **Players see the grid** hides it from players and the table screen (tokens still snap). The grid belongs to that map picture.
+
+With a grid, the toolbar has a **Token** tool. Click a cell, name the token like the combatant ("Goblin 2"), and pick its side, size and the player who may move it. Tokens snap to the middle of a cell (a Large token on a square grid sits on a corner). A player places their own token on the party's side and drags only their own; the GM drags any. The map is then a battle board like a VTT's: Minerva reads it and can move tokens on it.
+
+On hexes, distance counts hex steps (neighbours are 5 ft) and the diagonal setting does not apply. A Large or Huge creature fills one ring around its center hex, Gargantuan two.
 
 ## How it works
 
@@ -27,7 +36,7 @@ Minerva can also read the board any time with `read_board` ("who can the ogre re
 
 ## What goes wrong
 
-- **"No battle board"**: no linked map has tokens. In Foundry the scene must be linked to an Alexandria map; in Roll20 tokens must be on the players' page; in Owlbear on the Character layer.
+- **"No battle board"**: no map has tokens. On Alexandria's map, set a grid and place tokens with the Token tool. In Foundry the scene must be linked to an Alexandria map; in Roll20 tokens must be on the players' page; in Owlbear on the Character layer.
 - **A creature walks through a wall**: the board has no walls. Reroll the card or move the creature yourself.
-- **Wrong distances**: check the grid. Foundry sends its grid size and distance per square; Roll20 its page scale; Owlbear its grid scale (feet or metres). Table Link needs the TV's grid set by hand.
+- **Wrong distances**: check the grid. On Alexandria's map, count the cells across the picture again. Foundry sends its grid size and distance per square; Roll20 its page scale; Owlbear its grid scale (feet or metres). Table Link needs the TV's grid set by hand.
 - **Old bridges** (Foundry module, Roll20 Mod or bridge, Owlbear extension older than 1.1) send no positions or no grid distance. Update them from their Setup pages.

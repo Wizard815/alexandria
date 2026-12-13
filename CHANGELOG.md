@@ -16,6 +16,9 @@ semver; a version with a `-` is a pre-release.
 - Table Link: a companion app on the GM's PC for Arkenforge and real minis
   (Material Plane sensor, screen look read by Oracle)
 - Setting for how many transcript lines a creature turn reads (default 8)
+- Square or hex grid on Alexandria's own map (the GM picks per map picture),
+  with tokens that snap to it: the map is a battle board without any VTT,
+  and creature turns count hex steps on hexes
 
 ## 1.5.0-beta.3 (BetaV1.5.3)
 

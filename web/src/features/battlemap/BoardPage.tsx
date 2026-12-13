@@ -1,6 +1,7 @@
 // GM → Battle board: the board Minerva reads for creature turns. Which map it is (the one whose tokens moved last, or
 // one the GM pins), a small drawing of where everyone stands, which token is which combatant, and the words Minerva
 // gets. Positions come from Foundry VTT, Roll20, Owlbear Rodeo or Table Link (Arkenforge and real minis).
+import { gridPath } from '../../lib/mapGrid.tsx';
 import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, useAction } from '../../ui/index.tsx';
@@ -9,7 +10,7 @@ interface Tok { id: string; name: string; x: number; y: number; w: number; h: nu
 interface View {
   boards: { key: string; label: string; name: string; tokens: number; at: string; canMove: boolean }[];
   pinned: string;
-  current: { key: string; name: string; label: string; feet: number; cols: number | null; rows: number | null; canMove: boolean; tokens: Tok[] } | null;
+  current: { key: string; name: string; label: string; feet: number; cols: number | null; rows: number | null; canMove: boolean; tokens: Tok[]; grid?: 'square' | 'hex-pointy' | 'hex-flat' } | null;
   placed: { combatant: string; name: string; token: string; tokenName: string; x: number; y: number }[];
   loose: { id: string; name: string; key: string }[];
   diagonals: 'five' | 'alternate' | 'euclid';
@@ -87,9 +88,13 @@ function Drawing({ board, placed }: { board: NonNullable<View['current']>; place
   const minX = Math.floor(Math.min(...t.map((x) => x.x - x.w / 2), 0)), minY = Math.floor(Math.min(...t.map((x) => x.y - x.h / 2), 0));
   const maxX = Math.ceil(Math.max(...t.map((x) => x.x + x.w / 2), board.cols ?? 0, minX + 8)), maxY = Math.ceil(Math.max(...t.map((x) => x.y + x.h / 2), board.rows ?? 0, minY + 6));
   const W = Math.min(80, maxX - minX), H = Math.min(60, maxY - minY);
+  const hex = board.grid === 'hex-pointy' || board.grid === 'hex-flat' ? board.grid : null;
   const lines = [];
-  for (let i = 0; i <= W; i++) lines.push(<line key={`v${i}`} x1={minX + i} y1={minY} x2={minX + i} y2={minY + H} />);
-  for (let i = 0; i <= H; i++) lines.push(<line key={`h${i}`} x1={minX} y1={minY + i} x2={minX + W} y2={minY + i} />);
+  if (hex) lines.push(<path key="hex" fill="none" d={gridPath({ kind: hex, cols: maxX + 1, aspect: (maxX + 1) / (maxY + 1) })} />);
+  else {
+    for (let i = 0; i <= W; i++) lines.push(<line key={`v${i}`} x1={minX + i} y1={minY} x2={minX + i} y2={minY + H} />);
+    for (let i = 0; i <= H; i++) lines.push(<line key={`h${i}`} x1={minX} y1={minY + i} x2={minX + W} y2={minY + i} />);
+  }
   return (
     <svg viewBox={`${minX} ${minY} ${W} ${H}`} style={{ width: '100%', maxHeight: 420, background: 'var(--panel, #1c1c22)', borderRadius: 8 }} role="img" aria-label={`Battle board: ${t.map((x) => x.name).join(', ')}`}>
       <g stroke="currentColor" strokeOpacity={0.15} strokeWidth={0.03}>{lines}</g>

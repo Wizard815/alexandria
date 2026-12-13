@@ -9,7 +9,8 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, run } from '../src/core/db.ts';
-import { allBoards, feetBetween, matchTokens, speedOf, stepToward, walk, type Board } from '../src/features/battlemap/board.ts';
+import { adjacent, allBoards, feetBetween, hexAt, hexCenter, matchTokens, speedOf, stepToward, walk, type Board } from '../src/features/battlemap/board.ts';
+import { snapCell } from '../src/features/battlemap/grid.ts';
 import { parseAction, proposeTurn, turnsIdle } from '../src/features/active/turns.ts';
 import { forgetVision } from '../src/features/fog/vision.ts';
 import { sensorToSquares } from '../src/features/tablelink/index.ts';
@@ -59,6 +60,8 @@ const reset = async () => {
   run(deps.db, 'DELETE FROM combatants WHERE world_id = ?', W);
   run(deps.db, 'DELETE FROM board_pushed WHERE world_id = ?', W);
   run(deps.db, 'DELETE FROM board_moves WHERE world_id = ?', W);
+  run(deps.db, 'DELETE FROM map_grids WHERE world_id = ?', W);
+  run(deps.db, "DELETE FROM map_marks WHERE world_id = ? AND json_extract(data, '$.piece') IS NOT NULL", W);
   run(deps.db, 'UPDATE combat SET active = 0, round = 1, turn = 0 WHERE world_id = ?', W);
   await ok('PATCH', w('/settings'), T.gm, { creatureTurns: 'off', boardMoveTokens: false, battleBoard: '', creatureTurnLines: 8 });
   model.seen.length = 0;
@@ -368,4 +371,85 @@ test('TestBattleMap_FriendlyTokensAreFoes', async () => {
   const p = await proposeTurn(deps, W, ID.brt, { rng: always(1), useModel: false });
   assert.equal(p.target?.name, 'Sir Roderick');
   assert.equal(p.action, 'Club');
+});
+
+test('TestBattleMap_HexGeometry', () => {
+  for (const k of ['hex-pointy', 'hex-flat'] as const) {
+    const a = hexCenter(k, 0, 0);
+    assert.deepEqual(hexAt(k, a.x, a.y), { q: 0, r: 0 }, k);
+    // Every neighbour is 5 ft away and next to it; three steps along a row is 15 ft.
+    for (const [q, r] of [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) {
+      const b = hexCenter(k, 2 + q, 2 + r), c = hexCenter(k, 2, 2);
+      assert.equal(feetBetween({ ...b, w: 1, h: 1 }, { ...c, w: 1, h: 1 }, 5, k), 5, `${k} ${q},${r}`);
+      assert.ok(adjacent({ ...b, w: 1, h: 1 }, { ...c, w: 1, h: 1 }, k));
+    }
+    const far = hexCenter(k, 3, 0);
+    assert.equal(feetBetween({ ...a, w: 1, h: 1 }, { ...far, w: 1, h: 1 }, 5, k), 15);
+    assert.ok(!adjacent({ ...a, w: 1, h: 1 }, { ...far, w: 1, h: 1 }, k));
+    // Moving toward a creature six hexes away with 20 ft: four steps, ends 10 ft off. Adjacent: stops after 5 steps.
+    const six = hexCenter(k, 6, 0);
+    const s = stepToward({ ...a, w: 1, h: 1 }, { ...six, w: 1, h: 1 }, { budget: 20, stopAt: 5, feet: 5, rule: k });
+    assert.equal(s.walked, 20);
+    assert.equal(feetBetween({ ...s, w: 1, h: 1 }, { ...six, w: 1, h: 1 }, 5, k), 10);
+    const t = stepToward({ ...a, w: 1, h: 1 }, { ...six, w: 1, h: 1 }, { budget: 60, stopAt: 5, feet: 5, rule: k });
+    assert.equal(t.walked, 25);
+    // A point off center snaps to its hex.
+    const c = snapCell(k, a.x + 0.1, a.y - 0.1);
+    assert.deepEqual([Math.round(c.x * 1000), Math.round(c.y * 1000)], [Math.round(a.x * 1000), Math.round(a.y * 1000)]);
+  }
+  // Squares snap to cell centers; a Large piece sits on a corner.
+  assert.deepEqual(snapCell('square', 3.2, 4.9), { x: 3.5, y: 4.5 });
+  assert.deepEqual(snapCell('square', 3.2, 4.9, 2), { x: 3, y: 5 });
+});
+
+test('TestBattleMap_AlexandriaMapGrid', async () => {
+  await reset();
+  // No grid yet: the map is no board, and players see none.
+  assert.equal((await ok('GET', w('/battlemap/grid?map=arena&pic=none'), T.jess)).kind, 'none');
+  assert.equal((await call('PUT', w('/battlemap/grid'), T.jess, { map: 'arena', pic: 'none', kind: 'square' })).status, 403);
+  // 20 squares across a 2:1 picture: 10 down.
+  const g = await ok('PUT', w('/battlemap/grid'), T.gm, { map: 'arena', pic: 'none', kind: 'square', cols: 20, aspect: 2, feet: 5 });
+  assert.equal(g.kind, 'square');
+  assert.equal((await ok('GET', w('/battlemap/grid?map=arena&pic=none'), T.jess)).cols, 20);
+  // Pieces snap to the middle of a square: 5% across is square 1 (center 1.5 = 7.5%).
+  const brute = await ok('POST', w('/battlemap/pieces'), T.gm, { map: 'arena', pic: 'none', x: 1, y: 5, label: 'Brute', side: 'foe' });
+  assert.deepEqual([brute.data.x, brute.data.y], [2.5, 5]);
+  const tom = await ok('POST', w('/battlemap/pieces'), T.gm, { map: 'arena', pic: 'none', x: 18, y: 5, label: 'Tomas', side: 'friend', account: ID.tom });
+  // A player places only their own token, on the party side, and moves only their own.
+  const jess = await ok('POST', w('/battlemap/pieces'), T.jess, { map: 'arena', pic: 'none', x: 90, y: 90, label: 'Jessamine', side: 'foe' });
+  assert.equal(jess.data.piece.side, 'friend');
+  assert.equal(jess.data.piece.account, ID.jess);
+  assert.equal((await call('PUT', w(`/battlemap/pieces/${brute.id}`), T.jess, { x: 50, y: 50 })).status, 403);
+  await ok('PUT', w(`/battlemap/pieces/${jess.id}`), T.jess, { x: 96, y: 51 });
+  // Everyone sees them as map marks.
+  const marks = await ok('GET', w('/map/arena/marks'), T.tom);
+  assert.equal(marks.filter((m: any) => m.data.piece).length, 3);
+
+  ID.brt = await combatant('Brute', ID.brute, { initiative: 20, hp: 30 });
+  ID.tomC = await combatant('Tomas', null, { hp: 40, accountId: ID.tom });
+  const st = await ok('GET', w('/battlemap'), T.gm);
+  assert.equal(st.current.key, 'alexandria:arena|none');
+  assert.equal(st.current.rows, 10);
+  // Brute at square 0.5, Tomas at 3.5 (17.5%): two squares between them, 15 ft.
+  assert.match((await ok('GET', w(`/battlemap/read?combatant=${ID.brt}`), T.gm)).text, /Tomas.*15 ft from Brute/);
+  let p = await proposeTurn(deps, W, ID.brt, { rng: always(1), useModel: false });
+  assert.equal(p.target?.name, 'Tomas');
+  assert.equal(p.board?.moved, 10);
+  // Minerva's move lands on the map: the pin moves to the square's center.
+  await ok('POST', w('/battlemap/move'), T.gm, { board: 'alexandria:arena|none', token: brute.id, x: p.board!.to!.x, y: p.board!.to!.y });
+  const moved = (await ok('GET', w('/map/arena/marks'), T.gm)).find((m: any) => m.id === brute.id);
+  assert.deepEqual([moved.data.x, moved.data.y], [12.5, 5]);
+  void tom;
+
+  // The GM switches to hexes: distances count hex steps, the board says hexes.
+  await ok('PUT', w('/battlemap/grid'), T.gm, { map: 'arena', pic: 'none', kind: 'hex-pointy' });
+  const text = (await ok('GET', w(`/battlemap/read?combatant=${ID.brt}`), T.gm)).text;
+  assert.match(text, /5 ft hexes/);
+  p = await proposeTurn(deps, W, ID.brt, { rng: always(1), useModel: false });
+  assert.equal(p.target?.name, 'Tomas');
+  assert.equal(p.board?.distance, 5, JSON.stringify(p.board));
+  // A grid kept from players is not drawn for them.
+  await ok('PUT', w('/battlemap/grid'), T.gm, { map: 'arena', pic: 'none', players: false });
+  assert.equal((await ok('GET', w('/battlemap/grid?map=arena&pic=none'), T.jess)).hidden, true);
+  await reset();
 });

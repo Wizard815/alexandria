@@ -6,6 +6,7 @@
 //   GET  /battlemap/read             the board as text, from one combatant's place (the read_board tool)
 //   PUT  /battlemap/links/:combatant {token: "<source>:<board>:<token>" | null}: this combatant is that token
 //   POST /battlemap/move             {board, token, x, y}: move a token (in squares) through its VTT
+//   /battlemap/grid, /battlemap/pieces  the square or hex grid on Alexandria's own map and its tokens (grid.ts)
 import { Router } from 'express';
 import type { Deps } from '../../app.ts';
 import { requireGM } from '../../core/auth.ts';
@@ -14,7 +15,8 @@ import { COMBAT_ORDER } from '../../core/combatView.ts';
 import { HttpError, str } from '../../core/util.ts';
 import { ctx, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
-import { BOARD_SCHEMA, allBoards, boardKey, currentBoard, diagonalsOf, feetBetween, matchTokens, moveToken, setLink, sourceLabel, type Board, type BoardToken } from './board.ts';
+import { GRID_SCHEMA, gridRoutes } from './grid.ts';
+import { BOARD_SCHEMA, allBoards, boardKey, currentBoard, diagonalsOf, feetBetween, ruleFor, matchTokens, moveToken, setLink, sourceLabel, type Board, type BoardToken } from './board.ts';
 
 const W = (res: any) => ctx(res).world.id;
 
@@ -36,15 +38,15 @@ const sq = (n: number) => Math.round(n * 10) / 10;
 /** The board as lines of text: who stands where, and how far each is from `from` (a combatant id; default: whose turn it is). */
 export function describeBoard(d: Deps, worldId: string, s: any, from?: string | null): string {
   const { board, list, loose } = placed(d, worldId, s);
-  if (!board) return 'No battle board: no linked map has tokens on it (Foundry VTT, Roll20, Owlbear Rodeo or Table Link).';
-  const rule = diagonalsOf(s);
+  if (!board) return 'No battle board: no map has tokens on it (a map with a grid in Alexandria, Foundry VTT, Roll20, Owlbear Rodeo or Table Link).';
+  const rule = ruleFor(board, s);
   const st = one<any>(d.db, 'SELECT active, turn FROM combat WHERE world_id = ?', worldId);
   const order = all<any>(d.db, `SELECT id FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
   const me = list.find((p) => p.id === from) ?? (st?.active ? list.find((p) => p.id === order[st.turn]?.id) : undefined);
-  const out = [`Board: ${board.name} (${sourceLabel(board.source)}), ${board.feet} ft squares${board.cols ? `, ${sq(board.cols)} x ${sq(board.rows ?? 0)} squares` : ''}. Distances are straight lines; walls and difficult terrain are not known.`];
+  const out = [`Board: ${board.name} (${sourceLabel(board.source)}), ${board.feet} ft ${board.grid?.startsWith('hex') ? 'hexes' : 'squares'}${board.cols ? `, ${sq(board.cols)} x ${sq(board.rows ?? 0)} ${board.grid?.startsWith('hex') ? 'hex widths' : 'squares'}` : ''}. Distances are straight lines; walls and difficult terrain are not known.`];
   for (const p of list) {
     const far = me && me.id !== p.id ? `, ${feetBetween(me.token, p.token, board.feet, rule)} ft from ${me.name}` : '';
-    out.push(`- ${p.name}${p.is_pc ? ' (player character)' : ''}${p.hidden ? ' (hidden from players)' : ''} at square (${sq(p.token.x)}, ${sq(p.token.y)})${p.token.w > 1 ? `, ${sq(p.token.w)} squares wide` : ''}${far}`);
+    out.push(`- ${p.name}${p.is_pc ? ' (player character)' : ''}${p.hidden ? ' (hidden from players)' : ''} at (${sq(p.token.x)}, ${sq(p.token.y)})${p.token.w > 1 ? `, ${sq(p.token.w)} cells wide` : ''}${far}`);
   }
   if (loose.length) out.push(`Tokens not in the fight: ${loose.slice(0, 20).map((t) => t.name).join(', ')}`);
   if (!list.length) out.push('No combatant is matched to a token yet (names differ): link them on the Battle board panel or with link_token.');
@@ -53,6 +55,8 @@ export function describeBoard(d: Deps, worldId: string, s: any, from?: string | 
 
 function worldRoutes(d: Deps) {
   const r = Router();
+  // The map grid and its tokens: players read the grid and move their own token, so these come before the GM gate.
+  r.use(gridRoutes(d));
   r.use(requireGM);
   r.get('/', (_req, res) => {
     const w = W(res);
@@ -61,7 +65,7 @@ function worldRoutes(d: Deps) {
     res.json({
       boards: allBoards(d, w).map((b) => ({ key: boardKey(b), source: b.source, label: sourceLabel(b.source), name: b.name, cols: b.cols, rows: b.rows, feet: b.feet, at: b.at, tokens: b.tokens.length, canMove: b.canMove })),
       pinned: (s as any).battleBoard ?? '',
-      current: board ? { key: boardKey(board), name: board.name, label: sourceLabel(board.source), feet: board.feet, cols: board.cols, rows: board.rows, canMove: board.canMove, tokens: board.tokens } : null,
+      current: board ? { key: boardKey(board), name: board.name, label: sourceLabel(board.source), feet: board.feet, cols: board.cols, rows: board.rows, canMove: board.canMove, tokens: board.tokens, grid: board.grid ?? 'square' } : null,
       placed: list.map((p) => ({ combatant: p.id, name: p.name, token: p.token.id, tokenName: p.token.name, x: p.token.x, y: p.token.y })),
       loose: loose.map((t) => ({ id: t.id, name: t.name, key: board ? `${boardKey(board)}:${t.id}` : '' })),
       diagonals: diagonalsOf(s),
@@ -103,7 +107,7 @@ function worldRoutes(d: Deps) {
 
 const feature: Feature = {
   id: 'battlemap',
-  schema: BOARD_SCHEMA,
+  schema: BOARD_SCHEMA + GRID_SCHEMA,
   settings: {
     // The board in use ("<source>:<board id>"); empty: whichever board's tokens moved last.
     battleBoard: { type: 'string', default: '', max: 200 },

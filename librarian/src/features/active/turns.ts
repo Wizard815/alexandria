@@ -20,7 +20,7 @@ import { parseJson } from '../../core/util.ts';
 import { worldInSession } from '../bible/when.ts';
 import { liveLines } from '../minerva/live.ts';
 import { findMonster } from '../modules/search.ts';
-import { adjacent, boardKey, currentBoard, diagonalsOf, feetBetween, matchTokens, sourceLabel, speedOf, stepToward, type Board, type BoardToken, type Diagonals } from '../battlemap/board.ts';
+import { adjacent, boardKey, currentBoard, feetBetween, ruleFor, matchTokens, sourceLabel, speedOf, stepToward, type Board, type BoardToken, type Measure } from '../battlemap/board.ts';
 import type { Call } from './intents.ts';
 import { execCalls } from './exec.ts';
 import { addLog, getLog, getState, listLog, setLog, type LogRow } from './store.ts';
@@ -237,10 +237,10 @@ export function rulesPick(temper: Temper, actions: Action[], foes: Fighter[], se
 // ---- the battle board: real positions (features/battlemap) ----
 
 /** Where everyone stands, for one creature's turn. */
-export interface Field { board: Board; rule: Diagonals; feet: number; speed: number; self: BoardToken; at: Map<string, BoardToken>; allies: { id: string; name: string }[] }
+export interface Field { board: Board; rule: Measure; feet: number; speed: number; self: BoardToken; at: Map<string, BoardToken>; allies: { id: string; name: string }[] }
 
 /** The creature's field, or null when no board has it on (no VTT linked, or its token is not matched). */
-export function fieldFor(board: Board | null, rule: Diagonals, matched: Map<string, BoardToken>, selfId: string, speed: number, allies: { id: string; name: string }[] = []): Field | null {
+export function fieldFor(board: Board | null, rule: Measure, matched: Map<string, BoardToken>, selfId: string, speed: number, allies: { id: string; name: string }[] = []): Field | null {
   const self = board ? matched.get(selfId) : undefined;
   if (!board || !self) return null;
   return { board, rule, feet: board.feet, speed, self, at: matched, allies };
@@ -259,7 +259,7 @@ export function reachOf(a: Action, ft: number | null, speed: number): 'now' | 'm
 }
 
 /** Allies of the creature standing next to a foe (Pack Tactics, flanking). */
-const alliesNext = <T extends { id: string; name: string }>(F: Field, foe: { id: string }, allies: T[] = F.allies as T[]) => { const t = F.at.get(foe.id); return t ? allies.filter((a) => { const u = F.at.get(a.id); return u && adjacent(t, u); }) : []; };
+const alliesNext = <T extends { id: string; name: string }>(F: Field, foe: { id: string }, allies: T[] = F.allies as T[]) => { const t = F.at.get(foe.id); return t ? allies.filter((a) => { const u = F.at.get(a.id); return u && adjacent(t, u, F.rule); }) : []; };
 
 function boardPick(temper: Temper, attacks: Action[], foes: Fighter[], self: { hpFrac: number | null; text: string }, rng: (n: number) => number, F: Field): { action: Action | null; target: Fighter | null; movement: string } {
   const d = (f: Fighter) => distOf(F, f) ?? 9999;
@@ -301,7 +301,7 @@ export function planMove(F: Field, temper: Temper, action: Action | null, target
   const distance = target ? distOf(F, target) : null;
   const geo = { feet: F.feet, rule: F.rule, cols: F.board.cols, rows: F.board.rows };
   const escape = /nimble escape|cunning action/i.test(ctx.text);
-  const nextToMe = ctx.foes.filter((f) => { const u = F.at.get(f.id); return u && adjacent(F.self, u); });
+  const nextToMe = ctx.foes.filter((f) => { const u = F.at.get(f.id); return u && adjacent(F.self, u, F.rule); });
   let to: { x: number; y: number } | null = null, walked = 0, movement = '', act = action;
   const hurt = ctx.hpFrac !== null && ctx.hpFrac <= 0.34;
   const nearest = [...ctx.foes].filter((f) => F.at.has(f.id)).sort((a, b) => (distOf(F, a) ?? 0) - (distOf(F, b) ?? 0))[0];
@@ -334,14 +334,14 @@ export function planMove(F: Field, temper: Temper, action: Action | null, target
   if (act && act.toHit !== null) {
     const far = feetBetween(end, tt, F.feet, F.rule);
     if (act.kind === 'ranged' && act.range && far > act.range[0]) { dis = true; notes.push(`${target!.name} is ${ft(far)} away: long range (disadvantage)`); }
-    const enemyNext = ctx.foes.some((f) => { const u = F.at.get(f.id); return u && adjacent(end, u); });
+    const enemyNext = ctx.foes.some((f) => { const u = F.at.get(f.id); return u && adjacent(end, u, F.rule); });
     if (act.kind === 'ranged' && enemyNext) { dis = true; notes.push('A foe is next to it: ranged attack at disadvantage'); }
     const pack = /pack tactics/i.test(ctx.text) ? alliesNext(F, target!, ctx.allies) : [];
     if (pack.length) { adv = true; notes.push(`Pack Tactics: ${pack.map((a) => a.name).join(', ')} next to ${target!.name} (advantage)`); }
   }
   // Leaving a foe's reach without Disengage gives that foe an opportunity attack.
   if (to && nextToMe.length) {
-    const left = nextToMe.filter((f) => !adjacent(end, F.at.get(f.id)!));
+    const left = nextToMe.filter((f) => !adjacent(end, F.at.get(f.id)!, F.rule));
     if (left.length) notes.push(escape ? `Disengages as a bonus action first (Nimble Escape), so ${left.map((f) => f.name).join(', ')} gets no opportunity attack` : `Leaves ${left.map((f) => f.name).join(', ')}'s reach: opportunity attack`);
   }
   const edge = adv && !dis ? 'adv' : dis && !adv ? 'dis' : null;
@@ -351,7 +351,7 @@ export function planMove(F: Field, temper: Temper, action: Action | null, target
 /** The board for the model: distances to each foe, what reaches now or after moving, who stands next to whom. */
 function boardText(F: Field, self: Fighter, actions: Action[], foes: Fighter[], allies: Fighter[]): string {
   const attacks = actions.filter((a) => a.kind !== 'other' && !/multiattack/i.test(a.name));
-  const lines = [`Battle board (${sourceLabel(F.board.source)}, ${F.feet} ft squares; distances are straight lines, walls are not known). ${self.name} moves ${F.speed} ft.`];
+  const lines = [`Battle board (${sourceLabel(F.board.source)}, ${F.feet} ft ${F.board.grid?.startsWith('hex') ? 'hexes' : 'squares'}; distances are straight lines, walls are not known). ${self.name} moves ${F.speed} ft.`];
   for (const f of foes) {
     const dd = distOf(F, f);
     if (dd === null) { lines.push(`- ${f.name}: not on the board`); continue; }
@@ -360,7 +360,7 @@ function boardText(F: Field, self: Fighter, actions: Action[], foes: Fighter[], 
     const next = alliesNext(F, f, allies).map((a) => a.name);
     lines.push(`- ${f.name}: ${dd} ft away; ${now.length ? `in reach now: ${now.join(', ')}` : 'nothing reaches from here'}${mv.length ? `; after moving: ${mv.join(', ')}` : ''}${!now.length && !mv.length ? '; cannot be reached this turn' : ''}${next.length ? `; next to its allies ${next.join(', ')}` : ''}`);
   }
-  const nextMe = foes.filter((f) => { const u = F.at.get(f.id); return u && adjacent(F.self, u); });
+  const nextMe = foes.filter((f) => { const u = F.at.get(f.id); return u && adjacent(F.self, u, F.rule); });
   if (nextMe.length) lines.push(`Next to it now: ${nextMe.map((f) => f.name).join(', ')} (moving away provokes an opportunity attack).`);
   return lines.join('\n');
 }
@@ -464,7 +464,7 @@ export async function proposeTurn(d: Deps, worldId: string, combatantId: string,
   const onParty = friendly(self);
   const foes = list.filter((f) => f.id !== self.id && up(f) && party(f) !== onParty);
   const allies = list.filter((f) => f.id !== self.id && up(f) && party(f) === onParty);
-  const field = fieldFor(board, diagonalsOf(s), matched, self.id, speedOf(sheet.text, sheet.data), allies);
+  const field = fieldFor(board, ruleFor(board, s), matched, self.id, speedOf(sheet.text, sheet.data), allies);
   const rules = rulesPick(temper, sheet.actions, foes, { hpFrac, text: sheet.text }, o.rng, field);
   let action = rules.action, target = rules.target, movement = rules.movement, narration = '';
   let source: Proposal['source'] = 'rules';

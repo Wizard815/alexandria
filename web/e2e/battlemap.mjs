@@ -10,7 +10,7 @@ const SHOTS = process.env.BOARD_SHOTS || '';
 const base = `http://127.0.0.1:${PORT}`;
 const problems = [];
 const check = (ok, msg) => { if (!ok) problems.push(msg); return ok; };
-const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); } };
+const shot = async (page, name, fullPage = true) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage }); } };
 
 const { srv } = await startScript('librarian/scripts/demo.ts', ['--port', String(PORT), '--data', path.join(tmpDir('board'), 'data'), '--web', path.join(root, 'web/dist')], 'Alexandria demo is running', 'demo');
 const login = async (u, p) => (await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })).json());
@@ -46,10 +46,10 @@ try {
   await gm.getByTestId('board-page').waitFor();
   await gm.getByText('What Minerva reads').waitFor();
   const text = await gm.locator('pre').textContent();
-  check(/Goblin 1 at square \(2\.5, 2\.5\)/.test(text), `goblins matched by number: ${text}`);
+  check(/Goblin 1 at \(2\.5, 2\.5\)/.test(text), `goblins matched by number: ${text}`);
   check(/Ogre/.test(await gm.getByText('Not on the board yet').locator('..').textContent()), 'the ogre is not matched yet');
   await gm.getByLabel('Ogre').selectOption({ label: 'Big Grug' });
-  await gm.getByText(/Ogre at square \(9, 3\), 2 squares wide/).waitFor();
+  await gm.getByText(/Ogre at \(9, 3\), 2 cells wide/).waitFor();
   await shot(gm, '1-battle-board');
 
   await gm.goto(`${base}/w/saltreach/gm/tablelink`);
@@ -67,6 +67,42 @@ try {
   await gm.goto(`${base}/w/saltreach/gm/board`);
   await gm.getByText('What Minerva reads').waitFor();
   await shot(gm, '3-battle-board-phone');
+
+  // ---- a grid on Alexandria's own map: squares, a token that snaps, then hexes; the player sees it too ----
+  await gm.setViewportSize({ width: 1280, height: 900 });
+  await gm.goto(`${base}/w/saltreach/gm/map?map=arena`);
+  await gm.getByTestId('map-grid-panel').waitFor();
+  await gm.getByTestId('grid-kind').selectOption('square');
+  await gm.getByTestId('grid-cols').fill('20');
+  await gm.locator('svg[data-testid="map-grid"][data-kind="square"]').waitFor();
+  await gm.getByTestId('grid-save').click();
+  await gm.getByText('Grid saved').waitFor();
+  await gm.getByRole('button', { name: /Token/ }).first().click();
+  const area = gm.getByRole('application');
+  const box = await area.boundingBox();
+  await area.click({ position: { x: box.width * 0.31, y: box.height * 0.52 } });
+  await gm.getByTestId('token-form').getByLabel('Name').fill('Goblin 3');
+  await gm.getByTestId('token-form').getByRole('button', { name: 'Place' }).click();
+  await gm.locator('[data-token][aria-label^="Token: Goblin 3"]').waitFor();
+  const boards = (await api('GET', '/battlemap')).boards;
+  const mine = boards.find((b) => b.key.startsWith('alexandria:arena|'));
+  check(mine && mine.tokens === 1 && mine.cols === 20, `the map with a grid is a board: ${JSON.stringify(boards.map((b) => b.key))}`);
+  const marks = await api('GET', '/map/arena/marks');
+  const tok = marks.find((m) => m.data.piece);
+  // 31% of 20 squares is square 6: its center is 6.5 / 20 = 32.5%.
+  check(tok && tok.data.x === 32.5, `the token snapped to its square: ${tok?.data.x}`);
+  await gm.getByTestId('grid-kind').selectOption('hex-pointy');
+  await gm.getByTestId('grid-save').click();
+  await gm.locator('svg[data-testid="map-grid"][data-kind="hex-pointy"]').waitFor();
+  await shot(gm, '4-map-hex-grid', false);
+  const read = (await api('GET', '/battlemap')).boards.find((b) => b.key.startsWith('alexandria:arena|'));
+  check(read, 'still a board on hexes');
+
+  const { page: pl } = await signIn(browser, base, 'jess', 'player pass 123', { width: 1280, height: 900 });
+  await pl.goto(`${base}/w/saltreach/map?map=arena`);
+  await pl.locator('svg[data-testid="map-grid"][data-kind="hex-pointy"]').waitFor();
+  await pl.locator('[data-token][aria-label^="Token: Goblin 3"]').waitFor();
+  await shot(pl, '5-player-hex-grid', false);
 } catch (e) {
   problems.push(String(e?.stack ?? e));
 } finally {
