@@ -13,7 +13,7 @@ import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
 import { rememberMapIds } from '../../lib/mapTabs.ts';
-import { GridLayer, GridPanel, SIDE_LABEL, SIZES, pieceOf, useMapGrid, withPieces, type MapGrid, type Side } from '../../lib/mapGrid.tsx';
+import { GRID_KINDS, GridLayer, GridPanel, SIDE_LABEL, SIZES, pieceOf, useMapGrid, withPieces, type MapGrid, type Side } from '../../lib/mapGrid.tsx';
 
 interface ImportedMap { id: string; name: string; url: string; page: { id: string; title: string } | null }
 type Tool = 'select' | 'ruler' | 'pin' | 'token' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog';
@@ -243,7 +243,15 @@ export default function MapBoard() {
         {tool === 'stop' && (
           <label className="row small" style={{ gap: 6 }}>Plan <input className="input" style={{ width: 120, minHeight: 30 }} value={plan} onChange={(e) => setPlan(e.target.value.slice(0, 60))} /></label>
         )}
-        <span className="row" style={{ marginLeft: 'auto', gap: 6 }}>
+        {isGM && (
+          <label className="row small" style={{ marginLeft: 'auto', gap: 6 }}>Grid
+            <select className="input" data-testid="toolbar-grid" style={{ width: 'auto', minHeight: 30 }} value={grid.data?.kind ?? 'none'} aria-label="Grid on this map picture"
+              onChange={(e) => void act.run(async () => { await w.call('PUT', '/battlemap/grid', { map: mapId, pic: picKey, kind: e.target.value, aspect }); await grid.reload(); setGridDraft(null); toast(e.target.value === 'none' ? 'Grid off' : 'Grid on: size and shift it in the Grid card'); })}>
+              {GRID_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+        )}
+        <span className="row" style={{ marginLeft: isGM ? undefined : 'auto', gap: 6 }}>
           <span className="small muted">New marks:</span>
           <select className="input" style={{ width: 'auto', minHeight: 30 }} value={vis} onChange={(e) => setVis(e.target.value as any)} aria-label="Who sees new marks">
             <option value="party">Party</option><option value="me">Only me</option>{isGM && <option value="gm">GM only</option>}

@@ -13,7 +13,7 @@ Minerva plays a creature's turn from where everyone really stands: who it can re
 
 ## A grid on Alexandria's map
 
-Open **Map**, pick the map picture, and in the **Grid** card choose **Squares**, **Hexes, point up** or **Hexes, flat side up**. Set how many cells go across the picture and the feet per cell, then nudge it with **Shift across** and **Shift down** until the lines sit on the picture's own grid. **Lines** sets how strong they are, and **Players see the grid** hides it from players and the table screen (tokens still snap). The grid belongs to that map picture.
+Open **Map**, pick the map picture, and in the toolbar's **Grid** dropdown (or the **Grid** card) choose **Squares**, **Hexes, point up** or **Hexes, flat side up**. Set how many cells go across the picture and the feet per cell, then nudge it with **Shift across** and **Shift down** until the lines sit on the picture's own grid. **Lines** sets how strong they are, and **Players see the grid** hides it from players and the table screen (tokens still snap). The grid belongs to that map picture.
 
 With a grid, the toolbar has a **Token** tool. Click a cell, name the token like the combatant ("Goblin 2"), and pick its side, size and the player who may move it. Tokens snap to the middle of a cell (a Large token on a square grid sits on a corner). A player places their own token on the party's side and drags only their own; the GM drags any. The map is then a battle board like a VTT's: Minerva reads it and can move tokens on it.
 

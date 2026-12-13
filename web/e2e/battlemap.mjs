@@ -72,7 +72,8 @@ try {
   await gm.setViewportSize({ width: 1280, height: 900 });
   await gm.goto(`${base}/w/saltreach/gm/map?map=arena`);
   await gm.getByTestId('map-grid-panel').waitFor();
-  await gm.getByTestId('grid-kind').selectOption('square');
+  await gm.getByTestId('toolbar-grid').selectOption('square');
+  await gm.locator('svg[data-testid="map-grid"][data-kind="square"]').waitFor();
   await gm.getByTestId('grid-cols').fill('20');
   await gm.locator('svg[data-testid="map-grid"][data-kind="square"]').waitFor();
   await gm.getByTestId('grid-save').click();
