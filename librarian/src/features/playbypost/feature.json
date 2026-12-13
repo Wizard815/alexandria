@@ -1,0 +1,17 @@
+{
+  "name": "Play-by-post",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "addon": "play-by-post",
+  "addonName": "Play-by-post",
+  "parent": "sessionchat",
+  "requires": {
+    "sessionchat": "^1",
+    "mods": "^1",
+    "notify": "^1"
+  },
+  "worksWith": {
+    "discord": "^1",
+    "polyglot": "^1"
+  }
+}

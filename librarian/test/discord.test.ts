@@ -125,7 +125,7 @@ test('TestDiscord_GMConnectsTheBotAndCommandsAreRegistered', async () => {
   assert.equal(v.tokenSet, true);
   assert.equal(JSON.stringify(v).includes(GOOD_TOKEN), false, 'the token never comes back');
   const reg = await until('commands registered', () => fake.find('PUT', new RegExp(`/applications/${APP_ID}/guilds/${GUILD}/commands`))[0]);
-  assert.deepEqual((reg as any).body.map((c: any) => c.name), ['link', 'unlink', 'roll', 'ask', 'recap']);
+  assert.deepEqual((reg as any).body.map((c: any) => c.name), ['link', 'unlink', 'roll', 'ask', 'recap', 'post']);
   const s = await ok('GET', w('/discord'), T.gm);
   assert.equal(s.status.connected, true);
   assert.equal(s.status.botName, 'AlexBot');

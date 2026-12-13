@@ -45,6 +45,7 @@ for the format.
 | `degrees-of-success.alxmod.json` | Degrees of success | How far a roll beats or misses the DC in its words (`dc15`): big win, success at a cost, near miss, bad fail (hooks: `margin`) |
 | `polyglot.alxmod.json` | Polyglot | Each character's languages (sheet records); a chat message starting `[Elvish]` reads garbled to players who don't speak it, partly to those who speak it a little (polyglot feature, chat body views) |
 | `encounter-dry-run.alxmod.json` | Encounter dry run | GM only: XP difficulty against the party's budget and the odds from quick simulated fights, on a Dry run tab and Minerva's `encounter_dry_run` (dryrun feature, see [docs/ENCOUNTER_DRY_RUN.md](../docs/ENCOUNTER_DRY_RUN.md)) |
+| `play-by-post.alxmod.json` | Play-by-post | Scenes between sessions: posts in or out of character, server rolls, a turn order with nudges, GM notes, and a linked Discord channel with `/post` (playbypost feature, see [docs/PLAY_BY_POST.md](../docs/PLAY_BY_POST.md)) |
 | `initiative-pack.alxmod.json` | Initiative pack | Popcorn, speed factor, phases or fast/slow initiative (option); combatant list, `/fastinit`, `/slowinit` (data system, rolls, hooks) |
 | `theatre-of-mind.alxmod.json` | Theatre-of-mind combat | Zones, hordes as one stat block and countdown dials for big threats (data system, hooks) |
 | `tension-intrusions.alxmod.json` | Tension and Intrusions | A tension pool of dice, GM intrusions that offer a twist for a boon (reroll). Chat word /boon. (data system, counters, hooks) |

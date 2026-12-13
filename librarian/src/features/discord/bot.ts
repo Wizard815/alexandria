@@ -22,6 +22,7 @@ import { parseRoll, type Roll } from '../sessionchat/dice.ts';
 import { fanoutChat } from '../sessionchat/index.ts';
 import { askQuick, QUICK_TASKS, type QuickTask } from '../playerhelp/quick.ts';
 import { plainLinks } from '../playerhelp/scripts.ts';
+import { bridgeCommands, bridgeRoll, setBridgePoster, type BridgeCaller } from '../../core/chatbridge.ts';
 
 const EPHEMERAL = 64;
 /** View Channel + Send Messages + Embed Links + Read Message History. */
@@ -43,6 +44,9 @@ export const COMMANDS = [
   },
   { name: 'recap', description: 'The last published session recap', options: [{ type: 5, name: 'share', description: 'Post it in the channel for everyone' }] },
 ];
+
+/** The bot's own commands and the ones addons add through the chat bridge (play-by-post's /post). */
+export const allCommands = () => [...COMMANDS, ...bridgeCommands().filter((c) => !COMMANDS.some((x) => x.name === c.def.name)).map((c) => c.def)];
 
 export interface BotStatus {
   connected: boolean;
@@ -122,7 +126,7 @@ class Bot {
       if (!c.guildId || this.registered.get(c.guildId) === c.worldId) continue;
       if (this.status.guilds.length && !this.status.guilds.some((g) => g.id === c.guildId)) continue; // not invited yet: GUILD_CREATE registers it
       try {
-        await this.rest('PUT', `/applications/${app}/guilds/${c.guildId}/commands`, COMMANDS);
+        await this.rest('PUT', `/applications/${app}/guilds/${c.guildId}/commands`, allCommands());
         this.registered.set(c.guildId, c.worldId);
       } catch (e: any) { this.status.error = `Commands on the server: ${e?.message ?? e}`; }
     }
@@ -188,8 +192,16 @@ class Bot {
     if (!who) return this.reply(i, 'Link your character first: in the app open Settings & account → Discord, get a code, then type /link with it here.');
     if (who.role === 'guest') return this.reply(i, 'Guests can only read in this world.');
 
+    const caller: BridgeCaller = { worldId: w, accountId: who.accountId, role: who.role, name: who.name, channelId: String(i.channel_id ?? ''), opt };
     if (name === 'roll') {
       const dice = String(opt('dice') ?? '').trim();
+      // A channel an addon owns (a play-by-post scene) takes the roll there instead of the table chat.
+      try {
+        const claimed = await bridgeRoll(this.d, caller, dice);
+        if (claimed) return this.reply(i, claimed.content, claimed.ephemeral ?? false);
+      } catch (e: any) {
+        return this.reply(i, e?.status && e.status < 500 ? String(e.message) : 'That roll did not work.');
+      }
       const body = `/roll ${dice}`;
       let roll: Roll;
       let note = '';
@@ -246,6 +258,11 @@ class Bot {
       await this.rest('PATCH', `/webhooks/${i.application_id ?? this.status.applicationId}/${i.token}/messages/@original`, { content: parts[0], allowed_mentions: noPings });
       for (const p of parts.slice(1)) await this.followUp(i, p, !share);
       return;
+    }
+    const extra = bridgeCommands().find((x) => x.def.name === name);
+    if (extra) {
+      try { const out = await extra.run(this.d, caller); return this.reply(i, out.content, out.ephemeral ?? true); }
+      catch (e: any) { return this.reply(i, e?.status && e.status < 500 ? String(e.message) : 'That did not work.'); }
     }
     return this.reply(i, 'Unknown command.');
   }
@@ -424,6 +441,14 @@ export class Manager {
 }
 
 const managers = new WeakMap<Deps, Manager>();
+// Addons post through the bot without importing it (core/chatbridge.ts).
+setBridgePoster(async (d, worldId, channel, content) => {
+  const bot = managerOf(d).botFor(worldId);
+  if (!bot) return null;
+  let last: string | null = null;
+  for (const part of chunks(content)) last = await bot.post(channel, part);
+  return last;
+}, async (d, worldId, channel, messageId) => { await managerOf(d).botFor(worldId)?.rest('DELETE', `/channels/${channel}/messages/${messageId}`); });
 /** The app's manager. Made on first use; start() runs it (index.ts start, or a test). */
 export function managerOf(d: Deps): Manager {
   let m = managers.get(d);

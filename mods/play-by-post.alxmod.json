@@ -1,0 +1,30 @@
+{
+  "kit": 2,
+  "id": "play-by-post",
+  "name": "Play-by-post",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Slow play between sessions: scenes with posts in or out of character, server rolls, a turn order with nudges, in the app and in Discord.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": ["playbypost"],
+    "worksWith": ["sessionchat", "discord", "notify", "polyglot", "minerva", "sessionlog"]
+  },
+  "options": {
+    "nudgeHours": { "type": "int", "default": 24, "min": 0, "max": 336, "label": "Nudge the player whose turn it is after (hours, 0 = never)" },
+    "autoAdvance": { "type": "boolean", "default": true, "label": "An in-character post passes the turn on" },
+    "discord": { "type": "boolean", "default": true, "label": "Scenes linked to a Discord channel post there too" }
+  },
+  "rules": [
+    {
+      "term": "Play-by-post",
+      "text": "Between sessions the story goes on in **scenes**: the GM opens one, says who is in it and in what order they act. Write **in character** (what your character says and does) or **out of character** (questions, plans). Type `/roll d20+5 stealth` in a post and the server rolls it. When it is your turn you get a notification, and a nudge if a day goes by. The GM closes a scene with a short summary."
+    }
+  ],
+  "assistant": {
+    "words": ["play-by-post", "play by post", "pbp", "scene thread", "post in the scene", "whose turn in the scene"],
+    "gm": "Play-by-post is on. list_pbp_threads shows the open scenes and whose turn it is; read_pbp_thread reads one; close_pbp_thread closes a scene with a summary (write it from the posts, in the past tense, what changed and what is unresolved). Never quote GM notes to players.",
+    "player": "Play-by-post scenes run between sessions in the app (Play-by-post page) or in a linked Discord channel with /post and /roll. Help the player write their next in-character post when asked, short and in their character's voice.",
+    "tools": ["list_pbp_threads", "read_pbp_thread", "close_pbp_thread"]
+  }
+}
