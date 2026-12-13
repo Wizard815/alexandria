@@ -198,7 +198,7 @@ own; a rule only changes how much comes back. The clock's **Next day** also runs
 
 | `on` | when | `if` can check |
 | --- | --- | --- |
-| `roll` | a `/roll` in session chat | `kind` (attack, damage, check, save, initiative, death, other; from the roll's words), `natural` (the d20's face), `totalAtLeast`, `word`, `who` (pc, monster: the GM's rolls) |
+| `roll` | a `/roll` in session chat | `kind` (attack, damage, check, save, initiative, death, other; from the roll's words), `natural` (the d20's face), `totalAtLeast`, `word`, `who` (pc, monster: the GM's rolls), `margin` (`{ atLeast?, below? }`: the total minus the DC written in the roll, `/roll d20+5 dc15` or `vs 15`; a roll with no DC never matches) |
 | `damage` | damage in the combat tracker | `who`, `amountAtLeast` (a number or `"half"` of max HP), `crossedHalf`, `dropped` (to 0 HP), `crit` |
 | `foesHalfDown` | the fall that brings half the foes down | nothing |
 
@@ -207,9 +207,9 @@ own; a rule only changes how much comes back. The clock's **Next day** also runs
 table chat, as the GM), `gmnote` (only the GM sees it), `tag` (a condition on the
 creature, `{ "name", "rounds"? }`), `counter` (`{ "resource", "add" }` on one
 of the rule's own counters). Lines fill in `{name}`, `{total}`, `{natural}`,
-`{amount}`, `{overflow}` and the rule's options.
+`{amount}`, `{overflow}`, `{dc}`, `{margin}` (total minus DC), `{by}` (how far, without the sign) and the rule's options.
 
-Shipped rules that use them: Flanking (`/roll d20+5 attack flank`), Brutal
+Shipped rules that use them: Degrees of success (`/roll d20+5 stealth dc15`), Flanking (`/roll d20+5 attack flank`), Brutal
 crits (`/roll 2d6+3 damage crit`), Critical fumbles, Criticals on ability
 checks, Massive damage, Cleave, Bloodied, Morale and Lingering injuries.
 

@@ -18,6 +18,8 @@ export interface HookIf {
   totalAtLeast?: number | string;
   /** roll: a word in the roll's note ("flank", "crit"); damage: never. */
   word?: string;
+  /** roll: how far the total is from the DC in the roll's words (`/roll d20+5 dc15`): total − DC. Only rolls with a DC match. */
+  margin?: { atLeast?: number | string; below?: number | string };
   /** Whose roll or who was hit. */
   who?: Who;
   /** damage: one hit at least this much; "half" means half the creature's maximum HP. */
@@ -59,7 +61,7 @@ const MAX_DO = 6;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** Check a mod's `hooks` part. `opt(name)` says whether a whole-number option exists; `res(id)` a counter. */
-const FILL_VARS = ['name', 'total', 'natural', 'amount', 'overflow'];
+const FILL_VARS = ['name', 'total', 'natural', 'amount', 'overflow', 'dc', 'margin', 'by'];
 
 export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (id: string) => boolean, anyOpt: (name: string) => boolean = opt): { hooks: Hook[]; errors: string[] } {
   const errors: string[] = [];
@@ -90,7 +92,7 @@ export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (i
     const c = h.if ?? {};
     if (typeof c !== 'object' || Array.isArray(c)) errors.push(`${at}.if must be an object`);
     else {
-      const allowed = on === 'roll' ? ['kind', 'natural', 'totalAtLeast', 'word', 'who'] : on === 'damage' ? ['who', 'amountAtLeast', 'crossedHalf', 'dropped', 'crit'] : [];
+      const allowed = on === 'roll' ? ['kind', 'natural', 'totalAtLeast', 'word', 'who', 'margin'] : on === 'damage' ? ['who', 'amountAtLeast', 'crossedHalf', 'dropped', 'crit'] : [];
       for (const k of Object.keys(c)) if (!allowed.includes(k)) errors.push(`${at}.if.${k} does not work with on "${on}"${allowed.length ? ` (use ${allowed.join(', ')})` : ''}`);
       if (c.kind !== undefined) {
         const list = Array.isArray(c.kind) ? c.kind : [c.kind];
@@ -103,6 +105,17 @@ export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (i
         else cond.natural = list;
       }
       if (c.totalAtLeast !== undefined) { const v = num(c.totalAtLeast, `${at}.if.totalAtLeast`, -50, 200); if (v !== undefined) cond.totalAtLeast = v; }
+      if (c.margin !== undefined) {
+        if (!c.margin || typeof c.margin !== 'object' || Array.isArray(c.margin)) errors.push(`${at}.if.margin must be { atLeast?, below? }: how far the total is over (or under) the DC`);
+        else {
+          for (const k of Object.keys(c.margin)) if (k !== 'atLeast' && k !== 'below') errors.push(`${at}.if.margin.${k} is not a part of margin (atLeast, below)`);
+          const m: { atLeast?: number | string; below?: number | string } = {};
+          if (c.margin.atLeast !== undefined) { const v = num(c.margin.atLeast, `${at}.if.margin.atLeast`, -50, 50); if (v !== undefined) m.atLeast = v; }
+          if (c.margin.below !== undefined) { const v = num(c.margin.below, `${at}.if.margin.below`, -50, 50); if (v !== undefined) m.below = v; }
+          if (m.atLeast === undefined && m.below === undefined) errors.push(`${at}.if.margin needs atLeast, below or both`);
+          else cond.margin = m;
+        }
+      }
       if (c.word !== undefined) { const w = text(c.word, `${at}.if.word`, 30).toLowerCase(); if (w) cond.word = w; }
       if (c.who !== undefined) { if (['pc', 'monster', 'any'].includes(c.who)) cond.who = c.who; else errors.push(`${at}.if.who must be pc, monster or any`); }
       if (c.amountAtLeast !== undefined) { if (c.amountAtLeast === 'half') cond.amountAtLeast = 'half'; else { const v = num(c.amountAtLeast, `${at}.if.amountAtLeast`, 1, 99999); if (typeof v === 'number') cond.amountAtLeast = v; } }
@@ -149,7 +162,13 @@ export function checkHooks(raw: unknown, opt: (name: string) => boolean, res: (i
 
 // ---- running hooks (pure) ----------------------------------------------------------------------------------------
 
-export interface RollFacts { kind: RollKind; natural: number | null; total: number; note: string; who: Who; name: string }
+export interface RollFacts { kind: RollKind; natural: number | null; total: number; note: string; who: Who; name: string; dc?: number | null }
+
+/** The DC a roll is made against, from its words: `dc15`, `DC 15`, `vs 15`. */
+export function dcOf(note: string): number | null {
+  const m = /\b(?:dc|vs\.?)\s*(\d{1,2})\b/i.exec(note);
+  return m ? Number(m[1]) : null;
+}
 export interface DamageFacts { who: Who; name: string; amount: number; maxHp: number | null; hpBefore: number | null; hpAfter: number | null; crit: boolean }
 
 /** What kind of roll this is, from its note's words (and whether it has a d20). */
@@ -173,6 +192,15 @@ export function rollMatches(h: Hook, f: RollFacts, opts: Record<string, unknown>
   if (c.natural && (f.natural === null || !c.natural.includes(f.natural))) return false;
   const at = optNum(c.totalAtLeast, opts);
   if (at !== undefined && f.total < at) return false;
+  if (c.margin) {
+    const dc = f.dc ?? dcOf(f.note);
+    if (dc === null) return false;
+    const margin = f.total - dc;
+    const lo = optNum(c.margin.atLeast, opts);
+    const hi = optNum(c.margin.below, opts);
+    if (lo !== undefined && margin < lo) return false;
+    if (hi !== undefined && margin >= hi) return false;
+  }
   if (c.word && !new RegExp(`\\b${c.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(f.note)) return false;
   return whoFits(c.who, f.who);
 }
@@ -212,7 +240,7 @@ export function critRoll<R extends { terms: { term: string; dice: number[]; kept
   return { roll: { ...roll, terms, total: roll.total + extra }, extra };
 }
 
-/** Fill {name} {total} {natural} {amount} {overflow} and {option} words in a hook's line. */
+/** Fill {name} {total} {natural} {amount} {overflow} {dc} {margin} {by} and {option} words in a hook's line. */
 export function fill(line: string, vars: Record<string, string | number | null | undefined>, opts: Record<string, unknown>): string {
   return line.replace(/\{([a-zA-Z]+)\}/g, (all, k) => {
     if (vars[k] !== undefined && vars[k] !== null) return String(vars[k]);
@@ -230,6 +258,12 @@ export function hookSays(h: Hook, opts: Record<string, unknown> = {}): string {
   if (c.natural) when.push(`natural ${c.natural.join(' or ')}`);
   if (c.totalAtLeast !== undefined) when.push(`total ${optNum(c.totalAtLeast, opts) ?? c.totalAtLeast} or more`);
   if (c.word) when.push(`"${c.word}" in the roll's words`);
+  if (c.margin) {
+    const lo = optNum(c.margin.atLeast, opts) ?? c.margin.atLeast;
+    const hi = optNum(c.margin.below, opts) ?? c.margin.below;
+    const side = (n: unknown) => (typeof n === 'number' ? (n >= 0 ? `${n} over` : `${-n} under`) : String(n));
+    when.push(lo !== undefined && hi !== undefined ? `from ${side(lo)} the DC to under ${side(hi)} it` : lo !== undefined ? `${side(lo)} the DC or better` : `less than ${side(hi)} the DC`);
+  }
   if (c.amountAtLeast !== undefined) when.push(c.amountAtLeast === 'half' ? 'one hit of half its max HP or more' : `one hit of ${c.amountAtLeast} or more`);
   if (c.crossedHalf) when.push('drops to half HP or below');
   if (c.dropped) when.push('drops to 0 HP');

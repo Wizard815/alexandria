@@ -171,7 +171,8 @@ const HOOKS = `# Hooks: when, if, do
 
 on "roll" (a /roll in session chat). if: kind (list of attack, damage, check, save, initiative, death, other: from the
 roll's words), natural (list of d20 faces), totalAtLeast (number or "$option"), word (a word in the roll's note),
-who (pc = a player's roll, monster = the GM's, any).
+who (pc = a player's roll, monster = the GM's, any), margin ({ "atLeast": n, "below": m }: total minus the DC in the
+roll's words, "/roll d20+5 dc15"; only rolls with a DC match; -2 to 0 is "missed by 1 or 2").
 on "damage" (damage in the combat tracker). if: who, amountAtLeast (number or "half" of max HP), crossedHalf (true:
 went to half HP or below), dropped (true: went to 0 HP), crit (true: the GM marked a critical hit).
 on "foesHalfDown" (the fall that brings half the foes down). if: {}.
@@ -179,7 +180,7 @@ do (a list, each one thing): { "bonus": 2 | "$option" } (roll only), { "critDama
 (roll only, damage dice), { "chat": "text" } (table chat, as the GM), { "gmnote": "text" } (only the GM sees it),
 { "tag": { "name": "Bloodied", "rounds": 2 } } (damage only: a condition on the creature),
 { "counter": { "resource": "<one of this rule's resources>", "add": 1 } } (roll or damage of a player character).
-Text fills {name} {total} {natural} {amount} {overflow} and option names. At most 16 hooks, 6 do each.
+Text fills {name} {total} {natural} {amount} {overflow} {dc} {margin} (total - DC) {by} (how far, no sign) and option names. At most 16 hooks, 6 do each.
 Hooks work in every world: they need no "targets" and no "permissions".`;
 
 export function guideText(part: string | undefined, defaults: Record<string, unknown>, exampleIds: string[]): string {

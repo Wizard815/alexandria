@@ -32,6 +32,7 @@ export const ifSays = (h: Hook) => {
   if (c.natural?.length) out.push(`natural ${c.natural.join(' or ')}`);
   if (c.totalAtLeast !== undefined) out.push(`total ${c.totalAtLeast}+`);
   if (c.word) out.push(`"${c.word}"`);
+  if (c.margin) out.push(`DC ${c.margin.atLeast !== undefined ? `${c.margin.atLeast >= 0 ? '+' : ''}${c.margin.atLeast}` : ''}…${c.margin.below !== undefined ? `${c.margin.below >= 0 ? '+' : ''}${c.margin.below}` : ''}`);
   if (c.amountAtLeast !== undefined) out.push(c.amountAtLeast === 'half' ? 'half max HP in one hit' : `${c.amountAtLeast}+ damage`);
   if (c.crossedHalf) out.push('drops to half HP');
   if (c.dropped) out.push('drops to 0 HP');
@@ -225,6 +226,8 @@ function HookCard({ n, h, set, del, resources }: { n: number; h: Hook; set: (h: 
             <label className="small">Natural d20 <input className="input" style={{ width: 90 }} placeholder="20 or 1" value={(c.natural ?? []).join(', ')} onChange={(e) => setIf('natural', nums(e.target.value))} /></label>
             <label className="small">Word in the roll <input className="input" style={{ width: 120 }} placeholder="flank" value={c.word ?? ''} onChange={(e) => setIf('word', e.target.value.trim().toLowerCase())} /></label>
             <label className="small">Total at least <input className="input" style={{ width: 80 }} value={c.totalAtLeast ?? ''} onChange={(e) => setIf('totalAtLeast', e.target.value === '' ? undefined : /^\$/.test(e.target.value) ? e.target.value : Number(e.target.value))} /></label>
+            <label className="small" title="Total minus the DC in the roll's words (/roll d20+5 dc15). Only rolls with a DC match.">Beats the DC by at least <input className="input" style={{ width: 60 }} type="number" value={c.margin?.atLeast ?? ''} onChange={(e) => { const m = { ...(c.margin ?? {}), atLeast: e.target.value === '' ? undefined : Number(e.target.value) }; setIf('margin', m.atLeast === undefined && m.below === undefined ? undefined : m); }} /></label>
+            <label className="small">and less than <input className="input" style={{ width: 60 }} type="number" value={c.margin?.below ?? ''} onChange={(e) => { const m = { ...(c.margin ?? {}), below: e.target.value === '' ? undefined : Number(e.target.value) }; setIf('margin', m.atLeast === undefined && m.below === undefined ? undefined : m); }} /></label>
           </>}
           {h.on === 'damage' && <>
             <label className="small">One hit of at least{' '}

@@ -56,8 +56,8 @@ export const PARTS: PartManifest[] = FEATURES.map((f) => f.part!);
 // and loops between parts are reported on Admin → Parts; they are what the next steps of the plan untangle.
 export const PARTS_CHECK = checkParts(PARTS);
 if (PARTS_CHECK.errors.length) throw new Error(`Alexandria's parts do not fit together:\n- ${PARTS_CHECK.errors.join('\n- ')}`);
-// The parts of Alexandria a house rule can be built for (targets.builtFor).
-setFeatureIds(FEATURES.map((f) => f.id));
+// The parts of Alexandria a house rule can be built for (targets.builtFor), and the addons they belong to.
+setFeatureIds(FEATURES.map((f) => f.id), PARTS);
 
 /** Tables and columns for every feature. Called by createApp after openDb. */
 export function applyFeatureSchemas(db: DB) {

@@ -19,7 +19,7 @@ import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
 import { switchChanges, switchList, switchPresets, switchesOf, switchValue, SWITCHES } from './switches.ts';
-import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
+import { critRoll, damageMatches, dcOf, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
 import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
 import { chatJson, hasJob } from '../../core/ai.ts';
 import { randomInt } from 'node:crypto';
@@ -214,8 +214,10 @@ function routes(d: Deps) {
         if (m.mod.audience === 'player' && !appliesTo(db, w, m, author.accountId)) continue;
         if (m.mod.audience === 'gm' && author.role !== 'gm') continue;
         for (const h of m.mod.hooks.filter((x) => x.on === 'roll')) {
-          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name };
+          const dc = dcOf(cur.note);
+          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name, dc };
           if (!rollMatches(h, facts, m.options)) continue;
+          const vars = { name, total: cur.total, natural, dc, margin: dc === null ? null : cur.total - dc, by: dc === null ? null : Math.abs(cur.total - dc) };
           const said = { chat: [] as string[], gmnote: [] as string[] };
           for (const x of h.do) {
             if (x.bonus !== undefined) {
@@ -224,8 +226,8 @@ function routes(d: Deps) {
             } else if (x.critDamage) {
               const out = critRoll(cur, x.critDamage, (s) => randomInt(1, s + 1));
               cur = out.roll; if (out.extra) added.push(`+${out.extra} ${h.label || m.mod.name}`);
-            } else if (x.chat) said.chat.push(fill(x.chat, { name, total: cur.total, natural }, m.options));
-            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { name, total: cur.total, natural }, m.options));
+            } else if (x.chat) said.chat.push(fill(x.chat, { ...vars, total: cur.total }, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { ...vars, total: cur.total }, m.options));
             else if (x.counter && who === 'pc') {
               const add = num(x.counter.add, m.options);
               after.push(() => { if (hookCounter(db, w, m, author.accountId, x.counter!.resource, add, h.id)) changedCounts(w, author.accountId); });

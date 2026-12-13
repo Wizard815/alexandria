@@ -66,7 +66,28 @@ loadModsDir();
 // ---- targets: the parts of Alexandria a rule can be built for --------------------------------------------------------
 
 let featureIds = new Set<string>();
-export function setFeatureIds(ids: string[]) { featureIds = new Set(ids); }
+/** Addon id (feature.json "addon") → its name, and whether any of its parts is on this server. */
+let addons = new Map<string, string>();
+/** Feature id → the name of the addon it belongs to, for labels. */
+let addonNameOfFeature = new Map<string, string>();
+export function setFeatureIds(ids: string[], parts: { id: string; addon: string; addonName: string }[] = []) {
+  featureIds = new Set(ids);
+  addons = new Map(parts.filter((p) => p.addon).map((p) => [p.addon, p.addonName || p.addon]));
+  addonNameOfFeature = new Map(parts.filter((p) => p.addonName).map((p) => [p.id, p.addonName]));
+}
+
+/** Addons other threads are building that rules may already name in worksWith: known, just not on this server yet. */
+export const PENDING_ADDONS: Record<string, string> = {
+  'random-tables': 'Random tables and decks',
+  'quest-log': 'Quest Log and Job Board',
+  'safety-tools': 'Session Zero and Safety Tools',
+  'scene-challenges': 'Scene challenges',
+  'weather-sky': 'Weather and Sky',
+  'rumour-mill': 'Rumour Mill and Broadsheet',
+  'living-factions': 'Living Factions',
+  delve: 'Delve',
+  'auto-life': 'Auto-Life',
+};
 
 /** Target names people write → the feature that provides it. Parts of the core (no feature) are always there. */
 const TARGETS: Record<string, { label: string; feature?: string }> = {
@@ -94,10 +115,23 @@ const TARGETS: Record<string, { label: string; feature?: string }> = {
   switches: { label: 'Switches' },
 };
 
-/** Is this target here, for a world whose game modules are `gameModules`? Unknown names are a game module id or another feature. */
-export function targetInfo(id: string, gameModules: string[]): { id: string; label: string; ok: boolean } {
+/**
+ * Is this target here, for a world whose game modules are `gameModules`? A name is, in order: a named part above, a
+ * game module, a feature, an addon (feature.json "addon"), another rule (`worldMods`: the world's rule ids → whether
+ * it is on; without it, the shipped rules count as there) or an addon still being built.
+ */
+export function targetInfo(id: string, gameModules: string[], worldMods?: Map<string, boolean>): { id: string; label: string; ok: boolean; kind?: 'part' | 'game' | 'feature' | 'addon' | 'mod' | 'pending' | 'unknown' } {
   const t = TARGETS[id];
-  if (t) return { id, label: t.label, ok: !t.feature || featureIds.has(t.feature) };
-  if (gameModules.includes(id)) return { id, label: id, ok: true };
-  return { id, label: id, ok: featureIds.has(id) };
+  if (t) return { id, label: t.label, ok: !t.feature || featureIds.has(t.feature), kind: 'part' };
+  if (gameModules.includes(id)) return { id, label: id, ok: true, kind: 'game' };
+  if (featureIds.has(id)) return { id, label: addonNameOfFeature.get(id) ?? id, ok: true, kind: 'feature' };
+  if (addons.has(id)) return { id, label: addons.get(id)!, ok: true, kind: 'addon' };
+  const m = shippedMod(id);
+  if (m || worldMods?.has(id)) return { id, label: m?.mod.name ?? id, ok: worldMods ? !!worldMods.get(id) : true, kind: 'mod' };
+  if (PENDING_ADDONS[id]) return { id, label: PENDING_ADDONS[id], ok: false, kind: 'pending' };
+  return { id, label: id, ok: false, kind: 'unknown' };
 }
+
+/** Is `id` a name targets can resolve to anything at all (a check for typos in shipped rules)? */
+export const knownTarget = (id: string) => targetInfo(id, []).kind !== 'unknown';
+

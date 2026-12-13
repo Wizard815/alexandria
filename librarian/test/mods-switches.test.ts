@@ -12,7 +12,7 @@ import { shippedMod } from '../src/features/mods/catalog.ts';
 import { SWITCHES, ruleSwitches, switchChanges, switchPresets, switchesOf } from '../src/features/mods/switches.ts';
 import { presetMinutes } from '../src/features/clock/api.ts';
 import { DEFAULT_SETTINGS } from '../src/core/policy.ts';
-import { checkHooks, critRoll, damageMatches, rollKind, rollMatches } from '../src/features/mods/hooks.ts';
+import { checkHooks, critRoll, damageMatches, dcOf, rollKind, rollMatches } from '../src/features/mods/hooks.ts';
 import { checkMod } from '../src/features/mods/format.ts';
 
 let base = '';
@@ -223,6 +223,37 @@ test('TestModHooks_RollsInChatGetTheTableRules', async () => {
   assert.equal(flank4.total, flank4.terms[0].dice[0] + 4);
   await on('flanking-bonus', false);
   await on('brutal-crits', false);
+});
+
+test('TestModHooks_MarginAgainstTheDcInTheRollsWords', () => {
+  assert.equal(dcOf('stealth dc15'), 15);
+  assert.equal(dcOf('save DC 12'), 12);
+  assert.equal(dcOf('attack vs 17'), 17);
+  assert.equal(dcOf('attack'), null);
+  const no = () => false;
+  const ok1 = checkHooks([{ id: 'cost', on: 'roll', if: { margin: { atLeast: -3, below: 0 } }, do: [{ chat: '{name} misses DC {dc} by {by} ({margin})' }] }], no, no);
+  assert.deepEqual(ok1.errors, []);
+  assert.match(checkHooks([{ id: 'x', on: 'roll', if: { margin: {} }, do: [{ chat: 'x' }] }], no, no).errors.join(), /needs atLeast, below or both/);
+  assert.match(checkHooks([{ id: 'x', on: 'damage', if: { margin: { atLeast: 1 } }, do: [{ chat: 'x' }] }], no, no).errors.join(), /does not work with on "damage"/);
+  const facts = (total: number, note: string) => ({ kind: 'check' as const, natural: 10, total, note, who: 'pc' as const, name: 'J' });
+  const h = ok1.hooks[0];
+  assert.equal(rollMatches(h, facts(13, 'dc15'), {}), true, 'missed by 2');
+  assert.equal(rollMatches(h, facts(15, 'dc15'), {}), false, 'met the DC');
+  assert.equal(rollMatches(h, facts(11, 'dc15'), {}), false, 'missed by 4');
+  assert.equal(rollMatches(h, facts(13, 'no dc here'), {}), false, 'no DC, no match');
+});
+
+test('TestModHooks_DegreesOfSuccessSaysHowFar', async () => {
+  const CH = `/api/worlds/${W}/sessionchat`;
+  const running = (await ok('GET', `${CH}/sessions/current`, T.gm).catch(() => null))?.session;
+  if (!running) await ok('POST', `${CH}/sessions/start`, T.gm, { title: 'Degrees night' }).catch(() => null);
+  await on('degrees-of-success');
+  const say = async (body: string) => { await ok('POST', `${CH}/chat/table`, T.jess, { body }); await new Promise((r) => setTimeout(r, 30)); return (await ok('GET', `${CH}/chat/table`, T.gm)).messages.at(-1).body as string; };
+  assert.match(await say('/roll 1d1+19 stealth dc10'), /beats DC 10 by 10: a big win/);
+  assert.match(await say('/roll 1d1+12 stealth dc15'), /misses DC 15 by 2: so close/);
+  assert.match(await say('/roll 1d1+3 stealth dc15'), /misses DC 15 by 11: it goes badly/);
+  assert.match(await say('/roll 1d1+12 attack vs 14'), /misses by 1: a glancing blow/);
+  await on('degrees-of-success', false);
 });
 
 test('TestModHooks_CombatDamageTagsAndSays', async () => {
