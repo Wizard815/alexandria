@@ -17,6 +17,8 @@ export function mcpConnection(req: Request, key: string, access: 'read' | 'write
     url,
     key,
     access,
+    // Claude Desktop: the Alexandria extension (routes/mcpBundle.ts); it asks for the address and this key on install.
+    desktopBundle: `${url}/claude-desktop.mcpb`,
     config: { mcpServers: { alexandria: { type: 'http', url, headers: { Authorization: `Bearer ${key}` } } } },
     claudeCode: `claude mcp add --transport http alexandria ${url} --header "Authorization: Bearer ${key}"`,
   };

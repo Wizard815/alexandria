@@ -10,6 +10,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Quickstart](QUICKSTART.md) | A fresh Linux server to a working table: Docker, nginx, HTTPS, first run, players, microphones, the apps |
 | [Hosting](HOSTING.md) | Domains, reverse proxies, backups, running on a LAN |
 | [Models](MODELS.md) | Linking local or cloud models, one per job, backups and switching mid-session |
+| [Claude and other AI apps (MCP)](MCP.md) | Claude Desktop extension, Claude Code, Cursor, which key sees what, tools from mods and code mods |
 | [Security](SECURITY.md) | What is checked on the server and how secrets stay with the Game Master |
 | [Licensing](LICENSING.md) | PolyForm Shield in plain English, and the free-mods policy |
 

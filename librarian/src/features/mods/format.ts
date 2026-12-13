@@ -10,6 +10,7 @@ import { parseRange, parseVer } from './semver.ts';
 import { gmJson } from '../../core/gmcompat.ts';
 import { checkSystem, emptySystem, type System } from './system.ts';
 import { checkHooks, type Hook } from './hooks.ts';
+import { checkModTools, type ModTool } from './mcptools.ts';
 export const KIT_VERSION = 2;
 /** The mod API version this Alexandria offers (code mods, see the Workshop design). */
 export const MOD_API = 1;
@@ -136,6 +137,8 @@ export interface ModFile {
   content: Record<string, unknown>;
   /** Kit 2: hooks, the places inside Alexandria a rule steps in (rolls, combat damage; hooks.ts). */
   hooks: Hook[];
+  /** Kit 2: tools AI apps get over MCP while the rule is on, each a shortcut to one of its own parts (mcptools.ts). */
+  tools: ModTool[];
 }
 export type Audience = 'table' | 'gm' | 'player';
 export const AUDIENCES: Record<Audience, string> = { table: 'the whole table', gm: 'the GM only', player: 'each player who turns it on' };
@@ -201,7 +204,7 @@ export function checkMod(raw: unknown): Checked {
     audience: o.audience === undefined ? 'table' : (['table', 'gm', 'player'].includes(o.audience) ? o.audience : (err('audience must be table, gm or player'), 'table')),
     options: {}, resources: [], actions: [], triggers: [], commands: [], sheet: null, gmBand: null, table: null, rules: [], rolls: [], widgets: [], homebrew: o.homebrew === true, presets: {},
     requires: { settings: [], mods: {} },
-    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {}, hooks: [],
+    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {}, hooks: [], tools: [],
   };
 
   // ---- options
@@ -488,6 +491,9 @@ export function checkMod(raw: unknown): Checked {
     mod.widgets.push({ id: wid, title: text(wd.title, `${at}.title`, 30, true), place, show });
   });
 
+  // ---- kit 2 tools for AI apps over MCP (after actions and the data system, which they point at)
+  mod.tools = checkModTools(o.tools, mod, err);
+
   // ---- kit 2 content for other parts (an event pack for DownTime)
   if (o.content !== undefined && o.content !== null) {
     if (typeof o.content !== 'object' || Array.isArray(o.content)) err('content must be an object of key: value, like { "downtimeEvents": { ... } }');
@@ -503,7 +509,7 @@ export function checkMod(raw: unknown): Checked {
     }
   }
 
-  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'audience', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks', 'rolls', 'homebrew', 'widgets']);
+  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'audience', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks', 'rolls', 'homebrew', 'widgets', 'tools']);
   for (const k of Object.keys(o)) if (!known.has(k)) err(`"${k}" is not part of a mod (see docs/MODS.md for the parts)`);
 
   if (o.version !== undefined && !parseVer(mod.version)) err(`version must look like 1.0.0 (major.minor.patch)`);
@@ -513,8 +519,8 @@ export function checkMod(raw: unknown): Checked {
 
 /** A checked rule back in the shape of a file (what is saved, exported and shown to the assistant). */
 export function toFile(mod: ModFile): Record<string, unknown> {
-  const { system, assistant, content, hooks, rolls, homebrew, widgets, ...rest0 } = mod;
-  const rest: Record<string, unknown> = { ...rest0, ...(rolls.length ? { rolls } : {}), ...(widgets.length ? { widgets } : {}), ...(homebrew ? { homebrew } : {}), ...(assistant ? { assistant: assistant.always ? assistant : (({ always: _a, ...x }) => x)(assistant) } : {}), ...(Object.keys(content).length ? { content } : {}), ...(hooks.length ? { hooks } : {}) };
+  const { system, assistant, content, hooks, rolls, homebrew, widgets, tools, ...rest0 } = mod;
+  const rest: Record<string, unknown> = { ...rest0, ...(rolls.length ? { rolls } : {}), ...(widgets.length ? { widgets } : {}), ...(homebrew ? { homebrew } : {}), ...(assistant ? { assistant: assistant.always ? assistant : (({ always: _a, ...x }) => x)(assistant) } : {}), ...(Object.keys(content).length ? { content } : {}), ...(hooks.length ? { hooks } : {}), ...(tools.length ? { tools } : {}) };
   if (!system.records.length) return rest;
   return {
     ...rest,
@@ -541,7 +547,7 @@ export function impliedPermissions(mod: ModFile): Permission[] {
   if (Object.keys(mod.presets).length) p.add('settings.write');
   if (mod.rules.length) p.add('glossary');
   if (mod.system.records.length) p.add('records');
-  if (mod.assistant?.tools.length) p.add('assistant.tools');
+  if (mod.assistant?.tools.length || mod.tools.length) p.add('assistant.tools');
   if (mod.hooks.some((h) => h.on === 'roll')) p.add('rolls');
   if (mod.hooks.some((h) => h.on !== 'roll')) p.add('combat');
   if (mod.hooks.some((h) => h.do.some((d) => d.chat))) p.add('chat.post');

@@ -66,6 +66,11 @@ export default {
   world loaded) and admin routes at `/api/admin/codemods/<id>/…`.
 - Use `d.Router()` for routes, so the mod needs nothing from `node_modules`.
   Node's own modules (`node:crypto`, `node:fs`…) are fine.
+- `mcpTools` (the same shape as `McpTool` in `features/types.ts`, paths
+  relative to `/api/worlds/:world`, so `/codemods/<id>/...`) are offered to
+  Claude Desktop and other MCP apps ([MCP.md](MCP.md)) and to the in-app
+  assistants while one of the mod's house rules is on in that world (always,
+  when it ships none). A name Alexandria already uses is left out.
 - `kit.chat(worldId, text)` posts in the running session's table chat as the
   GM; `kit.gmNote(worldId, text)` tells only the GM.
 - Settings it adds must not clash with Alexandria's or another mod's; a clash

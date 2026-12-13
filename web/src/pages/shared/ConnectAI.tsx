@@ -7,7 +7,7 @@ import { useAuth } from '../../lib/auth.tsx';
 import { useLoad } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
 import { ErrorBox, Field, PageHead, useAction } from '../../ui/index.tsx';
-import { McpCard, type McpConnection } from './McpCard.tsx';
+import { ClaudeDesktopSteps, McpCard, type McpConnection } from './McpCard.tsx';
 
 export default function ConnectAI() {
   const { world } = useParams();
@@ -19,6 +19,7 @@ export default function ConnectAI() {
   const [adminKey, setAdminKey] = useState<string | null>(null);
   const a = useAction();
   const isGM = w?.role === 'gm';
+  const mcpAddress = `${window.location.origin}/mcp`;
 
   const make = (access: 'read' | 'write') => void a.run(async () => {
     if (!w) {
@@ -62,6 +63,13 @@ export default function ConnectAI() {
         <ErrorBox error={a.error} />
       </div>
       {made && <McpCard mcp={made} />}
+      {w && !made && (
+        <div className="card">
+          <h2>Claude Desktop</h2>
+          <ClaudeDesktopSteps url={mcpAddress} bundle={`${mcpAddress}/claude-desktop.mcpb`} keyText="a key from above (make one first; it is shown once)" />
+          <p className="tiny muted">Mods add tools too: while a house rule with tools or a code mod is on in this world, Claude sees its tools next to Alexandria's own.</p>
+        </div>
+      )}
       {adminKey && <div className="card gold"><h2>New admin key</h2><p className="small muted">Shown once. Send it as <span className="mono">Authorization: Bearer …</span>.</p><p className="mono" style={{ wordBreak: 'break-all' }}>{adminKey}</p></div>}
       <ErrorBox error={keys.error} />
       <div className="card flush scroll-x">
