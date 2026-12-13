@@ -91,7 +91,7 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'atlas', 'pbp',
 ]);
 
 /** The page's name, for a page header or a picker: the same words as the menu. */
