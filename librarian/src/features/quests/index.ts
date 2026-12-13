@@ -26,6 +26,7 @@ import { HttpError, id as newId, now, parseJson, str } from '../../core/util.ts'
 import type { Viewer } from '../../core/policy.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { getClock } from '../clock/api.ts';
+import { shiftPersonStanding, shiftStanding } from '../factions/index.ts';
 import { partyWhere } from '../travel/store.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
 
@@ -48,6 +49,9 @@ CREATE TABLE IF NOT EXISTS quests_quests (
   gm_notes TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL DEFAULT '',
   paid INTEGER NOT NULL DEFAULT 0,
+  giver_faction_id TEXT,
+  standing_by INTEGER NOT NULL DEFAULT 1,
+  standing_applied TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -81,12 +85,13 @@ const MAX_STEPS = 30;
 export interface Step { id: string; text: string; done: boolean; hidden: boolean }
 interface QRow {
   id: string; world_id: string; title: string; summary: string; giver_id: string | null; giver_name: string; place_label: string; place_page_id: string | null;
-  status: Status; visibility: string; reward_cp: number; reward_text: string; deadline_min: number | null; steps: string; gm_notes: string; source: string; paid: number; created_at: string; updated_at: string;
+  status: Status; visibility: string; reward_cp: number; reward_text: string; deadline_min: number | null; steps: string; gm_notes: string; source: string; paid: number; giver_faction_id: string | null; standing_by: number; standing_applied: string | null; created_at: string; updated_at: string;
 }
 export interface QuestInput {
   title: string; summary?: string; giverId?: string | null; giverName?: string; placeLabel?: string; placePageId?: string | null;
   status?: Status; visibility?: 'gm' | 'party'; rewardCp?: number; rewardText?: string; deadlineMin?: number | null;
   steps?: (string | { text: string; hidden?: boolean; done?: boolean })[]; gmNotes?: string; source?: string;
+  giverFactionId?: string | null; standingBy?: number;
 }
 
 const clockMin = (db: DB, w: string): number | null => { try { return getClock(db, w).minutes; } catch { return null; } };
@@ -119,6 +124,8 @@ function questOut(db: DB, q: QRow, v: Viewer, full = false) {
   const votes = all<{ account_id: string; vote: string }>(db, 'SELECT account_id, vote FROM quests_votes WHERE quest_id = ?', q.id);
   return {
     id: q.id, title: q.title, summary: q.summary, giver: giverName(db, q.world_id, q, v), giverId: gm ? q.giver_id : undefined,
+    giverFaction: (() => { if (!q.giver_faction_id) return null; const f = one<{ id: string; name: string; visibility: string }>(db, 'SELECT id, name, visibility FROM factions WHERE id = ?', q.giver_faction_id); return f && (gm || f.visibility === 'party') ? { id: f.id, name: f.name } : null; })(),
+    ...(gm ? { standingBy: q.standing_by } : {}),
     place: q.place_label, placePageId: q.place_page_id, status: q.status, visibility: q.visibility,
     reward: { cp: q.reward_cp, text: q.reward_text, label: [q.reward_cp ? money(q.reward_cp) : '', q.reward_text].filter(Boolean).join(' + ') }, paid: !!q.paid,
     deadline: q.deadline_min === null ? null : { minutes: q.deadline_min, left: nowMin === null ? null : q.deadline_min - nowMin },
@@ -134,7 +141,42 @@ function questOut(db: DB, q: QRow, v: Viewer, full = false) {
 const log = (db: DB, q: Pick<QRow, 'id' | 'world_id'>, kind: string, text: string, o: { by?: string | null; party?: boolean } = {}) =>
   run(db, 'INSERT INTO quests_log (id, world_id, quest_id, account_id, kind, text, party, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('qlg_'), q.world_id, q.id, o.by ?? null, kind, text.slice(0, 500), o.party === false ? 0 : 1, now());
 
+/** From another addon (a scene challenge won or lost): tick a step and/or write a line in the quest's log.
+ *  Returns false when the quest or step is gone. */
+export function questOutcome(d: Pick<Deps, 'db' | 'hub'>, worldId: string, questId: string, o: { stepId?: string; done?: boolean; text: string }): boolean {
+  const q = one<QRow>(d.db, 'SELECT * FROM quests_quests WHERE id = ? AND world_id = ?', questId, worldId);
+  if (!q) return false;
+  const steps = stepsOf(q);
+  const s = o.stepId ? steps.find((x) => x.id === o.stepId) : undefined;
+  if (o.stepId && !s) return false;
+  if (s && o.done !== undefined) {
+    s.done = o.done;
+    run(d.db, 'UPDATE quests_quests SET steps = ?, updated_at = ? WHERE id = ?', JSON.stringify(steps), now(), q.id);
+  }
+  log(d.db, q, 'step', o.text, { party: q.visibility === 'party' && !s?.hidden });
+  d.hub.emit(worldId, 'quests', {}, everyone);
+  return true;
+}
+
 /** Make a quest (other addons use this: a rumour followed up, a faction's job). Returns its id. */
+const standingByOf = (v: unknown) => {
+  if (v === undefined || v === null || v === '') return 1;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 0 || n > 3) throw new HttpError(400, 'standingBy must be 0 to 3');
+  return n;
+};
+
+/** A quest finished: standing with whoever gave it moves (+standingBy when done, - when failed or dropped). Once. */
+function applyStanding(d: Pick<Deps, 'db' | 'hub'>, q: QRow, status: Status) {
+  if (q.standing_applied || q.standing_by <= 0 || !['done', 'failed', 'dropped'].includes(status)) return;
+  if (!q.giver_faction_id && !q.giver_id) return;
+  const by = status === 'done' ? q.standing_by : -q.standing_by;
+  const note = `${status === 'done' ? 'did' : status === 'failed' ? 'failed' : 'dropped'} "${q.title}"`;
+  try { if (q.giver_faction_id) shiftStanding(d, q.world_id, q.giver_faction_id, by, note); } catch { /* factions off */ }
+  try { if (q.giver_id) shiftPersonStanding(d, q.world_id, q.giver_id, by, note); } catch { /* factions off */ }
+  run(d.db, 'UPDATE quests_quests SET standing_applied = ? WHERE id = ?', status, q.id);
+}
+
 export function createQuest(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: QuestInput, by: string | null = null): string {
   const { db } = d;
   if (one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM quests_quests WHERE world_id = ?', worldId)!.n >= MAX_QUESTS) throw new HttpError(409, `A world holds at most ${MAX_QUESTS} quests`);
@@ -145,12 +187,14 @@ export function createQuest(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: Que
   const vis = b.visibility ?? 'party';
   if (vis !== 'gm' && vis !== 'party') throw new HttpError(400, 'visibility must be gm or party');
   if (b.giverId && !one(db, 'SELECT 1 FROM people WHERE id = ? AND world_id = ?', b.giverId, worldId)) throw new HttpError(400, 'giverId must be one of this world\'s people');
+  if (b.giverFactionId && !one(db, 'SELECT 1 FROM factions WHERE id = ? AND world_id = ?', b.giverFactionId, worldId)) throw new HttpError(400, 'giverFactionId must be one of this world\'s factions');
   const reward = Math.max(0, Math.round(Number(b.rewardCp ?? 0)) || 0);
   const qid = newId('qst_');
   run(db, `INSERT INTO quests_quests (id, world_id, title, summary, giver_id, giver_name, place_label, place_page_id, status, visibility, reward_cp, reward_text, deadline_min, steps, gm_notes, source, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     qid, worldId, title, String(b.summary ?? '').slice(0, 2000), b.giverId ?? null, String(b.giverName ?? '').slice(0, 80), String(b.placeLabel ?? '').slice(0, 120), b.placePageId ?? null,
     status, vis, reward, String(b.rewardText ?? '').slice(0, 300), b.deadlineMin ?? null, JSON.stringify(cleanSteps(b.steps ?? [])), String(b.gmNotes ?? '').slice(0, 4000), String(b.source ?? '').slice(0, 120), now(), now());
+  if (b.giverFactionId || b.standingBy !== undefined) run(db, 'UPDATE quests_quests SET giver_faction_id = ?, standing_by = ? WHERE id = ?', b.giverFactionId ?? null, standingByOf(b.standingBy), qid);
   log(db, { id: qid, world_id: worldId }, 'status', `${title}: ${STATUS_WORD[status]}`, { by, party: vis === 'party' });
   d.hub.emit(worldId, 'quests', {}, everyone);
   return qid;
@@ -203,6 +247,7 @@ const feature: Feature = {
       giverId: b.giverId || null, giverName: b.giverName, placeLabel: b.placeLabel ?? b.place, placePageId: b.placePageId || null,
       status: b.status, visibility: b.visibility, rewardCp: b.rewardCp, rewardText: b.rewardText,
       deadlineMin: deadlineOf(res, b) ?? null, steps: b.steps, gmNotes: b.gmNotes, source: b.source,
+      giverFactionId: b.giverFactionId || null, standingBy: b.standingBy,
     });
     /** deadlineMin (world minutes) or deadlineDays (from now on the world clock); null clears it. */
     const deadlineOf = (res: any, b: any): number | null | undefined => {
@@ -246,6 +291,9 @@ const feature: Feature = {
       if (b.visibility !== undefined && b.visibility !== 'gm' && b.visibility !== 'party') throw new HttpError(400, 'visibility must be gm or party');
       if (b.giverId && !one(db, 'SELECT 1 FROM people WHERE id = ? AND world_id = ?', b.giverId, w)) throw new HttpError(400, 'giverId must be one of this world\'s people');
       const dl = deadlineOf(res, b);
+      if (b.giverFactionId && !one(db, 'SELECT 1 FROM factions WHERE id = ? AND world_id = ?', b.giverFactionId, w)) throw new HttpError(400, 'giverFactionId must be one of this world\'s factions');
+      if (b.giverFactionId !== undefined || b.standingBy !== undefined) run(db, 'UPDATE quests_quests SET giver_faction_id = ?, standing_by = ? WHERE id = ?',
+        b.giverFactionId === undefined ? q.giver_faction_id : b.giverFactionId || null, b.standingBy === undefined ? q.standing_by : standingByOf(b.standingBy), q.id);
       run(db, `UPDATE quests_quests SET title = ?, summary = ?, giver_id = ?, giver_name = ?, place_label = ?, place_page_id = ?, visibility = ?, reward_cp = ?, reward_text = ?, deadline_min = ?, steps = ?, gm_notes = ?, updated_at = ? WHERE id = ?`,
         t, b.summary === undefined ? q.summary : String(b.summary).slice(0, 2000),
         b.giverId === undefined ? q.giver_id : b.giverId || null, b.giverName === undefined ? q.giver_name : String(b.giverName).slice(0, 80),
@@ -281,6 +329,7 @@ const feature: Feature = {
         log(db, q, 'status', `${q.title}: ${STATUS_WORD[status]}${paid ? ` (${paid} to the party purse)` : ''}${note ? `. ${note}` : ''}`, { by: V(res).accountId, party: q.visibility === 'party' });
       });
       if (paid) d.hub.emit(w, 'coin', { owner: 'party', balance: balance(db, w, 'party') }, everyone);
+      applyStanding(d, one<QRow>(db, 'SELECT * FROM quests_quests WHERE id = ?', q.id)!, status);
       changed(w);
       res.json(questOut(db, one<QRow>(db, 'SELECT * FROM quests_quests WHERE id = ?', q.id)!, V(res), true));
     });

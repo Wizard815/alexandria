@@ -3,6 +3,7 @@
 // The GM builds a quest's steps as Blocks or sees them as a Tree, asks Minerva to draft quests from the last recap,
 // moves quests on, and pays the coin reward into the party purse on Done.
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, VisChip, VisibilityPicker, useAction } from '../../ui/index.tsx';
@@ -13,16 +14,16 @@ import { askAssistant } from '../agent/prefill.ts';
 type Status = 'rumoured' | 'posted' | 'active' | 'done' | 'failed' | 'dropped';
 interface Step { id: string; text: string; done: boolean; hidden: boolean }
 interface Quest {
-  id: string; title: string; summary: string; giver: string; giverId?: string | null; place: string; status: Status; visibility: string;
+  id: string; title: string; summary: string; giver: string; giverId?: string | null; giverFaction?: { id: string; name: string } | null; standingBy?: number; place: string; status: Status; visibility: string;
   reward: { cp: number; text: string; label: string }; paid: boolean; deadline: { minutes: number; left: number | null } | null;
   steps: Step[]; hiddenSteps?: number; votes: { take: number; pass: number; mine: string; who?: { account_id: string; vote: string }[] };
   gmNotes?: string; log?: { accountId: string | null; kind: string; text: string; at: string }[];
 }
-interface Draft { id?: string; title: string; summary: string; giverId: string; giverName: string; place: string; status: Status; visibility: string; gp: string; rewardText: string; deadlineDays: string; steps: { id?: string; text: string; hidden: boolean; done?: boolean }[]; gmNotes: string }
+interface Draft { id?: string; title: string; summary: string; giverId: string; giverName: string; place: string; status: Status; visibility: string; gp: string; rewardText: string; deadlineDays: string; steps: { id?: string; text: string; hidden: boolean; done?: boolean }[]; gmNotes: string; factionId: string; standingBy: number }
 
 const STATUS_LABEL: Record<Status, string> = { rumoured: 'Heard of', posted: 'On the job board', active: 'Open', done: 'Done', failed: 'Failed', dropped: 'Dropped' };
 const STATUS_TONE: Record<Status, string> = { rumoured: '', posted: 'amber', active: 'teal', done: 'teal', failed: 'red', dropped: '' };
-const blank = (): Draft => ({ title: '', summary: '', giverId: '', giverName: '', place: '', status: 'active', visibility: 'party', gp: '', rewardText: '', deadlineDays: '', steps: [{ text: '', hidden: false }], gmNotes: '' });
+const blank = (): Draft => ({ title: '', summary: '', giverId: '', giverName: '', place: '', status: 'active', visibility: 'party', gp: '', rewardText: '', deadlineDays: '', steps: [{ text: '', hidden: false }], gmNotes: '', factionId: '', standingBy: 1 });
 const leftLabel = (m: number) => (m < 0 ? 'overdue' : m < 60 ? `${m} min left` : m < 24 * 60 ? `${Math.round(m / 60)} h left` : `${Math.round(m / (24 * 60))} days left`);
 
 function QuestsPage() {
@@ -38,7 +39,7 @@ function QuestsPage() {
   const count = (k: typeof tab) => qs.filter((q) => pick[k].includes(q.status)).length;
   const edit = async (id: string) => {
     const q = await w.call<Quest>('GET', `/quests/q/${id}`);
-    setEditing({ id: q.id, title: q.title, summary: q.summary, giverId: q.giverId ?? '', giverName: q.giverId ? '' : q.giver, place: q.place, status: q.status, visibility: q.visibility, gp: q.reward.cp ? String(q.reward.cp / 100) : '', rewardText: q.reward.text, deadlineDays: '', steps: q.steps.map((s) => ({ ...s })), gmNotes: q.gmNotes ?? '' });
+    setEditing({ id: q.id, title: q.title, summary: q.summary, giverId: q.giverId ?? '', giverName: q.giverId ? '' : q.giver, place: q.place, status: q.status, visibility: q.visibility, gp: q.reward.cp ? String(q.reward.cp / 100) : '', rewardText: q.reward.text, deadlineDays: '', steps: q.steps.map((s) => ({ ...s })), gmNotes: q.gmNotes ?? '', factionId: q.giverFaction?.id ?? '', standingBy: q.standingBy ?? 1 });
   };
   return (
     <div className="page">
@@ -86,6 +87,7 @@ function QuestCard({ q, onEdit }: { q: Quest; onEdit: () => void }) {
         </div>
       </div>
       {(q.giver || q.place) && <span className="muted">{q.giver && <>From <b>{q.giver}</b></>}{q.giver && q.place ? ' · ' : ''}{q.place && <>at {q.place}</>}</span>}
+      {q.giverFaction && <span className="small muted"><i className="fa-solid fa-chess-rook" /> For {q.giverFaction.name}</span>}
       {q.summary && <p>{q.summary}</p>}
       {!!q.steps.length && (
         <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -96,6 +98,7 @@ function QuestCard({ q, onEdit }: { q: Quest; onEdit: () => void }) {
                 : <i className={`fa-regular ${s.done ? 'fa-square-check' : 'fa-square'}`} aria-label={s.done ? 'done' : 'not done'} />}
               <span style={{ textDecoration: s.done ? 'line-through' : undefined, opacity: s.hidden ? 0.6 : 1 }}>{s.text}</span>
               {isGM && <button type="button" className="btn ghost small" aria-label={s.hidden ? `Show to players: ${s.text}` : `Hide from players: ${s.text}`} title={s.hidden ? 'Hidden from players: tap to reveal' : 'Players see this'} onClick={() => void call('/step', { stepId: s.id, hidden: !s.hidden })}><i className={`fa-solid ${s.hidden ? 'fa-eye-slash' : 'fa-eye'}`} /></button>}
+              {isGM && !s.done && <StepChallenge questId={q.id} stepId={s.id} text={s.text} />}
             </li>
           ))}
         </ul>
@@ -142,6 +145,7 @@ const OPEN = (s: Status) => s === 'active' || s === 'posted' || s === 'rumoured'
 function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { w } = useWorld();
   const people = useLoad<{ id: string; name: string }[]>(() => w.call('GET', '/people'), [w], ['person']);
+  const factions = useLoad<{ factions: { id: string; name: string }[] } | null>(() => w.call<{ factions: { id: string; name: string }[] }>('GET', '/factions').catch(() => null), [w], ['factions']);
   const [d, setD] = useState(draft);
   const [view, setView] = useState<'blocks' | 'tree'>('blocks');
   const act = useAction();
@@ -155,7 +159,7 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const save = () => act.run(async () => {
     const body: any = {
       title: d.title, summary: d.summary, giverId: d.giverId || null, giverName: d.giverId ? '' : d.giverName, placeLabel: d.place, visibility: d.visibility,
-      rewardCp: Math.round(Number(d.gp || 0) * 100), rewardText: d.rewardText, steps: steps.map((s) => ({ id: s.id, text: s.text, hidden: s.hidden, done: s.done })), gmNotes: d.gmNotes,
+      rewardCp: Math.round(Number(d.gp || 0) * 100), rewardText: d.rewardText, steps: steps.map((s) => ({ id: s.id, text: s.text, hidden: s.hidden, done: s.done })), gmNotes: d.gmNotes, giverFactionId: d.factionId || null, standingBy: d.standingBy,
       ...(d.deadlineDays !== '' ? { deadlineDays: Number(d.deadlineDays) } : {}),
     };
     if (d.id) await w.call('PATCH', `/quests/q/${d.id}`, body);
@@ -176,6 +180,21 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
             </select>
           </Field>
           {!d.giverId && <Field label="Their name"><input className="input" value={d.giverName} maxLength={80} onChange={(e) => setD({ ...d, giverName: e.target.value })} /></Field>}
+          {factions.data && (
+            <Field label="For a faction">
+              <select className="input" value={d.factionId} onChange={(e) => setD({ ...d, factionId: e.target.value })}>
+                <option value="">(none)</option>
+                {factions.data.factions.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {(d.giverId || d.factionId) && (
+            <Field label="Standing when it ends" help="Done raises it, failed or dropped lowers it">
+              <select className="input" value={d.standingBy} onChange={(e) => setD({ ...d, standingBy: Number(e.target.value) })}>
+                <option value={0}>No change</option><option value={1}>±1</option><option value={2}>±2</option><option value={3}>±3</option>
+              </select>
+            </Field>
+          )}
           <Field label="Place" help="A town has a job board for its posted jobs"><input className="input" value={d.place} maxLength={120} onChange={(e) => setD({ ...d, place: e.target.value })} /></Field>
         </div>
         <div className="row wrap">
@@ -239,3 +258,14 @@ const feature: WebFeature = {
 };
 
 export default feature;
+
+/** GM: run a quest step as a scene challenge (winning it ticks the step). Opens Scene challenges to pick a template. */
+function StepChallenge({ questId, stepId, text }: { questId: string; stepId: string; text: string }) {
+  const nav = useNavigate();
+  return (
+    <button type="button" className="btn ghost small" title="Run this step as a scene challenge: winning it ticks the step" aria-label={`Run as a challenge: ${text}`}
+      onClick={() => nav(`../challenges?quest=${encodeURIComponent(questId)}&step=${encodeURIComponent(stepId)}&title=${encodeURIComponent(text.slice(0, 80))}`, { relative: 'path' })}>
+      <i className="fa-solid fa-flag-checkered" />
+    </button>
+  );
+}

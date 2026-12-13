@@ -17,6 +17,9 @@
 //   GET    /api/worlds/:world/factions/f/:id/moves      the faction's last moves (players: the ones the party saw)
 //   POST   /api/worlds/:world/factions/turn             run a faction turn now (GM)
 //   PUT    /api/worlds/:world/factions/settings         { cadence: off | weekly | daily } (GM)
+//   POST   /api/worlds/:world/factions/people/:pid/standing  { by: -3..3, note? } (GM): standing with one person
+// People have a standing too (same scale). A faction's members are the people whose page says
+// `member_of: "[[Faction name]]"` (Relations); the GET lists them with each faction.
 //
 // Live event `factions` on every change.
 import { Router } from 'express';
@@ -67,6 +70,14 @@ CREATE TABLE IF NOT EXISTS faction_moves (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS faction_moves_world ON faction_moves (world_id, at);
+CREATE TABLE IF NOT EXISTS people_standing (
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  standing INTEGER NOT NULL DEFAULT 0,
+  last_note TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (world_id, person_id)
+);
 CREATE TABLE IF NOT EXISTS factions_world (
   world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE,
   cadence TEXT NOT NULL DEFAULT 'off',
@@ -134,6 +145,29 @@ function tick(d: Pick<Deps, 'db' | 'hub'>, f: FRow, n: number, text: string, rol
     try { addRumour(d, f.world_id, { text: `Everyone in ${f.town || 'town'} is talking: ${f.name} got what they wanted.`, town: f.town, source: 'the whole town', origin: 'factions' }); } catch { /* no rumours */ }
   }
   return one<FRow>(d.db, 'SELECT * FROM factions WHERE id = ?', f.id)!;
+}
+
+/** From another addon (a scene challenge won or lost): move how a faction sees the party by `by` (-3..3). */
+export function shiftStanding(d: Pick<Deps, 'db' | 'hub'>, worldId: string, factionId: string, by: number, note: string): boolean {
+  const f = one<FRow>(d.db, 'SELECT * FROM factions WHERE id = ? AND world_id = ?', factionId, worldId);
+  if (!f) return false;
+  const standing = Math.max(-3, Math.min(3, f.standing + Math.round(by)));
+  if (standing === f.standing) return true;
+  run(d.db, 'UPDATE factions SET standing = ?, updated_at = ? WHERE id = ?', standing, now(), f.id);
+  move(d.db, f, 'standing', `${f.name} now see the party as ${standingLabel(standing).toLowerCase()}${note ? `: ${note}` : ''}.`, null, f.visibility === 'party');
+  d.hub.emit(worldId, 'factions', {}, everyone);
+  return true;
+}
+
+/** From another addon (a quest given by someone, a challenge): move how one person sees the party. */
+export function shiftPersonStanding(d: Pick<Deps, 'db' | 'hub'>, worldId: string, personId: string, by: number, note: string): boolean {
+  if (!one(d.db, 'SELECT 1 FROM people WHERE id = ? AND world_id = ?', personId, worldId)) return false;
+  const cur = one<{ standing: number }>(d.db, 'SELECT standing FROM people_standing WHERE world_id = ? AND person_id = ?', worldId, personId)?.standing ?? 0;
+  const next = Math.max(-3, Math.min(3, cur + Math.round(by)));
+  run(d.db, `INSERT INTO people_standing (world_id, person_id, standing, last_note, updated_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (world_id, person_id) DO UPDATE SET standing = excluded.standing, last_note = excluded.last_note, updated_at = excluded.updated_at`, worldId, personId, next, note.slice(0, 300), now());
+  d.hub.emit(worldId, 'factions', {}, everyone);
+  return true;
 }
 
 /** One faction turn for every active faction run by turns. Returns the moves, for the GM. */
@@ -210,7 +244,15 @@ const feature: Feature = {
       const v = V(res);
       if (v.role === 'gm') { try { clockTurns(d, w); } catch { /* no clock */ } }
       const fs = all<FRow>(db, "SELECT * FROM factions WHERE world_id = ? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, name", w).filter((f) => canSee(v, f));
-      res.json({ cadence: one<{ cadence: string }>(db, 'SELECT cadence FROM factions_world WHERE world_id = ?', w)?.cadence ?? 'off', factions: fs.map((f) => factionOut(f, v)) });
+      // Members from Relations (member_of), only the links this viewer may see.
+      let rels: { from_title: string; to_title: string; kind: string }[] = [];
+      try { rels = (d.library as any).relations(w, v) ?? []; } catch { /* no library */ }
+      const membersOf = (name: string) => [...new Set(rels.filter((x) => x.kind === 'member of' && x.to_title.toLowerCase() === name.toLowerCase()).map((x) => x.from_title))];
+      const people = all<{ id: string; name: string; visibility: string; standing: number | null; last_note: string | null }>(db,
+        `SELECT p.id, p.name, p.visibility, s.standing, s.last_note FROM people p LEFT JOIN people_standing s ON s.world_id = p.world_id AND s.person_id = p.id WHERE p.world_id = ? ORDER BY p.name LIMIT 500`, w)
+        .filter((p) => v.role === 'gm' || p.visibility === 'party')
+        .map((p) => ({ id: p.id, name: p.name, standing: p.standing ?? 0, standingLabel: standingLabel(p.standing ?? 0), ...(v.role === 'gm' ? { note: p.last_note ?? '' } : {}) }));
+      res.json({ cadence: one<{ cadence: string }>(db, 'SELECT cadence FROM factions_world WHERE world_id = ?', w)?.cadence ?? 'off', factions: fs.map((f) => ({ ...factionOut(f, v), members: membersOf(f.name) })), people });
     });
 
     r.post('/f', requireGM, (req, res) => {
@@ -275,6 +317,13 @@ const feature: Feature = {
       res.json(factionOut(row(res, f.id), V(res)));
     });
 
+    r.post('/people/:pid/standing', requireGM, (req, res) => {
+      const by = intIn(req.body?.by ?? 1, 'by', -3, 3);
+      const note = str(req.body?.note, 'note', { max: 300, optional: true });
+      if (!shiftPersonStanding(d, W(res), String(req.params.pid), by, note)) throw new HttpError(404, 'No such person');
+      res.json({ ok: true });
+    });
+
     r.get('/f/:id/moves', requirePlayerOrGM, (req, res) => {
       const f = row(res, String(req.params.id));
       const gm = V(res).role === 'gm';
@@ -305,6 +354,7 @@ const feature: Feature = {
     return typeof off === 'function' ? off : () => {};
   },
   mcpTools: [
+    { name: 'set_person_standing', write: true, gmOnly: true, description: 'GM: move how one person (an NPC from People, by id) sees the party: by -3 to 3 on the hostile (-3) to allied (+3) scale, with a short note of why.', props: { personId: { type: 'string' }, by: { type: 'integer' }, note: { type: 'string' } }, required: ['personId', 'by'], call: (a) => ({ method: 'POST', path: `/factions/people/${encodeURIComponent(a.personId)}/standing`, body: { by: a.by, note: a.note } }) },
     { name: 'list_factions', description: 'The world\'s factions: who they are, their home town, tier (1 to 5), the party\'s standing with them (-3 hostile to +3 allied) and, for the GM (or a goal the party knows), their goal and progress clock. Players see only factions the GM showed them.', props: {}, call: () => ({ method: 'GET', path: '/factions' }) },
     { name: 'faction_turn', write: true, gmOnly: true, description: 'GM: run a faction turn now: every faction run by turns rolls and moves (setbacks, progress, rumours in its town, jobs on the board).', props: {}, call: () => ({ method: 'POST', path: '/factions/turn' }) },
     { name: 'tick_faction', write: true, gmOnly: true, description: 'GM: move a faction\'s clock by id (by -3 to 3, with a note of what they did). A full clock means they reached their goal.', props: { factionId: { type: 'string' }, by: { type: 'integer' }, note: { type: 'string' } }, required: ['factionId'], call: (a) => ({ method: 'POST', path: `/factions/f/${encodeURIComponent(a.factionId)}/tick`, body: { by: a.by ?? 1, note: a.note } }) },

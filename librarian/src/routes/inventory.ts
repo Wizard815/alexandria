@@ -118,9 +118,9 @@ export default function inventoryRoutes(d: Deps) {
       return out;
     });
   };
-  const approvalEvent = (res: Response, ch: { id: string; owner: string; kind: string }, status: string) => {
+  const approvalEvent = (res: Response, ch: { id: string; owner: string; kind: string; only?: string | null }, status: string) => {
     const c = ctx(res);
-    const party = ch.owner === 'party' ? memberIds(db, c.world.id) : [];
+    const party = ch.owner === 'party' ? (ch.only ? [ch.only] : memberIds(db, c.world.id)) : [];
     d.hub.emit(c.world.id, 'approval', { id: ch.id, kind: ch.kind, status }, gmAnd(me(res), ...(ch.owner !== 'party' ? [ch.owner] : party)));
   };
 
@@ -129,9 +129,10 @@ export default function inventoryRoutes(d: Deps) {
   function gmAlert(res: Response, kind: 'add' | 'edit' | 'remove', itemId: string, ownerId: string, before: any, after: any, reason: string) {
     const c = ctx(res);
     if (ownerId === me(res) || res.locals.gmQuiet) return;
-    const ch = { id: id('chg_'), owner: ownerId, kind };
-    run(db, `INSERT INTO item_changes (id, world_id, item_id, owner, kind, before_json, after_json, reason, by_id, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'alert')`,
-      ch.id, c.world.id, itemId, ownerId, kind, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, reason, me(res), now());
+    const only: string | null = ownerId === 'party' ? res.locals.gmTellOnly ?? null : null;
+    const ch = { id: id('chg_'), owner: ownerId, kind, only };
+    run(db, `INSERT INTO item_changes (id, world_id, item_id, owner, kind, before_json, after_json, reason, by_id, at, status, only_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'alert', ?)`,
+      ch.id, c.world.id, itemId, ownerId, kind, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, reason, me(res), now(), only);
     approvalEvent(res, ch, 'alert');
   }
   /**
@@ -145,6 +146,13 @@ export default function inventoryRoutes(d: Deps) {
     const reason = str(b?.reason, 'reason', { max: 300, optional: true });
     const q = b?.quiet;
     res.locals.gmQuiet = isGM(res) && (q === true || q === 'true' || q === '1');
+    // `tellOnly`: a change to the party stash is told to that one player, not the whole party.
+    res.locals.gmTellOnly = null;
+    if (isGM(res) && b?.tellOnly) {
+      const who = String(b.tellOnly);
+      if (!one(db, "SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role <> 'gm'", ctx(res).world.id, who)) throw new HttpError(400, 'tellOnly must be a player in this world');
+      res.locals.gmTellOnly = who;
+    }
     if (res.locals.gmQuiet) return reason;
     if (isGM(res) && ownerId !== 'party' && ownerId !== me(res) && settings(res).gmChangeReason && !reason.trim()) throw new HttpError(400, 'Say why you are changing this player’s items (reason)');
     return reason;

@@ -41,7 +41,7 @@ export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people'
 /** Console noise that is expected: permission checks (403/404), fonts, ResizeObserver. */
 export const quiet = (t) => /Failed to load resource.*(40[34])|fonts\.g|net::ERR_|ResizeObserver/.test(t);
 
-export const DESTRUCTIVE = /delete|remove|sign out|log ?out|wipe|unload|end (the )?(session|combat|fight)|clear|discard|revoke|purge|reset|disconnect|✕|×|trash|archive|stop (session|recording)|kick|\bban\b|leave world/i;
+export const DESTRUCTIVE = /delete|remove|sign out|log ?out|wipe|unload|end (the )?(session|combat|fight)|clear|discard|revoke|purge|reset|disconnect|✕|×|trash|archive|stop (session|recording)|kick|\bban\b|leave world|pause the table/i;
 
 // Helper installed in every page: lists and finds controls the same way every time.
 export const INIT = () => {

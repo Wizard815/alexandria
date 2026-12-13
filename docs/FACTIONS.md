@@ -43,3 +43,14 @@ party only as rumours.
 `list_factions` (everyone; players see what they know), `faction_turn` and `tick_faction` (GM). For code:
 `factionTurn(d, worldId)`, and `setFactionDriver(fn)` lets another addon, such as the Auto-Life world sim,
 decide each faction's move instead of the dice.
+
+## People, members and quest givers
+
+- **People have standing too**, on the same Hostile (−3) to Allied (+3) scale. The Factions page has a People tab
+  with arrows to move it; players see the people they know who feel some way about the party.
+- **Members** of a faction are the people whose Library page says `member_of: "[[Faction name]]"` (Relations).
+  They are listed on the faction's card.
+- **Quests move standing.** A quest can be given by a person and/or for a faction. When it ends, standing with
+  both moves by "Standing when it ends" (±1 by default, 0 for no change): up when done, down when failed or
+  dropped. This happens once per quest.
+- A scene challenge tied to a faction moves its standing too (+1 won, −1 lost).

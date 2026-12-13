@@ -4,12 +4,13 @@
 import { useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, VisChip, VisibilityPicker, useAction } from '../../ui/index.tsx';
+import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, VisChip, VisibilityPicker, useAction } from '../../ui/index.tsx';
 import { Chip } from '../../ui/blocks.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 
 interface Faction { id: string; name: string; about: string; town: string; tier: number; standing: number; standingLabel: string; status: string; visibility: string; goal: string; goalKnown: boolean; clock: number | null; clockSize: number | null; mode?: 'threat' | 'turns'; notes?: string }
-interface Data { cadence: 'off' | 'weekly' | 'daily'; factions: Faction[] }
+interface Person { id: string; name: string; standing: number; standingLabel: string; note?: string }
+interface Data { cadence: 'off' | 'weekly' | 'daily'; factions: (Faction & { members?: string[] })[]; people?: Person[] }
 
 function Clock({ filled, size, label }: { filled: number; size: number; label: string }) {
   return (
@@ -25,6 +26,7 @@ function FactionsPage() {
   const data = useLoad<Data>(() => w.call('GET', '/factions'), [w], ['factions', 'clock']);
   const [editing, setEditing] = useState<Partial<Faction> | null>(null);
   const [moves, setMoves] = useState<{ faction: string; roll: number | null; text: string }[] | null>(null);
+  const [tab, setTab] = useState<'factions' | 'people'>('factions');
   const act = useAction();
   if (data.error) return <div className="page"><ErrorBox error={data.error} /></div>;
   if (!data.data) return <div className="page"><Loading /></div>;
@@ -50,14 +52,16 @@ function FactionsPage() {
           {moves.length ? moves.map((m, i) => <div key={i}><b>{m.faction}</b>{m.roll != null ? ` (rolled ${m.roll})` : ''}: {m.text}</div>) : <span className="muted">No faction is run by turns. Set a faction to “Faction turns”.</span>}
         </div>
       )}
-      {!d.factions.length && <Empty>{isGM ? 'No factions yet.' : 'You do not know of any factions yet.'}</Empty>}
-      {d.factions.map((f) => <FactionCard key={f.id} f={f} onEdit={() => setEditing(f)} />)}
+      <Tabs label="Show" value={tab} onChange={setTab} items={[['factions', `Factions (${d.factions.length})`], ['people', `People (${(d.people ?? []).filter((p) => isGM || p.standing !== 0).length})`]]} />
+      {tab === 'factions' && !d.factions.length && <Empty>{isGM ? 'No factions yet.' : 'You do not know of any factions yet.'}</Empty>}
+      {tab === 'factions' && d.factions.map((f) => <FactionCard key={f.id} f={f} onEdit={() => setEditing(f)} />)}
+      {tab === 'people' && <PeopleStanding people={d.people ?? []} />}
       {editing && <Editor f={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function FactionCard({ f, onEdit }: { f: Faction; onEdit: () => void }) {
+function FactionCard({ f, onEdit }: { f: Faction & { members?: string[] }; onEdit: () => void }) {
   const { w, isGM } = useWorld();
   const act = useAction();
   const [moves, setMoves] = useState<{ kind: string; text: string; at: string; roll?: number | null }[] | null>(null);
@@ -70,6 +74,7 @@ function FactionCard({ f, onEdit }: { f: Faction; onEdit: () => void }) {
       </div>
       {f.about && <p>{f.about}</p>}
       {f.goal && <span><b>Goal:</b> {f.goal}{isGM && !f.goalKnown ? <span className="muted small"> (the party does not know)</span> : ''}</span>}
+      {!!f.members?.length && <span className="small"><i className="fa-solid fa-users" /> <b>Members:</b> {f.members.join(', ')}</span>}
       {f.clock !== null && f.clockSize !== null && <Clock filled={f.clock} size={f.clockSize} label={`${f.name}: progress`} />}
       {isGM && (
         <div className="row wrap">
@@ -86,6 +91,35 @@ function FactionCard({ f, onEdit }: { f: Faction; onEdit: () => void }) {
       <ErrorBox error={act.error} />
       <button type="button" className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={() => void (moves ? setMoves(null) : w.call<any>('GET', `/factions/f/${f.id}/moves`).then(setMoves))}>{moves ? 'Hide what they did' : 'What they did'}</button>
       {moves && (moves.length ? moves.map((m, i) => <div key={i} className="small muted">{new Date(m.at).toLocaleDateString()} · {m.text}{m.roll != null ? ` (rolled ${m.roll})` : ''}</div>) : <span className="small muted">Nothing yet.</span>)}
+    </div>
+  );
+}
+
+/** How each person sees the party (-3 hostile to +3 allied). Players see the people they know who feel some way about them. */
+function PeopleStanding({ people }: { people: Person[] }) {
+  const { w, isGM } = useWorld();
+  const act = useAction();
+  const [q, setQ] = useState('');
+  const shown = people.filter((p) => (isGM || p.standing !== 0) && (!q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())));
+  const move = (p: Person, by: number) => act.run(() => w.call('POST', `/factions/people/${p.id}/standing`, { by }));
+  return (
+    <div className="card stack">
+      <p className="small muted" style={{ margin: 0 }}>{isGM ? 'How each person sees the party. Finishing a quest they gave moves it too. Members of a faction come from Relations (member_of on their page).' : 'People who feel some way about the party.'}</p>
+      {people.length > 8 && <input className="input" type="search" placeholder="Find a person" aria-label="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {!shown.length && <Empty>{isGM ? 'No people yet. Add them on the People page.' : 'Nobody has strong feelings about you yet.'}</Empty>}
+      {shown.map((p) => (
+        <div key={p.id} className="row between wrap" data-testid="person-standing">
+          <span><b>{p.name}</b>{isGM && p.note ? <span className="small muted"> · last: {p.note}</span> : null}</span>
+          <span className="row">
+            <Chip tone={p.standing > 0 ? 'teal' : p.standing < 0 ? 'red' : 'muted'}>{p.standingLabel}</Chip>
+            {isGM && <>
+              <button type="button" className="btn small" aria-label={`${p.name}: standing better`} disabled={act.busy || p.standing >= 3} onClick={() => void move(p, 1)}><i className="fa-solid fa-arrow-up" /></button>
+              <button type="button" className="btn small" aria-label={`${p.name}: standing worse`} disabled={act.busy || p.standing <= -3} onClick={() => void move(p, -1)}><i className="fa-solid fa-arrow-down" /></button>
+            </>}
+          </span>
+        </div>
+      ))}
+      <ErrorBox error={act.error} />
     </div>
   );
 }

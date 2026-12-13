@@ -6,7 +6,9 @@
 //
 //   GET    /api/worlds/:world/challenges                  { templates, challenges } (players: shown ones, no DCs or notes)
 //   POST   /api/worlds/:world/challenges/c                { template?, title?, size?, ...setup } (GM)
-//   PATCH  /api/worlds/:world/challenges/c/:id            setup, title, visibility, sounds, notes (GM; not while running for setup)
+//   PATCH  /api/worlds/:world/challenges/c/:id            setup, title, visibility, sounds, notes, links (GM; not while running for setup)
+//   links: { questId?, stepId?, factionId?, clues?: party|gm } on create or patch: won ticks the quest step (lost logs it),
+//   the faction's standing moves +1/-1, and each threshold with text is pinned on that clue board. Applied once.
 //   DELETE /api/worlds/:world/challenges/c/:id            (GM)
 //   POST   /api/worlds/:world/challenges/c/:id/start      (GM)
 //   POST   /api/worlds/:world/challenges/c/:id/check      { skill, total?, crit?: high|low, modifier?, outcome?, for? } players (their own) or GM
@@ -29,6 +31,9 @@ import { ctx } from '../../routes/_shared.ts';
 import { addLightHook, lightCue } from '../lights/hooks.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
+import { questOutcome } from '../quests/index.ts';
+import { shiftStanding } from '../factions/index.ts';
+import { pinCard } from '../clueboard/index.ts';
 import { OPP_RULES, OUTCOMES, SIZES, TEMPLATES, dcFor, outcomeOf, scoreOf, tally, type Entry, type Outcome, type Setup } from './engine.ts';
 
 const schema = `
@@ -44,6 +49,7 @@ CREATE TABLE IF NOT EXISTS challenges (
   visibility TEXT NOT NULL DEFAULT 'party',
   sounds TEXT NOT NULL DEFAULT '{}',
   notes TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   started_at TEXT,
   ended_at TEXT
@@ -59,8 +65,12 @@ const CUE_LABEL: Record<Cue, [string, string]> = {
 };
 for (const c of CUES) addLightHook({ key: `challenge-${c}`, label: CUE_LABEL[c][0], from: 'Scene challenges', color: CUE_LABEL[c][1] });
 
-interface CRow { id: string; world_id: string; title: string; template: string; setup: string; log: string; status: string; result: string | null; visibility: string; sounds: string; notes: string; created_at: string; started_at: string | null; ended_at: string | null }
+interface CRow { id: string; world_id: string; title: string; template: string; setup: string; log: string; status: string; result: string | null; visibility: string; sounds: string; notes: string; links: string; created_at: string; started_at: string | null; ended_at: string | null }
 
+/** What a challenge is tied to: a quest step (won ticks it), a faction (won +1 standing, lost -1) and a clue board
+ *  (each threshold with text is pinned there as a clue). `applied` keeps a result from being applied twice. */
+export interface Links { questId?: string; stepId?: string; factionId?: string; clues?: 'party' | 'gm'; applied?: string }
+const linksOf = (c: Pick<CRow, 'links'>) => parseJson<Links>(c.links || '{}', {});
 const setupOf = (c: CRow) => parseJson<Setup>(c.setup, TEMPLATES.custom);
 const logOf = (c: CRow) => parseJson<Entry[]>(c.log, []);
 const canSee = (v: Viewer, c: CRow) => v.role === 'gm' || (c.visibility === 'party' && c.status !== 'ready');
@@ -101,7 +111,7 @@ function challengeOut(c: CRow, v: Viewer, names: (id: string | null | undefined)
   const log = logOf(c);
   const t = tally(s, log);
   return {
-    id: c.id, title: c.title, template: c.template, status: c.status, result: c.result, visibility: c.visibility,
+    id: c.id, title: c.title, template: c.template, status: c.status, result: c.result, visibility: c.visibility, ...(gm ? { links: (({ applied: _a, ...l }) => l)(linksOf(c)) } : {}),
     goal: s.goal, oppRule: s.oppRule, oppGoal: s.oppGoal, oppPerRound: s.oppPerRound, rounds: s.rounds, repeatStep: s.repeatStep,
     points: t.points, opp: t.opp, round: t.round,
     // Players see the skills (with how often each was tried) and the thresholds reached; the DCs and what is ahead stay the GM's.
@@ -137,6 +147,50 @@ const feature: Feature = {
       return c;
     };
     const fresh = (cid: string) => one<CRow>(db, 'SELECT * FROM challenges WHERE id = ?', cid)!;
+    /** Check a links body: the quest, step and faction must be in this world. */
+    const cleanLinks = (w: string, v: unknown, cur: Links): Links => {
+      if (v === null) return {};
+      if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'links must be an object');
+      const b = v as Record<string, unknown>;
+      const out: Links = { ...cur };
+      const idOf = (x: unknown) => (x === null || x === undefined || x === '' ? undefined : String(x).slice(0, 60));
+      if ('questId' in b || 'stepId' in b) {
+        out.questId = idOf(b.questId ?? cur.questId);
+        out.stepId = out.questId ? idOf('stepId' in b ? b.stepId : cur.stepId) : undefined;
+        if (out.questId) {
+          const q = one<{ steps: string }>(db, 'SELECT steps FROM quests_quests WHERE id = ? AND world_id = ?', out.questId, w);
+          if (!q) throw new HttpError(400, 'No such quest');
+          if (out.stepId && !parseJson<{ id: string }[]>(q.steps, []).some((x) => x.id === out.stepId)) throw new HttpError(400, 'No such step on that quest');
+        }
+      }
+      if ('factionId' in b) {
+        out.factionId = idOf(b.factionId);
+        if (out.factionId && !one(db, 'SELECT 1 FROM factions WHERE id = ? AND world_id = ?', out.factionId, w)) throw new HttpError(400, 'No such faction');
+      }
+      if ('clues' in b) {
+        if (b.clues && b.clues !== 'party' && b.clues !== 'gm') throw new HttpError(400, 'clues must be party, gm or empty');
+        out.clues = (b.clues || undefined) as Links['clues'];
+      }
+      for (const k of Object.keys(out) as (keyof Links)[]) if (out[k] === undefined) delete out[k];
+      return out;
+    };
+    /** A threshold reached: pin its text on the linked clue board. */
+    const pinThreshold = (w: string, c: CRow, th: { at: number; text: string }) => {
+      const l = linksOf(c);
+      if (!l.clues || !th.text) return;
+      try { pinCard(d, w, l.clues, { kind: 'clue', title: th.text.slice(0, 120), text: `From the scene challenge "${c.title}" (${th.at} points).`, ref: `challenge:${c.id}:${th.at}` }); } catch { /* no clue board */ }
+    };
+    /** A result: tick the quest step (won) or log the setback (lost), and move the faction's standing. Once per challenge. */
+    const applyResult = (w: string, c: CRow, result: string) => {
+      const l = linksOf(c);
+      if (l.applied || (result !== 'won' && result !== 'lost')) return;
+      const won = result === 'won';
+      try {
+        if (l.questId) questOutcome(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: won ? `Won the scene challenge "${c.title}".` : `Lost the scene challenge "${c.title}".` });
+      } catch { /* quests off */ }
+      try { if (l.factionId) shiftStanding(d, w, l.factionId, won ? 1 : -1, `${won ? 'won' : 'lost'} "${c.title}"`); } catch { /* factions off */ }
+      run(db, 'UPDATE challenges SET links = ? WHERE id = ?', JSON.stringify({ ...l, applied: result }), c.id);
+    };
     const say = (w: string, c: CRow, text: string) => {
       if (c.visibility !== 'party') return;
       const gm = one<{ account_id: string }>(db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'gm' LIMIT 1", w);
@@ -156,7 +210,8 @@ const feature: Feature = {
       run(db, 'UPDATE challenges SET log = ?, status = ?, result = ?, ended_at = ? WHERE id = ?', JSON.stringify(log), result ? 'ended' : c.status, result ?? c.result, result ? now() : c.ended_at, c.id);
       const next = fresh(c.id);
       const newly = s.thresholds.filter((th) => after.reached.includes(th.at) && !before.reached.includes(th.at));
-      for (const th of newly) say(w, next, `🎯 ${c.title}: ${th.text || `${th.at} points`}`);
+      for (const th of newly) { say(w, next, `🎯 ${c.title}: ${th.text || `${th.at} points`}`); pinThreshold(w, next, th); }
+      if (result) applyResult(w, next, result);
       if (result) say(w, next, result === 'won' ? `🏆 ${c.title}: done! (${after.points} of ${s.goal})` : `💀 ${c.title}: it slips away (${after.points} of ${s.goal}).`);
       tell(w, next, result ? (result === 'won' ? 'won' : 'lost') : newly.length ? 'threshold' : gained ?? 'change');
       return next;
@@ -184,7 +239,8 @@ const feature: Feature = {
       const vis = b.visibility === 'gm' ? 'gm' : 'party';
       if (one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM challenges WHERE world_id = ?', w)!.n >= 500) throw new HttpError(409, 'A world holds at most 500 challenges');
       const cid = newId('chl_');
-      run(db, 'INSERT INTO challenges (id, world_id, title, template, setup, visibility, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', cid, w, title, key, JSON.stringify(setup), vis, str(b.notes, 'notes', { max: 2000, optional: true }), now());
+      const links = b.links === undefined ? {} : cleanLinks(w, b.links, {});
+      run(db, 'INSERT INTO challenges (id, world_id, title, template, setup, visibility, notes, links, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', cid, w, title, key, JSON.stringify(setup), vis, str(b.notes, 'notes', { max: 2000, optional: true }), JSON.stringify(links), now());
       const c = fresh(cid);
       tell(w, c, 'change');
       if (b.start) { run(db, "UPDATE challenges SET status = 'running', started_at = ? WHERE id = ?", now(), cid); const s = fresh(cid); tell(w, s, 'start'); say(w, s, `⚡ ${title}: ${setup.goal} points to win.`); }
@@ -205,6 +261,7 @@ const feature: Feature = {
         sounds = {};
         for (const [k, v] of Object.entries(b.sounds)) { if (!(CUES as readonly string[]).includes(k)) throw new HttpError(400, `${k} is not a challenge cue`); if (v) sounds[k] = String(v).slice(0, 80); }
       }
+      if (b.links !== undefined) run(db, 'UPDATE challenges SET links = ? WHERE id = ?', JSON.stringify({ ...cleanLinks(w, b.links, linksOf(c)), ...(linksOf(c).applied ? { applied: linksOf(c).applied } : {}) }), c.id);
       run(db, 'UPDATE challenges SET title = ?, setup = ?, visibility = ?, sounds = ?, notes = ? WHERE id = ?',
         b.title === undefined ? c.title : str(b.title, 'title', { max: 80 }).trim() || c.title, JSON.stringify(setup), b.visibility === undefined ? c.visibility : b.visibility === 'gm' ? 'gm' : 'party',
         JSON.stringify(sounds), b.notes === undefined ? c.notes : str(b.notes, 'notes', { max: 2000, optional: true }), c.id);
@@ -311,7 +368,7 @@ const feature: Feature = {
       const result = ['won', 'lost'].includes(String(req.body?.result)) ? String(req.body.result) : 'ended';
       run(db, "UPDATE challenges SET status = 'ended', result = ?, ended_at = ? WHERE id = ?", result, now(), c.id);
       const next = fresh(c.id);
-      if (result !== 'ended') say(w, next, result === 'won' ? `🏆 ${c.title}: done!` : `💀 ${c.title}: it slips away.`);
+      if (result !== 'ended') { say(w, next, result === 'won' ? `🏆 ${c.title}: done!` : `💀 ${c.title}: it slips away.`); applyResult(w, next, result); }
       tell(w, next, result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'change');
       res.json(challengeOut(next, V(res), nameOf(w)));
     });
@@ -320,7 +377,7 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'list_challenges', description: 'Scene challenges (chases, infiltrations, heists, debates, research): points toward the goal, the opposition, the round, the skills to use and the thresholds reached. Players see shown challenges only, without DCs.', props: {}, call: () => ({ method: 'GET', path: '/challenges' }) },
-    { name: 'start_challenge', write: true, gmOnly: true, description: 'GM: set up a scene challenge from a template (chase, montage, infiltration, research, influence, heist, custom) and start it. size quick|standard|long|epic sets the goal; skills [{name, dc}] and thresholds [{at, text}] replace the template\'s.', props: { template: { type: 'string', enum: Object.keys(TEMPLATES) }, title: { type: 'string' }, size: { type: 'string', enum: Object.keys(SIZES) }, skills: { type: 'array', items: { type: 'object' } }, thresholds: { type: 'array', items: { type: 'object' } } }, required: ['template'], call: (a) => ({ method: 'POST', path: '/challenges/c', body: { ...a, start: true } }) },
+    { name: 'start_challenge', write: true, gmOnly: true, description: 'GM: set up a scene challenge from a template (chase, montage, infiltration, research, influence, heist, custom) and start it. size quick|standard|long|epic sets the goal; skills [{name, dc}] and thresholds [{at, text}] replace the template\'s. questId+stepId: winning ticks that quest step; factionId: won +1 standing, lost -1; clues party|gm pins each threshold\'s text on that clue board.', props: { questId: { type: 'string' }, stepId: { type: 'string' }, factionId: { type: 'string' }, clues: { type: 'string', enum: ['party', 'gm'] }, template: { type: 'string', enum: Object.keys(TEMPLATES) }, title: { type: 'string' }, size: { type: 'string', enum: Object.keys(SIZES) }, skills: { type: 'array', items: { type: 'object' } }, thresholds: { type: 'array', items: { type: 'object' } } }, required: ['template'], call: ({ questId, stepId, factionId, clues, ...a }) => ({ method: 'POST', path: '/challenges/c', body: { ...a, start: true, ...(questId || factionId || clues ? { links: { questId, stepId, factionId, clues } } : {}) } }) },
     { name: 'score_challenge', write: true, gmOnly: true, description: 'GM: score a check in a running challenge by id: skill and either the roll total (the DC is applied) or an outcome (crit, success, fail, critfail). for is the player\'s account id.', props: { challengeId: { type: 'string' }, skill: { type: 'string' }, total: { type: 'integer' }, outcome: { type: 'string', enum: [...OUTCOMES] }, for: { type: 'string' } }, required: ['challengeId', 'skill'], call: (a) => ({ method: 'POST', path: `/challenges/c/${encodeURIComponent(a.challengeId)}/check`, body: { skill: a.skill, total: a.total, outcome: a.outcome, for: a.for } }) },
   ],
 };

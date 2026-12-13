@@ -524,6 +524,8 @@ function migrate(db: DB) {
   const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name);
   // Keys made before read/write access existed stay read-only.
   if (!cols('api_keys').includes('access')) db.exec(`ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read'`);
+  // A GM change to the party stash told to one player only (the rest of the party never sees it).
+  if (!cols('item_changes').includes('only_id')) db.exec('ALTER TABLE item_changes ADD COLUMN only_id TEXT');
 
   // Sources used to allow only four kinds; any connector id is fine now.
   const srcSql = (db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'sources'`).get() as any)?.sql ?? '';

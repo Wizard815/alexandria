@@ -4,6 +4,7 @@
 // check in the usual roll prompt. When a cue fires (a point, a setback, a threshold, a win), the GM's screen plays
 // the sound effect picked for it; the lights follow their own cues (Lights → Event hooks).
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, VisChip, VisibilityPicker, useAction } from '../../ui/index.tsx';
@@ -21,9 +22,11 @@ interface Challenge {
   points: number; opp: number; round: number; skills: Skill[]; thresholds: { at: number; reached: boolean; text: string }[];
   log: { kind: string; by: string; skill: string; outcome: Outcome | null; points: number; opp: number; at: string; dc?: number; total?: number | null }[];
   sounds?: Record<string, string>; notes?: string;
+  links?: Links;
 }
+interface Links { questId?: string; stepId?: string; factionId?: string; clues?: 'party' | 'gm' }
 interface List { templates: { key: string; title: string; about: string; goal: number }[]; sizes: Record<string, number>; cues: string[]; challenges: Challenge[] }
-interface Draft { id?: string; template: string; title: string; goal: number; oppRule: Challenge['oppRule']; oppGoal: number; oppPerRound: number; rounds: number; repeatStep: number; skills: { name: string; dc: number }[]; thresholds: { at: number; text: string }[]; visibility: string; sounds: Record<string, string>; notes: string }
+interface Draft { id?: string; template: string; title: string; goal: number; oppRule: Challenge['oppRule']; oppGoal: number; oppPerRound: number; rounds: number; repeatStep: number; skills: { name: string; dc: number }[]; thresholds: { at: number; text: string }[]; visibility: string; sounds: Record<string, string>; notes: string; links: Links }
 
 const OUT_LABEL: Record<Outcome, string> = { crit: 'Crit +2', success: 'Success +1', fail: 'Fail', critfail: 'Crit fail' };
 const OPP_LABEL = { none: 'No opposition', perRound: 'Grows every round (a chase)', onFail: 'Grows on failures (an alarm)' };
@@ -53,10 +56,14 @@ function ChallengesPage() {
   const list = useLoad<List>(() => w.call('GET', '/challenges'), [w], ['challenge']);
   const [editing, setEditing] = useState<Draft | null>(null);
   const act = useAction();
+  // From a quest step's "Run as a challenge": the next template picked is tied to that step.
+  const [params, setParams] = useSearchParams();
+  const fromStep = params.get('quest') ? { questId: params.get('quest')!, stepId: params.get('step') || undefined, title: params.get('title') || '' } : null;
   if (list.error) return <div className="page"><ErrorBox error={list.error} /></div>;
   if (!list.data) return <div className="page"><Loading /></div>;
   const fromTemplate = (key: string) => act.run(async () => {
-    const c = await w.call<Challenge>('POST', '/challenges/c', { template: key, visibility: 'party' });
+    const c = await w.call<Challenge>('POST', '/challenges/c', { template: key, visibility: 'party', ...(fromStep ? { title: fromStep.title || undefined, links: { questId: fromStep.questId, stepId: fromStep.stepId } } : {}) });
+    if (fromStep) setParams({}, { replace: true });
     setEditing(draftOf(c));
   });
   return (
@@ -65,6 +72,12 @@ function ChallengesPage() {
         <button type="button" className="btn ghost" onClick={() => askAssistant('Set up a scene challenge (start_challenge) for this situation: ')}>Ask Minerva</button>
       </PageHead>
       <ErrorBox error={act.error} />
+      {fromStep && (
+        <div className="card row between wrap" data-testid="challenge-from-step">
+          <span><i className="fa-solid fa-scroll" /> Pick a template for the quest step <b>{fromStep.title || 'step'}</b>. Winning it ticks the step.</span>
+          <button type="button" className="btn ghost small" onClick={() => setParams({}, { replace: true })}>Not now</button>
+        </div>
+      )}
       <h3>Start from a template</h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10 }}>
         {list.data.templates.map((t) => (
@@ -78,7 +91,7 @@ function ChallengesPage() {
       {list.data.challenges.map((c) => (
         <div key={c.id} className="card stack" data-testid="challenge-card">
           <div className="row between wrap">
-            <div><b>{c.title}</b> <span className={`chip ${c.status === 'running' ? 'teal' : c.result === 'lost' ? 'red' : ''}`}>{c.status === 'ended' ? (c.result === 'won' ? 'Won' : c.result === 'lost' ? 'Lost' : 'Ended') : c.status === 'running' ? `Running, round ${c.round}` : 'Ready'}</span> <VisChip v={c.visibility} /></div>
+            <div><b>{c.title}</b> <span className={`chip ${c.status === 'running' ? 'teal' : c.result === 'lost' ? 'red' : ''}`}>{c.status === 'ended' ? (c.result === 'won' ? 'Won' : c.result === 'lost' ? 'Lost' : 'Ended') : c.status === 'running' ? `Running, round ${c.round}` : 'Ready'}</span> <VisChip v={c.visibility} />{c.links?.questId && <span className="chip" title="Tied to a quest"><i className="fa-solid fa-scroll" /> Quest</span>}{c.links?.factionId && <span className="chip" title="Tied to a faction"><i className="fa-solid fa-chess-rook" /> Faction</span>}{c.links?.clues && <span className="chip" title="Thresholds are pinned as clues"><i className="fa-solid fa-thumbtack" /> Clues</span>}</div>
             <div className="row">
               {c.status === 'ready' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(() => w.call('POST', `/challenges/c/${c.id}/start`, {}))}>Start</button>}
               {c.status !== 'running' && <button type="button" className="btn small ghost" onClick={() => setEditing(draftOf(c))}>Edit</button>}
@@ -94,9 +107,60 @@ function ChallengesPage() {
   );
 }
 
+interface QuestLite { id: string; title: string; status: string; steps: { id: string; text: string; done: boolean }[] }
+interface FactionLite { id: string; name: string }
+
+/** What the challenge is tied to: a quest step, a faction and a clue board. Each part shows only if its addon answers. */
+function LinksFields({ value, onChange }: { value: Links; onChange: (l: Links) => void }) {
+  const { w } = useWorld();
+  const quests = useLoad<{ quests: QuestLite[]; board?: QuestLite[] } | null>(() => w.call<{ quests: QuestLite[]; board?: QuestLite[] }>('GET', '/quests').catch(() => null), [w], ['quests']);
+  const factions = useLoad<{ factions: FactionLite[] } | null>(() => w.call<{ factions: FactionLite[] }>('GET', '/factions').catch(() => null), [w], ['factions']);
+  const qs = [...(quests.data?.quests ?? []), ...(quests.data?.board ?? [])].filter((q, i, a) => a.findIndex((x) => x.id === q.id) === i);
+  const q = qs.find((x) => x.id === value.questId);
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <h4 style={{ margin: 0 }}>Ties to</h4>
+      <p className="small muted" style={{ margin: 0 }}>Winning ticks the quest step (losing writes it in the quest log), the faction's standing moves up on a win and down on a loss, and each threshold's text is pinned as a clue.</p>
+      <div className="row wrap">
+        {quests.data && (
+          <Field label="Quest">
+            <select className="input" value={value.questId ?? ''} onChange={(e) => onChange({ ...value, questId: e.target.value || undefined, stepId: undefined })}>
+              <option value="">(none)</option>
+              {qs.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </select>
+          </Field>
+        )}
+        {q && (
+          <Field label="Step it finishes">
+            <select className="input" value={value.stepId ?? ''} onChange={(e) => onChange({ ...value, stepId: e.target.value || undefined })}>
+              <option value="">(just log it)</option>
+              {q.steps.map((s) => <option key={s.id} value={s.id}>{s.done ? '✓ ' : ''}{s.text}</option>)}
+            </select>
+          </Field>
+        )}
+        {factions.data && (
+          <Field label="Faction">
+            <select className="input" value={value.factionId ?? ''} onChange={(e) => onChange({ ...value, factionId: e.target.value || undefined })}>
+              <option value="">(none)</option>
+              {factions.data.factions.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="Pin clues on">
+          <select className="input" value={value.clues ?? ''} onChange={(e) => onChange({ ...value, clues: (e.target.value || undefined) as Links['clues'] })}>
+            <option value="">(no board)</option>
+            <option value="party">The party's clue board</option>
+            <option value="gm">My clue board</option>
+          </select>
+        </Field>
+      </div>
+    </div>
+  );
+}
+
 const draftOf = (c: Challenge): Draft => ({
   id: c.id, template: c.template, title: c.title, goal: c.goal, oppRule: c.oppRule, oppGoal: c.oppGoal, oppPerRound: c.oppPerRound, rounds: c.rounds, repeatStep: c.repeatStep,
-  skills: c.skills.map((k) => ({ name: k.name, dc: k.dc ?? 15 })), thresholds: c.thresholds.map((t) => ({ at: t.at, text: t.text })), visibility: c.visibility, sounds: c.sounds ?? {}, notes: c.notes ?? '',
+  skills: c.skills.map((k) => ({ name: k.name, dc: k.dc ?? 15 })), thresholds: c.thresholds.map((t) => ({ at: t.at, text: t.text })), visibility: c.visibility, sounds: c.sounds ?? {}, notes: c.notes ?? '', links: c.links ?? {},
 });
 
 /** The GM's controls for a running challenge: score a check (by skill and outcome, for a player), next round, undo, end. */
@@ -149,7 +213,7 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
     ...(d.oppRule !== 'none' ? [{ id: 'lose', title: 'Lost', body: d.oppGoal ? `${OPP_NAME({ oppRule: d.oppRule, template: d.template })} reaches ${d.oppGoal}${d.rounds ? ` or ${d.rounds} rounds pass` : ''}` : d.rounds ? `${d.rounds} rounds pass` : '', tone: 'red' as GraphNode['tone'], icon: 'fa-skull', ports: [] }] : []),
   ];
   const save = () => act.run(async () => {
-    await w.call('PATCH', `/challenges/c/${d.id}`, { title: d.title, goal: d.goal, oppRule: d.oppRule, oppGoal: d.oppGoal, oppPerRound: d.oppPerRound, rounds: d.rounds, repeatStep: d.repeatStep, skills: d.skills.filter((k) => k.name.trim()), thresholds: d.thresholds.filter((t) => t.at > 0), visibility: d.visibility, sounds: d.sounds, notes: d.notes });
+    await w.call('PATCH', `/challenges/c/${d.id}`, { title: d.title, goal: d.goal, oppRule: d.oppRule, oppGoal: d.oppGoal, oppPerRound: d.oppPerRound, rounds: d.rounds, repeatStep: d.repeatStep, skills: d.skills.filter((k) => k.name.trim()), thresholds: d.thresholds.filter((t) => t.at > 0), visibility: d.visibility, sounds: d.sounds, notes: d.notes, links: { questId: d.links.questId ?? null, stepId: d.links.stepId ?? null, factionId: d.links.factionId ?? null, clues: d.links.clues ?? null } });
     onClose();
   });
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
@@ -211,6 +275,7 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
             </Field>
           ))}
         </div>
+        <LinksFields value={d.links} onChange={(links) => setD({ ...d, links })} />
         <Field label="GM notes"><textarea className="input" rows={2} maxLength={2000} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} /></Field>
         <ErrorBox error={act.error} />
         <div className="row">
