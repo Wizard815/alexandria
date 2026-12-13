@@ -253,7 +253,8 @@ test('TestLights_HooksAreOffUntilTurnedOnAndFollowTheGame', async () => {
   const rec = await mkScene('Recording', '#aa00aa');
   const evt = await mkScene('Event', '#00ffff');
   const hooks = await ok('GET', `${L()}/hooks`, T.gm);
-  for (const k of Object.keys(hooks)) assert.equal(hooks[k].on, false, `${k} is off by default`);
+  for (const k of Object.keys(hooks)) if (k !== 'cues') assert.equal(hooks[k].on, false, `${k} is off by default`);
+  assert.deepEqual(hooks.cues, {}, 'no addon cue is on by default');
   await ok('POST', `${w}/live/combatants`, T.gm, { name: 'Brenna', initiative: 18, hp: 30, maxHp: 30, accountId: ID.jess });
   await ok('POST', `${w}/live/combatants`, T.gm, { name: 'Orc', initiative: 10, hp: 20, maxHp: 20 });
   observe(deps, W); // the first look only remembers

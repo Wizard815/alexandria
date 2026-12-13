@@ -11,7 +11,7 @@ import { ctx, me } from '../../routes/_shared.ts';
 import { toHex, parseColor } from './color.ts';
 import { KINDS, cleanConfig, cleanEffect, cleanTarget, huePair, maskConfig, send, type Kind } from './drivers.ts';
 import { applyItems, findScene, itemsOf, linksFor, memOf, runScene, statusOf, type SceneItem } from './engine.ts';
-import { cleanHooks, getHooks, installHooks, saveHooks, startPoll } from './hooks.ts';
+import { cleanHooks, getHooks, installHooks, lightCueList, saveHooks, startPoll } from './hooks.ts';
 
 const audit = (db: any, worldId: string, accountId: string | null, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 
@@ -224,10 +224,11 @@ const feature: Feature = {
 
     // ---- hooks ----
     r.get('/hooks', requireGM, (_req, res) => res.json(getHooks(d, W(res))));
+    r.get('/cues', requireGM, (_req, res) => res.json(lightCueList()));
     r.put('/hooks', requireGM, (req, res) => {
       const next = cleanHooks(d, W(res), req.body, getHooks(d, W(res)));
       saveHooks(d, W(res), next);
-      audit(db, W(res), me(res), 'lights.hooks', Object.entries(next).filter(([, v]: any) => v.on).map(([k]) => k).join(','));
+      audit(db, W(res), me(res), 'lights.hooks', [...Object.entries(next).filter(([k, v]: any) => k !== 'cues' && v.on).map(([k]) => k), ...Object.entries(next.cues).filter(([, v]) => v.on).map(([k]) => `cue:${k}`)].join(','));
       res.json(next);
     });
 

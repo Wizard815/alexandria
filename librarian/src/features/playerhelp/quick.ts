@@ -22,6 +22,7 @@
 // off: to the broker for in-world knowledge, or to the Squire's full chat (the
 // player harness on the main model, with tools) for everything else.
 import { alwaysNote } from '../mods/homebrew.ts';
+import { assistantNotes } from '../../core/notes.ts';
 import { enabledModFiles } from '../mods/store.ts';
 import { RECALL_Q, findMoments, momentsText, recallRules } from './recall.ts';
 import { notesPart } from './notebook.ts';
@@ -440,6 +441,8 @@ export async function quickBrief(d: Deps, worldId: string, accountId: string, s:
     // model then offers as if the character had them.
     // The table's homebrew rules change the 5e rules here, so they come before any rules passage.
     { label: 'Table house rules', text: recap ? '' : alwaysNote(enabledModFiles(d.db, worldId), false, 900) },
+    // Addon notes every assistant keeps (the table's lines and veils from Safety tools), recaps included.
+    { label: 'Table notes', text: assistantNotes(d.db, worldId, false, 700) },
     { label: 'Rules passages', text: task === 'sheet' || task === 'suggest' || recap || (task === 'turn' && !typed) ? '' : rulesPart(d, worldId, look, s) },
     // The world's own spells (homebrew, imports) the player may read and names in the question: the rules passages
     // only cover the modules, so a homebrew spell would otherwise be unknown to the Squire.

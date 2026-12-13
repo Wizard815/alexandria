@@ -1,0 +1,13 @@
+{
+  "name": "Session Zero and Safety Tools",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "safety-tools",
+  "addonName": "Session Zero and Safety Tools",
+  "requires": {},
+  "worksWith": {
+    "sessionchat": "^1",
+    "sound": "^1",
+    "lights": "^1"
+  }
+}

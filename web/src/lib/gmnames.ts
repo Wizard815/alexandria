@@ -37,6 +37,7 @@ export const GM_NAMES: Record<string, GMName> = {
   'session-cache': { group: 'run', label: 'Session cache', icon: 'fa-box-archive', desc: 'What the assistants keep for themselves between questions, saved with each session. Review it before a session.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 
+  safety: { group: 'players', label: 'Safety tools', icon: 'fa-shield-heart', desc: 'Session zero, lines and veils, the anonymous Pause and check-ins after a session.' },
   crew: { group: 'players', label: 'Crew', icon: 'fa-people-group', desc: 'Everyone in the party at a glance: players, pets, companions and mounts, then the party’s pouch and links.' },
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
   'squire-notebook': { group: 'players', label: 'Squire notebooks', icon: 'fa-book-bookmark', desc: 'What each player’s Squire remembers for them: their notes and pages (read only).' },
