@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "luck-points",
   "name": "Luck points",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Alexandria",
   "summary": "Each player has a few luck points to reroll a d20 they don't like; they come back each session.",
   "alexandria": ">=0.1",
@@ -93,5 +93,13 @@
     ],
     "gm": "Players have luck points that refill each session. A player spends one after a d20 roll to reroll and keep either result.",
     "player": "You have luck points that refill each session: spend one after a bad d20 roll to reroll it and keep either result. Type /luck in chat."
-  }
+  },
+  "widgets": [
+    {
+      "id": "luck",
+      "title": "Luck",
+      "place": "own",
+      "show": [{ "resource": "luck", "label": "Luck points" }, { "action": "use" }]
+    }
+  ]
 }

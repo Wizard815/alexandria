@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import MacrosPage from './MacrosPage.tsx';
 import MacroBar from './MacroBar.tsx';
+import { lazy } from 'react';
+const MacrosPage = lazy(() => import('./MacrosPage.tsx'));
 
 const feature: WebFeature = {
   id: 'actions',

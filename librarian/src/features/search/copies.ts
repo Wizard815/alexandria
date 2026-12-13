@@ -36,11 +36,23 @@ CREATE TABLE IF NOT EXISTS embed_backoff (
   until INTEGER NOT NULL,
   PRIMARY KEY (page_id, scope, updated_at)
 );`;
+/**
+ * Bumped when the guard's idea of classified text changes. Pages it refused under the old rule are asked about again at the
+ * next start, not up to a day later: an unchanged page (the same updated_at) otherwise kept its backoff for good.
+ * 2: links are not words (BetaV1.5 refused pages whose AI copy named a link's page differently from the GM copy).
+ */
+export const GUARD_REV = 2;
 /** Keep the backoff in this database, and read what it already holds. */
 export function bindBackoff(db: DB) {
   backoffDb = db;
   try {
     db.exec(BACKOFF_SCHEMA);
+    db.exec('CREATE TABLE IF NOT EXISTS embed_backoff_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    const rev = (db.prepare(`SELECT v FROM embed_backoff_meta WHERE k = 'guard_rev'`).get() as any)?.v;
+    if (rev !== String(GUARD_REV)) {
+      db.exec('DELETE FROM embed_backoff');
+      db.prepare(`INSERT INTO embed_backoff_meta (k, v) VALUES ('guard_rev', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).run(String(GUARD_REV));
+    }
     const at = Date.now();
     db.prepare('DELETE FROM embed_backoff WHERE until < ?').run(at - 24 * 3_600_000);
     for (const r of db.prepare('SELECT page_id, scope, updated_at, tries, until FROM embed_backoff').all() as any[]) refused.set(refusedKey({ id: r.page_id, scope: r.scope, updated_at: r.updated_at }), { until: Number(r.until), tries: Number(r.tries) });

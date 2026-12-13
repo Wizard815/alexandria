@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import PhonePage from './PhonePage.tsx';
 import PhoneBanner from './Banner.tsx';
+import { lazy } from 'react';
+const PhonePage = lazy(() => import('./PhonePage.tsx'));
 
 const feature: WebFeature = {
   id: 'gmphone',

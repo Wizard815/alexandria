@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { Library } from '../src/core/library.ts';
-import { canSeeLevel, copyFor, normLevel, pageLevel } from '../src/core/levels.ts';
+import { canSeeLevel, classifiedMatch, copyFor, levelWords, normLevel, pageLevel } from '../src/core/levels.ts';
 import { redactMarkdown } from '../src/core/policy.ts';
 import { blocksToMarkdown, markdownToBlocks } from '../src/intake/model.ts';
 import { blocksFor } from '../src/intake/player.ts';
@@ -471,4 +471,121 @@ test('TestLevels_MigrationRebuildsOldPagesOnceOnStart', () => {
   new Library(deps.db, null);
   assert.equal(one<any>(deps.db, 'SELECT ai_body FROM pages WHERE id = ?', P.harbor).ai_body, 'sentinel');
   deps.library.rebuildPlayerCopies(W);
+});
+
+test('TestLevels_HiddenLinkPlaceholderIsNeverClassifiedText', () => {
+  // The GM copy was written before the linked pages were known ("(hidden)"), the AI copy has their names: the runs of
+  // placeholders are not classified words, so the player copy with the same runs is still sent to the embeddings model.
+  const gm = levelWords('Hokkaido: (hidden) (Matsunami seat), (hidden), (hidden), (hidden), (hidden), (hidden) and the rest of the coast');
+  const ai = levelWords('Hokkaido: [[Hakodate]] (Matsunami seat), [[Sapporo]], [[Kushiro]], [[Tomakomai]], [[Obihiro]], [[Hombestu]] and the rest of the coast');
+  const classified = new Set([...gm].filter((g) => !ai.has(g)));
+  assert.equal(classifiedMatch('Hokkaido: (hidden) (Matsunami seat), (hidden), (hidden), (hidden), (hidden), (hidden) and the rest of the coast', classified), null);
+  // Real classified words are still caught.
+  const secret = levelWords('The regent poisoned the old shogun with river bloom tea at the spring festival');
+  assert.ok(classifiedMatch('rumour: the regent poisoned the old shogun with river bloom tea at the spring festival', secret));
+});
+
+test('TestLevels_LinksSavedBeforeTheirPagesDoNotLookClassified', () => {
+  // A page read from a source before the pages it links to: its stored GM body says "(hidden)" where the AI copy, made
+  // again later, has the names. The towns are GM-only, so the player copy says "(hidden)" there too. Only the classified secret counts as classified, not the runs around links.
+  run(deps.db, `INSERT OR IGNORE INTO sources (id, world_id, kind, name, config, default_visibility) VALUES ('s_lk2', ?, 'api', 'LK2', '{}', 'party')`, W);
+  const m = (ref: string) => ({ mention: { ref } });
+  const blocks = lkBlocks([]).concat([
+    { kind: 'paragraph', content: [{ text: 'Hokkaido towns under the shogunate: ' }, m('t1'), { text: ', ' }, m('t2'), { text: ', ' }, m('t3'), { text: ' and ' }, m('t4'), { text: ' along the cold northern coast road.' }] },
+    { kind: 'secret', level: 'classified', children: [{ kind: 'paragraph', content: [{ text: 'The regent poisoned the old shogun with river bloom tea at the spring festival.' }] }] },
+  ] as any);
+  const pg = deps.library.saveEntry(W, 's_lk2', 'lk', { externalId: 'fronts', title: 'Fronts LK2', visibility: 'party', tags: [], blocks }, null);
+  for (const t of ['t1', 't2', 't3', 't4']) deps.library.saveEntry(W, 's_lk2', 'lk', { externalId: t, title: `Town ${t}`, visibility: 'gm', tags: [], blocks: [{ kind: 'paragraph', content: [{ text: `Town ${t}.` }] }] as any }, null);
+  deps.library.rebuildPlayerCopies(W);
+  const row = one<any>(deps.db, 'SELECT player_body, ai_body FROM pages WHERE id = ?', pg.id);
+  assert.match(row.ai_body, /\[\[Town t1\]\]/);
+  const refused = (t: string) => classifiedMatch(t, deps.library.classifiedGrams()) !== null;
+  assert.equal(refused(row.player_body), false, 'the player copy is not refused');
+  assert.equal(refused(row.ai_body), false, 'the AI copy is not refused');
+  assert.equal(refused('they say the regent poisoned the old shogun with river bloom tea at the spring festival'), true, 'the classified secret still is');
+});
+
+test('TestLevels_ClassifiedIndexKeptPerPageMatchesOneBuiltFromScratch', () => {
+  run(deps.db, `INSERT OR IGNORE INTO sources (id, world_id, kind, name, config, default_visibility) VALUES ('s_lk3', ?, 'api', 'LK3', '{}', 'party')`, W);
+  const secret = (text: string) => ({ kind: 'secret', level: 'classified', children: [{ kind: 'paragraph', content: [{ text }] }] });
+  const para = (text: string) => ({ kind: 'paragraph', content: [{ text }] });
+  const put = (id: string, blocks: any[]) => deps.library.saveEntry(W, 's_lk3', 'lk3', { externalId: id, title: `Inc ${id}`, visibility: 'party', tags: [], blocks }, null);
+  // The index as a fresh library makes it, from nothing kept.
+  const scratch = () => { const fresh = new LibraryClass(deps.db, null); const idx = fresh.classifiedGrams(); return { grams: [...idx].sort(), where: [...idx].map((g) => `${g}=${idx.whereIs(g)}`).sort() }; };
+  const kept = () => { const idx = deps.library.classifiedGrams(); return { grams: [...idx].sort(), where: [...idx].map((g) => `${g}=${idx.whereIs(g)}`).sort() }; };
+  const same = (label: string) => assert.deepEqual(kept(), scratch(), label);
+  const a = put('a', [para('The harbour of Lune is busy at dawn with fishing boats and gulls.'), secret('The harbourmaster of Lune sells the guild ledgers to pirates every new moon.')]);
+  put('b', [para('Lune trades salt and rope along the whole western coast every season.')]);
+  same('two pages');
+  assert.ok(classifiedMatch('rumour: the harbourmaster of lune sells the guild ledgers to pirates every new moon', deps.library.classifiedGrams()));
+  // The secret is told openly on another page: no longer classified anywhere.
+  put('c', [para('Everyone knows the harbourmaster of Lune sells the guild ledgers to pirates every new moon now.')]);
+  same('the secret became open text');
+  assert.equal(classifiedMatch('rumour: the harbourmaster of lune sells the guild ledgers to pirates every new moon', deps.library.classifiedGrams()), null);
+  // That page goes: classified again.
+  deps.library.remove(W, one<any>(deps.db, "SELECT id FROM pages WHERE world_id = ? AND external_id = 'c' AND source_id = 's_lk3'", W).id);
+  same('the open page was removed');
+  assert.ok(classifiedMatch('rumour: the harbourmaster of lune sells the guild ledgers to pirates every new moon', deps.library.classifiedGrams()));
+  // The secret is edited: the old words are not classified any more, the new ones are.
+  put('a', [para('The harbour of Lune is busy at dawn with fishing boats and gulls.'), secret('The lighthouse keeper of Lune hides a smuggler crew in the cellar below the lamp room.')]);
+  same('the secret was edited');
+  assert.equal(classifiedMatch('the harbourmaster of lune sells the guild ledgers to pirates every new moon', deps.library.classifiedGrams()), null);
+  assert.ok(classifiedMatch('so the lighthouse keeper of lune hides a smuggler crew in the cellar', deps.library.classifiedGrams()));
+  void a;
+});
+
+test('TestLevels_SaveRebuildsOnlyPagesNamingItAndMatchesAWholeWorldRebuild', () => {
+  const W2 = 'w_namedonly';
+  run(deps.db, `INSERT OR IGNORE INTO worlds (id, slug, name, settings, created_at) VALUES (?, 'namedonly', 'Named only', '{}', '2025-01-01')`, W2);
+  const snap = () => all<any>(deps.db, `SELECT * FROM pages WHERE world_id = ? ORDER BY id`, W2).map((r) => JSON.stringify(Object.entries(r).filter(([k]) => !/updated|rev|_at$/.test(k)).sort()));
+  const same = (label: string) => {
+    const kept = snap();
+    deps.library.rebuildPlayerCopies(W2);
+    assert.deepEqual(snap(), kept, label);
+  };
+  const lib = deps.library;
+  // Pages that name the others in every way a link resolves: wiki links, Markdown links by file name and path, aliases, frontmatter values.
+  lib.save(W2, { path: 'people/Mira.md', title: 'Mira', body: 'Mira runs the [[Old Mill]] and knows [the vault](places/Vault.md).', visibility: 'party' }, null);
+  lib.save(W2, { path: 'places/Town.md', title: 'Town', body: 'The town has [[Mira]], the [[Grey Cellar]] and [[Lord Vane]].', frontmatter: { ruler: 'Lord Vane', aliases: ['Hamlet'] }, visibility: 'party' }, null);
+  lib.save(W2, { path: 'places/Far.md', title: 'Far', body: 'Nothing here names anyone.', visibility: 'party' }, null);
+  same('three pages');
+  // A new page others already named (as a dangling link) at GM level: their copies must scrub it.
+  lib.save(W2, { path: 'people/Lord Vane.md', title: 'Lord Vane', body: 'The secret lord.', visibility: 'gm' }, null);
+  same('a new GM page named by others');
+  assert.ok(!/Lord Vane/.test(one<any>(deps.db, `SELECT player_body FROM pages WHERE world_id = ? AND title = 'Town'`, W2).player_body), 'the hidden title is scrubbed from the player copy');
+  // A new shared page by its file name: links to it come back.
+  lib.save(W2, { path: 'places/Vault.md', title: 'The Vault', body: 'Coins.', visibility: 'party' }, null);
+  same('a new page named by its file name');
+  // Raised to shared, renamed, given an alias, hidden again.
+  lib.save(W2, { path: 'people/Lord Vane.md', title: 'Lord Vane', body: 'The secret lord.', visibility: 'party' }, null);
+  same('made shared');
+  lib.save(W2, { path: 'people/Lord Vane.md', title: 'Duke Vane', body: 'The secret lord.', visibility: 'party' }, null);
+  same('renamed');
+  lib.save(W2, { path: 'places/Grey.md', title: 'Cellar', body: 'Damp.', frontmatter: { aliases: ['Grey Cellar'] }, visibility: 'gm' }, null);
+  same('a GM page named by an alias');
+  lib.save(W2, { path: 'places/Grey.md', title: 'Cellar', body: 'Damp.', frontmatter: { aliases: [] }, visibility: 'gm' }, null);
+  same('the alias dropped');
+  lib.save(W2, { path: 'people/Mira.md', title: 'Mira', body: 'Mira runs the [[Old Mill]] and knows [the vault](places/Vault.md).', visibility: 'gm' }, null);
+  same('hidden again');
+  // Only pages naming the saved one are touched.
+  const named = lib.pagesNaming(W2, [one<any>(deps.db, `SELECT id FROM pages WHERE world_id = ? AND title = 'Mira'`, W2).id]);
+  assert.ok(!named.has(one<any>(deps.db, `SELECT id FROM pages WHERE world_id = ? AND title = 'Far'`, W2).id), 'a page that names nobody is left alone');
+  assert.ok(named.has(one<any>(deps.db, `SELECT id FROM pages WHERE world_id = ? AND title = 'Town'`, W2).id));
+});
+
+test('TestLevels_ClassifiedIndexWarmedInStepsMatchesOneBuiltFromScratch', async () => {
+  run(deps.db, `INSERT OR IGNORE INTO sources (id, world_id, kind, name, config, default_visibility) VALUES ('s_lk4', ?, 'api', 'LK4', '{}', 'party')`, W);
+  const secret = (text: string) => ({ kind: 'secret', level: 'classified', children: [{ kind: 'paragraph', content: [{ text }] }] });
+  for (let i = 0; i < 30; i++) deps.library.saveEntry(W, 's_lk4', 'lk4', { externalId: `w${i}`, title: `Warm ${i}`, visibility: 'party', tags: [], blocks: [secret(`The keeper of tower number ${i} hides the silver key under the third loose stone.`)] }, null);
+  deps.library.touchClassified();
+  // Tiny steps, with a page changing halfway: the warmed index must still come out as a fresh one, or be left for the next call to finish.
+  const warm = deps.library.warmClassified(0);
+  await new Promise<void>((r) => setImmediate(r));
+  deps.library.saveEntry(W, 's_lk4', 'lk4', { externalId: 'w0', title: 'Warm 0', visibility: 'party', tags: [], blocks: [secret('The keeper of tower zero now hides the golden key inside the old bell.')] }, null);
+  await warm;
+  await deps.library.warmClassified(0);
+  const idx = deps.library.classifiedGrams();
+  const fresh = new LibraryClass(deps.db, null).classifiedGrams();
+  assert.deepEqual([...idx].map((g) => `${g}=${idx.whereIs(g)}`).sort(), [...fresh].map((g) => `${g}=${fresh.whereIs(g)}`).sort());
+  assert.ok(classifiedMatch('so the keeper of tower zero now hides the golden key inside the old bell', idx));
 });

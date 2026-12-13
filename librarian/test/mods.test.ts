@@ -156,10 +156,10 @@ test('Mods: the GM sees every shipped rule; players see only rules that are on',
   const gm = await ok('GET', M(), T.gm);
   const ids = gm.mods.map((m: any) => m.id);
   for (const id of ['inspiration-rerolls', 'mana-system', 'spell-points', 'mana-pool', 'spell-crafting']) assert.ok(ids.includes(id), id);
-  assert.deepEqual(gm.mods.find((m: any) => m.id === 'mana-system').missing, ['spellRulesOn']);
+  // The MANA rules ship with the spells feature now, so the MANA mod needs nothing more.
+  assert.deepEqual(gm.mods.find((m: any) => m.id === 'mana-system').missing, []);
   assert.equal((await ok('GET', M(), T.jess)).mods.length, 0);
   assert.equal((await call('PUT', `${M()}/inspiration-rerolls/enabled`, T.jess, { on: true })).status, 403);
-  assert.equal((await call('PUT', `${M()}/mana-system/enabled`, T.gm, { on: true })).status, 409);
 });
 
 test('Mods: magic rules are one group; turning one off restores the settings it changed', async () => {
@@ -175,7 +175,7 @@ test('Mods: magic rules are one group; turning one off restores the settings it 
   const sw = await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: true });
   assert.deepEqual(sw.turnedOff, ['spell-points']);
   s = await settings();
-  assert.deepEqual(s.spellManaCosts, [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
+  assert.deepEqual(s.spellManaCosts, [0, 2, 3, 5, 6, 7, 9, 11, 13, 15]);
   await ok('PUT', `${M()}/mana-pool/enabled`, T.gm, { on: false });
   s = await settings();
   assert.equal(s.spellMana, false);

@@ -182,3 +182,26 @@ test('ModelGateway_TheCallLogShowsWhoWhenModelTokensAndRefusedOrLimitedButNoProm
   assert.equal((await k.call('GET', '/api/admin/models/activity/gateway', k.T.jess)).status, 403);
   assert.equal((await k.call('GET', '/api/admin/models/activity/gateway', null)).status, 401);
 });
+
+test('ModelGateway_ModelCallsSwitchStopsEveryModelCall', async () => {
+  const k = await kit();
+  assert.equal((await k.call('PUT', '/api/admin/model-calls', k.T.gm, { on: false })).status, 403, 'only the admin flips it');
+  const off = await k.call('PUT', '/api/admin/model-calls', k.T.admin, { on: false });
+  assert.equal(off.status, 200); assert.equal(off.body.on, false);
+  upstream = [];
+  const r = await k.call('POST', '/v1/chat/completions', k.T.gm, chat);
+  assert.equal(r.status, 503); assert.match(r.body.error, /switched off/);
+  const s = await k.call('GET', k.w('/search?q=dragon'), k.T.gm);
+  assert.equal(s.status, 200, 'search still answers (by keywords)');
+  assert.equal(upstream.length, 0, 'nothing left for a model while off');
+  assert.equal((await k.call('GET', '/api/admin/model-calls', k.T.admin)).body.on, false);
+  assert.equal((await k.call('PUT', '/api/admin/model-calls', k.T.admin, { on: true })).body.on, true);
+  assert.equal((await k.call('POST', '/v1/chat/completions', k.T.gm, chat)).status, 200);
+});
+
+test('ModelGateway_ModelCallsOffFromTheEnvironmentAtStart', async () => {
+  const k = await kit({ ALX_MODEL_CALLS: 'off' });
+  assert.equal((await k.call('GET', '/api/admin/model-calls', k.T.admin)).body.on, false);
+  assert.equal((await k.call('POST', '/v1/chat/completions', k.T.gm, chat)).status, 503);
+  assert.equal(upstream.length, 0);
+});

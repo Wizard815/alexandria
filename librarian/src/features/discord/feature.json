@@ -1,0 +1,11 @@
+{
+  "name": "Discord",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "discord",
+  "addonName": "Discord bot",
+  "requires": {
+    "playerhelp": "^1",
+    "sessionchat": "^1"
+  }
+}

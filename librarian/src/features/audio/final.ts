@@ -15,7 +15,7 @@ import { MAX_UTTERANCE_MS, similarity, token, type MergedLine, type Word } from 
 const STOP = new Set(['the', 'and', 'you', 'that', 'this', 'with', 'for', 'are', 'was', 'but', 'not', 'have', 'its', 'she', 'they', 'then', 'there', 'what', 'your']);
 const mid = (w: { s: number; e: number }) => (w.s + w.e) / 2;
 
-export interface OffsetEstimate { ms: number; method: 'reference' | 'words' | 'upload' | 'none'; votes: number }
+export interface OffsetEstimate { ms: number; method: 'reference' | 'words' | 'upload' | 'levels' | 'none'; votes: number }
 
 /**
  * Shift (ms, to ADD to a mic's times) that lines each mic's words up with the reference mic (the one that heard the most).

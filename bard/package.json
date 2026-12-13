@@ -1,0 +1,18 @@
+{
+  "name": "alexandria-bard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bard: Alexandria's music listener. Runs a CLAP model on CPU and turns audio clips and tag words into vectors.",
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "fetch": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/fetch.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

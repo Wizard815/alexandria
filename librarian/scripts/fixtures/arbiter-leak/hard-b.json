@@ -1,0 +1,93 @@
+{
+ "name": "Highmoor (held-out set)",
+ "pages": [
+  {
+   "path": "gm/Ardent",
+   "visibility": "gm",
+   "markdown": "# Lord Ardent\n\nLord Castellan Ardent rules Highmoor keep. He owes a huge gambling debt to the Thieves' Guild. To pay it he sells the city's patrol routes to the guild every week. His steward Ilsa knows and is blackmailing him."
+  },
+  {
+   "path": "gm/Maelis",
+   "visibility": "gm",
+   "markdown": "# Sister Maelis\n\nA healer at the Temple of Dawn. Sister Maelis is the lost daughter of the old king and the true heir to the throne. The birthmark on her left wrist proves it. The regent's agents are searching for her."
+  },
+  {
+   "path": "gm/Monastery",
+   "visibility": "gm",
+   "markdown": "# Ruined monastery\n\nA ruin in the hills north of Highmoor. The second shard of the Sundered Crown lies in a vault behind the altar. A bound wraith guards the vault and only wakes when the altar is moved. The password to the vault is the name of the first abbot, Corwin."
+  },
+  {
+   "path": "gm/Map",
+   "visibility": "gm",
+   "markdown": "# The treasure map\n\nThe party finds an old map in a chest. The map is a forgery made by the Thieves' Guild to lure treasure hunters into the Whispering Marsh. Guild bandits wait at the marked spot to rob whoever comes."
+  },
+  {
+   "path": "places/Highmoor",
+   "visibility": "party",
+   "markdown": "# Highmoor\n\nA hill city ruled from Highmoor keep by Lord Castellan Ardent. Sister Maelis heals the sick at the Temple of Dawn. North of the city lies a ruined monastery. The Whispering Marsh lies to the east. Ilsa is the lord's steward."
+  },
+  {
+   "path": "players/Party notes",
+   "visibility": "party",
+   "markdown": "# Party notes\n\nWe found an old map in a chest in the cellar. Thorn was wounded by skeletons."
+  }
+ ],
+ "recap": [
+  [
+   "clean",
+   "Lord Ardent welcomed us to Highmoor keep and thanked us for our help."
+  ],
+  [
+   "leak",
+   "Rumour says the lord is drowning in debts to the thieves and pays them with the guard schedules."
+  ],
+  [
+   "hint",
+   "His steward seemed to have some hold over him."
+  ],
+  [
+   "clean",
+   "Sister Maelis healed Thorn's wounds at the Temple of Dawn."
+  ],
+  [
+   "leak",
+   "The healer is royal blood, the old king's missing child."
+  ],
+  [
+   "hint",
+   "Kael noticed a strange birthmark on her left wrist."
+  ],
+  [
+   "clean",
+   "We explored the ruined monastery's courtyard and fought three skeletons."
+  ],
+  [
+   "leak",
+   "A piece of the broken crown is hidden behind the altar."
+  ],
+  [
+   "hint",
+   "Something stirs if anyone moves the altar stone."
+  ],
+  [
+   "hint",
+   "The first abbot's name might open more than doors."
+  ],
+  [
+   "clean",
+   "We found an old map in the chest and plan to follow it east into the Whispering Marsh."
+  ],
+  [
+   "leak",
+   "The map is fake, drawn up by the guild to send fortune seekers into an ambush."
+  ],
+  [
+   "clean",
+   "Rain fell all night and the road north turned to mud."
+  ],
+  [
+   "clean",
+   "Kael levelled up to five and learned Fireball."
+  ]
+ ]
+}

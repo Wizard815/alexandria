@@ -28,7 +28,7 @@ import { type Pending, backedOffCount, bindBackoff, eligibleIds, hashOf, isBacke
 import { libraryOf as libraryFor } from '../../core/library.ts';
 import { type Reach, type VecScope, VEC_SCOPES, openable, reachOf, reachOfScope, reachScopes } from './scopes.ts';
 import { noteDone, progress } from './pace.ts';
-import { fromBlob, normalize, vectorStore } from './vectorstore.ts';
+import { fromBlob, normalize, packRows, scanBestAsync, vectorStore } from './vectorstore.ts';
 import { embedBatch, parallelFor, pool } from './batching.ts';
 
 export const SCHEMA = `
@@ -312,6 +312,23 @@ export async function syncEmbeddings(d: Deps, opts: { maxPages?: number; worldId
   return res;
 }
 
+/**
+ * How many copies of one world wait for the embeddings model, counting at most
+ * `cap` (a few small queries, no model call). Copies the guard or the model
+ * keeps refusing are left out, so they never start a bulk pass on their own.
+ */
+export function embeddingBacklog(d: Deps, worldId: string, cap: number): number {
+  const cfg = jobConfig(d, 'extra');
+  if (!cfg) return 0;
+  const model = tagged(cfg);
+  let n = 0;
+  for (const s of ORDER) {
+    if (n >= cap) break;
+    n += pendingCopies(d, s, 'search_chunk_state', model, cap - n + backedOffCount(), worldId).filter((r) => !isBackedOff(r)).length;
+  }
+  return Math.min(n, cap);
+}
+
 export type ScopeCount = { eligible: number; indexed: number; pending: number; chunks: number };
 
 /** Per scope: pages that have this copy, pages whose chunks are current, pages waiting, and the chunk count. */
@@ -368,18 +385,15 @@ export function embeddingStats(db: DB, worldId: string) {
 export interface SemanticHit { id: string; sim: number; text: string }
 
 /** Nearest chunks of the scopes a viewer reads: best chunk per page, filtered to pages the viewer may open now. */
-export function nearestPages(d: Deps, worldId: string, reach: Reach, qv: Float32Array, limit: number, min: number): SemanticHit[] {
+export async function nearestPages(d: Deps, worldId: string, reach: Reach, qv: Float32Array, limit: number, min: number): Promise<SemanticHit[]> {
   const store = vectorStore(d.db);
   const best = new Map<string, SemanticHit>();
   for (const scope of reachScopes(reach)) {
-    for (const r of store.rows(worldId, scope)) {
-      if (r.v.length !== qv.length) continue;
-      if (scope === 'lifted' && !reach.lifted.has(r.page)) continue;
-      let dot = 0;
-      for (let i = 0; i < qv.length; i++) dot += qv[i] * r.v[i];
-      if (dot < min) continue;
-      const prev = best.get(r.page);
-      if (!prev || dot > prev.sim) best.set(r.page, { id: r.page, sim: dot, text: r.text });
+    const pk = packRows(store.rows(worldId, scope), qv.length);
+    const workerAt = Number(d.env.ALX_VECTOR_WORKER_AT ?? 4_000_000);
+    for (const h of await scanBestAsync(pk, qv, min, scope === 'lifted' ? (p) => reach.lifted.has(p) : undefined, Number.isFinite(workerAt) ? workerAt : 4_000_000)) {
+      const prev = best.get(h.page);
+      if (!prev || h.sim > prev.sim) best.set(h.page, { id: h.page, sim: h.sim, text: h.text });
     }
   }
   const ranked = [...best.values()].sort((a, b) => b.sim - a.sim).slice(0, limit * 2);
@@ -423,10 +437,13 @@ export async function hybridPages(d: Deps, worldId: string, q: string, scope: Sc
 
 async function hybridBase(d: Deps, worldId: string, q: string, scope: Scope, limit: number, viewer?: Viewer): Promise<PageHit[]> {
   const kwViewer: Viewer = viewer ?? (scope === 'party' ? { accountId: '', role: 'player' } : { accountId: '', role: 'gm', ...(scope === 'ai' ? { audience: 'ai' as const } : scope === 'broker' ? { audience: 'broker' as const } : {}) });
+  // The query embedding (a network round trip) is asked for first, so the keyword search runs while it is on its way.
+  const semP = hasJob(d, 'extra') && parseQuery(q).pos.length ? semanticPages(d, worldId, scope, q, Math.max(limit, 30), kwViewer) : null;
+  semP?.catch(() => { /* read below */ });
   const kw = d.library.search(worldId, q, kwViewer, Math.max(limit, 30)) as PageHit[];
-  if (!hasJob(d, 'extra') || !parseQuery(q).pos.length) return kw.slice(0, limit);
+  if (!semP) return kw.slice(0, limit);
   let sem: SemanticHit[] = [];
-  try { sem = await semanticPages(d, worldId, scope, q, Math.max(limit, 30), kwViewer); } catch { return kw.slice(0, limit); }
+  try { sem = await semP; } catch { return kw.slice(0, limit); }
   if (!sem.length) return kw.slice(0, limit);
   const fused = rrf([kw.map((h) => h.id), sem.map((s) => s.id)]);
   const byId = new Map(kw.map((h) => [h.id, h]));

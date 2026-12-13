@@ -1,0 +1,8 @@
+{
+  "name": "Biblio world library",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "biblio",
+  "addonName": "Biblio",
+  "requires": {}
+}

@@ -9,14 +9,19 @@ import { PageHead, ErrorBox, Field, VisChip, useAction, useToast } from '../../u
 import { ICONS, MarkLayer, RouteLayer, type Mark, type Pt } from '../player/mapParts.tsx';
 import { MAP_CSS, Ruler, SourcePins, distanceText, lengthOf, type Scale, type SourcePin } from './mapExtras.tsx';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
+import { rememberMapIds } from '../../lib/mapTabs.ts';
+import { TRAVEL_CSS, TRAVEL_HINT, TRAVEL_TOOLS, useTravelOnMap } from '../../features/travel/map.tsx';
 
 interface ImportedMap { id: string; name: string; url: string; page: { id: string; title: string } | null }
-type Tool = 'select' | 'ruler' | 'pin' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog';
+type Tool = 'select' | 'ruler' | 'pin' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog' | 'travel' | 'poi' | 'party';
 const TOOLS: [Tool, string, string][] = [
   ['select', '➤', 'Select'], ['ruler', '📏', 'Ruler'], ['pin', '📍', 'Pin'], ['note', '🗒', 'Note'], ['route', '✎', 'Route'],
   ['stop', '①', 'Stop'], ['icon', '⛺', 'Icon'], ['erase', '⌫', 'Erase'], ['fog', '☁', 'Fog'],
+  // Party travel (features/travel): plan a route with terrain, drop a point of interest, put the party somewhere.
+  ...TRAVEL_TOOLS,
 ];
 const HINT: Record<Tool, string> = {
   select: 'Click a mark to see it.',
@@ -28,6 +33,7 @@ const HINT: Record<Tool, string> = {
   icon: 'Pick an icon, then click the map.',
   erase: 'Click a mark to erase it.',
   fog: 'Drag to uncover or cover the map. The fog is a tint for you and solid for players.',
+  ...TRAVEL_HINT,
 };
 
 function store<T>(key: string, fallback: T): [T, (v: T) => void] {
@@ -43,6 +49,12 @@ export default function MapBoard() {
   const [maps, setMaps] = store<string[]>(`alx.maps.${info.id}`, ['world']);
   const [mapId, setMapId] = store<string>(`alx.map.${info.id}`, maps[0] ?? 'world');
   const [bgs, setBgs] = store<Record<string, string>>(`alx.mapbg.${info.id}`, {});
+  // Maps this world already has on the server (another device, or before a reinstall) join the tabs.
+  useEffect(() => {
+    let on = true;
+    w.mapIds().then((r) => { if (on) { const merged = rememberMapIds(info.id, r.ids ?? []); if (merged) setMaps(merged); } }).catch(() => {});
+    return () => { on = false; };
+  }, [w, info.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Maps uploaded to the library (kind "map") that this viewer may see. A chosen one is kept as lib:<file id> and its ticket is looked up fresh.
   const libMaps = useLoad<{ id: string; name: string; url: string; pageTitle?: string }[]>(() => w.call('GET', '/files/maps').catch(() => []), [w], ['libfile']);
   // Maps imported from the world's sources (Kanka, LegendKeeper, a JSON API): the list the viewer may open, each with a fresh signed address.
@@ -83,6 +95,7 @@ export default function MapBoard() {
     return () => { on = false; };
   }, [bg]);
   const [zoom, setZoom] = useState(1);
+  const tv = useTravelOnMap({ mapId, picKey, aspect, tool, onDone: () => setTool('select') });
   // The pins this picture has in its source, and the scale for the ruler.
   const img = chosenOption ? sourceImage(chosenOption.value) : null;
   const srcPins = useLoad<{ page: { id: string; title: string } | null; pins: SourcePin[] }>(() => (img ? w.call('GET', `/map/imported/${encodeURIComponent(img)}/pins`, undefined, { map: mapId }) : Promise.resolve({ page: null, pins: [] })), [w, img, mapId], ['page', 'fog']);
@@ -128,6 +141,7 @@ export default function MapBoard() {
     fog: isGM,
     pin: isGM || s.mapPins, note: isGM || s.mapPins, icon: isGM || s.mapPins,
     route: isGM || s.mapDraw, stop: isGM || s.mapStops,
+    ...tv.allowed,
   };
   useEffect(() => { if (!allowed[tool]) setTool('select'); }, [allowed, tool]);
   useEffect(() => { setDraft([]); setPending(null); if (tool !== 'ruler') { setRuler([]); setHover(null); } }, [tool, mapId]);
@@ -154,6 +168,7 @@ export default function MapBoard() {
   });
 
   const placeAt = (p: Pt) => {
+    if (tv.click(p)) return;
     if (tool === 'ruler') { setRuler((r) => [...r, snap(p)]); return; }
     if (tool === 'pin' || tool === 'note' || tool === 'icon') setPending({ kind: tool, ...p });
     else if (tool === 'stop') void create({ kind: 'stop', x: p.x, y: p.y, plan });
@@ -179,8 +194,9 @@ export default function MapBoard() {
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (tool === 'route' && e.key === 'Enter' && draft.length >= 2 && !e.shiftKey) finishRoute();
+      else if (tool === 'travel' && e.key === 'Enter' && !e.shiftKey && tv.drawing) tv.finish();
       else if (tool !== 'select' && tool !== 'erase' && tool !== 'fog') placeAt(cursor);
-    } else if (e.key === 'Escape') { setDraft([]); setPending(null); setRuler([]); }
+    } else if (e.key === 'Escape') { setDraft([]); setPending(null); setRuler([]); tv.cancel(); }
   };
 
   const canErase = (m: Mark) => isGM || m.author_id === me;
@@ -201,12 +217,12 @@ export default function MapBoard() {
 
   return (
     <div className="page wide">
-      <style>{MAP_CSS}</style>
+      <style>{MAP_CSS + TRAVEL_CSS}</style>
       <PageHead title="Map" lead={isGM ? 'Everyone\'s marks. Hide any mark from players, or erase it.' : 'Leave pins, notes and routes for the party, or private marks just for you.'} />
       <ErrorBox error={marks.error ?? act.error} />
 
       <div className="row" role="toolbar" aria-label="Map tools" style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--side)', border: '1px solid var(--line)' }}>
-        {TOOLS.filter(([k]) => k !== 'fog' || isGM).map(([k, glyph, label]) => (
+        {TOOLS.filter(([k]) => (k !== 'fog' && k !== 'poi' && k !== 'party') || isGM).filter(([k]) => k !== 'travel' || allowed.travel).map(([k, glyph, label]) => (
           <button key={k} type="button" className={`btn small${tool === k ? ' on' : ''}`} aria-pressed={tool === k} disabled={!allowed[k]}
             title={allowed[k] ? HINT[k] : 'Turned off by the GM in World settings'} onClick={() => setTool(k)}>
             <span aria-hidden="true">{glyph}</span> {label}
@@ -230,8 +246,8 @@ export default function MapBoard() {
 
       <div className="cols">
         <div className="col-3 stack">
-          <div className="map-zoom"><div ref={area} {...NO_DOCK} onPointerMove={tool === 'ruler' && ruler.length ? (e) => setHover(snap(point(e))) : undefined} onPointerLeave={() => setHover(null)} role="application" aria-label={`Map ${mapId}. ${HINT[tool]} Arrow keys move the cursor, Enter places.`} tabIndex={0}
-            onClick={onAreaClick} onDoubleClick={(e) => { if (tool === 'route') { e.preventDefault(); finishRoute(); } }} onKeyDown={onKey}
+          <div className="map-zoom"><div ref={area} {...NO_DOCK} onPointerMove={(e) => { if (tool === 'ruler' && ruler.length) setHover(snap(point(e))); else if (tool === 'travel') tv.move(point(e)); }} onPointerLeave={() => setHover(null)} role="application" aria-label={`Map ${mapId}. ${HINT[tool]} Arrow keys move the cursor, Enter places.`} tabIndex={0}
+            onClick={onAreaClick} onDoubleClick={(e) => { if (tool === 'route') { e.preventDefault(); finishRoute(); } else if (tool === 'travel') { e.preventDefault(); tv.finish(); } }} onKeyDown={onKey}
             onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
             style={{
               position: 'relative', width: `${zoom * 100}%`, aspectRatio: String(aspect), containerType: 'inline-size', borderRadius: 10, border: '1px solid var(--line-strong)', overflow: 'hidden',
@@ -241,6 +257,7 @@ export default function MapBoard() {
             }}>
             {fog.ready && fog.state && <FogCanvas state={fog.state} extra={fogEd.pending} tint={isGM} />}
             <RouteLayer marks={shown} draft={draft} selected={sel} onPick={onMark} />
+            {tv.layer}
             <SourcePins pins={pins} selected={spin?.id ?? null} labels={labels} active={tool === 'select'} onPick={(p) => { setSel(null); setSpin(p); }} />
             <MarkLayer marks={shown} selected={sel} onPick={onMark} me={me}
               canMove={(m) => tool === 'select' && !!m.data.token && (isGM || ((s as unknown as Record<string, unknown>).foundryPlayersMove !== false && m.data.token.account === me))}
@@ -260,6 +277,7 @@ export default function MapBoard() {
         </div>
 
         <aside className="col-1 stack loose">
+          {tv.panel}
           {pending && <PendingForm key={`${pending.x},${pending.y}`} p={pending} icon={icon} busy={act.busy} onCancel={() => setPending(null)}
             onPlace={async (label, text) => { const m = await create({ kind: pending.kind, x: pending.x, y: pending.y, label, ...(pending.kind === 'note' ? { text } : {}), ...(pending.kind === 'icon' ? { icon } : {}) }); if (m) setPending(null); }} />}
 
@@ -423,6 +441,8 @@ function MarkPanel({ m, author, canEdit, canErase, isGM, slug, onSave, onErase }
         </Link>
       )}
       {(canEdit || isGM) && m.kind !== 'route' && <LinkPicker current={m.data.page?.articleId ?? ''} onPick={(articleId) => onSave(articleId ? { articleId } : { pageId: null })} />}
+      {/* Pin it to a clue board: the card opens the map at this mark. */}
+      {m.kind !== 'route' && <div className="row"><PinButton link={{ kind: 'mark', id: m.id }} title={String(m.data.label || m.data.text || kind).slice(0, 120)} text={m.data.label && m.data.text ? String(m.data.text) : ''} kind="place" /></div>}
       <div className="row">
         {isGM && m.visibility !== 'me' && <button type="button" className="btn small" onClick={() => onSave({ hidden: !m.hidden_by_gm })}>{m.hidden_by_gm ? 'Show to players' : 'Hide from players'}</button>}
         {canErase && <button type="button" className="btn small danger" onClick={onErase}>Erase</button>}

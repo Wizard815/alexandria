@@ -5,11 +5,12 @@
 //   GET    /api/admin/models/access              { allowed: [...], defaults }
 //   PUT    /api/admin/models/access              { kind: 'account' | 'key', id, dailyRequests?, dailyTokens?, note? }
 //   DELETE /api/admin/models/access/:kind/:id
+//   GET    /api/admin/model-calls                { on }    the Model calls switch; PUT { on: boolean } (off stops every model call)
 import { Router } from 'express';
 import type { Deps } from '../app.ts';
 import { all, one, run } from '../core/db.ts';
 import { HttpError, int, now, oneOf, str } from '../core/util.ts';
-import { activity, gatewayLog } from '../core/modelcalls.ts';
+import { activity, gatewayLog, modelCallsOn, setModelCalls } from '../core/modelcalls.ts';
 import { audit } from '../app.ts';
 import type { Auth } from '../core/auth.ts';
 
@@ -60,5 +61,19 @@ export function accessRoutes(d: Deps) {
     res.json({ ok: true });
   });
 
+  return r;
+}
+
+/** The "Model calls" switch (Admin → Models): GET { on }, PUT { on: boolean }. Off stops every model call, not the server. */
+export function modelCallsRoutes(d: Deps) {
+  const r = Router();
+  r.get('/', (_req, res) => res.json({ on: modelCallsOn(d.db) }));
+  r.put('/', (req, res) => {
+    const on = req.body?.on;
+    if (typeof on !== 'boolean') return res.status(400).json({ error: 'Send {"on": true} or {"on": false}.' });
+    setModelCalls(d.db, on);
+    audit(d.db, null, (res.locals.auth as Auth).account.id, 'models.calls', on ? 'Model calls switched on' : 'Model calls switched off');
+    res.json({ on });
+  });
   return r;
 }

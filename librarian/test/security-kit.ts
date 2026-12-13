@@ -185,9 +185,13 @@ export function fakeModels(real: typeof fetch) {
       // The story bible's extraction: one fact per line of the page it was given (so a marker in the text reaches the facts).
       if (/story bible/i.test(String(msgs[0]?.content ?? ''))) {
         const u = String(msgs[msgs.length - 1]?.content ?? '');
-        const title = /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page';
-        const lines = u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 8);
-        return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts: lines.slice(0, 6).map((fact) => ({ subject: title, kind: 'lore', fact: fact.slice(0, 280) })) }) } }] });
+        const factsOf = (u: string, title: string, page?: number) => u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 8).slice(0, 6).map((fact) => ({ page, subject: title, kind: 'lore', fact: fact.slice(0, 280) }));
+        // Several short pages in one call ("### Page 2: Title" headings): each page's facts carry its number.
+        const parts = u.split(/^(?=### Page \d+: )/m).filter((x) => /^### Page \d+: /.test(x));
+        const facts = parts.length
+          ? parts.flatMap((x) => { const [, n, title] = /^### Page (\d+): (.*)$/m.exec(x)!; return factsOf(x, title, Number(n)); })
+          : factsOf(u, /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page');
+        return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts }) } }] });
       }
       const wantsJson = !!b.response_format || /valid JSON object/i.test(body);
       const content = wantsJson ? JSON.stringify({ flavour: 'A short vivid line.', summary: 'A quiet night.', topic: null, topics: [], values: {}, markdown: '## Recap\n- Nothing happened.' }) : 'Here is a short answer.';

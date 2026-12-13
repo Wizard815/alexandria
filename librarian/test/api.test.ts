@@ -208,6 +208,29 @@ test('TestQuickEvents_NoDcOrOutcomeLeak', async () => {
   assert.deepEqual(v.tally, [1, 0]);
 });
 
+test('TestQuickEvents_PassiveCheckReachesOnlyThoseWhoNotice', async () => {
+  // Jess: Passive Perception 15 on her Stats module. Tom: an imported character with passive 11.
+  const put = (a: string, mods: unknown[]) => deps.db.prepare(`INSERT INTO sheets (world_id, account_id, conditions, modules, updated_at) VALUES (?, ?, '[]', ?, ?)
+    ON CONFLICT (world_id, account_id) DO UPDATE SET modules = excluded.modules`).run(W, a, JSON.stringify(mods), new Date().toISOString());
+  put(ID.jess, [{ id: 'stats', type: 'stats', title: 'Stats', data: { entries: [{ id: 's', label: 'Passive Perception', value: '15' }] } }]);
+  put(ID.tom, [{ id: 'character', type: 'character', title: 'Character', data: { name: 'Tomas', passivePerception: 11 } }]);
+  assert.equal((await call('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'passive', title: 'x', prompt: 'y' })).status, 400, 'a passive check needs a DC');
+  const ev = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'passive', title: 'Glint in the reeds', prompt: 'You spot a glint of steel in the reeds.', dc: 13 });
+  assert.equal(ev.status, 'resolved');
+  assert.deepEqual(ev.audience, [ID.jess]);
+  const scores = Object.fromEntries(ev.responses.map((r: any) => [r.account_id, [r.total, r.result]]));
+  assert.deepEqual(scores[ID.jess], [15, 'success']);
+  assert.deepEqual(scores[ID.tom], [11, 'fail']);
+  const j = (await ok('GET', `/api/worlds/${W}/quick-events`, T.jess)).find((x: any) => x.id === ev.id);
+  assert.equal(j.mine.result, 'success');
+  assert.ok(!JSON.stringify(j).includes('"dc"'), 'no DC for players');
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/quick-events`, T.tom)).some((x: any) => x.id === ev.id), 'Tom never sees it');
+  // Investigation reads its own entry: nobody has one, so nobody gets it and the GM sees no score.
+  const inv = await ok('POST', `/api/worlds/${W}/quick-events`, T.gm, { kind: 'passive', skill: 'Investigation', title: 'z', prompt: 'A loose brick.', dc: 5 });
+  assert.deepEqual(inv.audience, []);
+  assert.ok(inv.responses.every((r: any) => r.total === null && r.result === null));
+});
+
 test('TestCalendar_RsvpChatRescheduleAndFeed', async () => {
   const s = await ok('POST', `/api/worlds/${W}/calendar`, T.gm, { title: 'Session 14', startsAt: new Date(Date.now() + 4 * 864e5).toISOString(), endsAt: new Date(Date.now() + 4 * 864e5 + 4 * 36e5).toISOString(), location: "Wizard's table" });
   assert.equal((await call('POST', `/api/worlds/${W}/calendar`, T.jess, { title: 'x', startsAt: '2026-11-07T19:00:00Z', endsAt: '2026-11-07T23:00:00Z' })).status, 403);

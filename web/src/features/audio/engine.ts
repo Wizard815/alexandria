@@ -14,6 +14,10 @@
 // wait=1 and its text follows; anything this device cannot do is handed to the server.
 import { useSyncExternalStore } from 'react';
 import { deviceStt, type SttMode } from './stt.ts';
+import { voicePrints } from './voice.ts';
+
+/** Wall time from the monotonic clock: steady to microseconds, not moved by the OS changing the clock mid-session. */
+const clockNow = () => performance.timeOrigin + performance.now();
 
 export type Mode = 'always' | 'hold-to-talk' | 'hold-to-mute' | 'off';
 export interface MicSetting {
@@ -26,6 +30,8 @@ export interface MicSetting {
   mode: Mode;
   playersTranscript: boolean;
   aside: boolean;
+  /** GM: the mic hears the whole table (a room mic names no speaker) or only the GM. Unset: the server's default (always-on: room). */
+  room?: boolean;
   /** KeyboardEvent.code of the hold key, or ''. */
   key: string;
   /** The librarian's id once registered. */
@@ -44,6 +50,60 @@ export interface EngineState {
 /** One chunk is sent every HOP_MS and carries OVERLAP_MS of the audio before it (except the first). */
 const HOP_MS = 5000;
 const OVERLAP_MS = 3000;
+/** Level history kept for the noise floor (the voice gate): long enough that someone talking all through it still leaves pauses in it. */
+const FLOOR_MS = 30_000;
+/** Below this share of voiced 100 ms frames, this device does not run its own model on a chunk (the server skips it too). */
+const NO_VOICE = 0.03;
+
+/**
+ * The chunk's loudness every 100 ms, one character a frame (the server's merge.ts decodes it): the merge uses it to tell
+ * a speaker's own mic from a mic that overheard them across the room, and two people talking at once from one echo.
+ */
+const LV = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+export function levelFrames(samples: { t: number; v: number }[], startWall: number, durMs: number): string {
+  const n = Math.min(600, Math.max(0, Math.round(durMs / 100)));
+  if (!samples.length || !n) return '';
+  let out = '';
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const t = startWall + k * 100 + 50;
+    while (j + 1 < samples.length && Math.abs(samples[j + 1].t - t) <= Math.abs(samples[j].t - t)) j++;
+    const v = Math.min(1, samples[j].v * 5);
+    out += LV[Math.round(Math.sqrt(v) * 63)];
+  }
+  return out;
+}
+
+/**
+ * The voice gate: the share of a chunk's 100 ms level frames that rise clearly above the room's noise floor (the
+ * quietest tenth of the last 30 s). Speech comes in bursts well above the floor, so a chunk of only fan hum, rain or
+ * a quiet room scores near 0 and the speech model never has to hear it (nor make up "Thank you." from it).
+ * Null (no gate) until there are 10 s of history to judge the room by.
+ */
+export function voiceShare(frames: number[], history: number[]): number | null {
+  if (!frames.length || history.length < 100) return null;
+  const sorted = [...history].sort((a, b) => a - b);
+  const floor = Math.max(0.0015, sorted.length ? sorted[Math.floor(sorted.length * 0.1)] : 0);
+  const over = Math.max(0.004, floor * 2.5);
+  return frames.filter((v) => v > over || v > 0.05).length / frames.length;
+}
+/**
+ * Live words: an audio worklet (web/public/audio-tap.worklet.js) hands the mic's raw samples over about every 100 ms (the recorder's
+ * chunks are compressed and come every 5 s), turned into 16 kHz for the device's speech model (deviceStt.feedLive).
+ */
+/** Samples at `rate` as 16 kHz (linear; plenty for speech, and the model's own filters do the rest). */
+export function to16k(x: Float32Array, rate: number): Float32Array {
+  if (rate === 16000) return x;
+  const n = Math.floor((x.length * 16000) / rate);
+  const out = new Float32Array(n);
+  const step = rate / 16000;
+  for (let i = 0; i < n; i++) {
+    const p = i * step; const k = Math.floor(p); const f = p - k;
+    out[i] = x[k] * (1 - f) + (x[Math.min(x.length - 1, k + 1)] ?? 0) * f;
+  }
+  return out;
+}
+
 const safe = <T,>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
 
 interface Cfg { baseUrl: string; token: string; worldId: string; isGM: boolean }
@@ -86,7 +146,7 @@ class Runner {
   seq = 0;
   timer: ReturnType<typeof setTimeout> | undefined;
   meter: ReturnType<typeof setInterval> | undefined;
-  /** Level samples (time in ms, rms), kept for the last 12 s. */
+  /** Level samples (time in ms, rms), kept for the last FLOOR_MS. */
   samples: { t: number; v: number }[] = [];
   /** Hold spans in session ms; end null while the key is down. */
   holds: { start: number; end: number | null }[] = [];
@@ -94,6 +154,8 @@ class Runner {
   stopped: Promise<void>[] = [];
   /** Chunk texts this device is still making and sending. */
   texts = new Set<Promise<void>>();
+  /** The live-words tap (an audio worklet), when this browser has one. */
+  tap: AudioWorkletNode | null = null;
 
   constructor(e: Engine, s: MicSetting) { this.e = e; this.s = s; }
 
@@ -102,22 +164,50 @@ class Runner {
     const AC = window.AudioContext ?? (window as any).webkitAudioContext;
     this.ctxA = new AC();
     const an = this.ctxA!.createAnalyser();
-    an.fftSize = 1024;
-    this.ctxA!.createMediaStreamSource(this.stream).connect(an);
+    // About 85 ms of a 100 ms frame (at 48 kHz), so the level frames sent with each chunk follow the voice closely.
+    an.fftSize = 4096;
+    const src = this.ctxA!.createMediaStreamSource(this.stream);
+    src.connect(an);
+    void this.tapLive(src);
     const buf = new Float32Array(an.fftSize);
     this.meter = setInterval(() => {
       an.getFloatTimeDomainData(buf);
       let sum = 0;
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
-      const now = Date.now();
+      const now = clockNow();
       this.samples.push({ t: now, v: rms });
-      while (this.samples.length && this.samples[0].t < now - 12_000) this.samples.shift();
+      while (this.samples.length && this.samples[0].t < now - FLOOR_MS) this.samples.shift();
       this.e.patchMic(this.s.serverId!, { level: Math.min(1, rms * 5) });
     }, 100);
     this.active = true;
     this.begin(HOP_MS);
     this.timer = setTimeout(() => this.tick(), HOP_MS - OVERLAP_MS);
+  }
+
+  /** Would this mic's speech be transcribed right now (live words follow the same rule as the chunks)? */
+  private liveOk() {
+    const down = this.holds.some((h) => h.end === null);
+    return this.s.mode === 'always' || (this.s.mode === 'hold-to-talk' && down) || (this.s.mode === 'hold-to-mute' && !down);
+  }
+
+  private async tapLive(src: MediaStreamAudioSourceNode) {
+    const ac = this.ctxA;
+    if (!ac?.audioWorklet || typeof AudioWorkletNode !== 'function') return;
+    try { await ac.audioWorklet.addModule('/audio-tap.worklet.js'); } catch { return; }
+    if (!this.active || this.ctxA !== ac) return;
+    const node = new AudioWorkletNode(ac, 'alx-tap');
+    const quiet = ac.createGain();
+    quiet.gain.value = 0;
+    src.connect(node);
+    node.connect(quiet).connect(ac.destination);
+    const id = this.s.serverId ?? this.s.deviceId;
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+      if (!this.active) return;
+      if (!this.liveOk()) { deviceStt.releaseLive(id); return; }
+      deviceStt.feedLive(id, to16k(e.data, ac.sampleRate));
+    };
+    this.tap = node;
   }
 
   /** Every hop, a recorder that covers the hop and the OVERLAP_MS before it. */
@@ -138,7 +228,7 @@ class Runner {
     const rec = new MediaRecorder(this.stream, m ? { mimeType: m } : undefined);
     const parts: Blob[] = [];
     const startMs = this.e.sessionMs();
-    const startWall = Date.now();
+    const startWall = clockNow();
     rec.ondataavailable = (ev) => { if (ev.data.size) parts.push(ev.data); };
     let done!: () => void;
     if (this.stopped.length > 8) this.stopped = this.stopped.slice(-4);
@@ -148,8 +238,9 @@ class Runner {
       const endMs = this.e.sessionMs();
       const mine = this.samples.filter((x) => x.t >= startWall);
       const level = mine.length ? mine.reduce((a, x) => a + x.v, 0) / mine.length : 0;
+      const speech = voiceShare(mine.map((x) => x.v), this.samples.map((x) => x.v));
       const blob = new Blob(parts, { type: rec.mimeType || 'audio/webm' });
-      this.maybeSend(blob, startMs, endMs, level);
+      this.maybeSend(blob, startMs, endMs, level, speech, levelFrames(mine, startWall, endMs - startMs));
       done();
     };
     this.recs.add(rec);
@@ -157,29 +248,32 @@ class Runner {
     setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, durMs);
   }
 
-  private maybeSend(blob: Blob, start: number, end: number, level: number) {
+  private maybeSend(blob: Blob, start: number, end: number, level: number, speech: number | null, frames = '') {
     if (end <= start || !blob.size) return;
     // Hold to talk: nothing leaves this computer unless the key was down during the chunk.
-    if (this.s.mode === 'hold-to-talk' && !this.holds.some((h) => h.start < end && (h.end ?? Infinity) > start)) return;
+    const held = this.holds.some((h) => h.start < end && (h.end ?? Infinity) > start);
+    if (this.s.mode === 'hold-to-talk' && !held) return;
     // Complete silence is not worth sending.
     if (level < 0.0008) { this.holds = this.holds.filter((h) => h.end === null || h.end > end - 60_000); return; }
     // Unique even after a page reload mid-session: the chunk start in centiseconds.
     const seq = Math.max(0, Math.floor(start / 10));
     const lv = Math.min(1, level * 5);
-    // This device transcribes the chunk itself (in parallel with the upload) when it is keeping up.
-    const text = deviceStt.active ? deviceStt.transcribe(blob, end - start) : null;
+    // A held talk key means someone meant to speak: no voice gate then.
+    const voice = speech === null || (this.s.mode === 'hold-to-talk' && held) ? null : Math.round(speech * 1000) / 1000;
+    // This device transcribes the chunk itself (in parallel with the upload) when it is keeping up and heard a voice in it.
+    const text = deviceStt.active && (voice === null || voice >= NO_VOICE) ? deviceStt.transcribe(blob, end - start) : null;
     this.queue = this.queue.then(async () => {
-      const ok = await this.upload(blob, seq, start, end, lv, !!text);
+      const ok = await this.upload(blob, seq, start, end, lv, !!text, voice, frames);
       if (!ok || !text) return;
       const p: Promise<void> = text.then((r) => this.sendText(seq, r)).finally(() => { this.texts.delete(p); });
       this.texts.add(p);
     });
   }
 
-  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean): Promise<boolean> {
+  private async upload(blob: Blob, seq: number, start: number, end: number, level: number, wait: boolean, speech: number | null = null, frames = ''): Promise<boolean> {
     const sid = this.e.state.sessionId ?? this.e.lastSession;
     if (!sid || !this.s.serverId) return false;
-    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${wait ? '&wait=1' : ''}`;
+    const url = `${this.e.cfg!.baseUrl}/api/worlds/${encodeURIComponent(this.e.cfg!.worldId)}/audio/sessions/${sid}/chunks?mic=${this.s.serverId}&seq=${seq}&start=${Math.round(start)}&end=${Math.round(end)}&level=${level.toFixed(3)}${speech === null ? '' : `&speech=${speech.toFixed(3)}`}${frames ? `&lv=${frames}` : ''}${wait ? '&wait=1' : ''}`;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         // `sent`: this device's session clock as it sends, so the server can tell how far apart the devices' clocks are.
@@ -204,7 +298,7 @@ class Runner {
     if (!sid || !this.s.serverId) return;
     const v = deviceStt.view;
     const body = r.ok
-      ? { ...(r.words ? { words: r.words } : { segments: r.segments ?? [] }), stt: { model: v.model, backend: v.backend, ms: r.ms, rtf: v.rtf } }
+      ? { ...(r.words ? { words: r.words } : { segments: r.segments ?? [] }), ...(r.voices?.length ? { voices: r.voices } : {}), stt: { model: v.model, backend: v.backend, ms: r.ms, rtf: v.rtf } }
       : { giveUp: true };
     if (!r.ok) deviceStt.handedOver();
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -225,6 +319,8 @@ class Runner {
     this.active = false;
     clearTimeout(this.timer);
     clearInterval(this.meter);
+    if (this.tap) { this.tap.port.onmessage = null; this.tap.disconnect(); this.tap = null; }
+    deviceStt.releaseLive(this.s.serverId ?? this.s.deviceId);
     for (const r of this.recs) if (r.state !== 'inactive') r.stop();
     await Promise.all(this.stopped);
     await this.queue;
@@ -256,7 +352,38 @@ class Engine {
     this.set({ mics: { ...this.state.mics, [id]: { ...cur, ...p } } });
   }
 
-  sessionMs() { return Date.now() + this.skew - this.startedAt; }
+  /** Milliseconds since the session started, on the server's clock (to a fraction of a millisecond). */
+  sessionMs() { return clockNow() + this.skew - this.startedAt; }
+  /** How this device's clock was set: the server's time minus this device's, and the round trip it was read in (ms). */
+  clock: { offset: number; rtt: number; at: number } | null = null;
+  /**
+   * Set this device's clock by the server's, NTP style: several quick round trips; the one with the shortest round trip
+   * says the most (the answer was made close to its middle), so its offset is kept, good to about half that round trip.
+   * Time zones play no part: every time here is milliseconds since 1970 UTC. Done at the start of a session and every
+   * two minutes while recording, so a device whose clock drifts or is adjusted stays in line.
+   */
+  async syncClock(rounds = 7): Promise<void> {
+    if (!this.cfg) return;
+    const samples: { offset: number; rtt: number }[] = [];
+    for (let i = 0; i < rounds; i++) {
+      try {
+        const t0 = clockNow();
+        const r = await fetch(`${this.cfg.baseUrl}/api/worlds/${encodeURIComponent(this.cfg.worldId)}/audio/clock`, { headers: { Authorization: `Bearer ${this.cfg.token}` }, cache: 'no-store' });
+        const t3 = clockNow();
+        if (!r.ok) break;
+        const { t } = await r.json();
+        if (typeof t === 'number' && Number.isFinite(t)) samples.push({ offset: t - (t0 + t3) / 2, rtt: t3 - t0 });
+      } catch { break; }
+    }
+    if (!samples.length) return;
+    samples.sort((a, b) => a.rtt - b.rtt);
+    // The best few, averaged: one lucky sample can be noise too.
+    const best = samples.slice(0, Math.min(3, samples.length)).filter((x) => x.rtt <= samples[0].rtt * 1.5 + 2);
+    const offset = best.reduce((a, x) => a + x.offset, 0) / best.length;
+    this.skew = offset;
+    this.clock = { offset: Math.round(offset * 10) / 10, rtt: Math.round(samples[0].rtt * 10) / 10, at: Date.now() };
+  }
+  private clockTimer: ReturnType<typeof setInterval> | undefined;
 
   attach(cfg: Cfg) {
     const changed = !this.cfg || this.cfg.worldId !== cfg.worldId;
@@ -290,7 +417,7 @@ class Engine {
 
   /** Register (or update) a mic with the librarian; returns the setting with its server id. */
   async register(s: MicSetting): Promise<MicSetting> {
-    const m = await this.api<any>('POST', '/mics', { deviceId: `${this.computerId()}:${s.deviceId.slice(0, 40)}`, label: s.label, mode: s.mode, playersTranscript: s.playersTranscript, aside: s.aside });
+    const m = await this.api<any>('POST', '/mics', { deviceId: `${this.computerId()}:${s.deviceId.slice(0, 40)}`, label: s.label, mode: s.mode, playersTranscript: s.playersTranscript, aside: s.aside, ...(s.room === undefined ? {} : { room: s.room }) });
     return { ...s, serverId: m.id };
   }
 
@@ -298,7 +425,8 @@ class Engine {
   async refresh() {
     if (!this.cfg) return;
     const st = await this.api<any>('GET', '/status');
-    this.skew = Date.parse(st.serverNow) - Date.now();
+    // A first guess from the status reply; the round-trip sync below replaces it.
+    if (!this.clock) this.skew = Date.parse(st.serverNow) - clockNow();
     this.set({ consent: !!st.consent?.agreed });
     if (st.session) await this.begin(st.session.id, st.session.startedAt);
     else if (this.state.recording) await this.stopAll();
@@ -311,6 +439,9 @@ class Engine {
     this.lastSession = sessionId;
     this.set({ recording: true, sessionId, error: null });
     if (!this.state.consent && !this.cfg?.isGM) return; // starts once they agree
+    await this.syncClock();
+    if (this.clockTimer) clearInterval(this.clockTimer);
+    this.clockTimer = setInterval(() => void this.syncClock(), 120_000);
     void this.startStt();
     for (const s of this.loadMics()) if (s.enabled && s.serverId && s.mode !== 'off' && !this.runners.has(s.serverId)) {
       const r = new Runner(this, s);
@@ -339,6 +470,7 @@ class Engine {
   }
 
   async stopAll() {
+    if (this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = undefined; }
     await this.stopRunners();
     this.set({ recording: false, sessionId: null });
   }
@@ -353,7 +485,11 @@ class Engine {
     if (!this.runners.size && !this.loadMics().some((s) => s.enabled && s.serverId && s.mode !== 'off')) return;
     let mode: SttMode = 'server';
     let assets: { lib: string; models: string } | null = null;
-    try { const r = await this.api<any>('GET', '/stt/assets'); mode = r.mode; assets = r.assets; } catch { /* older server: server mode */ }
+    let voices: string | null = null;
+    try { const r = await this.api<any>('GET', '/stt/assets'); mode = r.mode; assets = r.assets; voices = typeof r.voices === 'string' ? r.voices : null; } catch { /* older server: server mode */ }
+    // Voice profiles: prints go with this device's own text, so only when it transcribes.
+    voicePrints.configure(mode !== 'server' ? voices : null, assets);
+    if (mode !== 'server') void this.api<{ hint: string }>('GET', '/hint').then((h) => deviceStt.setHint(String(h?.hint ?? ''))).catch(() => {});
     if (!this.state.recording) return;
     this.sttApplied = mode;
     clearInterval(this.sttTimer);
@@ -396,6 +532,7 @@ class Engine {
     this.sttApplied = null;
     if (deviceStt.view.mode !== 'server' && deviceStt.view.state !== 'off') for (const id of ids) void this.api('POST', `/mics/${id}/stt`, { state: 'off' }).catch(() => {});
     deviceStt.stop();
+    voicePrints.stop();
   }
 
   // ---- holds -----------------------------------------------------------------------------------

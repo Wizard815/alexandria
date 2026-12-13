@@ -116,6 +116,27 @@ export function moonPhase(moon: Moon, minutes: number): MoonPhase {
   return { name: moon.name, phase: PHASES[Math.floor(fraction * 8 + 0.5) % 8], fraction: Math.round(fraction * 1000) / 1000 };
 }
 
+/** The four main phases, by where they fall in the cycle (0 new, 0.5 full). */
+export const MAIN_PHASES = [{ phase: 'new moon', at: 0 }, { phase: 'first quarter', at: 0.25 }, { phase: 'full moon', at: 0.5 }, { phase: 'last quarter', at: 0.75 }] as const;
+export interface PhaseTime { moon: string; phase: string; minutes: number }
+
+/** The next main phases (new, first quarter, full, last quarter) of every moon after `minutes`, soonest first. */
+export function nextMainPhases(def: CalendarDef, minutes: number, perMoon = 4): PhaseTime[] {
+  const out: PhaseTime[] = [];
+  for (const moon of def.moons ?? []) {
+    const cyc = moon.cycleDays * MINUTES_PER_DAY;
+    const pos = mod(minutes + moon.offsetDays * MINUTES_PER_DAY, cyc);
+    const found: PhaseTime[] = [];
+    for (let k = 0; found.length < perMoon && k < 4 * (perMoon + 1); k++) {
+      const p = MAIN_PHASES[k % 4];
+      const t = minutes + (p.at * cyc - pos) + Math.floor(k / 4) * cyc;
+      if (t > minutes) found.push({ moon: moon.name, phase: p.phase, minutes: Math.round(t) });
+    }
+    out.push(...found.sort((a, b) => a.minutes - b.minutes).slice(0, perMoon));
+  }
+  return out.sort((a, b) => a.minutes - b.minutes || a.moon.localeCompare(b.moon));
+}
+
 export function minutesToDate(def: CalendarDef, minutes: number): DateParts {
   const total = Math.floor(minutes);
   const dayNo = floorDiv(total, MINUTES_PER_DAY);

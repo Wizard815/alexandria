@@ -8,6 +8,8 @@ import type { Express } from 'express';
 import type { Deps } from '../app.ts';
 import type { DB } from '../core/db.ts';
 import type { WorldSettings } from '../core/policy.ts';
+import type { HookKit, HookRunner } from '../core/hooks.ts';
+import type { PartManifest } from '../core/parts.ts';
 
 /** One world setting a feature adds. Stored in the world's settings JSON. */
 export type SettingSpec =
@@ -70,4 +72,14 @@ export interface Feature {
    * so the GM turns it on under House rules.
    */
   houseRules?: unknown[];
+  /**
+   * Steps in on rolls and combat damage (core/hooks.ts), in code. When the feature ships house rules, its hooks run
+   * only in worlds where one of them is on, so the GM still switches it per world under Mods. Mostly for code mods.
+   */
+  hooks?: (d: Deps, kit: HookKit) => HookRunner;
+  /**
+   * What this part is, its version and what it needs. Filled by the registry from the folder's feature.json
+   * (core/parts.ts, docs/PARTS.md); a feature never sets it in code.
+   */
+  part?: PartManifest;
 }

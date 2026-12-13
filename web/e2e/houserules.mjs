@@ -53,7 +53,7 @@ try {
   // 1. World settings → House rules: inspiration rerolls on, then spell points (the GM confirms the settings it sets).
   const { page: gm } = await signIn('gm', 'game master 123', { viewport: { width: 1366, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await gm.goto(`${W}/gm/settings`);
-  await gm.getByRole('tab', { name: 'House rules' }).click();
+  await gm.getByRole('tab', { name: 'Mods & rules' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).click();
   await gm.getByRole('switch', { name: 'Inspiration as rerolls on' }).and(gm.locator('[aria-checked=true]')).waitFor({ timeout: 5000 });
   await gm.getByRole('switch', { name: 'Spell points on' }).click();
@@ -107,8 +107,8 @@ try {
   const pkg = { type: 'alexandria-house-rules', kit: 1, name: 'Table extras', author: 'Another GM', mods: [hero] };
   await gm.getByRole('tab', { name: 'Make or add one' }).click();
   await gm.getByRole('button', { name: 'Hero points' }).click();
-  check((await gm.getByLabel('Describe your house rule').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
-  await gm.getByLabel('House rule file').fill(JSON.stringify(pkg, null, 2));
+  check((await gm.getByLabel('Describe your mod').inputValue()).startsWith('Hero points'), 'a starter idea fills the description');
+  await gm.getByLabel('Mod file').fill(JSON.stringify(pkg, null, 2));
   await gm.getByRole('button', { name: 'Check' }).click();
   await gm.getByText(/Looks good/).waitFor({ timeout: 8000 });
   await shot(gm, '7-gm-make-or-add-a-rule');

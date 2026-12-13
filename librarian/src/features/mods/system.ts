@@ -34,7 +34,7 @@ export interface RecordAction {
   where: Record<string, unknown>;
   effect?: { chat?: string; gmnote?: string };
 }
-export type TimerOn = 'longRest' | 'shortRest' | 'sessionStart' | 'sessionEnd' | `prompt:${string}`;
+export type TimerOn = 'longRest' | 'shortRest' | 'nextDay' | 'sessionStart' | 'sessionEnd' | `prompt:${string}`;
 export interface Timer {
   id: string; record: string; on: TimerOn; where: Record<string, unknown>;
   field: string; add: Num;
@@ -54,7 +54,7 @@ const MAX = { kinds: 8, fields: 16, seed: 300, actions: 24, timers: 8, prompts: 
 const SLUG = /^[a-z][a-zA-Z0-9-]{0,39}$/;
 const WHO: readonly Who[] = ['gm', 'owner', 'player', 'any'];
 const OPS: readonly RecordOp[] = ['create', 'set', 'add', 'remove'];
-const WHEN = ['longRest', 'shortRest', 'sessionStart', 'sessionEnd'];
+const WHEN = ['longRest', 'shortRest', 'nextDay', 'sessionStart', 'sessionEnd'];
 const PLACES: readonly ViewPlace[] = ['gm', 'sheet', 'player'];
 /** Fields every record has. */
 export const BUILTIN_FIELDS = ['id', 'player', 'createdAt', 'updatedAt'];
@@ -234,7 +234,7 @@ export function checkSystem(o: any, ctx: Ctx): System {
     const kid = typeof v.record === 'string' ? v.record : '';
     const k = kindOf(kid);
     if (!k) err(`${at}.record "${kid}" is not a record kind of this rule`);
-    const place = PLACES.includes(v.place) ? v.place as ViewPlace : (err(`${at}.place must be one of ${PLACES.join(', ')} (gm: a tab on the GM's House rules page, sheet: a card on the player's home, player: the player's House rules page)`), 'gm' as ViewPlace);
+    const place = PLACES.includes(v.place) ? v.place as ViewPlace : (err(`${at}.place must be one of ${PLACES.join(', ')} (gm: a tab on the GM's Mods page, sheet: a card on the player's home, player: the player's Mods page)`), 'gm' as ViewPlace);
     const columns = list(v.columns, `${at}.columns`, 8).filter((c: unknown) => (typeof c === 'string' && (k?.fields[c] || ['player', 'createdAt', 'updatedAt'].includes(c)) ? true : (err(`${at}.columns: "${String(c)}" is not a field of ${kid}`), false)));
     const actions = list(v.actions, `${at}.actions`, 8).filter((a: unknown) => { const ra = recAct(String(a)); if (!ra) { err(`${at}.actions: "${String(a)}" is not a record action of this rule`); return false; } if (ra.record !== kid) { err(`${at}.actions: "${ra.id}" works on ${ra.record}, not ${kid}`); return false; } return true; });
     sys.views.push({ id: typeof v.id === 'string' && SLUG.test(v.id) ? v.id : `view-${i + 1}`, title: text(v.title, `${at}.title`, 40, true), record: kid, place, columns: columns.length ? columns : k ? [k.title] : [], where: k ? values(kid, v.where, `${at}.where`) : {}, actions, groupByPlayer: v.groupByPlayer === true });

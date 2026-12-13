@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import SetupFlow from './SetupFlow.tsx';
-import WorldPage from './WorldPage.tsx';
+import { lazy } from 'react';
+const SetupFlow = lazy(() => import('./SetupFlow.tsx'));
+const WorldPage = lazy(() => import('./WorldPage.tsx'));
 
 // Admin → Connections, and the world pages under Admin → Worlds (the list is pages/admin/Worlds.tsx).
 const feature: WebFeature = {

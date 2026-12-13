@@ -24,6 +24,7 @@ import { Connections } from '../../features/bible/Connections.tsx';
 import { DepthBadge } from '../../features/connections/Tiers.tsx';
 import { StatusBanner, WaitingForSite } from '../../features/connections/StatusBanner.tsx';
 import { ShareButton } from '../../features/sourcekeys/ShareButton.tsx';
+import { PinButton } from '../../features/clueboard/index.tsx';
 import { escapeHtml, safeMarks, snippetOf } from '../../features/search/marks.ts';
 import '../../features/search/search.css';
 import { FILES_CSS, FilesTab, PageFiles } from '../../features/libfiles/Files.tsx';
@@ -82,7 +83,8 @@ export default function LibraryPage({ embedded = false }: { embedded?: boolean }
   useEffect(() => {
     if (!titleParam || !pages.data) return;
     const t = titleParam.toLowerCase();
-    const hit = pages.data.find((p) => p.title.toLowerCase() === t);
+    // Pages that share a name: the newest wins (the source is always the latest).
+    const hit = pages.data.filter((p) => p.title.toLowerCase() === t).sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))[0];
     setParams(hit ? { page: hit.id } : isGM ? { new: titleParam } : {}, { replace: true });
   }, [titleParam, pages.data, setParams, isGM]);
 
@@ -314,6 +316,7 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
   const [editing, setEditing] = useState(false);
   const [ask, setAsk] = useState<'edit' | 'question' | null>(null);
   const act = useAction();
+  const inSource = useLoad<{ editable: boolean; source: string | null }>(() => (isGM && !readOnly ? w.call('GET', `/worldlore/editable/${encodeURIComponent(id)}`).catch(() => ({ editable: false, source: null })) : Promise.resolve({ editable: false, source: null })), [w, id, isGM, readOnly]);
 
   const load = useCallback(async () => {
     try {
@@ -337,9 +340,11 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
   const ctx: RenderCtx = useMemo(() => ({ links: pg?.links ?? {}, titles: pg?.linkTitles ?? {}, open: onOpen, isGM, children: pg?.children ?? [] }), [pg, onOpen, isGM]);
   if (error) return <div className="card"><ErrorBox error={error} /></div>;
   if (!pg) return <div className="card"><Loading what="page" /><WaitingForSite /></div>;
-  if (editing) return <Editor key={`edit:${pg.id}`} initial={pg} onSaved={(p) => { setEditing(false); toast(`Saved ${p.title}`); if (p.id !== id) onOpen(p.id); else void load(); }} onCancel={() => setEditing(false)} />;
+  if (editing) return <Editor key={`edit:${pg.id}`} initial={pg} source={pg.source && inSource.data?.editable ? inSource.data.source ?? pg.source : undefined} onSaved={(p) => { setEditing(false); toast(`Saved ${p.title}`); if (p.id !== id) onOpen(p.id); else void load(); }} onCancel={() => setEditing(false)} />;
 
   const editable = isGM && !pg.source && !readOnly;
+  // A page from a source, inside the WorldLore workspace: Edit saves to the source's API.
+  const sourceEditable = isGM && !!pg.source && !readOnly && !!inSource.data?.editable;
   const toggleSave = async () => {
     if (savedAt) { await off.removeSaved(info.id, me, id); toast('Removed from this device'); }
     else toast((await off.savePage(info.id, me, pg)) ? 'Saved for offline' : 'Offline storage is blocked in this browser');
@@ -399,13 +404,14 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
         </div>
         <div className="row wrap lib-actions">
           {!offlineAt && !readOnly && (isGM ? <ShareControl target={{ kind: 'page', id: pg.id, title: pg.title }} onDone={toast} primary /> : <ShareButton pageId={pg.id} />)}
+          {!offlineAt && !readOnly && <PinButton link={{ kind: 'page', id: pg.id }} title={pg.title} />}
           {!readOnly && <button type="button" className={`btn small${savedAt ? ' on' : ''}`} onClick={() => void toggleSave()} disabled={!!offlineAt} aria-pressed={!!savedAt}>
             <i className={`fa-solid ${savedAt ? 'fa-circle-check' : 'fa-download'}`} aria-hidden="true" /> {savedAt ? 'Saved for offline' : 'Save for offline'}
           </button>}
           <button type="button" className="btn small" onClick={() => off.download(off.fileName(pg.title), off.pageMarkdown(pg, offlineAt ?? undefined), 'text/markdown')}><i className="fa-solid fa-file-arrow-down" aria-hidden="true" /> Download .md</button>
           {src && <a className="btn small" href={src.href} {...(src.custom ? {} : { target: '_blank' })} rel="noopener noreferrer"><i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" /> {src.label}</a>}
           {isGM && !offlineAt && !readOnly && <SculptPicker pageId={pg.id} />}
-          {editable && !offlineAt && <button type="button" className="btn small" disabled={!netOnline} title={netOnline ? undefined : 'Offline: this needs the server'} onClick={() => setEditing(true)}><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>}
+          {(editable || sourceEditable) && !offlineAt && <button type="button" className="btn small" disabled={!netOnline} title={netOnline ? undefined : 'Offline: this needs the server'} onClick={() => setEditing(true)}><i className="fa-solid fa-pen" aria-hidden="true" /> Edit</button>}
           {isGM && !offlineAt && !readOnly && <MoreMenu><button type="button" role="menuitem" className="lib-menu-danger" onClick={() => void del()} disabled={act.busy}><i className="fa-solid fa-trash" aria-hidden="true" /> Delete this page…</button></MoreMenu>}
           {!isGM && !offlineAt && !readOnly && <>
             <button type="button" className="btn small" disabled={!netOnline} title={netOnline ? undefined : 'Offline: this needs the server'} onClick={() => setAsk('edit')}><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> Suggest an edit</button>
@@ -464,7 +470,7 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
 
 const hasCollection = (bs: any[] = []): boolean => bs.some((b) => b.kind === 'collection' || hasCollection(b.children));
 
-const SHELL_CSS = `
+export const SHELL_CSS = `
 .lib-shell { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .lib-side { min-width: 0; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .lib-main { min-width: 0; }

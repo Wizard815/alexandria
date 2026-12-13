@@ -316,7 +316,10 @@ export function addWork(d: { db: DB; hub: EventHub }, worldId: string, tid: stri
       writeLog(db, worldId, { accountId: r.account_id, taskId: tid, taskName: r.name, kind: 'resume', by: e.by, note: 'Not finished after all' });
     }
     finished = maybeFinish(d, worldId, tid, e.by);
-    if (delta > 0) d.hub.emit(worldId, 'downtime-day', { accountId: who, taskId: tid, minutes: delta, link: parseJson(r.link, null), activityId: r.activity_id, group: isGroup(r) }, gmAnd(who));
+    // dayKind: 'travel' for time from a travel round (a few hours on the road), 'downtime' for a downtime round,
+    // 'gm' for time the GM added or took away outside a round. MANA study counts downtime days only.
+    const dayKind = e.roundId ? (one<any>(db, 'SELECT kind FROM downtime_rounds WHERE id = ?', e.roundId)?.kind ?? 'downtime') : 'gm';
+    if (delta > 0) d.hub.emit(worldId, 'downtime-day', { accountId: who, taskId: tid, minutes: delta, link: parseJson(r.link, null), activityId: r.activity_id, group: isGroup(r), roundId: e.roundId ?? null, dayKind, travel: dayKind === 'travel' }, gmAnd(who));
     return { row: taskRow(db, worldId, tid), finished, logId };
   });
 }
@@ -487,4 +490,24 @@ export function roundOut(db: DB, worldId: string, round: any, viewer: { accountI
   }
   const mine = picks.find((p) => p.account_id === viewer.accountId);
   return { ...base, mine: mine ? view(mine) : null };
+}
+
+/**
+ * Downtime days each player has spent (their picks in rounds that were not taken back), apart from the days that
+ * only passed: { [accountId]: { downtime, travel, rounds } }. A travel day counts as one day here, though only a few
+ * of its hours went to downtime.
+ */
+export function spentDays(db: DB, worldId: string, accountId?: string | null): Record<string, { downtime: number; travel: number; rounds: number }> {
+  const rows = all<any>(db, `SELECT p.account_id, p.picks, p.skipped, r.days, r.kind FROM downtime_picks p JOIN downtime_rounds r ON r.id = p.round_id
+    WHERE p.world_id = ? AND r.status IN ('open', 'closed')${accountId ? ' AND p.account_id = ?' : ''}`, worldId, ...(accountId ? [accountId] : []));
+  const out: Record<string, { downtime: number; travel: number; rounds: number }> = {};
+  for (const x of rows) {
+    if (x.skipped) continue;
+    const used = Math.min(x.days, parseJson<DayPick[]>(x.picks, []).reduce((n, p) => n + (Number(p.days) || 0), 0));
+    if (used <= 0) continue;
+    const o = (out[x.account_id] ??= { downtime: 0, travel: 0, rounds: 0 });
+    if (x.kind === 'travel') o.travel += used; else o.downtime += used;
+    o.rounds++;
+  }
+  return out;
 }

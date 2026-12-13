@@ -125,6 +125,8 @@ export function EventsEditor({ activity, name, events, packed, chance, onChange 
   const [paste, setPaste] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const [open, setOpen] = useState<number | null>(null);
+  // Open at first for a short list; after that only the GM opens or closes it (adding a 4th event must not fold it away).
+  const [openAtFirst] = useState(events.length > 0 && events.length <= 3);
   const set = (i: number, e: EventDef) => onChange(events.map((x, j) => (j === i ? e : x)), chance);
   const move = (i: number, by: number) => { const l = [...events]; const [x] = l.splice(i, 1); l.splice(i + by, 0, x); onChange(l, chance); setOpen(open === i ? i + by : open); };
   const add = (e: EventDef) => { onChange([...events, e].slice(0, 40), chance); setOpen(Math.min(events.length, 39)); };
@@ -136,7 +138,7 @@ export function EventsEditor({ activity, name, events, packed, chance, onChange 
   });
   const exportList = () => download(`${(name || 'activity').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'activity'}-events.json`, JSON.stringify({ type: 'alexandria-downtime-events', activity, name, events: events.map(({ id: _i, pack: _p, ...e }) => e) }, null, 2), 'application/json');
   return (
-    <details className="stack tight" open={events.length > 0 && events.length <= 3}>
+    <details className="stack tight" open={openAtFirst}>
       <summary className="small"><strong>Random events</strong> ({events.length}{packed.length ? ` + ${packed.length} from packs` : ''}) · things that can happen on a downtime day</summary>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <label className="small">Chance per day <input className="input" type="number" min={0} max={100} style={{ width: 64 }} value={chance ?? ''} placeholder="world" onChange={(ev) => onChange(events, ev.target.value === '' ? null : Math.max(0, Math.min(100, Number(ev.target.value) || 0)))} aria-label="Event chance per day" /> %</label>
@@ -167,7 +169,7 @@ export function EventsEditor({ activity, name, events, packed, chance, onChange 
       </div>
       {packed.length > 0 && (
         <div className="stack tight">
-          <span className="tiny muted">From event packs (turn a pack off under House rules to remove its events):</span>
+          <span className="tiny muted">From event packs (turn a pack off under Mods &amp; rules to remove its events):</span>
           {packed.map((e, i) => <div key={i} className="tiny"><strong>{e.title}</strong>{e.check ? ` · ${e.check} DC ${e.dc}` : ''} <span className="muted">({e.pack})</span></div>)}
         </div>
       )}

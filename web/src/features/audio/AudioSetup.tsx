@@ -6,7 +6,8 @@ import { useWorld, useLoad } from '../../lib/world.tsx';
 import { engine, healMic, useEngine, type MicSetting, type Mode } from './engine.ts';
 import { KeyButton, Meter, MODE_LABELS, useAttach, useInputs } from './shared.tsx';
 import { STT_MODE_LABELS, sttCapability, sttLine, useDeviceStt, type SttMode } from './stt.ts';
-import { DeviceSttNote } from './SttStatus.tsx';
+import { DeviceSttNote, SttChoicePicker } from './SttStatus.tsx';
+import { BannedList } from './BannedList.tsx';
 
 const MODES: Mode[] = ['always', 'hold-to-talk', 'hold-to-mute', 'off'];
 
@@ -29,11 +30,14 @@ export default function AudioSetup() {
   const [days, setDays] = useState<string>('');
   const [hintOn, setHintOn] = useState(true);
   const [refine, setRefine] = useState(false);
+  const [nameFix, setNameFix] = useState(true);
+  const [voiceGate, setVoiceGate] = useState(true);
+  const [voices, setVoices] = useState(false);
   const { busy, error, run } = useAction();
   const { toast, toastNode } = useToast();
   const textRef = useRef(false);
 
-  useEffect(() => { if (status.data && !textRef.current) { textRef.current = true; setText(status.data.consent.text); setDays(status.data.retentionDays === null ? '' : String(status.data.retentionDays)); setHintOn(status.data.transcription?.hint !== 'off'); setRefine(status.data.transcription?.refine === 'on'); setSttMode(status.data.transcription?.stt ?? 'server'); } }, [status.data]);
+  useEffect(() => { if (status.data && !textRef.current) { textRef.current = true; setText(status.data.consent.text); setDays(status.data.retentionDays === null ? '' : String(status.data.retentionDays)); setHintOn(status.data.transcription?.hint !== 'off'); setRefine(status.data.transcription?.refine === 'on'); setNameFix(status.data.transcription?.nameFix !== 'off'); setVoiceGate(status.data.transcription?.voiceGate !== 'off'); setVoices(status.data.transcription?.voices === 'on'); setSttMode(status.data.transcription?.stt ?? 'server'); } }, [status.data]);
   // The aside key is read by the engine; load it once the world is attached.
   useEffect(() => { setSettings(engine.loadMics()); setAsideKey(engine.loadAsideKey()); }, [info.id]);
 
@@ -56,6 +60,9 @@ export default function AudioSetup() {
   useEffect(() => { if (!recording) return; const t = setInterval(() => void reloadMics.current(), 5000); return () => clearInterval(t); }, [recording]);
   const setFor = (deviceId: string): MicSetting => settings.find((s) => s.deviceId === deviceId) ?? { deviceId, label: inputs.find((i) => i.deviceId === deviceId)?.label ?? 'Microphone', deviceLabel: inputs.find((i) => i.deviceId === deviceId)?.label, enabled: false, mode: 'always', playersTranscript: true, aside: false, key: '' };
 
+  // What the server holds wins (Active mode can change it), then this computer's choice, then the default: always-on is a room mic.
+  const roomOf = (s: MicSetting): boolean => { const m = (mics.data ?? []).find((x) => x.id === s.serverId); return m ? !!m.room : s.room ?? (s.mode === 'always' && !s.aside); };
+
   async function update(deviceId: string, patch: Partial<MicSetting>) {
     const next = { ...setFor(deviceId), ...patch };
     // Settings saved before the device name was kept get it now, so a renamed mic can still be found again.
@@ -69,6 +76,7 @@ export default function AudioSetup() {
         const l2 = [...list.filter((s) => s.deviceId !== deviceId), reg];
         setSettings(l2);
         engine.saveMics(l2);
+        await mics.reload();
       });
     }
   }
@@ -101,6 +109,9 @@ export default function AudioSetup() {
       patch.audioRetentionDays = days.trim() === '' ? null : Number(days);
       patch.transcriptHint = hintOn ? 'on' : 'off';
       patch.transcriptRefine = refine ? 'on' : 'off';
+      patch.transcriptNameFix = nameFix ? 'on' : 'off';
+      patch.transcriptVoiceGate = voiceGate ? 'on' : 'off';
+      patch.transcriptVoices = voices ? 'on' : 'off';
       await w.updateSettings(patch);
       toast('Saved');
     });
@@ -144,6 +155,7 @@ export default function AudioSetup() {
                   <Field label="Name"><input value={s.label === inp.label ? '' : s.label} placeholder={inp.label} maxLength={60} onChange={(e) => setSettings((l) => [...l.filter((x) => x.deviceId !== inp.deviceId), { ...s, label: e.target.value }])} onBlur={(e) => void update(inp.deviceId, { label: e.target.value.trim() || inp.label })} /></Field>
                   <Field label="Mode"><select value={s.mode} onChange={(e) => void update(inp.deviceId, { mode: e.target.value as Mode })}>{MODES.map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}</select></Field>
                   <div className="field"><span className="label">Players' transcript</span><label className="row" style={{ gap: 8 }}><Switch checked={s.playersTranscript} onChange={(v) => void update(inp.deviceId, { playersTranscript: v })} label="Show this mic in the players' transcript" /><span className="tiny">{s.playersTranscript ? 'Players see it' : 'GM only'}</span></label></div>
+                  <Field label="Who it hears"><select value={roomOf(s) ? 'room' : 'me'} onChange={(e) => void update(inp.deviceId, { room: e.target.value === 'room' })} title="Active mode and the wake word only read your own voice: a mic that hears the whole table cannot tell who spoke"><option value="me">Just me (my own mic)</option><option value="room">The whole table (room mic)</option></select></Field>
                   <div className="field"><span className="label">GM aside mic</span><label className="row" style={{ gap: 8 }}><Switch checked={s.aside} onChange={(v) => void update(inp.deviceId, { aside: v })} label="Treat this mic as an aside" /><span className="tiny">{s.aside ? 'Keeps every mic out of the players’ view while in use' : 'Off'}</span></label></div>
                   <div className="field"><span className="label">Hold key</span><KeyButton value={s.key} onChange={(k) => void update(inp.deviceId, { key: k })} /></div>
                   <div className="field"><span className="label">Signal</span>{ms?.recording ? <><Meter level={ms.level} /><span className="tiny faint">{ms.sent} sent{ms.failed ? `, ${ms.failed} failed` : ''}</span></> : <span className="tiny faint">Not recording</span>}</div>
@@ -157,7 +169,7 @@ export default function AudioSetup() {
 
       <section className="card stack" aria-label="Speech to text">
         <h2 style={{ margin: 0 }}>Speech to text</h2>
-        <p className="small muted" style={{ margin: 0 }}>Where the audio is turned into text. On a device, each phone or laptop runs its own Whisper model in the browser (graphics card with WebGPU, else the CPU), so the server does not have to transcribe every mic at once. Whatever a device cannot do in time, the server transcribes, so nothing is missed. After the session every mic is synced into one final transcript.</p>
+        <p className="small muted" style={{ margin: 0 }}>Where the audio is turned into text. On a device, each phone or laptop turns its own mic into text in the browser (Whisper on a graphics card, Moonshine on a processor), so the server does not have to transcribe every mic at once. Each person can pick their own device's engine, or hand theirs to the server, on My microphone. Whatever a device cannot do in time, the server transcribes, so nothing is missed. After the session every mic is synced into one final transcript.</p>
         <div className="row wrap" role="radiogroup" aria-label="Where speech to text runs" style={{ gap: 6 }}>
           {(['server', 'device', 'auto'] as SttMode[]).map((m) => (
             <label key={m} className={`btn small${sttMode === m ? ' primary' : ''}`} style={{ cursor: 'pointer' }}>
@@ -166,10 +178,11 @@ export default function AudioSetup() {
           ))}
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>
-          {sttMode === 'server' ? 'The server’s audio model transcribes every mic.' : sttMode === 'device' ? 'Every recording device transcribes its own mic: GPU when it has one, else the CPU (slower; a slow device hands chunks to the server).' : 'Devices with a usable GPU transcribe their own mic; the rest are done by the server.'}
+          {sttMode === 'server' ? 'The server’s audio model transcribes every mic.' : sttMode === 'device' ? 'Every recording device transcribes its own mic: the graphics card when it has one, else the processor (a slow device hands chunks to the server).' : 'Devices with a usable graphics card transcribe their own mic, and so does anyone who picks their processor; the rest are done by the server.'}
           {' '}Devices pick up a change when they next start recording.
         </p>
-        <p className="tiny" style={{ margin: 0 }}>This computer: {gpu === null ? 'checking…' : gpu ? 'has a GPU the browser can use (WebGPU).' : 'no usable GPU found (the CPU can still transcribe in “On each device”).'}</p>
+        <p className="tiny" style={{ margin: 0 }}>This computer: {gpu === null ? 'checking…' : gpu ? 'has a graphics card the browser can use (WebGPU).' : 'no usable graphics card found (its processor can still do it).'}</p>
+        {sttMode !== 'server' && <SttChoicePicker mode={sttMode} gpu={gpu} />}
         <DeviceSttNote view={stt} />
       </section>
 
@@ -180,6 +193,8 @@ export default function AudioSetup() {
         {engine.asideHeld && <span className="au-rec-dot" />}
       </section>
 
+      <BannedList />
+
       <section className="card">
         <h2>Consent and keeping audio</h2>
         {text === null ? <Loading /> : (
@@ -187,6 +202,9 @@ export default function AudioSetup() {
             <Field label="What players are asked to agree to"><textarea value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} /></Field>
             <Field label="Keep session audio for (days)" help="The default for each session; set it per session on Recordings. Blank keeps it forever. Transcripts always stay."><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))} placeholder="30" /></Field>
             <div className="field"><span className="label">Name hints for the speech model</span><label className="row" style={{ gap: 8 }}><Switch checked={hintOn} onChange={setHintOn} label="Send a short list of names the players can read to the speech model" /><span className="tiny">{hintOn ? 'Player and character names, dice words' : 'Off: the model hears no hint (try this if names come out wrong in odd places)'}</span></label></div>
+            <div className="field"><span className="label">Fix misheard names</span><label className="row" style={{ gap: 8 }}><Switch checked={nameFix} onChange={setNameFix} label="Put back names the speech model spelled wrong, by how they sound" /><span className="tiny">{nameFix ? 'Checks every name the players can read ("Ancelm" becomes "Anselm"); everyday words are never changed' : 'Off: names stay as the model wrote them'}</span></label></div>
+            <div className="field"><span className="label">Skip chunks with no voice</span><label className="row" style={{ gap: 8 }}><Switch checked={voiceGate} onChange={setVoiceGate} label="Do not send chunks that only have room noise in them to the speech model" /><span className="tiny">{voiceGate ? 'Saves the speech model\u2019s time and stops it making text up from noise. The audio is still kept' : 'Off: every chunk is transcribed (try this if quiet speakers go missing)'}</span></label></div>
+            <div className="field"><span className="label">Tell voices apart on the table mic</span><label className="row" style={{ gap: 8 }}><Switch checked={voices} onChange={setVoices} label="Split the table mic's lines by voice: Voice 1 to 9, or Unknown" /><span className="tiny">{voices ? 'Each device also sends a voice print (numbers, not sound; about 26 MB model, downloaded once). Lines only the table mic heard show Voice 1 to 9 for this session, or Unknown when unclear. People with their own mic keep their name' : 'Off: lines only the table mic heard show as Table'}</span></label></div>
             <div className="field"><span className="label">Listen again after the session</span><label className="row" style={{ gap: 8 }}><Switch checked={refine} onChange={setRefine} label="Re-transcribe the kept audio in long windows when the audio model has a refine model" /><span className="tiny">{refine ? 'Needs a refineModel on the audio job (Admin → Models)' : 'Off'}</span></label></div>
             <div className="row"><button type="button" className="btn primary" disabled={busy} onClick={() => void saveWorld()}>Save</button></div>
           </>
@@ -204,7 +222,7 @@ export default function AudioSetup() {
           return (
             <li key={m.id} className="au-mic-row">
               <span>{m.label} <span className="tiny faint">({m.owner})</span></span>
-              <span className="tiny faint">{MODE_LABELS[m.mode as Mode]}{m.playersTranscript ? '' : ' · GM only'}{m.aside ? ' · aside' : ''}</span>
+              <span className="tiny faint">{MODE_LABELS[m.mode as Mode]}{m.playersTranscript ? '' : ' · GM only'}{m.aside ? ' · aside' : ''}{m.room ? ' · room mic' : ''}</span>
               {line.text && <span className={`tiny au-stt ${line.where}`} data-stt={line.where}><i className={`fa-solid ${line.where === 'device' ? 'fa-microchip' : line.where === 'loading' ? 'fa-spinner' : 'fa-server'}`} aria-hidden="true" /> {line.text}</span>}
             </li>
           );

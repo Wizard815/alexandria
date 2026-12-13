@@ -171,9 +171,16 @@ export function startWorker(): () => void {
   return () => { stopped = true; clearInterval(timer); if (soon) clearTimeout(soon); for (const o of offs) o(); };
 }
 
-/** Run the worker in this page unless another page of this browser already runs it. */
+/**
+ * Run the worker in this page unless another page of this browser already runs it. Only a GM's page takes the Web Lock:
+ * a player's page that took it would hold it forever and do nothing, starving a GM page of the same origin (a GM who
+ * also has a player tab open, or the e2e stand-in room, which frames both in one browser).
+ */
 export function startWorkerOnce(): void {
-  const locks = (navigator as any).locks;
-  if (!locks?.request) { startWorker(); return; }
-  void locks.request('alx-obr-worker', () => new Promise<void>(() => { startWorker(); }));
+  void OBR.player.getRole().then((role) => {
+    if (role !== 'GM') return;
+    const locks = (navigator as any).locks;
+    if (!locks?.request) { startWorker(); return; }
+    void locks.request('alx-obr-worker', () => new Promise<void>(() => { startWorker(); }));
+  }).catch(() => {});
 }

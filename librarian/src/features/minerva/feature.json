@@ -1,0 +1,13 @@
+{
+  "name": "Minerva",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "minerva",
+  "addonName": "Minerva",
+  "requires": {
+    "agent": "^1",
+    "audio": "^1",
+    "clock": "^1",
+    "modules": "^1"
+  }
+}

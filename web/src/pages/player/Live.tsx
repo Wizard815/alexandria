@@ -1,5 +1,6 @@
 // The live session for a player: who is here, the party pouch, my coin,
 // and combat as the GM lets me see it. No health numbers, ever.
+import { ShareButton } from '../../features/sessionchat/shared.tsx';
 import '../combat.css';
 import { useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -8,6 +9,7 @@ import { ChatPanel } from '../../features/sessionchat/ChatPanel.tsx';
 import { AlertsCard, useMine } from '../broker/shared.tsx';
 import StageBoard, { useStage } from '../../features/stage/StageBoard.tsx';
 import { PageHead, Loading, ErrorBox, Empty, useAction } from '../../ui/index.tsx';
+import { CritMark, MyInitiative } from '../../features/initiative/parts.tsx';
 
 const PLACES = ['At the table', 'Discord', 'On the phone', 'Running late'];
 
@@ -21,7 +23,7 @@ export interface LiveView {
 }
 export interface CombatView {
   active: boolean; round: number; myTurn?: boolean; currentId?: string | null;
-  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null }[];
+  combatants?: { id: string; name: string; is_pc: boolean; mine: boolean; effects: { name: string; rounds?: number }[]; health: string | null; crit?: 'high' | 'low' | null; revealedAc?: string; down?: 'down' | 'dying' | 'stable' | 'dead' | null; mana?: string }[];
 }
 
 export default function PlayerLive() {
@@ -109,11 +111,13 @@ export default function PlayerLive() {
 
 export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: boolean }) {
   if (!c.active) {
-    return compact ? null : <section className="card"><h2>No fight right now</h2><p className="muted">When the GM starts combat, the turn order shows here.</p></section>;
+    // Before the fight starts the GM may already have added me: I can roll my initiative from here.
+    return compact ? <MyInitiative compact /> : <><MyInitiative /><section className="card"><h2>No fight right now</h2><p className="muted">When the GM starts combat, the turn order shows here.</p></section></>;
   }
   const body = (
     <>
       <span className="muted small">Round {c.round}</span>
+      <MyInitiative compact />
       {c.myTurn && (
         <div role="status" className="row" style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--accent-bg)', border: '2px solid var(--accent)' }}>
           <strong style={{ fontFamily: 'var(--font-head)', fontSize: 22, color: 'var(--accent-strong)' }}>Your turn</strong>
@@ -132,10 +136,14 @@ export function CombatPanel({ c, compact = false }: { c: CombatView; compact?: b
             {c.combatants.map((x) => (
               <li key={x.id} aria-current={x.id === c.currentId ? 'step' : undefined} className={`${x.id === c.currentId ? 'current' : ''} ${x.mine ? 'mine' : ''}`}>
                 <span className="arrow" aria-hidden="true">{x.id === c.currentId ? '▶' : ''}</span>
-                <span className="who"><strong>{x.name}</strong>{x.mine && <span className="faint"> (you)</span>}
+                <span className="who"><button type="button" className="cb-ref" title="Put in the chat" aria-label={`Mention ${x.name} in the chat`} onClick={() => window.dispatchEvent(new CustomEvent('alx-chat-insert', { detail: `@${x.name}` }))}><strong>{x.name}</strong></button><CritMark crit={x.crit} />{x.mine && <span className="faint"> (you)</span>}
+                  {x.down && <span className="chip red cb-down">{x.down === 'down' ? 'Down' : x.down === 'dying' ? 'Dying' : x.down === 'stable' ? 'Stable at 0' : 'Dead'}</span>}
+                  {x.revealedAc && <span className="chip" title="Armour class, as the GM shows it">AC {x.revealedAc}</span>}
+                  {x.mana && <span className="chip teal" title="Mana">Mana {x.mana}</span>}
                   {x.effects.length > 0 && <span className="fx">{x.effects.map((e) => e.rounds ? `${e.name} (${e.rounds})` : e.name).join(', ')}</span>}
                 </span>
                 {x.health && <span className="small muted">{/^\d+$/.test(x.health) ? <HealthBar pct={Number(x.health)} /> : x.health}</span>}
+                {!compact && <ShareButton type="combatant" id={x.id} title={x.name} className="btn ghost small cb-share" label="Share" />}
               </li>
             ))}
           </ol>

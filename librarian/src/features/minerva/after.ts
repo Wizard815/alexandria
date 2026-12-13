@@ -67,7 +67,7 @@ export async function closeArc(d: Deps, worldId: string, ref: string, by: string
       const j: any = await chatJson(d, 'chat', [
         { role: 'system', content: 'You write the one-page summary of a tabletop campaign arc from its session recaps. Use only the material. JSON only: {"summary": "3-5 sentences on what mattered and what changed"}.' },
         { role: 'user', content: `Arc: ${arc.title}\n\n${moments.join('\n').slice(0, 6000)}` },
-      ]);
+      ], undefined, { noThink: true });
       intro = clean(j?.summary, 1500);
     } catch (e) { if (!(e instanceof ModelUnavailable)) throw e; }
   }
@@ -162,7 +162,7 @@ async function modelStatus(d: Deps, worldId: string, summary: string, gmNotes = 
     const j: any = await chatJson(d, 'chat', [
       { role: 'system', content: 'You help a Game Master keep a campaign status document current. From the session recap, say what changed and what to prepare next. Use only the material; never invent. JSON only: {"changed": ["short bullet", ...], "next": ["short bullet", ...]} with at most 6 bullets each.' },
       { role: 'user', content: `Current status "Now":\n${(status ? sectionOf(status.body, 'Now')?.text : '') ?? ''}\n\nSession recap (what the players know):\n${summary.slice(0, 6000)}${gmNotes ? `\n\nThe GM's running notes of the session (GM-only developments included):\n${gmNotes.slice(0, 4000)}` : ''}` },
-    ]);
+    ], undefined, { noThink: true });
     const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => clean(x, 240)).filter(Boolean).slice(0, 6) : []);
     const out = { changed: list(j?.changed), next: list(j?.next) };
     return out.changed.length || out.next.length ? out : null;

@@ -9,6 +9,8 @@ import { mergeCopies, type PageRow } from '../library/treeModel.ts';
 import { FogCanvas, FOG_ASPECT, pickPicture, pictureStyle, useFog, useMapPictures, useTableDisplay } from '../../features/screens/fog.tsx';
 import { MarkLayer, RouteLayer, type Mark } from '../player/mapParts.tsx';
 import { lsGet, lsSet } from './shared.tsx';
+import { CritMark } from '../../features/initiative/parts.tsx';
+import { SessionOverview } from './SessionOverview.tsx';
 
 const since = (iso: string) => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
@@ -29,6 +31,8 @@ export function SessionBlock() {
   const started = session?.startedAt ?? session?.started_at ?? rec?.startedAt ?? rec?.started_at ?? null;
   const next = (cal.data ?? []).find((s: any) => s.status === 'scheduled' && s.ends_at >= new Date().toISOString());
   const title = session?.title || rec?.title || '';
+  // While a session runs, the block is the session's overview; the next game night comes back once it ends.
+  if (running) return <SessionOverview title={title} started={started} recording={!!rec} />;
   return (
     <TableCard id="session" title="Session" icon="fa-dice-d20" link={['calendar', 'Game nights']} tone={running ? 'live' : undefined}>
       {running ? (
@@ -191,7 +195,7 @@ export function CombatBlock() {
             <li key={c.id} className={`${i === turn ? 'now' : ''}${c.is_pc ? ' pc' : ''}${c.hidden ? ' hidden' : ''}${c.hp === 0 ? ' down' : ''}`} aria-current={i === turn ? 'step' : undefined} data-testid="tb-combatant">
               <span className="tb-init-n">{c.initiative}</span>
               <span className="tb-init-who">
-                <span className="tb-init-name tb-ellipsis">{c.name}{c.hidden && <i className="fa-solid fa-eye-slash" title="Hidden from players" aria-label="hidden" />}</span>
+                <span className="tb-init-name tb-ellipsis">{c.name}<CritMark crit={c.init_crit} />{c.hidden && <i className="fa-solid fa-eye-slash" title="Hidden from players" aria-label="hidden" />}</span>
                 {fx.length > 0 && <span className="tb-fx" aria-label={`Effects on ${c.name}`}>{fx.map((f, j) => <span key={j} className={`tb-fx-chip ${f.tone}`} title={f.title}>{f.icon && <i className={`fa-solid ${f.icon}`} aria-hidden="true" />}{f.text}</span>)}</span>}
               </span>
               {pct !== null ? <span className="tb-hp" title={`${c.hp}/${c.max_hp} HP`}><span style={{ width: `${pct}%` }} className={pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''} /></span> : <span />}

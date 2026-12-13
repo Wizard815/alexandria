@@ -1,5 +1,6 @@
 import type { WebFeature } from '../registry.ts';
-import BiblioPage from './BiblioPage.tsx';
+import { lazy } from 'react';
+const BiblioPage = lazy(() => import('./BiblioPage.tsx'));
 
 const feature: WebFeature = {
   id: 'biblio',

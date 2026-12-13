@@ -172,6 +172,17 @@ export const responseCache = {
   },
 };
 
+/** How much is kept for an account: cached answers and saved pages, and their size in characters. */
+export async function accountStats(account: string): Promise<{ count: number; bytes: number }> {
+  let count = 0;
+  let bytes = 0;
+  await tx('readonly', (s) => {
+    const req = s.index('byAccount').openCursor(IDBKeyRange.only(account));
+    req.onsuccess = () => { const c = req.result; if (c) { count++; try { bytes += JSON.stringify((c.value as CachedResponse).value)?.length ?? 0; } catch { /* odd value */ } c.continue(); } };
+  }, RESP);
+  return { count, bytes };
+}
+
 /** Forget everything stored for an account: cached answers and saved pages. */
 export async function clearAccount(account: string): Promise<void> {
   await tx('readwrite', (s) => {

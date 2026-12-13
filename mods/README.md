@@ -14,23 +14,23 @@ for the format.
 | `spell-crafting.alxmod.json` | Spell crafting (Codex) | Learning spells by combining known ones (spells feature) |
 | `downtime.alxmod.json` | DownTime | Downtime activities from common to legendary, the GM's Downtime button and the players' popup (downtime feature); the ready-made activities are data in its `presets.downtimePremade` |
 | `potion-bonus-action.alxmod.json` | Potions as a bonus action | Rule text and assistant guidance |
-| `flanking-bonus.alxmod.json` | Flanking: +2, not advantage | Rule text, an option for the bonus |
-| `skill-check-crits.alxmod.json` | Criticals on ability checks | Rule text and assistant guidance |
-| `hidden-death-saves.alxmod.json` | Hidden death saves | Rule text; the assistant keeps saves secret |
+| `flanking-bonus.alxmod.json` | Flanking: +2, not advantage | Hook: `flank` in an attack roll's words adds the bonus (option) |
+| `skill-check-crits.alxmod.json` | Criticals on ability checks | Hooks: a natural 20 or 1 on a check says so |
+| `hidden-death-saves.alxmod.json` | Hidden death saves | Switch: players see a dying character only as down |
 | `max-hp-level.alxmod.json` | Hit points: roll, keep the better | Rule text and assistant guidance |
-| `gritty-rests.alxmod.json` | Gritty realism rests | Rule text; the assistant advances the clock to match |
+| `gritty-rests.alxmod.json` | Gritty realism rests | Switch: the clock's rests take 8 hours and 7 days |
 | `party-inspiration.alxmod.json` | Party inspiration pool | A shared pool on every sheet (data system) |
-| `lingering-injuries.alxmod.json` | Lingering injuries | Injuries per player that heal over long rests (data system) |
-| `brutal-crits.alxmod.json` | Brutal critical hits | A crit deals the dice's maximum plus one normal roll. (rule text) |
-| `critical-fumbles.alxmod.json` | Critical fumbles | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. (rule text) |
+| `lingering-injuries.alxmod.json` | Lingering injuries | Injuries per player that heal over long rests (data system); hooks remind the GM on a drop to 0 or a crit |
+| `brutal-crits.alxmod.json` | Brutal critical hits | A crit deals the dice's maximum plus one normal roll. (hook: `crit` in a damage roll's words) |
+| `critical-fumbles.alxmod.json` | Critical fumbles | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. (hook) |
 | `free-feat.alxmod.json` | A free feat at 1st level | Every character starts with one extra feat. (rule text) |
-| `full-hit-dice.alxmod.json` | Full hit dice on a long rest | A long rest gives back all spent hit dice. (rule text) |
-| `massive-damage.alxmod.json` | Massive damage | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. (rule text) |
-| `morale.alxmod.json` | Morale | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. (rule text) |
-| `cleave.alxmod.json` | Cleaving through creatures | Leftover melee damage carries to another creature in reach. (rule text) |
+| `full-hit-dice.alxmod.json` | Full hit dice on a long rest | A long rest gives back all spent hit dice. (switch) |
+| `massive-damage.alxmod.json` | Massive damage | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. (hook: GM note) |
+| `morale.alxmod.json` | Morale | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. (hook: GM note when half the foes are down) |
+| `cleave.alxmod.json` | Cleaving through creatures | Leftover melee damage carries to another creature in reach. (hook: GM note with the leftover) |
 | `side-initiative.alxmod.json` | Side initiative | Each side rolls one initiative and acts together. (rule text) |
 | `slot-encumbrance.alxmod.json` | Slot inventory | Carry items equal to your Strength score; bulky ones take 2 slots. (rule text) |
-| `bloodied.alxmod.json` | Bloodied | The GM says when a creature is at half HP or less. (rule text) |
+| `bloodied.alxmod.json` | Bloodied | Players see foes' health in words; a Bloodied tag and chat line at half HP (switch, hook) |
 | `potion-max-heal.alxmod.json` | Potions heal fully as an action | Drinking a healing potion with your action heals its maximum. (rule text) |
 | `climb-big-creatures.alxmod.json` | Climbing onto big creatures | Climb a creature two sizes larger and attack it with advantage. (rule text) |
 | `luck-points.alxmod.json` | Luck points | Reroll a d20 after seeing it; refills each session. Chat word /luck. (counters) |

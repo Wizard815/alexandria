@@ -46,6 +46,20 @@ export function fallbackDraft(prompt: string, kind: EncounterKind = 'npc', place
  * exist ends the talk instead, and a game's missing win/lose step is the
  * start. Anything else still has to pass parseScript.
  */
+/** An effect's coin or quantity as a whole number in range ("5", 2.5 or 250000 from a model): one bad amount no longer throws the whole draft away. Coin that is not a number drops that effect. */
+function fixAmounts(e: any): any {
+  if (!e || typeof e !== 'object') return e;
+  const out = { ...e };
+  for (const k of ['cp', 'qty'] as const) {
+    if (!(k in out)) continue;
+    const n = Math.round(Number(out[k]));
+    if (Number.isFinite(n) && n >= 1) out[k] = Math.min(n, LIMITS[k]);
+    else if (k === 'qty') delete out.qty; // one, as a missing quantity is
+    else return null;
+  }
+  return out;
+}
+
 export function repair(v: any): any {
   if (!v || typeof v !== 'object' || !Array.isArray(v.nodes)) return v;
   const safe = (x: unknown) => String(x ?? '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -54,7 +68,7 @@ export function repair(v: any): any {
   const link = (x: unknown) => { const id = x ? safe(x) : ''; return id && ids.has(id) ? id : null; };
   const start = link(v.start) ?? nodes[0]?.id;
   for (const n of nodes) {
-    if (Array.isArray(n.options)) n.options = n.options.slice(0, LIMITS.options).map((o: any) => (o && typeof o === 'object' ? { ...o, next: link(o.next), effects: Array.isArray(o.effects) ? o.effects.slice(0, LIMITS.effects) : [] } : o));
+    if (Array.isArray(n.options)) n.options = n.options.slice(0, LIMITS.options).map((o: any) => (o && typeof o === 'object' ? { ...o, next: link(o.next), effects: Array.isArray(o.effects) ? o.effects.map(fixAmounts).filter(Boolean).slice(0, LIMITS.effects) : [] } : o));
     if (n.game && typeof n.game === 'object') n.game = { ...n.game, win: link(n.game.win) ?? start, lose: link(n.game.lose) ?? start };
   }
   return { start, nodes };
@@ -69,7 +83,7 @@ export async function draftEncounter(d: Deps, prompt: string, worldName: string,
     ...(o.guide ? [{ role: 'system' as const, content: o.guide.slice(0, 4000) }] : []),
     { role: 'user', content: `World: ${worldName.slice(0, 100)}${o.places?.length ? `\nPlaces it should fit: ${o.places.join(', ')}` : ''}\nThe GM wants:\n${prompt.slice(0, 3000)}` },
   ];
-  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2500 }).catch(() => null);
+  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2500, noThink: true }).catch(() => null);
   if (!j || typeof j !== 'object') return { ...base, note: 'The model gave no usable answer, so this is a plain starting point to edit.' };
   try {
     const script = parseScript(repair(j.script ?? (Array.isArray(j.nodes) ? j : null)));
@@ -184,7 +198,7 @@ export async function fillEncounter(d: Deps, worldName: string, o: FillInput): P
       JSON.stringify({ ...keep, script: s }).slice(0, 12_000),
     ].filter(Boolean).join('\n') },
   ];
-  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2500 }).catch(() => null);
+  const j: any = await chatJson(d, 'chat', messages, undefined, { maxTokens: 2500, noThink: true }).catch(() => null);
   if (!j || typeof j !== 'object') return { ...none('The model gave no usable answer, so nothing was filled in.'), usedModel: true };
   const { script, filled } = mergeFill(s, j.script ?? (Array.isArray(j.nodes) ? j : null), o.step ?? null);
   const head = o.step ? keep : {

@@ -13,8 +13,10 @@ import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 export default function GMQuickEvents() {
   const { w, info } = useWorld();
   const events = useLoad<any[]>(() => w.quickEvents(), [w], ['quick-event', 'quick-event-cancelled']);
-  const open = (events.data ?? []).filter((e) => e.status === 'open');
-  const past = (events.data ?? []).filter((e) => e.status !== 'open');
+  // A passive check is settled when sent: it stays up top for a while so the GM sees who noticed.
+  const fresh = (e: any) => e.status === 'open' || (e.kind === 'passive' && Date.now() - Date.parse(e.created_at) < 15 * 60_000);
+  const open = (events.data ?? []).filter(fresh);
+  const past = (events.data ?? []).filter((e) => !fresh(e));
   return (
     <div className="page wide">
       <PageHead title="Quick events" lead="Timed prompts on players' screens; answers appear here." />
@@ -56,13 +58,15 @@ function Compose() {
   const [who, setWho] = useState<string[]>([]);
   const [timer, setTimer] = useState<string>(info.settings.quickEventTimer ? String(info.settings.quickEventTimer) : '');
   const [publicVotes, setPublicVotes] = useState(true);
-  const isCheck = CHECK_KINDS.includes(kind);
+  const passive = kind === 'passive';
+  const isCheck = CHECK_KINDS.includes(kind) || passive;
   const hasOptions = OPTION_KINDS.includes(kind);
 
   const submit = (e: FormEvent) => act.run(async () => {
     e.preventDefault();
     const opts = options.map((o) => o.trim()).filter(Boolean);
     if ((kind === 'choice' || kind === 'vote') && opts.length < 2) throw new Error('Give at least two options');
+    if (passive && !dc) throw new Error('A passive check needs a DC');
     if (!everyone && !who.length) throw new Error('Pick at least one player, or send to the whole party');
     await w.sendQuickEvent({
       kind, title: title.trim(), prompt: prompt.trim(),
@@ -70,7 +74,7 @@ function Compose() {
       ...(isCheck && skill.trim() ? { skill: skill.trim() } : {}),
       ...(isCheck && dc ? { dc: parseInt(dc, 10) } : {}),
       ...(success.trim() ? { successText: success.trim() } : {}),
-      ...(fail.trim() ? { failText: fail.trim() } : {}),
+      ...(fail.trim() && !passive ? { failText: fail.trim() } : {}),
       ...(everyone ? {} : { audience: who }),
       timerS: timer ? parseInt(timer, 10) : null,
       ...(kind === 'vote' ? { publicVotes } : {}),
@@ -88,8 +92,8 @@ function Compose() {
       </div>
       <span className="tiny muted">{QUICK_KINDS.find((k) => k[0] === kind)?.[2]}</span>
       <Field label="Title"><input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The grey sails" /></Field>
-      <Field label="What players see"><textarea required rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Odda mentions a ship with grey sails. Where have you heard of it?" /></Field>
-      <QuickBuilder kind={kind} prompt={prompt} isCheck={isCheck} hasOptions={hasOptions} skill={skill} setSkill={setSkill} dc={dc} setDc={setDc}
+      <Field label={passive ? 'What they notice' : 'What players see'}><textarea required rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={passive ? 'A glint of steel in the reeds: someone is waiting.' : 'Odda mentions a ship with grey sails. Where have you heard of it?'} /></Field>
+      <QuickBuilder kind={kind} passive={passive} prompt={prompt} isCheck={isCheck} hasOptions={hasOptions} skill={skill} setSkill={setSkill} dc={dc} setDc={setDc}
         options={options} setOptions={setOptions} success={success} setSuccess={setSuccess} fail={fail} setFail={setFail} publicVotes={publicVotes} setPublicVotes={setPublicVotes} />
       <div className="stack tight">
         <span className="small muted">Who gets it</span>
@@ -106,7 +110,8 @@ function Compose() {
           </div>
         )}
       </div>
-      <Field label="Timer (seconds)" help="Empty for no timer"><input inputMode="numeric" value={timer} onChange={(e) => setTimer(e.target.value.replace(/[^\d]/g, ''))} /></Field>
+      {passive && <span className="tiny muted">No one rolls. It is settled when you send it: players whose passive score on their sheet is at least the DC see it, the rest never know. A sheet with no passive score for that skill is listed with no score.</span>}
+      {!passive && <Field label="Timer (seconds)" help="Empty for no timer"><input inputMode="numeric" value={timer} onChange={(e) => setTimer(e.target.value.replace(/[^\d]/g, ''))} /></Field>}
       <ErrorBox error={act.error} />
       <button type="submit" className="btn primary" disabled={act.busy}>{act.busy && !act.offline ? 'Sending…' : 'Send now'}</button>
     </form>
@@ -161,7 +166,7 @@ function EventCard({ e }: { e: any }) {
               return (
                 <tr key={r.account_id}>
                   <td>{nameOf(r.account_id)}</td>
-                  <td>{r.total !== null ? `${r.total} (rolled ${r.roll})` : r.choice !== null ? opt(r.choice) : 'Passed'}</td>
+                  <td>{e.kind === 'passive' ? (r.total !== null ? `passive ${r.total}` : 'no score on the sheet') : r.total !== null ? `${r.total} (rolled ${r.roll})` : r.choice !== null ? opt(r.choice) : 'Passed'}</td>
                   <td>
                     {open ? (
                       <div className="row" role="radiogroup" aria-label={`Result for ${nameOf(r.account_id)}`}>
@@ -169,7 +174,7 @@ function EventCard({ e }: { e: any }) {
                           <button key={k} type="button" role="radio" aria-checked={res === k} className={`btn small${res === k ? ' on' : ''}`} onClick={() => setOverride({ ...override, [r.account_id]: k })}>{k === 'success' ? 'Success' : 'Fail'}</button>
                         ))}
                       </div>
-                    ) : <span className={`chip ${r.result === 'success' ? 'green' : r.result === 'fail' ? 'red' : ''}`}>{r.result ?? '—'}</span>}
+                    ) : <span className={`chip ${r.result === 'success' ? 'green' : r.result === 'fail' ? 'red' : ''}`}>{e.kind === 'passive' ? (r.result === 'success' ? 'noticed' : r.result === 'fail' ? 'missed it' : '—') : r.result ?? '—'}</span>}
                   </td>
                 </tr>
               );
@@ -196,8 +201,8 @@ function EventCard({ e }: { e: any }) {
  * fail say, or the options as blocks to drag in order. Tree: what players see, wired to the check or each option, and
  * on to the outcomes; click a node to edit it below.
  */
-function QuickBuilder({ kind, prompt, isCheck, hasOptions, skill, setSkill, dc, setDc, options, setOptions, success, setSuccess, fail, setFail, publicVotes, setPublicVotes }: {
-  kind: string; prompt: string; isCheck: boolean; hasOptions: boolean; skill: string; setSkill: (v: string) => void; dc: string; setDc: (v: string) => void;
+function QuickBuilder({ kind, passive = false, prompt, isCheck, hasOptions, skill, setSkill, dc, setDc, options, setOptions, success, setSuccess, fail, setFail, publicVotes, setPublicVotes }: {
+  kind: string; passive?: boolean; prompt: string; isCheck: boolean; hasOptions: boolean; skill: string; setSkill: (v: string) => void; dc: string; setDc: (v: string) => void;
   options: string[]; setOptions: (v: string[]) => void; success: string; setSuccess: (v: string) => void; fail: string; setFail: (v: string) => void; publicVotes: boolean; setPublicVotes: (v: boolean) => void;
 }) {
   const [view, setView] = useBuilderView('quick');
@@ -207,8 +212,8 @@ function QuickBuilder({ kind, prompt, isCheck, hasOptions, skill, setSkill, dc, 
       value={which === 'pass' ? success : fail} onChange={(e) => (which === 'pass' ? setSuccess : setFail)(e.target.value)} />
   );
   const check = isCheck && (
-    <CheckBlock skill={skill || null} dc={dc ? Number(dc) : null} range={false} testid="quick-check" help="The DC is hidden from players."
-      onChange={(v) => { setSkill(v.skill ?? ''); setDc(v.dc ? String(v.dc) : ''); }} pass={outcome('pass')} fail={outcome('fail')} />
+    <CheckBlock skill={skill || null} dc={dc ? Number(dc) : null} range={false} testid="quick-check" help={passive ? 'The DC is hidden from players. No one rolls: their passive score decides.' : 'The DC is hidden from players.'}
+      onChange={(v) => { setSkill(v.skill ?? ''); setDc(v.dc ? String(v.dc) : ''); }} pass={outcome('pass')} fail={passive ? undefined : outcome('fail')} />
   );
   const optBlock = (o: string, i: number, handle: React.ReactNode) => (
     <div className="blk blk-tone-gold edit" data-testid="quick-option">
@@ -237,11 +242,11 @@ function QuickBuilder({ kind, prompt, isCheck, hasOptions, skill, setSkill, dc, 
   );
   // The tree: players see → check (pass / fail) or each option → the outcomes.
   const nodes: GraphNode[] = [
-    { id: 'see', title: 'Players see', body: prompt || 'What players see', icon: 'fa-eye', tone: 'muted', ports: isCheck ? [{ key: 'c', label: 'roll', to: 'check' }] : hasOptions ? options.map((o, i) => ({ key: `o${i}`, label: o || `Option ${i + 1}`, to: kind === 'reaction' ? (i === 0 ? 'win' : 'lose') : 'resolve' })) : [{ key: 'r', label: 'answer', to: 'resolve' }] },
-    ...(isCheck ? [{ id: 'check', title: `${skill || 'Skill'} · ${dc ? `DC ${dc}` : 'DC ?'}`, icon: 'fa-dice-d20', tone: 'teal' as const, ports: [{ key: 'p', label: '✓ Pass', tone: 'green' as const, to: 'win', required: true }, { key: 'f', label: '✗ Fail', tone: 'red' as const, to: 'lose', required: true }] }] : []),
+    { id: 'see', title: 'Players see', body: prompt || 'What players see', icon: 'fa-eye', tone: 'muted', ports: isCheck ? [{ key: 'c', label: passive ? 'passive' : 'roll', to: 'check' }] : hasOptions ? options.map((o, i) => ({ key: `o${i}`, label: o || `Option ${i + 1}`, to: kind === 'reaction' ? (i === 0 ? 'win' : 'lose') : 'resolve' })) : [{ key: 'r', label: 'answer', to: 'resolve' }] },
+    ...(isCheck ? [{ id: 'check', title: `${skill || 'Skill'} · ${dc ? `DC ${dc}` : 'DC ?'}`, icon: 'fa-dice-d20', tone: 'teal' as const, ports: [{ key: 'p', label: passive ? '✓ Noticed' : '✓ Pass', tone: 'green' as const, to: 'win', required: true }, ...(passive ? [] : [{ key: 'f', label: '✗ Fail', tone: 'red' as const, to: 'lose', required: true }])] }] : []),
     ...(!isCheck && kind !== 'reaction' ? [{ id: 'resolve', title: 'You resolve it', body: 'Pass or fail each answer', icon: 'fa-gavel', tone: 'muted' as const, ports: [{ key: 'p', label: '✓ Pass', tone: 'green' as const, to: 'win', required: true }, { key: 'f', label: '✗ Fail', tone: 'red' as const, to: 'lose', required: true }] }] : []),
     { id: 'win', title: 'On success', body: success || undefined, icon: 'fa-check', tone: 'green', ports: [] },
-    { id: 'lose', title: 'On failure', body: fail || undefined, icon: 'fa-xmark', tone: 'red', ports: [] },
+    ...(passive ? [] : [{ id: 'lose', title: 'On failure', body: fail || undefined, icon: 'fa-xmark', tone: 'red' as const, ports: [] }]),
   ];
   const editFor = (id: string | null) => id === 'check' || id === 'see' && isCheck ? check : id === 'see' ? opts : id === 'win' || id === 'lose' ? (isCheck ? check : <Block tone={id === 'win' ? 'green' : 'red'} icon={id === 'win' ? 'fa-check' : 'fa-xmark'} edit><span className="small blk-label">{id === 'win' ? 'On success' : 'On failure'}</span>{outcome(id === 'win' ? 'pass' : 'fail')}</Block>) : null;
   return (

@@ -1,9 +1,10 @@
 import type { WebFeature } from '../registry.ts';
-import AudioSetup from './AudioSetup.tsx';
-import PlayerAudio from './PlayerAudio.tsx';
 import { MyRecordings, RecordingsGM } from './Recordings.tsx';
 import TranscriptOverlay from './TranscriptIsland.tsx';
 import './audio.css';
+import { lazy } from 'react';
+const AudioSetup = lazy(() => import('./AudioSetup.tsx'));
+const PlayerAudio = lazy(() => import('./PlayerAudio.tsx'));
 
 const feature: WebFeature = {
   id: 'audio',

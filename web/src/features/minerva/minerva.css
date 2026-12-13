@@ -17,3 +17,68 @@
 .mn-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mn-write { display: grid; gap: 8px; }
 .mn-pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 0; }
+
+/* The Players tab: vault pages read as short notes, not as documents. */
+.mn-compact { margin-top: 6px; font-size: .92rem; }
+.mn-compact .md { font-family: inherit; font-size: .92rem; line-height: 1.45; }
+.mn-compact .md h1, .mn-compact .md h2, .mn-compact .md h3, .mn-compact h1, .mn-compact h2, .mn-compact h3, .mn-compact h4 { font-size: .95rem; margin: 8px 0 2px; font-variant: normal; letter-spacing: 0; text-transform: none; }
+.mn-compact p { margin: 2px 0 6px; }
+.mn-compact ul { margin: 2px 0 6px; padding-left: 18px; }
+
+/* A note opened from a link (?note=): a short glow so the eye finds it. */
+.mn-focus { outline: 2px solid var(--gold, #d4a94f); outline-offset: 2px; }
+
+/* My journal: search, the list of pages beside the entries, goals as a branch list. */
+.mn-search { width: 100%; margin: 4px 0 10px; }
+.mn-res-head { padding: 8px 12px 2px; text-transform: uppercase; letter-spacing: .06em; }
+.mn-res { width: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.mn-res:hover, .mn-res:focus-visible { background: var(--panel-2); }
+.mn-jgrid { display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: start; }
+.mn-jnav { position: sticky; top: 70px; display: flex; flex-direction: column; padding: 6px; max-height: 75vh; overflow: auto; }
+.mn-jlink { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.mn-jlink:hover, .mn-jlink:focus-visible { background: var(--panel-2); }
+.mn-jgrid > .mn-jphone { display: none; gap: 8px; }
+.mn-jnew { margin: 4px 4px 8px; align-self: flex-start; }
+@media (max-width: 760px) {
+  .mn-jgrid { grid-template-columns: 1fr; }
+  .mn-jgrid .mn-jnav.card { display: none; }
+  .mn-jgrid > .mn-jphone { display: flex; }
+  .mn-jphone .mn-jnew { margin: 0; flex: 0 0 auto; }
+  .mn-jselect { flex: 1 1 auto; min-width: 0; }
+}
+.mn-goals-head { padding: 10px 12px; border-bottom: 1px solid var(--line); gap: 8px; flex-wrap: wrap; align-items: center; }
+.mn-goal.sub { margin-left: 26px; border-left: 2px solid var(--line); }
+.mn-goal-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.mn-goal-row > .fa-solid { margin-top: 4px; }
+.mn-goal-title { font-weight: 600; }
+.mn-goal-acts { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mn-goal-notes summary { cursor: pointer; }
+@media (max-width: 760px) { .mn-goal-row { flex-wrap: wrap; } .mn-goal-acts { justify-content: flex-start; width: 100%; } }
+
+.mn-heat-pick { font: inherit; font-size: 12px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+.mn-heat-pick.gold { border-color: var(--gold, #d4a94f); color: var(--gold, #d4a94f); }
+.mn-heat-pick.teal { border-color: var(--teal); color: var(--teal); }
+.mn-heat-pick.red { border-color: var(--red, #d96a6a); color: var(--red, #d96a6a); }
+.mn-goal-form { margin-top: 6px; }
+.mn-goal-form .row { align-items: flex-start; }
+.mn-goal-form .row > .field { flex: 1 1 160px; }
+
+/* "⋯": a note's and a goal's actions in one menu, so rows stay slim. */
+.mn-more { position: relative; display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.mn-more-btn { min-width: 34px; justify-content: center; }
+.mn-more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; display: flex; flex-direction: column; min-width: 220px; padding: 4px; background: var(--panel, #1b2030); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.mn-goals.card.flush { overflow: visible; }
+.mn-share label.row { flex-wrap: nowrap; }
+.mn-share label.row > span { flex: 1 1 auto; min-width: 0; }
+.mn-entry-head { align-items: flex-start; gap: 8px; }
+.mn-entry-head .mn-more { justify-content: flex-end; }
+.mn-more-share { position: absolute; right: 0; top: calc(100% + 4px); z-index: 39; }
+.mn-more-item { display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.mn-more-item:hover, .mn-more-item:focus-visible { background: var(--panel-2); }
+.mn-more-item.danger { color: var(--red, #d96a6a); }
+.mn-more-share { width: min(440px, 86vw); }
+.mn-goal-acts { flex: 0 0 auto; }
+@media (max-width: 760px) { .mn-goal-acts { width: auto; } .mn-goal-row { flex-wrap: nowrap; } }
+
+.mn-more-item.mn-phone-only { display: none; }
+@media (max-width: 760px) { .mn-more .mn-out { display: none; } .mn-more-item.mn-phone-only { display: flex; } }

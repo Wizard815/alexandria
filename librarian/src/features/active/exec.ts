@@ -7,6 +7,7 @@ import { all, one, run } from '../../core/db.ts';
 import { now, parseJson, secret, sha256 } from '../../core/util.ts';
 import { harnessTools, runTool } from '../agent/harness.ts';
 import type { Call } from './intents.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 /** Tools Active mode, a wake command or an undo may run. Nothing that deletes, publishes, ends a session or writes pages. */
 export const ALLOWED = new Set([
@@ -65,7 +66,7 @@ export async function callOne(d: Deps, worldId: string, c: Call): Promise<CallRe
 interface Snap { combat: { active: boolean; round: number; turn: number; list: any[] }; sound: { music: any; ambience: any } }
 export function snapshot(d: Deps, worldId: string): Snap {
   const st = one<any>(d.db, 'SELECT * FROM combat WHERE world_id = ?', worldId) ?? { active: 0, round: 1, turn: 0 };
-  const list = all<any>(d.db, 'SELECT * FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId).map((x) => ({ ...x, effects: parseJson(x.effects, []) }));
+  const list = all<any>(d.db, `SELECT * FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId).map((x) => ({ ...x, effects: parseJson(x.effects, []) }));
   const s = one<any>(d.db, 'SELECT music, ambience FROM sound_state WHERE world_id = ?', worldId);
   return { combat: { active: !!st.active, round: st.round, turn: st.turn, list }, sound: { music: s?.music ? parseJson(s.music, null) : null, ambience: s?.ambience ? parseJson(s.ambience, null) : null } };
 }

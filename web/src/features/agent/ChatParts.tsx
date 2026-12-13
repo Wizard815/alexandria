@@ -4,13 +4,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
+import { ShareButton } from '../sessionchat/shared.tsx';
+import { RecallExact } from './RecallExact.tsx';
 import { useAuth } from '../../lib/auth.tsx';
+import { useWorld } from '../../lib/world.tsx';
 
-export interface Citation { kind: string; id: string; title: string; path?: string; snippet?: string }
+export interface Citation { kind: string; id: string; title: string; path?: string; snippet?: string; /** A moment the Squire recalled: its exact words are a History check (RecallExact). */ recall?: boolean }
 export interface Timings { totalMs: number; firstTokenMs?: number; modelMs: number; toolMs: number; gatewayMs: number; rounds: number; toolCalls: number; fast?: boolean }
 export interface GuideStep { kind: string; label: string; status: 'done' | 'waiting' | 'skipped' | 'blocked'; detail?: string }
 export interface GuideNote { id: string; name: string; version: number; why: string; steps: GuideStep[] }
-export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[] }
+export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[]; /** Sent to (user) or written by (assistant) the GM's ALT model: its name. */ alt?: string }
 
 const STEP_ICON: Record<GuideStep['status'], string> = { done: 'fa-circle-check', waiting: 'fa-hourglass-half', skipped: 'fa-circle-minus', blocked: 'fa-ban' };
 /** "Using guide: Towns" above a reply, with what each of the guide's steps did. */
@@ -30,15 +33,46 @@ export function GuideBox({ guides, phone }: { guides: GuideNote[]; phone?: boole
 }
 export interface Act { id: string; tool: string; summary: string; call: unknown; args?: Record<string, unknown>; status: string; result: string | null; createdAt: string; auto?: boolean; alwaysAsk?: boolean; decidedAt?: string | null }
 /** `incognito`: not saved; never listed, and deleted when it is left. */
-export interface ChatState { id: string; messages: Msg[]; actions: Act[]; busy: boolean; incognito?: boolean }
+export interface ChatState { id: string; messages: Msg[]; actions: Act[]; busy: boolean; incognito?: boolean; quick?: boolean }
 export interface Live { text: string; status: string; queue?: string }
 /** A chat in the list: `folder` is its path ('' = top level), `template` the template it was started from ('' = a main chat). */
 export interface ChatRow { id: string; title: string; updatedAt: string; folder?: string; template?: string }
 export type Item = { t: 'msg'; m: Msg } | { t: 'act'; a: Act };
 
-/** [Title] in a reply becomes a [[wikilink]] when it names a page the reply drew on. */
+/** A source from the Compendium: a click shows the entry here, and "Go to" opens it on the Compendium page. */
+function EntryLink({ c, href, onNavigate }: { c: Citation; href: string; onNavigate: (href: string) => void }) {
+  const { w } = useWorld();
+  const [open, setOpen] = useState(false);
+  const [e, setE] = useState<any>(null);
+  const [gone, setGone] = useState(false);
+  const toggle = () => {
+    setOpen((v) => !v);
+    if (!e && !gone) void w.call<any>('GET', `/compendium/entry/${encodeURIComponent(c.id)}`).then(setE).catch(() => setGone(true));
+  };
+  return (
+    <>
+      <button type="button" className="ag-entry-link wikilink" aria-expanded={open} onClick={(ev) => { ev.stopPropagation(); toggle(); }} data-testid="ag-entry-link"><i className="fa-solid fa-book-atlas" aria-hidden="true" /> {c.title}</button>
+      {open && (
+        <div className="ag-entry" data-testid="ag-entry">
+          {gone ? <span className="muted">Not in this world’s Compendium any more.</span> : !e ? <span className="muted">Loading…</span> : (
+            <>
+              <strong>{e.name}</strong> <span className="tiny faint">{e.kind}{e.type ? ` · ${e.type}` : ''} · {e.sourceName}</span>
+              <Markdown text={String(e.text ?? '').slice(0, 900)} />
+            </>
+          )}
+          <a href={href} className="btn small" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onNavigate(href); }} data-testid="ag-entry-goto">Go to the Compendium <i className="fa-solid fa-arrow-right" aria-hidden="true" /></a>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Citations that open a Compendium entry: a module term or a Compendium entry. */
+export const isEntry = (c: Citation) => c.kind === 'term' || c.kind === 'compendium';
+
+/** [Title] in a reply becomes a [[wikilink]] when it names a page or a Compendium entry the reply drew on. */
 export function linkCitations(text: string, cites: Citation[]): string {
-  const pages = new Set(cites.filter((c) => c.kind === 'page').map((c) => c.title.toLowerCase()));
+  const pages = new Set(cites.filter((c) => c.kind === 'page' || isEntry(c)).map((c) => c.title.toLowerCase()));
   if (!pages.size) return text;
   return text.replace(/\[([^\][\n]{2,120})\](?![(:[])/g, (m, t: string) => (pages.has(t.trim().toLowerCase()) ? `[[${t.trim()}]]` : m));
 }
@@ -188,8 +222,8 @@ export function ActionCard({ a, phone, auto, decide, tools = {} }: { a: Act; pho
   const icon = st === 'done' ? 'fa-circle-check' : st === 'running' ? 'fa-spinner fa-spin' : st === 'failed' ? 'fa-triangle-exclamation' : 'fa-ban';
   const result = a.result && a.result !== '{}' ? a.result : '';
   return (
-    <div className={phone ? 'c' : 'card'} style={{ padding: phone ? undefined : '8px 12px', opacity: st === 'rejected' ? 0.7 : 1, borderColor: st === 'failed' ? 'var(--danger-text)' : undefined }} role="group" aria-label={`Action ${st}`} data-testid="action-card" data-status={st}>
-      <div className={phone ? 'tx' : undefined}><i className={`fa-solid ${icon}`} aria-hidden="true" /> <strong>{label}</strong> <span className="muted">· {title}</span></div>
+    <div className={phone ? 'c' : 'card'} style={{ padding: phone ? undefined : '8px 12px', minWidth: 0, opacity: st === 'rejected' ? 0.7 : 1, borderColor: st === 'failed' ? 'var(--danger-text)' : undefined }} role="group" aria-label={`Action ${st}`} data-testid="action-card" data-status={st}>
+      <div className={phone ? 'tx' : undefined} style={phone ? undefined : { minWidth: 0, overflowWrap: 'anywhere' }}><i className={`fa-solid ${icon}`} aria-hidden="true" /> <strong>{label}</strong> <span className="muted">· {title}</span></div>
       {visible && <span className={phone ? 'pill red' : 'chip red'}>{visible}</span>}
       {(result || st === 'failed') && st !== 'running' && <details className={phone ? 'tiny' : 'tiny muted'} open={st === 'failed' && result.length < 200}><summary>Result</summary><pre className="ag-result">{result.slice(0, 1500) || 'No details.'}</pre></details>}
     </div>
@@ -222,9 +256,9 @@ export function AutoSwitch({ phone, on, saving, onToggle, alwaysAsk, trusted = [
 }
 
 /** Messages and the actions waiting on the GM, in the order they happened. */
-export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, onLink, onNavigate, decide, retry, cardTools }: {
+export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, compendiumHref, onLink, onNavigate, decide, retry, cardTools }: {
   phone?: boolean; items: Item[]; live: Live | null; isGM: boolean; auto?: boolean; retry?: () => void; cardTools?: CardTools;
-  libraryHref: (id: string) => string; onLink: (e: React.MouseEvent) => void; onNavigate: (href: string) => void;
+  libraryHref: (id: string) => string; compendiumHref?: (id: string) => string; onLink: (e: React.MouseEvent) => void; onNavigate: (href: string) => void;
   decide: (a: Act, d: 'approve' | 'reject') => void;
 }) {
   const lastAssistant = [...items].reverse().find((x): x is { t: 'msg'; m: Msg } => x.t === 'msg' && x.m.role === 'assistant');
@@ -236,43 +270,51 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, onLi
         const m = it.m;
         const shown = m.status === 'working' ? (live && live.text.length >= m.text.length ? live.text : m.text) : m.text;
         const body = m.status === 'working' && !shown ? <WorkingNote live={live} since={m.at} className={phone ? 'sub' : 'muted'} />
-          : m.role === 'assistant' ? <><Markdown text={linkCitations(shown, m.citations)} linkTo={(title) => { const c = m.citations.find((x) => x.kind === 'page' && x.title.toLowerCase() === title.toLowerCase()); return c ? libraryHref(c.id) : '#'; }} />{m.status === 'working' && <span className="ag-cursor" aria-hidden="true" />}</>
+          : m.role === 'assistant' ? <><Markdown text={linkCitations(shown, m.citations)} linkTo={(title) => { const t = title.toLowerCase(); const c = m.citations.find((x) => x.kind === 'page' && x.title.toLowerCase() === t); if (c) return libraryHref(c.id); const e = compendiumHref && m.citations.find((x) => isEntry(x) && x.title.toLowerCase() === t); return e ? compendiumHref!(e.id) : '#'; }} />{m.status === 'working' && <span className="ag-cursor" aria-hidden="true" />}</>
             : <span style={{ whiteSpace: 'pre-wrap' }}>{m.text}</span>;
         const sources = m.citations.length > 0 && m.status !== 'working' && (
           <ul className={`tiny ${phone ? '' : 'muted '}ag-sources`} aria-label="Sources">
             {m.citations.map((c) => (
               <li key={`${c.kind}${c.id}`}>
                 {c.kind === 'page' ? <a href={libraryHref(c.id)} className="wikilink" onClick={(e) => { e.preventDefault(); onNavigate(libraryHref(c.id)); }}>{c.title}</a>
+                  : isEntry(c) && compendiumHref ? <EntryLink c={c} href={compendiumHref(c.id)} onNavigate={onNavigate} />
                   : c.kind === 'web' && /^https?:\/\//.test(c.path ?? '') ? <a href={c.path} target="_blank" rel="noopener noreferrer"><i className="fa-solid fa-globe" aria-hidden="true" /> {c.title}</a> : <strong>{c.kind === 'transcript' ? `Transcript, ${c.title}` : c.title}</strong>}
                 {c.snippet ? `: ${c.snippet}` : ''}
               </li>
             ))}
           </ul>
         );
+        // The Squire's recall answers: the exact words of each moment, for a History roll (players only).
+        const recalled = !isGM && m.role === 'assistant' && m.status === 'done' ? m.citations.filter((c) => c.recall).slice(0, 2) : [];
+        const exact = recalled.length > 0 && <div className="ag-recall">{recalled.map((c) => <RecallExact key={c.id} id={c.id} title={c.title} />)}</div>;
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
+        const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
+        const altTag = m.alt ? <span className="ag-alt-tag" title={m.role === 'user' ? `Sent to the ALT model (${m.alt})` : `Written by the ALT model (${m.alt}); no tools ran`} data-testid="ag-alt-tag"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT{m.role === 'assistant' ? ` · ${m.alt}` : ''}</span> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
         if (phone) {
           return (
-            <div key={m.id} className={`msg ag-msg${m.role === 'user' ? ' me' : ''}`} onClick={onLink}>
+            <div key={m.id} className={`msg ag-msg${m.role === 'user' ? ' me' : ''}${m.alt ? ' ag-alt' : ''}`} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} phone /> : null}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="sub"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="b" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
               {sources}
-              <div className="sub ag-stamp">{stamp}{timing ? <> · {timing}</> : null}</div>
+              {exact}
+              <div className="sub ag-stamp">{altTag}{altTag && stamp ? ' · ' : null}{stamp}{timing ? <> · {timing}</> : null}{share}</div>
             </div>
           );
         }
         return (
           <div key={m.id} className="stack tight" style={{ alignItems: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
-            <div className="card ag-msg" style={{ padding: '8px 12px', maxWidth: '92%', borderColor: m.role === 'user' ? 'var(--accent)' : undefined }} onClick={onLink}>
+            <div className={`card ag-msg${m.alt ? ' ag-alt' : ''}`} style={{ padding: '8px 12px', maxWidth: '92%', borderColor: m.role === 'user' ? 'var(--accent)' : undefined }} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} /> : null}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="tiny muted"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="btn small" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
             </div>
             {sources}
-            <span className="tiny muted">{stamp}{timing ? <> · {timing}</> : null}</span>
+            {exact}
+            <span className="tiny muted">{altTag}{altTag && stamp ? ' · ' : null}{stamp}{timing ? <> · {timing}</> : null}{share}</span>
           </div>
         );
       })}

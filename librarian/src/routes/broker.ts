@@ -22,13 +22,14 @@ import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { HttpError, id, int, now, oneOf, str } from '../core/util.ts';
 import { DEFAULT_SETTINGS, featureSetting, type Viewer } from '../core/policy.ts';
-import { classify, questionType, type Classification } from '../core/brokerClassify.ts';
+import { classify, questionType, sellFrom, type Classification } from '../core/brokerClassify.ts';
 import { addMinutesForWait, advance, formatDate, getCalendar, getClock } from '../features/clock/api.ts';
 import { migrateBrokerClock, moveClockTo } from '../features/broker2/clock.ts';
 import { leaks } from '../features/broker2/guard.ts';
 import { itemAnswer, rulesAnswer, visibleItems, type OtherAnswer } from '../features/broker2/other.ts';
 import { LOW_CONFIDENCE, allowedTopicHit, answersQuestion, needsAnswerCheck, realWorldAnswer, routeQuestion, type Labels } from '../features/broker2/routing.ts';
 import { escalateFromBroker } from '../features/sourcekeys/hook.ts';
+import { arbiterJudge, arbiterLooks, gmShouldReview, sellsPublicPart } from '../features/broker2/arbiter.ts';
 import { balance, money, spendable } from '../core/coin.ts';
 import { ctx, isGM, me, memberIds, names, settings } from './_shared.ts';
 
@@ -287,20 +288,29 @@ export default function brokerRoutes(d: Deps) {
       }
     }
 
-    const c = classify(db, d.library, w, question, len.id, viewer);
+    let c = classify(db, d.library, w, question, len.id, viewer);
+    // The Arbiter (a rerank model, when the world has one) reads the question against the best lines of each side: a
+    // GM-only line that answers it better makes it a guarded secret; a sellable line that does not answer it sends it to
+    // the GM (features/broker2/arbiter.ts). Without one the word verdict stands.
+    const arb = !guarded && arbiterLooks(c) ? await arbiterJudge(d, question, c) : null;
+    const publicPart = !!arb && sellsPublicPart(d, c, arb);
+    if (publicPart) c = { ...c, verdict: 'shared', reason: `The Arbiter: what players can read answers part of it (${arb!.player}; GM-only best ${arb!.gm}). The public part is sold; the GM-only part stays with you. (By words: ${c.reason})`, ...sellFrom(db, w, c.playerEvidence ?? [], len.id) };
+    else if (c.verdict === 'shared' && arb?.verdict === 'secret') c = { ...c, verdict: 'secret', reason: `${arb.reason} (By words: ${c.reason})`, knowledge: 'deep', player: null };
     let found = !guarded && c.verdict === 'shared' ? c.player : null;
     // A "why" or "how" question needs a shared text that really says why or how; one that only mentions the subject goes to the GM like any secret.
     let unanswered = false;
-    if (found && needsAnswerCheck(question, labels.type) && !(await answersQuestion(d, question, found.answer))) { found = null; unanswered = true; }
+    if (found && arb?.verdict === 'unanswered') { found = null; unanswered = true; }
+    else if (found && arb?.verdict !== 'shared' && needsAnswerCheck(question, labels.type) && !(await answersQuestion(d, question, found.answer))) { found = null; unanswered = true; }
     const tier = found ? cfg.tiers.find((t) => t.knowledge === c.knowledge) ?? cfg.tiers.find((t) => t.knowledge === 'local')! : cfg.tiers.find((t) => t.knowledge === 'secret')!;
     const secret = !found || tier.knowledge === 'secret' || tier.costCp === null;
     const refused = secret && cfg.unknown === 'refuse';
     const cost = secret ? null : Math.round(tier.costCp! * len.multiplier * c.multiplier);
-    const reason = guarded ? `Goes to you: ${labels.intent !== 'fact' ? labels.intent : 'the audit labels are low-confidence'}. ${c.reason}` : unanswered ? 'Goes to you: what players can read does not answer this why or how question.' : c.reason;
+    const reason = guarded ? `Goes to you: ${labels.intent !== 'fact' ? labels.intent : 'the audit labels are low-confidence'}. ${c.reason}` : unanswered ? (arb?.verdict === 'unanswered' ? `Goes to you: ${arb.reason}` : 'Goes to you: what players can read does not answer this why or how question.') : arb ? `${c.reason} ${arb.verdict === 'shared' ? arb.reason : ''}`.trim() : c.reason;
     // An answer that uses broker-level lines waits for the GM unless the world says brokerLevelDelivery: auto.
     const brokerLevel = !!found?.brokerLevel && !secret;
-    const delivery: Delivery = brokerLevel && featureSetting(settings(res), 'brokerLevelDelivery') !== 'auto' ? 'review' : tier.delivery;
-    keep({ kind: secret ? 'secret' : 'priced', tier: tier.id, cost, wait: secret ? null : tier.wait, found, refused, delivery, brokerLevel, classification: { ...c, reason, routing: labels } });
+    // So does the public part of a question whose GM-only side answers it better: the GM may add to it, refuse or refund.
+    const delivery: Delivery = (brokerLevel && featureSetting(settings(res), 'brokerLevelDelivery') !== 'auto') || (!!found && !!arb && arb.verdict !== 'secret' && gmShouldReview(d, arb)) ? 'review' : tier.delivery;
+    keep({ kind: secret ? 'secret' : 'priced', tier: tier.id, cost, wait: secret ? null : tier.wait, found, refused, delivery, brokerLevel, classification: { ...c, reason, routing: labels, ...(arb ? { arbiter: arb } : {}) } });
     const line = refused
       ? `${p} shakes their head. "Never heard of it. Ask me something else."`
       : secret
@@ -454,13 +464,16 @@ export default function brokerRoutes(d: Deps) {
     on(res);
     const w = ctx(res).world.id;
     const question = str(req.body?.question, 'question', { max: 500 });
-    const c = classify(db, d.library, w, question, String(req.body?.length ?? 'short'), { accountId: me(res), role: 'player' });
+    let c = classify(db, d.library, w, question, String(req.body?.length ?? 'short'), { accountId: me(res), role: 'player' });
+    const arbiter = arbiterLooks(c) ? await arbiterJudge(d, question, c) : null;
+    if (arbiter && sellsPublicPart(d, c, arbiter)) c = { ...c, verdict: 'shared', reason: `The Arbiter: what players can read answers part of it (${arbiter.player}; GM-only best ${arbiter.gm}). The public part is sold${gmShouldReview(d, arbiter) ? ' after your review' : ''}; the GM-only part stays with you. (By words: ${c.reason})`, ...sellFrom(db, w, c.playerEvidence ?? [], String(req.body?.length ?? 'short')) };
+    else if (c.verdict === 'shared' && (arbiter?.verdict === 'secret' || arbiter?.verdict === 'unanswered')) c = { ...c, verdict: arbiter.verdict === 'secret' ? 'secret' : 'unknown', reason: `${arbiter.reason} (By words: ${c.reason})`, knowledge: 'deep', player: null };
     const { cfg } = loadConfig(db, w);
     const tier = c.verdict === 'shared' ? cfg.tiers.find((t) => t.knowledge === c.knowledge) ?? null : cfg.tiers.find((t) => t.knowledge === 'secret') ?? null;
     const routing = await routeQuestion(d, w, question, topicsOf(res), visibleItems(d, w, me(res)).map((i) => i.name));
     // A model asking (spoofed marker or not) gets no GM-side text.
     const blind = ctx(res).viewer.audience === 'ai';
-    res.json({ ...c, ...(blind ? { gmEvidence: [], reason: 'Hidden from models.' } : {}), routing, tier: tier?.id ?? null, tier_name: tier?.name ?? null, cost_cp: c.verdict === 'shared' && tier?.costCp !== null && tier ? Math.round(tier.costCp! * c.multiplier) : null });
+    res.json({ ...c, ...(blind ? { gmEvidence: [], playerEvidence: [], reason: 'Hidden from models.' } : { arbiter }), routing, tier: tier?.id ?? null, tier_name: tier?.name ?? null, cost_cp: c.verdict === 'shared' && tier?.costCp !== null && tier ? Math.round(tier.costCp! * c.multiplier) : null });
   });
 
   const noteOut = (n: any) => ({ id: n.id, page_id: n.page_id, page_title: n.page_id ? one<any>(db, 'SELECT title FROM pages WHERE id = ?', n.page_id)?.title ?? null : null, topic: n.topic, text: n.text, knowledge: n.knowledge, active: !!n.active, from_request: n.from_request, at: n.at });

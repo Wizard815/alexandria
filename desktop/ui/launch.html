@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alexandria</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Alexandria</h1>
+  <p id="state" role="status" aria-live="polite">Opening your server…</p>
+  <div id="down" hidden>
+    <p>It may be down, you may be offline, or the server may have moved to a new address.</p>
+    <div class="row">
+      <button id="retry" type="button">Try again</button>
+      <button id="saved" class="ghost" type="button">Open the saved copy</button>
+      <button id="change" class="ghost" type="button">Change address</button>
+    </div>
+    <small>The saved copy works offline if you saved the world on This device. A new address means signing in again there.</small>
+  </div>
+</main>
+<script src="launch.js"></script>
+</body>
+</html>

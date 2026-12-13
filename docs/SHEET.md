@@ -45,16 +45,106 @@ screen and the Character module both say so.
   they were when imported, attacks with worn weapons (an estimate assuming proficiency), class features and racial
   traits, limited uses, skills, languages, feats, spells, items, coin, personality and backstory) is always written; the
   rest is chosen: the **Stats** module's rows (AC, initiative, speed, passives, spell DC and attack; the player's own rows
-  stay), limited uses (Rage, Ki, Second Wind…) and hit dice as **Counters** (an entry with the same name is
-  updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
+  stay), spell slots (*Spell slots L1*…, *Pact slots*), limited uses (Rage, Ki, Second Wind…) and hit dice as
+  **Counters** the player ticks in play (an entry with the same name is updated), HP / max / temporary HP (logged with source *import*), conditions (added, not replaced), the character name,
   class, level and ability scores for spells and mana (skipped for a player when the GM keeps them, `spellPlayerStats`),
   items sent to **Inventory** (a player's wait for the GM's approval as usual; names already there are skipped) and, for
   the GM only, known spells that match the world's spell list.
+- **In a world with mana** (the MANA house rule, `spellMana`): mana takes the place of spell slots, so no slot
+  counters are made and the import says so. The Character module shows the mana pool where the slots would be
+  (the import keeps D&D Beyond's slot numbers in its data, unused). The mana pool comes from the class and level the import sets (or the GM's own maximum). Spells
+  a character can cast are the ones in their codex: a player's import lists their D&D Beyond spells on the Character
+  module only, and the GM adds them (the import's known-spells option, or by hand) or the player studies them. Squire's
+  **Spells** button lists the codex spells with their mana cost and counts the imported ones the codex does not
+  have, with an **Import** button that sends them into the codex under the GM's rules for player imports. A mana-world
+  import also removes slot counters an earlier import made.
 - **Update** on the Character module imports the same character again; the module is replaced, never doubled.
 - It only goes one way. Nothing updates by itself, and nothing changed in Alexandria is written back to D&D Beyond (its
   unofficial data is read-only). Item quantities and items removed on D&D Beyond are not changed in Inventory.
 
 Nothing else on the sheet changes, and nothing is sent to D&D Beyond except the request for that character.
+
+## Rests
+
+When the Game Master takes a rest on the world clock (**Short rest** or **Long rest**):
+
+- **Short rest:** counters that come back on a short rest refill (an imported use marked "short rest", such as Second
+  Wind, and pact slots). Each player who has hit dice left gets a **Short rest** card on whatever page they are on:
+  set how many with − / + and **Roll 2d6** in the app, or tap **I rolled at the table…** and tap each die's number
+  (then **Use 2 dice**; a big pool can be typed as one total). Each die heals the roll plus the Constitution modifier
+  (at least 0) and is ticked off the hit dice counter. **Done** closes it.
+- **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
+  slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
+  (Settings, Player sheets: **Hit dice back on a long rest**, `sheetHitDiceLong`).
+- Mana refills by the world's mana rules as before. Counters a player made by hand have no reset and are left alone;
+  an imported counter keeps its reset (`reset: short | long` on the entry).
+- API: `GET /sheet/:aid` has `rest` (the waiting short rest and the dice left); `POST /sheet/:aid/hitdice`
+  `{ counterId, rolls: [4, 2] }` (tapped), `{ counterId, count }` (rolled here) or `{ counterId, sum, count }`;
+  `POST /sheet/:aid/rest/done`.
+
+### One roll prompt
+
+Every place that asks a player for a roll uses the same prompt (`web/src/ui/DiceRoll.tsx`): a **Roll** button that
+rolls in the app, and **I rolled at the table…**, which opens the die's faces to tap. Where the app does not know the
+bonus, a bonus box sits in front and is added to the face. A tapped natural 20 or 1 counts as a crit wherever the rule
+cares. Used by hit dice, quick-time checks, encounter checks (a story event shows only the faces: players roll real
+dice there), downtime events, initiative on the phone (`POST /initiative/mine/roll { d20?, bonus? }`: the bonus box starts
+at the sheet's Initiative; a changed one, say for a potion, is logged with what the sheet says), and the weave's checks.
+
+### Passive checks
+
+A quick event of kind **Passive check** (`kind: passive`, `skill` default Perception, `dc`) has no roll. It is settled
+when sent: each player's passive score is read from their sheet (the Stats module's "Passive Perception" entry, else
+the imported character's), and only those at or over the DC get the prompt ("You notice it"). The rest never see it.
+The GM sees every score, "noticed" or "missed it", and "no score on the sheet" for a sheet without one.
+
+## Skills and bonuses
+
+Every sheet has a **Skills and bonuses** module (wide, after Stats; it can be moved or folded, not removed): the six
+ability scores with their check and save, all 18 skills, initiative and the passive scores. Tap any row to see what makes
+its number.
+
+- **Base**: the ability modifier (the Codex's ability scores, else the imported character's) plus proficiency times the
+  row's mark: ○ none, ◐ half (Jack of All Trades), ● proficient, ◉ expertise. Marks come from the D&D Beyond import;
+  the GM can change any, and so can the player where they keep their own scores (`spellPlayerStats`). A number typed on
+  the **Stats** module under the same name ("Arcana +7", "Initiative +3", "Passive Perception 15") takes the base's place.
+- **Bonuses** the GM adds (`＋ Bonus`, or Minerva with `add_sheet_bonus`): from an **item** (counts only while they carry
+  it), an **effect** (Bless, Guidance, a curse), a **condition** (counts only while they have it) or a plain **GM edit**. Each
+  adds, takes away or sets the row, and may give advantage, disadvantage or an automatic fail. It can aim at one row, a
+  passive score only, or a group: every d20 test, every check, every save, every skill, or everything with one ability.
+  Edit or remove one from its "…" menu. **Lasts**: until removed, until the next short or long rest, until the next long
+  rest, or for a time on the world clock (minutes, hours, days from now; it shows the in-world date it ends). Rests from
+  the clock's buttons and the clock passing the end time remove it, and the log says it ended.
+- **Build bonuses**: a feat, the background, species, class or a third-party / homebrew option. The player can add, change
+  and remove these themselves (where they keep their own scores); item, effect, condition and GM bonuses stay the GM's.
+  A proficiency mark can say where it comes from ("Background: Sage").
+- **Names from the Compendium**: the bonus form's name field searches the Compendium for what the source is (feats;
+  species and their traits; backgrounds; class features; spells for an effect; conditions; anything for "other"),
+  covering the core rules, turned-on books, mods and the world's homebrew. Picking one fills the name, shows its text,
+  and keeps a link (`ref`), so the name opens its Compendium card on the sheet. Free text still works for anything the
+  Compendium lacks. Every name in play (bonuses, condition rules, imported parts) also gets its hover card when it matches.
+- **From the D&D Beyond import**: where each proficiency came from (class, background, species, feat), half proficiency
+  (Jack of All Trades), and the import's bonuses, advantage and disadvantage on checks, saves, initiative and passives
+  (Alert, a cloak, Dwarven Resilience) are listed under In play as "imported". The import's own totals it copies onto
+  Stats are then not counted twice; a number the player types there still wins.
+- **Condition rules** apply on their own: Poisoned and Frightened give disadvantage on checks, Exhaustion takes 2 per level
+  from every d20 test (World setting `sheetExhaustion: '2014'` uses the older disadvantage rule instead), Restrained gives
+  disadvantage on Dexterity saves, Paralyzed, Stunned, Unconscious and Petrified fail Strength and Dexterity saves.
+  Advantage and disadvantage cancel the 5e way; a passive score takes +5 or −5 for them.
+
+Every change (a mark, a bonus added, changed or removed) is in the sheet log.
+
+The same numbers drive play: the roll prompt (quick events, encounter checks, downtime events) starts its bonus box at the
+sheet's number and says when the sheet gives advantage or disadvantage (the player can still change the bonus; the change
+is noted); phone initiative and passive quick events read it on the server. Squire answers "what's my Stealth?" from it
+with no model, and its brief and Minerva (`sheet_bonuses`) get the whole table with the reasons.
+
+## Compendium cards on the Character module
+
+Attacks, limited uses, feats, features, skills and spells on the Character module that the Compendium knows are
+underlined. Hover one (desktop) for its card; click, tap or press and hold it to keep the card open with **Go to the
+Compendium** and **Share**. The names are matched as a list (`POST /compendium/match` with `list: true`), so a
+common one-word name such as Dagger counts here, unlike in a transcript.
 
 ## From the GM
 
@@ -112,12 +202,15 @@ account id or character name):
 - `POST /:aid/vitals { damage | heal | hp | maxHp | tempHp | setTempHp | conditions, note? }`.
 - `POST /:aid/mana { delta | set | full, note? }` (mana must be on).
 - `GET /:aid/recent`: recently seen people and places, as that player sees them.
-- `GET /log[?account=]`: HP and mana changes, newest first.
+- `GET /log[?account=]`: HP, mana and bonus changes, newest first.
+- `GET /:aid/bonuses[?text=1]`: every check, save, skill, initiative and passive with its parts and the bonuses in play.
+- `POST /:aid/bonuses { target, amount, mode: add|set, roll: adv|dis|fail|null, source: item|effect|condition|gm|feat|background|species|class|other, label, itemId|item, condition, note, until: none|short|long|time, minutes }` (GM; the player for build sources), `PATCH /:aid/bonuses/:id`, `DELETE /:aid/bonuses/:id` (same rule).
+- `POST /:aid/proficiency { key, mark: none|half|prof|expert|null, from? }` (the GM; the player too when `spellPlayerStats` is on).
 - `GET /party` (GM): every player's health, mana and re-rolls.
 - `POST /:aid/rerolls { kind: personal|party|gm, delta, note? }` (re-rolls on; the GM gives or takes back, a player spends their own).
 - `POST /:aid/gm-notes { kind: note|goal, text }` (GM), `PATCH /:aid/gm-notes/:id` (GM: text/kind/done; the player: done on a goal), `DELETE /:aid/gm-notes/:id` (GM).
 
-Assistant tools: `party_status` (GM read), `read_sheet` and `sheet_log` (reads for both: a player's helper only ever gets that player's own sheet and log, and the GM's assistant never gets a module the player marked private), and `change_player_hp`, `change_player_mana`, `give_reroll`, `add_sheet_note` and `update_sheet_note` (writes the GM approves). The player helper is also given the goals and notes the GM put on that player's sheet with every question, so it can answer "what does the GM want me to do" without a tool call.
+Assistant tools: `party_status` (GM read), `read_sheet`, `sheet_bonuses` and `sheet_log` (reads for both: a player's helper only ever gets that player's own sheet and log, and the GM's assistant never gets a module the player marked private), and `change_player_hp`, `change_player_mana`, `give_reroll`, `add_sheet_note`, `update_sheet_note`, `add_sheet_bonus`, `remove_sheet_bonus` and `set_sheet_proficiency` (writes the GM approves; a player's helper may set their own proficiency where allowed). The player helper is also given the goals and notes the GM put on that player's sheet with every question, so it can answer "what does the GM want me to do" without a tool call.
 
 A check against real models (Hy4 Flash for the GM, Ternary Bonsai 9B for a player) is in `web/e2e/features-real.mjs` (`FEATURES_REAL=1`; it costs under a cent).
 

@@ -179,14 +179,15 @@ export function cuesOf(line: LineIn, ctx: CueCtx, opts: { explicit?: boolean } =
   else if ((m = low.match(/\b(?:it |rain |snow )?(?:starts?|begins?|began|starts to|begins to)\s+(?:to\s+)?(?:rain|pour|storm)\b|\b(?:rain|a storm|thunder)\s+(?:begins|starts|breaks|rolls in|falls)\b|\bthe\s+(?:rain|storm)\s+(?:hammers|pelts|lashes|pours)\b|\bit(?:'s| is)\s+(?:pouring|raining)\b/))) push({ kind: 'ambience', layers: ['rain'], why: m[0] }, 0.8);
   else if ((m = low.match(/\b(?:the\s+)?(?:tavern|inn|room|hall|crowd|common room|market|square)\s+(?:goes|falls|grows|becomes|turns)\s+(?:quiet|silent|still|hushed)\b|\bsilence falls\b|\ba hush falls\b/))) push({ kind: 'ambience', layers: [], stop: true, why: m[0] }, 0.8);
   else if (/\b(?:stop|kill|cut|silence)\s+(?:the\s+)?(?:ambience|ambient sound|sounds)\b/.test(low)) push({ kind: 'ambience', layers: [], stop: true, why: 'stop ambience' }, 0.95);
-  if ((m = low.match(/\b(?:sfx|sound effect|sound)\s*[:\-–]\s*(.{2,40})/))) { const hit = SFX_WORDS.find(([re]) => re.test(m![1])); push({ kind: 'sfx', name: hit ? hit[1] : m[1].trim(), why: m[0] }, 0.95); }
+  // A sound effect only when the sound library holds one by that name: an empty library plays nothing.
+  if ((m = low.match(/\b(?:sfx|sound effect|sound)\s*[:\-–]\s*(.{2,40})/))) { const hit = SFX_WORDS.find(([re]) => re.test(m![1])); const name = hit ? hit[1] : m[1].trim(); if (hasSfx(ctx, name)) push({ kind: 'sfx', name, why: m[0] }, 0.95); }
   else for (const s of sentences(low)) {
     const hit = SFX_WORDS.find(([re]) => re.test(s));
     if (!hit) continue;
     // Narrated sound: something happens, the table should hear it. A question or a plan is not narration.
     if (/\?|\b(if|when|would|could|might|maybe|should|can i|do i|did you|will it)\b/.test(s)) continue;
     if (!/\b(a|the|an|you hear|from|in the|echoes?|outside|behind|above|below|ahead|suddenly|loud)\b/.test(s)) continue;
-    if (ctx.sfx.length && !ctx.sfx.some((n) => norm(n).includes(hit[1]))) continue;
+    if (!hasSfx(ctx, hit[1])) continue;
     push({ kind: 'sfx', name: hit[1], why: s.slice(0, 80) }, 0.82);
     break;
   }
@@ -417,6 +418,9 @@ function playerCues(line: LineIn, ctx: CueCtx): Scored[] {
 }
 
 /** Everything the lines say: GM rules, plus creatures joining and player rolls. */
+/** The sound library holds an effect whose name contains this one (how the sound tool finds it by name). */
+export const hasSfx = (ctx: Pick<CueCtx, 'sfx'>, name: string): boolean => !!norm(name) && ctx.sfx.some((n) => norm(n).includes(norm(name)));
+
 export function allCues(line0: LineIn, ctx: CueCtx, opts: { explicit?: boolean } = {}): Scored[] {
   const line = { ...line0, text: digitize(line0.text) };
   const base = cuesOf(line, ctx, opts);

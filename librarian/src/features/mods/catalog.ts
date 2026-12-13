@@ -84,6 +84,14 @@ const TARGETS: Record<string, { label: string; feature?: string }> = {
   combat: { label: 'Combat tracker' },
   inventory: { label: 'Inventory' },
   library: { label: 'Library' },
+  // Parts every world has (a rule's own parts, not features): naming them never blocks a rule.
+  hooks: { label: 'Hooks' },
+  rolls: { label: 'Dice rolls' },
+  rests: { label: 'Rests', feature: 'clock' },
+  records: { label: 'Records' },
+  counters: { label: 'Counters' },
+  presets: { label: 'Switches' },
+  switches: { label: 'Switches' },
 };
 
 /** Is this target here, for a world whose game modules are `gameModules`? Unknown names are a game module id or another feature. */

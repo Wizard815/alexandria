@@ -1,0 +1,14 @@
+{
+  "name": "Party travel",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "travel",
+  "addonName": "Party travel",
+  "requires": {
+    "clock": "^1",
+    "encounters": "^1",
+    "sculpt": "^1",
+    "sessioncache": "^1"
+  },
+  "worksWith": { "shop": "^1" }
+}

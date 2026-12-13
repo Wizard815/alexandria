@@ -146,7 +146,7 @@ function RoleCard({ r, v, onSaved, models }: { r: Role; v: View; onSaved: (v: Vi
                 {(Object.keys(LOAD_TEXT) as Load[]).map((k) => <option key={k} value={k}>{LOAD_TEXT[k]}</option>)}
               </select>
             : <span>{LOAD_TEXT[r.load]}</span>}
-          <span className="tiny muted">{r.load === 'always' ? 'Never unloaded.' : r.load === 'hold' ? 'Unloaded after the session, once its notes, story bible and embeddings are done.' : 'The server loads it on first use.'}</span>
+          <span className="tiny muted">{r.load === 'always' ? 'Never unloaded.' : r.load === 'hold' ? 'Unloaded after the session, once its notes, story bible and embeddings are done. Outside a session using it loads it and it is unloaded again once idle.' : 'The server loads it on first use; unloaded again once idle when no session is on.'}</span>
         </div>
       )}
       {r.health && (
@@ -278,7 +278,7 @@ function RoleGrid({ d, onPick }: { d: View; onPick: (job: string) => void }) {
         <button key={r.job} type="button" data-role-square={r.job} data-tone={tone(r)} onClick={() => onPick(r.job)} aria-label={`${roleName(r.job)}: ${TONE_TEXT[tone(r)]}`}
           style={{ border: '2px solid', ...TONE_STYLE[tone(r)], aspectRatio: '1', borderRadius: 12, fontFamily: 'inherit', color: 'var(--text)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, padding: 6, fontWeight: 700, fontSize: 15, textAlign: 'center' }}>
           {roleName(r.job).replace(' (default)', '')}
-          <span style={{ fontSize: 11, fontWeight: 400, opacity: 0.85 }}>{TONE_TEXT[tone(r)]}</span>
+          <span style={{ fontSize: 12, fontWeight: 400, opacity: 0.85 }}>{TONE_TEXT[tone(r)]}</span>
         </button>
       ))}
     </div>

@@ -6,9 +6,12 @@ import { all, one } from '../../core/db.ts';
 import { chat, chatJson, ModelUnavailable, type ChatMessage } from '../../core/ai.ts';
 import { HttpError, parseJson } from '../../core/util.ts';
 import { names } from '../../routes/_shared.ts';
-import { getClock } from '../clock/api.ts';
+import { formatDate, getCalendar, getClock } from '../clock/api.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { lineIsAside } from './leak.ts';
+import { handwrittenForLog } from '../handwriting/feed.ts';
+import { momentsFor } from './hooks.ts';
+import { travelForLog } from '../travel/store.ts';
 
 export const SECTIONS = ['Recap', 'Key moments', 'Loot & coin', 'People met', 'Open threads'] as const;
 const MAX_MATERIAL = 24_000;
@@ -38,6 +41,12 @@ export interface Gathered {
   notes?: string[];
   /** NPC encounters in the range: who met whom (features/encounters). Never what was said. */
   meetings?: string[];
+  /** Handwritten notes in the range, the players' copy only (features/handwriting). */
+  handwritten?: string[];
+  /** Lines other features add for the range (hooks.ts addMoments), e.g. a tavern game won. Player-safe. */
+  moments?: string[];
+  /** The travel log in the range, the party's lines only (features/travel): set out, days on the road, arrived. */
+  travel?: string[];
 }
 
 export function resolveRange(db: DB, worldId: string, b: { audioSessionId?: unknown; from?: unknown; to?: unknown }): { from: string; to: string; sessionIds: string[] } {
@@ -89,7 +98,10 @@ export function gather(db: DB, worldId: string, range: { from: string; to: strin
   const worldStartMinutes = clockRows.length ? (clockRows[0].before_minutes as number) : getClock(db, worldId).minutes;
   const meetings = all<any>(db, `SELECT account_id, npc_name, source FROM encounters WHERE world_id = ? AND ${inRange('created_at')} ORDER BY created_at`, worldId, range.from, range.to)
     .map((e) => `${nm[e.account_id] ?? 'Someone'} met ${e.npc_name}${e.source === 'wander' ? ' while wandering' : ''}`);
-  return { from: range.from, to: range.to, worldStartMinutes, playerLines, gmLines, combat, coin, loot, broker, clock, audioSessionIds: range.sessionIds, notes, meetings };
+  const handwritten = handwrittenForLog(db, worldId, range.from, range.to);
+  const moments = momentsFor(db, worldId, range.from, range.to);
+  const travel = travelForLog(db, worldId, range.from, range.to);
+  return { from: range.from, to: range.to, worldStartMinutes, playerLines, gmLines, combat, coin, loot, broker, clock, audioSessionIds: range.sessionIds, notes, meetings, handwritten, moments, travel };
 }
 
 const bullets = (xs: string[], none: string) => (xs.length ? xs.map((x) => `- ${x}`).join('\n') : none);
@@ -110,6 +122,9 @@ export function material(g: Gathered): string {
     `ITEMS:\n${bullets(g.loot, '(none)')}`,
     `BOUGHT ANSWERS:\n${bullets(g.broker, '(none)')}`,
     `NPC ENCOUNTERS (who met whom, in the app):\n${bullets(g.meetings ?? [], '(none)')}`,
+    ...(g.handwritten?.length ? [`HANDWRITTEN NOTES (players' view):\n${g.handwritten.join('\n\n')}`] : []),
+    ...(g.moments?.length ? [`AT THE TABLE (games and the like):\n${bullets(g.moments, '(none)')}`] : []),
+    ...(g.travel?.length ? [`TRAVEL LOG (kept by the GM and players during the session):\n${bullets(g.travel, '(none)')}`] : []),
     `WORLD CLOCK CHANGES:\n${bullets(g.clock, '(none)')}`,
   ].join('\n\n');
 }
@@ -127,7 +142,7 @@ export function skeleton(g: Gathered): string {
   const counts = new Map<string, number>();
   for (const l of g.playerLines) for (const m of l.text.matchAll(/(?<=[a-z,;]\s)([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)/g)) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
   const people = [...counts.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n);
-  const moments = [...g.combat, ...g.clock.map((c) => `Time passed: ${c}`), ...g.broker];
+  const moments = [...(g.travel ?? []).map((t) => `Travel: ${t}`), ...g.combat, ...(g.moments ?? []), ...g.clock.map((c) => `Time passed: ${c}`), ...g.broker];
   return [
     '## Recap', bullets(recap, '_No transcript was recorded for this session._'),
     '## Key moments', bullets(moments, '_Nothing recorded._'),
@@ -171,7 +186,7 @@ export async function draftSummary(d: Deps, g: Gathered): Promise<Drafted> {
   let markdown = '';
   let usedModel = false;
   try {
-    const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: mat }], temperature: 0.3 });
+    const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: mat }], temperature: 0.3, noThink: true });
     if (r.content.trim()) { markdown = r.content.trim() + '\n'; usedModel = true; }
   } catch (e) {
     if (!(e instanceof ModelUnavailable)) throw e;
@@ -181,7 +196,7 @@ export async function draftSummary(d: Deps, g: Gathered): Promise<Drafted> {
     { role: 'system', content: 'From this session material, propose how much in-world time passed. Answer with JSON only: {"minutes": whole number of minutes, "reason": short text, "travel": {"from": place, "to": place, "days": number, "route": text} (only if the party travelled), "rests": [{"kind": "short" or "long", "minutesIn": minutes from the start}] (only if they rested)}. If you cannot tell, answer {"minutes": 0}.' },
     { role: 'user', content: mat },
   ];
-  const proposal = cleanProposal(await chatJson(d, 'chat', msgs));
+  const proposal = cleanProposal(await chatJson(d, 'chat', msgs, undefined, { noThink: true }));
   return { markdown, proposal, usedModel };
 }
 
@@ -190,7 +205,7 @@ export async function reviseSummary(d: Deps, markdown: string, instruction: stri
     const r = await chat(d, 'chat', { messages: [
       { role: 'system', content: `${SYSTEM} You are given a draft and an instruction from the GM. Return the full revised summary only.` },
       { role: 'user', content: `DRAFT:\n${markdown}\n\nINSTRUCTION:\n${instruction}` },
-    ], temperature: 0.3 });
+    ], temperature: 0.3, noThink: true });
     if (!r.content.trim()) throw new HttpError(502, 'The model sent an empty answer');
     return r.content.trim() + '\n';
   } catch (e) {
@@ -201,6 +216,14 @@ export async function reviseSummary(d: Deps, markdown: string, instruction: stri
 
 // ---- shapes ----------------------------------------------------------------
 
+/** The day-by-day lines with their in-world date written out. */
+function labelled(db: DB, worldId: string, raw: unknown) {
+  const items = parseJson<any[]>(typeof raw === 'string' ? raw : '[]', []);
+  if (!items.length) return [];
+  const def = getCalendar(db, worldId).definition;
+  return items.map((x) => ({ ...x, label: Number.isInteger(x?.minutes) ? formatDate(def, x.minutes) : '' }));
+}
+
 export function draftOut(db: DB, r: any, withVersions = false) {
   const cur = one<any>(db, 'SELECT * FROM sessionlog_versions WHERE draft_id = ? AND n = ?', r.id, r.current_version);
   const base = {
@@ -208,6 +231,8 @@ export function draftOut(db: DB, r: any, withVersions = false) {
     version: r.current_version, markdown: cur?.markdown ?? '', gmNotes: r.gm_notes, usedModel: r.used_model === 1,
     proposal: parseJson<DateProposal | null>(r.proposal, null), dateStatus: r.date_status as string,
     dateApplied: parseJson<any>(r.date_applied, null), entryId: r.entry_id as string | null,
+    timeline: labelled(db, r.world_id, r.timeline), worldStart: r.world_start_minutes as number,
+    approvedAt: (r.approved_at ?? null) as string | null,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
   if (!withVersions) return base;
@@ -221,5 +246,6 @@ export function entryOut(r: any) {
     id: r.id, number: r.number, title: r.title, summary: r.summary, sessionAt: r.session_at,
     worldFrom: r.world_from_label, worldTo: r.world_to_label, worldFromMinutes: r.world_from_minutes, worldToMinutes: r.world_to_minutes,
     publishedAt: r.published_at, published: r.unpublished_at === null,
+    timeline: parseJson<unknown[]>(r.timeline ?? '[]', []),
   };
 }

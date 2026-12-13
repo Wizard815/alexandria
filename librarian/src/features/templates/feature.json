@@ -1,0 +1,13 @@
+{
+  "name": "Templates",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "generators",
+  "addonName": "Generators and templates",
+  "requires": {
+    "encounters": "^1",
+    "models": "^1",
+    "shop": "^1",
+    "spells": "^1"
+  }
+}

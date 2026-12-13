@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS agent_leaks (
 );
 `;
 
-export interface Citation { kind: 'page' | 'transcript' | 'term' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string }
+export interface Citation { kind: 'page' | 'transcript' | 'term' | 'compendium' | 'web'; id: string; title: string; path?: string; snippet?: string; sessionId?: string; /** A moment the Squire recalled from (playerhelp/recall.ts): the exact words are a History check. */ recall?: boolean }
 
 /**
  * A chat's folder as stored: a path of up to 6 names split by "/", each trimmed and at most 60 characters, '' for the
@@ -83,9 +83,10 @@ export const newChat = (db: DB, worldId: string, accountId: string, harness: 'gm
 export const ownChat = (db: DB, worldId: string, accountId: string, chatId: string) =>
   one<{ id: string; world_id: string; account_id: string; harness: 'gm' | 'player'; title: string; created_at: string; updated_at: string }>(db, 'SELECT * FROM agent_chats WHERE id = ? AND world_id = ? AND account_id = ?', chatId, worldId, accountId);
 
-export const addMessage = (db: DB, chatId: string, role: 'user' | 'assistant', content: string, extra: { status?: 'done' | 'working' | 'error'; citations?: Citation[]; context?: unknown; blocked?: boolean } = {}) => {
+/** `alt`: a message sent to (user) or written by (assistant) the GM's ALT model: the model's name. */
+export const addMessage = (db: DB, chatId: string, role: 'user' | 'assistant', content: string, extra: { status?: 'done' | 'working' | 'error'; citations?: Citation[]; context?: unknown; blocked?: boolean; alt?: string } = {}) => {
   const m = { id: id('msg_'), chat_id: chatId, role, content, status: extra.status ?? 'done', created_at: now() };
-  run(db, 'INSERT INTO agent_messages (id, chat_id, role, content, status, citations, context, blocked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', m.id, m.chat_id, m.role, m.content, m.status, JSON.stringify(extra.citations ?? []), extra.context === undefined ? null : JSON.stringify(extra.context), extra.blocked ? 1 : 0, m.created_at);
+  run(db, 'INSERT INTO agent_messages (id, chat_id, role, content, status, citations, context, blocked, created_at, alt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', m.id, m.chat_id, m.role, m.content, m.status, JSON.stringify(extra.citations ?? []), extra.context === undefined ? null : JSON.stringify(extra.context), extra.blocked ? 1 : 0, m.created_at, extra.alt ?? null);
   run(db, 'UPDATE agent_chats SET updated_at = ? WHERE id = ?', m.created_at, chatId);
   return m;
 };
@@ -113,7 +114,10 @@ export interface Timings {
   gateMs?: number;
   /** The GM harness only: the titles of the library matches the first message was given, best first. */
   hits?: string[];
+  /** Each model round: its time, first byte, tokens (in, out, of which thinking) and the tools it called with their time. */
+  steps?: Step[];
 }
+export interface Step { ms: number; firstByteMs?: number; firstTextMs?: number; inTok?: number; outTok?: number; thinkTok?: number; cost?: number; tools?: string[]; toolMs?: number; toolChars?: number }
 
 export const finishMessage = (db: DB, msgId: string, content: string, status: 'done' | 'error', citations: Citation[] = [], blocked = false, timings?: Timings) => {
   partials.delete(msgId);
@@ -129,6 +133,7 @@ export const messageView = (m: any) => ({
   id: m.id, role: m.role, text: m.status === 'working' ? partials.get(m.id) ?? m.content : m.content, status: m.status, citations: parseJson<Citation[]>(m.citations, []), at: m.created_at,
   timings: m.timings ? parseJson<Timings | null>(m.timings, null) : null,
   guides: m.guides ? parseJson<unknown[]>(m.guides, []) : [],
+  ...(m.alt ? { alt: String(m.alt) } : {}),
 });
 
 /** The guides a reply follows ("Using guide: Towns") and what each step did, shown above the reply. */
@@ -142,7 +147,7 @@ export function chatView(db: DB, chatId: string) {
   run(db, `UPDATE agent_messages SET status = 'error', content = 'The agent was interrupted. Ask again.' WHERE chat_id = ? AND status = 'working' AND created_at < ?`, chatId, stale);
   const msgs = all<any>(db, 'SELECT * FROM agent_messages WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map(messageView);
   const actions = all<any>(db, 'SELECT * FROM agent_actions WHERE chat_id = ? ORDER BY created_at, rowid', chatId).map(actionView);
-  return { id: c.id, harness: c.harness, title: c.title, incognito: !!c.incognito, createdAt: c.created_at, updatedAt: c.updated_at, messages: msgs, actions, busy: msgs.some((m) => m.status === 'working') };
+  return { id: c.id, harness: c.harness, title: c.title, incognito: !!c.incognito, ...(c.mode === 'quick' ? { quick: true } : {}), createdAt: c.created_at, updatedAt: c.updated_at, messages: msgs, actions, busy: msgs.some((m) => m.status === 'working') };
 }
 
 export const actionView = (a: any) => ({
@@ -158,10 +163,13 @@ export const INCOGNITO_IDLE_MS = 6 * 60 * 60_000;
  * Delete this account's incognito chats: the ones idle too long, or (`all`) every one but `keep`. A chat whose reply is
  * still being written is left until it finishes.
  */
-export function dropIncognito(db: DB, worldId: string, accountId: string, harness: string, o: { all?: boolean; keep?: string } = {}): number {
+export function dropIncognito(db: DB, worldId: string, accountId: string, harness: string, o: { all?: boolean; keep?: string; quick?: boolean } = {}): number {
   const idle = new Date(Date.now() - INCOGNITO_IDLE_MS).toISOString();
-  const rows = all<{ id: string }>(db, `SELECT c.id FROM agent_chats c WHERE c.world_id = ? AND c.account_id = ? AND c.harness = ? AND c.incognito = 1 AND c.id <> ? AND (? = 1 OR c.updated_at < ?)
-    AND NOT EXISTS (SELECT 1 FROM agent_messages m WHERE m.chat_id = c.id AND m.status = 'working')`, worldId, accountId, harness, o.keep ?? '', o.all ? 1 : 0, idle);
+  // `all` ends only the chats of the same kind: a new quick chat ends the last quick chat, a new incognito chat the last
+  // incognito one, so the two never close each other.
+  const rows = all<{ id: string }>(db, `SELECT c.id FROM agent_chats c WHERE c.world_id = ? AND c.account_id = ? AND c.harness = ? AND c.incognito = 1 AND c.id <> ?
+    AND (c.updated_at < ? OR (? = 1 AND (c.mode = 'quick') = ?))
+    AND NOT EXISTS (SELECT 1 FROM agent_messages m WHERE m.chat_id = c.id AND m.status = 'working')`, worldId, accountId, harness, o.keep ?? '', idle, o.all ? 1 : 0, o.quick ? 1 : 0);
   for (const r of rows) run(db, 'DELETE FROM agent_chats WHERE id = ?', r.id);
   return rows.length;
 }

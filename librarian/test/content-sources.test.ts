@@ -322,7 +322,7 @@ test('Sources: Open5e is a house rule; off, the world cannot pull from it, and l
   await ok('PUT', `/api/worlds/${W}/mods/open5e/enabled`, T.gm, { on: false });
   const off = await call('GET', `${M()}/sources`, T.gm);
   assert.equal(off.status, 403);
-  assert.match(JSON.stringify(off.body), /House rules/);
+  assert.match(JSON.stringify(off.body), /under Mods/);
   assert.equal((await call('POST', `${M()}/import/preview`, T.gm, { type: 'open5e', ...O5, documents: ['tob'] })).status, 403);
   assert.equal((await call('POST', `${M()}/import`, T.gm, { type: 'dnd5eapi', edition: '2014' })).status, 403);
   // The admin's library is not a mod, and the world still sees its books (nothing to download).

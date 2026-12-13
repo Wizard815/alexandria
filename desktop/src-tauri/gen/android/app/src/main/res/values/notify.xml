@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notify_channel">Game alerts</string>
+    <string name="notify_channel_desc">Your turn, quick events for you, game night starting soon and answers to your requests.</string>
+    <string name="notify_turn_channel">Your turn</string>
+    <string name="notify_turn_channel_desc">Buzzes when it is your turn in a fight.</string>
+</resources>

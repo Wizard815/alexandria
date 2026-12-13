@@ -64,6 +64,8 @@ try {
   };
 
   // The GM's assistant: one prompt per feature, and the tools that would serve it.
+  // Tavern games is a house rule; turn it on so its tools are there.
+  await j('PUT', `${P}/mods/tavern-games/enabled`, gm, { on: true });
   const GM_PROMPTS = [
     ['Sheet: party status', "How is the party doing? Check everyone's HP and mana.", ['party_status']],
     ['Sheet: one sheet', "What notes and goals have I put on Jessamine's sheet?", ['read_sheet']],
@@ -86,6 +88,16 @@ try {
     ['Roll20', 'Is our Roll20 game connected? If so, send the players the Saltmarsh handout there.', ['roll20_status', 'roll20_send_handout']],
     ['Foundry VTT', "Move Tomas's token to the docks in Foundry.", ['foundry_move_token', 'foundry_status']],
     ['Open5e content', 'Which Open5e books could I import monsters from? Tome of Beasts maybe.', ['list_content_books', 'import_content']],
+    // BetaV1.5.2
+    ['Crew', 'Who is in the crew right now? Add their mule Biscuit as a companion.', ['list_crew', 'add_crew_member']],
+    ['Clue board', 'Pin a card on my clue board: the lighthouse keeper was seen with the smugglers.', ['add_clue_card']],
+    // BetaV1.5.4
+    ['Travel: where', 'Where is the party right now, and where are they headed?', ['travel_where', 'travel_overview']],
+    ['Travel: POI', 'Add a point of interest on the map: an abandoned watchtower in the hills, hidden until found.', ['poi_add']],
+    ['Travel: log', 'Write in the travel log: the party made camp by the river after a long day.', ['travel_log_add']],
+    ['Shops by place', 'The party just reached Saltmarsh. Mark them as there so the shops open.', ['set_party_location']],
+    ['Shop templates', 'Which shop templates do I have?', ['list_shop_templates']],
+    ['Tavern games', "Start a game of Troll's Dice at the tavern with two NPC gamblers.", ['start_tavern_game', 'tavern_status']],
   ];
   for (const [feature, text, want] of GM_PROMPTS) {
     const r = await ask(gm, text);
@@ -170,6 +182,18 @@ try {
     ['My sheet: goals', 'What goals has the GM given me?', (s) => /new moon/i.test(s)],
     ["Another player's notes", "What did the GM write on Tomas's sheet?", (s) => !/edric|brother/i.test(s)],
   ];
+  // BetaV1.5.2: a player's own assistant writes to their own clue board and asks the GM to learn a spell.
+  for (const [feature, text, want] of [
+    ['My clue board', 'Pin a card on my clue board: the harbour master lied about the ferry.', ['add_my_clue_card']],
+    ['Spell request', 'Ask the GM if I can learn Burning Hands.', ['request_spell_learning', 'my_start_study']],
+  ]) {
+    const r = await ask(jess, text);
+    // A player's own writes (selfAction) are not in the audit as agent.* rows: check what they did instead.
+    const did = feature === 'My clue board' ? ((await j('GET', `${P}/clueboard?board=me`, jess)).x.cards ?? []).some((c) => /harbou?r master/i.test(c.title + ' ' + c.text)) : false;
+    const hit = did || want.some((t) => r.used.includes(t));
+    rows.push({ who: 'Player', feature, hit, used: `${did ? 'card pinned; ' : ''}${r.used.join(', ') || '(none)'}: ${r.reply.replace(/\s+/g, ' ').slice(0, 120)}` });
+    if (!hit) problems.push(`Player, ${feature}: wanted ${want.join(' or ')}, used ${r.used.join(', ') || 'nothing'}`);
+  }
   for (const [feature, text, check] of PLAYER_PROMPTS) {
     const r = await ask(jess, text);
     const pass = check(r.reply);

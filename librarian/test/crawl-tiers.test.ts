@@ -8,7 +8,7 @@ import { all, one, run } from '../src/core/db.ts';
 import { detailTick, ensureFull, readPages, resetFailures } from '../src/intake/detail.ts';
 import { levelCounts } from '../src/features/connections/crawl.ts';
 import { resetAncestorMemo } from '../src/intake/connectors/legendkeeper.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 import { depthCounts, resetBuckets } from '../src/intake/tiers.ts';
 
 const cleanups: (() => void)[] = [];

@@ -1,5 +1,6 @@
 // Squire (the players' quick helper) with a REAL model on OpenRouter (Hy4 Flash by default): each player's own
-// name and personality trait shapes the answer, and unusable traits fall back to the plain voice.
+// name and personality trait shapes the answer, and unusable traits fall back to the plain voice. Answers come in the
+// terse caveman voice (word counts are printed), and the lookups (HP, pack, slots...) are scripts that never call it.
 // Run from web/: NODE_USE_ENV_PROXY=1 SQUIRE_REAL=1 node e2e/squire-real.mjs (OPENROUTER_API_KEY, or a proxy that adds it)
 import path from 'node:path';
 import { root, startScript, tmpDir } from './lib.mjs';
@@ -29,7 +30,8 @@ try {
   const Q = `/api/worlds/${W}/helper/quick`;
   const S = `/api/worlds/${W}/helper/squire`;
   const ask = async (token, task, question = '') => { const r = await api('POST', Q, token, { task, question }); return r.body; };
-  const show = (label, sq, a) => console.log(`\n=== ${label}\n  squire: ${sq.name} | trait used: ${sq.traitUsed} | ${sq.trait || '(none)'}${sq.traitNote ? `\n  note: ${sq.traitNote}` : ''}\n  ${a.handoff ? `HANDOFF ${a.handoff.to}: ${a.handoff.reason}\n  ` : ''}${(a.answer || '').replace(/\n/g, '\n  ')}`);
+  const words = (t) => (t || '').split(/\s+/).filter(Boolean).length;
+  const show = (label, sq, a) => console.log(`\n=== ${label} (${a.scripted ? 'script, no model' : `${words(a.answer)} words`})\n  squire: ${sq.name} | trait used: ${sq.traitUsed} | ${sq.trait || '(none)'}${sq.traitNote ? `\n  note: ${sq.traitNote}` : ''}\n  ${a.handoff ? `HANDOFF ${a.handoff.to}: ${a.handoff.reason}\n  ` : ''}${(a.answer || '').replace(/\n/g, '\n  ')}`);
   const cases = [
     { label: 'plain (no name, no trait)', set: { name: '', trait: '' }, task: 'rules', q: 'What does the Dodge action do?', used: false },
     { label: 'pirate personality', set: { name: 'Pip', trait: 'a salty old pirate who says "arr" a lot' }, task: 'rules', q: 'What does the Dodge action do?', used: true, voice: /arr|matey|ye\b|aye/i },
@@ -53,6 +55,12 @@ try {
     else check(!!a.answer, `${c.label}: no answer`);
     if (c.voice && a.answer) check(c.voice.test(a.answer), `${c.label}: the personality did not show`);
     if (!c.used && a.answer) check(!/arr\b|liege|pie/i.test(a.answer) && !/[\u{1F300}-\u{1FAFF}]{3,}/u.test(a.answer), `${c.label}: a dropped trait leaked into the answer`);
+  }
+  // The lookups never reach the model: buttons and typed questions alike.
+  for (const [task, q] of [['items', ''], ['hp', ''], ['coin', ''], ['ask', "what's in my pack?"], ['ask', 'how much hp do i have left']]) {
+    const a = await ask(jess, task, q);
+    show(`lookup ${task}${q ? `: ${q}` : ''}`, (await api('GET', Q, jess)).body.squire, a);
+    check(a.scripted === true && a.model === null, `lookup ${task} ${q}: expected a script answer, got ${JSON.stringify(a).slice(0, 200)}`);
   }
   // Another player's Squire is untouched.
   const t = (await api('GET', Q, tom)).body.squire;

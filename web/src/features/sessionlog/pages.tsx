@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHead, ErrorBox, Empty, Loading, Field, Markdown, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
+import { EndingNotice } from './closing.tsx';
 
 /** "Session 3: Title", unless the title already names the session. */
 const entryLabel = (n: number, title: string) => (/^session\b/i.test(title.trim()) ? title : `Session ${n}: ${title}`);
@@ -12,10 +13,14 @@ interface Entry { id: string; number: number; title: string; summary: string; se
 interface Proposal { minutes: number; reason: string; travel?: { from: string; to: string; days: number; route: string }; rests?: { kind: string; minutesIn?: number }[] }
 interface Draft {
   id: string; title: string; version: number; markdown: string; gmNotes: string; usedModel: boolean; proposal: Proposal | null;
-  dateStatus: 'none' | 'pending' | 'accepted' | 'declined'; entryId: string | null; createdAt: string;
+  dateStatus: 'none' | 'pending' | 'accepted' | 'declined'; entryId: string | null; approvedAt: string | null; createdAt: string;
+  timeline: Line[]; worldStart: number;
   versions: { n: number; note: string; createdAt: string; size: number }[];
 }
-interface Overlap { text: string; source: string; aside: boolean; kind?: 'phrase' | 'terms' | 'model'; terms?: string[]; why?: string }
+/** One line of the day-by-day log: world clock minutes, what kind, the text, who (null: the party). */
+interface Line { id?: string; minutes: number; kind: 'went' | 'did' | 'met' | 'rest'; text: string; who: string | null; label?: string }
+const KIND_LABEL: Record<Line['kind'], string> = { went: 'Went', did: 'Did', met: 'Met', rest: 'Rested' };
+interface Overlap { text: string; source: string; aside: boolean; kind?: 'phrase' | 'terms' | 'model' | 'arbiter'; terms?: string[]; why?: string; score?: number }
 interface DraftRow { id: string; title: string; version: number; entryId: string | null; createdAt: string; dateStatus: string }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -65,7 +70,7 @@ export function SessionLogGM() {
   const [sel, setSel] = useState<string | null>(null);
   useEffect(() => {
     const e = params.get('entry');
-    const d = e ? entries.data?.find((x) => x.id === e)?.draftId : null;
+    const d = params.get('draft') ?? (e ? entries.data?.find((x) => x.id === e)?.draftId : null);
     if (d) setSel(d);
   }, [params, entries.data]);
   const [audioId, setAudioId] = useState('');
@@ -82,6 +87,7 @@ export function SessionLogGM() {
     <div className="page wide">
       <PageHead title="Recaps" lead="Draft a summary, review it, publish it to the players." />
       <ErrorBox error={drafts.error ?? entries.error ?? act.error} />
+      <EndingNotice inRecaps onOpen={setSel} />
       <div className="cols">
         <aside className="col-1 stack" style={{ maxWidth: 420 }}>
           <div className="card">
@@ -107,6 +113,7 @@ export function SessionLogGM() {
             {(entries.data ?? []).length ? entries.data!.map((e) => (
               <div key={e.id} className="list-item">
                 <span className="stack tight grow"><strong>{entryLabel(e.number, e.title)}</strong><span className="tiny muted">{span(e)}{e.published ? '' : ' · unpublished'}</span></span>
+                {e.published && e.draftId && <button className="btn small" onClick={() => setSel(e.draftId!)}>Edit</button>}
                 {e.published && <button className="btn small" disabled={act.busy} onClick={() => void unpublish(e.id)}>Unpublish</button>}
                 {!e.published && e.draftId && <button className="btn small" onClick={() => setSel(e.draftId!)}>Open draft</button>}
               </div>
@@ -128,7 +135,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [instr, setInstr] = useState('');
-  const [leaks, setLeaks] = useState<{ overlaps: Overlap[]; blocked: boolean; audited?: boolean } | null>(null);
+  const [leaks, setLeaks] = useState<{ overlaps: Overlap[]; blocked: boolean; audited?: boolean; judges?: ('arbiter' | 'audit')[] } | null>(null);
   const [prop, setProp] = useState<{ minutes: number; reason: string; edit: boolean } | null>(null);
   const [done, setDone] = useState('');
 
@@ -151,13 +158,19 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
     if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
     try {
       const e = await call<Entry>('POST', '/publish', force ? { force: true } : {});
-      setDone(`Published as session ${e.number}.`); setLeaks(null);
+      setDone(`Published as session ${e.number}.${(e as any).sessionClosed ? ' The session is finished: the after-session work is running.' : ''}`); setLeaks(null);
       await reloadAll();
     } catch (err) {
       // Show what overlaps, so the GM can fix it or publish anyway.
       setLeaks(await call('GET', '/leakcheck'));
       throw err;
     }
+  });
+  const approve = () => act.run(async () => {
+    if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
+    const r = await call<{ sessionClosed: boolean }>('POST', '/approve');
+    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running.' : 'Recap approved.');
+    await reloadAll();
   });
   const remove = () => act.run(async () => { await call('DELETE', ''); onGone(); });
 
@@ -204,18 +217,22 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
           ) : <p className="small muted">No date change proposed. Use the Clock page to move time.</p>}
       </div>
 
+      <DayByDay dr={dr} reload={reloadAll} />
+
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Publish</h3>
-        <p className="small muted">Publishing first checks the summary against GM-only pages, secrets and everything said off the record.</p>
+        <p className="small muted">Publishing first checks the summary against GM-only pages, secrets and everything said off the record. Approving or publishing a recap finishes a session that is ending.</p>
         <div className="row">
+          <button className="btn" disabled={act.busy} onClick={() => void approve()} data-testid="approve-recap">Approve without publishing</button>
+          {dr.approvedAt && <span className="tiny muted">Approved {new Date(dr.approvedAt).toLocaleString()}</span>}
           <button className="btn" disabled={act.busy} onClick={() => void check()}>Check for leaks</button>
           <button className="btn primary" disabled={act.busy} onClick={() => void publish(false)}>{dr.entryId ? 'Publish this revision' : 'Publish'}</button>
           {leaks && leaks.overlaps.length > 0 && !leaks.blocked && <button className="btn danger" disabled={act.busy} onClick={() => void publish(true)}>Publish anyway</button>}
         </div>
-        {leaks && (leaks.overlaps.length === 0 ? <p className="small" role="status">No overlap with GM-only text found{leaks.audited ? ' (the audit model looked too)' : ''}.</p> : (
+        {leaks && (leaks.overlaps.length === 0 ? <p className="small" role="status">No overlap with GM-only text found{leaks.audited ? ` (${(leaks.judges ?? ['audit']).map((j) => (j === 'arbiter' ? 'Arbiter' : 'the audit model')).join(' and ')} looked too)` : ''}.</p> : (
           <div className="stack tight" role="alert">
             <strong>{leaks.blocked ? 'Remove the aside passages before publishing (they can never be published):' : 'These passages repeat or hint at GM-only text. Look at each one before you publish:'}</strong>
-            {leaks.overlaps.map((o, i) => <div key={i} className="error-box"><div>“{o.text}”</div><div className="tiny">{o.kind === 'terms' ? `Uses words only GM-only text has (${(o.terms ?? []).join(', ')}). From: ${o.source}` : o.kind === 'model' ? `The audit model thinks this hints at a GM note${o.why ? `: ${o.why}` : ''}. From: ${o.source}` : `From: ${o.source}`}{o.aside ? ' (never publishable)' : ''}</div></div>)}
+            {leaks.overlaps.map((o, i) => <div key={i} className="error-box"><div>“{o.text}”</div><div className="tiny">{o.kind === 'terms' ? `Uses words only GM-only text has (${(o.terms ?? []).join(', ')}). From: ${o.source}` : o.kind === 'model' ? `The audit model thinks this hints at a GM note${o.why ? `: ${o.why}` : ''}. From: ${o.source}` : o.kind === 'arbiter' ? `Arbiter scored this ${Math.round((o.score ?? 0) * 100)}% like a GM note${o.why ? `: “${o.why}”` : ''}. From: ${o.source}` : `From: ${o.source}`}{o.aside ? ' (never publishable)' : ''}</div></div>)}
           </div>
         ))}
       </div>
@@ -234,6 +251,65 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
         <h3 style={{ margin: 0 }}>GM notes <span className="chip">never published</span></h3>
         {dr.gmNotes ? <Markdown text={dr.gmNotes} /> : <p className="small muted">No GM-only lines were recorded.</p>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The day-by-day log on a draft: where the party went and what people did, one line each, on the in-world day. Built
+ * from the clock log, accepted travel, encounters and downtime; the GM fixes it here and it reaches the world calendar
+ * only when the session log is published.
+ */
+function DayByDay({ dr, reload }: { dr: Draft; reload: () => Promise<void> }) {
+  const { w, members } = useWorld();
+  const act = useAction();
+  const [lines, setLines] = useState<Line[]>(dr.timeline);
+  useEffect(() => setLines(dr.timeline), [dr.timeline]);
+  const base = Math.floor(Math.min(dr.worldStart, ...dr.timeline.map((l) => l.minutes)) / 1440) * 1440;
+  const dayOf = (m: number) => Math.floor((m - base) / 1440) + 1;
+  const hourOf = (m: number) => Math.floor((((m % 1440) + 1440) % 1440) / 60);
+  const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const at = (day: number, hour: number) => base + (Math.max(1, day) - 1) * 1440 + Math.min(23, Math.max(0, hour)) * 60;
+  // Live editing: each change saves itself a moment after you stop typing (a line with no text waits until it has some).
+  const plain = (ls: Line[]) => JSON.stringify(ls.map(({ label: _l, ...x }) => x));
+  const [saved, setSaved] = useState(() => plain(dr.timeline));
+  const [state, setState] = useState<'saved' | 'saving' | 'waiting' | 'error'>('saved');
+  useEffect(() => setSaved(plain(dr.timeline)), [dr.timeline]);
+  const current = plain(lines);
+  useEffect(() => {
+    if (current === saved) { setState('saved'); return; }
+    if (lines.some((l) => !l.text.trim())) { setState('waiting'); return; }
+    setState('saving');
+    const t = setTimeout(() => {
+      w.call('PUT', `/sessionlog/drafts/${dr.id}/timeline`, { items: JSON.parse(current) })
+        .then(() => { setSaved(current); setState('saved'); })
+        .catch(() => setState('error'));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [current, saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rebuild = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${dr.id}/timeline/rebuild`); await reload(); });
+  const players = (members ?? []).filter((m) => m.role !== 'guest');
+  return (
+    <div className="card stack" aria-label="Day by day">
+      <h3 style={{ margin: 0 }}>Day by day</h3>
+      <p className="small muted" style={{ margin: 0 }}>Where the party went and what people did, on the world calendar. Built from the clock log, travel, encounters and downtime. {dr.entryId ? 'Published: your changes show on the calendar right away.' : 'Players see it on the calendar once you publish.'} Changes save as you type.</p>
+      {lines.length === 0 && <p className="small muted" style={{ margin: 0 }}>Nothing recorded yet. Add a line, or move the clock with a reason (like "Travelled to Saltmarsh") and rebuild.</p>}
+      {lines.map((l, i) => (
+        <div key={l.id ?? i} className="row" style={{ alignItems: 'flex-end' }}>
+          <Field label="Day"><input type="number" min={1} value={dayOf(l.minutes)} onChange={(e) => set(i, { minutes: at(Number(e.target.value), hourOf(l.minutes)), label: undefined })} style={{ width: 64 }} /></Field>
+          <Field label="Hour"><input type="number" min={0} max={23} value={hourOf(l.minutes)} onChange={(e) => set(i, { minutes: at(dayOf(l.minutes), Number(e.target.value)), label: undefined })} style={{ width: 64 }} /></Field>
+          <Field label="What"><select value={l.kind} onChange={(e) => set(i, { kind: e.target.value as Line['kind'] })}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <Field label="Who"><select value={l.who ?? ''} onChange={(e) => set(i, { who: e.target.value || null })}><option value="">The party</option>{players.map((m) => <option key={m.id} value={m.id}>{m.character_name ?? m.display_name}</option>)}</select></Field>
+          <Field label={l.label ?? 'Line'}><input value={l.text} onChange={(e) => set(i, { text: e.target.value })} maxLength={300} style={{ minWidth: 220 }} /></Field>
+          <button className="btn small danger" type="button" aria-label={`Remove line ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <div className="row">
+        <button className="btn small" type="button" onClick={() => setLines([...lines, { id: `tl_man${Date.now().toString(36)}`, minutes: lines.length ? lines[lines.length - 1].minutes : base + 8 * 60, kind: 'did', text: '', who: null }])}>Add a line</button>
+        <button className="btn small" disabled={act.busy || state === 'saving'} onClick={() => void rebuild()} title="Build the lines again from the records; lines you added by hand stay">Rebuild from records</button>
+        <span className="small muted" role="status" aria-live="polite">{state === 'saving' ? 'Saving…' : state === 'waiting' ? 'A line needs some text before it saves' : state === 'error' ? "Couldn't save. Keep typing to try again" : 'All changes saved'}</span>
+      </div>
+      <ErrorBox error={act.error} />
     </div>
   );
 }

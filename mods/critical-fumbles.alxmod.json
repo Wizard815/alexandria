@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "critical-fumbles",
   "name": "Critical fumbles",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "A natural 1 on an attack roll has a small mishap the GM picks: a dropped weapon, an opening, a stumble.",
   "alexandria": ">=0.1",
@@ -14,6 +14,29 @@
       "assistant"
     ]
   },
+  "hooks": [
+    {
+      "id": "fumble",
+      "label": "Fumble",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "attack"
+        ],
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "chat": "{name} fumbles! Natural 1 on the attack."
+        },
+        {
+          "gmnote": "Critical fumble by {name}: pick a mild mishap (drop the weapon, give an opening, or stumble prone)."
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Critical fumbles (house rule)",

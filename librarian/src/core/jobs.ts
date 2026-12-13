@@ -9,7 +9,7 @@
 import type { DB } from './db.ts';
 import { all, one, run } from './db.ts';
 import { id, now } from './util.ts';
-import { withPriority } from './ai.ts';
+import { withPriority, withoutAsker } from './ai.ts';
 
 export type JobStatus = 'running' | 'done' | 'error' | 'cancelled' | 'interrupted';
 
@@ -110,7 +110,7 @@ export class Jobs {
     };
     try {
       // A tracked job is background work: its model calls wait behind the GM and the players, whoever started it.
-      const out = await withPriority(0, () => fn(ctx));
+      const out = await withoutAsker(() => withPriority(0, () => fn(ctx)));
       info.status = ctl.signal.aborted ? 'cancelled' : 'done';
       return out;
     } catch (err: any) {

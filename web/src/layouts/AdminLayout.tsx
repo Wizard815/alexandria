@@ -1,7 +1,7 @@
 // The library admin shell. It signs in with an admin session (/admin/login),
 // kept apart from the table session. A table session is used only while the
 // server still allows it (one account, or ALX_ADMIN_TABLE_LOGIN=1).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
 import { NavLink, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlexandriaClient } from '@alx/client';
 import { AuthScope, useAuth, type Me } from '../lib/auth.tsx';
@@ -82,7 +82,7 @@ export function AdminLayout() {
           </div>
         </div>
       </nav>
-      <main className="main"><AdminSearchBox /><OfflineBanner /><JobsBar /><Outlet /></main>
+      <main className="main"><AdminSearchBox /><OfflineBanner /><JobsBar /><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense></main>
     </div>
   );
   if (mode.kind === 'table') return body;

@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { startLifecycle, lifecycleTick, lifecycleView, resume, setManual, sessionLive, settled, warmSnapshot } from '../src/features/models/lifecycle.ts';
 import { run } from '../src/core/db.ts';
-import { embed } from '../src/core/ai.ts';
+import { chat, embed } from '../src/core/ai.ts';
 import { jobsOf } from '../src/core/jobs.ts';
 import { unloadEverything } from '../src/features/models/lifecycle.ts';
 
@@ -472,6 +472,111 @@ test('Lifecycle_Admin_StartAndEndButtonsDriveTheStripAndRefuseNonAdmins', async 
   assert.equal(f.loaded.size, 0);
   const r = await fetch(base + `${A}/lifecycle`);
   assert.ok(r.status === 401 || r.status === 403);
+  await f.close();
+});
+
+/** Run `fn` as if the wall clock were `ms` later (idle times are measured on the wall clock). */
+async function later<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  const real = Date.now;
+  Date.now = () => real() + ms;
+  try { return await fn(); } finally { Date.now = real; }
+}
+
+test('Lifecycle_OutsideASession_AQuestionLoadsAKeepLoadedModelAndItIsUnloadedOnceIdle', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { outsideIdleMinutes: 5, maxWaitMinutes: 120 });
+  clear(f);
+  await lifecycleTick(deps, T0);
+  assert.deepEqual(f.calls, [], 'no session, nobody asked: zero calls');
+  // Someone asks Minerva's chat model a question between sessions: the server loads it for that question.
+  await chat(deps, 'chat', { messages: [{ role: 'user', content: 'Who runs the harbour?' }] });
+  assert.ok(f.loaded.has('m-chat'));
+  clear(f);
+  await lifecycleTick(deps, T0 + 20_000);
+  let v = lifecycleView(deps);
+  assert.deepEqual(v.visits.map((x: any) => x.model), ['m-chat'], 'noted as loaded for a question');
+  assert.deepEqual(f.calls.filter((c) => c.path.includes('unload')), [], 'not unloaded while it was just used');
+  assert.equal(v.holds.length, 0, 'not held: keep loaded only holds during a session');
+  // Still idle for less than the wait: kept.
+  await later(min(4), () => lifecycleTick(deps, T0 + min(4)));
+  assert.deepEqual(f.calls.filter((c) => c.path.includes('unload')), []);
+  // Idle past the wait: unloaded, only that model.
+  await later(min(6), () => lifecycleTick(deps, T0 + min(6)));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')), ['POST /api/models/unload/m-chat']);
+  assert.ok(!f.loaded.has('m-chat'));
+  v = lifecycleView(deps);
+  assert.deepEqual(v.visits, []);
+  assert.equal(v.phase, 'off');
+  clear(f);
+  await later(min(30), () => lifecycleTick(deps, T0 + min(30)));
+  assert.deepEqual(f.calls, [], 'idle again: zero calls');
+  await f.close();
+});
+
+test('Lifecycle_OutsideASession_ASessionTakesOverAVisitAndItsOwnWorkIsNotAVisit', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { graceMinutes: 10, idleMinutes: 0, outsideIdleMinutes: 5 });
+  await chat(deps, 'chat', { messages: [{ role: 'user', content: 'A question before the game' }] });
+  await lifecycleTick(deps, T0);
+  assert.equal(lifecycleView(deps).visits.length, 1);
+  // The session starts: it holds the model now, the visit is gone.
+  setManual(deps, true);
+  await lifecycleTick(deps, T0 + min(1));
+  assert.deepEqual(lifecycleView(deps).visits, []);
+  await embed(deps, ['notes made during the session']);
+  endSession();
+  await lifecycleTick(deps, T0 + min(2));
+  clear(f);
+  await later(min(20), () => lifecycleTick(deps, T0 + min(13)));
+  assert.equal(sig(f).filter((s) => s.includes('unload')).length, 3, 'the session releases its holds as usual');
+  // Work done during the session is not counted as a question afterwards.
+  await later(min(21), () => lifecycleTick(deps, T0 + min(14)));
+  assert.deepEqual(lifecycleView(deps).visits, []);
+  await api('PUT', `${A}/lifecycle`, { idleMinutes: 3 });
+  await f.close();
+});
+
+test('Lifecycle_OutsideASession_EveryRoleIsUnloadedOnceIdle_HistorianAndLoadWhenNeededToo', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { graceMinutes: 10, idleMinutes: 0, outsideIdleMinutes: 5, policies: { chat: 'hold', audit: 'ondemand', extra: 'hold' } });
+  // A search between sessions: the Historian (embeddings) model is loaded for it, then unloaded once idle.
+  await embed(deps, ['where is the harbour']);
+  await lifecycleTick(deps, T0);
+  assert.deepEqual(lifecycleView(deps).visits.map((x: any) => x.model), ['m-embed']);
+  clear(f);
+  await later(min(6), () => lifecycleTick(deps, T0 + min(6)));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')), ['POST /api/models/unload/m-embed']);
+  // A "load when needed" role used during a session is not held, and is unloaded once idle after it.
+  setManual(deps, true);
+  await lifecycleTick(deps, T0 + min(7));
+  await chat(deps, 'audit', { messages: [{ role: 'user', content: 'Check this' }] });
+  await lifecycleTick(deps, T0 + min(8));
+  assert.deepEqual(lifecycleView(deps).visits.map((x: any) => x.model), ['m-audit'], 'noted while the session runs');
+  clear(f);
+  await later(min(9), () => lifecycleTick(deps, T0 + min(9)));
+  assert.deepEqual(f.calls.filter((c) => c.path.includes('unload')), [], 'never unloaded while the session is live');
+  endSession();
+  await later(min(10), () => lifecycleTick(deps, T0 + min(10)));
+  assert.deepEqual(sig(f).filter((s) => s.includes('unload')), ['POST /api/models/unload/m-audit'], 'unloaded once the session is over');
+  await later(min(30), () => lifecycleTick(deps, T0 + min(30)));
+  assert.deepEqual(lifecycleView(deps).visits, []);
+  await api('PUT', `${A}/lifecycle`, { idleMinutes: 3, policies: { audit: 'hold' } });
+  await f.close();
+});
+
+test('Lifecycle_OutsideASession_ZeroLeavesItToTheServer', async () => {
+  const f = await fake('argos');
+  await pointAt(f, 'argos');
+  await api('PUT', `${A}/lifecycle`, { outsideIdleMinutes: 0 });
+  await chat(deps, 'chat', { messages: [{ role: 'user', content: 'Hello' }] });
+  clear(f);
+  await later(min(60), () => lifecycleTick(deps, T0 + min(60)));
+  assert.deepEqual(f.calls, [], 'never unloaded by Alexandria');
+  assert.deepEqual(lifecycleView(deps).visits, []);
+  await api('PUT', `${A}/lifecycle`, { outsideIdleMinutes: 10 });
   await f.close();
 });
 

@@ -217,6 +217,8 @@ export class WorldClient {
   removeItem(id: string) { return this.r('DELETE', `/inventory/${id}`); }
 
   // Map marks
+  /** Every map this world already has (marks, fog or the table screen), for this viewer. */
+  mapIds() { return this.r<{ ids: string[] }>('GET', '/map/ids'); }
   marks(mapId: string) { return this.r<any[]>('GET', `/map/${encodeURIComponent(mapId)}/marks`); }
   addMark(mapId: string, mark: Record<string, unknown>) { return this.r('POST', `/map/${encodeURIComponent(mapId)}/marks`, mark); }
   removeMark(mapId: string, id: string) { return this.r('DELETE', `/map/${encodeURIComponent(mapId)}/marks/${id}`); }

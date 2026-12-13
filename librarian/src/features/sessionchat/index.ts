@@ -17,6 +17,7 @@ import {
 } from './chat.ts';
 import { acceptTrade, closeTrade, createTrade, tradeOut } from './trade.ts';
 import { fanout as fanoutTo, runCommand } from './hooks.ts';
+import { readShare } from './share.ts';
 
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => { run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now()); };
 
@@ -90,6 +91,11 @@ const feature: Feature = {
     );
     CREATE INDEX IF NOT EXISTS sessionchat_trades_world ON sessionchat_trades(world_id, created_at);
   `,
+  // A shared thing's snapshot (share.ts) on kind 'share' messages.
+  migrate: (db) => {
+    const cols = (db.prepare('PRAGMA table_info(sessionchat_messages)').all() as any[]).map((c) => c.name);
+    if (!cols.includes('share')) db.exec('ALTER TABLE sessionchat_messages ADD COLUMN share TEXT');
+  },
   worldMount: 'sessionchat',
   worldRoutes: (d: Deps) => {
     const r = Router({ mergeParams: true });
@@ -188,6 +194,15 @@ const feature: Feature = {
       const w = W(res);
       const s = currentSession(db, w);
       if (!s) throw new HttpError(409, isGM(res) ? 'No session is running: press Start session' : 'No session is running yet');
+      // A share: a Compendium entry, transcript line, assistant reply or combatant, read as this sender may see it. body is an optional note.
+      if (req.body?.share !== undefined) {
+        const share = readShare(db, w, viewer(res), settings(res), req.body.share);
+        const note = typeof req.body?.body === 'string' ? req.body.body : '';
+        const row = addMessage(db, w, { sessionId: s.id, channel: ch, authorId: me(res), role: viewer(res).role, body: note, share, replyTo: typeof req.body?.replyTo === 'string' ? req.body.replyTo : null });
+        fanout(w, ch, 'new', row);
+        res.status(201).json(viewMessage(db, row, viewer(res), w));
+        return;
+      }
       if (typeof req.body?.body !== 'string') throw new HttpError(400, 'body must be text');
       const replyTo = typeof req.body?.replyTo === 'string' ? req.body.replyTo : null;
       // A house rule's chat word ("/reroll personal") runs its action; what it returns is posted as the caller's message.
@@ -202,7 +217,7 @@ const feature: Feature = {
       if (m.author_id !== me(res)) throw new HttpError(403, 'You can only edit your own messages');
       openSession(m);
       if (m.deleted_at) throw new HttpError(404, 'Message not found');
-      if (m.kind !== 'text') throw new HttpError(400, 'Dice rolls cannot be edited');
+      if (m.kind !== 'text') throw new HttpError(400, m.kind === 'share' ? 'A shared card cannot be edited; delete it and share again' : 'Dice rolls cannot be edited');
       if (Date.now() - new Date(m.at).getTime() > EDIT_WINDOW_MS) throw new HttpError(403, 'Messages can only be edited for 10 minutes');
       const body = str(req.body?.body, 'body', { max: MAX_BODY }).trim();
       if (!body) throw new HttpError(400, 'Say something first');

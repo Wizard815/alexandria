@@ -119,3 +119,20 @@ test('TestClockPresets_ShortLongNextDay', () => {
   assert.equal(presetMinutes('next-day', at(22)), 9 * 60);
   assert.equal(presetMinutes('next-day', at(3)), 28 * 60, 'next day is always the following calendar day');
 });
+
+test('TestClockMath_NextMainMoonPhases', async () => {
+  const { nextMainPhases } = await import('../src/features/clock/calendar.ts');
+  const at = dateToMinutes(H, { year: 1492, month: 1, day: 5 });
+  const p = nextMainPhases(H, at, 4);
+  assert.deepEqual(p.map((x) => x.phase), ['first quarter', 'full moon', 'last quarter', 'new moon']);
+  assert.equal(formatDate(H, p[1].minutes), '16 Frostmoot 1492 AR · night');
+  assert.equal(p[3].minutes, dateToMinutes(H, { year: 1492, month: 2, day: 1 }), 'next new moon starts the next cycle');
+  assert.ok(p.every((x) => x.minutes > at));
+  // Exactly at a new moon, the next one is a whole cycle away.
+  const n = nextMainPhases(H, 0, 4);
+  assert.equal(n[n.length - 1].minutes, 30 * 1440);
+  assert.deepEqual(nextMainPhases({ ...H, moons: [] }, 0), []);
+  // Two moons interleave by time.
+  const two = nextMainPhases({ ...H, moons: [{ name: 'A', cycleDays: 8, offsetDays: 0 }, { name: 'B', cycleDays: 20, offsetDays: 5 }] }, 0, 2);
+  assert.deepEqual(two.map((x) => `${x.moon}:${x.phase}`), ['A:first quarter', 'A:full moon', 'B:full moon', 'B:last quarter']);
+});

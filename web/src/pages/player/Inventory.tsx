@@ -5,7 +5,7 @@
 // Accept / Decline, my own open offers, and how recent ones ended. Giving is free: coin and items move between
 // players and the party stash at once (the GM sees a log). Items can have a
 // picture.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { PageHead, Loading, ErrorBox, Empty, Tabs, Field, Modal, useAction, useToast } from '../../ui/index.tsx';
@@ -31,6 +31,10 @@ export default function PlayerInventory() {
   const act = useAction();
   const { toast, toastNode } = useToast();
   const weight = !!inv.data?.trackWeight;
+  // The item in Give / split, as the list has it now. If someone else (the GM, another player) moves it away while the form is
+  // open, the form closes instead of sending a move the server would refuse.
+  const movingNow = moving && inv.data ? inv.data.items.find((i) => i.id === moving.id && i.owner === moving.owner) ?? null : moving;
+  useEffect(() => { if (moving && !movingNow) { setMoving(null); toast(`${moving.name} was just moved by someone else`); } }, [moving, movingNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Quick move to/from the party stash. Free when giving is on; otherwise a request to the GM.
   const quickMove = (it: Item) => act.run(async () => {
@@ -95,7 +99,7 @@ export default function PlayerInventory() {
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
                         <button type="button" className="btn small ghost" onClick={() => setEdit(it)}>Edit</button>
                         <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void quickMove(it)}>{it.owner === 'party' ? 'Take' : 'To party'}</button>
-                        {giving && !locked && <button type="button" className="btn small ghost" disabled={act.offline} onClick={() => setMoving(it)}>Give / split…</button>}
+                        {giving && !locked && <button type="button" className="btn small ghost" disabled={act.offline || act.busy} onClick={() => setMoving(it)}>Give / split…</button>}
                         <button type="button" className="btn small ghost" aria-label={`Remove ${it.name}`} disabled={act.busy} onClick={() => void remove(it)}>✕</button>
                       </div>
                     </div>
@@ -113,7 +117,7 @@ export default function PlayerInventory() {
         </aside>
       </div>
       {!weight && <p className="tiny faint">Weight tracking is off for this world. Your GM can turn it on in World settings.</p>}
-      {moving && <MoveItemModal item={moving} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); toast(m); void inv.reload(); }} />}
+      {movingNow && <MoveItemModal key={movingNow.id} item={movingNow} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); toast(m); void inv.reload(); }} />}
       {viewing && <ImageViewer item={viewing} onClose={() => setViewing(null)} />}
       {edit && <ItemModal item={edit} owner={tab} weight={weight} onClose={() => setEdit(null)} onSaved={async (pending) => { setEdit(null); await Promise.all([inv.reload(), mine.reload()]); toast(pending ? 'Sent to the GM to approve' : 'Saved'); }} />}
       {toastNode}

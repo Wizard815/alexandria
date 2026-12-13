@@ -88,6 +88,12 @@ export interface DdbCharacter {
   /** Abilities with a number of uses (Rage, Ki, Channel Divinity...). */
   uses: { name: string; max: number; used: number; reset: string }[];
   traits: { personality: string; ideals: string; bonds: string; flaws: string; backstory: string };
+  /** Where each proficiency came from (Class, Background, Species, Feat…), by Skills-and-bonuses row key ("stealth", "save:wis"). */
+  profFrom?: Record<string, string>;
+  /** Rows with half proficiency (Jack of All Trades, Remarkable Athlete). */
+  halfProf?: string[];
+  /** Bonuses, advantage and disadvantage D&D Beyond gives checks, saves, initiative and passives, with where each comes from. */
+  rollBonuses?: { target: string; amount: number; roll: 'adv' | 'dis' | null; from: string; label: string }[];
 }
 
 /** The character id in a D&D Beyond link (or a bare id), or null. */
@@ -172,6 +178,42 @@ export function mapDdb(raw: unknown, url = ''): DdbCharacter {
   const saves = ABIL.filter((k) => has('proficiency', `${ABIL_NAME[k]}-saving-throws`));
   const skills = SKILLS.filter((s) => has('proficiency', s) || has('expertise', s))
     .map((s) => ({ name: s.split('-').map((w) => (w === 'of' ? w : w[0].toUpperCase() + w.slice(1))).join(' '), expertise: has('expertise', s) }));
+  // Where each roll bonus comes from: D&D Beyond groups its modifiers by race, class, background, item and feat.
+  const GROUP: Record<string, string> = { race: 'Species', class: 'Class', background: 'Background', item: 'Item', feat: 'Feat', condition: 'Condition' };
+  const grouped: [string, any][] = c.modifiers && typeof c.modifiers === 'object' ? Object.entries(c.modifiers).flatMap(([g, l]) => arr(l).map((m): [string, any] => [GROUP[g] ?? 'Other', m])) : [];
+  const named = (from: string, m: any): string => {
+    const cid = m?.componentId;
+    const hit = cid === null || cid === undefined ? '' : from === 'Feat' ? str(arr(c.feats).find((f) => f?.definition?.id === cid || f?.componentId === cid)?.definition?.name, 60)
+      : from === 'Item' ? str(arr(c.inventory).find((it) => it?.definition?.id === cid)?.definition?.name, 60)
+      : from === 'Class' ? str(arr(c.classes).flatMap((k) => [...arr(k?.classFeatures), ...arr(k?.subclassDefinition?.classFeatures)]).find((f) => (f?.definition?.id ?? f?.id) === cid)?.definition?.name ?? '', 60) : '';
+    const fallback = from === 'Background' ? str(c.background?.definition?.name, 60) : from === 'Species' ? str(c.race?.fullName, 60) || str(c.race?.baseName, 60) : '';
+    return hit || fallback || str(m?.friendlyTypeName, 40) || from;
+  };
+  const rowOf = (sub: string): string | null => {
+    if (SKILLS.includes(sub)) return sub;
+    const sv = ABIL.find((k) => sub === `${ABIL_NAME[k]}-saving-throws`);
+    if (sv) return `save:${sv}`;
+    const ck = ABIL.find((k) => sub === `${ABIL_NAME[k]}-ability-checks`);
+    if (ck) return `uses:${ck}`;
+    if (sub === 'saving-throws') return 'saves';
+    if (sub === 'ability-checks') return 'checks';
+    if (sub === 'initiative') return 'initiative';
+    const pv = /^passive-(.+)$/.exec(sub);
+    if (pv && SKILLS.includes(pv[1])) return `passive:${pv[1]}`;
+    return null;
+  };
+  const profFrom: Record<string, string> = {};
+  const halfProf: string[] = [];
+  const rollBonuses: NonNullable<DdbCharacter['rollBonuses']> = [];
+  for (const [from, m] of grouped) {
+    const row = rowOf(String(m?.subType ?? ''));
+    if (!row) continue;
+    const label = named(from, m);
+    if (m?.type === 'proficiency' || m?.type === 'expertise') { if (!row.includes(':') || row.startsWith('save:')) profFrom[row] = `${from}${label && label !== from ? `: ${label}` : ''}`; }
+    else if (m?.type === 'half-proficiency' || m?.type === 'half-proficiency-round-up') halfProf.push(row);
+    else if (m?.type === 'bonus') { const v = int(m?.value, -30, 30) ?? 0; if (v) rollBonuses.push({ target: row, amount: v, roll: null, from, label }); }
+    else if (m?.type === 'advantage' || m?.type === 'disadvantage') rollBonuses.push({ target: row, amount: 0, roll: m.type === 'advantage' ? 'adv' : 'dis', from, label: `${label}${str(m?.restriction, 80) ? ` (${str(m.restriction, 80)})` : ''}` });
+  }
   const languages = uniq(mods.filter((m) => m?.type === 'language').map((m) => str(m?.friendlySubtypeName, 40))).slice(0, 20);
   const feats = uniq(arr(c.feats).map((f) => str(f?.definition?.name, 60))).slice(0, 30);
 
@@ -314,6 +356,7 @@ export function mapDdb(raw: unknown, url = ''): DdbCharacter {
     hp: { max, now, temp }, ac, speed, prof, saves, skills, languages, feats,
     spells: spells.slice(0, 300), items, coins, conditions,
     initiative, passivePerception, passiveInsight, passiveInvestigation, spellDc, spellAttack, inspiration: c.inspiration === true, hitDice, slots, pact, attacks: attacks.slice(0, 12), features: features.slice(0, 60), uses, traits,
+    profFrom, halfProf: [...new Set(halfProf)], rollBonuses: rollBonuses.slice(0, 60),
   };
 }
 
@@ -373,6 +416,9 @@ export function cleanCharacter(d: any): DdbCharacter | Record<string, never> {
     attacks: arr(d.attacks).slice(0, 12).map((a) => ({ name: str(a?.name, 60), hit: int(a?.hit, -10, 40) ?? 0, damage: str(a?.damage, 60), range: str(a?.range, 30) })).filter((a) => a.name),
     features: arr(d.features).slice(0, 60).map((f) => ({ name: str(f?.name, 60), from: str(f?.from, 40) })).filter((f) => f.name),
     uses: arr(d.uses).slice(0, 20).map((u) => ({ name: str(u?.name, 40), max: int(u?.max, 1, 99) ?? 1, used: int(u?.used, 0, 99) ?? 0, reset: str(u?.reset, 20) })).filter((u) => u.name),
+    ...(d.profFrom && typeof d.profFrom === 'object' ? { profFrom: Object.fromEntries(Object.entries(d.profFrom).slice(0, 60).filter(([k]) => /^[\w:-]{1,40}$/.test(k)).map(([k, v]) => [k, str(v, 80)])) } : {}),
+    ...(Array.isArray(d.halfProf) ? { halfProf: arr(d.halfProf).slice(0, 40).map((x) => str(x, 40)).filter((x) => /^[\w:-]+$/.test(x)) } : {}),
+    ...(Array.isArray(d.rollBonuses) ? { rollBonuses: arr(d.rollBonuses).slice(0, 60).map((b) => ({ target: str(b?.target, 40), amount: int(b?.amount, -30, 30) ?? 0, roll: b?.roll === 'adv' || b?.roll === 'dis' ? b.roll : null, from: str(b?.from, 20) || 'Other', label: str(b?.label, 120) })).filter((b) => /^[\w:-]+$/.test(b.target) && (b.amount || b.roll)) } : {}),
     traits: { personality: str(d.traits?.personality, 600), ideals: str(d.traits?.ideals, 400), bonds: str(d.traits?.bonds, 400), flaws: str(d.traits?.flaws, 400), backstory: typeof d.traits?.backstory === 'string' ? d.traits.backstory.slice(0, 3000) : '' },
   };
 }

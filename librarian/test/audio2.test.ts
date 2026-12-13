@@ -95,7 +95,7 @@ before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-audio2-'));
   const made = createApp({
     noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch,
-    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_MODEL_AUDIO_OPTIONS: '{"refineModel":"big-model"}', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_ADMIN_TABLE_LOGIN: '1' },
+    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_MODEL_AUDIO_OPTIONS: '{"refineModel":"big-model"}', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_SETTLE_MAX_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '3600000', ALX_ADMIN_TABLE_LOGIN: '1' },
   });
   deps = made.deps;
   server = made.app.listen(0);
@@ -485,4 +485,81 @@ test('Audio2_utterances: capped at the limit, cut at a sentence end, and the cut
   assert.equal(a[0].words.length, b[0].words.length, 'the first line keeps its cut while the speech grows');
   assert.equal(a[0].start, b[0].start);
   assert.equal(a.flatMap((u) => u.words).length, 120);
+});
+
+// ---- the banned list ------------------------------------------------------------------------------
+
+test('Audio2_banned: a banned word hides the line from players, even heard by two mics and misspelled by the model', async () => {
+  const sid = await newSession();
+  const added = await ok('POST', `${A()}/banned`, T.gm, { text: 'Valakar' });
+  assert.equal(added.entry.status, 'on');
+  await send('jess', sid, 'jess', 0, 0, [seg('I bet Vala Kar is behind the fire')], 0.6);
+  await send('tom', sid, 'tom', 0, 0, [seg('I bet Vala Kar is behind the fire')], 0.5);
+  await send('jess', sid, 'jess', 1, 10_000, [seg('we sail to Saltmarsh tonight')], 0.6);
+  const gm = await lines('gm', sid);
+  assert.equal(gm.find((l) => /Vala Kar/.test(l.text))!.audience, 'gm');
+  const seen = JSON.stringify(await lines('tom', sid));
+  assert.ok(!/Vala/i.test(seen), 'players never read it');
+  assert.ok(seen.includes('Saltmarsh'));
+  await ok('DELETE', `${A()}/banned/${added.entry.id}`, T.gm);
+});
+
+test('Audio2_banned: banning a word later hides lines players could already read, past sessions too; a GM\'s own mark stands', async () => {
+  const old = await newSession();
+  await send('jess', old, 'jess', 0, 0, [seg('the duke drinks blood at night')], 0.6);
+  await send('jess', old, 'jess', 1, 10_000, [seg('the duke has a fine garden')], 0.6);
+  await send('jess', old, 'jess', 2, 20_000, [seg('blood on the duke again')], 0.6);
+  const before = await lines('tom', old);
+  assert.equal(before.length, 3);
+  // The GM says players may read the third line whatever the rules say.
+  const third = (await lines('gm', old)).find((l) => l.text.startsWith('blood on'))!;
+  await ok('PATCH', `${A()}/lines/${third.id}`, T.gm, { audience: 'players' });
+  const r = await ok('POST', `${A()}/banned`, T.gm, { text: 'drinks blood' });
+  assert.equal(r.hidden, 1);
+  const after = (await lines('tom', old)).map((l) => l.text);
+  assert.ok(!after.some((t) => t.includes('drinks blood')));
+  assert.ok(after.some((t) => t.includes('garden')) && after.some((t) => t.startsWith('blood on')));
+  const again = await ok('POST', `${A()}/banned`, T.gm, { text: '  Drinks   BLOOD ' });
+  assert.equal(again.entry.id, r.entry.id, 'the same entry is not added twice');
+});
+
+test('Audio2_banned: revoke and ban suggests the secret from the line for the GM to keep; only the GM sees the list', async () => {
+  const sid = await newSession();
+  await send('jess', sid, 'jess', 0, 0, [seg(`so the ${GM_TITLE} is real`)], 0.6);
+  await send('tom', sid, 'tom', 0, 0, [seg(`so the ${GM_TITLE} is real`)], 0.5);
+  await send('jess', sid, 'jess', 1, 10_000, [seg('my cat is a wizard in disguise')], 0.6);
+  const gm = await lines('gm', sid);
+  const a = gm.find((l) => l.text.includes('Drowned'))!;
+  const b = gm.find((l) => l.text.includes('cat'))!;
+  assert.equal(a.audience, 'players', 'two mics: said at the table');
+  // No chat model in this test: the GM-only title in the line is suggested; a line with none is suggested whole.
+  await ok('PATCH', `${A()}/lines/${a.id}`, T.gm, { audience: 'gm', ban: true });
+  await ok('PATCH', `${A()}/lines/${b.id}`, T.gm, { audience: 'gm', ban: true });
+  let list: any[] = [];
+  for (let i = 0; i < 40 && list.filter((x) => x.status === 'suggested').length < 2; i++) { await new Promise((r) => setTimeout(r, 25)); list = (await ok('GET', `${A()}/banned`, T.gm)).banned; }
+  const sa = list.find((x) => x.sourceLine === a.id)!;
+  const sb = list.find((x) => x.sourceLine === b.id)!;
+  assert.equal(sa.status, 'suggested');
+  assert.match(sa.text.toLowerCase(), /drowned king/);
+  assert.equal(sb.text, 'my cat is a wizard in disguise');
+  assert.equal((await call('GET', `${A()}/banned`, T.jess)).status, 403);
+  assert.equal((await call('POST', `${A()}/banned`, T.jess, { text: 'x' })).status, 403);
+  // Suggestions do nothing until kept.
+  await send('tom', sid, 'tom', 1, 20_000, [seg('my cat is a wizard in disguise')], 0.6);
+  await send('jess', sid, 'jess', 2, 20_000, [seg('my cat is a wizard in disguise')], 0.5);
+  assert.ok((await lines('tom', sid)).some((l) => l.text.includes('cat')));
+  await ok('PATCH', `${A()}/banned/${sb.id}`, T.gm, { status: 'on', text: 'wizard in disguise' });
+  assert.ok(!(await lines('tom', sid)).some((l) => l.text.includes('cat')));
+  for (const x of (await ok('GET', `${A()}/banned`, T.gm)).banned) await ok('DELETE', `${A()}/banned/${x.id}`, T.gm);
+});
+
+test('Audio2_banned: a model\'s suggestion must be words really in the line', async () => {
+  const { inLine, saysBanned, termOf } = await import('../src/features/audio/banned.ts');
+  assert.equal(inLine('Duke Orsin', 'So, duke orsin, is the vampire!'), 'duke orsin');
+  assert.equal(inLine('the lich', 'the duke is a vampire'), null);
+  const terms = ['Valakar', 'Sunblade', 'Pell'].map(termOf);
+  assert.ok(saysBanned('a sun blade', terms));
+  assert.ok(!saysBanned('the sundial', terms));
+  assert.ok(!saysBanned('a pill', terms), 'short entries match word for word only');
+  assert.ok(saysBanned('Pell!', terms));
 });

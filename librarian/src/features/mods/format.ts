@@ -9,6 +9,7 @@
 import { parseRange, parseVer } from './semver.ts';
 import { gmJson } from '../../core/gmcompat.ts';
 import { checkSystem, emptySystem, type System } from './system.ts';
+import { checkHooks, type Hook } from './hooks.ts';
 export const KIT_VERSION = 2;
 /** The mod API version this Alexandria offers (code mods, see the Workshop design). */
 export const MOD_API = 1;
@@ -27,11 +28,14 @@ export const PERMISSIONS = {
   'glossary': 'Add rule text to the glossary',
   'assistant.tools': 'Give the assistant tools',
   'records': 'Keep its own lists',
+  'rolls': 'Change dice rolls in chat',
+  'combat': 'Step in on combat damage',
   'net': 'Reach the internet',
+  'widget': 'Show a panel in the phone home-screen widget',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const MAX_JSON = 128_000;
-const MAX = { options: 16, resources: 12, actions: 24, triggers: 12, commands: 8, rules: 12, presets: 24, args: 8 };
+const MAX = { options: 16, resources: 12, actions: 24, triggers: 12, commands: 8, rules: 12, presets: 24, args: 8, rolls: 6, widgets: 4, show: 6 };
 
 export type OptionSpec =
   | { type: 'boolean'; default: boolean; label: string; help?: string }
@@ -56,10 +60,31 @@ export interface Action {
   askReason: boolean;
   effect?: Effect;
 }
-export type When = 'longRest' | 'shortRest' | 'sessionStart' | 'sessionEnd';
+export type When = 'longRest' | 'shortRest' | 'nextDay' | 'sessionStart' | 'sessionEnd';
 export interface Trigger { on: When; resource: string; set?: Num | 'max'; add?: Num }
 export interface Command { word: string; args: string[]; action: string }
 export interface Rule { term: string; text: string }
+/** A roll button a rule adds to the player's sheet: a d20 with advantage, disadvantage or neither, plus a weapon's
+ *  attack bonus (`attack`, picked from the Character module) or a number the player types (`d20`). The server rolls it
+ *  and posts it in table chat with the rule's name, so everyone sees the house rule was used. */
+export type RollKind = 'attack' | 'd20';
+export type RollMode = 'normal' | 'advantage' | 'disadvantage';
+export type RollPlace = 'sheet' | 'home' | 'phone';
+export const ROLL_PLACES: readonly RollPlace[] = ['sheet', 'home', 'phone'];
+/** places: where players get the button (a House rules module on their sheet, a card on their home page, a panel in
+ *  the phone's home-screen widget); word: a chat
+ *  word that rolls it ("/bastrike 5" or "/bastrike longsword"), '' for none. */
+export interface SheetRoll { id: string; label: string; kind: RollKind; mode: RollMode; note: string; places: RollPlace[]; word: string }
+export const ROLL_KINDS: readonly RollKind[] = ['attack', 'd20'];
+export const ROLL_MODES: readonly RollMode[] = ['normal', 'advantage', 'disadvantage'];
+/** A panel in the phone's home-screen widget (see core/panels.ts): `own` is a panel of its own; `character` and `table`
+ *  add its lines to those widgets. show lists what it shows, in order: a counter of the viewer (`resource`), how many
+ *  records of a kind they have (`records`), or a button: one of the rule's roll buttons (`roll`) or a player's own
+ *  action (`action`, an action with by "owner"). At most two buttons. */
+export type WidgetPlace = 'own' | 'character' | 'table';
+export const WIDGET_PLACES: readonly WidgetPlace[] = ['own', 'character', 'table'];
+export type WidgetShow = { resource: string; label: string } | { records: string; label: string } | { roll: string } | { action: string };
+export interface Widget { id: string; title: string; place: WidgetPlace; show: WidgetShow[] }
 export interface Requires { settings: string[]; /** Other house rules it builds on: id → version range. */ mods: Record<string, string> }
 export interface Targets { /** Parts of Alexandria or game modules it is made for: it cannot be turned on without them. */ builtFor: string[]; /** Ones it adds to when present. */ worksWith: string[] }
 
@@ -72,6 +97,9 @@ export interface ModFile {
   summary: string;
   /** Mods in the same group are exclusive (e.g. 'magic': spell slots, spell points or MANA). */
   group: string;
+  /** Who it is for: the whole table (the GM turns it on for everyone), the GM alone (players never see it), or each
+   *  player (the GM allows it, then every player turns it on for themselves). */
+  audience: Audience;
   options: Record<string, OptionSpec>;
   resources: Resource[];
   actions: Action[];
@@ -81,6 +109,12 @@ export interface ModFile {
   gmBand: { chips: string[]; actions: string[] } | null;
   table: { title: string; actions: string[] } | null;
   rules: Rule[];
+  /** Roll buttons on the player's sheet (see SheetRoll). */
+  rolls: SheetRoll[];
+  /** Panels for the phone's home-screen widget (see Widget). */
+  widgets: Widget[];
+  /** Made with the quick Homebrew rule form: a small change to the 5e rules that every assistant always keeps in mind. */
+  homebrew: boolean;
   /** World settings to set while the mod is on (values may be "$option"); restored when it goes off. */
   presets: Record<string, unknown>;
   requires: Requires;
@@ -100,8 +134,12 @@ export interface ModFile {
   /** Kit 2: content for another part of Alexandria to read while the rule is on, by key (DownTime reads
    *  content.downtimeEvents: an event pack). The part that owns a key checks it (registerModContent). */
   content: Record<string, unknown>;
+  /** Kit 2: hooks, the places inside Alexandria a rule steps in (rolls, combat damage; hooks.ts). */
+  hooks: Hook[];
 }
-export interface Assistant { words: string[]; gm: string; player: string; tools: string[] }
+export type Audience = 'table' | 'gm' | 'player';
+export const AUDIENCES: Record<Audience, string> = { table: 'the whole table', gm: 'the GM only', player: 'each player who turns it on' };
+export interface Assistant { words: string[]; gm: string; player: string; tools: string[]; /** Always in the assistants' context while on, not only when a message names it. */ always: boolean }
 
 export interface Checked { mod: ModFile | null; errors: string[] }
 
@@ -114,7 +152,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ICON = /^fa-[a-z0-9-]{1,40}$/;
 const WHO: readonly Who[] = ['gm', 'owner', 'player', 'any'];
 const WHOSE: readonly Whose[] = ['own', 'anyPlayer', 'gm'];
-const WHEN: readonly When[] = ['longRest', 'shortRest', 'sessionStart', 'sessionEnd'];
+const WHEN: readonly When[] = ['longRest', 'shortRest', 'nextDay', 'sessionStart', 'sessionEnd'];
 
 /**
  * Check and clean a mod. Never throws: every problem is a plain sentence in
@@ -160,9 +198,10 @@ export function checkMod(raw: unknown): Checked {
     author: text(o.author, 'author', 60),
     summary: text(o.summary, 'summary', 300),
     group: o.group === undefined || o.group === '' ? '' : slug(o.group, 'group'),
-    options: {}, resources: [], actions: [], triggers: [], commands: [], sheet: null, gmBand: null, table: null, rules: [], presets: {},
+    audience: o.audience === undefined ? 'table' : (['table', 'gm', 'player'].includes(o.audience) ? o.audience : (err('audience must be table, gm or player'), 'table')),
+    options: {}, resources: [], actions: [], triggers: [], commands: [], sheet: null, gmBand: null, table: null, rules: [], rolls: [], widgets: [], homebrew: o.homebrew === true, presets: {},
     requires: { settings: [], mods: {} },
-    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {},
+    alexandria: '', api: 0, targets: { builtFor: [], worksWith: [] }, conflicts: [], permissions: [], system: emptySystem(), assistant: null, content: {}, hooks: [],
   };
 
   // ---- options
@@ -252,6 +291,20 @@ export function checkMod(raw: unknown): Checked {
   });
   const hasAct = (id: string) => actIds.has(id);
 
+  // ---- who it is for: a GM-only rule shows nothing to players; a player rule cannot change the whole world
+  if (mod.audience === 'gm') {
+    if (o.sheet) err('audience "gm": a rule for the GM alone cannot show a card on player sheets (drop sheet, or use audience "table")');
+    if (Array.isArray(o.actions) && o.actions.some((a: any) => a?.by && a.by !== 'gm')) err('audience "gm": every action must be by "gm"');
+    if (Array.isArray(o.commands) && o.commands.length) err('audience "gm": chat words are for players too; use audience "table"');
+  }
+  if (mod.audience === 'player') {
+    if (o.presets && typeof o.presets === 'object' && Object.keys(o.presets).length) err('audience "player": presets change the whole world; a rule each player turns on for themselves cannot have them');
+    if (o.group) err('audience "player": groups are for world-wide systems');
+  }
+
+  // ---- hooks (rolls, combat)
+  { const h = checkHooks(o.hooks, intOpt, hasRes, (k) => k in mod.options); mod.hooks = h.hooks; for (const e of h.errors) err(e); }
+
   // ---- triggers
   list(o.triggers, 'triggers', MAX.triggers).forEach((t: any, i: number) => {
     const at = `triggers[${i}]`;
@@ -296,6 +349,27 @@ export function checkMod(raw: unknown): Checked {
     if (!r || typeof r !== 'object') { err(`${at} must be { term, text }`); return; }
     mod.rules.push({ term: text(r.term, `${at}.term`, 80, true), text: text(r.text, `${at}.text`, 4000, true) });
   });
+
+  // ---- roll buttons on the sheet
+  const rollIds = new Set<string>();
+  list(o.rolls, 'rolls', MAX.rolls).forEach((r: any, i: number) => {
+    const at = `rolls[${i}]`;
+    if (!r || typeof r !== 'object') { err(`${at} must be { id, label, kind, mode }`); return; }
+    const rid = slug(r.id, `${at}.id`);
+    if (rid && rollIds.has(rid)) err(`${at}.id "${rid}" is used twice`);
+    rollIds.add(rid);
+    const kind = r.kind === undefined ? 'attack' : ROLL_KINDS.includes(r.kind) ? r.kind as RollKind : (err(`${at}.kind must be one of ${ROLL_KINDS.join(', ')}`), 'attack' as RollKind);
+    const mode = r.mode === undefined ? 'normal' : ROLL_MODES.includes(r.mode) ? r.mode as RollMode : (err(`${at}.mode must be one of ${ROLL_MODES.join(', ')}`), 'normal' as RollMode);
+    const places = r.places === undefined ? ['sheet'] as RollPlace[] : list(r.places, `${at}.places`, 3).filter((x: unknown, j: number) => ROLL_PLACES.includes(x as RollPlace) ? true : (err(`${at}.places[${j}] must be one of ${ROLL_PLACES.join(', ')}`), false)) as RollPlace[];
+    let word = '';
+    if (r.word !== undefined && r.word !== '') {
+      if (typeof r.word !== 'string' || !/^[a-z][a-z0-9]{1,19}$/.test(r.word)) err(`${at}.word must be a short lowercase word, like "bastrike"`);
+      else if (['roll', 'me', 'help'].includes(r.word)) err(`${at}.word "${r.word}" belongs to the chat itself`);
+      else word = r.word;
+    }
+    mod.rolls.push({ id: rid, label: text(r.label, `${at}.label`, 40, true), kind, mode, note: text(r.note, `${at}.note`, 120), places: [...new Set(places)], word });
+  });
+  if (o.homebrew !== undefined && typeof o.homebrew !== 'boolean') err('homebrew must be true or false');
 
   // ---- presets and what they need
   if (o.presets !== undefined) {
@@ -360,10 +434,11 @@ export function checkMod(raw: unknown): Checked {
     const a = o.assistant;
     if (!a || typeof a !== 'object' || Array.isArray(a)) err('assistant must be { words, gm, player, tools }');
     else {
-      for (const k of Object.keys(a)) if (!['words', 'gm', 'player', 'tools'].includes(k)) err(`assistant.${k} is not part of assistant (words, gm, player, tools)`);
+      for (const k of Object.keys(a)) if (!['words', 'gm', 'player', 'tools', 'always'].includes(k)) err(`assistant.${k} is not part of assistant (words, gm, player, tools, always)`);
+      if (a.always !== undefined && typeof a.always !== 'boolean') err('assistant.always must be true or false');
       const words = list(a.words, 'assistant.words', 24).filter((w: unknown, i: number) => typeof w === 'string' && w.trim().length >= 3 && w.length <= 40 ? true : (err(`assistant.words[${i}] must be a word or short phrase (3 to 40 letters)`), false)).map((w: string) => w.trim().toLowerCase());
       const tools = list(a.tools, 'assistant.tools', 12).filter((t: unknown, i: number) => typeof t === 'string' && /^[a-z][a-z0-9_]{1,60}$/.test(t) ? true : (err(`assistant.tools[${i}] must be a tool name like codex_search`), false));
-      mod.assistant = { words: [...new Set(words)] as string[], gm: text(a.gm, 'assistant.gm', 1200), player: text(a.player, 'assistant.player', 1200), tools: [...new Set(tools)] as string[] };
+      mod.assistant = { words: [...new Set(words)] as string[], gm: text(a.gm, 'assistant.gm', 1200), player: text(a.player, 'assistant.player', 1200), tools: [...new Set(tools)] as string[], always: a.always === true };
     }
   }
 
@@ -374,6 +449,44 @@ export function checkMod(raw: unknown): Checked {
     const taken = new Set(mod.actions.map((a) => a.id));
     for (const ra of mod.system.recordActions) if (taken.has(ra.id)) err(`recordActions: "${ra.id}" is also the id of an action; give it another`);
   }
+
+  // ---- panels for the phone's home-screen widget (checked against the parts above, so they come after them)
+  const widgetIds = new Set<string>();
+  list(o.widgets, 'widgets', MAX.widgets).forEach((wd: any, i: number) => {
+    const at = `widgets[${i}]`;
+    if (!wd || typeof wd !== 'object') { err(`${at} must be { id, title, place, show }`); return; }
+    const wid = slug(wd.id, `${at}.id`);
+    if (wid && widgetIds.has(wid)) err(`${at}.id "${wid}" is used twice`);
+    widgetIds.add(wid);
+    const place = wd.place === undefined ? 'own' : WIDGET_PLACES.includes(wd.place) ? wd.place as WidgetPlace : (err(`${at}.place must be one of ${WIDGET_PLACES.join(', ')}`), 'own' as WidgetPlace);
+    const show: WidgetShow[] = [];
+    let buttons = 0;
+    list(wd.show, `${at}.show`, MAX.show).forEach((x: any, j: number) => {
+      const sat = `${at}.show[${j}]`;
+      if (!x || typeof x !== 'object') { err(`${sat} must be { resource }, { records }, { roll } or { action }`); return; }
+      if (typeof x.resource === 'string') {
+        const r = mod.resources.find((y) => y.id === x.resource);
+        if (!r) err(`${sat}.resource "${x.resource}" is not one of this rule's resources`);
+        else show.push({ resource: r.id, label: text(x.label ?? r.label, `${sat}.label`, 30, true) });
+      } else if (typeof x.records === 'string') {
+        const k = mod.system.records.find((y) => y.id === x.records);
+        if (!k) err(`${sat}.records "${x.records}" is not one of this rule's record kinds`);
+        else show.push({ records: k.id, label: text(x.label ?? k.plural, `${sat}.label`, 30, true) });
+      } else if (typeof x.roll === 'string') {
+        if (!mod.rolls.some((y) => y.id === x.roll)) err(`${sat}.roll "${x.roll}" is not one of this rule's rolls`);
+        else { show.push({ roll: x.roll }); buttons++; }
+      } else if (typeof x.action === 'string') {
+        const a = mod.actions.find((y) => y.id === x.action);
+        if (!a) err(`${sat}.action "${x.action}" is not one of this rule's actions`);
+        else if (a.by !== 'owner') err(`${sat}.action "${x.action}" must be a player's own action (by "owner"): a widget press acts for the person holding the phone`);
+        else if (a.effect?.reroll) err(`${sat}.action "${x.action}" rerolls a chat roll, which a widget cannot pick: leave it to the sheet and chat`);
+        else { show.push({ action: a.id }); buttons++; }
+      } else err(`${sat} must be { resource }, { records }, { roll } or { action }`);
+    });
+    if (buttons > 2) err(`${at} has ${buttons} buttons: a widget panel holds at most 2`);
+    if (!show.length) err(`${at}.show needs at least one thing to show`);
+    mod.widgets.push({ id: wid, title: text(wd.title, `${at}.title`, 30, true), place, show });
+  });
 
   // ---- kit 2 content for other parts (an event pack for DownTime)
   if (o.content !== undefined && o.content !== null) {
@@ -390,7 +503,7 @@ export function checkMod(raw: unknown): Checked {
     }
   }
 
-  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content']);
+  const known = new Set(['kit', 'id', 'name', 'version', 'author', 'summary', 'group', 'audience', 'options', 'resources', 'actions', 'triggers', 'commands', 'sheet', 'gmBand', 'table', 'rules', 'presets', 'requires', 'alexandria', 'api', 'targets', 'conflicts', 'permissions', 'records', 'recordActions', 'timers', 'prompts', 'views', 'assistant', 'content', 'hooks', 'rolls', 'homebrew', 'widgets']);
   for (const k of Object.keys(o)) if (!known.has(k)) err(`"${k}" is not part of a mod (see docs/MODS.md for the parts)`);
 
   if (o.version !== undefined && !parseVer(mod.version)) err(`version must look like 1.0.0 (major.minor.patch)`);
@@ -400,8 +513,8 @@ export function checkMod(raw: unknown): Checked {
 
 /** A checked rule back in the shape of a file (what is saved, exported and shown to the assistant). */
 export function toFile(mod: ModFile): Record<string, unknown> {
-  const { system, assistant, content, ...rest0 } = mod;
-  const rest = { ...rest0, ...(assistant ? { assistant } : {}), ...(Object.keys(content).length ? { content } : {}) };
+  const { system, assistant, content, hooks, rolls, homebrew, widgets, ...rest0 } = mod;
+  const rest: Record<string, unknown> = { ...rest0, ...(rolls.length ? { rolls } : {}), ...(widgets.length ? { widgets } : {}), ...(homebrew ? { homebrew } : {}), ...(assistant ? { assistant: assistant.always ? assistant : (({ always: _a, ...x }) => x)(assistant) } : {}), ...(Object.keys(content).length ? { content } : {}), ...(hooks.length ? { hooks } : {}) };
   if (!system.records.length) return rest;
   return {
     ...rest,
@@ -419,7 +532,9 @@ export function impliedPermissions(mod: ModFile): Permission[] {
   if (mod.commands.length) p.add('chat.commands');
   if (mod.actions.some((a) => a.effect?.chat || a.effect?.reroll)) p.add('chat.post');
   if (mod.actions.some((a) => a.effect?.reroll)) p.add('chat.buttons');
-  if (mod.sheet) p.add('sheet.card');
+  if (mod.sheet || mod.rolls.length) p.add('sheet.card');
+  if (mod.rolls.length) p.add('chat.post');
+  if (mod.widgets.length) p.add('widget');
   if (mod.gmBand) p.add('gmband');
   if (mod.table) p.add('table');
   if (mod.triggers.length) p.add('clock.read');
@@ -427,6 +542,9 @@ export function impliedPermissions(mod: ModFile): Permission[] {
   if (mod.rules.length) p.add('glossary');
   if (mod.system.records.length) p.add('records');
   if (mod.assistant?.tools.length) p.add('assistant.tools');
+  if (mod.hooks.some((h) => h.on === 'roll')) p.add('rolls');
+  if (mod.hooks.some((h) => h.on !== 'roll')) p.add('combat');
+  if (mod.hooks.some((h) => h.do.some((d) => d.chat))) p.add('chat.post');
   if (mod.system.prompts.length || mod.system.recordActions.some((a) => a.effect?.chat) || mod.system.timers.some((t) => t.done.chat)) p.add('chat.post');
   if (mod.system.timers.some((t) => !t.on.startsWith('prompt:'))) p.add('clock.read');
   if (mod.system.views.some((v) => v.place === 'sheet')) p.add('sheet.card');

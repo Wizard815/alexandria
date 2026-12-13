@@ -1,5 +1,6 @@
 // "Today in the world": today's events and the next few days'. Each person
 // picks 3, 7 or 30 days; the choice is kept on the server.
+import { Link } from 'react-router-dom';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { ErrorBox, Loading, useAction } from '../../ui/index.tsx';
 import { dayWord, type ClockState, type WEvent } from './shared.tsx';
@@ -35,6 +36,7 @@ export default function TodayCard() {
           {d.today.length ? <EventList events={d.today} /> : <p className="small muted">Nothing planned today.</p>}
           <h3 style={{ margin: '4px 0 0', fontSize: 14 }}>Coming up</h3>
           {d.upcoming.length ? <EventList events={d.upcoming} /> : <p className="small muted">Nothing in the next {d.days} days.</p>}
+          <Link className="small" to="world-calendar">Open the world calendar (moons, your own events)</Link>
         </>
       )}
     </section>
@@ -47,7 +49,7 @@ export function EventList({ events }: { events: WEvent[] }) {
       {events.map((e, i) => (
         <li key={`${e.id}-${e.occursAt}-${i}`}>
           <strong style={{ fontWeight: 500 }}>{e.title}</strong>{' '}
-          <span className="tiny muted">{dayWord(e.daysAway)} · {e.occursLabel}{e.visibility === 'gm' ? ' · GM only' : ''}</span>
+          <span className="tiny muted">{dayWord(e.daysAway)} · {e.occursLabel}{e.visibility === 'gm' ? ' · GM only' : e.visibility === 'private' ? (e.mine ? ' · only you' + (e.sharedWith.length ? ' and who you shared with' : '') : ` · shared by ${e.createdByName ?? 'someone'}`) : ''}</span>
           {e.description && <div className="small muted">{e.description}</div>}
         </li>
       ))}

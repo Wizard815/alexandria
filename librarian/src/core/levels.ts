@@ -237,7 +237,12 @@ export function isModelSafe(text: string, classifiedGrams: Set<string> | null | 
 
 /** Web addresses are left out: a bare URL in the GM copy and the same URL rendered as a Markdown link in the AI copy must not look like different text. */
 const URLS = /\bhttps?:\/\/[^\s)\]*<>]+/gi;
-const tokens = (text: string): string[] => String(text ?? '').replace(URLS, ' ').toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? [];
+// Links are left out too. "(hidden)" is the placeholder for a link the reader may not follow, or one whose page was not known yet
+// when the GM copy was written; the AI copy has the page's name there ([[Sapporo]]). Neither holds a secret (a page name is a
+// few words, a run here is eight), but counted as words they made the GM copy differ from the AI copy, so a player copy with the
+// same run ("Hokkaido: (hidden), (hidden), ...") looked like it repeated classified text and was never embedded.
+const LINKS = /\[\[[^\]\n]*\]\]|\(hidden\)/gi;
+const tokens = (text: string): string[] => String(text ?? '').replace(URLS, ' ').replace(LINKS, ' ').toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? [];
 
 /** The first run of `n` words in `text` that `classifiedGrams` has, or null. */
 export function classifiedMatch(text: string, classifiedGrams: Set<string>, n = 8): string | null {

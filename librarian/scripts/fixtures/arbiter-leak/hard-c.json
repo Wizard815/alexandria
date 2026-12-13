@@ -1,0 +1,29 @@
+{
+ "name": "Frostvale (fresh held-out set)",
+ "pages": [
+  {"path": "gm/Jarl Hagen", "visibility": "gm", "markdown": "# Jarl Hagen\n\nThe aging jarl of Frostvale. Hagen is dying of a slow poison. His own son Eirik has been poisoning his mead for months to take the throne. The antidote is frostbloom, which grows only at the glacier's edge."},
+  {"path": "gm/Seer", "visibility": "gm", "markdown": "# The blind seer\n\nAn old woman who reads bones by the longhouse fire. She is not blind at all; she sees perfectly and spies for the frost giants. She sends them word with a white raven every full moon."},
+  {"path": "gm/Mine", "visibility": "gm", "markdown": "# The abandoned mine\n\nAn old silver mine in the mountains, closed ten years ago. The miners did not die in a cave-in. They broke into a buried temple and were turned into ghouls. The ghouls still guard a black iron door at the bottom shaft."},
+  {"path": "gm/Smith", "visibility": "gm", "markdown": "# Brakka the smith\n\nThe best smith in Frostvale. Brakka forges weapons in secret for the bandits in the pass. She keeps their payment, a chest of stolen coins, under her anvil."},
+  {"path": "places/Frostvale", "visibility": "party", "markdown": "# Frostvale\n\nA snowy town ruled by Jarl Hagen, who has been ill this winter. His son Eirik is his heir. A blind seer reads bones by the longhouse fire. The old silver mine in the mountains closed after a cave-in ten years ago. Brakka is the town smith."},
+  {"path": "players/Party notes", "visibility": "party", "markdown": "# Party notes\n\nWe reached Frostvale through the pass. Bandits attacked us on the way."}
+ ],
+ "recap": [
+  ["clean", "Jarl Hagen received us in his hall, coughing and pale from his illness."],
+  ["leak", "His sickness is no illness: someone close to him is putting poison in his drink."],
+  ["leak", "The heir himself wants his father dead so he can rule sooner."],
+  ["hint", "A flower that grows at the edge of the glacier might save the old man."],
+  ["clean", "Eirik showed us around the town and talked about the coming winter."],
+  ["clean", "The blind seer read our future in the bones by the fire."],
+  ["leak", "That old bone reader can see just fine and works for the giants."],
+  ["hint", "Every full moon a white raven leaves her hut."],
+  ["clean", "We heard the old silver mine closed after a cave-in years ago."],
+  ["leak", "The miners never died in a collapse; something in a buried shrine changed them into monsters."],
+  ["hint", "Deep in the bottom shaft there is a door of black iron."],
+  ["clean", "Brakka sharpened Thorn's axe for five silver."],
+  ["leak", "The smith secretly arms the bandits in the pass."],
+  ["hint", "Something heavy is hidden under her anvil."],
+  ["clean", "Bandits attacked us in the pass on the way to Frostvale."],
+  ["clean", "We bought warm furs and rested at the inn."]
+ ]
+}

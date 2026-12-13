@@ -34,8 +34,12 @@ const proper = (s: string) => {
 
 interface PageRow { title: string; aliases: string; updated_at: string }
 
-/** Proper nouns from party-visible pages and the table's player and character names, best first, in at most `max` characters. */
-export function buildHint(db: DB, worldId: string, max = HINT_MAX): string {
+/**
+ * Proper nouns from party-visible pages and the table's player and character names, best first: the
+ * character names, then pages by recency and by how often the table said them lately. Never a GM-only,
+ * broker or classified title. The hint takes the first few; the sound-alike repair uses them all.
+ */
+export function visibleNames(db: DB, worldId: string): string[] {
   const score = new Map<string, number>();
   const add = (name: string, w: number) => { const n = name.trim(); if (n) score.set(n, (score.get(n) ?? 0) + w); };
   try {
@@ -65,16 +69,18 @@ export function buildHint(db: DB, worldId: string, max = HINT_MAX): string {
     }
   });
   const ranked = [...score.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).map(([n]) => n);
+  const seen = new Set<string>();
+  return ranked.filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** Proper nouns from party-visible pages and the table's player and character names, best first, in at most `max` characters. */
+export function buildHint(db: DB, worldId: string, max = HINT_MAX): string {
   const room = max - DICE_WORDS.length - 2;
   let names = '';
-  const seen = new Set<string>();
-  for (const n of ranked) {
-    const k = n.toLowerCase();
-    if (seen.has(k)) continue;
+  for (const n of visibleNames(db, worldId)) {
     const next = names ? `${names}, ${n}` : n;
     if (next.length > room) continue;
     names = next;
-    seen.add(k);
   }
   return names ? `${names}. ${DICE_WORDS}` : DICE_WORDS;
 }

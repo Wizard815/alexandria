@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
 import { Outlet, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { startsInPhone } from '../features/gmphone/hooks.ts';
 import { useAuth } from '../lib/auth.tsx';
@@ -12,6 +12,8 @@ import { GMRail, GMTabs } from './GMMenu.tsx';
 import { NavSidePicker, useNavSide, useTopHeight } from '../lib/navSide.tsx';
 import { ZoomPicker } from '../lib/uiZoom.tsx';
 import { SessionButton } from './SessionButton.tsx';
+import { PreflightButton } from '../features/preflight/Preflight.tsx';
+import { RecapButton } from '../features/sessionlog/closing.tsx';
 
 // Search has its own wide box in this bar, so its small button is left out.
 const TOPBARS = F.FEATURES.filter((f) => f.topbar && f.id !== 'search').map((f) => f.topbar!);
@@ -43,7 +45,9 @@ export function GMLayout() {
     <div className="t-fantasy gmx">
       <header className="dmx-top" ref={top}>
         <AccountMenu connected={connected} />
+        <RecapButton />
         <SessionButton />
+        <PreflightButton />
         <button type="button" className="dmx-search" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))} aria-keyshortcuts="/" data-testid="menu-find">
           <i className="fa-solid fa-magnifying-glass" aria-hidden="true" /><span>Find any page, person or setting</span><kbd aria-hidden="true">/</kbd>
         </button>
@@ -58,12 +62,12 @@ export function GMLayout() {
         <GMRail base={base} badges={badges} />
         <div className="dmx-col">
           <GMTabs base={base} badges={badges} />
-          {F.gmBands.map((C, i) => <C key={i} />)}
-          <main className={`main${inWorkspace ? ' main-ws' : ''}`}><OfflineBanner /><Outlet /></main>
+          {F.gmBands.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
+          <main className={`main${inWorkspace ? ' main-ws' : ''}`}><OfflineBanner /><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense></main>
         </div>
       </div>
       <ShareHost />
-      {F.overlays.map((C, i) => <C key={i} />)}
+      {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
     </div>
   );
 }

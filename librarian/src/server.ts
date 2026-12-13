@@ -45,7 +45,7 @@ export async function resumeJobs(d: Deps) {
       if (j.kind === 'crawl' && j.params?.worldId) startCrawl(d, j.params.worldId, { mode: j.params.mode, sourceIds: j.params.sourceIds, by: null, full: !!j.params.full });
       else if (j.kind === 'sync' && j.params?.sourceId) void runSync({ db: d.db, library: d.library, dataDir: d.dataDir, vaultsDir: d.vaultsDir, fetch: d.fetch, env: d.env, mcp: d.testMcp }, j.params.sourceId, null, { tiered: !!j.params.tiered, full: !!j.params.full }).catch(() => {});
       else if (j.kind === REFRESH_KIND && j.params?.worldId) startRefresh(d, j.params.worldId, { by: null, full: !!j.params.full });
-      else if (j.kind === BULK_KIND && j.params?.worldId) startBulkBuild(d, j.params.worldId, { embeddings: !!j.params.embeddings, bible: !!j.params.bible });
+      else if (j.kind === BULK_KIND && j.params?.worldId) startBulkBuild(d, j.params.worldId, { embeddings: !!j.params.embeddings, bible: !!j.params.bible, bibleVectors: !!j.params.bibleVectors });
       else if (j.kind === 'rebuild' && j.params?.worldId) void d.library.rebuildPlayerCopiesAsync(j.params.worldId).catch(() => {});
       else continue;
       console.log(`Resumed: ${j.title}`);
@@ -66,6 +66,7 @@ export async function warmUp(d: Deps) {
     await resumeJobs(d);
     phase('caches');
     // The classified-text index and the vector rows are built on first use; building them now, between requests, keeps the first search quick.
+    await d.library.warmClassified();
     for (const w of all<{ id: string }>(d.db, 'SELECT id FROM worlds')) {
       d.library.containsClassified(w.id, 'warm up the classified text index');
       await tick();
@@ -95,7 +96,9 @@ export async function startServer(opts: StartOptions): Promise<{ app: ReturnType
   server.keepAliveTimeout = 65_000;
   if (!quiet) {
     console.log(`Alexandria librarian on :${port} (data in ${opts.dataDir ?? 'memory'})`);
-    console.log('First run? POST /api/setup with {username, password} to create the admin.');
+    let hasAccount = true;
+    try { hasAccount = !!deps.db.prepare('SELECT 1 FROM accounts LIMIT 1').get(); } catch { /* no accounts table yet */ }
+    if (!hasAccount) console.log('First run: POST /api/setup with {username, password} to create the admin.');
   }
   onListening?.();
   startMemoryGuard(deps);

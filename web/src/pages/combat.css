@@ -30,3 +30,10 @@
   .cb-hit .input { flex: 1 1 90px; }
   .cb-hit .btn { flex: 1 1 80px; }
 }
+
+/* A name in the player's turn order is a button that puts it in the chat. */
+.cb-order .cb-ref { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.cb-order .cb-ref:hover strong, .cb-order .cb-ref:focus-visible strong { text-decoration: underline dotted; }
+.cb-order .cb-down { margin-left: 6px; }
+.cb-order .who .chip { margin-left: 6px; }
+.cb-order .cb-share { margin-left: auto; min-height: 30px; font-size: 12px; }

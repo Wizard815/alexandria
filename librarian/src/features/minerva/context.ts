@@ -80,10 +80,11 @@ export function contextFor(d: Deps, worldId: string, who: string): Context {
   return { who: q, kind: 'campaign', title: 'The campaign now', sections, found: !q || sections.length > 0 };
 }
 
-export const threadsOf = (d: Deps, worldId: string): { title: string; rel: string; heat: string; kind: 'hook' | 'goal'; owner?: string }[] => {
-  const out: { title: string; rel: string; heat: string; kind: 'hook' | 'goal'; owner?: string }[] = [];
-  for (const h of listPages(d, worldId, 'gm/hooks/')) out.push({ title: h.title, rel: h.rel, heat: String(h.fm.heat ?? 'ongoing'), kind: 'hook' });
-  for (const g of listPages(d, worldId, 'players/').filter((p) => p.fm.type === 'goal')) out.push({ title: g.title, rel: g.rel, heat: String(g.fm.heat ?? 'ongoing'), kind: 'goal', owner: String(g.fm.player ?? '') });
+export const threadsOf = (d: Deps, worldId: string): { title: string; rel: string; heat: string; kind: 'hook' | 'goal'; owner?: string; parent?: string }[] => {
+  const out: { title: string; rel: string; heat: string; kind: 'hook' | 'goal'; owner?: string; parent?: string }[] = [];
+  const parent = (fm: Record<string, unknown>) => (typeof fm.parent === 'string' && fm.parent ? { parent: fm.parent } : {});
+  for (const h of listPages(d, worldId, 'gm/hooks/')) out.push({ title: h.title, rel: h.rel, heat: String(h.fm.heat ?? 'ongoing'), kind: 'hook', ...parent(h.fm) });
+  for (const g of listPages(d, worldId, 'players/').filter((p) => p.fm.type === 'goal')) out.push({ title: g.title, rel: g.rel, heat: String(g.fm.heat ?? 'ongoing'), kind: 'goal', owner: String(g.fm.player ?? ''), ...parent(g.fm) });
   const rank: Record<string, number> = { on: 0, ongoing: 1, simmering: 2, sleeping: 3 };
   return out.sort((a, b) => (rank[a.heat] ?? 9) - (rank[b.heat] ?? 9) || a.title.localeCompare(b.title));
 };

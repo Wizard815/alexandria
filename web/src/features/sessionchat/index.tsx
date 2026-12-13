@@ -1,7 +1,8 @@
 import type { WebFeature } from '../registry.ts';
 import ChatOverlay from './Overlay.tsx';
-import ChatPage from './Page.tsx';
 import './chat.css';
+import { lazy } from 'react';
+const ChatPage = lazy(() => import('./Page.tsx'));
 
 const feature: WebFeature = {
   id: 'sessionchat',

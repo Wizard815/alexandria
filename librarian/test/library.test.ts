@@ -62,3 +62,30 @@ test('TestLibrary_DownloadAndBulkGivePlayersOnlyTheirCopy', async () => {
     server.close();
   }
 });
+
+// Wizard 2026-12-06: pages that share a name: the newest wins (the source is always the latest), and an edit makes a page the newest.
+test('TestLibrary_SameNameLinkGoesToTheNewestPage', async () => {
+  const { app } = createApp({ env: { ALX_ADMIN_TABLE_LOGIN: '1' }, noScheduler: true });
+  const server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (method: string, path: string, token: string | null, body?: unknown) => {
+    const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 15));
+  try {
+    const a = (await call('POST', '/api/setup', null, { username: 'wizard', password: 'correct horse battery' })).body;
+    const w = (await call('POST', '/api/admin/worlds', a.token, { name: 'W', gmAccountId: a.account.id })).body;
+    const P = `/api/worlds/${w.id}/library/pages`;
+    const old = (await call('PUT', P, a.token, { path: 'Imported/Waterdeep', title: 'Waterdeep', body: 'The old page.' })).body;
+    await tick();
+    const fresh = (await call('PUT', P, a.token, { path: 'Biblio/Waterdeep', title: 'Waterdeep', body: 'The new page.' })).body;
+    const hub = (await call('PUT', P, a.token, { path: 'Hub', title: 'Hub', body: 'Sail to [[Waterdeep]].' })).body;
+    const linkOf = async () => (await call('GET', `${P}/${hub.id}`, a.token)).body.links['name:waterdeep'];
+    assert.equal(await linkOf(), fresh.id, 'the newer page answers the link');
+    await tick();
+    await call('PUT', P, a.token, { path: 'Imported/Waterdeep', title: 'Waterdeep', body: 'The old page, edited now.' });
+    assert.equal(await linkOf(), old.id, 'an edit makes it the newest');
+  } finally { server.close(); }
+});

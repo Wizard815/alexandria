@@ -170,6 +170,20 @@ function inside(d: Deps, worldId: string, w: Workspace): any[] {
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/**
+ * Whether the GM may edit this Library page in the app and have the save go to its source (the page lies inside the
+ * WorldLore workspace of a writable source). Reads only the library's rows: no call to the source.
+ */
+export function editableInSource(d: Deps, worldId: string, pageId: string): { editable: boolean; source: string | null } {
+  const cfg = configOf(worldSettings(d, worldId));
+  const row = one<any>(d.db, 'SELECT id, source_id FROM pages WHERE world_id = ? AND id = ?', worldId, pageId);
+  if (!cfg || cfg.kind === 'library' || !row?.source_id || row.source_id !== cfg.sourceId) return { editable: false, source: null };
+  const src = one<any>(d.db, 'SELECT * FROM sources WHERE id = ? AND world_id = ?', cfg.sourceId, worldId);
+  if (!src?.enabled || !connectorFor(src.kind, effectiveConfig(d.db, src))?.write) return { editable: false, source: src?.name ?? null };
+  const light: Workspace = { cfg, src, connector: connectorFor(src.kind, effectiveConfig(d.db, src)), srcCfg: {}, ctx: null, close: () => {} };
+  return { editable: inside(d, worldId, light).some((r) => r.id === pageId), source: src.name ?? null };
+}
+
 const refOfRow = (w: Workspace, r: any): string => (w.cfg.kind === 'library' ? r.path : r.external_id);
 
 export interface LorePage {

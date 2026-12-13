@@ -1,0 +1,3 @@
+# The speech engine (whisper.cpp, via whisper-rs) uses std::filesystem, which macOS has from 10.15.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "10.15"

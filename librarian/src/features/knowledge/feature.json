@@ -1,0 +1,13 @@
+{
+  "name": "Knowledge",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "story-memory",
+  "addonName": "Story memory",
+  "requires": {
+    "bible": "^1",
+    "connections": "^1",
+    "minerva": "^1",
+    "search": "^1"
+  }
+}

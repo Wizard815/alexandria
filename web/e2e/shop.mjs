@@ -69,14 +69,16 @@ try {
   // 2. A player on a phone: the open shop is there, the hidden one is not.
   const { ctx: pctx, page: pl } = await signIn('jess', 'player pass 123', { width: 390, height: 844 }, true);
   await pl.goto(`${W}/shop`);
-  await pl.getByTestId('shop-card').first().waitFor({ timeout: 10000 });
-  const cards = await pl.getByTestId('shop-card').allInnerTexts();
+  // On a phone the shop list folds away once a shop is picked (one open shop is picked at once).
+  await pl.getByTestId('shop-card').first().waitFor({ state: 'attached', timeout: 10000 });
+  const cards = await pl.getByTestId('shop-card').allTextContents();
   check(cards.some((t) => t.includes(draftName)), `the player sees ${draftName}: ${cards.join(' | ')}`);
   check(!(await pl.content()).includes('Secret Den'), 'the hidden shop is not in the page');
   check(!cards.some((t) => t.includes(hidden.shop.name)), 'the hidden shop is not listed');
   const hiddenRes = await fetch(`${base}/api/worlds/${world.id}/shop/shops/${hidden.shop.id}`, { headers: { Authorization: 'Bearer ' + tokJess } });
   check(hiddenRes.status === 404, `the hidden shop is a 404 for the player (got ${hiddenRes.status})`);
-  await pl.getByTestId('shop-card').filter({ hasText: draftName }).click();
+  const mine = pl.getByTestId('shop-card').filter({ hasText: draftName });
+  if (await mine.getAttribute('aria-pressed') !== 'true') await mine.click();
   await pl.getByTestId('shop-line').first().waitFor();
   // No sideways scrolling on the phone.
   const wide = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -107,9 +109,10 @@ try {
   check(arrived, `${itemName} appeared in the open Inventory tab without a reload`);
   const coinAfter = await api(tokJess, 'GET', '/inventory/summary');
   check(coinAfter.mine.cp < coinBefore.mine.cp, `coin went down (${coinBefore.mine.cp} -> ${coinAfter.mine.cp})`);
-  const shown = await inv.evaluate(() => document.body.innerText);
   const fmt = (cp) => { const gp = Math.floor(cp / 100), sp = Math.floor((cp % 100) / 10), c = cp % 10; return [gp && `${gp.toLocaleString()} gp`, sp && `${sp} sp`, c && `${c} cp`].filter(Boolean).join(' ') || '0 cp'; };
-  check(shown.includes(fmt(coinAfter.mine.cp)), `the Inventory tab shows the new coin ${fmt(coinAfter.mine.cp)} live`);
+  // The live update can land a moment after the purchase answer; wait for it rather than read once.
+  const shownLive = await inv.waitForFunction((want) => document.body.innerText.includes(want), fmt(coinAfter.mine.cp), { timeout: 8000 }).then(() => true, () => false);
+  check(shownLive, `the Inventory tab shows the new coin ${fmt(coinAfter.mine.cp)} live`);
   const qtyAfter = (await lines.nth(pickIdx).getByTestId('shop-qty').innerText()).trim();
   check(qtyAfter !== qtyBefore || qtyBefore === 'plenty', `the stock went down on the phone (${qtyBefore} -> ${qtyAfter})`);
 

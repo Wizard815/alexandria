@@ -12,7 +12,7 @@ import { CHECK_KINDS, lsGet, lsSet, OPTION_KINDS, QUICK_KINDS } from './shared.t
 
 // ---- Quick events: send one from the Table, watch the answers ----
 
-const QUICK_PICK = ['recall', 'notice', 'save', 'vote', 'choice', 'twist'];
+const QUICK_PICK = ['recall', 'notice', 'passive', 'save', 'vote', 'choice', 'twist'];
 const TIMERS: [string, string][] = [['', 'No timer'], ['30', '30 s'], ['60', '1 min'], ['120', '2 min'], ['300', '5 min']];
 
 export function QuickEventsBlock() {
@@ -28,20 +28,22 @@ export function QuickEventsBlock() {
   const [timer, setTimer] = useState(info.settings.quickEventTimer ? String(info.settings.quickEventTimer) : '');
   const [sent, setSent] = useState('');
   const open = (events.data ?? []).filter((e) => e.status === 'open');
-  const isCheck = CHECK_KINDS.includes(kind);
+  const passive = kind === 'passive';
+  const isCheck = CHECK_KINDS.includes(kind) || passive;
   const hasOptions = OPTION_KINDS.includes(kind);
   const send = (e: FormEvent) => act.run(async () => {
     e.preventDefault();
     const opts = options.split(/[,\n]/).map((o) => o.trim()).filter(Boolean);
     if ((kind === 'choice' || kind === 'vote') && opts.length < 2) throw new Error('Give at least two options, separated by commas');
-    await w.sendQuickEvent({
+    if (passive && !dc) throw new Error('A passive check needs a DC');
+    const ev: any = await w.sendQuickEvent({
       kind, title: title.trim(), prompt: (prompt.trim() || title.trim()),
       ...(hasOptions && opts.length ? { options: opts } : {}),
       ...(isCheck && skill.trim() ? { skill: skill.trim() } : {}),
       ...(isCheck && dc ? { dc: parseInt(dc, 10) } : {}),
       timerS: timer ? parseInt(timer, 10) : null,
     });
-    setSent(title.trim()); setTitle(''); setPrompt(''); setOptions(''); setDc('');
+    setSent(passive ? `${title.trim()}: ${ev?.audience?.length ?? 0} noticed` : title.trim()); setTitle(''); setPrompt(''); setOptions(''); setDc('');
     await events.reload();
   });
   return (
@@ -61,11 +63,11 @@ export function QuickEventsBlock() {
           {QUICK_PICK.map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)} title={QUICK_KINDS.find((q) => q[0] === k)?.[2]}>{QUICK_KINDS.find((q) => q[0] === k)?.[1]}</button>)}
         </div>
         <input required aria-label="Title" placeholder="Title: The grey sails" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <textarea rows={2} aria-label="What players see" placeholder="What players see (optional)" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <textarea rows={2} aria-label={passive ? 'What they notice' : 'What players see'} placeholder={passive ? 'What they notice (optional)' : 'What players see (optional)'} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         {hasOptions && <input aria-label="Options" placeholder="Options, separated by commas" value={options} onChange={(e) => setOptions(e.target.value)} />}
         {isCheck && (
           <div className="row">
-            <input className="grow" aria-label="Skill or save" placeholder="Skill or save" value={skill} onChange={(e) => setSkill(e.target.value)} />
+            <input className="grow" aria-label="Skill or save" placeholder={passive ? 'Perception' : 'Skill or save'} value={skill} onChange={(e) => setSkill(e.target.value)} />
             <input style={{ width: 70 }} aria-label="DC, hidden from players" placeholder="DC" inputMode="numeric" value={dc} onChange={(e) => setDc(e.target.value.replace(/[^\d]/g, ''))} />
           </div>
         )}
@@ -101,7 +103,7 @@ export function DiceBlock() {
   const roll = (e: string) => { const r = rollExpr(e); setBad(!r); if (r) setLog((l) => [r, ...l].slice(0, 6)); };
   const last = log[0];
   return (
-    <TableCard id="dice" title="Dice" icon="fa-dice" badge="only you">
+    <TableCard id="dice" title="Dice & names" icon="fa-dice" badge="only you" link={['generators', 'Generators']}>
       <div className="tb-dice">
         {DICE.map((d) => <button key={d} type="button" className="btn small" onClick={() => roll(`d${d}`)}>d{d}</button>)}
       </div>
@@ -117,6 +119,7 @@ export function DiceBlock() {
         </div>
       )}
       {log.length > 1 && <span className="tiny faint">Before: {log.slice(1).map((r) => `${r.expr} ${r.total}`).join(' · ')}</span>}
+      <NamesPart />
     </TableCard>
   );
 }
@@ -136,7 +139,7 @@ export function NotesBlock() {
 
 // ---- Quick links: any GM page, picked by the GM ----
 
-const DEFAULT_LINKS = ['templates', 'generators', 'people', 'rules', 'sound', 'stage', 'sessionlog', 'minerva'];
+const DEFAULT_LINKS = ['templates', 'generators', 'people', 'compendium', 'sound', 'stage', 'sessionlog', 'minerva'];
 
 export function LinksBlock() {
   const { info } = useWorld();
@@ -258,19 +261,22 @@ export function StageBlock() {
   );
 }
 
-// ---- NPC names on demand ----
+// ---- NPC names on demand (inside the Dice block) ----
 
-export function NamesBlock() {
+function NamesPart() {
   const { w } = useWorld();
   const act = useAction();
   const [names, setNames] = useState<{ name: string; race: string }[]>([]);
   const more = () => act.run(async () => setNames(((await w.call<any>('GET', '/quickgen/names?count=6')).names ?? []).map((n: any) => ({ name: n.name, race: n.race }))));
   return (
-    <TableCard id="names" title="NPC names" icon="fa-signature" link={['generators', 'Generators']}>
-      {names.length ? <ul className="tb-names">{names.map((n, i) => <li key={i}><b>{n.name}</b> <span className="tiny faint">{n.race}</span></li>)}</ul> : <span className="small muted">A name when a player asks “what's your name?”.</span>}
-      <button type="button" className="btn small" disabled={act.busy} onClick={() => void more()}><i className="fa-solid fa-shuffle" aria-hidden="true" /> {names.length ? 'More names' : 'Give me names'}</button>
+    <div className="stack tight tb-names-part">
+      {names.length > 0 && <ul className="tb-names">{names.map((n, i) => <li key={i}><b>{n.name}</b> <span className="tiny faint">{n.race}</span></li>)}</ul>}
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <button type="button" className="btn small" disabled={act.busy} onClick={() => void more()}><i className="fa-solid fa-signature" aria-hidden="true" /> {names.length ? 'More NPC names' : 'NPC names'}</button>
+        {!names.length && <span className="tiny muted">For when a player asks “what's your name?”</span>}
+      </div>
       <ErrorBox error={act.error} />
-    </TableCard>
+    </div>
   );
 }
 

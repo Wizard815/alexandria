@@ -1,0 +1,17 @@
+{
+  "name": "Active mode",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "minerva",
+  "addonName": "Minerva",
+  "requires": {
+    "actions": "^1",
+    "agent": "^1",
+    "audio": "^1",
+    "bible": "^1",
+    "minerva": "^1",
+    "modules": "^1",
+    "sound": "^1",
+    "stage": "^1"
+  }
+}

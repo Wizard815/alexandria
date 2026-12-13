@@ -96,13 +96,13 @@ function routes(d: Deps) {
   };
   const rcFor = (res: any, tpl: Tpl, c: CtxIn = {}): RenderCtx => {
     let location = c.location;
-    if (!location && c.page) location = one<any>(d.db, 'SELECT title FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ?)', W(res), c.page, c.page, c.page)?.title;
+    if (!location && c.page) location = one<any>(d.db, 'SELECT title FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ?) ORDER BY (id = ?) DESC, (path = ?) DESC, updated_at DESC LIMIT 1', W(res), c.page, c.page, c.page, c.page, c.page)?.title;
     return makeCtx(d, W(res), tpl.perspective === 'player', { location, partyLevel: c.partyLevel });
   };
   /** "Sculpt from this page": the first blank page field gets the page. */
   const withPage = (res: any, tpl: Tpl, values: Values, c: CtxIn): Values => {
     if (!c.page) return values;
-    const pg = one<any>(d.db, 'SELECT title FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ?)', W(res), c.page, c.page, c.page);
+    const pg = one<any>(d.db, 'SELECT title FROM pages WHERE world_id = ? AND (id = ? OR title = ? COLLATE NOCASE OR path = ?) ORDER BY (id = ?) DESC, (path = ?) DESC, updated_at DESC LIMIT 1', W(res), c.page, c.page, c.page, c.page, c.page);
     if (!pg) throw new HttpError(404, 'That page was not found');
     const f = tpl.fields.find((x) => (x.type === 'page' || x.type === 'pageLink') && !values[x.key]?.trim());
     return f ? { ...values, [f.key]: pg.title } : values;

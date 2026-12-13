@@ -9,6 +9,7 @@ import { download } from '../../lib/offline.ts';
 import { Empty, ErrorBox, Loading, Modal, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { EventCard, LogList, PickModal, TaskLine } from './Player.tsx';
 import { EventsEditor } from './EventBlocks.tsx';
+import { DayPlan } from './DayPlan.tsx';
 import { CSS, GroupChip, TierChip, splitScope, useDowntime, type Activity, type LogLine, type Reward, type Task, type Tier } from './shared.tsx';
 
 const PARTY = 'party';
@@ -25,7 +26,8 @@ export function DowntimeButton({ compact = false }: { compact?: boolean }) {
   const [travel, setTravel] = useState(false);
   const travelH = Number((info.settings as any).downtimeTravelHours ?? 2);
   const [forPlayer, setForPlayer] = useState<string | null>(null);
-  if ((info.settings as any).downtimeOn !== true) return compact ? null : <p className="small muted">DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</p>;
+  const [plan, setPlan] = useState(false);
+  if ((info.settings as any).downtimeOn !== true) return compact ? null : <p className="small muted">DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods &amp; rules</Link>.</p>;
   if (!o.data) return <Loading />;
   const r = o.data.round;
   const start = () => act.run(async () => { await w.call('POST', '/downtime/rounds', { days, note: note.trim() || undefined, ...(travel ? { travel: true } : {}) }); setNote(''); toast(`${travel ? 'Travel' : 'Downtime'}: ${days} day${days === 1 ? '' : 's'}. Each player has a popup.`); });
@@ -44,6 +46,7 @@ export function DowntimeButton({ compact = false }: { compact?: boolean }) {
           {travelH > 0 && <label className="small" title={`On the road only ${travelH} hour${travelH === 1 ? '' : 's'} a day go to downtime`}><input type="checkbox" checked={travel} onChange={(e) => setTravel(e.target.checked)} data-testid="downtime-travel" /> Travel ({travelH}h a day)</label>}
           {!compact && <input className="input grow" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Where, e.g. Resting in Saltmarsh" aria-label="Note" />}
           <button type="button" className="btn primary" disabled={act.busy} onClick={() => void start()} data-testid="downtime-start"><i className="fa-solid fa-hourglass-half" aria-hidden="true" /> {travel ? 'Travel days' : 'Downtime'}</button>
+          {days > 1 && <button type="button" className="btn small ghost" onClick={() => setPlan(true)} title="Some of these days were travel, shopping or something else" data-testid="downtime-split">Split the days…</button>}
         </div>
       ) : (
         <>
@@ -63,6 +66,12 @@ export function DowntimeButton({ compact = false }: { compact?: boolean }) {
               </span>
             </div>
           ))}
+          {(o.data.queued ?? []).map((q) => (
+            <div key={q.id} className="row between small muted" style={{ gap: 6 }} data-testid="downtime-queued">
+              <span>Next: {q.kind === 'travel' ? 'Travel' : 'Downtime'}, {q.days} day{q.days === 1 ? '' : 's'}{q.note ? ` · ${q.note}` : ''} <span className="tiny faint">(from {q.worldLabel})</span></span>
+              <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/downtime/rounds/${q.id}/cancel`, {}); toast('Taken out'); })} aria-label="Take this one out">✕</button>
+            </div>
+          ))}
         </>
       )}
       {(o.data.events ?? []).length > 0 && (
@@ -73,6 +82,7 @@ export function DowntimeButton({ compact = false }: { compact?: boolean }) {
       )}
       <ErrorBox error={act.error} />
       {forPlayer && r && <ForPlayer player={forPlayer} onClose={() => setForPlayer(null)} />}
+      {plan && <DayPlan days={days} onClose={() => setPlan(false)} onDone={toast} />}
       {toastNode}
     </div>
   );
@@ -106,7 +116,7 @@ export function GMDowntime() {
     <div className="page stack">
       <style>{CSS}</style>
       <PageHead title="Downtime" lead="What every character does between adventures: press Downtime when days pass, add or take away time, and give rewards." />
-      {(info.settings as any).downtimeOn !== true ? <Empty>DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</Empty> : <>
+      {(info.settings as any).downtimeOn !== true ? <Empty>DownTime is off. Turn it on under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods &amp; rules</Link>.</Empty> : <>
         <section className="card"><DowntimeButton /></section>
         <Tabs label="Downtime" value={tab} onChange={setTab} items={[['party', 'Party'], ['log', 'Log'], ['activities', 'Activities']]} />
         {tab === 'party' && <Party />}
@@ -123,6 +133,8 @@ function Party() {
   const { toast, toastNode } = useToast();
   const [all, setAll] = useState(false);
   const tasks = useLoad<{ tasks: Task[] }>(() => w.call('GET', '/downtime/tasks', undefined, all ? { all: '1' } : undefined), [w, all], ['downtime', 'downtime-done']);
+  const o = useDowntime();
+  const spent = (id: string) => { const s = o.data?.spent?.[id]; return s ? `${s.downtime + s.travel} downtime day${s.downtime + s.travel === 1 ? '' : 's'} spent${s.travel ? ` (${s.travel} on the road)` : ''}` : 'No downtime days spent yet'; };
   const [editing, setEditing] = useState<Task | null>(null);
   const [assign, setAssign] = useState(false);
   const players = members.filter((m) => m.role === 'player');
@@ -148,7 +160,7 @@ function Party() {
         const mine = splitScope(tasks.data!.tasks).personal.filter((t) => t.accountId === p.id);
         return (
           <div key={p.id} className="stack tight">
-            <h3 style={{ margin: '6px 0 0', fontSize: 15 }}>{p.character_name || p.display_name}</h3>
+            <h3 style={{ margin: '6px 0 0', fontSize: 15 }}>{p.character_name || p.display_name} <span className="tiny muted" data-testid="downtime-spent">{spent(p.id)}</span></h3>
             {!mine.length && <p className="tiny muted">No personal tasks.</p>}
             {mine.map((t) => line(t, p.character_name || p.display_name))}
           </div>

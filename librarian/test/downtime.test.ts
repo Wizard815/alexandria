@@ -514,3 +514,39 @@ test('TestDowntime_EventEditRouteForTheAssistant', async () => {
   assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.gm, { add: [{ text: 'no title' }] })).status, 400);
   assert.equal((await call('POST', `${D()}/activities/pre-gather/events`, T.tom, { add: [{ title: 'x' }] })).status, 403);
 });
+
+test('TestDowntime_SplitDaysIntoKinds', async () => {
+  await call('POST', `${D()}/rounds/current/cancel`, T.gm);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { downtimeEventChance: 0, downtimeTravelHours: 2 });
+  const c0 = (await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes;
+  const before = (await ok('GET', D(), T.jess)).spent[ID.jess] ?? { downtime: 0, travel: 0 };
+  assert.equal((await call('POST', `${D()}/days`, T.jess, { parts: [{ kind: 'downtime', days: 1 }] })).status, 403);
+  assert.equal((await call('POST', `${D()}/days`, T.gm, { parts: [{ kind: 'other', days: 1 }] })).status, 400, 'other days need a label');
+  const s = await ok('POST', `${D()}/days`, T.gm, { parts: [{ kind: 'downtime', days: 2, label: 'Resting in Saltmarsh' }, { kind: 'travel', days: 3 }, { kind: 'other', label: 'Shopping', days: 1 }, { label: 'Stealing a map', days: 1 }] });
+  assert.equal(s.days, 7);
+  assert.deepEqual(s.parts.map((p: any) => [p.kind, p.days, p.status ?? null]), [['downtime', 2, 'open'], ['travel', 3, 'queued'], ['other', 1, null], ['other', 1, null]]);
+  assert.equal((await ok('GET', `/api/worlds/${W}/clock`, T.gm)).minutes - c0, 7 * 1440);
+  const reasons = (await ok('GET', `/api/worlds/${W}/clock/log`, T.gm)).slice(0, 4).map((e: any) => e.reason).reverse();
+  assert.deepEqual(reasons, ['Downtime: 2 days (Resting in Saltmarsh)', 'Travel: 3 days', 'Shopping: 1 day', 'Stealing a map: 1 day']);
+  const o = await ok('GET', D(), T.gm);
+  assert.equal(o.round.days, 2);
+  assert.equal(o.round.kind, 'downtime');
+  assert.deepEqual(o.queued.map((q: any) => [q.kind, q.days]), [['travel', 3]]);
+  // Jess spends both downtime days; closing the round opens the travel days. The downtime-day events say which kind.
+  const kinds: string[] = [];
+  const untap = deps.hub.tap((_w: string, type: string, data: any) => { if (type === 'downtime-day') kinds.push(data.dayKind + (data.travel ? '!' : '')); });
+  const t = await ok('POST', `${D()}/tasks`, T.jess, { activity: { name: 'Mend my cloak', tier: 'legendary' } });
+  await ok('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: t.id, days: 2 }] });
+  const closed = await ok('POST', `${D()}/rounds/current/close`, T.gm);
+  assert.equal(closed.next.kind, 'travel');
+  assert.equal(closed.next.days, 3);
+  await ok('POST', `${D()}/rounds/current/pick`, T.jess, { picks: [{ taskId: t.id, days: 3 }] });
+  untap();
+  assert.deepEqual(kinds, ['downtime', 'travel!']);
+  const spent = (await ok('GET', D(), T.jess)).spent[ID.jess];
+  assert.equal(spent.downtime - before.downtime, 2);
+  assert.equal(spent.travel - before.travel, 3);
+  assert.equal((await ok('GET', `${D()}/tasks?all=1`, T.jess)).tasks.find((x: any) => x.id === t.id).doneMin, 2 * 8 * 60 + 3 * 2 * 60, 'travel days give 2 hours each');
+  await ok('POST', `${D()}/rounds/current/close`, T.gm);
+  assert.equal((await ok('GET', D(), T.gm)).round, null);
+});

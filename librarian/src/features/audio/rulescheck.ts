@@ -28,6 +28,10 @@ CREATE INDEX IF NOT EXISTS audio_rule_notes_session ON audio_rule_notes (session
 CREATE TABLE IF NOT EXISTS audio_rule_seen (session_id TEXT PRIMARY KEY REFERENCES audio_sessions(id) ON DELETE CASCADE, upto TEXT NOT NULL);`;
 
 const KINDS = new Set(['spell', 'condition', 'rule', 'action']);
+/** Words that say something checkable about a rule (an action type, a save, a range, a duration, a number...). */
+const CLAIM = /\b(action|bonus|reaction|save|saving|check|dc|feet|foot|ft|miles?|minutes?|hours?|rounds?|turns?|concentration|advantage|disadvantage|damage|heals?|hit points?|hp|speed|range|radius|half|double|until|lasts?|levels?|slots?|d\d+|\d+|one|two|three|four|five|six|eight|ten|twenty|thirty|sixty)\b/i;
+/** Something said near a rule that could be wrong: the line it came up in or the next two. A bare "roll initiative" is not sent to the model. */
+export const hasClaim = (lines: { text: string }[]): boolean => lines.some((l) => CLAIM.test(l.text));
 const AGAIN_MS = 10 * 60_000;
 const PER_PASS = 2;
 const busy = new Set<string>();
@@ -43,6 +47,7 @@ const SYSTEM = [
   'You check how a tabletop RPG table used one rule, against the rule text you are given.',
   'Flag only a clear mistake that matters at the table: the wrong action type, the wrong save or check, the wrong range, duration or damage, a condition applied with the wrong effect.',
   'Do not flag flavour, jokes, a house rule the GM states, a rule from another edition the GM chose, or anything the transcript does not show.',
+  'Judge only how THIS rule is used. A mistake about some other rule or spell in the lines is not this rule\'s mistake. A rule only named or called for ("roll initiative", "I cast Bless") with nothing said about how it works is fine.',
   'Answer with JSON only: {"ok": true} or {"ok": false, "note": "one short sentence on what the rule says"}.',
 ].join('\n');
 
@@ -61,13 +66,20 @@ export async function rulesPass(d: Deps, worldId: string, sessionId: string): Pr
     const lines = sessionLines(d.db, worldId, sessionId, { includeGm: true });
     const fresh = lines.filter((l) => l.updatedAt > seen && !secret(l.text));
     if (!fresh.length) return { checked: 0, flagged: 0 };
-    const newest = fresh.reduce((m, l) => (l.updatedAt > m ? l.updatedAt : m), seen);
+    // One of the last two lines with nothing checkable yet may get its claim in the next line ("I cast Fireball" / "Constitution save"):
+    // it waits for the next pass instead of being marked seen.
+    const tailIds = new Set(lines.slice(-2).map((l) => l.id));
+    const waiting = fresh.filter((l) => tailIds.has(l.id) && !hasClaim(lines.slice(lines.findIndex((x) => x.id === l.id), lines.findIndex((x) => x.id === l.id) + 3)));
+    const holdAt = waiting.reduce((m, l) => (l.updatedAt < m ? l.updatedAt : m), '\uffff');
+    const newest = fresh.reduce((m, l) => (l.updatedAt > m && l.updatedAt < holdAt ? l.updatedAt : m), seen);
     run(d.db, 'INSERT INTO audio_rule_seen (session_id, upto) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET upto = excluded.upto', sessionId, newest);
     const viewer = { role: 'gm', accountId: '', audience: 'ai' } as any;
     const recent = new Map(all<any>(d.db, 'SELECT term, max(created_at) AS at FROM audio_rule_notes WHERE session_id = ? GROUP BY term', sessionId).map((r) => [String(r.term), Date.parse(r.at)]));
     const by = worldModules(d.db, worldId).byRef;
     const todo: { term: string; ref: string; line: TranscriptLine }[] = [];
     for (const l of fresh) {
+      const at = lines.findIndex((x) => x.id === l.id);
+      if (!hasClaim(lines.slice(at, at + 3))) continue;
       for (const m of findMatches(d.db, worldId, viewer, l.text, { spoken: true })) {
         if (m.source !== 'module' || !KINDS.has(m.kind)) continue;
         if (Date.now() - (recent.get(m.term) ?? 0) < AGAIN_MS || todo.some((t) => t.term === m.term)) continue;

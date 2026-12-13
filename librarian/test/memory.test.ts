@@ -2,6 +2,7 @@
 // bible: who reads what, and that every permission change deletes what it
 // makes wrong at once. Fake embeddings (topic vectors) and a fake chat model
 // that reads "FACT: subject | kind | text" lines out of the page it is given.
+import { clearQueryEmbedCache } from '../src/core/ai.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,13 +51,20 @@ const fakeFetch: typeof fetch = async (input: any, init?: any) => {
     if (chatDown) return json({ error: { message: 'down' } }, 503);
     const b = JSON.parse(init.body);
     const u = String(b.messages[b.messages.length - 1].content);
-    const title = /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page';
-    const facts = u.split('\n').map((l) => l.replace(/^[>\s]+/, '')).filter((l) => l.startsWith('FACT:')).map((l) => {
-      const [subject, kind, fact] = l.slice(5).split('|').map((x) => x.trim());
-      return { subject, kind, fact };
-    });
-    const other = u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 12 && !l.startsWith('FACT:')).slice(0, 2).map((fact) => ({ subject: title, kind: 'lore', fact }));
-    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts: [...facts, ...other] }) } }] });
+    const factsOf = (u: string, title: string) => {
+      const facts = u.split('\n').map((l) => l.replace(/^[>\s]+/, '')).filter((l) => l.startsWith('FACT:')).map((l) => {
+        const [subject, kind, fact] = l.slice(5).split('|').map((x) => x.trim());
+        return { subject, kind, fact };
+      });
+      const other = u.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 12 && !l.startsWith('FACT:')).slice(0, 2).map((fact) => ({ subject: title, kind: 'lore', fact }));
+      return [...facts, ...other];
+    };
+    // Several pages in one call ("### Page 2: Title" headings): each page's facts carry its number.
+    const parts = u.split(/^(?=### Page \d+: )/m).filter((x) => /^### Page \d+: /.test(x));
+    const facts = parts.length
+      ? parts.flatMap((x) => { const [, n, title] = /^### Page (\d+): (.*)$/m.exec(x)!; return factsOf(x, title).map((f) => ({ page: Number(n), ...f })); })
+      : factsOf(u, /^Page: (.*)$/m.exec(u)?.[1] ?? 'Page');
+    return json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ facts }) } }] });
   }
   return json({ error: 'not found' }, 404);
 };
@@ -333,6 +341,7 @@ test('TestMemory_ModelUnavailableFallsBackQuietly', async () => {
   assert.ok(!bibleText(await bible('tom', { subject: 'cellar' })).includes('cold'), 'no facts yet, no error');
   chatDown = false;
   embedDown = true;
+  clearQueryEmbedCache(); // a question asked earlier would still find its kept vector
   // Search falls back to the keyword hits; the bible still answers; related pages come from stored vectors.
   const hy = await hybridPages(deps, W, 'harbour', 'party', 10, viewer('tom'));
   assert.ok(hy.length > 0);

@@ -3,8 +3,9 @@
 // for each recipe a character can learn) and act when a task with that link
 // finishes (file the learn request). Every downtime day worked is also
 // emitted as the server event `downtime-day` { accountId, taskId, minutes,
-// link, activityId }, which a feature can `hub.tap` (MANA study: each
-// 8-hour day earns study points).
+// link, activityId, roundId, dayKind: downtime | travel | gm, travel }, which a
+// feature can `hub.tap` (MANA study: each 8-hour downtime day earns study
+// points; travel days do not count).
 import type { DB } from '../../core/db.ts';
 import type { EventHub } from '../../core/events.ts';
 import type { Activity, Link } from './catalog.ts';

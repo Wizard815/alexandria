@@ -15,7 +15,7 @@ import { createApp } from '../src/app.ts';
 import { one, run } from '../src/core/db.ts';
 import { engine } from '../src/features/audio/engine.ts';
 import { buildsIdle, cleanFileName, planMic } from '../src/features/audio/recordings.ts';
-import { mintTicket } from '../src/features/sound/ticket.ts';
+import { mintTicket } from '../src/core/ticket.ts';
 
 const HAVE_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
 const needFfmpeg = HAVE_FFMPEG ? {} : { skip: 'ffmpeg is not installed here, so the recording build cannot be tested' };
@@ -82,7 +82,7 @@ before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-rec-'));
   const made = createApp({
     noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch,
-    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1', ALX_RECORDINGS_BUILD_DELAY_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '0' },
+    env: { ALX_MODEL_AUDIO_URL: 'http://fake/v1', ALX_AUDIO_MERGE_MS: '0', ALX_AUDIO_SETTLE_MAX_MS: '0', ALX_ADMIN_TABLE_LOGIN: '1', ALX_RECORDINGS_BUILD_DELAY_MS: '0', ALX_AUDIO_REFINE_DELAY_MS: '0' },
   });
   deps = made.deps;
   server = made.app.listen(0);

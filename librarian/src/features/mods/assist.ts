@@ -6,7 +6,7 @@
 // feature tools the rule names (the Codex's study tools for a spell rule). Nothing here needs code in the rule.
 import type { DB } from '../../core/db.ts';
 import { names as accountNames } from '../../routes/_shared.ts';
-import { counters, enabledMods, playerIds, type Installed } from './store.ts';
+import { appliesTo, counters, enabledMods, playerIds, type Installed } from './store.ts';
 import { listRecords, type Rec } from './recstore.ts';
 import type { RecordKind } from './system.ts';
 
@@ -107,6 +107,8 @@ function ruleNote(db: DB, worldId: string, m: Installed, gm: boolean, accountId:
 export function ruleHints(db: DB, worldId: string, text: string, gm: boolean, accountId: string): RuleHints {
   let on: Installed[] = [];
   try { on = enabledMods(db, worldId); } catch { return { tools: [], text: '', mods: [] }; }
+  // Who a rule is for: the player helper never hears of a GM-only rule, and only of player rules this player turned on.
+  if (!gm) on = on.filter((m) => m.mod.audience !== 'gm' && appliesTo(db, worldId, m, accountId));
   const hit = on.filter((m) => ruleMatches(m, text)).slice(0, 3);
   if (!hit.length) return { tools: [], text: '', mods: [] };
   const nm = accountNames(db, worldId);

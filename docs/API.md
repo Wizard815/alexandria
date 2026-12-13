@@ -52,6 +52,19 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | POST | `/api/me/password` | `{current, password}` |
 | GET/POST | `/api/keys` | `{scope: scribe\|admin, access: read\|write, label, worldId}` → key once, plus `mcp` settings |
 | DELETE | `/api/keys/:id` | Revoke |
+| GET/PUT | `/api/me/notifications` | A signed-in session: `{kinds: {turn, quick, night, reply, request}, buzz}` (which alerts this person gets, on all devices, and whether "Your turn" buzzes the phone; on by default) and `push: {publicKey, devices}` (the VAPID key and the browsers with web push on) |
+| POST | `/api/push/subscriptions` | A signed-in session: `{endpoint, keys: {p256dh, auth}, label}` from `PushManager.subscribe`. Only the browsers' own push services are accepted (Google, Mozilla, Apple, Microsoft; `ALX_PUSH_HOSTS` adds more) |
+| POST | `/api/push/subscriptions/remove` | `{endpoint}`: this browser turns its notifications off |
+| DELETE | `/api/push/subscriptions/:id` | Remove one of your devices |
+| POST | `/api/push/test` | A test notification to each of your devices |
+| GET | `/api/apps` | Public: `{downloads, version, release, hosted}` for the Get the app page (`ALX_APP_DOWNLOADS`; `hosted` is how many app builds this server keeps) |
+| GET | `/api/apps/builds` | Signed in: `{builds: [{file, platform, arch, version, release, size, sha256, at}], latest: {android, windows, macos, linux}}`, the app builds in `ALX_APPS_DIR` |
+| POST | `/api/apps/builds/:file/ticket` | A signed-in session (not a key): `{url, ticket, file, sha256, size, version, expiresAt}`, a 15-minute download link for that one file |
+| GET/HEAD | `/api/apps/file/:file?t=` | The build itself, with a ticket for it and no sign-in header (the installers and the Android app download it this way) |
+| GET | `/api/admin/apps` | Admin: the builds |
+| POST | `/api/admin/apps/fetch` | Admin: fetch the latest release's builds from GitHub (`ALX_APP_RELEASES_REPO`) in the background (202) |
+| PUT | `/api/admin/apps/:file?version=&replace=1` | Admin, signed in (not a key): upload a build, the raw file as the body (`application/octet-stream`). The name must look like a release file; `version` overrides the one in the name; `replace=1` removes older builds of the same platform and arch. 201 `{build, removed}` |
+| DELETE | `/api/admin/apps/:file` | Admin: remove a build |
 
 ## A world (`/api/worlds/:world`, id or slug)
 
@@ -75,8 +88,10 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Broker | `/broker/*`: see below |
 | Approvals | `/approvals/*`: see below |
 | Downtime | `/downtime/*`: activities, tasks, Downtime rounds and picks, time, rewards, the log, suggest and decide; see [DOWNTIME.md](DOWNTIME.md) |
+| Tavern games | `/tavern/*`: games, the gambler roster, tables, seats, moves, tells, accusations, tricks, the players' screen view; see [TAVERN.md](TAVERN.md) |
 | House rules | `/mods/*`: house rules (mods) on and off, options, counters, actions and rerolls, import and export; see [MODS.md](MODS.md) |
 | Spells | `/spells/*`: the Codex (search every field), mana, spell crafting; see [SPELLS.md](SPELLS.md) |
+| Compendium | `GET /compendium?q=&kind=&source=&sourceType=&text=1`, `GET /compendium/sources`, `GET /compendium/entry/:id`, `POST /compendium/match`: everything the world has, from every source; see [COMPENDIUM.md](COMPENDIUM.md) |
 
 ### Information broker (`/api/worlds/:world/broker`)
 
@@ -176,6 +191,20 @@ Settings:
 - In the config, `unknown`: `gm` (the GM prices it) or `refuse` (turned
   away; the GM still sees the question, with status `noted`).
 
+### At a glance (`/api/worlds/:world/glance`)
+
+One small read for the Android home-screen widgets and the player's "You" card.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/glance` | `{world, role, name, date, combat: {active, round, myTurn, turnName, me: {hp, maxHp, tempHp, conditions} \| null}, mana: {now, max} \| null, session: {live, title, since, recording, here}, next, quick, waiting, at}`. A player gets their own HP and mana, quick events meant for them (`answered`) and `waiting: {offers, replies}`; the GM gets every open quick event (`answers`/`of`) and `waiting: {requests, approvals, broker}`. `turnName` is never a hidden foe for players. |
+| GET | `/glance` alerts | The glance also has `alerts: [{id, kind, title, body, path, actions?, buzz?}]` (`buzz` on a turn alert when the person wants the phone to buzz): what is worth a notification now (your turn, a quick event for you, game night within the hour, an answer to your request; for the GM, a new request), filtered by the person's choices. Each id is stable, so each app shows it once. |
+| POST | `/glance/answer/:eid` | `{action: 'roll' \| 'choice:N'}`: answer a quick event from an Android notification's button. One of the two writes a widget key may make (`core/auth.ts`, `isGlanceWrite`); only for an event the person was asked. |
+| GET | `/glance?panels=1` | Adds `panels: [{id, title, place, lines: [{label, value, now?, max?}], buttons: [{id, label}]}]`: the home-screen panels this person gets (built-in: `turn-order`, `party-hp` (GM), `quick`, `mana`, `game-night`, `chat`, `record`, `inventory`, `transcript`; mods' through `core/panels.ts`, ids `mod:<mod>:<widget>`). A line with `max` is drawn as a bar. A button `open:<page>` opens that page of the world in the app; `place: character \| table` lines are added to those widgets. |
+| POST | `/glance/panels/:panel/:button` | Press a panel's button (ids URL-encoded): always 200 with `{ok, text}`. A widget key may (`isGlanceWrite`); each press checks the viewer again (turn order: GM only; mana: the player, when the world lets players change it; quick: only an event they were asked; game night: players and the GM). |
+| POST | `/glance/roll` | `{dice: 'd20' \| '2d6+3'}` → `{roll, posted}`: the Android dice widget. While a session runs it is a `/roll` in the table chat as this person (`posted: true`), so the GM sees it; with no session it is rolled for this person only and not kept. The other write a widget key may make. Players and the GM. |
+| POST | `/glance/link` | A player or the GM, signed in (not with a key; guests get 403). A widget key (`alx_wdg_…`, shown once) that opens only `GET /glance` of this world. Keeps the newest four per account and world. |
+
 ### Approvals (`/api/worlds/:world/approvals`)
 
 Players can't change money or items directly. A player's change is saved as
@@ -254,9 +283,9 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | GET | `/sources` | GM | Game modules with items to import, and their credit lines |
 | POST | `/items/import` | GM | `{type: module, module}` \| `{type: json, json}` \| `{type: csv, csv}`, plus `onDuplicate: skip\|update`, `preview`, and for files `source`, `sourceLabel`, `attribution` → `{added, updated, skipped, errors[], sample[], duplicates[]}` |
 | GET | `/items/export` | GM | `?format=json\|csv` |
-| GET | `/shops` | player, GM | The list (players: open and closed shops only) |
+| GET | `/shops` | player, GM | The list (players: open and closed shops only), each with `group` and `here` (in the party's town), plus `here` (GM: `{townId, name, via, at}`; players: `{name, description, prices}`) |
 | GET | `/shops/:sid` | player, GM | One shop; the GM's has `keeper.secret`, `haggle`, `gmNotes`, hidden lines and line `gmNote`s |
-| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
+| POST | `/shops` | GM | `{name, kind, description?, keeper?, locationPageId?, markupPct?, haggle?, gmNotes?, status?, restock?: {rule: manual\|days, days}, sellPct?, townId?, goldCp? (null: never runs out), barterPct? (0-90), hereStatus?: open\|closed\|stay, hours?: {always, from, to} (minutes after midnight), entry?: {kind: none\|fee\|password\|secret, feeCp?, password?, hint?}, stock?: [{itemId, qty? (null: unlimited), priceCp?, hidden?, gmNote?}]}` |
 | PATCH | `/shops/:sid` | GM | The fields to change |
 | POST | `/shops/:sid/status` | GM | `{status: hidden\|closed\|open}` |
 | DELETE | `/shops/:sid` | GM | 409 while purchases wait |
@@ -266,7 +295,7 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | POST | `/shops/:sid/stage` | GM | `{show}`: the stock as a stage card (shown on the players' TV with `show: true`) |
 | POST | `/shops/:sid/keeper-page` | GM | Save the keeper as a GM-only NPC page and link it |
 | POST | `/keeper` | GM | `{shopId?, kind?, seed?, race?, gender?, savePage?}`: a keeper from the NPC generator (given to the shop when `shopId`) |
-| POST | `/generate` | GM | `{kind, size, townId? (takes its size), level?, theme?, guide?, seed?, count?, name?, enrich?, save?, status?}` → `{draft}`, or with `save: true` also `{shop}` (hidden unless `status`) |
+| POST | `/generate` | GM | `{templateId? (a shop template: its kind, always-stocked items and guide), kind, stock? (item names always stocked), size, townId? (takes its size), level?, theme?, guide?, seed?, count?, name?, enrich?, save?, status?}` → `{draft}`, or with `save: true` also `{shop}` (hidden unless `status`) |
 | GET | `/pay-options` | player, GM | Like the broker's: `self {cp, available}`, `party {cp, available, allowed, reason}` |
 | POST | `/shops/:sid/buy` | player, GM | `{stockId, qty?, from?: self\|party, to?: me\|party}` → 201, or 202 `{pending: true}` with `shopApproval`. 402 not enough coin, 409 sold out or closed, 404 hidden. |
 | POST | `/shops/:sid/sell` | player | `{itemId, qty?}` (an approved item of yours or the party's) → 202; 403 unless `shopSellBack` |
@@ -276,9 +305,16 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | POST | `/shops/:sid/deals` | GM | `{accountId, stockId? (blank: the whole shop), pct (1-90), days? (blank: until used), note?}` |
 | DELETE | `/shops/:sid/deals/:did` | GM | Cancel a deal |
 | POST | `/shops/:sid/present` | GM | `{to: [accountId] \| 'all', message?, open?}`: the shop pops up on those players' screens (live event `shop-present`). 409 for a hidden or closed shop unless `open: true`, which opens it |
-| GET | `/towns` | GM | Towns with `pricePct`, `prices` (in words), `size`, `description`, `gmNotes`, `shops` |
+| GET | `/towns` | GM | Towns (locations) with `pricePct`, `prices` (in words), `size`, `description`, `gmNotes`, `locationPageId`, `here`, `shops` (with `hereStatus`), plus `here` |
+| GET | `/here` | player, GM | Where the party is: GM `{here: {townId, name, via, at} \| null}`, players `{here: {name, description, prices} \| null}` |
+| POST | `/here` | GM | `{townId \| pageId \| name, via?: gm\|travel\|session-log}` moves the party there (its shops open per `hereStatus`, the last town's hide); `{townId: null}` leaves town. 404 when no town matches → `{here, left, opened, closed, hidden}` |
+| POST | `/templates/describe` | GM | `{text}` → `{blocks}`: template blocks from a plain description (no model) |
+| POST | `/shops/:sid/enter` | player | `{password?}`: get in (fee from own coin → 402 when short; wrong word or secret way → 403) |
+| POST | `/shops/:sid/entries` | GM | `{accountId, inside}`: let a player in, or turn them out |
+| GET | `/templates` | GM | Shop templates: `{id, name, shopType, kind, stock, guide, priceNotes, blocks}` |
+| POST | `/shops/:sid/template` | GM | `{name?}`: save the shop as a shop template (kind, shelves, markup, top rarity, feel) → 201 `{template: {id, name}}` |
 | POST | `/towns` | GM | `{name, size?, pricePct? (-90..500), description?, gmNotes?, locationPageId?, shopIds?}` |
-| PATCH/DELETE | `/towns/:tid` | GM | Change a town (its shops' prices follow live); deleting leaves its shops at their own prices |
+| PATCH/DELETE | `/towns/:tid` | GM | Change a town (its shops' prices follow live); deleting leaves its shops at their own prices (and the party on the road if they were there) |
 | GET | `/orders` | player, GM | Players: their own; GM: all (`?status=pending`) |
 | POST | `/orders/:oid` | GM | `{action: approve\|reject, priceCp?}` (`priceCp`: a sale's total) |
 | POST | `/orders/:oid/cancel` | player | Take back your own pending purchase or sale |

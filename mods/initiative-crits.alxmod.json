@@ -1,0 +1,63 @@
+{
+  "kit": 2,
+  "id": "initiative-crits",
+  "name": "Initiative crits",
+  "version": "1.0.0",
+  "author": "Wizard",
+  "summary": "A natural 20 or a natural 1 on initiative counts: the GM confirms it, and it marks the creature, moves it to the front or the back of the order, or gives it advantage or leaves it off guard.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [
+      "combat"
+    ],
+    "worksWith": [
+      "assistant"
+    ]
+  },
+  "options": {
+    "critMode": {
+      "type": "enum",
+      "values": [
+        "natural",
+        "manual",
+        "off"
+      ],
+      "default": "natural",
+      "label": "When to ask \"Crit?\"",
+      "help": "natural: asks by itself when Roll shows a natural 20 or 1. manual: a Crit? switch by the Initiative field, for physical dice. off: never asks."
+    },
+    "critEffect": {
+      "type": "enum",
+      "values": [
+        "mark",
+        "order",
+        "edge"
+      ],
+      "default": "mark",
+      "label": "What a crit does",
+      "help": "mark: a gold (20) or red (1) mark on the chip. order: a 20 goes first, a 1 last. edge: a 20 has advantage on its first attack, a 1 is off guard until its turn."
+    }
+  },
+  "presets": {
+    "initCrits": true,
+    "initCritMode": "$critMode",
+    "initCritEffect": "$critEffect"
+  },
+  "rules": [
+    {
+      "term": "Initiative crits (house rule)",
+      "text": "A **natural 20** on initiative is a critical success and a **natural 1** a critical fail. The GM confirms it, and it stays on the initiative chip for the whole fight. Depending on the table's option, a crit is only a mark (gold for 20, red for 1), puts the creature **first or last** in the order, or gives a natural 20 **advantage on its first attack** and leaves a natural 1 **off guard** (attacks against it have advantage) until its first turn starts."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "initiative",
+      "natural 20 on initiative",
+      "nat 20 initiative",
+      "crit on initiative",
+      "who goes first"
+    ],
+    "gm": "Initiative crits are on: a natural 20 or 1 on initiative is a crit the GM confirms on the Combat page (Roll, Roll all, or the Crit? prompt). It shows as a gold or red mark and, by the table's option, can also move the creature first or last, or give advantage on its first attack / off guard until its turn starts.",
+    "player": "At this table a natural 20 on initiative is a critical success and a natural 1 a critical fail. The GM confirms it; it can put you first or last in the order, or give you advantage on your first attack or leave you off guard until your turn, depending on the table's setting."
+  }
+}

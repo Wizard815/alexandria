@@ -125,3 +125,19 @@ test('AiReasoning_OpenRouterProviderErrorIsTriedOnceMore', async () => {
   assert.equal(r.content, 'second time');
   assert.equal(f.calls.length, 2);
 });
+
+test('AiReasoning_NoThinkRequestsSkipThinkingUnlessTheJobSaysOn', async () => {
+  const OR = { baseUrl: 'https://openrouter.ai/api/v1' };
+  const a = fake(OR, ok('summary'), ok('{"a": 1}'));
+  await chat(a.d, 'chat', { messages: msgs, maxTokens: 900, noThink: true });
+  assert.deepEqual(a.calls[0].body.reasoning, { enabled: false }, 'a summary asks the chat model not to think');
+  assert.ok(!('noThink' in a.calls[0].body), 'the flag is not sent');
+  assert.deepEqual(await chatJson(a.d, 'chat', msgs, undefined, { noThink: true }), { a: 1 });
+  assert.deepEqual(a.calls[1].body.reasoning, { enabled: false }, 'chatJson passes it on');
+  const on = fake({ ...OR, options: { reasoning: 'on' } }, ok('summary'));
+  await chat(on.d, 'chat', { messages: msgs, maxTokens: 900, noThink: true });
+  assert.equal(on.calls[0].body.reasoning, undefined, 'reasoning: on still thinks');
+  const local = fake({}, ok('summary'));
+  await chat(local.d, 'chat', { messages: msgs, maxTokens: 900, noThink: true });
+  assert.equal(local.calls[0].body.reasoning, undefined, 'a plain server is not sent the field');
+});

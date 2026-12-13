@@ -1,0 +1,15 @@
+.xmore { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.xmore-btn { min-width: 34px; justify-content: center; }
+.xmore-list { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 220px; max-width: min(320px, 92vw); padding: 4px; background: var(--panel, #1b2030); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.xmore-item { display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.xmore-item:hover, .xmore-item:focus-visible { background: var(--panel-2); }
+.xmore-item:disabled { opacity: .5; cursor: default; }
+.xmore-item.danger { color: var(--red, #d96a6a); }
+.xmore-item.xmore-phone-only { display: none; }
+/* Wider screens: only the outside actions show beside it; with nothing else inside, no ⋯ button. */
+.xmore.xmore-all-out .xmore-btn { display: none; }
+@media (max-width: 760px) {
+  .xmore .xmore-out { display: none; }
+  .xmore-item.xmore-phone-only { display: flex; }
+  .xmore.xmore-all-out .xmore-btn { display: inline-flex; }
+}

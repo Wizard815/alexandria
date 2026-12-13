@@ -37,7 +37,7 @@ models later. Never commit `librarian/.env`.
 
 ```bash
 scripts/build.sh up-nginx     # builds the image, runs it on 127.0.0.1:8090 only
-curl http://127.0.0.1:8090/health      # {"status":"ok", ... "release":"AlphaV1"}
+curl http://127.0.0.1:8090/health      # {"status":"ok", ... "release":"BetaV1.5"}
 ```
 
 Other commands: `scripts/build.sh image | up | down | logs | desktop | android | test`.
@@ -154,15 +154,15 @@ authenticate to it. The `/v1` gateway Alexandria itself offers is for the GM and
 ## 10. Install the apps
 
 Releases are on the GitHub Releases page of the repository ("Alexandria
-AlphaV1"). Each app asks for your server address on first run and then signs
+BetaV1.5"). Each app asks for your server address on first run and then signs
 in like the website.
 
 | Device | Install | Get it | First run |
 |---|---|---|---|
-| Ubuntu / Linux (GM) | the tar.gz | `Alexandria-AlphaV1-linux-x86_64.tar.gz` | `tar xzf` it, `cd` in, `./install.sh`, start **Alexandria** from the menu. Needs `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`. Enter `https://YOUR.DOMAIN`. |
-| Windows | the setup program | `Alexandria-AlphaV1-windows-x64-setup.exe` | Run it. Windows SmartScreen may warn about an unknown publisher (the app is not code-signed): **More info → Run anyway**. Enter the server address. |
-| macOS | the disk image | `Alexandria-AlphaV1-macos-universal.dmg` | Open it, drag Alexandria to Applications. It is not notarised, so the first start is blocked: **right-click the app → Open → Open**, or **System Settings → Privacy & Security → Open Anyway**. Enter the server address. |
-| Android phone | the APK | `Alexandria-AlphaV1-android.apk` | Download it on the phone and open it; allow "install unknown apps" for your browser/file manager when asked. Enter the server address. Allow the microphone when asked. Updates must be signed with the same key (a release with a different key means uninstalling first). |
+| Ubuntu / Linux (GM) | the tar.gz | `Alexandria-BetaV1.5-linux-x86_64.tar.gz` | `tar xzf` it, `cd` in, `./install.sh`, start **Alexandria** from the menu. Needs `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`. Enter `https://YOUR.DOMAIN`. |
+| Windows | the setup program | `Alexandria-BetaV1.5-windows-x64-setup.exe` | Run it. Windows SmartScreen may warn about an unknown publisher (the app is not code-signed): **More info → Run anyway**. Enter the server address. |
+| macOS | the disk image | `Alexandria-BetaV1.5-macos-universal.dmg` | Open it, drag Alexandria to Applications. It is not notarised, so the first start is blocked: **right-click the app → Open → Open**, or **System Settings → Privacy & Security → Open Anyway**. Enter the server address. |
+| Android phone | the APK | `Alexandria-BetaV1.5-android.apk` | Download it on the phone and open it; allow "install unknown apps" for your browser/file manager when asked. Enter the server address. Allow the microphone when asked. Updates must be signed with the same key (a release with a different key means uninstalling first). |
 | iPhone / iPad | the website, no app | open `https://YOUR.DOMAIN` in **Safari** | **Share → Add to Home Screen**. See below. |
 | Any phone or computer | the website (PWA) | `https://YOUR.DOMAIN` | Android Chrome: **menu → Install app**. Desktop Chrome/Edge: install icon in the address bar. |
 

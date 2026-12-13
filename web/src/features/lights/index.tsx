@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import LightsPage from './LightsPage.tsx';
-import MyColour from './MyColour.tsx';
+import { lazy } from 'react';
+const LightsPage = lazy(() => import('./LightsPage.tsx'));
+const MyColour = lazy(() => import('./MyColour.tsx'));
 
 const feature: WebFeature = {
   id: 'lights',

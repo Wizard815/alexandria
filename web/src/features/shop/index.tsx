@@ -1,10 +1,11 @@
 import type { WebFeature } from '../registry.ts';
-import ItemsGM from './ItemsGM.tsx';
-import PlayerShop from './PlayerShop.tsx';
-import ShopsGM from './ShopsGM.tsx';
 import ShopPresent from './ShopPresent.tsx';
 import TableShops from './TableBlock.tsx';
 import './shop.css';
+import { lazy } from 'react';
+const ItemsGM = lazy(() => import('./ItemsGM.tsx'));
+const PlayerShop = lazy(() => import('./PlayerShop.tsx'));
+const ShopsGM = lazy(() => import('./ShopsGM.tsx'));
 
 const feature: WebFeature = {
   id: 'shop',

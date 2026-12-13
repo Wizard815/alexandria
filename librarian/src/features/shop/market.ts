@@ -100,7 +100,20 @@ export const standing = (rep: number) => (rep <= -60 ? 'Unwelcome' : rep <= -20 
 
 // ---------------- haggling ----------------
 
-export interface HaggleIn { askPct: number; barterPct: number; rep: number; roll: number }
+export interface HaggleIn { askPct: number; barterPct: number; rep: number; roll: number; check?: { total: number; dc: number; crit?: 'high' | 'low' } }
+
+/** How far this keeper will go for this player: barter % + reputation / 10 (0..90). */
+export const haggleLimit = (barterPct: number, rep: number) => Math.max(0, Math.min(90, barterPct + Math.round(clampRep(rep) / 10)));
+/**
+ * The Persuasion DC for an ask, when haggling is rolled: null when no roll is needed (a modest ask is agreed, a greedy
+ * one refused). From DC 10 at half the keeper's limit up to DC 20 at the limit, plus the world's DC adjustment.
+ */
+export function haggleDc(askPct: number, barterPct: number, rep: number, add = 0): number | null {
+  const limit = haggleLimit(barterPct, rep);
+  if (barterPct <= 0 || limit <= 0 || askPct <= limit / 2 || askPct > limit) return null;
+  const half = limit / 2;
+  return Math.max(5, Math.min(30, 10 + Math.round((10 * (askPct - half)) / half) + add));
+}
 export interface HaggleOut { accepted: boolean; pct: number; counterPct: number; chance: number; limit: number; repDelta: number; mood: 'agreed' | 'grudging' | 'refused' | 'insulted' | 'never' }
 
 /**
@@ -108,14 +121,15 @@ export interface HaggleOut { accepted: boolean; pct: number; counterPct: number;
  * The keeper will go as far as `limit` = barter % + rep/10. Up to half of it they always agree; up to all of it the
  * chance falls from 100% to 30%; past it they refuse and offer half the limit; past twice the limit they are insulted.
  */
-export function haggleOutcome({ askPct, barterPct, rep, roll }: HaggleIn): HaggleOut {
-  const limit = Math.max(0, Math.min(90, barterPct + Math.round(clampRep(rep) / 10)));
+export function haggleOutcome({ askPct, barterPct, rep, roll, check }: HaggleIn): HaggleOut {
+  const limit = haggleLimit(barterPct, rep);
   const half = Math.floor(limit / 2);
   if (barterPct <= 0 || limit <= 0) return { accepted: false, pct: 0, counterPct: 0, chance: 0, limit, repDelta: 0, mood: 'never' };
   if (askPct <= limit / 2) return { accepted: true, pct: askPct, counterPct: 0, chance: 1, limit, repDelta: 0, mood: 'agreed' };
   if (askPct <= limit) {
     const chance = 1 - (0.7 * (askPct - limit / 2)) / (limit / 2);
-    if (roll < chance) return { accepted: true, pct: askPct, counterPct: 0, chance, limit, repDelta: 0, mood: 'grudging' };
+    const won = check ? check.crit === 'high' || (check.crit !== 'low' && check.total >= check.dc) : roll < chance;
+    if (won) return { accepted: true, pct: askPct, counterPct: 0, chance, limit, repDelta: 0, mood: 'grudging' };
     return { accepted: false, pct: 0, counterPct: half, chance, limit, repDelta: -1, mood: 'refused' };
   }
   if (askPct <= limit * 2) return { accepted: false, pct: 0, counterPct: half, chance: 0, limit, repDelta: -2, mood: 'refused' };

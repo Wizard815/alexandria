@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import StagePage from './StagePage.tsx';
 import StageBoard from './StageBoard.tsx';
+import { lazy } from 'react';
+const StagePage = lazy(() => import('./StagePage.tsx'));
 
 export { default as StageBoard, useStage } from './StageBoard.tsx';
 

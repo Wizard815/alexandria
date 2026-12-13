@@ -22,7 +22,8 @@ import { all, run } from '../../core/db.ts';
 import { HttpError, int } from '../../core/util.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { assembleBible, bibleCoverage } from './assemble.ts';
-import { SCHEMA, bibleFailed, bibleLog, bibleNow, forgetFailures, syncBible } from './extract.ts';
+import { SCHEMA, bibleFailed, bibleLog, bibleNow, forgetFailures, packMax, syncBible } from './extract.ts';
+import { parallelFor } from '../search/batching.ts';
 import { auditBible } from './audit.ts';
 import { BIBLE_RUNS, bibleRuns, mayRead, worldsToRead } from './when.ts';
 import { BULK_KIND, bulkRunning, startBulkBuild } from '../search/bulkbuild.ts';
@@ -134,27 +135,34 @@ const feature: Feature = {
       if ((type === 'chat-session' || type === 'recording' || type === 'settings') && stop?.worldId === worldId && !mayRead(d.db, worldId)) stop.ctl.abort();
     });
     stopRunning = (worldId) => { if (stop?.worldId === worldId) stop.ctl.abort(); };
+    // Set when a tick ran out of time with pages still waiting: the next one starts at once, not a whole interval later.
+    let soon: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       if (busy || !hasJob(d, 'bible') || d.jobs.pressure) return;
       busy = true;
+      let more = false;
       try {
         const until = Date.now() + 45_000;
+        // Enough pages a pass to keep every slot of the model busy (several short pages to a call).
+        const per = Math.max(3, parallelFor(d, 'bible', 'ALX_BIBLE_PARALLEL') * packMax(d));
         for (const worldId of worldsToRead(d.db)) {
           const ctl = new AbortController();
           stop = { worldId, ctl };
-          while (mayRead(d.db, worldId) && Date.now() <= until) {
+          while (mayRead(d.db, worldId)) {
+            if (Date.now() > until) { more = true; break; }
             // Background work: the table's own requests go first.
-            const r = await withPriority(0, () => syncBible(d, { worldId, maxPages: 3, signal: ctl.signal }));
+            const r = await withPriority(0, () => syncBible(d, { worldId, maxPages: per, signal: ctl.signal }));
             if (!r.remaining || r.skipped || r.pages === 0 || ctl.signal.aborted) break;
           }
         }
-      } catch { /* retried next time */ } finally { busy = false; stop = null; }
+      } catch { more = false; /* retried next time */ } finally { busy = false; stop = null; }
+      if (more && !soon) { soon = setTimeout(() => { soon = null; void tick(); }, 1000); soon.unref?.(); }
     };
     const first = setTimeout(() => void tick(), 8000);
     const t = setInterval(() => void tick(), every);
     first.unref?.();
     t.unref?.();
-    return () => { clearTimeout(first); clearInterval(t); stop?.ctl.abort(); if (typeof untap === 'function') untap(); };
+    return () => { clearTimeout(first); clearInterval(t); if (soon) clearTimeout(soon); stop?.ctl.abort(); if (typeof untap === 'function') untap(); };
   },
 };
 export default feature;

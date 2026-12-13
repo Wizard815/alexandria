@@ -74,7 +74,7 @@ const closeQuick = async (page, wait = 400) => {
   const m = page.locator('.modal[role=dialog]');
   for (let i = 0; i < 6; i++) {
     if (!(await m.first().waitFor({ timeout: i ? 600 : wait }).then(() => true, () => false))) return;
-    const roll = m.getByRole('button', { name: 'Roll for me' });
+    const roll = m.getByTestId('qe-roll-here');
     if (await roll.count()) { await roll.first().click().catch(() => {}); await sleep(300); }
     const c = m.getByRole('button', { name: 'Close' });
     if (await c.count()) await c.first().click().catch(() => {});
@@ -141,7 +141,7 @@ for (const f of FOLDS) {
       const b = await modal.boundingBox();
       check(b.width <= 641 && b.y >= 0 && b.y + b.height >= H - 2, `${f.name}: quick event is not a phone-width sheet (${JSON.stringify(b)})`);
       await shot(page, `${f.name}-player-quick-event`);
-      await page.getByRole('button', { name: 'Roll for me' }).click();
+      await page.getByTestId('qe-roll-here').click();
       await closeQuick(page);
       note('quick event: phone-width sheet');
     }

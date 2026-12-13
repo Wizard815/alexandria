@@ -261,7 +261,18 @@ export default function sourceRoutes(d: Deps) {
     res.json({
       world: w, sources, levels, pages: Object.values(levels).reduce((a, b) => a + b, 0),
       embeddings: embeddingCoverage(d, w.id), crawl: latestCrawl(d, w.id), crawling: crawlRunning(w.id), status: worldStatus(d, w.id),
+      leftovers: d.library.leftovers(w.id),
     });
+  });
+
+  // Pages left behind by a source that was removed without its pages: frozen copies that no sync updates any more, and that
+  // often repeat the pages of the source that replaced it (players read the stale ones). Listed on the world page; removed on request.
+  r.delete('/worlds/:id/leftovers', (req, res) => {
+    const w = world(req);
+    const before = d.library.leftovers(w.id);
+    const removed = d.library.removeLeftovers(w.id);
+    audit(db, w.id, me(res), 'world.leftovers.delete', `${removed} pages (${before.folders.join(', ') || 'no folder'})`);
+    res.json({ ok: true, removed });
   });
 
   // The crawl: a first full sync of the world's sources, then embeddings for every page. Cancel it with /crawl/stop.

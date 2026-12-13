@@ -1,0 +1,11 @@
+{
+  "name": "Owlbear",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "owlbear",
+  "addonName": "Owlbear Rodeo",
+  "requires": {
+    "fog": "^1",
+    "libfiles": "^1"
+  }
+}

@@ -2,6 +2,7 @@
 // reaction...). The GM sends one, the chosen players get a prompt with a
 // timer, answer, and the GM resolves it. Players never see the DC or the
 // success/fail text until it is resolved, and then only their own outcome.
+import { passiveScore } from '../features/sheet/bonuses.ts';
 import { Router } from 'express';
 import { randomInt } from 'node:crypto';
 import type { Deps } from '../app.ts';
@@ -12,31 +13,25 @@ import { gmAnd } from '../core/events.ts';
 import type { Viewer } from '../core/policy.ts';
 import { HttpError, id, int, now, oneOf, parseJson, str } from '../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from './_shared.ts';
+import { answerQuick, audienceOf, CHECKS, viewOf } from '../core/quickAnswer.ts';
+export { answerQuick, isCheck } from '../core/quickAnswer.ts';
 
-const KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest', 'choice', 'vote', 'reaction', 'twist'] as const;
-const CHECKS: string[] = ['recall', 'notice', 'save', 'read', 'group', 'contest'];
+const KINDS = ['recall', 'notice', 'save', 'read', 'group', 'contest', 'choice', 'vote', 'reaction', 'twist', 'passive'] as const;
+
+/**
+ * A player's passive score for a skill (Perception, Insight, Investigation...) from their sheet's Skills and bonuses: the
+ * Stats module's "Passive <skill>" entry or the import's, else 10 + the skill's bonus, with items, effects, conditions and
+ * advantage (+5) or disadvantage (-5). Null when the sheet does not know it.
+ */
+export function passiveOf(db: Deps['db'], worldId: string, accountId: string, skill: string): number | null {
+  try { return passiveScore(db, worldId, accountId, skill); } catch { return null; }
+}
 
 export default function quickRoutes(d: Deps) {
   const r = Router({ mergeParams: true });
   const { db } = d;
-
-  const audienceIds = (ev: any, worldId: string): string[] => {
-    const a = parseJson<string[] | 'party'>(ev.audience, []);
-    return a === 'party' ? memberIds(db, worldId, ['player']) : a;
-  };
-
-  function view(ev: any, v: Viewer, worldId: string) {
-    const responses = all<any>(db, 'SELECT * FROM quick_responses WHERE event_id = ? ORDER BY at', ev.id);
-    const base = { id: ev.id, kind: ev.kind, title: ev.title, prompt: ev.prompt, options: parseJson(ev.options, []), skill: ev.skill, timer_s: ev.timer_s, closes_at: ev.closes_at, status: ev.status, created_at: ev.created_at };
-    if (v.role === 'gm') return { ...base, audience: audienceIds(ev, worldId), dc: ev.dc, success_text: ev.success_text, fail_text: ev.fail_text, public_votes: !!ev.public_votes, responses };
-    if (!audienceIds(ev, worldId).includes(v.accountId)) return null;
-    const mine = responses.find((x) => x.account_id === v.accountId) ?? null;
-    const out: any = { ...base, mine: mine && { choice: mine.choice, roll: mine.roll, total: mine.total, result: ev.status === 'resolved' ? mine.result : null } };
-    if (ev.kind === 'vote' && ev.public_votes) out.tally = parseJson<string[]>(ev.options, []).map((_, i) => responses.filter((x) => x.choice === i).length);
-    if (ev.status === 'resolved' && mine?.result) out.outcome = mine.result === 'success' ? ev.success_text : ev.fail_text;
-    return out;
-  }
-
+  const audienceIds = (ev: any, worldId: string): string[] => audienceOf(d, ev, worldId);
+  const view = (ev: any, v: Viewer, worldId: string) => viewOf(d, ev, v, worldId);
   const push = (ev: any, worldId: string) => d.hub.emitPer(worldId, 'quick-event', (v) => view(ev, v, worldId));
   const load = (res: any, eid: string) => {
     const ev = one<any>(db, 'SELECT * FROM quick_events WHERE id = ? AND world_id = ?', eid, ctx(res).world.id);
@@ -60,6 +55,29 @@ export default function quickRoutes(d: Deps) {
       if (!b.audience.length || b.audience.some((x: unknown) => typeof x !== 'string' || !players.has(x))) throw new HttpError(400, 'audience must be players in this world');
       audience = b.audience;
     }
+    // A passive check: no roll. Only the players whose passive score meets the DC get it (what they notice); the GM
+    // sees everyone's score. It is settled when sent.
+    if (kind === 'passive') {
+      const skill = str(b.skill, 'skill', { max: 40, optional: true }) || 'Perception';
+      const dc = int(b.dc, 'dc', { min: 1, max: 40 });
+      const checked = audience === 'party' ? memberIds(db, c.world.id, ['player']) : audience;
+      const scores = checked.map((a) => ({ a, score: passiveOf(db, c.world.id, a, skill) }));
+      const ev = {
+        id: id('qe_'), world_id: c.world.id, kind, title: str(b.title, 'title', { max: 120 }), prompt: str(b.prompt, 'prompt', { max: 2000 }),
+        audience: JSON.stringify(scores.filter((x) => x.score !== null && x.score >= dc!).map((x) => x.a)), options: '[]', skill, dc,
+        success_text: str(b.successText, 'successText', { max: 4000, optional: true }) || null, fail_text: null, public_votes: 0, timer_s: null,
+        status: 'resolved', created_at: now(), closes_at: null,
+      };
+      run(db, `INSERT INTO quick_events (id, world_id, kind, title, prompt, audience, options, skill, dc, success_text, fail_text, public_votes, timer_s, status, created_at, closes_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ev.id, ev.world_id, ev.kind, ev.title, ev.prompt, ev.audience, ev.options, ev.skill, ev.dc, ev.success_text, ev.fail_text, ev.public_votes, ev.timer_s, ev.status, ev.created_at, ev.closes_at);
+      for (const x of scores) {
+        run(db, 'INSERT INTO quick_responses (event_id, account_id, choice, roll, total, at, result) VALUES (?, ?, NULL, NULL, ?, ?, ?)',
+          ev.id, x.a, x.score, now(), x.score === null ? null : x.score >= dc! ? 'success' : 'fail');
+      }
+      audit(db, c.world.id, me(res), 'quick.create', `passive ${skill} DC ${dc}: ${scores.filter((x) => x.score !== null && x.score >= dc!).length} of ${scores.length} notice`);
+      push(ev, c.world.id);
+      return res.status(201).json(view(ev, c.viewer, c.world.id));
+    }
     const options = Array.isArray(b.options) ? b.options.slice(0, 8).map((o: unknown, i: number) => str(o, `options[${i}]`, { max: 120 })) : [];
     if ((kind === 'choice' || kind === 'vote') && options.length < 2) throw new HttpError(400, 'Choices and votes need at least two options');
     const timer = b.timerS === null ? null : int(b.timerS, 'timerS', { min: 3, max: 600, optional: true }) ?? settings(res).quickEventTimer;
@@ -82,23 +100,7 @@ export default function quickRoutes(d: Deps) {
   // librarian rolls a d20.
   r.post('/:eid/respond', requirePlayerOrGM, (req, res) => {
     const c = ctx(res);
-    const ev = load(res, String(req.params.eid));
-    if (!audienceIds(ev, c.world.id).includes(me(res))) throw new HttpError(404, 'Event not found');
-    if (ev.status !== 'open') throw new HttpError(409, 'This event is closed');
-    // Small grace period for slow phones.
-    if (ev.closes_at && Date.parse(ev.closes_at) + 2000 < Date.now()) throw new HttpError(409, 'Time ran out');
-    const options = parseJson<string[]>(ev.options, []);
-    let choice: number | null = null, roll: number | null = null, total: number | null = null;
-    if (CHECKS.includes(ev.kind)) {
-      // { pass: true } lets someone else try; otherwise it is a roll.
-      if (req.body?.pass !== true) {
-        roll = int(req.body?.roll, 'roll', { min: 1, max: 20, optional: true }) ?? randomInt(1, 21);
-        total = roll + (int(req.body?.modifier, 'modifier', { min: -10, max: 30, optional: true }) ?? 0);
-      }
-    } else if (options.length) choice = int(req.body?.choice, 'choice', { min: 0, max: options.length - 1 });
-    run(db, `INSERT INTO quick_responses (event_id, account_id, choice, roll, total, at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (event_id, account_id) DO UPDATE SET choice = excluded.choice, roll = excluded.roll, total = excluded.total, at = excluded.at`, ev.id, me(res), choice, roll, total, now());
-    push(ev, c.world.id);
+    const ev = answerQuick(d, c.world.id, me(res), String(req.params.eid), req.body);
     res.json(view(ev, c.viewer, c.world.id));
   });
 

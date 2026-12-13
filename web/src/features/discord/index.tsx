@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
-import DiscordPage from './DiscordPage.tsx';
-import MyDiscord from './MyDiscord.tsx';
+import { lazy } from 'react';
+const DiscordPage = lazy(() => import('./DiscordPage.tsx'));
+const MyDiscord = lazy(() => import('./MyDiscord.tsx'));
 
 const feature: WebFeature = {
   id: 'discord',

@@ -3,10 +3,11 @@
 import { Link } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import GMCodex from './GMCodex.tsx';
-import PlayerCodex from './PlayerCodex.tsx';
 import SpellSettings from './Settings.tsx';
 import { CSS, ManaBar } from './shared.tsx';
+import { lazy } from 'react';
+const GMCodex = lazy(() => import('./GMCodex.tsx'));
+const PlayerCodex = lazy(() => import('./PlayerCodex.tsx'));
 
 function CodexPage() {
   const { isGM } = useWorld();

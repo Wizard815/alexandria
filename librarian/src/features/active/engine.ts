@@ -18,11 +18,12 @@ import { indexOf } from '../sound/index.ts';
 import { PLAYER } from '../stage/cards.ts';
 import { suggestionPass } from '../minerva/live.ts';
 import { ASIDE_OK, build, type Call, type Candidate } from './intents.ts';
-import { allCues, layersOf, norm, wakeCommand, type CueCtx, type Intent, type LineIn, type Scored } from './cues.ts';
+import { allCues, hasSfx, layersOf, norm, wakeCommand, type CueCtx, type Intent, type LineIn, type Scored } from './cues.ts';
 import { execCalls, callOne, gmAuth, portOf } from './exec.ts';
 import { addLog, addRule, effectiveMode, expireCards, getLog, getState, hasRule, listLog, setLog, undoOf, type LogRow } from './store.ts';
 import { parseCommand, runCommand } from './commands.ts';
 import { think, type Thought } from './thoughts.ts';
+import { COMBAT_ORDER } from '../../core/combatView.ts';
 
 // ---- tunables --------------------------------------------------------------------------
 export const SETTLE_MS = 700;
@@ -79,7 +80,7 @@ export function flushActive(d: Deps, worldId: string): Promise<void> {
 // ---- context -----------------------------------------------------------------------------
 export function loadCtx(d: Deps, worldId: string, initiativeOpen: boolean): CueCtx {
   const st = one<any>(d.db, 'SELECT * FROM combat WHERE world_id = ?', worldId) ?? { active: 0, turn: 0 };
-  const rows = all<any>(d.db, 'SELECT * FROM combatants WHERE world_id = ? ORDER BY initiative DESC, name', worldId);
+  const rows = all<any>(d.db, `SELECT * FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId);
   const party = all<any>(d.db, "SELECT a.id, a.display_name, m.character_name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.role = 'player'", worldId)
     .map((r) => ({ accountId: r.id as string, name: String(r.display_name ?? ''), character: String(r.character_name ?? '') }));
   let pages: CueCtx['pages'] = [];
@@ -250,7 +251,7 @@ Reply JSON only: {"actions":[...]}. Lines are numbered from 0.`;
     let intent: Scored | null = null;
     if (a.cat === 'music' && ['calm', 'tense', 'sneaky', 'combat'].includes(a.mood)) intent = mk({ kind: 'music', mood: a.mood, why: it.line.text.slice(0, 60) }, 0.85);
     else if (a.cat === 'ambience' && Array.isArray(a.layers) && a.layers.length) { const said = layersOf(it.line.text); const keep = a.layers.map(String).filter((l: string) => said.includes(l === 'hearth' ? 'fire' : l === 'chatter' ? 'tavern' : l)).slice(0, 3); if (keep.length) intent = mk({ kind: 'ambience', layers: keep, why: it.line.text.slice(0, 60) }, 0.85); }
-    else if (a.cat === 'sfx' && typeof a.name === 'string') { if (!ctx.sfx.length || ctx.sfx.some((n) => norm(n).includes(norm(a.name)))) intent = mk({ kind: 'sfx', name: a.name.slice(0, 30), why: it.line.text.slice(0, 60) }, 0.85); }
+    else if (a.cat === 'sfx' && typeof a.name === 'string') { if (hasSfx(ctx, a.name)) intent = mk({ kind: 'sfx', name: a.name.slice(0, 30), why: it.line.text.slice(0, 60) }, 0.85); }
     else if (a.cat === 'item' && typeof a.name === 'string' && a.name.trim()) intent = mk({ kind: 'item', owner: 'party', ownerName: 'the party', name: a.name.trim().slice(0, 80), qty: Math.max(1, Math.min(99, Number(a.qty) || 1)), why: it.line.text.slice(0, 60) }, 0.8);
     else if (a.cat === 'coins') { const cp = (Number(a.gp) || 0) * 100 + (Number(a.sp) || 0) * 10 + (Number(a.cp) || 0); if (cp > 0 && cp <= 1_000_000) intent = mk({ kind: 'coins', owner: 'party', ownerName: 'the party', cp, why: it.line.text.slice(0, 60) }, 0.8); }
     else if (a.cat === 'clock') { if (['short-rest', 'long-rest', 'next-day'].includes(a.preset)) intent = mk({ kind: 'clock', preset: a.preset, why: it.line.text.slice(0, 60) }, 0.8); else if (Number(a.minutes) > 0 && Number(a.minutes) <= 10080) intent = mk({ kind: 'clock', minutes: Math.round(Number(a.minutes)), why: it.line.text.slice(0, 60) }, 0.8); }

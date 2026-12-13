@@ -1,18 +1,24 @@
-# House rules (mods)
+# Mods
 
-House rules are Alexandria's mods: your table's own rules, from a small one
-(inspiration as rerolls, hero points) up to a whole system (spell points, the
-MANA spell system, spell crafting). The GM runs them from **World → House
-rules**, one page with three tabs:
+New to mods? Start with the short guide, [Making mods](MAKING_MODS.md): which size fits
+your rule and how to make each.
+
+Mods are your table's own rules, from a one-line house rule ("a bonus action
+attack at disadvantage") through rules like inspiration as rerolls, up to a
+whole system (spell points, the MANA spell system, spell crafting). The GM
+runs them from **World → Mods & rules** (the page used to be called House
+rules), one page with these tabs:
 
 - **In play**: every player's counters (rerolls, hero points) with Grant and
   Take back, and the log of every change with its reason.
-- **Rules**: every rule this world has, the spell systems included, with its
-  switch, options and Export.
-- **Make or add one**: describe a rule and the assistant writes it, open or
-  paste a file someone shared, and how to go further with code.
+- **Rules**: every mod this world has in one list, house rules and the spell
+  systems included, each with its switch, options, **Shows up in** and
+  Export. **＋ New house rule** at the top of the House rules section makes one.
+- **Make or add one**: a **New house rule** (a name and a sentence) first, then
+  a full mod written with the assistant, a file someone shared, and how to go
+  further with code.
 
-The same list is also under **World settings → House rules**. Nobody has to
+The same list is also under **World settings → Mods & rules**. Nobody has to
 touch Alexandria's code.
 
 There are two kinds, and both show up in the same place:
@@ -32,6 +38,73 @@ every world.
 
 ![World settings, House rules](screenshots/house-rules/1-world-settings-house-rules.png)
 
+## House rules (your own rules in a sentence)
+
+A house rule is the smallest kind of mod: one change to the 5e rules at your
+table ("you can make one weapon attack with your bonus action, at
+disadvantage"). It sits in the same **Mods** list as every other mod, with a
+*House rule* badge.
+
+1. **New house rule** (under **Make or add one**, or **＋ New house rule** in the
+   Mods list): a name and the rule, the way players should read it, then
+   **Save and turn on**. **Start from** fills in an example.
+2. Open it in the list and press **Suggest extras**. The Game Master's
+   assistant reads the rule and suggests what could go with it: a roll
+   button, a note only Minerva sees, words players might use. Each one has its
+   own **Add**. With no assistant model set up, the rule's words suggest a
+   roll button (an attack, check or save with advantage or disadvantage).
+3. **Shows up in** sets where players meet it, with a live **What players
+   see** preview next to it:
+   - the players' Mods page, with a *House rule* badge (always);
+   - Minerva, the player's table helper, Squire and the Broker, on every
+     question, not only when a message uses the rule's words (always);
+   - a roll button (a weapon attack, or a check or save) on the player sheet
+     as a **House rules** module, on the player's home page, or both;
+   - a chat word, such as `/bastrike` (a plain roll), `/bastrike 5` (plus 5)
+     or `/bastrike longsword` (that weapon's attack bonus).
+4. **Grow into a full mod** opens the Mod studio with the house rule loaded, so
+   the assistant can add counters, lists or prompts. It keeps the same id.
+
+The roll button and chat word roll on the server (`2d20kl1` at disadvantage,
+`2d20kh1` with advantage, plus the bonus) and post in table chat with the
+house rule's name. For a weapon attack the player picks a weapon from their
+Character module, or types a bonus. The House rules module is added to every
+sheet while a roll is placed there.
+
+A house rule is an ordinary mod file underneath (`homebrew: true`,
+`assistant.always: true`, optionally `rolls`), so Export and sharing work as
+usual. Editing keeps its id and raises the version.
+
+### Changes in Alexandria (switches)
+
+A house rule can also flip a switch Alexandria already has (see
+[Switches](#switches) for the list), so the app does the rule for you.
+"Casters only get half their mana back on a long rest" becomes **Mana back on a
+long rest: half**: while the rule is on, a **Long rest** on the world clock
+gives half, and turning the rule off puts the old value back. **Suggest
+extras** finds the switch from the rule's words (the model, or word rules
+without one), and Minerva's `make_house_rule` tool takes `settings` too. A
+system turned on after the house rule keeps the house rule's change on top.
+
+What goes wrong: **Next day** on the world clock is not a rest, so it gives no
+mana back; use **Long rest**. A mana switch only matters while MANA or spell
+points are on.
+
+### Shows up in, for every mod
+
+Every mod in the list has a **Shows up in** line (Mods page, assistants, sheet,
+home page, GM bar, GM Table, its own GM tab, chat words). For a mod you added
+from a file or made with the assistant, **Shows up in and extras** also lets
+you add a roll button, its places and chat word, a note for Minerva and more
+words, or ask **Suggest extras**. Each change raises the mod's version. A mod
+that comes with Alexandria only shows where it appears: export it and add it
+back under a new id to change it.
+
+What goes wrong: a roll says *No session is running* until you start one. A
+chat word another mod already uses (like `/reroll`) is refused. Weapons only
+show up after the player imports a character, so without one they type
+their bonus. A mod that is off is left out of every assistant's context.
+
 ## What comes with Alexandria
 
 | Rule | Group | What it does |
@@ -42,7 +115,9 @@ every world.
 | MANA spell system | magic | Wizard's MANA rules. Needs the MANA engine (`spellRulesOn`); until it is on this server the rule shows but cannot be turned on. |
 | Spell crafting (Codex) | | Learn new spells by combining known ones, with the GM's approval or automatically. |
 | D&D Beyond import | | Import on the player sheet reads a public D&D Beyond character into the Character and Stats modules, HP, counters and Inventory (`sheetDdbImport`). Unofficial: D&D Beyond has no official API, so it can break without notice; it never writes back. |
+| Handwriting intake | | Handwritten notes (a PDF, phone photos, a reMarkable, Scrybble or Obsidian folder) are read by Oracle, checked by their owner and saved as library pages. The Game Master's stay Game Master only until shown, whole or line by line; a player's are theirs alone until shared. See [HANDWRITING.md](HANDWRITING.md). |
 | DownTime | | Downtime activities from common to legendary: the GM presses Downtime when days pass and each player picks what to work on. See [DOWNTIME.md](DOWNTIME.md). |
+| Tavern games | | Dice games at the tavern with the players and NPC gamblers: purses, tells, loaded dice, a House screen for the GM and big buttons on the phone. See [TAVERN.md](TAVERN.md). |
 
 Table rules, the house rules 5e tables use most (from house-rule surveys and
 threads on EN World, TheGamer, ScreenRant and GamersDecide). Each one is off
@@ -52,23 +127,24 @@ helper how it works:
 | Rule | Kind | What it does |
 | --- | --- | --- |
 | Potions as a bonus action | rule text | Drinking a potion yourself is a bonus action; giving one is an action. |
-| Flanking: +2, not advantage | rule text, option | Allies on opposite sides each get a bonus to hit (option, default +2). |
-| Criticals on ability checks | rule text | A natural 20 is the best result the task allows; a natural 1 adds a complication. |
-| Hidden death saves | rule text | The GM rolls death saves in secret; Medicine DC 10 shows stable or not. |
+| Flanking: +2, not advantage | hook, option | Allies on opposite sides each get a bonus to hit (option, default +2). |
+| Criticals on ability checks | hook | A natural 20 is the best result the task allows; a natural 1 adds a complication. |
+| Hidden death saves | switch | The GM rolls death saves in secret; Medicine DC 10 shows stable or not. |
 | Hit points: roll, keep the better | rule text | On level up, the Hit Die roll or the average, whichever is higher. |
-| Gritty realism rests | rule text | Short rest 8 hours, long rest 7 days. The assistant advances the clock to match. |
+| Gritty realism rests | switch | Short rest 8 hours, long rest 7 days: the clock's rest buttons move that far. |
 | Party inspiration pool | data system | One shared pool (up to 10). The GM adds points; any player draws one for advantage. Turns inspiration rerolls off. |
-| Lingering injuries | data system | The GM gives an injury on a crit or a drop to 0 HP. Each long rest counts toward healing; 0 days means magic only. |
-| Brutal critical hits | rule text | A crit deals the dice's maximum plus one normal roll. |
-| Critical fumbles | rule text | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. |
+| Lingering injuries | data system, hook | The GM gives an injury on a crit or a drop to 0 HP. Each long rest counts toward healing; 0 days means magic only. |
+| Brutal critical hits | hook | A crit deals the dice's maximum plus one normal roll. |
+| Critical fumbles | hook | A natural 1 on an attack gives a mild mishap: drop the weapon, an opening, or a stumble. |
 | A free feat at 1st level | rule text | Every character starts with one extra feat. |
-| Full hit dice on a long rest | rule text | A long rest gives back all spent hit dice. |
-| Massive damage | rule text | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. |
-| Morale | rule text | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
-| Cleaving through creatures | rule text | Leftover melee damage carries to another creature in reach. |
+| Full hit dice on a long rest | switch | A long rest gives back all spent hit dice on every sheet. |
+| Massive damage | hook | Half your HP maximum in one hit: DC 15 Constitution save or a d10 result. |
+| Morale | hook | Enemies may flee or surrender (DC 10 Wisdom save) when a fight turns against them. |
+| Cleaving through creatures | hook | Leftover melee damage carries to another creature in reach. |
 | Side initiative | rule text | Each side rolls one initiative and acts together. |
+| Initiative crits | system, options | A natural 20 or 1 on initiative is a crit the GM confirms: a gold or red mark, first or last in the order, or advantage on the first attack / off guard. See below. |
 | Slot inventory | rule text | Carry items equal to your Strength score; bulky ones take 2 slots. |
-| Bloodied | rule text | The GM says when a creature is at half HP or less. |
+| Bloodied | switch, hook | The GM says when a creature is at half HP or less. |
 | Potions heal fully as an action | rule text | Drinking a healing potion with your action heals its maximum. |
 | Climbing onto big creatures | rule text | Climb a creature two sizes larger and attack it with advantage. |
 | Luck points | counters | Reroll a d20 after seeing it; refills each session. Chat word /luck. |
@@ -83,12 +159,145 @@ helper how it works:
 Rules in the same **group** are exclusive: turning on spell points turns the
 simple mana pool or MANA off first. With no magic rule on, spells use slots.
 
+## Rules that change Alexandria itself
+
+A rule can do more than tell the assistants a rule. Three parts let it change
+how Alexandria plays while it is on. Each rule lists what it changes on its card
+(**Mods** page), to the GM and to players.
+
+### Switches
+
+A rule's `presets` can flip Alexandria's own settings. The ones a GM is most
+likely to want have names and words (`librarian/src/features/mods/switches.ts`,
+listed at `GET /mods/switches` with this world's value):
+
+| Switch | Setting | Values | Used by |
+| --- | --- | --- | --- |
+| How long rests take | `restLength` | `standard`, `gritty` (short rest 8 h, long rest 7 days) | Gritty realism rests |
+| Hit dice back on a long rest | `sheetHitDiceLong` | `all` (5e 2024, the default), `half` (the older rule) | Full hit dice |
+| Death saving throws | `deathSavesHidden` | `true` (players see only *down*) | Hidden death saves |
+| Monster health for players | `monsterHealth` | `none`, `words`, `bar`, `exact` | Bloodied |
+
+Others: mana on a long or short rest, overdrawing mana, long rest length,
+carrying weight, the turn order shown or hidden, players trading. Turning the
+rule off puts every setting back as it was. Rests themselves (HP, hit dice,
+counters back when the GM presses **Long rest** on the clock) are the sheet's
+own; a rule only changes how much comes back. The clock's **Next day** also runs a rule's
+`triggers` and `timers` with `"on": "nextDay"`.
+
+### Hooks
+
+`hooks` step in on things that happen at the table. Each hook is **when**,
+**if** and **do**, from a fixed menu, so a rule from anyone stays safe:
+
+```json
+"hooks": [{ "id": "flank", "label": "Flanking", "on": "roll",
+  "if": { "kind": ["attack"], "word": "flank" },
+  "do": [{ "bonus": "$bonus" }] }]
+```
+
+| `on` | when | `if` can check |
+| --- | --- | --- |
+| `roll` | a `/roll` in session chat | `kind` (attack, damage, check, save, initiative, death, other; from the roll's words), `natural` (the d20's face), `totalAtLeast`, `word`, `who` (pc, monster: the GM's rolls) |
+| `damage` | damage in the combat tracker | `who`, `amountAtLeast` (a number or `"half"` of max HP), `crossedHalf`, `dropped` (to 0 HP), `crit` |
+| `foesHalfDown` | the fall that brings half the foes down | nothing |
+
+`do` (one or more, in order): `bonus` (add to a roll's total), `critDamage`
+(`double`, `maxPlusRoll`, `max`: a damage roll's dice), `chat` (a line in the
+table chat, as the GM), `gmnote` (only the GM sees it), `tag` (a condition on the
+creature, `{ "name", "rounds"? }`), `counter` (`{ "resource", "add" }` on one
+of the rule's own counters). Lines fill in `{name}`, `{total}`, `{natural}`,
+`{amount}`, `{overflow}` and the rule's options.
+
+Shipped rules that use them: Flanking (`/roll d20+5 attack flank`), Brutal
+crits (`/roll 2d6+3 damage crit`), Critical fumbles, Criticals on ability
+checks, Massive damage, Cleave, Bloodied, Morale and Lingering injuries.
+
+What goes wrong: a roll's kind comes from its words, so `/roll d20+5` with no
+words counts as a check, not an attack. Hooks see chat rolls and the combat
+tracker; damage typed on a player's sheet outside a fight does not run them.
+
+### Who a rule is for
+
+`audience` says who a rule is for:
+
+- `table` (the default): the GM turns it on for everyone.
+- `gm`: for the GM alone. Players never see it, its rule text or its notes,
+  and the player helper never hears of it. It cannot have a sheet card, chat
+  words or actions players take.
+- `player`: the GM allows it in the world, then **each player turns it on for
+  themselves** on their House rules page (`PUT /mods/:id/mine`). Its hooks and
+  helper notes reach only those players. It cannot have presets or a group,
+  which change the whole world.
+
+### Code mods
+
+For anything the menu above cannot do, the server admin can install a code
+mod: see [CODE_MODS.md](CODE_MODS.md).
+
+## Initiative rolls and crits
+
+On **Combat**, the Initiative field in *Add to the fight* has a **Roll** button
+and the bar has **Roll all** (monsters and NPCs; tick *and PCs* for player
+characters too). The server rolls a d20 plus the creature's modifier when it
+knows it: a monster's Dexterity from its rules statblock, a player's
+Initiative row on their sheet. Each roll reads `17 (d20 15 +2)`. A player whose
+character is in the fight gets a **Roll initiative** button on their phone
+(home page and Live); they roll once, only for their own character, and Roll
+all never rolls it again.
+
+The house rule **Initiative crits** (`mods/initiative-crits.alxmod.json`,
+claimed by `features/initiative`) adds the crit check:
+
+```json
+"options": { "critMode": "natural", "critEffect": "mark" }
+```
+
+While the rule is on, every row has **Crit: 20 success / 1 fail / None**, so
+the GM can mark a crit any time (real dice, a call that was missed). Each row
+also takes a typed total for a roll made with real dice.
+
+- `critMode`: `natural` brings up *Crit success (20) / Crit fail (1) / No* by
+  itself when a roll shows a natural 20 or 1 (a player's roll too, for the GM
+  to confirm or dismiss); `manual` puts a *Crit?* switch by the field, for real
+  dice typed in; `off` never asks.
+- `critEffect`: `mark` (a gold or red mark on the initiative chip), `order` (a
+  natural 20 goes first, a natural 1 last), or `edge` (a natural 20 gets the
+  condition *Advantage on first attack* until the end of its first turn; a
+  natural 1 gets *Off guard* until its turn starts).
+
+The mark stays on the combatant for the whole encounter, and players see it
+in the turn order. What goes wrong: the effect is applied when the GM confirms
+a crit, so changing `critEffect` mid-fight does not move crits already
+confirmed (confirm them again). A new roll clears the old crit. Typing a new
+number over a rolled one hides the `(d20 …)` detail, since it no longer adds up.
+
+**Who goes first** (above the tracker, setting `initPlayersFirst`): players go
+by their roll (`off`), win ties (`ties`), or always go before every monster
+(`always`).
+
+**What players see** (`features/combatreveal`). Each monster row has its HP
+and AC (set them there or in the add form) and two choices: *Players see AC*
+(hidden, the default; exact; or a range of five that holds it, e.g. 11–15,
+which stays put until the GM picks it again) and *Health* (the world's
+`monsterHealth` setting, nothing, words, a bar, max HP only, or all HP). Above
+the tracker, *Allies see each other's health* (`combatAllyHealth`: no, a bar,
+numbers) and *and mana* (`combatAllyMana`) set what players see of each other.
+Anyone at 0 HP shows as Down (a player character as Dying, Stable or Dead).
+`PUT /api/worlds/:world/combat-reveal/:cid { ac?, hp? }` (GM). On a player's
+phone, tapping a name in the turn order puts `@Name` in the table chat box.
+
+API under `/api/worlds/:world/initiative`: `GET /` (the rules in force),
+`POST /roll { combatant? | name? | accountId? }`, `POST /roll-all { pcs? }`,
+`PUT /:cid { d20?, mod?, crit?: "high" | "low" | null, dismiss? }` (GM),
+`GET /mine` and `POST /mine/roll` (a player, own character only).
+
 ## How a rule works in play
 
 - **Counters** (reroll tokens, hero points) live on the server per character.
   Every change is logged with who, when, the amount and the reason. The GM sees
-  everyone's on the **House rules** page (Grant and Take back); a player sees
-  their own on their home page and the House rules page.
+  everyone's on the **Mods** page (Grant and Take back); a player sees
+  their own on their home page and the Mods page.
 - **Actions** change a counter. Each one says who may run it: `gm`, `owner`
   (only that character's player), `player` (any player, on anyone) or `any`
   (the GM or the owner). The server checks it.
@@ -106,7 +315,7 @@ simple mana pool or MANA off first. With no magic rule on, spells use slots.
 
 ![A personal reroll under a chat roll](screenshots/house-rules/3-player-reroll-button.png)
 
-![The GM's House rules page](screenshots/house-rules/5-gm-house-rules-page.png)
+![The GM's Mods page](screenshots/house-rules/5-gm-house-rules-page.png)
 
 ## The file
 
@@ -159,8 +368,11 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `targets` | Kit 2: `{ builtFor: [...], worksWith: [...] }`. The parts it is made for (`sheet`, `codex`, `chat`, `table`, `combat`, `inventory`, `clock`, `map`, `shop`, `encounters`, `stage`, `assistant`, `library`, or a game module id such as `dnd-2024`) and the ones it only adds to. Shown as badges; a missing `builtFor` part keeps it off. |
 | `conflicts` | Kit 2: ids of rules that cannot be on at the same time. Turning this one on turns them off, like a `group`. |
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
-| `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). |
-| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). The part that owns a key checks it. |
+| `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
+| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). `tavernGames` is a list of tavern games (see docs/TAVERN.md). The part that owns a key checks it. |
+| `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home, phone], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it; `phone` gives it a panel in the phone's home-screen widget. |
+| `homebrew` | `true` for a house rule (it has the House rule badge and its quick form in the Mods list). |
+| `widgets` | Up to 4 panels for the phone's home-screen widget: `{ id, title, place?: own \| character \| table, show: [...] }`. `show` lists, in order, `{ resource, label? }` (the viewer's counter, with a bar when it has a max), `{ records: kind, label? }` (how many records they have) and at most two buttons: `{ roll: rollId }` or `{ action: actionId }` (a player's own action, not a reroll). `own` is a panel of its own; `character` and `table` add its lines to those widgets. The GM's panels list every player's counters and have no buttons. See `librarian/src/core/panels.ts`. |
 | `api` | Kit 2: the mod API version a code mod was written against (data rules leave it out). |
 
 Limits: 128 KB per file, 12 resources, 24 actions, 12 triggers, 8 commands, 16
@@ -179,7 +391,7 @@ is a whole downtime system in about 60 lines.
 | `recordActions` | `{ id, label, by, record, do: create \| set \| add \| remove }` with `ask` (fields the caller fills in), `set` (fixed values), `copy: { via, fields }` (copy from the record a ref points at), `field` + `amount` (a number or `"ask"`) for add, `where` (only records like this) and `effect` (`chat`, `gmnote`). |
 | `timers` | `{ id, record, on, where, field, add, goal, done: { set, chat } }`. `on` is a rest, a session start or end, or `prompt:<id>`. `goal` is a number, an option or another field of the record. `done` runs once when the field reaches it. |
 | `prompts` | `{ id, button, title, text, choices: [{ label, action } \| { label, skip: true }] }`. The GM presses the button and every player gets a popup. A choice runs its record action for them, and `prompt:<id>` timers move only the records of players who did not skip. |
-| `views` | `{ id, title, record, place: gm \| sheet \| player, columns, where?, actions?, groupByPlayer? }`. `gm` is a tab on the GM's House rules page, `sheet` the player's sheet and home card, `player` the player's House rules page. |
+| `views` | `{ id, title, record, place: gm \| sheet \| player, columns, where?, actions?, groupByPlayer? }`. `gm` is a tab on the GM's Mods page, `sheet` the player's sheet and home card, `player` the player's Mods page. |
 
 Chat text in a data system may use `{name}` (the record's player; on a shared record, whoever ran the action), `{note}` (the reason given),
 `{field}`, `{title}`, `{kind.field}` for the record's own field (so a field
@@ -264,7 +476,7 @@ entry (see SHOPS.md).
 
 ## Making one with the assistant (the Mod studio)
 
-Under **House rules → Make or add one**, describe the rule (or pick a starter
+Under **Mods → Make or add one**, describe the rule (or pick a starter
 idea: hero points, downtime, crafting projects, spell points...) and press
 **Ask the assistant**. Or say it in the chat in your own words ("my players
 get hero points: one per session, spend one to add 1d6 to a roll").
@@ -347,6 +559,12 @@ only those on), `GET /rules`, `GET /counters`, `GET /log`, `POST /check`,
 those rules, or of every rule that is on), `GET /:id/export` (a package of one), `PUT /:id/enabled { on }`,
 `PUT /:id/options { options }`, `DELETE /:id` (GM only, except the reads), and
 `POST /:id/act { action, player?, resource?, note?, rollId?, channel?, atTable? }`.
+House rules: `POST /homebrew { id?, name, text, gm?, words?, roll?: { label, kind, mode, places, word }, settings?: { switchId: value }, on? }`
+(Game Master; no `id` makes a new rule `hb-<name>` and turns it on),
+`POST /:id/rolls/:roll { attack? (index into the Character module's attacks), bonus? }`
+`POST /:id/suggest` (Game Master; suggested extras for any of this world's own mods, also at `/homebrew/:id/suggest`),
+`PUT /:id/extras { roll?: {...} | null, gm?, words? }` (Game Master; a non-mini mod's extras, raises the version)
+and `GET /attacks` (my Character module's attacks).
 Mod studio: `GET /guide?part=start|counters|data|presets|manifest` and
 `GET /:id/file` (a rule or an example as its file), both GM only; `POST /check`
 also returns `preview` (lines) and `draft`, and `POST /import { draft }` saves
@@ -374,4 +592,4 @@ editing them:
 
 On the web, a feature may add `chatActions` (buttons under a chat message)
 and `houseRuleTabs: [{ mod, title, component }]`: its own tab on the GM's
-House rules page, shown while that rule is on (DownTime's activities, say).
+Mods page, shown while that rule is on (DownTime's activities, say).

@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "cleave",
   "name": "Cleaving through creatures",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
   "summary": "When a melee attack drops a creature, the leftover damage can carry on to another one in reach.",
   "alexandria": ">=0.1",
@@ -13,6 +13,22 @@
       "assistant"
     ]
   },
+  "hooks": [
+    {
+      "id": "cleave",
+      "label": "Cleave",
+      "on": "damage",
+      "if": {
+        "who": "monster",
+        "dropped": true
+      },
+      "do": [
+        {
+          "gmnote": "Cleave: {overflow} damage left over from the blow that felled {name} can carry to another creature in reach."
+        }
+      ]
+    }
+  ],
   "rules": [
     {
       "term": "Cleave (house rule)",

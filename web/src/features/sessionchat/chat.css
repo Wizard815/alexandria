@@ -25,3 +25,14 @@
 /* At the top, clear of the dock buttons and the phone's tab bar. */
 .player .toast.sc-trade-toast, .toast.sc-trade-toast { top: calc(68px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .sc-trade { border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.sc-share { margin-top: 4px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 8px; padding: 6px 10px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; font-style: normal; }
+.sc-share-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.sc-share-head i { color: var(--accent-strong); }
+.sc-share-text { max-height: 7.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.sc-share-text .md, .sc-share-text .md * { font-size: 14px; line-height: 1.4; font-family: inherit; }
+.sc-share-text .md p, .sc-share-text .md ul, .sc-share-text .md h1, .sc-share-text .md h2, .sc-share-text .md h3 { margin: 0 0 2px; }
+.sc-share-text .md > :first-child { margin-top: 0; }
+.sc-share-text .md > :last-child { margin-bottom: 0; }
+.sc-share-go { align-self: flex-start; font-size: 13px; font-weight: 600; }
+.sc-attach { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-bg); font-size: 13px; }
+.sc-attach span { flex: 1; }
