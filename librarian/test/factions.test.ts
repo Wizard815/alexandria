@@ -137,3 +137,34 @@ test('Factions_OnTheWorldClock: weekly turns run when a week passes, at most fou
   const moved = (await ok('GET', `/api/worlds/${W}/factions/f/${(await bank()).id}/moves`, T.gm)).length - before;
   assert.ok(moved >= 1 && moved <= 4 * 2, `moved ${moved}`);
 });
+
+test('Factions_PeopleStandingMembersAndQuestGivers: people have standing, members come from Relations, finishing a quest moves standing once', async () => {
+  const f = await ok('POST', A('/f'), T.gm, { name: 'The Lamplighters', visibility: 'party' });
+  await ok('PUT', `/api/worlds/${W}/library/pages`, T.gm, { path: 'people/Odda.md', title: 'Odda', body: 'A lamplighter.', frontmatter: { member_of: '[[The Lamplighters]]' }, visibility: 'party' });
+  const odda = await ok('POST', `/api/worlds/${W}/people`, T.gm, { name: 'Odda', role: 'Lamplighter', visibility: 'party' });
+  const spy = await ok('POST', `/api/worlds/${W}/people`, T.gm, { name: 'The spymaster', visibility: 'gm' });
+  let g = await ok('GET', A(), T.gm);
+  assert.deepEqual(g.factions.find((x: any) => x.id === f.id).members, ['Odda']);
+  assert.ok(g.people.some((p: any) => p.id === spy.id));
+  const pl = await ok('GET', A(), T.jess);
+  assert.ok(!pl.people.some((p: any) => p.id === spy.id), 'players see only party people');
+  assert.equal((await call('POST', A(`/people/${odda.id}/standing`), T.jess, { by: 1 })).status, 403);
+  assert.equal((await call('POST', A('/people/nope/standing'), T.gm, { by: 1 })).status, 404);
+  await ok('POST', A(`/people/${odda.id}/standing`), T.gm, { by: 2, note: 'saved her lamp' });
+  g = await ok('GET', A(), T.gm);
+  assert.equal(g.people.find((p: any) => p.id === odda.id).standing, 2);
+  // A quest given by Odda for the Lamplighters: done moves both by 1, once.
+  const q = await ok('POST', `/api/worlds/${W}/quests/q`, T.gm, { title: 'Relight the bridge lamps', giverId: odda.id, giverFactionId: f.id });
+  assert.equal((await call('POST', `/api/worlds/${W}/quests/q`, T.gm, { title: 'x', giverFactionId: 'nope' })).status, 400);
+  assert.equal(q.giverFaction.name, 'The Lamplighters');
+  await ok('POST', `/api/worlds/${W}/quests/q/${q.id}/status`, T.gm, { status: 'done' });
+  await ok('POST', `/api/worlds/${W}/quests/q/${q.id}/status`, T.gm, { status: 'active' });
+  await ok('POST', `/api/worlds/${W}/quests/q/${q.id}/status`, T.gm, { status: 'done' });
+  g = await ok('GET', A(), T.gm);
+  assert.equal(g.factions.find((x: any) => x.id === f.id).standing, 1);
+  assert.equal(g.people.find((p: any) => p.id === odda.id).standing, 3);
+  // standingBy 2 and a failure lowers it.
+  const q2 = await ok('POST', `/api/worlds/${W}/quests/q`, T.gm, { title: 'Guard the oil', giverFactionId: f.id, standingBy: 2 });
+  await ok('POST', `/api/worlds/${W}/quests/q/${q2.id}/status`, T.gm, { status: 'failed' });
+  assert.equal((await ok('GET', A(), T.gm)).factions.find((x: any) => x.id === f.id).standing, -1);
+});

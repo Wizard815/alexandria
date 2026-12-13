@@ -48,3 +48,9 @@ done, failed, and so on) become lines in the session draft, so the recap mention
 
 `createQuest(d, worldId, { title, status, placeLabel, steps, ... })` and `openQuestsAt(db, worldId, place)` in
 `librarian/src/features/quests/index.ts`. Rumours and factions use them to turn a lead into a quest.
+
+## Givers and standing
+
+A quest's "Given by" person and "For a faction" both feel it when the quest ends: done raises their standing with
+the party, failed or dropped lowers it (±1 by default; set "Standing when it ends" to 0, 2 or 3). It happens once.
+A quest step's flag button runs it as a scene challenge: winning ticks the step.

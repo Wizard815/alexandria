@@ -48,6 +48,9 @@ try {
   await api('POST', `${A}/factions/f/${f.id}/standing`, gm, { by: -2 });
   await api('POST', `${A}/factions/f`, gm, { name: 'The Salt Guild', town: 'Saltreach', tier: 4, clockSize: 8, mode: 'turns', visibility: 'party', goalKnown: true, goal: 'Own every pan on the flats' });
   await api('POST', `${A}/factions/f`, gm, { name: 'Sleepers under the reef', mode: 'threat' });
+  await api('PUT', `${A}/library/pages`, gm, { path: 'people/Mayor Corvin.md', title: 'Mayor Corvin', body: 'The mayor.', frontmatter: { member_of: '[[The Red Hand]]' }, visibility: 'party' });
+  const corvin = await api('POST', `${A}/people`, gm, { name: 'Mayor Corvin', role: 'Mayor', visibility: 'party' });
+  await api('POST', `${A}/factions/people/${corvin.id}/standing`, gm, { by: -1, note: 'caught snooping in his study' });
   // Delve
   await api('POST', `${A}/tables/t`, gm, { name: 'Crypt wanderers', die: 'd4', rows: [{ min: 1, max: 4, text: 'Skeletons, `1d4+2` of them' }] });
   const dv = await api('POST', `${A}/delve/d`, gm, { name: 'The Sunken Crypt', encounterTable: 'Crypt wanderers', checkEvery: 2 });
@@ -67,6 +70,9 @@ try {
 
   const { page: g } = await signIn(browser, base, 'gm', 'game master 123', { width: 1440, height: 1000 });
   const closeQuick = async (p) => { const x = p.locator('.modal[role=dialog]').getByRole('button', { name: 'Close' }); if (await x.waitFor({ timeout: 1200 }).then(() => true, () => false)) await x.click(); };
+  await g.goto(`${W}/gm/factions`); await closeQuick(g); await g.waitForTimeout(800);
+  await g.getByRole('tab', { name: /People/ }).click(); await g.waitForTimeout(800);
+  await g.screenshot({ path: path.join(OUT, 'gm-people-standing.png') });
   for (const r of ['tables', 'safety', 'quests', 'challenges', 'weather', 'rumours', 'factions', 'delve']) {
     await g.goto(`${W}/gm/${r}`); await closeQuick(g); await g.waitForTimeout(1500);
     await g.screenshot({ path: path.join(OUT, `gm-${r}.png`) });
