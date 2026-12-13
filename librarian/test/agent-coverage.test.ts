@@ -429,6 +429,7 @@ const ARGS: Record<string, Maker> = {
   set_party_location: () => ({ leave: true }),
   start_tavern_game: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return { game: 'trolls-dice', players: 'none', npcs: 2, pace: 0 }; },
   tavern_status: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return {}; },
+  encounter_dry_run: async () => { await gm('PUT', '/mods/encounter-dry-run/enabled', { on: true }); return { party: [{ level: 3 }, { level: 3 }], foes: [{ name: 'Ogre', cr: 2 }] }; },
   house_rule_grant: async () => { await gm('PUT', '/mods/inspiration-rerolls/enabled', { on: true }); return { mod: 'inspiration-rerolls', player: ID.tom, resource: 'gm', note: 'Stayed in character' }; },
   downtime_suggest: async () => { await dtOn(); return { player: 'jess', want: 'earn money' }; },
   downtime_start: async () => { await dtOn(); return { activityId: 'pre-carouse' }; },

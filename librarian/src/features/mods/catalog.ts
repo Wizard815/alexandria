@@ -96,6 +96,7 @@ const TARGETS: Record<string, { label: string; feature?: string }> = {
   spells: { label: 'Codex (spells)', feature: 'spells' },
   chat: { label: 'Session chat', feature: 'sessionchat' },
   clock: { label: 'World clock', feature: 'clock' },
+  calendar: { label: 'World calendar', feature: 'clock' },
   shop: { label: 'Shops', feature: 'shop' },
   map: { label: 'Map', feature: 'fog' },
   encounters: { label: 'Encounters', feature: 'encounters' },
