@@ -49,7 +49,7 @@ function DelvePage() {
 
 interface GameInfo { version: string; built: boolean; play: string }
 
-/** The Lantern Deep code mod (github.com/Wizard815/alexandria-delve-game) installed and built? Quietly null if not. */
+/** The Lantern Deep code mod (code-mods/delve-game) approved and built? Quietly null if not. */
 function useGameInfo() {
   const { w } = useWorld();
   const [info, setInfo] = useState<GameInfo | null>(null);

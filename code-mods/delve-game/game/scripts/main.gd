@@ -1,0 +1,1011 @@
+extends Node2D
+# Lantern Deep: the Delve addon as a little video game.
+#
+# Loop: the Game Master clicks a room -> the party walks there through the corridors, one Delve turn per room (the
+# world clock moves, the torches burn down, the encounter die rolls when a check is due) -> a trap may spring, a sign
+# shows, or something comes -> Quick fight (a few seconds, the room is cleared if the party wins) or play it at the
+# table -> Search, Rest by a campfire, light a torch, go down a level. Players watch the same dungeon, see only the rooms
+# the party found, and light their own torches.
+#
+# Alexandria is the only truth: every move is a Delve route, this mod only remembers where the party stands (and the
+# last quick fight, so players see it too). Without Alexandria the game runs on DelveDemo.
+
+const TILE := 16
+const TEX := preload("res://assets/tiny-dungeon/tilemap_packed.png")
+const FONT := preload("res://assets/fonts/kenpixel.ttf")
+const W := preload("res://scripts/words.gd")
+
+const HERO_TILES := [97, 99, 85, 100, 86, 98, 88, 96]
+const FLOOR_TILES := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 24]
+const CORRIDOR_TILE := 48
+const WALL_FACE := 40
+const DOOR_TILE := 45
+const CHEST := 89
+const TRAP_SEEN := 41
+const STEP_TIME := 0.09
+const POLL_GM := 5.0
+const POLL_PLAYER := 2.5
+const LIGHT_RADIUS := {"torch": 5.0, "lantern": 7.0, "candle": 3.0, "spell": 6.0, "everburning": 6.0}
+
+const INK := Color(0.93, 0.89, 0.8)
+const ACCENT := Color(1.0, 0.78, 0.36)
+const GOOD := Color(0.5, 0.9, 0.6)
+const BAD := Color(1.0, 0.42, 0.36)
+const MUTED := Color(0.62, 0.6, 0.66)
+
+## Tests set this before the scene loads: "gm" or "player" runs the demo, never waiting for a page's config.
+static var force_demo := ""
+
+var backend: DelveBackend
+var run := {}
+var rooms := {}            # id -> room dict
+var traps: Array = []
+var layout: DelveLayout
+var order_ids: Array = []  # every room id in order (from the mod: players do not get unexplored rooms)
+var heroes: Array = []     # {name, tile}
+var at_room := ""
+var party_pos := Vector2.ZERO
+var busy := false
+var map_mode := false
+var resting := 0.0
+var t := 0.0
+var poll_left := 1.0
+var last_log := 0
+var last_fx := ""
+var foes: Array = []       # {tile, pos, hp, max, down, flash}
+var hero_hp: Array = []    # during a quick fight only
+var hero_max := 1
+var floats: Array = []     # {text, pos, color, life}
+var ready_done := false
+var hover_room := ""
+var publish_left := 0.5
+var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap
+
+var cam: Camera2D
+var view: MapView
+var hud: CanvasLayer
+var top_label: Label
+var lights_box: HBoxContainer
+var log_label: Label
+var toast_label: Label
+var toast_left := 0.0
+var buttons := {}
+var card: PanelContainer
+var tip: PanelContainer
+var tip_label: Label
+var center_label: Label
+
+
+class MapView extends Node2D:
+	var game
+
+	func _draw() -> void:
+		game.draw_map(self)
+
+
+func _ready() -> void:
+	RenderingServer.set_default_clear_color(Color(0.05, 0.04, 0.07))
+	backend = DelveBackend.new()
+	add_child(backend)
+	backend.failed.connect(func(why): toast(W.ERR % why.to_upper(), BAD))
+	view = MapView.new()
+	view.game = self
+	add_child(view)
+	cam = Camera2D.new()
+	cam.position_smoothing_enabled = true
+	cam.position_smoothing_speed = 6.0
+	add_child(cam)
+	_build_hud()
+	center(W.LOADING)
+	await _connect()
+	await _load_all()
+	ready_done = true
+	if backend.is_demo() and demo_scene != "":
+		_play_scene(demo_scene)
+
+
+## Demo pictures: set up a moment of play without clicks.
+func _play_scene(name: String) -> void:
+	await get_tree().create_timer(0.6).timeout
+	match name:
+		"fight":
+			busy = true
+			for i in range(20):
+				var res := DelveBattle.fight(4, heroes.size(), 1, 11 + i)
+				_spawn_foes(4, [112, 123, 121, 122][i % 4])
+				await play_fight(res)
+			busy = false
+		"rest":
+			do_rest()
+		"map":
+			_toggle_map(true)
+		"trap":
+			walk_to("drm_2")
+
+
+# --- connecting ------------------------------------------------------------------------------------------------
+
+func _connect() -> void:
+	if force_demo != "":
+		backend.use_demo(force_demo == "gm")
+		return
+	var args := {}
+	for a in OS.get_cmdline_user_args():
+		var kv := a.trim_prefix("--").split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	if args.has("api"):
+		backend.configure({"api": args.api, "token": args.get("token", ""), "role": args.get("role", "gm"), "run": args.get("run", "")})
+		return
+	if OS.has_feature("web"):
+		# no eval: the game page's CSP has no 'unsafe-eval'
+		var win := JavaScriptBridge.get_interface("window")
+		var json := JavaScriptBridge.get_interface("JSON")
+		var search := str(win.location.search)
+		var demo_url := search.contains("demo")
+		if not demo_url:
+			# the page that holds the game hands over the config by postMessage (export_presets.cfg head_include)
+			for i in range(60):
+				var cfg_obj = win.delveGameConfig
+				if cfg_obj != null:
+					var parsed: Variant = JSON.parse_string(str(json.stringify(cfg_obj)))
+					if parsed is Dictionary:
+						backend.configure(parsed)
+						return
+				await get_tree().create_timer(0.1).timeout
+		backend.use_demo(not search.contains("demo=player"))
+		var m := RegEx.create_from_string("scene=(\\w+)").search(search)
+		if m:
+			demo_scene = m.get_string(1)
+		return
+	backend.use_demo(not args.has("player"))
+
+
+func _load_all() -> void:
+	var m := await backend.members()
+	heroes.clear()
+	var list: Array = m.get("items", [])
+	for x in list:
+		if str(x.get("role", "")) == "player":
+			var nm := str(x.get("character_name", ""))
+			if nm == "":
+				nm = str(x.get("display_name", "Hero"))
+			heroes.append({"name": nm, "tile": HERO_TILES[heroes.size() % HERO_TILES.size()]})
+		if heroes.size() >= 6:
+			break
+	if heroes.is_empty():
+		for i in range(3):
+			heroes.append({"name": "Hero %d" % (i + 1), "tile": HERO_TILES[i]})
+	await refresh(true)
+
+
+## Fetch the run and where the party stands; walks the party if someone else moved it.
+func refresh(first := false) -> void:
+	var r := {}
+	if backend.run_id != "":
+		r = await backend.run_of(backend.run_id)
+	else:
+		var all := await backend.runs()
+		for x in all.get("runs", []):
+			if x.get("status", "") == "running":
+				r = x
+				break
+	if r.is_empty() or r.has("error"):
+		run = {}
+		center(W.NO_RUN + ("\n" + W.NO_RUN_GM if backend.role == "gm" else ""))
+		_update_hud()
+		return
+	var st := await backend.state_of(str(r.id))
+	_apply_run(r, st)
+	var target := str(st.get("atRoom", ""))
+	if not rooms.has(target) and not order_ids.has(target):
+		target = _default_room()
+		if backend.role == "gm" and target != "":
+			backend.set_at(str(run.id), target)
+	if first or at_room == "" or not layout.rects.has(at_room):
+		at_room = target
+		party_pos = _px(layout.center_of(at_room))
+		cam.position = party_pos
+		cam.reset_smoothing()
+	elif target != at_room and not busy:
+		await _walk_path(layout.room_path(at_room, target), false)
+	_replay_fx(st.get("fx", {}))
+	center("" if run.get("status", "") == "running" else W.OVER)
+	_update_hud()
+
+
+func _apply_run(r: Dictionary, st: Dictionary) -> void:
+	run = r
+	rooms.clear()
+	for x in r.get("rooms", []):
+		rooms[str(x.id)] = x
+	traps = r.get("traps", [])
+	var ids: Array = st.get("order", [])
+	if ids.is_empty():
+		for x in r.get("rooms", []):
+			ids.append(str(x.id))
+	if ids != order_ids or layout == null:
+		order_ids = ids
+		var list: Array = []
+		for id in ids:
+			list.append({"id": id})
+		layout = DelveLayout.build(list, str(r.id))
+	# toast the newest party lines (players hear what happens; the GM sees the result of each move anyway)
+	var log: Array = r.get("log", [])
+	var party_lines := log.filter(func(l): return l.get("party", false))
+	if last_log > 0 and party_lines.size() > last_log and backend.role != "gm":
+		toast(str(party_lines[party_lines.size() - 1].text).to_upper(), INK)
+	last_log = party_lines.size()
+	view.queue_redraw()
+
+
+func _default_room() -> String:
+	for id in order_ids:
+		if rooms.has(id) and rooms[id].state != "unexplored":
+			return id
+	return order_ids[0] if not order_ids.is_empty() else ""
+
+
+# --- the loop ------------------------------------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	t += delta
+	if toast_left > 0.0:
+		toast_left -= delta
+		toast_label.modulate.a = clampf(toast_left, 0.0, 1.0)
+	if resting > 0.0:
+		resting -= delta
+	for f in floats:
+		f.life -= delta
+		f.pos.y -= delta * 14.0
+	floats = floats.filter(func(f): return f.life > 0.0)
+	for f in foes:
+		f.flash = max(0.0, f.flash - delta * 4.0)
+	if not map_mode:
+		cam.position = party_pos
+	if ready_done and not busy and not run.is_empty():
+		poll_left -= delta
+		if poll_left <= 0.0:
+			poll_left = POLL_GM if backend.role == "gm" else POLL_PLAYER
+			refresh()
+	view.queue_redraw()
+	publish_left -= delta
+	if publish_left <= 0.0:
+		publish_left = 0.5
+		_publish()
+
+
+## For the page around the game and its tests: where each room is on screen (0..1 of the canvas), the party's room
+## and whether the game is busy, on window.delveGameView. Nothing secret: only rooms this viewer may see.
+func _publish() -> void:
+	if not OS.has_feature("web") or layout == null:
+		return
+	var xf := get_viewport().get_canvas_transform()
+	var size := get_viewport_rect().size
+	var out := {"at": at_room, "busy": busy, "card": card.visible, "turns": int(run.get("turns", 0)), "rooms": {}}
+	for id in layout.order:
+		if _visible_room(id):
+			var p: Vector2 = xf * _px(layout.center_of(id))
+			out.rooms[id] = [p.x / size.x, p.y / size.y]
+	if card.visible and card.get_child_count() > 0:
+		var box := card.get_child(card.get_child_count() - 1)
+		var row := box.get_child(box.get_child_count() - 1)
+		out["cardButtons"] = row.get_children().map(func(b): var c: Vector2 = b.get_global_rect().get_center(); return [c.x / size.x, c.y / size.y])
+	for k in buttons.keys():
+		if buttons[k].visible:
+			var bc: Vector2 = buttons[k].get_global_rect().get_center()
+			out[k] = [bc.x / size.x, bc.y / size.y]
+	JavaScriptBridge.get_interface("window").delveGameView = JSON.stringify(out)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if layout == null or run.is_empty():
+		return
+	if event is InputEventMouseMotion:
+		var c := _cell_at(get_global_mouse_position())
+		var id := str(layout.cell_room.get(c, ""))
+		if id != "" and not _visible_room(id):
+			id = ""
+		hover_room = id
+		_show_tip(event.position)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if backend.role != "gm" or busy or card.visible or run.get("status", "") != "running":
+			return
+		var c2 := _cell_at(get_global_mouse_position())
+		var target := str(layout.cell_room.get(c2, ""))
+		if target != "" and target != at_room:
+			walk_to(target)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_toggle_map(event.button_index == MOUSE_BUTTON_WHEEL_DOWN)
+
+
+## The Game Master sends the party to a room: one Delve turn and an "enter" per room on the way. Stops early when
+## something comes or a trap needs a call.
+func walk_to(target: String) -> void:
+	var path := layout.room_path(at_room, target)
+	if path.size() < 2:
+		toast(W.NO_PATH, BAD)
+		return
+	busy = true
+	_set_buttons()
+	for i in range(1, path.size()):
+		var next: String = path[i]
+		await _walk_path([at_room, next], true)
+		var stop := await _arrive(next)
+		if stop:
+			break
+	busy = false
+	_set_buttons()
+
+
+func _walk_path(path: Array, _driven: bool) -> void:
+	if path.size() < 2:
+		return
+	for i in range(1, path.size()):
+		for c in layout.walk_cells(path[i - 1], path[i]):
+			var tw := create_tween()
+			tw.tween_property(self, "party_pos", _px(c), STEP_TIME)
+			await tw.finished
+		at_room = path[i]
+
+
+## The party is in a new room: time passes, the room is entered, and what happens is shown. True: stop walking.
+func _arrive(id: String) -> bool:
+	var rid := str(run.id)
+	var tr := await backend.turn(rid, "explore", "")
+	if tr.has("error"):
+		return true
+	var en := await backend.enter(rid, id)
+	await backend.set_at(rid, id)
+	if en.has("run"):
+		_apply_run(en.run, {"order": order_ids})
+	elif tr.has("run"):
+		_apply_run(tr.run, {"order": order_ids})
+	_update_hud()
+	var rm: Dictionary = rooms.get(id, {})
+	toast(str(rm.get("name", "")).to_upper(), INK)
+	var stop := await _after_turn(tr.get("rolls", []))
+	if en.get("restocked", null) != null:
+		toast(W.RESTOCKED % str(en.restocked).to_upper(), BAD)
+		await encounter(str(en.restocked))
+		stop = true
+	for trap in _hidden_traps(id):
+		stop = true
+		var pick := await ask(W.TRAP_TITLE % str(trap.name).to_upper(), "%s\n%s  %s" % [str(trap.get("trigger", "")), str(trap.get("check", "")), str(trap.get("effect", ""))], W.TRAP_SPRING, W.TRAP_SPOTTED, W.TRAP_TIP_SPRING, W.TRAP_TIP_SPOTTED)
+		if pick == 0:
+			var sp := await backend.spring(rid, str(trap.id))
+			_shake()
+			toast(W.TRAP_SPRUNG % str(trap.name).to_upper(), BAD)
+			if sp.has("run"):
+				_apply_run(sp.run, {"order": order_ids})
+		else:
+			var fd := await backend.found(rid, str(trap.id))
+			if fd.has("id"):
+				_apply_run(fd, {"order": order_ids})
+	_update_hud()
+	return stop
+
+
+## Show what a turn's encounter checks rolled; true when something came (the walk stops).
+func _after_turn(rolls: Array) -> bool:
+	var came := false
+	for r in rolls:
+		if r.result == "sign":
+			toast(W.SIGN % str(r.text).to_upper(), MUTED)
+		elif r.result == "encounter":
+			came = true
+			await encounter(str(r.text))
+	for l in run.get("lights", []):
+		if l.lit and int(l.turnsLeft) == 1 and LIGHT_RADIUS.has(l.kind) and l.kind != "everburning":
+			toast(W.LIGHT_LOW % str(l.label).to_upper(), ACCENT)
+	return came
+
+
+func _hidden_traps(room_id: String) -> Array:
+	return traps.filter(func(x): return str(x.get("roomId", "")) == room_id and not x.found and not x.sprung)
+
+
+## Something comes: the Game Master picks a quick fight here or the real thing at the table.
+func encounter(text: String) -> void:
+	var rng := RandomNumberGenerator.new()
+	var seed_value := DelveLayout.hash_int(text + str(run.get("turns", 0)) + at_room)
+	rng.seed = seed_value
+	var n := DelveBattle.foe_count(text, rng)
+	var tile := DelveBattle.foe_tile(text)
+	_spawn_foes(n, tile)
+	var pick := await ask(W.ENC_TITLE, text, W.ENC_QUICK, W.ENC_TABLE, W.ENC_TIP_QUICK, W.ENC_TIP_TABLE)
+	if pick != 0:
+		foes.clear()
+		return
+	var level := int(run.get("depth", 1))
+	var res := DelveBattle.fight(n, heroes.size(), level, seed_value)
+	backend.set_at(str(run.id), at_room) # keeps the room; the fx below tells players to replay
+	var fx := {"id": str(seed_value) + ":" + str(run.get("turns", 0)), "kind": "fight", "n": n, "tile": tile, "heroes": heroes.size(), "level": level, "seed": seed_value, "room": at_room}
+	backend.call_api("PUT", "/codemods/delve-game/state/" + str(run.id), {"atRoom": at_room, "fx": fx})
+	last_fx = fx.id
+	await play_fight(res)
+	var rm: Dictionary = rooms.get(at_room, {})
+	var how: String = W.QUICK_WIN % [res.rounds, res.damage] if res.win else W.QUICK_LOSE
+	var rid := str(run.id)
+	if res.win:
+		await backend.set_room(rid, at_room, "cleared")
+	var tr := await backend.turn(rid, "other", W.QUICK_NOTE % [str(rm.get("name", "a room")), text.substr(0, 120), how])
+	if tr.has("run"):
+		_apply_run(tr.run, {"order": order_ids})
+	toast(W.WON % res.rounds if res.win else W.DRIVEN, GOOD if res.win else BAD)
+	_update_hud()
+	# a fight takes a turn too, and the die may roll again
+	await _after_turn(tr.get("rolls", []))
+
+
+func _replay_fx(fx: Variant) -> void:
+	if not (fx is Dictionary) or fx.is_empty() or str(fx.get("id", "")) == last_fx:
+		return
+	var first := last_fx == ""
+	last_fx = str(fx.id)
+	if first or backend.role == "gm" or busy:
+		return # do not replay a fight from before the game was opened
+	_spawn_foes(int(fx.n), int(fx.tile))
+	var res := DelveBattle.fight(int(fx.n), int(fx.heroes), int(fx.level), int(fx.seed))
+	busy = true
+	await play_fight(res)
+	busy = false
+
+
+func _spawn_foes(n: int, tile: int) -> void:
+	foes.clear()
+	var c := party_pos
+	for i in range(n):
+		var ang: float = -0.9 + 1.8 * (float(i) / max(n - 1, 1))
+		foes.append({"tile": tile, "pos": c + Vector2(cos(ang), sin(ang)) * 34.0 + Vector2(6, 0), "down": false, "flash": 0.0})
+
+
+func play_fight(res: Dictionary) -> void:
+	for i in range(foes.size()):
+		var mx: int = res.foe_hp[i] if i < res.foe_hp.size() else 1
+		foes[i].hp = mx
+		foes[i].max = mx
+	hero_hp.clear()
+	for i in range(heroes.size()):
+		hero_hp.append(res.hero_hp)
+	hero_max = res.hero_hp
+	for b in res.blows:
+		if b.from == "hero":
+			if b.target < foes.size():
+				var f: Dictionary = foes[b.target]
+				f.flash = 1.0
+				f.hp = max(0, int(f.hp) - int(b.dmg))
+				_float(str(b.dmg), f.pos + Vector2(0, -10), ACCENT)
+				if b.down:
+					f.down = true
+		else:
+			if b.target < hero_hp.size():
+				hero_hp[b.target] = max(0, hero_hp[b.target] - int(b.dmg))
+			_float(str(b.dmg), party_pos + _hero_offset(int(b.target)) + Vector2(0, -12), BAD)
+		await get_tree().create_timer(0.16).timeout
+	await get_tree().create_timer(0.4).timeout
+	foes.clear()
+	hero_hp.clear()
+
+
+# --- buttons -------------------------------------------------------------------------------------------------------
+
+func do_search() -> void:
+	busy = true
+	_set_buttons()
+	var rid := str(run.id)
+	var tr := await backend.turn(rid, "search", "")
+	if tr.has("run"):
+		_apply_run(tr.run, {"order": order_ids})
+	var hidden := _hidden_traps(at_room)
+	await _after_turn(tr.get("rolls", []))
+	if hidden.is_empty():
+		toast(W.NOTHING, MUTED)
+	for trap in hidden:
+		var pick := await ask(W.SEARCH_FOUND % str(trap.name).to_upper(), "%s\n%s" % [str(trap.get("trigger", "")), str(trap.get("check", ""))], W.SEARCH_YES, W.SEARCH_NO, "", "")
+		if pick == 0:
+			var fd := await backend.found(rid, str(trap.id))
+			if fd.has("id"):
+				_apply_run(fd, {"order": order_ids})
+	busy = false
+	_set_buttons()
+	_update_hud()
+
+
+func do_rest() -> void:
+	busy = true
+	_set_buttons()
+	resting = 3.0
+	toast(W.RESTING, ACCENT)
+	var tr := await backend.turn(str(run.id), "rest", "")
+	await get_tree().create_timer(1.5).timeout
+	if tr.has("run"):
+		_apply_run(tr.run, {"order": order_ids})
+	await _after_turn(tr.get("rolls", []))
+	busy = false
+	_set_buttons()
+	_update_hud()
+
+
+func do_torch() -> void:
+	var r := await backend.light(str(run.id), "torch")
+	if r.has("id"):
+		_apply_run(r, {"order": order_ids})
+	_update_hud()
+
+
+func do_down() -> void:
+	var r := await backend.set_depth(str(run.id), int(run.get("depth", 1)) + 1)
+	if r.has("id"):
+		_apply_run(r, {"order": order_ids})
+		toast(W.LEVEL % int(run.depth), ACCENT)
+	_update_hud()
+
+
+func do_leave() -> void:
+	var pick := await ask(W.TIP_LEAVE.to_upper() + "?", str(run.get("name", "")), W.LEAVE, "STAY", "", "")
+	if pick == 0:
+		var r := await backend.end_run(str(run.id))
+		if r.has("id"):
+			_apply_run(r, {"order": order_ids})
+		center(W.OVER)
+		_update_hud()
+
+
+func _toggle_map(on: Variant = null) -> void:
+	map_mode = (not map_mode) if on == null else bool(on)
+	if map_mode and layout != null:
+		var b := layout.bounds
+		var size := Vector2(b.size) * TILE
+		var vp := get_viewport_rect().size - Vector2(0, 40)
+		var z := clampf(minf(vp.x / max(size.x, 1.0), vp.y / max(size.y, 1.0)), 0.4, 1.0)
+		cam.zoom = Vector2(z, z)
+		# a little lower than the middle: the room names sit above the rooms, under the top bar
+		cam.position = (Vector2(b.position) + Vector2(b.size) / 2.0) * TILE - Vector2(0, 14.0 / z)
+	else:
+		cam.zoom = Vector2.ONE
+	view.queue_redraw()
+
+
+# --- drawing -------------------------------------------------------------------------------------------------------
+
+func _px(c: Vector2i) -> Vector2:
+	return Vector2(c) * TILE + Vector2(TILE, TILE) / 2.0
+
+
+func _cell_at(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / TILE), floori(p.y / TILE))
+
+
+func _src(tile: int) -> Rect2:
+	return Rect2((tile % 12) * TILE, (tile / 12) * TILE, TILE, TILE)
+
+
+func _visible_room(id: String) -> bool:
+	if backend.role == "gm":
+		return layout.rects.has(id)
+	return rooms.has(id) and rooms[id].state != "unexplored"
+
+
+func _seen_cell(c: Vector2i, kind: int) -> bool:
+	if kind == DelveLayout.FLOOR:
+		return _visible_room(str(layout.cell_room.get(c, "")))
+	if kind == DelveLayout.CORRIDOR or kind == DelveLayout.DOOR:
+		for id in layout.corridor_ends(c):
+			if _visible_room(id) and (backend.role == "gm" or rooms[id].state != "unexplored"):
+				return true
+		return false
+	return false
+
+
+func _light_radius() -> float:
+	var best := 0.0
+	for l in run.get("lights", []):
+		if not l.lit:
+			continue
+		var r: float = LIGHT_RADIUS.get(str(l.kind), 4.0)
+		if str(l.kind) != "everburning" and int(l.turnsLeft) <= 1:
+			r *= 0.6
+		best = maxf(best, r)
+	return best
+
+
+func draw_map(ci: CanvasItem) -> void:
+	if layout == null or run.is_empty():
+		return
+	var radius := _light_radius()
+	var flick := sin(t * 9.0) * 0.18 + sin(t * 23.0) * 0.08
+	var pcell := party_pos / TILE - Vector2(0.5, 0.5)
+	var gm := backend.role == "gm"
+	for c in layout.cells.keys():
+		var kind: int = layout.cells[c]
+		var seen := false
+		if kind == DelveLayout.WALL:
+			for d in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+				var k2: int = layout.cells.get(c + d, DelveLayout.VOID)
+				if k2 != DelveLayout.WALL and k2 != DelveLayout.VOID and _seen_cell(c + d, k2):
+					seen = true
+					break
+		else:
+			seen = _seen_cell(c, kind)
+		if not seen:
+			continue
+		var room_id := str(layout.cell_room.get(c, ""))
+		var unexplored: bool = gm and room_id != "" and rooms.has(room_id) and rooms[room_id].state == "unexplored" and kind == DelveLayout.FLOOR
+		var dist := pcell.distance_to(Vector2(c))
+		var lit := 0.0
+		if radius > 0.0:
+			lit = clampf(1.15 - dist / (radius + flick), 0.0, 1.0)
+		else:
+			lit = clampf(1.0 - dist / 1.8, 0.0, 0.5)
+		lit = snappedf(lit, 0.125)
+		var b := maxf(lit, (0.2 if unexplored else 0.32) + (0.18 if map_mode else 0.0))
+		var col := Color(b * 1.0, b * 0.9, b * 0.74) if lit > 0.0 else Color(b * 0.75, b * 0.8, b * 1.0)
+		if unexplored:
+			col = Color(b * 0.7, b * 0.75, b * 1.0)
+		var at := Vector2(c) * TILE
+		var dst := Rect2(at, Vector2(TILE, TILE))
+		match kind:
+			DelveLayout.FLOOR:
+				var h := DelveLayout.hash_int("%d,%d" % [c.x, c.y])
+				ci.draw_texture_rect_region(TEX, dst, _src(FLOOR_TILES[h % FLOOR_TILES.size()]), col)
+			DelveLayout.CORRIDOR:
+				ci.draw_texture_rect_region(TEX, dst, _src(CORRIDOR_TILE), col)
+			DelveLayout.DOOR:
+				ci.draw_texture_rect_region(TEX, dst, _src(CORRIDOR_TILE), col)
+				var owner_id := str(layout.cell_room.get(c, ""))
+				if rooms.has(owner_id) and rooms[owner_id].state == "unexplored":
+					ci.draw_texture_rect_region(TEX, dst, _src(DOOR_TILE), col)
+			DelveLayout.WALL:
+				var below: int = layout.cells.get(c + Vector2i(0, 1), DelveLayout.VOID)
+				if below != DelveLayout.WALL and below != DelveLayout.VOID:
+					ci.draw_texture_rect_region(TEX, dst, _src(WALL_FACE), col)
+				else:
+					ci.draw_rect(dst, Color(0.07, 0.06, 0.09))
+					# a thin lit rim where the wall meets the floor
+					var rim := Color(col.r * 0.55, col.g * 0.5, col.b * 0.6)
+					for d2 in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+						var k3: int = layout.cells.get(c + d2, DelveLayout.VOID)
+						if k3 != DelveLayout.WALL and k3 != DelveLayout.VOID:
+							var edge := Rect2(at + Vector2(TILE - 2, 0), Vector2(2, TILE)) if d2.x > 0 else (Rect2(at, Vector2(2, TILE)) if d2.x < 0 else Rect2(at, Vector2(TILE, 2)))
+							ci.draw_rect(edge, rim)
+	_draw_rooms(ci)
+	_draw_party(ci)
+	for f in foes:
+		var fc := Color(1, 1, 1, 0.35 if f.down else 1.0).lerp(Color(3, 3, 3), f.flash)
+		ci.draw_texture_rect_region(TEX, Rect2(f.pos - Vector2(8, 8), Vector2(TILE, TILE)), _src(int(f.tile)), fc)
+		if not f.down and f.has("max"):
+			_bar(ci, f.pos + Vector2(-6, -11), float(f.hp) / max(float(f.max), 1.0), BAD)
+	for i in range(mini(hero_hp.size(), heroes.size())):
+		_bar(ci, party_pos + _hero_offset(i) + Vector2(-6, -11), float(hero_hp[i]) / max(float(hero_max), 1.0), GOOD)
+	for f in floats:
+		ci.draw_string(FONT, f.pos - Vector2(6, 0), str(f.text), HORIZONTAL_ALIGNMENT_CENTER, 12, 8, Color(f.color, clampf(f.life, 0.0, 1.0)))
+
+
+func _bar(ci: CanvasItem, at: Vector2, share: float, col: Color) -> void:
+	ci.draw_rect(Rect2(at, Vector2(12, 2)), Color(0, 0, 0, 0.7))
+	ci.draw_rect(Rect2(at, Vector2(12.0 * clampf(share, 0.0, 1.0), 2)), col)
+
+
+func _draw_rooms(ci: CanvasItem) -> void:
+	var gm := backend.role == "gm"
+	for id in layout.order:
+		if not _visible_room(id):
+			continue
+		var rect: Rect2i = layout.rects[id]
+		var rm: Dictionary = rooms.get(id, {})
+		var state := str(rm.get("state", "unexplored"))
+		# a chest in cleared rooms, by the wall
+		if state == "cleared" and (DelveLayout.hash_int(id) % 3) != 0:
+			var cc := rect.position + Vector2i(rect.size.x - 1, 0)
+			ci.draw_texture_rect_region(TEX, Rect2(Vector2(cc) * TILE, Vector2(TILE, TILE)), _src(CHEST), Color(0.85, 0.8, 0.7))
+		# traps: found or sprung for everyone, hidden ones blink for the Game Master only
+		var ti := 0
+		for trap in traps:
+			if str(trap.get("roomId", "")) != id:
+				continue
+			ti += 1
+			var tc := rect.position + Vector2i((DelveLayout.hash_int(str(trap.id)) % max(rect.size.x - 2, 1)) + 1, (DelveLayout.hash_int(str(trap.id) + "y") % max(rect.size.y - 2, 1)) + 1)
+			var tr := Rect2(Vector2(tc) * TILE, Vector2(TILE, TILE))
+			if trap.sprung:
+				ci.draw_texture_rect_region(TEX, tr, _src(TRAP_SEEN), Color(1.0, 0.45, 0.4))
+			elif trap.found:
+				ci.draw_texture_rect_region(TEX, tr, _src(TRAP_SEEN), Color(0.9, 0.85, 0.75))
+			elif gm:
+				ci.draw_rect(tr.grow(-2), Color(1, 0.3, 0.25, 0.35 + 0.3 * sin(t * 5.0)), false, 1.0)
+		var label := str(rm.get("name", W.UNEXPLORED)).to_upper()
+		var colr := INK
+		match state:
+			"cleared": colr = GOOD
+			"restocked": colr = BAD
+			"unexplored": colr = MUTED
+		if id == hover_room:
+			colr = ACCENT
+			ci.draw_rect(Rect2(Vector2(rect.position) * TILE, Vector2(rect.size) * TILE), Color(ACCENT, 0.6), false, 1.0)
+		# on the whole-dungeon map the names grow so they stay readable when zoomed out
+		var fs := 8 if cam.zoom.x >= 0.99 else 8 * int(ceil(1.0 / cam.zoom.x))
+		var top := Vector2(rect.position.x * TILE - 96, rect.position.y * TILE - 11 - fs)
+		var w := float(rect.size.x * TILE + 192)
+		ci.draw_string(FONT, top + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(0, 0, 0, 0.8))
+		ci.draw_string(FONT, top, label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, colr)
+		if state == "unexplored" and gm:
+			var mid := Vector2(rect.position + rect.size / 2) * TILE
+			ci.draw_string(FONT, mid + Vector2(-8, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(MUTED, 0.7))
+
+
+func _hero_offset(i: int) -> Vector2:
+	var spots := [Vector2(-8, -6), Vector2(8, -6), Vector2(-8, 8), Vector2(8, 8), Vector2(0, -16), Vector2(0, 16)]
+	return spots[i % spots.size()]
+
+
+func _draw_party(ci: CanvasItem) -> void:
+	var radius := _light_radius()
+	# the light itself: a soft warm glow under the party
+	if radius > 0.0:
+		for k in range(8):
+			ci.draw_circle(party_pos, (radius * 0.25 + k * radius * 0.11) * TILE * (1.0 + sin(t * 9.0) * 0.02), Color(1.0, 0.68, 0.3, 0.018))
+	if resting > 0.0:
+		var fire := party_pos + Vector2(0, 2)
+		for k in range(5):
+			var p := fire + Vector2(sin(t * 7.0 + k) * 3.0, -fmod(t * 18.0 + k * 4.0, 14.0))
+			ci.draw_circle(p, 2.5 - fmod(t * 18.0 + k * 4.0, 14.0) / 7.0, Color(1.0, 0.55 + 0.3 * sin(t * 11.0 + k), 0.15, 0.9))
+		ci.draw_rect(Rect2(fire + Vector2(-5, 2), Vector2(10, 2)), Color(0.4, 0.25, 0.12))
+	var walking := busy and foes.is_empty() and resting <= 0.0
+	for i in range(heroes.size()):
+		var bob := -1.0 if walking and int(t * 8.0 + i) % 2 == 0 else 0.0
+		var p := party_pos + _hero_offset(i) + Vector2(0, bob)
+		ci.draw_texture_rect_region(TEX, Rect2(p - Vector2(8, 8), Vector2(TILE, TILE)), _src(int(heroes[i].tile)), Color.WHITE)
+
+
+# --- HUD -----------------------------------------------------------------------------------------------------------
+
+func _theme() -> Theme:
+	var th := Theme.new()
+	th.default_font = FONT
+	th.default_font_size = 8
+	th.set_color("font_color", "Label", INK)
+	th.set_stylebox("panel", "PanelContainer", _flat(Color(0.07, 0.06, 0.09, 0.92), Color(1, 1, 1, 0.14), 3, 5))
+	th.set_stylebox("normal", "Button", _flat(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), 2, 2))
+	th.set_stylebox("hover", "Button", _flat(Color(1, 1, 1, 0.12), Color(ACCENT, 0.7), 2, 2))
+	th.set_stylebox("pressed", "Button", _flat(Color(ACCENT, 0.2), ACCENT, 2, 2))
+	th.set_stylebox("disabled", "Button", _flat(Color(0, 0, 0, 0), Color(1, 1, 1, 0.06), 2, 2))
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	th.set_color("font_color", "Button", INK)
+	th.set_color("font_hover_color", "Button", ACCENT)
+	th.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.3))
+	th.set_stylebox("panel", "TooltipPanel", _flat(Color(0.07, 0.06, 0.09, 0.95), Color(1, 1, 1, 0.14), 2, 3))
+	return th
+
+
+static func _flat(fill: Color, border: Color, radius: int, margin: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(radius)
+	s.set_content_margin_all(margin)
+	return s
+
+
+func _build_hud() -> void:
+	hud = CanvasLayer.new()
+	add_child(hud)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _theme()
+	hud.add_child(root)
+	var topbar := ColorRect.new()
+	topbar.color = Color(0.05, 0.04, 0.07, 0.75)
+	topbar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	topbar.custom_minimum_size = Vector2(0, 14)
+	topbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(topbar)
+	top_label = Label.new()
+	top_label.position = Vector2(4, 3)
+	root.add_child(top_label)
+	lights_box = HBoxContainer.new()
+	lights_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	lights_box.position = Vector2(-4, 2)
+	lights_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	lights_box.add_theme_constant_override("separation", 6)
+	root.add_child(lights_box)
+	var bottom := HBoxContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bottom.position = Vector2(4, -16)
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.add_theme_constant_override("separation", 3)
+	root.add_child(bottom)
+	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["down", W.DOWN, W.TIP_DOWN, do_down], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
+		var b := Button.new()
+		b.text = spec[1]
+		b.tooltip_text = spec[2]
+		b.custom_minimum_size = Vector2(0, 13)
+		b.pressed.connect(spec[3])
+		bottom.add_child(b)
+		buttons[spec[0]] = b
+	log_label = Label.new()
+	log_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	log_label.position = Vector2(-4, -14)
+	log_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	log_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	log_label.modulate = Color(1, 1, 1, 0.7)
+	root.add_child(log_label)
+	toast_label = Label.new()
+	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_label.position = Vector2(0, 22)
+	toast_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	toast_label.add_theme_constant_override("outline_size", 3)
+	root.add_child(toast_label)
+	center_label = Label.new()
+	center_label.set_anchors_preset(Control.PRESET_CENTER)
+	center_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	center_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	center_label.add_theme_constant_override("outline_size", 3)
+	root.add_child(center_label)
+	card = PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	card.custom_minimum_size = Vector2(230, 0)
+	card.visible = false
+	root.add_child(card)
+	tip = PanelContainer.new()
+	tip.visible = false
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip_label = Label.new()
+	tip.add_child(tip_label)
+	root.add_child(tip)
+
+
+func center(text: String) -> void:
+	center_label.text = text
+
+
+func toast(text: String, color: Color) -> void:
+	toast_label.text = text.substr(0, 90)
+	toast_label.add_theme_color_override("font_color", color)
+	toast_left = 3.0
+
+
+func _float(text: String, pos: Vector2, color: Color) -> void:
+	floats.append({"text": text, "pos": pos, "color": color, "life": 1.0})
+
+
+func _shake() -> void:
+	var tw := create_tween()
+	for i in range(6):
+		tw.tween_property(cam, "offset", Vector2(randf_range(-3, 3), randf_range(-3, 3)), 0.04)
+	tw.tween_property(cam, "offset", Vector2.ZERO, 0.04)
+
+
+func _show_tip(at: Vector2) -> void:
+	if hover_room == "" or card.visible:
+		tip.visible = false
+		return
+	var rm: Dictionary = rooms.get(hover_room, {})
+	var lines := [str(rm.get("name", W.UNEXPLORED)).to_upper() + "  " + str(W.STATE.get(str(rm.get("state", "unexplored")), ""))]
+	if backend.role == "gm":
+		if str(rm.get("notes", "")) != "":
+			lines.append(str(rm.notes))
+		for trap in _hidden_traps(hover_room):
+			lines.append("TRAP: " + str(trap.name))
+		if hover_room != at_room and run.get("status", "") == "running":
+			lines.append(W.TIP_ROOM_GM)
+	tip_label.text = "\n".join(lines)
+	tip.visible = true
+	tip.reset_size()
+	var vp := get_viewport_rect().size
+	tip.position = Vector2(minf(at.x + 8, vp.x - tip.size.x - 2), minf(at.y + 10, vp.y - tip.size.y - 18))
+
+
+func _set_buttons() -> void:
+	var gm := backend.role == "gm"
+	var running: bool = run.get("status", "") == "running"
+	for k in buttons.keys():
+		var b: Button = buttons[k]
+		b.visible = (gm or k in ["torch", "map"]) and not run.is_empty()
+		b.disabled = (busy or not running) and k != "map"
+
+
+func _update_hud() -> void:
+	_set_buttons()
+	for c in lights_box.get_children():
+		c.queue_free()
+	if run.is_empty():
+		top_label.text = W.TITLE + ("  -  " + W.DEMO if backend.is_demo() else "")
+		log_label.text = ""
+		return
+	var mins := int(run.get("minutes", 0))
+	var bits := [str(run.get("name", "")).to_upper(), W.LEVEL % int(run.get("depth", 1)), W.TURNS % int(run.get("turns", 0)), "%d:%02d" % [mins / 60, mins % 60]]
+	if backend.role == "gm" and run.get("nextCheckIn", null) != null:
+		bits.append(W.CHECK_IN % int(run.nextCheckIn))
+	if backend.is_demo():
+		bits.append(W.DEMO)
+	top_label.text = "  ".join(bits)
+	var any_lit := false
+	for l in run.get("lights", []):
+		var box := HBoxContainer.new()
+		box.add_theme_constant_override("separation", 2)
+		var flame := ColorRect.new()
+		flame.custom_minimum_size = Vector2(3, 8)
+		flame.color = ACCENT if l.lit else Color(0.3, 0.28, 0.3)
+		box.add_child(flame)
+		var lab := Label.new()
+		var never := str(l.kind) == "everburning"
+		lab.text = (str(l.label).get_slice(" ", 0).to_upper().substr(0, 9)) + " " + (W.NEVER_OUT if never else W.LEFT % int(l.turnsLeft))
+		lab.modulate = Color(1, 1, 1, 1.0 if l.lit else 0.4)
+		if l.lit and not never and int(l.turnsLeft) <= 1:
+			lab.add_theme_color_override("font_color", BAD)
+		box.add_child(lab)
+		box.tooltip_text = str(l.label)
+		lights_box.add_child(box)
+		any_lit = any_lit or l.lit
+	if not any_lit:
+		var dark := Label.new()
+		dark.text = W.DARK
+		dark.add_theme_color_override("font_color", BAD)
+		lights_box.add_child(dark)
+	var log: Array = run.get("log", [])
+	var shown: Array = []
+	for i in range(log.size() - 1, -1, -1):
+		if backend.role == "gm" or log[i].get("party", false):
+			var line := str(log[i].text)
+			shown.push_front(line if line.length() <= 44 else line.substr(0, 43) + "...")
+		if shown.size() >= 2:
+			break
+	log_label.text = "\n".join(shown)
+
+
+## A choice card with two buttons; gives 0 or 1.
+func ask(title: String, body: String, a: String, b: String, tip_a: String, tip_b: String) -> int:
+	for c in card.get_children():
+		c.queue_free()
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var tl := Label.new()
+	tl.text = title
+	tl.add_theme_color_override("font_color", ACCENT)
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(tl)
+	if body.strip_edges() != "":
+		var bl := Label.new()
+		bl.text = body.strip_edges()
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.custom_minimum_size = Vector2(220, 0)
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(bl)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	var picked := [-1]
+	for i in range(2):
+		var btn := Button.new()
+		btn.text = [a, b][i]
+		btn.tooltip_text = [tip_a, tip_b][i]
+		btn.custom_minimum_size = Vector2(80, 14)
+		btn.pressed.connect(func(): picked[0] = i)
+		row.add_child(btn)
+	box.add_child(row)
+	card.add_child(box)
+	card.visible = true
+	tip.visible = false
+	card.reset_size()
+	while picked[0] < 0:
+		await get_tree().process_frame
+	card.visible = false
+	return picked[0]
+
+
+## Tests: press a card button by index.
+func press_card(i: int) -> bool:
+	if not card.visible or card.get_child_count() == 0:
+		return false
+	var box := card.get_child(card.get_child_count() - 1)
+	var row := box.get_child(box.get_child_count() - 1)
+	(row.get_child(i) as Button).pressed.emit()
+	return true

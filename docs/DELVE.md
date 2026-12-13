@@ -57,7 +57,7 @@ to go out, a light goes out.
 
 ## Game view (Lantern Deep)
 
-Install the [Lantern Deep](https://github.com/Wizard815/alexandria-delve-game) code mod and the Delve page gets
+Approve the Lantern Deep code mod ([code-mods/delve-game](../code-mods/delve-game/README.md), under **Admin → Code mods**) and the Delve page gets
 **Game** and **Lists** tabs. **Game** shows the delve as a little pixel dungeon built from its rooms: the Game Master
 clicks a room and the party walks there (a turn per room, with the same encounter checks, burning lights, restocks
 and traps as the buttons), quick fights for small encounters, Search, Rest by a campfire, a torch. Players watch the
