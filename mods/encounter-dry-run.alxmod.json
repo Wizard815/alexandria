@@ -1,0 +1,22 @@
+{
+  "kit": 2,
+  "id": "encounter-dry-run",
+  "name": "Encounter dry run",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Before the session, see how hard a fight is (XP budget) and run it 500 times for the odds.",
+  "alexandria": ">=0.1",
+  "audience": "gm",
+  "targets": { "builtFor": [], "worksWith": ["combat", "encounters", "generators", "assistant", "theatre-of-mind", "initiative-pack"] },
+  "rules": [
+    {
+      "term": "Encounter dry run",
+      "text": "On the **Dry run** tab of Mods, list the party and the foes (or press **From the combat tracker**) and run it. You get the foes' XP against the party's low, moderate and high budgets, and the odds from quick simulated fights: how often the party wins, how often someone goes down, how often everyone does, and how many rounds it takes. The simulation has no spells, healing, movement or tactics, so treat it as a rough guide."
+    }
+  ],
+  "assistant": {
+    "words": ["dry run", "encounter difficulty", "how hard is this fight", "too deadly", "balance the encounter", "simulate the fight"],
+    "tools": ["encounter_dry_run"],
+    "gm": "Encounter dry run is on. When the GM asks how hard a fight is, call encounter_dry_run (no arguments reads the combat tracker; or pass party levels and foes by CR). Give the difficulty word and the win / someone down / wipe odds in one or two lines, say it is a rough guide (no spells or healing), and suggest one change (add or remove a foe, lower a CR) if it looks over the top."
+  }
+}

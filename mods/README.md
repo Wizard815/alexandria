@@ -44,6 +44,7 @@ for the format.
 | `dndbeyond-import.alxmod.json` | D&D Beyond import | Import on the player sheet: Character and Stats modules, HP, counters, items (sheet feature; unofficial) |
 | `degrees-of-success.alxmod.json` | Degrees of success | How far a roll beats or misses the DC in its words (`dc15`): big win, success at a cost, near miss, bad fail (hooks: `margin`) |
 | `polyglot.alxmod.json` | Polyglot | Each character's languages (sheet records); a chat message starting `[Elvish]` reads garbled to players who don't speak it, partly to those who speak it a little (polyglot feature, chat body views) |
+| `encounter-dry-run.alxmod.json` | Encounter dry run | GM only: XP difficulty against the party's budget and the odds from quick simulated fights, on a Dry run tab and Minerva's `encounter_dry_run` (dryrun feature, see [docs/ENCOUNTER_DRY_RUN.md](../docs/ENCOUNTER_DRY_RUN.md)) |
 
 `examples/` holds rules that are not built in. The assistant reads them as
 patterns when it makes a rule for you (`house_rule_file`), and you can paste
