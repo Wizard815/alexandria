@@ -1,0 +1,10 @@
+{
+  "name": "Random tables and decks",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "random-tables",
+  "addonName": "Random tables and decks",
+  "requires": {
+    "sessionchat": "^1"
+  }
+}

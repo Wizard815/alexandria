@@ -256,6 +256,9 @@ const dtEvent = async () => {
 
 const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
+  roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
+  draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
+  make_table: () => ({ name: `Coverage table ${Math.random().toString(36).slice(2, 8)}`, die: 'd4', rows: [{ min: 1, max: 4, text: 'a thing' }] }),
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),
