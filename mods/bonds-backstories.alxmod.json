@@ -1,0 +1,131 @@
+{
+  "kit": 2,
+  "id": "bonds-backstories",
+  "name": "Bonds and Backstories",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Each player lists goals and people from their past. A tracker shows which ones got screen time, and NPC standing moves with deeds, grudges and debts.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["encounters", "minerva", "vows-progress", "faction-renown", "sheet", "living-factions", "rumour-mill"]
+  },
+  "options": {
+    "idleLimit": { "type": "int", "default": 3, "min": 1, "max": 10, "label": "Sessions before a bond is neglected", "help": "A bond that gets no screen time this long is marked, so the GM remembers it." },
+    "ties": { "type": "int", "default": 2, "min": 1, "max": 5, "label": "Bond calls each session" }
+  },
+  "resources": [
+    { "id": "tie", "label": "Bond call", "icon": "fa-link", "max": "$ties", "start": "$ties" }
+  ],
+  "actions": [
+    { "id": "call-bond", "label": "Call on a bond", "by": "owner", "resource": "tie", "add": -1, "askReason": true,
+      "effect": { "chat": "{name} calls on a bond: {note}. Advantage on one roll it touches." } },
+    { "id": "give-tie", "label": "Give a bond call", "by": "gm", "resource": "tie", "add": 1, "askReason": true }
+  ],
+  "triggers": [{ "on": "sessionStart", "resource": "tie", "set": "max" }],
+  "commands": [{ "word": "bond", "action": "call-bond" }],
+  "sheet": { "title": "Bonds", "resources": ["tie"] },
+  "gmBand": { "chips": ["tie"], "actions": ["give-tie"] },
+  "records": {
+    "bond": {
+      "label": "Bond", "plural": "Bonds", "owned": true, "title": "about",
+      "fields": {
+        "kind": { "type": "enum", "values": ["goal", "person", "past", "fear", "oath"], "default": "goal", "label": "Kind" },
+        "about": { "type": "text", "label": "What or who" },
+        "detail": { "type": "text", "optional": true, "label": "The story" },
+        "status": { "type": "enum", "values": ["open", "resolved", "lost"], "default": "open", "label": "Status" },
+        "scenes": { "type": "int", "default": 0, "min": 0, "label": "Scenes so far" },
+        "idle": { "type": "int", "default": 0, "min": 0, "label": "Sessions without screen time" },
+        "neglected": { "type": "bool", "default": false, "label": "Neglected" },
+        "latest": { "type": "text", "optional": true, "label": "Last time it came up" }
+      }
+    },
+    "standing": {
+      "label": "NPC standing", "plural": "NPC standing", "owned": true, "title": "npc",
+      "fields": {
+        "npc": { "type": "text", "label": "Who" },
+        "stance": { "type": "enum", "values": ["ally", "friend", "neutral", "wary", "rival", "enemy"], "default": "neutral", "label": "Stance" },
+        "standing": { "type": "int", "default": 0, "min": -5, "max": 5, "label": "Standing (-5 to 5)" },
+        "debt": { "type": "int", "default": 0, "min": -5, "max": 5, "label": "Debt (+ they owe, - you owe)" },
+        "grudge": { "type": "text", "optional": true, "label": "Grudge or promise" }
+      }
+    },
+    "deed": {
+      "label": "Deed", "plural": "Deeds", "owned": true, "title": "npc",
+      "fields": {
+        "npc": { "type": "text", "label": "Who saw it" },
+        "tone": { "type": "enum", "values": ["kind", "brave", "cruel", "broken-promise", "favour"], "default": "kind", "label": "Tone" },
+        "text": { "type": "text", "label": "What happened" }
+      }
+    },
+    "question": {
+      "label": "Backstory question", "plural": "Backstory questions", "title": "text",
+      "fields": {
+        "kind": { "type": "enum", "values": ["goal", "person", "past", "fear", "oath"], "default": "goal", "label": "Kind" },
+        "text": "text"
+      },
+      "seed": [
+        { "kind": "goal", "text": "What do you want to have done by the end of the story?" },
+        { "kind": "goal", "text": "What would you give up everything for?" },
+        { "kind": "person", "text": "Who taught you the thing you are best at? Where are they now?" },
+        { "kind": "person", "text": "Who from home would you not want to meet here?" },
+        { "kind": "person", "text": "Who do you owe, and what do they want?" },
+        { "kind": "past", "text": "What is the worst thing you did before the story began?" },
+        { "kind": "past", "text": "What object did you leave behind, and who has it?" },
+        { "kind": "past", "text": "Where were you when you decided to leave?" },
+        { "kind": "fear", "text": "What do you hope nobody ever asks you about?" },
+        { "kind": "fear", "text": "What would break you if it happened to someone you love?" },
+        { "kind": "oath", "text": "What did you swear, and who heard you?" },
+        { "kind": "oath", "text": "What line will you never cross, and what happens if you do?" }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "add-bond", "label": "Add a bond", "by": "owner", "record": "bond", "do": "create", "ask": ["kind", "about", "detail"],
+      "effect": { "chat": "{name} adds a bond: {bond.about}." } },
+    { "id": "spotlight", "label": "In the spotlight", "by": "gm", "record": "bond", "do": "set", "set": { "idle": 0, "neglected": false }, "ask": ["latest"], "where": { "status": "open" },
+      "effect": { "chat": "{name}'s bond with {bond.about} is in the spotlight." } },
+    { "id": "scene", "label": "Count a scene", "by": "gm", "record": "bond", "do": "add", "field": "scenes", "amount": 1, "where": { "status": "open" } },
+    { "id": "resolve", "label": "Resolve it", "by": "any", "record": "bond", "do": "set", "set": { "status": "resolved" }, "where": { "status": "open" },
+      "effect": { "chat": "{name}'s bond with {bond.about} is resolved." } },
+    { "id": "lose", "label": "Lose it", "by": "gm", "record": "bond", "do": "set", "set": { "status": "lost" }, "where": { "status": "open" },
+      "effect": { "chat": "{name} loses their bond with {bond.about}." } },
+    { "id": "add-npc", "label": "Add an NPC", "by": "any", "record": "standing", "do": "create", "ask": ["npc", "stance"],
+      "effect": { "chat": "{name} now has standing with {standing.npc}." } },
+    { "id": "standing", "label": "Change standing", "by": "gm", "record": "standing", "do": "add", "field": "standing", "amount": "ask",
+      "effect": { "chat": "{standing.npc}'s standing with {name} is now {standing}. {note}" } },
+    { "id": "debt", "label": "Change a debt", "by": "gm", "record": "standing", "do": "add", "field": "debt", "amount": "ask",
+      "effect": { "gmnote": "Debt between {name} and {standing.npc}: {debt}. {note}" } },
+    { "id": "stance", "label": "Set stance and grudge", "by": "gm", "record": "standing", "do": "set", "ask": ["stance", "grudge"] },
+    { "id": "log-deed", "label": "Log a deed", "by": "gm", "record": "deed", "do": "create", "ask": ["npc", "tone", "text"],
+      "effect": { "gmnote": "{name}: {deed.tone} to {deed.npc}. {deed.text}" } },
+    { "id": "new-question", "label": "Add a question", "by": "gm", "record": "question", "do": "create", "ask": ["kind", "text"] }
+  ],
+  "timers": [
+    { "id": "idle", "record": "bond", "on": "sessionEnd", "where": { "status": "open" }, "field": "idle", "add": 1, "goal": "$idleLimit",
+      "done": { "set": { "neglected": true }, "chat": "{name}'s bond with {bond.about} has had no screen time for a while." } }
+  ],
+  "views": [
+    { "id": "tracker", "title": "Bond tracker", "record": "bond", "place": "gm", "columns": ["kind", "about", "scenes", "idle", "neglected", "status"], "actions": ["spotlight", "scene", "resolve", "lose"], "groupByPlayer": true },
+    { "id": "standings", "title": "NPC standing", "record": "standing", "place": "gm", "columns": ["npc", "stance", "standing", "debt", "grudge"], "actions": ["standing", "debt", "stance"], "groupByPlayer": true },
+    { "id": "deeds", "title": "Deeds", "record": "deed", "place": "gm", "columns": ["npc", "tone", "text"], "actions": [], "groupByPlayer": true },
+    { "id": "mine", "title": "My bonds", "record": "bond", "place": "sheet", "columns": ["kind", "about", "scenes", "status"], "where": { "status": "open" }, "actions": ["resolve"] },
+    { "id": "my-people", "title": "My people", "record": "standing", "place": "sheet", "columns": ["npc", "stance", "standing", "debt"], "actions": [] },
+    { "id": "ideas", "title": "Backstory questions", "record": "question", "place": "player", "columns": ["kind", "text"], "actions": [] }
+  ],
+  "widgets": [
+    { "id": "bonds", "title": "Bonds", "place": "own", "show": [{ "resource": "tie", "label": "Bond calls" }, { "records": "bond", "label": "Bonds" }, { "action": "call-bond" }] }
+  ],
+  "rules": [
+    { "term": "Bonds (house rule)", "text": "At the start, each player lists **three to five bonds**: **goals** (what you want), **people** (who matters), **past** (what you did or left), **fears** and **oaths**. Use the Backstory questions if you are stuck. The GM keeps them in mind and builds scenes around them. A bond can be **resolved** (done, or settled) or **lost** (the person dies, the goal is gone). Add a new one when one ends." },
+    { "term": "Screen time", "text": "The GM presses **In the spotlight** when a bond comes up in play, and **Count a scene** when it gets a full scene. Each session end adds 1 to a bond's **idle** count. At the limit (3 sessions) it is marked **neglected**. Look at the tracker before each session and plan a scene for every neglected bond." },
+    { "term": "Calling on a bond", "text": "Each session a player has a few **bond calls** (2 by default). Spend one (**/bond**) to claim help from a goal, person or oath that touches the roll: **advantage** on that roll, or a clue from the person. The player says how the bond matters. When the bond makes the scene harder, the GM can give the call back." },
+    { "term": "NPC standing", "text": "Each NPC a player knows has a **stance** (ally, friend, neutral, wary, rival, enemy) and **standing** from -5 to 5. A kind or brave deed raises it (+1 or +2). A cruel deed, a broken promise or a betrayal lowers it (-1 to -3). At **+3** the NPC will help at some cost; at **-3** they refuse; at **-5** they act against you. A **debt** runs from -5 (you owe them) to +5 (they owe you) and can be called in once for a favour of that size." },
+    { "term": "Grudges and promises", "text": "A **grudge** or **promise** is a line of text on the NPC's entry. When the table forgets, the GM reads it. Grudges decay by 1 standing point a month if the NPC is shown a good deed. Promises not kept count as a broken promise deed." }
+  ],
+  "assistant": {
+    "words": ["backstory", "my bond", "bonds", "screen time", "spotlight", "my past", "my goal", "grudge", "owes me", "i owe", "standing with", "neglected"],
+    "gm": "Bonds and Backstories is on. Before a session list each player's open bonds that are neglected and suggest one scene for each. After a scene mark the bond in the spotlight with spotlight. When a deed changes an NPC's view of a player, propose a standing change (+1 or +2 for kind or brave, -1 to -3 for cruel or a broken promise) and log the deed. Use the Backstory questions when a player has fewer than three bonds. Look in the encounters people list for NPCs who fit a bond.",
+    "player": "Help a player write three to five bonds: goals, people, past, fears and oaths. Use the Backstory questions. Remind them they can call on a bond (/bond) once per roll it touches. Show their NPC standing when asked, and say what a debt or a grudge could be used for."
+  }
+}

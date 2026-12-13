@@ -1,0 +1,470 @@
+{
+  "kit": 2,
+  "id": "kids-table",
+  "name": "Kids' table",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Big buttons, picture cards, d6 only, no death and short scenes for young players.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "sessionchat",
+      "stage",
+      "sheet",
+      "scenes",
+      "playerscreen",
+      "safety-tools"
+    ]
+  },
+  "options": {
+    "heartsMax": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "label": "Hearts each"
+    },
+    "starsMax": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "label": "Stars each"
+    }
+  },
+  "resources": [
+    {
+      "id": "hearts",
+      "label": "Hearts",
+      "icon": "fa-heart",
+      "max": "$heartsMax",
+      "start": "$heartsMax"
+    },
+    {
+      "id": "stars",
+      "label": "Stars",
+      "icon": "fa-star",
+      "max": "$starsMax",
+      "start": "$starsMax"
+    }
+  ],
+  "actions": [
+    {
+      "id": "ouch",
+      "label": "Ouch",
+      "by": "gm",
+      "resource": "hearts",
+      "add": -1,
+      "effect": {
+        "chat": "Ouch! {name} loses a heart ({note})."
+      }
+    },
+    {
+      "id": "hug",
+      "label": "Give a heart",
+      "by": "player",
+      "resource": "hearts",
+      "add": 1,
+      "effect": {
+        "chat": "{name} gets a hug and a heart back."
+      }
+    },
+    {
+      "id": "cheer",
+      "label": "Give a star",
+      "by": "gm",
+      "resource": "stars",
+      "add": 1,
+      "askReason": true,
+      "effect": {
+        "chat": "A star for {name}: {note}!"
+      }
+    },
+    {
+      "id": "star",
+      "label": "Use a star",
+      "by": "owner",
+      "resource": "stars",
+      "add": -1,
+      "effect": {
+        "reroll": {
+          "whose": "own",
+          "keepBetter": false
+        },
+        "chat": "{name} uses a star to try again!"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "on": "sessionStart",
+      "resource": "hearts",
+      "set": "max"
+    },
+    {
+      "on": "sessionStart",
+      "resource": "stars",
+      "set": "max"
+    },
+    {
+      "on": "longRest",
+      "resource": "hearts",
+      "set": "max"
+    }
+  ],
+  "commands": [
+    {
+      "word": "star",
+      "action": "star"
+    }
+  ],
+  "sheet": {
+    "title": "Hearts and stars",
+    "resources": [
+      "hearts",
+      "stars"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "hearts",
+      "stars"
+    ],
+    "actions": [
+      "ouch",
+      "cheer"
+    ]
+  },
+  "records": {
+    "card": {
+      "label": "Picture card",
+      "plural": "Picture cards",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "picture": "text",
+        "kind": {
+          "type": "enum",
+          "values": [
+            "friend",
+            "monster",
+            "place",
+            "treasure"
+          ],
+          "label": "Kind",
+          "default": "friend"
+        },
+        "text": "text?"
+      },
+      "seed": [
+        {
+          "name": "Friendly dragon",
+          "picture": "🐉",
+          "kind": "friend",
+          "text": "Big and shy. Loves snacks."
+        },
+        {
+          "name": "Grumpy troll",
+          "picture": "🧌",
+          "kind": "monster",
+          "text": "Blocks the bridge. Wants a riddle."
+        },
+        {
+          "name": "Talking fox",
+          "picture": "🦊",
+          "kind": "friend",
+          "text": "Knows a secret path."
+        },
+        {
+          "name": "Haunted tower",
+          "picture": "🏰",
+          "kind": "place",
+          "text": "Spooky, not scary."
+        },
+        {
+          "name": "Magic key",
+          "picture": "🗝️",
+          "kind": "treasure",
+          "text": "Opens any one door."
+        },
+        {
+          "name": "Slime puddle",
+          "picture": "🟢",
+          "kind": "monster",
+          "text": "Wobbly. Hates loud noises."
+        },
+        {
+          "name": "Deep forest",
+          "picture": "🌲",
+          "kind": "place",
+          "text": "Lost? Follow the fireflies."
+        },
+        {
+          "name": "Gold crown",
+          "picture": "👑",
+          "kind": "treasure",
+          "text": "Makes the wearer very polite."
+        }
+      ]
+    },
+    "scene": {
+      "label": "Short scene",
+      "plural": "Short scenes",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "goal": "text",
+        "beats": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 5,
+          "label": "Beats"
+        },
+        "done": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 5,
+          "label": "Beats done"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "waiting",
+            "playing",
+            "finished"
+          ],
+          "label": "State",
+          "default": "waiting"
+        }
+      },
+      "seed": [
+        {
+          "name": "Cross the bridge",
+          "goal": "Get past the grumpy troll",
+          "beats": 3
+        },
+        {
+          "name": "Find the key",
+          "goal": "Look in three places",
+          "beats": 3
+        },
+        {
+          "name": "Dragon's snack",
+          "goal": "Bring the dragon a snack",
+          "beats": 4
+        }
+      ]
+    }
+  },
+  "recordActions": [
+    {
+      "id": "play",
+      "label": "Start the scene",
+      "by": "gm",
+      "record": "scene",
+      "do": "set",
+      "set": {
+        "state": "playing"
+      },
+      "where": {
+        "state": "waiting"
+      },
+      "effect": {
+        "chat": "Scene: {scene.name}. Goal: {scene.goal}."
+      }
+    },
+    {
+      "id": "beat",
+      "label": "One beat done",
+      "by": "gm",
+      "record": "scene",
+      "do": "add",
+      "field": "done",
+      "amount": 1,
+      "where": {
+        "state": "playing"
+      }
+    },
+    {
+      "id": "end",
+      "label": "Scene over",
+      "by": "gm",
+      "record": "scene",
+      "do": "set",
+      "set": {
+        "state": "finished"
+      },
+      "where": {
+        "state": "playing"
+      },
+      "effect": {
+        "chat": "Hooray! {scene.name} is done."
+      }
+    },
+    {
+      "id": "new-scene",
+      "label": "New scene",
+      "by": "gm",
+      "record": "scene",
+      "do": "create",
+      "ask": [
+        "name",
+        "goal",
+        "beats"
+      ]
+    },
+    {
+      "id": "new-card",
+      "label": "New picture card",
+      "by": "gm",
+      "record": "card",
+      "do": "create",
+      "ask": [
+        "name",
+        "picture",
+        "kind",
+        "text"
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "cards",
+      "title": "Picture cards",
+      "record": "card",
+      "place": "gm",
+      "columns": [
+        "picture",
+        "name",
+        "kind",
+        "text"
+      ],
+      "actions": [
+        "new-card"
+      ]
+    },
+    {
+      "id": "scenes",
+      "title": "Short scenes",
+      "record": "scene",
+      "place": "gm",
+      "columns": [
+        "name",
+        "goal",
+        "done",
+        "beats",
+        "state"
+      ],
+      "actions": [
+        "play",
+        "beat",
+        "end",
+        "new-scene"
+      ]
+    },
+    {
+      "id": "deck",
+      "title": "Picture cards",
+      "record": "card",
+      "place": "player",
+      "columns": [
+        "picture",
+        "name",
+        "text"
+      ]
+    },
+    {
+      "id": "now",
+      "title": "Our scene",
+      "record": "scene",
+      "place": "sheet",
+      "columns": [
+        "name",
+        "goal",
+        "done",
+        "beats"
+      ],
+      "where": {
+        "state": "playing"
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "id": "nap",
+      "label": "No one is out for good",
+      "on": "damage",
+      "if": {
+        "who": "pc",
+        "dropped": true
+      },
+      "do": [
+        {
+          "chat": "{name} is wobbly and takes a nap. Nobody is out for good!"
+        },
+        {
+          "tag": {
+            "name": "Napping",
+            "rounds": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "yes",
+      "label": "A 4 or more wins",
+      "on": "roll",
+      "if": {
+        "word": "try",
+        "totalAtLeast": 4
+      },
+      "do": [
+        {
+          "chat": "Yes! {name} did it ({total})."
+        }
+      ]
+    },
+    {
+      "id": "six",
+      "label": "A six earns a star",
+      "on": "roll",
+      "if": {
+        "word": "try",
+        "who": "pc",
+        "totalAtLeast": 6
+      },
+      "do": [
+        {
+          "chat": "A six! {name} gets a star."
+        },
+        {
+          "counter": {
+            "resource": "stars",
+            "add": 1
+          }
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Kids' table (house rule)",
+      "text": "For young players. Our own short rules.\n\n- **One die**: roll a d6 (`/roll d6 try`). **4, 5 or 6** works. **1, 2 or 3**: it goes wrong in a funny way, and you may try again by using a **star**. A **6** earns a star.\n- **Hearts**: everyone has hearts (3). A bump costs one. At 0 you take a **nap**: you sit out a turn and wake up with 1 heart. **Nobody dies.**\n- **Stars**: use one to try again (`/star`). The GM gives stars for kindness and good ideas.\n- **Picture cards**: friends, monsters, places and treasure, with a picture. Show a card, and say what it does.\n- **Short scenes**: three beats and a goal. When the beats are done, the scene is over. Finish in 10 to 15 minutes.\n\nThe GM never says no. Say *yes, and* and make it silly."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "kids table",
+      "kids game",
+      "young players",
+      "picture cards",
+      "no death",
+      "d6 only"
+    ],
+    "gm": "Kids' table is on. Keep it short and kind: use picture cards, one d6 (4 or more works), hearts instead of HP, and stars for rerolls. Nobody dies: at 0 hearts, the character naps. Use short scenes of three beats and a goal. Say yes, and. Keep words simple.",
+    "player": "Use short, friendly words. You roll one d6: 4, 5 or 6 works. Hearts show how bumped you are; at 0 you take a nap, not die. Stars let you try again with /star. Help the player pick what to do."
+  }
+}

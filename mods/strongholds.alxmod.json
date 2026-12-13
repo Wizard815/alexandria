@@ -1,0 +1,157 @@
+{
+  "kit": 2,
+  "id": "strongholds",
+  "name": "Strongholds and Domains",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "The party builds a base with rooms, staff and upgrades. Later it grows into a domain with land, income, unrest and seasons.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["downtime", "hirelings", "clock", "living-factions", "shop", "calendar", "random-tables"]
+  },
+  "options": {
+    "turnDays": { "type": "int", "default": 30, "min": 7, "max": 365, "label": "Days in one turn", "help": "How many days pass before the accounts are due." },
+    "buildRate": { "type": "int", "default": 1, "min": 1, "max": 10, "label": "Build days per day", "help": "How much work a room gets on each Next day." }
+  },
+  "resources": [
+    { "id": "orders", "label": "Order", "icon": "fa-scroll", "max": 1, "start": 1 }
+  ],
+  "actions": [
+    { "id": "give-order", "label": "Give an order", "by": "owner", "resource": "orders", "add": -1, "askReason": true,
+      "effect": { "chat": "{name} gives the staff an order: {note}" } },
+    { "id": "grant-order", "label": "Give an order token", "by": "gm", "resource": "orders", "add": 1, "askReason": true }
+  ],
+  "triggers": [{ "on": "nextDay", "resource": "orders", "set": "max" }],
+  "commands": [{ "word": "order", "action": "give-order" }],
+  "sheet": { "title": "Stronghold orders", "resources": ["orders"] },
+  "gmBand": { "chips": ["orders"], "actions": ["grant-order"] },
+  "records": {
+    "base": {
+      "label": "Stronghold", "plural": "Strongholds", "title": "name",
+      "fields": {
+        "name": "text",
+        "tier": { "type": "enum", "values": ["camp", "hold", "keep", "domain"], "default": "camp", "label": "Tier" },
+        "land": { "type": "int", "default": 0, "min": 0, "max": 100000, "label": "Land (acres)" },
+        "coin": { "type": "int", "default": 0, "min": -100000, "max": 10000000, "label": "Treasury (gp)" },
+        "income": { "type": "int", "default": 0, "min": 0, "max": 100000, "label": "Income per turn" },
+        "upkeep": { "type": "int", "default": 0, "min": 0, "max": 100000, "label": "Upkeep per turn" },
+        "unrest": { "type": "int", "default": 0, "min": 0, "max": 10, "label": "Unrest (0 to 10)" },
+        "season": { "type": "enum", "values": ["spring", "summer", "autumn", "winter"], "default": "spring", "label": "Season" },
+        "pace": { "type": "enum", "values": ["nextDay", "longRest"], "default": "nextDay", "label": "Turn clock runs on" },
+        "sinceTurn": { "type": "int", "default": 0, "min": 0, "label": "Days since last turn" },
+        "due": { "type": "bool", "default": false, "label": "Accounts due" }
+      }
+    },
+    "room": {
+      "label": "Room", "plural": "Rooms", "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": { "type": "enum", "values": ["hall", "barracks", "workshop", "garden", "library", "shrine", "vault", "stable", "watchtower", "market", "kitchen", "infirmary"], "default": "hall", "label": "Kind" },
+        "level": { "type": "int", "default": 1, "min": 1, "max": 3, "label": "Level" },
+        "days": { "type": "int", "default": 7, "min": 1, "max": 365, "label": "Days to build" },
+        "done": { "type": "int", "default": 0, "min": 0, "label": "Days built" },
+        "status": { "type": "enum", "values": ["building", "ready", "damaged"], "default": "building", "label": "Status" },
+        "effect": { "type": "text", "optional": true, "label": "What it does" }
+      }
+    },
+    "staff": {
+      "label": "Staff member", "plural": "Staff", "title": "name",
+      "fields": {
+        "name": "text",
+        "role": { "type": "text", "label": "Role" },
+        "post": { "type": "text", "optional": true, "label": "Works in" },
+        "wage": { "type": "int", "default": 1, "min": 0, "max": 1000, "label": "Wage per turn (gp)" },
+        "loyalty": { "type": "int", "default": 5, "min": 0, "max": 10, "label": "Loyalty" },
+        "status": { "type": "enum", "values": ["working", "gone"], "default": "working", "label": "Status" }
+      }
+    },
+    "event": {
+      "label": "Domain event", "plural": "Domain events", "title": "name",
+      "fields": {
+        "name": "text",
+        "season": { "type": "enum", "values": ["any", "spring", "summer", "autumn", "winter"], "default": "any", "label": "Season" },
+        "tone": { "type": "enum", "values": ["good", "bad", "mixed"], "default": "mixed", "label": "Tone" },
+        "text": { "type": "text", "label": "What happens" }
+      },
+      "seed": [
+        { "name": "A bumper harvest", "season": "autumn", "tone": "good", "text": "Granaries overflow. Add 10 gp per 100 acres to the treasury, or take 1 unrest off." },
+        { "name": "Late frost", "season": "spring", "tone": "bad", "text": "Fields fail. Lose half the turn's income from land." },
+        { "name": "Wandering merchants", "season": "summer", "tone": "good", "text": "A caravan camps nearby. Shop with a 10 percent discount for a week." },
+        { "name": "Bandits on the road", "season": "any", "tone": "bad", "text": "Tolls go unpaid. The party must deal with it or add 1 unrest." },
+        { "name": "A festival", "season": "summer", "tone": "good", "text": "Spend 20 gp for a feast and take 2 unrest off." },
+        { "name": "Hard winter", "season": "winter", "tone": "bad", "text": "Stores run low. Pay 1 gp per staff member extra or add 1 unrest." },
+        { "name": "A stranger asks for shelter", "season": "any", "tone": "mixed", "text": "Someone arrives with a story and a secret. The GM decides who they are." },
+        { "name": "A rival makes a claim", "season": "any", "tone": "mixed", "text": "A neighbour disputes your borders. Talk, pay or fight." },
+        { "name": "Sickness in the village", "season": "autumn", "tone": "bad", "text": "An infirmary helps. Without one, add 1 unrest." },
+        { "name": "Skilled workers arrive", "season": "spring", "tone": "good", "text": "A craftsperson offers to join the staff at a low wage." },
+        { "name": "Rumours of treasure", "season": "any", "tone": "mixed", "text": "A map or a tale reaches the hall. A quest hook for the party." },
+        { "name": "Quiet turn", "season": "any", "tone": "good", "text": "Nothing happens. Take 1 unrest off." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "found", "label": "Found a stronghold", "by": "any", "record": "base", "do": "create", "ask": ["name"],
+      "effect": { "chat": "The party founds {base.name}." } },
+    { "id": "set-tier", "label": "Raise its tier", "by": "gm", "record": "base", "do": "set", "ask": ["tier"],
+      "effect": { "chat": "{base.name} is now a {base.tier}." } },
+    { "id": "coin", "label": "Add or spend coin", "by": "any", "record": "base", "do": "add", "field": "coin", "amount": "ask",
+      "effect": { "chat": "{base.name} treasury: {coin} gp. {note}" } },
+    { "id": "set-books", "label": "Set income and upkeep", "by": "gm", "record": "base", "do": "set", "ask": ["income", "upkeep"] },
+    { "id": "unrest", "label": "Change unrest", "by": "gm", "record": "base", "do": "add", "field": "unrest", "amount": "ask",
+      "effect": { "chat": "Unrest at {base.name} is now {unrest} of 10. {note}" } },
+    { "id": "land", "label": "Add or lose land", "by": "gm", "record": "base", "do": "add", "field": "land", "amount": "ask" },
+    { "id": "season", "label": "Change the season", "by": "gm", "record": "base", "do": "set", "ask": ["season"],
+      "effect": { "chat": "It is {base.season} at {base.name}." } },
+    { "id": "close-turn", "label": "Close the turn", "by": "gm", "record": "base", "do": "set", "set": { "sinceTurn": 0, "due": false },
+      "effect": { "chat": "The accounts of {base.name} are closed. Treasury: {coin} gp." } },
+    { "id": "plan-room", "label": "Plan a room", "by": "any", "record": "room", "do": "create", "ask": ["name", "kind", "days", "effect"],
+      "effect": { "chat": "{name} starts building {room.name}, a {room.kind}." } },
+    { "id": "build-days", "label": "Add or take build days", "by": "gm", "record": "room", "do": "add", "field": "done", "amount": "ask", "where": { "status": "building" } },
+    { "id": "upgrade", "label": "Upgrade a level", "by": "gm", "record": "room", "do": "add", "field": "level", "amount": 1, "where": { "status": "ready" },
+      "effect": { "chat": "{room.name} is upgraded to level {level}." } },
+    { "id": "damage", "label": "Damage it", "by": "gm", "record": "room", "do": "set", "set": { "status": "damaged" }, "where": { "status": "ready" },
+      "effect": { "chat": "{room.name} is damaged and cannot be used until it is repaired." } },
+    { "id": "repair", "label": "Repair it", "by": "gm", "record": "room", "do": "set", "set": { "status": "ready" }, "where": { "status": "damaged" },
+      "effect": { "chat": "{room.name} is repaired." } },
+    { "id": "hire", "label": "Take on staff", "by": "any", "record": "staff", "do": "create", "ask": ["name", "role", "post", "wage"],
+      "effect": { "chat": "{staff.name} joins the staff as {staff.role}." } },
+    { "id": "loyalty", "label": "Change loyalty", "by": "gm", "record": "staff", "do": "add", "field": "loyalty", "amount": "ask", "where": { "status": "working" } },
+    { "id": "let-go", "label": "Let go", "by": "any", "record": "staff", "do": "set", "set": { "status": "gone" }, "where": { "status": "working" },
+      "effect": { "chat": "{staff.name} leaves the staff." } },
+    { "id": "add-event", "label": "Write an event", "by": "gm", "record": "event", "do": "create", "ask": ["name", "season", "tone", "text"] }
+  ],
+  "timers": [
+    { "id": "build", "record": "room", "on": "nextDay", "where": { "status": "building" }, "field": "done", "add": "$buildRate", "goal": "days",
+      "done": { "set": { "status": "ready" }, "chat": "{name}: {room.name} is finished and ready for use." } },
+    { "id": "turn-days", "record": "base", "on": "nextDay", "where": { "pace": "nextDay" }, "field": "sinceTurn", "add": 1, "goal": "$turnDays",
+      "done": { "set": { "due": true }, "chat": "A turn has passed at {base.name}. Time to count coin, pay wages and roll an event." } },
+    { "id": "turn-rests", "record": "base", "on": "longRest", "where": { "pace": "longRest" }, "field": "sinceTurn", "add": 1, "goal": "$turnDays",
+      "done": { "set": { "due": true }, "chat": "A turn has passed at {base.name}. Time to count coin, pay wages and roll an event." } }
+  ],
+  "views": [
+    { "id": "bases", "title": "Strongholds", "record": "base", "place": "gm", "columns": ["name", "tier", "coin", "income", "upkeep", "unrest", "season", "due"], "actions": ["coin", "set-books", "unrest", "land", "season", "set-tier", "close-turn"] },
+    { "id": "rooms", "title": "Rooms", "record": "room", "place": "gm", "columns": ["name", "kind", "level", "done", "days", "status"], "actions": ["build-days", "upgrade", "damage", "repair"] },
+    { "id": "staff", "title": "Staff", "record": "staff", "place": "gm", "columns": ["name", "role", "post", "wage", "loyalty", "status"], "actions": ["loyalty", "let-go"] },
+    { "id": "events", "title": "Domain events", "record": "event", "place": "gm", "columns": ["name", "season", "tone", "text"] },
+    { "id": "home", "title": "Our stronghold", "record": "base", "place": "player", "columns": ["name", "tier", "coin", "unrest", "season", "land"], "actions": ["coin"] },
+    { "id": "our-rooms", "title": "Our rooms", "record": "room", "place": "player", "columns": ["name", "kind", "level", "status", "effect"], "actions": [] },
+    { "id": "our-staff", "title": "Our staff", "record": "staff", "place": "player", "columns": ["name", "role", "post", "loyalty"], "where": { "status": "working" }, "actions": [] }
+  ],
+  "widgets": [
+    { "id": "orders", "title": "Stronghold", "place": "own", "show": [{ "resource": "orders", "label": "Order today" }, { "records": "room", "label": "Rooms" }, { "action": "give-order" }] }
+  ],
+  "rules": [
+    { "term": "Strongholds (house rule)", "text": "The party can found a **stronghold**. It starts as a **camp** (2 rooms), grows to a **hold** (4 rooms), a **keep** (8 rooms) and at last a **domain**: a keep with **land**, a village or more, and a turn of its own. The GM raises the tier when the party has the rooms and the coin." },
+    { "term": "Rooms", "text": "A room has a kind, a level (1 to 3) and build days. It is finished when its days are in (each **Next day** adds the build rate). A **damaged** room does nothing until repaired. Each kind gives one thing at level 1, a stronger version at 2 and 3:\n\n- **Hall**: a meeting place. Staff morale holds; unrest cannot rise by more than 1 a turn.\n- **Barracks**: guards. Fewer bandit events.\n- **Workshop**: crafting at a discount (works with Crafting projects).\n- **Garden**: food and herbs. +5 gp income a turn per level.\n- **Library**: study. Advantage on one lore check a turn.\n- **Shrine**: calm. Take 1 unrest off each turn at level 2.\n- **Vault**: safe storage. Treasure inside cannot be stolen quietly.\n- **Stable**: mounts and carts. Journeys start a day faster.\n- **Watchtower**: warning. No surprise on the stronghold.\n- **Market**: trade. +10 gp income a turn per level.\n- **Kitchen**: staff eat well. Loyalty cannot drop below 3.\n- **Infirmary**: healing. Sickness events do not add unrest." },
+    { "term": "Staff", "text": "Each staff member has a role, a wage per turn and **loyalty** (0 to 10). Pay wages every turn. A missed wage costs 1 loyalty. At 0 loyalty they leave, and may take something. Staff can be assigned to a room; a room with no staff gives half its benefit." },
+    { "term": "The turn", "text": "Every **turn days** (30 by default) the accounts are due. The GM presses **Close the turn**: add **income** (sum of the rooms, land and trade), subtract **upkeep** and wages, then roll one **domain event**. Income drops by 10 percent for each point of unrest above 5." },
+    { "term": "Unrest", "text": "**Unrest** runs 0 to 10. Hunger, unpaid wages, heavy tolls and defeats raise it. Feasts, fair judgements and victories lower it. At 5 the village grumbles. At 8 people leave. At 10 there is a **revolt**: the GM runs it as a scene, and income stops until the party settles it." },
+    { "term": "Seasons", "text": "A domain has four **seasons**. The GM changes the season every quarter of the year. Spring: planting, rumours of war. Summer: trade and festivals. Autumn: harvest and taxes. Winter: stores and sickness. Events can be tied to a season." }
+  ],
+  "assistant": {
+    "words": ["stronghold", "my base", "our base", "build a room", "domain", "castle", "the keep", "unrest", "staff wages", "upkeep", "the turn", "treasury"],
+    "gm": "Strongholds is on. Keep rooms, staff and each base's treasury, unrest and season. When days pass, rooms finish building by themselves. When a base shows 'Accounts due', suggest income minus upkeep and wages, one domain event that fits the season, and any change to unrest. Use close-turn after the accounts are settled. Offer an upgrade or a new room when the party has spare coin.",
+    "player": "The party has a stronghold. You can propose a new room (plan-room), take on staff (hire), or give a staff order (give-order, one each day). Say what a room does at its level and what the party can afford from the treasury."
+  }
+}

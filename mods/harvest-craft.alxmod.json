@@ -1,0 +1,185 @@
+{
+  "kit": 2,
+  "id": "harvest-craft",
+  "name": "Harvest and Craft",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Gather by biome with tools and danger, harvest monster parts, then brew and craft from recipes with time and checks.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["crafting-projects", "shop", "travel", "downtime", "itemcards", "slot-encumbrance", "random-tables"]
+  },
+  "options": {
+    "breakAt": { "type": "int", "default": 5, "min": 2, "max": 10, "label": "Tool wear until it breaks", "help": "Each gathering check wears a tool. At this number it breaks." },
+    "dangerBase": { "type": "int", "default": 8, "min": 5, "max": 15, "label": "Base DC of a gathering check", "help": "The DC is this plus 2 for each point of the biome's danger." }
+  },
+  "resources": [
+    { "id": "wear", "label": "Tool wear", "icon": "fa-screwdriver-wrench", "max": "$breakAt", "start": 0 }
+  ],
+  "actions": [
+    { "id": "wear-tool", "label": "Use your tools", "by": "owner", "resource": "wear", "add": 1, "askReason": true,
+      "effect": { "chat": "{name} works the tools hard: {note}" } },
+    { "id": "mend-tool", "label": "Mend tools", "by": "any", "resource": "wear", "add": -1, "askReason": true,
+      "effect": { "chat": "{name} mends their tools: {note}" } }
+  ],
+  "triggers": [{ "on": "longRest", "resource": "wear", "add": -1 }],
+  "commands": [{ "word": "toolwear", "action": "wear-tool" }],
+  "rolls": [
+    { "id": "gather", "label": "Gather", "kind": "d20", "mode": "normal", "note": "Add your skill. DC is the biome's.", "places": ["sheet", "phone"], "word": "gather" },
+    { "id": "harvest", "label": "Harvest a part", "kind": "d20", "mode": "normal", "note": "Add your skill. DC is the part's.", "places": ["sheet"], "word": "harvestpart" },
+    { "id": "brew", "label": "Craft check", "kind": "d20", "mode": "normal", "note": "Add your tool bonus. DC is the recipe's.", "places": ["sheet"], "word": "craftcheck" }
+  ],
+  "hooks": [
+    { "id": "gather-fumble", "label": "Gathering goes wrong", "on": "roll", "if": { "kind": ["check"], "word": "gather", "natural": [1] },
+      "do": [{ "counter": { "resource": "wear", "add": 1 } }, { "gmnote": "{name} rolled a natural 1 while gathering. Use the biome's hazard, and the tools wear an extra point." }] },
+    { "id": "gather-rich", "label": "A rich find", "on": "roll", "if": { "kind": ["check"], "word": "gather", "natural": [20] },
+      "do": [{ "chat": "{name} finds a rich patch: double yield, and one piece is fine quality." }] },
+    { "id": "harvest-fumble", "label": "A spoiled part", "on": "roll", "if": { "kind": ["check"], "word": "harvestpart", "natural": [1] },
+      "do": [{ "gmnote": "{name} ruined the part on a natural 1. It is lost, and the creature's blood or poison may spill on them." }] }
+  ],
+  "records": {
+    "biome": {
+      "label": "Biome", "plural": "Biomes", "title": "name",
+      "fields": {
+        "name": "text",
+        "danger": { "type": "int", "default": 1, "min": 1, "max": 5, "label": "Danger (1 to 5)" },
+        "tool": { "type": "text", "label": "Best tool" },
+        "yields": { "type": "text", "label": "What grows or lies here" },
+        "hazard": { "type": "text", "label": "On a failed check" }
+      },
+      "seed": [
+        { "name": "Meadow and farmland", "danger": 1, "tool": "Herbalism kit", "yields": "Healing moss, honey, flax, wild grain", "hazard": "Stinging insects. 1d4 damage." },
+        { "name": "Forest", "danger": 2, "tool": "Herbalism kit", "yields": "Bark, mushrooms, resin, hardwood, nightshade", "hazard": "Lost for an hour, or a startled beast." },
+        { "name": "Hills and quarry", "danger": 2, "tool": "Mason's or smith's tools", "yields": "Iron ore, flint, clay, gemstones", "hazard": "A rockslide. DC 12 Dexterity save or 1d6 damage." },
+        { "name": "Swamp and fen", "danger": 3, "tool": "Herbalism kit", "yields": "Bog iron, glow-reed, leeches, black peat", "hazard": "Disease. DC 11 Constitution save or poisoned for a day." },
+        { "name": "Coast and reef", "danger": 3, "tool": "Fisher's net or diving gear", "yields": "Pearls, salt, kelp, ink, coral", "hazard": "A riptide or a stinging shoal. DC 12 Strength save." },
+        { "name": "Cave and underdark", "danger": 4, "tool": "Miner's pick, light", "yields": "Glowcap, crystals, bat guano, silver ore", "hazard": "Darkness and foul air. Light may fail." },
+        { "name": "Mountain and ice", "danger": 4, "tool": "Climbing kit", "yields": "Frost lichen, mountain flowers, rare ore", "hazard": "Cold and falls. DC 13 Constitution save or a level of strain." },
+        { "name": "Desert and wasteland", "danger": 5, "tool": "Waterskin, guide", "yields": "Cactus sap, sunstone, bleached bone, glass", "hazard": "Heat and thirst. Lose a day of water." }
+      ]
+    },
+    "part": {
+      "label": "Monster part", "plural": "Monster parts", "title": "name",
+      "fields": {
+        "name": "text",
+        "creature": { "type": "text", "label": "From" },
+        "dc": { "type": "int", "default": 12, "min": 5, "max": 30, "label": "Harvest DC" },
+        "tool": { "type": "text", "optional": true, "label": "Tool" },
+        "use": { "type": "text", "label": "Used for" },
+        "value": { "type": "int", "default": 10, "min": 0, "max": 100000, "label": "Worth (gp)" }
+      },
+      "seed": [
+        { "name": "Wolf pelt", "creature": "Wolf, dire wolf", "dc": 10, "tool": "Skinning knife", "use": "Cloaks, cold-weather gear", "value": 5 },
+        { "name": "Spider silk gland", "creature": "Giant spider", "dc": 12, "tool": "Alchemist's supplies", "use": "Rope, nets, sticky bombs", "value": 25 },
+        { "name": "Troll blood", "creature": "Troll", "dc": 14, "tool": "Alchemist's supplies", "use": "Slow-healing tonic", "value": 60 },
+        { "name": "Wyvern venom sac", "creature": "Wyvern", "dc": 15, "tool": "Poisoner's kit", "use": "Strong poison, antivenom", "value": 100 },
+        { "name": "Ooze core", "creature": "Ooze", "dc": 13, "tool": "Alchemist's supplies", "use": "Acid flasks, solvents", "value": 40 },
+        { "name": "Dragon scale", "creature": "Dragon", "dc": 18, "tool": "Leatherworker's or smith's tools", "use": "Armor, shields, resistance", "value": 500 },
+        { "name": "Owlbear feather", "creature": "Owlbear", "dc": 11, "tool": "Skinning knife", "use": "Arrow fletching, charms", "value": 15 },
+        { "name": "Ghost ichor", "creature": "Undead spirit", "dc": 16, "tool": "Arcane focus", "use": "Ink and potions that see the unseen", "value": 120 },
+        { "name": "Basilisk eye", "creature": "Basilisk", "dc": 16, "tool": "Alchemist's supplies", "use": "Stone-touch salve (use gloves)", "value": 200 },
+        { "name": "Bone and sinew", "creature": "Any large beast", "dc": 9, "tool": "Skinning knife", "use": "Bows, bone tools, glue", "value": 3 }
+      ]
+    },
+    "recipe": {
+      "label": "Recipe", "plural": "Recipes", "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": { "type": "enum", "values": ["potion", "poison", "tool", "armor", "weapon", "food", "charm"], "default": "potion", "label": "Kind" },
+        "needs": { "type": "text", "label": "Materials" },
+        "tool": { "type": "text", "label": "Tool" },
+        "dc": { "type": "int", "default": 12, "min": 5, "max": 30, "label": "Craft DC" },
+        "days": { "type": "int", "default": 1, "min": 1, "max": 365, "label": "Days" },
+        "value": { "type": "int", "default": 50, "min": 0, "max": 100000, "label": "Worth (gp)" },
+        "effect": { "type": "text", "label": "What it does" }
+      },
+      "seed": [
+        { "name": "Healing draught", "kind": "potion", "needs": "2 healing moss, 1 honey", "tool": "Herbalism kit", "dc": 11, "days": 1, "value": 50, "effect": "Heals 2d4+2 hit points." },
+        { "name": "Antivenom", "kind": "potion", "needs": "1 venom sac or spider gland, 1 bark", "tool": "Alchemist's supplies", "dc": 13, "days": 2, "value": 75, "effect": "Advantage on saves against poison for an hour; ends one poison." },
+        { "name": "Night-sight tonic", "kind": "potion", "needs": "2 glowcap, 1 salt", "tool": "Herbalism kit", "dc": 12, "days": 1, "value": 60, "effect": "Darkvision 60 feet for 8 hours." },
+        { "name": "Troll tonic", "kind": "potion", "needs": "1 troll blood, 1 honey", "tool": "Alchemist's supplies", "dc": 15, "days": 3, "value": 150, "effect": "Regain 1 hit point each round for 1 minute." },
+        { "name": "Acid flask", "kind": "weapon", "needs": "1 ooze core, 1 glass vial", "tool": "Alchemist's supplies", "dc": 12, "days": 1, "value": 25, "effect": "Thrown. 2d6 acid damage." },
+        { "name": "Poison, strong", "kind": "poison", "needs": "1 wyvern venom sac", "tool": "Poisoner's kit", "dc": 15, "days": 2, "value": 200, "effect": "Coats a weapon. DC 14 Constitution save or 3d6 poison damage." },
+        { "name": "Silk rope", "kind": "tool", "needs": "2 spider silk glands", "tool": "Weaver's tools", "dc": 11, "days": 3, "value": 50, "effect": "50 feet, light, holds 500 pounds." },
+        { "name": "Pelt cloak", "kind": "armor", "needs": "3 wolf pelts", "tool": "Leatherworker's tools", "dc": 12, "days": 4, "value": 40, "effect": "Advantage on saves against cold weather." },
+        { "name": "Scale shield", "kind": "armor", "needs": "3 dragon scales, 1 steel", "tool": "Smith's tools", "dc": 18, "days": 20, "value": 2500, "effect": "A shield with resistance to one damage type of the dragon." },
+        { "name": "Traveller's feast", "kind": "food", "needs": "Mushrooms, grain, honey", "tool": "Cook's utensils", "dc": 10, "days": 1, "value": 10, "effect": "Everyone who eats gains 5 temporary hit points." },
+        { "name": "Ghost ink", "kind": "charm", "needs": "1 ghost ichor, 1 pearl", "tool": "Calligrapher's supplies", "dc": 16, "days": 5, "value": 400, "effect": "Writing glows only to those who see spirits." },
+        { "name": "Fletched arrows (20)", "kind": "weapon", "needs": "2 owlbear feathers, 1 bone and sinew", "tool": "Woodcarver's tools", "dc": 10, "days": 1, "value": 10, "effect": "20 arrows, +1 to hit while they last." }
+      ]
+    },
+    "material": {
+      "label": "Material", "plural": "Materials", "owned": true, "title": "name",
+      "fields": {
+        "name": "text",
+        "source": { "type": "text", "optional": true, "label": "From" },
+        "qty": { "type": "int", "default": 1, "min": 0, "max": 9999, "label": "How many" },
+        "quality": { "type": "enum", "values": ["poor", "good", "fine", "rare"], "default": "good", "label": "Quality" },
+        "shelf": { "type": "int", "default": 30, "min": 1, "max": 3650, "label": "Days until it spoils" },
+        "age": { "type": "int", "default": 0, "min": 0, "label": "Days old" },
+        "status": { "type": "enum", "values": ["fresh", "spoiled"], "default": "fresh", "label": "Status" }
+      }
+    },
+    "batch": {
+      "label": "Batch", "plural": "Batches", "owned": true, "title": "recipe",
+      "fields": {
+        "recipe": { "type": "ref", "ref": "recipe", "label": "Recipe" },
+        "done": { "type": "int", "default": 0, "min": 0, "label": "Days worked" },
+        "goal": { "type": "int", "default": 1, "min": 1, "label": "Days needed" },
+        "clock": { "type": "enum", "values": ["longRest", "nextDay"], "default": "longRest", "label": "Days count on" },
+        "status": { "type": "enum", "values": ["working", "finished", "collected", "spoiled"], "default": "working", "label": "Status" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "add-material", "label": "Add a material", "by": "owner", "record": "material", "do": "create", "ask": ["name", "source", "qty", "quality", "shelf"],
+      "effect": { "chat": "{name} gathers {material.qty} {material.name} ({material.quality})." } },
+    { "id": "use-material", "label": "Use some", "by": "owner", "record": "material", "do": "add", "field": "qty", "amount": "ask", "where": { "status": "fresh" } },
+    { "id": "discard", "label": "Throw away", "by": "any", "record": "material", "do": "remove" },
+    { "id": "start-batch", "label": "Start a batch", "by": "owner", "record": "batch", "do": "create", "ask": ["recipe", "clock"], "copy": { "via": "recipe", "fields": { "goal": "days" } },
+      "effect": { "chat": "{name} starts crafting {recipe.name}." } },
+    { "id": "work-batch", "label": "Add or take days", "by": "gm", "record": "batch", "do": "add", "field": "done", "amount": "ask", "where": { "status": "working" } },
+    { "id": "collect", "label": "Collect it", "by": "owner", "record": "batch", "do": "set", "set": { "status": "collected" }, "where": { "status": "finished" },
+      "effect": { "chat": "{name} takes the finished {recipe.name}. Add it to the pack." } },
+    { "id": "spoil", "label": "Ruin the batch", "by": "any", "record": "batch", "do": "set", "set": { "status": "spoiled" }, "where": { "status": "working" },
+      "effect": { "chat": "{name}'s batch of {recipe.name} is ruined." } },
+    { "id": "new-recipe", "label": "Add a recipe", "by": "any", "record": "recipe", "do": "create", "ask": ["name", "kind", "needs", "tool", "dc", "days", "value", "effect"] },
+    { "id": "new-part", "label": "Add a monster part", "by": "gm", "record": "part", "do": "create", "ask": ["name", "creature", "dc", "tool", "use", "value"] },
+    { "id": "new-biome", "label": "Add a biome", "by": "gm", "record": "biome", "do": "create", "ask": ["name", "danger", "tool", "yields", "hazard"] }
+  ],
+  "timers": [
+    { "id": "age-day", "record": "material", "on": "nextDay", "where": { "status": "fresh" }, "field": "age", "add": 1, "goal": "shelf",
+      "done": { "set": { "status": "spoiled" }, "chat": "{name}: {material.name} has gone bad." } },
+    { "id": "batch-rest", "record": "batch", "on": "longRest", "where": { "status": "working", "clock": "longRest" }, "field": "done", "add": 1, "goal": "goal",
+      "done": { "set": { "status": "finished" }, "chat": "{name} finishes crafting {recipe.name}. Make the craft check." } },
+    { "id": "batch-day", "record": "batch", "on": "nextDay", "where": { "status": "working", "clock": "nextDay" }, "field": "done", "add": 1, "goal": "goal",
+      "done": { "set": { "status": "finished" }, "chat": "{name} finishes crafting {recipe.name}. Make the craft check." } }
+  ],
+  "views": [
+    { "id": "pack", "title": "Materials", "record": "material", "place": "sheet", "columns": ["name", "qty", "quality", "age", "shelf", "status"], "where": { "status": "fresh" }, "actions": ["use-material", "discard"] },
+    { "id": "mine", "title": "Crafting", "record": "batch", "place": "sheet", "columns": ["recipe", "done", "goal", "status"], "actions": ["collect", "spoil"] },
+    { "id": "recipes", "title": "Recipes", "record": "recipe", "place": "player", "columns": ["name", "kind", "needs", "tool", "dc", "days", "value"], "actions": [] },
+    { "id": "biomes", "title": "Biomes", "record": "biome", "place": "player", "columns": ["name", "danger", "tool", "yields"], "actions": [] },
+    { "id": "gm-batches", "title": "Batches", "record": "batch", "place": "gm", "columns": ["recipe", "done", "goal", "clock", "status"], "actions": ["work-batch", "spoil"], "groupByPlayer": true },
+    { "id": "gm-parts", "title": "Monster parts", "record": "part", "place": "gm", "columns": ["name", "creature", "dc", "tool", "use", "value"], "actions": [] },
+    { "id": "gm-hazards", "title": "Biome hazards", "record": "biome", "place": "gm", "columns": ["name", "danger", "hazard"], "actions": [] }
+  ],
+  "widgets": [
+    { "id": "tools", "title": "Harvest and craft", "place": "own", "show": [{ "resource": "wear", "label": "Tool wear" }, { "records": "batch", "label": "Batches" }, { "roll": "gather" }] }
+  ],
+  "rules": [
+    { "term": "Gathering (house rule)", "text": "To gather, name the **biome**, the **tool** and the time (1 hour). Make an ability check with the right skill (Nature, Survival, or a tool proficiency). The **DC** is the base DC plus **2 per point of the biome's danger** (8 + 2 x 3 = 14 in a swamp). Success: one **portion** of a common material. Beat the DC by 5: two portions, or one **fine** one. Fail by 5 or more: the biome's **hazard**. The right tool gives advantage; no tool gives disadvantage." },
+    { "term": "Tool wear", "text": "Each gathering or harvest check wears your tools by 1 (use **/toolwear**). At the wear limit (5 by default) the tool breaks until you mend it. Mend one point with a short rest and the right kit, or all of it at a workshop. A long rest takes 1 off." },
+    { "term": "Harvesting monster parts", "text": "A creature that has just died can be harvested in **10 minutes per size step above Small** (Medium 10, Large 20, Huge 30, Gargantuan 40). Make a check against the **part's DC** with the right tool. Success: the part. Fail by 5 or more: the part is ruined. A part spoils in **a week** unless treated with salt or an alchemist's preservative. Dangerous parts (poison, acid, blood) can hurt the harvester on a natural 1." },
+    { "term": "Spoilage", "text": "Every material has a **shelf life** in days. Herbs spoil in a week, meat in three days, minerals and bone never. Each **Next day** adds a day of age. When it reaches the shelf life, the material is **spoiled** and cannot be used." },
+    { "term": "Crafting and brewing", "text": "A **recipe** names its materials, its tool, a **DC**, the **days** and its worth. Start a batch with the materials in your pack. Each day of work (a **long rest**, or **Next day** if you chose that) adds a day. When the days are in, make the **craft check** against the DC: success gives the item. Beat it by 5 for a **fine** item (one extra use or +1 to its worth tier). Fail by 5 or more: the batch is ruined and half the materials are lost. A natural 20 makes a **rare** item the GM names." },
+    { "term": "Quality", "text": "**Poor**: half effect. **Good**: as written. **Fine**: one extra use, or a +1 bonus the recipe allows. **Rare**: the recipe's effect plus something special the GM adds. Materials of a higher quality raise the batch's quality by one step when at least half of them are of that quality." },
+    { "term": "Crafting projects", "text": "Harvest and Craft works beside **Crafting projects**. Use Crafting projects for simple items bought by price and days; use Harvest and Craft when the materials, the biome and the recipe matter. A GM can run both at once; one item should use only one of them." }
+  ],
+  "assistant": {
+    "words": ["gather", "forage", "harvest", "monster part", "brew a potion", "craft a potion", "recipe", "herbalism", "skin the", "materials", "spoil", "crafting batch"],
+    "gm": "Harvest and Craft is on. When the party enters a biome, give the biome's danger and the gather DC (base DC + 2 x danger). After a kill, offer the matching monster part and its harvest DC. Track each player's materials with add-material; spoilage runs on Next day. When a player asks to craft, check they have the materials and the tool, start a batch with start-batch and call for the craft check when it finishes. On a failed check by 5 or more use the biome's hazard. It works beside Crafting projects: use one system per item.",
+    "player": "You can gather in a biome, harvest monster parts, keep materials and craft from recipes. Check the Recipes and Biomes lists. Add what you gather with add-material and start a batch with start-batch. Say the DC, the tool and the days. Remind players that materials spoil."
+  }
+}

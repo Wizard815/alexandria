@@ -1,0 +1,400 @@
+{
+  "kit": 2,
+  "id": "seventh-stat",
+  "name": "Seventh stat pack",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "An extra track for the world: sanity, corruption, divine favour, or grind conditions (hunger, thirst, fatigue).",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "sheet",
+      "gritty-rests",
+      "delve",
+      "expedition-kit",
+      "stress",
+      "clock"
+    ]
+  },
+  "options": {
+    "sanityMax": {
+      "type": "int",
+      "default": 10,
+      "min": 3,
+      "max": 20,
+      "label": "Sanity: starting and top value"
+    },
+    "corruptionMax": {
+      "type": "int",
+      "default": 10,
+      "min": 3,
+      "max": 20,
+      "label": "Corruption: limit"
+    },
+    "favourMax": {
+      "type": "int",
+      "default": 5,
+      "min": 1,
+      "max": 10,
+      "label": "Divine favour: limit"
+    },
+    "grindMax": {
+      "type": "int",
+      "default": 5,
+      "min": 2,
+      "max": 10,
+      "label": "Grind: levels before it bites"
+    },
+    "grindRate": {
+      "type": "int",
+      "default": 1,
+      "min": 1,
+      "max": 3,
+      "label": "Grind added each long rest"
+    }
+  },
+  "records": {
+    "track": {
+      "label": "Track",
+      "plural": "Tracks",
+      "owned": true,
+      "title": "kind",
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "values": [
+            "sanity",
+            "corruption",
+            "favour",
+            "hunger",
+            "thirst",
+            "fatigue"
+          ],
+          "label": "Track"
+        },
+        "value": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 30,
+          "label": "Now"
+        },
+        "limit": {
+          "type": "int",
+          "default": 5,
+          "min": 1,
+          "max": 30,
+          "label": "Limit"
+        },
+        "broken": {
+          "type": "bool",
+          "default": false,
+          "label": "At the limit"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "start-sanity",
+      "label": "Turn on sanity",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "sanity",
+        "value": "$sanityMax",
+        "limit": "$sanityMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "start-corruption",
+      "label": "Turn on corruption",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "corruption",
+        "value": 0,
+        "limit": "$corruptionMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "start-favour",
+      "label": "Turn on divine favour",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "favour",
+        "value": 0,
+        "limit": "$favourMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "start-hunger",
+      "label": "Turn on hunger",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "hunger",
+        "value": 0,
+        "limit": "$grindMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "start-thirst",
+      "label": "Turn on thirst",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "thirst",
+        "value": 0,
+        "limit": "$grindMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "start-fatigue",
+      "label": "Turn on fatigue",
+      "by": "gm",
+      "record": "track",
+      "do": "create",
+      "set": {
+        "kind": "fatigue",
+        "value": 0,
+        "limit": "$grindMax"
+      },
+      "effect": {
+        "chat": "{name} now has a {track.kind} track."
+      }
+    },
+    {
+      "id": "change",
+      "label": "Change the track",
+      "by": "gm",
+      "record": "track",
+      "do": "add",
+      "field": "value",
+      "amount": "ask"
+    },
+    {
+      "id": "eat",
+      "label": "Eat a meal",
+      "by": "any",
+      "record": "track",
+      "do": "set",
+      "set": {
+        "value": 0,
+        "broken": false
+      },
+      "where": {
+        "kind": "hunger"
+      },
+      "effect": {
+        "chat": "{name} eats and is no longer hungry."
+      }
+    },
+    {
+      "id": "drink",
+      "label": "Drink",
+      "by": "any",
+      "record": "track",
+      "do": "set",
+      "set": {
+        "value": 0,
+        "broken": false
+      },
+      "where": {
+        "kind": "thirst"
+      },
+      "effect": {
+        "chat": "{name} drinks and is no longer thirsty."
+      }
+    },
+    {
+      "id": "sleep",
+      "label": "Sleep it off",
+      "by": "any",
+      "record": "track",
+      "do": "set",
+      "set": {
+        "value": 0,
+        "broken": false
+      },
+      "where": {
+        "kind": "fatigue"
+      },
+      "effect": {
+        "chat": "{name} sleeps and is rested."
+      }
+    },
+    {
+      "id": "turn-off",
+      "label": "Turn it off",
+      "by": "gm",
+      "record": "track",
+      "do": "remove"
+    }
+  ],
+  "timers": [
+    {
+      "id": "grind-hunger",
+      "record": "track",
+      "on": "longRest",
+      "where": {
+        "kind": "hunger"
+      },
+      "field": "value",
+      "add": "$grindRate",
+      "goal": "limit",
+      "done": {
+        "set": {
+          "broken": true
+        },
+        "chat": "{name} is at the limit of {track.kind}."
+      }
+    },
+    {
+      "id": "grind-thirst",
+      "record": "track",
+      "on": "longRest",
+      "where": {
+        "kind": "thirst"
+      },
+      "field": "value",
+      "add": "$grindRate",
+      "goal": "limit",
+      "done": {
+        "set": {
+          "broken": true
+        },
+        "chat": "{name} is at the limit of {track.kind}."
+      }
+    },
+    {
+      "id": "grind-fatigue",
+      "record": "track",
+      "on": "longRest",
+      "where": {
+        "kind": "fatigue"
+      },
+      "field": "value",
+      "add": "$grindRate",
+      "goal": "limit",
+      "done": {
+        "set": {
+          "broken": true
+        },
+        "chat": "{name} is at the limit of {track.kind}."
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "mine",
+      "title": "Tracks",
+      "record": "track",
+      "place": "sheet",
+      "columns": [
+        "kind",
+        "value",
+        "limit",
+        "broken"
+      ],
+      "actions": [
+        "eat",
+        "drink",
+        "sleep"
+      ]
+    },
+    {
+      "id": "gm",
+      "title": "Tracks",
+      "record": "track",
+      "place": "gm",
+      "columns": [
+        "kind",
+        "value",
+        "limit",
+        "broken"
+      ],
+      "actions": [
+        "change",
+        "turn-off"
+      ],
+      "groupByPlayer": true
+    }
+  ],
+  "hooks": [
+    {
+      "id": "sanity-fail",
+      "label": "Sanity save",
+      "on": "roll",
+      "if": {
+        "word": "sanity",
+        "kind": [
+          "save"
+        ],
+        "who": "pc",
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled a natural 1 on a sanity save: lose 2 sanity instead of 1."
+        }
+      ]
+    },
+    {
+      "id": "sanity-hit",
+      "label": "Sanity check",
+      "on": "roll",
+      "if": {
+        "word": "sanity",
+        "who": "pc"
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled {total} on a sanity roll. If it failed, use the change action: -1 sanity."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Seventh stat pack (house rule)",
+      "text": "The GM turns on the tracks the world needs, for each player, with the **Turn on** actions. Each track has a limit set in the options. Rolls for a track use a save with its name: `/roll d20+2 save sanity`.\n\n- **Sanity** starts full and goes **down** on horror, forbidden lore and loss. At 0 the character cracks: a lasting flaw the GM picks.\n- **Corruption** starts at 0 and goes **up** when using dark power. At the limit the world changes them, and the GM picks a mark.\n- **Divine favour** starts at 0 and goes **up** for deeds your god likes (and down for what they hate). Spend a point for a boon the GM approves.\n- **Grind** conditions are **hunger**, **thirst** and **fatigue**. Each long rest adds levels (option). At the limit, take disadvantage on checks until you eat, drink or sleep. Gritty rests make long rests slow, so it bites harder."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "sanity",
+      "corruption",
+      "divine favour",
+      "hunger and thirst",
+      "fatigue track",
+      "grind"
+    ],
+    "gm": "The seventh stat pack is on. Use the Turn on actions to give a player only the tracks this world needs (sanity, corruption, favour, hunger, thirst, fatigue). Change a track with the change action and a reason. Grind tracks rise each long rest by themselves and say when someone reaches the limit.",
+    "player": "The GM may give you extra tracks: sanity (goes down), corruption (goes up), divine favour, or hunger, thirst and fatigue. Check your tracks on your sheet. Eat, drink or sleep to clear a grind track."
+  }
+}

@@ -1,0 +1,185 @@
+{
+  "kit": 2,
+  "id": "expedition-kit",
+  "name": "Expedition kit",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Journey roles, supplies that spoil, and Camp and Rest scenes with camp activities and night danger checks. Plugs into Party travel.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["travel", "weather-sky", "harvest-craft", "gritty-rests", "clock", "encounters", "rumour-mill", "delve"]
+  },
+  "options": {
+    "partySize": { "type": "int", "default": 4, "min": 1, "max": 12, "label": "People to feed", "help": "Supplies are counted in person-days. Each Next day uses this many." },
+    "maxStrain": { "type": "int", "default": 6, "min": 3, "max": 12, "label": "Strain limit", "help": "At the limit a traveller is exhausted until a long rest." }
+  },
+  "resources": [
+    { "id": "strain", "label": "Journey strain", "icon": "fa-person-hiking", "max": "$maxStrain", "start": 0 }
+  ],
+  "actions": [
+    { "id": "push-on", "label": "Push on", "by": "owner", "resource": "strain", "add": 1, "askReason": true,
+      "effect": { "chat": "{name} pushes on, tired and sore: {note}" } },
+    { "id": "ease", "label": "Take strain off", "by": "gm", "resource": "strain", "add": -1, "askReason": true }
+  ],
+  "triggers": [{ "on": "longRest", "resource": "strain", "add": -2 }],
+  "commands": [{ "word": "pushon", "action": "push-on" }],
+  "sheet": { "title": "Journey", "resources": ["strain"] },
+  "gmBand": { "chips": ["strain"], "actions": ["ease"] },
+  "rolls": [
+    { "id": "forage", "label": "Forage", "kind": "d20", "mode": "normal", "note": "Wisdom (Survival). DC is the land's: 10 easy, 15 hard, 20 barren.", "places": ["sheet", "phone"], "word": "foragecheck" },
+    { "id": "watch", "label": "Night watch", "kind": "d20", "mode": "normal", "note": "Wisdom (Perception) against the danger's DC.", "places": ["sheet"], "word": "watchcheck" }
+  ],
+  "hooks": [
+    { "id": "forage-20", "label": "A good find", "on": "roll", "if": { "kind": ["check"], "word": "foragecheck", "natural": [20] },
+      "do": [{ "chat": "{name} finds enough food and clean water for the whole party today." }] },
+    { "id": "watch-1", "label": "Dozed off", "on": "roll", "if": { "kind": ["check"], "word": "watchcheck", "natural": [1] },
+      "do": [{ "gmnote": "{name} nodded off on watch. Whatever stirs in the night gets a free round, and the watcher counts as asleep." }] }
+  ],
+  "records": {
+    "role": {
+      "label": "Journey role", "plural": "Journey roles", "title": "name",
+      "fields": {
+        "name": "text",
+        "skill": { "type": "text", "label": "Best skill" },
+        "does": { "type": "text", "label": "What the role does" },
+        "risk": { "type": "text", "label": "If it fails" }
+      },
+      "seed": [
+        { "name": "Scout", "skill": "Stealth or Perception", "does": "Goes ahead. On a success the party is never surprised today and learns what lies ahead.", "risk": "The scout is alone and may meet trouble first." },
+        { "name": "Guide", "skill": "Survival", "does": "Picks the way. On a success the party keeps its pace on rough ground and does not get lost.", "risk": "The party loses half a day." },
+        { "name": "Forager", "skill": "Survival or Nature", "does": "Finds food and water on the move. On a success one person-day of supplies per 5 on the check, up to the party's size.", "risk": "No food found. A supply is eaten as normal." },
+        { "name": "Lookout", "skill": "Perception", "does": "Watches the flanks and the rear. On a success the party notices ambushes and tracks.", "risk": "Ambushers get a surprise round." }
+      ]
+    },
+    "duty": {
+      "label": "Day's duty", "plural": "Journey log", "owned": true, "title": "role",
+      "fields": {
+        "role": { "type": "enum", "values": ["scout", "guide", "forager", "lookout"], "default": "guide", "label": "Role" },
+        "result": { "type": "text", "optional": true, "label": "How it went" },
+        "status": { "type": "enum", "values": ["open", "done"], "default": "open", "label": "Status" }
+      }
+    },
+    "supply": {
+      "label": "Supply", "plural": "Supplies", "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": { "type": "enum", "values": ["food", "water", "torches", "gear", "medicine"], "default": "food", "label": "Kind" },
+        "qty": { "type": "int", "default": 10, "min": 0, "max": 9999, "label": "How many (person-days)" },
+        "used": { "type": "int", "default": 0, "min": 0, "label": "Used so far" },
+        "daily": { "type": "bool", "default": true, "label": "Used every day" },
+        "shelf": { "type": "int", "default": 30, "min": 1, "max": 3650, "label": "Days until it spoils" },
+        "age": { "type": "int", "default": 0, "min": 0, "label": "Days old" },
+        "status": { "type": "enum", "values": ["fresh", "spoiled", "out"], "default": "fresh", "label": "Status" }
+      }
+    },
+    "camp": {
+      "label": "Camp", "plural": "Camps", "title": "place",
+      "fields": {
+        "place": "text",
+        "quality": { "type": "enum", "values": ["bare", "decent", "good", "fortified"], "default": "decent", "label": "Site" },
+        "danger": { "type": "int", "default": 1, "min": 1, "max": 5, "label": "Danger (1 to 5)" },
+        "night": { "type": "enum", "values": ["quiet", "disturbed", "attacked"], "default": "quiet", "label": "The night" },
+        "notes": { "type": "text", "optional": true, "label": "Notes" }
+      }
+    },
+    "activity": {
+      "label": "Camp activity", "plural": "Camp activities", "owned": true, "title": "activity",
+      "fields": {
+        "activity": { "type": "enum", "values": ["watch", "cook", "forage", "rest", "tend", "sleep"], "default": "rest", "label": "Activity" },
+        "result": { "type": "text", "optional": true, "label": "Result" }
+      }
+    },
+    "danger": {
+      "label": "Night danger", "plural": "Night dangers", "title": "name",
+      "fields": {
+        "name": "text",
+        "terrain": { "type": "text", "label": "Where" },
+        "dc": { "type": "int", "default": 12, "min": 5, "max": 25, "label": "Watch DC" },
+        "outcome": { "type": "text", "label": "If the watch fails" }
+      },
+      "seed": [
+        { "name": "Wolves circle the fire", "terrain": "Forest, hills", "dc": 11, "outcome": "A fight at dawn, with the sleepers in their bedrolls. One ration is stolen." },
+        { "name": "A thief in the dark", "terrain": "Road, village edge", "dc": 12, "outcome": "Someone loses a pouch or a pack. The watch hears nothing until morning." },
+        { "name": "A sudden storm", "terrain": "Anywhere", "dc": 10, "outcome": "Fires die and tents tear. Nobody rests well: no strain is taken off." },
+        { "name": "Something walks past the camp", "terrain": "Ruins, swamp", "dc": 14, "outcome": "A creature sniffs the camp and leaves, or does not. The GM picks." },
+        { "name": "A bad dream", "terrain": "Haunted ground", "dc": 13, "outcome": "Everyone who slept makes a DC 12 Wisdom save or takes 1 strain." },
+        { "name": "Cold snap", "terrain": "Mountains, snow", "dc": 12, "outcome": "Without a good fire or warm gear, take 1 strain and use a day of water." },
+        { "name": "A stranger at the edge of the light", "terrain": "Any", "dc": 10, "outcome": "A lost traveller, a spy, or a monster in disguise. The watch sees them first only on a success." },
+        { "name": "Quiet night", "terrain": "Any", "dc": 8, "outcome": "Nothing happens. The party rests well." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "take-scout", "label": "Scout ahead", "by": "owner", "record": "duty", "do": "create", "set": { "role": "scout" },
+      "effect": { "chat": "{name} scouts ahead today." } },
+    { "id": "take-guide", "label": "Guide the way", "by": "owner", "record": "duty", "do": "create", "set": { "role": "guide" },
+      "effect": { "chat": "{name} guides the party today." } },
+    { "id": "take-forager", "label": "Forage on the way", "by": "owner", "record": "duty", "do": "create", "set": { "role": "forager" },
+      "effect": { "chat": "{name} forages for the party today." } },
+    { "id": "take-lookout", "label": "Keep a lookout", "by": "owner", "record": "duty", "do": "create", "set": { "role": "lookout" },
+      "effect": { "chat": "{name} keeps a lookout today." } },
+    { "id": "duty-done", "label": "Say how it went", "by": "gm", "record": "duty", "do": "set", "ask": ["result"], "set": { "status": "done" }, "where": { "status": "open" } },
+    { "id": "add-supply", "label": "Add a supply", "by": "any", "record": "supply", "do": "create", "ask": ["name", "kind", "qty", "shelf", "daily"],
+      "effect": { "chat": "{name} adds {supply.qty} person-days of {supply.name} to the party's supplies." } },
+    { "id": "restock", "label": "Add or take some", "by": "any", "record": "supply", "do": "add", "field": "qty", "amount": "ask", "where": { "status": "fresh" } },
+    { "id": "toss", "label": "Throw it away", "by": "any", "record": "supply", "do": "remove" },
+    { "id": "found-camp", "label": "Make camp", "by": "any", "record": "camp", "do": "create", "ask": ["place", "quality", "danger"],
+      "effect": { "chat": "The party makes camp at {camp.place}." } },
+    { "id": "night-strike", "label": "Settle the night", "by": "gm", "record": "camp", "do": "set", "ask": ["night", "notes"],
+      "effect": { "chat": "The night at {camp.place} is {camp.night}." } },
+    { "id": "act-watch", "label": "Stand watch", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "watch" },
+      "effect": { "chat": "{name} takes a watch." } },
+    { "id": "act-cook", "label": "Cook and eat", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "cook" },
+      "effect": { "chat": "{name} cooks for the camp." } },
+    { "id": "act-forage", "label": "Hunt or forage nearby", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "forage" },
+      "effect": { "chat": "{name} goes looking for food near camp." } },
+    { "id": "act-rest", "label": "Rest well", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "rest" } },
+    { "id": "act-tend", "label": "Tend gear and wounds", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "tend" },
+      "effect": { "chat": "{name} tends to gear and wounds." } },
+    { "id": "act-sleep", "label": "Sleep through it", "by": "owner", "record": "activity", "do": "create", "set": { "activity": "sleep" } },
+    { "id": "act-result", "label": "Note the result", "by": "gm", "record": "activity", "do": "set", "ask": ["result"] },
+    { "id": "clear-activity", "label": "Clear", "by": "gm", "record": "activity", "do": "remove" },
+    { "id": "new-danger", "label": "Add a night danger", "by": "gm", "record": "danger", "do": "create", "ask": ["name", "terrain", "dc", "outcome"] }
+  ],
+  "timers": [
+    { "id": "eat", "record": "supply", "on": "nextDay", "where": { "status": "fresh", "daily": true }, "field": "used", "add": "$partySize", "goal": "qty",
+      "done": { "set": { "status": "out" }, "chat": "The party has run out of {supply.name}." } },
+    { "id": "spoil", "record": "supply", "on": "nextDay", "where": { "status": "fresh" }, "field": "age", "add": 1, "goal": "shelf",
+      "done": { "set": { "status": "spoiled" }, "chat": "The party's {supply.name} has gone bad." } }
+  ],
+  "prompts": [
+    { "id": "journey-day", "button": "Journey day", "title": "Today's journey", "text": "What is your job on the road today?",
+      "choices": [{ "label": "Scout", "action": "take-scout" }, { "label": "Guide", "action": "take-guide" }, { "label": "Forager", "action": "take-forager" }, { "label": "Lookout", "action": "take-lookout" }, { "label": "No job today", "skip": true }] },
+    { "id": "make-camp", "button": "Make camp", "title": "The party makes camp", "text": "What do you do while the camp is set up?",
+      "choices": [{ "label": "Stand watch", "action": "act-watch" }, { "label": "Cook and eat", "action": "act-cook" }, { "label": "Hunt or forage", "action": "act-forage" }, { "label": "Tend gear and wounds", "action": "act-tend" }, { "label": "Rest well", "action": "act-rest" }, { "label": "Skip", "skip": true }] },
+    { "id": "night-danger", "button": "Night danger", "title": "Something stirs in the night", "text": "Are you on watch or asleep? Watchers make a Perception check.",
+      "choices": [{ "label": "I am on watch", "action": "act-watch" }, { "label": "I am asleep", "action": "act-sleep" }, { "label": "Skip", "skip": true }] }
+  ],
+  "views": [
+    { "id": "stores", "title": "Supplies", "record": "supply", "place": "gm", "columns": ["name", "kind", "qty", "used", "age", "shelf", "status"], "actions": ["restock", "toss"] },
+    { "id": "camps", "title": "Camps", "record": "camp", "place": "gm", "columns": ["place", "quality", "danger", "night", "notes"], "actions": ["night-strike"] },
+    { "id": "camp-acts", "title": "Camp activities", "record": "activity", "place": "gm", "columns": ["activity", "result"], "actions": ["act-result", "clear-activity"], "groupByPlayer": true },
+    { "id": "journey-log", "title": "Journey log", "record": "duty", "place": "gm", "columns": ["role", "result", "status"], "actions": ["duty-done"], "groupByPlayer": true },
+    { "id": "dangers", "title": "Night dangers", "record": "danger", "place": "gm", "columns": ["name", "terrain", "dc", "outcome"], "actions": [] },
+    { "id": "party-stores", "title": "Party supplies", "record": "supply", "place": "player", "columns": ["name", "kind", "qty", "used", "status"], "where": { "status": "fresh" }, "actions": ["restock"] },
+    { "id": "roles", "title": "Journey roles", "record": "role", "place": "player", "columns": ["name", "skill", "does", "risk"], "actions": [] },
+    { "id": "my-camp", "title": "My camp activity", "record": "activity", "place": "sheet", "columns": ["activity", "result"], "actions": [] }
+  ],
+  "widgets": [
+    { "id": "journey", "title": "Journey", "place": "own", "show": [{ "resource": "strain", "label": "Strain" }, { "action": "push-on" }, { "roll": "forage" }] }
+  ],
+  "rules": [
+    { "term": "Journey roles (house rule)", "text": "Each travel day the GM presses **Journey day** and each player may take one **role**: **Scout**, **Guide**, **Forager** or **Lookout**. Make one check for the role (Stealth or Perception, Survival, Survival or Nature, Perception). The DC comes from the land: **10** easy, **13** rough, **15** hard, **18** wild. A success gives the benefit in the Journey roles list. A failure costs what the list says. Nobody can take more than one role a day. A traveller with no role just walks." },
+    { "term": "Supplies", "text": "Supplies are counted in **person-days** (one meal and drink for one person for one day). Each **Next day** uses as many as the party has people (set in the options). When a supply is used up it is **out**. Each has a **shelf life**: fresh meat and herbs spoil in 3 to 7 days, trail rations in 30, hard biscuit and dried fruit last a season. A spoiled supply is gone. A day without food or water gives **1 strain**; two days is **exhaustion**." },
+    { "term": "Journey strain", "text": "Pressing on (a forced march, a night without sleep, a day without water) gives **strain** (**/pushon**). At the limit (6 by default) you are exhausted: disadvantage on checks and speed halved until a long rest. A **long rest** takes 2 off. A **good camp** takes 1 more off." },
+    { "term": "Camp and Rest scenes", "text": "When the party stops, the GM presses **Make camp**. Each player picks an activity: **stand watch**, **cook and eat**, **hunt or forage**, **tend gear and wounds**, or **rest well**. Cooking with a Cook's kit (DC 10) makes the meal feed an extra person. Tending gear removes 1 tool wear (see Harvest and Craft). Resting well takes 1 strain off. Foraging near camp is one **/foragecheck** against the land's DC. A camp site is **bare**, **decent**, **good** or **fortified**; a fortified site gives advantage on the watch checks." },
+    { "term": "Night danger", "text": "After the camp is made the GM may press **Night danger**. Players say if they are **on watch** or **asleep**. Watchers make a **/watchcheck** against the danger's DC (from the table, or 10 plus the camp's danger). If **any** watcher succeeds the party wakes ready. If **all** fail, the danger gets its way as the table says and sleepers wake in their bedrolls. With no watch, the DC is 5 higher for the sleepers' passive Perception. The GM then settles the night as **quiet**, **disturbed** or **attacked**." },
+    { "term": "Using Party travel", "text": "Expedition kit leaves distance, map and points of interest to **Party travel**. Use Travel's pace for how far you go, its camp points for where the party stops, and its day log for the record. Each day on the road, press **Journey day**; each stop, **Make camp**." }
+  ],
+  "assistant": {
+    "words": ["journey role", "travel day", "make camp", "camp activity", "night watch", "night danger", "keep watch", "supplies", "rations", "spoil", "forage", "lookout", "scout ahead", "long road"],
+    "gm": "Expedition kit is on. At the start of a travel day offer the Journey day prompt, then set the land's DC (10 easy, 13 rough, 15 hard, 18 wild). At a stop, offer Make camp, then Night danger; pick a danger from the table that fits the terrain and call the Perception checks. Supplies run in person-days: add-supply when the party shops or forages, and warn when something is low or about to spoil. Settle the night with night-strike. Take strain off for a good camp. Use Travel's pace and weather for the land and the weather.",
+    "player": "You are on a journey. Each travel day you can take one role: scout, guide, forager or lookout. At camp pick an activity (watch, cook, forage, tend gear, rest). Supplies are shared, in person-days, and some spoil. Type /pushon when you push on past your limit. Say your role and the DC the GM sets before you roll."
+  }
+}

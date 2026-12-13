@@ -1,0 +1,274 @@
+{
+  "kit": 2,
+  "id": "initiative-pack",
+  "name": "Initiative pack",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Popcorn, speed factor, phases or fast/slow initiative: pick one mode and track the order.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "initiative",
+      "side-initiative",
+      "combatreveal",
+      "encounters",
+      "stage",
+      "morale"
+    ]
+  },
+  "options": {
+    "mode": {
+      "type": "enum",
+      "values": [
+        "popcorn",
+        "speed",
+        "phases",
+        "fastslow"
+      ],
+      "default": "popcorn",
+      "label": "Initiative mode",
+      "help": "popcorn: the one who just acted picks who goes next. speed: each action has a speed cost. phases: quick, main, slow. fastslow: choose fast or slow each round."
+    },
+    "slowBonus": {
+      "type": "int",
+      "default": 2,
+      "min": 0,
+      "max": 5,
+      "label": "Bonus for a slow, big action"
+    }
+  },
+  "records": {
+    "actor": {
+      "label": "Combatant",
+      "plural": "Combatants",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "side": {
+          "type": "enum",
+          "values": [
+            "ally",
+            "enemy"
+          ],
+          "label": "Side",
+          "default": "ally"
+        },
+        "speed": {
+          "type": "int",
+          "default": 5,
+          "min": 1,
+          "max": 10,
+          "label": "Speed cost"
+        },
+        "phase": {
+          "type": "enum",
+          "values": [
+            "quick",
+            "main",
+            "slow"
+          ],
+          "label": "Phase",
+          "default": "main"
+        },
+        "acted": {
+          "type": "bool",
+          "default": false,
+          "label": "Acted this round"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "add",
+      "label": "Add a combatant",
+      "by": "gm",
+      "record": "actor",
+      "do": "create",
+      "ask": [
+        "name",
+        "side",
+        "speed",
+        "phase"
+      ]
+    },
+    {
+      "id": "done",
+      "label": "Done: pass it on",
+      "by": "any",
+      "record": "actor",
+      "do": "set",
+      "set": {
+        "acted": true
+      },
+      "where": {
+        "acted": false
+      },
+      "effect": {
+        "chat": "{actor.name} is done. Who goes next?"
+      }
+    },
+    {
+      "id": "ready",
+      "label": "Ready again",
+      "by": "gm",
+      "record": "actor",
+      "do": "set",
+      "set": {
+        "acted": false
+      },
+      "where": {
+        "acted": true
+      }
+    },
+    {
+      "id": "speed",
+      "label": "Change speed",
+      "by": "gm",
+      "record": "actor",
+      "do": "add",
+      "field": "speed",
+      "amount": "ask"
+    },
+    {
+      "id": "drop",
+      "label": "Remove",
+      "by": "gm",
+      "record": "actor",
+      "do": "remove"
+    }
+  ],
+  "views": [
+    {
+      "id": "order",
+      "title": "Turn order",
+      "record": "actor",
+      "place": "gm",
+      "columns": [
+        "name",
+        "side",
+        "speed",
+        "phase",
+        "acted"
+      ],
+      "actions": [
+        "done",
+        "ready",
+        "speed",
+        "drop"
+      ]
+    },
+    {
+      "id": "table",
+      "title": "Who has acted",
+      "record": "actor",
+      "place": "player",
+      "columns": [
+        "name",
+        "side",
+        "phase",
+        "acted"
+      ],
+      "actions": [
+        "done"
+      ]
+    }
+  ],
+  "rolls": [
+    {
+      "id": "fast",
+      "label": "Initiative: fast",
+      "kind": "d20",
+      "mode": "advantage",
+      "note": "initiative fast",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "fastinit"
+    },
+    {
+      "id": "slow",
+      "label": "Initiative: slow",
+      "kind": "d20",
+      "mode": "disadvantage",
+      "note": "initiative slow",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "slowinit"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "fast-act",
+      "label": "Fast action",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "initiative"
+        ],
+        "word": "fast"
+      },
+      "do": [
+        {
+          "chat": "{name} goes fast ({total}): a move, a quick attack or an item only."
+        }
+      ]
+    },
+    {
+      "id": "slow-act",
+      "label": "Slow action",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "initiative"
+        ],
+        "word": "slow"
+      },
+      "do": [
+        {
+          "chat": "{name} goes slow ({total}): a big action, with +{slowBonus} to it."
+        }
+      ]
+    },
+    {
+      "id": "init-20",
+      "label": "Natural 20 initiative",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "initiative"
+        ],
+        "natural": [
+          20
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled a natural 20 on initiative: let them act first in any mode."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Initiative pack (house rule)",
+      "text": "Pick the **mode** in the options.\n\n- **Popcorn**: the GM says who goes first. When you finish your turn, you choose who goes next. Everyone acts once a round; press *Done: pass it on* so the table sees who is left. Enemies pass to a player, and a player may pass to the GM.\n- **Speed factor**: each combatant has a speed cost (1 to 10). Roll initiative, then add your action's cost: light actions 1, normal 3, heavy 6. Lowest total goes first. Roll once, and use `/fastinit` or `/slowinit` for a quick change of plan.\n- **Phases**: each round has three phases. *Quick* (moves, ranged, drawing a weapon), *main* (melee, most actions) and *slow* (spells with a long cast, heavy swings). Within a phase go by initiative.\n- **Fast or slow**: before you roll, say fast or slow. Fast (`/fastinit`) rolls with advantage but allows only a move, a quick attack or an item. Slow (`/slowinit`) rolls with disadvantage but your one big action gets a bonus (option).\n\nIt works with the side-initiative rule: with it on, each side rolls once and acts together; popcorn then happens inside the side."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "popcorn initiative",
+      "speed factor",
+      "initiative phases",
+      "fast or slow",
+      "who goes next",
+      "initiative mode"
+    ],
+    "gm": "The initiative pack is on. Check the mode option (popcorn, speed, phases, fastslow) and run the round that way. Add combatants with the add action, mark each one done as they finish, and press Ready again at the top of a round. In popcorn, remind the table that the last actor picks the next. In speed mode, total = initiative roll + action cost, lowest first. In phases, order quick, main, slow, then by initiative.",
+    "player": "Initiative here uses a special mode (ask the GM which). Popcorn: when your turn ends, pick who goes next. Fast or slow: type /fastinit (advantage, small action) or /slowinit (disadvantage, big action with a bonus). Pass the turn on with Done."
+  }
+}

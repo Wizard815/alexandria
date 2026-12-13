@@ -1,0 +1,371 @@
+{
+  "kit": 2,
+  "id": "tension-intrusions",
+  "name": "Tension and Intrusions",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "A tension pool that grows while the party dawdles, plus GM intrusions that offer a twist for a reward.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "delve",
+      "inspiration-rerolls",
+      "stage",
+      "lights",
+      "scene-challenges",
+      "clock"
+    ]
+  },
+  "options": {
+    "limit": {
+      "type": "int",
+      "default": 6,
+      "min": 3,
+      "max": 10,
+      "label": "Roll the pool at this many dice"
+    },
+    "boonMax": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 5,
+      "label": "Most boons a player can hold"
+    }
+  },
+  "records": {
+    "pool": {
+      "label": "Tension pool",
+      "plural": "Tension pools",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "dice": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 10,
+          "label": "Dice"
+        },
+        "trouble": "text?"
+      },
+      "seed": [
+        {
+          "name": "Tension",
+          "dice": 0
+        }
+      ]
+    },
+    "intrusion": {
+      "label": "Intrusion",
+      "plural": "Intrusions",
+      "title": "twist",
+      "owned": true,
+      "fields": {
+        "twist": "text",
+        "reward": {
+          "type": "enum",
+          "values": [
+            "boon",
+            "xp"
+          ],
+          "label": "Reward",
+          "default": "boon"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "offered",
+            "taken",
+            "refused"
+          ],
+          "label": "State",
+          "default": "offered"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "boon",
+      "label": "Boon",
+      "icon": "fa-dice",
+      "max": "$boonMax",
+      "start": 0
+    }
+  ],
+  "recordActions": [
+    {
+      "id": "grow",
+      "label": "Add a die",
+      "by": "gm",
+      "record": "pool",
+      "do": "add",
+      "field": "dice",
+      "amount": 1,
+      "effect": {
+        "chat": "The tension grows. The pool is at {pool.dice} dice."
+      }
+    },
+    {
+      "id": "shrink",
+      "label": "Take a die away",
+      "by": "gm",
+      "record": "pool",
+      "do": "add",
+      "field": "dice",
+      "amount": -1
+    },
+    {
+      "id": "calm",
+      "label": "Clear the pool",
+      "by": "gm",
+      "record": "pool",
+      "do": "set",
+      "set": {
+        "dice": 0
+      },
+      "effect": {
+        "chat": "The tension drains away."
+      }
+    },
+    {
+      "id": "roll",
+      "label": "Roll the pool",
+      "by": "gm",
+      "record": "pool",
+      "do": "set",
+      "set": {
+        "trouble": "Rolled: any 1 is a complication"
+      },
+      "effect": {
+        "gmnote": "Roll {pool.dice}d6 with: /roll {pool.dice}d6 tension. Any 1 is a complication. Then clear the pool."
+      }
+    },
+    {
+      "id": "offer",
+      "label": "Offer an intrusion",
+      "by": "gm",
+      "record": "intrusion",
+      "do": "create",
+      "ask": [
+        "twist",
+        "reward"
+      ],
+      "effect": {
+        "chat": "{name}, the GM offers a twist: {intrusion.twist}. Take it for a {intrusion.reward}?"
+      }
+    },
+    {
+      "id": "take",
+      "label": "Take it",
+      "by": "owner",
+      "record": "intrusion",
+      "do": "set",
+      "set": {
+        "state": "taken"
+      },
+      "where": {
+        "state": "offered"
+      },
+      "effect": {
+        "chat": "{name} takes the twist: {intrusion.twist}. Reward: {intrusion.reward}."
+      }
+    },
+    {
+      "id": "refuse",
+      "label": "Refuse",
+      "by": "owner",
+      "record": "intrusion",
+      "do": "set",
+      "set": {
+        "state": "refused"
+      },
+      "where": {
+        "state": "offered"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "give",
+      "label": "Give a boon",
+      "by": "gm",
+      "resource": "boon",
+      "add": 1,
+      "askReason": true
+    },
+    {
+      "id": "spend",
+      "label": "Spend a boon",
+      "by": "owner",
+      "resource": "boon",
+      "add": -1,
+      "effect": {
+        "reroll": {
+          "whose": "own",
+          "keepBetter": true
+        },
+        "chat": "{name} spends a boon for a reroll ({note})"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "word": "boon",
+      "action": "spend"
+    }
+  ],
+  "sheet": {
+    "title": "Boons",
+    "resources": [
+      "boon"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "boon"
+    ],
+    "actions": [
+      "give"
+    ]
+  },
+  "views": [
+    {
+      "id": "pool",
+      "title": "Tension",
+      "record": "pool",
+      "place": "gm",
+      "columns": [
+        "name",
+        "dice",
+        "trouble"
+      ],
+      "actions": [
+        "grow",
+        "shrink",
+        "roll",
+        "calm"
+      ]
+    },
+    {
+      "id": "offers",
+      "title": "Intrusions",
+      "record": "intrusion",
+      "place": "gm",
+      "columns": [
+        "twist",
+        "reward",
+        "state"
+      ],
+      "actions": [
+        "offer"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "mine",
+      "title": "Twists offered",
+      "record": "intrusion",
+      "place": "sheet",
+      "columns": [
+        "twist",
+        "reward",
+        "state"
+      ],
+      "where": {
+        "state": "offered"
+      },
+      "actions": [
+        "take",
+        "refuse"
+      ]
+    },
+    {
+      "id": "dread",
+      "title": "Tension",
+      "record": "pool",
+      "place": "player",
+      "columns": [
+        "dice"
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "id": "rest-tick",
+      "record": "pool",
+      "on": "shortRest",
+      "field": "dice",
+      "add": 1,
+      "goal": "$limit",
+      "done": {
+        "set": {
+          "trouble": "Full: roll the pool"
+        },
+        "chat": "The tension is at its limit. Something is coming."
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "id": "pool-roll",
+      "label": "Tension pool roll",
+      "on": "roll",
+      "if": {
+        "word": "tension"
+      },
+      "do": [
+        {
+          "gmnote": "Tension pool: ({total}). Any die showing a 1 is a complication. Clear the pool after."
+        }
+      ]
+    },
+    {
+      "id": "xp-hint",
+      "label": "Intrusion on a crit",
+      "on": "roll",
+      "if": {
+        "who": "pc",
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled a natural 1: a good time to offer an intrusion."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Tension and Intrusions (house rule)",
+      "text": "**Tension pool.** The GM keeps a pool of d6. Add a die when the party dawdles: a long argument, a noisy move, a short rest in a bad place, or every turn of a torch. When the pool reaches the limit (6 by default), the GM rolls it: **any 1 is a complication** (a patrol, a failing light, a trap going off). Then clear the pool and start again. A short rest on the clock adds one die for you.\n\n**Intrusions.** The GM may offer a player a twist on a roll or a scene: *the rope frays, the guard looks up*. Take it and get a **boon** (a personal reroll, or 1 XP if the GM prefers). Refuse and nothing changes. A player may offer an intrusion on their own character too.\n\n**Boons.** A boon is a reroll you keep for later (the option sets the most you can hold). Spend one with `/boon`."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "tension pool",
+      "intrusion",
+      "dawdling",
+      "complication",
+      "tension dice"
+    ],
+    "gm": "Tension and Intrusions is on. Add a tension die when the party stalls or makes noise; at the limit roll the pool with /roll Nd6 tension (any 1 is a complication), then clear it. Offer an intrusion with the offer action when a roll or scene could twist; the reward is a boon (reroll) or XP.",
+    "player": "The GM keeps a tension pool that grows when the party dawdles. You may be offered a twist (an intrusion): take it for a boon, which is a reroll you can use with /boon, or refuse. Keep moving."
+  },
+  "widgets": [
+    {
+      "id": "boon",
+      "title": "Boons",
+      "place": "own",
+      "show": [
+        {
+          "resource": "boon",
+          "label": "Boons"
+        }
+      ]
+    }
+  ]
+}

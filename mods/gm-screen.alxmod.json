@@ -1,0 +1,58 @@
+{
+  "kit": 2,
+  "id": "gm-screen",
+  "name": "GM Screen",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "A pinnable grid of rules, conditions, tables, notes and NPCs for the session. For the GM alone.",
+  "alexandria": ">=0.1",
+  "audience": "gm",
+  "targets": { "builtFor": [], "worksWith": ["compendium", "random-tables", "prep"] },
+  "records": {
+    "card": {
+      "label": "Screen card",
+      "plural": "Screen cards",
+      "title": "title",
+      "fields": {
+        "title": { "type": "text", "label": "Title" },
+        "kind": { "type": "enum", "values": ["rule", "condition", "table", "note", "npc"], "default": "note", "label": "Kind" },
+        "text": { "type": "text", "label": "Text" },
+        "pinned": { "type": "bool", "default": true, "label": "Pinned" }
+      },
+      "seed": [
+        { "title": "Cover", "kind": "rule", "text": "Half cover: +2 to AC and Dexterity saves. Three-quarters: +5. Full cover: cannot be targeted directly." },
+        { "title": "Advantage and disadvantage", "kind": "rule", "text": "Roll two d20. Keep the higher (advantage) or the lower (disadvantage). They cancel each other out, however many there are." },
+        { "title": "Opportunity attack", "kind": "rule", "text": "A creature that leaves your reach without disengaging provokes one melee attack, using your reaction." },
+        { "title": "Grappling", "kind": "rule", "text": "Athletics against the target's Athletics or Acrobatics. Success: the target's speed is 0 while you hold it." },
+        { "title": "Prone", "kind": "condition", "text": "Crawl or spend half the move to stand. Melee attacks against it have advantage, ranged attacks disadvantage. Its own attacks have disadvantage." },
+        { "title": "Frightened", "kind": "condition", "text": "Disadvantage on checks and attacks while the source of fear is in sight. Cannot move closer to it." },
+        { "title": "Restrained", "kind": "condition", "text": "Speed 0. Attacks against it have advantage. Its attacks and Dexterity saves have disadvantage." },
+        { "title": "Poisoned", "kind": "condition", "text": "Disadvantage on attack rolls and ability checks." },
+        { "title": "Stunned", "kind": "condition", "text": "Cannot act or move well, fails Strength and Dexterity saves, attacks against it have advantage." },
+        { "title": "Death saves", "kind": "rule", "text": "At 0 HP roll d20 each turn. 10 or more is a success, 9 or less a failure, 20 brings you back at 1 HP, 1 counts as two failures. Three of either decides it." },
+        { "title": "Passive Perception", "kind": "rule", "text": "10 plus the Perception bonus. Use it for noticing without looking. Advantage adds 5, disadvantage subtracts 5." },
+        { "title": "Quick DCs", "kind": "table", "text": "Easy 10. Medium 13. Hard 16. Very hard 20. Nearly impossible 25." },
+        { "title": "Loose ends", "kind": "note", "text": "Write here what the party left hanging: a promise, a stranger, a locked door." },
+        { "title": "NPC at the door", "kind": "npc", "text": "Name, what they want right now, one mannerism, one secret. Edit this card for tonight's NPC." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "add-card", "label": "Add a card", "by": "gm", "record": "card", "do": "create", "ask": ["title", "kind", "text"] },
+    { "id": "pin", "label": "Pin", "by": "gm", "record": "card", "do": "set", "set": { "pinned": true }, "where": { "pinned": false } },
+    { "id": "unpin", "label": "Unpin", "by": "gm", "record": "card", "do": "set", "set": { "pinned": false }, "where": { "pinned": true } },
+    { "id": "edit-text", "label": "Rewrite", "by": "gm", "record": "card", "do": "set", "ask": ["text"] },
+    { "id": "drop-card", "label": "Remove", "by": "gm", "record": "card", "do": "remove" }
+  ],
+  "views": [
+    { "id": "screen", "title": "GM Screen", "record": "card", "place": "gm", "columns": ["kind", "title", "text"], "where": { "pinned": true }, "actions": ["unpin", "edit-text"] },
+    { "id": "all-cards", "title": "All screen cards", "record": "card", "place": "gm", "columns": ["kind", "title", "pinned"], "actions": ["pin", "unpin", "drop-card"] }
+  ],
+  "rules": [
+    { "term": "GM Screen", "text": "Pinned cards sit in one grid on the GM's Mods page. Each card is a **rule**, a **condition**, a **table**, a **note** or an **NPC**. Pin what you need tonight, unpin the rest. Players never see the screen. The cards that come with it are short reminders; edit them or add your own." }
+  ],
+  "assistant": {
+    "words": ["gm screen", "pin a card", "screen card", "pin this rule", "put on my screen"],
+    "gm": "GM Screen is on, for you only. Pin a card when the GM looks up the same rule twice, or when an NPC or table will matter all night. Use add-card with a short title and a text of at most three sentences; set pinned off for later. Prep notes from the prep feature and tables from random-tables can be copied as cards. Keep the pinned grid under about twelve cards."
+  }
+}

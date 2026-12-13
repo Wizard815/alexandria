@@ -156,6 +156,46 @@ helper how it works:
 | Training | data system | Learn a language or a tool over days of training. |
 | Hirelings | data system | The party's hirelings with their job, wage and loyalty. |
 
+The table and story pack (2026-12, from the 50-idea list). Each one is off until
+the GM turns it on. **Works with** names the parts and other mods it fits with;
+on the Mods page each shows whether that part is here and on. Random tables,
+Quest log, Safety tools, Scene challenges, Weather and sky, Rumour mill, Living
+factions and Delve are addons of their own and show as "not installed" until
+they arrive.
+
+| Mod | What it does | Works with |
+| --- | --- | --- |
+| Initiative pack | Popcorn, speed factor, phases or fast/slow initiative: pick one mode and track the order. | initiative, side-initiative, combatreveal, encounters, stage, morale |
+| Theatre-of-mind combat | Zones instead of a grid, hordes as one stat block, and countdown dials for big threats. | initiative, stage, morale, encounters, combatreveal, scenes |
+| Tension and Intrusions | A tension pool that grows while the party dawdles, plus GM intrusions that offer a twist for a reward. | delve, inspiration-rerolls, stage, lights, scene-challenges, clock |
+| Recurring Villains | Each villain gets an escape budget and a grudge track, so they come back changed. Minerva reminds the GM when one is due. | minerva, living-factions, encounters, initiative, morale, chronicle-deeds |
+| Seventh stat pack | An extra track for the world: sanity, corruption, divine favour, or grind conditions (hunger, thirst, fatigue). | sheet, gritty-rests, delve, expedition-kit, stress, clock |
+| Kids' table | Big buttons, picture cards, d6 only, no death and short scenes for young players. | sessionchat, stage, sheet, scenes, playerscreen, safety-tools |
+| War Table | Battles, sieges and ships: units with a few stats, a short battle turn, heroes acting inside the fight, and ship sheets with crew stations and wind. | initiative, strongholds, living-factions, crew, morale, side-initiative, encounters, stage |
+| Monster Taming | Befriend or tame creatures with bond levels, training and commands. Tamed creatures join the Crew list. | crew, harvest-craft, initiative, encounters, sheet, hirelings |
+| Heists and Scores | Plan less, flash back more. Engagement roll, loadout, heat and clocks. | scene-challenges, living-factions, tension-intrusions, delve, clock, stage, minerva |
+| Vows and progress tracks | Swear a vow, fill a progress track by milestones, roll against it to finish. | quest-log, bonds-backstories, chronicle-deeds, sheet, travel |
+| Strongholds and Domains | The party builds a base with rooms, staff and upgrades. Later it grows into a domain with land, income, unrest and seasons. | downtime, hirelings, clock, living-factions, shop, calendar, random-tables |
+| Harvest and Craft | Gather by biome with tools and danger, harvest monster parts, then brew and craft from recipes with time and checks. | crafting-projects, shop, travel, downtime, itemcards, slot-encumbrance, random-tables |
+| Expedition kit | Journey roles, supplies that spoil, and Camp and Rest scenes with camp activities and night danger checks. Plugs into Party travel. | travel, weather-sky, harvest-craft, gritty-rests, clock, encounters, rumour-mill, delve |
+| Bonds and Backstories | Each player lists goals and people from their past. A tracker shows which ones got screen time, and NPC standing moves with deeds, grudges and debts. | encounters, minerva, vows-progress, faction-renown, sheet, living-factions, rumour-mill |
+| Mystery Builder | Build a whole case: culprit, motive, suspects, a timeline and a web of clues for the clue board. Tables first, Minerva optional. | clueboard, minerva, random-tables, encounters, scene-challenges, living-factions, rumour-mill, generators |
+| Social Event builder | Run a ball, feast or market day: venue zones, guests with agendas, an event timeline the party can derail, and topics of conversation. | encounters, scene-challenges, living-factions, rumour-mill, tavern, faction-renown, random-tables, playerscreen |
+| Time Skip and Generations | Jump months or years: the clock moves, everyone picks what they did, characters age, heirs take over, and a What changed recap tells the table. | clock, downtime, living-factions, strongholds, calendar, hirelings, bonds-backstories, gritty-rests |
+| Loot, stash and wagon | Need or greed loot split, unidentified items that reveal over time, signature items that grow, a shared stash, and a wagon or ship hold with capacity. | shop, itemcards, slot-encumbrance, crew, strongholds, harvest-craft, travel, hirelings |
+| NPC conversations and letters | Letters and dreams arrive between sessions. Players write to NPCs and the GM approves each line before the NPC answers. | voice, broker2, sessionchat, minerva, encounters, rumour-mill, living-factions, bonds-backstories |
+| Progress and Trophies | XP or milestone levelling with a GM award button, plus party-wide and per-player progress bars. | sheet, chronicle-deeds, quest-log |
+| Chronicle of Deeds | A hall of fame, dice luck stats (natural 20s, natural 1s, drops to 0) and deeds that fill as sessions end. | initiative, sheet, sessionlog, discord, progress-trophies |
+| Recap kit | Session gems voted by the table, a recap style the assistant follows, a catch-me-up note for late players and continuity checks. | sessionlog, minerva, broker2 |
+| Pacing coach | Spotlight taps per player, the beat of the night, a break reminder and quick table polls on phones. | sessionchat, initiative, prep |
+| GM Screen | A pinnable grid of rules, conditions, tables, notes and NPCs for the session. For the GM alone. | compendium, random-tables, prep |
+| Dramatic moments | One tap for a boss reveal, a crit or a last breath: a chat line plus a cue note for the lights, sound and stage. | lights, sound, stage, scenes |
+| Solo and GM-less oracle | A yes/no oracle with odds, scene twists and NPC reactions for solo or GM-less play. Our own tables, with Ironsworn oracle wording credited. | random-tables, playerhelp, vows-progress |
+| Handout and print shop | Letters, wanted posters, map scraps and terminal screens in aged styles. The GM keeps a grid of handouts and reveals one with a tap. | stage, itemcards, polyglot, rumour-mill |
+| Degrees of success | How far a roll beats or misses its DC matters: a big win, a clean success, success at a cost, or a bad fail. | chat, assistant, skill-check-crits, scene-challenges, tension-intrusions |
+| Polyglot | Languages matter: a chat message in a language you don't speak shows as garbled words. | sheet, assistant, glance, handout-shop |
+| Encounter dry run | Before the session, see how hard a fight is (XP budget) and run it 500 times for the odds. | combat, encounters, generators, assistant, theatre-of-mind, initiative-pack |
+
 Rules in the same **group** are exclusive: turning on spell points turns the
 simple mana pool or MANA off first. With no magic rule on, spells use slots.
 
@@ -397,6 +437,13 @@ Chat text in a data system may use `{name}` (the record's player; on a shared re
 `{field}`, `{title}`, `{kind.field}` for the record's own field (so a field
 called `name` is `{project.name}`) and `{ref.field}` (the record a ref points
 at). The check names any placeholder that does not exist.
+
+A field written as an object can be **GM only**: `{ "type": "text", "label": "What it really is", "secret": true }`.
+Players never get it: not in record lists, the change log, the reply to an
+action they run, or their table helper's notes. A `player` or `sheet` view
+cannot show it (the check says so). Table chat can still name it, so an action
+like *Identify* is how the GM reveals it on purpose. Loot, stash and wagon uses
+one for what an unknown item really is.
 
 Limits: 8 kinds, 16 fields each, 300 seed records, 24 record actions, 8
 timers, 4 prompts of up to 6 choices, 8 views. Every change is logged with

@@ -45,6 +45,33 @@ for the format.
 | `degrees-of-success.alxmod.json` | Degrees of success | How far a roll beats or misses the DC in its words (`dc15`): big win, success at a cost, near miss, bad fail (hooks: `margin`) |
 | `polyglot.alxmod.json` | Polyglot | Each character's languages (sheet records); a chat message starting `[Elvish]` reads garbled to players who don't speak it, partly to those who speak it a little (polyglot feature, chat body views) |
 | `encounter-dry-run.alxmod.json` | Encounter dry run | GM only: XP difficulty against the party's budget and the odds from quick simulated fights, on a Dry run tab and Minerva's `encounter_dry_run` (dryrun feature, see [docs/ENCOUNTER_DRY_RUN.md](../docs/ENCOUNTER_DRY_RUN.md)) |
+| `initiative-pack.alxmod.json` | Initiative pack | Popcorn, speed factor, phases or fast/slow initiative (option); combatant list, `/fastinit`, `/slowinit` (data system, rolls, hooks) |
+| `theatre-of-mind.alxmod.json` | Theatre-of-mind combat | Zones, hordes as one stat block and countdown dials for big threats (data system, hooks) |
+| `tension-intrusions.alxmod.json` | Tension and Intrusions | A tension pool of dice, GM intrusions that offer a twist for a boon (reroll). Chat word /boon. (data system, counters, hooks) |
+| `recurring-villains.alxmod.json` | Recurring Villains | Escape budget, grudge track and a due-to-return reminder, GM only (data system, hooks) |
+| `seventh-stat.alxmod.json` | Seventh stat pack | Sanity, corruption, divine favour, hunger, thirst and fatigue tracks, turned on per player (data system, timers, hooks) |
+| `kids-table.alxmod.json` | Kids' table | Hearts, stars, d6 only, no death, picture cards and short scenes. Chat word /star. (counters, data system, hooks) |
+| `war-table.alxmod.json` | War Table | Battles, units, ships, crew stations and wind, plus a hero deed each round. Chat words /deed, /deedroll. (data system, counters, rolls, hooks) |
+| `monster-taming.alxmod.json` | Monster Taming | Bond levels, training and commands for tamed creatures. Chat words /treat, /befriend. (data system, counters, timers, rolls, hooks) |
+| `heists-scores.alxmod.json` | Heists and Scores | Plan less, flash back more: engagement roll, load, strain, heat and clocks. Chat word /flashback. Blades SRD credit. (data system, counters, hooks) |
+| `vows-progress.alxmod.json` | Vows and progress tracks | Vows, journeys, fights and bonds as progress tracks with rank and momentum. Chat word /momentum. Ironsworn credit. (data system, counters, hooks) |
+| `strongholds.alxmod.json` | Strongholds and Domains | A base with rooms, staff, treasury, unrest and seasons; turn clock on Next day or long rest; domain events table; daily order token. Chat word /order. (data system, counters, timers) |
+| `harvest-craft.alxmod.json` | Harvest and Craft | Biomes, monster parts, recipes, materials that spoil, craft batches, tool wear. Chat words /toolwear, /gather, /harvestpart, /craftcheck. (data system, counters, timers, rolls, hooks) |
+| `expedition-kit.alxmod.json` | Expedition kit | Journey roles, supplies that spoil, Camp and Night danger prompts, camp activities, strain. Chat words /pushon, /foragecheck, /watchcheck. (data system, counters, timers, prompts, rolls, hooks) |
+| `bonds-backstories.alxmod.json` | Bonds and Backstories | Goals and people from each past, a screen-time tracker, NPC standing, deeds, debts and grudges. Chat word /bond. (data system, counters, timers) |
+| `mystery-builder.alxmod.json` | Mystery Builder | GM only: cases, suspects, timeline, clue web and idea tables, ready for the clue board. (data system, hooks, timers) |
+| `social-event.alxmod.json` | Social Event builder | Venue zones, guests with agendas, a timeline the party can derail, topics, an hour prompt. Chat words /poise, /mingle. (data system, counters, prompts, rolls, hooks) |
+| `time-skip.alxmod.json` | Time Skip and Generations | Plan a skip, everyone picks a path, ageing, heirs, legacy, a What changed recap. Chat word /legacy. (data system, counters, timers, prompts) |
+| `loot-stash.alxmod.json` | Loot, stash and wagon | Need or greed prompt, unidentified items that reveal over days, signature items that grow, a stash and wagon with slot capacity. Chat words /priority, /lootroll. (data system, counters, timers, prompts, rolls, hooks) |
+| `npc-letters.alxmod.json` | NPC conversations and letters | Letters and dreams that arrive, players write to NPCs, the GM approves each line, answers come later. Chat word /letter. (data system, counters, timers, prompts) |
+| `progress-trophies.alxmod.json` | Progress and Trophies | XP and milestone counters with a GM award button; party and personal progress bars, one that fills each session (counters, data system) |
+| `chronicle-deeds.alxmod.json` | Chronicle of Deeds | Counts natural 20s, natural 1s and drops to 0 HP; deeds that fill each session; a hall of fame (hooks, counters, data system) |
+| `recap-kit.alxmod.json` | Recap kit | Session gems the table votes on, a recap style option the assistant follows, catch-me-up notes, continuity threads (data system) |
+| `pacing-coach.alxmod.json` | Pacing coach | Private spotlight count per player, the beat of the night, What next? / Break? / Pace check polls on phones (counters, prompts) |
+| `gm-screen.alxmod.json` | GM Screen | A pinnable grid of rule, condition, table, note and NPC cards, for the GM only (data system, audience gm) |
+| `dramatic-moments.alxmod.json` | Dramatic moments | One tap for a boss reveal, crit or last breath: chat line plus a lights/sound/stage cue note; hooks on natural 20 and drops to 0 (hooks, chat words) |
+| `solo-oracle.alxmod.json` | Solo and GM-less oracle | Yes/no oracle roll buttons with odds, scene twist, NPC reaction and action-word tables; Ironsworn credit (rolls, rules tables, data system) |
+| `handout-shop.alxmod.json` | Handout and print shop | A grid of handouts (letter, wanted poster, map scrap, terminal, note) the GM reveals to chat; players see revealed ones (data system) |
 
 `examples/` holds rules that are not built in. The assistant reads them as
 patterns when it makes a rule for you (`house_rule_file`), and you can paste
