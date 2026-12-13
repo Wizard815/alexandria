@@ -30,6 +30,7 @@ export const GM_NAMES: Record<string, GMName> = {
   factions: { group: 'world', label: 'Factions', icon: 'fa-chess-rook', desc: 'The groups that move the world: goals, progress clocks, standing, and faction turns.' },
   rumours: { group: 'world', label: 'Rumours', icon: 'fa-comments', desc: 'What people say in each town, true or not, the mill after each session, and the broadsheet.' },
   weather: { group: 'world', label: 'Weather', icon: 'fa-cloud-sun', desc: 'Today’s weather in each region, what it does at the table, omens, and locks and nudges.' },
+  delve: { group: 'run', label: 'Delve', icon: 'fa-dungeon', desc: 'Run a dungeon turn by turn: encounter checks, lights that burn down, rooms, restocking and traps.' },
   challenges: { group: 'run', label: 'Challenges', icon: 'fa-flag-checkered', desc: 'Chases, infiltrations, heists and debates as points toward a goal, with a bar on players’ screens.' },
   quests: { group: 'run', label: 'Quests', icon: 'fa-scroll', desc: 'The quest log and each town’s job board: steps, hidden steps, rewards, deadlines and the party’s votes.' },
   tables: { group: 'run', label: 'Tables', icon: 'fa-dice-d6', desc: 'Your own random tables and card decks: roll, draw, deal, and paste tables in.' },
