@@ -59,3 +59,15 @@ plays it at the table when that cue happens.
 
 `list_challenges` (everyone, no DCs for players), `start_challenge` and `score_challenge` (GM). A finished
 challenge the party could see becomes a line in the session draft ("Rooftop chase: won with 8 of 8 points.").
+
+## Ties to quests, factions and clue boards
+
+In the challenge editor, **Ties to** links a challenge to other parts of the world:
+
+- **Quest and step.** Winning ticks that quest step. Losing writes a line in the quest's log. A quest step's flag
+  button ("Run as a challenge") opens this page so the next template you pick is already tied to that step.
+- **Faction.** A win moves their standing with the party up by one, a loss down by one.
+- **Pin clues on.** Each threshold with text is pinned as a clue card on the party's clue board or your own.
+
+A result is applied once: undoing the last check and winning again does not tick or move anything twice.
+Players never see what a challenge is tied to.

@@ -136,6 +136,18 @@ function tick(d: Pick<Deps, 'db' | 'hub'>, f: FRow, n: number, text: string, rol
   return one<FRow>(d.db, 'SELECT * FROM factions WHERE id = ?', f.id)!;
 }
 
+/** From another addon (a scene challenge won or lost): move how a faction sees the party by `by` (-3..3). */
+export function shiftStanding(d: Pick<Deps, 'db' | 'hub'>, worldId: string, factionId: string, by: number, note: string): boolean {
+  const f = one<FRow>(d.db, 'SELECT * FROM factions WHERE id = ? AND world_id = ?', factionId, worldId);
+  if (!f) return false;
+  const standing = Math.max(-3, Math.min(3, f.standing + Math.round(by)));
+  if (standing === f.standing) return true;
+  run(d.db, 'UPDATE factions SET standing = ?, updated_at = ? WHERE id = ?', standing, now(), f.id);
+  move(d.db, f, 'standing', `${f.name} now see the party as ${standingLabel(standing).toLowerCase()}${note ? `: ${note}` : ''}.`, null, f.visibility === 'party');
+  d.hub.emit(worldId, 'factions', {}, everyone);
+  return true;
+}
+
 /** One faction turn for every active faction run by turns. Returns the moves, for the GM. */
 export function factionTurn(d: Pick<Deps, 'db' | 'hub'>, worldId: string): { faction: string; roll: number | null; text: string }[] {
   const out: { faction: string; roll: number | null; text: string }[] = [];

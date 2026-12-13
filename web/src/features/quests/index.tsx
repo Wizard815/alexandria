@@ -3,6 +3,7 @@
 // The GM builds a quest's steps as Blocks or sees them as a Tree, asks Minerva to draft quests from the last recap,
 // moves quests on, and pays the coin reward into the party purse on Done.
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, VisChip, VisibilityPicker, useAction } from '../../ui/index.tsx';
@@ -96,6 +97,7 @@ function QuestCard({ q, onEdit }: { q: Quest; onEdit: () => void }) {
                 : <i className={`fa-regular ${s.done ? 'fa-square-check' : 'fa-square'}`} aria-label={s.done ? 'done' : 'not done'} />}
               <span style={{ textDecoration: s.done ? 'line-through' : undefined, opacity: s.hidden ? 0.6 : 1 }}>{s.text}</span>
               {isGM && <button type="button" className="btn ghost small" aria-label={s.hidden ? `Show to players: ${s.text}` : `Hide from players: ${s.text}`} title={s.hidden ? 'Hidden from players: tap to reveal' : 'Players see this'} onClick={() => void call('/step', { stepId: s.id, hidden: !s.hidden })}><i className={`fa-solid ${s.hidden ? 'fa-eye-slash' : 'fa-eye'}`} /></button>}
+              {isGM && !s.done && <StepChallenge questId={q.id} stepId={s.id} text={s.text} />}
             </li>
           ))}
         </ul>
@@ -239,3 +241,14 @@ const feature: WebFeature = {
 };
 
 export default feature;
+
+/** GM: run a quest step as a scene challenge (winning it ticks the step). Opens Scene challenges to pick a template. */
+function StepChallenge({ questId, stepId, text }: { questId: string; stepId: string; text: string }) {
+  const nav = useNavigate();
+  return (
+    <button type="button" className="btn ghost small" title="Run this step as a scene challenge: winning it ticks the step" aria-label={`Run as a challenge: ${text}`}
+      onClick={() => nav(`../challenges?quest=${encodeURIComponent(questId)}&step=${encodeURIComponent(stepId)}&title=${encodeURIComponent(text.slice(0, 80))}`, { relative: 'path' })}>
+      <i className="fa-solid fa-flag-checkered" />
+    </button>
+  );
+}

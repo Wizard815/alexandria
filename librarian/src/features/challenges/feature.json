@@ -6,7 +6,10 @@
   "addonName": "Scene challenges",
   "requires": {},
   "worksWith": {
+    "clueboard": "^1",
+    "factions": "^1",
     "lights": "^1",
+    "quests": "^1",
     "sessionchat": "^1",
     "sessionlog": "^1"
   }

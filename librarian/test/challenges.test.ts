@@ -134,3 +134,38 @@ test('Challenges_WinCuesAndDraft: reaching the goal wins, light cues are named, 
   const lines = momentsFor(db, W, from, new Date(Date.now() + 1000).toISOString());
   assert.ok(lines.includes('Quick sprint: won with 4 of 4 points.'), JSON.stringify(lines));
 });
+
+test('Challenges_Links: a win ticks the quest step and raises faction standing once; thresholds pin clues; bad links refused', async () => {
+  const q = await ok('POST', `/api/worlds/${W}/quests/q`, T.gm, { title: 'The drowned bell', steps: ['Win over the council', 'Dive'] });
+  const step = q.steps[0].id;
+  const f = await ok('POST', `/api/worlds/${W}/factions/f`, T.gm, { name: 'The Harbour Council', visibility: 'party' });
+  assert.equal((await call('POST', A('/c'), T.gm, { template: 'influence', links: { questId: 'qst_nope' } })).status, 400);
+  assert.equal((await call('POST', A('/c'), T.gm, { template: 'influence', links: { questId: q.id, stepId: 'nope' } })).status, 400);
+  assert.equal((await call('POST', A('/c'), T.gm, { template: 'influence', links: { factionId: 'nope' } })).status, 400);
+  assert.equal((await call('POST', A('/c'), T.gm, { template: 'influence', links: { clues: 'everyone' } })).status, 400);
+  const c = await ok('POST', A('/c'), T.gm, { template: 'custom', title: 'Sway the council', size: 'quick', start: true, skills: [{ name: 'Persuasion', dc: 10 }],
+    thresholds: [{ at: 2, text: 'The treasurer owes the mayor money' }], links: { questId: q.id, stepId: step, factionId: f.id, clues: 'party' } });
+  assert.deepEqual(c.links, { questId: q.id, stepId: step, factionId: f.id, clues: 'party' });
+  const seen = (await ok('GET', A(), T.jess)).challenges.find((x: any) => x.id === c.id);
+  assert.equal(seen.links, undefined, 'players never see the links');
+  await ok('POST', A(`/c/${c.id}/adjust`), T.gm, { points: 2 });
+  const board = await ok('GET', `/api/worlds/${W}/clueboard?board=party`, T.jess);
+  assert.ok(board.cards.some((x: any) => x.title === 'The treasurer owes the mayor money' && x.kind === 'clue'), 'the threshold is on the party board');
+  await ok('POST', A(`/c/${c.id}/adjust`), T.gm, { points: 2 });
+  const after = await ok('GET', `/api/worlds/${W}/quests`, T.gm);
+  const qq = after.quests.find((x: any) => x.id === q.id);
+  assert.equal(qq.steps[0].done, true, 'winning ticked the step');
+  assert.equal(qq.steps[1].done, false);
+  const fs = (await ok('GET', `/api/worlds/${W}/factions`, T.gm)).factions.find((x: any) => x.id === f.id);
+  assert.equal(fs.standing, 1);
+  // Undo and win again: the result is not applied twice.
+  await ok('POST', A(`/c/${c.id}/undo`), T.gm, {});
+  await ok('POST', A(`/c/${c.id}/adjust`), T.gm, { points: 2 });
+  assert.equal((await ok('GET', `/api/worlds/${W}/factions`, T.gm)).factions.find((x: any) => x.id === f.id).standing, 1);
+  // A loss logs it on the quest and lowers standing.
+  const l = await ok('POST', A('/c'), T.gm, { template: 'custom', title: 'Second try', start: true, links: { questId: q.id, factionId: f.id } });
+  await ok('POST', A(`/c/${l.id}/end`), T.gm, { result: 'lost' });
+  assert.equal((await ok('GET', `/api/worlds/${W}/factions`, T.gm)).factions.find((x: any) => x.id === f.id).standing, 0);
+  const full = await ok('GET', `/api/worlds/${W}/quests/q/${q.id}`, T.gm);
+  assert.ok(JSON.stringify(full).includes('Lost the scene challenge'), JSON.stringify(full).slice(0, 600));
+});

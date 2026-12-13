@@ -134,6 +134,23 @@ function questOut(db: DB, q: QRow, v: Viewer, full = false) {
 const log = (db: DB, q: Pick<QRow, 'id' | 'world_id'>, kind: string, text: string, o: { by?: string | null; party?: boolean } = {}) =>
   run(db, 'INSERT INTO quests_log (id, world_id, quest_id, account_id, kind, text, party, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('qlg_'), q.world_id, q.id, o.by ?? null, kind, text.slice(0, 500), o.party === false ? 0 : 1, now());
 
+/** From another addon (a scene challenge won or lost): tick a step and/or write a line in the quest's log.
+ *  Returns false when the quest or step is gone. */
+export function questOutcome(d: Pick<Deps, 'db' | 'hub'>, worldId: string, questId: string, o: { stepId?: string; done?: boolean; text: string }): boolean {
+  const q = one<QRow>(d.db, 'SELECT * FROM quests_quests WHERE id = ? AND world_id = ?', questId, worldId);
+  if (!q) return false;
+  const steps = stepsOf(q);
+  const s = o.stepId ? steps.find((x) => x.id === o.stepId) : undefined;
+  if (o.stepId && !s) return false;
+  if (s && o.done !== undefined) {
+    s.done = o.done;
+    run(d.db, 'UPDATE quests_quests SET steps = ?, updated_at = ? WHERE id = ?', JSON.stringify(steps), now(), q.id);
+  }
+  log(d.db, q, 'step', o.text, { party: q.visibility === 'party' && !s?.hidden });
+  d.hub.emit(worldId, 'quests', {}, everyone);
+  return true;
+}
+
 /** Make a quest (other addons use this: a rumour followed up, a faction's job). Returns its id. */
 export function createQuest(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: QuestInput, by: string | null = null): string {
   const { db } = d;
