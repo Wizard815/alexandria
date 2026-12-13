@@ -27,6 +27,7 @@ export const GM_NAMES: Record<string, GMName> = {
   scenes: { group: 'run', label: 'Scenes', icon: 'fa-clapperboard', desc: 'One button sets the TV, sound, lights and map.' },
   encounters: { group: 'run', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
   generators: { group: 'run', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
+  rumours: { group: 'world', label: 'Rumours', icon: 'fa-comments', desc: 'What people say in each town, true or not, the mill after each session, and the broadsheet.' },
   weather: { group: 'world', label: 'Weather', icon: 'fa-cloud-sun', desc: 'Today’s weather in each region, what it does at the table, omens, and locks and nudges.' },
   challenges: { group: 'run', label: 'Challenges', icon: 'fa-flag-checkered', desc: 'Chases, infiltrations, heists and debates as points toward a goal, with a bar on players’ screens.' },
   quests: { group: 'run', label: 'Quests', icon: 'fa-scroll', desc: 'The quest log and each town’s job board: steps, hidden steps, rewards, deadlines and the party’s votes.' },

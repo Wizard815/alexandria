@@ -73,6 +73,7 @@ const CATEGORIES: Category[] = [
   { re: /\b(quests?|my (goals?|objectives?|missions?|tasks?)|what (am i|are we) (doing|after|supposed to)|open (threads|leads)|loose ends|what'?s next for (me|us))\b/i, tools: ['my_context', 'read_sheet', 'my_recap', 'list_session_log', 'my_goal_update'] },
   { re: /\b(clue ?board|detective board|cork ?board|red string|clues?|session notes|theor(y|ies)|my board|party board|tie (them|these|it) together|connect the dots)\b/i, tools: ['read_clue_board', 'add_clue_card', 'tie_clue_cards', 'read_my_clue_board', 'add_my_clue_card', 'tie_my_clue_cards'] },
   // Random tables and decks (features/tables): "roll on the trinkets table", "draw a card from the fortune deck".
+  { re: /\b(rumou?rs?|gossip|hearsay|word (on|in) the street|broadsheet|newspaper|news ?sheet|town crier|what (people|folk|they) (are )?say(ing)?)\b/i, tools: ['list_rumours', 'make_rumour'] },
   { re: /\b(weather|forecast|rain(ing|s)?|snow(ing|s)?|storms?|blizzard|fog(gy)?|wind(y)?|climate|seasons?|sky|omens?)\b/i, tools: ['get_weather', 'set_weather'] },
   { re: /\b((scene |skill )?challenges?|chases?|pursuit|infiltrat\w*|heists?|montage|victory points?|skill checks? (race|scene)|debate|research (scene|challenge)|influence (scene|challenge)|alarm)\b/i, tools: ['list_challenges', 'start_challenge', 'score_challenge'] },
   { re: /\b(quests?|quest ?log|job ?board|jobs?|bount(y|ies)|missions?|errands?|contracts? (on|from)|side ?quests?|objectives?|deadline|reward(s|ed)?|hooks? for the party)\b/i, tools: ['list_quests', 'make_quest', 'set_quest_status'] },
