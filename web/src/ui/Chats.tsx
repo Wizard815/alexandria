@@ -88,14 +88,14 @@ export function ChatsDock({ id }: { id: string }) {
   return first === id ? <ChatsButton /> : null;
 }
 
-/** The tab strip at the top of every chat panel. With only one chat on the page it shows just that chat's name. */
+/** The tab strip at the top of every chat panel (plain toggle buttons, not ARIA tabs: a chat can hold its own tabs, such as Table and Party).  With only one chat on the page it shows just that chat's name. */
 export function ChatTabs({ current }: { current: string }) {
   const h = useHub();
   const tabs = useMemo(() => sorted(h), [h]);
   return (
-    <div className="chat-tabs" role="tablist" aria-label="Chats">
+    <div className="chat-tabs" role="group" aria-label="Chats">
       {tabs.map(([id, t]) => (
-        <button key={id} type="button" role="tab" aria-selected={id === current} className={`chat-tab${id === current ? ' on' : ''}`} title={t.title ?? t.label} onClick={() => openChat(id)} data-testid={`chat-tab-${id}`}>
+        <button key={id} type="button" aria-pressed={id === current} disabled={id === current} className={`chat-tab${id === current ? ' on' : ''}`} title={t.title ?? t.label} onClick={() => openChat(id)} data-testid={`chat-tab-${id}`}>
           <i className={`fa-solid ${t.icon}`} aria-hidden="true" />
           <span>{t.label}</span>
           {id !== current && (t.badge ?? 0) > 0 && <span className="chat-tab-badge">{t.badge}</span>}
