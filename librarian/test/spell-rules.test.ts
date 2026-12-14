@@ -784,15 +784,27 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   const notOffered = [...t.schools.flatMap((g: any) => g.spells), ...t.hybrids].find((x: any) => x.status === 'dark' && x.level === 2 && x.id.startsWith('srd:') && !pb.picks.options.includes(x.id));
   if (notOffered) assert.match((await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: notOffered.id })).body.error, /not on the list/);
   const want = pb.picks.options.length;
-  // The draw is random: take the first one that needs no costly catalyst (Continual Flame wants ruby dust).
+  // The draw is random (seeded by the day's roll): take the first one that needs no costly catalyst (Continual Flame
+  // wants ruby dust). On a day every spell drawn wants one, lay the first one's catalyst on the bench and pick it.
   let darkL2 = '';
   let p1: any = null;
+  let wanted: { id: string; what: string; gp: number } | null = null;
   for (const id of pb.picks.options) {
     const r = await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: id });
     if (r.status === 200) { darkL2 = id; p1 = r.body; break; }
-    assert.match(r.body.error, /catalyst/, JSON.stringify(r.body));
+    const m = /wants (.+) worth ([\d,]+)\+ GP laid on the bench as a catalyst/.exec(r.body.error ?? '');
+    assert.ok(m, JSON.stringify(r.body));
+    wanted ??= { id, what: m[1], gp: Number(m[2].replace(/,/g, '')) };
   }
-  assert.ok(p1, 'one spell on the list needs no catalyst');
+  if (!p1 && wanted) {
+    const name = `${wanted.what[0].toUpperCase()}${wanted.what.slice(1)} (${wanted.gp} gp)`;
+    await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name, qty: 1, reason: 'Test setup' });
+    const item = (await ok('GET', `${SP()}/weave`, T.jess)).items.find((x: any) => x.name === name);
+    assert.ok(item, `the catalyst ${name} is on the bench`);
+    p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: wanted.id, catalyst: item.id });
+    darkL2 = wanted.id;
+  }
+  assert.ok(p1, 'a spell on the list was picked');
   assert.equal(p1.result.spellId, darkL2);
   assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));
   assert.ok(p1.bench.found.some((f: any) => f.pick && f.spellId === darkL2));
