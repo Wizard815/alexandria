@@ -1,4 +1,4 @@
-// Read the assistant's replies aloud, on the GM's own device only. The text goes to the world's own text-to-speech model
+// Read the assistant's replies aloud, on the asker's own device only (the GM's, or a player's own replies). The text goes to the world's own text-to-speech model
 // (POST /agent/speak, GM only) and the audio is played here, never on the table speakers. The choice is remembered per
 // browser. Also home to the spoken-request notice: when the GM says "Minerva, <request>" while recording, the reply
 // arrives as a live event to the GM alone and is shown as a small notice (and read aloud if that is on).
@@ -43,11 +43,12 @@ export function stopSpeaking() {
 }
 
 /** Speak a reply. Resolves with an error line to show, or null. A newer call (or stopSpeaking) cancels this one. */
-export async function speakAloud(world: string, token: string | null | undefined, text: string): Promise<string | null> {
+/** `messageId`: a player's own reply, read by id (a player cannot send text of their own to the voice model). */
+export async function speakAloud(world: string, token: string | null | undefined, text: string, messageId?: string): Promise<string | null> {
   stopSpeaking();
   const mine = generation;
   try {
-    const r = await fetch(`${window.location.origin}/api/worlds/${encodeURIComponent(world)}/agent/speak`, { method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    const r = await fetch(`${window.location.origin}/api/worlds/${encodeURIComponent(world)}/agent/speak`, { method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify(messageId ? { messageId } : { text }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); return j.error ?? `Reading aloud failed (${r.status})`; }
     const blob = await r.blob();
     if (mine !== generation) return null;

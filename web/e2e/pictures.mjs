@@ -1,6 +1,6 @@
 // Pictures in the assistant chats on the demo world (fake models): the GM adds a picture with the picture button,
 // sees it before sending, sends it with a question and gets an answer that read the Oracle's description; a player
-// does the same from their phone. Screenshots go to the e2e temp folder (path printed).
+// does the same from their phone, and has the mic and Read aloud buttons. Screenshots go to the e2e temp folder (path printed).
 // Run from web/: npm run build && node e2e/pictures.mjs
 import path from 'node:path';
 import { chromium, root, startScript, tmpDir, signIn, quiet } from './lib.mjs';
@@ -60,6 +60,13 @@ try {
     await page.goto(`${W}/assistant`);
     await sendPicture(page, 'What does my note say?', '3-player-phone');
     note('a player sent a picture from a phone');
+    // Voice in a player's chat: the mic and Read aloud (the demo has speech and voice models).
+    check(await page.getByTestId('ag-mic').first().isVisible().catch(() => false), 'a player chat should have the mic button');
+    check(await page.getByTestId('ag-aloud').first().isVisible().catch(() => false), 'a player chat should have Read aloud');
+    await page.getByTestId('ag-aloud').first().click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, '4-player-phone-voice.png') });
+    note('a player chat has the mic and Read aloud');
     await page.close();
   }
 } finally {

@@ -119,8 +119,15 @@ tested with a fake model but were not measured on the real model: off by default
   marked ALT in the chat and Minerva sees it next turn. Unset, there is no button.
 - **Voice:** the mic button beside Send records a request (up to a minute) and the world's own
   speech model (the audio job) turns it into text in the box; nothing goes to a browser or cloud
-  dictation service. GM only. The wake word ("Minerva, ...") still works from the GM's mic while
-  recording.
+  dictation service. Players have it too in their own chats (Squire and table helper). The wake
+  word ("Minerva, ...") still works from the GM's mic while recording.
+- **Read aloud:** the Read aloud switch has each new reply spoken by the world's own voice model
+  (the voice job), on that device only, never the table speakers. The GM's chat sends the reply
+  text. A player's chat sends only the id of one of their own finished replies
+  (`POST /agent/speak {messageId}`), so a player can't have the voice model read text of their
+  choosing or another chat's reply. The world setting `agentPlayerVoice` (default on) turns the
+  mic and Read aloud off in players' chats, and they only show when the audio or voice job is set
+  (`GET /agent/status` → `voice`).
 - **The live transcript:** while a session records, every message carries the newest transcript
   lines and the rules terms said in them (the same terms the transcript highlights, "counter
   spell" included), each with its one-line summary; `lookup_rule` gives the full text.

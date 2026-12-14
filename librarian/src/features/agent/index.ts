@@ -52,7 +52,7 @@ function routes(d: import('../../app.ts').Deps) {
 
   r.get('/status', (_req, res) => {
     const s = settings(res);
-    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [], alt: isGM(res) ? altInfo(d) : null });
+    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', voice: { listen: hasJob(d, 'audio'), speak: hasJob(d, 'voice'), players: featureSetting<boolean>(s, 'agentPlayerVoice') !== false }, playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [], alt: isGM(res) ? altInfo(d) : null });
   });
 
   // ---- chats ----
@@ -133,8 +133,10 @@ function routes(d: import('../../app.ts').Deps) {
 
   // Talk to the assistant: a short recording from the chat's mic button, turned into text by the world's own speech
   // model (the audio job), never a browser or cloud dictation service. The text goes back to the box to send.
-  r.post('/dictate', requireGM, express.raw({ type: ['audio/*', 'video/webm', 'application/octet-stream'], limit: 8 * 1024 * 1024 }), async (req, res) => {
+  // Players too (their own chats; the world setting agentPlayerVoice turns it off). The hint holds party-visible names only.
+  r.post('/dictate', express.raw({ type: ['audio/*', 'video/webm', 'application/octet-stream'], limit: 8 * 1024 * 1024 }), async (req, res) => {
     const c = ctx(res);
+    if (caller(req, res).harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) throw new HttpError(403, 'The GM has turned voice off in player chats');
     if (!Buffer.isBuffer(req.body) || req.body.length < 100) throw new HttpError(400, 'Send the recording as the request body');
     if (!hasJob(d, 'audio')) throw new HttpError(503, 'No speech model is set (Admin, Models: the audio job)');
     try {
@@ -148,8 +150,19 @@ function routes(d: import('../../app.ts').Deps) {
 
   // Read a reply aloud on the GM's own device: the text goes to the world's own text-to-speech model (the voice job) and the
   // audio comes back to the caller only. It is never played to the table; the GM-only text of a reply stays on the GM's device.
-  r.post('/speak', requireGM, async (req, res) => {
-    const text = speakable(str(req.body?.text, 'text', { max: 20000 }));
+  // A player reads only a reply from their own chat ({messageId}), never text of their choosing.
+  r.post('/speak', async (req, res) => {
+    const who = caller(req, res);
+    let raw: string;
+    if (who.harness === 'gm') raw = str(req.body?.text, 'text', { max: 20000 });
+    else {
+      if (featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) throw new HttpError(403, 'The GM has turned voice off in player chats');
+      const mid = str(req.body?.messageId, 'messageId', { max: 80 });
+      const m = one<{ content: string }>(d.db, `SELECT m.content FROM agent_messages m JOIN agent_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND m.status = 'done' AND m.blocked = 0 AND c.world_id = ? AND c.account_id = ? AND c.harness = 'player'`, mid, W(res), me(res));
+      if (!m) throw new HttpError(404, 'Reply not found');
+      raw = m.content.slice(0, 20000);
+    }
+    const text = speakable(raw);
     if (!text) throw new HttpError(400, 'There is nothing to read aloud');
     if (!hasJob(d, 'voice')) throw new HttpError(503, 'No voice model is set (Admin, Models: the voice job)');
     try {
@@ -459,6 +472,8 @@ const feature: Feature = {
     agentPlayerHelper: { type: 'boolean', default: true },
     // Players may send pictures in their chats (their Squire and the table helper). The GM's chat always can.
     agentPlayerPictures: { type: 'boolean', default: true },
+    // Players may talk to their chats (the mic, the world's speech model) and have replies read aloud (the voice model).
+    agentPlayerVoice: { type: 'boolean', default: true },
     combatRemoveDefeated: { type: 'boolean', default: false },
   },
   worldMount: 'agent',

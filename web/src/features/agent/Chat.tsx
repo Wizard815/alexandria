@@ -91,6 +91,12 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const [model, setModel] = useState<boolean | null>(null);
   const [alwaysAsk, setAlwaysAsk] = useState<string[]>([]);
   const [alt, setAlt] = useState<AltModel | null>(null);
+  // Voice (GET /agent/status): the GM's chat always has the mic and Read aloud; a player's has them when the world's speech
+  // (audio job) or voice model is set and the GM has not turned voice off for players (agentPlayerVoice).
+  const [voice, setVoice] = useState<{ listen: boolean; speak: boolean; players: boolean } | null>(null);
+  const gmVoice = isGM && harness === 'gm';
+  const canMic = isGM || (harness === 'player' && !!voice?.players && !!voice.listen);
+  const canAloud = gmVoice || (harness === 'player' && !isGM && !!voice?.players && !!voice.speak);
   // The tools the GM let run without a card (agentAutoApprove), kept live by the settings event.
   const trusted: string[] = Array.isArray((info.settings as any)?.agentAutoApprove) ? (info.settings as any).agentAutoApprove : [];
   // Auto mode: the world's setting (kept live by the settings event). `autoNow` shows a tap at once, until the server's answer arrives.
@@ -171,7 +177,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     (async () => {
       try {
         const st = await w.call<any>('GET', '/agent/status');
-        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); setAlt(st.alt?.model ? st.alt : null); }
+        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); setAlt(st.alt?.model ? st.alt : null); setVoice(st.voice ?? null); }
         const id = remembered(key);
         if (id) { try { const c = await w.call<ChatState>('GET', `/agent/chats/${id}`); if (alive) setChat(c); return; } catch { /* a deleted chat: start fresh */ } }
         // The quick chat never opens an older chat: it starts empty.
@@ -223,8 +229,8 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     for (const m of fresh) seen.current.ids.add(m.id);
     const last = fresh.at(-1);
     if (last && phone) buzz([10, 40, 10]);
-    if (last && aloud && isGM && harness === 'gm' && claimSpoken(last.id)) void speakAloud(info.id, client.token, last.text).then((n) => setAloudNote(n ?? ''));
-  }, [chat, aloud, isGM, harness, phone, info.id, client]);
+    if (last && aloud && canAloud && claimSpoken(last.id)) void speakAloud(info.id, client.token, last.text, gmVoice ? undefined : last.id).then((n) => setAloudNote(n ?? ''));
+  }, [chat, aloud, canAloud, gmVoice, phone, info.id, client]);
   useEffect(() => { if (!aloud) setAloudNote(''); }, [aloud]);
 
   // The title of the page that is attached, and whether a fight is running (GM only: only the GM's assistant is given it).
@@ -493,7 +499,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
             {isGM && combat?.active && <span className="pill gold" title="The fight now is sent with your message"><i className="fa-solid fa-khanda" aria-hidden="true" /> Round {combat.round}</span>}
             {(quickPrompts ?? []).map((q) => <button key={q.label} type="button" className="b chip" disabled={busy || working} onClick={() => void send(q.text)}>{q.label}</button>)}
             {onEditQuick && <button type="button" className="b chip" aria-label="Edit quick prompts" title="Edit quick prompts" onClick={onEditQuick} data-testid="quick-edit"><i className="fa-solid fa-pen" aria-hidden="true" /></button>}
-            {isGM && harness === 'gm' && <AloudToggle phone note={aloudNote} />}
+            {canAloud && <AloudToggle phone note={aloudNote} />}
           </div>
           <PendingPictures list={pics} remove={dropPic} phone />
           <form className="row ask-form" onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
@@ -501,7 +507,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
             {picBtn(true)}
             <label className="grow"><span className="sr-only">Message</span>
               <textarea ref={box} data-ag-input rows={1} value={text} placeholder={placeholder ?? 'Ask…'} enterKeyHint="send" onChange={(e) => setText(e.target.value)} onPaste={onPaste} /></label>
-            {isGM && <MicButton hold disabled={busy || working} onText={addText} onError={setError} />}
+            {canMic && <MicButton hold disabled={busy || working} onText={addText} onError={setError} />}
             {working
               ? <button type="button" className="b danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /></button>
               : <>{canAlt && <button type="button" className="b ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt">ALT</button>}
@@ -540,7 +546,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
         {quickActs.map((q) => <button key={q.label} type="button" className="chip ag-quick-btn" disabled={busy || working} onClick={() => { if (q.send) void send(q.send); else { setText(q.fill ?? ''); focusInput(); } }}>{q.label}</button>)}
         <button type="button" className="chip ag-quick-btn" onClick={() => void fresh()}>New chat</button>
         {!template && <button type="button" className="chip ag-quick-btn" title="Not saved, deleted when you leave it" onClick={() => void incognito()}><i className="fa-solid fa-user-secret" aria-hidden="true" /> Incognito</button>}
-        {isGM && harness === 'gm' && <AloudToggle note={aloudNote} />}
+        {canAloud && <AloudToggle note={aloudNote} />}
       </div>}
       <PendingPictures list={pics} remove={dropPic} />
       <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
@@ -549,7 +555,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
           <textarea ref={box} {...inputAttr} rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onPaste={onPaste} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(undefined, e.altKey && canAlt); } }} />
         </label>
         {picBtn()}
-        {isGM && <MicButton disabled={busy || working} onText={addText} />}
+        {canMic && <MicButton disabled={busy || working} onText={addText} onError={setError} />}
         {working
           ? <button type="button" className="btn small danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
           : <>{canAlt && <button type="button" className="btn small ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT</button>}

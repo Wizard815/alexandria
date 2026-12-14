@@ -742,6 +742,8 @@ const PLAYER_ROUTES = [
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',
   // A picture for the next message in their own chat (404 for anyone else's chat; agent/pictures.ts).
   'POST /agent/chats/:id/pictures',
+  // Voice in their own chats: dictation (their own recording) and reading aloud one of their own replies by id.
+  'POST /agent/dictate', 'POST /agent/speak',
   'POST /approvals/:id/ack', 'POST /approvals/:id/dispute',
   'POST /audio/consent', 'POST /audio/mics', 'POST /audio/sessions/:sid/chunks', 'POST /audio/sessions/:sid/holds', 'DELETE /audio/mics/:id', 'POST /audio/sessions/:sid/chunks/:seq/text', 'POST /audio/mics/:id/stt',
   'POST /broker/:id/accept', 'POST /broker/:id/decline', 'POST /broker/ask', 'POST /broker/offers/:oid/decline', 'POST /broker/offers/:oid/pay', 'POST /broker/quote',
