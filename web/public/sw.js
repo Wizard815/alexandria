@@ -1,12 +1,25 @@
 // Alexandria's service worker: keeps the app itself (HTML, scripts, styles,
 // fonts) on the device so it opens with no connection. World data is not
 // cached here; the app keeps that per account in IndexedDB.
-const SHELL = 'alx-shell-v2';
+const SHELL = 'alx-shell-v3';
 const NEVER = /^\/(api|mcp|v1|dav|health|owlbear)(\/|$)/;
 
+const BUILT = /^\/(assets|share)\//;
 /** Every built script and style (web/vite.config.ts writes the list), or none from an older build. */
 async function lazyFiles() {
-  try { const r = await fetch('/offline-assets.json', { cache: 'no-store' }); return r.ok ? (await r.json()).filter((u) => typeof u === 'string' && u.startsWith('/assets/')) : []; } catch { return []; }
+  try { const r = await fetch('/offline-assets.json', { cache: 'no-store' }); return r.ok ? (await r.json()).filter((u) => typeof u === 'string' && BUILT.test(u)) : []; } catch { return []; }
+}
+
+/** The addon packages in use (their list is kept for offline starts) and every file of their web parts. */
+const ADDON_LIST = '/api/addons/web';
+async function addonFiles(cache) {
+  try {
+    const r = await fetch(ADDON_LIST, { cache: 'no-store' });
+    if (!r.ok) return [];
+    await cache.put(ADDON_LIST, r.clone());
+    const list = await r.json();
+    return (list.addons || []).flatMap((a) => (Array.isArray(a.files) ? a.files : [])).filter((u) => typeof u === 'string' && u.startsWith('/addons/'));
+  } catch { return []; }
 }
 
 async function cacheShell() {
@@ -19,7 +32,7 @@ async function cacheShell() {
   const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
   await Promise.all(urls.map((u) => cache.add(u).catch(() => {})));
   // Pages load their code on first visit: keep every page's file too, so any page opens offline.
-  const more = await lazyFiles();
+  const more = [...(await lazyFiles()), ...(await addonFiles(cache))];
   await Promise.all(more.map((u) => cache.add(u).catch(() => {})));
   // Fonts and images the stylesheets point at.
   for (const u of urls.filter((x) => x.endsWith('.css'))) {
@@ -45,7 +58,23 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || NEVER.test(url.pathname)) return;
+  if (url.origin !== self.location.origin) return;
+  // The Base System's shared modules, the addons' files and the addon list: network first (an update must never mix
+  // with old copies), the saved copy offline.
+  if (url.pathname === ADDON_LIST || url.pathname.startsWith('/share/') || url.pathname.startsWith('/addons/')) {
+    e.respondWith((async () => {
+      const cache = await caches.open(SHELL);
+      try {
+        const res = await fetch(req);
+        if (res.ok) e.waitUntil(cache.put(req, res.clone()));
+        return res;
+      } catch {
+        return (await cache.match(req)) || new Response('', { status: 504 });
+      }
+    })());
+    return;
+  }
+  if (NEVER.test(url.pathname)) return;
 
   // Pages: network first, so a new build shows up at once; the saved shell offline.
   if (req.mode === 'navigate') {
@@ -62,9 +91,10 @@ self.addEventListener('fetch', (e) => {
             const keep = new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]));
             // Page files the new build still has (see lazyFiles): kept, and fetched if new.
             for (const u of await lazyFiles()) keep.add(u);
+            for (const u of await addonFiles(cache)) keep.add(u);
             for (const r of await cache.keys()) {
               const p = new URL(r.url).pathname;
-              if (p.startsWith('/assets/') && /\.(js|css)$/.test(p) && !keep.has(p)) await cache.delete(r);
+              if ((BUILT.test(p) || p.startsWith('/addons/')) && /\.(js|css)$/.test(p) && !keep.has(p)) await cache.delete(r);
             }
             await Promise.all([...keep].map((u) => cache.match(u).then((hit) => hit || cache.add(u).catch(() => {}))));
           })());

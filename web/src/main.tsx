@@ -11,11 +11,14 @@ import './gmtouch.css';
 import './lib/install.tsx';
 import { initNavSide } from './lib/navSide.tsx';
 import { initZoom, ZoomSync } from './lib/uiZoom.tsx';
+import { loadAddons } from './lib/addons.ts';
 
 initNavSide();
 initZoom();
 
-createRoot(document.getElementById('root')!).render(
+// Addon packages join the app's features before it first draws (lib/addons.ts); a server that can't be reached draws
+// the app without them.
+void loadAddons().finally(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
@@ -25,7 +28,7 @@ createRoot(document.getElementById('root')!).render(
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
-);
+));
 
 // Keep the app on the device so it opens offline (production builds only:
 // in development Vite serves files that change all the time).

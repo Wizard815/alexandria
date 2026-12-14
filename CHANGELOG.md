@@ -7,6 +7,14 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+- Base System builds: the Docker image compiles only the Base System; addons, plugins and rules ship as
+  `.alxaddon` packages that install, turn off, update (one or all) and go back a version while the server runs.
+  Admin → Addons, update sources (GitHub/Forgejo releases, a catalog.json, another Alexandria server), and the
+  release attaches the packages and catalog.json. First packages: Crew, Discord, Foundry, Open5e, Owlbear,
+  Roll20, Tavern games and 30 house rules for 5e worlds (docs/ADDONS.md)
+
+### Fixed
+- An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

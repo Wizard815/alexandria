@@ -1,6 +1,6 @@
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
-import express, { type Request, type Response, type NextFunction } from 'express';
+import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type DB, openDb, run } from './core/db.ts';
@@ -34,7 +34,9 @@ import brokerRoutes from './routes/broker.ts';
 import approvalsRoutes from './routes/approvals.ts';
 import modelRoutes from './routes/models.ts';
 import mcpServerRoutes from './routes/mcpServer.ts';
-import { FEATURES, applyFeatureSchemas } from './features/registry.ts';
+import { FEATURES, applyFeatureSchema, applyFeatureSchemas, setAddonHost } from './features/registry.ts';
+import { partInUse } from './core/liveparts.ts';
+import type { Feature } from './features/types.ts';
 import { registerFeatureHooks } from './features/mods/codehooks.ts';
 
 export interface Deps {
@@ -163,7 +165,10 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/admin/models/activity', authenticate(db), requireAdmin, activityRoutes(deps));
   app.use('/api/admin/model-calls', authenticate(db), requireAdmin, modelCallsRoutes(deps));
   app.use('/api/admin/models/access', authenticate(db), requireAdmin, accessRoutes(deps));
-  for (const f of FEATURES) if (f.adminRoutes) app.use(`/api/admin/${f.adminMount ?? f.id}`, authenticate(db), requireAdmin, f.adminRoutes(deps));
+  // Parts mount into these slots, each behind a check that it is still the part in use (core/liveparts.ts): an addon
+  // package turned off, removed or replaced while the server runs stops answering, and a new one mounts here later.
+  const adminSlot = express.Router();
+  app.use('/api/admin', adminSlot);
 
   const w = express.Router({ mergeParams: true });
   w.use(authenticate(db), loadWorld(db), gmGoesFirst);
@@ -181,14 +186,50 @@ export function createApp(opts: AppOptions = {}) {
   w.use('/broker', brokerRoutes(deps));
   w.use('/approvals', approvalsRoutes(deps));
   // Hooks written in code (features and code mods): run where the feature's house rule is on (features/mods/codehooks.ts).
-  registerFeatureHooks(deps, FEATURES);
-  for (const f of FEATURES) if (f.worldRoutes) w.use(`/${f.worldMount ?? f.id}`, f.worldRoutes(deps));
+  const worldSlot = express.Router({ mergeParams: true });
+  w.use(worldSlot);
   app.use('/api/worlds/:world', w);
   app.get('/api/worlds', authenticate(db), listMyWorlds(deps));
 
   app.use('/v1', authenticate(db), modelRoutes(deps));
   app.use('/mcp', mcpServerRoutes(deps));
-  for (const f of FEATURES) f.appRoutes?.(app, deps);
+  const appSlot = express.Router();
+  app.use(appSlot);
+  const builtIn = new Set(FEATURES.map((f) => f.id));
+  const stops = new Map<Feature, () => void>();
+  const only = (f: Feature, r: express.Router) => {
+    const gate = (req: Request, res: Response, next: NextFunction) => (partInUse(f.id, f) ? r(req, res, next) : next());
+    // The router's routes stay visible to whoever walks the app (the security tests list every route this way).
+    return Object.assign(gate, { stack: r.stack });
+  };
+  const mounted = new WeakSet<Feature>();
+  const mount = (f: Feature, live: boolean) => {
+    // The same feature object turned back on: its routes are still registered (they answer again by themselves).
+    if (mounted.has(f)) { if (live && !opts.noScheduler) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); } return; }
+    mounted.add(f);
+    if (f.adminRoutes) {
+      const r = express.Router();
+      r.use(authenticate(db), requireAdmin, f.adminRoutes(deps));
+      adminSlot.use(`/${f.adminMount ?? f.id}`, only(f, r));
+    }
+    if (f.worldRoutes) worldSlot.use(`/${f.worldMount ?? f.id}`, only(f, f.worldRoutes(deps)));
+    if (f.appRoutes) {
+      // Parts compiled in get the app itself (some add listeners, not routes); addon packages get a router of their own.
+      if (!live && builtIn.has(f.id)) f.appRoutes(app, deps);
+      else { const r = express.Router(); f.appRoutes(r as unknown as Express, deps); appSlot.use(only(f, r)); }
+    }
+    if (live) {
+      applyFeatureSchema(db, f);
+      registerFeatureHooks(deps, [f]);
+      if (!opts.noScheduler) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); }
+    }
+  };
+  registerFeatureHooks(deps, FEATURES);
+  for (const f of FEATURES) mount(f, false);
+  setAddonHost({
+    mount: (f) => mount(f, true),
+    unmount: (f) => { const stop = stops.get(f); stops.delete(f); try { stop?.(); } catch (e) { console.warn(`[addons] stopping ${f.id}:`, e); } },
+  });
 
   if (opts.webDir && fs.existsSync(path.join(opts.webDir, 'index.html'))) {
     const webDir = opts.webDir;
@@ -198,9 +239,9 @@ export function createApp(opts: AppOptions = {}) {
     // (so it can start and unmute each queued video after the one click that unlocks sound); every other page stays frame-free and script-free of it.
     const screenCsp = csp.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https://www.youtube.com").replace("frame-ancestors 'none'", "frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
     const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : csp);
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', csp); } } }));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache'); if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', csp); } } }));
     // Any other GET that is not an API path is a page of the app.
-    app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health).*/, (req, res) => {
+    app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health|addons\/|share\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Content-Security-Policy', cspFor(req.path));
       res.sendFile('index.html', { root: webDir }); // root: so a dot folder in webDir's own path is fine
@@ -216,7 +257,7 @@ export function createApp(opts: AppOptions = {}) {
     res.status(500).json({ error: 'Something went wrong on the librarian' });
   });
 
-  if (!opts.noScheduler) for (const f of FEATURES) f.start?.(deps);
+  if (!opts.noScheduler) for (const f of FEATURES) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); }
   if (!opts.noScheduler) startScheduler({ db, library: deps.library, dataDir: deps.dataDir, vaultsDir: deps.vaultsDir, fetch: deps.fetch, env: deps.env });
   const timer = setInterval(() => { purgeExpiredThreads(db); pruneCalls(db); }, 60 * 60 * 1000);
   timer.unref();

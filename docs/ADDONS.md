@@ -1,0 +1,129 @@
+# Addons: the Base System build and packages
+
+Alexandria's build compiles only the **Base System**. Addons, plugins and rules
+(see [PARTS.md](PARTS.md) for the words) are **packages**: files the server
+installs, turns on and off, updates and removes while it runs. Nothing is
+rebuilt and nothing restarts.
+
+- An update can be **one addon** (a new package) or **the whole Base System**
+  (a new image). They have their own versions.
+- The desktop, Mac, Windows, Linux and Android apps are shells that load the
+  server's pages. They never contain addons, so a new or updated addon never
+  needs a new app build. Players get it the next time their page loads (they
+  see a "Reload" banner if Alexandria is open).
+- A world's data stays when its addon is turned off or removed.
+
+## What is in the Base System today
+
+An addon can leave the build only when nothing in the Base System imports its
+code. `node scripts/addons/graph.mjs` prints the split:
+
+- **Packages:** Crew, Discord bot, Foundry VTT, Open5e, Owlbear Rodeo, Roll20,
+  Tavern games, and every house rule file that no compiled-in part claims (30
+  rules packages, all written for 5e worlds).
+- **Still compiled in:** the other addons (player sheet, Minerva, spells, the
+  Broker, the clock, and so on). Each one is listed with the import that holds
+  it, for example `librarian/src/routes/live.ts imports ../features/sheet/vitals.ts`.
+  They move out as those links are untangled, one at a time.
+
+`librarian/test/addons-split.test.ts` keeps a list of the addons that already
+left. A change that pulls one back into the base fails that test.
+
+## Building
+
+```bash
+node scripts/addons/build.mjs dist-split
+```
+
+writes:
+
+| Path | What |
+| --- | --- |
+| `dist-split/server/` | `librarian/src` without the packaged addons |
+| `dist-split/mods/` | the rule files the Base System still uses itself |
+| `dist-split/web/` | the Base System web app, plus `/share/` modules for addons |
+| `dist-split/addons/` | one `<id>-<version>.alxaddon` per addon and rule, and `catalog.json` |
+| `dist-split/split.json` | what went where, and why each held addon is held |
+
+The Dockerfile runs this. The image carries the packages in `/app/addons`
+(`ALX_BUNDLED_ADDONS_DIR`) and installs them on first start, so a new image
+works out of the box. The release workflow also attaches the packages and
+`catalog.json` to the GitHub release.
+
+Running from source (`npm run dev`, tests, the demo) still compiles every part
+in. An installed package whose part is already compiled in is skipped and the
+compiled copy runs.
+
+## A package
+
+A `.alxaddon` file is a tar.gz:
+
+```
+addon.json                   manifest, with a sha256 for every other file
+server/features/<part>/...   server parts (the same folders as librarian/src/features)
+web/index.js ...             the built web part
+rules/<id>.alxmod.json       rule files it brings
+```
+
+```json
+{
+  "format": 1, "id": "tavern", "name": "Tavern games", "version": "1.0.0",
+  "kind": "addon", "base": ">=1.5 <2",
+  "needs": { "player-sheet": "^1", "minerva": "^1" },
+  "gameSystem": "5e",
+  "parts": ["tavern"], "rules": ["tavern-games"],
+  "web": { "entry": "index.js", "css": [] },
+  "files": { "server/features/tavern/index.ts": "<sha256>", "...": "..." }
+}
+```
+
+- `kind`: `addon`, `plugin` (also names its `parent`) or `rules`.
+- `base`: the Base System versions it runs on.
+- `needs`: other addons and version ranges. An addon that is compiled into the
+  base counts as there.
+
+Server parts import the Base System as they do in the repo
+(`../../core/db.ts`, `express`): the server maps those imports into its own
+code. A web part imports the Base System from `/share/...` and React from
+`/share/npm/react.js`, so it uses the same React and router as the app.
+
+## Admin → Addons
+
+- **Installed:** each package with its version, where it came from, what it
+  needs and what needs it. The switch turns it off (hidden in every world, data
+  kept) or on. The ⋯ menu has Update, Go back (the version before is kept) and
+  Remove. Turning off or removing an addon that another one needs is refused.
+- **Get more:** upload a `.alxaddon`, or install what the sources offer.
+- **Sources:** where updates come from, one per line:
+  - `github:Wizard815/alexandria`: the newest release with a `catalog.json`,
+    pre-releases included
+  - `forgejo:repo.example.com/owner/alexandria`: the same on Forgejo or Gitea
+  - any address of a `catalog.json`
+  - another Alexandria server that shares its addons:
+    `https://its-address/api/addons/catalog`
+- **Check for updates** lists newer addons (Update one, or Update all) and says
+  when a newer Base System is out. The Base System updates with the server
+  itself (`docker compose pull && docker compose up -d`).
+
+Settings: `ALX_ADDONS_DIR` (default `<data>/addons`), `ALX_ADDON_SOURCES`
+(sources for a new server), `ALX_ADDONS_MAX_MB` (default 50),
+`ALX_ADDONS_SHARE=1` (let other servers use this one as a source).
+
+## What goes wrong
+
+- **"needs the Base System >=1.5 <2 (this server runs 0.1.0)":** the package
+  is for a newer Base System. Update the server first. (An image built without
+  the version build args reads `/app/VERSION`, so this only shows when the
+  versions really differ.)
+- **"needs player-sheet ^2 (here: 1.0.0)":** install or update that addon
+  first. The package stays installed and starts once its needs are met.
+- **"does not match its sha256":** the file was damaged or changed after it was
+  made. Nothing was installed.
+- **An addon's page is missing for a player:** their page loaded before the
+  addon was installed. Reload.
+- **An update changed an addon's background work** (timers, watchers): the new
+  version starts at once; the old version's code stays in memory until the next
+  restart, which changes nothing you can see.
+- **The build stops with "imports ... from addon ...":** one packaged addon's
+  web code imports another packaged addon. Move the shared code into
+  `web/src/lib` or `web/src/ui`.
