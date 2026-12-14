@@ -4,7 +4,7 @@
 // Run from web/: npm run build && node e2e/skills.mjs   (SKILLS_PORT, default 19821; E2E_DSF=2 for screenshots)
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, signIn, quiet } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, signIn, quiet, openChatTab } from './lib.mjs';
 
 const PORT = Number(process.env.SKILLS_PORT || 19821);
 const base = `http://127.0.0.1:${PORT}`;
@@ -90,7 +90,7 @@ try {
   note('the roll prompt starts from the sheet');
 
   // Squire answers "what's my stealth?" from the same numbers, with no model.
-  await page.getByTestId('dock-squire').click();
+  await openChatTab(page, 'squire');
   const panel = page.getByTestId('squire-panel');
   await panel.waitFor({ timeout: 8000 });
   await panel.getByLabel('Quick question').fill("what's my stealth?");

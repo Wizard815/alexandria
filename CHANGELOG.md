@@ -8,6 +8,18 @@ semver; a version with a `-` is a pre-release.
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
+### Changed
+- One Chats button in the bottom-right corner replaces the separate Chat,
+  Assistant and Quick buttons (and the player's Squire button): every chat
+  panel has the same tabs (Table chat, Minerva, Quick / Squire) and one chat is
+  open at a time
+
+### Fixed
+- Phones: the table chat's message box and Send button stayed hidden at the
+  bottom of the chat drawer
+- The folded dock on phones showed a red dot for things already on the kept
+  buttons, and a hidden quick chat showed a dot like an unread message
+
 ## 1.5.0-beta.4 (BetaV1.5.4)
 
 Notes: [docs/releases/BetaV1.5.4.md](docs/releases/BetaV1.5.4.md)

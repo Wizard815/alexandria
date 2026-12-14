@@ -5,7 +5,7 @@
 // Run from web/: npm run build && node e2e/quickchat.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, signIn, quiet } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, signIn, quiet, openChatTab } from './lib.mjs';
 
 const PORT = Number(process.env.QUICKCHAT_E2E_PORT || 8231);
 const base = `http://127.0.0.1:${PORT}`;
@@ -32,7 +32,7 @@ try {
   const { page } = await signIn(browser, base, 'gm', 'game master 123', { width: 1400, height: 900 });
   watch(page, 'desktop');
   await page.goto(`${W}/gm`);
-  await page.getByTestId('dock-agent').waitFor({ timeout: 15000 });
+  await page.getByTestId('dock-chats').waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+k');
   await page.locator('[data-ag-input]').waitFor({ timeout: 8000 });
   await page.waitForTimeout(800);
@@ -89,15 +89,15 @@ try {
   await page.keyboard.press('Alt+k');
   await page.waitForTimeout(200);
   check(!(await qc.isVisible()), 'Alt+K should hide the quick chat');
-  check((await page.getByTestId('dock-quick-chat').innerText()).includes('•'), 'the dock button should show a hidden quick chat is waiting');
+  check((await page.getByTestId('dock-chats').getAttribute('aria-pressed')) === 'false', 'hiding the quick chat should leave no chat open');
   await page.keyboard.press('Alt+k');
   await qc.waitFor({ state: 'visible', timeout: 3000 });
   check(/three names for the shopkeeper/.test(await qc.innerText()), 'bringing the quick chat back should keep its messages');
 
-  // ---- the assistant's header button opens it too; closing deletes it ----
+  // ---- the Quick tab under Chats opens it too; closing deletes it ----
   await page.getByTestId('quick-chat-close').click();
   check((await qc.count()) === 0, 'closing should remove the quick chat');
-  await page.getByTestId('ag-quick-chat').click();
+  await openChatTab(page, 'quick');
   await qc.waitFor({ timeout: 3000 });
   await page.waitForTimeout(600);
   check(!/shopkeeper/.test(await qc.innerText()), 'a quick chat opened after closing should start empty');

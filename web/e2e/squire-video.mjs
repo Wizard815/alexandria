@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { chromium, root, startScript, tmpDir } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, openChatTab } from './lib.mjs';
 
 if (!process.env.SQUIRE_VIDEO) { console.log('squire-video: set SQUIRE_VIDEO=1 to record with real models'); process.exit(0); }
 const PORT = Number(process.env.SQUIRE_VIDEO_PORT || 8261);
@@ -101,11 +101,11 @@ try {
       await page.waitForURL(/\/w\/saltreach/, { timeout: 15000 });
     }
     await page.goto(W);
-    await page.getByTestId('dock-squire').waitFor({ timeout: 15000 });
+    await page.getByTestId('dock-chats').waitFor({ timeout: 15000 });
   });
-  await caption("Jess's character (imported from D&D Beyond). One tap on the Squire button opens Pip.");
+  await caption("Jess's character (imported from D&D Beyond). Chats in the corner, then the Pip tab.");
   await pause(1500);
-  await both(({ page }) => page.getByTestId('dock-squire').click());
+  await both(({ page }) => openChatTab(page, 'squire'));
   await pause(1500);
 
   const panel = (page) => page.getByTestId('squire-panel');
@@ -200,7 +200,7 @@ try {
   console.log(`\n=== table helper\n${up.map((g) => `  ${g.name}: ${g.text.replace(/\n+/g, ' | ').slice(-500)}`).join('\n')}`);
   await caption(`Table helper answered (${(up[0].ms / 1000).toFixed(1)} s)`, 'up');
   await pause(5000);
-  await both(async ({ page }) => { await page.goto(W); await page.getByTestId('dock-squire').click(); await panel(page).waitFor(); });
+  await both(async ({ page }) => { await page.goto(W); await openChatTab(page, 'squire'); await panel(page).waitFor(); });
 
   // 4. Questions no script answers: straight to the Squire's small model.
   await caption('4 · Questions logic cannot answer go straight to the Squire model (Bonsai 2 9B)', 'model');

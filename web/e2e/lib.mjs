@@ -116,3 +116,13 @@ export const AUDIT = () => {
   }
   return out;
 };
+
+/** Open one chat from the dock's Chats button (ui/Chats.tsx): 'table', 'assistant', 'quick' or 'squire'. */
+export async function openChatTab(page, id) {
+  const tab = page.locator(`[data-testid="chat-tab-${id}"]:visible`);
+  if (!(await tab.count())) {
+    await page.getByTestId('dock-chats').click();
+    await page.locator('[data-testid^="chat-tab-"]:visible').first().waitFor({ timeout: 8000 });
+  }
+  await tab.first().click();
+}

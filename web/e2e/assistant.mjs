@@ -47,7 +47,7 @@ try {
   const { ctx, page } = await signIn(browser, base, 'gm', 'game master 123', { width: 1400, height: 900 });
   watch(page, 'desktop');
   await page.goto(`${W}/gm`);
-  await page.getByTestId('dock-agent').waitFor({ timeout: 15000 });
+  await page.getByTestId('dock-chats').waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+k');
   const box = page.locator('[data-ag-input]');
   await box.waitFor({ timeout: 8000 });
