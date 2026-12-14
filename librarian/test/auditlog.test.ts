@@ -1,0 +1,145 @@
+// The session audit log (features/auditlog): what the server did in a world, kept for the GM to check after a session.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { boot } from './audit-kit.ts';
+import { trail } from '../src/core/trail.ts';
+import { chat, withAsker } from '../src/core/ai.ts';
+import { clean, prune, recorderOf } from '../src/features/auditlog/store.ts';
+import { run } from '../src/core/db.ts';
+
+test('TestAuditLog_ChangesAreKeptWithTheirSessionAndSecretsHidden', async () => {
+  const k = await boot();
+  try {
+    const s = await k.ok('POST', k.w('/sessionchat/sessions/start'), k.T.gm, { title: 'Night one' });
+    const sid = s.session?.id ?? s.id;
+    assert.ok(sid, JSON.stringify(s));
+    await k.ok('POST', k.w('/sessionchat/messages'), k.T.jess, { body: 'Hello table', channel: 'table' }).catch(() => null);
+    await k.call('POST', k.w('/invites'), k.T.gm, { role: 'player', password: 'hunter22', apiKey: 'sk-live-123' });
+    await k.ok('GET', k.w('/auditlog/sessions'), k.T.gm); // a read that went well is not kept
+    const list = (await k.ok('GET', k.w(`/auditlog?session=${sid}&kind=request`), k.T.gm)).entries;
+    const invite = list.find((e: any) => e.name === 'POST /invites');
+    assert.ok(invite, JSON.stringify(list.map((e: any) => e.name)));
+    assert.equal(invite.sessionId, sid);
+    assert.equal(invite.status, 201);
+    assert.equal(invite.role, 'gm');
+    assert.equal(invite.detail.body.password, '[hidden]');
+    assert.equal(invite.detail.body.apiKey, '[hidden]');
+    assert.ok(!JSON.stringify(list).includes('hunter22'));
+    assert.ok(!list.some((e: any) => e.name === 'GET /auditlog/sessions'), 'good reads are left out by default');
+    const actions = (await k.ok('GET', k.w(`/auditlog?session=${sid}&kind=action`), k.T.gm)).entries;
+    assert.ok(actions.some((e: any) => e.name === 'invite.create'));
+    const events = (await k.ok('GET', k.w(`/auditlog?session=${sid}&kind=event`), k.T.gm)).entries;
+    assert.ok(events.length >= 1, 'live events are kept');
+    const sessions = (await k.ok('GET', k.w('/auditlog/sessions'), k.T.gm)).sessions;
+    assert.equal(sessions[0].id, sid);
+    assert.ok(sessions[0].entries >= 3);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_GmOnlyButEveryoneReportsAppErrors', async () => {
+  const k = await boot();
+  try {
+    assert.equal((await k.call('GET', k.w('/auditlog'), k.T.jess)).status, 403);
+    assert.equal((await k.call('GET', k.w('/auditlog/report'), k.T.jess)).status, 403);
+    assert.equal((await k.call('GET', k.w2('/auditlog'), k.T.gm)).status, 404, 'not a member of the other world');
+    assert.equal((await k.call('POST', k.w('/auditlog/client'), k.T.jess, { message: 'TypeError: x is undefined', stack: 'at Sheet.tsx:12', page: '/w/h/sheet' })).status, 202);
+    const rep = await k.ok('GET', k.w('/auditlog/report'), k.T.gm);
+    assert.equal(rep.verdict, 'problems');
+    assert.equal(rep.byKind.client, 1);
+    assert.ok(rep.lines.some((l: string) => /someone's app/.test(l)));
+    const e = (await k.ok('GET', k.w('/auditlog?kind=client'), k.T.gm)).entries[0];
+    assert.equal(e.accountId, k.ID.jess);
+    assert.match(e.who, /jess/);
+    assert.equal(e.detail.page, '/w/h/sheet');
+    // A page stuck in a loop cannot fill the log.
+    for (let i = 0; i < 25; i++) await k.call('POST', k.w('/auditlog/client'), k.T.tom, { message: 'loop' });
+    const tom = (await k.ok('GET', k.w('/auditlog?kind=client&q=loop&limit=100'), k.T.gm)).entries;
+    assert.equal(tom.length, 20);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_ReportGroupsErrorsSlowAndFailedRequests', async () => {
+  const k = await boot();
+  try {
+    for (let i = 0; i < 3; i++) trail(k.deps.db, { worldId: k.W, kind: 'error', name: 'POST /sheet/hp', level: 'error', status: 500, detail: { message: 'boom', stack: 'Error: boom\n at hp.ts:3' } });
+    trail(k.deps.db, { worldId: k.W, kind: 'request', name: 'GET /map', level: 'info', status: 200, ms: 4200, detail: { write: false } });
+    trail(k.deps.db, { worldId: k.W2, kind: 'error', name: 'other world', level: 'error' });
+    await k.call('GET', k.w('/library/pages/nope-not-here'), k.T.gm);
+    await k.ok('POST', k.w('/auditlog/note'), k.T.gm, { text: 'Map froze for Tom' });
+    const rep = await k.ok('GET', k.w('/auditlog/report'), k.T.gm);
+    assert.equal(rep.verdict, 'problems');
+    assert.equal(rep.errors[0].name, 'POST /sheet/hp');
+    assert.equal(rep.errors[0].count, 3);
+    assert.equal(rep.errors[0].sample.message, 'boom');
+    assert.ok(!rep.errors.some((g: any) => g.name === 'other world'), 'only this world');
+    assert.equal(rep.slow[0].name, 'GET /map', 'a slow read is kept and counted as a warning');
+    assert.ok(rep.warnings.some((g: any) => /GET \/library/.test(g.name)), JSON.stringify(rep.warnings));
+    assert.equal(rep.notes[0].text, 'Map froze for Tom');
+    const md = await k.call('GET', k.w('/auditlog/export?format=md'), k.T.gm);
+    assert.equal(md.status, 200);
+    assert.match(md.headers.get('content-disposition') ?? '', /attachment; filename=".+\.md"/);
+    assert.match(md.text, /Verdict: problems/);
+    assert.match(md.text, /POST \/sheet\/hp \(error, 500\) × 3/);
+    const nd = await k.call('GET', k.w('/auditlog/export'), k.T.gm);
+    const lines = nd.text.trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(lines[0].meta.version);
+    assert.ok(lines.length > 5);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_ModelCallsCarryTheWorldOfWhoAsked', async () => {
+  const fakeFetch: any = async () => new Response('{"error":"down"}', { status: 500, headers: { 'content-type': 'application/json' } });
+  const k = await boot({ fetch: fakeFetch, env: { ALX_MODEL_CHAT_URL: 'https://api.example.com/v1', ALX_MODEL_CHAT_MODEL: 'fake-chat' } });
+  try {
+    await withAsker({ worldId: k.W, accountId: k.ID.gm, role: 'gm' }, () => chat(k.deps, 'chat', { messages: [{ role: 'user', content: 'hi' }] }).catch(() => null));
+    const rep = await k.ok('GET', k.w('/auditlog/report'), k.T.gm);
+    const m = rep.models.find((x: any) => x.job === 'chat');
+    assert.ok(m, JSON.stringify(rep.models));
+    assert.ok(m.failed >= 1);
+    assert.ok(rep.lines.some((l: string) => /Model calls failed: chat/.test(l)));
+    const e = (await k.ok('GET', k.w('/auditlog?kind=model'), k.T.gm)).entries[0];
+    assert.equal(e.detail.model, 'fake-chat');
+    assert.ok(!JSON.stringify(e).includes('"hi"'), 'never the prompt');
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_SettingsTurnItOffOrLightAndOldEntriesGo', async () => {
+  const k = await boot();
+  try {
+    await k.ok('PATCH', k.w('/settings'), k.T.gm, { auditLogDetail: 'light' });
+    recorderOf(k.deps.db).forget(k.W);
+    await k.call('POST', k.w('/invites'), k.T.gm, { role: 'guest' });
+    const inv = (await k.ok('GET', k.w('/auditlog?q=invites'), k.T.gm)).entries.find((e: any) => e.name === 'POST /invites');
+    assert.ok(inv);
+    assert.equal(inv.detail.body, undefined, 'light keeps no body');
+    await k.ok('PATCH', k.w('/settings'), k.T.gm, { auditLog: false });
+    recorderOf(k.deps.db).forget(k.W);
+    const before = (await k.ok('GET', k.w('/auditlog?limit=1000'), k.T.gm)).entries.length;
+    await k.call('POST', k.w('/invites'), k.T.gm, { role: 'guest' });
+    await k.ok('POST', k.w('/auditlog/note'), k.T.gm, { text: 'still kept' });
+    const after = (await k.ok('GET', k.w('/auditlog?limit=1000'), k.T.gm)).entries;
+    assert.equal(after.length, before + 1, 'off keeps only notes');
+    assert.equal(after[0].kind, 'note');
+    run(k.deps.db, `UPDATE auditlog_entries SET at = '2000-01-01T00:00:00.000Z' WHERE world_id = ?`, k.W);
+    assert.ok(prune(k.deps.db) >= after.length);
+    assert.equal((await k.ok('GET', k.w('/auditlog'), k.T.gm)).entries.length, 0);
+    assert.equal((await k.call('GET', k.w('/auditlog/report?session=nope'), k.T.gm)).status, 404);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_CleanCutsAndHides', () => {
+  const big = 'x'.repeat(5000);
+  const c: any = clean({ token: 'abc', nested: { Authorization: 'Bearer z', note: big }, image: 'y'.repeat(300), shot: 'data:image/png;base64,' + big, list: Array.from({ length: 30 }, (_, i) => i) });
+  assert.equal(c.token, '[hidden]');
+  assert.equal(c.nested.Authorization, '[hidden]');
+  assert.ok(c.nested.note.length < 700);
+  assert.equal(c.image, '[300 chars]');
+  assert.match(c.shot, /^\[image\/png \d+ chars\]$/);
+  assert.equal(c.list.length, 21);
+  // What a change carried: written text is kept as its length, never the words (no second copy of the world's text).
+  const p: any = clean({ path: 'gm/Vault.md', markdown: 'The vault opens at midnight', title: 'Vault', note: 'x'.repeat(100) }, 0, true);
+  assert.equal(p.markdown, '[27 chars of text]');
+  assert.equal(p.title, 'Vault');
+  assert.equal(p.path, 'gm/Vault.md');
+  assert.equal(p.note, '[100 chars of text]');
+});

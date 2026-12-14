@@ -1,0 +1,11 @@
+{
+  "name": "Session audit log",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "audit-log",
+  "addonName": "Session audit log",
+  "requires": {},
+  "worksWith": {
+    "sessionchat": "^1"
+  }
+}

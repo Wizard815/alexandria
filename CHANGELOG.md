@@ -7,6 +7,7 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+- Session audit log addon: every change, crash, model call, app error and live event per table session, a health report with a verdict, Mark this moment, bug report and full log export, MCP tools (docs/AUDIT_LOG.md)
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

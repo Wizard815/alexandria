@@ -80,7 +80,7 @@ function SettingsForm() {
   // Typing looks through every setting in every section.
   const found = needle ? GROUPS.flatMap(([id, title, list]) => list.filter((r) => `${title} ${r.label} ${r.help}`.toLowerCase().includes(needle)).map((r) => ({ id, title, r }))) : [];
   const rows = needle ? found.map((f) => f.r) : GROUPS.find((g) => g[0] === group)?.[2] ?? [];
-  const sections: [string, string][] = [...GROUPS.map(([k, label]) => [k, label] as [string, string]), ...F.settingsSections.map((f) => [f.id, f.title] as [string, string]), ['invites', 'Invite players'], ['audit', 'Audit log']];
+  const sections: [string, string][] = [...GROUPS.map(([k, label]) => [k, label] as [string, string]), ...F.settingsSections.map((f) => [f.id, f.title] as [string, string]), ['invites', 'Invite players'], ['audit', 'Action log']];
   const shownSections = needle ? sections.filter(([k, t]) => t.toLowerCase().includes(needle) || found.some((f) => f.id === k)) : sections;
   const FeatureSection = needle ? undefined : F.settingsSections.find((f) => f.id === group)?.component;
 
