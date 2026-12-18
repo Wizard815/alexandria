@@ -21,8 +21,18 @@ export interface AppInfo { version: string; platform: AppPlatform; arch: string 
 /** Set by the app itself (desktop/src-tauri/src/lib.rs, app_info_script); null in a browser. */
 export const appInfo = (): AppInfo | null => (typeof window !== 'undefined' ? ((window as any).__ALEXANDRIA_APP__ as AppInfo | undefined) ?? null : null);
 
-export interface Build { file: string; platform: AppPlatform; arch: string; version: string | null; release: string | null; size: number; sha256: string; at: string }
-export interface Builds { builds: Build[]; latest: Partial<Record<AppPlatform, Build>> }
+export interface Build { file: string; platform: AppPlatform; arch: string; version: string | null; release: string | null; size: number; sha256: string; at: string; by?: string | null }
+/** Platforms with no build of the server's version that a person can build from source, and those with one waiting for an admin. */
+export interface SourceInfo { version: string; release: string; platforms: AppPlatform[]; pending: AppPlatform[] }
+export interface Builds { builds: Build[]; latest: Partial<Record<AppPlatform, Build>>; source?: SourceInfo }
+export interface BuildTicket { script: string; platform: AppPlatform; version: string; release: string; expiresAt: string }
+
+/** The server is newer than this app but has no build of it for this platform: build it from source here. */
+export function sourceBuildFor(app: AppInfo | null, b: Builds | null): AppPlatform | null {
+  const s = b?.source;
+  if (!app || !s || !s.platforms.includes(app.platform) || updateFor(app, b)) return null;
+  return compareVersions(s.version, app.version) > 0 ? app.platform : null;
+}
 export interface Ticket { url: string; ticket: string; file: string; sha256: string; version: string | null }
 
 /** Semver order, prereleases before their release (the server's compareVersions). */
@@ -65,3 +75,14 @@ export function startUpdate(t: Ticket) {
 const AUTO = 'alx.autoUpdate';
 export const autoUpdateOn = (): boolean => { try { return localStorage.getItem(AUTO) === '1'; } catch { return false; } };
 export const setAutoUpdate = (on: boolean) => { try { localStorage.setItem(AUTO, on ? '1' : '0'); } catch { /* private mode */ } };
+
+// "Skip this version": the update banner and automatic updates leave that version alone.
+const SKIP = 'alx.update.skip';
+export const skippedVersion = (): string | null => { try { return localStorage.getItem(SKIP); } catch { return null; } };
+export const skipVersion = (v: string | null) => { try { if (v) localStorage.setItem(SKIP, v); else localStorage.removeItem(SKIP); } catch { /* private mode */ } };
+
+/** Builds of this app's platform other than the one it runs, so a bad update can be undone: the newest first. */
+export function otherBuilds(app: AppInfo | null, b: Builds | null): Build[] {
+  if (!app || !b) return [];
+  return b.builds.filter((x) => x.platform === app.platform && x.version && x.version !== app.version && x.file !== updateFor(app, b)?.file);
+}

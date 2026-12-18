@@ -96,6 +96,8 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_PUSH_CONTACT` | The contact web push services see for this server (`mailto:you@example.com` or an https address). Default: the project's GitHub page. |
 | `ALX_PUSH_HOSTS` | More push service hosts to accept, comma-separated (the browsers' own are built in). |
 | `ALX_APPS_MAX_MB` | The largest build an admin can upload in Admin, App builds (default 1536). A reverse proxy in front of the server needs to allow bodies that big too (nginx: `client_max_body_size 1536m;` for `/api/admin/apps/`). |
+| `ALX_APPS_REVIEW_BUILDS` | When this server has no macOS or Linux build of its own version, This device offers "Build on this computer": one Terminal command builds the app from source there, installs it and uploads it, and by default every app on that platform is offered it at once. `1` holds a player's build under Admin, App builds, "Built by your players" until an admin approves it (an admin's own build never waits). A reverse proxy needs the same body size for `/api/apps/source/upload/`. |
+| `ALX_APP_SOURCE_URL` | The source tarball (https) the build-from-source script downloads. Default: the `v<version>` tag of `ALX_APP_RELEASES_REPO` on GitHub, then its `main` branch. |
 | `ALX_APP_RELEASES_REPO` | The GitHub repository those builds come from (default `Wizard815/alexandria`). |
 | `ALX_APP_DOWNLOADS` | Where the public **Get the app** page (`/get-app`) sends people for the Android APK and the desktop installers (default: this project's GitHub releases page). Only an http(s) address is used. |
 | `ALX_WORLDANVIL_APP_KEY` | The World Anvil application key for every World Anvil connection that has none of its own (see CONNECTORS.md, "World Anvil"). |
