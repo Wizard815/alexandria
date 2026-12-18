@@ -38,8 +38,7 @@ export default function authRoutes(d: Deps) {
 
   // First run: the first account becomes the admin. Closed once any account exists.
   r.get('/setup', (_req, res) => {
-    // authentik: the Authentik gate is set up, so the web app may ask /auth/authentik (it is not asked otherwise).
-    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1'), ...(d.env.ALX_AUTHENTIK_GATE_SECRET ? { authentik: true } : {}) });
+    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1') });
   });
   r.post('/setup', (req, res) => {
     const username = validateUsername(req.body?.username);

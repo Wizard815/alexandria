@@ -56,14 +56,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Set needsSetup together with me (below), so no screen sees "setup
       // done" with nobody signed in and bounces to /login in between.
       let setup: boolean | null = null;
-      let gated = false;
-      try { const s = await client.needsSetup(); setup = s.needsSetup; gated = !!s.authentik; } catch (e) { if (!unreachable(e)) throw e; }
+      try { setup = (await client.needsSetup()).needsSetup; } catch (e) { if (!unreachable(e)) throw e; }
       // The gateway didn't answer (still starting, or offline): ask again soon,
       // so a fresh install still reaches /setup instead of sitting on /login.
       if (setup === null) setupRetry.current = window.setTimeout(() => { void refreshRef.current(); }, 2000);
-      // No token yet: behind the Authentik gate the server may sign us in. Only asked when the server has the gate set
-      // up, so a server without it never answers 401 into the console.
-      if (!client.token && gated) {
+      // No token yet: behind the Authentik gate the server may sign us in.
+      if (!client.token) {
         try {
           const r = await fetch('/api/auth/authentik', { method: 'POST', credentials: 'same-origin' });
           if (r.ok) {
