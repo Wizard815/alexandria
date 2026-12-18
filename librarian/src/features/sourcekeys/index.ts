@@ -14,13 +14,25 @@
 //
 // World settings: escalation (gm-question | broker-deal), escalationSessions, sourceKeysPlayers.
 // See docs/CONNECTORS.md.
+import { Router } from 'express';
 import type { Feature } from '../types.ts';
+import type { DB } from '../../core/db.ts';
 import { all } from '../../core/db.ts';
+import { names } from '../../routes/_shared.ts';
+import { addWaitingCount } from '../gateway/overview.ts';
+import { effectiveStatus, type EscRow } from './escalation.ts';
+import { keyView, worldKeys } from './store.ts';
 import { refreshAccess, canFeedLibrary, REFRESH_EVERY_MS } from './access.ts';
 import { routes } from './routes.ts';
 import { SCHEMA, type KeyRow } from './store.ts';
 
 const enc = encodeURIComponent;
+
+const rows = <T>(db: DB, sql: string, ...args: unknown[]): T[] => { try { return all<T>(db, sql, ...args); } catch { return []; } };
+
+// Admin → Gateway's overview counts players' questions waiting on the GM.
+addWaitingCount('questions', (d) => rows<EscRow>(d.db, `SELECT * FROM sourcekeys_escalations WHERE status = 'open'`)
+  .filter((e) => effectiveStatus(d, e) === 'open' && !e.broker_request_id).length);
 
 const feature: Feature = {
   id: 'sourcekeys',
@@ -32,6 +44,31 @@ const feature: Feature = {
   },
   worldMount: 'source-keys',
   worldRoutes: (d) => routes(d),
+  // Admin → Gateway → Source keys (GET /api/admin/gateway/source-keys): every world's keys and escalated questions,
+  // as metadata only. Mounted under the gateway's path; the gateway itself never reads this addon's tables.
+  adminMount: 'gateway/source-keys',
+  adminRoutes: (d) => {
+    const r = Router();
+    const { db } = d;
+    r.get('/', (_req, res) => {
+      const worlds = all<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM worlds ORDER BY name');
+      res.json({
+        worlds: worlds.map((w) => {
+          const nm = names(db, w.id);
+          const keys = worldKeys(db, w.id).filter((k) => !k.revoked).map((k) => {
+            const v = keyView(db, k, nm, { gm: false }) as Record<string, any>;
+            return { ...v, userNames: (v.users as string[]).map((u) => nm[u] ?? 'Someone') };
+          });
+          const escalations = rows<EscRow>(db, 'SELECT * FROM sourcekeys_escalations WHERE world_id = ? ORDER BY created_at DESC LIMIT 100', w.id).map((e) => ({
+            id: e.id, asker: nm[e.account_id] ?? 'Someone', question: e.question, origin: e.origin, mode: e.mode, status: effectiveStatus(d, e),
+            costCp: e.cost_cp, sessions: e.sessions, createdAt: e.created_at, resolvedAt: e.resolved_at,
+          }));
+          return { ...w, keys, escalations };
+        }),
+      });
+    });
+    return r;
+  },
   mcpTools: [
     {
       name: 'source_lookup',

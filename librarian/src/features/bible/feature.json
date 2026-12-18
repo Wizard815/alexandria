@@ -1,0 +1,10 @@
+{
+  "name": "Story bible",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "story-memory",
+  "addonName": "Story memory",
+  "requires": {
+    "search": "^1"
+  }
+}

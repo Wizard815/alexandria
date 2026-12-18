@@ -20,7 +20,7 @@ import { requireGM } from '../../core/auth.ts';
 import { normLevel } from '../../core/levels.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, names } from '../../routes/_shared.ts';
-import { mintTicket } from '../sound/ticket.ts';
+import { mintTicket } from '../../core/ticket.ts';
 import { mayRead, pageOpenable } from '../libfiles/index.ts';
 import { SCHEMA, type FolderRule, inRule, liftable, rulesOf } from './grants.ts';
 import type { McpTool } from '../types.ts';

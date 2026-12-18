@@ -117,6 +117,25 @@ Notes on local MCP servers:
   connector needs no MCP server at all.
 - To run mcp-kanka over stdio, build an image that adds Python and `uv`.
 
+### Sign in with Authentik (optional)
+
+Behind a reverse proxy that puts Authentik in front of Alexandria, someone
+signed in to Authentik opens Alexandria without a second sign-in. The proxy
+sends `X-authentik-*` headers and a shared secret, `X-Authentik-Gate`;
+Alexandria ignores the headers unless the secret matches.
+
+| Variable | What |
+|---|---|
+| `ALX_AUTHENTIK_GATE_SECRET` | the secret the proxy sends; unset = off |
+| `ALX_AUTHENTIK_USERS` | `blake=wizard,madi=madi`: Authentik name to Alexandria account (else the same username) |
+
+- The web app asks `POST /api/auth/authentik` when it has no token, and gets a
+  normal table session. Passwords, keys and admin sign-in are unchanged.
+- Only existing accounts; nobody is created. An admin account also needs the
+  Authentik `admin` group.
+- Only turn it on for a host that is always behind the gate: players without an
+  Authentik account need a host without it.
+
 ### Obsidian Sync
 
 The **Obsidian Sync** source runs Obsidian's official headless client (`ob`,

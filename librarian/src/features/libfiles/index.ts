@@ -26,7 +26,7 @@ import { type Level, canSeeLevel, isLevel, normLevel } from '../../core/levels.t
 import { safePagePath } from '../../core/library.ts';
 import { HttpError, id as newId, now, oneOf, str } from '../../core/util.ts';
 import { ctx, me, readerFor } from '../../routes/_shared.ts';
-import { mintTicket, readTicket } from '../sound/ticket.ts';
+import { mintTicket, readTicket } from '../../core/ticket.ts';
 import { fileGranted } from '../libshare/grants.ts';
 import { KINDS, cleanName, sniffFile } from './sniff.ts';
 import { sendFile, targetFor } from './remote.ts';

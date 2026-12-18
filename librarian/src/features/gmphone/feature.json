@@ -1,0 +1,12 @@
+{
+  "name": "GM phone",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "phone",
+  "addonName": "Phone extras",
+  "requires": {
+    "audio": "^1",
+    "clock": "^1",
+    "models": "^1"
+  }
+}

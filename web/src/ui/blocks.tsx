@@ -224,3 +224,24 @@ export function Sortable<T>({ items, onMove, render, itemLabel = (_: T, i: numbe
     </div>
   );
 }
+
+export type BuilderView = 'blocks' | 'tree';
+/** Remembered per browser and per kind of builder ("encounter", "guide", "macro" ...). */
+export function useBuilderView(key: string): [BuilderView, (v: BuilderView) => void] {
+  const k = `alx-view-${key}`;
+  const [v, setV] = useState<BuilderView>(() => { try { return localStorage.getItem(k) === 'tree' ? 'tree' : 'blocks'; } catch { return 'blocks'; } });
+  return [v, (x) => { setV(x); try { localStorage.setItem(k, x); } catch { /* private mode */ } }];
+}
+
+/** "Blocks | Tree": the two ways every builder shows what it makes. */
+export function ViewToggle({ value, onChange }: { value: BuilderView; onChange: (v: BuilderView) => void }) {
+  return (
+    <span className="blk-mode blk-view" role="tablist" aria-label="View">
+      {(['blocks', 'tree'] as const).map((k) => (
+        <button key={k} type="button" role="tab" aria-selected={value === k} className={`btn small${value === k ? ' on' : ''}`} onClick={() => onChange(k)} data-testid={`view-${k}`}>
+          <i className={`fa-solid ${k === 'blocks' ? 'fa-puzzle-piece' : 'fa-diagram-project'}`} aria-hidden="true" /> {k === 'blocks' ? 'Blocks' : 'Tree'}
+        </button>
+      ))}
+    </span>
+  );
+}

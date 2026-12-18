@@ -74,6 +74,8 @@
   .dmx-top { height: auto; min-height: calc(48px + var(--safe-top)); flex-wrap: nowrap; padding: calc(4px + var(--safe-top)) 10px 4px; gap: 6px; }
   .dmx-end [data-testid="world-date"], .dmx-end .act-badge-wrap { display: none; }
   .dmx-end [data-testid="share-open"] span { display: none; }
+  /* When a session adds buttons (Recap, Models), the end of the bar scrolls by itself instead of the whole page. */
+  .dmx-end { min-width: 0; overflow-x: auto; scrollbar-width: none; } .dmx-end::-webkit-scrollbar { display: none; }
   .dmx-search, .dmx-session, .dmx-end .btn, .dmx-end .icon-btn { min-height: 40px; min-width: 40px; }
   .dmx-since { display: none; } .dmx-session { padding: 0 8px; white-space: nowrap; }
   .dmx-brand { min-width: 0; max-width: 30vw; overflow: hidden; font-size: 15px; } .dmx-brand span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }

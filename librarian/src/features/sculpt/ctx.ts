@@ -6,7 +6,7 @@ import type { Deps } from '../../app.ts';
 import { all, one } from '../../core/db.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { getClock } from '../clock/api.ts';
-import { gmOnlyGrams, grams } from '../agent/leak.ts';
+import { gmOnlyGrams, grams } from '../../core/leak.ts';
 
 export interface Overrides { location?: string; partyLevel?: number | string }
 

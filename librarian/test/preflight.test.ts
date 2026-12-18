@@ -102,3 +102,33 @@ test('TestPreflight_SessionCacheReviewWhenThisBuildHasIt', async () => {
   const off = await runPreflight(deps, 'w1');
   assert.equal(off.steps.find((s) => s.id === 'cache')!.state, 'skip', 'switched off for the world');
 });
+
+test('TestPreflight_RedoOnlyWhatFailed', async () => {
+  let down = false;
+  const { deps, calls } = setup(() => (down ? new Response('{"error":"nope"}', { status: 500, headers: { 'content-type': 'application/json' } }) : ok()));
+  run(deps.db, 'INSERT INTO combat (world_id, active, round, turn) VALUES (?, 1, 2, 0)', 'w1');
+  const first = await runPreflight(deps, 'w1');
+  const state = (r: any, id: string) => r.steps.find((s: any) => s.id === id)!.state;
+  assert.equal(state(first, 'models'), 'ok');
+  assert.equal(state(first, 'table'), 'warn');
+  const n = calls.length;
+  run(deps.db, 'UPDATE combat SET active = 0 WHERE world_id = ?', 'w1');
+  const redo = await runPreflight(deps, 'w1', null, { redo: 'failed' });
+  assert.equal(calls.length, n, 'the models passed: not tested again');
+  assert.equal(state(redo, 'models'), 'ok', 'kept as it was');
+  assert.equal(state(redo, 'table'), 'ok', 'the warning was checked again');
+  // One step on its own (its refresh button), even one that passed.
+  down = true;
+  const one = await runPreflight(deps, 'w1', null, { step: 'models' });
+  assert.ok(calls.length > n, 'the models were tested again');
+  assert.equal(state(one, 'models'), 'fail');
+  assert.equal(state(one, 'table'), 'ok', 'the other steps keep their result');
+  assert.equal(one.ready, false);
+  // Fixed: redo the failed one, by its line.
+  down = false;
+  const key = one.steps.find((s) => s.id === 'models')!.lines![0].key!;
+  assert.ok(key, 'model lines carry a key');
+  const fixed = await runPreflight(deps, 'w1', null, { step: 'models', line: key });
+  assert.equal(state(fixed, 'models'), 'ok');
+  assert.equal(fixed.ready, true);
+});

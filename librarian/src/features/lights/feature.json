@@ -1,0 +1,10 @@
+{
+  "name": "Lights",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "lights",
+  "addonName": "Lights",
+  "requires": {
+    "sound": "^1"
+  }
+}

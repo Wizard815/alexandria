@@ -1,0 +1,10 @@
+{
+  "name": "Session prep",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "minerva",
+  "addonName": "Minerva",
+  "requires": {
+    "playerhelp": "^1"
+  }
+}

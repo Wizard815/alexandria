@@ -56,6 +56,7 @@ const USES: Record<Job, string> = {
   audio: 'Speech to text',
   voice: 'Text to speech',
   extra: 'Historian: embeddings for search and matching',
+  listen: 'Bard (optional): the music listener. A CLAP model (the bard/ service) hears the music library so the music tagger can tag it by its sound. Model: music-speech (default) or general (also knows sound effects)',
   rerank: 'Arbiter (optional): ranks the top search results and lists such as downtime activities (stays out of the way when slow), and checks session recaps for GM secrets (the audit model does it when Arbiter is not set)',
   gm: 'Minerva, the GM’s assistant. Not set: the Chat model',
   player: 'What players ask: The Broker and their Squire chat. Not set: the Chat model',

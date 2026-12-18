@@ -9,6 +9,9 @@ import type { Feature } from '../types.ts';
 import { hasJob, withPriority } from '../../core/ai.ts';
 import { CALLER_HEADER, CALLER_MODEL } from '../../core/levels.ts';
 import { requireGM } from '../../core/auth.ts';
+import { addPartyText } from '../../core/leak.ts';
+import { partyBody } from './partyText.ts';
+
 import { all, one } from '../../core/db.ts';
 import { gmAnd, gmOnly } from '../../core/events.ts';
 import { HttpError, int, oneOf, str } from '../../core/util.ts';
@@ -25,6 +28,9 @@ import { enable, ensurePlayers, refreshHome } from './seed.ts';
 import { SCHEMA, agentName, audit, listArcs, openArc, requireEnabled, setEnabled, stateOf } from './store.ts';
 import { exportVault, importVault } from './transfer.ts';
 import { ROOT, STATUS_PATH, STATUS_SECTIONS, listPages, players, readPage, removePage, safeRel, sectionOf, vaultLevel, writePage } from './vault.ts';
+
+// Vault pages the whole party may read are not secrets for the leak checks (core/leak.ts).
+addPartyText(partyBody);
 
 const enc = encodeURIComponent;
 const S = (description: string) => ({ type: 'string', description });

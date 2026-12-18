@@ -112,3 +112,16 @@ test('TestCodeMods_TheShippedExampleIsAValidCodeMod', async () => {
   out.after[0]();
   assert.match(said[0], /^Wild magic surge! /);
 });
+
+test('TestCodeMods_ShowUpAsAddonsOnAdminParts', async () => {
+  const r = await ok('GET', '/api/admin/parts', T.admin);
+  const by = Object.fromEntries(r.parts.map((p: any) => [p.id, p]));
+  assert.deepEqual([by['code-boost']?.kind, by['code-boost']?.source], ['addon', 'code-mod']);
+  assert.equal(by.search.kind, 'base');
+  assert.ok(r.addons.some((a: any) => a.id === 'minerva' && a.parts.includes('agent')), 'parts group into addons');
+  assert.deepEqual(r.check.errors, []);
+  const sheet = await ok('GET', '/api/admin/parts/sheet', T.admin);
+  assert.ok(sheet.pullsIn.includes('clock') && sheet.neededBy.includes('downtime'));
+  assert.equal((await call('GET', '/api/admin/parts', T.gm)).status, 403, 'admins only');
+  assert.equal((await call('GET', '/api/admin/parts/nope', T.admin)).status, 404);
+});

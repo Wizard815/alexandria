@@ -1,0 +1,13 @@
+{
+  "name": "Player sheet",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "player-sheet",
+  "addonName": "Player sheet",
+  "requires": {
+    "clock": "^1",
+    "generators": "^1",
+    "mods": "^1",
+    "spells": "^1"
+  }
+}

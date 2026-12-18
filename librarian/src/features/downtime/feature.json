@@ -1,0 +1,14 @@
+{
+  "name": "DownTime",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "downtime",
+  "addonName": "DownTime",
+  "requires": {
+    "clock": "^1",
+    "mods": "^1",
+    "sessionchat": "^1",
+    "sheet": "^1",
+    "spells": "^1"
+  }
+}

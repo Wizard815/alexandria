@@ -1,0 +1,11 @@
+{
+  "name": "Read aloud",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "transcription",
+  "addonName": "Transcription",
+  "requires": {
+    "models": "^1",
+    "sound": "^1"
+  }
+}

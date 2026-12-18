@@ -1,0 +1,21 @@
+{
+  "name": "Player helper",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "squire",
+  "addonName": "Squire",
+  "requires": {
+    "active": "^1",
+    "audio": "^1",
+    "bible": "^1",
+    "compendium": "^1",
+    "minerva": "^1",
+    "mods": "^1",
+    "modules": "^1",
+    "search": "^1",
+    "sessioncache": "^1",
+    "sessionchat": "^1",
+    "sheet": "^1",
+    "spells": "^1"
+  }
+}

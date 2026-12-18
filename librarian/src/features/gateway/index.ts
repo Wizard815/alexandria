@@ -2,7 +2,7 @@
 //
 //   GET /overview      what the Overview page needs on top of /api/admin/overview: people waiting on a GM,
 //                      what the guards stopped, devices, recent activity
-//   GET /source-keys   every world's source keys and escalated questions, as metadata only
+//   GET /source-keys   every world's source keys and escalated questions (served by the Source keys addon)
 //   GET /guard         the page levels across worlds and what the guards stopped in the last 7 days
 //   GET /devices       lights, macros, triggers, microphones and speakers per world (counts and names)
 //   GET /leak-check    the runtime leak check's history; POST /leak-check/run starts one (also nightly)
@@ -19,15 +19,30 @@ import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
-import { names } from '../../routes/_shared.ts';
-import { effectiveStatus, type EscRow } from '../sourcekeys/escalation.ts';
-import { keyView, worldKeys } from '../sourcekeys/store.ts';
+import { waitingCounts } from './overview.ts';
 import type { Auth } from '../../core/auth.ts';
 import { HttpError } from '../../core/util.ts';
 import { SCHEMA as LEAK_SCHEMA, closeStale, lastFinished, listRuns, startRun } from './leakcheck.ts';
 import { SCHEMA as WORLD_SCHEMA, setLink, setPrefs, worldCards } from './worlds.ts';
 import { adminSearch, mcpAccess } from './adminview.ts';
 import { adminHasDefaultPassword } from './security.ts';
+import { DAILY_DEFAULT } from '../search/schedule.ts';
+
+/** The nightly leak check's local start time ("HH:MM", container time; set TZ). Same default as the daily model batch. */
+const LEAK_AT = (() => {
+  const v = String(process.env.ALX_LEAK_CHECK_AT ?? DAILY_DEFAULT).trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v);
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : DAILY_DEFAULT;
+})();
+const localDay = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+const localHm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+/** Due once per local day, at or after LEAK_AT (it used to run 23 h after the last start, which drifted). */
+export function leakCheckDue(lastStartedAt: string | null | undefined, at = new Date()): boolean {
+  if (localHm(at) < LEAK_AT) return false;
+  if (!lastStartedAt) return true;
+  const last = new Date(Date.parse(lastStartedAt));
+  return Number.isNaN(last.getTime()) || localDay(last) !== localDay(at) || localHm(last) < LEAK_AT;
+}
 
 const count = (db: DB, sql: string, ...args: unknown[]): number => {
   try { return one<{ n: number }>(db, sql, ...args)?.n ?? 0; } catch { return 0; } // a table of a feature that is not installed
@@ -60,13 +75,13 @@ const ACTIVITY: Record<string, string> = {
 const feature: Feature = {
   id: 'gateway',
   schema: LEAK_SCHEMA + WORLD_SCHEMA,
-  // The leak check, once a day. Not started in tests.
+  // The leak check, once a day at LEAK_AT local time (default 04:00, like the model batch). Not started in tests.
   start: (d: Deps) => {
     closeStale(d.db);
     const t = setInterval(() => {
-      const last = one<{ at: string | null }>(d.db, `SELECT MAX(started_at) AS at FROM gateway_leak_runs`)?.at;
-      if (!last || Date.now() - Date.parse(last) > 23 * 3600e3) startRun(d, 'nightly');
-    }, 30 * 60e3);
+      const last = one<{ at: string | null }>(d.db, `SELECT MAX(started_at) AS at FROM gateway_leak_runs WHERE trigger = 'nightly'`)?.at;
+      if (leakCheckDue(last)) startRun(d, 'nightly');
+    }, 5 * 60e3);
     t.unref?.();
     return () => clearInterval(t);
   },
@@ -77,10 +92,11 @@ const feature: Feature = {
 
     r.get('/overview', (_req, res) => {
       const roles = rows<{ role: string; n: number }>(db, 'SELECT role, COUNT(DISTINCT account_id) AS n FROM members GROUP BY role');
-      const open = rows<EscRow>(db, `SELECT * FROM sourcekeys_escalations WHERE status = 'open'`).filter((e) => effectiveStatus(d, e) === 'open');
       res.json({
         waiting: {
-          questions: open.filter((e) => !e.broker_request_id).length,
+          // Questions waiting on the GM come from the Source keys addon (sourcekeys registers the count).
+          questions: 0,
+          ...waitingCounts(d),
           brokerDeals: count(db, `SELECT COUNT(*) AS n FROM broker_requests WHERE status = 'pricing'`),
         },
         roles: Object.fromEntries(roles.map((x) => [x.role, x.n])),
@@ -101,24 +117,6 @@ const feature: Feature = {
         activity: rows<any>(db, `SELECT a.id, a.action, a.at, w.name AS world FROM audit a LEFT JOIN worlds w ON w.id = a.world_id
           WHERE a.action IN (${Object.keys(ACTIVITY).map(() => '?').join(',')}) ORDER BY a.id DESC LIMIT 8`, ...Object.keys(ACTIVITY))
           .map((a) => ({ id: a.id, at: a.at, world: a.world ?? null, what: ACTIVITY[a.action] })),
-      });
-    });
-
-    r.get('/source-keys', (_req, res) => {
-      const worlds = all<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM worlds ORDER BY name');
-      res.json({
-        worlds: worlds.map((w) => {
-          const nm = names(db, w.id);
-          const keys = worldKeys(db, w.id).filter((k) => !k.revoked).map((k) => {
-            const v = keyView(db, k, nm, { gm: false }) as Record<string, any>;
-            return { ...v, userNames: (v.users as string[]).map((u) => nm[u] ?? 'Someone') };
-          });
-          const escalations = rows<EscRow>(db, 'SELECT * FROM sourcekeys_escalations WHERE world_id = ? ORDER BY created_at DESC LIMIT 100', w.id).map((e) => ({
-            id: e.id, asker: nm[e.account_id] ?? 'Someone', question: e.question, origin: e.origin, mode: e.mode, status: effectiveStatus(d, e),
-            costCp: e.cost_cp, sessions: e.sessions, createdAt: e.created_at, resolvedAt: e.resolved_at,
-          }));
-          return { ...w, keys, escalations };
-        }),
       });
     });
 

@@ -64,6 +64,8 @@ try {
   };
 
   // The GM's assistant: one prompt per feature, and the tools that would serve it.
+  // Tavern games is a house rule; turn it on so its tools are there.
+  await j('PUT', `${P}/mods/tavern-games/enabled`, gm, { on: true });
   const GM_PROMPTS = [
     ['Sheet: party status', "How is the party doing? Check everyone's HP and mana.", ['party_status']],
     ['Sheet: one sheet', "What notes and goals have I put on Jessamine's sheet?", ['read_sheet']],
@@ -89,6 +91,13 @@ try {
     // BetaV1.5.2
     ['Crew', 'Who is in the crew right now? Add their mule Biscuit as a companion.', ['list_crew', 'add_crew_member']],
     ['Clue board', 'Pin a card on my clue board: the lighthouse keeper was seen with the smugglers.', ['add_clue_card']],
+    // BetaV1.5.4
+    ['Travel: where', 'Where is the party right now, and where are they headed?', ['travel_where', 'travel_overview']],
+    ['Travel: POI', 'Add a point of interest on the map: an abandoned watchtower in the hills, hidden until found.', ['poi_add']],
+    ['Travel: log', 'Write in the travel log: the party made camp by the river after a long day.', ['travel_log_add']],
+    ['Shops by place', 'The party just reached Saltmarsh. Mark them as there so the shops open.', ['set_party_location']],
+    ['Shop templates', 'Which shop templates do I have?', ['list_shop_templates']],
+    ['Tavern games', "Start a game of Troll's Dice at the tavern with two NPC gamblers.", ['start_tavern_game', 'tavern_status']],
   ];
   for (const [feature, text, want] of GM_PROMPTS) {
     const r = await ask(gm, text);

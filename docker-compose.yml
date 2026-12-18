@@ -5,8 +5,8 @@ services:
       context: .
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
-        ALX_VERSION: ${ALX_VERSION:-1.5.0-beta.3}
-        ALX_RELEASE: ${ALX_RELEASE:-BetaV1.5.3}
+        ALX_VERSION: ${ALX_VERSION:-1.5.0-beta.4}
+        ALX_RELEASE: ${ALX_RELEASE:-BetaV1.5.4}
     ports:
       - "${LIBRARIAN_PORT:-8090}:8090"
     env_file:
@@ -23,3 +23,18 @@ services:
     stop_grace_period: 30s
     # Recommended: 2 GB of RAM for the container (4 GB for a library of several thousand pages with embeddings). Uncomment to enforce:
     # mem_limit: 3g
+
+  # Optional: Bard, the music listener for the music tagger (Sound → Tagger). Start it with
+  #   docker compose --profile bard up -d
+  # then set Admin → Models → Listen (Bard) to http://bard:8095 with model music-speech. See bard/README.md.
+  bard:
+    profiles: ["bard"]
+    build:
+      context: ./bard
+    environment:
+      BARD_IDLE_MS: ${BARD_IDLE_MS:-600000}
+      BARD_API_KEY: ${BARD_API_KEY:-}
+    volumes:
+      - ./data/bard-models:/models
+    restart: unless-stopped
+    # CLAP on CPU: about 1.5 GB of RAM while a model is loaded, nothing once it unloads after 10 idle minutes.
