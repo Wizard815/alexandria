@@ -18,7 +18,7 @@ let failed = '';
 try {
   const { page } = await signIn(browser, base, 'gm', 'game master 123', { width: 1400, height: 900 });
   await page.goto(`${base}/w/saltreach/gm`);
-  await page.getByTestId('dock-agent').waitFor({ timeout: 15000 });
+  await page.getByTestId('dock-chats').waitFor({ timeout: 15000 });
   await page.keyboard.press('Alt+k');
   const qc = page.getByTestId('quick-chat');
   await qc.waitFor();

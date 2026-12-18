@@ -1,14 +1,14 @@
 // The GM's assistant: docked to the right edge on every GM page, collapsible.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
-import { DockButton, useDockShift } from '../../ui/Dock.tsx';
+import { useDockShift } from '../../ui/Dock.tsx';
+import { ChatTabs, ChatsDock, closeChat, openChat, useChatTab } from '../../ui/Chats.tsx';
 import { useMainPrefs } from '../screens/prefs.ts';
 import Chat, { ACTIONS_CHANGED } from './Chat.tsx';
 import { SpokenNotice } from './aloud.tsx';
 import Statblock from './Statblock.tsx';
 import { PREFILL_EVENT } from './prefill.ts';
-import { openQuickChat } from './QuickChat.tsx';
 import './agent.css';
 
 const KEY = 'alx-agent-open';
@@ -34,13 +34,27 @@ function usePendingCount(): number {
 
 function Panel() {
   const pending = usePendingCount();
-  const [open, setOpen] = useState(wasOpen);
+  // One of the dock's Chats tabs (ui/Chats.tsx): it opens from there, and the dock button shows what waits for the GM.
+  const open = useChatTab('assistant', { label: 'Minerva', icon: 'fa-wand-magic-sparkles', order: 20, badge: pending, title: pending ? `Minerva, your assistant (Ctrl+K): ${pending} change${pending === 1 ? '' : 's'} waiting` : 'Minerva, your assistant (Ctrl+K)' });
   const [tab, setTab] = useState<'chat' | 'statblock'>('chat');
   const loc = useLocation();
   const { world } = useParams();
   const page = new URLSearchParams(loc.search).get('page') ?? undefined;
-  const set = useCallback((v: boolean) => { setOpen(v); try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* private mode */ } }, []);
   const focusInput = () => setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-ag-input]')?.focus(), 30);
+  const set = useCallback((v: boolean) => (v ? openChat('assistant') : closeChat('assistant')), []);
+  // Left open last time: open again, without taking the cursor (the side panel stays put from page to page).
+  const restoring = useRef(wasOpen());
+  useEffect(() => { if (restoring.current) openChat('assistant'); }, []);
+  // Remember open or closed (closed too when another chat took its place); opened by hand puts the cursor in the box.
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current !== open) {
+      try { localStorage.setItem(KEY, open ? '1' : '0'); } catch { /* private mode */ }
+      if (open && !restoring.current) focusInput();
+      restoring.current = false;
+    }
+    was.current = open;
+  }, [open]);
 
   // Ctrl/Cmd+K opens the assistant and puts the cursor in its box; again (from the box) closes it.
   useEffect(() => {
@@ -67,14 +81,12 @@ function Panel() {
   useDockShift(open);
   // Heard even with the panel folded away; clicking it unfolds the panel on the chat it names.
   const notice = <SpokenNotice onOpen={() => { setTab('chat'); set(true); }} />;
-  if (!open) return <>{notice}<DockButton order={20} icon="fa-wand-magic-sparkles" label="Open the assistant (Ctrl+K)" title="Assistant (Ctrl+K)" text="Assistant" badge={pending || undefined} onClick={() => { set(true); focusInput(); }} testId="dock-agent" /></>;
+  if (!open) return <>{notice}<ChatsDock id="assistant" /></>;
   return (
-    <>{notice}<aside className="ag-panel" aria-label="Assistant">
+    <>{notice}<ChatsDock id="assistant" /><aside className="ag-panel" aria-label="Assistant">
       <header className="ag-head">
-        <strong style={{ flex: 1 }}><i className="fa-solid fa-comments" aria-hidden="true" /> Assistant</strong>
-        <button type="button" className={`btn small${tab === 'chat' ? ' on' : ''}`} onClick={() => setTab('chat')}>Chat</button>
-        <button type="button" className={`btn small${tab === 'statblock' ? ' on' : ''}`} onClick={() => setTab('statblock')}>Statblock</button>
-        <button type="button" className="btn small ghost" aria-label="Open the quick chat" title="Quick chat (Alt+K): one temporary chat for a quick thing" data-testid="ag-quick-chat" onClick={openQuickChat}><i className="fa-solid fa-feather-pointed" aria-hidden="true" /></button>
+        <ChatTabs current="assistant" />
+        <button type="button" className={`btn small ghost${tab === 'statblock' ? ' on' : ''}`} aria-pressed={tab === 'statblock'} aria-label={tab === 'statblock' ? 'Back to the chat' : 'Make a statblock'} title={tab === 'statblock' ? 'Back to the chat' : 'Statblock maker'} data-testid="ag-statblock" onClick={() => setTab(tab === 'statblock' ? 'chat' : 'statblock')}><i className="fa-solid fa-scroll" aria-hidden="true" /></button>
         <button type="button" className="btn small ghost" aria-label="Pop the assistant out into its own window" title="Pop out (its own window: a second screen, beside other apps)" data-testid="ag-popout" onClick={() => { window.open(`/w/${encodeURIComponent(world ?? '')}/assistant-window`, 'alx-assistant', 'popup,width=460,height=800'); set(false); }}><i className="fa-solid fa-up-right-from-square" aria-hidden="true" /></button>
         <button type="button" className="btn small ghost" aria-label="Collapse the assistant" onClick={() => set(false)}><i className="fa-solid fa-chevron-right" aria-hidden="true" /></button>
       </header>

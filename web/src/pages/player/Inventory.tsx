@@ -2,8 +2,8 @@
 // the world tracks it (a GM setting). Adding, editing or removing items and
 // coin waits for the GM when the world asks for approval; the GM's changes
 // to my things show as alerts, and so do trades: offers waiting for me with
-// Accept / Decline, my own open offers, and how recent ones ended. Giving is free: coin and items move between
-// players and the party stash at once (the GM sees a log). Items can have a
+// Accept / Decline, my own open offers, and how recent ones ended. One Give or trade dialog (the button at the top, or
+// an item's row with that item picked): a gift moves at once (the GM sees a log), a trade waits for the other player. Items can have a
 // picture.
 import { useEffect, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -99,7 +99,9 @@ export default function PlayerInventory() {
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
                         <button type="button" className="btn small ghost" onClick={() => setEdit(it)}>Edit</button>
                         <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void quickMove(it)}>{it.owner === 'party' ? 'Take' : 'To party'}</button>
-                        {giving && !locked && <button type="button" className="btn small ghost" disabled={act.offline || act.busy} onClick={() => setMoving(it)}>Give / split…</button>}
+                        {giving && !locked && (it.owner === 'party'
+                          ? <button type="button" className="btn small ghost" disabled={act.offline || act.busy} onClick={() => setMoving(it)}>Give / split…</button>
+                          : <TradeButton item={it.id} className="btn small ghost" />)}
                         <button type="button" className="btn small ghost" aria-label={`Remove ${it.name}`} disabled={act.busy} onClick={() => void remove(it)}>✕</button>
                       </div>
                     </div>
@@ -157,7 +159,7 @@ function CoinCard({ owner, data, giving, reload, error }: { owner: 'me' | 'party
       </div>
       {giving && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" className="btn small primary" disabled={act.offline} onClick={() => setGive(true)}>{owner === 'party' ? 'Take or give…' : 'Give coin…'}</button>
+          {owner === 'party' && <button type="button" className="btn small primary" disabled={act.offline} onClick={() => setGive(true)}>Take or give…</button>}
           {owner === 'me' && <button type="button" className="btn small ghost" disabled={act.offline} onClick={() => setAsk(true)}>Ask for coin…</button>}
         </div>
       )}
