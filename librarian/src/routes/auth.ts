@@ -77,7 +77,10 @@ export default function authRoutes(d: Deps) {
   r.post('/auth/authentik', (req, res) => {
     const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
     const gate = String(req.headers['x-authentik-gate'] ?? '');
-    if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
+    // Not behind the gate (no secret set, or no gate header): nothing to do. A 204, not a 401, because the web app asks
+    // on every start without a token, and a 401 there is a console error on every ordinary install.
+    if (!secret || !gate) return void res.status(204).end();
+    if (!sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
     const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
     const map = new Map((d.env.ALX_AUTHENTIK_USERS ?? '').split(',').map((p) => p.split('=').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2 && p[0] && p[1]) as [string, string][]);
     const name = map.get(user) ?? user;
