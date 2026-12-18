@@ -76,6 +76,9 @@ export default function authRoutes(d: Deps) {
   // also needs the Authentik admin group. Returns a normal table session.
   r.post('/auth/authentik', (req, res) => {
     const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
+    // Off (no secret set): nothing to sign in with. 204, not 401, so every page load without a token doesn't log a
+    // failed request in the browser (the web app asks this on each load with no token).
+    if (!secret) { res.status(204).end(); return; }
     const gate = String(req.headers['x-authentik-gate'] ?? '');
     if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
     const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
