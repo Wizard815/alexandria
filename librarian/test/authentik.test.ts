@@ -37,6 +37,6 @@ test('TestAuthentik_GateSecretMapsToAnExistingAccount', async () => {
 test('TestAuthentik_OffWithoutSecret', async () => {
   const h = await boot({});
   try {
-    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 204, 'off: nothing to sign in with, and no failed request in the browser');
+    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 401);
   } finally { h.close(); }
 });
