@@ -804,7 +804,8 @@ test('TestSecurityAuth_PlayersCannotCallGmRoutes', async () => {
   for (const v of [{ label: 'jess', token: S.T.jess }, { label: 'tom', token: S.T.tom }, { label: 'guest', token: S.T.guest }]) {
     for (const r of writes) {
       const key = `${r.method} ${r.path}`;
-      if (mine.has(key) || EVERYONE.test(key) || /^(GET|POST|DELETE) \/(mcp|v1)/.test(key)) continue;
+      // The OAuth endpoints are public by design (an app asks before it has any key; features/appconnect).
+      if (mine.has(key) || EVERYONE.test(key) || /^(GET|POST|DELETE) \/(mcp|v1)/.test(key) || /^OPTIONS /.test(key) || /^POST \/oauth\//.test(key)) continue;
       for (const url of urlsFor(r).slice(0, 8)) {
         const res = await call(r.method, url, v.token, {});
         if (![401, 403, 404].includes(res.status)) bad.push(`${v.label}: ${r.method} ${url.replace(S.W, ':world')} -> ${res.status}`);
@@ -865,7 +866,7 @@ test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
 
 test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   const bad: string[] = [];
-  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
+  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && r.method !== 'OPTIONS' && !/^\/oauth\//.test(r.path) && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
   for (const [label, key] of [['jess read key', S.K.jessRead], ['gm read key', S.K.gmRead]] as const) {
     for (const r of writes) for (const url of urlsFor(r).slice(0, 4)) {
       const res = await call(r.method, url, key, {});

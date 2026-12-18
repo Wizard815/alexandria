@@ -21,6 +21,7 @@ export function App() {
       <Route path="/reset" element={<Reset />} />
       <Route path="/get-app" element={<GetApp />} />
       <Route path="/share" element={<SharePage />} />
+      <Route path="/connect" element={<ConnectApp />} />
       <Route path="/app-link/*" element={<AppLinkFallback />} />
       <Route path="/" element={<Worlds />} />
       <Route path="/biblio" element={<BiblioHome />} />
@@ -105,6 +106,7 @@ const PanelRoute = lazy(() => import('./features/screens/PanelRoute.tsx'));
 const SideScreen = lazy(() => import('./features/screens/SideScreen.tsx'));
 const TableScreen = lazy(() => import('./features/screens/TableScreen.tsx'));
 const SharePage = lazy(() => import('./features/apps/SharePage.tsx'));
+const ConnectApp = lazy(() => import('./pages/auth/ConnectApp.tsx'));
 const AdminOverview = lazy(() => import('./pages/admin/Overview.tsx'));
 const AdminAccounts = lazy(() => import('./pages/admin/Accounts.tsx'));
 const AdminWorlds = lazy(() => import('./pages/admin/Worlds.tsx'));

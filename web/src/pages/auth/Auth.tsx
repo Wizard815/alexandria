@@ -55,14 +55,17 @@ export function Login() {
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const a = useAction();
+  // Back to where sign-in was asked for (an app waiting on /connect), only ever a path on this site.
+  const nextRaw = new URLSearchParams(window.location.search).get('next') ?? '';
+  const next = /^\/(?![\/\\])/.test(nextRaw) ? nextRaw : '/';
   if (needsSetup) return <Navigate to="/setup" replace />;
-  if (me) return <Navigate to="/" replace />;
+  if (me) return <Navigate to={next} replace />;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void a.run(async () => {
       const r = await client.login(u, p);
       await signIn(r.token);
-      nav('/');
+      nav(next);
     });
   };
   return (

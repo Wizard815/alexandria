@@ -103,7 +103,8 @@ Alexandria is an MCP server at `/mcp`. Players get a read-only key when they joi
 Claude, Cursor and Claude Code, and their AI sees only what they can see. The Game Master can make a write key to let
 an AI save pages, add NPCs, schedule sessions and hand out items. Keys are stored only as hashes. Claude Desktop
 connects with the Alexandria extension (a one-click `.mcpb` download that works on a home network), and mods and
-code mods can add their own tools. See [docs/MCP.md](docs/MCP.md).
+code mods can add their own tools. AI apps can also ask for a connection (OAuth sign-in, or a code for agents) and
+the GM or player approves it in Alexandria. See [docs/MCP.md](docs/MCP.md).
 
 ## In this repository
 

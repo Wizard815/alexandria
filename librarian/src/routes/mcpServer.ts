@@ -19,7 +19,7 @@ import { appliesTo, enabledMods } from '../features/mods/store.ts';
 import { modMcpTools } from '../features/mods/mcptools.ts';
 import type { DB } from '../core/db.ts';
 import { VERSION } from '../version.ts';
-import { claudeDesktopBundle } from './mcpBundle.ts';
+import { baseUrl, claudeDesktopBundle } from './mcpBundle.ts';
 
 type Tool = McpTool;
 
@@ -103,7 +103,11 @@ export default function mcpServerRoutes(d: Deps) {
     const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
     const auth: Auth | null = token ? resolveToken(d.db, token) : null;
     const rpcError = (id: unknown, code: number, message: string, status = 200) => res.status(status).json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
-    if (!auth || auth.via !== 'scribe_key' || !auth.keyWorldId) return rpcError(req.body?.id, -32001, 'Use a scribe key made for one world', 401);
+    if (!auth || auth.via !== 'scribe_key' || !auth.keyWorldId) {
+      // Tells an OAuth-capable app (Claude's custom connectors and others) where to ask for a connection.
+      res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource"`);
+      return rpcError(req.body?.id, -32001, 'Use a scribe key made for one world', 401);
+    }
     const m = one<{ role: string }>(d.db, 'SELECT role FROM members WHERE world_id = ? AND account_id = ?', auth.keyWorldId, auth.account.id);
     if (!m) return rpcError(req.body?.id, -32001, 'This key no longer has a world', 401);
     const canWrite = auth.access === 'write' && m.role === 'gm';

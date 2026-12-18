@@ -62,14 +62,65 @@ For apps that read an `mcpServers` file (Cursor, VS Code, a project's
 Claude Desktop's own `claude_desktop_config.json` only starts local
 programs, so it cannot take this; use the extension above.
 
-## Claude on the web and phones (custom connectors)
+## Apps that ask for a connection
 
-A custom connector on claude.ai is reached from Anthropic's servers, so
-Alexandria needs a public HTTPS address. Alexandria does not sign in with
-OAuth yet, so a custom connector only works where your Claude organisation
-has **Request headers** (in beta): add the connector with **No sign-in** and
-an `authorization` header of `Bearer <scribe key>`. Otherwise use Claude
-Desktop with the extension.
+An AI app does not need a key pasted in. It can ask Alexandria, and a
+signed-in person says yes on the **Connect an app** page (`/connect`): they
+pick one of their worlds and **Read only** or (the GM) **Make changes**.
+Only then does the app get its key, the same kind Connect an AI makes. It
+shows there as "<app name> (connected app)", and **Revoke** cuts it off.
+
+![Approving an app](screenshots/app-connect/1-approve-app-desktop.png)
+
+There are two ways to ask:
+
+**Sign in (OAuth 2.1).** This is what Claude's custom connectors (claude.ai,
+the phone apps, Claude Desktop's Connectors), ChatGPT and other MCP apps do
+by themselves. Add a custom connector with your address ending in `/mcp`
+and leave the sign-in settings on their defaults. The app finds Alexandria's
+sign-in from `/mcp`, registers itself (or, for Claude, uses its published
+identity), and sends you to Alexandria to say yes. These connectors are
+reached from the app maker's servers, so Alexandria needs a public HTTPS
+address (`ALX_PUBLIC_URL`, see [HOSTING.md](HOSTING.md)).
+
+**A code (device flow).** For an LLM, agent or script that cannot open a
+browser, on any network:
+
+```bash
+curl -s https://alexandria.example.com/oauth/device -d client_name="My agent"
+# { "user_code": "KGVT-PSSQ", "verification_uri_complete": "https://.../connect?code=KGVT-PSSQ",
+#   "device_code": "alx_dev_...", "interval": 5, "expires_in": 600 }
+```
+
+The app shows the code or the link. The person opens it in Alexandria and
+says yes. Meanwhile the app asks every 5 seconds:
+
+```bash
+curl -s https://alexandria.example.com/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:device_code -d device_code=alx_dev_...
+# { "access_token": "alx_scr_...", "token_type": "Bearer", "scope": "read",
+#   "mcp_url": "https://.../mcp", "world": { "name": "Ravenmoor", ... } }
+```
+
+Before that it answers `authorization_pending`, `slow_down` (asked too
+fast), `access_denied` (the person said no) or `expired_token` (after 10
+minutes). Then the app uses `access_token` as its bearer token on `mcp_url`.
+
+The endpoints, for app makers: `/.well-known/oauth-protected-resource`,
+`/.well-known/oauth-authorization-server`, `POST /oauth/register`
+(dynamic registration, public clients), `GET /oauth/authorize` (PKCE S256
+only), `POST /oauth/device`, `POST /oauth/token`. `/mcp` answers 401 with
+a `WWW-Authenticate` header that points at the first one.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALX_APP_CONNECT` | on | `0` turns asking off: no registration, no requests. Keys made by hand still work. |
+| `ALX_OAUTH_CIMD_HOSTS` | `claude.ai,claude.com` | Hosts whose `https://` client ids Alexandria reads as a client metadata document. Other apps register. |
+
+What is safe about it: nothing is granted without a signed-in person's tap
+(a key cannot approve), an app can only be sent back to an address it
+registered, codes work once and are kept only as hashes, and a player can
+never give an app more than read access to what they can see.
 
 ## Tools from mods and plugins
 
@@ -104,5 +155,10 @@ only to the players who did.
 - **A mod's tools are missing**: the mod is off in this world, it is for the
   GM only, or (a rule each player turns on) this player has not turned it on.
   A tool name an Alexandria tool already uses is left out.
+- **"No app is waiting with that code"**: the code ran out (10 minutes)
+  or was already answered. Ask the app for a new one.
+- **A custom connector says it cannot reach the server**: Alexandria is
+  not reachable from the internet. Use the Claude Desktop extension, or a
+  public address.
 - **Claude lists the old tools**: Claude reads the list when it connects.
   Turn the extension off and on, or start a new chat.

@@ -11,11 +11,10 @@ import type { Request, Response } from 'express';
 import { writeZip, type ZipEntry } from '../core/zipstream.ts';
 import { VERSION } from '../version.ts';
 
-/** The address AI apps use for /mcp: ALX_PUBLIC_URL when set, else what this request came in on. */
-export function mcpUrl(req: Request): string {
-  const pub = process.env.ALX_PUBLIC_URL?.replace(/\/$/, '');
-  return `${pub || `${req.protocol}://${req.get('host')}`}/mcp`;
-}
+/** This server's address as AI apps see it: ALX_PUBLIC_URL when set, else what this request came in on. */
+export const baseUrl = (req: Request) => (process.env.ALX_PUBLIC_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`);
+/** The address AI apps use for /mcp. */
+export const mcpUrl = (req: Request): string => `${baseUrl(req)}/mcp`;
 
 /** MCPB wants plain semver; a beta tag such as 1.5.0-beta.4 is fine, anything else falls back. */
 const semver = (v: string) => (/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v) ? v : '1.0.0');
