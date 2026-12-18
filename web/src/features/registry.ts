@@ -44,10 +44,14 @@ export interface WebFeature {
 /** What a chat action sees of a message. */
 export interface ChatActionMessage { id: string; authorId: string; kind: 'text' | 'roll' | 'share'; roll: { total: number; expr: string } | null }
 
+// Features compiled into this build. A Base System build (scripts/addons/build.mjs) leaves out the folders of addons
+// that ship as packages; those arrive at start from the server (lib/addons.ts calls addFeatures before the app draws).
 const mods = import.meta.glob<{ default: WebFeature }>('./*/index.tsx', { eager: true });
 export const FEATURES: WebFeature[] = Object.keys(mods).sort().map((k) => mods[k].default).filter(Boolean);
 
-const flat = <T,>(pick: (f: WebFeature) => T[] | T | undefined): T[] => FEATURES.flatMap((f) => { const v = pick(f); return v === undefined ? [] : Array.isArray(v) ? v : [v]; });
+const pickAll = <T,>(list: WebFeature[], pick: (f: WebFeature) => T[] | T | undefined): T[] => list.flatMap((f) => { const v = pick(f); return v === undefined ? [] : Array.isArray(v) ? v : [v]; });
+const picks: [unknown[], (f: WebFeature) => unknown][] = [];
+const flat = <T,>(pick: (f: WebFeature) => T[] | T | undefined): T[] => { const arr = pickAll(FEATURES, pick); picks.push([arr, pick]); return arr; };
 export const gmRoutes = flat((f) => f.gmRoutes);
 export const playerRoutes = flat((f) => f.playerRoutes);
 export const adminRoutes = flat((f) => f.adminRoutes);
@@ -63,3 +67,13 @@ export const topbars = flat((f) => f.topbar);
 export const gmBands = flat((f) => f.gmBand);
 export const chatActions = flat((f) => f.chatActions);
 export const houseRuleTabs = flat((f) => f.houseRuleTabs);
+
+/** Adds features from addon packages (lib/addons.ts). Call before the app first draws; a feature already here is skipped. */
+export function addFeatures(list: WebFeature[]) {
+  const fresh = list.filter((f) => f && f.id && !FEATURES.some((x) => x.id === f.id));
+  if (!fresh.length) return;
+  FEATURES.push(...fresh);
+  FEATURES.sort((a, b) => a.id.localeCompare(b.id));
+  // Same order as a build that compiled them in: every list is rebuilt from the sorted features.
+  for (const [arr, pick] of picks) arr.splice(0, arr.length, ...pickAll(FEATURES, pick as (f: WebFeature) => unknown));
+}

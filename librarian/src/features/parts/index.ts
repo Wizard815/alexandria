@@ -13,7 +13,9 @@ const feature: Feature = {
   adminRoutes: () => {
     const r = Router();
     r.get('/', async (_req, res) => {
-      const { PARTS, PARTS_CHECK } = await import('../registry.ts');
+      const reg = await import('../registry.ts');
+      const PARTS = reg.PARTS();
+      const PARTS_CHECK = reg.partsCheck();
       const addons = new Map<string, { id: string; name: string; kind: string; parts: string[] }>();
       for (const p of PARTS) {
         const a = addons.get(p.addon) ?? { id: p.addon, name: p.addonName, kind: p.kind, parts: [] };
@@ -24,7 +26,7 @@ const feature: Feature = {
       res.json({ alexandria: VERSION, parts: PARTS, addons: [...addons.values()], check: PARTS_CHECK });
     });
     r.get('/:id', async (req, res) => {
-      const { PARTS } = await import('../registry.ts');
+      const PARTS = (await import('../registry.ts')).PARTS();
       const p = PARTS.find((x) => x.id === String(req.params.id));
       if (!p) throw new HttpError(404, 'No part with that id');
       res.json({ ...p, pullsIn: closureOf(PARTS, p.id).filter((x) => x !== p.id), neededBy: dependentsOf(PARTS, p.id) });

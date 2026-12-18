@@ -1,6 +1,7 @@
 name: Release
 
-# Runs on a version tag (v*) and by hand. It builds the Docker image (pushed to GHCR),
+# Runs on a version tag (v*) and by hand. It builds the Docker image (pushed to GHCR; the
+# Base System plus its bundled addon packages), the addon packages with their catalog.json,
 # the desktop apps (Windows, macOS, Linux) and the Android APK, and attaches them to a
 # GitHub Release named "Alexandria <RELEASE_NAME>". The name comes from the file
 # RELEASE_NAME at the repo root, the version from the file VERSION (a semver; one with a
@@ -228,8 +229,29 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The addon, plugin and rule packages and their catalog.json (docs/ADDONS.md). The Docker image carries the same
+  # packages; attached to the release they are also an update source: servers that list
+  # "github:Wizard815/alexandria" under Admin → Addons → Sources update one addon at a time from here.
+  addons:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: node scripts/addons/build.mjs dist-split
+      - run: mkdir -p dist && cp dist-split/addons/* dist/ && ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addons
+          path: dist/*
+          if-no-files-found: error
+
   release:
-    needs: [meta, docker, desktop, android]
+    needs: [meta, docker, desktop, android, addons]
     if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-latest
     steps:
@@ -252,3 +274,5 @@ jobs:
             dist/Alexandria-${{ needs.meta.outputs.name }}-${{ needs.meta.outputs.version }}-windows-x64-setup.exe
             dist/Alexandria-${{ needs.meta.outputs.name }}-${{ needs.meta.outputs.version }}-macos-universal.dmg
             dist/Alexandria-${{ needs.meta.outputs.name }}-${{ needs.meta.outputs.version }}-android.apk
+            dist/catalog.json
+            dist/*.alxaddon
