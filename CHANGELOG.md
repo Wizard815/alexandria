@@ -8,6 +8,7 @@ semver; a version with a `-` is a pre-release.
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 - Build a missing app from source: when the server has no macOS or Linux build of its version, This device gives a one-line Terminal command that builds the app on that computer, installs it, and uploads the build, so the next person on that platform just updates (ALX_APPS_REVIEW_BUILDS=1 holds players' builds for an admin's OK)
+- Mac updater: a double-click `Update Alexandria.command` on the Desktop that installs the newest Mac app from the server over the old one, or builds and shares it when the server has none; Skip this version, no automatic updates during a session or Pre-flight, and Go back to the previous build
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

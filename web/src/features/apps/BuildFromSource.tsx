@@ -4,7 +4,8 @@
 // librarian/src/features/appbuilds/build-from-source.sh is the script it runs.
 import { useState } from 'react';
 import { CopyButton } from '../../lib/copy.tsx';
-import type { AppPlatform, BuildTicket } from '../../lib/nativeApp.ts';
+import { inApp, type AppPlatform, type BuildTicket } from '../../lib/nativeApp.ts';
+import { useAuth } from '../../lib/auth.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { PLATFORM_NAMES } from './useBuilds.ts';
 
@@ -57,4 +58,47 @@ export function browserPlatform(): AppPlatform | null {
   if (/Macintosh/i.test(ua)) return navigator.maxTouchPoints > 1 ? null : 'macos';
   if (/Linux x86_64/i.test(ua)) return 'linux';
   return null;
+}
+
+/**
+ * The Mac updater: a file on the Desktop that, on each double-click, installs the newest Alexandria
+ * from this server over the old one, or builds it from source when the server has none (and shares
+ * it). Made by curl in Terminal so macOS opens it with no "unidentified developer" stop.
+ */
+export function MacUpdater() {
+  const { client } = useAuth();
+  const act = useAction();
+  const [key, setKey] = useState<string | null>(null);
+  const origin = window.location.origin;
+  const make = () => act.run(async () => { setKey((await client.request<{ key: string }>('POST', '/api/apps/source/macos/updater')).key); });
+  const q = key ? `k=${encodeURIComponent(key)}&s=${encodeURIComponent(origin)}` : '';
+  const f = `~/Desktop/'Update Alexandria.command'`;
+  const cmd = key ? `curl -fsSL '${origin}/api/apps/source/updater.command?${q}' -o ${f} && chmod +x ${f} && open ${f}` : '';
+  const zip = () => { const u = `${origin}/api/apps/source/updater.zip?${q}`; if (inApp()) window.open(u, '_blank'); else window.location.assign(u); };
+  return (
+    <section className="card stack tight" aria-labelledby="macupd-h" data-testid="mac-updater">
+      <h2 id="macupd-h">Mac updater</h2>
+      <p className="small">One file on your Desktop that you double-click to install or update Alexandria. It gets the newest Mac app from this server, or builds it on your Mac when the server has none yet (and shares it, so the next Mac player just downloads). It replaces the old version and opens the new one.</p>
+      <ErrorBox error={act.error} />
+      {!key ? (
+        <div className="row"><button type="button" className="btn" disabled={act.busy} onClick={() => void make()} data-testid="mac-updater-make"><i className="fa-brands fa-apple" aria-hidden="true" /> Get the Mac updater</button></div>
+      ) : (
+        <>
+          <ol className="small">
+            <li>Open <strong>Terminal</strong> (Applications, Utilities), paste this once and press Return:</li>
+          </ol>
+          <pre className="small" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }} data-testid="mac-updater-command">{cmd}</pre>
+          <div className="row"><CopyButton text={cmd} label="Copy the command" /></div>
+          <ol className="small" start={2}>
+            <li>It puts <strong>Update Alexandria</strong> on your Desktop and runs it now. From then on, double-click that file whenever an update is out.</li>
+          </ol>
+          <p className="tiny faint">
+            The first build takes 10 to 30 minutes (it installs the Command Line Tools, Rust and Node if they are missing, all in your home folder). Downloading a finished build takes a minute.
+            {' '}Rather download the file? <button type="button" className="btn small ghost" onClick={zip}>Download Update Alexandria.zip</button> (macOS asks the first time: open System Settings, Privacy &amp; Security, and press Open Anyway).
+            {' '}Getting a new updater turns off the old one. It lasts a year.
+          </p>
+        </>
+      )}
+    </section>
+  );
 }

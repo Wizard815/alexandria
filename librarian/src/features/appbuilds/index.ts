@@ -12,7 +12,11 @@
 // DELETE /api/admin/apps/:file             admins: remove a build
 // POST   /api/apps/source/:platform/ticket signed-in session: a one-time link to build a missing app
 // GET    /api/apps/source/build.sh?t=      the build script with that link filled in
-// PUT    /api/apps/source/upload/:file?t=  the script gives the finished build back (once)
+// PUT    /api/apps/source/upload/:file?t=|k=  the script gives the finished build back
+// POST   /api/apps/source/:platform/updater  signed-in session: a key for the double-click updater file
+// GET    /api/apps/source/run.sh?k=        the updater's script, fresh each run
+// GET    /api/apps/source/latest?k=        what the updater should install (NAME=value lines)
+// DELETE /api/admin/apps/updaters/:id      admins: revoke an updater file
 // POST   /api/admin/apps/pending/:file/approve  admins: offer a person's build to everyone
 // DELETE /api/admin/apps/pending/:file     admins: throw a person's build away
 //
@@ -284,12 +288,78 @@ export function sourceUrls(d: Deps): string[] {
 
 const SCRIPT = path.join(path.dirname(new URL(import.meta.url).pathname), 'build-from-source.sh');
 const shellSafe = (s: string) => /^[A-Za-z0-9._:/+-]*$/.test(s);
-export function buildScript(d: Deps, ticket: string, platform: Platform): string {
+/** auth: "t=<one-time ticket>" (the Terminal command) or "k=<updater key>" (the Mac updater file, every run). */
+export function buildScript(d: Deps, auth: string, platform: Platform): string {
   const sources = sourceUrls(d);
-  for (const v of [ticket, VERSION, RELEASE, platform, ...sources]) if (!shellSafe(v)) throw new HttpError(500, 'The server version or source address has characters the build script cannot carry');
+  for (const v of [auth, VERSION, RELEASE, platform, ...sources]) if (!shellSafe(v.replace(/^[tk]=/, ''))) throw new HttpError(500, 'The server version or source address has characters the build script cannot carry');
   return fs.readFileSync(SCRIPT, 'utf8')
-    .replace("'__TICKET__'", `'${ticket}'`).replace("'__VERSION__'", `'${VERSION}'`).replace("'__RELEASE__'", `'${RELEASE}'`)
+    .replace("'__AUTH__'", `'${auth}'`).replace("'__VERSION__'", `'${VERSION}'`).replace("'__RELEASE__'", `'${RELEASE}'`)
     .replace("'__PLATFORM__'", `'${platform}'`).replace('(__SOURCES__)', `(${sources.map((u) => `'${u}'`).join(' ')})`);
+}
+
+// ---- the updater file: a key that lives in a small file on the person's computer ----
+// Each run (double-click) it asks the server what is newest, downloads that build or builds it from
+// source when there is none, installs it over the old app and uploads what it built. The key can
+// only do that, for one platform; it lasts UPDATER_DAYS and an admin can see and revoke it.
+
+const UPDATER_DAYS = 365;
+export interface Updater { id: string; hash: string; platform: Platform; account: string; by: string; admin: boolean; created: string; exp: string; lastUsed: string | null }
+const updatersPath = (dir: string) => path.join(dir, 'updaters.json');
+export function readUpdaters(dir: string): Updater[] {
+  try { const j = JSON.parse(fs.readFileSync(updatersPath(dir), 'utf8')); return Array.isArray(j) ? j : []; } catch { return []; }
+}
+function writeUpdaters(dir: string, list: Updater[]) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(updatersPath(dir) + '.tmp', JSON.stringify(list, null, 2));
+  fs.renameSync(updatersPath(dir) + '.tmp', updatersPath(dir));
+}
+const keyHash = (k: string) => createHash('sha256').update(k).digest('hex');
+function updaterFor(dir: string | null, key: string): Updater | null {
+  if (!dir || !/^alx_upd_[A-Za-z0-9_-]{20,}$/.test(key)) return null;
+  const h = keyHash(key);
+  const u = readUpdaters(dir).find((x) => x.hash === h);
+  return u && Date.parse(u.exp) > Date.now() ? u : null;
+}
+function touchUpdater(dir: string, id: string) {
+  const list = readUpdaters(dir);
+  const u = list.find((x) => x.id === id);
+  if (u) { u.lastUsed = now(); try { writeUpdaters(dir, list); } catch { /* best effort */ } }
+}
+
+/** The updater file itself: a double-click .command (macOS opens it in Terminal) that runs run.sh. */
+export function updaterFile(server: string, key: string): string {
+  if (!/^https?:\/\/[A-Za-z0-9.:\[\]-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(server) || !shellSafe(key)) throw new HttpError(400, 'That server address cannot go in the updater');
+  return `#!/bin/bash
+# Update Alexandria: double-click this file. It gets the newest Alexandria from ${server}
+# (or builds it here when the server has none yet, then shares it), installs it over the old one
+# and opens it. Keep it anywhere; run it whenever an update is out. Made on This device.
+cd "$HOME" || exit 1
+curl -fsSL '${server}/api/apps/source/run.sh?k=${key}' | bash -s -- '${server}'
+status=\${PIPESTATUS[1]}
+echo
+read -n 1 -s -r -p "Press any key to close this window"
+exit "$status"
+`;
+}
+
+// A zip with one stored (uncompressed) file that keeps its run permission (Archive Utility honours it).
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+export function zipOne(name: string, data: Buffer, mode = 0o755): Buffer {
+  const n = Buffer.from(name, 'utf8');
+  const crc = crc32(data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(0, 8);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(0x0314, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(n.length, 28);
+  central.writeUInt32LE(((0o100000 | mode) << 16) >>> 0, 38);
+  const cdOffset = local.length + n.length + data.length;
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + n.length, 12); end.writeUInt32LE(cdOffset, 16);
+  return Buffer.concat([local, n, data, central, n, end]);
 }
 
 const feature: Feature = {
@@ -368,29 +438,92 @@ const feature: Feature = {
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
-      res.type('text/x-shellscript').send(buildScript(d, String(req.query.t), t.platform));
+      res.type('text/x-shellscript').send(buildScript(d, `t=${String(req.query.t)}`, t.platform));
+    });
+
+    // The updater file: made on This device (signed in), then used by the file on its own.
+    app.post('/api/apps/source/:platform/updater', auth, (req, res) => {
+      const a = res.locals.auth as Auth;
+      if (a.via !== 'session' && a.via !== 'admin_session') throw new HttpError(403, 'Make the updater from a signed-in session');
+      const platform = String(req.params.platform) as Platform;
+      if (!SOURCE_PLATFORMS.includes(platform)) throw new HttpError(400, 'The updater is for macOS and Linux');
+      const root = dir();
+      if (!root) throw new HttpError(409, 'This server has no data folder for app builds (set ALX_APPS_DIR)');
+      const key = `alx_upd_${randomBytes(24).toString('base64url')}`;
+      const by = a.account.display_name || a.account.username;
+      // One updater per person and platform: a new one replaces the old (a lost file is just made again).
+      const list = readUpdaters(root).filter((u) => !(u.account === a.account.id && u.platform === platform) && Date.parse(u.exp) > Date.now());
+      const u: Updater = { id: randomBytes(6).toString('hex'), hash: keyHash(key), platform, account: a.account.id, by, admin: !!a.account.is_admin, created: now(), exp: new Date(Date.now() + UPDATER_DAYS * 86400_000).toISOString(), lastUsed: null };
+      writeUpdaters(root, [...list, u]);
+      audit(d, a.account.id, 'apps.updater', platform);
+      res.status(201).json({ key, platform, run: `/api/apps/source/run.sh?k=${key}`, expiresAt: u.exp });
+    });
+
+    // The file for the updater, for `curl -o` (no quarantine, so it opens with a double-click) or as a zip from a browser.
+    const fileRoute = (zip: boolean) => (req: Request, res: Response) => {
+      const key = String(req.query.k ?? '');
+      if (!updaterFor(dir(), key)) throw new HttpError(401, 'This updater no longer works on this server. Get a new one from This device.');
+      const body = Buffer.from(updaterFile(String(req.query.s ?? ''), key));
+      res.setHeader('Cache-Control', 'no-store');
+      if (!zip) { res.type('text/plain').send(body); return; }
+      res.setHeader('Content-Disposition', 'attachment; filename="Update Alexandria.zip"');
+      res.type('application/zip').send(zipOne('Update Alexandria.command', body));
+    };
+    app.get('/api/apps/source/updater.command', fileRoute(false));
+    app.get('/api/apps/source/updater.zip', fileRoute(true));
+
+    app.get('/api/apps/source/run.sh', (req, res) => {
+      const key = String(req.query.k ?? '');
+      const u = updaterFor(dir(), key);
+      if (!u) {
+        res.status(401).type('text/plain').send('echo "This updater no longer works on this server (removed, or a year old). Get a new one from This device." >&2; exit 1\n');
+        return;
+      }
+      touchUpdater(dir()!, u.id);
+      res.setHeader('Cache-Control', 'no-store');
+      res.type('text/x-shellscript').send(buildScript(d, `k=${key}`, u.platform));
+    });
+
+    // What the updater should do: lines of NAME=value the script reads (all values are plain
+    // characters). FILE/SHA/URL are there when this server has a build of its version.
+    app.get('/api/apps/source/latest', async (req, res) => {
+      const u = updaterFor(dir(), String(req.query.k ?? ''));
+      if (!u) throw new HttpError(401, 'This updater no longer works on this server');
+      const b = (await listBuilds(dir())).find((x) => x.platform === u.platform && compareVersions(x.version, VERSION) >= 0);
+      const lines = [`VERSION=${VERSION}`, `RELEASE=${RELEASE}`];
+      if (b && shellSafe(b.file)) {
+        const t = makeTicket(b.file, u.account);
+        lines.push(`FILE=${b.file}`, `SHA=${b.sha256}`, `SIZE=${b.size}`, `URL=/api/apps/file/${encodeURIComponent(b.file)}?t=${t.t}`, `BUILT_VERSION=${b.version ?? ''}`);
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.type('text/plain').send(lines.join('\n') + '\n');
     });
 
     app.put('/api/apps/source/upload/:file', async (req, res, next) => {
       try {
-        const key = String(req.query.t ?? '');
-        const t = buildTickets.get(key);
-        if (!t || t.exp < Date.now() || t.used) throw new HttpError(401, 'This build link has expired or was used');
-        const file = String(req.params.file);
-        const kind = NAME.test(file) ? platformOf(file) : null;
-        if (!kind || kind.platform !== t.platform) throw new HttpError(400, `This link takes a ${t.platform} build`);
-        if (versionIn(file) !== VERSION) throw new HttpError(400, `This server takes builds of ${VERSION} this way`);
         const root = dir();
         if (!root) throw new HttpError(409, 'This server has no data folder for app builds');
-        t.used = true;
+        const tk = String(req.query.t ?? '');
+        const t = tk ? buildTickets.get(tk) : undefined;
+        const u = !tk ? updaterFor(root, String(req.query.k ?? '')) : null;
+        if (tk && (!t || t.exp < Date.now() || t.used)) throw new HttpError(401, 'This build link has expired or was used');
+        if (!t && !u) throw new HttpError(401, 'This updater no longer works on this server');
+        const who = (t ?? u)!;
+        const file = String(req.params.file);
+        const kind = NAME.test(file) ? platformOf(file) : null;
+        if (!kind || kind.platform !== who.platform) throw new HttpError(400, `This link takes a ${who.platform} build`);
+        if (versionIn(file) !== VERSION) throw new HttpError(400, `This server takes builds of ${VERSION} this way`);
+        // The first build of a version wins: nobody replaces it this way.
+        if ((await listBuilds(root)).some((b) => b.platform === kind.platform && compareVersions(b.version, VERSION) >= 0)) throw new HttpError(409, `This server already has a ${kind.platform} build of ${VERSION}`);
+        if (t) t.used = true;
         // Live for everyone at once, unless the server holds players' builds for an admin's OK.
-        const live = t.admin || d.env.ALX_APPS_REVIEW_BUILDS !== '1';
+        const live = who.admin || d.env.ALX_APPS_REVIEW_BUILDS !== '1';
         const into = live ? root : pendingDir(root);
         let got: { sha256: string; size: number };
-        try { got = await receive(req, into, file, maxUpload(d)); } catch (e) { t.used = false; throw e; }
-        settle(into, file, { version: VERSION, release: RELEASE, sha256: got.sha256, by: t.by }, live, 1);
-        audit(d, t.account, live ? 'apps.upload' : 'apps.source_build', `${file} ${VERSION}`);
-        buildTickets.delete(key);
+        try { got = await receive(req, into, file, maxUpload(d)); } catch (e) { if (t) t.used = false; throw e; }
+        settle(into, file, { version: VERSION, release: RELEASE, sha256: got.sha256, by: who.by }, live, 1);
+        audit(d, who.account, live ? 'apps.upload' : 'apps.source_build', `${file} ${VERSION}`);
+        if (t) buildTickets.delete(tk);
         res.status(201).json({ file, version: VERSION, sha256: got.sha256, pending: !live });
       } catch (e) { next(e); }
     });
@@ -402,7 +535,7 @@ const feature: Feature = {
     r.get('/', async (_req, res, next) => {
       try {
         const root = appsDir(d);
-        res.json({ dir: root, repo: String(d.env.ALX_APP_RELEASES_REPO ?? '').trim() || DEFAULT_REPO, auto: d.env.ALX_APPS_AUTO_FETCH === '1', review: d.env.ALX_APPS_REVIEW_BUILDS === '1', builds: await listBuilds(root), pending: root ? await listBuilds(pendingDir(root)) : [], fetch: fetchState() });
+        res.json({ dir: root, repo: String(d.env.ALX_APP_RELEASES_REPO ?? '').trim() || DEFAULT_REPO, auto: d.env.ALX_APPS_AUTO_FETCH === '1', review: d.env.ALX_APPS_REVIEW_BUILDS === '1', builds: await listBuilds(root), pending: root ? await listBuilds(pendingDir(root)) : [], updaters: root ? readUpdaters(root).map(({ hash: _h, ...u }) => u) : [], fetch: fetchState() });
       } catch (e) { next(e); }
     });
     r.post('/fetch', requireAdmin, (_req, res) => {
@@ -447,6 +580,13 @@ const feature: Feature = {
       const removed = settle(root, file, { version: m.version ?? versionIn(file), release: m.release ?? null, sha256: m.sha256, by: m.by ?? null }, true, 1);
       audit(d, (res.locals.auth as Auth)?.account?.id ?? null, 'apps.approve', `${file} ${m.version ?? ''}`);
       res.json({ build: (await listBuilds(root)).find((b) => b.file === file), removed });
+    });
+    r.delete('/updaters/:id', requireAdmin, (req, res) => {
+      const root = appsDir(d);
+      const list = root ? readUpdaters(root) : [];
+      if (!root || !list.some((u) => u.id === req.params.id)) throw new HttpError(404, 'No such updater');
+      writeUpdaters(root, list.filter((u) => u.id !== req.params.id));
+      res.json({ ok: true });
     });
     r.delete('/pending/:file', requireAdmin, (req, res) => {
       const root = appsDir(d);

@@ -205,7 +205,7 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   const text = script.buf.toString();
   const ticket = new URL(base + t.script).searchParams.get('t')!;
   assert.ok(text.startsWith('#!/usr/bin/env bash'));
-  assert.ok(text.includes(`TICKET='${ticket}'`) && text.includes(`VERSION='${VERSION}'`) && text.includes(`PLATFORM='macos'`));
+  assert.ok(text.includes(`AUTH='t=${ticket}'`) && text.includes(`VERSION='${VERSION}'`) && text.includes(`PLATFORM='macos'`));
   assert.ok(text.includes(`/tar.gz/refs/tags/v${VERSION}'`) && text.includes('/tar.gz/refs/heads/main'), 'the tag first, then main');
   assert.ok(!text.includes('__'), 'every placeholder is filled');
   assert.equal((await call('GET', '/api/apps/source/build.sh?t=nope')).status, 401);
@@ -271,4 +271,52 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   const at = await ok('POST', '/api/apps/source/linux/ticket', T.admin);
   assert.equal((await up(lin, 'admin linux', new URL(base + at.script).searchParams.get('t')!)).body.pending, false);
   delete deps.env.ALX_APPS_REVIEW_BUILDS;
+});
+
+test('AppBuilds_updater: the Mac updater file downloads the build, builds when there is none, and can be revoked', async () => {
+  assert.equal((await call('POST', '/api/apps/source/windows/updater', T.pat)).status, 400);
+  const made = await ok('POST', '/api/apps/source/macos/updater', T.pat);
+  assert.match(made.key, /^alx_upd_/);
+  const k = encodeURIComponent(made.key);
+
+  const file = await call('GET', `/api/apps/source/updater.command?k=${k}&s=${encodeURIComponent('http://192.168.1.5:8090')}`);
+  assert.equal(file.status, 200);
+  const text = file.buf.toString();
+  assert.ok(text.startsWith('#!/bin/bash') && text.includes(`curl -fsSL 'http://192.168.1.5:8090/api/apps/source/run.sh?k=${made.key}' | bash -s -- 'http://192.168.1.5:8090'`));
+  assert.equal((await call('GET', `/api/apps/source/updater.command?k=${k}&s=${encodeURIComponent("http://x'; rm -rf ~; '")}`)).status, 400, 'a server address cannot break out of the file');
+  const zip = await call('GET', `/api/apps/source/updater.zip?k=${k}&s=${encodeURIComponent('https://table.example')}`);
+  assert.equal(zip.buf.readUInt32LE(0), 0x04034b50, 'a zip');
+  assert.ok(zip.buf.includes(Buffer.from('Update Alexandria.command')));
+  const cd = zip.buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.equal((zip.buf.readUInt32LE(cd + 38) >>> 16) & 0o777, 0o755, 'it keeps its run permission');
+
+  const run = await call('GET', `/api/apps/source/run.sh?k=${k}`);
+  assert.ok(run.buf.toString().includes(`AUTH='k=${made.key}'`) && run.buf.toString().includes(`PLATFORM='macos'`));
+
+  // The server has a Mac build of its version (the source test made one): the updater downloads it.
+  let latest = (await call('GET', `/api/apps/source/latest?k=${k}`)).buf.toString();
+  const kv = Object.fromEntries(latest.trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
+  assert.equal(kv.VERSION, VERSION);
+  assert.equal(kv.FILE, `Alexandria-${RELEASE}-${VERSION}-macos-universal.dmg`);
+  assert.equal((await call('GET', kv.URL)).buf.toString(), 'mac from source', 'its download link works without signing in');
+  assert.equal(kv.SHA, sha('mac from source'));
+  assert.equal((await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'x' })).status, 409, 'it never replaces a build of this version');
+
+  // No Mac build: the updater gets no FILE, so it builds, and its upload goes live.
+  await ok('DELETE', `/api/admin/apps/${kv.FILE}`, T.admin);
+  for (const b of (await ok('GET', '/api/apps/builds', T.pat)).builds.filter((x: any) => x.platform === 'macos' && x.version === VERSION)) await ok('DELETE', `/api/admin/apps/${b.file}`, T.admin);
+  latest = (await call('GET', `/api/apps/source/latest?k=${k}`)).buf.toString();
+  assert.ok(!latest.includes('FILE='));
+  const upd = await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'mac by updater' });
+  assert.equal(upd.status, 201);
+  assert.equal((await ok('GET', '/api/apps/builds', T.pat)).latest.macos.by, 'pat');
+
+  // A new updater turns off the old one; an admin can revoke one.
+  const again = await ok('POST', '/api/apps/source/macos/updater', T.pat);
+  assert.equal((await call('GET', `/api/apps/source/run.sh?k=${k}`)).status, 401, 'the old file stops working');
+  const list = (await ok('GET', '/api/admin/apps', T.admin)).updaters;
+  assert.equal(list.length, 1);
+  assert.ok(!('hash' in list[0]), 'the key hash is never shown');
+  await ok('DELETE', `/api/admin/apps/updaters/${list[0].id}`, T.admin);
+  assert.equal((await call('GET', `/api/apps/source/latest?k=${encodeURIComponent(again.key)}`)).status, 401);
 });
