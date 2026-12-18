@@ -1,0 +1,15 @@
+{
+  "name": "Collections and Adventure packs",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "collections",
+  "addonName": "Collections and Adventure packs",
+  "requires": {
+    "biblio": "^1",
+    "encounters": "^1",
+    "mods": "^1",
+    "modules": "^1",
+    "templates": "^1",
+    "travel": "^1"
+  }
+}

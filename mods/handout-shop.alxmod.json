@@ -1,0 +1,51 @@
+{
+  "kit": 2,
+  "id": "handout-shop",
+  "name": "Handout and print shop",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Letters, wanted posters, map scraps and terminal screens in aged styles. The GM keeps a grid of handouts and reveals one with a tap.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["stage", "itemcards", "polyglot", "rumour-mill"] },
+  "records": {
+    "handout": {
+      "label": "Handout",
+      "plural": "Handouts",
+      "title": "title",
+      "fields": {
+        "title": { "type": "text", "label": "Title" },
+        "style": { "type": "enum", "values": ["aged-letter", "wanted-poster", "map-scrap", "terminal", "torn-note", "telegram", "notice-board"], "default": "aged-letter", "label": "Style" },
+        "text": { "type": "text", "label": "What it says" },
+        "language": { "type": "text", "optional": true, "label": "Written in" },
+        "revealed": { "type": "bool", "default": false, "label": "Revealed" }
+      },
+      "seed": [
+        { "title": "A letter from the mayor", "style": "aged-letter", "text": "Friends, the mill has stood silent three nights. Come before the harvest feast, and bring your swords. Tell no one at the gate. Yours in haste, Mayor Hale." },
+        { "title": "Wanted: the Gray Fox", "style": "wanted-poster", "text": "WANTED for theft and arson. Reward 200 gold. Last seen on the north road. Approach with care." },
+        { "title": "Torn map: the old mine", "style": "map-scrap", "text": "A scrap showing a winding tunnel, an X by an underground lake, and the words: Do not trust the third lamp." },
+        { "title": "Terminal: door log", "style": "terminal", "text": "> ACCESS LOG\n> 02:14 door 3 opened\n> 02:19 door 3 closed\n> 02:20 ALERT: unknown badge\n> LOCKDOWN IN 10 MIN" },
+        { "title": "A note under the door", "style": "torn-note", "text": "They know you are here. Leave by the kitchen. Burn this." },
+        { "title": "Tavern notice board", "style": "notice-board", "text": "Lost cat, reward a silver. Rooms to let. Caravan guards wanted, ask for Brenna. Beware the bridge toll." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "add-handout", "label": "Add a handout", "by": "gm", "record": "handout", "do": "create", "ask": ["title", "style", "text", "language"] },
+    { "id": "reveal", "label": "Reveal", "by": "gm", "record": "handout", "do": "set", "set": { "revealed": true }, "where": { "revealed": false }, "effect": { "chat": "The GM shows you a handout ({handout.style}): {handout.title}. {handout.text}" } },
+    { "id": "hide", "label": "Hide again", "by": "gm", "record": "handout", "do": "set", "set": { "revealed": false }, "where": { "revealed": true } },
+    { "id": "rewrite", "label": "Rewrite", "by": "gm", "record": "handout", "do": "set", "ask": ["text"] },
+    { "id": "burn", "label": "Delete", "by": "gm", "record": "handout", "do": "remove" }
+  ],
+  "views": [
+    { "id": "shop", "title": "Handouts", "record": "handout", "place": "gm", "columns": ["title", "style", "language", "revealed"], "actions": ["reveal", "hide", "rewrite", "burn"] },
+    { "id": "seen", "title": "Handouts you have seen", "record": "handout", "place": "player", "columns": ["title", "style", "text"], "where": { "revealed": true } }
+  ],
+  "rules": [
+    { "term": "Handouts", "text": "A handout is a piece of the world the players hold: a **letter**, a **wanted poster**, a **map scrap**, a **terminal screen**, a **torn note**, a **telegram** or a **notice board**. Each has a **style** (the look it will have on the stage), its text, and optionally the language it is written in. The GM keeps them in a grid and presses **Reveal**; the text goes to the table chat and the handout joins the players' list. Only revealed handouts are seen by players." }
+  ],
+  "assistant": {
+    "words": ["handout", "wanted poster", "letter from", "map scrap", "terminal screen", "reveal the letter", "print a handout", "prop"],
+    "gm": "Handout shop is on. When the GM wants a prop, write it with add-handout: a short title, a style (aged-letter, wanted-poster, map-scrap, terminal, torn-note, telegram, notice-board) and a text of at most six lines in that voice. If a language is named, fill Written in. Never reveal a handout unless the GM says so. Reveal posts the text in chat; the stage styling and printing are not part of this mod yet.",
+    "player": "A player may ask what a handout said. Read only handouts that have been revealed. Never mention one the GM has not shown."
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "kit": 2,
+  "id": "degrees-of-success",
+  "name": "Degrees of success",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "How far a roll beats or misses its DC matters: a big win, a clean success, success at a cost, or a bad fail.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["chat", "assistant", "skill-check-crits", "scene-challenges", "tension-intrusions"] },
+  "options": {
+    "bigWin": { "type": "int", "default": 10, "min": 3, "max": 20, "label": "Big win: beat the DC by at least" },
+    "nearMiss": { "type": "int", "default": -3, "min": -9, "max": -1, "label": "Success at a cost: missed the DC by up to (as a minus number)" },
+    "badFail": { "type": "int", "default": -10, "min": -20, "max": -4, "label": "Bad fail: missed the DC by this much or more (as a minus number)" }
+  },
+  "hooks": [
+    {
+      "id": "big-win", "label": "Big win", "on": "roll",
+      "if": { "kind": ["check", "save", "attack"], "margin": { "atLeast": "$bigWin" } },
+      "do": [{ "chat": "{name} beats DC {dc} by {by}: a big win. Add something extra: more done, a clue, an edge on the next roll." }]
+    },
+    {
+      "id": "at-cost", "label": "Success at a cost", "on": "roll",
+      "if": { "kind": ["check", "save"], "margin": { "atLeast": "$nearMiss", "below": 0 } },
+      "do": [{ "chat": "{name} misses DC {dc} by {by}: so close. The GM can offer success at a cost (time, noise, a resource, a hard choice)." }]
+    },
+    {
+      "id": "near-miss", "label": "Near miss", "on": "roll",
+      "if": { "kind": ["attack"], "margin": { "atLeast": "$nearMiss", "below": 0 } },
+      "do": [{ "chat": "{name} misses by {by}: a glancing blow or the foe gives ground, but no damage." }]
+    },
+    {
+      "id": "bad-fail", "label": "Bad fail", "on": "roll",
+      "if": { "kind": ["check", "save"], "margin": { "below": "$badFail" } },
+      "do": [{ "chat": "{name} misses DC {dc} by {by}: it goes badly. Expect a complication." }]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Degrees of success (house rule)",
+      "text": "Put the DC in the roll's words, like `/roll d20+5 stealth dc15`. Beat it by **10 or more** for a **big win** (something extra). Beat it or meet it for a **success**. Miss by **1 to 3** and the GM may offer **success at a cost** on a check or save, or a **near miss** on an attack. Miss by **10 or more** on a check or save and it goes badly: a **complication**. The numbers are options the GM can tune."
+    }
+  ],
+  "assistant": {
+    "words": ["degrees of success", "success at a cost", "near miss", "big win", "beat the dc", "missed by"],
+    "gm": "Degrees of success is on. When a roll names a DC (dc15), the chat says how far it beat or missed it. Offer a real cost for a near miss (time, noise, a used resource, a hard choice), never a free pass. A big win earns a concrete extra. Remind the GM to put the DC in the roll's words.",
+    "player": "Degrees of success is on: put the DC in your roll if you know it, like /roll d20+5 dc15. Missing by a little may still work at a cost, and beating it by 10 or more gets you something extra."
+  }
+}

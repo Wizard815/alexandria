@@ -19,12 +19,13 @@ import { exampleFiles, guideText, previewMod } from './guide.ts';
 import { keepDraft, takeDraft } from './drafts.ts';
 import { ruleText } from './assist.ts';
 import { switchChanges, switchList, switchPresets, switchesOf, switchValue, SWITCHES } from './switches.ts';
-import { critRoll, damageMatches, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
+import { critRoll, damageMatches, dcOf, fill, hookSays, rollKind, rollMatches, type Hook } from './hooks.ts';
 import { addHookRunner, type HookEffect, type HookRoll } from '../../core/hooks.ts';
 import { chatJson, hasJob } from '../../core/ai.ts';
 import { randomInt } from 'node:crypto';
 import { satisfies } from './semver.ts';
 import { canRead, type Channel } from '../sessionchat/chat.ts';
+import { hideSecrets } from './system.ts';
 import { SCHEMA as RECORDS_SCHEMA, answerPrompt, closePrompt, listRecords, openPrompt, openRounds, readRecordLog, recordAct, runTimers, type Rec, type Said } from './recstore.ts';
 import { addCommandResolver, latestRoll, postChat, rollMessage } from '../sessionchat/hooks.ts';
 import type { Feature } from '../types.ts';
@@ -214,8 +215,10 @@ function routes(d: Deps) {
         if (m.mod.audience === 'player' && !appliesTo(db, w, m, author.accountId)) continue;
         if (m.mod.audience === 'gm' && author.role !== 'gm') continue;
         for (const h of m.mod.hooks.filter((x) => x.on === 'roll')) {
-          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name };
+          const dc = dcOf(cur.note);
+          const facts = { kind: rollKind(cur.note, !!d20), natural, total: cur.total, note: cur.note, who, name, dc };
           if (!rollMatches(h, facts, m.options)) continue;
+          const vars = { name, total: cur.total, natural, dc, margin: dc === null ? null : cur.total - dc, by: dc === null ? null : Math.abs(cur.total - dc) };
           const said = { chat: [] as string[], gmnote: [] as string[] };
           for (const x of h.do) {
             if (x.bonus !== undefined) {
@@ -224,8 +227,8 @@ function routes(d: Deps) {
             } else if (x.critDamage) {
               const out = critRoll(cur, x.critDamage, (s) => randomInt(1, s + 1));
               cur = out.roll; if (out.extra) added.push(`+${out.extra} ${h.label || m.mod.name}`);
-            } else if (x.chat) said.chat.push(fill(x.chat, { name, total: cur.total, natural }, m.options));
-            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { name, total: cur.total, natural }, m.options));
+            } else if (x.chat) said.chat.push(fill(x.chat, { ...vars, total: cur.total }, m.options));
+            else if (x.gmnote) said.gmnote.push(fill(x.gmnote, { ...vars, total: cur.total }, m.options));
             else if (x.counter && who === 'pc') {
               const add = num(x.counter.add, m.options);
               after.push(() => { if (hookCounter(db, w, m, author.accountId, x.counter!.resource, add, h.id)) changedCounts(w, author.accountId); });
@@ -296,14 +299,15 @@ function routes(d: Deps) {
     const kinds = req.query.kind ? [String(req.query.kind)] : m.mod.system.records.map((k) => k.id);
     const player = typeof req.query.player === 'string' && req.query.player ? req.query.player : undefined;
     const out: Record<string, Rec[]> = {};
-    for (const k of kinds) out[k] = listRecords(db, W(res), m, k, { player }).filter((x) => canSee(res, x));
+    for (const k of kinds) { const kind = m.mod.system.records.find((x) => x.id === k); out[k] = listRecords(db, W(res), m, k, { player }).filter((x) => canSee(res, x)).map((x) => isGM(res) ? x : hideSecrets(kind, x)); }
     res.json({ records: out });
   });
 
   r.get('/:id/records-log', requirePlayerOrGM, (req, res) => {
     const m = liveMod(res, String(req.params.id));
     const lines = readRecordLog(db, W(res), { modId: m.mod.id, recordId: typeof req.query.record === 'string' ? req.query.record : undefined, player: isGM(res) ? (typeof req.query.player === 'string' ? req.query.player : undefined) : me(res), limit: Number(req.query.limit) || 100 });
-    res.json({ log: lines });
+    const kindOf = (id: string) => m.mod.system.records.find((x) => x.id === id);
+    res.json({ log: isGM(res) ? lines : lines.map((l) => ({ ...l, before: hideSecrets(kindOf(l.kind), l.before as Record<string, unknown> | null), after: hideSecrets(kindOf(l.kind), l.after as Record<string, unknown> | null) })) });
   });
 
   r.post('/:id/records/:action', requirePlayerOrGM, (req, res) => {
@@ -316,7 +320,8 @@ function routes(d: Deps) {
     audit(db, w, me(res), 'mods.record', `${m.mod.id}:${out.action}:${out.record.id}`);
     say(w, who, out.said, m.mod.id);
     changedRecords(w, m.mod.id);
-    res.status(out.before === null ? 201 : 200).json(out);
+    const kind = m.mod.system.records.find((x) => x.id === out.record.kind);
+    res.status(out.before === null ? 201 : 200).json(isGM(res) ? out : { ...out, record: hideSecrets(kind, out.record), before: hideSecrets(kind, out.before), after: hideSecrets(kind, out.after), said: { chat: out.said.chat, gmnote: [] } });
   });
 
   // The GM opens a prompt: every player gets its choices.
@@ -344,7 +349,12 @@ function routes(d: Deps) {
     say(w, who, out.said, m.mod.id);
     changedRecords(w, m.mod.id);
     d.hub.emit(w, 'mods-prompt', { mod: m.mod.id, round: out.round.id }, (v) => v.role === 'gm' || v.accountId === who.accountId);
-    res.json(out);
+    if (isGM(res)) { res.json(out); return; }
+    // A player gets back their own answer and the record without GM-only fields or notes.
+    const kind = out.result ? m.mod.system.records.find((x) => x.id === out.result!.record.kind) : undefined;
+    const mine = out.round.answers[me(res)];
+    res.json({ round: { ...out.round, answers: mine ? { [me(res)]: mine } : {} }, said: { chat: out.said.chat, gmnote: [] },
+      result: out.result && { ...out.result, record: hideSecrets(kind, out.result.record), before: hideSecrets(kind, out.result.before), after: hideSecrets(kind, out.result.after), said: { chat: out.result.said.chat, gmnote: [] } } });
   });
 
   r.post('/:id/prompts/round/:round/close', requireGM, (req, res) => {

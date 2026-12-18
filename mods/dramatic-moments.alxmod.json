@@ -1,0 +1,46 @@
+{
+  "kit": 2,
+  "id": "dramatic-moments",
+  "name": "Dramatic moments",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "One tap for a boss reveal, a crit or a last breath: a chat line plus a cue note for the lights, sound and stage.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["lights", "sound", "stage", "scenes"] },
+  "options": {
+    "bossCue": { "type": "string", "default": "red light scene, low drone on music, boss card on the stage", "max": 120, "label": "Boss reveal cue" },
+    "critCue": { "type": "string", "default": "white flash from the lights, a sting on sfx, hero card on the stage", "max": 120, "label": "Crit cue" },
+    "downCue": { "type": "string", "default": "dim cold light, heartbeat on sfx, the fallen hero's card on the stage", "max": 120, "label": "Last breath cue" }
+  },
+  "resources": [
+    { "id": "moments", "label": "Dramatic moments", "icon": "fa-masks-theater", "max": null, "start": 0 }
+  ],
+  "actions": [
+    { "id": "boss", "label": "Boss reveal", "by": "gm", "resource": "moments", "add": 1, "askReason": true,
+      "effect": { "chat": "The room goes quiet. Something enormous steps into the light: {note}!", "gmnote": "Cue now: red light scene (lights), low drone (sound music channel), boss card (stage: image or person). A saved Scene can do all three." } },
+    { "id": "crit", "label": "Critical moment", "by": "gm", "resource": "moments", "add": 1, "askReason": true,
+      "effect": { "chat": "Time slows. {name}: {note}", "gmnote": "Cue now: white flash (lights), sting (sound sfx), hero card (stage)." } },
+    { "id": "lastbreath", "label": "Last breath", "by": "gm", "resource": "moments", "add": 1, "askReason": true,
+      "effect": { "chat": "{name} is falling. Everyone holds their breath. {note}", "gmnote": "Cue now: dim cold light (lights), heartbeat (sound sfx), the hero's card (stage). Ask for a death save." } }
+  ],
+  "commands": [
+    { "word": "bossreveal", "action": "boss" },
+    { "word": "critmoment", "action": "crit" },
+    { "word": "lastbreath", "action": "lastbreath" }
+  ],
+  "gmBand": { "chips": ["moments"], "actions": ["boss", "crit", "lastbreath"] },
+  "hooks": [
+    { "id": "nat20-moment", "label": "Natural 20 moment", "on": "roll", "if": { "natural": [20], "who": "pc" },
+      "do": [{ "chat": "A natural 20! {name} rolls {total} and the table erupts." }, { "gmnote": "Natural 20 by {name}. Cue: {critCue}. Describe it big." }] },
+    { "id": "drop-moment", "label": "Drop to 0 moment", "on": "damage", "if": { "who": "pc", "dropped": true },
+      "do": [{ "chat": "{name} goes down. Death saves begin." }, { "gmnote": "{name} dropped to 0 HP. Cue: {downCue}." }] }
+  ],
+  "rules": [
+    { "term": "Dramatic moments", "text": "Three taps for the big beats. **Boss reveal**, **Critical moment** and **Last breath** each post a chat line and give the GM a short cue note: what to do with the **lights** (a light scene), the **sound** (music, ambience or an sfx sting) and the **stage** (a card for the table's TV). A natural 20 in chat and a hero dropping to 0 HP do it by themselves. The cues are only a note: the GM fires them, or saves them in a Scene and switches it on in one tap." }
+  ],
+  "assistant": {
+    "words": ["boss reveal", "dramatic moment", "last breath", "big reveal", "make it dramatic", "cue the lights"],
+    "gm": "Dramatic moments is on. Use boss, crit or lastbreath for the big beats; each posts a line and a cue note. Name the cue in Alexandria's own parts: a light scene (lights), a music track or an sfx sting (sound), a card (stage) and a saved Scene (scenes) that sets all three at once. Cues are notes only; they do not fire by themselves. Keep a boss reveal to once or twice a night.",
+    "player": "The GM may call a boss reveal, a critical moment or a last breath. Only the GM calls them."
+  }
+}

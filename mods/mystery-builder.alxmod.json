@@ -1,0 +1,189 @@
+{
+  "kit": 2,
+  "id": "mystery-builder",
+  "name": "Mystery Builder",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Build a whole case: culprit, motive, suspects, a timeline and a web of clues for the clue board. Tables first, Minerva optional.",
+  "alexandria": ">=0.1",
+  "audience": "gm",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["clueboard", "minerva", "random-tables", "encounters", "scene-challenges", "living-factions", "rumour-mill", "generators"]
+  },
+  "options": {
+    "coverDays": { "type": "int", "default": 7, "min": 1, "max": 60, "label": "Days until the trail cools", "help": "Each Next day counts. At this number the culprit has covered their tracks (a flag for you)." },
+    "clueRule": { "type": "int", "default": 3, "min": 1, "max": 5, "label": "Clues for each conclusion", "help": "The Three Clue Rule: every conclusion the party needs gets this many clues." }
+  },
+  "hooks": [
+    { "id": "investigate-20", "label": "A natural 20 investigating", "on": "roll", "if": { "kind": ["check"], "word": "investigate", "natural": [20] },
+      "do": [{ "gmnote": "{name} rolled a natural 20 while investigating. Give them the next unfound clue, and say what it points at." }] },
+    { "id": "interview-strong", "label": "A strong interview", "on": "roll", "if": { "kind": ["check"], "word": "interview", "totalAtLeast": 15 },
+      "do": [{ "gmnote": "A strong interview ({total}). The suspect lets one detail slip: their lie, or a gap in their alibi." }] },
+    { "id": "interview-1", "label": "An interview goes wrong", "on": "roll", "if": { "kind": ["check"], "word": "interview", "natural": [1] },
+      "do": [{ "gmnote": "{name} rolled a natural 1 in an interview. The suspect shuts down and will not talk again until something changes." }] }
+  ],
+  "records": {
+    "case": {
+      "label": "Case", "plural": "Cases", "title": "title",
+      "fields": {
+        "title": "text",
+        "crime": { "type": "text", "label": "The crime" },
+        "victim": { "type": "text", "optional": true, "label": "The victim" },
+        "culprit": "ref:suspect?",
+        "motive": { "type": "enum", "values": ["money", "love", "revenge", "fear", "power", "secret", "duty", "madness"], "default": "money", "label": "Motive" },
+        "method": { "type": "text", "optional": true, "label": "How it was done" },
+        "truth": { "type": "text", "optional": true, "label": "The whole truth (for you)" },
+        "status": { "type": "enum", "values": ["planning", "running", "solved", "cold"], "default": "planning", "label": "Status" },
+        "days": { "type": "int", "default": 0, "min": 0, "label": "Days since the crime" },
+        "trailCold": { "type": "bool", "default": false, "label": "Trail gone cold" }
+      }
+    },
+    "suspect": {
+      "label": "Suspect", "plural": "Suspects", "title": "name",
+      "fields": {
+        "name": "text",
+        "case": "ref:case",
+        "role": { "type": "text", "label": "Who they are" },
+        "motive": { "type": "text", "optional": true, "label": "Reason to do it" },
+        "alibi": { "type": "text", "optional": true, "label": "Their alibi" },
+        "hides": { "type": "text", "optional": true, "label": "What they hide" },
+        "guilt": { "type": "enum", "values": ["innocent", "guilty", "accomplice"], "default": "innocent", "label": "Truth" },
+        "heat": { "type": "int", "default": 0, "min": 0, "max": 5, "label": "Suspicion (0 to 5)" },
+        "state": { "type": "enum", "values": ["free", "questioned", "accused", "cleared"], "default": "free", "label": "Where they are" }
+      }
+    },
+    "clue": {
+      "label": "Clue", "plural": "Clues", "title": "title",
+      "fields": {
+        "title": "text",
+        "case": "ref:case",
+        "points": "ref:suspect?",
+        "kind": { "type": "enum", "values": ["physical", "witness", "document", "motive", "alibi", "red-herring"], "default": "physical", "label": "Kind" },
+        "where": { "type": "text", "optional": true, "label": "Where it is found" },
+        "reveals": { "type": "text", "label": "What it tells the party" },
+        "strength": { "type": "enum", "values": ["hint", "solid", "key"], "default": "solid", "label": "Strength" },
+        "needs": { "type": "text", "optional": true, "label": "Check to find it (or none)" },
+        "found": { "type": "bool", "default": false, "label": "Found" }
+      }
+    },
+    "link": {
+      "label": "Clue link", "plural": "Clue web", "title": "label",
+      "fields": {
+        "case": "ref:case",
+        "a": "ref:clue",
+        "b": "ref:clue",
+        "label": { "type": "text", "label": "How they connect" }
+      }
+    },
+    "event": {
+      "label": "Timeline event", "plural": "Timeline", "title": "what",
+      "fields": {
+        "case": "ref:case",
+        "when": { "type": "text", "label": "When" },
+        "what": { "type": "text", "label": "What happened" },
+        "who": "ref:suspect?",
+        "known": { "type": "bool", "default": false, "label": "Known to the party" }
+      }
+    },
+    "idea": {
+      "label": "Idea", "plural": "Idea tables", "title": "text",
+      "fields": {
+        "kind": { "type": "enum", "values": ["crime", "victim", "motive", "method", "secret", "twist", "clue"], "default": "crime", "label": "Table" },
+        "text": "text"
+      },
+      "seed": [
+        { "kind": "crime", "text": "A well-liked guild master is found dead in a locked office." },
+        { "kind": "crime", "text": "The town's relic vanishes during a festival." },
+        { "kind": "crime", "text": "A shipment of grain burns the night before the harvest market." },
+        { "kind": "crime", "text": "A noble's heir is missing from a carriage on a busy road." },
+        { "kind": "crime", "text": "The temple's records are altered, and someone's claim to land is gone." },
+        { "kind": "crime", "text": "A well is poisoned in the middle of the night." },
+        { "kind": "victim", "text": "A tax collector everyone feared." },
+        { "kind": "victim", "text": "A kind healer with a secret ledger." },
+        { "kind": "victim", "text": "A travelling merchant who knew too much." },
+        { "kind": "victim", "text": "A retired guard captain." },
+        { "kind": "victim", "text": "A child who saw something." },
+        { "kind": "victim", "text": "A rival of the party's patron." },
+        { "kind": "motive", "text": "Money: a debt, an inheritance, a theft covered up." },
+        { "kind": "motive", "text": "Love: jealousy, a hidden affair, a promise broken." },
+        { "kind": "motive", "text": "Revenge: an old wrong that was never answered." },
+        { "kind": "motive", "text": "Fear: the victim was about to tell the truth." },
+        { "kind": "motive", "text": "Power: a seat, a title, a vote." },
+        { "kind": "motive", "text": "Duty: the culprit thinks they are protecting someone." },
+        { "kind": "method", "text": "A poison in the wine, given hours before." },
+        { "kind": "method", "text": "A hidden passage and a cold blade." },
+        { "kind": "method", "text": "A spell, or the look of one, to cast blame on the wrong person." },
+        { "kind": "method", "text": "An accomplice who played the culprit's part for an hour." },
+        { "kind": "method", "text": "An accident staged to look like a crime, or the other way round." },
+        { "kind": "method", "text": "A forged letter that sent the victim to the wrong place." },
+        { "kind": "secret", "text": "One suspect is hiding a love affair, not a crime." },
+        { "kind": "secret", "text": "One suspect is in debt to a dangerous creditor." },
+        { "kind": "secret", "text": "One suspect saw it and said nothing out of fear." },
+        { "kind": "secret", "text": "One suspect is not who they say they are." },
+        { "kind": "secret", "text": "One suspect is a member of a secret society." },
+        { "kind": "secret", "text": "One suspect did a different, smaller crime that same night." },
+        { "kind": "twist", "text": "The victim is alive, and fled on purpose." },
+        { "kind": "twist", "text": "There are two culprits who did not know of each other." },
+        { "kind": "twist", "text": "The patron who hired the party is the culprit." },
+        { "kind": "twist", "text": "The crime was meant to be found, to draw out someone else." },
+        { "kind": "twist", "text": "The culprit is dead already, and a second hand finished the plan." },
+        { "kind": "twist", "text": "The best clue was in the party's own hands from the start." },
+        { "kind": "clue", "text": "A torn glove with a rare dye." },
+        { "kind": "clue", "text": "A letter with a missing page." },
+        { "kind": "clue", "text": "A witness who is sure of the time, and wrong." },
+        { "kind": "clue", "text": "Mud of a kind found only on the north road." },
+        { "kind": "clue", "text": "A coin of a foreign mint, in the wrong pocket." },
+        { "kind": "clue", "text": "A smell, a sound or a habit that someone notices too late." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "new-case", "label": "New case", "by": "gm", "record": "case", "do": "create", "ask": ["title", "crime", "victim", "motive", "method"] },
+    { "id": "set-culprit", "label": "Set the culprit", "by": "gm", "record": "case", "do": "set", "ask": ["culprit", "truth"] },
+    { "id": "open-case", "label": "Open the case", "by": "gm", "record": "case", "do": "set", "set": { "status": "running", "trailCold": false },
+      "effect": { "chat": "A new case begins." } },
+    { "id": "solve", "label": "Solved", "by": "gm", "record": "case", "do": "set", "set": { "status": "solved" }, "where": { "status": "running" },
+      "effect": { "chat": "The case is solved." } },
+    { "id": "go-cold", "label": "Gone cold", "by": "gm", "record": "case", "do": "set", "set": { "status": "cold" }, "where": { "status": "running" } },
+    { "id": "add-suspect", "label": "Add a suspect", "by": "gm", "record": "suspect", "do": "create", "ask": ["name", "case", "role", "motive", "alibi", "hides", "guilt"] },
+    { "id": "heat", "label": "Change suspicion", "by": "gm", "record": "suspect", "do": "add", "field": "heat", "amount": "ask" },
+    { "id": "question", "label": "Questioned", "by": "gm", "record": "suspect", "do": "set", "set": { "state": "questioned" } },
+    { "id": "accuse", "label": "Accused", "by": "gm", "record": "suspect", "do": "set", "set": { "state": "accused" } },
+    { "id": "clear", "label": "Cleared", "by": "gm", "record": "suspect", "do": "set", "set": { "state": "cleared" } },
+    { "id": "add-clue", "label": "Add a clue", "by": "gm", "record": "clue", "do": "create", "ask": ["title", "case", "points", "kind", "where", "reveals", "strength", "needs"] },
+    { "id": "reveal", "label": "Reveal to the party", "by": "gm", "record": "clue", "do": "set", "set": { "found": true }, "where": { "found": false },
+      "effect": { "chat": "The party finds a clue: {clue.title}. {clue.reveals}", "gmnote": "Pin it on the party board (clue board) and tie it to what it points at." } },
+    { "id": "hide", "label": "Hide again", "by": "gm", "record": "clue", "do": "set", "set": { "found": false }, "where": { "found": true } },
+    { "id": "add-link", "label": "Link two clues", "by": "gm", "record": "link", "do": "create", "ask": ["case", "a", "b", "label"] },
+    { "id": "add-event", "label": "Add to the timeline", "by": "gm", "record": "event", "do": "create", "ask": ["case", "when", "what", "who"] },
+    { "id": "reveal-event", "label": "Party learns it", "by": "gm", "record": "event", "do": "set", "set": { "known": true }, "where": { "known": false },
+      "effect": { "chat": "The party learns what happened {event.when}: {event.what}" } },
+    { "id": "new-idea", "label": "Add an idea", "by": "gm", "record": "idea", "do": "create", "ask": ["kind", "text"] }
+  ],
+  "timers": [
+    { "id": "trail", "record": "case", "on": "nextDay", "where": { "status": "running" }, "field": "days", "add": 1, "goal": "$coverDays",
+      "done": { "set": { "trailCold": true } } }
+  ],
+  "views": [
+    { "id": "cases", "title": "Cases", "record": "case", "place": "gm", "columns": ["title", "crime", "motive", "status", "days", "trailCold"], "actions": ["open-case", "set-culprit", "solve", "go-cold"] },
+    { "id": "suspects", "title": "Suspects", "record": "suspect", "place": "gm", "columns": ["name", "role", "alibi", "hides", "guilt", "heat", "state"], "actions": ["heat", "question", "accuse", "clear"] },
+    { "id": "clues", "title": "Clues", "record": "clue", "place": "gm", "columns": ["title", "kind", "strength", "where", "needs", "found"], "actions": ["reveal", "hide"] },
+    { "id": "web", "title": "Clue web", "record": "link", "place": "gm", "columns": ["a", "b", "label"], "actions": [] },
+    { "id": "timeline", "title": "Timeline", "record": "event", "place": "gm", "columns": ["when", "what", "who", "known"], "actions": ["reveal-event"] },
+    { "id": "ideas", "title": "Idea tables", "record": "idea", "place": "gm", "columns": ["kind", "text"], "actions": [] }
+  ],
+  "rules": [
+    { "term": "Mystery Builder (GM tool)", "text": "A mystery is one **truth** told by many **clues**. Build the truth first: **who** did it, **what** they did, **how**, **why** and **when**. Then build the **suspects** (each with a reason, an alibi and something to hide), the **timeline** of the real night, and the **clues** that point at the truth. Roll or pick from the **Idea tables** to start. This mod is for the GM alone: players never see it." },
+    { "term": "The clue rule", "text": "Give **three clues** (the option sets it) for every conclusion the party needs, so one missed roll never ends the case. Mix kinds: **physical**, **witness**, **document**, **motive**, **alibi**. Include **red herrings**: clues that point at an innocent suspect with a good secret. A clue is **hint** (a nudge), **solid** (clear) or **key** (it names the culprit or the method). A **key** clue is never behind a check alone: also place it where the party will go." },
+    { "term": "Building the web", "text": "A **clue link** says how two clues connect (\"the glove matches the dye in the letter\"). Pin each found clue on the party's **clue board**, and tie the string when the party finds the link, not before. A web with no cycles has dead ends; a good one has at least one clue that two paths reach." },
+    { "term": "Investigating", "text": "Searching a place: a Perception or Investigation check against the clue's need. **Interviewing**: a Persuasion, Insight or Intimidation check against the suspect's resolve. Type **/roll d20+5 investigate** or **/roll d20+5 interview** so the hooks add notes: a natural 20 investigating gives the next clue; an interview total of 15 or more makes the suspect slip; a natural 1 shuts them down." },
+    { "term": "The trail cools", "text": "Each **Next day** counts days since the crime. At the limit (7 by default) the culprit has covered their tracks: mark **trail gone cold**. Physical clues are harder (+2 DC), witnesses forget, and the culprit may move. Do not punish the party; use it to raise the stakes." },
+    { "term": "Solving", "text": "The party accuses someone and says why. If they name the right culprit with at least **two** supporting clues, the case is **solved**. If they accuse the wrong person, the GM shows what the accused can prove; the case stays open. Mark each suspect **questioned**, **accused** or **cleared** as the story moves." }
+  ],
+  "assistant": {
+    "words": ["build a mystery", "murder mystery", "who did it", "whodunit", "culprit", "suspects", "red herring", "clue web", "alibi", "the crime scene", "mystery case", "detective"],
+    "tools": ["read_clue_board", "add_clue_card", "tie_clue_cards"],
+    "gm": "Mystery Builder is on (GM only). To build a case: pick or ask for a crime, victim, motive and method (Idea tables first), make 4 to 6 suspects, one of them guilty, and a timeline of the real night. Then make at least three clues for each conclusion, one or two red herrings, and one key clue that needs no roll. Add them with new-case, add-suspect, add-clue, add-link and add-event. When a clue is found, use reveal and pin it on the party clue board with add_clue_card, and tie related clues with tie_clue_cards. Never tell the players the culprit."
+  }
+}

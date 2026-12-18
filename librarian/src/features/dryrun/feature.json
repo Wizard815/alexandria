@@ -1,0 +1,13 @@
+{
+  "name": "Encounter dry run",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "addon": "encounter-dry-run",
+  "addonName": "Encounter dry run",
+  "parent": "encounters",
+  "requires": {
+    "encounters": "^1",
+    "generators": "^1",
+    "mods": "^1"
+  }
+}

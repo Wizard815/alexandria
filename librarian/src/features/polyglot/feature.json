@@ -1,0 +1,12 @@
+{
+  "name": "Polyglot",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "addon": "polyglot",
+  "addonName": "Polyglot",
+  "parent": "sessionchat",
+  "requires": {
+    "sessionchat": "^1",
+    "mods": "^1"
+  }
+}

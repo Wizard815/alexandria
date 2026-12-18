@@ -1,0 +1,768 @@
+{
+  "kit": 2,
+  "id": "npc-letters",
+  "name": "NPC conversations and letters",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Letters and dreams arrive between sessions. Players write to NPCs and the GM approves each line before the NPC answers.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "voice",
+      "broker2",
+      "sessionchat",
+      "minerva",
+      "encounters",
+      "rumour-mill",
+      "living-factions",
+      "bonds-backstories"
+    ]
+  },
+  "options": {
+    "stamps": {
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 6,
+      "label": "Letters each session",
+      "help": "How many letters a player can send between sessions."
+    },
+    "replyDays": {
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 30,
+      "label": "Days for an NPC to answer",
+      "help": "Each Next day counts once the GM approves a letter."
+    }
+  },
+  "resources": [
+    {
+      "id": "stamp",
+      "label": "Letter to send",
+      "icon": "fa-envelope",
+      "max": "$stamps",
+      "start": "$stamps"
+    }
+  ],
+  "actions": [
+    {
+      "id": "send-stamp",
+      "label": "Send a letter",
+      "by": "owner",
+      "resource": "stamp",
+      "add": -1,
+      "askReason": true,
+      "effect": {
+        "chat": "{name} sends a letter: {note}"
+      }
+    },
+    {
+      "id": "give-stamp",
+      "label": "Give a letter",
+      "by": "gm",
+      "resource": "stamp",
+      "add": 1,
+      "askReason": true
+    }
+  ],
+  "triggers": [
+    {
+      "on": "sessionStart",
+      "resource": "stamp",
+      "set": "max"
+    }
+  ],
+  "commands": [
+    {
+      "word": "letter",
+      "action": "send-stamp"
+    }
+  ],
+  "sheet": {
+    "title": "Post",
+    "resources": [
+      "stamp"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "stamp"
+    ],
+    "actions": [
+      "give-stamp"
+    ]
+  },
+  "records": {
+    "npc": {
+      "label": "NPC to write to",
+      "plural": "NPCs",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "role": {
+          "type": "text",
+          "label": "Who they are"
+        },
+        "voice": {
+          "type": "text",
+          "optional": true,
+          "label": "How they write and speak"
+        },
+        "wants": {
+          "type": "text",
+          "optional": true,
+          "label": "What they want (GM)",
+          "secret": true
+        },
+        "secret": {
+          "type": "text",
+          "optional": true,
+          "label": "What they hide (GM)",
+          "secret": true
+        },
+        "attitude": {
+          "type": "enum",
+          "values": [
+            "friendly",
+            "neutral",
+            "cold",
+            "hostile"
+          ],
+          "default": "neutral",
+          "label": "Attitude"
+        },
+        "reach": {
+          "type": "enum",
+          "values": [
+            "any",
+            "nearby",
+            "far",
+            "dreams-only"
+          ],
+          "default": "any",
+          "label": "Can be written to"
+        }
+      }
+    },
+    "post": {
+      "label": "Letter or dream",
+      "plural": "Post",
+      "owned": true,
+      "title": "subject",
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "values": [
+            "letter",
+            "dream",
+            "message",
+            "summons"
+          ],
+          "default": "letter",
+          "label": "Kind"
+        },
+        "from": {
+          "type": "text",
+          "default": "Someone",
+          "label": "From"
+        },
+        "subject": {
+          "type": "text",
+          "default": "A letter",
+          "label": "Subject"
+        },
+        "body": {
+          "type": "text",
+          "optional": true,
+          "label": "The text"
+        },
+        "days": {
+          "type": "int",
+          "default": 2,
+          "min": 1,
+          "max": 90,
+          "label": "Days on the road"
+        },
+        "wait": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Days waited"
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "transit",
+            "arrived",
+            "unread",
+            "read"
+          ],
+          "default": "transit",
+          "label": "Status"
+        }
+      }
+    },
+    "reply": {
+      "label": "Letter to an NPC",
+      "plural": "Letters to NPCs",
+      "owned": true,
+      "title": "npc",
+      "fields": {
+        "npc": "ref:npc",
+        "body": {
+          "type": "text",
+          "label": "What you write"
+        },
+        "days": {
+          "type": "int",
+          "default": 2,
+          "min": 1,
+          "max": 90,
+          "label": "Days for the answer"
+        },
+        "wait": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Days waited"
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "waiting",
+            "approved",
+            "rejected",
+            "due",
+            "answered"
+          ],
+          "default": "waiting",
+          "label": "Status"
+        },
+        "note": {
+          "type": "text",
+          "optional": true,
+          "label": "The GM's note to you"
+        },
+        "answer": {
+          "type": "text",
+          "optional": true,
+          "label": "The answer"
+        }
+      }
+    },
+    "idea": {
+      "label": "Idea",
+      "plural": "Letter and dream ideas",
+      "title": "text",
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "values": [
+            "letter",
+            "dream",
+            "reply"
+          ],
+          "default": "letter",
+          "label": "For"
+        },
+        "text": "text"
+      },
+      "seed": [
+        {
+          "kind": "letter",
+          "text": "An old friend asks for help, and does not say what with."
+        },
+        {
+          "kind": "letter",
+          "text": "A rival offers a truce, with a price."
+        },
+        {
+          "kind": "letter",
+          "text": "A patron changes the terms of the job."
+        },
+        {
+          "kind": "letter",
+          "text": "A bill, a debt notice or a summons from the town clerk."
+        },
+        {
+          "kind": "letter",
+          "text": "A letter meant for someone else, arriving by mistake."
+        },
+        {
+          "kind": "letter",
+          "text": "A threat with no name."
+        },
+        {
+          "kind": "letter",
+          "text": "News of a birth, a death or a wedding at home."
+        },
+        {
+          "kind": "dream",
+          "text": "A familiar road, but every door is shut."
+        },
+        {
+          "kind": "dream",
+          "text": "An NPC the party met, who warns them in a few words."
+        },
+        {
+          "kind": "dream",
+          "text": "A past mistake, as if it were happening now."
+        },
+        {
+          "kind": "dream",
+          "text": "A place the party will visit, seen too clearly."
+        },
+        {
+          "kind": "dream",
+          "text": "A voice that knows your name and will not say its own."
+        },
+        {
+          "kind": "dream",
+          "text": "A loved one, calling from far away."
+        },
+        {
+          "kind": "reply",
+          "text": "The NPC answers but avoids the question."
+        },
+        {
+          "kind": "reply",
+          "text": "The NPC answers kindly, then asks a favour."
+        },
+        {
+          "kind": "reply",
+          "text": "The NPC does not answer. A stranger does."
+        },
+        {
+          "kind": "reply",
+          "text": "The NPC answers in code, to be read with the right book."
+        },
+        {
+          "kind": "reply",
+          "text": "The NPC says yes, and that is the problem."
+        }
+      ]
+    }
+  },
+  "recordActions": [
+    {
+      "id": "add-npc",
+      "label": "Add an NPC",
+      "by": "gm",
+      "record": "npc",
+      "do": "create",
+      "ask": [
+        "name",
+        "role",
+        "voice",
+        "wants",
+        "secret",
+        "attitude",
+        "reach"
+      ]
+    },
+    {
+      "id": "attitude",
+      "label": "Change attitude",
+      "by": "gm",
+      "record": "npc",
+      "do": "set",
+      "ask": [
+        "attitude",
+        "reach"
+      ]
+    },
+    {
+      "id": "send-post",
+      "label": "Send a letter or dream",
+      "by": "gm",
+      "record": "post",
+      "do": "create",
+      "ask": [
+        "kind",
+        "from",
+        "subject",
+        "days"
+      ],
+      "effect": {
+        "gmnote": "On its way to {name}: {post.subject}. Write the text when it arrives."
+      }
+    },
+    {
+      "id": "deliver",
+      "label": "Deliver it",
+      "by": "gm",
+      "record": "post",
+      "do": "set",
+      "set": {
+        "status": "unread"
+      },
+      "ask": [
+        "body"
+      ],
+      "where": {
+        "status": "arrived"
+      },
+      "effect": {
+        "chat": "{name} has post: {post.subject}, from {post.from}."
+      }
+    },
+    {
+      "id": "mark-read",
+      "label": "Mark read",
+      "by": "owner",
+      "record": "post",
+      "do": "set",
+      "set": {
+        "status": "read"
+      },
+      "where": {
+        "status": "unread"
+      }
+    },
+    {
+      "id": "dream",
+      "label": "Sleep and dream",
+      "by": "owner",
+      "record": "post",
+      "do": "create",
+      "set": {
+        "kind": "dream",
+        "from": "A dream",
+        "subject": "A dream",
+        "status": "arrived"
+      },
+      "effect": {
+        "gmnote": "{name} sleeps and wants a dream. Write it, then press Deliver."
+      }
+    },
+    {
+      "id": "write",
+      "label": "Write to an NPC",
+      "by": "owner",
+      "record": "reply",
+      "do": "create",
+      "ask": [
+        "npc",
+        "body"
+      ],
+      "effect": {
+        "gmnote": "{name} wrote to {reply.npc}: {reply.body}"
+      }
+    },
+    {
+      "id": "approve",
+      "label": "Approve",
+      "by": "gm",
+      "record": "reply",
+      "do": "set",
+      "set": {
+        "status": "approved"
+      },
+      "where": {
+        "status": "waiting"
+      }
+    },
+    {
+      "id": "edit-approve",
+      "label": "Edit and approve",
+      "by": "gm",
+      "record": "reply",
+      "do": "set",
+      "set": {
+        "status": "approved"
+      },
+      "ask": [
+        "body"
+      ],
+      "where": {
+        "status": "waiting"
+      }
+    },
+    {
+      "id": "reject",
+      "label": "Send back",
+      "by": "gm",
+      "record": "reply",
+      "do": "set",
+      "set": {
+        "status": "rejected"
+      },
+      "ask": [
+        "note"
+      ],
+      "where": {
+        "status": "waiting"
+      }
+    },
+    {
+      "id": "answer",
+      "label": "Answer",
+      "by": "gm",
+      "record": "reply",
+      "do": "set",
+      "set": {
+        "status": "answered"
+      },
+      "ask": [
+        "answer"
+      ],
+      "effect": {
+        "chat": "{name} has an answer from {reply.npc}."
+      }
+    },
+    {
+      "id": "drop",
+      "label": "Take it back",
+      "by": "owner",
+      "record": "reply",
+      "do": "remove",
+      "where": {
+        "status": "waiting"
+      }
+    },
+    {
+      "id": "new-idea",
+      "label": "Add an idea",
+      "by": "gm",
+      "record": "idea",
+      "do": "create",
+      "ask": [
+        "kind",
+        "text"
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "id": "post-road",
+      "record": "post",
+      "on": "nextDay",
+      "where": {
+        "status": "transit"
+      },
+      "field": "wait",
+      "add": 1,
+      "goal": "days",
+      "done": {
+        "set": {
+          "status": "arrived"
+        },
+        "chat": "A letter is on its way to {name}: {post.subject}."
+      }
+    },
+    {
+      "id": "reply-road",
+      "record": "reply",
+      "on": "nextDay",
+      "where": {
+        "status": "approved"
+      },
+      "field": "wait",
+      "add": 1,
+      "goal": "days",
+      "done": {
+        "set": {
+          "status": "due"
+        },
+        "chat": "An answer is due to {name}'s letter to {reply.npc}."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "id": "the-post",
+      "button": "Open the post",
+      "title": "Between sessions",
+      "text": "Do you write a letter, sleep on it, or let it be?",
+      "choices": [
+        {
+          "label": "Write to an NPC",
+          "action": "write"
+        },
+        {
+          "label": "Sleep and dream",
+          "action": "dream"
+        },
+        {
+          "label": "Nothing",
+          "skip": true
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "npcs",
+      "title": "NPCs",
+      "record": "npc",
+      "place": "gm",
+      "columns": [
+        "name",
+        "role",
+        "voice",
+        "attitude",
+        "reach",
+        "wants"
+      ],
+      "actions": [
+        "attitude"
+      ]
+    },
+    {
+      "id": "mail",
+      "title": "Post",
+      "record": "post",
+      "place": "gm",
+      "columns": [
+        "kind",
+        "from",
+        "subject",
+        "days",
+        "wait",
+        "status"
+      ],
+      "actions": [
+        "deliver"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "to-npcs",
+      "title": "Letters to NPCs",
+      "record": "reply",
+      "place": "gm",
+      "columns": [
+        "npc",
+        "body",
+        "status",
+        "answer"
+      ],
+      "actions": [
+        "approve",
+        "edit-approve",
+        "reject",
+        "answer"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "ideas",
+      "title": "Ideas",
+      "record": "idea",
+      "place": "gm",
+      "columns": [
+        "kind",
+        "text"
+      ],
+      "actions": []
+    },
+    {
+      "id": "my-post",
+      "title": "My post",
+      "record": "post",
+      "place": "sheet",
+      "columns": [
+        "kind",
+        "from",
+        "subject",
+        "body",
+        "status"
+      ],
+      "actions": [
+        "mark-read"
+      ]
+    },
+    {
+      "id": "my-letters",
+      "title": "My letters",
+      "record": "reply",
+      "place": "sheet",
+      "columns": [
+        "npc",
+        "body",
+        "status",
+        "note",
+        "answer"
+      ],
+      "actions": [
+        "drop"
+      ]
+    },
+    {
+      "id": "who-to-write",
+      "title": "Who you can write to",
+      "record": "npc",
+      "place": "player",
+      "columns": [
+        "name",
+        "role",
+        "reach"
+      ],
+      "actions": []
+    }
+  ],
+  "widgets": [
+    {
+      "id": "post",
+      "title": "Post",
+      "place": "own",
+      "show": [
+        {
+          "resource": "stamp",
+          "label": "Letters left"
+        },
+        {
+          "records": "post",
+          "label": "Post"
+        },
+        {
+          "action": "send-stamp"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Letters and dreams (house rule)",
+      "text": "Between sessions, the world writes to the players. The GM sends a **letter** (a subject, who from, and days on the road) or a **dream**. When it **arrives**, the GM writes the text and presses **Deliver**. The player reads it on their sheet. Nothing reaches a player until the GM presses **Deliver**: the text is empty until then."
+    },
+    {
+      "term": "Writing to an NPC",
+      "text": "A player picks an NPC from the list and writes what they say. Each letter uses one of their **letters to send** for the session (**/letter**; 2 by default). The GM reads each one and presses **Approve**, **Edit and approve** (change a line), or **Send back** with a note. Nothing goes to the NPC until it is approved. Approval is for **every line**. The GM decides if the NPC can be reached at all (far away, dreams only)."
+    },
+    {
+      "term": "Answers",
+      "text": "Once a letter is approved, each **Next day** counts. After the days (2 by default) an answer is **due**. The GM writes the NPC's reply in the NPC's voice (the assistant can draft it) and presses **Answer**. The player sees it on their sheet. The NPC's answer can change their attitude, start a quest, or make a demand."
+    },
+    {
+      "term": "Dreams",
+      "text": "A player may **sleep and dream** to ask the GM for a dream. A dream might carry a warning, a memory, a vision or an NPC reaching out. Dreams cost no letter. The GM writes it and presses **Deliver**."
+    },
+    {
+      "term": "Conversation in play",
+      "text": "This mod covers letters and dreams as text. A live talk with an NPC (voice, or the Broker answering in character) is separate: use the NPC's **voice** line as the guide for how they speak, and keep the GM's hand on every line the NPC says."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "write a letter",
+      "letter to",
+      "a letter arrives",
+      "send a letter",
+      "the post",
+      "a dream",
+      "dream about",
+      "write to the",
+      "npc reply",
+      "answer the letter",
+      "between sessions"
+    ],
+    "tools": [
+      "list_npc_voices"
+    ],
+    "gm": "NPC letters is on. When a player writes to an NPC, show the GM the text and wait: do not deliver anything until the GM presses approve (or edit-approve, or reject with a note). Draft the NPC's answer in the NPC's voice (use the voice line and any voice preset), keep it short, and offer it to the GM; the GM presses answer with the final text. For incoming mail use send-post with days on the road, then when it arrives write the body and press deliver. Dreams: offer three short ideas from the idea list and let the GM choose one.",
+    "player": "You can write to NPCs you know: use write with the NPC and your text. The GM reads it first and answers later. You have a few letters each session (/letter). Check My post for letters and dreams and My letters for answers. Do not invent an NPC's reply; wait for the GM."
+  }
+}

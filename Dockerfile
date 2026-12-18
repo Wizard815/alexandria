@@ -46,6 +46,8 @@ COPY mods ./mods
 # Example code mods (never loaded from here; a server keeps its own in /data/code-mods, docs/CODE_MODS.md).
 COPY code-mods ./code-mods
 COPY templates ./templates
+# Collections and adventure packs that come with Alexandria (docs/COLLECTIONS.md); a server adds its own with ALX_COLLECTIONS_DIR.
+COPY collections ./collections
 COPY --from=web /src/web/dist ./web/dist
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ARG ALX_VERSION=0.1.0-alpha.1
