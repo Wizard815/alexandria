@@ -9,6 +9,7 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction } fro
 import { Block, BlockRow, Chip } from '../../ui/blocks.tsx';
 import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 import { askAssistant } from '../agent/prefill.ts';
+import { GameSetup } from './gameSetup.tsx';
 
 interface Light { id: string; label: string; kind: string; owner: string | null; turnsLeft: number; lit: boolean }
 interface Room { id: string; name: string; state: 'unexplored' | 'explored' | 'cleared' | 'restocked'; notes?: string }
@@ -47,7 +48,7 @@ function DelvePage() {
 }
 
 
-interface GameInfo { version: string; built: boolean; play: string }
+interface GameInfo { version: string; built: boolean; play: string; looks?: number; foeLooks?: number; roomKinds?: string[] }
 
 /** The Lantern Deep code mod (code-mods/delve-game) approved and built? Quietly null if not. */
 function useGameInfo() {
@@ -101,11 +102,20 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
   const turn = (action: string) => act.run(async () => { const out = await w.call<{ rolls: any[] }>('POST', `/delve/d/${r.id}/turn`, { action, note }); setRolls(out.rolls); setNote(''); });
   const running = r.status === 'running';
   const game = useGameInfo();
-  const [view, setView] = useState<'game' | 'lists'>('game');
+  const [view, setView] = useState<'game' | 'lists' | 'setup'>('game');
   const showGame = !!game && view === 'game';
+  // Set up (GM, a game mod that knows parties): who dives, companions, the dungeon plan, the Foes list
+  if (game && view === 'setup' && isGM) {
+    return (
+      <div className="stack">
+        <Tabs value={view} onChange={setView} label="Delve view" items={[['game', 'Game'], ['lists', 'Lists'], ['setup', 'Set up the game']]} />
+        <GameSetup runId={r.id} rooms={r.rooms.map((x) => ({ id: x.id, name: x.name }))} base={game.play.replace(/index\.html$/, '')} looks={game.looks ?? 30} foeLooks={game.foeLooks ?? 20} kinds={game.roomKinds ?? ['room']} />
+      </div>
+    );
+  }
   return (
     <div className="stack">
-      {game && <Tabs value={view} onChange={setView} label="Delve view" items={[['game', 'Game'], ['lists', 'Lists']]} />}
+      {game && <Tabs value={view} onChange={setView} label="Delve view" items={isGM && game.roomKinds ? [['game', 'Game'], ['lists', 'Lists'], ['setup', 'Set up the game']] : [['game', 'Game'], ['lists', 'Lists']]} />}
       {showGame && <GameView r={r} info={game} />}
       <div className="card stack">
         <div className="row between wrap">

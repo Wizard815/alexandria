@@ -13,6 +13,11 @@
 //   GET /api/worlds/:world/codemods/delve-game/state/:run   { runId, atRoom, order, fx } (players too: order is the
 //                                                            rooms' ids only, so their map is laid out like the GM's)
 //   PUT /api/worlds/:world/codemods/delve-game/state/:run   { atRoom?, fx? } (GM) where the party stands, the last fight
+//   PUT .../map/:run      { rooms: { id: { from, kind } } } (GM) the dungeon plan: which room opens off which, kinds
+//   POST .../vote/:run    { room } (players) where they want to go; the GM sees the votes and moves the party
+//   GET/PUT .../looks[/:who]  30 hero looks, one per player (players their own, the GM anyone's)
+//   GET/POST/PUT/DELETE .../foes[/:id]  (GM) the Foes list: 16 defaults (rules.mjs) plus the GM's own
+//   GET/PUT .../party/:run  who dives, companions (GM), fight stats from sheets and packs (GM; a player their own)
 //
 // Live event `delve` on a move, so every open Delve page (and game) catches up.
 
@@ -20,6 +25,7 @@ import { readFileSync, statSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, potionDice } from './rules.mjs';
 
 const ID = 'delve-game';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,14 +49,42 @@ const SCHEMA = `
     at_room TEXT NOT NULL DEFAULT '',
     fx TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_looks (
+    world_id TEXT NOT NULL,
+    who TEXT NOT NULL,
+    look INTEGER NOT NULL,
+    PRIMARY KEY (world_id, who)
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_foes (
+    id TEXT PRIMARY KEY,
+    world_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    look INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL,
+    ac INTEGER NOT NULL,
+    hit INTEGER NOT NULL,
+    damage TEXT NOT NULL,
+    words TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
   );`;
+
+// Columns added after 0.1.0: the run's party (who is not diving, companions), the dungeon plan (which room opens off
+// which, room kinds) and the players' votes for where to go next.
+function migrate(db) {
+  const cols = db.prepare('PRAGMA table_info(delve_game_state)').all().map((c) => c.name);
+  for (const c of ['party', 'rooms', 'votes']) if (!cols.includes(c)) db.exec(`ALTER TABLE delve_game_state ADD COLUMN ${c} TEXT NOT NULL DEFAULT '{}'`);
+}
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
 const all = (d, sql, ...p) => d.db.prepare(sql).all(...p);
 const run = (d, sql, ...p) => d.db.prepare(sql).run(...p);
+const json = (s, dflt) => { try { const v = JSON.parse(s ?? ''); return v && typeof v === 'object' ? v : dflt; } catch { return dflt; } };
+const now = () => new Date().toISOString();
 
 const viewer = (res) => res.locals?.w?.viewer ?? { role: 'guest', accountId: '' };
 const worldOf = (res) => res.locals?.w?.world?.id;
+const me = (res) => String(viewer(res).accountId ?? viewer(res).id ?? '');
 const isGM = (res) => viewer(res).role === 'gm';
 const fail = (status, error) => Object.assign(new Error(error), { status });
 
@@ -67,33 +101,142 @@ function handler(fn) {
   };
 }
 
+/** cleanFoe/cleanNpc throw plain messages: a 400 here. */
+const bad = (fn) => { try { return fn(); } catch (e) { throw fail(400, e.message); } };
+
 export const built = () => existsSync(join(WEB_DIR, 'index.html')) && existsSync(join(WEB_DIR, 'index.wasm'));
 
 /** The run, if it is in this world and the viewer may see it (players: running delves only, as the Delve addon). */
 function runOf(d, res, runId) {
   let r;
-  try { r = one(d, 'SELECT id, status FROM delve_runs WHERE id = ? AND world_id = ?', runId, worldOf(res)); } catch { throw fail(409, 'The Delve addon is not installed'); }
+  try { r = one(d, 'SELECT id, status, depth FROM delve_runs WHERE id = ? AND world_id = ?', runId, worldOf(res)); } catch { throw fail(409, 'The Delve addon is not installed'); }
   if (!r || (!isGM(res) && r.status !== 'running')) throw fail(404, 'No such delve');
   return r;
 }
 
-/** A quick fight's replay data: numbers only (never the encounter's text, which is the GM's). */
+const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+const ints = (a, max, lo, hi) => (Array.isArray(a) ? a.slice(0, max).map((v) => int(v, lo, hi)) : []);
+
+/**
+ * A quick fight's replay: numbers only (never the encounter's text, which is the GM's). The GM's game sends every
+ * blow, so players watching see exactly the same fight. Blows are [from (0 hero, 1 foe), who, target, amount, kind]
+ * with kind 0 hit, 1 miss, 2 heal, 3 potion, 4 crit.
+ */
 export function cleanFx(fx) {
   if (!fx || typeof fx !== 'object') return {};
-  const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
   return {
-    id: String(fx.id ?? '').slice(0, 60), kind: fx.kind === 'fight' ? 'fight' : 'none', n: int(fx.n, 1, 6), tile: int(fx.tile, 0, 131),
-    heroes: int(fx.heroes, 1, 8), level: int(fx.level, 1, 99), seed: int(fx.seed, 0, 0xffffffff), room: String(fx.room ?? '').slice(0, 60),
+    id: String(fx.id ?? '').slice(0, 60), kind: fx.kind === 'fight' ? 'fight' : 'none', room: String(fx.room ?? '').slice(0, 60),
+    win: fx.win === true, rounds: int(fx.rounds, 0, 99),
+    heroes: (Array.isArray(fx.heroes) ? fx.heroes : []).slice(0, 12).map((h) => ({ id: String(h?.id ?? '').slice(0, 60), look: int(h?.look, 0, LOOKS - 1), hp: int(h?.hp, -999, 9999), maxHp: int(h?.maxHp, 1, 9999) })),
+    foes: (Array.isArray(fx.foes) ? fx.foes : []).slice(0, 8).map((f) => ({ look: int(f?.look, 0, FOE_LOOKS - 1), hp: int(f?.hp, 1, 9999) })),
+    blows: (Array.isArray(fx.blows) ? fx.blows : []).slice(0, 400).map((b) => ints(b, 5, -1, 9999)).filter((b) => b.length === 5),
   };
 }
 
-function stateOut(d, runId) {
-  const s = one(d, 'SELECT * FROM delve_game_state WHERE run_id = ?', runId);
+function rowOf(d, runId) {
+  return one(d, 'SELECT * FROM delve_game_state WHERE run_id = ?', runId);
+}
+
+function saveRow(d, runId, worldId, patch) {
+  const prev = rowOf(d, runId);
+  const v = {
+    at_room: prev?.at_room ?? '', fx: prev?.fx ?? '{}', party: prev?.party ?? '{}', rooms: prev?.rooms ?? '{}', votes: prev?.votes ?? '{}', ...patch,
+  };
+  run(d, `INSERT INTO delve_game_state (run_id, world_id, at_room, fx, party, rooms, votes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(run_id) DO UPDATE SET at_room = excluded.at_room, fx = excluded.fx, party = excluded.party, rooms = excluded.rooms,
+    votes = excluded.votes, updated_at = excluded.updated_at`, runId, worldId, v.at_room, v.fx, v.party, v.rooms, v.votes, now());
+  try { d.hub.emit(worldId, 'delve', {}, () => true); } catch { /* a live event never breaks a move */ }
+}
+
+const nameOf = (d, worldId, aid) => {
+  const m = one(d, 'SELECT a.display_name, m.character_name FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.account_id = ?', worldId, aid);
+  return m ? m.character_name || m.display_name : '?';
+};
+
+/** Who votes for which room, by room: { roomId: [names] } (everyone sees the names, like a show of hands). */
+function votesOut(d, worldId, row) {
+  const out = {};
+  for (const [aid, room] of Object.entries(json(row?.votes, {}))) (out[room] ??= []).push(nameOf(d, worldId, aid));
+  return out;
+}
+
+/** The dungeon plan: { roomId: { from, kind } } for rooms that still exist. */
+function roomsOut(d, runId, row) {
+  const ids = new Set(all(d, 'SELECT id FROM delve_rooms WHERE run_id = ?', runId).map((x) => x.id));
+  const out = {};
+  for (const [id, v] of Object.entries(json(row?.rooms, {}))) {
+    if (!ids.has(id)) continue;
+    out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: ROOM_KINDS.includes(v?.kind) ? v.kind : 'room' };
+  }
+  return out;
+}
+
+function stateOut(d, runId, worldId) {
+  const s = rowOf(d, runId);
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
-  let fx = {};
-  try { fx = JSON.parse(s?.fx ?? '{}'); } catch { /* none */ }
-  return { runId, atRoom: s?.at_room ?? '', order, fx };
+  return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s), votes: votesOut(d, worldId, s) };
+}
+
+// ---- looks, foes, party ----
+
+function looksOf(d, worldId) {
+  return Object.fromEntries(all(d, 'SELECT who, look FROM delve_game_looks WHERE world_id = ?', worldId).map((x) => [x.who, x.look]));
+}
+
+function foesOf(d, worldId) {
+  const own = all(d, 'SELECT * FROM delve_game_foes WHERE world_id = ? ORDER BY name', worldId)
+    .map((f) => ({ id: f.id, name: f.name, look: f.look, hp: f.hp, ac: f.ac, hit: f.hit, damage: f.damage, words: f.words, own: true }));
+  return [...own, ...DEFAULT_FOES.filter((f) => !own.some((o) => o.name.toLowerCase() === f.name.toLowerCase())).map((f) => ({ ...f, own: false }))];
+}
+
+function characterOf(d, worldId, aid) {
+  let row;
+  try { row = one(d, 'SELECT hp, max_hp, modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid); } catch { return { vitals: {}, character: null }; }
+  const mods = json(row?.modules, []);
+  const ch = Array.isArray(mods) ? mods.find((m) => m?.type === 'character')?.data ?? null : null;
+  return { vitals: { hp: row?.hp ?? undefined, maxHp: row?.max_hp ?? undefined }, character: ch };
+}
+
+function itemsOf(d, worldId, owner) {
+  try {
+    return all(d, "SELECT id, name, qty FROM items WHERE world_id = ? AND owner = ? AND (status IS NULL OR status = 'approved') ORDER BY name", worldId, owner);
+  } catch {
+    return all(d, 'SELECT id, name, qty FROM items WHERE world_id = ? AND owner = ? ORDER BY name', worldId, owner);
+  }
+}
+
+/**
+ * The run's party: every player in the world who is diving (the GM can leave some out) and the GM's companions.
+ * The GM gets fight stats (from sheets and inventories); a player gets names and looks, and their own stats.
+ */
+function partyOut(d, res, runId) {
+  const w = worldOf(res);
+  const row = rowOf(d, runId);
+  const party = json(row?.party, {});
+  const out = new Set(Array.isArray(party.out) ? party.out : []);
+  const looks = looksOf(d, w);
+  const players = all(d, `SELECT a.id, a.display_name, m.character_name FROM members m JOIN accounts a ON a.id = m.account_id
+    WHERE m.world_id = ? AND m.role = 'player' ORDER BY a.display_name`, w);
+  const gm = isGM(res);
+  const heroes = [];
+  players.forEach((p, i) => {
+    const h = { id: p.id, kind: 'pc', name: p.character_name || p.display_name, look: looks[p.id] ?? (i * 7) % LOOKS, diving: !out.has(p.id), mine: p.id === me(res) };
+    if (gm || h.mine) Object.assign(h, heroStats({ ...characterOf(d, w, p.id), items: itemsOf(d, w, p.id) }));
+    heroes.push(h);
+  });
+  for (const n of Array.isArray(party.npcs) ? party.npcs : []) {
+    const h = { id: n.id, kind: 'npc', name: n.name, look: n.look, diving: n.diving !== false, mine: false };
+    if (gm) Object.assign(h, { level: 1, hp: n.hp, maxHp: n.maxHp, ac: n.ac, attack: { name: 'Attack', hit: n.hit, damage: n.damage, from: 'npc' }, heal: null, potions: [], personId: n.personId });
+    heroes.push(h);
+  }
+  const stash = itemsOf(d, w, 'party');
+  return {
+    runId, heroes,
+    stash: stash.map((it) => ({ id: it.id, name: it.name, qty: it.qty })),
+    // healing potions in the party stash: anyone diving can drink one
+    stashPotions: stash.map((it) => ({ itemId: it.id, name: it.name, qty: it.qty, dice: potionDice(it.name) })).filter((p) => p.dice && p.qty > 0),
+  };
 }
 
 // Files are read once and kept (the wasm also gzipped once): the game is a few files that change only on reinstall.
@@ -116,6 +259,7 @@ function file(name) {
 export default {
   id: ID,
   schema: SCHEMA,
+  migrate,
 
   appRoutes(app) {
     app.use(PLAY_PATH, (req, res, next) => {
@@ -142,24 +286,135 @@ export default {
 
   worldRoutes(d) {
     const r = d.Router();
-    r.get('/info', handler(() => ({ version: MANIFEST.version, built: built(), play: `${PLAY_PATH}index.html` })));
-    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id)));
+    const W = (res) => worldOf(res);
+    const gmOnly = (res, why) => { if (!isGM(res)) throw fail(403, why); };
+
+    r.get('/info', handler(() => ({ version: MANIFEST.version, built: built(), play: `${PLAY_PATH}index.html`, looks: LOOKS, foeLooks: FOE_LOOKS, roomKinds: ROOM_KINDS })));
+
+    // ---- where the party stands, the last quick fight, the dungeon plan, votes ----
+    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res))));
     r.put('/state/:run', handler((req, res) => {
-      if (!isGM(res)) throw fail(403, 'Only the Game Master moves the party');
+      gmOnly(res, 'Only the Game Master moves the party');
       const x = runOf(d, res, String(req.params.run));
       const b = req.body ?? {};
-      const prev = one(d, 'SELECT * FROM delve_game_state WHERE run_id = ?', x.id);
-      let at = prev?.at_room ?? '';
+      const patch = {};
       if (b.atRoom !== undefined) {
-        at = String(b.atRoom ?? '');
+        const at = String(b.atRoom ?? '');
         if (at && !one(d, 'SELECT 1 FROM delve_rooms WHERE id = ? AND run_id = ?', at, x.id)) throw fail(400, "atRoom must be one of this delve's rooms");
+        patch.at_room = at;
+        patch.votes = '{}'; // the party moved: the show of hands starts over
       }
-      const fx = b.fx !== undefined ? JSON.stringify(cleanFx(b.fx)) : prev?.fx ?? '{}';
-      run(d, `INSERT INTO delve_game_state (run_id, world_id, at_room, fx, updated_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO UPDATE SET at_room = excluded.at_room, fx = excluded.fx, updated_at = excluded.updated_at`, x.id, worldOf(res), at, fx, new Date().toISOString());
-      try { d.hub.emit(worldOf(res), 'delve', {}, () => true); } catch { /* a live event never breaks a move */ }
-      return stateOut(d, x.id);
+      if (b.fx !== undefined) patch.fx = JSON.stringify(cleanFx(b.fx));
+      saveRow(d, x.id, W(res), patch);
+      return stateOut(d, x.id, W(res));
     }));
+
+    // The dungeon plan (GM): { rooms: { roomId: { from: roomId | '', kind } } }. `from` is the room it opens off; the
+    // game lays the map out from it (rooms with none hang off the room before them).
+    r.put('/map/:run', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master plans the dungeon');
+      const x = runOf(d, res, String(req.params.run));
+      const ids = new Set(all(d, 'SELECT id FROM delve_rooms WHERE run_id = ?', x.id).map((v) => v.id));
+      const prev = json(rowOf(d, x.id)?.rooms, {});
+      const next = { ...prev };
+      for (const [id, v] of Object.entries(req.body?.rooms ?? {})) {
+        if (!ids.has(id)) throw fail(400, `No room ${id} in this delve`);
+        const from = String(v?.from ?? prev[id]?.from ?? '');
+        if (from && (!ids.has(from) || from === id)) throw fail(400, 'A room opens off another room of this delve');
+        const kind = String(v?.kind ?? prev[id]?.kind ?? 'room');
+        if (!ROOM_KINDS.includes(kind)) throw fail(400, `kind must be one of ${ROOM_KINDS.join(', ')}`);
+        next[id] = { from, kind };
+      }
+      // no loops: following `from` must end
+      for (const id of Object.keys(next)) {
+        const seen = new Set();
+        for (let at = id; at; at = next[at]?.from) {
+          if (seen.has(at)) throw fail(400, 'Those rooms open off each other in a loop');
+          seen.add(at);
+        }
+      }
+      saveRow(d, x.id, W(res), { rooms: JSON.stringify(next) });
+      return stateOut(d, x.id, W(res));
+    }));
+
+    // A player's vote for where the party goes next ({ room } or { room: '' } to take it back).
+    r.post('/vote/:run', handler((req, res) => {
+      const x = runOf(d, res, String(req.params.run));
+      if (viewer(res).role !== 'player') throw fail(403, 'Only players vote; the Game Master moves the party');
+      const room = String(req.body?.room ?? '');
+      if (room && !one(d, 'SELECT 1 FROM delve_rooms WHERE id = ? AND run_id = ?', room, x.id)) throw fail(400, "room must be one of this delve's rooms");
+      const votes = json(rowOf(d, x.id)?.votes, {});
+      if (room) votes[me(res)] = room; else delete votes[me(res)];
+      saveRow(d, x.id, W(res), { votes: JSON.stringify(votes) });
+      return stateOut(d, x.id, W(res));
+    }));
+
+    // ---- looks: 30 hero looks, one per player per world; NPC companions have theirs in the party ----
+    r.get('/looks', handler((req, res) => ({ count: LOOKS, mine: looksOf(d, W(res))[me(res)] ?? null, all: looksOf(d, W(res)) })));
+    r.put('/looks/:who', handler((req, res) => {
+      const who = req.params.who === 'me' ? me(res) : String(req.params.who);
+      if (who !== me(res)) gmOnly(res, 'You can only change your own look');
+      if (!one(d, 'SELECT 1 FROM members WHERE world_id = ? AND account_id = ?', W(res), who)) throw fail(404, 'Not in this world');
+      const look = Number(req.body?.look);
+      if (!Number.isInteger(look) || look < 0 || look >= LOOKS) throw fail(400, `look must be 0 to ${LOOKS - 1}`);
+      run(d, 'INSERT INTO delve_game_looks (world_id, who, look) VALUES (?, ?, ?) ON CONFLICT(world_id, who) DO UPDATE SET look = excluded.look', W(res), who, look);
+      try { d.hub.emit(W(res), 'delve', {}, () => true); } catch { /* fine */ }
+      return { who, look };
+    }));
+
+    // ---- foes: the defaults plus the GM's own (same name = the GM's replaces the default) ----
+    r.get('/foes', handler((req, res) => {
+      gmOnly(res, 'Foes are the Game Master\'s');
+      return { foes: foesOf(d, W(res)), looks: FOE_LOOKS };
+    }));
+    r.post('/foes', handler((req, res) => {
+      gmOnly(res, 'Foes are the Game Master\'s');
+      const f = bad(() => cleanFoe(req.body));
+      if ((one(d, 'SELECT COUNT(*) AS n FROM delve_game_foes WHERE world_id = ?', W(res))?.n ?? 0) >= 300) throw fail(400, 'That is a lot of foes: 300 at most');
+      const id = `foe-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+      run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+      res.status(201);
+      return { id, ...f, own: true };
+    }));
+    r.put('/foes/:id', handler((req, res) => {
+      gmOnly(res, 'Foes are the Game Master\'s');
+      const f = bad(() => cleanFoe(req.body));
+      const hit = run(d, 'UPDATE delve_game_foes SET name = ?, look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, updated_at = ? WHERE id = ? AND world_id = ?',
+        f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now(), String(req.params.id), W(res));
+      if (!hit.changes) throw fail(404, 'No such foe (default foes are changed by adding one with the same name)');
+      return { id: String(req.params.id), ...f, own: true };
+    }));
+    r.delete('/foes/:id', handler((req, res) => {
+      gmOnly(res, 'Foes are the Game Master\'s');
+      run(d, 'DELETE FROM delve_game_foes WHERE id = ? AND world_id = ?', String(req.params.id), W(res));
+      return { ok: true };
+    }));
+
+    // ---- the party: who dives, companions, and the fight stats from sheets and packs ----
+    r.get('/party/:run', handler((req, res) => partyOut(d, res, runOf(d, res, String(req.params.run)).id)));
+    // GM: { out: [accountId] (players not diving), npcs: [{ id?, name, look, hp, maxHp, ac, hit, damage, personId?, diving? }] }
+    // or { npcHp: { npcId: hp } } after a fight.
+    r.put('/party/:run', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master sets up the party');
+      const x = runOf(d, res, String(req.params.run));
+      const b = req.body ?? {};
+      const party = json(rowOf(d, x.id)?.party, {});
+      if (b.out !== undefined) {
+        const players = new Set(all(d, "SELECT account_id FROM members WHERE world_id = ? AND role = 'player'", W(res)).map((m) => m.account_id));
+        party.out = (Array.isArray(b.out) ? b.out : []).map(String).filter((a) => players.has(a));
+      }
+      if (b.npcs !== undefined) {
+        if (!Array.isArray(b.npcs) || b.npcs.length > 8) throw fail(400, 'npcs must be a list of up to 8 companions');
+        party.npcs = bad(() => b.npcs.map((n, i) => ({ ...cleanNpc(n, i), diving: n?.diving !== false })));
+      }
+      if (b.npcHp && typeof b.npcHp === 'object') {
+        party.npcs = (party.npcs ?? []).map((n) => (b.npcHp[n.id] !== undefined ? { ...n, hp: int(b.npcHp[n.id], 0, n.maxHp) } : n));
+      }
+      saveRow(d, x.id, W(res), { party: JSON.stringify(party) });
+      return partyOut(d, res, x.id);
+    }));
+
     return r;
   },
 };

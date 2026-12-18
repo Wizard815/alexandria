@@ -77,6 +77,28 @@ try {
   const pst = await api('GET', `${A}/codemods/delve-game/state/${dv.id}`, jess);
   check(pst.order.length === 7 && !JSON.stringify(pst).includes('lich'), 'players get the room order, never names or notes');
 
+  // 0.2: the dungeon plan, the party, looks, votes, foes, companions
+  const M = `${A}/codemods/delve-game`;
+  const plan = await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [id('Chapel of hours')]: { from: id('Bone hall'), kind: 'shrine' }, [id('Collapsed stair')]: { from: id('Ossuary'), kind: 'stairs' }, [id("Embalmer's den")]: { from: id('Ossuary'), kind: 'treasure' } } });
+  check(plan.rooms?.[id('Chapel of hours')]?.kind === 'shrine', 'the GM plans the dungeon: which room opens off which, room kinds');
+  check((await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [id('Bone hall')]: { from: id('Chapel of hours') } } }))._status === 400, 'a plan cannot loop');
+  check((await api('PUT', `${M}/map/${dv.id}`, jess, { rooms: {} }))._status === 403, 'players do not plan the dungeon');
+  const gp = await api('GET', `${M}/party/${dv.id}`, gm);
+  check(gp.heroes?.length >= 2 && gp.heroes.every((h) => h.attack && h.ac), 'the GM gets every player\'s fight stats from their sheet');
+  const jp = await api('GET', `${M}/party/${dv.id}`, jess);
+  check(jp.heroes?.some((h) => h.mine && h.attack) && jp.heroes.filter((h) => !h.mine).every((h) => h.hp === undefined), 'a player gets their own stats, not the others\'');
+  check((await api('PUT', `${M}/looks/me`, jess, { look: 21 })).look === 21, 'a player picks their look');
+  check((await api('PUT', `${M}/looks/${gp.heroes.find((h) => !h.mine && h.id !== jp.heroes.find((x) => x.mine).id)?.id}`, jess, { look: 3 }))._status === 403, 'but not someone else\'s');
+  const vt = await api('POST', `${M}/vote/${dv.id}`, jess, { room: id('Bone hall') });
+  check(vt.votes?.[id('Bone hall')]?.length === 1, 'a player votes for where to go');
+  check((await api('POST', `${M}/vote/${dv.id}`, gm, { room: id('Bone hall') }))._status === 403, 'the GM moves, players vote');
+  const nf = await api('POST', `${M}/foes`, gm, { name: 'Crypt skeleton', look: 19, hp: 13, ac: 13, hit: 4, damage: '1d6+2', words: 'skeleton skeletons' });
+  check(nf._status === 201, 'the GM adds their own foe');
+  check((await api('GET', `${M}/foes`, jess))._status === 403, 'players do not see the Foes list');
+  check((await api('POST', `${M}/foes`, gm, { name: 'Bad', damage: 'lots' }))._status === 400, 'foe damage must be dice');
+  const np = await api('PUT', `${M}/party/${dv.id}`, gm, { npcs: [{ name: 'Brin the porter', look: 14, hp: 11, maxHp: 11, ac: 12, hit: 3, damage: '1d6+1' }] });
+  check(np.heroes?.some((h) => h.kind === 'npc' && h.name === 'Brin the porter'), 'the GM adds a companion to the party');
+
   const open = async (user, pass, tag) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: dsf });
     const p = await ctx.newPage();
@@ -116,6 +138,11 @@ try {
   let pv = await P.view();
   check(!!pv && Object.keys(pv.rooms).length === 1, 'the player sees only the room the party found');
   check(!!pv && pv.search === undefined && Array.isArray(pv.torch), 'players get the torch button, not the GM\'s');
+  check(!!pv && Array.isArray(pv.look) && pv.loot === undefined, 'players get the look button, not loot');
+  await clickAt(P, pv.look);
+  await P.p.waitForTimeout(900);
+  await P.p.screenshot({ path: path.join(OUT, '1c-player-look-picker.png') });
+  await clickAt(P, pv.look);
 
   // the GM walks the party into the Bone hall: a turn passes, the trap card comes up, the GM springs it
   const turns0 = v.turns;
@@ -159,6 +186,16 @@ try {
   const run2 = await api('GET', `${A}/delve/d/${dv.id}`, gm);
   check(run2.turns >= run.turns + 6, 'resting took six turns');
 
+  const log = (await api('GET', `${A}/delve/d/${dv.id}`, gm)).log.map((l) => l.text).join('\n');
+  console.log('  (quick fight in the log: ' + /Quick fight/.test(log) + ')');
+
+  // the GM's set-up page
+  await G.p.getByRole('tab', { name: 'Set up the game' }).click();
+  await G.p.getByText('Who is diving').waitFor({ timeout: 10000 });
+  check(await G.p.getByText('Brin the porter').isVisible(), 'the Set up tab lists the companions');
+  check(await G.p.getByText('Crypt skeleton').isVisible(), 'and the Foes list');
+  await G.p.waitForTimeout(600);
+  await G.p.screenshot({ path: path.join(OUT, '7-gm-setup.png'), fullPage: true });
   // the lists are still there
   await G.p.getByRole('tab', { name: 'Lists' }).click();
   check(await G.p.getByText('Rooms', { exact: true }).isVisible(), 'the Lists tab shows the old Delve page');

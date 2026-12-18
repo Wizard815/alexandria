@@ -8,6 +8,26 @@ var rng := RandomNumberGenerator.new()
 var at_room := ""
 var fx := {}
 var data := {}
+var looks := {"acc_a": 5, "acc_j": 8, "acc_t": 18}
+var votes := {}
+var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs"}, "drm_6": {"from": "drm_4", "kind": "treasure"}, "drm_2": {"from": "drm_1", "kind": "water"}}
+var out: Array = []
+var npcs: Array = [{"id": "npc-brin", "name": "Brin the porter", "look": 14, "hp": 11, "maxHp": 11, "ac": 12, "hit": 3, "damage": "1d6+1", "diving": true}]
+var heroes := {
+	"acc_a": {"name": "Anselm", "level": 3, "hp": 28, "maxHp": 28, "ac": 17, "attack": {"name": "Longsword", "hit": 5, "damage": "1d8+3", "from": "sheet"}, "heal": null, "potions": []},
+	"acc_j": {"name": "Jessamine", "level": 3, "hp": 21, "maxHp": 21, "ac": 16, "attack": {"name": "Sacred Flame", "hit": 5, "damage": "1d8", "from": "spell"}, "heal": {"name": "Cure Wounds", "dice": "1d8+3", "uses": 2}, "potions": []},
+	"acc_t": {"name": "Tomas", "level": 3, "hp": 18, "maxHp": 18, "ac": 14, "attack": {"name": "Shortbow", "hit": 5, "damage": "1d6+3", "from": "sheet"}, "heal": null, "potions": [{"itemId": "itm_t1", "name": "Potion of Healing", "qty": 1, "dice": "2d4+2"}]},
+}
+var stash: Array = [{"id": "itm_p1", "name": "Potion of Healing", "qty": 1}, {"id": "itm_p2", "name": "Rope (50 ft)", "qty": 1}]
+var me := "acc_j" # the player the demo plays as
+const FOES := [
+	{"id": "d-rat", "name": "Giant rat", "look": 0, "hp": 7, "ac": 12, "hit": 4, "damage": "1d4+2", "words": "rat rats vermin"},
+	{"id": "d-spider", "name": "Giant spider", "look": 4, "hp": 26, "ac": 14, "hit": 5, "damage": "1d8+3", "words": "spider spiders"},
+	{"id": "d-ghost", "name": "Specter", "look": 8, "hp": 22, "ac": 12, "hit": 4, "damage": "3d6", "words": "ghost spirit wraith specter"},
+	{"id": "d-knight", "name": "Black knight", "look": 19, "hp": 52, "ac": 18, "hit": 5, "damage": "1d10+3", "words": "knight guard soldier skeleton"},
+	{"id": "foe-x", "name": "Crypt skeleton", "look": 19, "hp": 13, "ac": 13, "hit": 4, "damage": "1d6+2", "words": "skeleton skeletons bones", "own": true},
+	{"id": "d-wolf", "name": "Wolf", "look": 14, "hp": 11, "ac": 13, "hit": 4, "damage": "2d4+2", "words": "wolf wolves beast hound hunt"},
+]
 
 const ROOMS := [
 	["Gatehouse", "Rusted portcullis, half raised"], ["Bone hall", "Skulls in niches; one is warm"],
@@ -86,14 +106,24 @@ func handle(method: String, path: String, body: Variant) -> Dictionary:
 			{"id": "acc_j", "display_name": "Jess", "role": "player", "character_name": "Jessamine"},
 			{"id": "acc_t", "display_name": "Tom", "role": "player", "character_name": "Tomas"},
 		]}
-	if parts.size() >= 4 and parts[0] == "codemods" and parts[2] == "state":
-		if method == "PUT":
-			if not gm:
-				return {"error": "Only the Game Master moves the party"}
-			at_room = str(b.get("atRoom", ""))
-			if b.has("fx"):
-				fx = b.fx
-		return {"runId": parts[3], "atRoom": at_room, "order": data.rooms.map(func(x): return x.id), "fx": fx}
+	if parts.size() >= 3 and parts[0] == "codemods":
+		return _mod(method, parts, b)
+	if parts.size() >= 3 and parts[0] == "sheet" and parts[2] == "vitals":
+		var h: Dictionary = heroes.get(parts[1], {})
+		if h.is_empty() or not gm:
+			return {"error": "No such sheet"}
+		h.hp = clampi(int(h.hp) - int(b.get("damage", 0)) + int(b.get("heal", 0)), 0, int(h.maxHp))
+		return {"hp": h.hp, "maxHp": h.maxHp}
+	if parts.size() >= 1 and parts[0] == "inventory":
+		if method == "POST":
+			stash.append({"id": "itm_p%d" % (stash.size() + 10), "name": str(b.get("name", "")), "qty": 1})
+			return stash[stash.size() - 1]
+		for list in [stash] + heroes.values().map(func(x): return x.potions):
+			for it in list:
+				if str(it.get("id", it.get("itemId", ""))) == parts[1]:
+					it.qty = int(b.get("qty", it.qty))
+					return it
+		return {"error": "Item not found"}
 	if parts.size() < 3 or parts[0] != "delve" or parts[1] != "d":
 		return {"error": "No such route in the demo: " + path}
 	if parts.size() == 3:
@@ -173,3 +203,79 @@ func handle(method: String, path: String, body: Variant) -> Dictionary:
 					return _view()
 			return {"error": "No such trap"}
 	return {"error": "No such route in the demo: " + path}
+
+
+func _state() -> Dictionary:
+	var by_room := {}
+	for who in votes.keys():
+		var nm: String = heroes.get(who, {}).get("name", "?")
+		if not by_room.has(votes[who]):
+			by_room[votes[who]] = []
+		by_room[votes[who]].append(nm)
+	return {"runId": "dlv_demo", "atRoom": at_room, "order": data.rooms.map(func(x): return x.id), "fx": fx, "rooms": plan, "votes": by_room}
+
+
+func _party() -> Dictionary:
+	var list: Array = []
+	for who in heroes.keys():
+		var h: Dictionary = heroes[who]
+		var x := {"id": who, "kind": "pc", "name": h.name, "look": looks.get(who, 0), "diving": not out.has(who), "mine": who == me and role != "gm"}
+		if role == "gm" or x.mine:
+			x.merge(h)
+		list.append(x)
+	for n in npcs:
+		var y := {"id": n.id, "kind": "npc", "name": n.name, "look": n.look, "diving": n.get("diving", true), "mine": false}
+		if role == "gm":
+			y.merge({"level": 1, "hp": n.hp, "maxHp": n.maxHp, "ac": n.ac, "attack": {"name": "Attack", "hit": n.hit, "damage": n.damage, "from": "npc"}, "heal": null, "potions": []})
+		list.append(y)
+	var pots: Array = stash.filter(func(it): return str(it.name).to_lower().contains("potion of healing") and int(it.qty) > 0).map(func(it): return {"itemId": it.id, "name": it.name, "qty": it.qty, "dice": "2d4+2"})
+	return {"runId": "dlv_demo", "heroes": list, "stash": stash, "stashPotions": pots}
+
+
+func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary:
+	var gm := role == "gm"
+	match parts[2]:
+		"state":
+			if method == "PUT":
+				if not gm:
+					return {"error": "Only the Game Master moves the party"}
+				if b.has("atRoom"):
+					if str(b.atRoom) != at_room:
+						votes.clear()
+					at_room = str(b.atRoom)
+				if b.has("fx"):
+					fx = b.fx
+			return _state()
+		"party":
+			if method == "PUT":
+				if not gm:
+					return {"error": "Only the Game Master sets up the party"}
+				if b.has("npcHp"):
+					for n in npcs:
+						if b.npcHp.has(n.id):
+							n.hp = clampi(int(b.npcHp[n.id]), 0, int(n.maxHp))
+				if b.has("out"):
+					out = b.out
+			return _party()
+		"foes":
+			return {"foes": FOES.filter(func(f): return f.get("own", false)) + FOES.filter(func(f): return not f.get("own", false)), "looks": 20} if gm else {"error": "Foes are the Game Master's"}
+		"looks":
+			var who := me if parts.size() < 4 or parts[3] == "me" else parts[3]
+			if who != me and not gm:
+				return {"error": "You can only change your own look"}
+			looks[who] = clampi(int(b.get("look", 0)), 0, 29)
+			return {"who": who, "look": looks[who]}
+		"vote":
+			if gm:
+				return {"error": "Only players vote"}
+			if str(b.get("room", "")) == "":
+				votes.erase(me)
+			else:
+				votes[me] = str(b.room)
+			return _state()
+		"map":
+			if not gm:
+				return {"error": "Only the Game Master plans the dungeon"}
+			plan.merge(b.get("rooms", {}), true)
+			return _state()
+	return {"error": "No such mod route in the demo"}

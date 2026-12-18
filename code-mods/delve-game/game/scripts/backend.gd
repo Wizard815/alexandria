@@ -89,3 +89,13 @@ func found(id: String, trap: String) -> Dictionary: return await call_api("PATCH
 func light(id: String, kind: String) -> Dictionary: return await call_api("POST", "/delve/d/%s/lights" % id, {"kind": kind})
 func set_depth(id: String, depth: int) -> Dictionary: return await call_api("PATCH", "/delve/d/" + id, {"depth": depth})
 func end_run(id: String) -> Dictionary: return await call_api("POST", "/delve/d/%s/end" % id, {})
+const MOD := "/codemods/delve-game"
+func party(id: String) -> Dictionary: return await call_api("GET", MOD + "/party/" + id)
+func set_party(id: String, body: Dictionary) -> Dictionary: return await call_api("PUT", MOD + "/party/" + id, body)
+func foes() -> Dictionary: return await call_api("GET", MOD + "/foes")
+func set_look(who: String, look: int) -> Dictionary: return await call_api("PUT", MOD + "/looks/" + who, {"look": look})
+func vote(id: String, room: String) -> Dictionary: return await call_api("POST", MOD + "/vote/" + id, {"room": room})
+func set_fx(id: String, room: String, fx: Dictionary) -> Dictionary: return await call_api("PUT", MOD + "/state/" + id, {"atRoom": room, "fx": fx})
+func vitals(account: String, body: Dictionary) -> Dictionary: return await call_api("POST", "/sheet/%s/vitals" % account, body)
+func item_qty(item: String, qty: int, reason: String) -> Dictionary: return await call_api("PATCH", "/inventory/" + item, {"qty": qty, "reason": reason})
+func add_stash(name: String, reason: String) -> Dictionary: return await call_api("POST", "/inventory", {"owner": "party", "name": name, "reason": reason})

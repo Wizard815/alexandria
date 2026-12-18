@@ -62,4 +62,8 @@ Approve the Lantern Deep code mod ([code-mods/delve-game](../code-mods/delve-gam
 clicks a room and the party walks there (a turn per room, with the same encounter checks, burning lights, restocks
 and traps as the buttons), quick fights for small encounters, Search, Rest by a campfire, a torch. Players watch the
 same dungeon with only the rooms they found. **Open in a window** pops it out for a second screen. **Lists** is the
-page as it was. Without the mod the page is unchanged.
+page as it was. The Game Master also gets **Set up the game**: who is diving, companions (NPCs who fight with the
+party), the dungeon plan (which room opens off which, room kinds) and the Foes list. Quick fights there use the
+sheets (hit points, AC, attacks, cantrips, healing spells) and the healing potions in packs and the party stash, and
+ask the Game Master before putting hit points on the sheets. Players pick one of 30 looks and vote on where to go.
+Without the mod the page is unchanged.

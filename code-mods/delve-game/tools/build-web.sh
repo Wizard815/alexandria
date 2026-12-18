@@ -8,4 +8,6 @@ GODOT="${GODOT:-godot}"
 "$GODOT" --headless --import >/dev/null 2>&1 || true
 mkdir -p ../web
 "$GODOT" --headless --export-release "Web" ../web/index.html
+# the looks as pictures, for the Delve page's Set up tab
+cp assets/sprites/looks.png assets/sprites/foes.png ../web/
 echo "Built: $(cd ../web && ls)"

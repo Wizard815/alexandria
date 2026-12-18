@@ -2,7 +2,9 @@ class_name DelveLayout
 extends RefCounted
 # Lays the Delve run's rooms out as a dungeon map: rooms are rectangles of floor joined by corridors in a tree.
 # Each room's place depends only on the rooms before it (in the Delve page's order) and the run's seed, so a room the
-# Game Master adds later never moves the rooms the party already walked. Pure: no nodes, no drawing.
+# Game Master adds later never moves the rooms the party already walked. The Game Master can also plan it: a room that
+# "opens off" another is placed next to that one, and each room has a kind (hall, stairs, shrine...) the map shows.
+# Pure: no nodes, no drawing.
 
 enum { VOID, FLOOR, CORRIDOR, WALL, DOOR }
 
@@ -21,6 +23,7 @@ var cells := {}        # Vector2i -> kind
 var cell_room := {}    # Vector2i -> room id (floor and its doors)
 var bounds := Rect2i()
 var corridor_of := {}  # Vector2i -> [room a, room b] for corridor and door cells
+var kinds := {}        # room id -> kind from the plan ("room" when none)
 
 
 static func hash_int(s: String) -> int:
@@ -31,62 +34,97 @@ static func hash_int(s: String) -> int:
 	return h
 
 
-static func build(rooms: Array, seed_text: String) -> DelveLayout:
+## rooms: [{ id }] in the Delve page's order; plan: { id: { from, kind } } from the Game Master (optional).
+static func build(rooms: Array, seed_text: String, plan: Dictionary = {}) -> DelveLayout:
 	var l := DelveLayout.new()
+	var ids: Array = []
 	for r in rooms:
-		l._place(str(r.get("id", "")), seed_text)
+		var id := str(r.get("id", ""))
+		if id != "" and not ids.has(id):
+			ids.append(id)
+	# a room is placed after the room it opens off (rooms with no plan keep the page's order)
+	var placed := {}
+	var queue := ids.duplicate()
+	var guard := 0
+	while not queue.is_empty() and guard < 10000:
+		guard += 1
+		var id: String = queue.pop_front()
+		var from := str(plan.get(id, {}).get("from", ""))
+		if from != "" and ids.has(from) and not placed.has(from) and from != id:
+			queue.append(id)
+			continue
+		l.kinds[id] = str(plan.get(id, {}).get("kind", "room"))
+		l._place(id, seed_text, from if placed.has(from) else "")
+		placed[id] = true
+	for id in queue:
+		l._place(id, seed_text, "")
 	l._paint()
 	return l
 
 
-func _place(id: String, seed_text: String) -> void:
+func _place(id: String, seed_text: String, from := "") -> void:
 	if id == "" or rects.has(id):
 		return
 	var h := hash_int(seed_text + "/" + id)
 	var size := Vector2i(MIN_SIZE + h % (MAX_SIZE - MIN_SIZE + 1), MIN_SIZE + (h >> 5) % (MAX_SIZE - MIN_SIZE + 1))
 	links[id] = []
+	if not kinds.has(id):
+		kinds[id] = "room"
 	if order.is_empty():
 		rects[id] = Rect2i(Vector2i(-size.x / 2, -size.y / 2), size)
 		parent[id] = ""
 		order.append(id)
 		return
-	# try the most recent rooms first (a dungeon that grows onward), each side in a seeded order
-	var tries := 0
+	if from != "" and rects.has(from):
+		# planned: beside the room it opens off, a little further out if the near spots are taken
+		for extra in [0, 3, 6]:
+			if _try_beside(id, from, size, h, extra):
+				return
+		_place_far(id, size, from)
+		return
 	# branch off one of the last few rooms (seeded), then try the others, newest first
 	var first_back := int((h >> 9) % mini(3, order.size()))
 	for back in range(order.size()):
 		var p: String = order[order.size() - 1 - ((back + first_back) % order.size())]
-		var pr: Rect2i = rects[p]
-		for k in range(4):
-			var dir: Vector2i = DIRS[(k + (h >> 11)) % 4]
-			var gap := GAP_MIN + ((h >> (13 + k)) % (GAP_MAX - GAP_MIN + 1))
-			var slide := int((h >> (17 + k)) % 3) - 1
-			var at := Vector2i()
-			if dir.x != 0:
-				at.x = pr.position.x + pr.size.x + gap if dir.x > 0 else pr.position.x - gap - size.x
-				at.y = pr.position.y + (pr.size.y - size.y) / 2 + slide
-			else:
-				at.y = pr.position.y + pr.size.y + gap if dir.y > 0 else pr.position.y - gap - size.y
-				at.x = pr.position.x + (pr.size.x - size.x) / 2 + slide
-			var rect := Rect2i(at, size)
-			tries += 1
-			if _fits(rect):
-				rects[id] = rect
-				parent[id] = p
-				links[id].append(p)
-				links[p].append(id)
-				order.append(id)
-				corridors[_key(p, id)] = _corridor(pr, rect, dir)
-				return
+		if _try_beside(id, p, size, h, 0):
+			return
 	# nowhere near: far to the east of everything (never fails)
+	_place_far(id, size, order[order.size() - 1])
+
+
+func _try_beside(id: String, p: String, size: Vector2i, h: int, extra: int) -> bool:
+	var pr: Rect2i = rects[p]
+	for k in range(4):
+		var dir: Vector2i = DIRS[(k + (h >> 11)) % 4]
+		var gap := GAP_MIN + ((h >> (13 + k)) % (GAP_MAX - GAP_MIN + 1)) + extra
+		var slide := int((h >> (17 + k)) % 3) - 1
+		var at := Vector2i()
+		if dir.x != 0:
+			at.x = pr.position.x + pr.size.x + gap if dir.x > 0 else pr.position.x - gap - size.x
+			at.y = pr.position.y + (pr.size.y - size.y) / 2 + slide
+		else:
+			at.y = pr.position.y + pr.size.y + gap if dir.y > 0 else pr.position.y - gap - size.y
+			at.x = pr.position.x + (pr.size.x - size.x) / 2 + slide
+		var rect := Rect2i(at, size)
+		if _fits(rect):
+			rects[id] = rect
+			parent[id] = p
+			links[id].append(p)
+			links[p].append(id)
+			order.append(id)
+			corridors[_key(p, id)] = _corridor(pr, rect, dir)
+			return true
+	return false
+
+
+func _place_far(id: String, size: Vector2i, p: String) -> void:
 	var far := Rect2i(Vector2i(_right_edge() + GAP_MAX, 0), size)
-	var last: String = order[order.size() - 1]
 	rects[id] = far
-	parent[id] = last
-	links[id].append(last)
-	links[last].append(id)
+	parent[id] = p
+	links[id].append(p)
+	links[p].append(id)
 	order.append(id)
-	corridors[_key(last, id)] = _elbow(_center(rects[last]), _center(far))
+	corridors[_key(p, id)] = _elbow(_center(rects[p]), _center(far))
 
 
 func _right_edge() -> int:

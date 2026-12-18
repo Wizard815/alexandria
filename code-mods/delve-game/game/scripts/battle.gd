@@ -1,26 +1,17 @@
 class_name DelveBattle
 extends RefCounted
-# A quick fight for small encounters, the kind a Game Master waves through: the party against what the encounter table
-# rolled, blow by blow, seeded so a replay looks the same. It only decides how the fight looks and whether the party
-# wins; the real hit points stay the Game Master's (the result is a note in the Delve log, not a change to sheets).
+# A quick fight for small encounters, the kind a Game Master waves through: the party (players from their sheets, and
+# companions) against the foes the encounter text names, blow by blow. Attack rolls against AC, damage dice, crits on a
+# 20, healers heal friends who are down to half, heroes drink healing potions when low. Seeded, so the Game Master's
+# game can work it out and send the blows to the players' games to watch.
+#
+# A blow is [from, who, target, amount, kind]: from 0 a hero, 1 a foe; kind HIT, MISS, HEAL, POTION or CRIT.
 
-const HERO_HP := 24
-const HERO_HIT := [3, 8]
-const FOE_HP := 7
-const FOE_HP_PER_LEVEL := 3
-const FOE_HIT := [1, 5]
-const FOE_HIT_PER_LEVEL := 1
+enum { HIT, MISS, HEAL, POTION, CRIT }
+
 const MAX_ROUNDS := 12
 const MAX_FOES := 6
-
-# monster tiles in the Tiny Dungeon sheet, matched by words in the encounter text
-const FOE_TILES := {
-	"rat": 123, "vermin": 123, "bat": 120, "ghost": 121, "spirit": 121, "wraith": 121, "spider": 122,
-	"slime": 108, "ooze": 108, "jelly": 108, "ogre": 109, "giant": 109, "cyclops": 109, "brute": 109,
-	"demon": 110, "devil": 110, "crab": 110, "cultist": 111, "mage": 111, "wizard": 111, "priest": 111,
-	"orc": 112, "goblin": 112, "bandit": 112, "party": 112, "patrol": 112, "hunt": 124, "beast": 124, "wolf": 124,
-}
-const ANY_FOES := [123, 120, 108, 112, 122, 124, 121, 110]
+const GENERIC_FOES := [0, 2, 6, 10, 4, 14, 8, 9] # foe looks for an encounter that names nothing in the Foes list
 
 
 ## How many foes the encounter text says ("2d4 giant rats", "`1d4+1` of whatever"), rolled; 1 to 3 when it gives none.
@@ -50,61 +41,134 @@ static func foe_count(text: String, rng: RandomNumberGenerator) -> int:
 	return clampi(n, 1, MAX_FOES)
 
 
-static func foe_tile(text: String) -> int:
-	var low := text.to_lower()
-	for word in FOE_TILES.keys():
-		if low.contains(word):
-			return FOE_TILES[word]
-	return ANY_FOES[DelveLayout.hash_int(text) % ANY_FOES.size()]
+## The foe in the Foes list an encounter's text names: the longest matching word wins, a tie goes to the earlier foe
+## (the Game Master's own come first). The same rule as the mod's rules.mjs matchFoe.
+static func match_foe(text: String, foes: Array) -> Dictionary:
+	var clean := RegEx.create_from_string("[^a-z0-9' ]").sub(text.to_lower(), " ", true)
+	var low := " " + clean + " "
+	var best := {}
+	var best_len := 0
+	for f in foes:
+		var words: Array = [str(f.get("name", "")).to_lower()]
+		words.append_array(str(f.get("words", "")).split(" ", false))
+		for w in words:
+			if w == "":
+				continue
+			if low.contains(" " + w + " ") or low.contains(" " + w + "s "):
+				var l: int = w.trim_suffix("s").length()
+				if l > best_len:
+					best = f
+					best_len = l
+	return best
 
 
-## How a fight against this encounter goes: the foe count is rolled from the text, then fight() plays it out.
-static func fight_text(text: String, heroes: int, level: int, seed_value: int) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	return fight(foe_count(text, rng), heroes, level, seed_value)
+## A foe for an encounter the Foes list knows nothing about, scaled by the dungeon level.
+static func generic_foe(text: String, level: int) -> Dictionary:
+	level = max(level, 1)
+	return {"name": "?", "look": GENERIC_FOES[DelveLayout.hash_int(text) % GENERIC_FOES.size()], "hp": 7 + 3 * (level - 1), "ac": 12, "hit": 3 + level / 2, "damage": "1d6+%d" % level}
 
 
-## Fight it out: n foes against the party (heroes: how many), at the delve's level. The same numbers always give the
-## same fight, so players watching replay exactly what the Game Master saw. Returns
-## { win, rounds, damage, foes, blows: [{ round, from: "hero"|"foe", who, target, dmg, down }] }.
-static func fight(n: int, heroes: int, level: int, seed_value: int) -> Dictionary:
+## Dice text ("2d6+3", "1d8 - 1", "7") as [n, sides, plus].
+static func dice(text: String) -> Array:
+	var m := RegEx.create_from_string("(\\d*)\\s*d\\s*(\\d+)\\s*(?:([+-])\\s*(\\d+))?").search(text.to_lower())
+	if m:
+		var plus := int(m.get_string(4)) * (-1 if m.get_string(3) == "-" else 1)
+		return [mini(int(m.get_string(1)) if m.get_string(1) != "" else 1, 40), mini(int(m.get_string(2)), 100), plus]
+	var f := RegEx.create_from_string("-?\\d+").search(text)
+	return [0, 0, int(f.get_string()) if f else 1]
+
+
+static func roll(text: String, rng: RandomNumberGenerator, crit := false) -> int:
+	var d := dice(text)
+	var total: int = d[2]
+	for i in range(d[0] * (2 if crit else 1)):
+		total += rng.randi_range(1, max(d[1], 1))
+	return max(total, 1)
+
+
+## Fight it out. heroes: [{ hp, maxHp, ac, attack: { hit, damage }, heal: { dice, uses } | null, potions: [{ itemId,
+## dice, qty }] }]; foes: [{ hp, ac, hit, damage }]; stash: healing potions in the party stash anyone may drink.
+## Returns { win, rounds, blows, hero_start, hero_end, foe_hp, used: [{ itemId, hero }] }.
+static func fight(heroes: Array, foes: Array, stash: Array, seed_value: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + 1
-	heroes = clampi(heroes, 1, 8)
-	n = clampi(n, 1, MAX_FOES)
-	level = max(level, 1)
-	var hp_h: Array = []
-	for i in range(heroes):
-		hp_h.append(HERO_HP)
-	var hp_f: Array = []
-	for i in range(n):
-		hp_f.append(FOE_HP + FOE_HP_PER_LEVEL * (level - 1) + rng.randi_range(0, 3))
+	var hp_h: Array = heroes.map(func(h): return int(h.get("hp", h.get("maxHp", 10))))
+	var max_h: Array = heroes.map(func(h): return max(int(h.get("maxHp", 10)), 1))
+	var heals: Array = heroes.map(func(h): return int(h.get("heal", {}).get("uses", 0)) if h.get("heal") is Dictionary else 0)
+	var packs: Array = heroes.map(func(h): return (h.get("potions", []) as Array).map(func(p): return p.duplicate()))
+	var shared: Array = stash.map(func(p): return p.duplicate())
+	var hp_f: Array = foes.map(func(f): return max(int(f.get("hp", 7)), 1))
+	var start_h := hp_h.duplicate()
 	var start_f := hp_f.duplicate()
 	var blows: Array = []
-	var taken := 0
+	var used: Array = []
 	var round := 0
 	while round < MAX_ROUNDS and _alive(hp_h) > 0 and _alive(hp_f) > 0:
 		round += 1
-		for h in range(heroes):
+		for h in range(heroes.size()):
 			if hp_h[h] <= 0 or _alive(hp_f) == 0:
 				continue
-			var t := _first_alive(hp_f, rng)
-			var dmg := rng.randi_range(HERO_HIT[0], HERO_HIT[1])
+			var hero: Dictionary = heroes[h]
+			# a healer helps the friend in the worst way (down or at half), while they have the spell
+			var hurt := _worst(hp_h, max_h, 0.5)
+			if heals[h] > 0 and hurt >= 0:
+				var amt: int = roll(str(hero.heal.dice), rng)
+				heals[h] -= 1
+				hp_h[hurt] = mini(max(hp_h[hurt], 0) + amt, max_h[hurt])
+				blows.append([0, h, hurt, amt, HEAL])
+				continue
+			# low on hit points: drink a healing potion from the pack, then from the party stash
+			if hp_h[h] * 3 <= max_h[h]:
+				var pot := _potion(packs[h], shared)
+				if not pot.is_empty():
+					var amt2: int = roll(str(pot.dice), rng)
+					hp_h[h] = mini(hp_h[h] + amt2, max_h[h])
+					used.append({"itemId": str(pot.itemId), "hero": h})
+					blows.append([0, h, h, amt2, POTION])
+					continue
+			var t := _random_alive(hp_f, rng)
+			var foe: Dictionary = foes[t]
+			var d20 := rng.randi_range(1, 20)
+			var atk: Dictionary = hero.get("attack", {"hit": 3, "damage": "1d6+1"})
+			if d20 == 1 or (d20 != 20 and d20 + int(atk.get("hit", 3)) < int(foe.get("ac", 12))):
+				blows.append([0, h, t, 0, MISS])
+				continue
+			var dmg := roll(str(atk.get("damage", "1d6")), rng, d20 == 20)
 			hp_f[t] = max(0, hp_f[t] - dmg)
-			blows.append({"round": round, "from": "hero", "who": h, "target": t, "dmg": dmg, "down": hp_f[t] == 0})
-		for f in range(n):
+			blows.append([0, h, t, dmg, CRIT if d20 == 20 else HIT])
+		for f in range(foes.size()):
 			if hp_f[f] <= 0 or _alive(hp_h) == 0:
 				continue
-			if rng.randf() < 0.35:
-				continue # a miss
-			var t2 := _first_alive(hp_h, rng)
-			var dmg2 := rng.randi_range(FOE_HIT[0], FOE_HIT[1] + FOE_HIT_PER_LEVEL * (level - 1))
+			var t2 := _random_alive(hp_h, rng)
+			var fd20 := rng.randi_range(1, 20)
+			if fd20 == 1 or (fd20 != 20 and fd20 + int(foes[f].get("hit", 3)) < int(heroes[t2].get("ac", 12))):
+				blows.append([1, f, t2, 0, MISS])
+				continue
+			var dmg2 := roll(str(foes[f].get("damage", "1d6")), rng, fd20 == 20)
 			hp_h[t2] = max(0, hp_h[t2] - dmg2)
-			taken += dmg2
-			blows.append({"round": round, "from": "foe", "who": f, "target": t2, "dmg": dmg2, "down": hp_h[t2] == 0})
+			blows.append([1, f, t2, dmg2, CRIT if fd20 == 20 else HIT])
 	var win := _alive(hp_f) == 0 and _alive(hp_h) > 0
-	return {"win": win, "rounds": round, "damage": taken, "foes": n, "blows": blows, "foe_hp": start_f, "hero_hp": HERO_HP}
+	return {"win": win, "rounds": round, "blows": blows, "hero_start": start_h, "hero_end": hp_h, "foe_hp": start_f, "used": used}
+
+
+static func _worst(hp: Array, mx: Array, share: float) -> int:
+	var at := -1
+	var low := 2.0
+	for i in range(hp.size()):
+		var s := float(hp[i]) / float(mx[i])
+		if s <= share and s < low:
+			low = s
+			at = i
+	return at
+
+
+static func _potion(pack: Array, shared: Array) -> Dictionary:
+	for list in [pack, shared]:
+		for p in list:
+			if int(p.get("qty", 0)) > 0:
+				p.qty = int(p.qty) - 1
+				return p
+	return {}
 
 
 static func _alive(hp: Array) -> int:
@@ -115,7 +179,7 @@ static func _alive(hp: Array) -> int:
 	return n
 
 
-static func _first_alive(hp: Array, rng: RandomNumberGenerator) -> int:
+static func _random_alive(hp: Array, rng: RandomNumberGenerator) -> int:
 	var live: Array = []
 	for i in range(hp.size()):
 		if hp[i] > 0:

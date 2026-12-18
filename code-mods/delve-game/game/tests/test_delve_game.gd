@@ -17,6 +17,7 @@ func check(ok: bool, what: String) -> void:
 func _init() -> void:
 	_layout()
 	_battle()
+	_plan()
 	_demo()
 	await _game_gm()
 	await _game_player()
@@ -73,14 +74,46 @@ func _battle() -> void:
 	var n := DelveBattle.foe_count("Scavengers drawn by noise: `2d4` giant rats", rng)
 	check(n >= 2 and n <= DelveBattle.MAX_FOES, "2d4 rats roll 2 to 6 foes (capped)")
 	check(DelveBattle.foe_count("Something hunting alone", rng) == 1, "alone is one foe")
-	check(DelveBattle.foe_tile("2d4 giant rats") == 123, "rats look like rats")
-	var f1 := DelveBattle.fight(3, 4, 1, 99)
-	var f2 := DelveBattle.fight(3, 4, 1, 99)
-	check(f1.blows == f2.blows and f1.win == f2.win, "the same fight replays the same for players")
-	check(f1.win, "four heroes beat three level-1 foes")
-	var hard := DelveBattle.fight(6, 1, 9, 5)
-	check(not hard.win, "one hero falls back from six level-9 foes")
+	var list: Array = DelveDemo.FOES
+	check(DelveBattle.match_foe("2d4 giant rats", list).name == "Giant rat", "rats are giant rats")
+	var own_first: Array = list.filter(func(f): return f.get("own", false)) + list.filter(func(f): return not f.get("own", false))
+	check(DelveBattle.match_foe("1d4+1 skeletons", own_first).name == "Crypt skeleton", "the GM's own foe (listed first) wins a tie with a default")
+	check(DelveBattle.match_foe("the wind howls", list).is_empty(), "no match, no foe")
+	check(DelveBattle.dice("2d6+3") == [2, 6, 3] and DelveBattle.dice("1d8 - 1") == [1, 8, -1] and DelveBattle.dice("7") == [0, 0, 7], "dice text reads")
+	var d := DelveDemo.new()
+	var heroes: Array = d.heroes.values()
+	var rats: Array = [list[0], list[0], list[0]]
+	var f1 := DelveBattle.fight(heroes, rats, [], 99)
+	var f2 := DelveBattle.fight(heroes, rats, [], 99)
+	check(f1.blows == f2.blows and f1.win == f2.win, "the same fight works out the same")
+	check(f1.win, "three level-3 heroes beat three giant rats")
+	var knights: Array = [list[3], list[3], list[3], list[3]]
+	var hard := DelveBattle.fight([heroes[2]], knights, [], 5)
+	check(not hard.win, "one hero falls back from four black knights")
 	check(f1.rounds <= DelveBattle.MAX_ROUNDS and f1.blows.size() > 0, "a fight has blows and ends")
+	check(f1.hero_start.size() == 3 and f1.hero_end.size() == 3, "hit points before and after for each hero")
+	# a healer heals and a hurt hero drinks a potion
+	var hurt: Array = heroes.map(func(h): var x: Dictionary = h.duplicate(true); x.hp = 3; return x)
+	var f3 := DelveBattle.fight(hurt, [list[1]], [], 4)
+	check(f3.blows.any(func(b): return b[4] == DelveBattle.HEAL), "the cleric heals a friend at half or less")
+	check(f3.used.any(func(u): return u.itemId == "itm_t1"), "the rogue drinks the potion from the pack")
+	var lone: Array = [hurt[0]]
+	var f4 := DelveBattle.fight(lone, [list[1]], [{"itemId": "itm_p1", "dice": "2d4+2", "qty": 1}], 4)
+	check(f4.used.any(func(u): return u.itemId == "itm_p1"), "with none in the pack, a potion from the party stash")
+	var g := DelveBattle.generic_foe("a nameless dread", 3)
+	check(int(g.hp) == 13 and g.look >= 0 and g.look < 20, "an unknown foe is scaled to the level")
+
+
+func _plan() -> void:
+	var plan := {"drm_3": {"from": "drm_0", "kind": "shrine"}, "drm_1": {"from": "drm_3", "kind": "stairs"}}
+	var l := DelveLayout.build(_rooms(6), "dlv_p", plan)
+	check(l.rects.size() == 6, "a planned map places every room")
+	check(l.parent["drm_3"] == "drm_0" and l.parent["drm_1"] == "drm_3", "a room opens off the room the plan says")
+	check(l.order.find("drm_3") < l.order.find("drm_1"), "a room is placed after the room it opens off")
+	check(l.kinds["drm_3"] == "shrine" and l.kinds["drm_2"] == "room", "room kinds come from the plan")
+	check(l.room_path("drm_0", "drm_1") == ["drm_0", "drm_3", "drm_1"], "the way there goes through the planned rooms")
+	var loop := DelveLayout.build(_rooms(3), "dlv_p", {"drm_1": {"from": "drm_2"}, "drm_2": {"from": "drm_1"}})
+	check(loop.rects.size() == 3, "a plan with a loop still places every room")
 
 
 func _demo() -> void:
@@ -118,7 +151,9 @@ func _game_gm() -> void:
 	check(g.ready_done, "the game starts on the demo")
 	check(not g.run.is_empty() and g.layout != null, "the demo run is loaded and laid out")
 	check(g.at_room == "drm_1", "the party stands where the mod says")
-	check(g.heroes.size() == 3, "one hero per player")
+	check(g.heroes.size() == 4, "one hero per player, and the companion")
+	check(g.heroes[0].has("hp") and g.heroes[3].kind == "npc", "the GM gets fight stats; the companion dives too")
+	check(g.layout.parent["drm_6"] == "drm_4" and g.layout.kinds["drm_5"] == "stairs", "the map follows the GM's plan")
 	check(g.buttons.search.visible and not g.buttons.search.disabled, "the GM gets the buttons")
 	# walk to the flooded well room: it has a hidden trap, so a trap card comes up
 	var target := "drm_2"
@@ -169,6 +204,33 @@ func _game_gm() -> void:
 			break
 	check(g.backend.demo.data.log.any(func(l): return str(l.text).contains("Quick fight")), "the quick fight is written in the Delve log")
 	check(g.rooms[target].state == "cleared", "a won quick fight clears the room")
+	check(g.backend.demo.fx.has("blows") and not str(g.backend.demo.fx).contains("skeletons"), "players get the blows, not the encounter text")
+	# the GM applies a fight to the sheets: damage, a companion's hit points, a used potion
+	var hp_a: int = g.backend.demo.heroes.acc_a.hp
+	var res := {"hero_start": [hp_a, 21, 18, 11], "hero_end": [hp_a - 8, 21, 18, 5], "used": [{"itemId": "itm_t1", "hero": 2}]}
+	g._offer_apply(res)
+	for i in range(20):
+		await process_frame
+	check(g.card.visible, "the GM is asked to put the fight on the sheets")
+	g.press_card(0)
+	for i in range(60):
+		await process_frame
+	check(g.backend.demo.heroes.acc_a.hp == hp_a - 8, "damage goes on the player's sheet")
+	check(g.backend.demo.npcs[0].hp == 5, "the companion's hit points are kept")
+	check(g.backend.demo.heroes.acc_t.potions[0].qty == 0, "the potion comes out of the pack")
+	g.do_loot()
+	for i in range(5):
+		await process_frame
+	var box: Node = g.card.get_child(g.card.get_child_count() - 1)
+	(box.get_child(1) as LineEdit).text = "Silver chalice"
+	(box.get_child(2).get_child(0) as Button).pressed.emit()
+	for i in range(10):
+		await process_frame
+	(box.get_child(2).get_child(1) as Button).pressed.emit()
+	for i in range(5):
+		await process_frame
+	check(g.backend.demo.stash.any(func(it): return it.name == "Silver chalice"), "loot goes into the party stash")
+	check(not g.card.visible, "the loot card closes")
 	g._toggle_map(true)
 	check(g.cam.zoom.x <= 1.0, "the map view zooms out to fit")
 	g.queue_free()
@@ -189,5 +251,16 @@ func _game_player() -> void:
 		if g.at_room == "drm_0" and not g.busy:
 			break
 	check(g.at_room == "drm_0", "the player's view walks the party where the GM sent it")
+	check(not g.heroes[0].has("hp") and g.heroes[1].has("hp"), "a player sees their own hit points, not the others'")
+	check(g.buttons.look.visible and not g.buttons.loot.visible, "players get the look button, not loot")
+	g.pick_look(21)
+	for i in range(10):
+		await process_frame
+	check(g.backend.demo.looks["acc_j"] == 21, "a player picks their look")
+	check(g.heroes[1].look == 21, "the new look shows")
+	await g.vote_at(g.layout.center_of("drm_1"))
+	check(g.votes.get("drm_1", []).has("Jessamine"), "a player votes by clicking a room")
+	await g.vote_at(g.layout.center_of("drm_1"))
+	check(not g.votes.has("drm_1"), "clicking again takes the vote back")
 	g.queue_free()
 	await process_frame

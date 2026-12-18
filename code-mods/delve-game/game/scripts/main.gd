@@ -7,15 +7,24 @@ extends Node2D
 # table -> Search, Rest by a campfire, light a torch, go down a level. Players watch the same dungeon, see only the rooms
 # the party found, and light their own torches.
 #
-# Alexandria is the only truth: every move is a Delve route, this mod only remembers where the party stands (and the
-# last quick fight, so players see it too). Without Alexandria the game runs on DelveDemo.
+# The party: every player diving (their pick of 30 looks) and the Game Master's companions; quick fights use their
+# sheets (HP, AC, attacks, cantrips, healing spells) and packs (healing potions, weapons not on the sheet). Players vote
+# on where to go by clicking a room; the Game Master moves the party. The map follows the Game Master's plan (which room
+# opens off which, room kinds).
+#
+# Alexandria is the only truth: every move is a Delve route, this mod only remembers where the party stands, the plan,
+# the votes and the last quick fight (so players see it too). Without Alexandria the game runs on DelveDemo.
 
 const TILE := 16
 const TEX := preload("res://assets/tiny-dungeon/tilemap_packed.png")
 const FONT := preload("res://assets/fonts/kenpixel.ttf")
 const W := preload("res://scripts/words.gd")
+const LOOKS_TEX := preload("res://assets/sprites/looks.png")   # 30 hero looks, 10 x 3
+const FOES_TEX := preload("res://assets/sprites/foes.png")     # 20 foe looks, 10 x 2
+const LOOK_COUNT := 30
 
-const HERO_TILES := [97, 99, 85, 100, 86, 98, 88, 96]
+# a room kind's mark in the middle of the room (Tiny Dungeon tiles)
+const KIND_TILES := {"stairs": 39, "shrine": 32, "treasure": 89, "lair": 65, "exit": 46, "water": 19}
 const FLOOR_TILES := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 24]
 const CORRIDOR_TILE := 48
 const WALL_FACE := 40
@@ -42,7 +51,13 @@ var rooms := {}            # id -> room dict
 var traps: Array = []
 var layout: DelveLayout
 var order_ids: Array = []  # every room id in order (from the mod: players do not get unexplored rooms)
-var heroes: Array = []     # {name, tile}
+var heroes: Array = []     # diving: {id, kind "pc"|"npc", name, look, hp, maxHp, ac, attack, heal, potions} (players get names and looks)
+var party := {}            # the mod's /party answer
+var foe_list: Array = []   # the Foes list (GM)
+var plan := {}             # room id -> {from, kind}
+var votes := {}            # room id -> [names]
+var plan_key := ""
+var fighters: Array = []   # during a fight: {look, hp, max} per hero
 var at_room := ""
 var party_pos := Vector2.ZERO
 var busy := false
@@ -52,9 +67,7 @@ var t := 0.0
 var poll_left := 1.0
 var last_log := 0
 var last_fx := ""
-var foes: Array = []       # {tile, pos, hp, max, down, flash}
-var hero_hp: Array = []    # during a quick fight only
-var hero_max := 1
+var foes: Array = []       # {look, pos, hp, max, down, flash}
 var floats: Array = []     # {text, pos, color, life}
 var ready_done := false
 var hover_room := ""
@@ -74,6 +87,8 @@ var card: PanelContainer
 var tip: PanelContainer
 var tip_label: Label
 var center_label: Label
+var strip: Control
+var picker: PanelContainer
 
 
 class MapView extends Node2D:
@@ -81,6 +96,13 @@ class MapView extends Node2D:
 
 	func _draw() -> void:
 		game.draw_map(self)
+
+
+class PartyStrip extends Control:
+	var game
+
+	func _draw() -> void:
+		game.draw_strip(self)
 
 
 func _ready() -> void:
@@ -111,9 +133,11 @@ func _play_scene(name: String) -> void:
 		"fight":
 			busy = true
 			for i in range(20):
-				var res := DelveBattle.fight(4, heroes.size(), 1, 11 + i)
-				_spawn_foes(4, [112, 123, 121, 122][i % 4])
-				await play_fight(res)
+				var list: Array = []
+				for k in range(4):
+					list.append(foe_list[i % foe_list.size()])
+				_spawn_foes(list.map(func(f): return int(f.look)))
+				await play_fight(DelveBattle.fight(heroes, list, party.get("stashPotions", []), 11 + i))
 			busy = false
 		"rest":
 			do_rest()
@@ -161,21 +185,20 @@ func _connect() -> void:
 
 
 func _load_all() -> void:
-	var m := await backend.members()
-	heroes.clear()
-	var list: Array = m.get("items", [])
-	for x in list:
-		if str(x.get("role", "")) == "player":
-			var nm := str(x.get("character_name", ""))
-			if nm == "":
-				nm = str(x.get("display_name", "Hero"))
-			heroes.append({"name": nm, "tile": HERO_TILES[heroes.size() % HERO_TILES.size()]})
-		if heroes.size() >= 6:
-			break
-	if heroes.is_empty():
-		for i in range(3):
-			heroes.append({"name": "Hero %d" % (i + 1), "tile": HERO_TILES[i]})
+	if backend.role == "gm":
+		var f := await backend.foes()
+		foe_list = f.get("foes", [])
 	await refresh(true)
+
+
+## The party from the mod: who is diving (players and companions) with their looks, and for the Game Master their
+## fight stats from sheets and packs.
+func _apply_party(p: Dictionary) -> void:
+	if p.has("error") or not p.has("heroes"):
+		return
+	party = p
+	heroes = (p.heroes as Array).filter(func(h): return h.get("diving", true)).slice(0, 8)
+	strip.queue_redraw()
 
 
 ## Fetch the run and where the party stands; walks the party if someone else moved it.
@@ -195,6 +218,9 @@ func refresh(first := false) -> void:
 		_update_hud()
 		return
 	var st := await backend.state_of(str(r.id))
+	_apply_party(await backend.party(str(r.id)))
+	plan = st.get("rooms", {}) if st.get("rooms", {}) is Dictionary else {}
+	votes = st.get("votes", {}) if st.get("votes", {}) is Dictionary else {}
 	_apply_run(r, st)
 	var target := str(st.get("atRoom", ""))
 	if not rooms.has(target) and not order_ids.has(target):
@@ -209,7 +235,7 @@ func refresh(first := false) -> void:
 	elif target != at_room and not busy:
 		await _walk_path(layout.room_path(at_room, target), false)
 	_replay_fx(st.get("fx", {}))
-	center("" if run.get("status", "") == "running" else W.OVER)
+	center(("" if not heroes.is_empty() else W.NOT_DIVING) if run.get("status", "") == "running" else W.OVER)
 	_update_hud()
 
 
@@ -223,12 +249,14 @@ func _apply_run(r: Dictionary, st: Dictionary) -> void:
 	if ids.is_empty():
 		for x in r.get("rooms", []):
 			ids.append(str(x.id))
-	if ids != order_ids or layout == null:
+	var key := JSON.stringify(plan)
+	if ids != order_ids or layout == null or key != plan_key:
 		order_ids = ids
+		plan_key = key
 		var list: Array = []
 		for id in ids:
 			list.append({"id": id})
-		layout = DelveLayout.build(list, str(r.id))
+		layout = DelveLayout.build(list, str(r.id), plan)
 	# toast the newest party lines (players hear what happens; the GM sees the result of each move anyway)
 	var log: Array = r.get("log", [])
 	var party_lines := log.filter(func(l): return l.get("party", false))
@@ -308,9 +336,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		hover_room = id
 		_show_tip(event.position)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if backend.role != "gm" or busy or card.visible or run.get("status", "") != "running":
+		if busy or card.visible or picker.visible or run.get("status", "") != "running":
 			return
 		var c2 := _cell_at(get_global_mouse_position())
+		if backend.role != "gm":
+			vote_at(c2)
+			return
 		var target := str(layout.cell_room.get(c2, ""))
 		if target != "" and target != at_room:
 			walk_to(target)
@@ -404,37 +435,113 @@ func _hidden_traps(room_id: String) -> Array:
 	return traps.filter(func(x): return str(x.get("roomId", "")) == room_id and not x.found and not x.sprung)
 
 
-## Something comes: the Game Master picks a quick fight here or the real thing at the table.
-func encounter(text: String) -> void:
+## The foes an encounter's text brings: the Foes list's match (or a foe scaled to the level), as many as the text rolls.
+func foes_for(text: String, seed_value: int) -> Array:
 	var rng := RandomNumberGenerator.new()
-	var seed_value := DelveLayout.hash_int(text + str(run.get("turns", 0)) + at_room)
 	rng.seed = seed_value
 	var n := DelveBattle.foe_count(text, rng)
-	var tile := DelveBattle.foe_tile(text)
-	_spawn_foes(n, tile)
-	var pick := await ask(W.ENC_TITLE, text, W.ENC_QUICK, W.ENC_TABLE, W.ENC_TIP_QUICK, W.ENC_TIP_TABLE)
-	if pick != 0:
+	var f := DelveBattle.match_foe(text, foe_list)
+	if f.is_empty():
+		f = DelveBattle.generic_foe(text, int(run.get("depth", 1)))
+	var out: Array = []
+	for i in range(n):
+		out.append(f)
+	return out
+
+
+## Something comes: the Game Master picks a quick fight here or the real thing at the table.
+func encounter(text: String) -> void:
+	var seed_value := DelveLayout.hash_int(text + str(run.get("turns", 0)) + at_room)
+	var list := foes_for(text, seed_value)
+	_spawn_foes(list.map(func(f): return int(f.look)))
+	var named := str(list[0].get("name", "?"))
+	var body := text + ("\n" + W.FOE_NAMES % [list.size(), named.to_upper()] if named != "?" else "")
+	var pick := await ask(W.ENC_TITLE, body, W.ENC_QUICK, W.ENC_TABLE, W.ENC_TIP_QUICK, W.ENC_TIP_TABLE)
+	if pick != 0 or heroes.is_empty():
 		foes.clear()
 		return
-	var level := int(run.get("depth", 1))
-	var res := DelveBattle.fight(n, heroes.size(), level, seed_value)
-	backend.set_at(str(run.id), at_room) # keeps the room; the fx below tells players to replay
-	var fx := {"id": str(seed_value) + ":" + str(run.get("turns", 0)), "kind": "fight", "n": n, "tile": tile, "heroes": heroes.size(), "level": level, "seed": seed_value, "room": at_room}
-	backend.call_api("PUT", "/codemods/delve-game/state/" + str(run.id), {"atRoom": at_room, "fx": fx})
+	var res := DelveBattle.fight(heroes, list, party.get("stashPotions", []), seed_value)
+	# players' games replay exactly these blows (numbers only: no names, no encounter text)
+	var fx := {"id": str(seed_value) + ":" + str(run.get("turns", 0)), "kind": "fight", "room": at_room, "win": res.win, "rounds": res.rounds,
+		"heroes": range(heroes.size()).map(func(i): return {"id": str(heroes[i].id), "look": int(heroes[i].look), "hp": int(res.hero_start[i]), "maxHp": int(heroes[i].get("maxHp", 10))}),
+		"foes": range(list.size()).map(func(i): return {"look": int(list[i].look), "hp": int(res.foe_hp[i])}), "blows": res.blows}
+	backend.set_fx(str(run.id), at_room, fx)
 	last_fx = fx.id
 	await play_fight(res)
 	var rm: Dictionary = rooms.get(at_room, {})
-	var how: String = W.QUICK_WIN % [res.rounds, res.damage] if res.win else W.QUICK_LOSE
+	var lost := 0
+	for i in range(heroes.size()):
+		lost += max(0, int(res.hero_start[i]) - int(res.hero_end[i]))
+	var how: String = W.QUICK_WIN % [res.rounds, lost] if res.win else W.QUICK_LOSE
 	var rid := str(run.id)
 	if res.win:
 		await backend.set_room(rid, at_room, "cleared")
+	toast(W.WON % res.rounds if res.win else W.DRIVEN, GOOD if res.win else BAD)
+	await _offer_apply(res)
 	var tr := await backend.turn(rid, "other", W.QUICK_NOTE % [str(rm.get("name", "a room")), text.substr(0, 120), how])
 	if tr.has("run"):
 		_apply_run(tr.run, {"order": order_ids})
-	toast(W.WON % res.rounds if res.win else W.DRIVEN, GOOD if res.win else BAD)
 	_update_hud()
 	# a fight takes a turn too, and the die may roll again
 	await _after_turn(tr.get("rolls", []))
+
+
+## After a quick fight: the Game Master puts the hit points on the sheets and takes used potions out of the packs, or
+## keeps it a note.
+func _offer_apply(res: Dictionary) -> void:
+	var lines: Array = []
+	for i in range(heroes.size()):
+		var d := int(res.hero_end[i]) - int(res.hero_start[i])
+		if d != 0:
+			lines.append(W.HP_CHANGE % [str(heroes[i].name).to_upper(), d])
+	for u in res.used:
+		lines.append(W.DRANK % [str(heroes[int(u.hero)].name).to_upper(), _item_name(str(u.itemId)).to_upper()])
+	if lines.is_empty():
+		return
+	var pick := await ask(W.APPLY_TITLE, "\n".join(lines.slice(0, 8)), W.APPLY, W.NOTE_ONLY, W.TIP_APPLY, W.TIP_NOTE_ONLY)
+	if pick != 0:
+		return
+	var npc_hp := {}
+	for i in range(heroes.size()):
+		var h: Dictionary = heroes[i]
+		var d2 := int(res.hero_end[i]) - int(res.hero_start[i])
+		if h.kind == "npc":
+			npc_hp[str(h.id)] = int(res.hero_end[i])
+		elif d2 < 0:
+			await backend.vitals(str(h.id), {"damage": -d2, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
+		elif d2 > 0:
+			await backend.vitals(str(h.id), {"heal": d2, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
+	if not npc_hp.is_empty():
+		await backend.set_party(str(run.id), {"npcHp": npc_hp})
+	var counts := {}
+	for u in res.used:
+		counts[str(u.itemId)] = int(counts.get(str(u.itemId), 0)) + 1
+	for item in counts.keys():
+		await backend.item_qty(item, max(0, _item_qty(item) - int(counts[item])), W.TIP_APPLY)
+	_apply_party(await backend.party(str(run.id)))
+	toast(W.APPLIED, GOOD)
+
+
+func _item_name(item: String) -> String:
+	for p in party.get("stashPotions", []):
+		if str(p.itemId) == item:
+			return str(p.name)
+	for h in heroes:
+		for p in h.get("potions", []):
+			if str(p.itemId) == item:
+				return str(p.name)
+	return "?"
+
+
+func _item_qty(item: String) -> int:
+	for p in party.get("stashPotions", []):
+		if str(p.itemId) == item:
+			return int(p.qty)
+	for h in heroes:
+		for p in h.get("potions", []):
+			if str(p.itemId) == item:
+				return int(p.qty)
+	return 1
 
 
 func _replay_fx(fx: Variant) -> void:
@@ -442,21 +549,24 @@ func _replay_fx(fx: Variant) -> void:
 		return
 	var first := last_fx == ""
 	last_fx = str(fx.id)
-	if first or backend.role == "gm" or busy:
+	if first or backend.role == "gm" or busy or not fx.has("blows"):
 		return # do not replay a fight from before the game was opened
-	_spawn_foes(int(fx.n), int(fx.tile))
-	var res := DelveBattle.fight(int(fx.n), int(fx.heroes), int(fx.level), int(fx.seed))
+	_spawn_foes((fx.get("foes", []) as Array).map(func(f): return int(f.look)))
+	var hs: Array = fx.get("heroes", [])
+	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.hp)), "hero_max": hs.map(func(h): return int(h.maxHp)),
+		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.hp))}
 	busy = true
 	await play_fight(res)
 	busy = false
 
 
-func _spawn_foes(n: int, tile: int) -> void:
+func _spawn_foes(looks: Array) -> void:
 	foes.clear()
 	var c := party_pos
+	var n := looks.size()
 	for i in range(n):
 		var ang: float = -0.9 + 1.8 * (float(i) / max(n - 1, 1))
-		foes.append({"tile": tile, "pos": c + Vector2(cos(ang), sin(ang)) * 34.0 + Vector2(6, 0), "down": false, "flash": 0.0})
+		foes.append({"look": int(looks[i]), "pos": c + Vector2(cos(ang), sin(ang)) * 34.0 + Vector2(6, 0), "down": false, "flash": 0.0})
 
 
 func play_fight(res: Dictionary) -> void:
@@ -464,27 +574,78 @@ func play_fight(res: Dictionary) -> void:
 		var mx: int = res.foe_hp[i] if i < res.foe_hp.size() else 1
 		foes[i].hp = mx
 		foes[i].max = mx
-	hero_hp.clear()
-	for i in range(heroes.size()):
-		hero_hp.append(res.hero_hp)
-	hero_max = res.hero_hp
+	fighters.clear()
+	var starts: Array = res.get("hero_start", [])
+	for i in range(starts.size()):
+		var mxh: int = res.hero_max[i] if res.has("hero_max") else int(heroes[i].get("maxHp", 10)) if i < heroes.size() else 10
+		var lk: int = res.hero_looks[i] if res.has("hero_looks") else int(heroes[i].look) if i < heroes.size() else 0
+		fighters.append({"look": lk, "hp": int(starts[i]), "max": max(mxh, 1)})
 	for b in res.blows:
-		if b.from == "hero":
-			if b.target < foes.size():
-				var f: Dictionary = foes[b.target]
-				f.flash = 1.0
-				f.hp = max(0, int(f.hp) - int(b.dmg))
-				_float(str(b.dmg), f.pos + Vector2(0, -10), ACCENT)
-				if b.down:
-					f.down = true
+		var from: int = b[0]
+		var who: int = b[1]
+		var target: int = b[2]
+		var amt: int = b[3]
+		var kind: int = b[4]
+		if from == 0 and kind in [DelveBattle.HEAL, DelveBattle.POTION]:
+			if target < fighters.size():
+				fighters[target].hp = mini(int(fighters[target].hp) + amt, int(fighters[target].max))
+			_float("+" + str(amt), party_pos + _hero_offset(target) + Vector2(0, -12), GOOD)
+		elif from == 0:
+			if target < foes.size():
+				var f: Dictionary = foes[target]
+				if kind == DelveBattle.MISS:
+					_float("-", f.pos + Vector2(0, -10), MUTED)
+				else:
+					f.flash = 1.0
+					f.hp = max(0, int(f.hp) - amt)
+					_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), f.pos + Vector2(0, -10), ACCENT)
+					if f.hp == 0:
+						f.down = true
 		else:
-			if b.target < hero_hp.size():
-				hero_hp[b.target] = max(0, hero_hp[b.target] - int(b.dmg))
-			_float(str(b.dmg), party_pos + _hero_offset(int(b.target)) + Vector2(0, -12), BAD)
+			if kind == DelveBattle.MISS:
+				_float("-", party_pos + _hero_offset(target) + Vector2(0, -12), MUTED)
+			else:
+				if target < fighters.size():
+					fighters[target].hp = max(0, int(fighters[target].hp) - amt)
+				_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), party_pos + _hero_offset(target) + Vector2(0, -12), BAD)
+				if kind == DelveBattle.CRIT:
+					_shake()
 		await get_tree().create_timer(0.16).timeout
 	await get_tree().create_timer(0.4).timeout
 	foes.clear()
-	hero_hp.clear()
+	fighters.clear()
+
+
+## A player clicks the map: a vote for the room there (or the room a corridor there leads to); again to take it back.
+func vote_at(c: Vector2i) -> void:
+	var target := str(layout.cell_room.get(c, ""))
+	if target == "":
+		for id in layout.corridor_ends(c):
+			if id != at_room:
+				target = id
+	if target == "" or target == at_room:
+		return
+	var mine := _my_vote()
+	var r := await backend.vote(str(run.id), "" if mine == target else target)
+	if r.has("votes"):
+		votes = r.votes
+		var nm := str(rooms.get(target, {}).get("name", W.UNEXPLORED)).to_upper()
+		toast(W.UNVOTED if mine == target else W.VOTED % nm, ACCENT)
+
+
+func _my_name() -> String:
+	for h in party.get("heroes", []):
+		if h.get("mine", false):
+			return str(h.name)
+	return ""
+
+
+func _my_vote() -> String:
+	var nm := _my_name()
+	for id in votes.keys():
+		if nm != "" and (votes[id] as Array).has(nm):
+			return id
+	return ""
 
 
 # --- buttons -------------------------------------------------------------------------------------------------------
@@ -533,6 +694,64 @@ func do_torch() -> void:
 	_update_hud()
 
 
+## The Game Master puts something the party found into the party stash (Alexandria's inventory: items not on sheets).
+func do_loot() -> void:
+	for c in card.get_children():
+		c.queue_free()
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var tl := Label.new()
+	tl.text = W.LOOT_TITLE
+	tl.add_theme_color_override("font_color", ACCENT)
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(tl)
+	var line := LineEdit.new()
+	line.max_length = 120
+	line.custom_minimum_size = Vector2(200, 14)
+	box.add_child(line)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	var done := [false]
+	var add := Button.new()
+	add.text = W.LOOT_ADD
+	add.pressed.connect(func():
+		var nm := line.text.strip_edges()
+		if nm == "":
+			return
+		line.text = ""
+		var r := await backend.add_stash(nm, str(rooms.get(at_room, {}).get("name", "")))
+		if r.has("id"):
+			toast(W.LOOT_ADDED % nm.to_upper(), GOOD)
+			_apply_party(await backend.party(str(run.id))))
+	row.add_child(add)
+	var close := Button.new()
+	close.text = W.CLOSE
+	close.pressed.connect(func(): done[0] = true)
+	row.add_child(close)
+	box.add_child(row)
+	card.add_child(box)
+	card.visible = true
+	card.reset_size()
+	line.grab_focus()
+	while not done[0]:
+		await get_tree().process_frame
+	card.visible = false
+
+
+func open_picker() -> void:
+	picker.visible = not picker.visible
+	picker.reset_size()
+
+
+## A player picks their look (one of 30); everyone sees it on the next refresh.
+func pick_look(i: int) -> void:
+	picker.visible = false
+	var r := await backend.set_look("me", i)
+	if r.has("look"):
+		_apply_party(await backend.party(str(run.id)))
+
+
 func do_down() -> void:
 	var r := await backend.set_depth(str(run.id), int(run.get("depth", 1)) + 1)
 	if r.has("id"):
@@ -556,11 +775,12 @@ func _toggle_map(on: Variant = null) -> void:
 	if map_mode and layout != null:
 		var b := layout.bounds
 		var size := Vector2(b.size) * TILE
-		var vp := get_viewport_rect().size - Vector2(0, 40)
+		# the party strip takes the left side
+		var vp := get_viewport_rect().size - Vector2(100, 40)
 		var z := clampf(minf(vp.x / max(size.x, 1.0), vp.y / max(size.y, 1.0)), 0.4, 1.0)
 		cam.zoom = Vector2(z, z)
 		# a little lower than the middle: the room names sit above the rooms, under the top bar
-		cam.position = (Vector2(b.position) + Vector2(b.size) / 2.0) * TILE - Vector2(0, 14.0 / z)
+		cam.position = (Vector2(b.position) + Vector2(b.size) / 2.0) * TILE - Vector2(48.0 / z, 14.0 / z)
 	else:
 		cam.zoom = Vector2.ONE
 	view.queue_redraw()
@@ -578,6 +798,11 @@ func _cell_at(p: Vector2) -> Vector2i:
 
 func _src(tile: int) -> Rect2:
 	return Rect2((tile % 12) * TILE, (tile / 12) * TILE, TILE, TILE)
+
+
+## A look in looks.png or foes.png (10 to a row).
+func _look_src(i: int) -> Rect2:
+	return Rect2((i % 10) * TILE, (i / 10) * TILE, TILE, TILE)
 
 
 func _visible_room(id: String) -> bool:
@@ -672,11 +897,11 @@ func draw_map(ci: CanvasItem) -> void:
 	_draw_party(ci)
 	for f in foes:
 		var fc := Color(1, 1, 1, 0.35 if f.down else 1.0).lerp(Color(3, 3, 3), f.flash)
-		ci.draw_texture_rect_region(TEX, Rect2(f.pos - Vector2(8, 8), Vector2(TILE, TILE)), _src(int(f.tile)), fc)
+		ci.draw_texture_rect_region(FOES_TEX, Rect2(f.pos - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(f.look)), fc)
 		if not f.down and f.has("max"):
 			_bar(ci, f.pos + Vector2(-6, -11), float(f.hp) / max(float(f.max), 1.0), BAD)
-	for i in range(mini(hero_hp.size(), heroes.size())):
-		_bar(ci, party_pos + _hero_offset(i) + Vector2(-6, -11), float(hero_hp[i]) / max(float(hero_max), 1.0), GOOD)
+	for i in range(fighters.size()):
+		_bar(ci, party_pos + _hero_offset(i) + Vector2(-6, -11), float(fighters[i].hp) / float(fighters[i].max), GOOD)
 	for f in floats:
 		ci.draw_string(FONT, f.pos - Vector2(6, 0), str(f.text), HORIZONTAL_ALIGNMENT_CENTER, 12, 8, Color(f.color, clampf(f.life, 0.0, 1.0)))
 
@@ -712,6 +937,11 @@ func _draw_rooms(ci: CanvasItem) -> void:
 				ci.draw_texture_rect_region(TEX, tr, _src(TRAP_SEEN), Color(0.9, 0.85, 0.75))
 			elif gm:
 				ci.draw_rect(tr.grow(-2), Color(1, 0.3, 0.25, 0.35 + 0.3 * sin(t * 5.0)), false, 1.0)
+		# the room's kind (from the Game Master's plan): a mark in the middle
+		var kind := str(layout.kinds.get(id, "room"))
+		if KIND_TILES.has(kind) and not (kind == "treasure" and state == "cleared"):
+			var kc := rect.position + Vector2i(rect.size.x / 2, 1)
+			ci.draw_texture_rect_region(TEX, Rect2(Vector2(kc) * TILE, Vector2(TILE, TILE)), _src(KIND_TILES[kind]), Color(0.9, 0.85, 0.75) if state != "unexplored" else Color(0.5, 0.5, 0.65))
 		var label := str(rm.get("name", W.UNEXPLORED)).to_upper()
 		var colr := INK
 		match state:
@@ -730,10 +960,34 @@ func _draw_rooms(ci: CanvasItem) -> void:
 		if state == "unexplored" and gm:
 			var mid := Vector2(rect.position + rect.size / 2) * TILE
 			ci.draw_string(FONT, mid + Vector2(-8, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(MUTED, 0.7))
+		_draw_votes(ci, id, Vector2(rect.position + Vector2i(rect.size.x / 2, rect.size.y)) * TILE + Vector2(0, 2), fs)
+	# votes for rooms the players cannot see yet sit on the door that leads there
+	if not gm:
+		for id in votes.keys():
+			if layout.rects.has(id) and not _visible_room(id):
+				_draw_votes(ci, id, _door_of(id), 8)
+
+
+func _draw_votes(ci: CanvasItem, id: String, at: Vector2, fs: int) -> void:
+	var n := (votes.get(id, []) as Array).size()
+	if n == 0:
+		return
+	var text := W.VOTES % n
+	var mine := _my_vote() == id
+	ci.draw_rect(Rect2(at + Vector2(-34, -1), Vector2(68, fs + 3)), Color(0, 0, 0, 0.7))
+	ci.draw_string(FONT, at + Vector2(-34, fs), text, HORIZONTAL_ALIGNMENT_CENTER, 68, fs, ACCENT if mine or backend.role == "gm" else INK)
+
+
+## Where the corridor into a room meets it (for a room the viewer cannot see yet).
+func _door_of(id: String) -> Vector2:
+	for c in layout.cells.keys():
+		if layout.cells[c] == DelveLayout.DOOR and str(layout.cell_room.get(c, "")) == id:
+			return _px(c) + Vector2(0, 6)
+	return _px(layout.center_of(id))
 
 
 func _hero_offset(i: int) -> Vector2:
-	var spots := [Vector2(-8, -6), Vector2(8, -6), Vector2(-8, 8), Vector2(8, 8), Vector2(0, -16), Vector2(0, 16)]
+	var spots := [Vector2(-8, -6), Vector2(8, -6), Vector2(-8, 8), Vector2(8, 8), Vector2(0, -16), Vector2(0, 16), Vector2(-20, 1), Vector2(20, 1)]
 	return spots[i % spots.size()]
 
 
@@ -750,10 +1004,36 @@ func _draw_party(ci: CanvasItem) -> void:
 			ci.draw_circle(p, 2.5 - fmod(t * 18.0 + k * 4.0, 14.0) / 7.0, Color(1.0, 0.55 + 0.3 * sin(t * 11.0 + k), 0.15, 0.9))
 		ci.draw_rect(Rect2(fire + Vector2(-5, 2), Vector2(10, 2)), Color(0.4, 0.25, 0.12))
 	var walking := busy and foes.is_empty() and resting <= 0.0
+	# while a fight replays, the party is the fight's (the same heroes, in the same order, as the Game Master's)
+	if not fighters.is_empty() and backend.role != "gm":
+		for i in range(fighters.size()):
+			var fp := party_pos + _hero_offset(i)
+			ci.draw_texture_rect_region(LOOKS_TEX, Rect2(fp - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(fighters[i].look)), Color(1, 1, 1, 0.35 if int(fighters[i].hp) <= 0 else 1.0))
+		return
 	for i in range(heroes.size()):
 		var bob := -1.0 if walking and int(t * 8.0 + i) % 2 == 0 else 0.0
 		var p := party_pos + _hero_offset(i) + Vector2(0, bob)
-		ci.draw_texture_rect_region(TEX, Rect2(p - Vector2(8, 8), Vector2(TILE, TILE)), _src(int(heroes[i].tile)), Color.WHITE)
+		var down := i < fighters.size() and int(fighters[i].hp) <= 0
+		ci.draw_texture_rect_region(LOOKS_TEX, Rect2(p - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(heroes[i].look)), Color(1, 1, 1, 0.35 if down else 1.0))
+
+
+## The party down the left side: each hero's look and name, and for the Game Master (and a player's own hero) the
+## hit points from the sheet.
+func draw_strip(ci: CanvasItem) -> void:
+	if run.is_empty() or heroes.is_empty():
+		return
+	ci.draw_rect(Rect2(Vector2(-2, -1), Vector2(96, heroes.size() * 17 + 1)), Color(0.05, 0.04, 0.07, 0.85))
+	var y := 0.0
+	for h in heroes:
+		ci.draw_texture_rect_region(LOOKS_TEX, Rect2(Vector2(0, y), Vector2(TILE, TILE)), _look_src(int(h.look)), Color.WHITE)
+		var nm := str(h.name).to_upper()
+		ci.draw_string(FONT, Vector2(18, y + 7), nm.substr(0, 13), HORIZONTAL_ALIGNMENT_LEFT, 58, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
+		if h.has("hp"):
+			var share: float = float(h.hp) / max(float(h.get("maxHp", 1)), 1.0)
+			ci.draw_string(FONT, Vector2(72, y + 7), "%d" % int(h.hp), HORIZONTAL_ALIGNMENT_RIGHT, 20, 8, MUTED)
+			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74, 3)), Color(0, 0, 0, 0.8))
+			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74.0 * clampf(share, 0.0, 1.0), 3)), GOOD if share > 0.5 else (ACCENT if share > 0.25 else BAD))
+		y += 17.0
 
 
 # --- HUD -----------------------------------------------------------------------------------------------------------
@@ -815,7 +1095,7 @@ func _build_hud() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_theme_constant_override("separation", 3)
 	root.add_child(bottom)
-	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["down", W.DOWN, W.TIP_DOWN, do_down], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
+	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["loot", W.LOOT, W.TIP_LOOT, do_loot], ["down", W.DOWN, W.TIP_DOWN, do_down], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
 		var b := Button.new()
 		b.text = spec[1]
 		b.tooltip_text = spec[2]
@@ -854,6 +1134,44 @@ func _build_hud() -> void:
 	card.custom_minimum_size = Vector2(230, 0)
 	card.visible = false
 	root.add_child(card)
+	strip = PartyStrip.new()
+	strip.game = self
+	strip.position = Vector2(2, 17)
+	strip.size = Vector2(80, 160)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(strip)
+	picker = PanelContainer.new()
+	picker.set_anchors_preset(Control.PRESET_CENTER)
+	picker.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	picker.grow_vertical = Control.GROW_DIRECTION_BOTH
+	picker.visible = false
+	var pbox := VBoxContainer.new()
+	var ptitle := Label.new()
+	ptitle.text = W.LOOK_TITLE
+	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ptitle.add_theme_color_override("font_color", ACCENT)
+	pbox.add_child(ptitle)
+	var grid := GridContainer.new()
+	grid.columns = 10
+	grid.add_theme_constant_override("h_separation", 2)
+	grid.add_theme_constant_override("v_separation", 2)
+	for i in range(LOOK_COUNT):
+		var at := AtlasTexture.new()
+		at.atlas = LOOKS_TEX
+		at.region = _look_src(i)
+		var tb := Button.new()
+		tb.icon = at
+		tb.expand_icon = true
+		tb.custom_minimum_size = Vector2(20, 20)
+		tb.pressed.connect(func(): pick_look(i))
+		grid.add_child(tb)
+	pbox.add_child(grid)
+	var pclose := Button.new()
+	pclose.text = W.CLOSE
+	pclose.pressed.connect(func(): picker.visible = false)
+	pbox.add_child(pclose)
+	picker.add_child(pbox)
+	root.add_child(picker)
 	tip = PanelContainer.new()
 	tip.visible = false
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -896,6 +1214,11 @@ func _show_tip(at: Vector2) -> void:
 			lines.append("TRAP: " + str(trap.name))
 		if hover_room != at_room and run.get("status", "") == "running":
 			lines.append(W.TIP_ROOM_GM)
+	elif hover_room != at_room and run.get("status", "") == "running":
+		lines.append(W.TIP_ROOM_PLAYER)
+	var who: Array = votes.get(hover_room, [])
+	if not who.is_empty():
+		lines.append(", ".join(who))
 	tip_label.text = "\n".join(lines)
 	tip.visible = true
 	tip.reset_size()
@@ -908,7 +1231,7 @@ func _set_buttons() -> void:
 	var running: bool = run.get("status", "") == "running"
 	for k in buttons.keys():
 		var b: Button = buttons[k]
-		b.visible = (gm or k in ["torch", "map"]) and not run.is_empty()
+		b.visible = (gm and k != "look" or k in ["torch", "map"] or (not gm and k == "look")) and not run.is_empty()
 		b.disabled = (busy or not running) and k != "map"
 
 

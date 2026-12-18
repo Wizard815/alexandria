@@ -25,8 +25,31 @@ project in `game/`, and its web build in `web/`.
 (the light shrinks as a torch gutters), the party walking when the Game Master moves it, quick fights replayed, and
 what happens. They can light their own torch.
 
-The quick fight never changes hit points: it decides how the fight looks and whether the party wins, and the note in
-the log says about how much damage the party took, for the Game Master to use or ignore.
+## The party, the dungeon, the foes (0.2)
+
+- **Looks**: 30 hero looks (`web/looks.png`, recoloured Tiny Dungeon heroes, made by `tools/make-sprites.py`). Each
+  player picks theirs with **Look** in the game; the Game Master can change anyone's on the **Set up the game** tab.
+- **Who dives**: every player in the world, unless the Game Master unticks them on Set up. Two groups diving at once
+  are two delves, each with its own game.
+- **Companions**: NPCs the Game Master adds on Set up (from People or by name) with a look, hit points, AC, to-hit and
+  damage. They walk with the party and fight in quick fights; their hit points are kept by the mod.
+- **Quick fights use the sheets**: hit points from the sheet, AC, the best attack from the Character module (a D&D
+  Beyond import or typed in), damage cantrips (Fire Bolt, Sacred Flame...) with the spell attack, and healing spells
+  (Cure Wounds, Healing Word) while spell slots last. Attack rolls against AC, crits on a 20.
+- **Items not on the sheet**: each player's inventory and the party stash. Healing potions get drunk by a hero who is
+  low (their own first, then the stash); a weapon in the pack is used when the sheet has no attacks. **Loot** (Game
+  Master) puts what the party found into the party stash.
+- **After a fight** the Game Master is asked: **Apply** puts the hit points on the sheets (Alexandria's own sheet
+  route, logged) and takes used potions out of the packs; **Just a note** leaves the sheets alone. Changing a player's
+  inventory needs "GM edits to player inventories" on in World settings.
+- **Foes**: the encounter text picks the foe from the Foes list by name or words ("2d4 giant rats" is Giant rat),
+  16 defaults with numbers from the 5e SRD 5.1 (written from memory: check them) plus the Game Master's own, with 20
+  foe looks. Text that names nothing gets a foe scaled to the dungeon level.
+- **The dungeon plan**: on Set up the Game Master says which room opens off which and each room's kind (hall, stairs,
+  shrine, treasure, lair, way out, water, secret); the map is laid out from that. Players only see the doors out of
+  rooms the party has been in.
+- **Where to go**: players click a room (or a door) to vote; everyone sees "2 want to go", the Game Master sees who,
+  and moves the party. Votes clear when the party moves.
 
 ## Install in Alexandria
 
@@ -46,12 +69,20 @@ export templates) and approve the mod again (its files changed).
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /codemod-games/delve-game/<file>` | anyone | the built game (public files, gzipped; may sit in a frame on Alexandria's own pages) |
-| `GET /api/worlds/:world/codemods/delve-game/info` | signed in | `{ version, built, play }` |
+| `GET /api/worlds/:world/codemods/delve-game/info` | signed in | `{ version, built, play, looks, foeLooks, roomKinds }` |
 | `GET /api/worlds/:world/codemods/delve-game/state/:run` | GM, players (running delves) | `{ atRoom, order, fx }`: where the party stands, the rooms' ids in order (so everyone's map is laid out the same: ids only, never names or notes), the last quick fight (numbers only) |
-| `PUT /api/worlds/:world/codemods/delve-game/state/:run` | GM | `{ atRoom?, fx? }` |
+| `PUT /api/worlds/:world/codemods/delve-game/state/:run` | GM | `{ atRoom?, fx? }` (fx: the fight's blows, numbers only) |
+| `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind } } }` the dungeon plan (no loops) |
+| `POST .../vote/:run` | players | `{ room }` (empty to take it back) |
+| `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29 |
+| `GET/POST .../foes`, `PUT/DELETE .../foes/:id` | GM | the Foes list |
+| `GET .../party/:run`, `PUT .../party/:run` | GET: GM (stats), players (names, looks, their own stats); PUT: GM | `{ out, npcs, npcHp }` |
 
 Everything else the game does is the Delve addon's own routes (turn, rooms, enter, traps, lights, depth, end), as the
 viewer: the page hands the game the viewer's token by `postMessage` (same origin only, never in a URL).
+
+Tests: `tools/test.sh` (the game, headless, 76 checks), `node --test test/rules.test.mjs` (the mod's rules),
+`tools/alexandria-e2e.mjs` (a real Alexandria demo server in a browser).
 
 ## Try it alone
 
