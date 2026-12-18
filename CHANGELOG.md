@@ -19,6 +19,11 @@ semver; a version with a `-` is a pre-release.
 - Square or hex grid on Alexandria's own map (the GM picks per map picture),
   with tokens that snap to it: the map is a battle board without any VTT,
   and creature turns count hex steps on hexes
+- Table Link 1.1: IR touch tables (TUIO markers and touches), a camera
+  (`--camera`, `--look photo|game`), and Read a picture on the Table Link page
+  (phone photo, VTT or 3D game screenshot; angled photos are flattened from
+  the grid's corners); Large and bigger creatures cover their squares from
+  their stat block size
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
 ## 1.5.0-beta.4 (BetaV1.5.4)

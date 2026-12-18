@@ -13,7 +13,8 @@ import { adjacent, allBoards, feetBetween, hexAt, hexCenter, matchTokens, speedO
 import { snapCell } from '../src/features/battlemap/grid.ts';
 import { parseAction, proposeTurn, turnsIdle } from '../src/features/active/turns.ts';
 import { forgetVision } from '../src/features/fog/vision.ts';
-import { sensorToSquares } from '../src/features/tablelink/index.ts';
+import { floorFrom, nameTouches, sensorToSquares } from '../src/features/tablelink/index.ts';
+import { makeTuio, oscMessages } from '../src/features/tablelink/client/tablelink.mjs';
 
 let base = '', server: any, tmp = '', deps: any, W = '';
 const T: Record<string, string> = {};
@@ -28,7 +29,7 @@ const fake: typeof fetch = async (input: any, init: any = {}) => {
     const body = JSON.parse(init.body);
     model.seen.push(body);
     const sys = String(body.messages?.[0]?.content ?? '');
-    const content = sys.startsWith('You decide one creature') ? model.creature : /picture of a tabletop battle map/.test(sys) ? model.vision : 'nothing';
+    const content = sys.startsWith('You decide one creature') ? model.creature : /^You read a (picture|photo|screenshot)/.test(sys) ? model.vision : 'nothing';
     return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { cost: 0.0001 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   throw new Error(`unexpected fetch ${u}`);
@@ -452,4 +453,83 @@ test('TestBattleMap_AlexandriaMapGrid', async () => {
   await ok('PUT', w('/battlemap/grid'), T.gm, { map: 'arena', pic: 'none', players: false });
   assert.equal((await ok('GET', w('/battlemap/grid?map=arena&pic=none'), T.jess)).hidden, true);
   await reset();
+});
+
+/** One OSC message (TUIO packs these in a bundle). */
+const osc = (address: string, args: (string | number)[], floats: boolean[]) => {
+  const str = (v: string) => { const b = Buffer.from(v + '\0'); return Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]); };
+  const tags = ',' + args.map((a, i) => (typeof a === 'string' ? 's' : floats[i] ? 'f' : 'i')).join('');
+  const parts = [str(address), str(tags), ...args.map((a, i) => { if (typeof a === 'string') return str(a); const b = Buffer.alloc(4); if (floats[i]) b.writeFloatBE(a); else b.writeInt32BE(a); return b; })];
+  return Buffer.concat(parts);
+};
+const bundle = (...msgs: Buffer[]) => Buffer.concat([Buffer.from('#bundle\0'), Buffer.alloc(8), ...msgs.flatMap((m) => { const n = Buffer.alloc(4); n.writeInt32BE(m.length); return [n, m]; })]);
+
+test('TestBattleMap_TuioMarkersTouchesAndPictures', async () => {
+  await reset();
+  // TUIO: a marker (fiducial 4) and two touches from an IR frame; one touch lifts.
+  const t = makeTuio();
+  t.take(bundle(osc('/tuio/2Dobj', ['set', 11, 4, 0.5, 0.25, 0, 0, 0, 0, 0, 0], [false, false, false, true, true, true, true, true, true, true, true]),
+    osc('/tuio/2Dcur', ['alive', 21, 22], [false, false, false]),
+    osc('/tuio/2Dcur', ['set', 21, 0.1, 0.1, 0, 0, 0], [false, false, true, true, true, true, true]),
+    osc('/tuio/2Dcur', ['set', 22, 0.9, 0.9, 0, 0, 0], [false, false, true, true, true, true, true])));
+  assert.equal(oscMessages(osc('/tuio/2Dcur', ['alive'], [false]))[0].address, '/tuio/2Dcur');
+  assert.deepEqual(t.flushBases(), [{ id: '4', x: 2048, y: 1024 }]);
+  assert.equal(t.flushTouches()!.length, 2);
+  t.take(bundle(osc('/tuio/2Dcur', ['alive', 22], [false, false])));
+  assert.deepEqual(t.flushTouches(), [{ x: 3686, y: 3686 }]);
+
+  // Touches keep their name while they stay put; new ones take the look's name under them, else "Mini n".
+  const g = { cols: 20, rows: 10, left: 0, top: 0, feet: 5 };
+  const first = nameTouches(g, [], [{ x: 410, y: 410 }, { x: 3686, y: 3686 }], [{ name: 'Ogre', x: 18.5, y: 9.5, w: 1 }]);
+  assert.deepEqual(first.map((x) => x.name), ['Mini 1', 'Ogre']);
+  const nudged = nameTouches(g, first, [{ x: 3500, y: 3686 }, { x: 410, y: 410 }], []);
+  assert.deepEqual(nudged.map((x) => [x.slot, x.name]), [[2, 'Ogre'], [1, 'Mini 1']]);
+
+  const key = (await ok('POST', w('/tablelink/key'), T.gm)).key;
+  await ok('PATCH', w('/settings'), T.gm, { tablelinkGrid: { cols: 20, rows: 10, left: 0, top: 0, feet: 5 }, tablelinkBases: { 4: 'Brute' } });
+  await ok('PUT', '/api/tablelink/bases', key, { bases: [{ id: 4, x: 2048, y: 1024 }] });
+  const tr = await ok('PUT', '/api/tablelink/touches', key, { touches: [{ x: 410, y: 410 }] });
+  assert.deepEqual(tr.touches, [{ slot: 1, name: 'Mini 1' }]);
+  let board = (await ok('GET', w('/battlemap'), T.gm)).current;
+  assert.deepEqual(board.tokens.map((x: any) => x.name).sort(), ['Brute', 'Mini 1']);
+
+  // A phone photo of a real table: read at an angle, on its own board, with the combatants' names offered.
+  ID.brt = await combatant('Brute', ID.brute, { initiative: 20, hp: 30 });
+  await combatant('Jessamine', null, { hp: 20, accountId: ID.jess });
+  forgetVision();
+  model.vision = '{"cols":8,"rows":6,"tokens":[{"name":"Brute","col":2,"row":1,"size":1},{"name":"Jessamine","col":3,"row":1}]}';
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(300)]);
+  assert.equal((await call('POST', w('/tablelink/picture?kind=photo'), T.jess, jpg, 'image/jpeg')).status, 403);
+  const pic = await ok('POST', w('/tablelink/picture?kind=photo'), T.gm, jpg, 'image/jpeg');
+  assert.equal(pic.kind, 'photo');
+  assert.deepEqual(pic.tokens.map((x: any) => [x.name, x.col, x.row]), [['Brute', 2, 1], ['Jessamine', 3, 1]]);
+  const req = model.seen.find((b) => /photo of a real tabletop battle/.test(String(b.messages[0].content)));
+  assert.match(String(req.messages[0].content), /row 1 is the front row/);
+  assert.match(String(req.messages[0].content), /Brute/);
+  board = (await ok('GET', w('/battlemap'), T.gm));
+  assert.equal(board.current.key, 'tablelink:picture', 'the newest board is the picture');
+  assert.equal(board.current.name, 'Photo of the table');
+  assert.match((await ok('GET', w(`/battlemap/read?combatant=${ID.brt}`), T.gm)).text, /Jessamine.*5 ft from Brute/);
+  // A 3D game screenshot reads the same way, named as such.
+  model.vision = '{"tokens":[{"name":"Brute","col":1,"row":1},{"name":"Jessamine","col":5,"row":1}]}';
+  await ok('POST', w('/tablelink/picture?kind=game'), T.gm, jpg, 'image/jpeg');
+  assert.ok(model.seen.some((b) => /screenshot of a 3D game/.test(String(b.messages[0].content))));
+  assert.match((await ok('GET', w(`/battlemap/read?combatant=${ID.brt}`), T.gm)).text, /3D game screenshot.*\n.*Jessamine.*20 ft from Brute/s);
+  await ok('DELETE', w('/tablelink/key'), T.gm);
+  await reset();
+});
+
+test('TestBattleMap_PhotoFloorIsFlattened', () => {
+  // A mat 8 x 6 squares seen at an angle: wide at the front (bottom of the picture), narrow at the back.
+  const f = floorFrom([[100, 900], [900, 900], [700, 300], [300, 300]], 8, 6)!;
+  assert.ok(f);
+  const near = (p: { x: number; y: number } | null, x: number, y: number) => assert.ok(p && Math.abs(p.x - x) < 1e-6 && Math.abs(p.y - y) < 1e-6, JSON.stringify(p));
+  near(f(100, 900), 0, 0);
+  near(f(700, 300), 8, 6);
+  near(f(500, 900), 4, 0);
+  // Halfway up the picture is more than halfway back: far squares look smaller.
+  // the picture's middle row is nearer than half the floor: far squares look smaller
+  near(f(500, 600), 4, 2);
+  assert.equal(floorFrom([[0, 0], [10, 10], [20, 20], [30, 30]], 8, 6), null, 'points on a line make no floor');
+  assert.equal(floorFrom([[100, 900], [900, 900]], 8, 6), null);
 });

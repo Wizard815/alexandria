@@ -317,6 +317,21 @@ export const diagonalsOf = (s: WorldSettings): Diagonals => { const v = featureS
 /** How this board counts distance: hex steps on a hex grid, else the world's diagonal rule. */
 export const ruleFor = (b: { grid?: GridKind } | null | undefined, s: WorldSettings): Measure => (b?.grid === 'hex-pointy' || b?.grid === 'hex-flat' ? b.grid : diagonalsOf(s));
 
+// ---- how big each creature is (a base or an IR touch is a point; a Large mini covers 2 x 2 squares) ----
+
+const SIZE_SQUARES: Record<string, number> = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+/** Combatant name (lower case) → squares wide, from the size word at the top of the stat block saved with it. */
+export function creatureSizes(db: DB, worldId: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let rows: any[] = [];
+  try { rows = all<any>(db, 'SELECT c.name, p.body FROM combatants c JOIN pages p ON p.id = c.statblock_page AND p.world_id = c.world_id WHERE c.world_id = ?', worldId); } catch { return out; }
+  for (const r of rows) {
+    const m = /\b(tiny|small|medium|large|huge|gargantuan)\b/i.exec(String(r.body ?? '').slice(0, 600));
+    if (m) out.set(String(r.name).toLowerCase(), SIZE_SQUARES[m[1].toLowerCase()]);
+  }
+  return out;
+}
+
 // ---- who is who: tokens to combatants ----
 
 export interface Combatantish { id: string; name: string; account_id?: string | null; is_pc?: boolean }

@@ -15,11 +15,14 @@
 //
 //   GET  /api/tablelink/tablelink.mjs   the companion app (no key)
 //   POST /api/tablelink/hello           companion: {version, sensor, screen} → {world, look: bool}
-//   PUT  /api/tablelink/bases           companion: {bases: [{id, x, y}]} raw sensor positions
+//   PUT  /api/tablelink/bases           companion: {bases: [{id, x, y}]} raw sensor positions (Material Plane, TUIO markers)
+//   PUT  /api/tablelink/touches         companion: {touches: [{x, y}]} what an IR touch frame feels now (TUIO 2Dcur)
 //   POST /api/tablelink/look            companion: the screen picture (image/png or image/jpeg body)
 //   GET  /api/worlds/:w/tablelink       GM: status, bases seen, last look
 //   POST /api/worlds/:w/tablelink/key   GM: a new key (the old one stops) · DELETE: unlink
 //   POST /api/worlds/:w/tablelink/look  GM (or Minerva): ask the companion for a screen look
+//   POST /api/worlds/:w/tablelink/picture?kind=photo|game|screen  GM: read a picture sent from any device (a phone
+//                                        photo of the table, a 3D game screenshot): photos and games get their own board
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,11 +36,11 @@ import { DEFAULT_SETTINGS, featureSetting, type WorldSettings } from '../../core
 import { HttpError, now, parseJson, secret, sha256 } from '../../core/util.ts';
 import { COMBAT_ORDER } from '../../core/combatView.ts';
 import { ctx, me } from '../../routes/_shared.ts';
-import { putBoard, type BoardToken } from '../battlemap/board.ts';
+import { creatureSizes, putBoard, type BoardToken } from '../battlemap/board.ts';
 import { visionCheck } from '../fog/vision.ts';
 import type { Feature } from '../types.ts';
 
-export const COMPANION_VERSION = '1.0.0';
+export const COMPANION_VERSION = '1.1.0';
 const KEY_PREFIX = 'alx_tl_';
 const ONLINE_MS = 20_000;
 /** Material Plane reports positions from 0 to 4095 across and down the screen it was calibrated to. */
@@ -74,9 +77,11 @@ function validateBases(v: unknown) {
   }
 }
 
-interface Link { world_id: string; key_hash: string; prefix: string; created_by: string; created_at: string; last_seen_at: string | null; version: string | null; sensor: string | null; screen: string | null; bases: string; look: string; look_wanted: number; look_note: string | null; look_at: string | null }
+interface Link { world_id: string; key_hash: string; prefix: string; created_by: string; created_at: string; last_seen_at: string | null; version: string | null; sensor: string | null; screen: string | null; bases: string; touches: string; look: string; look_wanted: number; look_note: string | null; look_at: string | null }
 interface Base { id: string; x: number; y: number; at: string }
 interface Seen { name: string; x: number; y: number; w: number }
+/** A touch from an IR frame (TUIO 2Dcur): a mini standing in the beams. `slot` stays while it stays put. */
+interface Touch { slot: number; name: string; x: number; y: number }
 
 function linkFromKey(db: DB, req: Request): Link {
   const h = req.get('authorization') ?? '';
@@ -94,6 +99,30 @@ export function sensorToSquares(g: TvGrid, x: number, y: number): { x: number; y
   return { x: g.left + (x / SENSOR_SPAN) * g.cols, y: g.top + (y / SENSOR_SPAN) * g.rows };
 }
 
+/**
+ * New touches from an IR frame: each takes the name of the touch it replaces (within 2 squares of one from before:
+ * a mini nudged, or lifted and put back), else of the screen-look token under it, else "Mini <n>".
+ */
+export function nameTouches(g: TvGrid, old: Touch[], fresh: { x: number; y: number }[], look: Seen[]): Touch[] {
+  const sq = (t: { x: number; y: number }) => sensorToSquares(g, t.x, t.y);
+  const left = [...old];
+  let next = Math.max(0, ...old.map((t) => t.slot)) + 1;
+  const used = new Set<string>();
+  return fresh.slice(0, 100).map((f) => {
+    const p = sq(f);
+    let best = -1, bd = 2;
+    left.forEach((o, i) => { const q = sq(o); const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd <= bd) { bd = dd; best = i; } });
+    if (best >= 0) { const o = left.splice(best, 1)[0]; used.add(o.name); return { slot: o.slot, name: o.name, x: f.x, y: f.y }; }
+    let name = '';
+    let ld = 1.5;
+    for (const t of look) { const dd = Math.hypot(g.left + t.x - p.x, g.top + t.y - p.y); if (dd <= ld && !used.has(t.name)) { ld = dd; name = t.name; } }
+    const slot = next++;
+    if (!name) name = `Mini ${slot}`;
+    used.add(name);
+    return { slot, name, x: f.x, y: f.y };
+  });
+}
+
 /** The board from the bases and the last screen look: a named base wins over a look of the same name. */
 export function rebuild(d: Deps, worldId: string): boolean {
   const l = one<Link>(d.db, 'SELECT * FROM tablelink_links WHERE world_id = ?', worldId);
@@ -102,9 +131,19 @@ export function rebuild(d: Deps, worldId: string): boolean {
   const g = gridOf(s);
   const names = featureSetting<Record<string, string>>(s, 'tablelinkBases') ?? {};
   const tokens: BoardToken[] = [];
+  // A base or a touch is one point, the middle of the mini: how big the mini is comes from the creature's stat block
+  // (a Large ogre covers 2 x 2 squares), else from the last screen look.
+  const sizes = creatureSizes(d.db, worldId);
+  for (const t of parseJson<Seen[]>(l.look, [])) if (t.w > 1 && !sizes.has(t.name.toLowerCase())) sizes.set(t.name.toLowerCase(), t.w);
+  const sz = (n: string) => sizes.get(n.toLowerCase()) ?? 1;
   for (const b of parseJson<Base[]>(l.bases, [])) {
     const p = sensorToSquares(g, b.x, b.y);
-    tokens.push({ id: `base:${b.id}`, name: names[b.id]?.trim() || `Base ${b.id}`, x: p.x, y: p.y, w: 1, h: 1, hidden: false, side: null, account: null });
+    const name = names[b.id]?.trim() || `Base ${b.id}`;
+    tokens.push({ id: `base:${b.id}`, name, x: p.x, y: p.y, w: sz(name), h: sz(name), hidden: false, side: null, account: null });
+  }
+  for (const t of parseJson<Touch[]>(l.touches ?? '[]', [])) {
+    const p = sensorToSquares(g, t.x, t.y);
+    tokens.push({ id: `touch:${t.slot}`, name: t.name, x: p.x, y: p.y, w: sz(t.name), h: sz(t.name), hidden: false, side: null, account: null });
   }
   const have = new Set(tokens.map((t) => t.name.toLowerCase()));
   parseJson<Seen[]>(l.look, []).forEach((t, i) => {
@@ -116,23 +155,45 @@ export function rebuild(d: Deps, worldId: string): boolean {
   return changed;
 }
 
-const LOOK_PROMPT = (g: TvGrid, names: string[]) => [
-  'You read a picture of a tabletop battle map shown on a TV (a screenshot of the player view), for a Game Master.',
-  `The picture shows a square grid ${g.cols} squares across and ${g.rows} down. Column 1 is the left edge, row 1 the top edge.`,
-  'List every creature token or miniature on the map, and the square its center is on. Big creatures: the number of squares wide in "size".',
+/**
+ * What a picture is: a top-down screen (the TV's player view, a VTT), a photo of a real table taken at an angle (a phone
+ * or a webcam over the table), or a screenshot of a 3D game. Top-down pictures are read on the TV grid; the other two
+ * on a grid the model lays over the floor, counted from the front left, which is enough for who is next to whom.
+ */
+export type LookKind = 'screen' | 'photo' | 'game';
+export const LOOK_KINDS: LookKind[] = ['screen', 'photo', 'game'];
+export const lookKind = (v: unknown): LookKind => (LOOK_KINDS.includes(v as LookKind) ? (v as LookKind) : 'screen');
+
+const PERSPECTIVE = (kind: 'photo' | 'game') => [
+  kind === 'photo'
+    ? 'You read a photo of a real tabletop battle (miniatures on a battle mat or terrain), taken with a camera at an angle, for a Game Master.'
+    : 'You read a screenshot of a 3D game or 3D virtual tabletop showing a battle, seen from a tilted camera, for a Game Master.',
+  'Lay a grid of 5-foot squares over the floor: use the printed or drawn grid when there is one; otherwise a person-size figure fills one square.',
+  'Column 1 is the left-most square of the front row (nearest the camera), counting right; row 1 is the front row, counting away from the camera. Squares further away look smaller: count them, do not measure pixels.',
+  'Also give how many squares the grid area has across (cols) and away (rows), and the four corners of that grid area in the picture, as [x, y] from 0 to 1000 across and down the picture: front-left, front-right, back-right, back-left.',
+  'For each figure also give "foot": the [x, y] point (0 to 1000) where it stands on the floor, the middle of its base.',
+];
+
+const LOOK_PROMPT = (g: TvGrid, names: string[], kind: LookKind = 'screen') => [
+  ...(kind === 'screen' ? [
+    'You read a picture of a tabletop battle map shown on a TV (a screenshot of the player view), for a Game Master.',
+    `The picture shows a square grid ${g.cols} squares across and ${g.rows} down. Column 1 is the left edge, row 1 the top edge.`,
+  ] : PERSPECTIVE(kind)),
+  'col and row are the top-left square a figure covers; size is how many squares wide it is (1 for Medium or smaller, 2 for a Large creature covering 2 x 2 squares, 3 Huge, 4 Gargantuan).',
+  'List every creature token or miniature on the map, and the square it stands on.',
   names.length ? `The creatures in the fight are: ${names.join(', ')}. Use those names when a token matches one (by its label, picture or color); otherwise a short plain name like "wolf".` : 'Name each by its label, or a short plain name like "wolf".',
-  'Answer only with JSON: {"tokens":[{"name":"","col":1,"row":1,"size":1}]}.',
+  kind === 'screen' ? 'Answer only with JSON: {"tokens":[{"name":"","col":1,"row":1,"size":1}]}.' : 'Answer only with JSON: {"cols":10,"rows":8,"corners":[[0,0],[0,0],[0,0],[0,0]],"tokens":[{"name":"","col":1,"row":1,"size":1,"foot":[0,0]}]}.',
 ].join('\n');
 
 /** Ask the vision model where the tokens are on a screen picture; the result goes on the board. */
-export async function readLook(d: Deps, worldId: string, image: Buffer, mime: string): Promise<{ tokens: Seen[]; note: string }> {
+export async function readLook(d: Deps, worldId: string, image: Buffer, mime: string, kind: LookKind = 'screen'): Promise<{ tokens: Seen[]; note: string; cols?: number; rows?: number }> {
   const check = await visionCheck(d);
   if (!check.model || check.sees === 'no') return { tokens: [], note: check.why };
   const g = gridOf(settingsOf(d.db, worldId));
   const names = all<any>(d.db, `SELECT name FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId).map((c) => c.name).slice(0, 40);
   let content = '';
   try {
-    const r = await chat(d, 'vision', { messages: [{ role: 'system', content: LOOK_PROMPT(g, names) }, { role: 'user', content: 'The table now.', images: [`data:${mime};base64,${image.toString('base64')}`] }], json: true, maxTokens: 1200, temperature: 0 });
+    const r = await chat(d, 'vision', { messages: [{ role: 'system', content: LOOK_PROMPT(g, names, kind) }, { role: 'user', content: kind === 'screen' ? 'The table now.' : kind === 'photo' ? 'A photo of the table now.' : 'The game now.', images: [`data:${mime};base64,${image.toString('base64')}`] }], json: true, maxTokens: 1200, temperature: 0 });
     content = r.content;
   } catch (e) {
     if (e instanceof ModelUnavailable) return { tokens: [], note: `The vision model did not answer: ${String(e.message).slice(0, 160)}` };
@@ -140,11 +201,80 @@ export async function readLook(d: Deps, worldId: string, image: Buffer, mime: st
   }
   let j: any = null;
   try { j = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1)); } catch { /* not JSON */ }
+  // A photo or a 3D view: when the model gave the grid area's corners and where each figure stands, the floor is
+  // flattened (a homography) and the squares worked out from that, which beats counting squares far from the camera.
+  const span0 = (v: unknown) => { const n = Math.round(Number(v)); return n >= 1 && n <= 200 ? n : 0; };
+  const flatFloor = kind !== 'screen' && span0(j?.cols) && span0(j?.rows) ? floorFrom(j?.corners, span0(j.cols), span0(j.rows)) : null;
+  let flattened = 0;
   const tokens: Seen[] = (Array.isArray(j?.tokens) ? j.tokens : []).slice(0, 60).map((t: any) => {
+    const sizeOf = Math.max(1, Math.min(6, Math.round(Number(t?.size) || 1)));
+    const foot = flatFloor && Array.isArray(t?.foot) ? flatFloor(Number(t.foot[0]), Number(t.foot[1])) : null;
+    if (foot && foot.x > -0.5 && foot.y > -0.5 && foot.x < span0(j.cols) + 0.5 && foot.y < span0(j.rows) + 0.5) {
+      flattened++;
+      // Snap to the square (or square corner, for an even size) the base is on.
+      const snap = (v: number) => (sizeOf % 2 === 1 ? Math.floor(v) + 0.5 : Math.round(v));
+      return { name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), x: snap(Math.max(0, foot.x)), y: snap(Math.max(0, foot.y)), w: sizeOf, ok: true };
+    }
     const col = Math.round(Number(t?.col)), row = Math.round(Number(t?.row)), size = Math.max(1, Math.min(6, Math.round(Number(t?.size) || 1)));
-    return { name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), x: col - 1 + size / 2, y: row - 1 + size / 2, w: size, ok: col >= 1 && row >= 1 && col <= g.cols + 1 && row <= g.rows + 1 };
+    const maxC = kind === 'screen' ? g.cols + 1 : 200, maxR = kind === 'screen' ? g.rows + 1 : 200;
+    return { name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), x: col - 1 + size / 2, y: row - 1 + size / 2, w: size, ok: col >= 1 && row >= 1 && col <= maxC && row <= maxR };
   }).filter((t: any) => t.name && t.ok).map(({ ok: _ok, ...t }: any) => t);
-  return { tokens, note: `${check.model} saw ${tokens.length} token${tokens.length === 1 ? '' : 's'}` };
+  const span = (v: unknown, hi: number) => { const n = Math.round(Number(v)); return n >= 1 && n <= hi ? n : undefined; };
+  const what = kind === 'screen' ? 'token' : 'figure';
+  return { tokens, note: `${check.model} saw ${tokens.length} ${what}${tokens.length === 1 ? '' : 's'}${flattened ? ` (${flattened} placed from the flattened floor)` : ''}`, ...(kind === 'screen' ? {} : { cols: span(j?.cols, 200), rows: span(j?.rows, 200) }) };
+}
+
+/** Solve the 8 x 8 system for a homography: 4 picture points to 4 floor points. */
+function homography(src: number[][], dst: number[][]): number[] | null {
+  const A: number[][] = [], b: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const n = 8;
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-9) return null;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < n; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  return b.map((v, i) => v / A[i][i]);
+}
+
+/**
+ * The floor from the grid area's four corners (front-left, front-right, back-right, back-left, 0-1000 in the picture):
+ * a picture point to squares (x across from the left, y away from the front). Null for corners that make no shape.
+ */
+export function floorFrom(corners: unknown, cols: number, rows: number): ((x: number, y: number) => { x: number; y: number } | null) | null {
+  if (!Array.isArray(corners) || corners.length !== 4) return null;
+  const src = corners.map((p: any) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [NaN, NaN]));
+  if (src.some((p) => !p.every((v) => Number.isFinite(v) && v >= -200 && v <= 1200))) return null;
+  // A real quadrilateral: every turn the same way (convex), not a line or a bow tie.
+  const cross = src.map((p, i) => { const q = src[(i + 1) % 4], r = src[(i + 2) % 4]; return (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]); });
+  if (!(cross.every((c) => c > 1) || cross.every((c) => c < -1))) return null;
+  const H = homography(src, [[0, 0], [cols, 0], [cols, rows], [0, rows]]);
+  if (!H) return null;
+  return (x, y) => {
+    const w = H[6] * x + H[7] * y + 1;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(w) < 1e-9) return null;
+    return { x: (H[0] * x + H[1] * y + H[2]) / w, y: (H[3] * x + H[4] * y + H[5]) / w };
+  };
+}
+
+const PICTURE_BOARD = 'picture';
+/**
+ * A photo of a real table or a 3D game screenshot: its own board ("Table picture"), on the grid the model laid over the
+ * floor. Rows count away from the camera, so the board is seen from the camera's side; distances are what matter.
+ */
+export function putPicture(d: Deps, worldId: string, kind: LookKind, out: { tokens: Seen[]; cols?: number; rows?: number }) {
+  const cols = Math.max(out.cols ?? 0, ...out.tokens.map((t) => Math.ceil(t.x + t.w / 2)));
+  const rows = Math.max(out.rows ?? 0, ...out.tokens.map((t) => Math.ceil(t.y + t.w / 2)));
+  const changed = putBoard(d.db, worldId, 'tablelink', { id: PICTURE_BOARD, name: kind === 'game' ? '3D game screenshot' : 'Photo of the table', cols: cols || null, rows: rows || null, feet: 5, canMove: false },
+    out.tokens.map((t, i) => ({ id: `pic:${i}`, name: t.name, x: t.x, y: t.y, w: t.w || 1, h: t.w || 1 })));
+  if (changed) d.hub.emit(worldId, 'battlemap', { kind: 'board' }, gmOnly);
+  return changed;
 }
 
 function appRoutes(app: Express, d: Deps) {
@@ -184,6 +314,16 @@ function appRoutes(app: Express, d: Deps) {
     res.json({ ok: true, bases: old.size });
   });
 
+  r.put('/touches', (req, res) => {
+    const l = L(res);
+    const fresh = (Array.isArray(req.body?.touches) ? req.body.touches : []).map((t: any) => ({ x: Number(t?.x), y: Number(t?.y) }))
+      .filter((t: any) => Number.isFinite(t.x) && Number.isFinite(t.y) && t.x >= 0 && t.y >= 0 && t.x <= SENSOR_SPAN && t.y <= SENSOR_SPAN);
+    const list = nameTouches(gridOf(settingsOf(db, l.world_id)), parseJson<Touch[]>(l.touches ?? '[]', []), fresh, parseJson<Seen[]>(l.look, []));
+    run(db, 'UPDATE tablelink_links SET touches = ? WHERE world_id = ?', JSON.stringify(list), l.world_id);
+    rebuild(d, l.world_id);
+    res.json({ ok: true, touches: list.map((t) => ({ slot: t.slot, name: t.name })) });
+  });
+
   r.post('/look', express.raw({ type: ['image/png', 'image/jpeg'], limit: '15mb' }), async (req, res, next) => {
     try {
       const l = L(res);
@@ -191,9 +331,16 @@ function appRoutes(app: Express, d: Deps) {
       if (!Buffer.isBuffer(body) || body.length < 100) throw new HttpError(400, 'Send the screen picture as image/png or image/jpeg');
       run(db, "UPDATE tablelink_links SET look_wanted = 0, look_note = 'Reading the picture…' WHERE world_id = ?", l.world_id);
       d.hub.emit(l.world_id, 'tablelink', {}, gmOnly);
-      const out = await readLook(d, l.world_id, body, String(req.get('content-type') ?? 'image/png').split(';')[0]);
-      run(db, 'UPDATE tablelink_links SET look = ?, look_note = ?, look_at = ? WHERE world_id = ?', JSON.stringify(out.tokens), out.note, now(), l.world_id);
-      rebuild(d, l.world_id);
+      const kind = lookKind(req.query.kind);
+      const out = await readLook(d, l.world_id, body, String(req.get('content-type') ?? 'image/png').split(';')[0], kind);
+      if (kind === 'screen') {
+        run(db, 'UPDATE tablelink_links SET look = ?, look_note = ?, look_at = ? WHERE world_id = ?', JSON.stringify(out.tokens), out.note, now(), l.world_id);
+        rebuild(d, l.world_id);
+      } else {
+        // A webcam over the table, or the 3D game's window: its own board, not the TV grid.
+        run(db, 'UPDATE tablelink_links SET look_note = ?, look_at = ? WHERE world_id = ?', `${kind === 'photo' ? 'Camera' : '3D game'}: ${out.note}`, now(), l.world_id);
+        putPicture(d, l.world_id, kind, out);
+      }
       d.hub.emit(l.world_id, 'tablelink', {}, gmOnly);
       res.json({ ok: true, tokens: out.tokens.length, note: out.note });
     } catch (e) { next(e); }
@@ -220,8 +367,10 @@ function worldRoutes(d: Deps) {
       grid: g,
       bases: (l ? parseJson<Base[]>(l.bases, []) : []).map((b) => { const p = sensorToSquares(g, b.x, b.y); return { id: b.id, name: names[b.id] ?? '', x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, at: b.at }; }),
       names,
+      touches: (l ? parseJson<Touch[]>(l.touches ?? '[]', []) : []).map((t) => { const p = sensorToSquares(g, t.x, t.y); return { slot: t.slot, name: t.name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }; }),
       look: l ? { wanted: !!l.look_wanted, note: l.look_note, at: l.look_at, tokens: parseJson<Seen[]>(l.look, []) } : null,
       download: '/api/tablelink/tablelink.mjs',
+      picture: (() => { const b = one<any>(db, "SELECT name, moved_at, tokens FROM board_pushed WHERE world_id = ? AND source = 'tablelink' AND board_id = 'picture'", w); return b ? { name: b.name, at: b.moved_at, tokens: parseJson<any[]>(b.tokens, []).map((t) => ({ name: t.name, x: t.x, y: t.y, w: t.w })) } : null; })(),
     });
   });
   r.post('/key', (_req, res) => {
@@ -249,6 +398,24 @@ function worldRoutes(d: Deps) {
     res.status(202).json({ queued: true, online: !!l.last_seen_at && Date.now() - Date.parse(l.last_seen_at) < ONLINE_MS });
   });
   r.post('/redraw', (_req, res) => { rebuild(d, W(res)); res.json({ ok: true }); });
+  // A picture the GM sends (a phone photo of the table, a 3D game screenshot, a VTT screenshot): no companion needed.
+  r.post('/picture', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '21mb' }), async (req, res, next) => {
+    try {
+      const w = W(res);
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length < 100) throw new HttpError(400, 'Send the picture as image/png, image/jpeg or image/webp');
+      const kind = lookKind(req.query.kind ?? 'photo');
+      const out = await readLook(d, w, body, String(req.get('content-type') ?? 'image/jpeg').split(';')[0], kind);
+      if (kind === 'screen') {
+        const l = one<Link>(db, 'SELECT world_id FROM tablelink_links WHERE world_id = ?', w);
+        if (!l) throw new HttpError(409, 'A top-down screen picture goes on the Table Link TV grid: make a key first, or send it as a photo');
+        run(db, 'UPDATE tablelink_links SET look = ?, look_note = ?, look_at = ? WHERE world_id = ?', JSON.stringify(out.tokens), out.note, now(), w);
+        rebuild(d, w);
+      } else putPicture(d, w, kind, out);
+      d.hub.emit(w, 'tablelink', {}, gmOnly);
+      res.json({ ok: true, kind, note: out.note, cols: out.cols ?? null, rows: out.rows ?? null, tokens: out.tokens.map((t) => ({ name: t.name, col: Math.round(t.x - t.w / 2 + 1), row: Math.round(t.y - t.w / 2 + 1), size: t.w })) });
+    } catch (e) { next(e); }
+  });
   return r;
 }
 
@@ -266,6 +433,7 @@ const feature: Feature = {
       sensor TEXT,
       screen TEXT,
       bases TEXT NOT NULL DEFAULT '[]',
+      touches TEXT NOT NULL DEFAULT '[]',
       look TEXT NOT NULL DEFAULT '[]',
       look_wanted INTEGER NOT NULL DEFAULT 0,
       look_note TEXT,
@@ -277,6 +445,10 @@ const feature: Feature = {
     tablelinkGrid: { type: 'json', default: { cols: 24, rows: 0, left: 0, top: 0, feet: 5 }, validate: validateGrid },
     // Material Plane base id → the name of the mini on it (a player character or a creature).
     tablelinkBases: { type: 'json', default: {}, validate: validateBases },
+  },
+  migrate: (db) => {
+    const cols = (db.prepare('PRAGMA table_info(tablelink_links)').all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('touches')) db.exec("ALTER TABLE tablelink_links ADD COLUMN touches TEXT NOT NULL DEFAULT '[]'");
   },
   worldMount: 'tablelink',
   worldRoutes,

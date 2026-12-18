@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/auth.tsx';
 import { CopyButton } from '../../lib/copy.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, PageHead, useAction } from '../../ui/index.tsx';
+import { uploadPicture } from '../../lib/upload.ts';
 
 interface Grid { cols: number; rows: number; left: number; top: number; feet: number }
 interface Status {
@@ -16,6 +17,8 @@ interface Status {
   bases: { id: string; name: string; x: number; y: number; at: string }[];
   names: Record<string, string>;
   look: { wanted: boolean; note: string | null; at: string | null; tokens: { name: string; x: number; y: number }[] } | null;
+  touches: { slot: number; name: string; x: number; y: number }[];
+  picture: { name: string; at: string; tokens: { name: string; x: number; y: number; w: number }[] } | null;
   download: string;
 }
 
@@ -27,6 +30,8 @@ export default function TableLinkPage() {
   const [key, setKey] = useState<string | null>(null);
   const [grid, setGrid] = useState<Grid | null>(null);
   const [names, setNames] = useState<Record<string, string> | null>(null);
+  const [picKind, setPicKind] = useState<'photo' | 'game' | 'screen'>('photo');
+  const [picNote, setPicNote] = useState('');
   if (!st.data) return <div className="stack loose"><PageHead title="Table Link" /><ErrorBox error={st.error} />{!st.error && <Loading />}</div>;
   const s = st.data;
   const origin = (/^https?:\/\//.test(client.baseUrl) ? client.baseUrl : window.location.origin).replace(/\/+$/, '');
@@ -46,6 +51,12 @@ export default function TableLinkPage() {
     await st.reload();
   });
   const look = () => act.run(async () => { await w.call('POST', '/tablelink/look', {}); await st.reload(); });
+  const readPicture = (f: File) => act.run(async () => {
+    setPicNote('Reading the picture…');
+    const r = await uploadPicture<{ note: string; tokens: { name: string; col: number; row: number }[] }>(w, `/tablelink/picture?kind=${picKind}`, f);
+    setPicNote(r.note);
+    await st.reload();
+  });
   const cmd = `node tablelink.mjs --alexandria ${origin} --key ${key ?? '<your key>'} --sensor ws://<sensor address> --screen 2`;
   const num = (k: keyof Grid) => (e: React.ChangeEvent<HTMLInputElement>) => setGrid({ ...g, [k]: e.target.value as any });
   return (
@@ -100,6 +111,30 @@ export default function TableLinkPage() {
         <p className="small muted" style={{ margin: 0 }}>Arkenforge does not report its tokens to other apps, so the companion takes a picture of the TV and your vision model reads where each token stands. Ask before a creature's turn, or Minerva asks with the look_at_table tool. Minis on Material Plane bases need no look.</p>
         <div className="row wrap"><button type="button" className="btn small" disabled={act.busy || !s.key} onClick={() => void look()}>Look at the table now</button>{s.look?.note && <span className="small muted">{s.look.note}{s.look.at ? ` · ${new Date(s.look.at).toLocaleTimeString()}` : ''}</span>}</div>
         {!!s.look?.tokens.length && <p className="small" style={{ margin: 0 }}>Seen: {s.look.tokens.map((t) => t.name).join(', ')}</p>}
+      </div>
+      {!!s.touches.length && (
+        <div className="card stack" data-testid="tablelink-touches">
+          <strong>IR touch frame</strong>
+          <p className="small muted" style={{ margin: 0 }}>Minis standing in the frame's beams (TUIO touches). A mini keeps its name while it stays put; a new one takes the name of the screen-look token under it. Tell Minerva who is who with link_token, or on the Battle board page.</p>
+          <p className="small" style={{ margin: 0 }}>{s.touches.map((t) => `${t.name} (${t.x}, ${t.y})`).join(' · ')}</p>
+        </div>
+      )}
+      <div className="card stack" data-testid="tablelink-picture">
+        <strong>5. Read a picture (no companion needed)</strong>
+        <p className="small muted" style={{ margin: 0 }}>A photo of your real table from a phone, or a screenshot of a 3D game or any VTT. Your vision model finds each figure and counts squares on the floor; the picture becomes its own battle board. Photos at an angle are less exact than a top-down picture: check the board before a creature's turn.</p>
+        <div className="row wrap">
+          <select aria-label="What the picture shows" value={picKind} onChange={(e) => setPicKind(e.target.value as any)} style={{ width: 'auto' }}>
+            <option value="photo">A photo of the real table</option>
+            <option value="game">A 3D game screenshot</option>
+            <option value="screen" disabled={!s.key}>The TV view, top down (Table Link grid)</option>
+          </select>
+          <label className="btn small primary">
+            Take or pick a picture
+            <input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" hidden disabled={act.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readPicture(f); }} />
+          </label>
+          {picNote && <span className="small muted">{picNote}</span>}
+        </div>
+        {s.picture && <p className="small" style={{ margin: 0 }}>{s.picture.name}: {s.picture.tokens.map((t) => `${t.name} (${Math.round(t.x - t.w / 2 + 1)}, ${Math.round(t.y - t.w / 2 + 1)})`).join(' · ') || 'nobody found'}</p>}
       </div>
     </div>
   );
