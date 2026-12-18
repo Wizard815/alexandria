@@ -143,3 +143,49 @@ test('TestAuditLog_CleanCutsAndHides', () => {
   assert.equal(p.path, 'gm/Vault.md');
   assert.equal(p.note, '[100 chars of text]');
 });
+
+test('TestAuditLog_ProblemReportCarriesTheirLogAndTheGmMarksItFixed', async () => {
+  const k = await boot();
+  try {
+    const events: any[] = [];
+    k.deps.hub.tap((w: string, type: string, data: any) => { if (w === k.W && type === 'audit-report') events.push(data); });
+    // What happened to Jess before she pressed the flag: a failed read on the server and an error in her app.
+    await k.call('GET', k.w('/library/pages/nope-not-here'), k.T.jess);
+    await k.call('POST', k.w('/auditlog/client'), k.T.jess, { message: 'TypeError: pack is undefined' });
+    await k.call('GET', k.w('/library/pages/other-missing'), k.T.tom);
+    assert.equal((await k.call('POST', k.w('/auditlog/report'), k.T.jess, { summary: '' })).status, 400, 'needs words');
+    const sent = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, {
+      category: 'bug', summary: 'My pack went blank after I bought a rope', page: '/w/h/inventory',
+      client: { recent: [{ at: '2026-12-18T17:00:00Z', kind: 'error', message: 'TypeError: pack is undefined' }, { kind: 'call', path: '/inventory', status: 500, token: 'abc' }], pages: [{ path: '/w/h/shop' }, { path: '/w/h/inventory' }], screen: '412x915' },
+    });
+    assert.ok(sent.id);
+    assert.equal(events.at(-1).open, 1, 'the GM hears of it');
+    // Players cannot read reports.
+    assert.equal((await k.call('GET', k.w('/auditlog/reports'), k.T.jess)).status, 403);
+    const list = await k.ok('GET', k.w('/auditlog/reports?status=open'), k.T.gm);
+    assert.equal(list.open, 1);
+    const rep = list.reports[0];
+    assert.equal(rep.summary, 'My pack went blank after I bought a rope');
+    assert.match(rep.who, /jess/);
+    assert.equal(rep.page, '/w/h/inventory');
+    assert.equal(rep.client.recent[1].token, '[hidden]', 'secrets cut from what the app sent');
+    assert.ok(rep.server.some((e: any) => e.name === 'GET /library/pages/nope-not-here'), 'her server log is attached');
+    assert.ok(rep.server.some((e: any) => e.kind === 'client'), 'and her app errors the server saw');
+    assert.ok(!rep.server.some((e: any) => /other-missing/.test(e.name)), 'only her own log');
+    const md = await k.ok('GET', k.w(`/auditlog/reports/${sent.id}?format=md`), k.T.gm);
+    assert.match(md.text, /## What they said\n\nMy pack went blank/);
+    assert.match(md.text, /Pages before: \/w\/h\/shop → \/w\/h\/inventory/);
+    assert.match(md.file, /\.md$/);
+    // The session report counts it.
+    const health = await k.ok('GET', k.w('/auditlog/report'), k.T.gm);
+    assert.equal(health.reports.length, 1);
+    assert.ok(health.lines.some((l: string) => /1 problem report from the table \(1 still open\)/.test(l)));
+    const fixed = await k.ok('PATCH', k.w(`/auditlog/reports/${sent.id}`), k.T.gm, { status: 'fixed', note: 'Shop did not refresh the pack; fixed in 1.5.5' });
+    assert.equal(fixed.status, 'fixed');
+    assert.equal((await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).open, 0);
+    // The GM can keep the flag to themselves.
+    await k.ok('PATCH', k.w('/settings'), k.T.gm, { auditReportButton: 'gm' });
+    assert.equal((await k.call('POST', k.w('/auditlog/report'), k.T.tom, { summary: 'Map froze' })).status, 403);
+    assert.equal((await k.call('POST', k.w('/auditlog/report'), k.T.gm, { summary: 'Map froze' })).status, 201);
+  } finally { k.close(); }
+});

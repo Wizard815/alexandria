@@ -34,6 +34,19 @@ try {
   await pl.evaluate(() => { setTimeout(() => { throw new Error('Inventory list could not draw: item.name is undefined'); }, 0); });
   await pl.waitForTimeout(800);
   await api(pl, 'GET', '/api/worlds/saltreach/library/pages/not-a-real-page');
+  // Jess presses the flag in the corner (folded behind the dock's button on a phone) and tells the GM.
+  const toggle = pl.locator('.dock-toggle');
+  if (await toggle.isVisible()) await toggle.click();
+  await pl.getByTestId('dock-report').click();
+  const panel = pl.getByTestId('report-panel');
+  await panel.waitFor({ timeout: 5000 });
+  await panel.getByRole('radio', { name: 'Something broke' }).click();
+  await panel.getByLabel('What went wrong').fill('My pack went blank after I bought a rope at the chandler');
+  check(await panel.getByText(/recent error/).isVisible(), 'the form says her recent app errors go with it');
+  await shot(pl, '5-player-report-form');
+  await panel.getByRole('button', { name: 'Send to the GM' }).click();
+  await panel.getByText(/Sent to the GM/).waitFor({ timeout: 5000 });
+  check(true, 'the player sends a problem report');
   await api(gm, 'POST', '/api/worlds/saltreach/sessionchat/messages', { body: 'Roll for initiative!', channel: 'table' });
 
   await gm.goto(`${W}/gm/audit-log`);
@@ -42,6 +55,23 @@ try {
   await gm.getByLabel('What went wrong').fill('Jess says her pack went blank');
   await gm.getByRole('button', { name: /Mark this moment/ }).click();
   await gm.getByText('Jess says her pack went blank').first().waitFor({ timeout: 8000 });
+  const probs = gm.getByTestId('problem-reports');
+  await probs.getByText(/My pack went blank/).first().waitFor({ timeout: 8000 });
+  check(await probs.getByText('1 open').isVisible(), 'the GM sees one open report');
+  check(await gm.getByTestId('dock-report').locator('.dock-badge').isVisible(), 'the GM\'s flag shows the open count');
+  await probs.getByTestId('problem-report').first().locator('.al-row').click();
+  check(await probs.getByRole('heading', { name: 'Their app' }).isVisible() && await probs.getByText(/Inventory list could not draw/).first().isVisible(), 'the report carries her app error');
+  check(await probs.getByText(/not-a-real-page/).first().isVisible(), 'and her server log');
+  await probs.getByTestId('problem-report').first().scrollIntoViewIfNeeded();
+  await shot(gm, '6-gm-problem-report');
+  const [rdl] = await Promise.all([gm.waitForEvent('download', { timeout: 8000 }), probs.getByRole('button', { name: /Save for a fix/ }).click()]);
+  const rmd = fs.readFileSync(await rdl.path(), 'utf8');
+  check(/## What they said\n\nMy pack went blank/.test(rmd), `the report saves for a fix (${rdl.suggestedFilename()})`);
+  if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'problem-report-example.md'), rmd);
+  await probs.getByLabel('GM note').fill('Shop did not refresh the pack');
+  await probs.getByRole('button', { name: /Mark fixed/ }).click();
+  await probs.getByText('No open reports.').waitFor({ timeout: 8000 });
+  check(true, 'the GM marks it fixed');
   const rep = gm.getByTestId('audit-report');
   check(await rep.getByText('Something went wrong').isVisible(), 'the report says something went wrong');
   check(await rep.getByText(/error.* in someone's app/).isVisible(), 'the app error is in the report');

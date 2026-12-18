@@ -17,6 +17,14 @@ interface Report {
   people: { accountId: string; who: string | null; requests: number; problems: number }[];
   notes: { at: string; text: string; who: string | null }[];
 }
+interface ProblemReport {
+  id: string; at: string; who: string | null; role: string | null; category: string; summary: string; page: string | null; status: string; note: string;
+  client: { recent?: { at?: string; kind?: string; message?: string; path?: string; method?: string; status?: number; ms?: number }[]; pages?: { path?: string }[]; screen?: string; app?: string; online?: boolean } | null;
+  server: Entry[];
+}
+const CATEGORY: Record<string, string> = { bug: 'Something broke', slow: 'Slow or stuck', wrong: 'Wrong information', idea: 'Idea', other: 'Other' };
+const STATUS: Record<string, [string, string]> = { open: ['red', 'Open'], fixed: ['green', 'Fixed'], wontfix: ['', 'Won’t fix'] };
+
 interface Entry { id: number; at: string; kind: string; name: string; level: string; who: string | null; role: string | null; status: number | null; ms: number | null; detail: unknown; server: boolean }
 
 const VERDICT: Record<Report['verdict'], [string, string, string]> = {
@@ -28,7 +36,7 @@ const VERDICT: Record<Report['verdict'], [string, string, string]> = {
 const FILTERS: [string, string, Record<string, string>][] = [
   ['problems', 'Problems', { level: 'warn' }], ['all', 'Everything', {}], ['request', 'Changes & pages', { kind: 'request' }],
   ['error', 'Crashes', { kind: 'error' }], ['client', 'App errors', { kind: 'client' }], ['model', 'Models', { kind: 'model' }],
-  ['action', 'GM actions', { kind: 'action' }], ['event', 'Live events', { kind: 'event' }], ['note', 'Marked', { kind: 'note' }], ['server', 'Server', { kind: 'server' }],
+  ['action', 'GM actions', { kind: 'action' }], ['report', 'Reports', { kind: 'report' }], ['event', 'Live events', { kind: 'event' }], ['note', 'Marked', { kind: 'note' }], ['server', 'Server', { kind: 'server' }],
 ];
 const LEVEL_ICON: Record<string, string> = { info: 'fa-circle-info', warn: 'fa-triangle-exclamation', error: 'fa-circle-xmark' };
 
@@ -121,6 +129,72 @@ function ReportCard({ r }: { r: Report }) {
           </div>
         )}
       </div>
+    </section>
+  );
+}
+
+function ReportItem({ r, onChanged }: { r: ProblemReport; onChanged: () => Promise<void> }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(r.note);
+  const set = (status: string) => act.run(async () => { await w.call('PATCH', `/auditlog/reports/${r.id}`, { status, note }); await onChanged(); });
+  const download = () => act.run(async () => { const f = await w.call<{ file: string; type: string; text: string }>('GET', `/auditlog/reports/${r.id}?format=md`); save(f.file, f.text, f.type); });
+  const [tone, label] = STATUS[r.status] ?? ['', r.status];
+  const recent = r.client?.recent ?? [];
+  return (
+    <div className={`al-prob ${r.status}`} data-testid="problem-report">
+      <button type="button" className="al-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={`chip tiny ${tone}`}>{label}</span>
+        <span className="chip tiny">{CATEGORY[r.category] ?? r.category}</span>
+        <span className="al-name al-prose">{r.summary}</span>
+        <span className="tiny muted al-who">{r.who ?? 'someone'}</span>
+        <span className="tiny muted">{when(r.at)}</span>
+      </button>
+      {open && (
+        <div className="stack tight al-prob-body">
+          <p className="al-said">{r.summary}</p>
+          <div className="tiny muted">{[r.page && `On ${r.page}`, r.client?.pages?.length ? `before: ${r.client.pages.map((p) => p.path).join(' → ')}` : '', r.client?.screen, r.client?.app, r.client?.online === false ? 'offline' : ''].filter(Boolean).join(' · ')}</div>
+          <h3 className="al-h">Their app</h3>
+          {recent.length ? recent.map((x, i) => (
+            <div key={i} className="small al-mini"><span className="tiny muted">{x.at ? clock(x.at) : ''}</span> <span className="chip tiny">{x.kind}</span> {x.kind === 'call' ? `${x.method} ${x.path} → ${x.status || 'no answer'}${x.ms ? ` (${x.ms} ms)` : ''}` : x.message}</div>
+          )) : <p className="tiny muted">No errors in their app before the report.</p>}
+          <h3 className="al-h">Server log for them (15 minutes before)</h3>
+          {r.server.length ? r.server.map((e) => (
+            <div key={e.id} className={`small al-mini ${e.level}`}><span className="tiny muted">{clock(e.at)}</span> <i className={`fa-solid ${LEVEL_ICON[e.level] ?? 'fa-circle'} al-lvl`} aria-label={e.level} /> {e.name}{e.status ? ` → ${e.status}` : ''}</div>
+          )) : <p className="tiny muted">Nothing logged for them.</p>}
+          <textarea className="input" rows={2} maxLength={2000} placeholder="Your note: cause, fix, version it was fixed in" aria-label="GM note" value={note} onChange={(e) => setNote(e.target.value)} style={{ padding: '6px 10px' }} />
+          <ErrorBox error={act.error} />
+          <div className="row tight wrap">
+            {r.status !== 'fixed' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void set('fixed')}><i className="fa-solid fa-check" aria-hidden /> Mark fixed</button>}
+            {r.status === 'open' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set('wontfix')}>Won’t fix</button>}
+            {r.status !== 'open' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set('open')}>Reopen</button>}
+            {note !== r.note && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set(r.status)}>Save note</button>}
+            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void download()} title="The report with both logs, as text to fix from or hand to whoever fixes it"><i className="fa-solid fa-file-arrow-down" aria-hidden /> Save for a fix</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProblemReports() {
+  const { w } = useWorld();
+  const [status, setStatus] = useState('open');
+  const list = useLoad<{ reports: ProblemReport[]; open: number }>(() => w.call('GET', `/auditlog/reports${status ? `?status=${status}` : ''}`), [w, status], ['audit-report']);
+  return (
+    <section className="card" data-testid="problem-reports">
+      <div className="card-head">
+        <h2 className="al-h2"><i className="fa-solid fa-flag" aria-hidden /> Problem reports{list.data?.open ? <span className="chip red" style={{ marginLeft: 8 }}>{list.data.open} open</span> : null}</h2>
+        <div className="tabs" role="tablist" aria-label="Which reports">
+          {([['open', 'Open'], ['fixed', 'Fixed'], ['', 'All']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={status === k} className={`btn small${status === k ? ' on' : ''}`} onClick={() => setStatus(k)}>{l}</button>)}
+        </div>
+      </div>
+      <p className="tiny muted">Sent with the flag in the corner by you or a player: what they said, their app’s recent errors and the server’s log for them.</p>
+      <ErrorBox error={list.error} />
+      {list.loading && !list.data ? <Loading /> : !list.data?.reports.length ? <Empty>{status === 'open' ? 'No open reports.' : 'No reports here.'}</Empty> : (
+        <div className="al-list">{list.data.reports.map((r) => <ReportItem key={r.id + r.status + r.note} r={r} onChanged={list.reload} />)}</div>
+      )}
     </section>
   );
 }
@@ -231,6 +305,7 @@ export default function AuditLogPage() {
           <button className="btn small" type="submit" disabled={act.busy}><i className="fa-solid fa-flag" aria-hidden /> Mark this moment</button>
         </form>
       </section>
+      <ProblemReports />
       <ErrorBox error={rep.error} />
       {rep.loading && !rep.data ? <Loading what="the report" /> : rep.data && <ReportCard r={rep.data} />}
       <Entries session={current} />

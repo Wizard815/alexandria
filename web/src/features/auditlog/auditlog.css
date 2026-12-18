@@ -29,3 +29,9 @@
   .al-time { min-width: 0; }
   .al-who, .al-row .chip.tiny:first-of-type { display: none; }
 }
+.al-prose { font-family: inherit; font-size: 14px; }
+.al-prob-body { padding: 8px 6px 12px 24px; border-bottom: 1px solid var(--line); }
+.al-said { margin: 0; white-space: pre-wrap; font-size: 15px; }
+.al-mini { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.al-mini.warn .al-lvl { color: var(--accent-strong); }
+.al-mini.error .al-lvl { color: var(--danger-text); }

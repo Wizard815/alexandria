@@ -57,6 +57,9 @@ export default function AuditLogSettings() {
             <span className="small muted">ms</span>
           </span>
         </Row>
+        <Row title="Report a problem flag" help="A flag in the corner of every screen: whoever presses it says what went wrong, and you get it with their recent error log (Audit log → Problem reports).">
+          <Choice value={(s.auditReportButton as string) ?? 'everyone'} label="Report a problem flag" busy={act.busy} pick={(v) => void save({ auditReportButton: v })} items={[['everyone', 'Everyone'], ['gm', 'Only me'], ['off', 'Off']]} />
+        </Row>
         <Row title="Keep for" help="Older entries are dropped once an hour.">
           <span className="row tight">
             <input className="input" style={{ width: 70 }} type="number" min={1} max={365} value={days} aria-label="Days to keep" onChange={(e) => setDays(e.target.value)} onBlur={() => { const n = Number(days); if (n >= 1 && n <= 365 && n !== s.auditLogDays) void save({ auditLogDays: Math.round(n) }); }} />

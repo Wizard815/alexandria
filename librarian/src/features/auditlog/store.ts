@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS auditlog_world_at ON auditlog_entries (world_id, at);
 CREATE INDEX IF NOT EXISTS auditlog_world_session ON auditlog_entries (world_id, session_id, id);
 `;
 
-export const KINDS = ['request', 'error', 'model', 'action', 'event', 'client', 'note', 'server'] as const;
+export const KINDS = ['request', 'error', 'model', 'action', 'event', 'client', 'note', 'report', 'server'] as const;
 export const LEVELS: readonly TrailLevel[] = ['info', 'warn', 'error'];
 
 /** Longest text kept in one field, and the most JSON kept for one entry's detail. */
@@ -136,7 +136,7 @@ export class Recorder {
   keeps(e: TrailEntry): boolean {
     if (!e.worldId) return true;
     const p = this.prefsFor(e.worldId);
-    if (!p.on) return e.kind === 'note';
+    if (!p.on) return e.kind === 'note' || e.kind === 'report';
     if (e.kind === 'request') {
       const write = !!(e.detail as any)?.write;
       const problem = (e.status ?? 0) >= 400 || (e.ms ?? 0) >= p.slowMs;
@@ -153,7 +153,7 @@ export class Recorder {
       return this.soon();
     }
     if (!this.keeps(e)) return;
-    if (e.worldId && this.prefsFor(e.worldId).detail === 'light' && e.kind !== 'error' && e.kind !== 'client' && e.kind !== 'note' && e.level !== 'error') {
+    if (e.worldId && this.prefsFor(e.worldId).detail === 'light' && e.kind !== 'error' && e.kind !== 'client' && e.kind !== 'note' && e.kind !== 'report' && e.level !== 'error') {
       const d = e.detail as any;
       e = { ...e, detail: d && typeof d === 'object' ? { ...(d.write !== undefined ? { write: d.write } : {}), ...(d.type ? { type: d.type } : {}), ...(d.job ? { job: d.job } : {}) } : undefined };
     }
@@ -317,6 +317,8 @@ export interface Report {
   events: { type: string; count: number }[];
   people: { accountId: string; who: string | null; requests: number; problems: number }[];
   notes: { at: string; text: string; who: string | null }[];
+  /** Problem reports people sent (the flag in the corner) in this span. */
+  reports: { id: string; at: string; who: string | null; summary: string; status: string; category: string }[];
 }
 
 function group(rows: Entry[]): Group[] {
@@ -358,6 +360,11 @@ export function report(db: DB, r: Range): Report {
     g.requests++; if (x.level !== 'info') g.problems++;
     pp.set(x.accountId!, g);
   }
+  const reports = rows.filter((x) => x.kind === 'report').map((x) => {
+    const rid = String((x.detail as any)?.reportId ?? '');
+    const row = rid ? one<any>(db, 'SELECT summary, status, category FROM auditlog_reports WHERE id = ? AND world_id = ?', rid, r.worldId) : undefined;
+    return { id: rid, at: x.at, who: x.who, summary: row?.summary ?? x.name.replace(/^report: /, ''), status: row?.status ?? 'open', category: row?.category ?? 'bug' };
+  });
   const notes = rows.filter((x) => x.kind === 'note').map((x) => ({ at: x.at, text: String((x.detail as any)?.text ?? x.name), who: x.who })).reverse();
   const nErr = errors.reduce((s, g) => s + g.count, 0);
   const nWarn = warnings.reduce((s, g) => s + g.count, 0);
@@ -374,12 +381,14 @@ export function report(db: DB, r: Range): Report {
     if (client) lines.push(`${client} error${client === 1 ? '' : 's'} in someone's app (browser or phone).`);
     if (slow.length) lines.push(`Slowest: ${slow[0].name} took ${(slow[0].ms / 1000).toFixed(1)} s.`);
     if (notes.length) lines.push(`${notes.length} moment${notes.length === 1 ? '' : 's'} marked by the GM.`);
+    const open = reports.filter((x) => x.status === 'open').length;
+    if (reports.length) lines.push(`${reports.length} problem report${reports.length === 1 ? '' : 's'} from the table${open ? ` (${open} still open)` : ''}.`);
   }
-  const verdict: Report['verdict'] = !rows.length ? 'empty' : nErr || (byKind.client ?? 0) ? 'problems' : nWarn || notes.length ? 'look' : 'clean';
+  const verdict: Report['verdict'] = !rows.length ? 'empty' : nErr || (byKind.client ?? 0) ? 'problems' : nWarn || notes.length || reports.length ? 'look' : 'clean';
   return {
     verdict, lines, from: rows.at(-1)?.at ?? null, to: rows[0]?.at ?? null, total: rows.length, byKind, byLevel, errors, warnings, slow, models,
     events: [...ev.entries()].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count).slice(0, 25),
-    people: [...pp.values()].sort((a, b) => b.requests - a.requests), notes,
+    people: [...pp.values()].sort((a, b) => b.requests - a.requests), notes, reports,
   };
 }
 
@@ -401,6 +410,7 @@ export function markdown(db: DB, r: Range, meta: { world: string; title: string;
   if (rep.models.length) { out.push('', '## Model calls', '', '| Job | Calls | Failed | Avg ms | Max ms |', '| --- | --- | --- | --- | --- |'); for (const m of rep.models) out.push(`| ${m.job} | ${m.calls} | ${m.failed} | ${m.avgMs} | ${m.maxMs} |`); }
   if (rep.slow.length) { out.push('', '## Slowest requests', ''); for (const s of rep.slow) out.push(`- ${s.at} ${s.name}: ${s.ms} ms${s.who ? ` (${s.who})` : ''}`); }
   if (rep.notes.length) { out.push('', '## Moments the GM marked', ''); for (const n of rep.notes) out.push(`- ${n.at}: ${n.text}`); }
+  if (rep.reports.length) { out.push('', '## Problem reports', ''); for (const p of rep.reports) out.push(`- ${p.at} [${p.status}] ${p.who ?? 'someone'}: ${p.summary.replace(/\s+/g, ' ').slice(0, 300)}`); }
   const around = entries(db, r, { level: 'warn', limit: 300 }).reverse();
   if (around.length) { out.push('', '## Every problem, in order', ''); for (const e of around) out.push(`- ${e.at} [${e.level}] ${e.kind} ${e.name}${e.status ? ` → ${e.status}` : ''}${e.ms ? ` (${e.ms} ms)` : ''}${e.who ? ` by ${e.who}` : ''}`); }
   return out.join('\n') + '\n';

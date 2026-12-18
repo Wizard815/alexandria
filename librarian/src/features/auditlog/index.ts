@@ -19,6 +19,11 @@
 // GET    /api/worlds/:world/auditlog/export               a download (?session ?format=ndjson|json|md, ?wrap=1 as JSON)
 // POST   /api/worlds/:world/auditlog/note    {text}       the GM marks a moment
 // POST   /api/worlds/:world/auditlog/client  {message,…}  an error in someone's app (any member, a few a minute)
+// POST   /api/worlds/:world/auditlog/report  {category, summary, page, client}  the flag in the corner: anyone tells the GM
+//        what went wrong; the report keeps their app's recent log and the server's log for them (reports.ts)
+// GET    /api/worlds/:world/auditlog/reports              problem reports (?status=open|fixed|wontfix ?session)
+// GET    /api/worlds/:world/auditlog/reports/:id          one report; ?format=md gives {file, text} to fix from
+// PATCH  /api/worlds/:world/auditlog/reports/:id {status, note}  the GM marks it fixed (or won't fix) with a note
 // DELETE /api/worlds/:world/auditlog         ?before      the GM clears the log (all of it, or older than a date)
 import { Router } from 'express';
 import type { Deps } from '../../app.ts';
@@ -31,6 +36,10 @@ import { addTrailSink, trail, type TrailEntry } from '../../core/trail.ts';
 import { HttpError, int, isoDate, oneOf, str } from '../../core/util.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { RELEASE, VERSION } from '../../version.ts';
+import { CATEGORIES, REPORTS_SCHEMA, STATUSES, addReport, getReport, listReports, openCount, reportMarkdown, setReport, type Category } from './reports.ts';
+import { gmOnly } from '../../core/events.ts';
+import { featureSetting } from '../../core/policy.ts';
+import { settings } from '../../routes/_shared.ts';
 import { KINDS, SCHEMA, entries, markdown, prune, recorderOf, report, sessionSpan, sessions, type Range } from './store.ts';
 
 const ascii = (s: string) => s.replace(/[^A-Za-z0-9 ._-]+/g, '-').slice(0, 80) || 'audit-log';
@@ -93,6 +102,17 @@ function clientAllowed(key: string): boolean {
   return ++h.n <= 20;
 }
 
+// A few reports an hour per person: the flag is for telling, not for spamming the GM.
+const reportHits = new Map<string, number[]>();
+function reportAllowed(key: string): boolean {
+  const t = Date.now();
+  const hits = (reportHits.get(key) ?? []).filter((x) => t - x < 3_600_000);
+  if (hits.length >= 10) { reportHits.set(key, hits); return false; }
+  hits.push(t);
+  reportHits.set(key, hits);
+  return true;
+}
+
 function routes(d: Deps) {
   wire(d);
   const rec = recorderOf(d.db);
@@ -112,7 +132,52 @@ function routes(d: Deps) {
     res.status(202).json({ ok: true });
   });
 
+  // The flag in the corner: what went wrong, in the person's words, with their recent log.
+  r.post('/report', (req, res) => {
+    const c = ctx(res);
+    const who = featureSetting<string>(settings(res), 'auditReportButton');
+    if (who === 'off' || (who === 'gm' && c.viewer.role !== 'gm')) throw new HttpError(403, 'Problem reports are switched off in this world');
+    const b = req.body ?? {};
+    const summary = (str(b.summary, 'summary', { max: 2000 }) ?? '').trim();
+    if (summary.length < 3) throw new HttpError(400, 'Say in a few words what went wrong');
+    if (!reportAllowed(`${c.world.id}|${c.viewer.accountId}`)) throw new HttpError(429, 'That is a lot of reports in an hour. Tell the GM at the table, or try again later.');
+    const category = oneOf(b.category ?? 'bug', 'category', CATEGORIES) as Category;
+    const page = typeof b.page === 'string' ? b.page.slice(0, 300) : null;
+    const client = b.client && typeof b.client === 'object' && !Array.isArray(b.client) ? b.client : null;
+    rec.flush();
+    const id = addReport(d.db, { worldId: c.world.id, sessionId: rec.sessionOf(c.world.id), accountId: c.viewer.accountId, role: c.viewer.role, category, summary, page, client });
+    trail(d.db, { worldId: c.world.id, kind: 'report', name: `report: ${summary.slice(0, 100)}`, level: 'warn', accountId: c.viewer.accountId, role: c.viewer.role, detail: { reportId: id, category, page } });
+    rec.flush();
+    d.hub.emit(c.world.id, 'audit-report', { id, open: openCount(d.db, c.world.id) }, gmOnly);
+    res.status(201).json({ ok: true, id });
+  });
+
   r.use(requireGM);
+
+  r.get('/reports', (req, res) => {
+    const status = req.query.status ? oneOf(req.query.status, 'status', STATUSES) : null;
+    const session = typeof req.query.session === 'string' && req.query.session ? req.query.session.slice(0, 80) : null;
+    const c = ctx(res);
+    const limit = int(req.query.limit, 'limit', { min: 1, max: 500, optional: true }) ?? 100;
+    res.json({ reports: listReports(d.db, c.world.id, { status, sessionId: session, limit }), open: openCount(d.db, c.world.id) });
+  });
+
+  r.get('/reports/:id', (req, res) => {
+    const c = ctx(res);
+    const rep = getReport(d.db, c.world.id, String(req.params.id));
+    if (!rep) throw new HttpError(404, 'No such report');
+    if (req.query.format === 'md') return res.json({ file: `${ascii(`problem report ${rep.at.slice(0, 16).replace(':', '-')} ${rep.who ?? ''}`)}.md`, type: 'text/markdown', text: reportMarkdown(rep, c.world.name) });
+    res.json(rep);
+  });
+
+  r.patch('/reports/:id', (req, res) => {
+    const c = ctx(res);
+    const status = req.body?.status !== undefined ? oneOf(req.body.status, 'status', STATUSES) : undefined;
+    const note = req.body?.note !== undefined ? (str(req.body.note, 'note', { max: 2000 }) ?? '') : undefined;
+    if (!setReport(d.db, c.world.id, String(req.params.id), { status, note })) throw new HttpError(404, 'No such report');
+    d.hub.emit(c.world.id, 'audit-report', { id: req.params.id, open: openCount(d.db, c.world.id) }, gmOnly);
+    res.json(getReport(d.db, c.world.id, String(req.params.id)));
+  });
 
   r.get('/', (req, res) => {
     rec.flush();
@@ -176,7 +241,7 @@ function routes(d: Deps) {
 
 const feature: Feature = {
   id: 'auditlog',
-  schema: SCHEMA,
+  schema: SCHEMA + REPORTS_SCHEMA,
   settings: {
     /** Keep the log at all (on by default; notes the GM marks are kept even when off). */
     auditLog: { type: 'boolean', default: true },
@@ -186,6 +251,8 @@ const feature: Feature = {
     auditLogReads: { type: 'enum', default: 'problems', values: ['problems', 'all'] },
     /** A request that takes this long or longer counts as slow (a warning). */
     auditLogSlowMs: { type: 'int', default: 2000, min: 100, max: 120_000 },
+    /** Who sees the flag in the corner to report a problem: everyone, only the GM, or no one. */
+    auditReportButton: { type: 'enum', default: 'everyone', values: ['everyone', 'gm', 'off'] },
     /** Entries older than this many days are dropped. */
     auditLogDays: { type: 'int', default: 30, min: 1, max: 365 },
   },
@@ -205,6 +272,12 @@ const feature: Feature = {
       description: 'The session audit log\'s health report for one table session (or the last ones): a verdict (clean, look, problems), errors grouped with a sample, warnings, slow requests, model calls that failed, errors in players\' apps and moments the Game Master marked. Use it to check a session went well or to find a bug. Get session ids from audit_sessions.',
       gmOnly: true, props: { session: { type: 'string', description: 'Session id; leave out for everything kept.' } },
       call: (a) => ({ method: 'GET', path: `/auditlog/report${a?.session ? `?session=${encodeURIComponent(a.session)}` : ''}` }),
+    },
+    {
+      name: 'audit_problem_reports',
+      description: 'Problem reports people sent with the flag in the corner: what they said went wrong, when, on which page, with their app\'s recent errors and the server\'s log for them. Filter by status (open, fixed, wontfix).',
+      gmOnly: true, props: { status: { type: 'string', enum: [...STATUSES] } },
+      call: (a) => ({ method: 'GET', path: `/auditlog/reports${a?.status ? `?status=${a.status}` : ''}` }),
     },
     {
       name: 'audit_sessions',

@@ -28,6 +28,25 @@ not a second copy of your world, and classified text stays only in its page.
 Anything that still repeats classified text is withheld whole. Pictures and
 big lists are cut. Errors keep their message and stack.
 
+## Report a problem (the flag in the corner)
+
+Every GM and player screen has a flag in the dock in the bottom-right corner
+(on a phone, behind the **⋯** button). Whoever presses it picks what kind of
+problem it is (something broke, slow or stuck, wrong information, idea,
+other) and says in their own words what went wrong. The report goes to the
+GM with:
+
+- the page they were on and the last pages they opened, their screen size;
+- their app's recent errors and failed calls (path, status and time only);
+- the server's log for them in the 15 minutes before.
+
+The GM finds reports at the top of **Audit log → Problem reports**, with
+the count of open ones on the GM's own flag. Open one to read both logs, add
+a note (cause, fix, the version it was fixed in), **Mark fixed** or **Won't
+fix**, or **Save for a fix** to get the report as a Markdown file. Someone
+can send at most 10 reports an hour. World settings → Session audit log →
+*Report a problem flag* shows it to everyone, only the GM, or no one.
+
 ## Reading a session
 
 Pick a session (it opens on the newest). The report on top gives a verdict:
@@ -55,6 +74,7 @@ World settings → **Session audit log**:
 | `auditLogReads` | `problems` | `all` keeps every page load too (many rows on a busy night) |
 | `auditLogSlowMs` | 2000 | A request this slow counts as a warning |
 | `auditLogDays` | 30 | Older entries are dropped once an hour |
+| `auditReportButton` | `everyone` | Who sees the Report a problem flag: `everyone`, `gm`, `off` |
 
 ## API and MCP
 
@@ -62,10 +82,11 @@ World settings → **Session audit log**:
 - `GET /api/worlds/:w/auditlog/sessions`, `GET .../auditlog/report?session=`
 - `GET .../auditlog/export?session=&format=md|ndjson|json`
 - `POST .../auditlog/note {text}` (GM), `POST .../auditlog/client {message, stack, page}` (any member, 20 a minute)
+- `POST .../auditlog/report {category, summary, page, client}` (any member, 10 an hour), `GET .../auditlog/reports?status=`, `GET .../auditlog/reports/:id?format=md`, `PATCH .../auditlog/reports/:id {status, note}` (GM)
 - `DELETE .../auditlog?before=` clears it
 
 MCP tools for the GM (Minerva, Claude Desktop): `audit_sessions`,
-`audit_report`, `audit_entries`. Ask "did last night's session go well?" or
+`audit_report`, `audit_entries`, `audit_problem_reports`. Ask "did last night's session go well?" or
 "what broke at 9 pm?".
 
 ## What goes wrong
