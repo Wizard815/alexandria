@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!client.token) {
         try {
           const r = await fetch('/api/auth/authentik', { method: 'POST', credentials: 'same-origin' });
-          if (r.status === 200) {
+          if (r.ok) {
             const { token } = (await r.json()) as { token?: string };
             if (token) {
               client.token = token;

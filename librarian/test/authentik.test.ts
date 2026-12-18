@@ -22,7 +22,7 @@ async function boot(env: Record<string, string>) {
 test('TestAuthentik_GateSecretMapsToAnExistingAccount', async () => {
   const h = await boot({ ALX_AUTHENTIK_GATE_SECRET: GATE, ALX_AUTHENTIK_USERS: 'blake=wizard' });
   try {
-    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'admin' })).status, 204, 'no gate header: not behind the gate, nothing to do');
+    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'admin' })).status, 401, 'no secret');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': 'nope', 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'admin' })).status, 401, 'wrong secret');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': GATE, 'X-Authentik-Username': 'stranger', 'X-Authentik-Groups': 'admin' })).status, 401, 'no account');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': GATE, 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'parent' })).status, 403, 'an admin account needs the admin group');
@@ -37,6 +37,6 @@ test('TestAuthentik_GateSecretMapsToAnExistingAccount', async () => {
 test('TestAuthentik_OffWithoutSecret', async () => {
   const h = await boot({});
   try {
-    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 204);
+    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 401);
   } finally { h.close(); }
 });
