@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run, tx } from '../core/db.ts';
@@ -22,6 +23,11 @@ export function mcpConnection(req: Request, key: string, access: 'read' | 'write
     config: { mcpServers: { alexandria: { type: 'http', url, headers: { Authorization: `Bearer ${key}` } } } },
     claudeCode: `claude mcp add --transport http alexandria ${url} --header "Authorization: Bearer ${key}"`,
   };
+}
+
+function sameSecret(a: string, b: string) {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
 }
 
 export default function authRoutes(d: Deps) {
@@ -62,6 +68,27 @@ export default function authRoutes(d: Deps) {
     d.throttle.ok(key);
     const { pass_hash: _, ...account } = acc;
     res.json({ account, token: createSession(db, acc.id) });
+  });
+
+  // Sign in with Authentik through the gated reverse proxy. The proxy sends
+  // X-authentik-* headers and a shared secret (X-Authentik-Gate); without the
+  // right secret (ALX_AUTHENTIK_GATE_SECRET, unset = off) the headers mean
+  // nothing. The Authentik user maps to an existing account (ALX_AUTHENTIK_USERS
+  // "blake=wizard", else the same username); nobody is created. An admin account
+  // also needs the Authentik admin group. Returns a normal table session.
+  r.post('/auth/authentik', (req, res) => {
+    const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
+    const gate = String(req.headers['x-authentik-gate'] ?? '');
+    if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
+    const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
+    const map = new Map((d.env.ALX_AUTHENTIK_USERS ?? '').split(',').map((p) => p.split('=').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2 && p[0] && p[1]) as [string, string][]);
+    const name = map.get(user) ?? user;
+    const acc = name ? one<any>(db, 'SELECT id, username, display_name, is_admin FROM accounts WHERE lower(username) = ?', name) : undefined;
+    if (!acc) throw new HttpError(401, 'No Alexandria account for this Authentik user');
+    const groups = String(req.headers['x-authentik-groups'] ?? '').split('|').map((g) => g.trim());
+    if (acc.is_admin && !groups.includes('admin')) throw new HttpError(403, 'An admin account needs the Authentik admin group');
+    audit(db, null, acc.id, 'login.authentik', user);
+    res.json({ account: acc, token: createSession(db, acc.id) });
   });
 
   // Reset a password with a one-time code from an admin.
