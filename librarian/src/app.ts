@@ -1,4 +1,5 @@
 import { codeModPageHashes } from './core/codemods.ts';
+import { chat, chatJson, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
 import express, { type Request, type Response, type NextFunction } from 'express';
@@ -55,6 +56,12 @@ export interface Deps {
   startup: { warming: boolean; phase: string; since: number };
   /** Express's Router, for code mods (core/codemods.ts) that live outside the app's node_modules. */
   Router: typeof express.Router;
+  /** Model calls for code mods, which can't import the app's code: the same model jobs, queue, fallbacks and screening
+   *  as the app's own features (core/ai.ts). json gives the parsed object, or null when the model gave nothing usable. */
+  ai: {
+    json: <T = any>(job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<T | null>;
+    text: (job: TextJob, messages: ChatMessage[], opts?: { maxTokens?: number; temperature?: number }) => Promise<string>;
+  };
 }
 
 export interface AppOptions {
@@ -93,6 +100,11 @@ export function createApp(opts: AppOptions = {}) {
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
     Router: express.Router,
+    ai: null as unknown as Deps['ai'],
+  };
+  deps.ai = {
+    json: (job, messages, o) => chatJson(deps, job, messages, undefined, o),
+    text: async (job, messages, o) => (await chat(deps, job, { messages, maxTokens: o?.maxTokens, temperature: o?.temperature })).content,
   };
   // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
   if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);

@@ -127,6 +127,14 @@ More a Feature can do for a super addon:
 
 - `health: async (d) => ({ ok, detail })`: shown on Admin → Code mods (a
   sidecar service up or down). It gets 4 seconds.
+- Model calls: a code mod can't import the app's code, so `d.ai` gives it the
+  app's own model jobs (with their queue, fallbacks and screening):
+  `await d.ai.json(job, messages, { schema, maxTokens })` gives the parsed
+  object (or null when the model gave nothing usable), and
+  `await d.ai.text(job, messages, { maxTokens })` gives the text. `job` is
+  one of the text jobs (`gm` is the Game Master's model, `alt`, `chat`...).
+- Assistant tools (`mcpTools`): give `path` from the world, starting with
+  `/codemods/<id>/...` (a path without the leading slash also works).
 - More hooks, run only in worlds where its house rule is on:
   - `clockPassed(worldId, fromMinutes, toMinutes)`: the world clock moved
     (forward, back, or a new calendar).
