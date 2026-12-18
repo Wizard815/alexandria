@@ -4,16 +4,18 @@
 // Alexandria server that shares its addons.
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../lib/auth.tsx';
-import { ErrorBox, PageHead, Switch, Tabs, useAction } from '../../ui/index.tsx';
+import { ErrorBox, Modal, PageHead, Switch, Tabs, useAction } from '../../ui/index.tsx';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
 
 interface Installed {
   id: string; name: string; kind: 'addon' | 'plugin' | 'rules'; parent: string | null; summary: string; gameSystem: string | null;
   version: string; previous: string | null; on: boolean; from: string; installedAt: string; needs: Record<string, string>;
   running: boolean; compiledIn: string[]; problem: string | null; neededBy: string[]; web: boolean;
+  /** Worlds that have it on (rules packages: every world, switched under House rules). */
+  worlds: number; inWorlds: string[];
 }
 interface View {
-  base: { version: string; release: string }; folder: string; bundled: string | null; sharing: boolean;
+  base: { version: string; release: string }; worldCount: number; folder: string; bundled: string | null; sharing: boolean;
   addons: Installed[]; builtIn: { id: string; version: string }[]; removed: string[]; sources: string[];
 }
 interface Offer { id: string; name: string; kind: string; summary: string; gameSystem: string | null; latest: string; source: string; installed: string | null; newer: boolean; missing: string[]; size: number }
@@ -34,6 +36,7 @@ export default function AdminAddons() {
   const [sourcesText, setSourcesText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [sending, setSending] = useState<Installed | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const act = useAction();
 
@@ -58,7 +61,7 @@ export default function AdminAddons() {
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error(j?.error ?? `Upload failed (${r.status})`);
     show(j);
-    setNote(`${j.installed.id} ${j.installed.version} installed and running. Players get it when their page reloads.`);
+    setNote(`${j.installed.id} ${j.installed.version} installed and running. A new addon starts off in every world: send it to worlds (⋯ → Send to worlds…), or a GM turns it on under World settings → Addons. An update reaches the worlds that already have it when their page reloads.`);
     if (file.current) file.current.value = '';
   });
   const saveSources = () => act.run(async () => {
@@ -74,7 +77,7 @@ export default function AdminAddons() {
 
   return (
     <div className="stack" data-testid="admin-addons">
-      <PageHead title="Addons" lead="This server's build is the Base System. Addons, plugins and rules are packages: install, turn off, update or remove them here while Alexandria runs, with no rebuild and no restart." />
+      <PageHead title="Addons" lead="This server's build is the Base System, and every world gets it. Addons, plugins and rules are packages: install, update, turn off or remove them here while Alexandria runs, with no rebuild and no restart, and send each one to the worlds that should have it." />
       <ErrorBox error={act.error ?? error} />
       {note && <div className="card small" role="status">{note}</div>}
 
@@ -109,6 +112,7 @@ export default function AdminAddons() {
                     <Switch checked={a.on} label={`${a.name} on`} onChange={(v) => { if (!act.busy) void post(`/${encodeURIComponent(a.id)}/${v ? 'on' : 'off'}`); }} />
                     <MoreMenu label={a.name} testid={`addon-more-${a.id}`} items={[
                       { label: `Update to ${o?.latest}`, short: 'Update', outside: true, tone: 'primary', hidden: !o?.newer, run: () => void post(`/${encodeURIComponent(a.id)}/install`, { source: o!.source }, `${a.name} updated to ${o?.latest}.`) },
+                      { label: 'Send to worlds…', hidden: a.kind === 'rules', run: () => setSending(a) },
                       { label: `Go back to ${a.previous}`, hidden: !a.previous, run: () => void post(`/${encodeURIComponent(a.id)}/back`, undefined, `${a.name} is back on ${a.previous}.`) },
                       { label: 'Remove', danger: true, run: () => void remove(a) },
                     ]} />
@@ -117,6 +121,7 @@ export default function AdminAddons() {
                 {a.summary && <div className="small">{a.summary}</div>}
                 <div className="tiny muted">
                   {!a.on ? 'Off: hidden in every world. Its data is kept.' : a.running ? 'Running.' : 'Not running.'}
+                  {a.kind !== 'rules' && <span data-testid={`addon-worlds-${a.id}`}>{` In ${a.worlds} of ${data.worldCount} world${data.worldCount === 1 ? '' : 's'}.`}</span>}
                   {Object.keys(a.needs).length ? ` Needs ${Object.entries(a.needs).map(([k, r]) => `${k} ${r}`).join(', ')}.` : ''}
                   {a.neededBy.length ? ` Needed by ${a.neededBy.join(', ')}.` : ''}
                   {a.compiledIn.length ? ` Its server part is compiled into this build, so that copy runs.` : ''}
@@ -168,6 +173,53 @@ export default function AdminAddons() {
           <div className="tiny muted">Folder: <code>{data?.folder}</code>{data?.sharing ? '. This server shares its addons with other servers.' : ''}</div>
         </section>
       )}
+      {sending && data && <SendToWorlds addon={sending} onClose={() => setSending(null)} onDone={(v, text) => { show(v); setNote(text); setSending(null); }} />}
     </div>
+  );
+}
+
+/** The gateway sends an addon to the worlds it picks (what the addon needs comes too), or takes it out of them. */
+function SendToWorlds({ addon, onClose, onDone }: { addon: Installed; onClose: () => void; onDone: (v: View, note: string) => void }) {
+  const { client } = useAuth();
+  const [worlds, setWorlds] = useState<{ id: string; name: string }[] | null>(null);
+  const [picked, setPicked] = useState(() => new Set(addon.inWorlds));
+  const act = useAction();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void act.run(async () => { setWorlds(await client.request('GET', '/api/admin/worlds')); }); }, []);
+  const save = () => act.run(async () => {
+    const add = [...picked].filter((w) => !addon.inWorlds.includes(w));
+    const drop = addon.inWorlds.filter((w) => !picked.has(w));
+    let v: (View & { skipped?: { world: string; why: string }[] }) | null = null;
+    if (add.length) v = await client.request('PUT', `/api/admin/addons/${encodeURIComponent(addon.id)}/worlds`, { worlds: add, on: true });
+    if (drop.length) v = await client.request('PUT', `/api/admin/addons/${encodeURIComponent(addon.id)}/worlds`, { worlds: drop, on: false });
+    if (!v) { onClose(); return; }
+    const kept = v.skipped?.length ? ` Kept in ${v.skipped.length} world${v.skipped.length === 1 ? '' : 's'} where another addon needs it.` : '';
+    onDone(v, `${addon.name} is in ${v.addons.find((a) => a.id === addon.id)?.worlds ?? 0} world(s) now. People there get it when their page reloads.${kept}`);
+  });
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <Modal title={`Send ${addon.name} to worlds`} onClose={onClose}>
+      <div className="stack tight" data-testid="addon-send">
+        <ErrorBox error={act.error} />
+        <p className="small muted">Everyone gets the Base System. The worlds you tick also get {addon.name}{Object.keys(addon.needs).length ? ' and what it needs' : ''}. A world's GM can change this under World settings → Addons.</p>
+        {!worlds ? <p className="small muted">Loading worlds…</p> : !worlds.length ? <p className="small">No worlds yet.</p> : (
+          <>
+            <div className="row" style={{ gap: 6 }}>
+              <button type="button" className="btn small" onClick={() => setPicked(new Set(worlds.map((w) => w.id)))}>All</button>
+              <button type="button" className="btn small" onClick={() => setPicked(new Set())}>None</button>
+            </div>
+            {worlds.map((w) => (
+              <label key={w.id} className="row" style={{ gap: 8 }}>
+                <input type="checkbox" checked={picked.has(w.id)} onChange={() => toggle(w.id)} /> {w.name}
+              </label>
+            ))}
+          </>
+        )}
+        <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn small" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn small primary" disabled={act.busy || !worlds} onClick={() => void save()} data-testid="addon-send-save">Save</button>
+        </div>
+      </div>
+    </Modal>
   );
 }

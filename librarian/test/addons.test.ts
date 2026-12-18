@@ -60,6 +60,7 @@ let sourceUrl = '';
 const served = new Map<string, Buffer>();
 const T: Record<string, string> = {};
 let W = '';
+let W2 = '';
 
 async function call(method: string, url: string, token?: string, body?: unknown, raw?: Buffer) {
   const r = await fetch(base + url, {
@@ -95,6 +96,9 @@ before(async () => {
   const gm = (await ok('POST', '/api/admin/accounts', T.admin, { username: 'keeper', password: 'gm password 123' })).account.id;
   T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'keeper', password: 'gm password 123' })).token;
   W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Lampholm', gmAccountId: gm })).id;
+  W2 = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Dimvale', gmAccountId: gm })).id;
+  const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
+  T.player = (await ok('POST', '/api/join', undefined, { code: inv.code, username: 'lamplighter', password: 'player pass 123', characterName: 'Pip' })).token;
 });
 
 after(() => { server?.close(); source?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -136,11 +140,20 @@ test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
   assert.equal((await call('POST', '/api/admin/addons/upload', T.gm, undefined, lantern('1.0.0'))).status, 403, 'admins only');
   const v = await ok('POST', '/api/admin/addons/upload', T.admin, undefined, lantern('1.0.0'));
   assert.deepEqual(v.installed, { id: 'lantern', version: '1.0.0' });
+  // New on the server: off in every world until the admin sends it out or a GM turns it on.
+  assert.equal((await call('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).status, 404, 'off in the world');
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.some((m: any) => m.id === 'lantern-dark'), 'its rules too');
+  assert.deepEqual((await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).addons, [], 'and its code is not sent');
+  const wl = await ok('GET', `/api/worlds/${W}/addons`, T.gm);
+  assert.deepEqual(wl.addons.map((a: any) => [a.id, a.on, a.available]), [['lantern', false, true]], 'rules packages are house rules, not listed');
+  assert.equal((await call('PUT', `/api/worlds/${W}/addons/lantern`, T.player, { on: true })).status, 403, 'GMs only');
+  await ok('PUT', `/api/worlds/${W}/addons/lantern`, T.gm, { on: true });
   assert.deepEqual(await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm), { v: '1.0.0', glow: 'bright 1.0.0' });
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/boom`, T.gm)).status, 418, 'its HttpError is the Base System one');
   const rules = (await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.map((m: any) => m.id);
   assert.ok(rules.includes('lantern-dark'));
-  const web = await ok('GET', '/api/addons/web');
+  const web = await ok('GET', `/api/worlds/${W}/addons/web`, T.gm);
+  assert.deepEqual((await ok('GET', '/api/admin/addons/web', T.admin)).addons.map((a: any) => a.id), ['lantern'], 'admin pages get every addon in use');
   const entry = web.addons.find((a: any) => a.id === 'lantern');
   assert.deepEqual([entry.entry, entry.css], ['/addons/lantern/web/index.js', ['/addons/lantern/web/lantern.css']]);
   const js = await call('GET', entry.entry);
@@ -151,17 +164,17 @@ test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
 });
 
 test('TestAddons_UpdateGoBackOffAndOn', async () => {
-  const stamp = (await ok('GET', '/api/addons/web')).stamp;
+  const stamp = (await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp;
   await ok('POST', '/api/admin/addons/upload', T.admin, undefined, lantern('1.1.0'));
   assert.deepEqual(await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm), { v: '1.1.0', glow: 'bright 1.1.0' }, 'the new code runs at once');
-  assert.notEqual((await ok('GET', '/api/addons/web')).stamp, stamp, 'browsers learn there is something new');
+  assert.notEqual((await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp, stamp, 'browsers learn there is something new');
   let v = await ok('POST', '/api/admin/addons/lantern/back', T.admin);
   assert.equal(v.addons.find((a: any) => a.id === 'lantern').version, '1.0.0');
   assert.deepEqual(await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm), { v: '1.0.0', glow: 'bright 1.0.0' });
   v = await ok('POST', '/api/admin/addons/lantern/off', T.admin);
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).status, 404, 'off: its routes stop answering');
   assert.ok(!(await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.some((m: any) => m.id === 'lantern-dark'), 'and its rules are hidden');
-  assert.ok(!(await ok('GET', '/api/addons/web')).addons.some((a: any) => a.id === 'lantern'));
+  assert.ok(!(await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).addons.some((a: any) => a.id === 'lantern'));
   await ok('POST', '/api/admin/addons/lantern/on', T.admin);
   assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).v, '1.0.0');
   await ok('POST', '/api/admin/addons/upload', T.admin, undefined, lantern('1.1.0'));
@@ -211,4 +224,32 @@ test('TestAddons_ARemovedBundledAddonStaysRemoved', async () => {
   const s = lib.readState();
   assert.ok(s.removed.includes('torch') && !s.addons.torch);
   assert.ok(!(await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.some((m: any) => m.id === 'torch-rule'));
+});
+
+test('TestAddons_EachWorldGetsTheBaseSystemAndItsOwnAddons', async () => {
+  // Lampholm has the lantern on (an earlier test); Dimvale never turned it on.
+  assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).v, '1.2.0');
+  assert.equal((await call('GET', `/api/worlds/${W2}/lantern/ping`, T.gm)).status, 404, 'another world on the same server does not have it');
+  assert.deepEqual((await ok('GET', `/api/worlds/${W2}/addons/web`, T.gm)).addons, []);
+  // A plugin turned on in a world brings its addon with it; the addon cannot go while the plugin is on.
+  await ok('POST', '/api/admin/addons/upload', T.admin, undefined, wick('^1'));
+  let v = await ok('PUT', `/api/worlds/${W2}/addons/wick`, T.gm, { on: true });
+  assert.deepEqual(v.addons.filter((a: any) => a.on).map((a: any) => a.id), ['lantern', 'wick']);
+  const refused = await call('PUT', `/api/worlds/${W2}/addons/lantern`, T.gm, { on: false });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /wick needs it/);
+  await ok('PUT', `/api/worlds/${W2}/addons/wick`, T.gm, { on: false });
+  await ok('PUT', `/api/worlds/${W2}/addons/lantern`, T.gm, { on: false });
+  // The gateway (the admin) sends an addon out to every world, or takes it back.
+  let a = await ok('PUT', '/api/admin/addons/lantern/worlds', T.admin, { worlds: 'all', on: true });
+  assert.equal(a.addons.find((x: any) => x.id === 'lantern').worlds, 2);
+  assert.equal((await ok('GET', `/api/worlds/${W2}/lantern/ping`, T.gm)).v, '1.2.0');
+  a = await ok('PUT', '/api/admin/addons/lantern/worlds', T.admin, { worlds: [W2], on: false });
+  assert.equal(a.addons.find((x: any) => x.id === 'lantern').worlds, 1);
+  assert.equal((await call('PUT', '/api/admin/addons/lantern/worlds', T.admin, { worlds: ['wld_nope'], on: true })).status, 400);
+  // A world made after an addon arrived starts with the Base System alone.
+  const gm = (await ok('GET', '/api/admin/accounts', T.admin)).find((x: any) => x.username === 'keeper').id;
+  const W3 = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Newmere', gmAccountId: gm })).id;
+  v = await ok('GET', `/api/worlds/${W3}/addons`, T.gm);
+  assert.deepEqual(v.addons.filter((x: any) => x.on), []);
 });

@@ -118,12 +118,48 @@ try {
   await api('POST', '/api/admin/addons/tavern/on');
   await gm.goto(`${base}/w/saltreach/gm/tavern`);
   try { await gm.getByRole('heading', { name: /tavern/i }).first().waitFor({ timeout: 15000 }); } catch (e) {
-    console.log('debug list', (await (await fetch(base + '/api/addons/web')).json()).addons.map((a) => a.id).join(','), gm.url());
+    console.log('debug url', gm.url());
     console.log('debug admin', JSON.stringify((await api('GET', '/api/admin/addons')).addons.find((a) => a.id === 'tavern')));
     await shot(gm, 'debug-on');
     throw e;
   }
   check(true, 'on again: the Tavern page is back');
+
+  // Addons per world: a second world on the same gateway gets the Base System alone until it is sent addons.
+  const gmId = (await api('GET', '/api/admin/accounts')).find((a) => a.username === 'gm').id;
+  const dim = await api('POST', '/api/admin/worlds', { name: 'Dimvale', gmAccountId: gmId });
+  const gmTok = await login('gm', 'game master 123');
+  const asGm = async (method, p, body) => fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + gmTok }, body: body ? JSON.stringify(body) : undefined });
+  check((await asGm('GET', `/api/worlds/${dim.slug}/tavern/tables`)).status === 404, 'a new world: the Tavern API does not answer there');
+  check((await (await asGm('GET', `/api/worlds/${dim.slug}/addons/web`)).json()).addons.length === 0, 'a new world: no addon code is sent');
+  check((await asGm('GET', `/api/worlds/saltreach/tavern/tables`)).status === 200, 'while Saltreach keeps its Tavern');
+  await gm.goto(`${base}/w/${dim.slug}/gm/settings`);
+  await gm.getByRole('tab', { name: 'Addons' }).click();
+  await gm.getByTestId('world-addons').waitFor({ timeout: 15000 });
+  const tavernSwitch = gm.getByRole('switch', { name: 'Tavern games in this world' });
+  check((await tavernSwitch.getAttribute('aria-checked')) === 'false', 'World settings → Addons: the Tavern is off in Dimvale');
+  const dimRes = await gm.evaluate(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname));
+  check(!dimRes.some((u) => u.startsWith('/addons/')), 'a page in Dimvale loads no addon code');
+  check(!(await gm.locator('a[href$="/gm/tavern"]').count()), 'and the Tavern is not in Dimvale\'s menu');
+  await shot(gm, '5-gm-world-addons');
+  await tavernSwitch.click();
+  await gm.waitForFunction(() => document.querySelector('[role=switch][aria-label="Tavern games in this world"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 15000 });
+  await gm.goto(`${base}/w/${dim.slug}/gm/tavern`);
+  await gm.getByRole('heading', { name: /tavern/i }).first().waitFor({ timeout: 15000 });
+  check(true, 'the GM turned the Tavern on in Dimvale: its page opens there');
+  // The admin sees where each addon is, and sends one to worlds.
+  await ad.reload();
+  await ad.getByTestId('addon-worlds-crew').waitFor({ timeout: 15000 });
+  check(/In 1 of 2 worlds/.test(await ad.getByTestId('addon-worlds-crew').innerText()), 'Admin → Addons: Crew is in 1 of 2 worlds');
+  await ad.getByTestId('addon-more-crew').click();
+  await ad.getByRole('menuitem', { name: /send to worlds/i }).click();
+  await ad.getByTestId('addon-send').waitFor({ timeout: 10000 });
+  await ad.getByRole('checkbox', { name: 'Dimvale' }).check();
+  await shot(ad, '6-admin-send-to-worlds');
+  await ad.getByTestId('addon-send-save').click();
+  await ad.waitForFunction(() => /In 2 of 2 worlds/.test(document.querySelector('[data-testid="addon-worlds-crew"]')?.textContent ?? ''), null, { timeout: 15000 });
+  const dimList = (await (await asGm('GET', `/api/worlds/${dim.slug}/addons/web`)).json()).addons.map((a) => a.id);
+  check(dimList.includes('crew') && dimList.includes('tavern') && !dimList.includes('foundry'), `Dimvale now gets Crew and Tavern, nothing else (${dimList.join(', ')})`);
 
   // An update for one addon (a rebuilt package with a higher version) installs live.
   const { makePackage, readPackage } = await import(path.join(root, 'librarian/src/core/addons.ts'));

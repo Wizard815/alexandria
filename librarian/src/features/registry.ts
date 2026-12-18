@@ -20,6 +20,7 @@ import {
 import { satisfies } from './mods/semver.ts';
 import { cmpVersions } from './addons/sources.ts';
 import { setPartInUse } from '../core/liveparts.ts';
+import { setPartAddon } from '../core/worldaddons.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -78,6 +79,14 @@ let host: AddonHost | null = null;
 
 /** Addon packages loaded in this process, by id. */
 export const ADDONS = new Map<string, LoadedAddon>();
+// A part loaded from an addon or plugin package is on only in the worlds that have that package on (core/worldaddons.ts).
+setPartAddon((fid) => {
+  for (const a of ADDONS.values()) if (a.manifest.kind !== 'rules' && a.features.some((f) => f.id === fid)) return a.manifest.id;
+  return null;
+}, (rid) => {
+  for (const a of ADDONS.values()) if (a.manifest.kind !== 'rules' && a.rules.includes(rid)) return a.manifest.id;
+  return null;
+});
 /** Why an installed addon is not running (needs missing, base too old, its code threw). */
 export const ADDON_PROBLEMS = new Map<string, string>();
 /** Addons whose parts are compiled into this build (the Base System still needs them): id → version. */

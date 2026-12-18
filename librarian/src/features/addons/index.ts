@@ -11,15 +11,25 @@
 // GET    /api/admin/addons/updates            what the sources offer: newer versions, new addons, a newer Base System
 // POST   /api/admin/addons/:id/install        { source, version? }: install or update one from a source
 // POST   /api/admin/addons/update-all         update every installed addon a source has newer
+// PUT    /api/admin/addons/:id/worlds         { worlds: [id] | 'all', on }: send it to worlds (or take it out of them)
+// GET    /api/admin/addons/web                the web parts the admin pages load (every addon in use)
 //
-// Public: GET /api/addons/web (the web parts the browser loads), /addons/<id>/web/* (their files), and, when the admin
-// shares this server's addons (ALX_ADDONS_SHARE=1), GET /api/addons/catalog and /api/addons/package/<id>/<version>.
+// Per world (docs/ADDONS.md, "Addons per world"): everyone gets the Base System; a world's addons come on top.
+// GET    /api/worlds/:w/addons                this world's addons: the ones the server has, on here or not
+// PUT    /api/worlds/:w/addons/:id            { on } (GMs): turn one on in this world (its needs come too) or off
+// GET    /api/worlds/:w/addons/web            the web parts a person in this world loads: only this world's addons
+//
+// Public: /addons/<id>/web/* (the addons' built web files), and, when the admin shares this server's addons
+// (ALX_ADDONS_SHARE=1), GET /api/addons/catalog and /api/addons/package/<id>/<version>.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
 import type { Deps } from '../../app.ts';
 import { HttpError } from '../../core/util.ts';
+import { all, type DB } from '../../core/db.ts';
+import { requireGM, type WorldCtx } from '../../core/auth.ts';
+import { WORLD_ADDONS_SCHEMA, addonWorlds, seedNewAddons, setWorldAddon, worldAddons } from '../../core/worldaddons.ts';
 import {
   AddonError, addonsDir, baseVersion, bundledDir, installedManifest, packageFile, readState, versionDir, writeState, type AddonManifest,
 } from '../../core/addons.ts';
@@ -40,9 +50,11 @@ async function neededBy(id: string): Promise<string[]> {
   return [...ADDONS.values()].filter((a) => a.manifest.id !== id && (a.manifest.needs[id] || a.manifest.parent === id)).map((a) => a.manifest.id);
 }
 
-async function view() {
+async function view(db?: DB) {
   const { ADDONS, ADDON_PROBLEMS, BUILT_IN_ADDONS } = await reg();
   const s = readState();
+  const inWorlds = db ? addonWorlds(db) : new Map<string, string[]>();
+  const worldCount = db ? (all<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM worlds')[0]?.n ?? 0) : 0;
   const addons = await Promise.all(Object.entries(s.addons).map(async ([id, st]) => {
     const m = installedManifest(id, st.version);
     const loaded = ADDONS.get(id);
@@ -55,10 +67,14 @@ async function view() {
       compiledIn: loaded?.skippedParts ?? [],
       problem: ADDON_PROBLEMS.get(id) ?? null,
       neededBy: await neededBy(id),
+      // Rules packages are house rules: each world's GM turns them on under House rules, so they are in every world.
+      worlds: m?.kind === 'rules' ? worldCount : (inWorlds.get(id)?.length ?? 0),
+      inWorlds: m?.kind === 'rules' ? [] : (inWorlds.get(id) ?? []),
     };
   }));
   return {
     base: { version: baseVersion(), release: RELEASE },
+    worldCount,
     folder: addonsDir(), bundled: bundledDir() || null, sharing: sharing(),
     // Addons, then their plugins, then rules; by name inside each.
     addons: addons.sort((a, b) => ['addon', 'plugin', 'rules'].indexOf(a.kind) - ['addon', 'plugin', 'rules'].indexOf(b.kind) || a.name.localeCompare(b.name)),
@@ -71,11 +87,13 @@ async function view() {
 const sources = () => { const s = readState(); return s.sources.length ? s.sources : defaultSources(); };
 
 /** Installs package bytes and brings the addon into use (or back out of use when it was off). */
-async function installAndAttach(buf: Buffer, from: string) {
+async function installAndAttach(d: Deps, buf: Buffer, from: string) {
   const r = await reg();
   let m: AddonManifest;
   try { m = r.installPackage(buf, from); } catch (e: any) { throw new HttpError(400, e instanceof AddonError ? e.message : `could not install: ${e?.message ?? e}`); }
   await r.attachAddon(m.id);
+  // First time on this server: off in every world until the admin sends it out or a GM turns it on.
+  seedNewAddons(d.db, [{ id: m.id, from }]);
   return m;
 }
 
@@ -108,17 +126,17 @@ async function installFromSource(d: Deps, id: string, source?: string, version?:
   if (!pick) throw new HttpError(404, `no source offers ${id}${version ? ` ${version}` : ''}`);
   let buf: Buffer;
   try { buf = await downloadPackage(d, pick.from, pick.a, MAX_BYTES()); } catch (e: any) { throw new HttpError(502, e.message); }
-  return installAndAttach(buf, pick.source);
+  return installAndAttach(d, buf, pick.source);
 }
 
 function adminRoutes(d: Deps) {
   const r = Router();
-  r.get('/', async (_req, res) => { res.json(await view()); });
+  r.get('/', async (_req, res) => { res.json(await view(d.db)); });
 
   r.post('/upload', express.raw({ type: () => true, limit: MAX_BYTES() }), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the .alxaddon file as the body');
-    const m = await installAndAttach(req.body, 'upload');
-    res.json({ installed: { id: m.id, version: m.version }, ...(await view()) });
+    const m = await installAndAttach(d, req.body, 'upload');
+    res.json({ installed: { id: m.id, version: m.version }, ...(await view(d.db)) });
   });
 
   r.get('/sources', (_req, res) => { res.json({ sources: sources() }); });
@@ -162,16 +180,16 @@ function adminRoutes(d: Deps) {
       if (!o || cmpVersions(o.a.version, st.version) <= 0) continue;
       try {
         const buf = await downloadPackage(d, o.from, o.a, MAX_BYTES());
-        const m = await installAndAttach(buf, o.source);
+        const m = await installAndAttach(d, buf, o.source);
         done.push({ id, version: m.version });
       } catch (e: any) { failed.push({ id, error: e?.message ?? String(e) }); }
     }
-    res.json({ updated: done, failed, ...(await view()) });
+    res.json({ updated: done, failed, ...(await view(d.db)) });
   });
 
   r.post('/:id/install', async (req, res) => {
     const m = await installFromSource(d, String(req.params.id), req.body?.source ? String(req.body.source) : undefined, req.body?.version ? String(req.body.version) : undefined);
-    res.json({ installed: { id: m.id, version: m.version }, ...(await view()) });
+    res.json({ installed: { id: m.id, version: m.version }, ...(await view(d.db)) });
   });
 
   const known = (id: string) => { const st = readState().addons[id]; if (!st) throw new HttpError(404, 'No addon with that id is installed'); return st; };
@@ -187,7 +205,7 @@ function adminRoutes(d: Deps) {
     s.addons[id].on = true;
     writeState(s);
     await (await reg()).attachAddon(id);
-    res.json(await view());
+    res.json(await view(d.db));
   });
   r.post('/:id/off', async (req, res) => {
     const id = String(req.params.id);
@@ -197,7 +215,7 @@ function adminRoutes(d: Deps) {
     s.addons[id].on = false;
     writeState(s);
     (await reg()).detachAddon(id);
-    res.json(await view());
+    res.json(await view(d.db));
   });
   r.post('/:id/back', async (req, res) => {
     const id = String(req.params.id);
@@ -207,7 +225,7 @@ function adminRoutes(d: Deps) {
     s.addons[id] = { ...st, version: st.previous, previous: st.version, at: new Date().toISOString() };
     writeState(s);
     await (await reg()).attachAddon(id);
-    res.json(await view());
+    res.json(await view(d.db));
   });
   r.delete('/:id', async (req, res) => {
     const id = String(req.params.id);
@@ -219,27 +237,139 @@ function adminRoutes(d: Deps) {
     if (!s.removed.includes(id)) s.removed.push(id);
     writeState(s);
     fs.rmSync(path.join(addonsDir(), id), { recursive: true, force: true });
-    res.json(await view());
+    res.json(await view(d.db));
+  });
+
+  // The admin pages load every addon in use (an addon's admin page lives in its web part).
+  r.get('/web', async (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.json(await webList()); });
+
+  // The gateway sends an addon to worlds (with what it needs), or takes it out of them.
+  r.put('/:id/worlds', async (req, res) => {
+    const id = String(req.params.id);
+    const a = worldKinds().find((x) => x.id === id);
+    if (!a) throw new HttpError(404, 'No addon or plugin with that id is installed');
+    const list = req.body?.worlds;
+    const ids = list === 'all' ? all<{ id: string }>(d.db, 'SELECT id FROM worlds').map((w) => w.id)
+      : Array.isArray(list) && list.length <= 500 ? list.map(String) : null;
+    if (!ids) throw new HttpError(400, 'worlds: "all" or a list of world ids');
+    const known = new Set(all<{ id: string }>(d.db, 'SELECT id FROM worlds').map((w) => w.id));
+    const bad = ids.filter((w) => !known.has(w));
+    if (bad.length) throw new HttpError(400, `No world ${bad[0]}`);
+    const skipped: { world: string; why: string }[] = [];
+    for (const w of ids) {
+      if (req.body?.on === false) {
+        const by = await neededIn(d.db, w, id);
+        if (by.length && req.body?.force !== true) { skipped.push({ world: w, why: `${by.join(', ')} needs it there` }); continue; }
+        setWorldAddon(d.db, w, id, false);
+      } else await turnOnIn(d.db, w, id);
+    }
+    res.json({ skipped, ...(await view(d.db)) });
   });
   return r;
 }
 
-/** What the browser loads: every addon in use that has a web part. The stamp changes when that list does. */
-async function webList() {
+/** What the browser loads: the addons in use that have a web part (only `ids`, when given). The stamp changes with the list. */
+async function webList(ids?: Set<string>) {
   const { ADDONS } = await reg();
-  const list = [...ADDONS.values()].filter((a) => a.manifest.web).map((a) => ({
+  const list = [...ADDONS.values()].filter((a) => a.manifest.web && (!ids || ids.has(a.manifest.id))).map((a) => ({
     id: a.manifest.id, version: a.manifest.version, needs: Object.keys(a.manifest.needs),
     entry: `/addons/${a.manifest.id}/web/${a.manifest.web!.entry}`,
     css: a.manifest.web!.css.map((c) => `/addons/${a.manifest.id}/web/${c}`),
-    // Every built file, for the service worker to keep on the device (offline play).
+    // Every built file, for the page to keep on the device (offline play).
     files: Object.keys(a.manifest.files).filter((n) => n.startsWith('web/') && /\.(js|css|woff2?|png|svg|webp)$/.test(n)).map((n) => `/addons/${a.manifest.id}/${n}`),
   })).sort((x, y) => x.id.localeCompare(y.id));
   const stamp = crypto.createHash('sha256').update(list.map((a) => `${a.id}@${a.version}`).join(',')).digest('hex').slice(0, 16);
   return { stamp, addons: list };
 }
 
+// ---- addons per world ------------------------------------------------------------------------------------------------
+
+/** Installed addon and plugin packages (rules packages are house rules, switched under House rules). */
+function worldKinds() {
+  const s = readState();
+  return Object.entries(s.addons).flatMap(([id, st]) => {
+    const m = installedManifest(id, st.version);
+    return m && m.kind !== 'rules' ? [{ id, st, m }] : [];
+  });
+}
+
+/** What a package needs that is another installed package (needs and its parent addon); compiled-in ones need nothing. */
+async function packageNeeds(m: AddonManifest): Promise<string[]> {
+  const { BUILT_IN_ADDONS } = await reg();
+  return [...new Set([...Object.keys(m.needs), ...(m.kind === 'plugin' && m.parent ? [m.parent] : [])])].filter((n) => !BUILT_IN_ADDONS.has(n));
+}
+
+/** Turns an addon on in a world with everything it needs. Returns the ids turned on. */
+async function turnOnIn(db: DB, worldId: string, id: string): Promise<string[]> {
+  const byId = new Map(worldKinds().map((x) => [x.id, x]));
+  const want: string[] = [];
+  const walk = async (x: string, path: string[]) => {
+    if (want.includes(x) || path.includes(x)) return;
+    const a = byId.get(x);
+    if (!a) throw new HttpError(409, `${path.length ? `${path[path.length - 1]} needs ${x}, which` : `${x}`} is not installed on this server`, 'missing');
+    for (const n of await packageNeeds(a.m)) await walk(n, [...path, x]);
+    want.push(x);
+  };
+  await walk(id, []);
+  const have = worldAddons(db, worldId);
+  const added = want.filter((x) => !have.has(x));
+  for (const x of added) setWorldAddon(db, worldId, x, true);
+  return added;
+}
+
+/** Addons on in this world that need this one. */
+async function neededIn(db: DB, worldId: string, id: string): Promise<string[]> {
+  const have = worldAddons(db, worldId);
+  const out: string[] = [];
+  for (const a of worldKinds()) if (a.id !== id && have.has(a.id) && (await packageNeeds(a.m)).includes(id)) out.push(a.id);
+  return out;
+}
+
+async function worldView(db: DB, worldId: string) {
+  const { ADDONS, ADDON_PROBLEMS, BUILT_IN_ADDONS } = await reg();
+  const have = worldAddons(db, worldId);
+  const addons = await Promise.all(worldKinds().map(async ({ id, st, m }) => ({
+    id, name: m.name, kind: m.kind, parent: m.parent ?? null, summary: m.summary ?? '', gameSystem: m.gameSystem ?? null, version: st.version,
+    on: have.has(id),
+    // Off on the server (the admin's switch) or not running there: nothing here can turn it on until the admin does.
+    available: st.on && ADDONS.has(id),
+    problem: st.on ? (ADDON_PROBLEMS.get(id) ?? null) : 'turned off on this server',
+    needs: await packageNeeds(m),
+    neededBy: await neededIn(db, worldId, id),
+  })));
+  return {
+    addons: addons.sort((a, b) => ['addon', 'plugin'].indexOf(a.kind) - ['addon', 'plugin'].indexOf(b.kind) || a.name.localeCompare(b.name)),
+    // Parts the Base System still has compiled in: in every world.
+    builtIn: [...BUILT_IN_ADDONS.entries()].map(([id, version]) => ({ id, version })).sort((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+
+function worldRoutes(d: Deps) {
+  const r = Router();
+  const wid = (res: express.Response) => (res.locals.w as WorldCtx).world.id;
+  r.get('/', async (_req, res) => { res.json(await worldView(d.db, wid(res))); });
+  r.get('/web', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(await webList(worldAddons(d.db, wid(res))));
+  });
+  r.put('/:id', requireGM, async (req, res) => {
+    const id = String(req.params.id);
+    const a = worldKinds().find((x) => x.id === id);
+    if (!a) throw new HttpError(404, 'No addon with that id is installed on this server');
+    if (req.body?.on === true) {
+      if (!a.st.on) throw new HttpError(409, 'The server admin has this addon turned off', 'server-off');
+      await turnOnIn(d.db, wid(res), id);
+    } else if (req.body?.on === false) {
+      const by = await neededIn(d.db, wid(res), id);
+      if (by.length && req.body?.force !== true) throw new HttpError(409, `${by.join(', ')} ${by.length === 1 ? 'needs' : 'need'} it. Turn ${by.length === 1 ? 'that' : 'those'} off first.`, 'needed');
+      setWorldAddon(d.db, wid(res), id, false);
+    } else throw new HttpError(400, 'Send { "on": true } or { "on": false }');
+    res.json(await worldView(d.db, wid(res)));
+  });
+  return r;
+}
+
 function appRoutes(app: express.Express) {
-  app.get('/api/addons/web', async (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.json(await webList()); });
   // An addon's built web files, from the version in use. Revalidated on every load, so an update shows on the next reload.
   app.get(/^\/addons\/([a-z0-9][a-z0-9-]{0,59})\/web\/(.+)$/, async (req, res, next) => {
     const { ADDONS } = await reg();
@@ -282,8 +412,13 @@ function appRoutes(app: express.Express) {
 
 const feature: Feature = {
   id: 'addons',
+  schema: WORLD_ADDONS_SCHEMA,
+  // Packages installed before this server kept a list per world (or that came with the image): seen once each.
+  migrate: (db) => { seedNewAddons(db, Object.entries(readState().addons).map(([id, st]) => ({ id, from: st.from }))); },
   adminMount: 'addons',
   adminRoutes,
+  worldMount: 'addons',
+  worldRoutes,
   appRoutes: (app) => appRoutes(app),
 };
 export default feature;

@@ -12,6 +12,9 @@ semver; a version with a `-` is a pre-release.
   Admin → Addons, update sources (GitHub/Forgejo releases, a catalog.json, another Alexandria server), and the
   release attaches the packages and catalog.json. First packages: Crew, Discord, Foundry, Open5e, Owlbear,
   Roll20, Tavern games and 30 house rules for 5e worlds (docs/ADDONS.md)
+- Addons per world: every world gets the Base System, and each world has its own addons on top. The admin sends
+  an addon to worlds (Admin → Addons, Send to worlds…); the GM picks under World settings → Addons. Players are
+  sent only their world's addon code, and an addon's routes, house rules and hooks answer only where it is on
 
 ### Fixed
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION

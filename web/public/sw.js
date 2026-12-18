@@ -1,7 +1,7 @@
 // Alexandria's service worker: keeps the app itself (HTML, scripts, styles,
 // fonts) on the device so it opens with no connection. World data is not
 // cached here; the app keeps that per account in IndexedDB.
-const SHELL = 'alx-shell-v3';
+const SHELL = 'alx-shell-v4';
 const NEVER = /^\/(api|mcp|v1|dav|health|owlbear)(\/|$)/;
 
 const BUILT = /^\/(assets|share)\//;
@@ -10,16 +10,19 @@ async function lazyFiles() {
   try { const r = await fetch('/offline-assets.json', { cache: 'no-store' }); return r.ok ? (await r.json()).filter((u) => typeof u === 'string' && BUILT.test(u)) : []; } catch { return []; }
 }
 
-/** The addon packages in use (their list is kept for offline starts) and every file of their web parts. */
-const ADDON_LIST = '/api/addons/web';
+/** A page's addon list: a world's (only its addons), or the admin pages' (lib/addons.ts). Kept for offline starts. */
+const ADDON_LIST = /^\/api\/(worlds\/[^/]+|admin)\/addons\/web$/;
+/** Every file of the addons in the lists this device has loaded (a device keeps only the worlds it opened). */
 async function addonFiles(cache) {
-  try {
-    const r = await fetch(ADDON_LIST, { cache: 'no-store' });
-    if (!r.ok) return [];
-    await cache.put(ADDON_LIST, r.clone());
-    const list = await r.json();
-    return (list.addons || []).flatMap((a) => (Array.isArray(a.files) ? a.files : [])).filter((u) => typeof u === 'string' && u.startsWith('/addons/'));
-  } catch { return []; }
+  const out = [];
+  for (const req of await cache.keys()) {
+    if (!ADDON_LIST.test(new URL(req.url).pathname)) continue;
+    try {
+      const list = await (await cache.match(req)).json();
+      for (const a of list.addons || []) for (const u of Array.isArray(a.files) ? a.files : []) if (typeof u === 'string' && u.startsWith('/addons/')) out.push(u);
+    } catch { /* a broken copy: skipped */ }
+  }
+  return out;
 }
 
 async function cacheShell() {
@@ -61,7 +64,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // The Base System's shared modules, the addons' files and the addon list: network first (an update must never mix
   // with old copies), the saved copy offline.
-  if (url.pathname === ADDON_LIST || url.pathname.startsWith('/share/') || url.pathname.startsWith('/addons/')) {
+  if (ADDON_LIST.test(url.pathname) || url.pathname.startsWith('/share/') || url.pathname.startsWith('/addons/')) {
     e.respondWith((async () => {
       const cache = await caches.open(SHELL);
       try {

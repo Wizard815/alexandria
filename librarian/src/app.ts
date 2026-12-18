@@ -36,6 +36,7 @@ import modelRoutes from './routes/models.ts';
 import mcpServerRoutes from './routes/mcpServer.ts';
 import { FEATURES, applyFeatureSchema, applyFeatureSchemas, setAddonHost } from './features/registry.ts';
 import { partInUse } from './core/liveparts.ts';
+import { partOffIn } from './core/worldaddons.ts';
 import type { Feature } from './features/types.ts';
 import { registerFeatureHooks } from './features/mods/codehooks.ts';
 
@@ -202,6 +203,14 @@ export function createApp(opts: AppOptions = {}) {
     // The router's routes stay visible to whoever walks the app (the security tests list every route this way).
     return Object.assign(gate, { stack: r.stack });
   };
+  // A part from an addon package answers in a world only when that world has the addon on (core/worldaddons.ts).
+  const onlyInWorld = (f: Feature, r: express.Router) => {
+    const gate = (req: Request, res: Response, next: NextFunction) => {
+      const w = res.locals.w as WorldCtx | undefined;
+      return partInUse(f.id, f) && !(w && partOffIn(db, w.world.id, f.id)) ? r(req, res, next) : next();
+    };
+    return Object.assign(gate, { stack: r.stack });
+  };
   const mounted = new WeakSet<Feature>();
   const mount = (f: Feature, live: boolean) => {
     // The same feature object turned back on: its routes are still registered (they answer again by themselves).
@@ -212,7 +221,7 @@ export function createApp(opts: AppOptions = {}) {
       r.use(authenticate(db), requireAdmin, f.adminRoutes(deps));
       adminSlot.use(`/${f.adminMount ?? f.id}`, only(f, r));
     }
-    if (f.worldRoutes) worldSlot.use(`/${f.worldMount ?? f.id}`, only(f, f.worldRoutes(deps)));
+    if (f.worldRoutes) worldSlot.use(`/${f.worldMount ?? f.id}`, onlyInWorld(f, f.worldRoutes(deps)));
     if (f.appRoutes) {
       // Parts compiled in get the app itself (some add listeners, not routes); addon packages get a router of their own.
       if (!live && builtIn.has(f.id)) f.appRoutes(app, deps);

@@ -11,20 +11,26 @@ import './gmtouch.css';
 import './lib/install.tsx';
 import { initNavSide } from './lib/navSide.tsx';
 import { initZoom, ZoomSync } from './lib/uiZoom.tsx';
-import { loadAddons } from './lib/addons.ts';
+import { loadAddons, useAddonSync } from './lib/addons.ts';
 
 initNavSide();
 initZoom();
 
-// Addon packages join the app's features before it first draws (lib/addons.ts); a server that can't be reached draws
-// the app without them.
+/** The app, drawn again when addons join (moving into another world, a GM turning one on). */
+function Root() {
+  useAddonSync();
+  return <App />;
+}
+
+// The addons of the place the page opened at (a world's, or the admin's) join the app's features before it first
+// draws (lib/addons.ts); a server that can't be reached draws the app without them.
 void loadAddons().finally(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
         <ZoomSync />
         {/* Pages load on first visit (React.lazy); the layouts hold their own boundary, this one catches the rest. */}
-        <Suspense fallback={null}><App /></Suspense>
+        <Suspense fallback={null}><Root /></Suspense>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
