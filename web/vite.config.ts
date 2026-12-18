@@ -23,7 +23,7 @@ export default defineConfig({
   server: {
     port: 5173,
     fs: { allow: ['..'] },
-    proxy: Object.fromEntries(['/api', '/mcp', '/dav', '/v1', '/health'].map((p) => [p, { target: librarian, changeOrigin: false }])),
+    proxy: Object.fromEntries(['/api', '/mcp', '/dav', '/v1', '/health', '/codemod-pages'].map((p) => [p, { target: librarian, changeOrigin: false }])),
   },
   build: {
     outDir: 'dist',

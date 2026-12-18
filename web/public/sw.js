@@ -2,7 +2,7 @@
 // fonts) on the device so it opens with no connection. World data is not
 // cached here; the app keeps that per account in IndexedDB.
 const SHELL = 'alx-shell-v2';
-const NEVER = /^\/(api|mcp|v1|dav|health|owlbear)(\/|$)/;
+const NEVER = /^\/(api|mcp|v1|dav|health|owlbear|codemod-pages)(\/|$)/;
 
 /** Every built script and style (web/vite.config.ts writes the list), or none from an older build. */
 async function lazyFiles() {

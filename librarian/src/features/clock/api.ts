@@ -6,6 +6,7 @@ import { one, all, run, tx } from '../../core/db.ts';
 import type { EventHub } from '../../core/events.ts';
 import { gmOnly, everyone } from '../../core/events.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
+import { clockHooks } from '../../core/hooks.ts';
 import {
   BUILTIN_CALENDARS, MAX_MINUTES, MINUTES_PER_DAY, WAKE_HOUR, dateToMinutes, moonPhase, nextMainPhases, formatDate, formatDay, minutesToDate, nextDayAt, nextHour, normalizeCalendar, remapDate, yearLength,
   type CalendarDef, type DateInput, type DateParts,
@@ -134,6 +135,7 @@ function move(db: DB, hub: EventHub | null, worldId: string, to: number, kind: '
     return writeLog(db, worldId, by, kind, reason, row.minutes, to, formatDate(def, row.minutes), formatDate(def, to));
   });
   announce(hub, worldId, nowFrom(def, to));
+  clockHooks(db, worldId, row.minutes, to);
   return getLogEntry(db, worldId, lid);
 }
 
@@ -207,6 +209,7 @@ export function setCalendar(db: DB, hub: EventHub | null, worldId: string, def: 
   });
   const clock = nowFrom(def, to);
   announce(hub, worldId, clock);
+  clockHooks(db, worldId, row.minutes, to);
   hub?.emit(worldId, 'world-event', { action: 'reload' }, everyone);
   return { clock, entry: getLogEntry(db, worldId, lid) };
 }
@@ -231,6 +234,7 @@ export function undo(db: DB, hub: EventHub | null, worldId: string, logId: strin
     return writeLog(db, worldId, byAccountId, 'undo', `Undid: ${r.reason || r.kind}`, row.minutes, r.before_minutes, formatDate(cur, row.minutes), formatDate(back, r.before_minutes), { undoes: r.id });
   });
   announce(hub, worldId, nowFrom(back, r.before_minutes));
+  clockHooks(db, worldId, row.minutes, r.before_minutes);
   if (r.calendar_before) hub?.emit(worldId, 'world-event', { action: 'reload' }, everyone);
   return getLogEntry(db, worldId, lid);
 }

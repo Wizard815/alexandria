@@ -7,7 +7,8 @@ import type { DB } from '../core/db.ts';
 import { registerSettings } from '../core/policy.ts';
 import type { Feature } from './types.ts';
 import { addHouseRules, setFeatureIds } from './mods/catalog.ts';
-import { codeModFailed, loadCodeMods } from '../core/codemods.ts';
+import { codeModFailed, loadCodeMods, loadedCodeMod } from '../core/codemods.ts';
+import { parseVer } from './mods/semver.ts';
 import { checkParts, loadPartManifest, readPartManifest, type PartManifest } from '../core/parts.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -50,8 +51,15 @@ for (const f of await loadCodeMods(new Set(BUILT_IN.map((x) => x.id)))) {
 export const FEATURES: Feature[] = [...BUILT_IN, ...CODE];
 
 // A code mod is a part too: an addon of its own.
-for (const f of CODE) if (!f.part) f.part = readPartManifest(f.id, { name: f.id, version: '1.0.0', kind: 'addon', addon: f.id }, 'code-mod');
-export const PARTS: PartManifest[] = FEATURES.map((f) => f.part!);
+// Its name, version and needs come from its codemod.json; each plugin it lists is a part of its own under it.
+const PLUGIN_PARTS: PartManifest[] = [];
+for (const f of CODE) {
+  const m = loadedCodeMod(f.id.replace(/^code-/, ''))?.manifest;
+  const ver = m && parseVer(m.version) ? m.version : '1.0.0';
+  if (!f.part) f.part = readPartManifest(f.id, { name: m?.name ?? f.id, version: ver, kind: 'addon', addon: f.id, addonName: m?.name ?? f.id, requires: m?.requires, worksWith: m?.worksWith }, 'code-mod');
+  for (const p of m?.plugins ?? []) PLUGIN_PARTS.push(readPartManifest(`${f.id}-${p.id}`, { name: p.name, version: ver, kind: 'plugin', parent: f.id, addon: f.id, addonName: m!.name }, 'code-mod'));
+}
+export const PARTS: PartManifest[] = [...FEATURES.map((f) => f.part!), ...PLUGIN_PARTS];
 // Needs that are missing or out of range stop the start, like a bad feature. Base System parts that still need addons
 // and loops between parts are reported on Admin → Parts; they are what the next steps of the plan untangle.
 export const PARTS_CHECK = checkParts(PARTS);
