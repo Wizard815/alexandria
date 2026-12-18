@@ -1,7 +1,7 @@
 // The app builds this server hosts, and the app's own update events.
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../lib/auth.tsx';
-import type { Builds, Ticket } from '../../lib/nativeApp.ts';
+import type { AppPlatform, BuildTicket, Builds, Ticket } from '../../lib/nativeApp.ts';
 
 export function useBuilds() {
   const { client } = useAuth();
@@ -12,7 +12,8 @@ export function useBuilds() {
   }, [client]);
   useEffect(() => { void load(); }, [load]);
   const ticket = useCallback((file: string) => client.request<Ticket>('POST', `/api/apps/builds/${encodeURIComponent(file)}/ticket`), [client]);
-  return { data, error, reload: load, ticket };
+  const buildTicket = useCallback((p: AppPlatform) => client.request<BuildTicket>('POST', `/api/apps/source/${p}/ticket`), [client]);
+  return { data, error, reload: load, ticket, buildTicket };
 }
 
 export interface UpdateEvent { state: string; message: string }
