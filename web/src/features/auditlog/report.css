@@ -1,0 +1,6 @@
+/* The Report a problem flag's panel (any page) */
+.al-report { width: min(380px, calc(100vw - 24px)); gap: 8px; }
+/* The kinds wrap onto two rows, also on a player's phone (where tab rows scroll sideways). */
+.al-report .tabs.al-cats, .player .al-report .tabs.al-cats { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; }
+.al-report .tabs.al-cats .btn, .player .al-report .tabs.al-cats .btn { flex: 0 1 auto; }
+.al-report .al-summary { min-height: 96px; padding: 8px 10px; resize: vertical; }

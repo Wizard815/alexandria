@@ -59,7 +59,8 @@ function bIds(): { ids: string[]; tables: string[] } {
 function snapshotB(tables: string[]) {
   const out: Record<string, string> = {};
   for (const t of tables) {
-    if (['audit', 'presence'].includes(t)) continue;
+    // Logs: the action log, presence, and the session audit log (which writes a moment later, in batches).
+    if (['audit', 'presence', 'auditlog_entries'].includes(t)) continue;
     const rows = all<any>(k.deps.db, `SELECT * FROM ${t} WHERE world_id = ?`, k.W2);
     out[t] = createHash('sha1').update(JSON.stringify(rows, (_k, v) => (v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v))).digest('hex');
   }
