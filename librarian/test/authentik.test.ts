@@ -22,6 +22,7 @@ async function boot(env: Record<string, string>) {
 test('TestAuthentik_GateSecretMapsToAnExistingAccount', async () => {
   const h = await boot({ ALX_AUTHENTIK_GATE_SECRET: GATE, ALX_AUTHENTIK_USERS: 'blake=wizard' });
   try {
+    assert.equal((await h.call('/api/setup', {}, 'GET')).body.authentik, true, 'the web app is told to ask');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'admin' })).status, 401, 'no secret');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': 'nope', 'X-Authentik-Username': 'blake', 'X-Authentik-Groups': 'admin' })).status, 401, 'wrong secret');
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': GATE, 'X-Authentik-Username': 'stranger', 'X-Authentik-Groups': 'admin' })).status, 401, 'no account');
@@ -39,4 +40,9 @@ test('TestAuthentik_OffWithoutSecret', async () => {
   try {
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 401);
   } finally { h.close(); }
+});
+
+test('TestAuthentik_OffMeansTheWebAppNeverAsks', async () => {
+  const h = await boot({});
+  try { assert.equal((await h.call('/api/setup', {}, 'GET')).body.authentik, undefined); } finally { h.close(); }
 });
