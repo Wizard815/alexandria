@@ -1,6 +1,6 @@
 # Models
 
-Alexandria uses six model jobs (five, plus an optional rerank). In
+Alexandria uses seven model jobs (five, plus an optional rerank and an optional listen). In
 **Admin → Models** you add **providers** (places models live: Argos, OpenAI,
 Ollama, LM Studio, or any OpenAI-compatible server), then each job picks a
 provider and a model name, and may name a fallback. Features only reach
@@ -12,7 +12,8 @@ a feature.
 Each AI role has a name in the app (Admin → Models shows it next to the job):
 **Minerva** is the GM's assistant (`gm`), **Oracle** reads maps (`vision`, map
 vision), **Squire** is the players' small helper (`helper`), **Arbiter** ranks
-(`rerank`), **Historian** keeps the embeddings (`extra`) and **The Broker**
+(`rerank`), **Historian** keeps the embeddings (`extra`), **Bard** listens to the
+music library (`listen`) and **The Broker**
 answers what players ask (`player`). The job ids and `ALX_MODEL_*` variables
 keep their old names.
 
@@ -24,6 +25,7 @@ keep their old names.
 | **voice** | Text to speech (Speak menu, narration) | `POST {base}/audio/speech` |
 | **extra** | Historian. Embeddings for library search and broker matching. Also the `/v1/embeddings` passthrough. | `POST {base}/embeddings` |
 | **rerank** | Arbiter. Optional. Reorders the top 20 library search results and the agent's library matches, orders the Squire's recalled moments, and gives broker questions a second look (public part sold, GM-only answers stay secret; `ALX_ARBITER_BROKER_GM/_MARGIN/_PUBLIC/_ANSWER/_MS`). | `POST {base}/rerank` |
+| **listen** | Bard. Optional. The music tagger's listener: a CLAP model in the separate `bard` service ([bard/README.md](../bard/README.md)) turns 10-second music clips and tag words into vectors in one space ([MUSIC_TAGGER.md](MUSIC_TAGGER.md)). Model: `music-speech` (default), `general` (also knows sound effects), `music` or `htsat-unfused`. Never an Argos or chat server. | `POST {base}/clap/audio`, `POST {base}/clap/text` |
 | **helper** | Squire. Optional. The players' quick helper: a small second model (4B or less, under about 6 GB) for rules lookups, turn options and sheet summaries. Unset: the Players model, then Chat. See [Squire, the players' quick helper](#squire-the-players-quick-helper-a-small-second-model). | `POST {base}/chat/completions` |
 | **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). Handwriting intake uses the same job to read handwritten pages ([HANDWRITING.md](HANDWRITING.md)); with no model that can see, the pages wait. | `POST {base}/chat/completions` with an `image_url` part |
 | **alt** | ALT. Optional, and never falls back to another model: unset, no ALT button shows anywhere. The GM's second model, often a fast frontier one (OpenRouter, OpenAI...), for when the local model is slow and you want text now (a shop, a description, names). The **ALT** button beside Send (the docked assistant, its pop-out, the phone's Ask tab and the quick chat; Alt+Enter on the desktop) sends that one request to it with the chat so far (last 12 messages) and the same context block Minerva would get (library matches, the page on screen, the campaign status, the date: GM notes included). It has no tools and changes nothing. The request and answer stay in the chat marked ALT, so Minerva can use the answer next ("add that shop to the library"). A cloud ALT model means those words leave your server; classified text is still refused. Set it in Admin → Models or GM → Setup → Models. | `POST {base}/chat/completions` (streamed) |
@@ -59,12 +61,12 @@ Each job is `{ providerId, model, options, fallback? }`:
 
 A job with nothing saved falls back to the environment:
 `ALX_MODEL_<JOB>_URL`, `ALX_MODEL_<JOB>_MODEL`, `ALX_MODEL_<JOB>_KEY`
-(`<JOB>` is `CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`, `RERANK`, or a part
+(`<JOB>` is `CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`, `RERANK`, `LISTEN`, or a part
 of chat with a model of its own: `GM`, `PLAYER`, `BIBLE`, `HELPER`), then
 `MODEL_BASE_URL` / `LOCAL_LLM_URL` and `MODEL_API_KEY`. With neither, the job
-has no model, and features that need it fall back or stay off. Rerank is only
-switched on by `ALX_MODEL_RERANK_URL` (not by `MODEL_BASE_URL`), because not
-every server has a rerank endpoint.
+has no model, and features that need it fall back or stay off. Rerank and listen
+are only switched on by `ALX_MODEL_RERANK_URL` and `ALX_MODEL_LISTEN_URL` (not by
+`MODEL_BASE_URL`), because not every server has those endpoints.
 
 **Settings from before providers** (a base URL and key on each job) are
 turned into providers once, automatically, when the librarian starts: one

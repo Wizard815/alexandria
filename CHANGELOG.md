@@ -5,6 +5,9 @@ semver; a version with a `-` is a pre-release.
 
 ## Unreleased
 
+### Added
+- Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+
 ## 1.5.0-beta.4 (BetaV1.5.4)
 
 Notes: [docs/releases/BetaV1.5.4.md](docs/releases/BetaV1.5.4.md)

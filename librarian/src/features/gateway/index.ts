@@ -26,6 +26,23 @@ import { SCHEMA as LEAK_SCHEMA, closeStale, lastFinished, listRuns, startRun } f
 import { SCHEMA as WORLD_SCHEMA, setLink, setPrefs, worldCards } from './worlds.ts';
 import { adminSearch, mcpAccess } from './adminview.ts';
 import { adminHasDefaultPassword } from './security.ts';
+import { DAILY_DEFAULT } from '../search/schedule.ts';
+
+/** The nightly leak check's local start time ("HH:MM", container time; set TZ). Same default as the daily model batch. */
+const LEAK_AT = (() => {
+  const v = String(process.env.ALX_LEAK_CHECK_AT ?? DAILY_DEFAULT).trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v);
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : DAILY_DEFAULT;
+})();
+const localDay = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+const localHm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+/** Due once per local day, at or after LEAK_AT (it used to run 23 h after the last start, which drifted). */
+export function leakCheckDue(lastStartedAt: string | null | undefined, at = new Date()): boolean {
+  if (localHm(at) < LEAK_AT) return false;
+  if (!lastStartedAt) return true;
+  const last = new Date(Date.parse(lastStartedAt));
+  return Number.isNaN(last.getTime()) || localDay(last) !== localDay(at) || localHm(last) < LEAK_AT;
+}
 
 const count = (db: DB, sql: string, ...args: unknown[]): number => {
   try { return one<{ n: number }>(db, sql, ...args)?.n ?? 0; } catch { return 0; } // a table of a feature that is not installed
@@ -58,13 +75,13 @@ const ACTIVITY: Record<string, string> = {
 const feature: Feature = {
   id: 'gateway',
   schema: LEAK_SCHEMA + WORLD_SCHEMA,
-  // The leak check, once a day. Not started in tests.
+  // The leak check, once a day at LEAK_AT local time (default 04:00, like the model batch). Not started in tests.
   start: (d: Deps) => {
     closeStale(d.db);
     const t = setInterval(() => {
-      const last = one<{ at: string | null }>(d.db, `SELECT MAX(started_at) AS at FROM gateway_leak_runs`)?.at;
-      if (!last || Date.now() - Date.parse(last) > 23 * 3600e3) startRun(d, 'nightly');
-    }, 30 * 60e3);
+      const last = one<{ at: string | null }>(d.db, `SELECT MAX(started_at) AS at FROM gateway_leak_runs WHERE trigger = 'nightly'`)?.at;
+      if (leakCheckDue(last)) startRun(d, 'nightly');
+    }, 5 * 60e3);
     t.unref?.();
     return () => clearInterval(t);
   },

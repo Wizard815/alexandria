@@ -1,7 +1,7 @@
 // The smallest real request each job can make. Used by Test, Warm up, keep warm
 // and the session mode. The prompts are fixed strings: no world text is ever sent.
 import type { Deps } from '../../app.ts';
-import { chat, embed, rerank, speak, transcribe, ModelUnavailable, type Job } from '../../core/ai.ts';
+import { chat, embed, listenAudio, listenText, LISTEN_RATE, rerank, speak, transcribe, ModelUnavailable, type Job } from '../../core/ai.ts';
 
 /** A tiny silent 16 kHz mono WAV for the audio test. */
 function silentWav(seconds = 0.5): Uint8Array {
@@ -37,6 +37,13 @@ export async function testJob(d: Deps, job: Job, timeoutMs = 30_000): Promise<Te
     if (job === 'rerank') {
       const r = await rerank(d, 'where the dragon sleeps', ['A cat naps on the windowsill.', 'The dragon sleeps under the mountain.'], { topN: 2 }, ctl.signal);
       return done(`${r.length} scored, best is document ${r[0].index + 1}`);
+    }
+    if (job === 'listen') {
+      // One second of silence and one tag: the first call also loads (or downloads) the model, so it can be slow.
+      const a = await listenAudio(d, [new Float32Array(LISTEN_RATE)], ctl.signal);
+      const t = await listenText(d, ['calm music'], ctl.signal);
+      if (a.vectors[0].length !== t.vectors[0].length) throw new ModelUnavailable('listen', `Bard's audio and text vectors differ in size (${a.vectors[0].length} and ${t.vectors[0].length})`);
+      return done(`${a.model}: ${a.vectors[0].length}-dimension vectors`);
     }
     const v = await embed(d, ['a tiny test sentence'], ctl.signal);
     if (!v.length || !Array.isArray(v[0]) || !v[0].length) throw new ModelUnavailable('extra', 'The embeddings model sent no vector');
