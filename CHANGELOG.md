@@ -13,12 +13,20 @@ semver; a version with a `-` is a pre-release.
   Assistant and Quick buttons (and the player's Squire button): every chat
   panel has the same tabs (Table chat, Minerva, Quick / Squire) and one chat is
   open at a time
+- Trades: asking for nothing makes it a gift (coin or an item); the other
+  player takes it or says no thanks, and the purse and log say Gift
 
 ### Fixed
 - Phones: the table chat's message box and Send button stayed hidden at the
   bottom of the chat drawer
 - The folded dock on phones showed a red dot for things already on the kept
   buttons, and a hidden quick chat showed a dot like an unread message
+- Trades: coin typed in a way the app can't read (like "five gold") was sent
+  as nothing; it is now refused with a hint
+- Trades: asking for an item failed when the biggest stack of it had a change
+  waiting for the GM, even with another stack free
+- Sign-in: with Authentik off, the web app's sign-in check logged a 401 error
+  on every page load (it now gets 204)
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

@@ -124,5 +124,6 @@ export async function openChatTab(page, id) {
     await page.getByTestId('dock-chats').click();
     await page.locator('[data-testid^="chat-tab-"]:visible').first().waitFor({ timeout: 8000 });
   }
-  await tab.first().click();
+  // The open chat's own tab is disabled: nothing to press.
+  if ((await tab.first().getAttribute('aria-pressed')) !== 'true') await tab.first().click();
 }

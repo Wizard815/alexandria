@@ -1,5 +1,5 @@
 // Trade offers between players: offer an item and/or coin for an item and/or
-// coin. TradeButton opens the dialog (used from the Inventory page and the
+// coin, or for nothing (a gift, which they still accept or decline). TradeButton opens the dialog (used from the Inventory page and the
 // chat panel); TradeOffers lists open trades with Accept / Decline (Inventory,
 // the chat panel and the sheet's Inventory box); TradeAlert pops up anywhere
 // in the app when an offer arrives or one of mine is answered.
@@ -9,6 +9,19 @@ import { useWorld, useLoad } from '../../lib/world.tsx';
 import { coins, parseCoins } from '../../lib/format.ts';
 import { Modal, Field, ErrorBox, useAction, useToast } from '../../ui/index.tsx';
 import type { Trade } from './shared.tsx';
+
+/** Coin typed in a box: '' is none, text that is not coin is an error (never quietly 0). */
+const coinField = (s: string, what: string): number => {
+  if (!s.trim()) return 0;
+  const v = parseCoins(s);
+  if (v === null || v < 0) throw new Error(`${what}: write coin like 5 gp, 3 sp or 12 (gold)`);
+  return v;
+};
+const qtyField = (s: string, what: string): number => {
+  const n = Number(s.trim() || '1');
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${what}: a whole number, 1 or more`);
+  return n;
+};
 
 const describe = (side: { item: string | null; qty: number; cp: number }, mode: 'gsc' | 'all' | 'gold') =>
   [side.item && `${side.qty} × ${side.item}`, side.cp ? coins(side.cp, mode) : ''].filter(Boolean).join(' + ');
@@ -40,15 +53,19 @@ function TradeDialog({ onClose }: { onClose: () => void }) {
   const { toast, toastNode } = useToast();
   const others = members.filter((m) => m.role === 'player' && m.id !== me);
   const owned = (mine.data?.items ?? []).filter((i) => i.status !== 'pending');
+  // Nothing asked back: it is a gift.
+  const gift = !wantItem.trim() && !wantCoin.trim();
   const send = () => void act.run(async () => {
+    const offerCp = coinField(offerCoin, 'Coin you give');
+    const wantCp = coinField(wantCoin, 'Coin you want');
     await w.call('POST', '/sessionchat/trades', {
-      to, offerItemId: itemId || undefined, offerQty: Number(qty) || 1, offerCp: offerCoin ? parseCoins(offerCoin) ?? 0 : 0,
-      wantItem: wantItem || undefined, wantQty: Number(wantQty) || 1, wantCp: wantCoin ? parseCoins(wantCoin) ?? 0 : 0, note,
+      to, offerItemId: itemId || undefined, offerQty: itemId ? qtyField(qty, 'How many you give') : 1, offerCp,
+      wantItem: wantItem.trim() || undefined, wantQty: wantItem.trim() ? qtyField(wantQty, 'How many you want') : 1, wantCp, note,
     });
-    toast('Offer sent'); onClose();
+    toast(gift ? 'Gift sent' : 'Offer sent'); onClose();
   });
   return (
-    <Modal title="Offer a trade" onClose={onClose}>
+    <Modal title={gift ? 'Give a gift' : 'Offer a trade'} onClose={onClose}>
       <ErrorBox error={act.error} />
       <Field label="Trade with"><select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Choose a player…</option>{others.map((m) => <option key={m.id} value={m.id}>{nameOf(m.id)}</option>)}</select></Field>
       <fieldset className="stack tight" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -58,14 +75,14 @@ function TradeDialog({ onClose }: { onClose: () => void }) {
         <input className="input" aria-label="Coin you give" value={offerCoin} onChange={(e) => setOfferCoin(e.target.value)} placeholder="Coin, e.g. 5 gp (optional)" />
       </fieldset>
       <fieldset className="stack tight" style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className="small muted">You want</legend>
+        <legend className="small muted">You want <span className="faint">(leave empty for a gift)</span></legend>
         <input className="input" aria-label="Item you want" value={wantItem} onChange={(e) => setWantItem(e.target.value)} placeholder="Item name (optional)" />
         {wantItem && <input className="input" aria-label="How many you want" inputMode="numeric" value={wantQty} onChange={(e) => setWantQty(e.target.value)} />}
         <input className="input" aria-label="Coin you want" value={wantCoin} onChange={(e) => setWantCoin(e.target.value)} placeholder="Coin, e.g. 2 gp (optional)" />
       </fieldset>
       <Field label="Note"><input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} /></Field>
-      <p className="tiny faint">They accept and both moves happen at once, or they decline and nothing moves. Coin is shown as {info.settings.coins}.</p>
-      <div className="row end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!to || act.busy} onClick={send}>Send offer</button></div>
+      <p className="tiny faint">{gift ? 'They accept and it is theirs, or they decline and it stays with you.' : 'They accept and both moves happen at once, or they decline and nothing moves.'} Coin is shown as {info.settings.coins}.</p>
+      <div className="row end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!to || (!itemId && !offerCoin.trim()) || act.busy} onClick={send} data-testid="trade-send">{gift ? 'Send gift' : 'Send offer'}</button></div>
       {toastNode}
     </Modal>
   );
@@ -108,10 +125,10 @@ export function TradeOffers({ recent = false, compact = false, heading }: { rece
       <ErrorBox error={act.error} />
       {open.map((t) => (
         <div key={t.id} className={`sc-trade${t.to === me ? ' incoming' : ''}`} data-testid={t.to === me ? 'trade-incoming' : 'trade-outgoing'}>
-          <div>{t.to === me ? <><strong>{nameOf(t.from)}</strong> offers</> : <>You offered <strong>{nameOf(t.to)}</strong></>} {describe(t.offer, mode) || 'nothing'} for {describe(t.want, mode) || 'nothing'}{t.note && <span className="muted"> · {t.note}</span>}</div>
+          <div>{t.to === me ? <><strong>{nameOf(t.from)}</strong> {t.gift ? 'wants to give you' : 'offers'}</> : <>You {t.gift ? 'want to give' : 'offered'} <strong>{nameOf(t.to)}</strong></>} {describe(t.offer, mode) || 'nothing'}{t.gift ? ' as a gift' : <> for {describe(t.want, mode) || 'nothing'}</>}{t.note && <span className="muted"> · {t.note}</span>}</div>
           <div className="row">
-            {t.to === me ? <><button type="button" className="btn small primary" disabled={act.busy} onClick={() => decide(t, 'accept')}>Accept</button><button type="button" className="btn small" disabled={act.busy} onClick={() => decide(t, 'decline')}>Decline</button></>
-              : <><span className="tiny muted grow">Waiting for {nameOf(t.to)}</span><button type="button" className="btn small" disabled={act.busy} onClick={() => decide(t, 'cancel')}>Cancel offer</button></>}
+            {t.to === me ? <><button type="button" className="btn small primary" disabled={act.busy} onClick={() => decide(t, 'accept')}>{t.gift ? 'Take it' : 'Accept'}</button><button type="button" className="btn small" disabled={act.busy} onClick={() => decide(t, 'decline')}>{t.gift ? 'No thanks' : 'Decline'}</button></>
+              : <><span className="tiny muted grow">Waiting for {nameOf(t.to)}</span><button type="button" className="btn small" disabled={act.busy} onClick={() => decide(t, 'cancel')}>{t.gift ? 'Take back' : 'Cancel offer'}</button></>}
           </div>
         </div>
       ))}
@@ -120,10 +137,11 @@ export function TradeOffers({ recent = false, compact = false, heading }: { rece
           {done.map((t) => {
             const mine = t.from === me;
             const who = mine ? nameOf(t.to) : nameOf(t.from);
+            const what = t.gift ? 'gift' : 'offer';
             const text = t.status === 'cancelled'
-              ? (mine ? <>You withdrew your offer to <strong>{who}</strong></> : <><strong>{who}</strong> withdrew their offer</>)
-              : mine ? <><strong>{who}</strong> {OUTCOME[t.status]} your offer</> : <>You {OUTCOME[t.status]} <strong>{who}</strong>’s offer</>;
-            return <li key={t.id} className={`tiny${t.status === 'accepted' ? '' : ' muted'}`}><i className={`fa-solid ${t.status === 'accepted' ? 'fa-handshake' : 'fa-xmark'}`} aria-hidden="true" /> {text}: {describe(t.offer, mode) || 'nothing'} for {describe(t.want, mode) || 'nothing'}</li>;
+              ? (mine ? <>You took back your {what} to <strong>{who}</strong></> : <><strong>{who}</strong> took back their {what}</>)
+              : mine ? <><strong>{who}</strong> {OUTCOME[t.status]} your {what}</> : <>You {OUTCOME[t.status]} <strong>{who}</strong>’s {what}</>;
+            return <li key={t.id} className={`tiny${t.status === 'accepted' ? '' : ' muted'}`}><i className={`fa-solid ${t.status === 'accepted' ? (t.gift ? 'fa-gift' : 'fa-handshake') : 'fa-xmark'}`} aria-hidden="true" /> {text}: {describe(t.offer, mode) || 'nothing'}{t.gift ? '' : <> for {describe(t.want, mode) || 'nothing'}</>}</li>;
           })}
         </ul>
       )}
@@ -154,9 +172,9 @@ export function TradeAlert() {
       const t = e.data as Trade;
       if (!t?.id) return;
       let text = '';
-      if (t.status === 'open' && t.to === me) text = `${nameOf(t.from)} offers you a trade`;
-      else if (t.status === 'cancelled' && t.to === me) text = `${nameOf(t.from)} withdrew their trade offer`;
-      else if ((t.status === 'accepted' || t.status === 'declined') && t.from === me) text = `${nameOf(t.to)} ${t.status} your trade`;
+      if (t.status === 'open' && t.to === me) text = t.gift ? `${nameOf(t.from)} wants to give you something` : `${nameOf(t.from)} offers you a trade`;
+      else if (t.status === 'cancelled' && t.to === me) text = t.gift ? `${nameOf(t.from)} took back their gift` : `${nameOf(t.from)} withdrew their trade offer`;
+      else if ((t.status === 'accepted' || t.status === 'declined') && t.from === me) text = `${nameOf(t.to)} ${t.status} your ${t.gift ? 'gift' : 'trade'}`;
       if (text) setAlert({ id: t.id, text });
     });
   }, [on, me, nameOf, info.role]);

@@ -7,7 +7,7 @@
 // TRADES_SHOTS=<dir> also saves screenshots there.
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, quiet } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, quiet, openChatTab } from './lib.mjs';
 
 const PORT = Number(process.env.TRADES_PORT || 19814);
 const SHOTS = process.env.TRADES_SHOTS || '';
@@ -118,6 +118,35 @@ try {
   await again.waitFor({ state: 'detached', timeout: 8000 });
   check(await tom.getByTestId('trade-alert').filter({ hasText: 'declined' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'Tom told about the decline');
   note('accept and decline both reach the other side');
+
+  // 7. A gift through the dialog in the chat (Chats, Trade…): coin for nothing. Coin text that is not coin is refused.
+  const coinOf = async (tok) => (await api(tok, 'GET', '/live/ledger')).cp;
+  const jessBefore = await coinOf(jessLogin.token), tomBefore = await coinOf(tomLogin.token);
+  await openChatTab(tom, 'table');
+  await tom.locator('.sc-drawer').getByRole('button', { name: 'Trade…' }).click();
+  const dlg = tom.locator('.modal[role=dialog]');
+  await dlg.getByLabel('Trade with').selectOption(jessId);
+  await dlg.getByLabel('Coin you give').fill('five gold');
+  check(/Give a gift/.test(await dlg.innerText()), 'nothing asked back: the dialog says gift');
+  await dlg.getByTestId('trade-send').click();
+  check(/write coin like/.test(await dlg.innerText()), 'coin text that is not coin is refused, not sent as 0');
+  await dlg.getByLabel('Coin you give').fill('2 gp 5 sp');
+  await shot(tom, '5-tom-gift-dialog');
+  await dlg.getByTestId('trade-send').click();
+  await dlg.waitFor({ state: 'detached', timeout: 8000 });
+  const gAlert = jess.getByTestId('trade-alert').filter({ hasText: 'wants to give you something' });
+  check(await gAlert.waitFor({ timeout: 8000 }).then(() => true, () => false), 'Jess told about the gift');
+  check(await coinOf(jessLogin.token) === jessBefore, 'a gift moves nothing until it is taken');
+  const gift = jess.getByTestId('mod-inventory').getByTestId('trade-incoming');
+  await gift.waitFor({ timeout: 8000 });
+  check(/wants to give you 2 gp 5 sp as a gift/.test(await gift.innerText()), `gift line: ${await gift.innerText()}`);
+  await shot(jess, '6-jess-gift');
+  await gift.getByRole('button', { name: 'Take it' }).click();
+  await gift.waitFor({ state: 'detached', timeout: 8000 });
+  check(await coinOf(jessLogin.token) === jessBefore + 250, 'Jess got 2 gp 5 sp');
+  check(await coinOf(tomLogin.token) === tomBefore - 250, 'Tom paid 2 gp 5 sp');
+  check(await tom.getByTestId('trade-alert').filter({ hasText: 'accepted your gift' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'Tom told the gift was taken');
+  note('a coin gift through the chat dialog, with bad coin text refused');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {
