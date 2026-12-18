@@ -388,38 +388,30 @@ test('TestSessionChat_TradeIsAtomicWhenOneSideFails', async () => {
   assert.equal((await call('POST', C(`/trades/${t2.id}/accept`), T.tom, {})).status, 409);
 });
 
-test('TestSessionChat_TradeGiftAsksForNothingAndStillNeedsAYes', async () => {
+test('TestSessionChat_TradeGiftAsksForNothingAndMovesAtOnce', async () => {
   const cloak = await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: 'Wool cloak', qty: 2, reason: 'test' });
   const before = { jess: await coin('jess'), tom: await coin('tom') };
-  // Coin and an item for nothing: a gift. Nothing moves until Tom takes it.
+  // Coin and an item for nothing: a gift, handed over now, both parts together.
   const g = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: cloak.id, offerQty: 1, offerCp: 25, note: 'for the cold' });
   assert.equal(g.gift, true);
-  assert.deepEqual([g.want.item, g.want.cp], [null, 0]);
-  assert.equal(await coin('jess'), before.jess);
-  assert.ok(!(await items('tom')).some((x) => x.name === 'Wool cloak'));
-  await ok('POST', C(`/trades/${g.id}/accept`), T.tom, {});
+  assert.equal(g.status, 'accepted');
   assert.equal(await coin('jess'), before.jess - 25);
   assert.equal(await coin('tom'), before.tom + 25);
   assert.equal((await items('tom')).find((x) => x.name === 'Wool cloak').qty, 1);
   assert.equal((await items('jess')).find((x) => x.name === 'Wool cloak').qty, 1);
-  // The purse and the transfer log say gift, not trade.
-  const ledger = all<any>(deps.db, "SELECT note FROM ledger WHERE world_id = ? AND owner = ? ORDER BY at DESC LIMIT 1", W, ID.tom);
+  assert.equal((await call('POST', C(`/trades/${g.id}/decline`), T.tom, {})).status, 409, 'nothing left to decline');
+  // The purse and the transfer log say gift, made by the giver.
+  const ledger = all<any>(deps.db, "SELECT note, by_id FROM ledger WHERE world_id = ? AND owner = ? ORDER BY at DESC LIMIT 1", W, ID.tom);
   assert.match(ledger[0].note, /^Gift from /);
+  assert.equal(ledger[0].by_id, ID.jess);
   const log = (await ok('GET', `/api/worlds/${W}/inventory/transfers`, T.gm)).transfers;
-  assert.ok(log.some((x: any) => x.kind === 'item' && x.item_name === 'Wool cloak' && x.note === 'Gift'));
-  // Coin only, declined: nothing moves; taken back: nothing moves.
-  const c1 = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 10 });
-  await ok('POST', C(`/trades/${c1.id}/decline`), T.tom, {});
-  const c2 = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 10 });
-  await ok('POST', C(`/trades/${c2.id}/cancel`), T.jess, {});
-  assert.equal(await coin('jess'), before.jess - 25);
-  // A gift of coin she no longer has fails on accept and moves nothing.
-  const c3 = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 10 });
-  const now = await coin('jess');
-  await ok('POST', `/api/worlds/${W}/live/ledger`, T.gm, { owner: ID.jess, amountCp: -(now - 5), note: 'spent' });
-  assert.equal((await call('POST', C(`/trades/${c3.id}/accept`), T.tom, {})).status, 409);
-  assert.equal(await coin('jess'), 5);
-  await ok('POST', `/api/worlds/${W}/live/ledger`, T.gm, { owner: ID.jess, amountCp: now - 5, note: 'refund' });
+  assert.ok(log.some((x: any) => x.kind === 'item' && x.item_name === 'Wool cloak' && x.note === 'Gift' && x.by_id === ID.jess));
+  // More coin than she has, or an item that is not hers: nothing moves at all.
+  const snap = JSON.stringify([await items('jess'), await items('tom'), await coin('jess'), await coin('tom')]);
+  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: cloak.id, offerQty: 1, offerCp: 99_999_999 })).status, 402);
+  const tomCloak = (await items('tom')).find((x) => x.name === 'Wool cloak');
+  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: tomCloak.id, offerQty: 1 })).status, 403);
+  assert.equal(JSON.stringify([await items('jess'), await items('tom'), await coin('jess'), await coin('tom')]), snap);
 });
 
 test('TestSessionChat_TradeSkipsAWantedStackWaitingForTheGM', async () => {

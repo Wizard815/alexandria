@@ -15,7 +15,7 @@ import {
   EDIT_WINDOW_MS, MAX_BODY, addMessage, canRead, canWrite, checkLinks, currentSession, endSession, isChannel, purgeChat, readable,
   sessionOut, startSession, unreadCounts, viewMessage, mentionIds, type Channel,
 } from './chat.ts';
-import { acceptTrade, closeTrade, createTrade, tradeOut } from './trade.ts';
+import { acceptTrade, closeTrade, createTrade, giveNow, tradeOut } from './trade.ts';
 import { fanout as fanoutTo, runCommand } from './hooks.ts';
 import { readShare } from './share.ts';
 
@@ -282,6 +282,15 @@ const feature: Feature = {
     const tradingOn = (res: Response) => {
       if (!settings(res).playerTransfers) throw new HttpError(403, 'Giving and trading is turned off in this world; ask the GM');
     };
+    /** A trade or gift went through: both sides' lists, packs and purses refresh. */
+    const settled = (w: string, t: any) => {
+      emitTrade(w, t);
+      for (const o of [t.from_id, t.to_id]) {
+        d.hub.emit(w, 'item', { id: t.offer_item_id ?? '' }, only(o));
+        d.hub.emit(w, 'coin', { owner: o, balance: undefined }, only(o));
+        d.hub.emit(w, 'transfer', { kind: 'trade', id: t.id }, only(o));
+      }
+    };
     const playerOnly = (res: Response) => { if (viewer(res).role !== 'player') throw new HttpError(403, 'Trades are between players'); };
 
     r.get('/trades', (_req, res) => {
@@ -298,7 +307,7 @@ const feature: Feature = {
       if (!roles(w).some((m) => m.accountId === toId && m.role === 'player')) throw new HttpError(400, 'Trade with a player in this world');
       const offerItemId = typeof b.offerItemId === 'string' && b.offerItemId ? b.offerItemId : null;
       const wantItem = typeof b.wantItem === 'string' && b.wantItem.trim() ? str(b.wantItem, 'wantItem', { max: 120 }).trim() : null;
-      const t = createTrade(db, w, {
+      const input = {
         fromId: me(res), toId, offerItemId,
         offerQty: offerItemId ? int(b.offerQty, 'offerQty', { min: 1, max: 1_000_000, optional: true }) ?? 1 : 0,
         offerCp: int(b.offerCp, 'offerCp', { min: 0, max: 100_000_000, optional: true }) ?? 0,
@@ -306,7 +315,17 @@ const feature: Feature = {
         wantQty: wantItem ? int(b.wantQty, 'wantQty', { min: 1, max: 1_000_000, optional: true }) ?? 1 : 0,
         wantCp: int(b.wantCp, 'wantCp', { min: 0, max: 100_000_000, optional: true }) ?? 0,
         note: str(b.note, 'note', { max: 200, optional: true }),
-      });
+      };
+      // Nothing asked back: a gift, handed over now (no accept step).
+      if (!input.wantItemName && !input.wantCp) {
+        const nm = names(db, w);
+        const g = giveNow(db, w, input, (x) => (x === 'party' ? 'the party pouch' : nm[x] ?? 'someone'));
+        audit(db, w, me(res), 'trade.gift', `${me(res)}->${toId}`);
+        settled(w, g);
+        res.status(201).json(tradeOut(g));
+        return;
+      }
+      const t = createTrade(db, w, input);
       audit(db, w, me(res), 'trade.offer', `${me(res)}->${toId}`);
       emitTrade(w, t);
       res.status(201).json(tradeOut(t));
@@ -319,12 +338,7 @@ const feature: Feature = {
       const nm = names(db, w);
       const t = acceptTrade(db, w, String(req.params.tid), me(res), typeof req.body?.itemId === 'string' ? req.body.itemId : null, (x) => (x === 'party' ? 'the party pouch' : nm[x] ?? 'someone'));
       audit(db, w, me(res), 'trade.accept', t.id);
-      emitTrade(w, t);
-      for (const o of [t.from_id, t.to_id]) {
-        d.hub.emit(w, 'item', { id: t.offer_item_id ?? '' }, only(o));
-        d.hub.emit(w, 'coin', { owner: o, balance: undefined }, only(o));
-        d.hub.emit(w, 'transfer', { kind: 'trade', id: t.id }, only(o));
-      }
+      settled(w, t);
       res.json(tradeOut(t));
     });
     for (const [verb, how] of [['decline', 'declined'], ['cancel', 'cancelled']] as const) {

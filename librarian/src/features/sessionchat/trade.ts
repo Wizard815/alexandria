@@ -1,6 +1,7 @@
 // Trade offers between two players: A gives an item and/or coin, B gives an
-// item and/or coin back. Asking for nothing makes it a gift: B still accepts
-// (or declines) it, so nothing lands in a pack unasked. Accepting makes both moves in one transaction, using
+// item and/or coin back. Asking for nothing makes it a gift: handed over at
+// once (giveNow), like passing something across the table, and kept in the
+// same list as an accepted trade. Accepting makes both moves in one transaction, using
 // the same rules as free giving in the inventory (you can only hand over what
 // you own, stacks merge, every move is logged in `transfers` and the coin
 // ledger). Declining or cancelling moves nothing.
@@ -86,7 +87,12 @@ export function createTrade(db: DB, worldId: string, t: TradeInput) {
  * hand over when B has several that match the name.
  */
 export function acceptTrade(db: DB, worldId: string, tradeId: string, by: string, wantItemId: string | null, label: (x: string) => string) {
-  return tx(db, () => {
+  return tx(db, () => settle(db, worldId, tradeId, by, wantItemId, label, by));
+}
+
+/** The moves of an accepted trade (call inside a transaction). `actor` is who is recorded as making them. */
+function settle(db: DB, worldId: string, tradeId: string, by: string, wantItemId: string | null, label: (x: string) => string, actor: string) {
+  {
     const t = one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ? AND world_id = ?', tradeId, worldId);
     if (!t) throw new HttpError(404, 'Trade not found');
     if (t.to_id !== by) throw new HttpError(403, 'Only the person it was offered to can accept');
@@ -115,13 +121,13 @@ export function acceptTrade(db: DB, worldId: string, tradeId: string, by: string
     const fresh = (it: any) => one<any>(db, 'SELECT * FROM items WHERE id = ?', it.id)!;
     const gift = !t.want_item_name && !t.want_cp;
     const why = gift ? 'Gift' : 'Trade';
-    if (theirs) { moveItem(db, worldId, fresh(theirs), by, t.offer_qty, by); logTransfer(db, worldId, by, { kind: 'item', from: t.from_id, to: by, item: theirs.name, qty: t.offer_qty, note: why }); }
+    if (theirs) { moveItem(db, worldId, fresh(theirs), by, t.offer_qty, actor); logTransfer(db, worldId, actor, { kind: 'item', from: t.from_id, to: by, item: theirs.name, qty: t.offer_qty, note: why }); }
     if (mine) { moveItem(db, worldId, fresh(mine), t.from_id, t.want_qty, by); logTransfer(db, worldId, by, { kind: 'item', from: by, to: t.from_id, item: mine.name, qty: t.want_qty, note: 'Trade' }); }
-    if (t.offer_cp) moveCoin(db, worldId, t.from_id, by, t.offer_cp, by, why, label, gift);
+    if (t.offer_cp) moveCoin(db, worldId, t.from_id, by, t.offer_cp, actor, why, label, gift);
     if (t.want_cp) moveCoin(db, worldId, by, t.from_id, t.want_cp, by, 'Trade', label);
     run(db, `UPDATE sessionchat_trades SET status = 'accepted', decided_at = ? WHERE id = ?`, now(), t.id);
     return one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ?', t.id)!;
-  });
+  }
 }
 
 export function closeTrade(db: DB, worldId: string, tradeId: string, by: string, how: 'declined' | 'cancelled') {
@@ -131,4 +137,12 @@ export function closeTrade(db: DB, worldId: string, tradeId: string, by: string,
   if (t.status !== 'open') throw new HttpError(409, `This trade is already ${t.status}`);
   run(db, 'UPDATE sessionchat_trades SET status = ?, decided_at = ? WHERE id = ?', how, now(), t.id);
   return one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ?', t.id)!;
+}
+
+/** A gift: the offer moves at once, in one transaction, and the row is stored already accepted. */
+export function giveNow(db: DB, worldId: string, t: TradeInput, label: (x: string) => string) {
+  return tx(db, () => {
+    const row = createTrade(db, worldId, { ...t, wantItemName: null, wantQty: 0, wantCp: 0 });
+    return settle(db, worldId, row.id, t.toId, null, label, t.fromId);
+  });
 }

@@ -13,8 +13,10 @@ semver; a version with a `-` is a pre-release.
   Assistant and Quick buttons (and the player's Squire button): every chat
   panel has the same tabs (Table chat, Minerva, Quick / Squire) and one chat is
   open at a time
-- Trades: asking for nothing makes it a gift (coin or an item); the other
-  player takes it or says no thanks, and the purse and log say Gift
+- One Give or trade dialog for players replaces Trade…, Give / split… and
+  Give coin…: leave "You want back" empty and it is handed over at once (to a
+  player or the party stash), ask for something and it is a trade offer; one
+  button per screen, and an item's row opens it with that item picked
 
 ### Fixed
 - Phones: the table chat's message box and Send button stayed hidden at the
