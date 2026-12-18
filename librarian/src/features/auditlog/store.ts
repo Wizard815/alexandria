@@ -53,6 +53,9 @@ export function clean(v: unknown, depth = 0, prose = false): unknown {
     return v.length > MAX_TEXT ? `${v.slice(0, MAX_TEXT)}… (${v.length} chars)` : v;
   }
   if (typeof v !== 'object') return v;
+  // Bytes (an uploaded file) are kept as their size: never walked one by one.
+  if (ArrayBuffer.isView(v)) return `[${v.byteLength} bytes]`;
+  if (v instanceof ArrayBuffer) return `[${v.byteLength} bytes]`;
   if (depth >= 5) return Array.isArray(v) ? `[${v.length} items]` : '{…}';
   if (Array.isArray(v)) {
     const out = v.slice(0, 20).map((x) => clean(x, depth + 1, prose));
@@ -61,8 +64,11 @@ export function clean(v: unknown, depth = 0, prose = false): unknown {
   }
   const out: Record<string, unknown> = {};
   let n = 0;
-  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-    if (++n > 40) { out['…'] = `${Object.keys(v as object).length - 40} more keys`; break; }
+  // for...in stops at 40 keys without listing a huge object's keys first.
+  for (const k in v as Record<string, unknown>) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    if (++n > 40) { out['…'] = 'more keys'; break; }
+    const x = (v as Record<string, unknown>)[k];
     if (SECRET.test(k)) out[k] = '[hidden]';
     else if (BULKY.test(k) && typeof x === 'string' && x.length > 200) out[k] = `[${x.length} chars]`;
     else if (prose && PROSE.test(k) && typeof x === 'string') out[k] = x ? `[${x.length} chars of text]` : '';

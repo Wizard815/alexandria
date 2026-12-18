@@ -233,6 +233,9 @@ function worldPath(req: Request): string {
   return (req.originalUrl.split('?')[0] ?? '').replace(/^\/api\/worlds\/[^/]+/, '') || '/';
 }
 
+/** A parsed JSON body worth keeping: not an upload (a Buffer of a file is never copied into the log), not empty. */
+const isPlainBody = (b: unknown): b is object => !!b && typeof b === 'object' && !ArrayBuffer.isView(b) && !(b instanceof ArrayBuffer) && Object.getPrototypeOf(b) === Object.prototype && Object.keys(b).length > 0;
+
 /**
  * Every world request, once it is answered, for the trail (core/trail.ts, the session audit log): who, what, how it went
  * and how long it took. A live event stream is not a request that finishes, so it is left out. Costs nothing with no listener.
@@ -251,7 +254,7 @@ function trailRequests(db: DB) {
         worldId: w.world.id, kind: 'request', name: `${req.method} ${worldPath(req)}`,
         level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
         accountId: w.viewer.accountId, role: w.viewer.role, status, ms,
-        detail: { write, ...(Object.keys(req.query ?? {}).length ? { query: req.query } : {}), ...(write && req.body && typeof req.body === 'object' && Object.keys(req.body).length ? { body: req.body } : {}) },
+        detail: { write, ...(Object.keys(req.query ?? {}).length ? { query: req.query } : {}), ...(write && isPlainBody(req.body) ? { body: req.body } : {}) },
       });
     });
     next();

@@ -189,3 +189,13 @@ test('TestAuditLog_ProblemReportCarriesTheirLogAndTheGmMarksItFixed', async () =
     assert.equal((await k.call('POST', k.w('/auditlog/report'), k.T.gm, { summary: 'Map froze' })).status, 201);
   } finally { k.close(); }
 });
+
+test('TestAuditLog_UploadsAreNeverWalkedByteByByte', () => {
+  const big = Buffer.alloc(11 * 1024 * 1024);
+  const t0 = performance.now();
+  const c: any = clean({ file: big, nested: { bytes: new Uint8Array(1000) } });
+  assert.ok(performance.now() - t0 < 50, 'cleaning an 11 MB upload is instant');
+  assert.equal(c.file, `[${big.length} bytes]`);
+  assert.equal(c.nested.bytes, '[1000 bytes]');
+  assert.equal(clean(big), `[${big.length} bytes]`);
+});
