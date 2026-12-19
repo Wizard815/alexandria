@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
 import { chromium, root, startScript, tmpDir } from './lib.mjs';
 import { foundryWorld } from './foundry-world.mjs';
 
@@ -24,6 +25,9 @@ const CHAT = process.env.ASSISTANT_CHAT || 'tencent/hy4-flash';
 const VISION = process.env.WHERE_VISION || CHAT;
 const OUT = process.env.WHERE_OUT || tmpDir('where-out');
 const ONLY = (process.env.WHERE_ONLY || '').split(',').filter(Boolean);
+// WHERE_NOCHAT=1: only read the boards (a vision-model comparison); Minerva is not asked.
+const NOCHAT = process.env.WHERE_NOCHAT === '1';
+const PICS = (process.env.WHERE_PICS || '').split(',').filter(Boolean);
 fs.mkdirSync(OUT, { recursive: true });
 const usage = async () => { try { return (await (await fetch(`${OR}/key`, { headers: { Authorization: `Bearer ${KEY}` } })).json())?.data?.usage ?? null; } catch { return null; } };
 const spend0 = await usage();
@@ -77,7 +81,11 @@ const decor = `<div style="position:absolute;left:${0}px;top:${8 * CELL}px;width
 const flat = (labels) => `<html><body style="margin:0;background:#111"><div style="position:relative;width:${COLS * CELL}px;height:${ROWS * CELL}px;background:repeating-linear-gradient(0deg,#0000 0 ${CELL - 2}px,#0006 ${CELL - 2}px ${CELL}px),repeating-linear-gradient(90deg,#0000 0 ${CELL - 2}px,#0006 ${CELL - 2}px ${CELL}px),radial-gradient(circle at 30% 40%,#5b5346,#3b362e 70%);">${decor}${TRUTH.map((t) => tokenHtml(t, labels)).join('')}</div></body></html>`;
 
 /** A table in perspective: the mat lies flat, the minis stand up (photo: a phone over the table; game: a low 3D camera). */
-const tilted = (kind, flags) => {
+const require = createRequire(path.join(root, 'librarian/package.json'));
+const ARD = new (require('js-aruco2/src/aruco.js').AR.Dictionary)('ARUCO_MIP_36h12');
+/** A printed corner marker (white card, marker middle on the grid corner): ids 0-3 = front-left, front-right, back-right, back-left. */
+const markerHtml = (id, x, y) => { const s = CELL * 0.9; return `<div style="position:absolute;left:${x - s / 2}px;top:${y - s / 2}px;width:${s}px;height:${s}px;background:#fff;padding:${s * 0.12}px;box-sizing:border-box">${ARD.generateSVG(id).replace('<svg', '<svg width="100%" height="100%"')}</div>`; };
+const tilted = (kind, flags, markers = false) => {
   const tilt = kind === 'game' ? 64 : 52;
   const mat = kind === 'game'
     ? `background:repeating-linear-gradient(0deg,#0000 0 ${CELL - 3}px,#0003 ${CELL - 3}px ${CELL}px),repeating-linear-gradient(90deg,#0000 0 ${CELL - 3}px,#0003 ${CELL - 3}px ${CELL}px),radial-gradient(circle at 60% 40%,#7a6a52,#4a4034 80%);`
@@ -92,7 +100,7 @@ const tilted = (kind, flags) => {
   }).join('');
   const props = kind === 'game' ? '' : `<div style="position:absolute;left:${8 * CELL}px;top:0;width:${CELL}px;height:${5 * CELL}px;background:#888;transform-origin:50% 100%;"></div>`;
   return `<html><body style="margin:0;width:1280px;height:900px;overflow:hidden;background:${kind === 'game' ? 'linear-gradient(#1a2233,#0b0e14)' : 'linear-gradient(#6b5a48,#3d3228)'};perspective:${kind === 'game' ? 800 : 1100}px;perspective-origin:50% ${kind === 'game' ? 10 : 0}%">
-    <div style="position:absolute;left:0;top:${kind === 'game' ? 120 : 60}px;width:${COLS * CELL}px;height:${ROWS * CELL}px;transform-style:preserve-3d;transform:rotateX(${tilt}deg) ${kind === 'game' ? 'rotateZ(-8deg) scale(1.05)' : ''};${mat}">${props}${minis}</div>
+    <div style="position:absolute;left:0;top:${kind === 'game' ? 120 : 60}px;width:${COLS * CELL}px;height:${ROWS * CELL}px;transform-style:preserve-3d;transform:${markers ? 'translateY(-20px) scale(0.6) ' : ''}rotateX(${tilt}deg) ${kind === 'game' ? 'rotateZ(-8deg) scale(1.05)' : ''};${mat}">${props}${markers ? markerHtml(0, 0, ROWS * CELL) + markerHtml(1, COLS * CELL, ROWS * CELL) + markerHtml(2, COLS * CELL, 0) + markerHtml(3, 0, 0) : ''}${minis}</div>
     ${kind === 'game' ? '<div style="position:absolute;left:20px;bottom:20px;font:600 18px sans-serif;color:#cde">Turn 3 · Ogre\'s turn</div>' : ''}</body></html>`;
 };
 
@@ -122,7 +130,8 @@ function scoreAnswers(ans, exp) {
   const out = {};
   // A name is claimed as next to the Ogre when it sits in a sentence or list line that does not push it away
   // ("the Wolf is 10 ft away", "the goblins are farther off").
-  const parts = ans.next.split(/(?<=[.;!?])\s+|\s+-\s+|\n|(?<=\))\s+(?=[A-Z])/).filter(Boolean);
+  // A lead-in ending with ':' ("the Wolf, Mira and Tamsin are near the Ogre:") claims nothing; the lines after it do.
+  const parts = ans.next.split(/(?<=[.;!?:])\s+|\s+[-*•]\s+|\n|(?<=\))\s+(?=[A-Z])/).filter((p) => p && !/:\W*$/.test(p.trim()));
   const away = /farther|further|not (next|adjacent)|isn'?t|aren'?t|\b(1\d|[2-9]\d|\d{3})\s*(ft|feet)|away from/i;
   const claimed = names.filter((n) => n !== 'Ogre' && parts.some((p) => has(p, n) && !away.test(p)));
   out.next = exp.next.length ? JSON.stringify([...claimed].sort()) === JSON.stringify([...exp.next].sort()) : /no one|nobody|none/i.test(ans.next);
@@ -183,8 +192,8 @@ try {
     const boardRight = { next: JSON.stringify([...next].sort()) === JSON.stringify(truthNext), far: far === (hexBoard ? 30 : 25), near: exp.near?.name === 'Goblin 1' && exp.near?.ft === 15 };
     const ans = {};
     const tools = new Set();
-    for (const q of QUESTIONS) { const a = await ask(q.text); ans[q.id] = a.text; a.tools.forEach((t) => tools.add(t)); }
-    const minerva = scoreAnswers(ans, exp);
+    if (!NOCHAT) for (const q of QUESTIONS) { const a = await ask(q.text); ans[q.id] = a.text; a.tools.forEach((t) => tools.add(t)); }
+    const minerva = NOCHAT ? null : scoreAnswers(ans, exp);
     // Pictures: who was found and how far off the distances between them are, against the truth.
     let found = null, distErr = null;
     if (extra.picture) {
@@ -200,7 +209,7 @@ try {
     }
     const r = { source, board: board.current.name, boardRight, expected: exp, minerva, answers: ans, tools: [...tools], found, distErr, ...extra };
     results.push(r);
-    console.log(`${source}: board ${Object.values(boardRight).filter(Boolean).length}/3 right · Minerva ${[minerva.next, minerva.far, minerva.near].filter(Boolean).length}/3 matches the board${found ? ` · found ${found}, distances off by ${distErr} ft on average` : ''}`);
+    console.log(`${source}: board ${Object.values(boardRight).filter(Boolean).length}/3 right ${minerva ? ` · Minerva ${[minerva.next, minerva.far, minerva.near].filter(Boolean).length}/3 matches the board` : ''}${found ? ` · found ${found}, distances off by ${distErr} ft on average` : ''}`);
   }
   const want = (s) => !ONLY.length || ONLY.includes(s);
 
@@ -248,7 +257,10 @@ try {
     photoFlags: await shoot(browser, 'photo-name-flags', tilted('photo', true), { width: 1280, height: 900 }),
     photoPlain: await shoot(browser, 'photo-plain', tilted('photo', false), { width: 1280, height: 900 }),
     game: await shoot(browser, 'game-3d', tilted('game', true), { width: 1280, height: 900 }),
+    photoMarkers: await shoot(browser, 'photo-markers', tilted('photo', true, true), { width: 1280, height: 900 }),
+    photoMarkersPlain: await shoot(browser, 'photo-markers-plain', tilted('photo', false, true), { width: 1280, height: 900 }),
   };
+  if (process.env.WHERE_SHOTS_ONLY === '1') throw new Error('shots only');
   const send = (file, kind) => j('POST', `${P}/tablelink/picture?kind=${kind}`, tok, fs.readFileSync(file), 'image/png');
 
   if (want('tuio')) {
@@ -280,7 +292,10 @@ try {
       ['Picture: phone photo, name flags on the minis', shots.photoFlags, 'photo', 'tablelink:picture'],
       ['Picture: phone photo, no flags', shots.photoPlain, 'photo', 'tablelink:picture'],
       ['Picture: 3D game screenshot', shots.game, 'game', 'tablelink:picture'],
+      ['Picture: phone photo, name flags + corner markers', shots.photoMarkers, 'photo', 'tablelink:picture'],
+      ['Picture: phone photo, corner markers, no flags', shots.photoMarkersPlain, 'photo', 'tablelink:picture'],
     ]) {
+      if (PICS.length && !PICS.some((p) => path.basename(file).startsWith(p))) continue;
       const r = await send(file, kind);
       console.log(`  ${label}: ${r.note}: ${r.tokens.map((t) => `${t.name}@${t.col},${t.row}`).join(' ')}`);
       await evaluate(label, key, { picture: path.basename(file), read: r.tokens });

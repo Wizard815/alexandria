@@ -38,6 +38,7 @@ import { COMBAT_ORDER } from '../../core/combatView.ts';
 import { ctx, me } from '../../routes/_shared.ts';
 import { creatureSizes, putBoard, type BoardToken } from '../battlemap/board.ts';
 import { visionCheck } from '../fog/vision.ts';
+import { cornersFromMarkers, decode, drawGrid, encodePng, findMarkers, markerSvg, shrink, solve, type Pt } from './picture.ts';
 import type { Feature } from '../types.ts';
 
 export const COMPANION_VERSION = '1.1.0';
@@ -174,33 +175,70 @@ const PERSPECTIVE = (kind: 'photo' | 'game') => [
   'For each figure also give "foot": the [x, y] point (0 to 1000) where it stands on the floor, the middle of its base.',
 ];
 
-const LOOK_PROMPT = (g: TvGrid, names: string[], kind: LookKind = 'screen') => [
+const MARKED = (kind: 'photo' | 'game', cols: number, rows: number) => [
+  kind === 'photo'
+    ? 'You read a photo of a real tabletop battle (miniatures on a battle mat), taken at an angle, for a Game Master.'
+    : 'You read a screenshot of a 3D game showing a battle, seen from a tilted camera, for a Game Master.',
+  `A yellow grid of ${cols} x ${rows} squares is drawn over the floor. The numbers along the front edge (nearest the camera, repeated small along the back edge) are columns 1 to ${cols} from the left; the numbers along the left edge are rows 1 to ${rows}, row 1 at the front.`,
+  'For each figure find the yellow square its base stands on: follow the grid lines from the numbers, do not guess from the figure\'s head.',
+  'Also give "foot": the [x, y] point (0 to 1000 across and down the picture) where it stands on the floor, the middle of its base.',
+];
+
+const LOOK_PROMPT = (g: TvGrid, names: string[], kind: LookKind = 'screen', marked?: { cols: number; rows: number }) => [
   ...(kind === 'screen' ? [
     'You read a picture of a tabletop battle map shown on a TV (a screenshot of the player view), for a Game Master.',
     `The picture shows a square grid ${g.cols} squares across and ${g.rows} down. Column 1 is the left edge, row 1 the top edge.`,
-  ] : PERSPECTIVE(kind)),
+  ] : marked ? MARKED(kind, marked.cols, marked.rows) : PERSPECTIVE(kind)),
   'col and row are the top-left square a figure covers; size is how many squares wide it is (1 for Medium or smaller, 2 for a Large creature covering 2 x 2 squares, 3 Huge, 4 Gargantuan).',
   'List every creature token or miniature on the map, and the square it stands on.',
   names.length ? `The creatures in the fight are: ${names.join(', ')}. Use those names when a token matches one (by its label, picture or color); otherwise a short plain name like "wolf".` : 'Name each by its label, or a short plain name like "wolf".',
-  kind === 'screen' ? 'Answer only with JSON: {"tokens":[{"name":"","col":1,"row":1,"size":1}]}.' : 'Answer only with JSON: {"cols":10,"rows":8,"corners":[[0,0],[0,0],[0,0],[0,0]],"tokens":[{"name":"","col":1,"row":1,"size":1,"foot":[0,0]}]}.',
+  kind === 'screen' ? 'Answer only with JSON: {"tokens":[{"name":"","col":1,"row":1,"size":1}]}.' : marked ? 'Answer only with JSON: {"tokens":[{"name":"","col":1,"row":1,"size":1,"foot":[0,0]}]}.' : 'Answer only with JSON: {"cols":10,"rows":8,"corners":[[0,0],[0,0],[0,0],[0,0]],"tokens":[{"name":"","col":1,"row":1,"size":1,"foot":[0,0]}]}.',
 ].join('\n');
 
 /** Ask the vision model where the tokens are on a screen picture; the result goes on the board. */
+// Tuning knobs for the where-is-everything eval (env only; defaults are what the eval picked).
+const LOOK_TWICE = process.env.ALX_LOOK_TWICE !== '0';
+const MARKED_BY = process.env.ALX_LOOK_MARKED_BY === 'foot' ? 'foot' : 'square';
+
 export async function readLook(d: Deps, worldId: string, image: Buffer, mime: string, kind: LookKind = 'screen'): Promise<{ tokens: Seen[]; note: string; cols?: number; rows?: number }> {
   const check = await visionCheck(d);
   if (!check.model || check.sees === 'no') return { tokens: [], note: check.why };
   const g = gridOf(settingsOf(d.db, worldId));
   const names = all<any>(d.db, `SELECT name FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId).map((c) => c.name).slice(0, 40);
-  let content = '';
+  // A photo or 3D view with the four corner markers on the mat: the grid's corners are exact, so the grid is drawn
+  // onto the picture (numbered) and each figure is placed on the flattened floor from where its base stands.
+  let marked: { cols: number; rows: number; corners: Pt[] } | null = null;
+  const img0 = kind !== 'screen' ? decode(image, mime) : null;
+  const img = img0 && shrink(img0);
+  if (img) {
+    const corners = cornersFromMarkers(findMarkers(img));
+    const rows = g.rows || Math.round((g.cols * 9) / 16);
+    if (corners) marked = { cols: g.cols, rows, corners: corners.map(([x, y]) => [(x / img.width) * 1000, (y / img.height) * 1000] as Pt) };
+  }
+  const say = kind === 'screen' ? 'The table now.' : kind === 'photo' ? 'A photo of the table now.' : 'The game now.';
+  const ask = async (m: typeof marked): Promise<any> => {
+    let pic = image, type = mime;
+    if (m && img) { pic = encodePng(drawGrid(img, m.corners.map(([x, y]) => [(x / 1000) * img.width, (y / 1000) * img.height] as Pt), m.cols, m.rows)); type = 'image/png'; }
+    const r = await chat(d, 'vision', { messages: [{ role: 'system', content: LOOK_PROMPT(g, names, kind, m ?? undefined) }, { role: 'user', content: say, images: [`data:${type};base64,${pic.toString('base64')}`] }], json: true, maxTokens: 1500, temperature: 0 });
+    let out: any = null;
+    try { out = JSON.parse(r.content.slice(r.content.indexOf('{'), r.content.lastIndexOf('}') + 1)); } catch { /* not JSON */ }
+    if (m && out && typeof out === 'object') { out.cols = m.cols; out.rows = m.rows; out.corners = m.corners; }
+    return out;
+  };
+  let j: any = null;
+  let second = false;
   try {
-    const r = await chat(d, 'vision', { messages: [{ role: 'system', content: LOOK_PROMPT(g, names, kind) }, { role: 'user', content: kind === 'screen' ? 'The table now.' : kind === 'photo' ? 'A photo of the table now.' : 'The game now.', images: [`data:${mime};base64,${image.toString('base64')}`] }], json: true, maxTokens: 1200, temperature: 0 });
-    content = r.content;
+    j = await ask(marked);
+    // No markers: the model's own corners lay the grid for a second look, now with numbered squares to read.
+    if (!marked && img && LOOK_TWICE && floorFrom(j?.corners, Number(j?.cols), Number(j?.rows))) {
+      const m = { cols: Math.round(Number(j.cols)), rows: Math.round(Number(j.rows)), corners: j.corners.map((p: any) => [Number(p[0]), Number(p[1])] as Pt) };
+      const j2 = await ask(m);
+      if (Array.isArray(j2?.tokens) && j2.tokens.length) { j = j2; marked = m; second = true; }
+    }
   } catch (e) {
     if (e instanceof ModelUnavailable) return { tokens: [], note: `The vision model did not answer: ${String(e.message).slice(0, 160)}` };
     throw e;
   }
-  let j: any = null;
-  try { j = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1)); } catch { /* not JSON */ }
   // A photo or a 3D view: when the model gave the grid area's corners and where each figure stands, the floor is
   // flattened (a homography) and the squares worked out from that, which beats counting squares far from the camera.
   const span0 = (v: unknown) => { const n = Math.round(Number(v)); return n >= 1 && n <= 200 ? n : 0; };
@@ -208,39 +246,23 @@ export async function readLook(d: Deps, worldId: string, image: Buffer, mime: st
   let flattened = 0;
   const tokens: Seen[] = (Array.isArray(j?.tokens) ? j.tokens : []).slice(0, 60).map((t: any) => {
     const sizeOf = Math.max(1, Math.min(6, Math.round(Number(t?.size) || 1)));
-    const foot = flatFloor && Array.isArray(t?.foot) ? flatFloor(Number(t.foot[0]), Number(t.foot[1])) : null;
+    const name = String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const col = Math.round(Number(t?.col)), row = Math.round(Number(t?.row));
+    // On a drawn grid the numbered square wins; the foot point is the fallback (and the only way without markers).
+    const labeled = MARKED_BY === 'square' && marked && col >= 1 && row >= 1 && col <= marked.cols && row <= marked.rows;
+    const foot = !labeled && flatFloor && Array.isArray(t?.foot) ? flatFloor(Number(t.foot[0]), Number(t.foot[1])) : null;
     if (foot && foot.x > -0.5 && foot.y > -0.5 && foot.x < span0(j.cols) + 0.5 && foot.y < span0(j.rows) + 0.5) {
       flattened++;
       // Snap to the square (or square corner, for an even size) the base is on.
       const snap = (v: number) => (sizeOf % 2 === 1 ? Math.floor(v) + 0.5 : Math.round(v));
-      return { name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), x: snap(Math.max(0, foot.x)), y: snap(Math.max(0, foot.y)), w: sizeOf, ok: true };
+      return { name, x: snap(Math.max(0, foot.x)), y: snap(Math.max(0, foot.y)), w: sizeOf, ok: true };
     }
-    const col = Math.round(Number(t?.col)), row = Math.round(Number(t?.row)), size = Math.max(1, Math.min(6, Math.round(Number(t?.size) || 1)));
     const maxC = kind === 'screen' ? g.cols + 1 : 200, maxR = kind === 'screen' ? g.rows + 1 : 200;
-    return { name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), x: col - 1 + size / 2, y: row - 1 + size / 2, w: size, ok: col >= 1 && row >= 1 && col <= maxC && row <= maxR };
+    return { name, x: col - 1 + sizeOf / 2, y: row - 1 + sizeOf / 2, w: sizeOf, ok: col >= 1 && row >= 1 && col <= maxC && row <= maxR };
   }).filter((t: any) => t.name && t.ok).map(({ ok: _ok, ...t }: any) => t);
   const span = (v: unknown, hi: number) => { const n = Math.round(Number(v)); return n >= 1 && n <= hi ? n : undefined; };
   const what = kind === 'screen' ? 'token' : 'figure';
-  return { tokens, note: `${check.model} saw ${tokens.length} ${what}${tokens.length === 1 ? '' : 's'}${flattened ? ` (${flattened} placed from the flattened floor)` : ''}`, ...(kind === 'screen' ? {} : { cols: span(j?.cols, 200), rows: span(j?.rows, 200) }) };
-}
-
-/** Solve the 8 x 8 system for a homography: 4 picture points to 4 floor points. */
-function homography(src: number[][], dst: number[][]): number[] | null {
-  const A: number[][] = [], b: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = src[i], [u, v] = dst[i];
-    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
-    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
-  }
-  const n = 8;
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    if (Math.abs(A[p][c]) < 1e-9) return null;
-    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
-    for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < n; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
-  }
-  return b.map((v, i) => v / A[i][i]);
+  return { tokens, note: `${check.model} saw ${tokens.length} ${what}${tokens.length === 1 ? '' : 's'}${second ? ' (second look on a drawn grid)' : marked ? ' (corner markers found, grid drawn)' : ''}${flattened ? ` (${flattened} placed from the flattened floor)` : ''}`, ...(kind === 'screen' ? {} : { cols: span(j?.cols, 200), rows: span(j?.rows, 200) }) };
 }
 
 /**
@@ -254,7 +276,7 @@ export function floorFrom(corners: unknown, cols: number, rows: number): ((x: nu
   // A real quadrilateral: every turn the same way (convex), not a line or a bow tie.
   const cross = src.map((p, i) => { const q = src[(i + 1) % 4], r = src[(i + 2) % 4]; return (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]); });
   if (!(cross.every((c) => c > 1) || cross.every((c) => c < -1))) return null;
-  const H = homography(src, [[0, 0], [cols, 0], [cols, rows], [0, rows]]);
+  const H = solve(src, [[0, 0], [cols, 0], [cols, rows], [0, rows]]);
   if (!H) return null;
   return (x, y) => {
     const w = H[6] * x + H[7] * y + 1;
@@ -398,6 +420,11 @@ function worldRoutes(d: Deps) {
     res.status(202).json({ queued: true, online: !!l.last_seen_at && Date.now() - Date.parse(l.last_seen_at) < ONLINE_MS });
   });
   r.post('/redraw', (_req, res) => { rebuild(d, W(res)); res.json({ ok: true }); });
+  // The four corner markers to print and lay on the mat's grid corners (a photo then finds the grid exactly).
+  r.get('/markers', (_req, res) => {
+    const where = ['front-left', 'front-right', 'back-right', 'back-left'];
+    res.json({ markers: [0, 1, 2, 3].map((id) => ({ id, where: where[id], svg: markerSvg(id) })).filter((m) => m.svg) });
+  });
   // A picture the GM sends (a phone photo of the table, a 3D game screenshot, a VTT screenshot): no companion needed.
   r.post('/picture', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '21mb' }), async (req, res, next) => {
     try {

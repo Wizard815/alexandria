@@ -57,6 +57,17 @@ export default function TableLinkPage() {
     setPicNote(r.note);
     await st.reload();
   });
+  // The corner markers: one page to print, each marker about 5 cm, laid with its middle on a corner of the grid.
+  const printMarkers = () => act.run(async () => {
+    const r = await w.call<{ markers: { id: number; where: string; svg: string }[] }>('GET', '/tablelink/markers');
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const cells = r.markers.map((m) => `<figure><div class="m">${m.svg.replace(/<svg/, '<svg width="100%" height="100%"')}</div><figcaption>${m.id}: ${m.where} corner</figcaption></figure>`).join('');
+    win.document.write(`<!doctype html><title>Table Link corner markers</title><style>body{font:14px sans-serif;margin:1cm}main{display:grid;grid-template-columns:1fr 1fr;gap:1cm}figure{margin:0;text-align:center}.m{width:5cm;height:5cm;margin:0 auto;padding:0.6cm;background:#fff}p{max-width:16cm}</style><p>Cut out the four markers and lay each one with its middle on that corner of the grid (front = the side nearest the camera). Keep them flat and in the photo. Across and Down on the Table Link page are the grid's squares.</p><main>${cells}</main>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  });
   const cmd = `node tablelink.mjs --alexandria ${origin} --key ${key ?? '<your key>'} --sensor ws://<sensor address> --screen 2`;
   const num = (k: keyof Grid) => (e: React.ChangeEvent<HTMLInputElement>) => setGrid({ ...g, [k]: e.target.value as any });
   return (
@@ -121,7 +132,7 @@ export default function TableLinkPage() {
       )}
       <div className="card stack" data-testid="tablelink-picture">
         <strong>5. Read a picture (no companion needed)</strong>
-        <p className="small muted" style={{ margin: 0 }}>A photo of your real table from a phone, or a screenshot of a 3D game or any VTT. Your vision model finds each figure and counts squares on the floor; the picture becomes its own battle board. Photos at an angle are less exact than a top-down picture: check the board before a creature's turn.</p>
+        <p className="small muted" style={{ margin: 0 }}>A photo of your real table from a phone, or a screenshot of a 3D game or any VTT. Your vision model finds each figure and counts squares on the floor; the picture becomes its own battle board. Photos at an angle are less exact than a top-down picture: lay the four printed corner markers on the grid's corners and Alexandria finds the grid exactly (set Across and Down to the mat's squares).</p>
         <div className="row wrap">
           <select aria-label="What the picture shows" value={picKind} onChange={(e) => setPicKind(e.target.value as any)} style={{ width: 'auto' }}>
             <option value="photo">A photo of the real table</option>
@@ -132,6 +143,7 @@ export default function TableLinkPage() {
             Take or pick a picture
             <input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" hidden disabled={act.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readPicture(f); }} />
           </label>
+          <button type="button" className="btn small" onClick={printMarkers} disabled={act.busy}>Print corner markers</button>
           {picNote && <span className="small muted">{picNote}</span>}
         </div>
         {s.picture && <p className="small" style={{ margin: 0 }}>{s.picture.name}: {s.picture.tokens.map((t) => `${t.name} (${Math.round(t.x - t.w / 2 + 1)}, ${Math.round(t.y - t.w / 2 + 1)})`).join(' · ') || 'nobody found'}</p>}

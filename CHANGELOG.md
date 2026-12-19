@@ -24,6 +24,10 @@ semver; a version with a `-` is a pre-release.
   (phone photo, VTT or 3D game screenshot; angled photos are flattened from
   the grid's corners); Large and bigger creatures cover their squares from
   their stat block size
+- Table Link corner markers: print four ArUco markers for the mat's corners;
+  a photo with them is read on an exact grid drawn onto the picture (about
+  half a foot off instead of about 5 ft in tests); photos and 3D game
+  screenshots without markers get a second look on the grid the model found
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
 ## 1.5.0-beta.4 (BetaV1.5.4)

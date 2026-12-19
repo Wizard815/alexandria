@@ -15,6 +15,7 @@ import { parseAction, proposeTurn, turnsIdle } from '../src/features/active/turn
 import { forgetVision } from '../src/features/fog/vision.ts';
 import { floorFrom, nameTouches, sensorToSquares } from '../src/features/tablelink/index.ts';
 import { makeTuio, oscMessages } from '../src/features/tablelink/client/tablelink.mjs';
+import { cornersFromMarkers, decode, drawGrid, encodePng, findMarkers, markerSvg, type Rgba } from '../src/features/tablelink/picture.ts';
 
 let base = '', server: any, tmp = '', deps: any, W = '';
 const T: Record<string, string> = {};
@@ -532,4 +533,35 @@ test('TestBattleMap_PhotoFloorIsFlattened', () => {
   near(f(500, 600), 4, 2);
   assert.equal(floorFrom([[0, 0], [10, 10], [20, 20], [30, 30]], 8, 6), null, 'points on a line make no floor');
   assert.equal(floorFrom([[100, 900], [900, 900]], 8, 6), null);
+});
+
+test('TestBattleMap_CornerMarkersFindTheGrid', () => {
+  // A flat "photo": four printed corner markers (ids 0-3) on a 900 x 600 mat, drawn from their SVGs.
+  const W = 1000, H = 700, img: Rgba = { width: W, height: H, data: new Uint8Array(W * H * 4).fill(200) };
+  const paint = (id: number, cx: number, cy: number, px: number) => {
+    const svg = markerSvg(id)!;
+    for (const m of svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" fill="(\w+)"/g)) {
+      const [x, y, w, h] = m.slice(1, 5).map(Number), v = m[5] === 'white' ? 255 : 0;
+      for (let yy = y * px; yy < (y + h) * px; yy++) for (let xx = x * px; xx < (x + w) * px; xx++) {
+        const i = ((cy - 5 * px + yy) * W + (cx - 5 * px + xx)) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      }
+    }
+  };
+  // front-left, front-right, back-right, back-left: the front is the bottom of the picture
+  const at: [number, number][] = [[50, 650], [950, 650], [950, 50], [50, 50]];
+  at.forEach(([x, y], id) => paint(id, x, y, 8));
+  const png = encodePng(img);
+  const back = decode(png, 'image/png')!;
+  assert.equal(back.width, W);
+  const c = cornersFromMarkers(findMarkers(back));
+  assert.ok(c, 'all four corner markers found');
+  c!.forEach(([x, y], i) => { assert.ok(Math.abs(x - at[i][0]) < 3 && Math.abs(y - at[i][1]) < 3, `corner ${i} at ${x},${y}`); });
+  // Three markers are not enough.
+  assert.equal(cornersFromMarkers(findMarkers(back).filter((m) => m.id !== 2)), null);
+  // The drawn grid changes the picture (lines + numbers) but not its size.
+  const drawn = drawGrid(back, c!, 9, 6);
+  assert.equal(drawn.data.length, back.data.length);
+  assert.ok(drawn.data.some((v, i) => v !== back.data[i]));
+  assert.equal(decode(Buffer.from('not a picture'), 'image/webp'), null);
 });
