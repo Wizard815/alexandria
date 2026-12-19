@@ -119,8 +119,15 @@ tested with a fake model but were not measured on the real model: off by default
   marked ALT in the chat and Minerva sees it next turn. Unset, there is no button.
 - **Voice:** the mic button beside Send records a request (up to a minute) and the world's own
   speech model (the audio job) turns it into text in the box; nothing goes to a browser or cloud
-  dictation service. GM only. The wake word ("Minerva, ...") still works from the GM's mic while
-  recording.
+  dictation service. Players have it too in their own chats (Squire and table helper). The wake
+  word ("Minerva, ...") still works from the GM's mic while recording.
+- **Read aloud:** the Read aloud switch has each new reply spoken by the world's own voice model
+  (the voice job), on that device only, never the table speakers. The GM's chat sends the reply
+  text. A player's chat sends only the id of one of their own finished replies
+  (`POST /agent/speak {messageId}`), so a player can't have the voice model read text of their
+  choosing or another chat's reply. The world setting `agentPlayerVoice` (default on) turns the
+  mic and Read aloud off in players' chats, and they only show when the audio or voice job is set
+  (`GET /agent/status` → `voice`).
 - **The live transcript:** while a session records, every message carries the newest transcript
   lines and the rules terms said in them (the same terms the transcript highlights, "counter
   spell" included), each with its one-line summary; `lookup_rule` gives the full text.
@@ -131,6 +138,25 @@ tested with a fake model but were not measured on the real model: off by default
   window: old tool results are cut down first, then the oldest history turns go.
 - **Honesty:** earlier replies in the history carry a note of which tools really ran, and a reply
   that claims a change with no tool call is asked again with a tool call required.
+- **Pictures:** the picture button next to the box (or paste or drop one into it) adds up to
+  4 pictures to a message, in the GM's chats and in a player's chats (their Squire and the table
+  helper). A photo is shrunk to about 1600 px on the device first. Which model sees it:
+  - the chat model itself, when its provider says it takes images (`/models`: Argos
+    `capabilities.vision`, or an `image` input modality on OpenRouter);
+  - otherwise the **Oracle** (the `vision` job; unset: Minerva's model) looks at it first and
+    writes what it shows, including any writing word for word, and the chat model answers from
+    that. So a text-only chat model still handles pictures;
+  - no model that can see: the message is refused before anything is kept, and the button's
+    tooltip says to attach a model that can see to Oracle (Vision) in Models.
+
+  A picture is sent once; later turns carry the Oracle's description (when there is one) instead
+  of the picture again. Pictures belong to their chat (deleted with it, incognito included) and
+  only the person who sent one can open it again, so a player's picture is not shown to the GM or
+  anyone else. The Oracle is only shown the picture, not the world. The world setting
+  `agentPlayerPictures` (default on) turns pictures off in players' chats; the GM's chat can
+  always send them. API: `POST /agent/chats/:id/pictures` (the picture's bytes, 8 MB max) answers
+  `{id}`, then `POST /agent/chats/:id/messages` with `pictures: [id]` (text is optional then);
+  `GET /agent/pictures` says whether pictures can be sent and which model will see them.
 
 ## 9. Many people at once, and memory across the night and across sessions
 

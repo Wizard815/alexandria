@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { speakable, SPEAK_MAX } from '../src/features/agent/speakable.ts';
+import { addMessage } from '../src/features/agent/store.ts';
 
 const cleanups: (() => void)[] = [];
 after(() => { for (const c of cleanups) c(); });
@@ -15,19 +16,21 @@ after(() => { for (const c of cleanups) c(); });
 async function boot(withVoice: boolean) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-agspeech-'));
   const tts: any[] = [];
+  const stt: number[] = [];
   const fake = (async (url: any, init?: any) => {
     const u = String(url);
+    if (u === 'http://tts.test/v1/audio/transcriptions') { stt.push(1); return new Response(JSON.stringify({ text: ' What does my  note say ' }), { headers: { 'content-type': 'application/json' } }); }
     if (u === 'http://tts.test/v1/audio/speech') { tts.push(JSON.parse(init.body)); return new Response(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0]), { headers: { 'content-type': 'audio/mpeg' } }); }
     return fetch(url, init);
   }) as typeof fetch;
-  const env: Record<string, string> = { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0', ...(withVoice ? { ALX_MODEL_VOICE_URL: 'http://tts.test/v1', ALX_MODEL_VOICE_MODEL: 'kokoro' } : {}) };
+  const env: Record<string, string> = { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0', ...(withVoice ? { ALX_MODEL_VOICE_URL: 'http://tts.test/v1', ALX_MODEL_VOICE_MODEL: 'kokoro', ALX_MODEL_AUDIO_URL: 'http://tts.test/v1', ALX_MODEL_AUDIO_MODEL: 'whisper' } : {}) };
   const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env, fetch: fake });
   const server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   cleanups.push(() => { server.close(); server.closeAllConnections?.(); fs.rmSync(tmp, { recursive: true, force: true }); });
-  const call = async (method: string, url: string, token?: string, body?: unknown) => {
-    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = async (method: string, url: string, token?: string, body?: unknown, raw?: Buffer) => {
+    const r = await fetch(base + url, { method, headers: { 'Content-Type': raw ? 'audio/webm' : 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: raw ? new Uint8Array(raw) : body === undefined ? undefined : JSON.stringify(body) });
     const buf = Buffer.from(await r.arrayBuffer());
     let json: any = null;
     try { json = JSON.parse(buf.toString()); } catch { /* binary */ }
@@ -43,7 +46,7 @@ async function boot(withVoice: boolean) {
     const inv = await ok('POST', `/api/worlds/${W}/invites`, gm, { role: 'player' });
     players[name] = (await ok('POST', '/api/join', undefined, { code: inv.code, username: name, password: 'player pass 123', characterName: name })).token;
   }
-  return { call, ok, W, gm, jess: players.jess, tom: players.tom, tts, deps: made.deps };
+  return { call, ok, W, gm, jess: players.jess, tom: players.tom, tts, stt, deps: made.deps };
 }
 
 const voice = await boot(true);
@@ -68,13 +71,53 @@ test('TestAgentSpeech_GmGetsAudioFromTheVoiceJob', async () => {
   assert.equal(sent.response_format, 'mp3');
 });
 
-test('TestAgentSpeech_PlayersAndAnonymousAreRefusedAndNothingIsSynthesised', async () => {
+test('TestAgentSpeech_PlayersCannotSendTheirOwnTextAndAnonymousIsRefused', async () => {
   const n = voice.tts.length;
   for (const t of [voice.jess, voice.tom, undefined]) {
     const r = await voice.call('POST', `/api/worlds/${voice.W}/agent/speak`, t, { text: 'The vault code is 7739.' });
-    assert.ok([401, 403].includes(r.status), `${r.status}`);
+    assert.ok([400, 401, 403].includes(r.status), `${r.status}`);
   }
-  assert.equal(voice.tts.length, n, 'no audio was made for a player');
+  assert.equal(voice.tts.length, n, 'no audio was made from text a player sent');
+});
+
+test('TestAgentSpeech_PlayerHearsOnlyTheirOwnReplies', async () => {
+  const A = `/api/worlds/${voice.W}/agent`;
+  const chat = await voice.ok('POST', `${A}/chats`, voice.jess, {});
+  const reply = addMessage(voice.deps.db, chat.id, 'assistant', 'The **ferry** leaves at dawn.', { status: 'done' });
+  const asked = addMessage(voice.deps.db, chat.id, 'user', 'When does the ferry leave?', {});
+  const n = voice.tts.length;
+  const r = await voice.call('POST', `${A}/speak`, voice.jess, { messageId: reply.id });
+  assert.equal(r.status, 200);
+  assert.match(r.type, /audio/);
+  assert.equal(voice.tts.at(-1).input, 'The ferry leaves at dawn.');
+  // Not another player's reply, not their own question, not a GM chat's reply.
+  assert.equal((await voice.call('POST', `${A}/speak`, voice.tom, { messageId: reply.id })).status, 404);
+  assert.equal((await voice.call('POST', `${A}/speak`, voice.jess, { messageId: asked.id })).status, 404);
+  const gmChat = await voice.ok('POST', `${A}/chats`, voice.gm, {});
+  const secret = addMessage(voice.deps.db, gmChat.id, 'assistant', 'The vault code is 7739.', { status: 'done' });
+  assert.equal((await voice.call('POST', `${A}/speak`, voice.jess, { messageId: secret.id })).status, 404);
+  assert.equal(voice.tts.length, n + 1, 'only the one reply was read');
+  // The GM turns voice off for players.
+  await voice.ok('PATCH', `/api/worlds/${voice.W}/settings`, voice.gm, { agentPlayerVoice: false });
+  assert.equal((await voice.call('POST', `${A}/speak`, voice.jess, { messageId: reply.id })).status, 403);
+  assert.equal((await voice.ok('GET', `${A}/status`, voice.jess)).voice.players, false);
+  await voice.ok('PATCH', `/api/worlds/${voice.W}/settings`, voice.gm, { agentPlayerVoice: true });
+  // Leave the chat lists as they were for the chat-list test below.
+  await voice.ok('DELETE', `${A}/chats/${chat.id}`, voice.jess);
+  await voice.ok('DELETE', `${A}/chats/${gmChat.id}`, voice.gm);
+});
+
+test('TestAgentSpeech_PlayerDictatesWithTheWorldSpeechModel', async () => {
+  const A = `/api/worlds/${voice.W}/agent`;
+  const audio = Buffer.alloc(400, 1);
+  const r = await voice.call('POST', `${A}/dictate`, voice.jess, undefined, audio);
+  assert.equal(r.status, 200, r.buf.toString());
+  assert.equal(r.body.text, 'What does my note say');
+  assert.equal(voice.stt.length, 1);
+  await voice.ok('PATCH', `/api/worlds/${voice.W}/settings`, voice.gm, { agentPlayerVoice: false });
+  assert.equal((await voice.call('POST', `${A}/dictate`, voice.jess, undefined, audio)).status, 403);
+  assert.equal((await voice.call('POST', `${A}/dictate`, voice.gm, undefined, audio)).status, 200, 'the GM still can');
+  await voice.ok('PATCH', `/api/worlds/${voice.W}/settings`, voice.gm, { agentPlayerVoice: true });
 });
 
 test('TestAgentSpeech_NoVoiceJobIs503AndEmptyTextIs400', async () => {
