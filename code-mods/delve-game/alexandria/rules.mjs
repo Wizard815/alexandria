@@ -169,7 +169,7 @@ export function heroStats({ vitals = {}, character = null, items = [] } = {}) {
   const potions = items.map((it) => ({ itemId: it.id, name: String(it.name).slice(0, 40), qty: int(it.qty, 0, 99, 1), dice: potionDice(it.name) }))
     .filter((p) => p.dice && p.qty > 0);
   // sheet: false when there is no Character module (a D&D Beyond import or typed in): the numbers are a guess
-  return { level, hp, maxHp, ac, attack, heal, potions, sheet: !!character };
+  return { level, hp, maxHp, ac, attack, options: options.slice(0, 4), heal, potions, sheet: !!character };
 }
 
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());

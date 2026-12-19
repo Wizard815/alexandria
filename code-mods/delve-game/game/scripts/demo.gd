@@ -10,7 +10,7 @@ var fx := {}
 var data := {}
 var looks := {"acc_a": 5, "acc_j": 8, "acc_t": 18}
 var votes := {}
-var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs"}, "drm_6": {"from": "drm_4", "kind": "treasure"}, "drm_2": {"from": "drm_1", "kind": "water"}}
+var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs"}, "drm_6": {"from": "drm_4", "kind": "treasure"}, "drm_2": {"from": "drm_1", "kind": "water"}, "drm_4": {"from": "drm_3", "kind": "lair", "lock": 13}}
 var out: Array = []
 var npcs: Array = [{"id": "npc-brin", "name": "Brin the porter", "look": 14, "hp": 11, "maxHp": 11, "ac": 12, "hit": 3, "damage": "1d6+1", "diving": true}]
 var heroes := {
@@ -20,6 +20,11 @@ var heroes := {
 }
 var stash: Array = [{"id": "itm_p1", "name": "Potion of Healing", "qty": 1}, {"id": "itm_p2", "name": "Rope (50 ft)", "qty": 1}]
 var me := "acc_j" # the player the demo plays as
+var init := {}
+var disarmed: Array = []
+var quick: Array = []      # quick events: the demo's players answer at once (Anselm 15, Jessamine 9, Tomas 12)
+var fight := {}
+const ANSWERS := {"acc_a": 15, "acc_j": 9, "acc_t": 12}
 const DEMO_SPRITE := "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABRElEQVR42mNkwAHs1Qz/o4sdvHWeEV2MkRiN+AxhxKdZd7oknH058zlWQ5iwaf4TwIqiGSaGTS0TuhP/BLAyGLqLYDjd0F0ExRAYYEEXiFpvwsCwHsL2kfOEi295tJ1Bk0GBYRXjcfwGXJ/xgCHMyoKBgYGBYeerTYjwEJNlYGBgYFilj6oewwswzZn6hxg0xGThOFP/ENZYwTDgxqvHOKMQmxyGF5a6nmGI3s3AMP2iHUNl/Ra4eP5ufYZLd54yYE1IyNES9t+SYVngGZTQP7/zDTyAkQPx4K3zjIzImnWnSzJoZihAAgsttMP+W8IDGTlRMSFr1lORZrg+4wGcrztdkiHsvyWKZj0VaZREhhIGl+48Zbic+ZxBk0EB7hKYgZoZChCbp6OFAbbMA0txLBt+Y+WjRCO2LGroLoKSnNH5yIEIAM8reFWiS/rmAAAAAElFTkSuQmCC"
 const FOES := [
 	{"id": "d-rat", "name": "Giant rat", "look": 0, "hp": 7, "ac": 12, "hit": 4, "damage": "1d4+2", "words": "rat rats vermin"},
@@ -109,6 +114,8 @@ func handle(method: String, path: String, body: Variant) -> Dictionary:
 		]}
 	if parts.size() >= 3 and parts[0] == "codemods":
 		return _mod(method, parts, b)
+	if parts.size() >= 1 and parts[0] == "quick-events":
+		return _quick(method, parts, b)
 	if parts.size() >= 3 and parts[0] == "sheet" and parts[2] == "vitals":
 		var h: Dictionary = heroes.get(parts[1], {})
 		if h.is_empty() or not gm:
@@ -213,7 +220,13 @@ func _state() -> Dictionary:
 		if not by_room.has(votes[who]):
 			by_room[votes[who]] = []
 		by_room[votes[who]].append(nm)
-	return {"runId": "dlv_demo", "atRoom": at_room, "order": data.rooms.map(func(x): return x.id), "fx": fx, "rooms": plan, "votes": by_room}
+	var shown := plan.duplicate(true)
+	if role != "gm":
+		for id in shown.keys():
+			if int(shown[id].get("lock", 0)) > 0:
+				shown[id].erase("lock")
+				shown[id]["locked"] = true
+	return {"runId": "dlv_demo", "atRoom": at_room, "order": data.rooms.map(func(x): return x.id), "fx": fx, "rooms": shown, "votes": by_room, "fighting": not fight.is_empty()}
 
 
 func _party() -> Dictionary:
@@ -230,7 +243,7 @@ func _party() -> Dictionary:
 			y.merge({"level": 1, "hp": n.hp, "maxHp": n.maxHp, "ac": n.ac, "attack": {"name": "Attack", "hit": n.hit, "damage": n.damage, "from": "npc"}, "heal": null, "potions": []})
 		list.append(y)
 	var pots: Array = stash.filter(func(it): return str(it.name).to_lower().contains("potion of healing") and int(it.qty) > 0).map(func(it): return {"itemId": it.id, "name": it.name, "qty": it.qty, "dice": "2d4+2"})
-	return {"runId": "dlv_demo", "heroes": list, "stash": stash, "stashPotions": pots}
+	return {"runId": "dlv_demo", "heroes": list, "stash": stash, "stashPotions": pots, "init": init, "disarmed": disarmed}
 
 
 func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary:
@@ -257,6 +270,10 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 							n.hp = clampi(int(b.npcHp[n.id]), 0, int(n.maxHp))
 				if b.has("out"):
 					out = b.out
+				if b.has("init"):
+					init.merge(b.init, true)
+				if b.has("disarmed"):
+					disarmed.append_array(b.disarmed)
 			return _party()
 		"foes":
 			return {"foes": FOES.filter(func(f): return f.get("own", false)) + FOES.filter(func(f): return not f.get("own", false)), "looks": 20} if gm else {"error": "Foes are the Game Master's"}
@@ -280,6 +297,155 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 		"map":
 			if not gm:
 				return {"error": "Only the Game Master plans the dungeon"}
-			plan.merge(b.get("rooms", {}), true)
+			for id in b.get("rooms", {}).keys():
+				if not plan.has(id):
+					plan[id] = {}
+				plan[id].merge(b.rooms[id], true)
 			return _state()
+		"fight":
+			return _fight(method, parts, b)
 	return {"error": "No such mod route in the demo"}
+
+
+# --- quick events: the roll prompt; the demo's players answer at once ---------------------------------------------
+
+func _quick(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary:
+	if method == "GET":
+		return {"items": quick}
+	if parts.size() == 1:
+		var ev := {"id": "qe_%d" % (quick.size() + 1), "kind": b.get("kind", "group"), "title": b.get("title", ""), "skill": b.get("skill", ""), "dc": b.get("dc", null), "status": "open", "audience": b.get("audience", []), "responses": []}
+		for a in ev.audience:
+			if ANSWERS.has(a):
+				ev.responses.append({"account_id": a, "roll": ANSWERS[a], "total": ANSWERS[a]})
+		quick.append(ev)
+		return ev
+	for ev in quick:
+		if ev.id == parts[1]:
+			ev.status = "resolved" if parts[2] == "resolve" else "cancelled"
+			return ev
+	return {"error": "No such quick event"}
+
+
+# --- a small stand-in for the mod's fight (alexandria/fight.mjs): every blow lands for the average ------------------
+
+func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary:
+	var gm := role == "gm"
+	if method == "GET":
+		return {"fight": _fight_view()} if not fight.is_empty() else {"fight": null}
+	if parts.size() == 4 and method == "POST":
+		if not gm:
+			return {"error": "Only the Game Master starts a fight"}
+		var units: Array = []
+		var i := 0
+		for h in _party_gm():
+			units.append({"id": "h-" + str(h.id), "side": "hero", "ref": str(h.id), "kind": h.kind, "name": h.name, "look": h.look, "x": 0, "y": 1 + i, "hp": int(h.hp), "max": int(h.maxHp), "ac": int(h.ac),
+				"opts": [{"name": h.attack.name, "hit": h.attack.hit, "damage": h.attack.damage, "reach": 12 if h.attack.from == "spell" else 1}], "heal": h.heal, "potions": [], "init": int(init.get(str(h.id), 10)), "down": false})
+			i += 1
+		var j := 0
+		for f in b.get("foes", []):
+			units.append({"id": "f-%d" % j, "side": "foe", "ref": str(j), "kind": "foe", "name": f.name, "look": int(f.look), "x": 10, "y": 2 + j, "hp": int(f.hp), "max": int(f.hp), "ac": int(f.ac), "opts": [{"name": "Attack", "hit": f.hit, "damage": f.damage, "reach": 1}], "init": 5, "down": false})
+			j += 1
+		units.sort_custom(func(x, y): return int(x.init) > int(y.init))
+		fight = {"v": 1, "w": 11, "h": 7, "walls": [[5, 0], [5, 6]], "units": units, "order": units.map(func(u): return u.id), "turn": 0, "round": 1, "moved": 0, "acted": false, "status": "on", "ai": b.get("ai", true), "n": 1, "log": [{"n": 1, "kind": "start", "text": "Initiative"}], "start": {}}
+		for u in units:
+			if u.side == "hero":
+				fight.start[u.ref] = u.hp
+		return {"fight": _fight_view()}
+	if fight.is_empty():
+		return {"error": "No fight"}
+	if parts.size() == 4 and method == "PUT":
+		fight.ai = b.get("ai", fight.ai)
+		return {"fight": _fight_view()}
+	if parts[4] == "end":
+		var res := {"status": fight.status if fight.status != "on" else "stopped", "heroes": fight.units.filter(func(u): return u.side == "hero").map(func(u): return {"id": u.ref, "start": fight.start[u.ref], "end": u.hp}), "used": [], "rounds": fight.round}
+		fight = {}
+		return {"result": res}
+	# act
+	var u := _unit(str(fight.order[fight.turn]))
+	if str(b.get("unit", "")) != u.id:
+		return {"error": "It is not that one's turn"}
+	if not gm and not (u.kind == "pc" and u.ref == me):
+		return {"error": "You run your own hero"}
+	if b.has("move"):
+		var mv: Array = b.move
+		var dd: int = max(abs(int(mv[0]) - int(u.x)), abs(int(mv[1]) - int(u.y)))
+		if dd > 6 - int(fight.moved):
+			return {"error": "Too far"}
+		u.x = int(mv[0])
+		u.y = int(mv[1])
+		fight.moved += dd
+		_flog({"kind": "move", "unit": u.id})
+	elif b.has("attack"):
+		var t := _unit(str(b.attack.target))
+		var reach: int = int(u.opts[0].get("reach", 1))
+		var dd2: int = max(abs(int(t.x) - int(u.x)), abs(int(t.y) - int(u.y)))
+		if dd2 > reach:
+			if dd2 - reach > 6 - int(fight.moved):
+				return {"error": "Out of reach this turn"}
+			u.x = int(t.x) - 1 if int(t.x) > int(u.x) else int(t.x) + 1
+			u.y = int(t.y)
+		var dmg := int(DelveBattle.dice(str(u.opts[0].damage))[1]) / 2 + 1 + int(DelveBattle.dice(str(u.opts[0].damage))[2])
+		t.hp = max(0, int(t.hp) - dmg)
+		_flog({"kind": "hit", "unit": u.id, "target": t.id, "amount": dmg})
+		if t.hp == 0:
+			t.down = true
+			_flog({"kind": "down", "unit": t.id, "text": t.name + " falls."})
+		_next()
+	elif b.has("end"):
+		_next()
+	return {"fight": _fight_view()}
+
+
+func _party_gm() -> Array:
+	var keep := role
+	role = "gm"
+	var p := _party()
+	role = keep
+	return p.heroes.filter(func(h): return h.diving)
+
+
+func _unit(id: String) -> Dictionary:
+	for u in fight.units:
+		if u.id == id:
+			return u
+	return {}
+
+
+func _flog(e: Dictionary) -> void:
+	fight.n += 1
+	e["n"] = fight.n
+	fight.log.append(e)
+
+
+func _next() -> void:
+	if not fight.units.any(func(u): return u.side == "foe" and not u.down):
+		fight.status = "won"
+		return
+	if not fight.units.any(func(u): return u.side == "hero" and not u.down):
+		fight.status = "lost"
+		return
+	for i in range(fight.order.size()):
+		fight.turn += 1
+		if fight.turn >= fight.order.size():
+			fight.turn = 0
+			fight.round += 1
+		if not _unit(str(fight.order[fight.turn])).down:
+			break
+	fight.moved = 0
+	fight.acted = false
+	var u := _unit(str(fight.order[fight.turn]))
+	_flog({"kind": "turn", "unit": u.id})
+	if u.side == "foe" and fight.ai:
+		for h in fight.units:
+			if h.side == "hero" and not h.down:
+				h.hp = max(0, int(h.hp) - 2)
+				_flog({"kind": "hit", "unit": u.id, "target": h.id, "amount": 2})
+				break
+		_next()
+
+
+func _fight_view() -> Dictionary:
+	var v: Dictionary = fight.duplicate(true)
+	v["current"] = fight.order[fight.turn]
+	v["left"] = max(0, 6 - int(fight.moved))
+	return v

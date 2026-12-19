@@ -236,6 +236,31 @@ try {
   check((await api('GET', `${M}/source/${sv.runId}`, gm)).title === 'Sunken Belfry', 'the delve remembers its page for Refresh');
   const sv2 = await api('POST', `${M}/draft/save`, gm, { draft: { ...draft, rooms: [...draft.rooms, { name: 'Belfry roof', notes: 'Wind.', from: 'Bell room', kind: 'exit' }] }, pageId: pg.id, runId: sv.runId });
   check(sv2.runId === sv.runId && (await api('GET', `${A}/delve/d/${sv.runId}`, gm)).rooms.length === 4, 'refreshing adds the new room to the same delve');
+  // 0.4: a locked door in the plan, initiative for the dive, a turn-based fight kept by the mod
+  const ossuary = id('Ossuary');
+  await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [ossuary]: { lock: 14 } } });
+  check((await api('GET', `${M}/state/${dv.id}`, gm)).rooms?.[ossuary]?.lock === 14, 'the GM locks a door (DC 14)');
+  const pls = (await api('GET', `${M}/state/${dv.id}`, jess)).rooms?.[ossuary];
+  check(pls?.locked === true && pls.lock === undefined, 'players see that it is locked, not the DC');
+  await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [ossuary]: { open: true } } });
+  check((await api('GET', `${M}/state/${dv.id}`, gm)).rooms?.[ossuary]?.open === true, 'an opened door stays open');
+  const party0 = await api('GET', `${M}/party/${dv.id}`, gm);
+  const jessId = party0.heroes.find((h) => h.name.startsWith('Jess'))?.id;
+  const ini = await api('PUT', `${M}/party/${dv.id}`, gm, { init: { [jessId]: 19 } });
+  check(ini.init?.[jessId] === 19, 'initiative is kept for the whole dive');
+  const uiFight = (await api('GET', `${M}/fight/${dv.id}`, gm)).fight;
+  console.log(`  (a fight the GM's game started from an encounter card: ${uiFight ? uiFight.units.length + ' fighters, round ' + uiFight.round : 'none'})`);
+  if (uiFight) await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  const fs = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Crypt skeleton', hp: 13, ac: 13, hit: 4, damage: '1d6+2', look: 19 }], ai: true });
+  check(fs._status === 201 && fs.fight?.units?.some((u) => u.ref === jessId && u.init === 19), 'a turn-based fight starts with the dive initiative');
+  check((await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'the fight shows in the Combat tracker');
+  const pf = await api('GET', `${M}/fight/${dv.id}`, jess);
+  check(pf.fight?.units?.find((u) => u.side === 'foe')?.opts === undefined, "players do not get the foes' numbers");
+  const other = pf.fight.units.find((u) => u.kind === 'pc' && u.ref !== jessId);
+  check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: other.id, end: true }))._status === 403, "a player cannot run someone else's hero");
+  const fe = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  check(Array.isArray(fe.result?.heroes) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight === null, 'the GM ends it: hit points come back for the Apply card');
+  check(!(await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'and the Combat tracker is cleared');
 
   await G.ctx.close();
   await P.ctx.close();

@@ -84,8 +84,8 @@ export const DRAFT_SCHEMA = {
     required: ['name', 'place', 'cleared', 'rooms', 'encounters', 'signs', 'traps', 'foes'],
     properties: {
       name: { type: 'string' }, place: { type: 'string' }, cleared: { type: 'boolean' },
-      rooms: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'notes', 'from', 'kind', 'state', 'loot'], properties: {
-        name: { type: 'string' }, notes: { type: 'string' }, from: { type: 'string' }, kind: { type: 'string', enum: ROOM_KINDS }, state: { type: 'string', enum: ['unexplored', 'cleared'] }, loot: { type: 'array', items: { type: 'string' } } } } },
+      rooms: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'notes', 'from', 'kind', 'state', 'loot', 'lock'], properties: {
+        name: { type: 'string' }, notes: { type: 'string' }, from: { type: 'string' }, kind: { type: 'string', enum: ROOM_KINDS }, state: { type: 'string', enum: ['unexplored', 'cleared'] }, loot: { type: 'array', items: { type: 'string' } }, lock: { type: 'integer' } } } },
       encounters: { type: 'array', items: { type: 'string' } },
       signs: { type: 'array', items: { type: 'string' } },
       traps: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'room', 'trigger', 'check', 'effect'], properties: {
@@ -101,7 +101,7 @@ export function draftMessages(sources, existing = null) {
   const system = [
     'You turn a tabletop role-playing campaign\'s notes about a dungeon into a playable dungeon crawl for a small video game the Game Master runs at the table.',
     'Use what the notes say first. Where they are silent, fill in only what a crawl needs (rooms, the way they join, a few encounters), in the notes\' own tone and world, and start every invented room note with "Guess:".',
-    'Rooms: 4 to 12, in the order the party would meet them. "from" is the exact name of the room it opens off ("" for the entrance). kind is one of: ' + ROOM_KINDS.join(', ') + '. state "cleared" only when the notes say that part was already cleared. Room notes are for the Game Master: what is there, who, secrets (under 300 characters). loot: things the party can find there, as short item names.',
+    'Rooms: 4 to 12, in the order the party would meet them. "from" is the exact name of the room it opens off ("" for the entrance). kind is one of: ' + ROOM_KINDS.join(', ') + '. state "cleared" only when the notes say that part was already cleared. Room notes are for the Game Master: what is there, who, secrets (under 300 characters). loot: things the party can find there, as short item names. lock: the DC (10 to 25) when the way into the room is a locked, barred or stuck door the notes mention, else 0.',
     'encounters: 4 to 8 short wandering-encounter lines for a random table, each naming the creature and a count as dice, like "2d4 giant rats" or "1 Tumblebane". signs: 3 to 6 short hints that something is near.',
     'traps: 0 to 4, each in a room (by exact room name) with a trigger, a check like "DEX save DC 14", and an effect like "2d10 slashing".',
     'foes: every creature the encounters or rooms name, boiled down for a quick automatic fight: hp, ac, hit (attack bonus), damage as dice like "2d6+3", and words (other words in the encounter lines that mean this foe). If the notes give a statblock in another system (damage reduction, action points, several attacks), turn it into the nearest single attack and an AC that makes it about as hard to hit, and say what you changed in note. look: the number of the picture that fits best: ' + FOE_LOOK_NAMES.map((n, i) => `${i} ${n}`).join(', ') + '.',
@@ -125,6 +125,7 @@ export function cleanDraft(raw) {
     rooms.push({
       name, notes: str(r?.notes, 1000), from: str(r?.from, 80), kind: ROOM_KINDS.includes(r?.kind) ? r.kind : 'room',
       state: r?.state === 'cleared' ? 'cleared' : 'unexplored', loot: (Array.isArray(r?.loot) ? r.loot : []).map((x) => str(x, 120)).filter(Boolean).slice(0, 6),
+      lock: Math.max(0, Math.min(30, Math.round(Number(r?.lock) || 0))),
     });
   }
   // `from` must name an earlier-listed room or none (no loops, no strangers)

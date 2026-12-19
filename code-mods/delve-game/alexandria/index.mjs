@@ -26,6 +26,7 @@ import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, cleanDraft, draftMessages, gatherSources, tableRows } from './draft.mjs';
+import { act as fightAct, current as fightCurrent, fightResult, fightView, newFight, unit as fightUnit } from './fight.mjs';
 import { CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
 
 const ID = 'delve-game';
@@ -103,7 +104,7 @@ const SCHEMA = `
 // which, room kinds) and the players' votes for where to go next.
 function migrate(db) {
   const cols = db.prepare('PRAGMA table_info(delve_game_state)').all().map((c) => c.name);
-  for (const c of ['party', 'rooms', 'votes']) if (!cols.includes(c)) db.exec(`ALTER TABLE delve_game_state ADD COLUMN ${c} TEXT NOT NULL DEFAULT '{}'`);
+  for (const c of ['party', 'rooms', 'votes', 'fight']) if (!cols.includes(c)) db.exec(`ALTER TABLE delve_game_state ADD COLUMN ${c} TEXT NOT NULL DEFAULT '{}'`);
 }
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
@@ -188,11 +189,11 @@ function rowOf(d, runId) {
 function saveRow(d, runId, worldId, patch) {
   const prev = rowOf(d, runId);
   const v = {
-    at_room: prev?.at_room ?? '', fx: prev?.fx ?? '{}', party: prev?.party ?? '{}', rooms: prev?.rooms ?? '{}', votes: prev?.votes ?? '{}', ...patch,
+    at_room: prev?.at_room ?? '', fx: prev?.fx ?? '{}', party: prev?.party ?? '{}', rooms: prev?.rooms ?? '{}', votes: prev?.votes ?? '{}', fight: prev?.fight ?? '{}', ...patch,
   };
-  run(d, `INSERT INTO delve_game_state (run_id, world_id, at_room, fx, party, rooms, votes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  run(d, `INSERT INTO delve_game_state (run_id, world_id, at_room, fx, party, rooms, votes, fight, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(run_id) DO UPDATE SET at_room = excluded.at_room, fx = excluded.fx, party = excluded.party, rooms = excluded.rooms,
-    votes = excluded.votes, updated_at = excluded.updated_at`, runId, worldId, v.at_room, v.fx, v.party, v.rooms, v.votes, now());
+    votes = excluded.votes, fight = excluded.fight, updated_at = excluded.updated_at`, runId, worldId, v.at_room, v.fx, v.party, v.rooms, v.votes, v.fight, now());
   try { d.hub.emit(worldId, 'delve', {}, () => true); } catch { /* a live event never breaks a move */ }
 }
 
@@ -209,21 +210,24 @@ function votesOut(d, worldId, row) {
 }
 
 /** The dungeon plan: { roomId: { from, kind } } for rooms that still exist. */
-function roomsOut(d, runId, row) {
+function roomsOut(d, runId, row, gm = true) {
   const ids = new Set(all(d, 'SELECT id FROM delve_rooms WHERE run_id = ?', runId).map((x) => x.id));
   const out = {};
   for (const [id, v] of Object.entries(json(row?.rooms, {}))) {
     if (!ids.has(id)) continue;
     out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: ROOM_KINDS.includes(v?.kind) ? v.kind : 'room' };
+    // a locked door into the room: its DC is the Game Master's; everyone sees that it is locked, and when it opens
+    const lock = Number(v?.lock) || 0;
+    if (lock > 0) Object.assign(out[id], gm ? { lock, open: !!v.open } : { locked: true, open: !!v.open });
   }
   return out;
 }
 
-function stateOut(d, runId, worldId) {
+function stateOut(d, runId, worldId, gm = true) {
   const s = rowOf(d, runId);
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
-  return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s), votes: votesOut(d, worldId, s) };
+  return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
 }
 
 /**
@@ -295,7 +299,7 @@ function partyOut(d, res, runId) {
   }
   const stash = itemsOf(d, w, 'party');
   return {
-    runId, heroes,
+    runId, heroes, init: party.init ?? {}, disarmed: party.disarmed ?? [],
     stash: stash.map((it) => ({ id: it.id, name: it.name, qty: it.qty })),
     // healing potions in the party stash: anyone diving can drink one
     stashPotions: stash.map((it) => ({ itemId: it.id, name: it.name, qty: it.qty, dice: potionDice(it.name) })).filter((p) => p.dice && p.qty > 0),
@@ -355,7 +359,7 @@ export default {
     r.get('/info', handler(() => ({ version: MANIFEST.version, built: built(), play: `${PLAY_PATH}index.html`, looks: LOOKS, foeLooks: FOE_LOOKS, roomKinds: ROOM_KINDS })));
 
     // ---- where the party stands, the last quick fight, the dungeon plan, votes ----
-    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res))));
+    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res), isGM(res))));
     r.put('/state/:run', handler((req, res) => {
       gmOnly(res, 'Only the Game Master moves the party');
       const x = runOf(d, res, String(req.params.run));
@@ -386,7 +390,9 @@ export default {
         if (from && (!ids.has(from) || from === id)) throw fail(400, 'A room opens off another room of this delve');
         const kind = String(v?.kind ?? prev[id]?.kind ?? 'room');
         if (!ROOM_KINDS.includes(kind)) throw fail(400, `kind must be one of ${ROOM_KINDS.join(', ')}`);
-        next[id] = { from, kind };
+        const lock = v?.lock !== undefined ? int(v.lock, 0, 30) : Number(prev[id]?.lock) || 0;
+        const open = v?.open !== undefined ? !!v.open : !!prev[id]?.open;
+        next[id] = { from, kind, ...(lock ? { lock, open } : {}) };
       }
       // no loops: following `from` must end
       for (const id of Object.keys(next)) {
@@ -472,11 +478,95 @@ export default {
         if (!Array.isArray(b.npcs) || b.npcs.length > 8) throw fail(400, 'npcs must be a list of up to 8 companions');
         party.npcs = bad(() => b.npcs.map((n, i) => ({ ...cleanNpc(n, i), diving: n?.diving !== false })));
       }
+      // initiative, once per dive: { heroId: total } (the players' rolls, or the computer's for companions)
+      if (b.init && typeof b.init === 'object') {
+        party.init = { ...(party.init ?? {}) };
+        for (const [k, v] of Object.entries(b.init)) if (v === null) delete party.init[k]; else party.init[String(k).slice(0, 60)] = int(v, -10, 60);
+      }
+      // found traps the party disarmed (the Delve addon has found and sprung; disarmed is the mod's)
+      if (Array.isArray(b.disarmed)) party.disarmed = [...new Set([...(party.disarmed ?? []), ...b.disarmed.map(String)])].slice(0, 200);
       if (b.npcHp && typeof b.npcHp === 'object') {
         party.npcs = (party.npcs ?? []).map((n) => (b.npcHp[n.id] !== undefined ? { ...n, hp: int(b.npcHp[n.id], 0, n.maxHp) } : n));
       }
       saveRow(d, x.id, W(res), { party: JSON.stringify(party) });
       return partyOut(d, res, x.id);
+    }));
+
+    // ---- turn-based fights (fight.mjs): the mod keeps the fight and rolls every die ----
+    const fightOf = (runId) => { const f = json(rowOf(d, runId)?.fight, {}); return f?.v ? f : null; };
+    const saveFight = (runId, w, f) => saveRow(d, runId, w, { fight: f ? JSON.stringify(f) : '{}' });
+    // The Combat tracker shows the fight: everyone is added when it starts, foes' and companions' hit points follow,
+    // and they are taken off when it ends. Players' own hit points stay on their sheets until the GM applies the fight.
+    const tracker = async (req, f, what) => {
+      try {
+        if (what === 'start') {
+          f.cb = {};
+          for (const id of f.order) {
+            const u = fightUnit(f, id);
+            const body = u.kind === 'pc' ? { name: u.name, accountId: u.ref, initiative: u.init } : { name: u.name, initiative: u.init, hp: u.hp, maxHp: u.max, ac: u.ac, monster: true };
+            f.cb[id] = (await selfCall(req, 'POST', '/live/combatants', body)).id;
+          }
+          await selfCall(req, 'PUT', '/live/combat', { active: true, round: 1 });
+        } else if (what === 'hp') {
+          for (const u of f.units) if (u.kind !== 'pc' && f.cb?.[u.id] && u.hp !== u.seenHp) { await selfCall(req, 'PATCH', `/live/combatants/${f.cb[u.id]}`, { hp: u.hp }); u.seenHp = u.hp; }
+        } else if (what === 'end') {
+          for (const cid of Object.values(f.cb ?? {})) await selfCall(req, 'DELETE', `/live/combatants/${cid}`).catch(() => {});
+          await selfCall(req, 'PUT', '/live/combat', { active: false });
+        }
+      } catch { /* the tracker is a mirror: a fight never stops for it */ }
+    };
+    const fightOut = (res, f) => ({ fight: fightView(f, isGM(res)), ...(f && f.status !== 'on' ? { result: fightResult(f) } : {}) });
+    r.get('/fight/:run', handler((req, res) => fightOut(res, fightOf(runOf(d, res, String(req.params.run)).id))));
+    // { foes: [{ name, look, hp, ac, hit, damage }], ai } -> a new fight in the room the party is in
+    r.post('/fight/:run', handler(async (req, res) => {
+      gmOnly(res, 'Only the Game Master starts a fight');
+      const x = runOf(d, res, String(req.params.run));
+      if (fightOf(x.id)?.status === 'on') throw fail(409, 'A fight is going on: end it first');
+      const foes = (Array.isArray(req.body?.foes) ? req.body.foes : []).slice(0, 14).map((f) => bad(() => cleanFoe(f)));
+      if (!foes.length) throw fail(400, 'A fight needs a foe');
+      const p = partyOut(d, res, x.id);
+      const heroes = p.heroes.filter((h) => h.diving);
+      if (!heroes.length) throw fail(400, 'Nobody is diving');
+      const f = newFight({ heroes, foes, init: p.init, stash: p.stashPotions, room: `${x.id}:${rowOf(d, x.id)?.at_room ?? ''}`, ai: req.body?.ai !== false });
+      await tracker(req, f, 'start');
+      await tracker(req, f, 'hp');
+      saveFight(x.id, W(res), f);
+      res.status(201);
+      return fightOut(res, f);
+    }));
+    // { ai } (GM): the foes' mind on or off
+    r.put('/fight/:run', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master runs the foes');
+      const x = runOf(d, res, String(req.params.run));
+      const f = fightOf(x.id);
+      if (!f) throw fail(404, 'No fight');
+      if (req.body?.ai !== undefined) f.ai = !!req.body.ai;
+      saveFight(x.id, W(res), f);
+      return fightOut(res, f);
+    }));
+    // { unit, move | attack | heal | potion | dash | end }: a player runs their own hero, the GM runs anyone
+    r.post('/fight/:run/act', handler(async (req, res) => {
+      const x = runOf(d, res, String(req.params.run));
+      const f = fightOf(x.id);
+      if (!f) throw fail(404, 'No fight');
+      const u = fightUnit(f, String(req.body?.unit ?? ''));
+      if (!u) throw fail(404, 'No such fighter');
+      if (!isGM(res) && !(u.kind === 'pc' && u.ref === me(res))) throw fail(403, 'You run your own hero');
+      try { fightAct(f, u.id, req.body ?? {}); } catch (e) { throw fail(e.status ?? 400, e.message); }
+      await tracker(req, f, 'hp');
+      saveFight(x.id, W(res), f);
+      return fightOut(res, f);
+    }));
+    // The GM ends it (won, lost, or the party runs): the result goes back for the Apply card; the fight is cleared.
+    r.post('/fight/:run/end', handler(async (req, res) => {
+      gmOnly(res, 'Only the Game Master ends a fight');
+      const x = runOf(d, res, String(req.params.run));
+      const f = fightOf(x.id);
+      if (!f) throw fail(404, 'No fight');
+      if (f.status === 'on') { f.status = req.body?.fled ? 'fled' : 'stopped'; }
+      await tracker(req, f, 'end');
+      saveFight(x.id, W(res), null);
+      return { result: fightResult(f) };
     }));
 
     // ---- player ideas: a foe, an item or a picture (16 x 16 PNG) for the GM to take or leave ----
@@ -608,7 +698,10 @@ export default {
       }
       // the plan: which room opens off which, kinds
       const plan = json(rowOf(d, runId)?.rooms, {});
-      for (const r of dr.rooms) plan[ids[r.name.toLowerCase()]] = { from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind };
+      for (const r of dr.rooms) {
+        const had = plan[ids[r.name.toLowerCase()]] ?? {};
+        plan[ids[r.name.toLowerCase()]] = { from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind, ...(r.lock ? { lock: r.lock, open: !!had.open } : {}) };
+      }
       saveRow(d, runId, w, { rooms: JSON.stringify(plan) });
       // foes: the GM's own list (one with the same name is updated)
       let foesAdded = 0;

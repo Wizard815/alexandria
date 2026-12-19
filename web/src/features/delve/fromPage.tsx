@@ -8,7 +8,7 @@ import { Sprite } from './gameSetup.tsx';
 
 const MOD = '/codemods/delve-game';
 
-interface DRoom { name: string; notes: string; from: string; kind: string; state: 'unexplored' | 'cleared'; loot: string[] }
+interface DRoom { name: string; notes: string; from: string; kind: string; state: 'unexplored' | 'cleared'; loot: string[]; lock?: number }
 interface DTrap { name: string; room: string; trigger: string; check: string; effect: string }
 interface DFoe { name: string; words: string; hp: number; ac: number; hit: number; damage: string; look: number; note?: string }
 export interface Draft { name: string; place: string; cleared: boolean; rooms: DRoom[]; encounters: string[]; signs: string[]; traps: DTrap[]; foes: DFoe[] }
@@ -86,6 +86,7 @@ export function FromPage({ base, onClose, onSaved, refresh }: { base: string; on
                     {draft.rooms.slice(0, i).map((x) => <option key={x.name} value={x.name}>off {x.name}</option>)}
                   </select>
                   <select className="input" aria-label="Kind" value={r.kind} onChange={(e) => setRoom(i, { kind: e.target.value })}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+                  <label className="row small" title="A locked door into this room (0 = none)">Lock DC <input className="input" type="number" min={0} max={30} style={{ width: 60 }} value={r.lock ?? 0} onChange={(e) => setRoom(i, { lock: Math.max(0, Math.min(30, Number(e.target.value) || 0)) })} /></label>
                   <label className="row small"><input type="checkbox" checked={r.state === 'cleared'} onChange={(e) => setRoom(i, { state: e.target.checked ? 'cleared' : 'unexplored' })} /> Cleared</label>
                   <button type="button" className="btn small ghost" onClick={() => setDraft({ ...draft, rooms: draft.rooms.filter((_, k) => k !== i) })}>Remove</button>
                 </div>

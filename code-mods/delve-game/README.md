@@ -68,6 +68,31 @@ what happens. They can light their own torch.
   the foe to the Foes list, the item to the party stash or a player's pack, the picture to the world's looks (and puts
   a look on the player who sent it); **Not this time** declines. The player sees the answer.
 
+## Turn by turn (0.4)
+
+- **Moving**: click a room, or use the arrow keys / WASD, or the on-screen arrows: the party goes through the door that
+  way. For players the same keys are a vote.
+- **Locked doors**: on Set up, a DC on a room locks the door into it (drafts from a page set one when the notes mention a
+  locked or stuck door). Walking in asks the Game Master: **Pick it** (Sleight of Hand), **Break it** (Athletics; loud, it
+  takes a turn and the encounter die may roll), **A spell** (it opens) or **Turn back**. Rolls go to the players as
+  Alexandria's roll prompt (a quick event with a timer: roll in the app or tap the dice rolled at the table, the sheet's
+  bonus filled in); for a lock the first to roll tries. **Roll for them** rolls for whoever hasn't. Players see that a
+  door is locked, never its DC.
+- **Traps**: when a hidden trap goes off the card offers **Quick save**: everyone gets the save from the trap's check
+  ("DEX save DC 14") with a 10 second timer; too slow is a fail. Who fails takes the effect's dice (half on a save when
+  the effect says half), then the Apply card puts it on the sheets. A found trap in the room gives **Disarm** (Sleight of
+  Hand, the first to roll tries; missing by 5 or more sets it off; it takes a turn).
+- **Initiative**: each player rolls once per dive (the roll prompt), companions are rolled by the game; the mod keeps it
+  for the whole delve. Foes roll when each fight starts.
+- **Turn by turn**: the encounter card's third way. The fight moves to a board (11 x 7 cells, a few pillars). In
+  initiative order each fighter moves up to 6 cells (diagonals count 1) and takes one action: an attack (the sheet's
+  weapons and attack cantrips; bows and cantrips reach far), a healing spell, a potion (theirs, then the party stash) or
+  Dash. Click a cell to move, a foe to attack (the hero walks into reach first when it can), a friend to heal. A player
+  runs their own hero; the Game Master runs companions and the foes, or leaves the foes to their simple mind (close in,
+  hit the weakest in reach, run when nearly dead): **Foes: AI / GM**. The mod rolls every die, so everyone's board is the
+  same. The fight shows in the Combat tracker while it lasts. When it ends (or **End fight**) the hit points and drunk
+  potions go to the Apply card, and a won fight clears the room. **Quick fight** and **At the table** are still there.
+
 ## Install in Alexandria
 
 Needs Alexandria with the Delve addon and code mods.
@@ -89,7 +114,12 @@ export templates) and approve the mod again (its files changed).
 | `GET /api/worlds/:world/codemods/delve-game/info` | signed in | `{ version, built, play, looks, foeLooks, roomKinds }` |
 | `GET /api/worlds/:world/codemods/delve-game/state/:run` | GM, players (running delves) | `{ atRoom, order, fx }`: where the party stands, the rooms' ids in order (so everyone's map is laid out the same: ids only, never names or notes), the last quick fight (numbers only) |
 | `PUT /api/worlds/:world/codemods/delve-game/state/:run` | GM | `{ atRoom?, fx? }` (fx: the fight's blows, numbers only) |
-| `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind } } }` the dungeon plan (no loops) |
+| `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind, lock?, open? } } }` the dungeon plan (no loops); `lock` is the DC of the door into the room |
+| `GET .../fight/:run` | GM, players | the fight (players without the foes' to-hit and damage), `result` when it is over |
+| `POST .../fight/:run` | GM | `{ foes, ai }` starts a fight (initiative from the dive), adds it to the Combat tracker |
+| `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
+| `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| heal: { target } \| potion: { target? } \| dash \| end }` |
+| `POST .../fight/:run/end` | GM | `{ fled? }` -> `{ result }` (hit points before and after, potions drunk) |
 | `POST .../vote/:run` | players | `{ room }` (empty to take it back) |
 | `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29, or 100+ for this world's own pictures |
 | `GET .../sprites` | signed in | the world's own pictures `{ look, kind, name, png }` (base64 16 x 16 PNG) |
@@ -100,12 +130,12 @@ export templates) and approve the mod again (its files changed).
 | `POST .../draft/save` | GM | `{ draft, pageId, runId? }` -> `{ runId, rooms, foes, traps }` |
 | `GET .../source/:run` | GM | the page a delve was made from |
 | `GET/POST .../foes`, `PUT/DELETE .../foes/:id` | GM | the Foes list |
-| `GET .../party/:run`, `PUT .../party/:run` | GET: GM (stats), players (names, looks, their own stats); PUT: GM | `{ out, npcs, npcHp }` |
+| `GET .../party/:run`, `PUT .../party/:run` | GET: GM (stats), players (names, looks, their own stats); PUT: GM | `{ out, npcs, npcHp, init, disarmed }` |
 
 Everything else the game does is the Delve addon's own routes (turn, rooms, enter, traps, lights, depth, end), as the
 viewer: the page hands the game the viewer's token by `postMessage` (same origin only, never in a URL).
 
-Tests: `tools/test.sh` (the game, headless, 79 checks), `node --test test/rules.test.mjs` (the mod's rules),
+Tests: `tools/test.sh` (the game, headless, 100 checks), `node --test test/rules.test.mjs test/fight.test.mjs` (the mod's rules and the turn-based fight),
 `tools/alexandria-e2e.mjs` (a real Alexandria demo server in a browser).
 
 ## Try it alone
@@ -116,10 +146,10 @@ up a moment for pictures.
 
 ## Tests
 
-- `tools/test.sh`: 79 headless Godot checks (map layout, quick fights, the demo, GM and player views).
+- `tools/test.sh`: 100 headless Godot checks (map layout, quick fights, the demo, GM and player views).
 - `node --experimental-strip-types code-mods/delve-game/tools/alexandria-e2e.mjs . [out]` (from the repo root, with
   `web/dist` built): installs the mod in a fresh Alexandria demo, plays as the GM and a player in Chromium, checks the Delve log and the mod's state, and takes
-  screenshots. 51 checks.
+  screenshots. 63 checks.
 
 ## Files
 

@@ -96,6 +96,9 @@ var center_label: Label
 var strip: Control
 var picker: PanelContainer
 var pad: GridContainer
+var board: DelveBoard
+var fight_poll := 0.0
+var fight_busy := false
 
 
 class MapView extends Node2D:
@@ -152,6 +155,14 @@ func _play_scene(name: String) -> void:
 			_toggle_map(true)
 		"trap":
 			walk_to("drm_2")
+		"board":
+			backend.demo.init = {"acc_a": 15, "acc_j": 9, "acc_t": 12, "npc-brin": 7}
+			var wolf: Dictionary = foe_list.filter(func(f): return str(f.name) == "Wolf")[0]
+			var sk: Dictionary = foe_list.filter(func(f): return str(f.name) == "Crypt skeleton")[0]
+			fight_text = "A wolf and two skeletons"
+			await turn_fight(fight_text, [wolf, sk, sk])
+		"door":
+			open_door("drm_4")
 
 
 # --- connecting ------------------------------------------------------------------------------------------------
@@ -270,6 +281,8 @@ func refresh(first := false) -> void:
 	elif target != at_room and not busy:
 		await _walk_path(layout.room_path(at_room, target), false)
 	_replay_fx(st.get("fx", {}))
+	if st.get("fighting", false) and not board.visible:
+		_poll_fight()
 	center(("" if not heroes.is_empty() else W.NOT_DIVING) if run.get("status", "") == "running" else W.OVER)
 	_update_hud()
 
@@ -330,6 +343,11 @@ func _process(delta: float) -> void:
 		if poll_left <= 0.0:
 			poll_left = POLL_GM if backend.role == "gm" else POLL_PLAYER
 			refresh()
+	if board != null and board.visible and not fight_busy:
+		fight_poll -= delta
+		if fight_poll <= 0.0:
+			fight_poll = 0.8
+			_poll_fight()
 	view.queue_redraw()
 	publish_left -= delta
 	if publish_left <= 0.0:
@@ -439,6 +457,8 @@ func walk_to(target: String) -> void:
 	_set_buttons()
 	for i in range(1, path.size()):
 		var next: String = path[i]
+		if is_locked(next) and not await open_door(next):
+			break
 		await _walk_path([at_room, next], true)
 		var stop := await _arrive(next)
 		if stop:
@@ -480,14 +500,16 @@ func _arrive(id: String) -> bool:
 		stop = true
 	for trap in _hidden_traps(id):
 		stop = true
-		var pick := await ask(W.TRAP_TITLE % str(trap.name).to_upper(), "%s\n%s  %s" % [str(trap.get("trigger", "")), str(trap.get("check", "")), str(trap.get("effect", ""))], W.TRAP_SPRING, W.TRAP_SPOTTED, W.TRAP_TIP_SPRING, W.TRAP_TIP_SPOTTED)
+		var pick := await ask_many(W.TRAP_TITLE % str(trap.name).to_upper(), "%s\n%s  %s" % [str(trap.get("trigger", "")), str(trap.get("check", "")), str(trap.get("effect", ""))], [W.TRAP_QUICK, W.TRAP_SPOTTED, W.TRAP_SPRING], [W.TRAP_TIP_QUICK, W.TRAP_TIP_SPOTTED, W.TRAP_TIP_SPRING])
 		if pick == 0:
+			await trap_quick(trap)
+		elif pick == 2:
 			var sp := await backend.spring(rid, str(trap.id))
 			_shake()
 			toast(W.TRAP_SPRUNG % str(trap.name).to_upper(), BAD)
 			if sp.has("run"):
 				_apply_run(sp.run, {"order": order_ids})
-		else:
+		elif pick == 1:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
@@ -535,8 +557,12 @@ func encounter(text: String) -> void:
 	_spawn_foes(list.map(func(f): return int(f.look)))
 	var named := str(list[0].get("name", "?"))
 	var body := text + ("\n" + W.FOE_NAMES % [list.size(), named.to_upper()] if named != "?" else "")
-	var pick := await ask(W.ENC_TITLE, body, W.ENC_QUICK, W.ENC_TABLE, W.ENC_TIP_QUICK, W.ENC_TIP_TABLE)
-	if pick != 0 or heroes.is_empty():
+	var pick := await ask_many(W.ENC_TITLE, body, [W.ENC_TURNS, W.ENC_QUICK, W.ENC_TABLE], [W.ENC_TIP_TURNS, W.ENC_TIP_QUICK, W.ENC_TIP_TABLE])
+	if pick == 0 and not heroes.is_empty():
+		foes.clear()
+		await turn_fight(text, list)
+		return
+	if pick != 1 or heroes.is_empty():
 		foes.clear()
 		return
 	var res := DelveBattle.fight(heroes, list, party.get("stashPotions", []), seed_value)
@@ -1044,6 +1070,8 @@ func _draw_rooms(ci: CanvasItem) -> void:
 			var kc := rect.position + Vector2i(rect.size.x / 2, 1)
 			ci.draw_texture_rect_region(TEX, Rect2(Vector2(kc) * TILE, Vector2(TILE, TILE)), _src(KIND_TILES[kind]), Color(0.9, 0.85, 0.75) if state != "unexplored" else Color(0.5, 0.5, 0.65))
 		var label := str(rm.get("name", W.UNEXPLORED)).to_upper()
+		if is_locked(id):
+			label = W.LOCKED_MARK + " " + label
 		var colr := INK
 		match state:
 			"cleared": colr = GOOD
@@ -1196,7 +1224,7 @@ func _build_hud() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_theme_constant_override("separation", 3)
 	root.add_child(bottom)
-	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["loot", W.LOOT, W.TIP_LOOT, do_loot], ["down", W.DOWN, W.TIP_DOWN, do_down], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
+	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["loot", W.LOOT, W.TIP_LOOT, do_loot], ["down", W.DOWN, W.TIP_DOWN, do_down], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
 		var b := Button.new()
 		b.text = spec[1]
 		b.tooltip_text = spec[2]
@@ -1286,6 +1314,12 @@ func _build_hud() -> void:
 	pbox.add_child(pclose)
 	picker.add_child(pbox)
 	root.add_child(picker)
+	board = DelveBoard.new()
+	board.game = self
+	board.set_anchors_preset(Control.PRESET_FULL_RECT)
+	board.visible = false
+	root.add_child(board)
+	root.move_child(board, card.get_index())
 	tip = PanelContainer.new()
 	tip.visible = false
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1346,6 +1380,11 @@ func _set_buttons() -> void:
 	for k in buttons.keys():
 		var b: Button = buttons[k]
 		b.visible = (gm and k != "look" or k in ["torch", "map"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
+		if board != null and board.visible:
+			b.visible = false
+			continue
+		if k == "disarm":
+			b.visible = b.visible and not _disarmable().is_empty()
 		b.disabled = (busy or not running) and k != "map"
 
 
@@ -1400,6 +1439,20 @@ func _update_hud() -> void:
 
 ## A choice card with two buttons; gives 0 or 1.
 func ask(title: String, body: String, a: String, b: String, tip_a: String, tip_b: String) -> int:
+	return await ask_many(title, body, [a, b], [tip_a, tip_b])
+
+
+## A choice card with a button per choice; gives the index picked.
+func ask_many(title: String, body: String, labels: Array, tips: Array) -> int:
+	var picked := card_open(title, body, labels, tips)
+	while picked[0] < 0:
+		await get_tree().process_frame
+	card.visible = false
+	return picked[0]
+
+
+## Shows a card and gives back [picked]: -1 until a button is pressed (the caller may close it: card.visible = false).
+func card_open(title: String, body: String, labels: Array, tips: Array) -> Array:
 	for c in card.get_children():
 		c.queue_free()
 	var box := VBoxContainer.new()
@@ -1420,11 +1473,11 @@ func ask(title: String, body: String, a: String, b: String, tip_a: String, tip_b
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 6)
 	var picked := [-1]
-	for i in range(2):
+	for i in range(labels.size()):
 		var btn := Button.new()
-		btn.text = [a, b][i]
-		btn.tooltip_text = [tip_a, tip_b][i]
-		btn.custom_minimum_size = Vector2(80, 14)
+		btn.text = labels[i]
+		btn.tooltip_text = tips[i] if i < tips.size() else ""
+		btn.custom_minimum_size = Vector2(80 if labels.size() <= 2 else 60, 14)
 		btn.pressed.connect(func(): picked[0] = i)
 		row.add_child(btn)
 	box.add_child(row)
@@ -1432,10 +1485,7 @@ func ask(title: String, body: String, a: String, b: String, tip_a: String, tip_b
 	card.visible = true
 	tip.visible = false
 	card.reset_size()
-	while picked[0] < 0:
-		await get_tree().process_frame
-	card.visible = false
-	return picked[0]
+	return picked
 
 
 ## Tests: press a card button by index.
@@ -1446,3 +1496,346 @@ func press_card(i: int) -> bool:
 	var row := box.get_child(box.get_child_count() - 1)
 	(row.get_child(i) as Button).pressed.emit()
 	return true
+
+
+# --- rolls through Alexandria's roll prompt (0.4) ------------------------------------------------------------------
+# A check for the party: Alexandria's quick event pops the standard roll prompt (roll in the app or tap the dice rolled
+# at the table, the sheet's bonus filled in) on each diving player's screen, with a timer. The Game Master's card waits;
+# "Roll for them" rolls for whoever has not. Companions are rolled here.
+
+var rng := RandomNumberGenerator.new()
+
+
+func my_id() -> String:
+	for h in party.get("heroes", []):
+		if h.get("mine", false):
+			return str(h.id)
+	return ""
+
+
+func _pcs() -> Array:
+	return heroes.filter(func(h): return str(h.get("kind", "pc")) == "pc")
+
+
+func _wait(sec: float) -> void:
+	if backend.is_demo():
+		await get_tree().process_frame
+	else:
+		await get_tree().create_timer(sec).timeout
+
+
+## { results: { heroId: { total, ok, by } }, first: heroId | "", ok, cancelled }. first_only: the first to roll is the
+## one who tries (a lock, a trap to disarm); late: what an unanswered roll counts as when time runs out, "computer"
+## (rolled here, d20 + 2) or "fail" (a quick-time save not made in time).
+func party_check(title: String, prompt: String, skill: String, dc: int, kind := "group", timer := 30, first_only := false, late := "computer") -> Dictionary:
+	var out := {"results": {}, "first": "", "ok": false, "cancelled": false}
+	var pcs := _pcs()
+	var waiting := {}
+	var ev_id := ""
+	if not pcs.is_empty():
+		var body := {"kind": kind, "title": title, "prompt": prompt, "skill": skill, "timerS": timer, "audience": pcs.map(func(h): return str(h.id))}
+		if dc > 0:
+			body["dc"] = dc
+		var ev := await backend.quick_new(body)
+		ev_id = str(ev.get("id", ""))
+	if ev_id != "":
+		var holder := card_open(title, W.WAITING_ROLLS % [pcs.size(), timer], [W.ROLL_FOR_THEM, W.CANCEL], [W.TIP_ROLL_FOR_THEM, W.TIP_CANCEL_ROLL])
+		var end_at := Time.get_ticks_msec() + (timer + 2) * 1000
+		var responses: Array = []
+		while true:
+			await _wait(1.0)
+			var lst := await backend.quick_list()
+			for e in lst.get("items", []):
+				if e is Dictionary and str(e.get("id", "")) == ev_id:
+					responses = e.get("responses", [])
+			if responses.size() >= pcs.size() or (first_only and responses.size() >= 1):
+				break
+			if holder[0] >= 0 or Time.get_ticks_msec() > end_at:
+				break
+		card.visible = false
+		if holder[0] == 1:
+			await backend.quick_cancel(ev_id)
+			out.cancelled = true
+			return out
+		await backend.quick_resolve(ev_id)
+		for r in responses:
+			if r.get("total", null) != null:
+				out.results[str(r.account_id)] = {"total": int(r.total), "ok": dc <= 0 or int(r.total) >= dc, "by": "player"}
+				if out.first == "":
+					out.first = str(r.account_id)
+		for h in pcs:
+			if not out.results.has(str(h.id)):
+				waiting[str(h.id)] = true
+		var pressed: bool = holder[0] == 0
+		for id in waiting.keys():
+			if first_only and out.first != "":
+				break
+			if late == "fail" and not pressed:
+				out.results[id] = {"total": 0, "ok": false, "by": "late"}
+			else:
+				var tot := rng.randi_range(1, 20) + 2
+				out.results[id] = {"total": tot, "ok": dc <= 0 or tot >= dc, "by": "computer"}
+				if out.first == "":
+					out.first = id
+	# companions roll here (d20 + 1); with no players, the first companion tries
+	for h in heroes:
+		if str(h.get("kind", "pc")) == "npc" and not (first_only and out.first != ""):
+			var t2 := rng.randi_range(1, 20) + 1
+			out.results[str(h.id)] = {"total": t2, "ok": dc <= 0 or t2 >= dc, "by": "computer"}
+			if out.first == "":
+				out.first = str(h.id)
+	out.ok = out.results.get(out.first, {}).get("ok", false) if first_only else out.results.values().any(func(x): return x.ok)
+	return out
+
+
+func _hero_name(id: String) -> String:
+	for h in heroes:
+		if str(h.id) == id:
+			return str(h.name)
+	return "?"
+
+
+## "DEX save DC 13" -> ["Dexterity", 13]; "Wisdom saving throw DC 15" -> ["Wisdom", 15].
+static func parse_check(text: String) -> Array:
+	var low := text.to_lower()
+	var abil := "Dexterity"
+	for k in [["str", "Strength"], ["dex", "Dexterity"], ["con", "Constitution"], ["int", "Intelligence"], ["wis", "Wisdom"], ["cha", "Charisma"]]:
+		if low.contains(k[0]):
+			abil = k[1]
+			break
+	var m := RegEx.create_from_string("dc\\s*(\\d+)").search(low)
+	return [abil, int(m.get_string(1)) if m else 12]
+
+
+# --- locked doors ---------------------------------------------------------------------------------------------------
+
+func is_locked(id: String) -> bool:
+	var p: Dictionary = plan.get(id, {})
+	return (int(p.get("lock", 0)) > 0 or p.get("locked", false)) and not p.get("open", false)
+
+
+## The party is at a locked door: pick it (Sleight of Hand, the first to roll tries), break it (Athletics, loud: a
+## turn passes and the die may roll), a spell (Knock and the like: it opens), or turn back. True when it opens.
+func open_door(id: String) -> bool:
+	var dc := int(plan.get(id, {}).get("lock", 12))
+	var nm := str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper()
+	var pick := await ask_many(W.DOOR_TITLE % nm, W.DOOR_BODY % dc, [W.DOOR_PICK, W.DOOR_BREAK, W.DOOR_SPELL, W.DOOR_BACK], [W.TIP_DOOR_PICK, W.TIP_DOOR_BREAK, W.TIP_DOOR_SPELL, W.TIP_DOOR_BACK])
+	var rid := str(run.id)
+	var opened := false
+	if pick == 0 or pick == 1:
+		var r := await party_check(W.DOOR_PICK_Q if pick == 0 else W.DOOR_BREAK_Q, W.DOOR_PROMPT % nm, "Sleight of Hand" if pick == 0 else "Athletics", dc, "group", 30, true)
+		if r.cancelled:
+			return false
+		var who := _hero_name(str(r.first)).to_upper()
+		opened = r.ok
+		toast((W.DOOR_OPENED if pick == 0 else W.DOOR_BROKEN) % who if opened else W.DOOR_HOLDS % who, GOOD if opened else BAD)
+		if pick == 1:
+			# breaking it down is loud and takes time
+			var tr := await backend.turn(rid, "other", W.DOOR_NOISE % nm)
+			if tr.has("run"):
+				_apply_run(tr.run, {"order": order_ids})
+			if await _after_turn(tr.get("rolls", [])):
+				opened = false
+	elif pick == 2:
+		opened = true
+		toast(W.DOOR_SPELLED, GOOD)
+	if opened:
+		var st := await backend.set_map(rid, {id: {"open": true}})
+		if st.has("rooms"):
+			plan = st.rooms
+	return opened
+
+
+# --- traps: a quick-time save, disarming found ones -----------------------------------------------------------------
+
+## The trap goes off and everyone in it rolls the save right now (a short timer): who doesn't make it in time takes it.
+func trap_quick(trap: Dictionary) -> void:
+	var rid := str(run.id)
+	var chk := parse_check(str(trap.get("check", "")))
+	var sp := await backend.spring(rid, str(trap.id))
+	_shake()
+	if sp.has("run"):
+		_apply_run(sp.run, {"order": order_ids})
+	var r := await party_check(W.TRAP_QUICK_Q % str(trap.name), str(trap.get("trigger", "")), str(chk[0]), int(chk[1]), "save", 10, false, "fail")
+	var effect := str(trap.get("effect", ""))
+	var hurt: bool = int(DelveBattle.dice(effect)[0]) > 0
+	var half := effect.to_lower().contains("half")
+	var res := {"hero_start": [], "hero_end": [], "used": []}
+	var lines: Array = []
+	for h in heroes:
+		var hp := int(h.get("hp", 0))
+		var x: Dictionary = r.results.get(str(h.id), {"ok": false, "by": "late"})
+		var dmg := 0
+		if hurt and (not x.ok or half):
+			dmg = DelveBattle.roll(effect, rng)
+			if x.ok:
+				dmg = dmg / 2
+		res.hero_start.append(hp)
+		res.hero_end.append(max(0, hp - dmg))
+		lines.append((W.SAVED if x.ok else (W.TOO_SLOW if x.by == "late" else W.FAILED)) % str(h.name).to_upper() + (" -%d" % dmg if dmg > 0 else ""))
+	toast(W.TRAP_SPRUNG % str(trap.name).to_upper(), BAD)
+	await ask(W.TRAP_RESULT % str(trap.name).to_upper(), "\n".join(lines.slice(0, 8)) + ("\n" + effect if not hurt else ""), W.OK, W.OK, "", "")
+	if hurt:
+		await _offer_apply(res)
+
+
+func _disarmable() -> Array:
+	var done: Array = party.get("disarmed", [])
+	return traps.filter(func(x): return str(x.get("roomId", "")) == at_room and x.get("found", false) and not x.get("sprung", false) and not done.has(str(x.id)))
+
+
+## A found trap in this room: the first to roll tries (Sleight of Hand against its DC). Missing by 5 or more sets it off.
+func do_disarm() -> void:
+	var list := _disarmable()
+	if list.is_empty() or busy:
+		return
+	busy = true
+	_set_buttons()
+	var trap: Dictionary = list[0]
+	var dc := int(parse_check(str(trap.get("check", "")))[1])
+	var r := await party_check(W.DISARM_Q % str(trap.name), str(trap.get("trigger", "")), "Sleight of Hand", dc, "group", 30, true)
+	var rid := str(run.id)
+	if not r.cancelled:
+		var x: Dictionary = r.results.get(str(r.first), {"total": 0, "ok": false})
+		var who := _hero_name(str(r.first)).to_upper()
+		var tr := await backend.turn(rid, "other", (W.DISARM_NOTE_OK if x.ok else W.DISARM_NOTE_FAIL) % [_hero_name(str(r.first)), str(trap.name)])
+		if tr.has("run"):
+			_apply_run(tr.run, {"order": order_ids})
+		if x.ok:
+			_apply_party(await backend.set_party(rid, {"disarmed": [str(trap.id)]}))
+			toast(W.DISARMED % [who, str(trap.name).to_upper()], GOOD)
+		elif int(x.total) <= dc - 5:
+			toast(W.DISARM_SPRUNG % who, BAD)
+			await trap_quick(trap)
+		else:
+			toast(W.DISARM_NOT_YET % who, MUTED)
+		await _after_turn(tr.get("rolls", []))
+	busy = false
+	_update_hud()
+
+
+# --- turn-based fights ----------------------------------------------------------------------------------------------
+
+## Players roll initiative once per dive (the roll prompt); companions are rolled here. Foes roll when each fight starts.
+func _ensure_init() -> void:
+	var have: Dictionary = party.get("init", {})
+	var missing := heroes.filter(func(h): return not have.has(str(h.id)))
+	if missing.is_empty():
+		return
+	var pcs_missing := missing.filter(func(h): return str(h.get("kind", "pc")) == "pc")
+	var init := {}
+	if not pcs_missing.is_empty():
+		var r := await party_check(W.INIT_Q, W.INIT_PROMPT, "Initiative", 0, "group", 30)
+		for id in r.results.keys():
+			if not have.has(id):
+				init[id] = int(r.results[id].total)
+	for h in missing:
+		if not init.has(str(h.id)):
+			init[str(h.id)] = rng.randi_range(1, 20) + 1
+	_apply_party(await backend.set_party(str(run.id), {"init": init}))
+
+
+func turn_fight(text: String, list: Array) -> void:
+	rng.randomize()
+	await _ensure_init()
+	var r := await backend.fight_start(str(run.id), list.map(func(f): return {"name": f.get("name", "Foe"), "look": int(f.get("look", 0)), "hp": int(f.get("hp", 7)), "ac": int(f.get("ac", 12)), "hit": int(f.get("hit", 3)), "damage": str(f.get("damage", "1d6"))}), true)
+	if r.has("error") or not r.has("fight"):
+		return
+	fight_text = text
+	_show_fight(r)
+	# the walk waits here until the Game Master ends the fight
+	while board.visible:
+		await get_tree().process_frame
+
+
+var fight_text := ""
+
+
+func _show_fight(r: Dictionary) -> void:
+	if not (r.get("fight", null) is Dictionary):
+		_board_off()
+		return
+	board.visible = true
+	strip.visible = false
+	pad.visible = false
+	board.set_fight(r.fight)
+	_set_buttons()
+	tip.visible = false
+	if backend.role == "gm" and str(r.fight.get("status", "on")) != "on" and not fight_busy:
+		fight_end()
+
+
+func _poll_fight() -> void:
+	if run.is_empty():
+		return
+	fight_busy = true
+	var r := await backend.fight(str(run.id))
+	fight_busy = false
+	if r.has("error"):
+		return
+	if r.get("fight", null) == null:
+		_board_off()
+		return
+	_show_fight(r)
+
+
+func fight_act(body: Dictionary) -> void:
+	fight_busy = true
+	var r := await backend.fight_act(str(run.id), body)
+	fight_busy = false
+	if r.has("error"):
+		toast(str(r.error).to_upper(), BAD)
+		return
+	_show_fight(r)
+
+
+func fight_ai(on: bool) -> void:
+	var r := await backend.fight_set(str(run.id), {"ai": on})
+	if not r.has("error"):
+		_show_fight(r)
+
+
+## The Game Master ends the fight (or it ended): the hit points go to the Apply card, the room is cleared on a win.
+func fight_end() -> void:
+	if fight_busy:
+		return
+	fight_busy = true
+	var r := await backend.fight_end(str(run.id), board.fight.get("status", "on") == "on")
+	fight_busy = false
+	_board_off()
+	if not r.has("result"):
+		return
+	var out: Dictionary = r.result
+	var res := {"hero_start": [], "hero_end": [], "used": []}
+	var by_id := {}
+	for h in out.get("heroes", []):
+		by_id[str(h.id)] = h
+	for h in heroes:
+		var x: Dictionary = by_id.get(str(h.id), {})
+		res.hero_start.append(int(x.get("start", h.get("hp", 0))))
+		res.hero_end.append(int(x.get("end", h.get("hp", 0))))
+	for u in out.get("used", []):
+		var idx := heroes.map(func(h): return str(h.id)).find(str(u.hero))
+		if idx >= 0:
+			res.used.append({"itemId": str(u.itemId), "hero": idx})
+	var won := str(out.get("status", "")) == "won"
+	var rid := str(run.id)
+	if won:
+		await backend.set_room(rid, at_room, "cleared")
+	toast(W.WON % int(out.get("rounds", 1)) if won else W.DRIVEN, GOOD if won else BAD)
+	await _offer_apply(res)
+	var rm: Dictionary = rooms.get(at_room, {})
+	var tr := await backend.turn(rid, "other", W.TURNS_NOTE % [str(rm.get("name", "a room")), fight_text.substr(0, 120), str(out.get("status", "")), int(out.get("rounds", 1))])
+	if tr.has("run"):
+		_apply_run(tr.run, {"order": order_ids})
+	_update_hud()
+
+
+func _board_off() -> void:
+	board.visible = false
+	board.fight = {}
+	board.shown.clear()
+	board.seen_n = 0
+	strip.visible = true
+	pad.visible = true
+	_set_buttons()

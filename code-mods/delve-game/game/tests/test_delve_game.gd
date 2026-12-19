@@ -195,7 +195,7 @@ func _game_gm() -> void:
 	for i in range(30):
 		await process_frame
 	check(g.card.visible and g.foes.size() > 0, "foes appear and the encounter card asks")
-	g.press_card(0)
+	g.press_card(1)
 	for i in range(600):
 		await process_frame
 		if g.card.visible:
@@ -252,6 +252,7 @@ func _game_gm() -> void:
 			break
 	check(g.at_room == next_room, "an arrow key walks the party through that door")
 	check(g.buttons.has("go_up") and g.buttons.go_up.visible, "the on-screen arrows are there")
+	await _gm_turns(g)
 	g._toggle_map(true)
 	check(g.cam.zoom.x <= 1.0, "the map view zooms out to fit")
 	g.queue_free()
@@ -303,5 +304,90 @@ func _game_player() -> void:
 	for i in range(10):
 		await process_frame
 	check(g.votes.get(pnext, []).has("Jessamine") and g.at_room == "drm_0", "a player's arrow is a vote, the party stays")
+	check(g.is_locked("drm_4") and not g.plan["drm_4"].has("lock"), "players see a door is locked, not its DC")
+	# a fight on the board: the player runs their own hero
+	var demo: DelveDemo = g.backend.demo
+	demo.init = {"acc_j": 20}
+	demo.role = "gm"
+	demo.handle("POST", "/codemods/delve-game/fight/dlv_demo", {"foes": [{"name": "Giant rat", "look": 0, "hp": 7, "ac": 12, "hit": 4, "damage": "1d4+2"}], "ai": true})
+	demo.role = "player"
+	await g._poll_fight()
+	check(g.board.visible and g.board.mine(), "the board shows, and it is the player's own hero's turn")
+	var me_u: Dictionary = g.board.current()
+	await g.board.click_cell(Vector2i(int(me_u.x) + 2, int(me_u.y)))
+	check(int(g.board.current().x) == int(me_u.x) + 2, "a click moves the player's hero")
+	await g.board.click_cell(Vector2i(10, 2))
+	check(g.board.fight.units.any(func(u): return u.id == "f-0" and int(u.hp) < 7), "a click on a foe attacks it (a cantrip reaches)")
+	check(not g.board.mine(), "the turn passes after the action")
 	g.queue_free()
 	await process_frame
+
+
+## Press the first card that shows whose title has `title_has` (or any card) with button `i`, while a coroutine runs.
+func _press_until(g: Node, done: Callable, presses: Dictionary, frames := 600) -> void:
+	for f in range(frames):
+		await process_frame
+		if g.card.visible and g.card.get_child_count() > 0:
+			var box: Node = g.card.get_child(g.card.get_child_count() - 1)
+			var title := str((box.get_child(0) as Label).text)
+			for k in presses.keys():
+				if title.contains(k):
+					g.press_card(int(presses[k]))
+					break
+		if done.call():
+			return
+
+
+func _gm_turns(g: Node) -> void:
+	var demo: DelveDemo = g.backend.demo
+	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13
+	check(g.is_locked("drm_4"), "the GM's plan locks the Ossuary door")
+	var opened := [false]
+	var go := func(): opened[0] = await g.open_door("drm_4")
+	go.call()
+	await _press_until(g, func(): return not g.is_locked("drm_4"), {"LOCKED": 0})
+	check(not g.is_locked("drm_4") and demo.plan.drm_4.open, "picking the lock opens the door for good")
+	check(demo.quick.any(func(e): return e.skill == "Sleight of Hand" and e.dc == 13), "the pick goes to the players as a roll prompt (Sleight of Hand, DC 13)")
+	# a trap's quick-time save: Jessamine (9) fails CON DC 12, the others make it
+	var trap: Dictionary = g.traps.filter(func(x): return x.id == "dtp_2")[0]
+	var hp_j: int = demo.heroes.acc_j.hp
+	var tq := func(): await g.trap_quick(trap)
+	tq.call()
+	await _press_until(g, func(): return demo.heroes.acc_j.hp < hp_j, {"POISON": 0, "PUT IT": 0, "FIGHT": 0, "SHEETS": 0, "APPLY": 0})
+	check(demo.quick.any(func(e): return e.kind == "save" and e.skill == "Constitution" and e.dc == 12), "the trap asks for a Constitution save, DC 12, on a short timer")
+	check(demo.heroes.acc_j.hp < hp_j, "who failed the save takes the damage (applied to the sheet)")
+	# disarming a found trap here
+	demo.data.traps.append({"id": "dtp_9", "name": "Pit", "roomId": g.at_room, "found": true, "sprung": false, "trigger": "The floor", "check": "DEX save DC 12", "effect": "2d6", "initiative": null})
+	await g.refresh()
+	check(g.buttons.disarm.visible, "a found trap here offers Disarm")
+	await g.do_disarm()
+	check(demo.disarmed.has("dtp_9") and not g.buttons.disarm.visible, "the first to roll disarms it (Anselm, 15 vs 12)")
+	# a turn-by-turn fight: initiative once for the dive, then the board
+	var rat: Dictionary = {"name": "Giant rat", "look": 0, "hp": 7, "ac": 12, "hit": 4, "damage": "1d4+2"}
+	var tf := func(): await g.turn_fight("2 giant rats", [rat, rat])
+	tf.call()
+	await _press_until(g, func(): return g.board.visible, {}, 200)
+	check(demo.init.get("acc_a") == 15 and demo.init.get("acc_j") == 9 and demo.init.has("npc-brin"), "initiative: the players' rolls, the companion rolled here")
+	check(g.board.visible and str(g.board.fight.order[0]) == "h-acc_a", "the board opens, Anselm (15) first")
+	for i in range(80):
+		if not g.board.visible:
+			break
+		var u: Dictionary = g.board.current()
+		if u.is_empty() or g.board.fight.get("status", "on") != "on":
+			await process_frame
+			continue
+		var foe: Dictionary = {}
+		for x in g.board.fight.units:
+			if x.side == "foe" and not x.down:
+				foe = x
+				break
+		var before: int = g.board.fight.n
+		await g.board.click_cell(Vector2i(int(foe.x), int(foe.y)))
+		if int(g.board.fight.n) == before:
+			await g.board.click_cell(Vector2i(int(u.x) + 5, int(u.y)))
+			await g.fight_act({"unit": u.id, "end": true})
+		for k in range(3):
+			await process_frame
+	await _press_until(g, func(): return demo.data.log.any(func(l): return str(l.text).contains("Fight in")), {"SHEETS": 1, "APPLY": 1, "FIGHT": 1}, 400)
+	check(not g.board.visible and demo.fight.is_empty(), "the fight ends and the board goes")
+	check(demo.data.log.any(func(l): return str(l.text).contains("Fight in")), "the fight is written in the Delve log")

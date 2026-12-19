@@ -19,7 +19,7 @@ interface Hero {
 interface Party { heroes: Hero[]; stash: { id: string; name: string; qty: number }[]; stashPotions: { qty: number }[] }
 interface Npc { id?: string; name: string; look: number; hp: number; maxHp: number; ac: number; hit: number; damage: string; personId?: string | null; diving?: boolean }
 interface Foe { id: string; name: string; look: number; hp: number; ac: number; hit: number; damage: string; words: string; own: boolean }
-interface State { rooms: Record<string, { from: string; kind: string }> }
+interface State { rooms: Record<string, { from: string; kind: string; lock?: number; open?: boolean }> }
 interface RoomLite { id: string; name: string }
 
 const KIND_LABEL: Record<string, string> = {
@@ -76,7 +76,7 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
   const out = heroes.filter((h) => h.kind === 'pc' && !h.diving).map((h) => h.id);
   const saveParty = (body: object) => act.run(async () => { await w.call('PUT', `${MOD}/party/${runId}`, body); party.reload(); });
   const plan = state.data.rooms;
-  const setRoom = (id: string, v: { from?: string; kind?: string }) => act.run(async () => { await w.call('PUT', `${MOD}/map/${runId}`, { rooms: { [id]: { from: plan[id]?.from ?? '', kind: plan[id]?.kind ?? 'room', ...v } } }); state.reload(); });
+  const setRoom = (id: string, v: { from?: string; kind?: string; lock?: number; open?: boolean }) => act.run(async () => { await w.call('PUT', `${MOD}/map/${runId}`, { rooms: { [id]: { from: plan[id]?.from ?? '', kind: plan[id]?.kind ?? 'room', ...v } } }); state.reload(); });
   const potions = party.data.stashPotions.reduce((n, p) => n + p.qty, 0);
   const pics = (kind: 'hero' | 'foe') => Object.fromEntries((sprites.data?.sprites ?? []).filter((x) => x.kind === kind).map((x) => [x.look, x.png]));
   const heroPics = pics('hero');
@@ -127,7 +127,7 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
 
       <div className="card stack">
         <h3>The dungeon</h3>
-        <p className="small muted">Which room opens off which, and what kind of room it is. The game lays the map out from this; rooms left on "next to the last rooms" are placed on their own. Players only ever see the doors leading out of rooms they have been in.</p>
+        <p className="small muted">Which room opens off which, and what kind of room it is. The game lays the map out from this; rooms left on "next to the last rooms" are placed on their own. Players only ever see the doors leading out of rooms they have been in. A DC on a room locks the door into it (0 = no lock).</p>
         {rooms.map((rm) => (
           <div key={rm.id} className="row wrap" style={{ alignItems: 'center' }}>
             <b style={{ minWidth: 160 }}>{rm.name}</b>
@@ -142,6 +142,11 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
                 {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k] ?? k}</option>)}
               </select>
             </label>
+            <label className="row small" title="A locked door into this room: the party picks it (Sleight of Hand), breaks it (Athletics) or opens it with a spell">Locked, DC
+              <input className="input" type="number" min={0} max={30} style={{ width: 64 }} value={plan[rm.id]?.lock ?? 0} disabled={act.busy}
+                onChange={(e) => void setRoom(rm.id, { lock: Math.max(0, Math.min(30, Number(e.target.value) || 0)), open: false })} />
+            </label>
+            {!!plan[rm.id]?.lock && <span className="small muted">{plan[rm.id]?.open ? 'open now' : 'shut'}</span>}
           </div>
         ))}
         {!rooms.length && <span className="muted small">Add rooms in the Lists view first.</span>}
