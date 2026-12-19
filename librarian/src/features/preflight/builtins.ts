@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Deps } from '../../app.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { all, one } from '../../core/db.ts';
+import { presenceCutoff } from '../../core/presence.ts';
 import { chainFor, hasJob, pinned, type Job } from '../../core/ai.ts';
 import { getPolicy, lifecycleTick, lifecycleView, manualBy, sessionLive, setManual, targetsFor, watchWorld } from '../models/lifecycle.ts';
 import { testJob } from '../models/probe.ts';
@@ -153,7 +154,7 @@ async function table(c: StepCtx) {
   if (draft) lines.push({ text: `Last session’s recap is still a draft: publish it so the players can read it.`, state: 'warn', link: 'sessionlog' });
   const players = all<{ account_id: string }>(d.db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'player'", worldId).map((r) => r.account_id);
   let here = 0;
-  try { here = players.length ? Number(one<{ n: number }>(d.db, `SELECT count(*) AS n FROM presence WHERE world_id = ? AND account_id IN (${players.map(() => '?').join(',')})`, worldId, ...players)?.n ?? 0) : 0; } catch { /* no presence */ }
+  try { here = players.length ? Number(one<{ n: number }>(d.db, `SELECT count(*) AS n FROM presence WHERE world_id = ? AND at >= ? AND account_id IN (${players.map(() => '?').join(',')})`, worldId, presenceCutoff(), ...players)?.n ?? 0) : 0; } catch { /* no presence */ }
   lines.push({ text: players.length ? `${here} of ${players.length} player${players.length === 1 ? '' : 's'} checked in.` : 'No players in this world yet.', state: 'ok' });
   const state = worst(lines.map((l) => l.state));
   return { state, lines, note: state === 'ok' ? 'The table is clear.' : 'Worth a look before you start.' };

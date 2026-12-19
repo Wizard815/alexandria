@@ -22,6 +22,16 @@ export const only = (...ids: string[]): Audience => (v) => ids.includes(v.accoun
 export class EventHub {
   private subs = new Set<Sub>();
   private taps = new Set<(worldId: string, type: string, data: unknown) => void>();
+  private beats = new Set<(worldId: string, accountId: string) => void>();
+
+  /** Called when a stream opens and on every keep-alive ping: "this person still has the world open". */
+  onBeat(fn: (worldId: string, accountId: string) => void): () => void {
+    this.beats.add(fn);
+    return () => { this.beats.delete(fn); };
+  }
+  private beat(s: Sub) {
+    for (const b of this.beats) { try { b(s.worldId, s.viewer.accountId); } catch { /* a listener never breaks a stream */ } }
+  }
 
   /** Server-side listener for every emit (not per viewer). For features that react to an event type, such as a session starting. Never forward `data` to a viewer. */
   tap(fn: (worldId: string, type: string, data: unknown) => void): () => void {
@@ -39,7 +49,8 @@ export class EventHub {
     res.write(': connected\n\n');
     const sub: Sub = { worldId, viewer, res, alive };
     this.subs.add(sub);
-    const ping = setInterval(() => { if (this.drop(sub)) return; res.write(': ping\n\n'); }, 25_000);
+    this.beat(sub);
+    const ping = setInterval(() => { if (this.drop(sub)) return; res.write(': ping\n\n'); this.beat(sub); }, 25_000);
     res.on('close', () => {
       clearInterval(ping);
       this.subs.delete(sub);

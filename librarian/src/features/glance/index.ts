@@ -21,6 +21,7 @@ import type { Deps } from '../../app.ts';
 import { all, one, run } from '../../core/db.ts';
 import { createKey, requirePlayerOrGM, WIDGET_PREFIX, type Auth } from '../../core/auth.ts';
 import { combatViewFor } from '../../core/combatView.ts';
+import { presenceCutoff } from '../../core/presence.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, now, parseJson } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
@@ -108,7 +109,7 @@ export function glance(d: Deps, res: any) {
     rsvp: one<any>(d.db, 'SELECT answer FROM cal_rsvps WHERE session_id = ? AND account_id = ?', nextRow.id, self)?.answer ?? null,
     going: count(d, `SELECT COUNT(*) AS n FROM cal_rsvps WHERE session_id = ? AND answer = 'yes'`, nextRow.id),
   } : null;
-  const here = count(d, 'SELECT COUNT(*) AS n FROM presence WHERE world_id = ?', w);
+  const here = count(d, 'SELECT COUNT(*) AS n FROM presence WHERE world_id = ? AND at >= ?', w, presenceCutoff());
   const session = {
     live: !!rec || !!chat || !!next?.happening || combat.active,
     title: chat?.title ?? rec?.name ?? (next?.happening ? next.title : null),
