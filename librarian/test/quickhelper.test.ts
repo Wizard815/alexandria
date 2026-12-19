@@ -275,7 +275,7 @@ const sysText = (req: any) => String(req.body.messages.find((m: any) => m.role =
 
 test('TestQuickHelper_SquireDefaultsToItsPlainVoice', async () => {
   const s = await ok('GET', Q(), T.tom);
-  assert.deepEqual(s.squire, { name: 'Squire', trait: '', traitUsed: false, traitNote: '' });
+  assert.deepEqual(s.squire, { name: 'Squire', trait: '', traitUsed: false, traitNote: '', voice: '' });
   const dm = await ok('GET', Q(), T.gm);
   assert.equal(dm.squire, null, 'the GM has no Squire of their own');
   const sys = quickSystem('Saltmarsh');
@@ -285,7 +285,7 @@ test('TestQuickHelper_SquireDefaultsToItsPlainVoice', async () => {
 
 test('TestQuickHelper_SquireNameAndTraitShapeTheAnswer', async () => {
   const sq = await ok('PUT', `/api/worlds/${W}/helper/squire`, T.jess, { name: '  Pip  ', trait: 'a nervous halfling who loves pies' });
-  assert.deepEqual(sq, { name: 'Pip', trait: 'a nervous halfling who loves pies', traitUsed: true, traitNote: '' });
+  assert.deepEqual(sq, { name: 'Pip', trait: 'a nervous halfling who loves pies', traitUsed: true, traitNote: '', voice: '' });
   sent.length = 0;
   reply = 'Dodge: attacks against you have disadvantage until your next turn.';
   await ok('POST', Q(), T.jess, { task: 'rules', question: 'What does the Dodge action do?' });

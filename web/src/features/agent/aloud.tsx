@@ -64,6 +64,32 @@ export async function speakAloud(world: string, token: string | null | undefined
 }
 
 /**
+ * Play what a voice endpoint answers (a test phrase on the Models page or in the Squire settings). Same player as
+ * speakAloud, so a newer call stops this one. Resolves with an error line to show, or null.
+ */
+export async function playVoice(url: string, token: string | null | undefined, body: unknown): Promise<string | null> {
+  stopSpeaking();
+  const mine = generation;
+  try {
+    const r = await fetch(url.startsWith('http') ? url : `${window.location.origin}${url}`, { method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return j.error ?? `The voice did not play (${r.status})`; }
+    const blob = await r.blob();
+    if (mine !== generation) return null;
+    objectUrl = URL.createObjectURL(blob);
+    audio = new Audio(objectUrl);
+    audio.onended = () => { if (mine === generation) stopSpeaking(); };
+    await audio.play();
+    return null;
+  } catch (e: any) {
+    return e?.name === 'NotAllowedError' ? 'The browser blocked the sound. Click the page, then try again.' : e?.message ?? 'The voice did not play';
+  }
+}
+
+/** One entry of a voice list (GET /agent/voices, POST /api/admin/models/voices). */
+export interface VoiceOption { id: string; name: string }
+export interface VoiceList { voices: VoiceOption[]; from: 'server' | 'openrouter' | 'elevenlabs' | 'openai' | 'none'; current: string; note?: string }
+
+/**
  * True the first time this browser sees `id`. With the docked panel and the pop-out window both open, each hears the same
  * event; without this the reply would be read twice. Storage that will not work means no dedupe, which beats silence.
  */

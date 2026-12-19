@@ -128,6 +128,10 @@ tested with a fake model but were not measured on the real model: off by default
   choosing or another chat's reply. The world setting `agentPlayerVoice` (default on) turns the
   mic and Read aloud off in players' chats, and they only show when the audio or voice job is set
   (`GET /agent/status` → `voice`).
+- **Squire voices:** each player picks the voice their Squire reads aloud in (Ask, Your Squire:
+  Voice), from the list the world's voice model offers (`GET /agent/voices`), and hears it say a
+  fixed line first (`POST /agent/speak {test: true, voice}`; never text of the player's own). The
+  Squire chat's replies are read in that voice; other replies use the world's default voice.
 - **The live transcript:** while a session records, every message carries the newest transcript
   lines and the rules terms said in them (the same terms the transcript highlights, "counter
   spell" included), each with its one-line summary; `lookup_rule` gives the full text.

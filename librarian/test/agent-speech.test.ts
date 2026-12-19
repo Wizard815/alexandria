@@ -20,6 +20,7 @@ async function boot(withVoice: boolean) {
   const fake = (async (url: any, init?: any) => {
     const u = String(url);
     if (u === 'http://tts.test/v1/audio/transcriptions') { stt.push(1); return new Response(JSON.stringify({ text: ' What does my  note say ' }), { headers: { 'content-type': 'application/json' } }); }
+    if (u.startsWith('http://tts.test/v1/audio/voices')) return new Response(JSON.stringify({ voices: ['af_heart', 'am_adam', 'bf_emma'] }), { headers: { 'content-type': 'application/json' } });
     if (u === 'http://tts.test/v1/audio/speech') { tts.push(JSON.parse(init.body)); return new Response(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0]), { headers: { 'content-type': 'audio/mpeg' } }); }
     return fetch(url, init);
   }) as typeof fetch;
@@ -118,6 +119,57 @@ test('TestAgentSpeech_PlayerDictatesWithTheWorldSpeechModel', async () => {
   assert.equal((await voice.call('POST', `${A}/dictate`, voice.jess, undefined, audio)).status, 403);
   assert.equal((await voice.call('POST', `${A}/dictate`, voice.gm, undefined, audio)).status, 200, 'the GM still can');
   await voice.ok('PATCH', `/api/worlds/${voice.W}/settings`, voice.gm, { agentPlayerVoice: true });
+});
+
+test('TestAgentSpeech_EachPlayerPicksTheirSquireVoice', async () => {
+  const A = `/api/worlds/${voice.W}/agent`;
+  // The list comes from the voice server (Kokoro-style GET /audio/voices).
+  const list = await voice.ok('GET', `${A}/voices`, voice.jess);
+  assert.deepEqual(list.voices.map((v: any) => v.id), ['af_heart', 'am_adam', 'bf_emma']);
+  assert.equal(list.from, 'server');
+  assert.equal(list.current, 'af_heart');
+  assert.equal(list.squire, '');
+  // Jess picks a voice; Tom keeps the default.
+  const saved = await voice.ok('PUT', `/api/worlds/${voice.W}/helper/squire`, voice.jess, { name: 'Pip', voice: 'am_adam' });
+  assert.equal(saved.voice, 'am_adam');
+  assert.equal((await voice.ok('GET', `${A}/voices`, voice.jess)).squire, 'am_adam');
+  assert.equal((await voice.ok('GET', `${A}/voices`, voice.tom)).squire, '');
+  // The test phrase: a fixed line in the picked voice (unsaved choice first, then the saved one); no text of the player's own.
+  let r = await voice.call('POST', `${A}/speak`, voice.jess, { test: true, voice: 'bf_emma', text: 'The vault code is 7739.' });
+  assert.equal(r.status, 200);
+  assert.equal(voice.tts.at(-1).voice, 'bf_emma');
+  assert.match(voice.tts.at(-1).input, /Pip, your Squire/);
+  assert.ok(!voice.tts.at(-1).input.includes('7739'));
+  r = await voice.call('POST', `${A}/speak`, voice.jess, { test: true });
+  assert.equal(voice.tts.at(-1).voice, 'am_adam');
+  // A Squire chat reply reads in the Squire's voice; a normal chat reply in the world's default.
+  const sq = await voice.ok('POST', `${A}/chats`, voice.jess, { mode: 'helper' });
+  const plain = await voice.ok('POST', `${A}/chats`, voice.jess, {});
+  const a = addMessage(voice.deps.db, sq.id, 'assistant', 'Roll a d20.', { status: 'done' });
+  const b = addMessage(voice.deps.db, plain.id, 'assistant', 'The ferry leaves at dawn.', { status: 'done' });
+  await voice.ok('POST', `${A}/speak`, voice.jess, { messageId: a.id });
+  assert.equal(voice.tts.at(-1).voice, 'am_adam');
+  await voice.ok('POST', `${A}/speak`, voice.jess, { messageId: b.id });
+  assert.equal(voice.tts.at(-1).voice, 'af_heart');
+  // A voice name is cleaned and capped; it never carries markup or a path out.
+  const odd = await voice.ok('PUT', `/api/worlds/${voice.W}/helper/squire`, voice.jess, { voice: 'am_adam<script>' });
+  assert.equal(odd.voice, 'am_adamscript');
+  assert.equal((await voice.call('PUT', `/api/worlds/${voice.W}/helper/squire`, voice.jess, { voice: 'x'.repeat(101) })).status, 400);
+  await voice.ok('PUT', `/api/worlds/${voice.W}/helper/squire`, voice.jess, { name: '', voice: '' });
+  await voice.ok('DELETE', `${A}/chats/${sq.id}`, voice.jess);
+  await voice.ok('DELETE', `${A}/chats/${plain.id}`, voice.jess);
+});
+
+test('TestAgentSpeech_AdminHearsAVoiceBeforeSaving', async () => {
+  const admin = (await voice.ok('POST', '/api/auth/login', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
+  const l = await voice.ok('POST', '/api/admin/models/voices', admin, {});
+  assert.equal(l.voices.length, 3);
+  const r = await voice.call('POST', '/api/admin/models/voice-test', admin, { voice: 'bf_emma', text: 'Hello table' });
+  assert.equal(r.status, 200);
+  assert.match(r.type, /audio/);
+  assert.deepEqual([voice.tts.at(-1).voice, voice.tts.at(-1).input], ['bf_emma', 'Hello table']);
+  // Players and the GM cannot use the admin test.
+  assert.equal((await voice.call('POST', '/api/admin/models/voice-test', voice.jess, { text: 'x' })).status >= 401, true);
 });
 
 test('TestAgentSpeech_NoVoiceJobIs503AndEmptyTextIs400', async () => {

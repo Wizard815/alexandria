@@ -7,7 +7,7 @@
 //
 // Squire, the quick helper (quick.ts), is the one part that uses a model: a small second one, the 'helper' job.
 //   GET  /helper/quick          is it on, which model answers, and this player's Squire (name, trait)
-//   PUT  /helper/squire         { name?, trait? } this player names their Squire and gives it a personality trait
+//   PUT  /helper/squire         { name?, trait?, voice? } this player names their Squire, gives it a personality trait and a voice
 //   GET  /helper/quick/brief    what the small model is given for a task (?task=&q=; the GM: &account=)
 //   POST /helper/quick          { task: ask|rules|turn|sheet|suggest|recap, question? } -> an answer or a handoff
 //   GET  /helper/notes          the Squire's notebook (notes and pages) for this player (the GM: ?account= id or name; none = per-player counts)
@@ -40,7 +40,7 @@ import { currentTurn, watchTurns } from '../active/turnwatch.ts';
 import { currentSession } from '../sessionchat/chat.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import { parseRoll } from '../sessionchat/dice.ts';
-import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
+import { ALL_TASKS, QUICK_TASKS, SQUIRE_NAME_MAX, SQUIRE_SCHEMA, SQUIRE_TRAIT_MAX, SQUIRE_VOICE_MAX, askQuick, getSquire, quickBrief, quickStatus, setSquire, type AnyTask, type QuickTask } from './quick.ts';
 
 const taskIn = <T extends string>(list: readonly T[]) => (v: unknown): T => {
   const t = typeof v === 'string' && v ? v : 'ask';
@@ -61,6 +61,11 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 const feature: Feature = {
   id: 'playerhelp',
   schema: SQUIRE_SCHEMA + NOTES_SCHEMA + WATCH_SCHEMA + RECALL_SCHEMA,
+  migrate(db) {
+    // Each player's Squire reads aloud in a voice they pick (agent/index.ts /speak).
+    const cols = (db.prepare('PRAGMA table_info(squire_prefs)').all() as any[]).map((c) => c.name);
+    if (cols.length && !cols.includes('voice')) db.exec(`ALTER TABLE squire_prefs ADD COLUMN voice TEXT NOT NULL DEFAULT ''`);
+  },
   settings: {
     // Squire, the players' quick helper (a small second model). Off: players only have the Squire chat and the broker.
     quickHelper: { type: 'boolean', default: true },
@@ -170,11 +175,11 @@ const feature: Feature = {
     r.put('/squire', (req, res) => {
       if (isGM(res)) throw new HttpError(403, 'Each player names their own Squire');
       const b = req.body ?? {};
-      for (const [k, max] of [['name', SQUIRE_NAME_MAX], ['trait', SQUIRE_TRAIT_MAX]] as const) {
+      for (const [k, max] of [['name', SQUIRE_NAME_MAX], ['trait', SQUIRE_TRAIT_MAX], ['voice', SQUIRE_VOICE_MAX]] as const) {
         if (b[k] !== undefined && typeof b[k] !== 'string') throw new HttpError(400, `${k} must be text`);
         if (typeof b[k] === 'string' && b[k].trim().length > max) throw new HttpError(400, `${k} must be at most ${max} characters`);
       }
-      res.json(setSquire(d.db, ctx(res).world.id, me(res), { name: b.name, trait: b.trait }));
+      res.json(setSquire(d.db, ctx(res).world.id, me(res), { name: b.name, trait: b.trait, voice: b.voice }));
     });
 
     // The Squire's notebook: the player's own, private to them and the GM, no approval.

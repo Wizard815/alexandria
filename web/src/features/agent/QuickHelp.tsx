@@ -16,6 +16,9 @@ import { useWorld } from '../../lib/world.tsx';
 import { coins } from '../../lib/format.ts';
 import { RecallExact } from './RecallExact.tsx';
 import TurnHelp from './TurnHelp.tsx';
+import VoicePick from '../voice/VoicePick.tsx';
+import type { VoiceList } from './aloud.tsx';
+import { useAuth } from '../../lib/auth.tsx';
 
 export type LookupTask = 'hp' | 'items' | 'coin' | 'slots' | 'spells' | 'stats';
 export type QuickTask = 'ask' | 'rules' | 'turn' | 'sheet' | 'suggest' | 'recap' | LookupTask;
@@ -85,7 +88,7 @@ function BrokerInBackground({ question, onChat }: { question: string; onChat: (q
 /** Fired when the player renames their Squire, so the dock button shows the new name. */
 export const SQUIRE_CHANGED = 'alx-squire-changed';
 
-interface SquireView { name: string; trait: string; traitUsed: boolean; traitNote: string }
+interface SquireView { name: string; trait: string; traitUsed: boolean; traitNote: string; /** '' = the world's default voice. */ voice?: string }
 
 /** The player names their Squire and gives it a personality trait. */
 function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved: (s: SquireView) => void; onClose: () => void }) {
@@ -93,12 +96,21 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
   const navigate = useNavigate();
   const [name, setName] = useState(squire.name === 'Squire' ? '' : squire.name);
   const [trait, setTrait] = useState(squire.trait);
+  const [voice, setVoice] = useState(squire.voice ?? '');
+  // The voices the world's voice model offers; null while loading, or when there is no voice model (no picker then).
+  const [voices, setVoices] = useState<VoiceList | null | 'off'>(null);
+  const { client } = useAuth();
+  useEffect(() => {
+    let live = true;
+    w.call<VoiceList>('GET', '/agent/voices').then((l) => { if (live) setVoices(l.from === 'none' && !l.current ? 'off' : l); }).catch(() => { if (live) setVoices('off'); });
+    return () => { live = false; };
+  }, [w]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { onSaved(await w.call<SquireView>('PUT', '/helper/squire', { name, trait })); window.dispatchEvent(new CustomEvent(SQUIRE_CHANGED)); onClose(); }
+    try { onSaved(await w.call<SquireView>('PUT', '/helper/squire', { name, trait, ...(voices !== 'off' ? { voice } : {}) })); window.dispatchEvent(new CustomEvent(SQUIRE_CHANGED)); onClose(); }
     catch (err: any) { setError(err?.message ?? String(err)); }
     finally { setBusy(false); }
   };
@@ -107,6 +119,14 @@ function SquireSetup({ squire, onSaved, onClose }: { squire: SquireView; onSaved
       <label className="small">Name <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Squire" aria-label="Your Squire's name" /></label>
       <label className="small">Personality <input className="input" value={trait} onChange={(e) => setTrait(e.target.value)} maxLength={200} placeholder="e.g. a nervous halfling who loves pies" aria-label="Your Squire's personality" /></label>
       <p className="muted small" style={{ margin: 0 }}>Your Squire answers in this personality. It changes how it sounds, never what it may tell you.</p>
+      {voices !== 'off' && (
+        <div className="small stack tight" data-testid="squire-voice">
+          <span>Voice (when it reads aloud)</span>
+          <VoicePick list={voices} value={voice} onChange={setVoice} label="Your Squire's voice" testId="squire-voice-pick" phrase={false} inputClass="input"
+            defaultLabel={voices?.current ? `World default (${voices.current})` : 'World default'}
+            test={{ url: `/api/worlds/${encodeURIComponent(info.id)}/agent/speak`, token: client.token, body: (v) => ({ test: true, voice: v }) }} />
+        </div>
+      )}
       <p className="small" style={{ margin: 0 }}><i className="fa-solid fa-book-bookmark" aria-hidden="true" /> Memory: <a href={`/w/${info.slug}/squire-notebook`} onClick={(e) => { e.preventDefault(); navigate(`/w/${info.slug}/squire-notebook`); }} data-testid="squire-notebook-link">open your Squire notebook</a> (what it remembers for you).</p>
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="row" style={{ gap: 6 }}>

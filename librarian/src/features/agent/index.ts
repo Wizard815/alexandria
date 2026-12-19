@@ -5,7 +5,9 @@
 // approves them (POST /actions/:id). Combat tools and statblocks live here.
 import express, { Router } from 'express';
 import type { Feature } from '../types.ts';
-import { hasJob, transcribe, speak, ModelUnavailable, withPriority } from '../../core/ai.ts';
+import { hasJob, jobConfig, transcribe, speak, ModelUnavailable, withPriority } from '../../core/ai.ts';
+import { voicesFor } from '../models/voices.ts';
+import { getSquire, squireVoice } from '../playerhelp/quick.ts';
 import { buildHint } from '../audio/hint.ts';
 import { all, one, run } from '../../core/db.ts';
 import { only } from '../../core/events.ts';
@@ -150,29 +152,49 @@ function routes(d: import('../../app.ts').Deps) {
 
   // Read a reply aloud on the GM's own device: the text goes to the world's own text-to-speech model (the voice job) and the
   // audio comes back to the caller only. It is never played to the table; the GM-only text of a reply stays on the GM's device.
-  // A player reads only a reply from their own chat ({messageId}), never text of their choosing.
+  // A player reads only a reply from their own chat ({messageId}), never text of their choosing; their Squire's chat
+  // speaks in the voice they picked for it. { test: true, voice? } reads a fixed line ("Hello, I am <Squire>...") so a
+  // player can hear a voice before picking it. The GM may name a voice for one request ({ text, voice }).
   r.post('/speak', async (req, res) => {
     const who = caller(req, res);
     let raw: string;
-    if (who.harness === 'gm') raw = str(req.body?.text, 'text', { max: 20000 });
-    else {
+    let voice = '';
+    if (who.harness === 'gm') {
+      raw = str(req.body?.text, 'text', { max: 20000 });
+      voice = squireVoice(req.body?.voice);
+    } else {
       if (featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) throw new HttpError(403, 'The GM has turned voice off in player chats');
-      const mid = str(req.body?.messageId, 'messageId', { max: 80 });
-      const m = one<{ content: string }>(d.db, `SELECT m.content FROM agent_messages m JOIN agent_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND m.status = 'done' AND m.blocked = 0 AND c.world_id = ? AND c.account_id = ? AND c.harness = 'player'`, mid, W(res), me(res));
-      if (!m) throw new HttpError(404, 'Reply not found');
-      raw = m.content.slice(0, 20000);
+      const sq = getSquire(d.db, W(res), me(res));
+      if (req.body?.test === true) {
+        raw = `Hello, I am ${sq.name}, your Squire. Ready when you are.`;
+        voice = req.body?.voice === undefined ? sq.voice : squireVoice(req.body.voice);
+      } else {
+        const mid = str(req.body?.messageId, 'messageId', { max: 80 });
+        const m = one<{ content: string; mode: string }>(d.db, `SELECT m.content, c.mode FROM agent_messages m JOIN agent_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND m.status = 'done' AND m.blocked = 0 AND c.world_id = ? AND c.account_id = ? AND c.harness = 'player'`, mid, W(res), me(res));
+        if (!m) throw new HttpError(404, 'Reply not found');
+        raw = m.content.slice(0, 20000);
+        if (m.mode === 'helper') voice = sq.voice;
+      }
     }
     const text = speakable(raw);
     if (!text) throw new HttpError(400, 'There is nothing to read aloud');
     if (!hasJob(d, 'voice')) throw new HttpError(503, 'No voice model is set (Admin, Models: the voice job)');
     try {
-      const out = await speak(d, text, { format: 'mp3' });
+      const out = await speak(d, text, { format: 'mp3', ...(voice ? { voice } : {}) });
       res.setHeader('Cache-Control', 'no-store');
       res.type(out.mime).send(Buffer.from(out.audio));
     } catch (e) {
       if (e instanceof ModelUnavailable) throw new HttpError(503, 'The voice model is not available right now');
       throw e;
     }
+  });
+
+  // The voices the world's voice model offers (models/voices.ts), for a player's Squire voice and the GM. Any member.
+  r.get('/voices', async (req, res) => {
+    const who = caller(req, res);
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) return res.json({ voices: [], from: 'none', current: '', note: 'The GM has turned voice off in player chats' });
+    const list = await voicesFor(d, jobConfig(d, 'voice'));
+    res.json({ ...list, ...(who.harness === 'player' ? { squire: getSquire(d.db, W(res), me(res)).voice } : {}) });
   });
 
   // A picture for the next message in this chat (the raw bytes as the body). Only the chat's owner can add or fetch one.
