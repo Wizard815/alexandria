@@ -463,6 +463,36 @@ on, the GM's own and imported ones first, and only the names of the rest.
 The full list runs to tens of kilobytes with thirty rules, and a tool result
 is cut long before that, which used to hide a new rule at the end.
 
+### Tools for AI apps
+
+A rule can give Claude Desktop, Claude Code and other MCP apps its own tools
+([MCP.md](MCP.md)), in a `tools` part. Each tool is a name, a sentence that
+says when to use it, and one thing it points at:
+
+```json
+"tools": [
+  { "name": "counts", "description": "How many hero dice each player holds.", "read": "counters" },
+  { "name": "deeds", "description": "Brave deeds logged so far.", "read": "records", "kind": "deed" },
+  { "name": "grant", "description": "Give a player a hero die for a brave deed.", "action": "grant" },
+  { "name": "log_deed", "description": "Write down a brave deed.", "recordAction": "log-deed" },
+  { "name": "day", "description": "Start a downtime day.", "prompt": "day" }
+]
+```
+
+| Points at | What the tool does | Who gets it |
+| --- | --- | --- |
+| `"read": "counters"` | Everyone's counters (a player: their own) | every key |
+| `"read": "records", "kind"` | One of the rule's lists | every key |
+| `"action"` | Runs one of its actions | `by: gm`: GM write keys; `by: player` or `owner`: that player's key; `by: any`: GM write keys |
+| `"recordAction"` | Runs one of its record actions, with the fields it asks for | as for actions |
+| `"prompt"` | Opens one of its prompts | GM write keys |
+
+At most 8 tools; names are lowercase letters, digits and `_`. Apps see them
+as `mod_<rule id>__<name>` (so `mod_hero_dice__grant`), and only while the
+rule is on in that world. A rule for the GM only never gives players a tool.
+The check says what is wrong, e.g. *tools[2].action "nope" is not one of
+this rule's actions*.
+
 ### New things piling up
 
 `web/e2e/buildup-real.mjs` (real models, about half a cent) turns on most

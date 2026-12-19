@@ -110,7 +110,7 @@ export function createApp(opts: AppOptions = {}) {
   const hits = new Map<string, { n: number; at: number }>();
   const sweep = setInterval(() => { const cut = Date.now() - 60_000; for (const [k, v] of hits) if (v.at < cut) hits.delete(k); }, 60_000);
   sweep.unref();
-  app.use(['/api', '/mcp', '/v1'], (req, res, next) => {
+  app.use(['/api', '/mcp', '/v1', '/oauth'], (req, res, next) => {
     if (!limit) return next();
     const k = req.ip ?? 'unknown';
     const h = hits.get(k);
