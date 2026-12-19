@@ -231,6 +231,27 @@ func _game_gm() -> void:
 		await process_frame
 	check(g.backend.demo.stash.any(func(it): return it.name == "Silver chalice"), "loot goes into the party stash")
 	check(not g.card.visible, "the loot card closes")
+	# arrows: the room through the door that way
+	var from_room: String = g.at_room
+	var way := Vector2i.ZERO
+	for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+		if g.neighbour(d) != "":
+			way = d
+			break
+	var next_room: String = g.neighbour(way)
+	check(next_room != "" and g.layout.links[from_room].has(next_room), "an arrow finds the room through the door that way")
+	var ev := InputEventKey.new()
+	ev.keycode = {Vector2i(1, 0): KEY_RIGHT, Vector2i(0, 1): KEY_S, Vector2i(-1, 0): KEY_A, Vector2i(0, -1): KEY_UP}[way]
+	ev.pressed = true
+	g._unhandled_input(ev)
+	for i in range(400):
+		await process_frame
+		if g.card.visible:
+			g.press_card(1)
+		if not g.busy and g.at_room == next_room:
+			break
+	check(g.at_room == next_room, "an arrow key walks the party through that door")
+	check(g.buttons.has("go_up") and g.buttons.go_up.visible, "the on-screen arrows are there")
 	g._toggle_map(true)
 	check(g.cam.zoom.x <= 1.0, "the map view zooms out to fit")
 	g.queue_free()
@@ -271,5 +292,16 @@ func _game_player() -> void:
 	check(g.votes.get("drm_1", []).has("Jessamine"), "a player votes by clicking a room")
 	await g.vote_at(g.layout.center_of("drm_1"))
 	check(not g.votes.has("drm_1"), "clicking again takes the vote back")
+	var pway := Vector2i.ZERO
+	for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+		if g.neighbour(d) != "":
+			pway = d
+			break
+	var pnext: String = g.neighbour(pway)
+	check(pnext != "", "a player's arrows find a door too")
+	await g.step(pway)
+	for i in range(10):
+		await process_frame
+	check(g.votes.get(pnext, []).has("Jessamine") and g.at_room == "drm_0", "a player's arrow is a vote, the party stays")
 	g.queue_free()
 	await process_frame

@@ -35,6 +35,7 @@ const TRAP_SEEN := 41
 const STEP_TIME := 0.09
 const POLL_GM := 5.0
 const POLL_PLAYER := 2.5
+const KEY_DIRS := {KEY_UP: Vector2i(0, -1), KEY_W: Vector2i(0, -1), KEY_DOWN: Vector2i(0, 1), KEY_S: Vector2i(0, 1), KEY_LEFT: Vector2i(-1, 0), KEY_A: Vector2i(-1, 0), KEY_RIGHT: Vector2i(1, 0), KEY_D: Vector2i(1, 0)}
 const LIGHT_RADIUS := {"torch": 5.0, "lantern": 7.0, "candle": 3.0, "spell": 6.0, "everburning": 6.0}
 
 const INK := Color(0.93, 0.89, 0.8)
@@ -94,6 +95,7 @@ var tip_label: Label
 var center_label: Label
 var strip: Control
 var picker: PanelContainer
+var pad: GridContainer
 
 
 class MapView extends Node2D:
@@ -380,6 +382,50 @@ func _unhandled_input(event: InputEvent) -> void:
 			walk_to(target)
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		_toggle_map(event.button_index == MOUSE_BUTTON_WHEEL_DOWN)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var dir: Vector2i = KEY_DIRS.get(event.keycode, Vector2i.ZERO)
+		if dir != Vector2i.ZERO:
+			get_viewport().set_input_as_handled()
+			step(dir)
+
+
+## Arrow keys, WASD and the on-screen arrows: the room through the door that way. The Game Master walks the party
+## there; a player votes for it.
+func step(dir: Vector2i) -> void:
+	if busy or card.visible or picker.visible or run.get("status", "") != "running" or at_room == "":
+		return
+	var target := neighbour(dir)
+	if target == "":
+		toast(W.NO_DOOR, MUTED)
+		return
+	if backend.role == "gm":
+		walk_to(target)
+	else:
+		await vote_room(target)
+
+
+## The linked room whose centre lies most nearly in that direction from the party's room ("" when none does).
+func neighbour(dir: Vector2i) -> String:
+	if layout == null or not layout.links.has(at_room):
+		return ""
+	var from := Vector2(layout.center_of(at_room))
+	var want := Vector2(dir).normalized()
+	var best := ""
+	var best_dot := 0.35
+	for id in layout.links[at_room]:
+		if backend.role != "gm" and not _visible_room(id) and not _door_seen(id):
+			continue
+		var d := (Vector2(layout.center_of(id)) - from).normalized()
+		var dot := d.dot(want)
+		if dot > best_dot:
+			best_dot = dot
+			best = id
+	return best
+
+
+## A player may vote for an unexplored room next to one the party has been in (they see its door).
+func _door_seen(id: String) -> bool:
+	return layout.links.get(id, []).has(at_room)
 
 
 ## The Game Master sends the party to a room: one Delve turn and an "enter" per room on the way. Stops early when
@@ -656,6 +702,10 @@ func vote_at(c: Vector2i) -> void:
 		for id in layout.corridor_ends(c):
 			if id != at_room:
 				target = id
+	await vote_room(target)
+
+
+func vote_room(target: String) -> void:
 	if target == "" or target == at_room:
 		return
 	var mine := _my_vote()
@@ -1154,6 +1204,29 @@ func _build_hud() -> void:
 		b.pressed.connect(spec[3])
 		bottom.add_child(b)
 		buttons[spec[0]] = b
+	pad = GridContainer.new()
+	pad.columns = 3
+	pad.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	pad.position = Vector2(-44, -20)
+	pad.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pad.add_theme_constant_override("h_separation", 1)
+	pad.add_theme_constant_override("v_separation", 1)
+	for spec in [["", Vector2i.ZERO], ["up", Vector2i(0, -1)], ["", Vector2i.ZERO], ["left", Vector2i(-1, 0)], ["", Vector2i.ZERO], ["right", Vector2i(1, 0)], ["", Vector2i.ZERO], ["down", Vector2i(0, 1)], ["", Vector2i.ZERO]]:
+		if spec[0] == "":
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(13, 13)
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pad.add_child(gap)
+			continue
+		var pb := Button.new()
+		pb.text = W.ARROWS[spec[0]]
+		pb.tooltip_text = W.TIP_ARROW
+		pb.custom_minimum_size = Vector2(13, 13)
+		var dir: Vector2i = spec[1]
+		pb.pressed.connect(func(): step(dir))
+		pad.add_child(pb)
+		buttons["go_" + spec[0]] = pb
+	root.add_child(pad)
 	log_label = Label.new()
 	log_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	log_label.position = Vector2(-4, -14)
@@ -1272,7 +1345,7 @@ func _set_buttons() -> void:
 	var running: bool = run.get("status", "") == "running"
 	for k in buttons.keys():
 		var b: Button = buttons[k]
-		b.visible = (gm and k != "look" or k in ["torch", "map"] or (not gm and k == "look")) and not run.is_empty()
+		b.visible = (gm and k != "look" or k in ["torch", "map"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
 		b.disabled = (busy or not running) and k != "map"
 
 

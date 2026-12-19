@@ -27,7 +27,7 @@ const TIP_TORCH := "Light a fresh torch"
 const TIP_DOWN := "Go down a level"
 const TIP_MAP := "See the whole dungeon"
 const TIP_LEAVE := "Leave the delve"
-const TIP_ROOM_GM := "Click a room to walk the party there (a turn per room)"
+const TIP_ROOM_GM := "Click a room, or use the arrows, to walk the party there (a turn per room)"
 
 # rooms
 const UNEXPLORED := "?"
@@ -88,7 +88,7 @@ const CLOSE := "CLOSE"
 const VOTES := "%d WANT TO GO"
 const VOTED := "YOU VOTED: %s"
 const UNVOTED := "VOTE TAKEN BACK"
-const TIP_ROOM_PLAYER := "Click to vote to go here (the Game Master moves the party)"
+const TIP_ROOM_PLAYER := "Click (or use the arrows) to vote to go here (the Game Master moves the party)"
 const NOT_DIVING := "NOBODY IS DIVING - SET UP THE PARTY ON THE DELVE PAGE"
 const KIND := {"hall": "HALL", "stairs": "STAIRS", "shrine": "SHRINE", "treasure": "TREASURE", "lair": "LAIR", "exit": "WAY OUT", "water": "WATER", "secret": "SECRET", "room": ""}
 const FOE_NAMES := "%d x %s"
@@ -102,3 +102,8 @@ const DRANK := "%s DRINKS %s"
 const HEALS := "%s HEALS %s"
 const APPLIED := "SHEETS UPDATED"
 const DOWN_HERO := "%s IS DOWN"
+
+# moving (0.4)
+const NO_DOOR := "NO DOOR THAT WAY"
+const ARROWS := {"up": "^", "down": "v", "left": "<", "right": ">"}
+const TIP_ARROW := "Go through the door that way (arrow keys and WASD work too)"
