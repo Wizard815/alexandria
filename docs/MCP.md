@@ -12,11 +12,41 @@ person's access:
 
 | Key | The app can |
 | --- | --- |
-| A player's key (read-only, one is made when they join) | Read what that player can see. Never GM pages, never another player's things. |
+| A player's key (read-only; works once the GM lets players connect AI apps) | Read what that player can see. Never GM pages, never another player's things. |
 | A GM's read key | Read everything in the world. Change nothing. |
 | A GM's write key | Also save pages, add NPCs, give items and coin, send quick events, run combat... |
 
 Make keys in the world under **Connect an AI**. A key is shown once.
+
+## Who can connect
+
+The **Game Master** sets this up for their own world. No admin needs to
+allow it.
+
+- The GM can always connect their own AI apps.
+- Players can connect theirs only once the GM ticks **Players can connect AI
+  apps** on the GM's Connect AI page (the world setting `aiPlayers`). Then
+  players find it under **More → Connect an AI**, and each new player gets a
+  read-only key when they join. Off, players don't see the page, their keys
+  don't work on `/mcp`, and they can't approve an app. Their keys still work
+  for calendar sync. Worlds that had players before this switch came in keep
+  it on.
+- A player's app is always read-only and sees only what that player sees.
+- The server admin has one switch for the whole server:
+  `ALX_APP_CONNECT=0` turns off apps that ask for a connection (below).
+
+### Ways to sign an app in
+
+`/mcp` does not talk to Authentik or any other sign-in service itself. An
+app gets a scribe key one of three ways:
+
+1. **Paste a key** made under Connect an AI (Claude Desktop extension,
+   Claude Code, Cursor).
+2. **Sign in and approve** (OAuth): the app opens Alexandria's approve page,
+   the person signs in the way they normally do (password, or Authentik if
+   the server uses it), picks the world and read or write, and taps Allow.
+3. **A device code** for apps with no browser: the app shows a code, the
+   person types it at `/connect`.
 
 ## Claude Desktop
 
@@ -155,6 +185,8 @@ only to the players who did.
 - **A mod's tools are missing**: the mod is off in this world, it is for the
   GM only, or (a rule each player turns on) this player has not turned it on.
   A tool name an Alexandria tool already uses is left out.
+- **"Your GM has not turned on AI apps for players"**: the GM needs to
+  tick **Players can connect AI apps** on their Connect AI page.
 - **"No app is waiting with that code"**: the code ran out (10 minutes)
   or was already answered. Ask the app for a new one.
 - **A custom connector says it cannot reach the server**: Alexandria is

@@ -16,8 +16,9 @@ import type { Deps } from '../../app.ts';
 import type { Feature } from '../types.ts';
 import { all, one, run } from '../../core/db.ts';
 import { type Auth, authenticate, createKey } from '../../core/auth.ts';
-import { HttpError, id, now, sha256 } from '../../core/util.ts';
+import { HttpError, id, now, parseJson, sha256 } from '../../core/util.ts';
 import { baseUrl } from '../../routes/mcpBundle.ts';
+import { PLAYERS_OFF, mayConnect } from './policy.ts';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS oauth_clients (
@@ -271,6 +272,7 @@ function appRoutes(app: express.Express, d: Deps) {
     const worldId = String(req.body?.worldId ?? '');
     const m = one<{ role: string }>(db, 'SELECT role FROM members WHERE world_id = ? AND account_id = ?', worldId, auth.account.id);
     if (!m) throw new HttpError(400, 'Pick one of your worlds');
+    if (!mayConnect(db, worldId, m.role)) throw new HttpError(403, PLAYERS_OFF);
     const access = req.body?.access === 'write' ? 'write' : 'read';
     if (access === 'write' && m.role !== 'gm') throw new HttpError(403, "Only the world's GM can give an app write access");
     const code = row.kind === 'code' ? `alx_cod_${b64url(randomBytes(24))}` : null;
@@ -288,9 +290,25 @@ function appRoutes(app: express.Express, d: Deps) {
   });
 }
 
+/**
+ * aiPlayers came in after players already got an AI key when they joined. Worlds that existed then keep that
+ * (turned on once, the first time this runs); worlds made later start with it off until their GM turns it on.
+ */
+function migrate(db: Deps['db']) {
+  db.exec('CREATE TABLE IF NOT EXISTS appconnect_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+  if (one(db, "SELECT 1 FROM appconnect_meta WHERE k = 'aiPlayers-kept'")) return;
+  for (const w of all<{ id: string; settings: string }>(db, "SELECT id, settings FROM worlds WHERE id IN (SELECT world_id FROM members WHERE role = 'player')")) {
+    const s = parseJson<Record<string, unknown>>(w.settings ?? '{}', {});
+    if (s.aiPlayers === undefined) run(db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify({ ...s, aiPlayers: true }), w.id);
+  }
+  run(db, "INSERT INTO appconnect_meta (k, v) VALUES ('aiPlayers-kept', ?)", now());
+}
+
 const feature: Feature = {
   id: 'appconnect',
   schema: SCHEMA,
+  migrate,
+  settings: { aiPlayers: { type: 'boolean', default: false } },
   appRoutes,
 };
 export default feature;

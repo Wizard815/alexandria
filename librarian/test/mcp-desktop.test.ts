@@ -90,6 +90,7 @@ before(async () => {
   T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'keeper', password: 'gm password 123' })).token;
   W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Ravenmoor', gmAccountId: gm })).id;
   const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'jess', password: 'player pass 123', characterName: 'Jess' });
   T.jess = j.token;
   jessId = j.account?.id ?? (await ok('GET', '/api/me', T.jess)).account?.id ?? (await ok('GET', '/api/me', T.jess)).id;

@@ -346,6 +346,7 @@ test('Agent: combat tools through MCP place a creature in initiative and read as
   const e = bare;
   const key = async (t: string, access: string) => (await e.ok('POST', '/api/keys', t, { scope: 'scribe', label: access, worldId: e.W, access })).key;
   const gmKey = await key(e.T.gm, 'write');
+  await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { aiPlayers: true });
   const rpc = async (k: string, name: string, args: any = {}) => (await e.call('POST', '/mcp', k, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).body;
   const names = async (k: string) => (await e.call('POST', '/mcp', k, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result.tools.map((t: any) => t.name);
   const writes = ['add_combatant', 'damage_combatant', 'heal_combatant', 'set_conditions', 'next_turn', 'make_statblock'];

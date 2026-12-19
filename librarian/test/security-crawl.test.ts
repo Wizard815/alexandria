@@ -335,6 +335,7 @@ test('TestSecurityCrawl_SearchNeverFindsASecretMarker', async () => {
 });
 
 test('TestSecurityCrawl_PlayersMcpEndpointLeaksNothing', async () => {
+  await http.ok('PATCH', `/api/worlds/${S.W}/settings`, S.T.gm, { aiPlayers: true });
   const leaks: string[] = [];
   const rpc = async (key: string, method: string, params: unknown) => (await call('POST', '/mcp', key, { jsonrpc: '2.0', id: 1, method, params })).json;
   const argsFor = (props: Record<string, any>, pageRef: string): Record<string, unknown> => {
@@ -841,6 +842,7 @@ test('TestSecurityAuth_OtherWorldsAreClosedToEveryone', async () => {
 });
 
 test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
+  await http.ok('PATCH', `/api/worlds/${S.W}/settings`, S.T.gm, { aiPlayers: true });
   const W = `/api/worlds/${S.W}`;
   const k = await http.ok('POST', '/api/keys', S.T.jess, { scope: 'scribe', worldId: S.W, label: 'short lived', access: 'read' });
   assert.equal((await call('GET', `${W}/library/pages`, k.key)).status, 200);

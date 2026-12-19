@@ -136,6 +136,10 @@ test('TestAppConnect_PlayersGetReadOnlyAndNoIsNo', async () => {
   const p = pkce();
   const rid = new URL((await authorize(client_id, CALLBACK, p.challenge)).headers.get('location')!, base).searchParams.get('request')!;
   assert.equal((await call('POST', `/api/connect/requests/${rid}/decide`, T.jess, { approve: true, worldId: W, access: 'write' })).status, 403);
+  const off = await call('POST', `/api/connect/requests/${rid}/decide`, T.jess, { approve: true, worldId: W, access: 'read' });
+  assert.equal(off.status, 403, 'players cannot approve an app until the GM turns player AI apps on');
+  assert.match(JSON.stringify(off.body), /Players can connect AI apps/);
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const code = new URL((await ok('POST', `/api/connect/requests/${rid}/decide`, T.jess, { approve: true, worldId: W, access: 'read' })).redirect).searchParams.get('code')!;
   const tok = (await ok('POST', '/oauth/token', undefined, { grant_type: 'authorization_code', code, client_id, redirect_uri: CALLBACK, code_verifier: p.verifier })).access_token;
   const list = await tools(tok);

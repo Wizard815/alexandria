@@ -18,6 +18,8 @@ export interface WorldSettings {
   quickEventTimer: number | null; themeEffects: boolean; calendar: 'builtin' | 'off';
   playerChangesNeedApproval?: boolean; gmChangeReason?: boolean; brokerEnabled?: boolean; brokerPayer?: 'self' | 'party'; brokerPartyPay?: boolean;
   playerTransfers?: boolean;
+  /** The GM lets players connect AI apps (MCP) of their own. */
+  aiPlayers?: boolean;
 }
 
 export interface WorldInfo { id: string; slug: string; name: string; role: Role; settings: WorldSettings }
@@ -122,6 +124,11 @@ export function WorldProvider({ children }: { children: ReactNode }) {
 /** A world served by something other than /api/worlds/:id (the library admin). */
 export function StaticWorldProvider({ value, children }: { value: WorldState; children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The world, or null on pages that also show outside one (the library admin). */
+export function useMaybeWorld() {
+  return useContext(Ctx);
 }
 
 export function useWorld() {

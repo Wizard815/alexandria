@@ -90,7 +90,7 @@ export function Join() {
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const [character, setCharacter] = useState('');
-  const [done, setDone] = useState<{ slug: string; mcp: McpConnection } | null>(null);
+  const [done, setDone] = useState<{ slug: string; mcp: McpConnection | null } | null>(null);
   const a = useAction();
 
   const submit = (e: FormEvent) => {
@@ -105,8 +105,8 @@ export function Join() {
 
   if (done) {
     return (
-      <Frame title="You're in" lead="Welcome to the table. Your AI app can be connected right now. Nothing else to set up.">
-        <McpCard mcp={done.mcp} />
+      <Frame title="You're in" lead={done.mcp ? 'Welcome to the table. Your AI app can be connected right now. Nothing else to set up.' : 'Welcome to the table. Nothing else to set up.'}>
+        {done.mcp && <McpCard mcp={done.mcp} />}
         <button type="button" className="btn primary" onClick={() => nav(`/w/${done.slug}`)}>Open the world</button>
       </Frame>
     );

@@ -20,6 +20,7 @@ import { modMcpTools } from '../features/mods/mcptools.ts';
 import type { DB } from '../core/db.ts';
 import { VERSION } from '../version.ts';
 import { baseUrl, claudeDesktopBundle } from './mcpBundle.ts';
+import { PLAYERS_OFF, mayConnect } from '../features/appconnect/policy.ts';
 
 type Tool = McpTool;
 
@@ -110,6 +111,7 @@ export default function mcpServerRoutes(d: Deps) {
     }
     const m = one<{ role: string }>(d.db, 'SELECT role FROM members WHERE world_id = ? AND account_id = ?', auth.keyWorldId, auth.account.id);
     if (!m) return rpcError(req.body?.id, -32001, 'This key no longer has a world', 401);
+    if (!mayConnect(d.db, auth.keyWorldId, m.role)) return rpcError(req.body?.id, -32001, PLAYERS_OFF, 403);
     const canWrite = auth.access === 'write' && m.role === 'gm';
     const ws = { ...DEFAULT_SETTINGS, ...parseJson(one<{ settings: string }>(d.db, 'SELECT settings FROM worlds WHERE id = ?', auth.keyWorldId)?.settings ?? '{}', {}) };
     const role = m.role === 'gm' ? 'gm' : 'player';

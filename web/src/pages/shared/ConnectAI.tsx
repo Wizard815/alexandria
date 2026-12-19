@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.tsx';
-import { useLoad } from '../../lib/world.tsx';
+import { useLoad, useMaybeWorld } from '../../lib/world.tsx';
 import { when } from '../../lib/format.ts';
 import { ErrorBox, Field, PageHead, useAction } from '../../ui/index.tsx';
 import { ClaudeDesktopSteps, McpCard, type McpConnection } from './McpCard.tsx';
@@ -20,6 +20,14 @@ export default function ConnectAI() {
   const a = useAction();
   const isGM = w?.role === 'gm';
   const mcpAddress = `${window.location.origin}/mcp`;
+  const ws = useMaybeWorld();
+  const playersOn = ws?.info.settings?.aiPlayers === true;
+  // A player's page is closed until the GM lets players connect AI apps here.
+  const closed = !!w && !isGM && !playersOn;
+  const setPlayers = (on: boolean) => void a.run(async () => {
+    await ws!.w.call('PATCH', '/settings', { aiPlayers: on });
+    await ws!.reloadInfo();
+  });
 
   const make = (access: 'read' | 'write') => void a.run(async () => {
     if (!w) {
@@ -43,11 +51,30 @@ export default function ConnectAI() {
       <PageHead
         title={w ? 'Connect AI' : 'Keys & AI'}
         lead={w
-          ? isGM
+          ? closed
+            ? 'Connect an AI app to this world once your GM allows it.'
+            : isGM
             ? 'Give an AI app access to this world through MCP. A read key only looks things up; a write key can also change things as the GM.'
             : 'Give an AI app access to this world through MCP. Your key is read-only: it sees only what you can see and cannot change anything. One was made for you when you joined; make another for each app.'
           : 'Admin keys work with the admin API (accounts, worlds, sources). For a world’s AI connection, open the world and use “Connect an AI”.'}
       />
+      {isGM && ws && (
+        <div className="card" data-testid="ai-players">
+          <h2>Players' AI apps</h2>
+          <label className="row" style={{ alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={playersOn} disabled={a.busy} onChange={(e) => setPlayers(e.target.checked)} />
+            <span>Players can connect AI apps</span>
+          </label>
+          <p className="small muted">
+            {playersOn
+              ? <>On. Players find this under <b>More → Connect an AI</b>. Their apps are read-only and see only what that player can see. New players also get a key when they join. The address is <span className="mono">{mcpAddress}</span>.</>
+              : 'Off. Players do not see Connect an AI, their keys do not work with AI apps, and they cannot approve an app. Your own keys always work.'}
+          </p>
+        </div>
+      )}
+      {closed ? (
+        <div className="card"><p>Your GM has not turned on AI apps for players in this world yet. Ask them to switch on “Players can connect AI apps” on their Connect AI page.</p></div>
+      ) : (<>
       <div className="card">
         <Field label="Name this key" help="So you can tell your apps apart, e.g. “Claude on my laptop”."><input value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
         <div className="row">
@@ -70,9 +97,10 @@ export default function ConnectAI() {
           <p className="tiny muted">Mods add tools too: while a house rule with tools or a code mod is on in this world, Claude sees its tools next to Alexandria's own.</p>
         </div>
       )}
+      </>)}
       {adminKey && <div className="card gold"><h2>New admin key</h2><p className="small muted">Shown once. Send it as <span className="mono">Authorization: Bearer …</span>.</p><p className="mono" style={{ wordBreak: 'break-all' }}>{adminKey}</p></div>}
       <ErrorBox error={keys.error} />
-      <div className="card flush scroll-x">
+      {!closed && <div className="card flush scroll-x">
         <table className="table">
           <thead><tr><th>Key</th><th>Access</th><th>Made</th><th>Last used</th><th /></tr></thead>
           <tbody>
@@ -88,7 +116,7 @@ export default function ConnectAI() {
             {!mine.length && !keys.error && <tr><td colSpan={5} className="muted">No keys yet.</td></tr>}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

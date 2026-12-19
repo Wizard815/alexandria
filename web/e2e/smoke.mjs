@@ -67,6 +67,8 @@ try {
   // Some content via the API.
   await api('PUT', '/api/worlds/bloodearth/library/pages', gmToken, { path: 'Old Kesh', visibility: 'party', markdown: '# Old Kesh\nA port.\n\n> [!secret]\n> Smugglers own it.\n' });
   await api('PUT', '/api/worlds/bloodearth/library/pages', gmToken, { path: 'Plot', markdown: 'The twist.' });
+  // The GM lets players connect AI apps, so a new player gets a key when they join.
+  await api('PATCH', '/api/worlds/bloodearth/settings', gmToken, { aiPlayers: true });
   const { code } = await api('POST', '/api/worlds/bloodearth/invites', gmToken, { role: 'player' });
 
   // 3. A player joins with the code and gets their AI connection.
