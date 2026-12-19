@@ -22,6 +22,7 @@ const W := preload("res://scripts/words.gd")
 const LOOKS_TEX := preload("res://assets/sprites/looks.png")   # 30 hero looks, 10 x 3
 const FOES_TEX := preload("res://assets/sprites/foes.png")     # 20 foe looks, 10 x 2
 const LOOK_COUNT := 30
+const CUSTOM := 100   # looks from 100 up: pictures players gave, approved by the Game Master (the mod's /sprites)
 
 # a room kind's mark in the middle of the room (Tiny Dungeon tiles)
 const KIND_TILES := {"stairs": 39, "shrine": 32, "treasure": 89, "lair": 65, "exit": 46, "water": 19}
@@ -58,6 +59,10 @@ var plan := {}             # room id -> {from, kind}
 var votes := {}            # room id -> [names]
 var plan_key := ""
 var fighters: Array = []   # during a fight: {look, hp, max} per hero
+var custom := {}           # look number -> ImageTexture, for players' own pictures
+var custom_heroes: Array = []
+var sprites_left := 0.0
+var look_grid: GridContainer
 var at_room := ""
 var party_pos := Vector2.ZERO
 var busy := false
@@ -185,10 +190,35 @@ func _connect() -> void:
 
 
 func _load_all() -> void:
+	await _load_sprites()
 	if backend.role == "gm":
 		var f := await backend.foes()
 		foe_list = f.get("foes", [])
 	await refresh(true)
+
+
+## Players' own pictures (16 x 16 PNGs the Game Master approved), as textures by look number.
+func _load_sprites() -> void:
+	var r := await backend.sprites()
+	for x in r.get("sprites", []):
+		var look := int(x.look)
+		if custom.has(look):
+			continue
+		var img := Image.new()
+		if img.load_png_from_buffer(Marshalls.base64_to_raw(str(x.png))) == OK:
+			custom[look] = ImageTexture.create_from_image(img)
+			if str(x.kind) == "hero":
+				custom_heroes.append(look)
+
+
+## Draw a hero's (looks.png) or foe's (foes.png) look, or a player's own picture.
+func _draw_look(ci: CanvasItem, rect: Rect2, look: int, foe: bool, col := Color.WHITE) -> void:
+	if look >= CUSTOM:
+		if custom.has(look):
+			ci.draw_texture_rect(custom[look], rect, false, col)
+			return
+		look = look % (20 if foe else LOOK_COUNT)
+	ci.draw_texture_rect_region(FOES_TEX if foe else LOOKS_TEX, rect, _look_src(look), col)
 
 
 ## The party from the mod: who is diving (players and companions) with their looks, and for the Game Master their
@@ -218,6 +248,9 @@ func refresh(first := false) -> void:
 		_update_hud()
 		return
 	var st := await backend.state_of(str(r.id))
+	if Time.get_ticks_msec() / 1000.0 > sprites_left:
+		sprites_left = Time.get_ticks_msec() / 1000.0 + 30.0
+		await _load_sprites()
 	_apply_party(await backend.party(str(r.id)))
 	plan = st.get("rooms", {}) if st.get("rooms", {}) is Dictionary else {}
 	votes = st.get("votes", {}) if st.get("votes", {}) is Dictionary else {}
@@ -740,6 +773,24 @@ func do_loot() -> void:
 
 
 func open_picker() -> void:
+	# the 30 looks, then the players' own pictures the Game Master approved
+	for c in look_grid.get_children():
+		c.queue_free()
+	for i in range(LOOK_COUNT) + custom_heroes:
+		var tex: Texture2D
+		if i >= CUSTOM:
+			tex = custom[i]
+		else:
+			var at := AtlasTexture.new()
+			at.atlas = LOOKS_TEX
+			at.region = _look_src(i)
+			tex = at
+		var tb := Button.new()
+		tb.icon = tex
+		tb.expand_icon = true
+		tb.custom_minimum_size = Vector2(20, 20)
+		tb.pressed.connect(func(): pick_look(i))
+		look_grid.add_child(tb)
 	picker.visible = not picker.visible
 	picker.reset_size()
 
@@ -897,7 +948,7 @@ func draw_map(ci: CanvasItem) -> void:
 	_draw_party(ci)
 	for f in foes:
 		var fc := Color(1, 1, 1, 0.35 if f.down else 1.0).lerp(Color(3, 3, 3), f.flash)
-		ci.draw_texture_rect_region(FOES_TEX, Rect2(f.pos - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(f.look)), fc)
+		_draw_look(ci, Rect2(f.pos - Vector2(8, 8), Vector2(TILE, TILE)), int(f.look), true, fc)
 		if not f.down and f.has("max"):
 			_bar(ci, f.pos + Vector2(-6, -11), float(f.hp) / max(float(f.max), 1.0), BAD)
 	for i in range(fighters.size()):
@@ -1008,13 +1059,13 @@ func _draw_party(ci: CanvasItem) -> void:
 	if not fighters.is_empty() and backend.role != "gm":
 		for i in range(fighters.size()):
 			var fp := party_pos + _hero_offset(i)
-			ci.draw_texture_rect_region(LOOKS_TEX, Rect2(fp - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(fighters[i].look)), Color(1, 1, 1, 0.35 if int(fighters[i].hp) <= 0 else 1.0))
+			_draw_look(ci, Rect2(fp - Vector2(8, 8), Vector2(TILE, TILE)), int(fighters[i].look), false, Color(1, 1, 1, 0.35 if int(fighters[i].hp) <= 0 else 1.0))
 		return
 	for i in range(heroes.size()):
 		var bob := -1.0 if walking and int(t * 8.0 + i) % 2 == 0 else 0.0
 		var p := party_pos + _hero_offset(i) + Vector2(0, bob)
 		var down := i < fighters.size() and int(fighters[i].hp) <= 0
-		ci.draw_texture_rect_region(LOOKS_TEX, Rect2(p - Vector2(8, 8), Vector2(TILE, TILE)), _look_src(int(heroes[i].look)), Color(1, 1, 1, 0.35 if down else 1.0))
+		_draw_look(ci, Rect2(p - Vector2(8, 8), Vector2(TILE, TILE)), int(heroes[i].look), false, Color(1, 1, 1, 0.35 if down else 1.0))
 
 
 ## The party down the left side: each hero's look and name, and for the Game Master (and a player's own hero) the
@@ -1025,7 +1076,7 @@ func draw_strip(ci: CanvasItem) -> void:
 	ci.draw_rect(Rect2(Vector2(-2, -1), Vector2(96, heroes.size() * 17 + 1)), Color(0.05, 0.04, 0.07, 0.85))
 	var y := 0.0
 	for h in heroes:
-		ci.draw_texture_rect_region(LOOKS_TEX, Rect2(Vector2(0, y), Vector2(TILE, TILE)), _look_src(int(h.look)), Color.WHITE)
+		_draw_look(ci, Rect2(Vector2(0, y), Vector2(TILE, TILE)), int(h.look), false)
 		var nm := str(h.name).to_upper()
 		ci.draw_string(FONT, Vector2(18, y + 7), nm.substr(0, 13), HORIZONTAL_ALIGNMENT_LEFT, 58, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
 		if h.has("hp"):
@@ -1151,21 +1202,11 @@ func _build_hud() -> void:
 	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ptitle.add_theme_color_override("font_color", ACCENT)
 	pbox.add_child(ptitle)
-	var grid := GridContainer.new()
-	grid.columns = 10
-	grid.add_theme_constant_override("h_separation", 2)
-	grid.add_theme_constant_override("v_separation", 2)
-	for i in range(LOOK_COUNT):
-		var at := AtlasTexture.new()
-		at.atlas = LOOKS_TEX
-		at.region = _look_src(i)
-		var tb := Button.new()
-		tb.icon = at
-		tb.expand_icon = true
-		tb.custom_minimum_size = Vector2(20, 20)
-		tb.pressed.connect(func(): pick_look(i))
-		grid.add_child(tb)
-	pbox.add_child(grid)
+	look_grid = GridContainer.new()
+	look_grid.columns = 10
+	look_grid.add_theme_constant_override("h_separation", 2)
+	look_grid.add_theme_constant_override("v_separation", 2)
+	pbox.add_child(look_grid)
 	var pclose := Button.new()
 	pclose.text = W.CLOSE
 	pclose.pressed.connect(func(): picker.visible = false)

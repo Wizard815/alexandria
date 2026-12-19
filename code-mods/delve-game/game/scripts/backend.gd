@@ -99,3 +99,4 @@ func set_fx(id: String, room: String, fx: Dictionary) -> Dictionary: return awai
 func vitals(account: String, body: Dictionary) -> Dictionary: return await call_api("POST", "/sheet/%s/vitals" % account, body)
 func item_qty(item: String, qty: int, reason: String) -> Dictionary: return await call_api("PATCH", "/inventory/" + item, {"qty": qty, "reason": reason})
 func add_stash(name: String, reason: String) -> Dictionary: return await call_api("POST", "/inventory", {"owner": "party", "name": name, "reason": reason})
+func sprites() -> Dictionary: return await call_api("GET", MOD + "/sprites")

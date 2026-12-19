@@ -20,6 +20,7 @@ var heroes := {
 }
 var stash: Array = [{"id": "itm_p1", "name": "Potion of Healing", "qty": 1}, {"id": "itm_p2", "name": "Rope (50 ft)", "qty": 1}]
 var me := "acc_j" # the player the demo plays as
+const DEMO_SPRITE := "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABRElEQVR42mNkwAHs1Qz/o4sdvHWeEV2MkRiN+AxhxKdZd7oknH058zlWQ5iwaf4TwIqiGSaGTS0TuhP/BLAyGLqLYDjd0F0ExRAYYEEXiFpvwsCwHsL2kfOEi295tJ1Bk0GBYRXjcfwGXJ/xgCHMyoKBgYGBYeerTYjwEJNlYGBgYFilj6oewwswzZn6hxg0xGThOFP/ENZYwTDgxqvHOKMQmxyGF5a6nmGI3s3AMP2iHUNl/Ra4eP5ufYZLd54yYE1IyNES9t+SYVngGZTQP7/zDTyAkQPx4K3zjIzImnWnSzJoZihAAgsttMP+W8IDGTlRMSFr1lORZrg+4wGcrztdkiHsvyWKZj0VaZREhhIGl+48Zbic+ZxBk0EB7hKYgZoZChCbp6OFAbbMA0txLBt+Y+WjRCO2LGroLoKSnNH5yIEIAM8reFWiS/rmAAAAAElFTkSuQmCC"
 const FOES := [
 	{"id": "d-rat", "name": "Giant rat", "look": 0, "hp": 7, "ac": 12, "hit": 4, "damage": "1d4+2", "words": "rat rats vermin"},
 	{"id": "d-spider", "name": "Giant spider", "look": 4, "hp": 26, "ac": 14, "hit": 5, "damage": "1d8+3", "words": "spider spiders"},
@@ -263,7 +264,7 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 			var who := me if parts.size() < 4 or parts[3] == "me" else parts[3]
 			if who != me and not gm:
 				return {"error": "You can only change your own look"}
-			looks[who] = clampi(int(b.get("look", 0)), 0, 29)
+			looks[who] = int(b.get("look", 0)) if int(b.get("look", 0)) == 101 else clampi(int(b.get("look", 0)), 0, 29)
 			return {"who": who, "look": looks[who]}
 		"vote":
 			if gm:
@@ -273,6 +274,9 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 			else:
 				votes[me] = str(b.room)
 			return _state()
+		"sprites":
+			# one picture a player gave: a green hood (16 x 16 PNG)
+			return {"sprites": [{"look": 101, "kind": "hero", "name": "Moss cloak", "png": DEMO_SPRITE}]}
 		"map":
 			if not gm:
 				return {"error": "Only the Game Master plans the dungeon"}

@@ -258,6 +258,15 @@ func _game_player() -> void:
 		await process_frame
 	check(g.backend.demo.looks["acc_j"] == 21, "a player picks their look")
 	check(g.heroes[1].look == 21, "the new look shows")
+	check(g.custom.has(101) and g.custom_heroes.has(101), "players' own approved pictures are loaded")
+	g.open_picker()
+	await process_frame
+	check(g.look_grid.get_child_count() == 31, "the picker offers the 30 looks and the player's own picture")
+	g.picker.visible = false
+	g.pick_look(101)
+	for i in range(10):
+		await process_frame
+	check(g.heroes[1].look == 101, "a player can wear an approved picture of their own")
 	await g.vote_at(g.layout.center_of("drm_1"))
 	check(g.votes.get("drm_1", []).has("Jessamine"), "a player votes by clicking a room")
 	await g.vote_at(g.layout.center_of("drm_1"))

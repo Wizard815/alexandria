@@ -8,6 +8,15 @@
 
 export const LOOKS = 30; // hero looks in looks.png (10 x 3, 16 px), picked by players; NPCs use them too
 export const FOE_LOOKS = 20; // foe looks in foes.png (10 x 2, 16 px)
+export const CUSTOM = 100; // looks from 100 up are pictures players gave (delve_game_sprites id + 100), GM-approved
+
+/** A look number: one of the built-in ones, or a custom picture's (100 and up). */
+export const lookOf = (v, builtIn, dflt = 0) => {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 0) return dflt;
+  if (n >= CUSTOM) return Math.min(n, 1_000_000);
+  return Math.min(n, builtIn - 1);
+};
 
 /** Default foes. `words` are extra words in an encounter's text that mean this foe ("2d4 giant rats"). */
 export const DEFAULT_FOES = [
@@ -88,7 +97,7 @@ export function cleanFoe(b) {
   const damage = String(b?.damage ?? '1d6').trim().slice(0, 30);
   if (!parseDice(damage)) throw new Error('damage must be dice like 1d8+2');
   return {
-    name, look: int(b?.look, 0, FOE_LOOKS - 1, 0), hp: int(b?.hp, 1, 999, 10), ac: int(b?.ac, 1, 40, 12), hit: int(b?.hit, -5, 30, 3), damage,
+    name, look: lookOf(b?.look, FOE_LOOKS), hp: int(b?.hp, 1, 999, 10), ac: int(b?.ac, 1, 40, 12), hit: int(b?.hit, -5, 30, 3), damage,
     words: String(b?.words ?? '').toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
   };
 }
@@ -173,7 +182,7 @@ export function cleanNpc(b, i = 0) {
   const maxHp = int(b?.maxHp, 1, 999, 11);
   return {
     id: /^npc-[a-z0-9]{1,16}$/.test(String(b?.id ?? '')) ? String(b.id) : `npc-${Date.now().toString(36)}${i}`,
-    name, look: int(b?.look, 0, LOOKS - 1, 0), maxHp, hp: int(b?.hp, 0, maxHp, maxHp), ac: int(b?.ac, 1, 40, 12), hit: int(b?.hit, -5, 30, 3), damage,
+    name, look: lookOf(b?.look, LOOKS), maxHp, hp: int(b?.hp, 0, maxHp, maxHp), ac: int(b?.ac, 1, 40, 12), hit: int(b?.hit, -5, 30, 3), damage,
     personId: b?.personId ? String(b.personId).slice(0, 60) : null,
   };
 }

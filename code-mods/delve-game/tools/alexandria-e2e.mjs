@@ -199,6 +199,44 @@ try {
   // the lists are still there
   await G.p.getByRole('tab', { name: 'Lists' }).click();
   check(await G.p.getByText('Rooms', { exact: true }).isVisible(), 'the Lists tab shows the old Delve page');
+  // player ideas: a picture, a foe and an item; the GM takes or leaves them
+  const PNG16 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABRElEQVR42mNkwAHs1Qz/o4sdvHWeEV2MkRiN+AxhxKdZd7oknH058zlWQ5iwaf4TwIqiGSaGTS0TuhP/BLAyGLqLYDjd0F0ExRAYYEEXiFpvwsCwHsL2kfOEi295tJ1Bk0GBYRXjcfwGXJ/xgCHMyoKBgYGBYeerTYjwEJNlYGBgYFilj6oewwswzZn6hxg0xGThOFP/ENZYwTDgxqvHOKMQmxyGF5a6nmGI3s3AMP2iHUNl/Ra4eP5ufYZLd54yYE1IyNES9t+SYVngGZTQP7/zDTyAkQPx4K3zjIzImnWnSzJoZihAAgsttMP+W8IDGTlRMSFr1lORZrg+4wGcrztdkiHsvyWKZj0VaZREhhIGl+48Zbic+ZxBk0EB7hKYgZoZChCbp6OFAbbMA0txLBt+Y+WjRCO2LGroLoKSnNH5yIEIAM8reFWiS/rmAAAAAElFTkSuQmCC';
+  const il = await api('POST', `${M}/ideas`, jess, { kind: 'look', name: 'Moss cloak', sprite: PNG16 });
+  check(il._status === 201, 'a player sends in their own 16 x 16 look');
+  check((await api('POST', `${M}/ideas`, jess, { kind: 'look', name: 'Too big', sprite: 'iVBORw0KGgo=' }))._status === 400, 'a picture must be a 16 x 16 PNG');
+  const ifoe = await api('POST', `${M}/ideas`, jess, { kind: 'foe', name: 'Bog lantern', hp: 9, ac: 12, hit: 3, damage: '1d6', words: 'bog lantern' });
+  const iitem = await api('POST', `${M}/ideas`, jess, { kind: 'item', name: 'Grandfather\'s compass', note: 'Points to the nearest grave' });
+  check((await api('POST', `${M}/ideas/${ifoe.id}/approve`, jess, {}))._status === 403, 'only the GM decides on ideas');
+  const gi = await api('GET', `${M}/ideas`, gm);
+  check(gi.ideas?.filter((x) => x.status === 'pending').length === 3, 'the GM sees the waiting ideas');
+  const al = await api('POST', `${M}/ideas/${il.id}/approve`, gm, {});
+  check(al.look >= 100 && (await api('GET', `${M}/sprites`, jess)).sprites?.some((x) => x.look === al.look), 'taking a look adds the picture for everyone and puts it on the player');
+  const af = await api('POST', `${M}/ideas/${ifoe.id}/approve`, gm, {});
+  check(!!af.foe && (await api('GET', `${M}/foes`, gm)).foes?.some((f) => f.name === 'Bog lantern'), 'taking a foe adds it to the Foes list');
+  const ai = await api('POST', `${M}/ideas/${iitem.id}/approve`, gm, { owner: 'party' });
+  check(!!ai.item, 'taking an item puts it in the party stash');
+  const mine = await api('GET', `${M}/ideas`, jess);
+  check(mine.ideas?.length === 3 && mine.ideas.every((x) => x.status === 'approved'), 'the player sees what the GM said');
+
+  // a delve from a world page: the draft (here written by hand, no model in the demo) is saved through the Delve routes
+  const pg = await api('PUT', `${A}/library/pages`, gm, { path: 'gm/Dungeons/Sunken Belfry', visibility: 'gm', markdown: '# Sunken Belfry\n\nA drowned bell tower. The bell room holds a ghost.' });
+  check((await api('GET', `${M}/pages`, gm)).pages?.some((p) => p.title === 'Sunken Belfry'), 'dungeon pages are offered to start from');
+  check((await api('POST', `${M}/draft`, jess, { pageId: pg.id }))._status === 403, 'players cannot make delves');
+  const draft = { name: 'Sunken Belfry', place: 'The marsh', rooms: [
+    { name: 'Flooded nave', notes: 'Knee-deep water.', kind: 'water', loot: ['a tin bell'] },
+    { name: 'Rope stair', notes: 'Guess: rotten ropes.', from: 'Flooded nave', kind: 'stairs' },
+    { name: 'Bell room', notes: 'The ghost rings it.', from: 'Rope stair', kind: 'lair' }],
+    encounters: ['1d4 drowned bell ringers', '1 bell ghost'], signs: ['A far-off toll'],
+    traps: [{ name: 'Rotten step', room: 'Rope stair', trigger: 'Climbing', check: 'DEX save DC 12', effect: '1d6 bludgeoning' }],
+    foes: [{ name: 'Bell ghost', hp: 22, ac: 11, hit: 4, damage: '2d6', look: 8, words: 'bell ghost ghost' }] };
+  const sv = await api('POST', `${M}/draft/save`, gm, { draft, pageId: pg.id });
+  const bel = await api('GET', `${A}/delve/d/${sv.runId}`, gm);
+  check(bel.rooms?.length === 3 && bel.traps?.length === 1 && /Loot: a tin bell/.test(bel.rooms[0].notes), 'saving makes the delve: rooms, loot notes, traps');
+  check((await api('GET', `${A}/codemods/delve-game/state/${sv.runId}`, gm)).rooms?.[bel.rooms.find((r) => r.name === 'Bell room').id]?.kind === 'lair', 'and the plan with room kinds');
+  check((await api('GET', `${M}/source/${sv.runId}`, gm)).title === 'Sunken Belfry', 'the delve remembers its page for Refresh');
+  const sv2 = await api('POST', `${M}/draft/save`, gm, { draft: { ...draft, rooms: [...draft.rooms, { name: 'Belfry roof', notes: 'Wind.', from: 'Bell room', kind: 'exit' }] }, pageId: pg.id, runId: sv.runId });
+  check(sv2.runId === sv.runId && (await api('GET', `${A}/delve/d/${sv.runId}`, gm)).rooms.length === 4, 'refreshing adds the new room to the same delve');
+
   await G.ctx.close();
   await P.ctx.close();
 } catch (e) {

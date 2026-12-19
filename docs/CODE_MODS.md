@@ -65,6 +65,9 @@ export default {
 - Its world routes are at `/api/worlds/:world/codemods/<id>/…` (signed in, the
   world loaded) and admin routes at `/api/admin/codemods/<id>/…`.
 - Use `d.Router()` for routes, so the mod needs nothing from `node_modules`.
+- `d.askJson(job, messages, { schema?, maxTokens? })` asks the world's model (job `'gm'` is Minerva's) for JSON,
+  under the same queue and budget as Alexandria's own calls. It resolves to `null` when no usable answer came.
+  Older Alexandrias have no `askJson`: check for it.
   Node's own modules (`node:crypto`, `node:fs`…) are fine.
 - `kit.chat(worldId, text)` posts in the running session's table chat as the
   GM; `kit.gmNote(worldId, text)` tells only the GM.

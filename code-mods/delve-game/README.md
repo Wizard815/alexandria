@@ -51,6 +51,23 @@ what happens. They can light their own torch.
 - **Where to go**: players click a room (or a door) to vote; everyone sees "2 want to go", the Game Master sees who,
   and moves the party. Votes clear when the party moves.
 
+## Dungeons from the world, ideas from players (0.3)
+
+- **From a world page** (Game Master, on the Delve page): pick a page (dungeon-looking titles are listed first, or
+  search). The world's own model (Minerva) reads it, the pages it links to and the session notes that mention it, and
+  drafts a delve: rooms with notes, which room opens off which, room kinds, loot, an encounter table, a signs table,
+  traps (trigger, check, effect) and foes boiled down to hit points, AC, to-hit and damage. Room notes it made up
+  start with "Guess:". A statblock from another system (an AP/DR one, say) is boiled down and the foe's note says how.
+- **Review before saving**: every room, trap and foe is editable, can be removed or added. **Make the delve** saves it
+  through the Delve and Tables routes: the delve, its rooms (loot in the notes), traps, the plan, the two tables, and the
+  foes into the Foes list (same name = updated). The world page is never changed.
+- **Refresh from the page**: a delve made from a page remembers it; Set up shows **Refresh from the page**, which drafts
+  again with the delve's rooms in mind. Saving adds new rooms and traps and updates notes and foes; nothing is removed.
+- **Player ideas** (players' **Ideas** tab): suggest a foe (with numbers), an item or a 16 x 16 PNG look for their hero
+  (a foe can carry a picture too). At most 10 waiting per player. The Game Master sees them on Set up: **Take it** adds
+  the foe to the Foes list, the item to the party stash or a player's pack, the picture to the world's looks (and puts
+  a look on the player who sent it); **Not this time** declines. The player sees the answer.
+
 ## Install in Alexandria
 
 Needs Alexandria with the Delve addon and code mods.
@@ -74,14 +91,21 @@ export templates) and approve the mod again (its files changed).
 | `PUT /api/worlds/:world/codemods/delve-game/state/:run` | GM | `{ atRoom?, fx? }` (fx: the fight's blows, numbers only) |
 | `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind } } }` the dungeon plan (no loops) |
 | `POST .../vote/:run` | players | `{ room }` (empty to take it back) |
-| `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29 |
+| `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29, or 100+ for this world's own pictures |
+| `GET .../sprites` | signed in | the world's own pictures `{ look, kind, name, png }` (base64 16 x 16 PNG) |
+| `GET/POST .../ideas` | GM all, players their own; POST players and GM | `{ kind: foe\|item\|look, name, note, sprite?, hp, ac, hit, damage, words }` |
+| `POST .../ideas/:id/approve\|reject` | GM | `{ answer?, owner?, data? }` |
+| `GET .../pages?q=` | GM | pages to make a delve from |
+| `POST .../draft` | GM | `{ pageId, runId? }` -> `{ draft, sources }` (asks the world's model; 501 on an Alexandria too old to lend it) |
+| `POST .../draft/save` | GM | `{ draft, pageId, runId? }` -> `{ runId, rooms, foes, traps }` |
+| `GET .../source/:run` | GM | the page a delve was made from |
 | `GET/POST .../foes`, `PUT/DELETE .../foes/:id` | GM | the Foes list |
 | `GET .../party/:run`, `PUT .../party/:run` | GET: GM (stats), players (names, looks, their own stats); PUT: GM | `{ out, npcs, npcHp }` |
 
 Everything else the game does is the Delve addon's own routes (turn, rooms, enter, traps, lights, depth, end), as the
 viewer: the page hands the game the viewer's token by `postMessage` (same origin only, never in a URL).
 
-Tests: `tools/test.sh` (the game, headless, 76 checks), `node --test test/rules.test.mjs` (the mod's rules),
+Tests: `tools/test.sh` (the game, headless, 79 checks), `node --test test/rules.test.mjs` (the mod's rules),
 `tools/alexandria-e2e.mjs` (a real Alexandria demo server in a browser).
 
 ## Try it alone
@@ -92,10 +116,10 @@ up a moment for pictures.
 
 ## Tests
 
-- `tools/test.sh`: 47 headless Godot checks (map layout, quick fights, the demo, GM and player views).
+- `tools/test.sh`: 79 headless Godot checks (map layout, quick fights, the demo, GM and player views).
 - `node --experimental-strip-types code-mods/delve-game/tools/alexandria-e2e.mjs . [out]` (from the repo root, with
   `web/dist` built): installs the mod in a fresh Alexandria demo, plays as the GM and a player in Chromium, checks the Delve log and the mod's state, and takes
-  screenshots. 20 checks.
+  screenshots. 51 checks.
 
 ## Files
 

@@ -5,6 +5,8 @@
 import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Field, Loading, Modal, useAction } from '../../ui/index.tsx';
+import { FromPage } from './fromPage.tsx';
+import { GmIdeas } from './ideas.tsx';
 
 const MOD = '/codemods/delve-game';
 
@@ -25,7 +27,10 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /** One look from looks.png or foes.png (16 px, 10 to a row), drawn big and crisp. */
-export function Sprite({ base, sheet, i, size = 32 }: { base: string; sheet: 'looks' | 'foes'; i: number; size?: number }) {
+export function Sprite({ base, sheet, i, size = 32, custom }: { base: string; sheet: 'looks' | 'foes'; i: number; size?: number; custom?: Record<number, string> }) {
+  // 100 and up: a picture a player gave (base64 PNG)
+  if (i >= 100 && custom?.[i]) return <img alt="" src={`data:image/png;base64,${custom[i]}`} width={size} height={size} style={{ imageRendering: 'pixelated', flex: 'none' }} />;
+  if (i >= 100) i = i % (sheet === 'looks' ? 30 : 20);
   const k = size / 16;
   return (
     <span
@@ -39,12 +44,13 @@ export function Sprite({ base, sheet, i, size = 32 }: { base: string; sheet: 'lo
   );
 }
 
-function LookPicker({ base, sheet, count, value, onPick, label }: { base: string; sheet: 'looks' | 'foes'; count: number; value: number; onPick: (i: number) => void; label: string }) {
+function LookPicker({ base, sheet, count, value, onPick, label, custom = {} }: { base: string; sheet: 'looks' | 'foes'; count: number; value: number; onPick: (i: number) => void; label: string; custom?: Record<number, string> }) {
+  const own = Object.keys(custom).map(Number);
   return (
     <div role="radiogroup" aria-label={label} style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 36px)', gap: 4 }}>
-      {Array.from({ length: count }, (_, i) => (
+      {[...Array.from({ length: count }, (_, i) => i), ...own].map((i) => (
         <button key={i} type="button" role="radio" aria-checked={i === value} aria-label={`Look ${i + 1}`} className={`btn small ghost${i === value ? ' on' : ''}`} style={{ padding: 1 }} onClick={() => onPick(i)}>
-          <Sprite base={base} sheet={sheet} i={i} />
+          <Sprite base={base} sheet={sheet} i={i} custom={custom} />
         </button>
       ))}
     </div>
@@ -55,7 +61,10 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
   const { w } = useWorld();
   const party = useLoad<Party>(() => w.call('GET', `${MOD}/party/${runId}`), [w, runId], ['delve']);
   const state = useLoad<State>(() => w.call('GET', `${MOD}/state/${runId}`), [w, runId], ['delve']);
-  const foes = useLoad<{ foes: Foe[] }>(() => w.call('GET', `${MOD}/foes`), [w]);
+  const foes = useLoad<{ foes: Foe[] }>(() => w.call('GET', `${MOD}/foes`), [w], ['delve']);
+  const sprites = useLoad<{ sprites: { look: number; kind: 'hero' | 'foe'; png: string }[] }>(() => w.call('GET', `${MOD}/sprites`), [w], ['delve']);
+  const source = useLoad<{ pageId: string | null; title?: string }>(() => w.call('GET', `${MOD}/source/${runId}`), [w, runId]);
+  const [refreshing, setRefreshing] = useState(false);
   const act = useAction();
   const [lookFor, setLookFor] = useState<Hero | null>(null);
   const [npc, setNpc] = useState<{ at: number; v: Npc } | null>(null);
@@ -69,15 +78,25 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
   const plan = state.data.rooms;
   const setRoom = (id: string, v: { from?: string; kind?: string }) => act.run(async () => { await w.call('PUT', `${MOD}/map/${runId}`, { rooms: { [id]: { from: plan[id]?.from ?? '', kind: plan[id]?.kind ?? 'room', ...v } } }); state.reload(); });
   const potions = party.data.stashPotions.reduce((n, p) => n + p.qty, 0);
+  const pics = (kind: 'hero' | 'foe') => Object.fromEntries((sprites.data?.sprites ?? []).filter((x) => x.kind === kind).map((x) => [x.look, x.png]));
+  const heroPics = pics('hero');
+  const foePics = pics('foe');
 
   return (
     <div className="stack">
+      {source.data?.pageId && (
+        <div className="row between wrap card">
+          <span className="small muted">Made from the page <b>{source.data.title}</b>. When the page or its sessions change, refresh: new rooms, traps and foes are added, room notes updated, nothing removed.</span>
+          <button type="button" className="btn small" onClick={() => setRefreshing(true)}>Refresh from the page</button>
+        </div>
+      )}
+      <GmIdeas players={heroes.filter((h) => h.kind === 'pc').map((h) => ({ id: h.id, name: h.name }))} />
       <div className="card stack">
         <h3>Who is diving</h3>
         <p className="small muted">Quick fights use each sheet's hit points, AC, attacks, damage cantrips and healing spells, and the healing potions in their pack. Players pick their own look in the game.</p>
         {heroes.filter((h) => h.kind === 'pc').map((h) => (
           <div key={h.id} className="row wrap" style={{ alignItems: 'center' }}>
-            <button type="button" className="btn small ghost" style={{ padding: 1 }} aria-label={`Change ${h.name}'s look`} onClick={() => setLookFor(h)}><Sprite base={base} sheet="looks" i={h.look} /></button>
+            <button type="button" className="btn small ghost" style={{ padding: 1 }} aria-label={`Change ${h.name}'s look`} onClick={() => setLookFor(h)}><Sprite base={base} sheet="looks" i={h.look} custom={heroPics} /></button>
             <b style={{ minWidth: 120 }}>{h.name}</b>
             <span className="small muted grow">
               {h.hp ?? '?'}/{h.maxHp ?? '?'} HP · AC {h.ac} · {h.attack?.name} +{h.attack?.hit} ({h.attack?.damage}){h.attack?.from === 'pack' ? ', from the pack' : ''}
@@ -95,7 +114,7 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
         <p className="small muted">Hirelings, guides, pets: they walk with the party and fight in quick fights. Their hit points are kept here.</p>
         {npcs.map((n, i) => (
           <div key={n.id} className="row wrap" style={{ alignItems: 'center' }}>
-            <Sprite base={base} sheet="looks" i={n.look} />
+            <Sprite base={base} sheet="looks" i={n.look} custom={heroPics} />
             <b style={{ minWidth: 120 }}>{n.name}</b>
             <span className="small muted grow">{n.hp}/{n.maxHp} HP · AC {n.ac} · +{n.hit} ({n.damage})</span>
             <label className="row small"><input type="checkbox" checked={n.diving !== false} disabled={act.busy} onChange={(e) => void saveParty({ npcs: npcs.map((x, k) => (k === i ? { ...x, diving: e.target.checked } : x)) })} /> Diving</label>
@@ -134,7 +153,7 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
         {foes.error && <ErrorBox error={foes.error} />}
         {(foes.data?.foes ?? []).map((f) => (
           <div key={f.id} className="row wrap" style={{ alignItems: 'center' }}>
-            <Sprite base={base} sheet="foes" i={f.look} />
+            <Sprite base={base} sheet="foes" i={f.look} custom={foePics} />
             <b style={{ minWidth: 120 }}>{f.name}</b>
             <span className="small muted grow">{f.hp} HP · AC {f.ac} · +{f.hit} ({f.damage}){f.words ? ` · ${f.words}` : ''}{f.own ? '' : ' · default'}</span>
             <button type="button" className="btn small ghost" onClick={() => setFoe(f.own ? f : { ...f, id: '', own: true })}>{f.own ? 'Edit' : 'Change'}</button>
@@ -146,9 +165,10 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
 
       {lookFor && (
         <Modal title={`${lookFor.name}'s look`} onClose={() => setLookFor(null)}>
-          <LookPicker base={base} sheet="looks" count={looks} value={lookFor.look} label="Looks" onPick={(i) => void act.run(async () => { await w.call('PUT', `${MOD}/looks/${lookFor.id}`, { look: i }); setLookFor(null); party.reload(); })} />
+          <LookPicker base={base} sheet="looks" count={looks} value={lookFor.look} label="Looks" custom={heroPics} onPick={(i) => void act.run(async () => { await w.call('PUT', `${MOD}/looks/${lookFor.id}`, { look: i }); setLookFor(null); party.reload(); })} />
         </Modal>
       )}
+      {refreshing && source.data?.pageId && <FromPage base={base} refresh={{ runId, pageId: source.data.pageId, title: source.data.title ?? '' }} onClose={() => setRefreshing(false)} onSaved={() => { setRefreshing(false); state.reload(); foes.reload(); }} />}
       {npc && <NpcForm base={base} looks={looks} start={npc.v} onClose={() => setNpc(null)} onSave={(v) => act.run(async () => { await w.call('PUT', `${MOD}/party/${runId}`, { npcs: npc.at < 0 ? [...npcs, v] : npcs.map((x, k) => (k === npc.at ? { ...x, ...v } : x)) }); setNpc(null); party.reload(); })} />}
       {foe && <FoeForm base={base} looks={foeLooks} start={foe} onClose={() => setFoe(null)} onSave={(v) => act.run(async () => { await w.call(foe.id ? 'PUT' : 'POST', foe.id ? `${MOD}/foes/${foe.id}` : `${MOD}/foes`, v); setFoe(null); foes.reload(); })} />}
     </div>

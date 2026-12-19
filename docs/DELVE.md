@@ -66,4 +66,7 @@ page as it was. The Game Master also gets **Set up the game**: who is diving, co
 party), the dungeon plan (which room opens off which, room kinds) and the Foes list. Quick fights there use the
 sheets (hit points, AC, attacks, cantrips, healing spells) and the healing potions in packs and the party stash, and
 ask the Game Master before putting hit points on the sheets. Players pick one of 30 looks and vote on where to go.
+**From a world page** drafts a delve from a dungeon page (and the sessions that mention it) with the world's model;
+the Game Master reviews and edits it before it is saved, and can refresh it from the page later. Players can suggest
+foes, items and their own 16 x 16 hero pictures on an **Ideas** tab; the Game Master takes or leaves each.
 Without the mod the page is unchanged.

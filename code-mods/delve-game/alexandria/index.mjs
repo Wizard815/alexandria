@@ -25,7 +25,8 @@ import { readFileSync, statSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, potionDice } from './rules.mjs';
+import { DRAFT_SCHEMA, cleanDraft, draftMessages, gatherSources, tableRows } from './draft.mjs';
+import { CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
 
 const ID = 'delve-game';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -67,6 +68,35 @@ const SCHEMA = `
     damage TEXT NOT NULL,
     words TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_source (
+    run_id TEXT PRIMARY KEY,
+    world_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    page_title TEXT NOT NULL,
+    table_name TEXT NOT NULL DEFAULT '',
+    saved_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_ideas (
+    id TEXT PRIMARY KEY,
+    world_id TEXT NOT NULL,
+    by_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    sprite TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    answer TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_sprites (
+    n INTEGER PRIMARY KEY AUTOINCREMENT,
+    world_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    png TEXT NOT NULL,
+    by_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
   );`;
 
 // Columns added after 0.1.0: the run's party (who is not diving, companions), the dungeon plan (which room opens off
@@ -88,17 +118,35 @@ const me = (res) => String(viewer(res).accountId ?? viewer(res).id ?? '');
 const isGM = (res) => viewer(res).role === 'gm';
 const fail = (status, error) => Object.assign(new Error(error), { status });
 
-/** A route that answers its return value as JSON, and a thrown fail(...) as { error } with its status. */
+/** A route that answers its return value (or promise) as JSON, and a thrown fail(...) as { error } with its status. */
 function handler(fn) {
+  const oops = (res, e) => {
+    if (!res.headersSent) res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Something went wrong in the delve game mod' });
+    if (!e.status) console.error('delve-game:', e);
+  };
   return (req, res) => {
     try {
       const out = fn(req, res);
-      if (out !== undefined && !res.headersSent) res.json(out);
+      if (out && typeof out.then === 'function') {
+        out.then((v) => { if (v !== undefined && !res.headersSent) res.json(v); }, (e) => oops(res, e));
+      } else if (out !== undefined && !res.headersSent) res.json(out);
     } catch (e) {
-      if (!res.headersSent) res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Something went wrong in the delve game mod' });
-      if (!e.status) console.error('delve-game:', e);
+      oops(res, e);
     }
   };
+}
+
+/** One of this world's own routes, as the person asking (their token or cookie), like core features do (selfCall). */
+async function selfCall(req, method, path, body) {
+  const base = req.baseUrl.replace(/\/codemods\/delve-game$/, '');
+  const auth = String(req.headers.authorization ?? '');
+  const r = await fetch(`http://127.0.0.1:${req.socket.localPort}${base}${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : { Cookie: String(req.headers.cookie ?? '') }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw fail(r.status >= 400 && r.status < 600 ? r.status : 502, String(j?.error ?? `${path}: ${r.status}`));
+  return j;
 }
 
 /** cleanFoe/cleanNpc throw plain messages: a 400 here. */
@@ -127,8 +175,8 @@ export function cleanFx(fx) {
   return {
     id: String(fx.id ?? '').slice(0, 60), kind: fx.kind === 'fight' ? 'fight' : 'none', room: String(fx.room ?? '').slice(0, 60),
     win: fx.win === true, rounds: int(fx.rounds, 0, 99),
-    heroes: (Array.isArray(fx.heroes) ? fx.heroes : []).slice(0, 12).map((h) => ({ id: String(h?.id ?? '').slice(0, 60), look: int(h?.look, 0, LOOKS - 1), hp: int(h?.hp, -999, 9999), maxHp: int(h?.maxHp, 1, 9999) })),
-    foes: (Array.isArray(fx.foes) ? fx.foes : []).slice(0, 8).map((f) => ({ look: int(f?.look, 0, FOE_LOOKS - 1), hp: int(f?.hp, 1, 9999) })),
+    heroes: (Array.isArray(fx.heroes) ? fx.heroes : []).slice(0, 12).map((h) => ({ id: String(h?.id ?? '').slice(0, 60), look: lookOf(h?.look, LOOKS), hp: int(h?.hp, -999, 9999), maxHp: int(h?.maxHp, 1, 9999) })),
+    foes: (Array.isArray(fx.foes) ? fx.foes : []).slice(0, 8).map((f) => ({ look: lookOf(f?.look, FOE_LOOKS), hp: int(f?.hp, 1, 9999) })),
     blows: (Array.isArray(fx.blows) ? fx.blows : []).slice(0, 400).map((b) => ints(b, 5, -1, 9999)).filter((b) => b.length === 5),
   };
 }
@@ -176,6 +224,21 @@ function stateOut(d, runId, worldId) {
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
   return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s), votes: votesOut(d, worldId, s) };
+}
+
+/**
+ * A picture a player gives: a 16 x 16 PNG as base64 (a data: URL is fine), at most 4 KB. Only the PNG header is read;
+ * the picture is drawn by the game and shown to others only after the GM approves it.
+ */
+export function cleanSprite(v) {
+  const b64 = String(v ?? '').replace(/^data:image\/png;base64,/, '').replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new Error('The picture must be a PNG');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > 4096) throw new Error('The picture is too big: a 16 x 16 PNG is a few hundred bytes');
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (buf.length < 33 || sig.some((x, i) => buf[i] !== x) || buf.toString('latin1', 12, 16) !== 'IHDR') throw new Error('The picture must be a PNG');
+  if (buf.readUInt32BE(16) !== 16 || buf.readUInt32BE(20) !== 16) throw new Error('The picture must be 16 x 16 pixels');
+  return buf.toString('base64');
 }
 
 // ---- looks, foes, party ----
@@ -356,7 +419,8 @@ export default {
       if (who !== me(res)) gmOnly(res, 'You can only change your own look');
       if (!one(d, 'SELECT 1 FROM members WHERE world_id = ? AND account_id = ?', W(res), who)) throw fail(404, 'Not in this world');
       const look = Number(req.body?.look);
-      if (!Number.isInteger(look) || look < 0 || look >= LOOKS) throw fail(400, `look must be 0 to ${LOOKS - 1}`);
+      const custom = look >= CUSTOM && one(d, "SELECT 1 FROM delve_game_sprites WHERE n = ? AND world_id = ? AND kind = 'hero'", look - CUSTOM, W(res));
+      if (!Number.isInteger(look) || look < 0 || (look >= LOOKS && !custom)) throw fail(400, `look must be 0 to ${LOOKS - 1}, or a hero picture of this world`);
       run(d, 'INSERT INTO delve_game_looks (world_id, who, look) VALUES (?, ?, ?) ON CONFLICT(world_id, who) DO UPDATE SET look = excluded.look', W(res), who, look);
       try { d.hub.emit(W(res), 'delve', {}, () => true); } catch { /* fine */ }
       return { who, look };
@@ -413,6 +477,161 @@ export default {
       }
       saveRow(d, x.id, W(res), { party: JSON.stringify(party) });
       return partyOut(d, res, x.id);
+    }));
+
+    // ---- player ideas: a foe, an item or a picture (16 x 16 PNG) for the GM to take or leave ----
+    r.get('/sprites', handler((req, res) => ({
+      sprites: all(d, 'SELECT n, kind, name, png FROM delve_game_sprites WHERE world_id = ? ORDER BY n LIMIT 300', W(res)).map((x) => ({ look: CUSTOM + x.n, kind: x.kind, name: x.name, png: x.png })),
+    })));
+    r.get('/ideas', handler((req, res) => {
+      const rows = isGM(res)
+        ? all(d, "SELECT * FROM delve_game_ideas WHERE world_id = ? AND (status = 'pending' OR decided_at > ?) ORDER BY created_at DESC LIMIT 100", W(res), new Date(Date.now() - 14 * 864e5).toISOString())
+        : all(d, 'SELECT * FROM delve_game_ideas WHERE world_id = ? AND by_id = ? ORDER BY created_at DESC LIMIT 50', W(res), me(res));
+      return { ideas: rows.map((x) => ({ id: x.id, by: nameOf(d, W(res), x.by_id), byId: x.by_id, kind: x.kind, ...json(x.data, {}), sprite: x.sprite, status: x.status, answer: x.answer, at: x.created_at })) };
+    }));
+    r.post('/ideas', handler((req, res) => {
+      if (!['player', 'gm'].includes(viewer(res).role)) throw fail(403, 'Only people in this world can suggest things');
+      const b = req.body ?? {};
+      const kind = String(b.kind ?? '');
+      if (!['foe', 'item', 'look'].includes(kind)) throw fail(400, 'kind must be foe, item or look');
+      const name = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (!name) throw fail(400, 'Give it a name');
+      const sprite = b.sprite ? bad(() => cleanSprite(b.sprite)) : null;
+      if (kind === 'look' && !sprite) throw fail(400, 'A look needs a 16 x 16 picture');
+      const data = { name, note: String(b.note ?? '').trim().slice(0, 500) };
+      if (kind === 'foe') Object.assign(data, bad(() => { const f = cleanFoe({ ...b, name }); return { hp: f.hp, ac: f.ac, hit: f.hit, damage: f.damage, words: f.words, look: f.look }; }));
+      if ((one(d, "SELECT COUNT(*) AS n FROM delve_game_ideas WHERE world_id = ? AND by_id = ? AND status = 'pending'", W(res), me(res))?.n ?? 0) >= 10) throw fail(429, 'You have 10 ideas waiting already: give the Game Master a moment');
+      const id = `idea-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+      run(d, 'INSERT INTO delve_game_ideas (id, world_id, by_id, kind, data, sprite, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, W(res), me(res), kind, JSON.stringify(data), sprite, now());
+      try { d.hub.emit(W(res), 'delve', {}, () => true); } catch { /* fine */ }
+      res.status(201);
+      return { id, status: 'pending' };
+    }));
+    r.post('/ideas/:id/:verdict', handler(async (req, res) => {
+      gmOnly(res, 'Only the Game Master decides');
+      const x = one(d, "SELECT * FROM delve_game_ideas WHERE id = ? AND world_id = ? AND status = 'pending'", String(req.params.id), W(res));
+      if (!x) throw fail(404, 'No such idea waiting');
+      const verdict = String(req.params.verdict);
+      if (!['approve', 'reject'].includes(verdict)) throw fail(404, 'approve or reject');
+      const answer = String(req.body?.answer ?? '').trim().slice(0, 300);
+      const data = { ...json(x.data, {}), ...(req.body?.data && typeof req.body.data === 'object' ? req.body.data : {}) };
+      let out = {};
+      if (verdict === 'approve') {
+        const pic = x.sprite ? run(d, 'INSERT INTO delve_game_sprites (world_id, kind, name, png, by_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', W(res), x.kind === 'foe' ? 'foe' : 'hero', String(data.name).slice(0, 80), x.sprite, x.by_id, now()) : null;
+        const look = pic ? CUSTOM + Number(pic.lastInsertRowid) : undefined;
+        if (x.kind === 'look') {
+          run(d, 'INSERT INTO delve_game_looks (world_id, who, look) VALUES (?, ?, ?) ON CONFLICT(world_id, who) DO UPDATE SET look = excluded.look', W(res), x.by_id, look);
+          out = { look };
+        } else if (x.kind === 'foe') {
+          const f = bad(() => cleanFoe({ ...data, look: look ?? data.look }));
+          const fid = `foe-${Date.now().toString(36)}`;
+          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+          out = { foe: fid };
+        } else {
+          const owner = String(req.body?.owner ?? 'party');
+          const it = await selfCall(req, 'POST', '/inventory', { owner, name: data.name, note: data.note, reason: `An idea from ${nameOf(d, W(res), x.by_id)}` });
+          out = { item: it.id };
+        }
+      }
+      run(d, 'UPDATE delve_game_ideas SET status = ?, answer = ?, data = ?, decided_at = ? WHERE id = ?', verdict === 'approve' ? 'approved' : 'rejected', answer, JSON.stringify(data), now(), x.id);
+      try { d.hub.emit(W(res), 'delve', {}, () => true); } catch { /* fine */ }
+      return { id: x.id, status: verdict === 'approve' ? 'approved' : 'rejected', ...out };
+    }));
+
+    // ---- make a delve from a page (GM): the world's model drafts, the GM reviews, saving uses the Delve routes ----
+    // Pages to start from: dungeon-looking ones first, or a search.
+    r.get('/pages', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      const q = String(req.query.q ?? '').trim().slice(0, 100);
+      if (q) return { pages: d.library.search(W(res), q, viewer(res), 20).map((h) => ({ id: h.id, title: h.title, path: h.path })) };
+      const pages = all(d, `SELECT id, title, path FROM pages WHERE world_id = ? AND (path LIKE '%ungeon%' OR title LIKE '%ungeon%' OR title LIKE '%crypt%' OR title LIKE '%ruin%'
+        OR title LIKE '%tomb%' OR title LIKE '%cave%' OR title LIKE '%lair%' OR title LIKE '%heart%' OR title LIKE '%spire%' OR title LIKE '%mound%') ORDER BY path LIMIT 60`, W(res));
+      return { pages };
+    }));
+    r.post('/draft', handler(async (req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      const sources = gatherSources(d.db, d.library, W(res), String(req.body?.pageId ?? ''));
+      if (!sources) throw fail(404, 'No such page');
+      if (!d.askJson) throw fail(501, 'This Alexandria cannot lend code mods its model (update it)');
+      let existing = null;
+      if (req.body?.runId) {
+        const x = runOf(d, res, String(req.body.runId));
+        existing = { rooms: all(d, 'SELECT name, notes, state FROM delve_rooms WHERE run_id = ? ORDER BY ord', x.id), traps: all(d, 'SELECT name FROM delve_traps WHERE run_id = ?', x.id).map((t) => t.name) };
+      }
+      const raw = await d.askJson('gm', draftMessages(sources, existing), { schema: DRAFT_SCHEMA, maxTokens: 6000 });
+      if (!raw) throw fail(502, 'The model gave no usable answer: try again, or check Admin → Models');
+      return { draft: cleanDraft(raw), sources: sources.map((x) => ({ id: x.id, title: x.title, role: x.role })) };
+    }));
+    // { draft, pageId, runId? } -> the delve (new, or the refreshed one: rooms, traps and foes are added or updated, never removed)
+    r.post('/draft/save', handler(async (req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      const w = W(res);
+      const dr = cleanDraft(req.body?.draft);
+      if (!dr.rooms.length) throw fail(400, 'A delve needs at least one room');
+      const page = one(d, 'SELECT id, title FROM pages WHERE id = ? AND world_id = ?', String(req.body?.pageId ?? ''), w);
+      let runId = req.body?.runId ? runOf(d, res, String(req.body.runId)).id : '';
+      const src = runId ? one(d, 'SELECT * FROM delve_game_source WHERE run_id = ?', runId) : null;
+      // the encounter and sign tables: their own, named after the dungeon
+      const free = (base) => { let n = base.slice(0, 70); for (let i = 2; one(d, 'SELECT 1 FROM tables_tables WHERE world_id = ? AND name = ?', w, n); i++) n = `${base.slice(0, 66)} ${i}`; return n; };
+      let encName = src?.table_name || '';
+      const enc = dr.encounters.length ? tableRows(dr.encounters) : null;
+      if (enc) {
+        const had = encName ? one(d, 'SELECT id FROM tables_tables WHERE world_id = ? AND name = ?', w, encName) : null;
+        if (had) await selfCall(req, 'PATCH', `/tables/t/${had.id}`, { die: enc.die, rows: enc.rows });
+        else { encName = free(`${dr.name} encounters`); await selfCall(req, 'POST', '/tables/t', { name: encName, die: enc.die, rows: enc.rows, tags: ['delve'], source: page ? `From ${page.title}` : 'Delve draft' }); }
+      }
+      let signName = '';
+      if (dr.signs.length && !runId) {
+        signName = free(`${dr.name} signs`);
+        const sg = tableRows(dr.signs);
+        await selfCall(req, 'POST', '/tables/t', { name: signName, die: sg.die, rows: sg.rows, tags: ['delve'], source: page ? `From ${page.title}` : 'Delve draft' });
+      }
+      let run_ = null;
+      if (!runId) {
+        run_ = await selfCall(req, 'POST', '/delve/d', { name: dr.name, place: dr.place, ...(encName ? { encounterTable: encName } : {}), ...(signName ? { signTable: signName } : {}) });
+        runId = run_.id;
+      } else if (encName) await selfCall(req, 'PATCH', `/delve/d/${runId}`, { encounterTable: encName });
+      // rooms: by name; loot goes in the room's notes for the GM (the game's Loot button puts it in the stash)
+      const noteOf = (r) => `${r.notes}${r.loot.length ? `${r.notes ? ' ' : ''}Loot: ${r.loot.join(', ')}.` : ''}`.slice(0, 1000);
+      const ids = Object.fromEntries(all(d, 'SELECT id, name FROM delve_rooms WHERE run_id = ?', runId).map((x) => [x.name.toLowerCase(), x.id]));
+      for (const r of dr.rooms) {
+        if (!ids[r.name.toLowerCase()]) {
+          const after = await selfCall(req, 'POST', `/delve/d/${runId}/rooms`, { name: r.name, notes: noteOf(r) });
+          ids[r.name.toLowerCase()] = after.rooms.find((x) => x.name === r.name)?.id;
+        } else await selfCall(req, 'PATCH', `/delve/d/${runId}/rooms/${ids[r.name.toLowerCase()]}`, { notes: noteOf(r) });
+        if (r.state === 'cleared' || dr.cleared) await selfCall(req, 'PATCH', `/delve/d/${runId}/rooms/${ids[r.name.toLowerCase()]}`, { state: 'cleared' });
+      }
+      const haveTraps = new Set(all(d, 'SELECT name FROM delve_traps WHERE run_id = ?', runId).map((t) => t.name.toLowerCase()));
+      for (const t of dr.traps) {
+        if (haveTraps.has(t.name.toLowerCase())) continue;
+        await selfCall(req, 'POST', `/delve/d/${runId}/traps`, { name: t.name, trigger: t.trigger, check: t.check, effect: t.effect, roomId: ids[t.room.toLowerCase()] || null });
+      }
+      // the plan: which room opens off which, kinds
+      const plan = json(rowOf(d, runId)?.rooms, {});
+      for (const r of dr.rooms) plan[ids[r.name.toLowerCase()]] = { from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind };
+      saveRow(d, runId, w, { rooms: JSON.stringify(plan) });
+      // foes: the GM's own list (one with the same name is updated)
+      let foesAdded = 0;
+      for (const f of dr.foes) {
+        const had = one(d, 'SELECT id FROM delve_game_foes WHERE world_id = ? AND lower(name) = lower(?)', w, f.name);
+        if (had) run(d, 'UPDATE delve_game_foes SET look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, updated_at = ? WHERE id = ?', f.look, f.hp, f.ac, f.hit, f.damage, f.words, now(), had.id);
+        else {
+          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            `foe-${Date.now().toString(36)}${foesAdded}`, w, f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+          foesAdded++;
+        }
+      }
+      if (page) {
+        run(d, `INSERT INTO delve_game_source (run_id, world_id, page_id, page_title, table_name, saved_at) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(run_id) DO UPDATE SET page_id = excluded.page_id, page_title = excluded.page_title, table_name = excluded.table_name, saved_at = excluded.saved_at`, runId, w, page.id, page.title, encName, now());
+      }
+      return { runId, rooms: dr.rooms.length, foes: dr.foes.length, traps: dr.traps.length };
+    }));
+    r.get('/source/:run', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master sees where a delve came from');
+      const x = runOf(d, res, String(req.params.run));
+      const s = one(d, 'SELECT page_id, page_title, saved_at FROM delve_game_source WHERE run_id = ?', x.id);
+      return s ? { pageId: s.page_id, title: s.page_title, savedAt: s.saved_at } : { pageId: null };
     }));
 
     return r;

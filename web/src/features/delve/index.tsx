@@ -10,6 +10,8 @@ import { Block, BlockRow, Chip } from '../../ui/blocks.tsx';
 import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 import { GameSetup } from './gameSetup.tsx';
+import { FromPage } from './fromPage.tsx';
+import { PlayerIdeas } from './ideas.tsx';
 
 interface Light { id: string; label: string; kind: string; owner: string | null; turnsLeft: number; lit: boolean }
 interface Room { id: string; name: string; state: 'unexplored' | 'explored' | 'cleared' | 'restocked'; notes?: string }
@@ -29,6 +31,8 @@ function DelvePage() {
   const data = useLoad<Data>(() => w.call('GET', '/delve'), [w], ['delve']);
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const game = useGameInfo();
+  const [fromPage, setFromPage] = useState(false);
   if (data.error) return <div className="page"><ErrorBox error={data.error} /></div>;
   if (!data.data) return <div className="page"><Loading /></div>;
   const runs = data.data.runs;
@@ -36,6 +40,7 @@ function DelvePage() {
   return (
     <div className="page">
       <PageHead title="Delve" lead={isGM ? 'Run a dungeon turn by turn: ten minutes a turn, an encounter check every few turns, lights that burn down.' : 'The delve the party is in: lights, rooms and what happened.'}>
+        {isGM && game?.roomKinds && <button type="button" className="btn" onClick={() => setFromPage(true)}>From a world page</button>}
         {isGM && <button type="button" className="btn primary" onClick={() => setMaking(true)}>New delve</button>}
       </PageHead>
       {isGM && runs.length > 1 && (
@@ -43,6 +48,7 @@ function DelvePage() {
       )}
       {!current ? <Empty>{isGM ? 'No delve yet.' : 'The party is not in a delve.'}</Empty> : <RunView r={current} kinds={data.data.lightKinds} />}
       {making && <NewDelve onClose={() => setMaking(false)} />}
+      {fromPage && game && <FromPage base={game.play.replace(/index\.html$/, '')} onClose={() => setFromPage(false)} onSaved={(id) => { setFromPage(false); setOpen(id); data.reload(); }} />}
     </div>
   );
 }
@@ -102,20 +108,29 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
   const turn = (action: string) => act.run(async () => { const out = await w.call<{ rolls: any[] }>('POST', `/delve/d/${r.id}/turn`, { action, note }); setRolls(out.rolls); setNote(''); });
   const running = r.status === 'running';
   const game = useGameInfo();
-  const [view, setView] = useState<'game' | 'lists' | 'setup'>('game');
+  const [view, setView] = useState<'game' | 'lists' | 'setup' | 'ideas'>('game');
   const showGame = !!game && view === 'game';
+  const tabs: ['game' | 'lists' | 'setup' | 'ideas', string][] = !game?.roomKinds ? [['game', 'Game'], ['lists', 'Lists']] : isGM ? [['game', 'Game'], ['lists', 'Lists'], ['setup', 'Set up the game']] : [['game', 'Game'], ['lists', 'Lists'], ['ideas', 'Ideas']];
   // Set up (GM, a game mod that knows parties): who dives, companions, the dungeon plan, the Foes list
   if (game && view === 'setup' && isGM) {
     return (
       <div className="stack">
-        <Tabs value={view} onChange={setView} label="Delve view" items={[['game', 'Game'], ['lists', 'Lists'], ['setup', 'Set up the game']]} />
+        <Tabs value={view} onChange={setView} label="Delve view" items={tabs} />
         <GameSetup runId={r.id} rooms={r.rooms.map((x) => ({ id: x.id, name: x.name }))} base={game.play.replace(/index\.html$/, '')} looks={game.looks ?? 30} foeLooks={game.foeLooks ?? 20} kinds={game.roomKinds ?? ['room']} />
+      </div>
+    );
+  }
+  if (game && view === 'ideas' && !isGM) {
+    return (
+      <div className="stack">
+        <Tabs value={view} onChange={setView} label="Delve view" items={tabs} />
+        <PlayerIdeas />
       </div>
     );
   }
   return (
     <div className="stack">
-      {game && <Tabs value={view} onChange={setView} label="Delve view" items={isGM && game.roomKinds ? [['game', 'Game'], ['lists', 'Lists'], ['setup', 'Set up the game']] : [['game', 'Game'], ['lists', 'Lists']]} />}
+      {game && <Tabs value={view} onChange={setView} label="Delve view" items={tabs} />}
       {showGame && <GameView r={r} info={game} />}
       <div className="card stack">
         <div className="row between wrap">

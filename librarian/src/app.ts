@@ -9,7 +9,7 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, withAsker, withPriority } from './core/ai.ts';
+import { GM_PRIORITY, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
@@ -54,6 +54,11 @@ export interface Deps {
   startup: { warming: boolean; phase: string; since: number };
   /** Express's Router, for code mods (core/codemods.ts) that live outside the app's node_modules. */
   Router: typeof express.Router;
+  /**
+   * One JSON answer from the world's model for a job (core/ai.ts chatJson), for code mods that cannot import Alexandria's
+   * own files: null when no model answers or the answer is not JSON. Model calls count and log like any other.
+   */
+  askJson?: (job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<any | null>;
 }
 
 export interface AppOptions {
@@ -93,6 +98,7 @@ export function createApp(opts: AppOptions = {}) {
     startup: { warming: false, phase: '', since: Date.now() },
     Router: express.Router,
   };
+  deps.askJson = (job, messages, o = {}) => chatJson(deps, job, messages, undefined, o);
   // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
   if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
 
