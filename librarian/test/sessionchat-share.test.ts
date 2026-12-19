@@ -126,7 +126,9 @@ test('TestSessionChatShare_CombatantAsThePlayersSeeIt', async () => {
   const r = await share('tom', 'table', 'combatant', ogre.id);
   assert.equal(r.status, 201);
   assert.equal(r.body.share.title, 'Ogre');
-  assert.doesNotMatch(JSON.stringify(r.body.share), /59|19/);
+  // HP numbers stay hidden (the random id is left out so it can't hold "19" by chance).
+  const { id: _id, ...seen } = r.body.share;
+  assert.doesNotMatch(JSON.stringify(seen), /\b(59|19)\b/);
   assert.equal((await share('tom', 'table', 'combatant', spy.id)).status, 404);
   assert.equal((await share('gm', 'table', 'combatant', spy.id)).status, 404);
 });

@@ -21,7 +21,7 @@ import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playe
 import { notesPart } from '../playerhelp/notebook.ts';
 import { GM_SHELF, keepNote, markUsed, preloadPart, type CacheNote } from '../sessioncache/store.ts';
 import type { Deps } from '../../app.ts';
-import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, type ChatMessage, type ChatTool } from '../../core/ai.ts';
+import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, PromptBlocked, type ChatMessage, type ChatTool } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly, only } from '../../core/events.ts';
 import type { Viewer, WorldSettings } from '../../core/policy.ts';
@@ -1091,7 +1091,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     // The broker never gives the GM's assistant away: her name, or that it works for the GM, blocks the reply like GM-only text does.
     const check = base ? (t: string) => { const g = personaGiveaway(t, agentName(d, c.worldId)); return g ? { blocked: true, match: g } : base(t); } : null;
     const taskNote = exec ? `\n\nThis message is a TASK from a macro or a spoken command, not a conversation. ${exec.mode === 'do' ? 'Carry it out now by calling the tools: they run at once with no confirmation. Do all the steps in one go (call several tools together). Use only the tools offered. Never invent ids: read them first (get_combat, search_library, list_sound_library).' : 'Propose the steps with the write tools (the GM confirms each).'} Players see what you change on their screens, so only show them party-level pages. Finish with one short line saying what you did.` : '';
-    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(c, input.summary, gmPersona(d, c), opts.skills) + taskNote }, ...input.history, { role: 'user', content: withContext(built.text, input.text) }];
+    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(c, input.summary, gmPersona(d, c), opts.skills) + taskNote }, ...input.history, { role: 'user', content: withContext(built.text, input.text), said: input.text }];
 
     let reply = '';
     let done = false;
@@ -1246,7 +1246,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       finish(shown ? `${shown}\n\n_Stopped._` : '_Stopped._', 'done');
       if (c.harness === 'gm') think(d, c.worldId, { runId: input.replyId, source: input.exec ? 'task' : 'assistant', kind: 'skip', chatId: input.chatId, text: 'Stopped.' });
     } else {
-      const msg = err instanceof ModelUnavailable ? `The chat model is not available: ${err.message}` : 'The agent hit an error. Try again.';
+      const msg = err instanceof PromptBlocked ? err.message : err instanceof ModelUnavailable ? `The chat model is not available: ${err.message}` : 'The agent hit an error. Try again.';
       if (!(err instanceof ModelUnavailable)) console.error('agent: run failed', err);
       finish(msg, 'error');
       if (c.harness === 'gm') think(d, c.worldId, { runId: input.replyId, source: input.exec ? 'task' : 'assistant', kind: 'error', chatId: input.chatId, text: msg });

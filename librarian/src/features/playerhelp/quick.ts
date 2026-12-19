@@ -28,7 +28,7 @@ import { notesPart } from './notebook.ts';
 import { preloadPart } from '../sessioncache/store.ts';
 import { bonusSheet, bonusText } from '../sheet/bonuses.ts';
 import type { Deps } from '../../app.ts';
-import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable } from '../../core/ai.ts';
+import { chat, hasJob, jobConfig, ownJobConfig, wouldBeRefused, ModelUnavailable, PromptBlocked } from '../../core/ai.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
 import { combatViewFor } from '../../core/combatView.ts';
 import type { Viewer, WorldSettings } from '../../core/policy.ts';
@@ -583,7 +583,7 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
       reasoningOff: true,
       messages: [
         { role: 'system', content: quickSystem(opts.worldName, squire) },
-        { role: 'user', content: `<brief>\n${brief.text || '(nothing yet)'}\n</brief>\n\nTask: ${TASKS[task]}${question ? `\nQuestion: ${question}` : ''}\n${voiceLine(squire)}` },
+        { role: 'user', content: `<brief>\n${brief.text || '(nothing yet)'}\n</brief>\n\nTask: ${TASKS[task]}${question ? `\nQuestion: ${question}` : ''}\n${voiceLine(squire)}`, ...(question ? { said: question } : {}) },
       ],
     }, opts.signal);
     const text = noBriefTalk(stripThinking(r.content));
@@ -597,6 +597,8 @@ export async function askQuick(d: Deps, opts: { worldId: string; worldName: stri
     return out(g.text, null, c.model);
   } catch (e) {
     if (e instanceof ModelUnavailable && e.status === 429) throw e;
+    // The Prompt Shield stopped it: say so (the full chat would stop it too).
+    if (e instanceof PromptBlocked) return out(e.message, null, c.model);
     if (e instanceof ModelUnavailable) { console.warn(`squire (quick helper): ${e.message}`); return out('', { to: 'helper', reason: `${squire.name} is slow right now; the full chat can take it.`, question }, c.model); }
     throw e;
   } finally { inFlight.delete(key); }

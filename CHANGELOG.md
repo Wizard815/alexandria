@@ -7,6 +7,7 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+- Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
 ### Fixed
 - A closed tab no longer leaves a phantom person checked in on /live (and a
