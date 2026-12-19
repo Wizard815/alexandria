@@ -1,0 +1,16 @@
+
+###############################################################################
+
+	KenPixel & KenVector fonts by Kenney Vleugels (www.kenney.nl)
+
+			------------------------------
+
+			        License (CC0)
+	       http://creativecommons.org/publicdomain/zero/1.0/
+
+	You may use these graphics in personal and commercial projects.
+	Credit (Kenney or www.kenney.nl) would be nice but is not mandatory.
+
+###############################################################################
+Source: Kenney Fonts, https://opengameart.org/content/kenney-fonts (ken_fonts.zip), downloaded 2026-11-26. Only kenpixel.ttf is used.
+Imported without smoothing (antialiasing, hinting and subpixel positioning off). Sharp at 8 px and its multiples (16, 24, 32).
