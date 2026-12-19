@@ -785,6 +785,8 @@ const PLAYER_ROUTES = [
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
   'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
   'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
+  // Map grid tokens: a player places their own token (party side, theirs only) and moves only their own (403 otherwise).
+  'POST /battlemap/pieces', 'PUT /battlemap/pieces/:id',
   // Travel: a player writes in the travel log (their arrivals wait for the GM) and takes back their own entry, proposes a
   // route, changes or deletes their own proposal while it is one, and votes (features/travel checks each).
   'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
@@ -865,7 +867,7 @@ test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
 
 test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   const bad: string[] = [];
-  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
+  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/tablelink\/|^\/api\/foundry\/bridge/.test(r.path));
   for (const [label, key] of [['jess read key', S.K.jessRead], ['gm read key', S.K.gmRead]] as const) {
     for (const r of writes) for (const url of urlsFor(r).slice(0, 4)) {
       const res = await call(r.method, url, key, {});
@@ -879,6 +881,8 @@ test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   for (const r of routes.filter((x) => x.path.startsWith('/api/roll20/bridge'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // The Owlbear Rodeo extension's routes take only an Owlbear link key: any other key is not signed in there.
   for (const r of routes.filter((x) => x.path.startsWith('/api/owlbear/') && !x.path.startsWith('/api/owlbear/pic'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, r.method === 'GET' ? undefined : {})).status, 401, r.path);
+  // Table Link's companion routes take only a Table Link key.
+  for (const r of routes.filter((x) => x.path.startsWith('/api/tablelink/') && x.method !== 'GET')) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // A write key whose owner is a player is read-only too: players cannot make one.
   const made = await call('POST', '/api/keys', S.T.jess, { scope: 'scribe', worldId: S.W, label: 'sneaky', access: 'write' });
   assert.equal(made.status, 403);

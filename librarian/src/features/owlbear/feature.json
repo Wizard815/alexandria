@@ -6,6 +6,7 @@
   "addonName": "Owlbear Rodeo",
   "requires": {
     "fog": "^1",
-    "libfiles": "^1"
+    "libfiles": "^1",
+    "battlemap": "^1"
   }
 }

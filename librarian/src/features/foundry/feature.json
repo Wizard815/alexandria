@@ -8,6 +8,7 @@
     "fog": "^1",
     "libfiles": "^1",
     "sessionchat": "^1",
-    "sheet": "^1"
+    "sheet": "^1",
+    "battlemap": "^1"
   }
 }

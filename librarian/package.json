@@ -13,7 +13,10 @@
   },
   "dependencies": {
     "express": "^5.0.0",
-    "marked": "^18.2.0"
+    "jpeg-js": "^0.4.4",
+    "js-aruco2": "^2.0.0",
+    "marked": "^18.2.0",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

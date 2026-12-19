@@ -169,7 +169,7 @@ test('TestFoundry_Sync: HP, statuses, scenes, tokens, fog, moves, rolls and jour
   assert.equal(await g.connect(), true);
   let st = await ok('GET', api('/foundry'), T.gm);
   assert.equal(st.online, true);
-  assert.equal(st.moduleVersion, '1.0.0');
+  assert.equal(st.moduleVersion, '1.1.0');
   assert.equal(st.foundryWorld, 'Sunken Realm');
   assert.equal(st.system, 'dnd5e');
   assert.ok(st.statusIds.includes('poisoned'));

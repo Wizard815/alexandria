@@ -6,6 +6,28 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Battle board: Minerva plays creature turns from real token positions
+  (reach, range, how far it moves, Dash, falling back, Pack Tactics
+  advantage, long range, opportunity attacks); read_board, board_move_token
+  and link_token tools; GM → Play → Battle board
+- Token positions from Foundry VTT (module 1.1, with Material Plane minis),
+  Roll20 (Mod and bridge 1.1, with or without Pro) and Owlbear Rodeo
+  (extension 1.1), with moves back
+- Table Link: a companion app on the GM's PC for Arkenforge and real minis
+  (Material Plane sensor, screen look read by Oracle)
+- Setting for how many transcript lines a creature turn reads (default 8)
+- Square or hex grid on Alexandria's own map (the GM picks per map picture),
+  with tokens that snap to it: the map is a battle board without any VTT,
+  and creature turns count hex steps on hexes
+- Table Link 1.1: IR touch tables (TUIO markers and touches), a camera
+  (`--camera`, `--look photo|game`), and Read a picture on the Table Link page
+  (phone photo, VTT or 3D game screenshot; angled photos are flattened from
+  the grid's corners); Large and bigger creatures cover their squares from
+  their stat block size
+- Table Link corner markers: print four ArUco markers for the mat's corners;
+  a photo with them is read on an exact grid drawn onto the picture (about
+  half a foot off instead of about 5 ft in tests); photos and 3D game
+  screenshots without markers get a second look on the grid the model found
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
 ### Fixed

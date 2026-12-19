@@ -162,7 +162,7 @@ test('Roll20_Sync: the Mod and Alexandria keep HP, conditions, rolls and handout
   // The Mod said hello and listed the player characters (not the goblin); both were linked by character name.
   let st = await ok('GET', `/api/worlds/${W}/roll20`, T.gm);
   assert.equal(st.online, true);
-  assert.equal(st.modVersion, '1.0.0');
+  assert.equal(st.modVersion, '1.1.0');
   assert.deepEqual(st.links.map((l: any) => [l.name, l.accountId]), [['Jessamine', ID.jess], ['Tomas', ID.tom]]);
   // Alexandria had no HP yet, so Roll20's filled it in.
   let sheet = await ok('GET', `/api/worlds/${W}/sheet/${ID.jess}`, T.gm);
@@ -293,7 +293,7 @@ test('Roll20_Mod: GM-only commands, long messages in pieces, status', async () =
   assert.equal(ho.get('notes').length, 5007);
   assert.equal(ho.get('inplayerjournals'), '');
   g.sb.say(g.gm.id, '!alx status');
-  assert.match(g.sb.chat[g.sb.chat.length - 1].content, /Alexandria 1\.0\.0: bridge online/);
+  assert.match(g.sb.chat[g.sb.chat.length - 1].content, /Alexandria 1\.1\.0: bridge online/);
 });
 
 test('Roll20_Modes: the bridge says which way the game runs; without the Mod there is no Mod version', async () => {
@@ -309,4 +309,32 @@ test('Roll20_Modes: the bridge says which way the game runs; without the Mod the
   // A hello that names no way keeps the last one.
   await ok('POST', '/api/roll20/bridge/hello', KEY, {});
   assert.equal((await ok('GET', `/api/worlds/${W}/roll20`, T.gm)).mode, 'free');
+});
+
+test('Roll20_Board: tokens on the players\' page reach the battle board, and a move goes back through the Mod', async () => {
+  const g = game();
+  await g.hello();
+  const page = g.sb.api.createObj('page', { name: 'Goblin Cave', width: 20, height: 15, snapping_increment: 1, scale_number: 5 });
+  g.sb.api.Campaign().set('playerpageid', page.id);
+  g.jess.tok.set({ pageid: page.id, layer: 'objects', name: 'Jessamine', left: 35, top: 35, width: 70, height: 70 });
+  g.gob.tok.set({ pageid: page.id, layer: 'gmlayer', name: 'Goblin', left: 35 + 70 * 3, top: 35, width: 70, height: 70 });
+  g.ctx.AlexandriaBridge._test.boardNow();
+  await g.carry();
+  const b = await ok('GET', `/api/worlds/${W}/battlemap`, T.gm);
+  assert.equal(b.current.key, `roll20:${page.id}`);
+  assert.equal(b.current.name, 'Goblin Cave');
+  assert.equal(b.current.feet, 5);
+  const jt = b.current.tokens.find((t: any) => t.name === 'Jessamine');
+  const gt = b.current.tokens.find((t: any) => t.name === 'Goblin');
+  assert.deepEqual([jt.x, jt.y, jt.w, jt.account], [0.5, 0.5, 1, ID.jess], 'squares from the top left; the token is linked to its player by its character');
+  assert.equal(gt.hidden, true, 'a token on the GM layer is hidden');
+  // The GM (or a creature turn card) moves the goblin next to Jessamine; the Mod moves it on the next sync.
+  const mv = await ok('POST', `/api/worlds/${W}/battlemap/move`, T.gm, { token: 'Goblin', x: 1.5, y: 0.5 });
+  assert.deepEqual(mv.from, { x: 3.5, y: 0.5 });
+  assert.equal((await call('POST', `/api/worlds/${W}/battlemap/move`, T.jess, { token: 'Goblin', x: 1, y: 1 })).status, 403, 'players cannot move tokens here');
+  const r = await g.bapi('/sync');
+  assert.deepEqual(r.body.moves, [{ board: page.id, token: g.gob.tok.id, x: 1.5, y: 0.5 }]);
+  g.toMod({ t: 'sync', config: r.body.config, pushes: [], items: [], rolls: [], moves: r.body.moves });
+  assert.equal(g.gob.tok.get('left'), 105);
+  assert.deepEqual((await g.bapi('/sync')).body.moves, [], 'a move is sent once');
 });

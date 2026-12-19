@@ -11,7 +11,7 @@ export interface ActiveState {
   wakeWord: string; cats: Record<string, Setting>; presets: Record<string, { name: string; cats: Record<string, Setting> }>; takeoverOn: boolean;
   listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[]; gmMics: { id: string; label: string; mode: string; room: boolean }[];
   /** Turn help, both assistants: creature turns (off, suggest, auto) and each player's Squire on their turn. */
-  turns?: { creatures: 'off' | 'suggest' | 'auto'; squire: boolean; model: { gm: boolean; helper: boolean } };
+  turns?: { creatures: 'off' | 'suggest' | 'auto'; squire: boolean; model: { gm: boolean; helper: boolean }; lines?: number; moveTokens?: boolean };
 }
 
 export const CATEGORY_INFO: Record<string, { label: string; help: string }> = {

@@ -2,6 +2,7 @@
 // choice, kept on the server), with the fog tools over it, so rooms are uncovered from the side monitor while the players
 // watch the table. Choosing a map or picture here is choosing what the table shows.
 import { useLoad, useWorld } from '../../lib/world.tsx';
+import { GridLayer, useMapGrid, withPieces } from '../../lib/mapGrid.tsx';
 import { MarkLayer, RouteLayer, type Mark } from '../../pages/player/mapParts.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pickPicture, pictureStyle, useFog, useFogEditor, useMapPictures, useTableDisplay } from './fog.tsx';
 
@@ -20,6 +21,7 @@ export default function FogPanel() {
   const pic = pickPicture(options, want);
   const key = pic?.value ?? 'none';
   const fog = useFog(mapId, key);
+  const grid = useMapGrid(mapId, key);
   const marks = useLoad<Mark[]>(() => w.marks(mapId) as Promise<Mark[]>, [w, mapId], ['map-mark', 'map-mark-removed', 'fog']);
   // Using the fog tools pins the display to what the GM is looking at, so the table cannot be showing a different picture.
   const ed = useFogEditor(mapId, key, fog, () => { if (display?.pic == null || display?.mapId == null) void set({ mapId, pic: key }); });
@@ -42,9 +44,10 @@ export default function FogPanel() {
       {!options.length && <p className="small muted">{loading ? 'Looking for maps…' : 'No map pictures yet; the table shows a blank map.'}</p>}
       <FogToolbar ed={ed} />
       <div className="fog-map" data-testid="fog-map" style={pictureStyle(pic, fog.ready)}>
+        <GridLayer grid={grid.data} />
         {fog.ready && fog.state && <FogCanvas state={fog.state} extra={ed.pending} tint />}
         <RouteLayer marks={marks.data ?? []} draft={[]} selected={null} onPick={() => {}} />
-        <MarkLayer marks={marks.data ?? []} selected={null} onPick={() => {}} />
+        <MarkLayer marks={withPieces(marks.data ?? [], grid.data)} selected={null} onPick={() => {}} />
         <FogDraw ed={ed} active={ed.enabled} />
       </div>
       <p className="tiny faint">{ed.enabled ? 'Drag on the map to uncover (or cover) it. The table sees the fog solid; you see it as a tint.' : 'Fog is off for this picture: the table shows the whole map. Turn it on to start fully fogged.'}</p>

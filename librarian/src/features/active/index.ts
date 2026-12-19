@@ -59,7 +59,7 @@ function routes(d: import('../../app.ts').Deps) {
       // The GM's own mics: a room mic names no speaker, so Active mode and the wake word cannot tell it is the GM (the page warns).
       gmMics: myMics(w, me(res)),
       // Turn help, both assistants: Minerva for the creatures, each player's Squire for their own turn.
-      turns: { creatures: featureSetting<string>(settings(res), 'creatureTurns') ?? 'suggest', squire: featureSetting<boolean>(settings(res), 'squireTurnHelp') !== false && featureSetting<boolean>(settings(res), 'quickHelper') !== false, model: { gm: hasJob(d, 'gm'), helper: hasJob(d, 'helper') } },
+      turns: { creatures: featureSetting<string>(settings(res), 'creatureTurns') ?? 'suggest', lines: featureSetting<number>(settings(res), 'creatureTurnLines') ?? 8, moveTokens: featureSetting<boolean>(settings(res), 'boardMoveTokens') === true, squire: featureSetting<boolean>(settings(res), 'squireTurnHelp') !== false && featureSetting<boolean>(settings(res), 'quickHelper') !== false, model: { gm: hasJob(d, 'gm'), helper: hasJob(d, 'helper') } },
     };
   };
 
@@ -163,11 +163,13 @@ const feature: Feature = {
   settings: {
     // Minerva's creature turns: off, suggest (a card with Approve, Reroll, Dismiss) or auto (applied and logged, with an undo).
     creatureTurns: { type: 'enum', default: 'suggest', values: ['off', 'suggest', 'auto'] },
+    // How many of the last transcript lines a creature turn reads (0: none). More lines: more context, a slower, costlier call.
+    creatureTurnLines: { type: 'int', default: 8, min: 0, max: 40 },
   },
   // A server listener, not a timer, so it also runs in tests: a model is only asked while combat runs in a live session.
   appRoutes: (_app, d) => { watchTurns(d, (w, t) => onCreatureTurn(d, w, t)); },
   mcpTools: [
-    { name: 'creature_turn', gmOnly: true, description: "GM: what a creature does on its turn (\"what does the goblin do?\"): its action, target and movement from its stat block, in a temper (aggressive, cautious, cunning or wild) picked by a real d100. Attack and damage dice are already rolled; `calls` lists the tracker changes that would apply it (damage_combatant, set_conditions); propose those if the GM agrees. Leave combatant out for whoever's turn it is now.", props: { combatant: { type: 'string', description: 'Combatant id or name (optional: the creature whose turn it is)' } }, call: (a) => ({ method: 'GET', path: `/active/turn${a.combatant ? `?combatant=${encodeURIComponent(String(a.combatant))}` : ''}` }) },
+    { name: 'creature_turn', gmOnly: true, description: "GM: what a creature does on its turn (\"what does the goblin do?\"): its action, target and movement from its stat block, in a temper (aggressive, cautious, cunning or wild) picked by a real d100. When the fight is on a battle board (a Foundry, Roll20, Owlbear or Table Link map), the target and movement come from real distances, reach and range (board: feet walked, end square, advantage notes). Attack and damage dice are already rolled; `calls` lists the tracker changes that would apply it (damage_combatant, set_conditions, and board_move_token when the GM lets cards move tokens); propose those if the GM agrees. Leave combatant out for whoever's turn it is now.", props: { combatant: { type: 'string', description: 'Combatant id or name (optional: the creature whose turn it is)' } }, call: (a) => ({ method: 'GET', path: `/active/turn${a.combatant ? `?combatant=${encodeURIComponent(String(a.combatant))}` : ''}` }) },
   ],
 };
 export default feature;
