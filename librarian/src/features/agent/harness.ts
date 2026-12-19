@@ -16,6 +16,7 @@
 // date) rides in the user message, so most questions are answered in one
 // model round. Only the tools that fit the message are offered. Replies
 // stream to the owner as 'agent' events. Obvious commands run with no model.
+import { stripTextCalls, textToolCalls } from './textcalls.ts';
 import { compactForModel, fitForModel } from './compact.ts';
 import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playerhelp/quick.ts';
 import { notesPart } from '../playerhelp/notebook.ts';
@@ -493,8 +494,35 @@ export function prefetchLibrary(d: Deps, c: Caller, text: string, max = 5): Hit[
     const seen = new Set(hits.map((h) => h.id));
     for (const t of [...terms].sort((a, b) => b.length - a.length).slice(0, 3)) for (const h of find(t)) if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
   }
-  hits = hits.slice(0, max);
+  hits = demoteBlank(d, c.worldId, hits).slice(0, max);
   return hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: String(h.snippet ?? '').replace(/\\?[[\]]/g, '').replace(/\s+/g, ' ').trim() }));
+}
+
+/**
+ * Campaign memory pages still as Minerva made them (headings and _placeholder_ lines only: a player's empty bonds,
+ * profile or GM notes) say nothing, but their titles match a character's name exactly, so they took every prefetch
+ * slot for "how much does Anselm owe?" and small models made the answer up from the titles. They go after the pages
+ * with something in them (still there when nothing else matches).
+ */
+export function blankMemoryPage(body: string): boolean {
+  let intro = true;
+  const said: string[] = [];
+  for (const raw of String(body ?? '').replace(/^---[\s\S]*?\n---\n/, '').split('\n')) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (/^#{2,}\s/.test(l)) { intro = false; continue; }
+    if (l.startsWith('#') || /^([_*]).*\1$/.test(l) || /^Played by\b/i.test(l) || /^[-*]\s*$/.test(l)) continue;
+    // The one line under the title, before the first section, is the template's own description ("People, places and factions Anselm cares about.").
+    if (intro) { intro = false; continue; }
+    said.push(l);
+  }
+  return said.join(' ').length < 20;
+}
+function demoteBlank<T extends { id: string; path?: string }>(d: Deps, worldId: string, hits: T[]): T[] {
+  const mem = hits.filter((h) => /^Minerva\//.test(String(h.path ?? '')));
+  if (!mem.length) return hits;
+  const blank = new Set(all<any>(d.db, `SELECT id, body FROM pages WHERE world_id = ? AND id IN (${mem.map(() => '?').join(',')})`, worldId, ...mem.map((h) => h.id)).filter((r) => blankMemoryPage(r.body)).map((r) => r.id as string));
+  return blank.size ? [...hits.filter((h) => !blank.has(h.id)), ...hits.filter((h) => blank.has(h.id))] : hits;
 }
 
 /**
@@ -527,7 +555,7 @@ export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5):
   sem.forEach((s, i) => score.set(s.id, (score.get(s.id) ?? 0) + SEMANTIC_WEIGHT / (60 + i + 1)));
   const low = text.toLowerCase();
   const named = (h: Hit) => (h.title.length >= 4 && low.includes(h.title.toLowerCase()) ? 1 : 0);
-  return [...score].filter(([id]) => byId.has(id)).sort((a, b) => named(byId.get(b[0])!) - named(byId.get(a[0])!) || b[1] - a[1]).slice(0, max).map(([id]) => byId.get(id)!);
+  return demoteBlank(d, c.worldId, [...score].filter(([id]) => byId.has(id)).sort((a, b) => named(byId.get(b[0])!) - named(byId.get(a[0])!) || b[1] - a[1]).map(([id]) => byId.get(id)!)).slice(0, max);
 }
 
 /**
@@ -564,6 +592,12 @@ const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong st
 const RECALL_NOT_NOTE = /\b(roll(ing)? (for )?history|history (roll|check)|exact(ly)? (words?|what)|word for word|verbatim|do (you|we|i) remember|remember (what|when|who|how|where|why|the exact))\b/i;
 const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
 const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask. The Weaving bench (my_weave_bench): weaves left today, recipes already found, pairs tried; they weave on the bench page with their own Arcana roll, never by you. A spell's alternatives (read_spell) are other versions not in use here unless the GM allows them.";
+// Questions about what is coming (a holiday, a deadline, "can we make it in time"): the next weeks of the world
+// calendar ride along, so a small model that never calls list_world_events doesn't invent a festival.
+const WANTS_DATES = /\b(calendar|holidays?|festivals?|feasts?|deadlines?|upcoming|coming up|this week|next week|in time|before (it|the|they)|lands?|arrives?|shipment|how (long|many days) (until|till|before))\b/i;
+// The GM asks what a player has ("how much gold does Jessamine have", "who has the healing potions"): their live
+// inventory and coin ride along. Small models answered these from the page titles and made the numbers up.
+const WANTS_HOLDINGS = /\b(coins?|gold|money|silver|copper|purse|wealth|carr(y|ies|ying)|holding|holds|items?|inventory|potions?|gear|loot|owns?)\b/i;
 const WANTS_ITEMS = /\b(my items?|inventory|i (have|carry|own|bought)|my (gold|coins?|loot|stuff))\b/i;
 const WANTS_BROKER = /\b(broker|bought|purchased|paid for|information i)\b/i;
 const WANTS_PEOPLE = /\b(npc|people|person|who (is|was)|met|my notes?)\b/i;
@@ -586,6 +620,24 @@ const compactCombat = (j: any): string => {
 
 export interface BuiltContext { text: string; hits: Hit[]; prepMs: number; cache?: CacheNote[]; recall?: RecallMoment[] }
 
+/** What the players named in the GM's message carry, with their coin; everyone's when none is named and it asks who. */
+async function gmHoldings(d: Deps, c: Caller, text: string): Promise<string> {
+  const low = ` ${text.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ')} `;
+  const players = all<any>(d.db, "SELECT m.account_id AS id, m.character_name AS ch, a.display_name AS dn FROM members m JOIN accounts a ON a.id = m.account_id WHERE m.world_id = ? AND m.role = 'player'", c.worldId);
+  const says = (n: unknown) => { const k = typeof n === 'string' ? n.trim().toLowerCase() : ''; return k.length >= 3 && (low.includes(` ${k} `) || low.includes(` ${k}'s `)); };
+  const named = players.filter((p) => says(p.ch) || says(p.dn)).slice(0, 4);
+  const items = (inv: any) => (inv?.items ?? []).map((i: any) => `${i.qty ?? 1} x ${i.name}${i.note ? ` (${i.note})` : ''}`).join('; ') || 'no items';
+  const line = (name: string, inv: any) => `- ${name}: coin ${typeof inv?.cp === 'number' ? `${inv.coin ?? inv.cp + ' cp'} (${inv.cp} cp)` : 'not tracked'}; items: ${items(inv)}`.slice(0, 900);
+  if (named.length) {
+    const invs = await Promise.all(named.map((p) => get(d, c, `/inventory?owner=${enc(p.id)}`)));
+    return `What they carry right now (live inventory and coin):\n${named.map((p, i) => line(p.ch || p.dn, invs[i])).join('\n')}`;
+  }
+  if (!/\bwho\b|\bwhich (player|character|of)\b|\banyone\b|\beveryone\b|\bthe party\b/i.test(text)) return '';
+  const every = await get(d, c, '/inventory?owner=all');
+  const owners = (every?.owners ?? []).slice(0, 12);
+  return owners.length ? `What everyone carries right now (live inventory and coin):\n${owners.map((o: any) => line(o.name, o)).join('\n')}`.slice(0, 3500) : '';
+}
+
 /** The per-message context block that goes in front of the question. */
 export async function buildContext(d: Deps, c: Caller, input: { text: string; context: MessageContext }): Promise<BuiltContext> {
   const t0 = performance.now();
@@ -605,6 +657,8 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     helper ? get(d, c, `/modules/rules/search?q=${enc(text.slice(0, 300))}&limit=3`) : null,
     helper ? get(d, c, `/search?q=${enc(text.slice(0, 200))}&kinds=person,log,transcript&limit=6&semantic=0`) : null,
   ]);
+  const dates = WANTS_DATES.test(text) ? await get(d, c, '/clock/upcoming?days=60') : null;
+  const holdings = gm && WANTS_HOLDINGS.test(text) ? await gmHoldings(d, c, text) : '';
   const [recap, purse] = await Promise.all([helper && WANTS_TRANSCRIPT.test(text) ? get(d, c, '/helper/recap') : null, helper ? get(d, c, '/inventory/summary') : null]);
   // Recall: the moments of every recorded session that answer it (the players' lines only), found by words with no model.
   const recall = helper && RECALL_Q.test(text) ? await findMoments(d, c.worldId, text, { max: 4 }).catch(() => [] as RecallMoment[]) : [];
@@ -620,6 +674,9 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   const mods = worldModules(d.db, c.worldId).enabled.map((m) => m.name).join(', ');
   if (mods) L.push(`Game modules: ${mods}.`);
   if (gm) { const src = sourceSummary(d, c.worldId); if (src) L.push(src); }
+  if (holdings) L.push(holdings);
+  const soon = [...(dates?.today ?? []), ...(dates?.upcoming ?? [])].slice(0, 12);
+  if (dates) L.push(soon.length ? `World calendar, today and the next 60 days:\n${soon.map((e: any) => `- ${e.occursLabel ?? e.startLabel}${typeof e.daysAway === 'number' ? ` (${e.daysAway === 0 ? 'today' : `in ${e.daysAway} day${e.daysAway === 1 ? '' : 's'}`})` : ''}: ${e.title}${e.kind ? ` [${e.kind}]` : ''}${e.description ? ` - ${String(e.description).replace(/\s+/g, ' ').slice(0, 160)}` : ''}`).join('\n')}` : 'World calendar, today and the next 60 days: nothing on it.');
   // The campaign status first (GM), or what this player knows (the broker): the retrieval order of the memory vault.
   if (gm && opts.status) { const brief = WANTS_PREP.test(text) ? minervaPrep(d, c.worldId) || minervaBrief(d, c.worldId) : minervaBrief(d, c.worldId); if (brief) L.push(brief); }
   else { const mine = brokerContext(d, c.worldId, c.accountId, text); if (mine) L.push(mine); }
@@ -1103,6 +1160,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     let mustCall = false;
     let kept = false;
     let emptyRetried = false;
+    let textRescues = 0;
     // A one-time retry below (empty answer, a Squire save) adds a round, so it never lands on the forced last round.
     let maxRounds = c.harness === 'player' ? MAX_PLAYER_ROUNDS : MAX_TOOL_ROUNDS;
     // The same call twice in one answer (same tool, same arguments) is not run again: the model is told it has it.
@@ -1122,6 +1180,15 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       T.rounds++;
       const step = stepOf(ms(tm), r);
       (T.steps ??= []).push(step);
+      // A tool call written as text (small local models: `[get_inventory(owner="Jessamine")]`, a tool_code block): make it for them.
+      if (!last && !r.toolCalls.length && textRescues < 2) {
+        const tc = textToolCalls(r.content, offerNow().map((t) => t.function.name));
+        if (tc.length) {
+          textRescues++;
+          r = { ...r, toolCalls: tc, content: '' };
+          if (gmHarness) think(d, c.worldId, { ...meta, kind: 'skip', chatId: input.chatId, text: `The model wrote ${tc.map((x) => x.function.name).join(', ')} as text instead of calling it; calling it for real.` });
+        }
+      }
       // The stream stopped with no finish reason after a few words (the connection dropped mid-answer): ask once more.
       if (!last && !r.toolCalls.length && r.finishReason === null && r.content.trim().length < 80 && !cutRetried) {
         cutRetried = true;
@@ -1130,13 +1197,14 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
         continue;
       }
       if (!r.toolCalls.length || last) {
-        reply = r.content;
-        // An empty answer after the tools ran (small models sometimes stop there): ask once for the answer itself.
-        if (!last && !reply.trim() && !emptyRetried && messages.some((m) => m.role === 'tool')) {
+        reply = stripTextCalls(r.content, [...tools.map((t) => t.name), MORE_TOOLS_TOOL.function.name]);
+        // An empty answer (small models sometimes stop there, after tools or even with the answer in the context): ask once for the answer itself.
+        if (!last && !reply.trim() && !emptyRetried) {
           emptyRetried = true;
           if (c.harness === 'player') maxRounds++;
           live.reset();
-          messages.push({ role: 'user', content: 'You gave no answer. Answer my last message now, in a few lines, from the tool results above.' });
+          const fromTools = messages.some((m) => m.role === 'tool');
+          messages.push({ role: 'user', content: `You gave no answer. Answer my last message now, in a few lines, from ${fromTools ? 'the tool results above' : 'the context above, or call a tool if it is not there'}.` });
           continue;
         }
         // The reply says something was proposed or changed but no write tool ran: give the model the tools for that area and one more go.

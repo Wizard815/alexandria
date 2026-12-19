@@ -168,6 +168,8 @@ function routes(d: Deps) {
       terrain, terrainLabel: terrain ? TERRAIN_LABEL[terrain as Terrain] : null, place: terrain ? TERRAIN_PLACE[terrain as Terrain] : null,
       plan: (() => { const p = one<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? AND status = 'active'", W(res)); return p ? { id: p.id, name: p.name, fromLabel: p.from_label || null, toLabel: p.to_label || null } : null; })(),
       onTheRoad: !!rt && !s.place_label, updatedAt: s.updated_at || null,
+      // An empty answer sent small models off (they answered "the party is in Saltmarsh" to a question about distance).
+      ...(!s.place_label && !rt && s.x == null ? { note: 'Nothing is recorded for travel yet: no place, map spot or route. Distances and travel times between places are in the library pages (search_library).' } : {}),
     };
   };
   const logView = (res: Response, l: any, nm: Record<string, string>) => ({

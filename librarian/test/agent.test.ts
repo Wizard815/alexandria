@@ -1132,3 +1132,43 @@ test('Agent: a house rule the message is about gives the helper and the GM their
   assert.ok(!/House rule "Downtime lite"/.test(e.model.seen[0].messages.at(-1).content), 'only when the message is about it');
   await e.ok('DELETE', `${M}/agent-downtime`, e.T.gm);
 });
+
+test('Agent: a tool call the model writes as text is made for it, and the answer comes from the result', async () => {
+  const e = env;
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say(`Velmira keeps it somewhere. [read_page(page="${e.ID.velmira}")]`), () => say('Beneath the lighthouse [Velmira].'));
+  const { reply } = await ask(e, e.T.gm, 'Where is the smuggler treasury? Read the page.');
+  assert.equal(reply.text, 'Beneath the lighthouse [Velmira].');
+  const second = e.model.seen[1].messages;
+  assert.equal(second.at(-2).tool_calls[0].function.name, 'read_page');
+  assert.match(second.at(-1).content, /treasury beneath the lighthouse/, 'the real tool ran');
+});
+
+test('Agent: an empty answer with no tools gets one more go; calls left in the text are cut', async () => {
+  const e = env;
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say(''), () => say('Seven captains rule Saltmarsh [Saltmarsh]. [delete_everything_now]\n\n[write_tool]'));
+  const { reply } = await ask(e, e.T.gm, 'Who rules Saltmarsh?');
+  assert.equal(e.model.seen.length, 2);
+  assert.match(e.model.seen[1].messages.at(-1).content, /You gave no answer/);
+  assert.equal(reply.text, 'Seven captains rule Saltmarsh [Saltmarsh]. [delete_everything_now]', 'only known tool names and tool markers are cut');
+});
+
+test('Agent: the GM asking what a player has gets their live inventory and coin, and the calendar for dates', async () => {
+  const e = env;
+  await e.ok('POST', `/api/worlds/${e.W}/live/ledger`, e.T.gm, { owner: e.ID.tom, amountCp: 4250, note: 'Reward' });
+  await e.ok('POST', `/api/worlds/${e.W}/inventory`, e.T.gm, { owner: e.ID.tom, name: 'Healing potion', qty: 2, reason: 'Temple' });
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('42 gp 5 sp.'));
+  await ask(e, e.T.gm, 'How much gold does Tom have?');
+  const ctx = e.model.seen[0].messages.at(-1).content;
+  assert.match(ctx, /What they carry right now[\s\S]*- tom: coin 42 gp 5 sp \(4250 cp\); items: 2 x Healing potion/);
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('tom.'));
+  await ask(e, e.T.gm, 'Who has the healing potions?');
+  assert.match(e.model.seen[0].messages.at(-1).content, /What everyone carries right now[\s\S]*- tom: coin/);
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Nothing.'));
+  await ask(e, e.T.gm, 'Any holidays coming up?');
+  assert.match(e.model.seen[0].messages.at(-1).content, /World calendar, today and the next 60 days/);
+});
