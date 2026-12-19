@@ -548,19 +548,22 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
         {!template && <button type="button" className="chip ag-quick-btn" title="Not saved, deleted when you leave it" onClick={() => void incognito()}><i className="fa-solid fa-user-secret" aria-hidden="true" /> Incognito</button>}
         {canAloud && <AloudToggle note={aloudNote} />}
       </div>}
+      {/* On a narrow chat (a phone, the docked panel) the box takes the whole row and the buttons go under it (agent.css). */}
+      <div className="ag-compose">
       <PendingPictures list={pics} remove={dropPic} />
-      <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+      <form className="row ag-form" onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
         {picker}
-        <label className="grow" style={{ flex: 1 }}><span className="sr-only">Message</span>
+        <label className="grow ag-box"><span className="sr-only">Message</span>
           <textarea ref={box} {...inputAttr} rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onPaste={onPaste} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(undefined, e.altKey && canAlt); } }} />
         </label>
         {picBtn()}
         {canMic && <MicButton disabled={busy || working} onText={addText} onError={setError} />}
         {working
-          ? <button type="button" className="btn small danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
+          ? <button type="button" className="btn small danger ag-send" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
           : <>{canAlt && <button type="button" className="btn small ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT</button>}
-            <button type="submit" className="btn primary small" disabled={busy || !ready}>Send</button></>}
+            <button type="submit" className="btn primary small ag-send" disabled={busy || !ready}>Send</button></>}
       </form>
+      </div>
     </div>
   );
 }
