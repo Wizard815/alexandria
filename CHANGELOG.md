@@ -9,6 +9,14 @@ semver; a version with a `-` is a pre-release.
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 
 ### Fixed
+- Local 12B models find what they are asked for far more often (tested on
+  Gemma 3 12B and Mistral Nemo 12B, 30 lookups): players can be named by
+  character name in inventory and coin lookups (the error lists who is
+  there), `get_inventory` returns the coin too and `owner=all` finds who holds
+  an item, tool calls a model writes as text are made for it, an empty answer
+  gets one more go, empty campaign-memory pages no longer crowd out the library
+  matches, and the GM's questions about a player's things or about dates bring
+  the live inventory and the world calendar with them
 - A closed tab no longer leaves a phantom person checked in on /live (and a
   table chat session that never ends): a check-in lasts 3 minutes
   (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open
