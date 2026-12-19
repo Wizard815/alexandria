@@ -79,6 +79,7 @@ try {
   }
   await g.goto(`${W}/gm/challenges`); await closeQuick(g); await g.waitForTimeout(1000);
   await g.getByRole('button', { name: 'Edit' }).first().click(); await g.waitForTimeout(800);
+  await g.screenshot({ path: path.join(OUT, 'gm-challenge-tree.png') });
   await g.getByText('Ties to').scrollIntoViewIfNeeded();
   await g.screenshot({ path: path.join(OUT, 'gm-challenge-ties.png') });
   await g.keyboard.press('Escape');

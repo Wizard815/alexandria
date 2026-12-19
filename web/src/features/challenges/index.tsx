@@ -203,7 +203,7 @@ function Runner({ c, compact = false }: { c: Challenge; compact?: boolean }) {
 function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<string, number>; cues: string[]; onClose: () => void }) {
   const { w } = useWorld();
   const [d, setD] = useState(draft);
-  const [view, setView] = useState<'blocks' | 'tree'>('blocks');
+  const [view, setView] = useState<'blocks' | 'tree'>('tree');
   const sfx = useLoad<{ sfx: { id: string; name: string }[] }>(() => w.call('GET', '/sound/library').catch(() => ({ sfx: [] })), [w]);
   const act = useAction();
   const nodes: GraphNode[] = [
@@ -217,6 +217,25 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
     onClose();
   });
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
+  const [sel, setSel] = useState<string | null>(null);
+  const skillBlock = (k: { name: string; dc: number }, i: number) => (
+    <Block key={`s${i}`} edit tone="teal" icon="fa-dice-d20" onRemove={() => setD({ ...d, skills: d.skills.filter((_, j) => j !== i) })} removeLabel={`Remove ${k.name || 'skill'}`}>
+      <BlockRow>
+        <input className="input" aria-label={`Skill ${i + 1}`} value={k.name} maxLength={40} placeholder="Skill" onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+        <label className="row">DC <input className="input" type="number" min={1} max={40} value={k.dc} onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, dc: num(e.target.value) || 1 } : x)) })} style={{ width: 60 }} /></label>
+      </BlockRow>
+    </Block>
+  );
+  const thresholdBlock = (t: { at: number; text: string }, i: number) => (
+    <Block key={`t${i}`} edit tone="gold" icon="fa-bullseye" onRemove={() => setD({ ...d, thresholds: d.thresholds.filter((_, j) => j !== i) })} removeLabel={`Remove threshold ${i + 1}`}>
+      <BlockRow>
+        <label className="row">At <input className="input" type="number" min={1} max={100} value={t.at} onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, at: num(e.target.value) } : x)) })} style={{ width: 60 }} /></label>
+        <input className="input" aria-label={`Threshold ${i + 1} text`} value={t.text} maxLength={300} placeholder="What happens (players see it when reached)" onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} style={{ flex: 1 }} />
+      </BlockRow>
+    </Block>
+  );
+  const addSkill = <button type="button" className="btn ghost small" onClick={() => setD({ ...d, skills: [...d.skills, { name: '', dc: 15 }] })}>+ Skill</button>;
+  const addThreshold = <button type="button" className="btn ghost small" onClick={() => setD({ ...d, thresholds: [...d.thresholds, { at: Math.ceil(d.goal / 2), text: '' }] })}>+ Threshold</button>;
   return (
     <Modal title="Set up the challenge" onClose={onClose}>
       <div className="stack">
@@ -237,32 +256,25 @@ function Editor({ draft, sizes, cues, onClose }: { draft: Draft; sizes: Record<s
           {d.oppRule === 'perRound' && <Field label="Per round"><input className="input" type="number" min={0} max={20} value={d.oppPerRound} onChange={(e) => setD({ ...d, oppPerRound: num(e.target.value) })} style={{ width: 70 }} /></Field>}
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} labels={{ gm: 'Only me', party: 'Bar on players’ screens' }} /></Field>
-        <Tabs value={view} onChange={setView} label="Editor view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+        <Tabs value={view} onChange={setView} label="Editor view" items={[['tree', 'Tree'], ['blocks', 'Blocks']]} />
         {view === 'blocks' ? (
           <div className="stack">
             <b>Skills</b>
-            {d.skills.map((k, i) => (
-              <Block key={`s${i}`} edit tone="teal" icon="fa-dice-d20" onRemove={() => setD({ ...d, skills: d.skills.filter((_, j) => j !== i) })} removeLabel={`Remove ${k.name || 'skill'}`}>
-                <BlockRow>
-                  <input className="input" aria-label={`Skill ${i + 1}`} value={k.name} maxLength={40} placeholder="Skill" onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-                  <label className="row">DC <input className="input" type="number" min={1} max={40} value={k.dc} onChange={(e) => setD({ ...d, skills: d.skills.map((x, j) => (j === i ? { ...x, dc: num(e.target.value) || 1 } : x)) })} style={{ width: 60 }} /></label>
-                </BlockRow>
-              </Block>
-            ))}
-            <button type="button" className="btn ghost small" onClick={() => setD({ ...d, skills: [...d.skills, { name: '', dc: 15 }] })}>+ Skill</button>
+            {d.skills.map((k, i) => skillBlock(k, i))}
+            {addSkill}
             <b>Thresholds</b>
-            {d.thresholds.map((t, i) => (
-              <Block key={`t${i}`} edit tone="gold" icon="fa-bullseye" onRemove={() => setD({ ...d, thresholds: d.thresholds.filter((_, j) => j !== i) })} removeLabel={`Remove threshold ${i + 1}`}>
-                <BlockRow>
-                  <label className="row">At <input className="input" type="number" min={1} max={100} value={t.at} onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, at: num(e.target.value) } : x)) })} style={{ width: 60 }} /></label>
-                  <input className="input" aria-label={`Threshold ${i + 1} text`} value={t.text} maxLength={300} placeholder="What happens (players see it when reached)" onChange={(e) => setD({ ...d, thresholds: d.thresholds.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} style={{ flex: 1 }} />
-                </BlockRow>
-              </Block>
-            ))}
-            <button type="button" className="btn ghost small" onClick={() => setD({ ...d, thresholds: [...d.thresholds, { at: Math.ceil(d.goal / 2), text: '' }] })}>+ Threshold</button>
+            {d.thresholds.map((t, i) => thresholdBlock(t, i))}
+            {addThreshold}
           </div>
         ) : (
-          <NodeGraph nodes={nodes} start="start" label={`How ${d.title || 'the challenge'} runs`} testid="challenge-tree" />
+          <div className="stack">
+            <p className="small muted" style={{ margin: 0 }}>Tap a box to change it; drag from a "Then" to add a threshold after it.</p>
+            <NodeGraph nodes={nodes} start="start" selected={sel} onOpen={setSel} onNew={(node) => { const at = node.startsWith('t') ? (d.thresholds[Number(node.slice(1))]?.at ?? 0) + 1 : 1; setD({ ...d, thresholds: [...d.thresholds, { at: Math.min(d.goal, at), text: '' }].sort((a, b) => a.at - b.at) }); }} label={`How ${d.title || 'the challenge'} runs`} testid="challenge-tree" />
+            {sel === 'start' && <><b>Skills</b>{d.skills.map((k, i) => skillBlock(k, i))}{addSkill}</>}
+            {sel?.startsWith('t') && d.thresholds[Number(sel.slice(1))] && thresholdBlock(d.thresholds[Number(sel.slice(1))], Number(sel.slice(1)))}
+            {(sel === 'win' || sel === 'lose') && <span className="small muted">Set the points to win{d.oppRule !== 'none' ? ' and the opposition' : ''} above.</span>}
+            {!sel && <div className="row">{addSkill}{addThreshold}</div>}
+          </div>
         )}
         <b>Sound effects on your screen</b>
         <div className="row wrap">

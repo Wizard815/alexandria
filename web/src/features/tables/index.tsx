@@ -112,7 +112,7 @@ function TableCardView({ t, onEdit }: { t: TableSum; onEdit?: () => void }) {
 function Editor({ draft, all, onClose }: { draft: Draft; all: TableSum[]; onClose: () => void }) {
   const { w } = useWorld();
   const [d, setD] = useState<Draft>(draft);
-  const [view, setView] = useState<'blocks' | 'tree'>('blocks');
+  const [view, setView] = useState<'blocks' | 'tree'>('tree');
   const [problems, setProblems] = useState<string[]>([]);
   const act = useAction();
   const setRow = (i: number, patch: Partial<Row>) => setD({ ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -152,25 +152,22 @@ function Editor({ draft, all, onClose }: { draft: Draft; all: TableSum[]; onClos
           <Field label="Tags" help="Comma separated"><input className="input" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} /></Field>
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} /></Field>
-        <Tabs value={view} onChange={setView} label="Editor view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
-        {view === 'blocks' ? (
-          <div className="tables-rows" data-testid="table-rows">
-            {d.rows.map((r, i) => (
-              <Block key={i} edit tone="gold" icon="fa-dice" onRemove={() => setD({ ...d, rows: d.rows.filter((_, j) => j !== i) })} removeLabel={`Remove row ${i + 1}`}>
-                <BlockRow>
-                  {d.die === 'weights'
-                    ? <label className="tables-num">Weight <input className="input" style={{ width: 80 }} type="number" min={0} value={r.weight} onChange={(e) => setRow(i, { weight: Number(e.target.value) })} /></label>
-                    : <><label className="tables-num">From <input className="input" style={{ width: 80 }} type="number" value={r.min} onChange={(e) => setRow(i, { min: Number(e.target.value) })} /></label>
-                      <label className="tables-num">to <input className="input" style={{ width: 80 }} type="number" value={r.max} onChange={(e) => setRow(i, { max: Number(e.target.value) })} /></label></>}
-                  <input className="tables-text" aria-label={`Row ${i + 1} text`} placeholder="What it says. [[Other table]] rolls on it, `1d6` rolls dice." value={r.text} onChange={(e) => setRow(i, { text: e.target.value })} />
-                </BlockRow>
-              </Block>
-            ))}
-            <button type="button" className="btn ghost small" onClick={() => setD({ ...d, rows: [...d.rows, next()] })}>+ Row</button>
-          </div>
-        ) : (
-          <div className="tables-tree"><NodeGraph nodes={nodes} start="self" label={`What ${d.name || 'this table'} rolls on`} testid="table-tree" /></div>
-        )}
+        <Tabs value={view} onChange={setView} label="Editor view" items={[['tree', 'Tree'], ['blocks', 'Blocks']]} />
+        {view === 'tree' && <div className="tables-tree"><NodeGraph nodes={nodes} start="self" label={`What ${d.name || 'this table'} rolls on`} testid="table-tree" /></div>}
+        <div className="tables-rows" data-testid="table-rows">
+          {d.rows.map((r, i) => (
+            <Block key={i} edit tone="gold" icon="fa-dice" onRemove={() => setD({ ...d, rows: d.rows.filter((_, j) => j !== i) })} removeLabel={`Remove row ${i + 1}`}>
+              <BlockRow>
+                {d.die === 'weights'
+                  ? <label className="tables-num">Weight <input className="input" style={{ width: 80 }} type="number" min={0} value={r.weight} onChange={(e) => setRow(i, { weight: Number(e.target.value) })} /></label>
+                  : <><label className="tables-num">From <input className="input" style={{ width: 80 }} type="number" value={r.min} onChange={(e) => setRow(i, { min: Number(e.target.value) })} /></label>
+                    <label className="tables-num">to <input className="input" style={{ width: 80 }} type="number" value={r.max} onChange={(e) => setRow(i, { max: Number(e.target.value) })} /></label></>}
+                <input className="tables-text" aria-label={`Row ${i + 1} text`} placeholder="What it says. [[Other table]] rolls on it, `1d6` rolls dice." value={r.text} onChange={(e) => setRow(i, { text: e.target.value })} />
+              </BlockRow>
+            </Block>
+          ))}
+          <button type="button" className="btn ghost small" onClick={() => setD({ ...d, rows: [...d.rows, next()] })}>+ Row</button>
+        </div>
         {!!problems.length && <div className="notice warn" role="status">Saved, but: {problems.join('; ')}</div>}
         <ErrorBox error={act.error} />
         <div className="tables-actions">

@@ -153,28 +153,41 @@ function RunView({ r, kinds }: { r: Run; kinds: Data['lightKinds'] }) {
 function TrapEditor({ run, onClose }: { run: Run; onClose: () => void }) {
   const { w } = useWorld();
   const act = useAction();
-  const [view, setView] = useState<'blocks' | 'tree'>('blocks');
+  const [view, setView] = useState<'blocks' | 'tree'>('tree');
   const [t, setT] = useState({ name: '', trigger: '', check: '', effect: '', initiative: '', roomId: '' });
+  const [sel, setSel] = useState<string | null>('trig');
   const nodes: GraphNode[] = [
     { id: 'trig', title: t.name || 'Trap', body: t.trigger || 'What sets it off', tone: 'gold', icon: 'fa-hand-pointer', ports: [{ key: 'then', label: 'Then', to: 'check' }] },
     { id: 'check', title: 'Check', body: t.check || 'A save or check, e.g. DEX save DC 13', tone: 'teal', icon: 'fa-dice-d20', ports: [{ key: 'fail', label: 'On a fail', to: 'eff' }, ...(t.initiative ? [{ key: 'init', label: `Acts on ${t.initiative}`, to: 'init' }] : [])] },
     { id: 'eff', title: 'Effect', body: t.effect || 'What it does', tone: 'red', icon: 'fa-burst', ports: [] },
     ...(t.initiative ? [{ id: 'init', title: 'In initiative', body: `Every round on ${t.initiative}`, tone: 'purple' as GraphNode['tone'], icon: 'fa-hourglass', ports: [] }] : []),
   ];
+  const parts = {
+    trig: <Block tone="gold" icon="fa-hand-pointer"><BlockRow><span>When</span><input className="input blk-grow" aria-label="Trigger" value={t.trigger} maxLength={300} placeholder="someone steps on the third flagstone" onChange={(e) => setT({ ...t, trigger: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>,
+    check: <Block tone="teal" icon="fa-dice-d20"><BlockRow><span>Check</span><input className="input blk-grow" aria-label="Check" value={t.check} maxLength={120} placeholder="DEX save DC 13" onChange={(e) => setT({ ...t, check: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>,
+    eff: <Block tone="red" icon="fa-burst"><BlockRow><span>On a fail</span><input className="input blk-grow" aria-label="Effect" value={t.effect} maxLength={500} placeholder="2d10 slashing, half on a success" onChange={(e) => setT({ ...t, effect: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>,
+    init: <Block tone="purple" icon="fa-hourglass"><BlockRow><span>Acts in initiative on</span><input className="input blk-grow" aria-label="Initiative" type="number" min={-10} max={40} value={t.initiative} placeholder="(no)" onChange={(e) => setT({ ...t, initiative: e.target.value })} style={{ width: 80 }} /></BlockRow></Block>,
+  };
   const save = () => act.run(async () => { await w.call('POST', `/delve/d/${run.id}/traps`, { ...t, initiative: t.initiative === '' ? null : Number(t.initiative), roomId: t.roomId || null }); onClose(); });
   return (
     <Modal title="New trap" onClose={onClose}>
       <div className="stack">
         <Field label="Name"><input className="input" value={t.name} maxLength={80} onChange={(e) => setT({ ...t, name: e.target.value })} /></Field>
-        <Tabs value={view} onChange={setView} label="Trap view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+        <Tabs value={view} onChange={setView} label="Trap view" items={[['tree', 'Tree'], ['blocks', 'Blocks']]} />
         {view === 'blocks' ? (
           <div className="stack">
-            <Block tone="gold" icon="fa-hand-pointer"><BlockRow><span>When</span><input className="input blk-grow" aria-label="Trigger" value={t.trigger} maxLength={300} placeholder="someone steps on the third flagstone" onChange={(e) => setT({ ...t, trigger: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="teal" icon="fa-dice-d20"><BlockRow><span>Check</span><input className="input blk-grow" aria-label="Check" value={t.check} maxLength={120} placeholder="DEX save DC 13" onChange={(e) => setT({ ...t, check: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="red" icon="fa-burst"><BlockRow><span>On a fail</span><input className="input blk-grow" aria-label="Effect" value={t.effect} maxLength={500} placeholder="2d10 slashing, half on a success" onChange={(e) => setT({ ...t, effect: e.target.value })} style={{ flex: 1 }} /></BlockRow></Block>
-            <Block tone="purple" icon="fa-hourglass"><BlockRow><span>Acts in initiative on</span><input className="input blk-grow" aria-label="Initiative" type="number" min={-10} max={40} value={t.initiative} placeholder="(no)" onChange={(e) => setT({ ...t, initiative: e.target.value })} style={{ width: 80 }} /></BlockRow></Block>
+            {parts.trig}
+            {parts.check}
+            {parts.eff}
+            {parts.init}
           </div>
-        ) : <NodeGraph nodes={nodes} start="trig" label={`How ${t.name || 'the trap'} works`} testid="trap-tree" />}
+        ) : (
+          <div className="stack">
+            <NodeGraph nodes={nodes} start="trig" selected={sel ?? undefined} onOpen={setSel} label={`How ${t.name || 'the trap'} works`} testid="trap-tree" />
+            {sel && parts[sel as keyof typeof parts]}
+            {!t.initiative && sel !== 'init' && <button type="button" className="btn ghost small" onClick={() => setSel('init')}>+ Acts in initiative</button>}
+          </div>
+        )}
         <Field label="In room"><select className="input" value={t.roomId} onChange={(e) => setT({ ...t, roomId: e.target.value })}><option value="">(anywhere)</option>{run.rooms.map((rm) => <option key={rm.id} value={rm.id}>{rm.name}</option>)}</select></Field>
         <ErrorBox error={act.error} />
         <div className="row">

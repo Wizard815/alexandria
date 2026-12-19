@@ -147,19 +147,29 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const people = useLoad<{ id: string; name: string }[]>(() => w.call('GET', '/people'), [w], ['person']);
   const factions = useLoad<{ factions: { id: string; name: string }[] } | null>(() => w.call<{ factions: { id: string; name: string }[] }>('GET', '/factions').catch(() => null), [w], ['factions']);
   const [d, setD] = useState(draft);
-  const [view, setView] = useState<'blocks' | 'tree'>('blocks');
+  const [view, setView] = useState<'blocks' | 'tree'>('tree');
   const act = useAction();
   const setStep = (i: number, p: Partial<Draft['steps'][number]>) => setD({ ...d, steps: d.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
-  const steps = d.steps.filter((s) => s.text.trim());
+  const steps = d.steps;
+  const [sel, setSel] = useState<string | null>(null);
+  const insertAfter = (i: number) => { const next = [...d.steps]; next.splice(i + 1, 0, { text: '', hidden: false }); setD({ ...d, steps: next }); setSel(`s${i + 1}`); };
   const nodes: GraphNode[] = [
     { id: 'q', title: d.title || 'This quest', body: [d.giverId ? people.data?.find((p) => p.id === d.giverId)?.name : d.giverName, d.place].filter(Boolean).join(' · ') || undefined, tone: 'gold', icon: 'fa-scroll', ports: [{ key: 'first', label: 'First step', to: steps.length ? 's0' : null }] },
-    ...steps.map((s, i) => ({ id: `s${i}`, title: `Step ${i + 1}`, body: s.text.slice(0, 60), tone: (s.hidden ? 'red' : 'teal') as GraphNode['tone'], icon: s.hidden ? 'fa-eye-slash' : 'fa-shoe-prints', ports: [{ key: 'next', label: i === steps.length - 1 ? 'Reward' : 'Then', to: i === steps.length - 1 ? 'r' : `s${i + 1}` }] })),
+    ...steps.map((s, i) => ({ id: `s${i}`, title: `Step ${i + 1}`, body: s.text.slice(0, 60) || '(new step)', tone: (s.hidden ? 'red' : 'teal') as GraphNode['tone'], icon: s.hidden ? 'fa-eye-slash' : 'fa-shoe-prints', ports: [{ key: 'next', label: i === steps.length - 1 ? 'Reward' : 'Then', to: i === steps.length - 1 ? 'r' : `s${i + 1}` }] })),
     { id: 'r', title: 'Reward', body: [d.gp ? `${d.gp} gp` : '', d.rewardText].filter(Boolean).join(' + ') || 'None set', tone: 'gold', icon: 'fa-coins', ports: [] },
   ];
+  const stepBlock = (s: Draft['steps'][number], i: number) => (
+    <Block key={i} edit tone={s.hidden ? 'red' : 'teal'} icon={s.hidden ? 'fa-eye-slash' : 'fa-shoe-prints'} onRemove={() => setD({ ...d, steps: d.steps.filter((_, j) => j !== i) })} removeLabel={`Remove step ${i + 1}`}>
+      <BlockRow>
+        <input className="input grow" aria-label={`Step ${i + 1}`} placeholder="What the party has to do" value={s.text} maxLength={300} onChange={(e) => setStep(i, { text: e.target.value })} style={{ flex: 1 }} />
+        <label className="row"><input type="checkbox" checked={s.hidden} onChange={(e) => setStep(i, { hidden: e.target.checked })} /> Hidden</label>
+      </BlockRow>
+    </Block>
+  );
   const save = () => act.run(async () => {
     const body: any = {
       title: d.title, summary: d.summary, giverId: d.giverId || null, giverName: d.giverId ? '' : d.giverName, placeLabel: d.place, visibility: d.visibility,
-      rewardCp: Math.round(Number(d.gp || 0) * 100), rewardText: d.rewardText, steps: steps.map((s) => ({ id: s.id, text: s.text, hidden: s.hidden, done: s.done })), gmNotes: d.gmNotes, giverFactionId: d.factionId || null, standingBy: d.standingBy,
+      rewardCp: Math.round(Number(d.gp || 0) * 100), rewardText: d.rewardText, steps: steps.filter((s) => s.text.trim()).map((s) => ({ id: s.id, text: s.text, hidden: s.hidden, done: s.done })), gmNotes: d.gmNotes, giverFactionId: d.factionId || null, standingBy: d.standingBy,
       ...(d.deadlineDays !== '' ? { deadlineDays: Number(d.deadlineDays) } : {}),
     };
     if (d.id) await w.call('PATCH', `/quests/q/${d.id}`, body);
@@ -204,21 +214,20 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
           <Field label="Deadline" help={d.id ? 'Days from now; empty keeps it' : 'Days from now on the world clock'}><input className="input" type="number" min={0} step="0.5" value={d.deadlineDays} onChange={(e) => setD({ ...d, deadlineDays: e.target.value })} /></Field>
         </div>
         <Field label="Who can see it"><VisibilityPicker value={d.visibility} onChange={(v) => setD({ ...d, visibility: v })} /></Field>
-        <Tabs value={view} onChange={setView} label="Steps view" items={[['blocks', 'Blocks'], ['tree', 'Tree']]} />
+        <Tabs value={view} onChange={setView} label="Steps view" items={[['tree', 'Tree'], ['blocks', 'Blocks']]} />
         {view === 'blocks' ? (
           <div className="stack">
-            {d.steps.map((s, i) => (
-              <Block key={i} edit tone={s.hidden ? 'red' : 'teal'} icon={s.hidden ? 'fa-eye-slash' : 'fa-shoe-prints'} onRemove={() => setD({ ...d, steps: d.steps.filter((_, j) => j !== i) })} removeLabel={`Remove step ${i + 1}`}>
-                <BlockRow>
-                  <input className="input grow" aria-label={`Step ${i + 1}`} placeholder="What the party has to do" value={s.text} maxLength={300} onChange={(e) => setStep(i, { text: e.target.value })} style={{ flex: 1 }} />
-                  <label className="row"><input type="checkbox" checked={s.hidden} onChange={(e) => setStep(i, { hidden: e.target.checked })} /> Hidden</label>
-                </BlockRow>
-              </Block>
-            ))}
+            {d.steps.map((s, i) => stepBlock(s, i))}
             <button type="button" className="btn ghost small" onClick={() => setD({ ...d, steps: [...d.steps, { text: '', hidden: false }] })}>+ Step</button>
           </div>
         ) : (
-          <NodeGraph nodes={nodes} start="q" label={`The steps of ${d.title || 'this quest'}`} testid="quest-tree" />
+          <div className="stack">
+            <p className="small muted" style={{ margin: 0 }}>Tap a step to change it; drag from "Then" or "First step" to add a step there.</p>
+            <NodeGraph nodes={nodes} start="q" selected={sel} onOpen={setSel} onNew={(node) => insertAfter(node === 'q' ? -1 : Number(node.slice(1)))} label={`The steps of ${d.title || 'this quest'}`} testid="quest-tree" />
+            {sel?.startsWith('s') && d.steps[Number(sel.slice(1))] && stepBlock(d.steps[Number(sel.slice(1))], Number(sel.slice(1)))}
+            {sel === 'r' && <span className="small muted">Set the reward above.</span>}
+            <button type="button" className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => insertAfter(d.steps.length - 1)}>+ Step</button>
+          </div>
         )}
         <Field label="GM notes" help="Only you see these"><textarea className="input" rows={2} maxLength={4000} value={d.gmNotes} onChange={(e) => setD({ ...d, gmNotes: e.target.value })} /></Field>
         <ErrorBox error={act.error} />
