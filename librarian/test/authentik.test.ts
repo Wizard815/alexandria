@@ -40,3 +40,29 @@ test('TestAuthentik_OffWithoutSecret', async () => {
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': '', 'X-Authentik-Username': 'wizard', 'X-Authentik-Groups': 'admin' })).status, 401);
   } finally { h.close(); }
 });
+
+test('TestAuthentik_CreateMakesAPlayerAccount', async () => {
+  const h = await boot({ ALX_AUTHENTIK_GATE_SECRET: GATE, ALX_AUTHENTIK_CREATE: 'on' });
+  try {
+    const hdr = (user: string, groups: string, extra: Record<string, string> = {}) => ({ 'X-Authentik-Gate': GATE, 'X-Authentik-Username': user, 'X-Authentik-Groups': groups, ...extra });
+    assert.equal((await h.call('/api/auth/authentik', hdr('stranger', 'constructor'))).status, 401, 'no house group, no account');
+    assert.equal((await h.call('/api/auth/authentik', hdr('bad name!', 'friends'))).status, 401, 'a bad name makes nothing');
+    const r = await h.call('/api/auth/authentik', hdr('sam', 'friends', { 'X-Authentik-Name': 'Sam the Bard' }));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.account.username, 'sam');
+    assert.equal(r.body.account.display_name, 'Sam the Bard');
+    assert.equal(r.body.account.is_admin, 0, 'never an admin, even from the admin group');
+    const again = await h.call('/api/auth/authentik', hdr('sam', 'friends'));
+    assert.equal(again.body.account.id, r.body.account.id, 'the second sign-in finds the same account');
+    const boss = await h.call('/api/auth/authentik', hdr('boss', 'admin'));
+    assert.equal(boss.body.account.is_admin, 0, 'the admin group makes a player, not an admin');
+    assert.equal((await h.call('/api/auth/login', {}, 'POST', { username: 'sam', password: 'anything at all' })).status, 401, 'no password opens a made account');
+  } finally { h.close(); }
+});
+
+test('TestAuthentik_CreateOffByDefault', async () => {
+  const h = await boot({ ALX_AUTHENTIK_GATE_SECRET: GATE });
+  try {
+    assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': GATE, 'X-Authentik-Username': 'sam', 'X-Authentik-Groups': 'friends' })).status, 401);
+  } finally { h.close(); }
+});
