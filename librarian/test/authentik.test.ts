@@ -66,3 +66,10 @@ test('TestAuthentik_CreateOffByDefault', async () => {
     assert.equal((await h.call('/api/auth/authentik', { 'X-Authentik-Gate': GATE, 'X-Authentik-Username': 'sam', 'X-Authentik-Groups': 'friends' })).status, 401);
   } finally { h.close(); }
 });
+
+test('TestAuthentik_SetupSaysWhetherTheGateIsOn', async () => {
+  const on = await boot({ ALX_AUTHENTIK_GATE_SECRET: GATE });
+  try { assert.equal((await on.call('/api/setup', {}, 'GET')).body.authentik, true); } finally { on.close(); }
+  const off = await boot({});
+  try { assert.equal((await off.call('/api/setup', {}, 'GET')).body.authentik, false); } finally { off.close(); }
+});

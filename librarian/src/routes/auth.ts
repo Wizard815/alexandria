@@ -38,8 +38,10 @@ export default function authRoutes(d: Deps) {
   const { db } = d;
 
   // First run: the first account becomes the admin. Closed once any account exists.
+  // authentik says whether the Authentik header sign-in is on, so the page only
+  // tries it then (no 401 in every console when it is off).
   r.get('/setup', (_req, res) => {
-    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1') });
+    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1'), authentik: !!d.env.ALX_AUTHENTIK_GATE_SECRET });
   });
   r.post('/setup', (req, res) => {
     const username = validateUsername(req.body?.username);
