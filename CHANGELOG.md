@@ -17,6 +17,12 @@ semver; a version with a `-` is a pre-release.
   gets one more go, empty campaign-memory pages no longer crowd out the library
   matches, and the GM's questions about a player's things or about dates bring
   the live inventory and the world calendar with them
+- Small models get the hard parts worked out by code: travel times stated in
+  library pages ("two days by cart to Kelpford") are summed along the route,
+  with the round trip and a check against the calendar event the question
+  names; "list all" questions bring 12 pages plus the pages the best match
+  names; an answer naming something that is nowhere in the notes is asked
+  once more (creative asks are left alone)
 - A closed tab no longer leaves a phantom person checked in on /live (and a
   table chat session that never ends): a check-in lasts 3 minutes
   (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open

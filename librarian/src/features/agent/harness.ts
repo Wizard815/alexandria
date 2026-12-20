@@ -17,6 +17,8 @@
 // model round. Only the tools that fit the message are offered. Replies
 // stream to the owner as 'agent' events. Obvious commands run with no model.
 import { stripTextCalls, textToolCalls } from './textcalls.ts';
+import { unseenNames } from './grounding.ts';
+import { WANTS_TRAVEL, travelContext, type TravelPage } from './travelfacts.ts';
 import { compactForModel, fitForModel } from './compact.ts';
 import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playerhelp/quick.ts';
 import { notesPart } from '../playerhelp/notebook.ts';
@@ -533,14 +535,14 @@ function demoteBlank<T extends { id: string; path?: string }>(d: Deps, worldId: 
  */
 export const SEMANTIC_WEIGHT = 1.5;
 export const SEMANTIC_TOP = 5;
-export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5): Promise<Hit[]> {
+export async function prefetchHybrid(d: Deps, c: Caller, text: string, max = 5, semTop = SEMANTIC_TOP): Promise<Hit[]> {
   // The query embedding is asked for first, so the keyword search runs while it is on its way.
-  const semP = hasJob(d, 'extra') && text.trim() ? semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, SEMANTIC_TOP, forModel(c.viewer)) : null;
+  const semP = hasJob(d, 'extra') && text.trim() ? semanticPages(d, c.worldId, c.harness === 'gm' ? 'ai' : 'party', text, semTop, forModel(c.viewer)) : null;
   semP?.catch(() => { /* read below */ });
   const kw = prefetchLibrary(d, c, text, 20);
   if (!semP) return kw.slice(0, max);
   let sem: Awaited<ReturnType<typeof semanticPages>> = [];
-  try { sem = (await semP).slice(0, SEMANTIC_TOP); } catch { return kw.slice(0, max); }
+  try { sem = (await semP).slice(0, semTop); } catch { return kw.slice(0, max); }
   if (!sem.length) return kw.slice(0, max);
   const byId = new Map(kw.map((h) => [h.id, h]));
   const missing = sem.filter((s) => !byId.has(s.id));
@@ -620,6 +622,53 @@ const compactCombat = (j: any): string => {
 
 export interface BuiltContext { text: string; hits: Hit[]; prepMs: number; cache?: CacheNote[]; recall?: RecallMoment[] }
 
+const WANTS_LIST = /\b(list|every|each|all (the|of|seven|eight|nine|ten|\d+)|which (ones|of (them|the))|name (all|them)|how many of)\b/i;
+const WIDE_PAGES = 12;
+const WIDE_CHARS = 600;
+
+/**
+ * The pages the best match names (by [[link]] or by a name that is a whole word of another page's title: the Harbour
+ * Council page says "Members: Brask, Marrow, Pike" and the pages are "Captain Brask" and so on), added after the hits.
+ */
+function withNamedPages(d: Deps, c: Caller, hits: Hit[], max: number): Hit[] {
+  try {
+    const pg: any = d.library.get(c.worldId, hits[0].id, forModel(c.viewer));
+    const body = String(pg.body ?? '');
+    const links = [...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim().toLowerCase());
+    const words = new Set((body.replace(/\[\[[^\]]*\]\]/g, ' ').match(/\b[A-Z][a-z]{3,}\b/g) ?? []).map((w) => w.toLowerCase()));
+    const have = new Set(hits.map((h) => h.id));
+    const out = [...hits];
+    const rows = all<any>(d.db, 'SELECT id, path, title FROM pages WHERE world_id = ? LIMIT 20000', c.worldId);
+    // A word naming more than 3 pages ("Captain", "House") is a kind, not a name.
+    const count = new Map<string, number>();
+    for (const r of rows) for (const w of new Set(String(r.title).toLowerCase().match(/[a-z]{4,}/g) ?? [])) count.set(w, (count.get(w) ?? 0) + 1);
+    for (const r of rows) {
+      if (out.length >= max + 4 || have.has(r.id)) continue;
+      const t = String(r.title).toLowerCase();
+      const named = links.includes(t) || (t.match(/[a-z]{4,}/g) ?? []).some((w) => words.has(w) && (count.get(w) ?? 0) <= 3 && w !== String(pg.title ?? '').toLowerCase());
+      if (!named) continue;
+      try { d.library.get(c.worldId, r.id, forModel(c.viewer)); } catch { continue; }
+      have.add(r.id);
+      out.push({ id: r.id, path: r.path, title: r.title, snippet: '' });
+    }
+    return out.slice(0, max + 4);
+  } catch { return hits; }
+}
+
+/** Travel times the library pages state, summed by code for the places the message names (see travelfacts.ts). */
+function travelPart(d: Deps, c: Caller, text: string, events: any[]): string {
+  try {
+    const gm = c.harness === 'gm';
+    const body = gm ? 'body' : 'player_body';
+    const vis = gm ? '' : " AND visibility = 'party'";
+    const rows = all<any>(d.db, `SELECT title, aliases, CASE WHEN ${body} LIKE '%day%' OR ${body} LIKE '%hour%' OR ${body} LIKE '%week%' THEN ${body} ELSE '' END AS body FROM pages WHERE world_id = ?${vis} LIMIT 20000`, c.worldId);
+    const pages: TravelPage[] = rows.map((r) => ({ title: String(r.title ?? ''), aliases: parseJson<string[]>(r.aliases, []).filter((a) => typeof a === 'string'), body: String(r.body ?? '') }));
+    let partyAt: string | null = null;
+    try { partyAt = one<any>(d.db, 'SELECT place_label FROM travel_state WHERE world_id = ?', c.worldId)?.place_label || null; } catch { /* no travel feature */ }
+    return travelContext(pages, text, { partyAt, events: events.filter((e) => typeof e?.daysAway === 'number').map((e) => ({ title: String(e.title ?? ''), daysAway: e.daysAway })) });
+  } catch { return ''; }
+}
+
 /** What the players named in the GM's message carry, with their coin; everyone's when none is named and it asks who. */
 async function gmHoldings(d: Deps, c: Caller, text: string): Promise<string> {
   const low = ` ${text.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ')} `;
@@ -657,15 +706,21 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     helper ? get(d, c, `/modules/rules/search?q=${enc(text.slice(0, 300))}&limit=3`) : null,
     helper ? get(d, c, `/search?q=${enc(text.slice(0, 200))}&kinds=person,log,transcript&limit=6&semantic=0`) : null,
   ]);
-  const dates = WANTS_DATES.test(text) ? await get(d, c, '/clock/upcoming?days=60') : null;
+  const travelQ = WANTS_TRAVEL.test(text);
+  const dates = WANTS_DATES.test(text) || travelQ ? await get(d, c, '/clock/upcoming?days=60') : null;
   const holdings = gm && WANTS_HOLDINGS.test(text) ? await gmHoldings(d, c, text) : '';
   const [recap, purse] = await Promise.all([helper && WANTS_TRANSCRIPT.test(text) ? get(d, c, '/helper/recap') : null, helper ? get(d, c, '/inventory/summary') : null]);
   // Recall: the moments of every recorded session that answer it (the players' lines only), found by words with no model.
   const recall = helper && RECALL_Q.test(text) ? await findMoments(d, c.worldId, text, { max: 4 }).catch(() => [] as RecallMoment[]) : [];
   const opts = agentOptions(d);
-  let hits = opts.retrieval === 'hybrid' ? await prefetchHybrid(d, c, text, hasJob(d, 'rerank') ? 20 : 5) : prefetchLibrary(d, c, text, hasJob(d, 'rerank') ? 20 : 5);
+  // "List all seven captains and their ships": the facts sit on many pages, and a small model reads two or three of them.
+  // Such questions get a wider net (12 pages, plus the pages the best match names) and the start of each.
+  const wide = WANTS_LIST.test(text);
+  const keep = wide ? WIDE_PAGES : 5;
+  let hits = opts.retrieval === 'hybrid' ? await prefetchHybrid(d, c, text, hasJob(d, 'rerank') ? 20 : keep, wide ? WIDE_PAGES : SEMANTIC_TOP) : prefetchLibrary(d, c, text, hasJob(d, 'rerank') ? 20 : keep);
   // The optional rerank job picks the best five of the top 20 within 300 ms (the snippets are this viewer's own copy); otherwise the keyword order stands.
-  if (hits.length > 1 && hasJob(d, 'rerank')) hits = (await rerankItems(d, text, hits, (h) => `${h.title}\n${h.snippet}`)).slice(0, 5);
+  if (hits.length > 1 && hasJob(d, 'rerank')) hits = (await rerankItems(d, text, hits, (h) => `${h.title}\n${h.snippet}`)).slice(0, keep);
+  if (wide && hits.length) hits = withNamedPages(d, c, hits, WIDE_PAGES);
   const L: string[] = [];
   const clock = (() => { try { return getClock(d.db, c.worldId).label; } catch { return ''; } })();
   if (clock) L.push(`World date: ${clock}.`);
@@ -675,6 +730,7 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   if (mods) L.push(`Game modules: ${mods}.`);
   if (gm) { const src = sourceSummary(d, c.worldId); if (src) L.push(src); }
   if (holdings) L.push(holdings);
+  if (travelQ) { const t = travelPart(d, c, text, [...(dates?.today ?? []), ...(dates?.upcoming ?? [])]); if (t) L.push(t); }
   const soon = [...(dates?.today ?? []), ...(dates?.upcoming ?? [])].slice(0, 12);
   if (dates) L.push(soon.length ? `World calendar, today and the next 60 days:\n${soon.map((e: any) => `- ${e.occursLabel ?? e.startLabel}${typeof e.daysAway === 'number' ? ` (${e.daysAway === 0 ? 'today' : `in ${e.daysAway} day${e.daysAway === 1 ? '' : 's'}`})` : ''}: ${e.title}${e.kind ? ` [${e.kind}]` : ''}${e.description ? ` - ${String(e.description).replace(/\s+/g, ' ').slice(0, 160)}` : ''}`).join('\n')}` : 'World calendar, today and the next 60 days: nothing on it.');
   // The campaign status first (GM), or what this player knows (the broker): the retrieval order of the memory vault.
@@ -687,10 +743,12 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     if (gm && hits.length) await readSearchHits(d, c.worldId, hits.slice(0, 2), 2);
     // Minerva gets more of the two best pages (a real Hy4 run spent rounds 2-5 on read_page for them, about 1 s each).
     const startChars = gm ? GM_TOP_CHARS : 500;
-    const top = hits.slice(0, 2).map((h) => {
-      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); const b = String(pg.body ?? '').replace(/\s+/g, ' ').trim(); return b.length > startChars ? `${b.slice(0, startChars)}…` : b; } catch { return ''; }
+    const shown = wide ? hits.length : 2;
+    const top = hits.slice(0, shown).map((h, i) => {
+      const n = i < 2 ? startChars : WIDE_CHARS;
+      try { const pg: any = d.library.get(c.worldId, h.id, forModel(c.viewer)); const b = String(pg.body ?? '').replace(/\s+/g, ' ').trim(); return b.length > n ? `${b.slice(0, n)}…` : b; } catch { return ''; }
     });
-    L.push(`Library matches for this message (page id in parentheses; cite by [title]):\n${hits.map((h, i) => `- [${h.title}] (${h.id}): ${h.snippet}${top[i] && i < 2 ? `\n  Starts: ${top[i]}` : ''}`).join('\n')}`);
+    L.push(`Library matches for this message (page id in parentheses; cite by [title]):\n${hits.map((h, i) => `- [${h.title}] (${h.id}): ${h.snippet}${top[i] && i < shown ? `\n  Starts: ${top[i]}` : ''}`).join('\n')}${wide ? '\nThis asks for a list: go through every page above and use each one; say which items the pages do not give.' : ''}`);
   } else L.push('Library matches for this message: none.');
   // While a session is recording the last lines ride along (the GM's: everything GM-visible; a player's: the players' transcript only), so "did we just find a clue?" can be answered.
   // The Squire's chat knows whose Squire it is.
@@ -1161,6 +1219,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     let kept = false;
     let emptyRetried = false;
     let textRescues = 0;
+    let groundRetried = false;
     // A one-time retry below (empty answer, a Squire save) adds a round, so it never lands on the forced last round.
     let maxRounds = c.harness === 'player' ? MAX_PLAYER_ROUNDS : MAX_TOOL_ROUNDS;
     // The same call twice in one answer (same tool, same arguments) is not run again: the model is told it has it.
@@ -1228,6 +1287,19 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
           if (c.harness === 'player') maxRounds++;
           messages.push({ role: 'assistant', content: reply }, { role: 'user', content: 'You did not call squire_remember, so nothing from my last message is saved yet. Call squire_remember now for my last message (a plan or list I want kept: a page with a title and folder).' });
           continue;
+        }
+        // A lookup answered with a name that is nowhere in the context, the tool results or the chat: made up. Ask once more.
+        if (!last && !groundRetried && !exec && !GM_THINK_FOR.test(input.text) && reply.trim()) {
+          const seen = messages.map((m) => `${typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')} ${JSON.stringify((m as any).tool_calls ?? '')}`).join('\n');
+          const made = unseenNames(reply, `${seen}\n${input.text}`).slice(0, 4);
+          if (made.length) {
+            groundRetried = true;
+            if (c.harness === 'player') maxRounds++;
+            live.reset();
+            if (gmHarness) think(d, c.worldId, { ...meta, kind: 'skip', chatId: input.chatId, text: `My answer named ${made.join(', ')}, which is nowhere in the notes. Checking again.` });
+            messages.push({ role: 'assistant', content: reply }, { role: 'user', content: `Your answer names ${made.map((n) => `"${n}"`).join(', ')}, which appear nowhere in the context, the tool results or this chat. Answer my last message again using only what those say (search or read a page if you need to). If they do not give it, say plainly that it is not recorded; do not name something else in its place.` });
+            continue;
+          }
         }
         done = true;
         break;

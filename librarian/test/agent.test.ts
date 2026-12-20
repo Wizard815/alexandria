@@ -1172,3 +1172,17 @@ test('Agent: the GM asking what a player has gets their live inventory and coin,
   await ask(e, e.T.gm, 'Any holidays coming up?');
   assert.match(e.model.seen[0].messages.at(-1).content, /World calendar, today and the next 60 days/);
 });
+
+test('Agent: an answer naming something found nowhere in the notes is asked once more', async () => {
+  const e = env;
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Velmira sails the Black Serpent.'), () => say('Her ship is not recorded in the notes.'));
+  const { reply } = await ask(e, e.T.gm, "What is the name of Velmira's ship?");
+  assert.equal(e.model.seen.length, 2);
+  assert.match(e.model.seen[1].messages.at(-1).content, /"Black Serpent", which appear nowhere/);
+  assert.equal(reply.text, 'Her ship is not recorded in the notes.');
+  e.model.seen.length = 0;
+  e.model.queue.push(() => say('Invent one: the Black Serpent.'));
+  await ask(e, e.T.gm, 'Make up a name for her ship');
+  assert.equal(e.model.seen.length, 1, 'creative asks are left alone');
+});
