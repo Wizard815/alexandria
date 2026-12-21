@@ -115,7 +115,7 @@ export class AlexandriaClient {
   }
 
   // ---- Accounts ----
-  needsSetup() { return this.request<{ needsSetup: boolean }>('GET', '/api/setup'); }
+  needsSetup() { return this.request<{ needsSetup: boolean; authentik?: boolean }>('GET', '/api/setup'); }
   async setup(username: string, password: string) { return this.keep(await this.request('POST', '/api/setup', { username, password })); }
   async login(username: string, password: string) { return this.keep(await this.request('POST', '/api/auth/login', { username, password })); }
   async join(code: string, username: string, password: string, characterName?: string) { return this.keep(await this.request('POST', '/api/join', { code, username, password, characterName })); }

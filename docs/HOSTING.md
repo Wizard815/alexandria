@@ -128,6 +128,7 @@ Alexandria ignores the headers unless the secret matches.
 |---|---|
 | `ALX_AUTHENTIK_GATE_SECRET` | the secret the proxy sends; unset = off |
 | `ALX_AUTHENTIK_USERS` | `blake=wizard,madi=madi`: Authentik name to Alexandria account (else the same username) |
+| `ALX_AUTHENTIK_CREATE` | `on`: a person in a house tier group (admin, household, family, friends, guests) with no account gets a player account on first Authentik sign-in. Never an admin, no password. Who may come in is set by the Authentik app's group bindings. Off by default |
 
 - The web app asks `POST /api/auth/authentik` when it has no token, and gets a
   normal table session. Passwords, keys and admin sign-in are unchanged.

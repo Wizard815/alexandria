@@ -49,6 +49,10 @@ export interface Classification {
   gmEvidence: { page: string; title: string; text: string }[];
   /** How the audit model (or the keyword rules) labelled it. */
   routing?: { scope: string; intent: string; type: string; confidence: number; source: string; why: string } | null;
+  /** The Prompt Shield's verdict (features/promptshield), when a shield runs. */
+  shield?: { label: string; attack: number; flagged: boolean; cut: number };
+  /** A flagged question: what the Arbiter says it would cost. */
+  suggested?: { tier: string; tierName: string; costCp: number | null; afterSecret: boolean };
 }
 export interface BrokerNote { id: string; page_id: string | null; page_title: string | null; topic: string; text: string; knowledge: 'common' | 'local' | 'deep'; active: boolean; from_request: string | null; at: string }
 export interface PageRule { page_id: string; title: string | null; visibility: string | null; page_knowledge: string | null; knowledge: string | null; multiplier: number; never_sell: boolean; spoiler: boolean }

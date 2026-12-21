@@ -787,12 +787,20 @@ test('SpellRules: a scroll in the pack opens a spell with no weave, the level ga
   // The draw is random: take the first one that needs no costly catalyst (Continual Flame wants ruby dust).
   let darkL2 = '';
   let p1: any = null;
+  let wants: { id: string; what: string } | null = null;
   for (const id of pb.picks.options) {
     const r = await call('POST', `${SP()}/weave/pick`, T.jess, { spellId: id });
     if (r.status === 200) { darkL2 = id; p1 = r.body; break; }
     assert.match(r.body.error, /catalyst/, JSON.stringify(r.body));
+    wants ??= { id, what: /wants (.+) worth/.exec(r.body.error)![1] };
   }
-  assert.ok(p1, 'one spell on the list needs no catalyst');
+  if (!p1) {
+    // Every spell drawn wants a catalyst (the draw is random): lay the first one's on the bench.
+    const item = await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: wants!.what, qty: 1, reason: 'Test setup' });
+    p1 = await ok('POST', `${SP()}/weave/pick`, T.jess, { spellId: wants!.id, catalyst: item.id });
+    darkL2 = wants!.id;
+  }
+  assert.ok(p1, 'one spell on the list can be taken');
   assert.equal(p1.result.spellId, darkL2);
   assert.deepEqual([p1.plan.canStart, p1.bench.picks.left], [true, 1], JSON.stringify(p1.plan.missing));
   assert.ok(p1.bench.found.some((f: any) => f.pick && f.spellId === darkL2));

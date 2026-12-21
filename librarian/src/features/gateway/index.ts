@@ -51,13 +51,20 @@ const rows = <T>(db: DB, sql: string, ...args: unknown[]): T[] => { try { return
 const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
 
 /** What the guards stopped. The detail text of these audit rows can hold GM-only words, so only the kind and the job are kept. */
-const GUARD_ACTIONS = ['agent.leak_blocked', 'ai.classified_refused'];
+const GUARD_ACTIONS = ['agent.leak_blocked', 'ai.classified_refused', 'ai.prompt_shield'];
+/** A Prompt Shield row's detail is "<action> <kind> (<job>): <label> <score>" (features/promptshield/guard.ts): no text. */
+const SHIELD_WHAT: Record<string, string> = {
+  blocked: 'The Prompt Shield stopped a player message that read like a prompt injection or jailbreak.',
+  removed: 'The Prompt Shield left out world text or a tool result that read like instructions to the assistant.',
+  held: 'The Prompt Shield sent a Broker question that read like an attack to the GM.',
+  noted: 'The Prompt Shield noted a GM message that read like an attack (not stopped).',
+};
 function guardEvents(db: DB, since: string, limit: number) {
   return rows<any>(db, `SELECT a.id, a.action, a.detail, a.at, w.name AS world FROM audit a LEFT JOIN worlds w ON w.id = a.world_id
     WHERE a.action IN (${GUARD_ACTIONS.map(() => '?').join(',')}) AND a.at >= ? ORDER BY a.id DESC LIMIT ?`, ...GUARD_ACTIONS, since, limit)
     .map((e) => ({
-      id: e.id, at: e.at, world: e.world ?? null, kind: e.action === 'agent.leak_blocked' ? 'player-reply' : 'model-request',
-      what: e.action === 'agent.leak_blocked'
+      id: e.id, at: e.at, world: e.world ?? null, kind: e.action === 'agent.leak_blocked' ? 'player-reply' : e.action === 'ai.prompt_shield' ? 'prompt-shield' : 'model-request',
+      what: e.action === 'ai.prompt_shield' ? SHIELD_WHAT[String(e.detail).split(' ')[0]] ?? 'The Prompt Shield acted.' : e.action === 'agent.leak_blocked'
         ? 'A player agent reply repeated text only the GM may see; it was replaced.'
         : `A model request (${String(e.detail).split(' ')[0] || 'job'}) carried classified text and was refused before sending.`,
     }));
@@ -69,7 +76,7 @@ const ACTIVITY: Record<string, string> = {
   'source.sync': 'Source synced', 'source.create': 'Source added', 'source.delete': 'Source removed', 'source.update': 'Source changed',
   'source.audience': 'Source audience changed', 'source.tiers': 'Crawl budget changed', 'sourcekeys.add': 'Source key added', 'sourcekeys.revoke': 'Source key revoked',
   'sourcekeys.escalate': 'A question needed hidden information', 'member.set': 'Member role set', 'member.remove': 'Member removed',
-  'agent.leak_blocked': 'Guard replaced a player agent reply', 'ai.classified_refused': 'Guard refused a model request', 'password.reset': 'Password reset', 'gateway.leak_found': 'Leak check found a leak',
+  'agent.leak_blocked': 'Guard replaced a player agent reply', 'ai.classified_refused': 'Guard refused a model request', 'ai.prompt_shield': 'Prompt Shield acted', 'password.reset': 'Password reset', 'gateway.leak_found': 'Leak check found a leak',
 };
 
 const feature: Feature = {
