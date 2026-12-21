@@ -24,7 +24,7 @@ import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playe
 import { notesPart } from '../playerhelp/notebook.ts';
 import { GM_SHELF, keepNote, markUsed, preloadPart, type CacheNote } from '../sessioncache/store.ts';
 import type { Deps } from '../../app.ts';
-import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, PromptBlocked, type ChatMessage, type ChatTool } from '../../core/ai.ts';
+import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, PromptBlocked, toolPickerNow, type ChatMessage, type ToolPick, type ChatTool } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly, only } from '../../core/events.ts';
 import type { Viewer, WorldSettings } from '../../core/policy.ts';
@@ -802,6 +802,9 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     // Their coin and the party purse (what get_live used to be called for), in copper with the gold it makes.
     const cp = (n: unknown) => (typeof n === 'number' ? `${n} cp (${(n / 100).toFixed(2).replace(/\.00$/, '')} gp)` : '');
     if (purse?.mine) L.push(`Coin: this player has ${cp(purse.mine.cp)}${purse.party?.purse && typeof purse.party.cp === 'number' ? `; the party purse (shared) has ${cp(purse.party.cp)}` : ''}.`);
+    // A player's chat that asks about their things reads their inventory, which carries their coin too: without this line
+    // the items came with no coin, and models said they could not see the purse.
+    else if (inv && typeof inv.cp === 'number') L.push(`Coin: this player has ${cp(inv.cp)}.`);
     const bought = (brk?.requests ?? []).filter((q: any) => q.answer && ['answered', 'noted'].includes(q.status)).slice(0, 12);
     if (bought.length) L.push(`Information this player bought from the broker:\n${bought.map((q: any) => `- Q: ${q.question}\n  A: ${q.answer}`).join('\n').slice(0, 3000)}`);
     const notes = (Array.isArray(ppl) ? ppl : ppl?.people ?? []).map((p: any) => (p.myNote || p.note ? `${p.name}: ${p.myNote ?? p.note}` : '')).filter(Boolean);
@@ -1024,6 +1027,21 @@ async function runFast(d: Deps, c: Caller, input: RunInput, plan: FastPlan, byNa
   return { text: `${intro}\n\n${lines.join('\n')}`, cites: [] };
 }
 
+// ---- the Tool picker plugin (features/toolpick) sets its picker through core/ai.ts (toolPickerNow) ----------------------
+/** Tools every player-side chat keeps when the picker narrows the list. */
+const PLAYER_CORE_TOOLS = ['search_library', 'read_page', 'lookup_rule', 'squire_remember', 'squire_search'];
+
+/** The tools to offer with the picker's names: its picks plus the core ones (narrow), or the usual list and its picks (add). */
+export function withPicks(usual: string[], pick: ToolPick | null, names: string[], gm: boolean): string[] {
+  if (!pick?.names.length) return usual;
+  const have = new Set(names);
+  const picks = pick.names.filter((n) => have.has(n));
+  if (!picks.length) return usual;
+  if (pick.mode === 'add') return [...new Set([...picks, ...usual])];
+  const core = (gm ? GM_CORE_TOOLS : PLAYER_CORE_TOOLS).filter((n) => have.has(n));
+  return [...new Set([...picks, ...core])];
+}
+
 /**
  * The tool names to offer for a message. The player harness always uses the keyword selection. The GM harness follows
  * `opts.tools` (see options.ts); an embedding mode with no embeddings model answering falls back to the keyword selection.
@@ -1169,7 +1187,12 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     if (gmHarness) think(d, c.worldId, { ...meta, kind: 'look', chatId: input.chatId, text: `Read the context in ${took(built.prepMs)}: ${hits.length ? `${hits.length} library match${hits.length === 1 ? '' : 'es'} (${hits.slice(0, 3).map((h) => h.title).join(', ')}${hits.length > 3 ? ', …' : ''})` : 'no library matches'}.` });
     const names = tools.map((t) => t.name);
     const selText = `${input.text} ${input.context.selection ? 'selection' : ''}`;
-    const picked = new Set(exec ? names.filter((n) => byName.get(n)?.write || TASK_READS.includes(n)).slice(0, 40) : await chooseTools(d, opts, selText, input.text, tools, names, gmHarness));
+    const usual = exec ? names.filter((n) => byName.get(n)?.write || TASK_READS.includes(n)).slice(0, 40) : await chooseTools(d, opts, selText, input.text, tools, names, gmHarness);
+    // The Tool picker plugin, when installed and on: a decision model reads every tool and names the few this needs.
+    const toolPicker = toolPickerNow();
+    const toolPick = toolPicker ? await toolPicker(d, { text: input.text, harness: exec ? 'task' : gmHarness ? 'gm' : c.mode === 'helper' ? 'helper' : 'player', earlier: input.history.filter((m) => m.role === 'user').map((m) => String(m.content ?? '')).at(-1), tools: tools.filter((t) => !gmHarness || !t.name.startsWith('my_')).map((t) => ({ name: t.name, description: t.description })) }).catch(() => null) : null;
+    const picked = new Set(withPicks(usual, toolPick, names, gmHarness));
+    if (toolPick?.names.length && gmHarness) think(d, c.worldId, { ...meta, kind: 'plan', chatId: input.chatId, text: `Tool picker: ${toolPick.names.join(', ')}` });
     // "Roll History to remember the exact words" is recall, not a note to keep: the notebook tools are not offered for it.
     if (c.mode === 'helper' && RECALL_NOT_NOTE.test(input.text)) { picked.delete('squire_remember'); picked.delete('squire_forget'); picked.add('recall_moments'); }
     // House rules that are on and that this message is about: their guidance for this person, the exact calls, what

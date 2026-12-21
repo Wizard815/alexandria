@@ -1,0 +1,9 @@
+{
+  "name": "Tool picker",
+  "version": "0.1.0",
+  "kind": "plugin",
+  "parent": "models",
+  "addon": "ai-models",
+  "addonName": "AI models",
+  "requires": {}
+}

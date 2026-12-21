@@ -9,6 +9,8 @@ semver; a version with a `-` is a pre-release.
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
 - Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
+- Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
+
 ### Fixed
 - Local 12B models find what they are asked for far more often (tested on
   Gemma 3 12B and Mistral Nemo 12B, 30 lookups): players can be named by

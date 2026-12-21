@@ -34,9 +34,9 @@ import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
 /** Jobs that answer in text. */
-export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
 export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'shield'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
@@ -47,9 +47,10 @@ export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'
 export const CHAT_PARTS: Job[] = ['gm', 'player', 'bible', 'helper', 'vision'];
 /**
  * Text jobs that only ever use a model of their own (never the chat model): the GM's ALT model, a second model (often a
- * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere.
+ * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere. And the Tool
+ * picker's decision model (features/toolpick): it reads every tool and hands the assistant the few that fit. Unset: off.
  */
-export const OWN_ONLY: Job[] = ['alt'];
+export const OWN_ONLY: Job[] = ['alt', 'pick'];
 export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS, ...OWN_ONLY];
 const isPart = (job: Job) => CHAT_PARTS.includes(job);
 const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job) || OWN_ONLY.includes(job);
@@ -945,6 +946,14 @@ function normalizeToolCalls(raw: unknown): ToolCall[] {
 export type PromptGuard = (d: Deps, job: TextJob, req: ChatRequest) => Promise<ChatRequest>;
 let promptGuard: PromptGuard | null = null;
 export function setPromptGuard(g: PromptGuard | null) { promptGuard = g; }
+
+// The Tool picker plugin (features/toolpick): a decision model that reads the whole toolbox and names the few tools a
+// message needs. Null = not installed, off for this chat, or it could not answer: the usual tool selection stands.
+export interface ToolPick { names: string[]; mode: 'narrow' | 'add' }
+export type ToolPicker = (d: Deps, ask: { text: string; harness: 'gm' | 'player' | 'helper' | 'task'; earlier?: string; tools: { name: string; description: string }[] }) => Promise<ToolPick | null>;
+let toolPicker: ToolPicker | null = null;
+export function setToolPicker(f: ToolPicker | null) { toolPicker = f; }
+export const toolPickerNow = () => toolPicker;
 const guarded = (d: Deps, job: TextJob, req: ChatRequest): Promise<ChatRequest> | ChatRequest => (promptGuard && !(d as any)[PIN] ? promptGuard(d, job, req) : req);
 
 /**
