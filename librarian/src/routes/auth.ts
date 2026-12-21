@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run, tx } from '../core/db.ts';
@@ -22,6 +23,14 @@ export function mcpConnection(req: Request, key: string, access: 'read' | 'write
   };
 }
 
+/** The house tiers (shared with Cloudflare Access) and FAITH's old role groups. */
+const HOUSE_TIERS = new Set(['admin', 'household', 'family', 'friends', 'guests', 'parent', 'kid-pro', 'kid-lite']);
+
+function sameSecret(a: string, b: string) {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export default function authRoutes(d: Deps) {
   // 20 failed sign-ins from one address, whatever the usernames, locks that address for a minute.
   const ipThrottle = new Throttle(20, 60_000);
@@ -29,8 +38,10 @@ export default function authRoutes(d: Deps) {
   const { db } = d;
 
   // First run: the first account becomes the admin. Closed once any account exists.
+  // authentik says whether the Authentik header sign-in is on, so the page only
+  // tries it then (no 401 in every console when it is off).
   r.get('/setup', (_req, res) => {
-    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1') });
+    res.json({ needsSetup: !one(db, 'SELECT 1 FROM accounts LIMIT 1'), authentik: !!d.env.ALX_AUTHENTIK_GATE_SECRET });
   });
   r.post('/setup', (req, res) => {
     const username = validateUsername(req.body?.username);
@@ -60,6 +71,37 @@ export default function authRoutes(d: Deps) {
     d.throttle.ok(key);
     const { pass_hash: _, ...account } = acc;
     res.json({ account, token: createSession(db, acc.id) });
+  });
+
+  // Sign in with Authentik through the gated reverse proxy. The proxy sends
+  // X-authentik-* headers and a shared secret (X-Authentik-Gate); without the
+  // right secret (ALX_AUTHENTIK_GATE_SECRET, unset = off) the headers mean
+  // nothing. The Authentik user maps to an existing account (ALX_AUTHENTIK_USERS
+  // "blake=wizard", else the same username); nobody is created unless
+  // ALX_AUTHENTIK_CREATE=on (below). An admin account
+  // also needs the Authentik admin group. Returns a normal table session.
+  r.post('/auth/authentik', (req, res) => {
+    const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
+    const gate = String(req.headers['x-authentik-gate'] ?? '');
+    if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
+    const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
+    const map = new Map((d.env.ALX_AUTHENTIK_USERS ?? '').split(',').map((p) => p.split('=').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2 && p[0] && p[1]) as [string, string][]);
+    const name = map.get(user) ?? user;
+    let acc = name ? one<any>(db, 'SELECT id, username, display_name, is_admin FROM accounts WHERE lower(username) = ?', name) : undefined;
+    const groups = String(req.headers['x-authentik-groups'] ?? '').split('|').map((g) => g.trim());
+    // ALX_AUTHENTIK_CREATE=on: a person in one of the house tiers with no account
+    // gets a player account (never an admin, no password) on first sign-in.
+    // Who may come in is decided by the Authentik app's group bindings.
+    if (!acc && d.env.ALX_AUTHENTIK_CREATE === 'on' && name && /^[a-z0-9_.-]{2,40}$/.test(name)
+      && groups.some((g) => HOUSE_TIERS.has(g.toLowerCase()))) {
+      const display = String(req.headers['x-authentik-name'] ?? '').trim().slice(0, 80) || name;
+      acc = createAccount(db, name, null, false, display);
+      audit(db, null, acc.id, 'account.authentik', user);
+    }
+    if (!acc) throw new HttpError(401, 'No Alexandria account for this Authentik user');
+    if (acc.is_admin && !groups.includes('admin')) throw new HttpError(403, 'An admin account needs the Authentik admin group');
+    audit(db, null, acc.id, 'login.authentik', user);
+    res.json({ account: acc, token: createSession(db, acc.id) });
   });
 
   // Reset a password with a one-time code from an admin.

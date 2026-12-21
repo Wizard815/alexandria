@@ -6,6 +6,7 @@ import { ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction, useToast }
 import GameNightCard from './GameNightCard.tsx';
 import VramCard from './VramCard.tsx';
 import GatewayLogCard from './GatewayLogCard.tsx';
+import PromptShieldCard from './PromptShieldCard.tsx';
 import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
 
 type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
@@ -27,8 +28,8 @@ interface TestResult { ok: boolean; ms: number; sample?: string; error?: string 
 interface Status { providers: Record<string, { ok: boolean; error?: string }>; jobs: Record<string, { primary?: Seen; fallback?: Seen }> }
 interface All { jobs: JobView[]; providers: Provider[] }
 
-const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', listen: 'Listen (Bard, the music listener, optional)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)', alt: 'ALT (the GM’s second model, optional)' };
-const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'alt', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen'];
+const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', listen: 'Listen (Bard, the music listener, optional)', shield: 'Prompt Shield (optional, CPU is enough)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)', alt: 'ALT (the GM’s second model, optional)' };
+const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'alt', 'audit', 'audio', 'voice', 'extra', 'rerank', 'shield', 'listen'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
 const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable', embedding: 'embeddings model: it cannot write text' };
@@ -276,7 +277,7 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
         {j.source === 'saved' && 'Using these saved settings.'}
         {j.source === 'env' && `Using the server's environment settings (${j.effective?.baseUrl}).`}
         {j.source === 'chat' && `Using the ${j.job === 'helper' ? 'The Broker (or Chat)' : j.job === 'vision' ? 'Minerva (or Chat)' : 'Chat'} model${j.effective ? ` (${j.effective.model})` : ''}. Pick a provider and a model here to give this its own${j.job === 'helper' ? ': a small one, 4B or less, on its own llama.cpp server' : ''}.`}
-        {j.source === 'none' && (j.job === 'rerank' ? 'Not set. Search keeps its keyword order.' : j.job === 'listen' ? 'Not set. The music tagger cannot listen (see bard/README.md).' : 'No model set. Features that need it fall back or stay off.')}
+        {j.source === 'none' && (j.job === 'rerank' ? 'Not set. Search keeps its keyword order.' : j.job === 'listen' ? 'Not set. The music tagger cannot listen (see bard/README.md).' : j.job === 'shield' ? 'Not set. The Prompt Shield runs its model on this server if it is downloaded (Prompt Shield below).' : 'No model set. Features that need it fall back or stay off.')}
       </p>
 
       <div className="row small" role="radiogroup" aria-label={`${NAMES[j.job]} runs`}>
@@ -467,6 +468,7 @@ export default function ModelsPage() {
               <GmAccessCard />
               <h2 style={{ marginBottom: 0 }}>Jobs</h2>
               {jobs.map((j) => <JobRow key={JSON.stringify(j) + providers.length} j={j} providers={providers} models={models} status={status?.jobs[j.job]} onSaved={reload} />)}
+              <PromptShieldCard />
             </>
           )}
           {tab === 'session' && <GameNightCard jobs={jobs} providers={providers} status={status?.jobs} onChanged={() => { void refreshStatus(); reload(); }} />}

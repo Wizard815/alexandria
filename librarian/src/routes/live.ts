@@ -10,6 +10,7 @@ import { moveTurn } from '../core/combatTurn.ts';
 import { damageHooks, foesHalfDownHooks, later, type HookEffect } from '../core/hooks.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
+import { prunePresence } from '../core/presence.ts';
 import { featureSetting, type Viewer, type WorldSettings } from '../core/policy.ts';
 import { HttpError, id, int, now, parseJson, str } from '../core/util.ts';
 import { applyDamage, applyHeal, gainTempHp, isDying, rollDeathSave, syncDeathTags, tickEffects, type Concentration, type DeathSaves, type Effect, type Fighter } from '../core/combatRules.ts';
@@ -44,6 +45,8 @@ export default function liveRoutes(d: Deps) {
     const c = ctx(res);
     const s = settings(res);
     const label = typeof req.query.session === 'string' ? req.query.session : null;
+    // A closed tab stops refreshing its check-in: drop it rather than show a phantom.
+    prunePresence(db, c.world.id, d.hub);
     const here = all(db, `SELECT p.account_id, p.location, p.at, a.display_name, m.character_name, m.role FROM presence p
       JOIN accounts a ON a.id = p.account_id JOIN members m ON m.account_id = p.account_id AND m.world_id = p.world_id
       WHERE p.world_id = ? ORDER BY m.role, a.display_name`, c.world.id);

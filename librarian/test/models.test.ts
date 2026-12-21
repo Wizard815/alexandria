@@ -64,7 +64,7 @@ test('Models_NonAdminsGet403', async () => {
 
 test('Models_ListsSixJobsEmpty', async () => {
   const l = await ok('GET', '/api/admin/models', adminT);
-  assert.deepEqual(l.jobs.map((j: any) => j.job), ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'gm', 'player', 'bible', 'helper', 'vision', 'alt']);
+  assert.deepEqual(l.jobs.map((j: any) => j.job), ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'shield', 'gm', 'player', 'bible', 'helper', 'vision', 'alt']);
   // Five are parts of chat (ALT is not: it never follows another model): with nothing set they follow it (map vision: the GM assistant's model first).
   for (const j of l.jobs) { assert.equal(j.source, ['gm', 'player', 'bible', 'helper', 'vision'].includes(j.job) ? 'chat' : 'none'); assert.equal(j.enabled, true); }
   assert.equal(hasJob(deps, 'chat'), false);

@@ -15,9 +15,14 @@ semver; a version with a `-` is a pre-release.
 - Addons per world: every world gets the Base System, and each world has its own addons on top. The admin sends
   an addon to worlds (Admin → Addons, Send to worlds…); the GM picks under World settings → Addons. Players are
   sent only their world's addon code, and an addon's routes, house rules and hooks answer only where it is on
+- Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
 ### Fixed
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
+- A closed tab no longer leaves a phantom person checked in on /live (and a
+  table chat session that never ends): a check-in lasts 3 minutes
+  (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open
+  event stream
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

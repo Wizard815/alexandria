@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type DB, openDb, run } from './core/db.ts';
 import { EventHub } from './core/events.ts';
+import { keepPresenceAlive } from './core/presence.ts';
 import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
@@ -96,6 +97,8 @@ export function createApp(opts: AppOptions = {}) {
     startup: { warming: false, phase: '', since: Date.now() },
     Router: express.Router,
   };
+  // A check-in on /live stays fresh while its person keeps an event stream open.
+  keepPresenceAlive(db, deps.hub);
   // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
   if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
 

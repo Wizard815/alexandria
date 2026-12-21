@@ -12,6 +12,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 //   extra  embeddings      (POST {base}/embeddings)
 //   rerank optional: reorders search hits (POST {base}/rerank)
 //   listen optional: Bard, the music listener (a CLAP model: POST {base}/clap/audio and {base}/clap/text, see bard/)
+//   shield optional: the Prompt Shield, a small classifier that spots prompt injections and jailbreaks
+//          (POST {base}/predict, text-embeddings-inference style; features/promptshield also runs it built in)
 //
 // A job may name a fallback (JobConfig.fallback). When the main provider
 // cannot answer (no connection, a timeout, a 5xx, a model that is unloaded
@@ -32,10 +34,10 @@ import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
 /** Jobs that answer in text. */
 export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
-export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen'];
+export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'shield'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
  * the players' quick helper (a small second model, features/playerhelp/quick.ts) and map vision (a model that can
@@ -137,6 +139,20 @@ export class ModelCallsOff extends ModelUnavailable {
   constructor(job: Job) { super(job, MODEL_CALLS_OFF, 503); this.name = 'ModelCallsOff'; }
 }
 
+/**
+ * The Prompt Shield (features/promptshield) stopped this request: what a player typed reads like an attempt to give the
+ * assistant new instructions (a prompt injection) or to talk it out of its rules (a jailbreak). Nothing was sent. Like
+ * ClassifiedRefused it is a ModelUnavailable, so callers end the way they do without a model, and it never falls back.
+ */
+export class PromptBlocked extends ModelUnavailable {
+  label: string;
+  score: number;
+  constructor(job: Job, label: string, score: number) {
+    super(job, 'The Prompt Shield stopped this message: it reads like an attempt to give the assistant new instructions. Say it another way, or ask your GM.', 422);
+    this.name = 'PromptBlocked'; this.label = label; this.score = score;
+  }
+}
+
 export class ClassifiedRefused extends ModelUnavailable {
   constructor(job: Job) { super(job, 'Refused: this request repeats classified content, which is never sent to any model.'); this.name = 'ClassifiedRefused'; }
 }
@@ -209,8 +225,8 @@ function envResolver(d: Deps, job: Job): JobConfig | null {
   const e = d.env;
   const J = job.toUpperCase();
   const own = e[`ALX_MODEL_${J}_URL`];
-  // Rerank and listen are optional and not every server has them: only an explicit URL turns them on.
-  const base = own || (job === 'rerank' || job === 'listen' || isPart(job) || OWN_ONLY.includes(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
+  // Rerank, listen and shield are optional and not every server has them: only an explicit URL turns them on.
+  const base = own || (job === 'rerank' || job === 'listen' || job === 'shield' || isPart(job) || OWN_ONLY.includes(job) ? '' : e.MODEL_BASE_URL || e.OPENAI_BASE_URL || (e.LOCAL_LLM_URL ? `${e.LOCAL_LLM_URL.replace(/\/$/, '')}/v1` : ''));
   const model = e[`ALX_MODEL_${J}_MODEL`] || (isText(job) ? e.MODEL_NAME || '' : '');
   if (!base) return null;
   let options: Record<string, unknown> | undefined;
@@ -253,7 +269,7 @@ const LOADING = /(not loaded|unloaded|no models? (is |are )?loaded|(model|server
  * caller's own abort never fall back.
  */
 export function canFallBack(err: unknown): boolean {
-  if (err instanceof ClassifiedRefused || err instanceof ModelPreempted || err instanceof ModelCallsOff) return false;
+  if (err instanceof ClassifiedRefused || err instanceof PromptBlocked || err instanceof ModelPreempted || err instanceof ModelCallsOff) return false;
   if (!(err instanceof ModelUnavailable)) return false;
   const s = err.status;
   if (s === undefined) return true;
@@ -291,6 +307,8 @@ let askSeq = 0;
 export const withAsker = <T>(a: Asker, fn: () => T): T => askerStore.run(a, fn);
 /** Background work started from someone's request is nobody's question. */
 export const withoutAsker = <T>(fn: () => T): T => askerStore.exit(fn);
+/** Who the calls made from here are for (undefined: background work, or no signed-in request). */
+export const currentAsker = (): Asker | undefined => askerStore.getStore();
 /** The model calls running or waiting now for people in this world. */
 export const askingIn = (worldId: string): Asking[] => [...asking.values()].filter((a) => a.worldId === worldId);
 /** The priority the calls made from here run at. */
@@ -767,6 +785,11 @@ export interface ChatMessage {
   name?: string;
   /** Pictures sent with a user message, as data: URLs (only to a model that can see them; see features/fog/vision.ts). */
   images?: string[];
+  /**
+   * The words a person typed, when this user message wraps them in context Alexandria built (library matches, a brief).
+   * Never sent: the Prompt Shield reads only these, so its own wrapping is never mistaken for an injection.
+   */
+  said?: string;
 }
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 export interface ChatTool { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }
@@ -838,7 +861,7 @@ function buildBody(job: Job, c: JobConfig, req: ChatRequest, stream: boolean, l:
     messages = i >= 0 ? messages.map((m, j) => (j === i ? { ...m, content: `${m.content ?? ''}\n\n${JSON_HINT}` } : m)) : [{ role: 'system', content: JSON_HINT }, ...messages];
   }
   // A message with pictures goes as OpenAI-style content parts.
-  body.messages = messages.map(({ images, ...m }) => (images?.length ? { ...m, content: [{ type: 'text', text: m.content ?? '' }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] } : m));
+  body.messages = messages.map(({ images, said: _said, ...m }) => (images?.length ? { ...m, content: [{ type: 'text', text: m.content ?? '' }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] } : m));
   const noTemp = opt(c, 'noTemperature') === true || l.noTemp;
   if (!noTemp) body.temperature = req.temperature ?? (job === 'audit' ? 0 : 0.4);
   const budget = tokenBudget(c, req);
@@ -915,7 +938,32 @@ function normalizeToolCalls(raw: unknown): ToolCall[] {
   return out;
 }
 
-export async function chat(d: Deps, job: TextJob, req: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
+// ---- the prompt guard: a seam for the Prompt Shield plugin ---------------------------------------------------------
+//
+// One guard (features/promptshield) may look at every chat request before it is queued. It returns the request to send
+// (maybe with a tool result or a pasted page replaced by a note) or throws PromptBlocked. Without one, nothing changes.
+export type PromptGuard = (d: Deps, job: TextJob, req: ChatRequest) => Promise<ChatRequest>;
+let promptGuard: PromptGuard | null = null;
+export function setPromptGuard(g: PromptGuard | null) { promptGuard = g; }
+const guarded = (d: Deps, job: TextJob, req: ChatRequest): Promise<ChatRequest> | ChatRequest => (promptGuard && !(d as any)[PIN] ? promptGuard(d, job, req) : req);
+
+/**
+ * A direct look by the Prompt Shield at one text, for features that decide what to do themselves (the Broker holds a
+ * flagged question for the GM instead of refusing it). Null when no shield is installed or it could not answer.
+ */
+export interface ShieldVerdict { label: string; attack: number; flagged: boolean; cut: number }
+export type ShieldCheck = (d: Deps, text: string, kind: 'player' | 'world' | 'broker', o?: { log?: boolean; job?: string }) => Promise<ShieldVerdict | null>;
+let shieldChecker: ShieldCheck | null = null;
+export function setShieldCheck(f: ShieldCheck | null) { shieldChecker = f; }
+/** `log`: record a flagged text as held for the GM (the GM's own tries leave it out). */
+export const shieldCheck = (d: Deps, text: string, kind: 'player' | 'world' | 'broker' = 'player', o: { log?: boolean; job?: string } = {}): Promise<ShieldVerdict | null> => (shieldChecker ? shieldChecker(d, text, kind, o).catch(() => null) : Promise.resolve(null));
+/** Model calls made inside `fn` are not stopped for what the player typed: the caller already looked and decided. */
+const shieldHandledStore = new AsyncLocalStorage<boolean>();
+export const withShieldHandled = <T>(fn: () => T): T => shieldHandledStore.run(true, fn);
+export const shieldHandled = () => !!shieldHandledStore.getStore();
+
+export async function chat(d: Deps, job: TextJob, req0: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
+  const req = await guarded(d, job, req0);
   return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c, sig) => chatOne(d, job, c, req, sig), { signal });
 }
 
@@ -1029,7 +1077,8 @@ export class ChunkAssembler {
  * Tool calls arrive in pieces and are assembled before returning. Pass a
  * signal to stop early (it throws AbortError; keep what onDelta gave you).
  */
-export async function chatStream(d: Deps, job: TextJob, req: ChatRequest, onDelta: (text: string) => void, signal?: AbortSignal): Promise<ChatResult> {
+export async function chatStream(d: Deps, job: TextJob, req0: ChatRequest, onDelta: (text: string) => void, signal?: AbortSignal): Promise<ChatResult> {
+  const req = await guarded(d, job, req0);
   // Once text has reached the caller the answer cannot be started again somewhere else.
   let started = false;
   return viaChain(d, job, () => screenOutgoing(d, job, messageTexts(req)), (c, sig) => chatStreamOne(d, job, c, req, (t) => { started = true; onDelta(t); }, sig), { mayRetry: () => !started, signal });
@@ -1338,4 +1387,30 @@ export async function rerankItems<T>(d: Deps, query: string, items: T[], textOf:
     const first = hits.filter((h) => !seen.has(h.index) && seen.add(h.index)).map((h) => head[h.index]);
     return [...first, ...head.filter((_, i) => !seen.has(i)), ...items.slice(top)];
   } catch { return items; } finally { clearTimeout(timer); }
+}
+
+// ---- shield: the Prompt Shield over an API -----------------------------------------------------------------------
+//
+// A sequence classifier served the way Hugging Face's text-embeddings-inference serves one (POST {base}/predict with
+// { inputs: [...] }; one list of { label, score } per input). Argos, or any server with the same route, works too. The
+// base URL is the server's root; a trailing /v1 is dropped (the route is not an OpenAI one).
+export type ShieldLabels = Record<string, number>;
+export async function shieldPredict(d: Deps, inputs: string[], signal?: AbortSignal): Promise<ShieldLabels[]> {
+  if (!inputs.length) return [];
+  return viaChain(d, 'shield', () => screenOutgoing(d, 'shield', inputs), async (c0, sig) => {
+    const c = { ...c0, baseUrl: c0.baseUrl.replace(/\/v1\/?$/, '') };
+    // Each input in a list of its own: a bare list of two strings is read as a sentence PAIR by text-embeddings-inference.
+    // At most 32 a request (its default max_client_batch_size).
+    const lists: any[] = [];
+    for (let i = 0; i < inputs.length; i += 32) {
+      const part = inputs.slice(i, i + 32);
+      const r = await post(d, 'shield', c, '/predict', { inputs: part.map((t) => [t]), truncate: true, raw_scores: false }, sig);
+      const j: any = await r.json().catch(() => null);
+      // A batch comes back as a list of lists (one input may come back flat).
+      lists.push(...(Array.isArray(j) ? (part.length === 1 && j.length && !Array.isArray(j[0]) ? [j] : j) : []));
+    }
+    const out = lists.map((l) => Object.fromEntries((Array.isArray(l) ? l : []).filter((x) => x && typeof x.label === 'string' && Number.isFinite(Number(x.score))).map((x) => [String(x.label).toUpperCase(), Number(x.score)])));
+    if (out.length !== inputs.length || out.some((o) => !Object.keys(o).length)) throw new ModelUnavailable('shield', 'The shield model sent no labels (is it a text-classification model on a /predict route?)');
+    return out;
+  }, { signal });
 }
