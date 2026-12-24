@@ -246,7 +246,7 @@ function routes(d: import('../../app.ts').Deps) {
     const raw = req.body?.args;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'args must be an object');
     if (JSON.stringify(raw).length > 20_000) throw new HttpError(400, 'args is too large');
-    const tool = (await harnessTools('gm')).find((t) => t.name === a.tool && t.write);
+    const tool = (await harnessTools('gm', { db: d.db, worldId, accountId: null })).find((t) => t.name === a.tool && t.write);
     if (!tool) throw new HttpError(409, 'That tool is no longer available');
     const chk = checkArgs(tool, raw);
     if (chk.problems.length) throw new HttpError(400, chk.problems.join('; '));
@@ -304,7 +304,7 @@ function routes(d: import('../../app.ts').Deps) {
     // work, so after a moment the GM gets "running" and the card finishes by itself when the event arrives. The GM's approval jumps
     // the model queue (priority 3) so it is not held behind chat turns.
     const work = withPriority(3, async () => {
-      const tool = (await harnessTools('gm')).find((t) => t.name === a.tool && t.write);
+      const tool = (await harnessTools('gm', { db: d.db, worldId, accountId: null })).find((t) => t.name === a.tool && t.write);
       let ok = false;
       let out = '';
       if (!tool) out = 'That tool is no longer available.';

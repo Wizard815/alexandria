@@ -292,6 +292,7 @@ test('TestItemImages_UploadSniffAndVisibility', async () => {
 });
 
 test('TestBroker_MCPOfferAndNoteTools', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const dk = await ok('POST', '/api/keys', T.gm, { scope: 'scribe', worldId: W, label: 'gm ai', access: 'write' });
   const pk = await ok('POST', '/api/keys', T.tom, { scope: 'scribe', worldId: W, label: 'tom ai', access: 'read' });
   const list = async (key: string) => JSON.stringify((await call('POST', '/mcp', key, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body);

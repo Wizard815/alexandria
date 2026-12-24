@@ -24,6 +24,7 @@ import { CAVEMAN, SQUIRE_DEFAULT_NAME, characterPart, getSquire } from '../playe
 import { notesPart } from '../playerhelp/notebook.ts';
 import { GM_SHELF, keepNote, markUsed, preloadPart, type CacheNote } from '../sessioncache/store.ts';
 import type { Deps } from '../../app.ts';
+import type { DB } from '../../core/db.ts';
 import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, PromptBlocked, toolPickerNow, type ChatMessage, type ToolPick, type ChatTool } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly, only } from '../../core/events.ts';
@@ -106,11 +107,13 @@ const audit = (d: Deps, worldId: string, accountId: string | null, action: strin
   run(d.db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 
 /** The tools a harness may list: the player harness gets read tools only, whatever the model asks for. */
-export async function harnessTools(harness: 'gm' | 'player'): Promise<McpTool[]> {
+export async function harnessTools(harness: 'gm' | 'player', world?: { db: DB; worldId: string; accountId: string | null }): Promise<McpTool[]> {
   // Loaded when first used: mcpServer imports the feature registry, which loads this feature.
   const m = await import('../../routes/mcpServer.ts');
+  // With a world, the tools its mods and plugins add there come too (worldModTools).
+  const base = world ? m.toolsForWorld(world.db, world.worldId, world.accountId, harness, harness === 'gm') : m.toolsFor(harness === 'gm');
   // Players are never offered GM-only lookups (they would only get 403).
-  const tools = m.toolsFor(harness === 'gm').filter((t: { gmOnly?: boolean }) => harness === 'gm' || !t.gmOnly);
+  const tools = base.filter((t: { gmOnly?: boolean }) => harness === 'gm' || !t.gmOnly);
   return harness === 'gm' ? tools : tools.filter((t) => !t.write);
 }
 
@@ -1130,7 +1133,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     audit(d, c.worldId, c.accountId, 'agent.timing', `chat ${input.chatId} ${c.harness}: total ${T.totalMs}ms, first text ${T.firstTokenMs ?? '-'}ms, model ${T.modelMs}ms, tools ${T.toolMs}ms (${T.toolCalls}), prep ${T.prepMs}ms, gateway ${T.gatewayMs}ms, rounds ${T.rounds}, snippets ${T.snippets}, tools offered ${T.toolsOffered}${T.fast ? ', no model' : ''}`);
   };
   try {
-    let tools = await harnessTools(c.harness);
+    let tools = await harnessTools(c.harness, { db: d.db, worldId: c.worldId, accountId: c.accountId });
     // A player is not offered what this world keeps for the GM (it would only answer 403).
     if (c.harness === 'player') tools = tools.filter((t) => !t.playerWhen || t.playerWhen(c.settings));
     const opts = agentOptions(d);

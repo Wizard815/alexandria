@@ -399,6 +399,7 @@ test('Modules: import from a git repository (cloned read-only, then read as a fo
 });
 
 test('Modules: MCP tools lookup_rule and lookup_term', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const k = (await ok('POST', '/api/keys', T.jess, { scope: 'scribe', label: 'mcp', worldId: W })).key;
   const rpc = async (name: string, args: any) => (await call('POST', '/mcp', k, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).body;
   const tools = (await call('POST', '/mcp', k, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result.tools.map((t: any) => t.name);

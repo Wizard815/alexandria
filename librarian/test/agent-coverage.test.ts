@@ -664,6 +664,7 @@ test('Coverage: the player harness offers and runs read tools only', async () =>
 });
 
 test('Coverage: a player key over MCP lists and runs read tools only', async () => {
+  await ok('PATCH', w('/settings'), T.gm, { aiPlayers: true });
   const key = (await ok('POST', '/api/keys', T.jess, { scope: 'scribe', worldId: W, label: 'jess read', access: 'read' })).key;
   const rpc = async (method: string, params?: unknown) => (await call('POST', '/mcp', key, { jsonrpc: '2.0', id: 1, method, params })).body;
   const listed = (await rpc('tools/list')).result.tools.map((t: any) => t.name);

@@ -8,6 +8,7 @@ import {
   validatePassword, validateUsername, Throttle,
 } from '../core/auth.ts';
 import { HttpError, now, oneOf, sha256, str } from '../core/util.ts';
+import { mayConnect } from '../features/appconnect/policy.ts';
 
 /** Ready-to-paste MCP settings for a scribe key (Claude, Claude Code, Cursor...). */
 export function mcpConnection(req: Request, key: string, access: 'read' | 'write') {
@@ -18,6 +19,8 @@ export function mcpConnection(req: Request, key: string, access: 'read' | 'write
     url,
     key,
     access,
+    // Claude Desktop: the Alexandria extension (routes/mcpBundle.ts); it asks for the address and this key on install.
+    desktopBundle: `${url}/claude-desktop.mcpb`,
     config: { mcpServers: { alexandria: { type: 'http', url, headers: { Authorization: `Bearer ${key}` } } } },
     claudeCode: `claude mcp add --transport http alexandria ${url} --header "Authorization: Bearer ${key}"`,
   };
@@ -159,10 +162,11 @@ export default function authRoutes(d: Deps) {
       return a;
     });
     token = signedIn ? h!.slice(7).trim() : createSession(db, acc.id);
-    const k = createKey(db, acc.id, 'scribe', 'AI connection (read-only, made at join)', inv.world_id, 'read');
+    // A player gets a read-only AI key at once only where the GM lets players connect AI apps.
+    const k = mayConnect(db, inv.world_id, inv.role) ? createKey(db, acc.id, 'scribe', 'AI connection (read-only, made at join)', inv.world_id, 'read') : null;
     audit(db, inv.world_id, acc.id, 'join', `${inv.role}${signedIn ? ' existing account' : ''}`);
     const world = one<any>(db, 'SELECT slug FROM worlds WHERE id = ?', inv.world_id);
-    res.status(201).json({ account: acc, token, worldId: inv.world_id, worldSlug: world?.slug, mcp: mcpConnection(req, k.key, 'read') });
+    res.status(201).json({ account: acc, token, worldId: inv.world_id, worldSlug: world?.slug, mcp: k ? mcpConnection(req, k.key, 'read') : null });
   });
 
   const A = authenticate(db);

@@ -287,5 +287,12 @@ export function applyFeatureSchema(db: DB, f: Feature) {
   f.migrate?.(db);
 }
 
-export const featureMcpTools = () => FEATURES.flatMap((f) => f.mcpTools ?? []);
+/** MCP tools of Alexandria's built-in parts (always offered, subject to each tool's own who-flags). */
+export const featureMcpTools = () => BUILT_IN.flatMap((f) => f.mcpTools ?? []);
+/** Code mods (core/codemods.ts) that bring MCP tools, with the house rules that switch them on per world. */
+export const codeModMcpTools = () => CODE.filter((f) => f.mcpTools?.length).map((f) => ({
+  id: f.id,
+  rules: (f.houseRules ?? []).map((r: any) => (typeof r === 'string' ? r : r?.id)).filter((x): x is string => typeof x === 'string'),
+  tools: f.mcpTools!,
+}));
 export const featureDataDirs = () => [...new Set(FEATURES.flatMap((f) => f.dataDirs ?? []))];

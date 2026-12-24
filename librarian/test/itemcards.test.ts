@@ -223,6 +223,7 @@ test('TestItemCards_ExcerptTakesTheLeadOrFirstSection', () => {
 });
 
 test('TestItemCards_MCPTools', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const gmKey = await ok('POST', '/api/keys', T.gm, { scope: 'scribe', worldId: W, label: 'ai', access: 'write' });
   const plKey = await ok('POST', '/api/keys', T.jess, { scope: 'scribe', worldId: W, label: 'ai', access: 'read' });
   const mcp = async (key: string, name: string, args: Record<string, unknown> = {}) => {
