@@ -207,7 +207,7 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   assert.ok(text.startsWith('#!/usr/bin/env bash'));
   assert.ok(text.includes(`AUTH='t=${ticket}'`) && text.includes(`VERSION='${VERSION}'`) && text.includes(`PLATFORM='macos'`));
   assert.ok(text.includes(`/tar.gz/refs/tags/v${VERSION}'`) && text.includes('/tar.gz/refs/heads/main'), 'the tag first, then main');
-  assert.ok(!text.includes('__'), 'every placeholder is filled');
+  assert.ok(!/__[A-Z]+__/.test(text.replaceAll(ticket, '')), 'every placeholder is filled'); // a random ticket can hold "__" itself
   assert.equal((await call('GET', '/api/apps/source/build.sh?t=nope')).status, 401);
 
   const up = (file: string, data: string, q = ticket) => fetch(`${base}/api/apps/source/upload/${file}?t=${q}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: data }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
