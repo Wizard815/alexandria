@@ -1,7 +1,7 @@
 // What the GM calls each model job: the AI role names (labels only; job ids stay the same everywhere else).
 export const ROLE_NAMES: Record<string, string> = {
   gm: 'Minerva', chat: 'Chat (default)', player: 'The Broker', helper: 'Squire', audit: 'Audit', bible: 'Story bible',
-  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice', alt: 'ALT', listen: 'Bard', shield: 'Prompt Shield',
+  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice', alt: 'ALT', listen: 'Bard', shield: 'Prompt Shield', pick: 'Tool picker',
 };
 export const ROLE_USES: Record<string, string> = {
   gm: 'Your assistant at the table.',

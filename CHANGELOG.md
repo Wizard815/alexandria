@@ -17,8 +17,24 @@ semver; a version with a `-` is a pre-release.
   sent only their world's addon code, and an addon's routes, house rules and hooks answer only where it is on
 - Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
+- Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
+
 ### Fixed
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
+- Local 12B models find what they are asked for far more often (tested on
+  Gemma 3 12B and Mistral Nemo 12B, 30 lookups): players can be named by
+  character name in inventory and coin lookups (the error lists who is
+  there), `get_inventory` returns the coin too and `owner=all` finds who holds
+  an item, tool calls a model writes as text are made for it, an empty answer
+  gets one more go, empty campaign-memory pages no longer crowd out the library
+  matches, and the GM's questions about a player's things or about dates bring
+  the live inventory and the world calendar with them
+- Small models get the hard parts worked out by code: travel times stated in
+  library pages ("two days by cart to Kelpford") are summed along the route,
+  with the round trip and a check against the calendar event the question
+  names; "list all" questions bring 12 pages plus the pages the best match
+  names; an answer naming something that is nowhere in the notes is asked
+  once more (creative asks are left alone)
 - A closed tab no longer leaves a phantom person checked in on /live (and a
   table chat session that never ends): a check-in lasts 3 minutes
   (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open

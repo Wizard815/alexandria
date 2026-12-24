@@ -7,6 +7,7 @@ import GameNightCard from './GameNightCard.tsx';
 import VramCard from './VramCard.tsx';
 import GatewayLogCard from './GatewayLogCard.tsx';
 import PromptShieldCard from './PromptShieldCard.tsx';
+import ToolPickerCard from './ToolPickerCard.tsx';
 import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
 
 type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
@@ -28,8 +29,8 @@ interface TestResult { ok: boolean; ms: number; sample?: string; error?: string 
 interface Status { providers: Record<string, { ok: boolean; error?: string }>; jobs: Record<string, { primary?: Seen; fallback?: Seen }> }
 interface All { jobs: JobView[]; providers: Provider[] }
 
-const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', listen: 'Listen (Bard, the music listener, optional)', shield: 'Prompt Shield (optional, CPU is enough)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)', alt: 'ALT (the GM’s second model, optional)' };
-const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'alt', 'audit', 'audio', 'voice', 'extra', 'rerank', 'shield', 'listen'];
+const NAMES: Record<string, string> = { chat: 'Chat', audit: 'Audit', audio: 'Audio (speech to text)', voice: 'Voice (text to speech)', extra: 'Extra (embeddings)', rerank: 'Rerank (optional)', listen: 'Listen (Bard, the music listener, optional)', shield: 'Prompt Shield (optional, CPU is enough)', gm: 'GM assistant', player: 'Players', bible: 'Story bible', helper: 'Quick helper (small model)', vision: 'Oracle (map vision, sees pictures)', alt: 'ALT (the GM’s second model, optional)', pick: 'Tool picker (optional, picks the tools for each message)' };
+const JOB_ORDER = ['chat', 'gm', 'player', 'helper', 'bible', 'vision', 'alt', 'pick', 'audit', 'audio', 'voice', 'extra', 'rerank', 'shield', 'listen'];
 const KIND_NAMES: Record<Kind, string> = { argos: 'Argos', openai: 'OpenAI', ollama: 'Ollama', lmstudio: 'LM Studio', 'openai-compatible': 'Other OpenAI-compatible' };
 const CLOUD_WARNING = 'World text will leave this server for this cloud provider whenever the main one cannot answer.';
 const STATUS_TEXT: Record<Seen, string> = { loaded: 'loaded', unloaded: 'unloaded (loads on request)', unknown: 'status unknown', missing: 'model not found there', unreachable: 'provider not reachable', embedding: 'embeddings model: it cannot write text' };
@@ -469,6 +470,7 @@ export default function ModelsPage() {
               <h2 style={{ marginBottom: 0 }}>Jobs</h2>
               {jobs.map((j) => <JobRow key={JSON.stringify(j) + providers.length} j={j} providers={providers} models={models} status={status?.jobs[j.job]} onSaved={reload} />)}
               <PromptShieldCard />
+              <ToolPickerCard />
             </>
           )}
           {tab === 'session' && <GameNightCard jobs={jobs} providers={providers} status={status?.jobs} onChanged={() => { void refreshStatus(); reload(); }} />}

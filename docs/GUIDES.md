@@ -22,6 +22,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Sculpting templates](SCULPTING.md) | Building your own templates |
 | [NPC encounters](ENCOUNTERS.md) | NPCs who walk up to a player, story events by place, Blocks and Tree views |
 | [Prompt Shield](PROMPT_SHIELD.md) | Stopping prompt injections and jailbreaks before an assistant reads them; running the shield over an API or on this server's CPU |
+| [Tool picker](TOOL_PICKER.md) | An optional second model that reads every tool and hands the assistant the few a message needs; which models it helps |
 | [Music tagger](MUSIC_TAGGER.md) | Bard listens to your music library; timing how long it takes (step 1 of the tagger) |
 | [Party travel](TRAVEL.md) | Where the party is, routes with terrain and votes, the travel log, points of interest |
 | [World calendar](CALENDAR.md) | The in-world clock, rests, moons, and GM, party and private events |

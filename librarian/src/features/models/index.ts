@@ -65,6 +65,7 @@ const USES: Record<Job, string> = {
   helper: 'Squire, the players’ quick helper: a small model (4B or less) for rules, turn options and sheet summaries. Not set: The Broker (players) model',
   vision: 'Oracle, map vision: a model that can see pictures reads a map (where the rooms are) so the assistant uncovers fog in the right place. Not set: Minerva’s model (the GM assistant), if it can see pictures',
   alt: 'ALT: a second model the GM sends one request to with the ALT button in Minerva’s chats and the quick chat (often a fast frontier model). It gets the message, the chat so far and Minerva’s context for it (GM notes included) and has no tools. Not set: no ALT button',
+  pick: 'Tool picker (optional): a decision model that reads every tool before an assistant answers and names the one to four the message needs (the Tool picker plugin). Gemma 4 26B-A4B picked right 29 of 30 in the house test; Mistral Nemo 12B 27 of 30. Not set: tools are chosen by words and meaning as before',
 };
 
 const saved = (d: Deps, job: Job) => one<Row>(d.db, 'SELECT * FROM models_jobs WHERE job = ?', job);

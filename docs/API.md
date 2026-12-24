@@ -80,7 +80,7 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Discord | `/discord/*`: the world's Discord bot (GM settings, channels, test post, linked players) and a player's own link (`/discord/me`, `/discord/me/code`); see [DISCORD.md](DISCORD.md) |
 | Calendar | `GET/POST /calendar`, `PATCH /calendar/:sid`, `PUT /calendar/:sid/rsvp`, `GET/POST /calendar/:sid/chat`, `POST /calendar/:sid/reschedule`, `POST /calendar/:sid/reschedule/:rid`; feed `GET /dav/worlds/:world/sessions.ics` |
 | Live session | `GET /live`, `PUT/DELETE /live/presence`, `GET/POST /live/ledger`, `GET/PUT /live/combat`, `POST /live/combat/next`, `POST/PATCH/DELETE /live/combatants/:id` |
-| Inventory | `GET /inventory?owner=me\|party\|<account>`, `POST /inventory`, `PATCH/DELETE /inventory/:id`; giving and pictures: see below |
+| Inventory | `GET /inventory?owner=me\|party\|<account or character name>` (with `cp` and `coin`; GM: `owner=all&q=words` for everyone at once), `POST /inventory`, `PATCH/DELETE /inventory/:id`; giving and pictures: see below |
 | Map | `GET/POST /map/:mapId/marks`, `PATCH/DELETE /map/:mapId/marks/:mid` |
 | People | `GET/POST /people`, `PATCH /people/:pid`, `POST /people/:pid/quotes`, `POST /people/:pid/recalls`, `PUT /people/:pid/note` |
 | Me | `GET /profiles/:aid`, `PUT /profiles/me/blocks`, `DELETE /profiles/me/blocks/:bid` |
