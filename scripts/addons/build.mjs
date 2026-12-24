@@ -100,9 +100,10 @@ for (const a of plan.packaged) {
   const w = webOut.get(a.id);
   if (w) files.push(...filesUnder(w.dir, 'web'));
   const first = plan.parts.get(a.parts[0]);
+  // A plugin of a Base System part has no parent package to wait for (the base is always there): it ships as an addon.
+  const parent = first.kind === 'plugin' && first.parent && plan.parts.get(first.parent)?.kind !== 'base' ? plan.parts.get(first.parent)?.addon ?? first.parent : null;
   writePackage({
-    id: a.id, name: a.name, version: a.version, kind: first.kind === 'plugin' ? 'plugin' : 'addon',
-    ...(first.kind === 'plugin' && first.parent ? { parent: plan.parts.get(first.parent)?.addon ?? first.parent } : {}),
+    id: a.id, name: a.name, version: a.version, kind: parent ? 'plugin' : 'addon', ...(parent ? { parent } : {}),
     summary: `${a.name}: ${a.parts.length} part${a.parts.length === 1 ? '' : 's'} (${a.parts.join(', ')})`,
     base: BASE_RANGE, needs: Object.fromEntries([...a.needs].sort().map((n) => [n, `^${versionOf(n).split('.')[0]}`])),
     ...(a.parts.includes('open5e') || rules.length ? { gameSystem: '5e' } : {}),

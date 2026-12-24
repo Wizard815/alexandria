@@ -31,8 +31,7 @@ import { ctx } from '../../routes/_shared.ts';
 import { addLightHook, lightCue } from '../lights/hooks.ts';
 import { postChat } from '../sessionchat/hooks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
-import { questOutcome } from '../quests/index.ts';
-import { shiftStanding } from '../factions/index.ts';
+import { storyLink } from '../../core/storylinks.ts';
 import { pinCard } from '../clueboard/index.ts';
 import { OPP_RULES, OUTCOMES, SIZES, TEMPLATES, dcFor, outcomeOf, scoreOf, tally, type Entry, type Outcome, type Setup } from './engine.ts';
 
@@ -186,9 +185,9 @@ const feature: Feature = {
       if (l.applied || (result !== 'won' && result !== 'lost')) return;
       const won = result === 'won';
       try {
-        if (l.questId) questOutcome(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: won ? `Won the scene challenge "${c.title}".` : `Lost the scene challenge "${c.title}".` });
+        if (l.questId) storyLink(d, w, 'questOutcome')(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: won ? `Won the scene challenge "${c.title}".` : `Lost the scene challenge "${c.title}".` });
       } catch { /* quests off */ }
-      try { if (l.factionId) shiftStanding(d, w, l.factionId, won ? 1 : -1, `${won ? 'won' : 'lost'} "${c.title}"`); } catch { /* factions off */ }
+      try { if (l.factionId) storyLink(d, w, 'shiftStanding')(d, w, l.factionId, won ? 1 : -1, `${won ? 'won' : 'lost'} "${c.title}"`); } catch { /* factions off */ }
       run(db, 'UPDATE challenges SET links = ? WHERE id = ?', JSON.stringify({ ...l, applied: result }), c.id);
     };
     const say = (w: string, c: CRow, text: string) => {

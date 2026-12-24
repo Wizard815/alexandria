@@ -34,8 +34,7 @@ import { HttpError, id as newId, now, str } from '../../core/util.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { getClock } from '../clock/api.ts';
-import { createQuest } from '../quests/index.ts';
-import { addRumour } from '../rumours/index.ts';
+import { offerStoryLinks, storyLink } from '../../core/storylinks.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
 
 const schema = `
@@ -142,7 +141,7 @@ function tick(d: Pick<Deps, 'db' | 'hub'>, f: FRow, n: number, text: string, rol
   move(d.db, f, n < 0 ? 'setback' : 'tick', text, roll, f.visibility === 'party' && !!f.goal_known);
   if (done) {
     move(d.db, f, 'done', `${f.name} reached their goal${f.goal ? `: ${f.goal}` : ''}.`, null, f.visibility === 'party' && !!f.goal_known);
-    try { addRumour(d, f.world_id, { text: `Everyone in ${f.town || 'town'} is talking: ${f.name} got what they wanted.`, town: f.town, source: 'the whole town', origin: 'factions' }); } catch { /* no rumours */ }
+    try { storyLink(d, f.world_id, 'addRumour')(d, f.world_id, { text: `Everyone in ${f.town || 'town'} is talking: ${f.name} got what they wanted.`, town: f.town, source: 'the whole town', origin: 'factions' }); } catch { /* no rumours */ }
   }
   return one<FRow>(d.db, 'SELECT * FROM factions WHERE id = ?', f.id)!;
 }
@@ -178,7 +177,7 @@ export function factionTurn(d: Pick<Deps, 'db' | 'hub'>, worldId: string): { fac
       const want = driver ? (() => { try { return driver!(d.db, worldId, { id: f.id, name: f.name, goal: f.goal, town: f.town, tier: f.tier, clock: f.clock, clockSize: f.clock_size }); } catch { return null; } })() : null;
       if (want) {
         tick(d, f, Math.max(-3, Math.min(3, Math.round(want.ticks))), want.text, null);
-        if (want.rumour) { try { addRumour(d, worldId, { text: want.rumour, town: f.town, origin: 'factions' }); } catch { /* no rumours */ } }
+        if (want.rumour) { try { storyLink(d, worldId, 'addRumour')(d, worldId, { text: want.rumour, town: f.town, origin: 'factions' }); } catch { /* no rumours */ } }
         out.push({ faction: f.name, roll: null, text: want.text });
         continue;
       }
@@ -187,10 +186,10 @@ export function factionTurn(d: Pick<Deps, 'db' | 'hub'>, worldId: string): { fac
       tick(d, f, t.ticks, text, t.roll);
       let extra = '';
       if (t.outcome === 'rumour' || t.outcome === 'job') {
-        try { addRumour(d, worldId, { text: fill(pick(MOVES.rumour), f), town: f.town, source: 'talk in the streets', origin: 'factions' }); extra = ' A rumour goes round.'; } catch { /* no rumours */ }
+        try { storyLink(d, worldId, 'addRumour')(d, worldId, { text: fill(pick(MOVES.rumour), f), town: f.town, source: 'talk in the streets', origin: 'factions' }); extra = ' A rumour goes round.'; } catch { /* no rumours */ }
       }
       if (t.outcome === 'job') {
-        try { createQuest(d, worldId, { title: fill(pick(MOVES.job), f), placeLabel: f.town, status: 'posted', source: 'factions', gmNotes: `Posted by a move of ${f.name} (goal: ${f.goal || 'not set'}).` }); extra += ' A job goes up on the board.'; } catch { /* no quests */ }
+        try { storyLink(d, worldId, 'createQuest')(d, worldId, { title: fill(pick(MOVES.job), f), placeLabel: f.town, status: 'posted', source: 'factions', gmNotes: `Posted by a move of ${f.name} (goal: ${f.goal || 'not set'}).` }); extra += ' A job goes up on the board.'; } catch { /* no quests */ }
       }
       out.push({ faction: f.name, roll: t.roll, text: text + extra });
     }
@@ -220,6 +219,8 @@ addAlertSource((d, w, slug, _a, isGM) => {
   return all<FRow>(d.db, "SELECT * FROM factions WHERE world_id = ? AND status = 'active' AND clock = clock_size - 1", w)
     .map((f) => ({ id: `faction-near-${f.id}-${f.clock}`, kind: 'request' as const, title: `${f.name} are one step from their goal`, body: f.goal || 'Their clock is nearly full.', path: `/w/${slug}/gm/factions` }));
 });
+
+offerStoryLinks('factions', { shiftStanding, shiftPersonStanding });
 
 const feature: Feature = {
   id: 'factions',

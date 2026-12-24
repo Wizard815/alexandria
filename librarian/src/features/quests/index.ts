@@ -26,7 +26,7 @@ import { HttpError, id as newId, now, parseJson, str } from '../../core/util.ts'
 import type { Viewer } from '../../core/policy.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { getClock } from '../clock/api.ts';
-import { shiftPersonStanding, shiftStanding } from '../factions/index.ts';
+import { offerStoryLinks, storyLink } from '../../core/storylinks.ts';
 import { partyWhere } from '../travel/store.ts';
 import { addMoments } from '../sessionlog/hooks.ts';
 
@@ -172,8 +172,8 @@ function applyStanding(d: Pick<Deps, 'db' | 'hub'>, q: QRow, status: Status) {
   if (!q.giver_faction_id && !q.giver_id) return;
   const by = status === 'done' ? q.standing_by : -q.standing_by;
   const note = `${status === 'done' ? 'did' : status === 'failed' ? 'failed' : 'dropped'} "${q.title}"`;
-  try { if (q.giver_faction_id) shiftStanding(d, q.world_id, q.giver_faction_id, by, note); } catch { /* factions off */ }
-  try { if (q.giver_id) shiftPersonStanding(d, q.world_id, q.giver_id, by, note); } catch { /* factions off */ }
+  try { if (q.giver_faction_id) storyLink(d, q.world_id, 'shiftStanding')(d, q.world_id, q.giver_faction_id, by, note); } catch { /* factions off */ }
+  try { if (q.giver_id) storyLink(d, q.world_id, 'shiftPersonStanding')(d, q.world_id, q.giver_id, by, note); } catch { /* factions off */ }
   run(d.db, 'UPDATE quests_quests SET standing_applied = ? WHERE id = ?', status, q.id);
 }
 
@@ -226,6 +226,8 @@ addAlertSource((d, w, slug, accountId, isGM) => {
   }
   return out;
 });
+
+offerStoryLinks('quests', { createQuest, questOutcome });
 
 const feature: Feature = {
   id: 'quests',

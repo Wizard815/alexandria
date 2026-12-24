@@ -36,7 +36,7 @@ import type { Viewer } from '../../core/policy.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { addDowntimeLink } from '../downtime/hooks.ts';
 import { NO_REWARD } from '../downtime/catalog.ts';
-import { createQuest } from '../quests/index.ts';
+import { offerStoryLinks, storyLink } from '../../core/storylinks.ts';
 import { rollTableByName } from '../tables/index.ts';
 import { partyWhere } from '../travel/store.ts';
 import { weatherNow } from '../weather/index.ts';
@@ -185,6 +185,8 @@ addDowntimeLink({
   },
 });
 
+offerStoryLinks('rumours', { addRumour });
+
 const feature: Feature = {
   id: 'rumours',
   schema,
@@ -268,7 +270,7 @@ const feature: Feature = {
       const x = row(res, String(req.params.id));
       if (x.quest_id && one(db, 'SELECT 1 FROM quests_quests WHERE id = ?', x.quest_id)) throw new HttpError(409, 'This rumour is already in the quest log');
       const title = x.text.length > 70 ? `${x.text.slice(0, 67).trim()}…` : x.text;
-      const qid = createQuest(d, w, { title, summary: `A rumour${x.town ? ` in ${x.town}` : ''}${x.source ? `, from ${x.source}` : ''}: "${x.text}"`, placeLabel: x.town, status: 'rumoured', source: 'rumours', gmNotes: x.truth === 'true' ? '' : `The rumour is ${x.truth === 'false' ? 'false' : 'only half true'}. ${x.truth_note}`.trim() }, V(res).accountId);
+      const qid = storyLink(d, w, 'createQuest')(d, w, { title, summary: `A rumour${x.town ? ` in ${x.town}` : ''}${x.source ? `, from ${x.source}` : ''}: "${x.text}"`, placeLabel: x.town, status: 'rumoured', source: 'rumours', gmNotes: x.truth === 'true' ? '' : `The rumour is ${x.truth === 'false' ? 'false' : 'only half true'}. ${x.truth_note}`.trim() }, V(res).accountId);
       run(db, 'UPDATE rumours SET quest_id = ?, updated_at = ? WHERE id = ?', qid, now(), x.id);
       changed(w);
       res.json({ questId: qid, rumour: rumourOut(row(res, x.id), V(res), nameOf(w)) });
