@@ -290,6 +290,7 @@ test('TestWorldLore_PlayersCannotUseLoreTools', async () => {
       assert.equal(r.status, 403, `${m} ${sub}`);
       assert.ok(!JSON.stringify(r.body).includes('zxqv'));
     }
+    await e.ok('PATCH', `/api/worlds/${e.W}/settings`, e.T.gm, { aiPlayers: true });
     // Through MCP with the player's own key: the lore tools are GM-only, so not even listed, and a call is refused.
     const k = await e.ok('POST', '/api/keys', e.T.jess, { scope: 'scribe', worldId: e.W, label: 'ai', access: 'read' });
     const listed = (await e.call('POST', '/mcp', k.key ?? k.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).body.result.tools.map((t: any) => t.name);

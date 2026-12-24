@@ -15,8 +15,8 @@ test('Mods: targets resolve features, addons, rules and pending addons with thei
   const rule = targetInfo('hirelings', []);
   assert.deepEqual([rule.kind, rule.label, rule.ok], ['mod', 'Hirelings', true]);
   assert.equal(targetInfo('hirelings', [], new Map([['hirelings', false]])).ok, false, 'a rule that is off is not there yet');
-  const pending = targetInfo('random-tables', []);
-  assert.deepEqual([pending.kind, pending.label, pending.ok], ['pending', PENDING_ADDONS['random-tables'], false]);
+  const pending = targetInfo('auto-life', []);
+  assert.deepEqual([pending.kind, pending.label, pending.ok], ['pending', PENDING_ADDONS['auto-life'], false]);
   assert.equal(targetInfo('no-such-part', []).kind, 'unknown');
 });
 

@@ -77,6 +77,7 @@ before(async () => {
   ID.gm = gm.account.id;
   T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'gm password 123' })).token;
   W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Chatland', gmAccountId: ID.gm })).id;
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true }); // players may use an AI key on /mcp
   for (const [name, role] of [['jess', 'player'], ['tom', 'player'], ['gus', 'guest']] as const) {
     const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role });
     const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: name, password: 'player pass 123', characterName: name === 'jess' ? 'Jessamine' : name });

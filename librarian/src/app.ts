@@ -1,5 +1,4 @@
 import { codeModPageHashes } from './core/codemods.ts';
-import { chat, chatJson, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
@@ -12,7 +11,7 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
+import { GM_PRIORITY, chat, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';

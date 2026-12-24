@@ -203,13 +203,13 @@ test('TestCollections_NeedsBlockTheInstall', async () => {
   const bad = pack({ id: 'no-tpl' }, { mods: [], templates: [], places: [], encounters: [], people: [], pages: [{ title: 'Odd', template: 'no-such-template' }] });
   assert.equal((await ok('POST', w('/collections/preview'), T.gm, { collection: bad })).canInstall, false);
   // A rule built for a part this world lacks is added but stays off, with a warning.
-  const off = pack({ id: 'stays-off' }, { templates: [], pages: [], places: [], encounters: [], people: [], mods: [mod('needs-delve', { targets: { builtFor: ['delve'] } })] });
+  const off = pack({ id: 'stays-off' }, { templates: [], pages: [], places: [], encounters: [], people: [], mods: [mod('needs-auto-life', { targets: { builtFor: ['auto-life'] } })] });
   const pre = await ok('POST', w('/collections/preview'), T.gm, { collection: off });
   assert.equal(pre.canInstall, true);
   assert.equal(pre.parts.mods[0].willEnable, false);
   assert.match(pre.warnings.join('\n'), /stay off/);
   await ok('POST', w('/collections/install'), T.gm, { collection: off });
-  assert.equal(((await ok('GET', w('/mods'), T.gm)).mods).find((m: any) => m.id === 'needs-delve').enabled, false);
+  assert.equal(((await ok('GET', w('/mods'), T.gm)).mods).find((m: any) => m.id === 'needs-auto-life').enabled, false);
   await ok('DELETE', w('/collections/stays-off'), T.gm);
 });
 
