@@ -2,8 +2,8 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Start from the branch `handoff`.** It is `main` (90f7f90) plus every open pull request, merged and fixed so they
-work together. `main` alone is missing about two weeks of finished work.
+**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
+which is `main` plus every other open pull request, merged and fixed so they work together.
 
 ## What this is
 
@@ -44,9 +44,9 @@ docker compose up -d --build                                # the real thing, se
 If the root install lacks a tool, run `npm ci` in `librarian/` too. Model servers and keys are set in the app under
 Admin, then Models, or with `ALX_MODEL_<JOB>_URL/_KEY` settings (docs/MODELS.md). No key belongs in this repo.
 
-## What is on `handoff` and not on `main`
+## What the `handoff` branch brings in
 
-Merged in this order. The original branches still exist. Every one except #88 is meant for the next release.
+Merged in this order. The original branches still exist. The owner said on 2026-12-24 to merge all of it.
 
 | PR | Branch `claude/project-thread-…` | What it adds | Guide |
 |---|---|---|---|
@@ -61,9 +61,9 @@ Merged in this order. The original branches still exist. Every one except #88 is
 | #99 | `1vcdjm` | Session audit log, Report a problem flag | docs/AUDIT_LOG.md |
 | #102 | `0hgh1y` | Mac updater, build a missing app from source | docs/HOSTING.md |
 | #92 | `ld5h80` | 30 table and story mods, play-by-post, Atlas import, Collections | docs/COLLECTIONS.md |
-| #88 | `86gv4u` | Battle board and Table Link. **The owner put this in V2** | docs/BATTLE_BOARD.md, docs/TABLE_LINK.md |
+| #88 | `86gv4u` | Battle board and Table Link (first planned for V2) | docs/BATTLE_BOARD.md, docs/TABLE_LINK.md |
 
-**To ship without #88:** it is the last merge, commit `36dea0a4`, so `git revert -m 1 36dea0a4` takes it out. To
+**To take #88 out:** it is the last merge, commit `36dea0a4`, so `git revert -m 1 36dea0a4` takes it out. To
 bring it back later, revert that revert.
 
 Not merged because it is out of date: `claude/project-thread-q58ciq` (Authentik sign-in). Main has the final version
@@ -85,17 +85,17 @@ Types pass for server and web, and the web app builds. The server suite (1,949 t
 the merge. All 6 were tests with outdated expectations; they are fixed and pass, but the whole suite was not run again
 afterwards. Of the browser tests, only `web/e2e/smoke.mjs` was run (it passes). **Run the rest first.**
 
-## Getting it into `main`
+## Merging
 
-`main` needs a pull request with one approving review. Open one from `handoff` to `main`, and let the owner approve
-and merge. Never push to `main` directly. After that the source PRs above can be closed.
+`main` takes pull requests with one approving review from the owner. Never push to `main` directly. Once the pull
+request from `handoff` is merged, the source PRs in the table can be closed.
 Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts `.github/workflows/release.yml`.
 
 ## What to do next
 
-1. Run the browser tests on `handoff` and fix what the combination broke. Likely spots: the GM tab strip allows at
+1. Run the browser tests that CI does not cover and fix what the combination broke. Likely spots: the GM tab strip allows at
    most 12 tabs (new pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`), and dock buttons moved into Chats.
-2. Decide on #88, open the pull request, get it merged.
+2. Close the source PRs after the merge, and delete their branches when the owner agrees.
 3. Check these on real hardware or accounts; none has been tried outside tests: the Mac updater on a Mac, the Claude
    Desktop extension, a photo of a real table for Table Link, ElevenLabs voices, a real game night with players' phones.
 4. Finish the split: 22 addons are still compiled in because base code imports them.
@@ -131,3 +131,5 @@ Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts 
 
 More detailed notes for each piece of work, and private information about the owner's own server, are kept on the
 owner's network storage in `handoff/`, not here.
+
+Do not deploy, restart or change the live server without the owner's OK.
