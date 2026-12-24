@@ -9,3 +9,8 @@ server, so **only the server admin installs one** and approves it under
 Put each code mod in its own folder here (or in `ALX_CODE_MODS_DIR`; the
 Docker image uses `/data/code-mods`). `examples/` is never loaded: copy a
 folder out of it to try it.
+
+Shipped here:
+
+- [`delve-game/`](delve-game/README.md): **Lantern Deep**, the Delve addon as a little Godot game (a Game view on
+  the Delve page). Approve it to use it; in Docker, copy it to `/data/code-mods`.

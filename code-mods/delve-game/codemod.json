@@ -1,0 +1,9 @@
+{
+	"id": "delve-game",
+	"name": "Lantern Deep (Delve game view)",
+	"version": "0.4.0",
+	"api": 1,
+	"entry": "alexandria/index.mjs",
+	"author": "Zenth",
+	"summary": "The Delve addon as a little video game: walk the party room to room, torches burning down, quick fights from the sheets, 30 hero looks, companions, a planned dungeon, player votes, delves drafted from world pages, player ideas, turn-based fights, locked doors, trap saves (needs the Delve addon)."
+}
