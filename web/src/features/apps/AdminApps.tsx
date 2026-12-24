@@ -9,7 +9,7 @@ import type { Build } from '../../lib/nativeApp.ts';
 import { PLATFORM_NAMES, sizeText } from './useBuilds.ts';
 
 interface FetchState { running: boolean; startedAt: string | null; finishedAt: string | null; release: string | null; version: string | null; files: string[]; error: string | null }
-interface Admin { dir: string | null; repo: string; auto: boolean; builds: Build[]; fetch: FetchState }
+interface Admin { dir: string | null; repo: string; auto: boolean; review?: boolean; builds: Build[]; pending?: Build[]; fetch: FetchState }
 
 const NAME_HINT = 'Alexandria-<version>-android.apk, -windows-x64-setup.exe, -macos-universal.dmg or -linux-x64.tar.gz';
 const VERSION_IN = /(?:^|[-_v])(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc|pre|dev)(?:\.?\d+)?)?)(?=[-_.]|$)/i;
@@ -36,6 +36,12 @@ export default function AdminApps() {
     await client.request('DELETE', `/api/admin/apps/${encodeURIComponent(f)}`);
     await load();
   });
+  const approve = (file: string) => act.run(async () => { await client.request('POST', `/api/admin/apps/pending/${encodeURIComponent(file)}/approve`); await load(); });
+  const reject = (file: string) => act.run(async () => {
+    if (!window.confirm(`Throw away ${file}?`)) return;
+    await client.request('DELETE', `/api/admin/apps/pending/${encodeURIComponent(file)}`);
+    await load();
+  });
   const f = data?.fetch;
 
   return (
@@ -45,7 +51,7 @@ export default function AdminApps() {
 
       <section className="card stack tight" aria-labelledby="fetch-h">
         <h2 id="fetch-h">From the latest release</h2>
-        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub builds all of them, macOS included, so no Mac is needed. {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
+        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub builds all of them, macOS included, so no Mac is needed, but only once a version tag (v1.2.3) is pushed. With no release, a player can build their own platform's app from This device and it is offered to everyone on that platform right away (it shows below, with who built it). {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
         <div className="row">
           <button type="button" className="btn" disabled={act.busy || !!f?.running} onClick={() => void fetchLatest()} data-testid="fetch-latest"><i className="fa-solid fa-cloud-arrow-down" aria-hidden="true" /> {f?.running ? 'Fetching…' : 'Fetch the latest release'}</button>
         </div>
@@ -54,6 +60,25 @@ export default function AdminApps() {
             : <p className="small muted" data-testid="fetch-result">Last fetch: {f.release ?? f.version} ({f.files.length} file{f.files.length === 1 ? '' : 's'}).</p>
         )}
       </section>
+
+      {!!data?.pending?.length && (
+        <section className="card stack tight" aria-labelledby="pend-h" data-testid="admin-pending">
+          <h2 id="pend-h">Built by your players</h2>
+          <p className="small">Someone built these from source on their own computer (This device offers that when this server has no build for their platform). This server holds them (ALX_APPS_REVIEW_BUILDS=1) because the apps install whatever is offered: approve only builds from people you trust.</p>
+          <ul className="dl-list">
+            {data.pending.map((b) => (
+              <li key={b.file}>
+                <span className="grow">
+                  <strong>{PLATFORM_NAMES[b.platform]}</strong>{b.arch !== 'universal' && <span className="muted"> · {b.arch}</span>} <span className="muted">{b.version ?? 'no version'}</span>{b.by && <> · built by <strong>{b.by}</strong></>}
+                  <br /><span className="tiny faint">{b.file} · {sizeText(b.size)} · sha256 {b.sha256.slice(0, 12)}… · {new Date(b.at).toLocaleString()}</span>
+                </span>
+                <button type="button" className="btn small" disabled={act.busy} onClick={() => void approve(b.file)} aria-label={`Approve ${b.file}`} data-testid="approve-build"><i className="fa-solid fa-check" aria-hidden="true" /> Approve</button>
+                <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void reject(b.file)} aria-label={`Throw away ${b.file}`}><i className="fa-solid fa-trash" aria-hidden="true" /></button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Upload onDone={load} />
 
@@ -64,7 +89,7 @@ export default function AdminApps() {
           {data?.builds.map((b) => (
             <li key={b.file}>
               <span className="grow">
-                <strong>{PLATFORM_NAMES[b.platform]}</strong>{b.arch !== 'universal' && <span className="muted"> · {b.arch}</span>} <span className="muted">{b.version ?? 'no version'}</span>
+                <strong>{PLATFORM_NAMES[b.platform]}</strong>{b.arch !== 'universal' && <span className="muted"> · {b.arch}</span>} <span className="muted">{b.version ?? 'no version'}</span>{b.by && <span className="muted"> · built by {b.by}</span>}
                 <br /><span className="tiny faint">{b.file} · {sizeText(b.size)} · sha256 {b.sha256.slice(0, 12)}…</span>
               </span>
               <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void remove(b.file)} aria-label={`Remove ${b.file}`}><i className="fa-solid fa-trash" aria-hidden="true" /> Remove</button>

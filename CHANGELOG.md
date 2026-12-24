@@ -65,6 +65,8 @@ semver; a version with a `-` is a pre-release.
 - Voices: the Models page lists the voice model's voices (Kokoro/Argos, any self-hosted server with /audio/voices, OpenAI, OpenRouter, ElevenLabs) with a test phrase and Hear it; ElevenLabs speech; each player picks their Squire's voice ([docs/MODELS.md](docs/MODELS.md))
 - Voice in players' chats: the mic (the world's speech model) and Read aloud (the voice model, their own replies only); `agentPlayerVoice` turns it off ([docs/AGENTS.md](docs/AGENTS.md))
 - Session audit log addon: every change, crash, model call, app error and live event per table session, a health report with a verdict, Mark this moment, bug report and full log export, MCP tools; a Report a problem flag in the corner for the GM and players that sends their words with their recent error log, tracked open or fixed (docs/AUDIT_LOG.md)
+- Build a missing app from source: when the server has no macOS or Linux build of its version, This device gives a one-line Terminal command that builds the app on that computer, installs it, and uploads the build, so the next person on that platform just updates (ALX_APPS_REVIEW_BUILDS=1 holds players' builds for an admin's OK)
+- Mac updater: a double-click `Update Alexandria.command` on the Desktop that installs the newest Mac app from the server over the old one, or builds and shares it when the server has none; Skip this version, no automatic updates during a session or Pre-flight, and Go back to the previous build
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

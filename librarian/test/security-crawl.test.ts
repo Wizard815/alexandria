@@ -807,7 +807,7 @@ const PLAYER_ROUTES = [
   'POST /auditlog/client', 'POST /auditlog/report',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
-const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout|authentik)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;
+const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout|authentik)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|apps\/source\/|push\/)/;
 
 test('TestSecurityAuth_PlayersCannotCallGmRoutes', async () => {
   const mine = new Set(PLAYER_ROUTES.map((x) => `${x.split(' ')[0]} /api/worlds/:world${x.split(' ')[1]}`));
@@ -882,7 +882,7 @@ test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
 
 test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   const bad: string[] = [];
-  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && r.method !== 'OPTIONS' && !/^\/oauth\//.test(r.path) && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
+  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && r.method !== 'OPTIONS' && !/^\/oauth\//.test(r.path) && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge|^\/api\/apps\/source\/upload\//.test(r.path));
   for (const [label, key] of [['jess read key', S.K.jessRead], ['gm read key', S.K.gmRead]] as const) {
     for (const r of writes) for (const url of urlsFor(r).slice(0, 4)) {
       const res = await call(r.method, url, key, {});
