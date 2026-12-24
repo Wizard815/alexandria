@@ -212,8 +212,10 @@ export async function runTool(d: Deps, caller: { worldId: string; token: string;
   for (const k of tool.required ?? []) if (args?.[k] === undefined) return { ok: false, status: 400, text: `Missing ${k}` };
   const c = tool.call(args ?? {});
   const base = `http://127.0.0.1:${caller.port}/api/worlds/${enc(caller.worldId)}`;
+  // A code mod's tool may give its path without the leading slash ("codemods/<id>/..."): it is still under the world.
+  const p = c.path.startsWith('/') ? c.path : `/${c.path}`;
   try {
-    const r = await d.fetch(base + c.path, { method: c.method, headers: { Authorization: `Bearer ${caller.token}`, 'Content-Type': 'application/json', 'X-Alexandria-Caller': 'model' }, body: c.body === undefined ? undefined : JSON.stringify(c.body) });
+    const r = await d.fetch(base + p, { method: c.method, headers: { Authorization: `Bearer ${caller.token}`, 'Content-Type': 'application/json', 'X-Alexandria-Caller': 'model' }, body: c.body === undefined ? undefined : JSON.stringify(c.body) });
     return { ok: r.ok, status: r.status, text: await r.text() };
   } catch (err: any) {
     return { ok: false, status: 502, text: `Librarian call failed: ${String(err?.message ?? err).slice(0, 200)}` };

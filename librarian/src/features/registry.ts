@@ -11,13 +11,13 @@ import type { DB } from '../core/db.ts';
 import { registerSettings } from '../core/policy.ts';
 import type { Feature } from './types.ts';
 import { addHouseRules, forgetRules, loadModsDir, releaseRules, setFeatureIds } from './mods/catalog.ts';
-import { codeModFailed, loadCodeMods } from '../core/codemods.ts';
+import { codeModFailed, loadCodeMods, loadedCodeMod } from '../core/codemods.ts';
 import { checkParts, loadPartManifest, readPartManifest, type PartManifest } from '../core/parts.ts';
 import {
   AddonError, addonPartRoot, baseVersion, bundledPackages, fitsBase, forgetPartRoot, hookAddonImports, installedManifest, packageFile, prune, readPackage,
   readState, unpackTo, versionDir, writeState, type AddonManifest,
 } from '../core/addons.ts';
-import { satisfies } from './mods/semver.ts';
+import { parseVer, satisfies } from './mods/semver.ts';
 import { cmpVersions } from './addons/sources.ts';
 import { setPartInUse } from '../core/liveparts.ts';
 import { setPartAddon } from '../core/worldaddons.ts';
@@ -65,7 +65,14 @@ for (const f of await loadCodeMods(builtInIds)) {
   } catch (e: any) { codeModFailed(f.id.replace(/^code-/, ''), e?.message ?? String(e)); }
 }
 // A code mod is a part too: an addon of its own.
-for (const f of CODE) if (!f.part) f.part = readPartManifest(f.id, { name: f.id, version: '1.0.0', kind: 'addon', addon: f.id }, 'code-mod');
+// Its name, version and needs come from its codemod.json; each plugin it lists is a part of its own under it.
+const PLUGIN_PARTS: PartManifest[] = [];
+for (const f of CODE) {
+  const m = loadedCodeMod(f.id.replace(/^code-/, ''))?.manifest;
+  const ver = m && parseVer(m.version) ? m.version : '1.0.0';
+  if (!f.part) f.part = readPartManifest(f.id, { name: m?.name ?? f.id, version: ver, kind: 'addon', addon: f.id, addonName: m?.name ?? f.id, requires: m?.requires, worksWith: m?.worksWith }, 'code-mod');
+  for (const p of m?.plugins ?? []) PLUGIN_PARTS.push(readPartManifest(`${f.id}-${p.id}`, { name: p.name, version: ver, kind: 'plugin', parent: f.id, addon: f.id, addonName: m!.name }, 'code-mod'));
+}
 
 /** Every part in use. Addon packages add to it and take from it while the server runs. */
 export const FEATURES: Feature[] = [...BUILT_IN, ...CODE];
@@ -252,7 +259,7 @@ async function startAddons() {
 }
 await startAddons();
 
-export const PARTS = (): PartManifest[] => FEATURES.map((f) => f.part!);
+export const PARTS = (): PartManifest[] => [...FEATURES.map((f) => f.part!), ...PLUGIN_PARTS];
 // Needs that are missing or out of range stop the start, like a bad feature. Base System parts that still need addons
 // and loops between parts are reported on Admin → Parts; they are what the next steps of the plan untangle.
 const startCheck = checkParts(PARTS());

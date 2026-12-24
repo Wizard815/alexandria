@@ -3,7 +3,7 @@
 // cached here; the app keeps that per account in IndexedDB.
 const SHELL = 'alx-shell-v4';
 // codemod-games: a code mod's game pages (big wasm files and their own index.html) are never cached as the app shell.
-const NEVER = /^\/(api|mcp|v1|dav|health|owlbear|codemod-games)(\/|$)/;
+const NEVER = /^\/(api|mcp|v1|dav|health|owlbear|codemod-games|codemod-pages)(\/|$)/;
 
 const BUILT = /^\/(assets|share)\//;
 /** Every built script and style (web/vite.config.ts writes the list), or none from an older build. */

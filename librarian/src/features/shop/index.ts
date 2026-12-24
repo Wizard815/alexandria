@@ -34,7 +34,7 @@ import * as I from './items.ts';
 import './compendium.ts';
 import './feed.ts';
 import { cleanHours } from '../../core/hours.ts';
-import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, worldPricePct, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
+import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, liveTownPct, worldPricePct, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
 import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
@@ -793,7 +793,7 @@ function routes(d: Deps) {
   });
 
   const townOut = (t: M.TownRow) => ({
-    id: t.id, name: t.name, size: t.size, pricePct: t.price_pct, prices: priceWord(t.price_pct), description: t.description, gmNotes: t.gm_notes, locationPageId: t.location_page_id,
+    id: t.id, name: t.name, size: t.size, pricePct: t.price_pct, livePct: liveTownPct(db, t.world_id, t), prices: priceWord(liveTownPct(db, t.world_id, t)), description: t.description, gmNotes: t.gm_notes, locationPageId: t.location_page_id,
     shops: all<{ id: string; name: string; status: string; hereStatus: string }>(db, 'SELECT id, name, status, here_status AS hereStatus FROM shops WHERE town_id = ? ORDER BY name COLLATE NOCASE', t.id),
     createdAt: t.created_at, updatedAt: t.updated_at,
   });

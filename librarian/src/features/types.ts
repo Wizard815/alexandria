@@ -77,6 +77,8 @@ export interface Feature {
    * only in worlds where one of them is on, so the GM still switches it per world under Mods. Mostly for code mods.
    */
   hooks?: (d: Deps, kit: HookKit) => HookRunner;
+  /** Is the part well (a code mod's sidecar service up)? Shown on Admin → Code mods; called with a few seconds to answer. */
+  health?: (d: Deps) => Promise<{ ok: boolean; detail?: string }>;
   /**
    * What this part is, its version and what it needs. Filled by the registry from the folder's feature.json
    * (core/parts.ts, docs/PARTS.md); a feature never sets it in code.

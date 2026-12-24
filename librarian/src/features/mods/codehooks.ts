@@ -31,6 +31,9 @@ export function registerFeatureHooks(d: Deps, features: Feature[]) {
       ...(r.roll ? { roll: (w, roll, a) => (on(w) ? r.roll!(w, roll, a) : null) } : {}),
       ...(r.damage ? { damage: (w, ev) => (on(w) ? r.damage!(w, ev) : null) } : {}),
       ...(r.foesHalfDown ? { foesHalfDown: (w) => (on(w) ? r.foesHalfDown!(w) : []) } : {}),
+      ...(r.clockPassed ? { clockPassed: (w, a, b) => { if (on(w)) r.clockPassed!(w, a, b); } } : {}),
+      ...(r.arrived ? { arrived: (w, t, via) => { if (on(w)) r.arrived!(w, t, via); } } : {}),
+      ...(r.townPrices ? { townPrices: (w, t) => (on(w) ? r.townPrices!(w, t) : null) } : {}),
     });
   }
 }

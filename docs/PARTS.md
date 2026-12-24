@@ -41,7 +41,10 @@ Every folder in `librarian/src/features/` has a `feature.json` next to its
   rule files use). A part that imports code from another part must list it here.
 - `worksWith`: parts it uses when present but never needs.
 
-Approved [code mods](CODE_MODS.md) show up as addons of their own.
+Approved [code mods](CODE_MODS.md) show up as addons of their own, with the name,
+version and needs from their `codemod.json`. Each plugin a code mod lists is a
+part of kind `plugin` under it (`code-<mod>-<plugin>`), switched per world by
+the GM.
 
 ## What goes wrong
 

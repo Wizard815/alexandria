@@ -1,3 +1,5 @@
+import { codeModPageHashes } from './core/codemods.ts';
+import { chat, chatJson, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
@@ -63,6 +65,12 @@ export interface Deps {
    * own files: null when no model answers or the answer is not JSON. Model calls count and log like any other.
    */
   askJson?: (job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<any | null>;
+  /** Model calls for code mods, which can't import the app's code: the same model jobs, queue, fallbacks and screening
+   *  as the app's own features (core/ai.ts). json gives the parsed object, or null when the model gave nothing usable. */
+  ai: {
+    json: <T = any>(job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<T | null>;
+    text: (job: TextJob, messages: ChatMessage[], opts?: { maxTokens?: number; temperature?: number }) => Promise<string>;
+  };
 }
 
 export interface AppOptions {
@@ -101,6 +109,11 @@ export function createApp(opts: AppOptions = {}) {
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
     Router: express.Router,
+    ai: null as unknown as Deps['ai'],
+  };
+  deps.ai = {
+    json: (job, messages, o) => chatJson(deps, job, messages, undefined, o),
+    text: async (job, messages, o) => (await chat(deps, job, { messages, maxTokens: o?.maxTokens, temperature: o?.temperature })).content,
   };
   // A check-in on /live stays fresh while its person keeps an event stream open.
   keepPresenceAlive(db, deps.hub);
@@ -147,7 +160,8 @@ export function createApp(opts: AppOptions = {}) {
   });
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // A code mod's page (features/codemods) is shown in a frame inside Alexandria itself; nothing else may be framed.
+    res.setHeader('X-Frame-Options', req.path.startsWith('/codemod-pages/') ? 'SAMEORIGIN' : 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
@@ -256,8 +270,10 @@ export function createApp(opts: AppOptions = {}) {
     // The players' screen alone may embed YouTube (privacy-enhanced domain, nothing else) and load YouTube's IFrame Player API script
     // (so it can start and unmute each queued video after the one click that unlocks sound); every other page stays frame-free and script-free of it.
     const screenCsp = csp.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https://www.youtube.com").replace("frame-ancestors 'none'", "frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
-    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : csp);
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache'); if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', csp); } } }));
+    // Code mod pages are drawn in srcdoc frames, which take on this CSP: their inline scripts are allowed by hash only.
+    const withMods = (c: string) => { const h = codeModPageHashes(); return h.length ? c.replace("script-src 'self' 'wasm-unsafe-eval'", `script-src 'self' 'wasm-unsafe-eval' ${h.join(' ')}`) : c; };
+    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : withMods(csp));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache'); if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', cspFor('/')); } } }));
     // Any other GET that is not an API path is a page of the app.
     app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health|addons\/|share\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
