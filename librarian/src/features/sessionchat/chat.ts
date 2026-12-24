@@ -11,6 +11,7 @@ import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { isRoll, parseRoll } from './dice.ts';
 import { later, rollHooks } from '../../core/hooks.ts';
+import { viewBody } from './views.ts';
 
 /** A recording a game night can follow (the Transcription addon registers its sessions with addRecordings). */
 export interface Recording { id: string; name: string; active: boolean; startedAt: string; stoppedAt?: string | null }
@@ -129,7 +130,7 @@ export function viewMessage(db: DB, m: any, v: Viewer, worldId: string) {
   const deleted = !!m.deleted_at;
   const gm = v.role === 'gm';
   const blank = deleted || (hidden && !gm);
-  const body = blank ? '' : renderBody(db, worldId, m.body, v.role);
+  const body = blank ? '' : viewBody(db, worldId, { id: m.id, authorId: m.author_id, channel: m.channel, kind: m.kind, body: renderBody(db, worldId, m.body, v.role) }, v);
   const reactions: Record<string, { emoji: string; count: number; mine: boolean }> = {};
   for (const r of all<any>(db, 'SELECT emoji, account_id FROM sessionchat_reactions WHERE message_id = ?', m.id)) {
     const e = (reactions[r.emoji] ??= { emoji: r.emoji, count: 0, mine: false });
@@ -141,7 +142,7 @@ export function viewMessage(db: DB, m: any, v: Viewer, worldId: string) {
     const p = one<any>(db, 'SELECT * FROM sessionchat_messages WHERE id = ?', m.reply_to);
     if (p) {
       const pBlank = !!p.deleted_at || (!!p.hidden_at && !gm);
-      reply = { id: p.id, authorId: p.author_id, snippet: pBlank ? '' : renderBody(db, worldId, p.body, v.role).replace(/\[\[page:[^|\]]+\|([^\]]*)\]\]/g, '$1').slice(0, 90) };
+      reply = { id: p.id, authorId: p.author_id, snippet: pBlank ? '' : viewBody(db, worldId, { id: p.id, authorId: p.author_id, channel: p.channel, kind: p.kind, body: renderBody(db, worldId, p.body, v.role) }, v).replace(/\[\[page:[^|\]]+\|([^\]]*)\]\]/g, '$1').slice(0, 90) };
     }
   }
   const mentions: string[] = parseJson(m.mentions, []);

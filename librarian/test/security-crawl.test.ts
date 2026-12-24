@@ -805,6 +805,8 @@ const PLAYER_ROUTES = [
   'POST /rumours/gather', 'POST /delve/d/:id/lights', 'PATCH /delve/d/:id/lights/:lid',
   // Any member's app reports its own errors to the session audit log (features/auditlog); reading the log is GM only.
   'POST /auditlog/client', 'POST /auditlog/report',
+  // Play-by-post: a player posts in a scene they may post in, takes down their own post, and passes their own turn.
+  'POST /pbp/:id/posts', 'DELETE /pbp/:id/posts/:pid', 'POST /pbp/:id/pass',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout|authentik)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|apps\/source\/|push\/)/;

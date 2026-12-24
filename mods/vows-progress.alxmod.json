@@ -1,0 +1,364 @@
+{
+  "kit": 2,
+  "id": "vows-progress",
+  "name": "Vows and progress tracks",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Swear a vow, fill a progress track by milestones, roll against it to finish.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "quest-log",
+      "bonds-backstories",
+      "chronicle-deeds",
+      "sheet",
+      "travel"
+    ]
+  },
+  "options": {
+    "momentumMax": {
+      "type": "int",
+      "default": 10,
+      "min": 3,
+      "max": 12,
+      "label": "Most momentum"
+    }
+  },
+  "records": {
+    "track": {
+      "label": "Progress track",
+      "plural": "Progress tracks",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": {
+          "type": "enum",
+          "values": [
+            "vow",
+            "journey",
+            "fight",
+            "bond"
+          ],
+          "label": "Kind",
+          "default": "vow"
+        },
+        "rank": {
+          "type": "enum",
+          "values": [
+            "troublesome",
+            "dangerous",
+            "formidable",
+            "extreme",
+            "epic"
+          ],
+          "label": "Rank",
+          "default": "dangerous"
+        },
+        "ticks": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 40,
+          "label": "Ticks (4 = a box)"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "open",
+            "fulfilled",
+            "forsaken"
+          ],
+          "label": "State",
+          "default": "open"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "momentum",
+      "label": "Momentum",
+      "icon": "fa-bolt",
+      "max": "$momentumMax",
+      "start": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "gain",
+      "label": "Gain momentum",
+      "by": "gm",
+      "resource": "momentum",
+      "add": 1,
+      "askReason": true
+    },
+    {
+      "id": "burn",
+      "label": "Spend momentum",
+      "by": "owner",
+      "resource": "momentum",
+      "add": -1,
+      "effect": {
+        "chat": "{name} spends momentum ({note})."
+      }
+    }
+  ],
+  "commands": [
+    {
+      "word": "momentum",
+      "action": "burn"
+    }
+  ],
+  "sheet": {
+    "title": "Momentum",
+    "resources": [
+      "momentum"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "momentum"
+    ],
+    "actions": [
+      "gain"
+    ]
+  },
+  "recordActions": [
+    {
+      "id": "swear",
+      "label": "Swear or start a track",
+      "by": "owner",
+      "record": "track",
+      "do": "create",
+      "ask": [
+        "name",
+        "kind",
+        "rank"
+      ],
+      "effect": {
+        "chat": "{name} begins: {track.name} ({track.kind}, {track.rank})."
+      }
+    },
+    {
+      "id": "mark-troublesome",
+      "label": "Mark: troublesome",
+      "by": "owner",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": 12,
+      "where": {
+        "rank": "troublesome",
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} makes progress on {track.name}."
+      }
+    },
+    {
+      "id": "mark-dangerous",
+      "label": "Mark: dangerous",
+      "by": "owner",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": 8,
+      "where": {
+        "rank": "dangerous",
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} makes progress on {track.name}."
+      }
+    },
+    {
+      "id": "mark-formidable",
+      "label": "Mark: formidable",
+      "by": "owner",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": 4,
+      "where": {
+        "rank": "formidable",
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} makes progress on {track.name}."
+      }
+    },
+    {
+      "id": "mark-extreme",
+      "label": "Mark: extreme",
+      "by": "owner",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": 2,
+      "where": {
+        "rank": "extreme",
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} makes progress on {track.name}."
+      }
+    },
+    {
+      "id": "mark-epic",
+      "label": "Mark: epic",
+      "by": "owner",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": 1,
+      "where": {
+        "rank": "epic",
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} makes progress on {track.name}."
+      }
+    },
+    {
+      "id": "adjust",
+      "label": "Add or take ticks",
+      "by": "gm",
+      "record": "track",
+      "do": "add",
+      "field": "ticks",
+      "amount": "ask"
+    },
+    {
+      "id": "fulfil",
+      "label": "Fulfilled",
+      "by": "owner",
+      "record": "track",
+      "do": "set",
+      "set": {
+        "state": "fulfilled"
+      },
+      "where": {
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} fulfils {track.name}!"
+      }
+    },
+    {
+      "id": "forsake",
+      "label": "Forsake",
+      "by": "owner",
+      "record": "track",
+      "do": "set",
+      "set": {
+        "state": "forsaken"
+      },
+      "where": {
+        "state": "open"
+      },
+      "effect": {
+        "chat": "{name} forsakes {track.name}."
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "mine",
+      "title": "Vows and tracks",
+      "record": "track",
+      "place": "sheet",
+      "columns": [
+        "name",
+        "kind",
+        "rank",
+        "ticks",
+        "state"
+      ],
+      "where": {
+        "state": "open"
+      },
+      "actions": [
+        "swear",
+        "mark-troublesome",
+        "mark-dangerous",
+        "mark-formidable",
+        "mark-extreme",
+        "mark-epic",
+        "fulfil",
+        "forsake"
+      ]
+    },
+    {
+      "id": "gm",
+      "title": "Vows and tracks",
+      "record": "track",
+      "place": "gm",
+      "columns": [
+        "name",
+        "kind",
+        "rank",
+        "ticks",
+        "state"
+      ],
+      "actions": [
+        "adjust"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "party",
+      "title": "Oaths of the table",
+      "record": "track",
+      "place": "player",
+      "columns": [
+        "name",
+        "kind",
+        "rank",
+        "ticks"
+      ],
+      "where": {
+        "state": "open"
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "id": "progress-roll",
+      "label": "Progress roll",
+      "on": "roll",
+      "if": {
+        "word": "progress",
+        "who": "pc"
+      },
+      "do": [
+        {
+          "chat": "{name} makes a progress roll. It is a hit if the progress score beats each challenge die."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Vows and progress tracks (house rule)",
+      "text": "**Tracks.** A vow, a journey, a fight or a bond is a **progress track** of 10 boxes (40 ticks). Pick a **rank** by how big it is.\n\n| Rank | Ticks per mark |\n| --- | --- |\n| Troublesome | 12 (3 boxes) |\n| Dangerous | 8 (2 boxes) |\n| Formidable | 4 (1 box) |\n| Extreme | 2 |\n| Epic | 1 |\n\n**Milestones.** Mark progress when you reach a real step: a clue, a witness, a hard-won fight. Use the Mark button that matches the rank.\n\n**Finishing.** Roll **2d10** (`/roll 2d10 progress`) and compare each die to your **progress score**, the number of full boxes (ticks / 4). Beat both dice: a **strong hit**, the track is done. Beat one: a **weak hit**: done, with a cost or a twist. Beat none: a **miss**: the story turns, and you may swear anew.\n\n**Momentum.** You have momentum (start 2). Spend 1 to turn a near miss into a better outcome, or to add 1 to a roll. The GM gives it for bold choices."
+    },
+    {
+      "term": "Credits",
+      "text": "This work is based on Ironsworn and Ironsworn: Starforged, created by Shawn Tomkin, and licensed for our use under the Creative Commons Attribution 4.0 International license (https://creativecommons.org/licenses/by/4.0/)."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "swear a vow",
+      "progress track",
+      "iron vow",
+      "fulfil a vow",
+      "progress roll",
+      "milestone"
+    ],
+    "gm": "Vows and progress tracks is on. Help a player pick a rank for a vow, journey, fight or bond. Mark progress only at real milestones, using the mark action for the track's rank. To finish, ask for /roll 2d10 progress and compare each die to boxes filled (ticks divided by 4). Give momentum for bold choices.",
+    "player": "You can swear vows and keep progress tracks. Pick a rank, then mark progress at milestones. To finish, roll 2d10 and beat the dice with your progress score (full boxes). Momentum helps a close roll: /momentum."
+  }
+}

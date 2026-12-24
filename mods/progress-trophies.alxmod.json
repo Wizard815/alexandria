@@ -1,0 +1,84 @@
+{
+  "kit": 2,
+  "id": "progress-trophies",
+  "name": "Progress and Trophies",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "XP or milestone levelling with a GM award button, plus party-wide and per-player progress bars.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["sheet", "chronicle-deeds", "quest-log"] },
+  "options": {
+    "mode": { "type": "enum", "default": "xp", "values": ["xp", "milestone"], "label": "How you level", "help": "XP: the GM awards points. Milestone: the GM says when the party levels." },
+    "award": { "type": "int", "default": 100, "min": 1, "max": 999, "label": "XP in one award" },
+    "perLevel": { "type": "int", "default": 300, "min": 50, "max": 999, "label": "XP for each level", "help": "Level is 1 plus XP divided by this." }
+  },
+  "resources": [
+    { "id": "xp", "label": "XP", "icon": "fa-star", "max": null, "start": 0 },
+    { "id": "milestones", "label": "Milestones", "icon": "fa-flag", "max": null, "start": 0 }
+  ],
+  "actions": [
+    { "id": "award-xp", "label": "Award XP", "by": "gm", "resource": "xp", "add": "$award", "askReason": true, "effect": { "chat": "{name} earns XP: {note}" } },
+    { "id": "take-xp", "label": "Take back XP", "by": "gm", "resource": "xp", "add": -10, "askReason": true },
+    { "id": "milestone", "label": "Award a milestone", "by": "gm", "resource": "milestones", "add": 1, "askReason": true, "effect": { "chat": "{name} reaches a milestone: {note}" } }
+  ],
+  "sheet": { "title": "Progress", "resources": ["xp", "milestones"] },
+  "gmBand": { "chips": ["xp", "milestones"], "actions": ["award-xp", "milestone"] },
+  "records": {
+    "party-bar": {
+      "label": "Party bar",
+      "plural": "Party bars",
+      "title": "name",
+      "fields": {
+        "name": { "type": "text", "label": "Name" },
+        "progress": { "type": "int", "default": 0, "min": 0, "max": 999, "label": "Progress" },
+        "goal": { "type": "int", "default": 10, "min": 1, "max": 999, "label": "Goal" },
+        "auto": { "type": "bool", "default": false, "label": "Adds 1 each session" },
+        "status": { "type": "enum", "values": ["open", "done"], "default": "open", "label": "Status" }
+      },
+      "seed": [
+        { "name": "Sessions played", "progress": 0, "goal": 10, "auto": true },
+        { "name": "Next party level", "progress": 0, "goal": 3 }
+      ]
+    },
+    "my-bar": {
+      "label": "Personal bar",
+      "plural": "Personal bars",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": { "type": "text", "label": "Name" },
+        "progress": { "type": "int", "default": 0, "min": 0, "max": 999, "label": "Progress" },
+        "goal": { "type": "int", "default": 6, "min": 1, "max": 999, "label": "Goal" },
+        "status": { "type": "enum", "values": ["open", "done"], "default": "open", "label": "Status" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "new-party-bar", "label": "New party bar", "by": "gm", "record": "party-bar", "do": "create", "ask": ["name", "goal", "auto"] },
+    { "id": "party-step", "label": "Fill the bar", "by": "gm", "record": "party-bar", "do": "add", "field": "progress", "amount": "ask", "where": { "status": "open" } },
+    { "id": "party-done", "label": "Mark done", "by": "gm", "record": "party-bar", "do": "set", "set": { "status": "done" }, "where": { "status": "open" }, "effect": { "chat": "The party completes {party-bar.name}!" } },
+    { "id": "new-my-bar", "label": "New personal bar", "by": "gm", "record": "my-bar", "do": "create", "ask": ["name", "goal"], "effect": { "chat": "{name} starts a goal: {my-bar.name}." } },
+    { "id": "my-step", "label": "Fill the bar", "by": "gm", "record": "my-bar", "do": "add", "field": "progress", "amount": "ask", "where": { "status": "open" } },
+    { "id": "my-done", "label": "Mark done", "by": "gm", "record": "my-bar", "do": "set", "set": { "status": "done" }, "where": { "status": "open" }, "effect": { "chat": "{name} completes {my-bar.name}!" } }
+  ],
+  "timers": [
+    { "id": "session-bars", "record": "party-bar", "on": "sessionEnd", "where": { "status": "open", "auto": true }, "field": "progress", "add": 1, "goal": "goal", "done": { "set": { "status": "done" }, "chat": "The party completes {party-bar.name}!" } }
+  ],
+  "views": [
+    { "id": "party", "title": "Party progress", "record": "party-bar", "place": "player", "columns": ["name", "progress", "goal"], "where": { "status": "open" } },
+    { "id": "gm-party", "title": "Party bars", "record": "party-bar", "place": "gm", "columns": ["name", "progress", "goal", "auto", "status"], "actions": ["party-step", "party-done"] },
+    { "id": "gm-mine", "title": "Personal bars", "record": "my-bar", "place": "gm", "columns": ["name", "progress", "goal", "status"], "actions": ["my-step", "my-done"], "groupByPlayer": true },
+    { "id": "mine", "title": "My goals", "record": "my-bar", "place": "sheet", "columns": ["name", "progress", "goal"], "where": { "status": "open" } }
+  ],
+  "rules": [
+    { "term": "Progress and Trophies", "text": "The GM picks how you level. **XP**: the GM awards XP for goals met, not only for kills. **Level is 1 plus total XP divided by the XP per level** (300 by default). **Milestone**: the GM awards a milestone and the party levels when the GM says so. Either way, **bars** show how far the party or one hero is from a goal. A bar marked *Adds 1 each session* fills itself when a session ends. When a bar is full, it is done." }
+  ],
+  "assistant": {
+    "words": ["experience points", "level up", "milestone", "progress bar", "how much xp", "xp to next level", "award xp"],
+    "gm": "XP or milestones are on (see the How you level option). Suggest an award after a goal is met, a secret found or a clever plan, not only after a fight. Use award-xp or milestone with a short reason. Level is 1 plus XP divided by the XP per level option. Offer a party bar for a shared goal (a siege, a journey) and a personal bar for one hero's goal.",
+    "player": "Tell the player their XP, milestones and open goals from their own counters and bars. Level is 1 plus XP divided by the XP per level option. Only the GM awards XP and fills bars."
+  },
+  "widgets": [
+    { "id": "progress", "title": "Progress", "place": "own", "show": [{ "resource": "xp", "label": "XP" }, { "resource": "milestones", "label": "Milestones" }, { "records": "my-bar", "label": "Personal goals" }] }
+  ]
+}

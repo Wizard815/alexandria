@@ -10,11 +10,12 @@ import { HomebrewRollsCard } from './Homebrew.tsx';
 import { houseRuleTabs } from '../registry.ts';
 import { GMModTab, useCodeModParts } from '../codemods/ModPage.tsx';
 import { GMSystemTab, ViewsFor } from './System.tsx';
+import { CollectionsTab } from './Collections.tsx';
 import { Chip, useHouseRules, type HouseRule, type LogLine } from './shared.tsx';
 
 const withCounters = (list: HouseRule[]) => list.filter((r) => r.enabled && r.resources.length);
 
-type Tab = string; // 'play' | 'rules' | 'make' | `x:<mod>:<title>` for a system rule's own tab
+type Tab = string; // 'play' | 'rules' | 'collections' | 'make' | `x:<mod>:<title>` for a system rule's own tab
 
 /** The GM's house rules hub: counters in play, every rule with its switch, and making or adding one. */
 export function GMHouseRules() {
@@ -42,11 +43,13 @@ export function GMHouseRules() {
         ['play', 'In play'],
         ['rules', rules.data ? `Rules (${on} on of ${list.length})` : 'Rules'],
         ...extra.map((t) => [t.key, t.title] as [Tab, string]),
+        ['collections', 'Collections'],
         ['make', 'Make or add one'],
       ]} />
       {extra1?.render()}
       {shown === 'play' && <InPlay onRules={() => setTab('rules')} />}
       {shown === 'rules' && <RulesList fresh={fresh} />}
+      {shown === 'collections' && <CollectionsTab />}
       {shown === 'make' && <MakeHouseRule onMade={(id) => { setFresh(id ?? null); setTab('rules'); }} />}
     </div>
   );

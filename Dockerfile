@@ -57,6 +57,8 @@ COPY --from=web /out/addons ./addons
 # Example code mods (never loaded from here; a server keeps its own in /data/code-mods, docs/CODE_MODS.md).
 COPY code-mods ./code-mods
 COPY templates ./templates
+# Collections and adventure packs that come with Alexandria (docs/COLLECTIONS.md); a server adds its own with ALX_COLLECTIONS_DIR.
+COPY collections ./collections
 COPY --from=web /out/web ./web/dist
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Empty unless the build passes them: the server then reads /app/VERSION and /app/RELEASE_NAME (librarian/src/version.ts).

@@ -161,7 +161,7 @@ function attach(a: LoadedAddon, host: AddonHost | null) {
   }
   ADDONS.set(a.manifest.id, a);
   ADDON_PROBLEMS.delete(a.manifest.id);
-  setFeatureIds(FEATURES.map((f) => f.id));
+  setFeatureIds(FEATURES.map((f) => f.id), FEATURES.map((f) => f.part!));
 }
 
 /** Takes an addon's parts out of use: their routes stop answering, background work stops, its rules are hidden. */
@@ -178,7 +178,7 @@ export function detachAddon(id: string) {
   }
   forgetRules(a.rules);
   ADDONS.delete(id);
-  setFeatureIds(FEATURES.map((f) => f.id));
+  setFeatureIds(FEATURES.map((f) => f.id), FEATURES.map((f) => f.part!));
 }
 
 /** Loads and attaches the version state.json names for an addon (start-up and live). */
@@ -265,8 +265,8 @@ export const PARTS = (): PartManifest[] => [...FEATURES.map((f) => f.part!), ...
 const startCheck = checkParts(PARTS());
 if (startCheck.errors.length) throw new Error(`Alexandria's parts do not fit together:\n- ${startCheck.errors.join('\n- ')}`);
 export const partsCheck = () => checkParts(PARTS());
-// The parts of Alexandria a house rule can be built for (targets.builtFor).
-setFeatureIds(FEATURES.map((f) => f.id));
+// The parts of Alexandria a house rule can be built for (targets.builtFor), and the addons they belong to.
+setFeatureIds(FEATURES.map((f) => f.id), FEATURES.map((f) => f.part!));
 
 // ---- the live host: app.ts mounts parts; addons that arrive later are mounted the same way ---------------------------
 

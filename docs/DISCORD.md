@@ -49,6 +49,7 @@ can do nothing more through the bot.
 | `/ask question:… task:…` | linked player | Their Squire, the quick helper (the small `helper` model), in the name and personality the player gave it. Tasks: answer, rules, my turn, sum up my character, what next, story so far. Only the player sees the answer unless they set `share`. Questions about the world go to The Broker, with a link to it. |
 | `/recap` | linked player or GM | The last published recap, privately unless `share`. |
 | `/link code:…`, `/unlink` | anyone in the server | Link or unlink a character. |
+| `/post text:… voice:…` | linked player or GM | With [Play-by-post](PLAY_BY_POST.md) on: a post in the scene linked to this channel. In such a channel `/roll` goes into the scene, not the table chat. Addons add commands like this through `core/chatbridge.ts`. |
 
 The GM keeps priority on the local models: `/ask` goes through the same model
 queue as the app, so when the GM's assistant needs the model, a player's

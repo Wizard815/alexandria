@@ -1,0 +1,23 @@
+{
+  "kit": 2,
+  "id": "atlas-import",
+  "name": "Atlas import",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "GM only: bring a fantasy map from Azgaar's Fantasy Map Generator (JSON or .map) or Watabou's city generator (JSON) into Travel: towns become places, roads and trails become routes with distances and terrain, states become regions, and market towns become shop places.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": ["atlas"],
+    "worksWith": ["travel", "shop"]
+  },
+  "rules": [
+    {
+      "term": "Atlas import",
+      "text": "The GM can import a map made in Azgaar's Fantasy Map Generator or Watabou's city generator on the Atlas page: the file is previewed first, and importing never makes a second copy of a place, route or region with a name the world already has. Imported places stay hidden from players until the GM reveals them, and imported routes start as GM-only drafts."
+    }
+  ],
+  "assistant": {
+    "words": ["azgaar", "watabou", "atlas import", "import a map", "fantasy map generator", "city generator"],
+    "gm": "Atlas import is on. The GM brings an Azgaar or Watabou map file in on the Atlas page (Prep): choose the file, read the preview, press Import. Towns become hidden Travel places, roads and trails become GM-only route drafts with distances, and towns with markets become shop places. Re-importing is safe: names already in the world are skipped. You cannot read the file yourself; point the GM to the Atlas page."
+  }
+}

@@ -105,12 +105,13 @@ function annotate(db: DB, worldId: string, list: Installed[]): Installed[] {
   try { games = gameModuleIds(db, worldId); } catch { /* no game modules table yet */ }
   const byId = new Map(list.map((m) => [m.mod.id, m]));
   const own = new Map<string, string[]>();
+  const onNow = new Map(list.map((m) => [m.mod.id, m.enabled]));
   for (const m of list) {
     const n: string[] = [];
     if (m.mod.alexandria && !satisfies(VERSION, m.mod.alexandria)) n.push(`Needs Alexandria ${m.mod.alexandria} (this server runs ${VERSION})`);
     if (m.mod.api > MOD_API) n.push(`Needs mod API ${m.mod.api} (this Alexandria offers ${MOD_API})`);
     if (m.missing.length) n.push(`Needs a part of Alexandria this server does not have yet (${m.missing.join(', ')})`);
-    m.targets = { builtFor: m.mod.targets.builtFor.map((t) => targetInfo(t, games)), worksWith: m.mod.targets.worksWith.map((t) => targetInfo(t, games)) };
+    m.targets = { builtFor: m.mod.targets.builtFor.map((t) => targetInfo(t, games, onNow)), worksWith: m.mod.targets.worksWith.map((t) => targetInfo(t, games, onNow)) };
     for (const t of m.targets.builtFor) if (!t.ok) n.push(`Built for ${t.label}, which this world does not have`);
     for (const [rid, range] of Object.entries(m.mod.requires.mods)) {
       const r = byId.get(rid);

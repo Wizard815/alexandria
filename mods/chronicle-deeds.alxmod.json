@@ -1,0 +1,86 @@
+{
+  "kit": 2,
+  "id": "chronicle-deeds",
+  "name": "Chronicle of Deeds",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "A hall of fame, dice luck stats (natural 20s, natural 1s, drops to 0) and deeds that fill as sessions end.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["initiative", "sheet", "sessionlog", "discord", "progress-trophies"] },
+  "resources": [
+    { "id": "nat20", "label": "Natural 20s", "icon": "fa-dice-d20", "max": null, "start": 0 },
+    { "id": "nat1", "label": "Natural 1s", "icon": "fa-skull", "max": null, "start": 0 },
+    { "id": "downs", "label": "Drops to 0 HP", "icon": "fa-heart-crack", "max": null, "start": 0 },
+    { "id": "sessions", "label": "Sessions played", "icon": "fa-calendar-check", "max": null, "start": 0 }
+  ],
+  "triggers": [{ "on": "sessionEnd", "resource": "sessions", "add": 1 }],
+  "actions": [
+    { "id": "count-up", "label": "Count +1", "by": "gm", "resource": "*", "add": 1, "askReason": true },
+    { "id": "count-down", "label": "Count -1", "by": "gm", "resource": "*", "add": -1, "askReason": true }
+  ],
+  "hooks": [
+    { "id": "nat20", "label": "Count natural 20s", "on": "roll", "if": { "natural": [20], "who": "pc" },
+      "do": [{ "counter": { "resource": "nat20", "add": 1 } }, { "gmnote": "{name} rolled a natural 20. Check Chronicle of Deeds: is a deed ready (a first crit, ten 20s)?" }] },
+    { "id": "nat1", "label": "Count natural 1s", "on": "roll", "if": { "natural": [1], "who": "pc" },
+      "do": [{ "counter": { "resource": "nat1", "add": 1 } }] },
+    { "id": "drop", "label": "Count drops to 0 HP", "on": "damage", "if": { "who": "pc", "dropped": true },
+      "do": [{ "counter": { "resource": "downs", "add": 1 } }, { "gmnote": "{name} dropped to 0 HP. If they come back and win the fight, award a comeback deed." }] }
+  ],
+  "records": {
+    "deed": {
+      "label": "Deed",
+      "plural": "Deeds",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": { "type": "text", "label": "Deed" },
+        "about": { "type": "text", "optional": true, "label": "What it takes" },
+        "progress": { "type": "int", "default": 0, "min": 0, "max": 999, "label": "Progress" },
+        "goal": { "type": "int", "default": 1, "min": 1, "max": 999, "label": "Goal" },
+        "auto": { "type": "bool", "default": false, "label": "Adds 1 each session" },
+        "status": { "type": "enum", "values": ["open", "earned"], "default": "open", "label": "Status" }
+      }
+    },
+    "fame": {
+      "label": "Hall of fame entry",
+      "plural": "Hall of fame",
+      "title": "title",
+      "fields": {
+        "title": { "type": "text", "label": "Title" },
+        "hero": { "type": "text", "label": "Who" },
+        "story": { "type": "text", "optional": true, "label": "What happened" },
+        "session": { "type": "text", "optional": true, "label": "Session" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "track", "label": "Start a deed", "by": "gm", "record": "deed", "do": "create", "ask": ["name", "about", "goal", "auto"] },
+    { "id": "progress", "label": "Add progress", "by": "gm", "record": "deed", "do": "add", "field": "progress", "amount": "ask", "where": { "status": "open" } },
+    { "id": "earn", "label": "Award the deed", "by": "gm", "record": "deed", "do": "set", "set": { "status": "earned" }, "where": { "status": "open" }, "effect": { "chat": "{name} earns a deed: {deed.name}!" } },
+    { "id": "enshrine", "label": "Add to the hall of fame", "by": "gm", "record": "fame", "do": "create", "ask": ["title", "hero", "story", "session"], "effect": { "chat": "Into the hall of fame: {fame.title}, {fame.hero}." } },
+    { "id": "strike", "label": "Take off the wall", "by": "gm", "record": "fame", "do": "remove" }
+  ],
+  "timers": [
+    { "id": "sessions-deeds", "record": "deed", "on": "sessionEnd", "where": { "status": "open", "auto": true }, "field": "progress", "add": 1, "goal": "goal", "done": { "set": { "status": "earned" }, "chat": "{name} earns a deed: {deed.name}!" } }
+  ],
+  "views": [
+    { "id": "hall", "title": "Hall of fame", "record": "fame", "place": "player", "columns": ["title", "hero", "story", "session"] },
+    { "id": "my-deeds", "title": "My deeds", "record": "deed", "place": "sheet", "columns": ["name", "progress", "goal", "status"] },
+    { "id": "gm-deeds", "title": "Deeds", "record": "deed", "place": "gm", "columns": ["name", "progress", "goal", "auto", "status"], "actions": ["progress", "earn"], "groupByPlayer": true },
+    { "id": "gm-hall", "title": "Hall of fame", "record": "fame", "place": "gm", "columns": ["title", "hero", "story", "session"], "actions": ["strike"] }
+  ],
+  "sheet": { "title": "Luck stats", "resources": ["nat20", "nat1", "downs", "sessions"] },
+  "gmBand": { "chips": ["nat20", "nat1", "downs"], "actions": ["count-up"] },
+  "rules": [
+    { "term": "Chronicle of Deeds", "text": "Alexandria counts each hero's **natural 20s**, **natural 1s** and **drops to 0 HP** from rolls in session chat and the combat tracker, and the **sessions** they played. A **deed** is a goal with a number, such as *Ten sessions* (goal 10, adds 1 each session) or *Back from the brink* (goal 3). When it is full the hero earns it. The **hall of fame** is the table's wall of great moments. The GM adds entries." },
+    { "term": "Starter deeds", "text": "Ideas for the GM: **First blood** (1), **Lucky strike**: first natural 20 (1), **Ten sessions** (10, adds 1 each session), **Back from the brink**: drop to 0 and win the fight (3), **Fumble artist**: ten natural 1s (10), **Bard's favourite**: a line that made the table cheer (1)." }
+  ],
+  "assistant": {
+    "words": ["hall of fame", "achievement", "deed", "natural 20s", "luck stats", "comeback", "unlucky roller", "most nat 20s"],
+    "gm": "Chronicle of Deeds is on. Read each hero's counters (natural 20s, natural 1s, drops to 0, sessions). When a count reaches a nice number (1, 10, 20), suggest the deed, then award it with the earn action. Offer starter deeds with track: First blood, Ten sessions (goal 10, auto), Back from the brink (goal 3). After a great moment, offer to add it to the hall of fame with enshrine. A hook only counts d20 rolls made as /roll in chat; fix a count with Count +1 or -1.",
+    "player": "Tell the player their luck stats (natural 20s, natural 1s, drops to 0 HP, sessions), their open deeds and how close they are, and the hall of fame. Only the GM awards deeds."
+  },
+  "widgets": [
+    { "id": "luck-stats", "title": "Luck stats", "place": "own", "show": [{ "resource": "nat20", "label": "Natural 20s" }, { "resource": "nat1", "label": "Natural 1s" }, { "resource": "downs", "label": "Drops to 0 HP" }, { "records": "deed", "label": "Deeds" }] }
+  ]
+}

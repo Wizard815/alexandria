@@ -1,0 +1,502 @@
+{
+  "kit": 2,
+  "id": "heists-scores",
+  "name": "Heists and Scores",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Plan less, flash back more. Engagement roll, loadout, heat and clocks.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "scene-challenges",
+      "living-factions",
+      "tension-intrusions",
+      "delve",
+      "clock",
+      "stage",
+      "minerva"
+    ]
+  },
+  "options": {
+    "strainMax": {
+      "type": "int",
+      "default": 6,
+      "min": 3,
+      "max": 9,
+      "label": "Most strain a crew member holds"
+    },
+    "loadMax": {
+      "type": "int",
+      "default": 5,
+      "min": 3,
+      "max": 8,
+      "label": "Gear slots (load)"
+    },
+    "heatTrip": {
+      "type": "int",
+      "default": 6,
+      "min": 3,
+      "max": 9,
+      "label": "Heat that brings the law"
+    }
+  },
+  "resources": [
+    {
+      "id": "strain",
+      "label": "Strain",
+      "icon": "fa-bolt",
+      "max": "$strainMax",
+      "start": 0
+    },
+    {
+      "id": "load",
+      "label": "Load",
+      "icon": "fa-suitcase",
+      "max": "$loadMax",
+      "start": 0
+    }
+  ],
+  "actions": [
+    {
+      "id": "flash",
+      "label": "Flashback (1 strain)",
+      "by": "owner",
+      "resource": "strain",
+      "add": 1,
+      "effect": {
+        "chat": "{name} flashes back ({note}): it was already prepared. 1 strain."
+      }
+    },
+    {
+      "id": "flash2",
+      "label": "Flashback (2 strain)",
+      "by": "owner",
+      "resource": "strain",
+      "add": 2,
+      "effect": {
+        "chat": "{name} flashes back to something complex ({note}). 2 strain."
+      }
+    },
+    {
+      "id": "relief",
+      "label": "Relief",
+      "by": "gm",
+      "resource": "strain",
+      "add": -1,
+      "askReason": true
+    },
+    {
+      "id": "pack",
+      "label": "Pack an item",
+      "by": "owner",
+      "resource": "load",
+      "add": 1,
+      "effect": {
+        "chat": "{name} reaches into the kit: {note}."
+      }
+    },
+    {
+      "id": "unpack",
+      "label": "Put one back",
+      "by": "owner",
+      "resource": "load",
+      "add": -1
+    }
+  ],
+  "triggers": [
+    {
+      "on": "longRest",
+      "resource": "strain",
+      "add": -2
+    },
+    {
+      "on": "sessionEnd",
+      "resource": "load",
+      "set": 0
+    }
+  ],
+  "commands": [
+    {
+      "word": "flashback",
+      "action": "flash"
+    }
+  ],
+  "sheet": {
+    "title": "Score kit",
+    "resources": [
+      "strain",
+      "load"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "strain"
+    ],
+    "actions": [
+      "relief"
+    ]
+  },
+  "records": {
+    "score": {
+      "label": "Score",
+      "plural": "Scores",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "target": "text",
+        "type": {
+          "type": "enum",
+          "values": [
+            "assault",
+            "deception",
+            "infiltration",
+            "occult",
+            "social",
+            "transport"
+          ],
+          "label": "Type",
+          "default": "infiltration"
+        },
+        "detail": "text?",
+        "position": {
+          "type": "enum",
+          "values": [
+            "controlled",
+            "risky",
+            "desperate"
+          ],
+          "label": "Position",
+          "default": "risky"
+        },
+        "heat": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 12,
+          "label": "Heat"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "planning",
+            "underway",
+            "done",
+            "bust"
+          ],
+          "label": "State",
+          "default": "planning"
+        }
+      }
+    },
+    "clock": {
+      "label": "Clock",
+      "plural": "Clocks",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "score": "ref:score?",
+        "size": {
+          "type": "int",
+          "default": 4,
+          "min": 3,
+          "max": 8,
+          "label": "Segments"
+        },
+        "filled": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 8,
+          "label": "Filled"
+        },
+        "kind": {
+          "type": "enum",
+          "values": [
+            "danger",
+            "goal"
+          ],
+          "label": "Kind",
+          "default": "danger"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "running",
+            "full",
+            "stopped"
+          ],
+          "label": "State",
+          "default": "running"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "plan",
+      "label": "Plan the score",
+      "by": "gm",
+      "record": "score",
+      "do": "create",
+      "ask": [
+        "name",
+        "target",
+        "type",
+        "detail"
+      ],
+      "effect": {
+        "chat": "The crew plans {score.name}: {score.type} on {score.target}. Plan: {score.detail}."
+      }
+    },
+    {
+      "id": "engage",
+      "label": "Engagement",
+      "by": "gm",
+      "record": "score",
+      "do": "set",
+      "ask": [
+        "position"
+      ],
+      "set": {
+        "state": "underway"
+      },
+      "where": {
+        "state": "planning"
+      },
+      "effect": {
+        "chat": "{score.name} begins. Position: {score.position}."
+      }
+    },
+    {
+      "id": "heat",
+      "label": "Heat +/-",
+      "by": "gm",
+      "record": "score",
+      "do": "add",
+      "field": "heat",
+      "amount": "ask",
+      "effect": {
+        "gmnote": "{score.name} heat is {score.heat}. At the trip level the law moves."
+      }
+    },
+    {
+      "id": "done",
+      "label": "Pulled it off",
+      "by": "gm",
+      "record": "score",
+      "do": "set",
+      "set": {
+        "state": "done"
+      },
+      "effect": {
+        "chat": "{score.name} is done."
+      }
+    },
+    {
+      "id": "bust",
+      "label": "It goes bad",
+      "by": "gm",
+      "record": "score",
+      "do": "set",
+      "set": {
+        "state": "bust"
+      },
+      "effect": {
+        "chat": "{score.name} goes bad."
+      }
+    },
+    {
+      "id": "new-clock",
+      "label": "New clock",
+      "by": "gm",
+      "record": "clock",
+      "do": "create",
+      "ask": [
+        "name",
+        "score",
+        "size",
+        "kind"
+      ]
+    },
+    {
+      "id": "tick",
+      "label": "Fill a segment",
+      "by": "gm",
+      "record": "clock",
+      "do": "add",
+      "field": "filled",
+      "amount": 1,
+      "where": {
+        "state": "running"
+      },
+      "effect": {
+        "gmnote": "{clock.name}: {clock.filled} of {clock.size}."
+      }
+    },
+    {
+      "id": "untick",
+      "label": "Take one back",
+      "by": "gm",
+      "record": "clock",
+      "do": "add",
+      "field": "filled",
+      "amount": -1,
+      "where": {
+        "state": "running"
+      }
+    },
+    {
+      "id": "full",
+      "label": "The clock fills",
+      "by": "gm",
+      "record": "clock",
+      "do": "set",
+      "set": {
+        "state": "full"
+      },
+      "where": {
+        "state": "running"
+      },
+      "effect": {
+        "chat": "{clock.name} is full!"
+      }
+    },
+    {
+      "id": "stop",
+      "label": "Stopped",
+      "by": "any",
+      "record": "clock",
+      "do": "set",
+      "set": {
+        "state": "stopped"
+      },
+      "where": {
+        "state": "running"
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "scores",
+      "title": "Scores",
+      "record": "score",
+      "place": "gm",
+      "columns": [
+        "name",
+        "type",
+        "position",
+        "heat",
+        "state"
+      ],
+      "actions": [
+        "plan",
+        "engage",
+        "heat",
+        "done",
+        "bust"
+      ]
+    },
+    {
+      "id": "clocks",
+      "title": "Clocks",
+      "record": "clock",
+      "place": "gm",
+      "columns": [
+        "name",
+        "kind",
+        "filled",
+        "size",
+        "state"
+      ],
+      "actions": [
+        "new-clock",
+        "tick",
+        "untick",
+        "full",
+        "stop"
+      ]
+    },
+    {
+      "id": "job",
+      "title": "The job",
+      "record": "score",
+      "place": "player",
+      "columns": [
+        "name",
+        "target",
+        "type",
+        "position",
+        "heat",
+        "state"
+      ]
+    },
+    {
+      "id": "cl",
+      "title": "Clocks",
+      "record": "clock",
+      "place": "player",
+      "columns": [
+        "name",
+        "kind",
+        "filled",
+        "size"
+      ],
+      "where": {
+        "state": "running"
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "id": "eng-good",
+      "label": "Engagement: controlled",
+      "on": "roll",
+      "if": {
+        "word": "engagement",
+        "totalAtLeast": 6
+      },
+      "do": [
+        {
+          "gmnote": "Engagement {total}: a strong start. Position is controlled, or the crew has an edge."
+        }
+      ]
+    },
+    {
+      "id": "eng-mid",
+      "label": "Engagement: risky",
+      "on": "roll",
+      "if": {
+        "word": "engagement",
+        "totalAtLeast": 4
+      },
+      "do": [
+        {
+          "gmnote": "Engagement {total}: at least a risky start. 4 or 5 is risky, 6 is controlled."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Heists and Scores (house rule)",
+      "text": "**Plan less.** A plan is only a **type** (assault, deception, infiltration, occult, social, transport) and a **detail** (the point of entry, the lie, the route). No more.\n\n**Engagement roll.** Roll a d6 (`/roll d6 engagement`), with a die more for a good plan or a strong edge. **1 to 3**: desperate. **4 or 5**: risky. **6**: controlled. The GM may begin in the middle of the action.\n\n**Loadout.** Pick your gear as you go. You have a **load** of slots (an option, 5 by default). Pack an item when you need it: it was always in the kit, if there is a slot free. Light gear is 1 slot, heavy is 2.\n\n**Flashbacks.** At any time, show a moment when you prepared. Simple: **1 strain**. Complex or unlikely: **2 strain**. Strain heals on a long rest, and the GM can offer relief.\n\n**Clocks.** The GM sets a clock of 4 to 8 segments for a danger or a goal, and fills one on a setback or a time-passing beat. When full, it goes off.\n\n**Heat.** Each loud, bloody or witnessed act adds heat. At the trip level (option), the law, a rival or a faction moves against you."
+    },
+    {
+      "term": "Credits",
+      "text": "This work is based on Blades in the Dark (found at http://www.bladesinthedark.com/), product of One Seven Design, developed and authored by John Harper, and licensed for our use under the Creative Commons Attribution 3.0 Unported license (http://creativecommons.org/licenses/by/3.0/)."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "heist",
+      "engagement roll",
+      "flashback",
+      "the score",
+      "loadout",
+      "heat and clocks"
+    ],
+    "gm": "Heists and Scores is on. Keep the plan to a type and a detail. Ask for /roll d6 engagement to set the position (1-3 desperate, 4-5 risky, 6 controlled). Players flash back with /flashback for 1 strain (2 for a complex one). Start clocks for dangers and goals, add heat for loud acts, and bring the law when heat reaches the trip level.",
+    "player": "Plan only a type and one detail, then roll engagement. If you need something prepared, flash back with /flashback: 1 strain for something simple, 2 for something complex. Pack gear as you need it, up to your load."
+  }
+}

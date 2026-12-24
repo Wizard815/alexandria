@@ -100,7 +100,7 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'audit-log',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'atlas', 'pbp', 'audit-log',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
   'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
 ]);

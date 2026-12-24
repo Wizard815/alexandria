@@ -149,6 +149,11 @@ ones you like. Without a chat model it uses built-in lists per terrain.
 "Where the party is" is kept on the session cache shelves (Minerva's and every
 Squire's), so every assistant knows it without asking.
 
+## Importing a map
+
+Towns, roads and states from Azgaar's Fantasy Map Generator and Watabou's city generator come in as places, routes with
+distances and terrain, regions and shop places: see [ATLAS_IMPORT.md](ATLAS_IMPORT.md).
+
 ## For other features
 
 `partyWhere(db, worldId)` in `librarian/src/features/travel/store.ts` gives the

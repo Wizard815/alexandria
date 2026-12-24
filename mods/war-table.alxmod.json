@@ -1,0 +1,803 @@
+{
+  "kit": 2,
+  "id": "war-table",
+  "name": "War Table",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Battles, sieges and ships: units with a few stats, a short battle turn, heroes acting inside the fight, and ship sheets with crew stations and wind.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "initiative",
+      "strongholds",
+      "living-factions",
+      "crew",
+      "morale",
+      "side-initiative",
+      "encounters",
+      "stage"
+    ]
+  },
+  "options": {
+    "heroDeeds": {
+      "type": "int",
+      "default": 1,
+      "min": 1,
+      "max": 3,
+      "label": "Hero deeds each battle round"
+    },
+    "startStrength": {
+      "type": "int",
+      "default": 6,
+      "min": 2,
+      "max": 10,
+      "label": "Strength of a new unit"
+    },
+    "startMorale": {
+      "type": "int",
+      "default": 6,
+      "min": 2,
+      "max": 10,
+      "label": "Morale of a new unit"
+    },
+    "startHull": {
+      "type": "int",
+      "default": 10,
+      "min": 4,
+      "max": 20,
+      "label": "Hull of a new ship"
+    }
+  },
+  "records": {
+    "battle": {
+      "label": "Battle",
+      "plural": "Battles",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "terrain": "text?",
+        "round": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 30,
+          "label": "Round"
+        },
+        "phase": {
+          "type": "enum",
+          "values": [
+            "orders",
+            "clash",
+            "heroes",
+            "morale"
+          ],
+          "label": "Phase",
+          "default": "orders"
+        },
+        "wind": {
+          "type": "enum",
+          "values": [
+            "calm",
+            "breeze",
+            "gale"
+          ],
+          "label": "Wind",
+          "default": "breeze"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "planning",
+            "fighting",
+            "won",
+            "lost"
+          ],
+          "label": "State",
+          "default": "planning"
+        }
+      }
+    },
+    "unit": {
+      "label": "Unit",
+      "plural": "Units",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "side": {
+          "type": "enum",
+          "values": [
+            "ally",
+            "enemy"
+          ],
+          "label": "Side",
+          "default": "ally"
+        },
+        "arm": {
+          "type": "enum",
+          "values": [
+            "foot",
+            "archers",
+            "riders",
+            "siege",
+            "monsters"
+          ],
+          "label": "Arm",
+          "default": "foot"
+        },
+        "strength": {
+          "type": "int",
+          "default": 6,
+          "min": 0,
+          "max": 10,
+          "label": "Strength"
+        },
+        "morale": {
+          "type": "int",
+          "default": 6,
+          "min": 0,
+          "max": 10,
+          "label": "Morale"
+        },
+        "order": {
+          "type": "enum",
+          "values": [
+            "hold",
+            "advance",
+            "charge",
+            "retreat"
+          ],
+          "label": "Order",
+          "default": "hold"
+        },
+        "battle": "ref:battle?",
+        "state": {
+          "type": "enum",
+          "values": [
+            "ready",
+            "shaken",
+            "routed",
+            "destroyed"
+          ],
+          "label": "State",
+          "default": "ready"
+        }
+      }
+    },
+    "ship": {
+      "label": "Ship",
+      "plural": "Ships",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "hull": {
+          "type": "int",
+          "default": 10,
+          "min": 0,
+          "max": 20,
+          "label": "Hull"
+        },
+        "speed": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 6,
+          "label": "Speed"
+        },
+        "sail": {
+          "type": "enum",
+          "values": [
+            "furled",
+            "set",
+            "full"
+          ],
+          "label": "Sail",
+          "default": "set"
+        },
+        "point": {
+          "type": "enum",
+          "values": [
+            "with the wind",
+            "across",
+            "against"
+          ],
+          "label": "Point of sail",
+          "default": "across"
+        },
+        "battle": "ref:battle?",
+        "state": {
+          "type": "enum",
+          "values": [
+            "afloat",
+            "burning",
+            "sunk"
+          ],
+          "label": "State",
+          "default": "afloat"
+        }
+      }
+    },
+    "station": {
+      "label": "Crew station",
+      "plural": "Crew stations",
+      "title": "post",
+      "fields": {
+        "ship": "ref:ship",
+        "post": {
+          "type": "enum",
+          "values": [
+            "helm",
+            "gunnery",
+            "lookout",
+            "boarding",
+            "repairs"
+          ],
+          "label": "Post",
+          "default": "helm"
+        },
+        "crew": "text",
+        "skill": {
+          "type": "int",
+          "default": 1,
+          "min": 0,
+          "max": 5,
+          "label": "Skill (0 to 5)"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "deed",
+      "label": "Hero deed",
+      "icon": "fa-flag",
+      "max": "$heroDeeds",
+      "start": "$heroDeeds"
+    }
+  ],
+  "actions": [
+    {
+      "id": "fresh",
+      "label": "New round: deed back",
+      "by": "gm",
+      "resource": "deed",
+      "add": 1
+    },
+    {
+      "id": "deed",
+      "label": "Do a deed",
+      "by": "owner",
+      "resource": "deed",
+      "add": -1,
+      "effect": {
+        "chat": "{name} acts in the battle: {note}"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "on": "sessionStart",
+      "resource": "deed",
+      "set": "max"
+    }
+  ],
+  "commands": [
+    {
+      "word": "deed",
+      "action": "deed"
+    }
+  ],
+  "sheet": {
+    "title": "Hero deed",
+    "resources": [
+      "deed"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "deed"
+    ],
+    "actions": [
+      "fresh"
+    ]
+  },
+  "recordActions": [
+    {
+      "id": "new-battle",
+      "label": "New battle",
+      "by": "gm",
+      "record": "battle",
+      "do": "create",
+      "ask": [
+        "name",
+        "terrain",
+        "wind"
+      ]
+    },
+    {
+      "id": "next-round",
+      "label": "Next round",
+      "by": "gm",
+      "record": "battle",
+      "do": "add",
+      "field": "round",
+      "amount": 1,
+      "where": {
+        "state": "fighting"
+      },
+      "effect": {
+        "chat": "{battle.name}: a new round begins. Heroes have their deeds back."
+      }
+    },
+    {
+      "id": "begin",
+      "label": "Start the battle",
+      "by": "gm",
+      "record": "battle",
+      "do": "set",
+      "set": {
+        "state": "fighting",
+        "round": 1,
+        "phase": "orders"
+      },
+      "where": {
+        "state": "planning"
+      },
+      "effect": {
+        "chat": "The battle of {battle.name} begins!"
+      }
+    },
+    {
+      "id": "phase",
+      "label": "Set the phase",
+      "by": "gm",
+      "record": "battle",
+      "do": "set",
+      "ask": [
+        "phase"
+      ],
+      "where": {
+        "state": "fighting"
+      }
+    },
+    {
+      "id": "wind",
+      "label": "Change the wind",
+      "by": "gm",
+      "record": "battle",
+      "do": "set",
+      "ask": [
+        "wind"
+      ]
+    },
+    {
+      "id": "won",
+      "label": "Victory",
+      "by": "gm",
+      "record": "battle",
+      "do": "set",
+      "set": {
+        "state": "won"
+      },
+      "effect": {
+        "chat": "{battle.name} is won!"
+      }
+    },
+    {
+      "id": "lost",
+      "label": "Defeat",
+      "by": "gm",
+      "record": "battle",
+      "do": "set",
+      "set": {
+        "state": "lost"
+      },
+      "effect": {
+        "chat": "{battle.name} is lost."
+      }
+    },
+    {
+      "id": "add-unit",
+      "label": "Add a unit",
+      "by": "gm",
+      "record": "unit",
+      "do": "create",
+      "ask": [
+        "name",
+        "side",
+        "arm",
+        "battle"
+      ],
+      "set": {
+        "strength": "$startStrength",
+        "morale": "$startMorale"
+      }
+    },
+    {
+      "id": "order",
+      "label": "Give an order",
+      "by": "any",
+      "record": "unit",
+      "do": "set",
+      "ask": [
+        "order"
+      ],
+      "where": {
+        "state": "ready"
+      }
+    },
+    {
+      "id": "hurt",
+      "label": "Strength +/-",
+      "by": "gm",
+      "record": "unit",
+      "do": "add",
+      "field": "strength",
+      "amount": "ask"
+    },
+    {
+      "id": "shake",
+      "label": "Morale +/-",
+      "by": "gm",
+      "record": "unit",
+      "do": "add",
+      "field": "morale",
+      "amount": "ask"
+    },
+    {
+      "id": "shaken",
+      "label": "Shaken",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "state": "shaken"
+      },
+      "where": {
+        "state": "ready"
+      }
+    },
+    {
+      "id": "rally",
+      "label": "Rally",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "state": "ready"
+      },
+      "where": {
+        "state": "shaken"
+      },
+      "effect": {
+        "chat": "{unit.name} rallies!"
+      }
+    },
+    {
+      "id": "rout",
+      "label": "Routed",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "state": "routed"
+      },
+      "effect": {
+        "chat": "{unit.name} breaks and runs."
+      }
+    },
+    {
+      "id": "destroy",
+      "label": "Destroyed",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "state": "destroyed"
+      }
+    },
+    {
+      "id": "new-ship",
+      "label": "New ship",
+      "by": "gm",
+      "record": "ship",
+      "do": "create",
+      "ask": [
+        "name",
+        "speed",
+        "battle"
+      ],
+      "set": {
+        "hull": "$startHull"
+      }
+    },
+    {
+      "id": "hull",
+      "label": "Hull +/-",
+      "by": "gm",
+      "record": "ship",
+      "do": "add",
+      "field": "hull",
+      "amount": "ask"
+    },
+    {
+      "id": "sail",
+      "label": "Set the sail",
+      "by": "any",
+      "record": "ship",
+      "do": "set",
+      "ask": [
+        "sail"
+      ],
+      "where": {
+        "state": "afloat"
+      }
+    },
+    {
+      "id": "point",
+      "label": "Change course",
+      "by": "any",
+      "record": "ship",
+      "do": "set",
+      "ask": [
+        "point"
+      ],
+      "where": {
+        "state": "afloat"
+      },
+      "effect": {
+        "chat": "{ship.name} changes course."
+      }
+    },
+    {
+      "id": "sink",
+      "label": "Sunk",
+      "by": "gm",
+      "record": "ship",
+      "do": "set",
+      "set": {
+        "state": "sunk"
+      },
+      "effect": {
+        "chat": "{ship.name} goes down!"
+      }
+    },
+    {
+      "id": "man",
+      "label": "Man a station",
+      "by": "any",
+      "record": "station",
+      "do": "create",
+      "ask": [
+        "ship",
+        "post",
+        "crew",
+        "skill"
+      ],
+      "effect": {
+        "chat": "{station.crew} takes the {station.post} of {ship.name}."
+      }
+    },
+    {
+      "id": "stand-down",
+      "label": "Stand down",
+      "by": "any",
+      "record": "station",
+      "do": "remove"
+    }
+  ],
+  "views": [
+    {
+      "id": "battles",
+      "title": "Battles",
+      "record": "battle",
+      "place": "gm",
+      "columns": [
+        "name",
+        "round",
+        "phase",
+        "wind",
+        "state"
+      ],
+      "actions": [
+        "new-battle",
+        "begin",
+        "next-round",
+        "phase",
+        "wind",
+        "won",
+        "lost"
+      ]
+    },
+    {
+      "id": "units",
+      "title": "Units",
+      "record": "unit",
+      "place": "gm",
+      "columns": [
+        "name",
+        "side",
+        "arm",
+        "strength",
+        "morale",
+        "order",
+        "state"
+      ],
+      "actions": [
+        "add-unit",
+        "hurt",
+        "shake",
+        "shaken",
+        "rally",
+        "rout",
+        "destroy"
+      ]
+    },
+    {
+      "id": "ships",
+      "title": "Ships",
+      "record": "ship",
+      "place": "gm",
+      "columns": [
+        "name",
+        "hull",
+        "speed",
+        "sail",
+        "point",
+        "state"
+      ],
+      "actions": [
+        "new-ship",
+        "hull",
+        "sail",
+        "point",
+        "sink"
+      ]
+    },
+    {
+      "id": "posts",
+      "title": "Stations",
+      "record": "station",
+      "place": "gm",
+      "columns": [
+        "ship",
+        "post",
+        "crew",
+        "skill"
+      ],
+      "actions": [
+        "man",
+        "stand-down"
+      ]
+    },
+    {
+      "id": "field",
+      "title": "The field",
+      "record": "unit",
+      "place": "player",
+      "columns": [
+        "name",
+        "side",
+        "arm",
+        "strength",
+        "morale",
+        "order",
+        "state"
+      ],
+      "actions": [
+        "order"
+      ]
+    },
+    {
+      "id": "deck",
+      "title": "Ships",
+      "record": "ship",
+      "place": "player",
+      "columns": [
+        "name",
+        "hull",
+        "speed",
+        "sail",
+        "point"
+      ],
+      "actions": [
+        "sail",
+        "point"
+      ]
+    },
+    {
+      "id": "crew",
+      "title": "Crew stations",
+      "record": "station",
+      "place": "player",
+      "columns": [
+        "ship",
+        "post",
+        "crew",
+        "skill"
+      ],
+      "actions": [
+        "man",
+        "stand-down"
+      ]
+    }
+  ],
+  "rolls": [
+    {
+      "id": "deed",
+      "label": "Hero deed roll",
+      "kind": "d20",
+      "mode": "normal",
+      "note": "deed battle",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "deedroll"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "deed-win",
+      "label": "A deed that turns the fight",
+      "on": "roll",
+      "if": {
+        "word": "deed",
+        "who": "pc",
+        "totalAtLeast": 15
+      },
+      "do": [
+        {
+          "chat": "{name}'s deed turns the fight ({total}): a unit of your choice gains 1 strength or 1 morale."
+        }
+      ]
+    },
+    {
+      "id": "deed-fail",
+      "label": "A deed that goes wrong",
+      "on": "roll",
+      "if": {
+        "word": "deed",
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} fumbled a battle deed: the hero is cut off, or a nearby unit loses 1 morale."
+        }
+      ]
+    },
+    {
+      "id": "half-down",
+      "label": "The enemy wavers",
+      "on": "foesHalfDown",
+      "if": {},
+      "do": [
+        {
+          "gmnote": "Half the foes are down: call a morale check for each enemy unit."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "War Table (house rule)",
+      "text": "Our own short rules for battles, sieges and ships.\n\n**Units.** A unit has **Strength** (0 to 10: how many are fighting) and **Morale** (0 to 10: how hard they hold). It has an arm: *foot*, *archers*, *riders*, *siege* or *monsters*. Each carries an **order**: hold, advance, charge or retreat.\n\n**A battle round** has four short phases.\n1. **Orders**: each side sets one order for each unit.\n2. **Clash**: for each pair of units, each side rolls a d6 per 2 strength (at least 1). A **5 or 6** hits. Each hit takes 1 strength off the other unit. *Charge* adds a die for riders; *archers* hit at range before the clash; *siege* ignores walls on a 6. Terrain can give a die or take one.\n3. **Heroes**: each hero has one **deed** a round (`/deed`): attack a commander, hold a gap, rally a unit, sneak a gate. Roll `/deedroll`; 15 or more turns the fight.\n4. **Morale**: a unit that lost strength this round rolls a d6; if it is above its morale the unit is **shaken**. Shaken at 0 morale: **routed**. At 0 strength, it is **destroyed**.\n\nThe battle is won when the other side has no units ready, or a commander falls.\n\n**Ships.** A ship has **Hull**, **Speed**, a sail (furled, set, full) and a point of sail. With the wind: +1 speed. Against it: -1. In a gale a full sail may snap on a 1. **Stations** (helm, gunnery, lookout, boarding, repairs) are manned by crew with a skill 0 to 5: a hero or crew member adds their skill to the d20 roll for their post. Each hit from guns or ramming takes hull. At 0 hull the ship sinks."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "battle",
+      "siege",
+      "army",
+      "unit morale",
+      "ship combat",
+      "crew station",
+      "war table",
+      "wind and sail"
+    ],
+    "gm": "War Table is on. Run a battle in four phases: orders, clash, heroes, morale. Add units with strength and morale, set orders, and for each pair roll a d6 per 2 strength (5 or 6 hits). Use the Strength and Morale actions to record changes and press Next round. Each hero has one deed a round. For ships track hull, sail and the point of sail; wind helps or hinders speed.",
+    "player": "In a battle, give your unit its order, then your hero has one deed each round: type /deed and say what you do, then roll /deedroll (15 or more turns the fight). On a ship, man a station and add your skill to rolls for that post."
+  }
+}

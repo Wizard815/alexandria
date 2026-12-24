@@ -1,0 +1,468 @@
+{
+  "kit": 2,
+  "id": "monster-taming",
+  "name": "Monster Taming",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Befriend or tame creatures with bond levels, training and commands. Tamed creatures join the Crew list.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "crew",
+      "harvest-craft",
+      "initiative",
+      "encounters",
+      "sheet",
+      "hirelings"
+    ]
+  },
+  "options": {
+    "trainDays": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 14,
+      "label": "Long rests of training to finish a stage"
+    },
+    "treatMax": {
+      "type": "int",
+      "default": 5,
+      "min": 1,
+      "max": 10,
+      "label": "Most treats a player can carry"
+    }
+  },
+  "records": {
+    "creature": {
+      "label": "Creature",
+      "plural": "Creatures",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "species": "text",
+        "bond": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 5,
+          "label": "Bond (0 to 5)"
+        },
+        "training": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 30,
+          "label": "Training"
+        },
+        "goal": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "label": "Rests to train"
+        },
+        "trained": {
+          "type": "bool",
+          "default": false,
+          "label": "Trained"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "befriending",
+            "tamed",
+            "lost"
+          ],
+          "label": "State",
+          "default": "befriending"
+        }
+      }
+    },
+    "command": {
+      "label": "Command",
+      "plural": "Commands",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "creature": "ref:creature",
+        "name": "text",
+        "effect": "text?",
+        "progress": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 30,
+          "label": "Training"
+        },
+        "days": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 30,
+          "label": "Rests to learn"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "learning",
+            "known"
+          ],
+          "label": "State",
+          "default": "learning"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "treat",
+      "label": "Treat",
+      "icon": "fa-bone",
+      "max": "$treatMax",
+      "start": 2
+    }
+  ],
+  "actions": [
+    {
+      "id": "give",
+      "label": "Give a treat",
+      "by": "gm",
+      "resource": "treat",
+      "add": 1,
+      "askReason": true
+    },
+    {
+      "id": "feed",
+      "label": "Feed a creature",
+      "by": "owner",
+      "resource": "treat",
+      "add": -1,
+      "effect": {
+        "chat": "{name} offers a treat ({note}): advantage on the next befriend roll."
+      }
+    }
+  ],
+  "commands": [
+    {
+      "word": "treat",
+      "action": "feed"
+    }
+  ],
+  "sheet": {
+    "title": "Treats",
+    "resources": [
+      "treat"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "treat"
+    ],
+    "actions": [
+      "give"
+    ]
+  },
+  "recordActions": [
+    {
+      "id": "approach",
+      "label": "Start befriending",
+      "by": "gm",
+      "record": "creature",
+      "do": "create",
+      "ask": [
+        "name",
+        "species"
+      ],
+      "set": {
+        "goal": "$trainDays"
+      },
+      "effect": {
+        "chat": "{name} begins to win over {creature.name} the {creature.species}."
+      }
+    },
+    {
+      "id": "bond-up",
+      "label": "Bond +1",
+      "by": "gm",
+      "record": "creature",
+      "do": "add",
+      "field": "bond",
+      "amount": 1
+    },
+    {
+      "id": "bond-down",
+      "label": "Bond -1",
+      "by": "gm",
+      "record": "creature",
+      "do": "add",
+      "field": "bond",
+      "amount": -1
+    },
+    {
+      "id": "tame",
+      "label": "It is tamed",
+      "by": "gm",
+      "record": "creature",
+      "do": "set",
+      "set": {
+        "state": "tamed"
+      },
+      "where": {
+        "state": "befriending"
+      },
+      "effect": {
+        "chat": "{creature.name} the {creature.species} joins {name} as a companion. Add it to the Crew list."
+      }
+    },
+    {
+      "id": "train",
+      "label": "Train today",
+      "by": "owner",
+      "record": "creature",
+      "do": "add",
+      "field": "training",
+      "amount": 1,
+      "where": {
+        "state": "tamed"
+      }
+    },
+    {
+      "id": "lose",
+      "label": "It leaves",
+      "by": "gm",
+      "record": "creature",
+      "do": "set",
+      "set": {
+        "state": "lost"
+      },
+      "effect": {
+        "chat": "{creature.name} wanders off."
+      }
+    },
+    {
+      "id": "teach",
+      "label": "Teach a command",
+      "by": "owner",
+      "record": "command",
+      "do": "create",
+      "ask": [
+        "creature",
+        "name",
+        "effect"
+      ],
+      "set": {
+        "days": "$trainDays"
+      },
+      "effect": {
+        "chat": "{name} starts teaching {creature.name} to {command.name}."
+      }
+    },
+    {
+      "id": "command",
+      "label": "Give the command",
+      "by": "owner",
+      "record": "command",
+      "do": "set",
+      "set": {
+        "state": "known"
+      },
+      "where": {
+        "state": "known"
+      },
+      "effect": {
+        "chat": "{name} commands {creature.name}: {command.name}! {command.effect}"
+      }
+    },
+    {
+      "id": "mastered",
+      "label": "It knows it",
+      "by": "gm",
+      "record": "command",
+      "do": "set",
+      "set": {
+        "state": "known"
+      },
+      "where": {
+        "state": "learning"
+      }
+    }
+  ],
+  "timers": [
+    {
+      "id": "train-rest",
+      "record": "creature",
+      "on": "longRest",
+      "where": {
+        "state": "tamed",
+        "trained": false
+      },
+      "field": "training",
+      "add": 1,
+      "goal": "goal",
+      "done": {
+        "set": {
+          "trained": true
+        },
+        "chat": "{name}'s {creature.name} is fully trained."
+      }
+    },
+    {
+      "id": "learn-rest",
+      "record": "command",
+      "on": "longRest",
+      "where": {
+        "state": "learning"
+      },
+      "field": "progress",
+      "add": 1,
+      "goal": "days",
+      "done": {
+        "set": {
+          "state": "known"
+        },
+        "chat": "{creature.name} learns {command.name}."
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "mine",
+      "title": "My creatures",
+      "record": "creature",
+      "place": "sheet",
+      "columns": [
+        "name",
+        "species",
+        "bond",
+        "training",
+        "state"
+      ],
+      "where": {
+        "state": "tamed"
+      },
+      "actions": [
+        "train"
+      ]
+    },
+    {
+      "id": "cmds",
+      "title": "Commands",
+      "record": "command",
+      "place": "sheet",
+      "columns": [
+        "creature",
+        "name",
+        "progress",
+        "state"
+      ],
+      "actions": [
+        "teach",
+        "command"
+      ]
+    },
+    {
+      "id": "gm",
+      "title": "Creatures",
+      "record": "creature",
+      "place": "gm",
+      "columns": [
+        "name",
+        "species",
+        "bond",
+        "training",
+        "goal",
+        "state"
+      ],
+      "actions": [
+        "approach",
+        "bond-up",
+        "bond-down",
+        "tame",
+        "lose"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "party",
+      "title": "Companions",
+      "record": "creature",
+      "place": "player",
+      "columns": [
+        "name",
+        "species",
+        "bond",
+        "trained"
+      ],
+      "where": {
+        "state": "tamed"
+      }
+    }
+  ],
+  "rolls": [
+    {
+      "id": "befriend",
+      "label": "Befriend a creature",
+      "kind": "d20",
+      "mode": "normal",
+      "note": "befriend animal handling check",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "befriend"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "win",
+      "label": "A good befriend roll",
+      "on": "roll",
+      "if": {
+        "word": "befriend",
+        "who": "pc",
+        "totalAtLeast": 15
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled {total} to befriend: raise the creature's bond by 1."
+        }
+      ]
+    },
+    {
+      "id": "spook",
+      "label": "A bad befriend roll",
+      "on": "roll",
+      "if": {
+        "word": "befriend",
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled a natural 1 to befriend: the creature bolts or lashes out."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Monster Taming (house rule)",
+      "text": "A creature that is not hostile can be won over. Use a **befriend roll** (`/befriend`, an Animal Handling or Nature check). A treat gives advantage.\n\n**Bond levels**\n- **0 Wary**: it watches you.\n- **1 Curious**: it comes near.\n- **2 Friendly**: it follows you and takes treats.\n- **3 Trusting**: it fights beside you. Now it can be tamed.\n- **4 Loyal**: it obeys one command a round.\n- **5 Bonded**: it will not leave you; once a day it acts on its own, for free.\n\nThe GM raises bond with a roll of 15 or more, kind acts and treats; lowers it when you hurt or abandon the creature.\n\n**Training.** A tamed creature trains on long rests; when the rests are in it counts as trained. Teach it a **command** (Fetch, Guard, Hide, Stay) and after a few rests it knows it. A trained creature acts on your turn, and takes a move or one simple action. Tamed creatures join the party's **crew**."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "tame a creature",
+      "befriend",
+      "animal companion",
+      "bond level",
+      "taming",
+      "beast training"
+    ],
+    "gm": "Monster Taming is on. When a player wants to befriend a creature, start befriending, ask for a befriend roll (advantage with a treat), and raise bond on 15 or more. At bond 3 or higher it can be tamed with the tame action; remind the player to add it to the Crew list. Training moves on long rests.",
+    "player": "You can win over creatures. Use /befriend (Animal Handling or Nature), and offer a treat with /treat for advantage. Bond grows from 0 to 5. A tamed creature trains on long rests and can learn commands."
+  }
+}
