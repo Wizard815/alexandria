@@ -1,0 +1,1094 @@
+{
+  "kit": 2,
+  "id": "social-event",
+  "name": "Social Event builder",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Run a ball, feast or market day: venue zones, guests with agendas, an event timeline the party can derail, and topics of conversation.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "encounters",
+      "scene-challenges",
+      "living-factions",
+      "rumour-mill",
+      "tavern",
+      "faction-renown",
+      "random-tables",
+      "playerscreen"
+    ]
+  },
+  "options": {
+    "poise": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "label": "Poise each",
+      "help": "Poise lets a player keep a social check or dodge a scandal."
+    },
+    "scandalAt": {
+      "type": "int",
+      "default": 8,
+      "min": 4,
+      "max": 12,
+      "label": "Tension for a scandal",
+      "help": "At this tension (0 to 12) the event breaks into scandal."
+    }
+  },
+  "resources": [
+    {
+      "id": "poise",
+      "label": "Poise",
+      "icon": "fa-masks-theater",
+      "max": "$poise",
+      "start": "$poise"
+    }
+  ],
+  "actions": [
+    {
+      "id": "keep-face",
+      "label": "Keep your poise",
+      "by": "owner",
+      "resource": "poise",
+      "add": -1,
+      "askReason": true,
+      "effect": {
+        "chat": "{name} spends poise to save face: {note}"
+      }
+    },
+    {
+      "id": "give-poise",
+      "label": "Give poise",
+      "by": "gm",
+      "resource": "poise",
+      "add": 1,
+      "askReason": true
+    }
+  ],
+  "triggers": [
+    {
+      "on": "longRest",
+      "resource": "poise",
+      "set": "max"
+    }
+  ],
+  "commands": [
+    {
+      "word": "poise",
+      "action": "keep-face"
+    }
+  ],
+  "sheet": {
+    "title": "Poise",
+    "resources": [
+      "poise"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "poise"
+    ],
+    "actions": [
+      "give-poise"
+    ]
+  },
+  "rolls": [
+    {
+      "id": "mingle",
+      "label": "Work the room",
+      "kind": "d20",
+      "mode": "normal",
+      "note": "Charisma. DC 10 friendly, 13 guarded, 16 hostile.",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "mingle"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "mingle-1",
+      "label": "A faux pas",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "check"
+        ],
+        "word": "mingle",
+        "natural": [
+          1
+        ]
+      },
+      "do": [
+        {
+          "gmnote": "{name} made a faux pas. Add 1 tension, and a guest remembers it."
+        }
+      ]
+    },
+    {
+      "id": "mingle-high",
+      "label": "A guest opens up",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "check"
+        ],
+        "word": "mingle",
+        "totalAtLeast": 18
+      },
+      "do": [
+        {
+          "gmnote": "{name} charmed the room ({total}). A guest shares their agenda, a rumour, or a favour."
+        }
+      ]
+    }
+  ],
+  "records": {
+    "event": {
+      "label": "Event",
+      "plural": "Events",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": {
+          "type": "enum",
+          "values": [
+            "ball",
+            "feast",
+            "market",
+            "wedding",
+            "tournament",
+            "funeral",
+            "festival"
+          ],
+          "default": "ball",
+          "label": "Kind"
+        },
+        "host": {
+          "type": "text",
+          "optional": true,
+          "label": "Host"
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "planning",
+            "running",
+            "over"
+          ],
+          "default": "planning",
+          "label": "Status"
+        },
+        "prep": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Days of preparation"
+        },
+        "prepGoal": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 90,
+          "label": "Days until it starts"
+        },
+        "hour": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 24,
+          "label": "Hour"
+        },
+        "tension": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 12,
+          "label": "Tension (0 to 12)"
+        }
+      }
+    },
+    "zone": {
+      "label": "Zone",
+      "plural": "Venue zones",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "event": "ref:event?",
+        "feature": {
+          "type": "text",
+          "label": "What is here"
+        },
+        "crowd": {
+          "type": "enum",
+          "values": [
+            "empty",
+            "light",
+            "busy",
+            "packed"
+          ],
+          "default": "busy",
+          "label": "Crowd"
+        },
+        "secret": {
+          "type": "text",
+          "optional": true,
+          "label": "Secret (GM)",
+          "secret": true
+        }
+      }
+    },
+    "guest": {
+      "label": "Guest",
+      "plural": "Guests",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "event": "ref:event?",
+        "role": {
+          "type": "text",
+          "label": "Who they are"
+        },
+        "agenda": {
+          "type": "text",
+          "label": "What they want tonight"
+        },
+        "faction": {
+          "type": "text",
+          "optional": true,
+          "label": "Faction"
+        },
+        "zone": "ref:zone?",
+        "mood": {
+          "type": "enum",
+          "values": [
+            "hostile",
+            "cool",
+            "neutral",
+            "warm",
+            "fond"
+          ],
+          "default": "neutral",
+          "label": "Mood toward the party"
+        },
+        "secret": {
+          "type": "text",
+          "optional": true,
+          "label": "Secret (GM)",
+          "secret": true
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "present",
+            "left",
+            "removed"
+          ],
+          "default": "present",
+          "label": "Status"
+        }
+      }
+    },
+    "beat": {
+      "label": "Event on the timeline",
+      "plural": "Timeline",
+      "title": "what",
+      "fields": {
+        "event": "ref:event?",
+        "at": {
+          "type": "int",
+          "default": 1,
+          "min": 0,
+          "max": 24,
+          "label": "Hour"
+        },
+        "what": {
+          "type": "text",
+          "label": "What happens"
+        },
+        "derail": {
+          "type": "text",
+          "optional": true,
+          "label": "How the party can derail it"
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "pending",
+            "happening",
+            "done",
+            "derailed"
+          ],
+          "default": "pending",
+          "label": "Status"
+        }
+      }
+    },
+    "topic": {
+      "label": "Topic",
+      "plural": "Topics",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "event": "ref:event?",
+        "effect": {
+          "type": "text",
+          "label": "What raising it does"
+        },
+        "heat": {
+          "type": "enum",
+          "values": [
+            "cold",
+            "warm",
+            "hot"
+          ],
+          "default": "warm",
+          "label": "Heat"
+        },
+        "used": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Times used"
+        }
+      }
+    },
+    "move": {
+      "label": "Hour plan",
+      "plural": "Hour plans",
+      "owned": true,
+      "title": "approach",
+      "fields": {
+        "approach": {
+          "type": "enum",
+          "values": [
+            "mingle",
+            "eavesdrop",
+            "perform",
+            "snoop",
+            "lowprofile"
+          ],
+          "default": "mingle",
+          "label": "Approach"
+        },
+        "where": {
+          "type": "text",
+          "optional": true,
+          "label": "Where"
+        },
+        "result": {
+          "type": "text",
+          "optional": true,
+          "label": "Result"
+        }
+      }
+    },
+    "idea": {
+      "label": "Quick idea",
+      "plural": "Quick ideas",
+      "title": "text",
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "values": [
+            "zone",
+            "guest",
+            "beat",
+            "topic"
+          ],
+          "default": "guest",
+          "label": "For"
+        },
+        "text": "text"
+      },
+      "seed": [
+        {
+          "kind": "zone",
+          "text": "The grand hall: music, dancing and the host's high table."
+        },
+        {
+          "kind": "zone",
+          "text": "The gallery: portraits, quiet corners and whispered deals."
+        },
+        {
+          "kind": "zone",
+          "text": "The kitchens and cellar: servants' talk and things moved in the dark."
+        },
+        {
+          "kind": "zone",
+          "text": "The garden: lanterns, a fountain, and people who want not to be overheard."
+        },
+        {
+          "kind": "zone",
+          "text": "The study: a locked door, a ledger and a guest who should not be inside."
+        },
+        {
+          "kind": "guest",
+          "text": "The host, anxious about a deal that must close tonight."
+        },
+        {
+          "kind": "guest",
+          "text": "A rival noble who wants the host to fail."
+        },
+        {
+          "kind": "guest",
+          "text": "A minstrel who knows every secret in the room."
+        },
+        {
+          "kind": "guest",
+          "text": "A guard captain who has been told to watch the party."
+        },
+        {
+          "kind": "guest",
+          "text": "A merchant with a cursed gift to give away."
+        },
+        {
+          "kind": "guest",
+          "text": "A young heir who wants to escape an arranged match."
+        },
+        {
+          "kind": "guest",
+          "text": "An old friend of the party, with a request."
+        },
+        {
+          "kind": "guest",
+          "text": "A priest who sees too much."
+        },
+        {
+          "kind": "guest",
+          "text": "A spy from another court, pretending to be a cook."
+        },
+        {
+          "kind": "guest",
+          "text": "A drunk who is sober when it matters."
+        },
+        {
+          "kind": "beat",
+          "text": "Hour 1: arrivals. The host greets the guests and names the evening's purpose."
+        },
+        {
+          "kind": "beat",
+          "text": "Hour 2: the first toast. Someone says something they should not."
+        },
+        {
+          "kind": "beat",
+          "text": "Hour 3: the dance or the game. A private deal changes hands."
+        },
+        {
+          "kind": "beat",
+          "text": "Hour 4: a surprise. A scream, a crash, a theft, a proposal."
+        },
+        {
+          "kind": "beat",
+          "text": "Hour 5: the reckoning. The host's plan lands, or falls apart."
+        },
+        {
+          "kind": "topic",
+          "text": "The war in the north, and who profits."
+        },
+        {
+          "kind": "topic",
+          "text": "The host's debts."
+        },
+        {
+          "kind": "topic",
+          "text": "A missing person from last month."
+        },
+        {
+          "kind": "topic",
+          "text": "The strange lights seen over the old road."
+        },
+        {
+          "kind": "topic",
+          "text": "The party's own reputation, true or not."
+        }
+      ]
+    }
+  },
+  "recordActions": [
+    {
+      "id": "new-event",
+      "label": "New event",
+      "by": "gm",
+      "record": "event",
+      "do": "create",
+      "ask": [
+        "name",
+        "kind",
+        "host",
+        "prepGoal"
+      ]
+    },
+    {
+      "id": "begin",
+      "label": "Begin the event",
+      "by": "gm",
+      "record": "event",
+      "do": "set",
+      "set": {
+        "status": "running",
+        "hour": 0,
+        "tension": 0
+      },
+      "where": {
+        "status": "planning"
+      },
+      "effect": {
+        "chat": "{event.name} begins."
+      }
+    },
+    {
+      "id": "advance",
+      "label": "Next hour",
+      "by": "gm",
+      "record": "event",
+      "do": "add",
+      "field": "hour",
+      "amount": 1,
+      "where": {
+        "status": "running"
+      },
+      "effect": {
+        "chat": "Hour {hour} of {event.name}."
+      }
+    },
+    {
+      "id": "tension",
+      "label": "Change tension",
+      "by": "gm",
+      "record": "event",
+      "do": "add",
+      "field": "tension",
+      "amount": "ask",
+      "where": {
+        "status": "running"
+      },
+      "effect": {
+        "gmnote": "Tension at {event.name}: {tension}. {note}"
+      }
+    },
+    {
+      "id": "end",
+      "label": "End the event",
+      "by": "gm",
+      "record": "event",
+      "do": "set",
+      "set": {
+        "status": "over"
+      },
+      "where": {
+        "status": "running"
+      },
+      "effect": {
+        "chat": "{event.name} is over."
+      }
+    },
+    {
+      "id": "add-zone",
+      "label": "Add a zone",
+      "by": "gm",
+      "record": "zone",
+      "do": "create",
+      "ask": [
+        "name",
+        "event",
+        "feature",
+        "crowd",
+        "secret"
+      ]
+    },
+    {
+      "id": "crowd",
+      "label": "Change the crowd",
+      "by": "gm",
+      "record": "zone",
+      "do": "set",
+      "ask": [
+        "crowd"
+      ]
+    },
+    {
+      "id": "add-guest",
+      "label": "Add a guest",
+      "by": "gm",
+      "record": "guest",
+      "do": "create",
+      "ask": [
+        "name",
+        "event",
+        "role",
+        "agenda",
+        "faction",
+        "zone",
+        "secret"
+      ]
+    },
+    {
+      "id": "update-guest",
+      "label": "Mood and place",
+      "by": "gm",
+      "record": "guest",
+      "do": "set",
+      "ask": [
+        "mood",
+        "zone"
+      ],
+      "where": {
+        "status": "present"
+      }
+    },
+    {
+      "id": "guest-leaves",
+      "label": "Leaves",
+      "by": "gm",
+      "record": "guest",
+      "do": "set",
+      "set": {
+        "status": "left"
+      },
+      "where": {
+        "status": "present"
+      },
+      "effect": {
+        "chat": "{guest.name} leaves the event."
+      }
+    },
+    {
+      "id": "add-beat",
+      "label": "Add to the timeline",
+      "by": "gm",
+      "record": "beat",
+      "do": "create",
+      "ask": [
+        "event",
+        "at",
+        "what",
+        "derail"
+      ]
+    },
+    {
+      "id": "run-beat",
+      "label": "It happens",
+      "by": "gm",
+      "record": "beat",
+      "do": "set",
+      "set": {
+        "status": "happening"
+      },
+      "where": {
+        "status": "pending"
+      },
+      "effect": {
+        "chat": "{beat.what}"
+      }
+    },
+    {
+      "id": "derail",
+      "label": "Derailed",
+      "by": "gm",
+      "record": "beat",
+      "do": "set",
+      "set": {
+        "status": "derailed"
+      },
+      "where": {
+        "status": "pending"
+      },
+      "effect": {
+        "gmnote": "The party derailed: {beat.what}. Say what happens instead."
+      }
+    },
+    {
+      "id": "beat-done",
+      "label": "Done",
+      "by": "gm",
+      "record": "beat",
+      "do": "set",
+      "set": {
+        "status": "done"
+      },
+      "where": {
+        "status": "happening"
+      }
+    },
+    {
+      "id": "add-topic",
+      "label": "Add a topic",
+      "by": "gm",
+      "record": "topic",
+      "do": "create",
+      "ask": [
+        "name",
+        "event",
+        "effect",
+        "heat"
+      ]
+    },
+    {
+      "id": "topic-heat",
+      "label": "Change its heat",
+      "by": "gm",
+      "record": "topic",
+      "do": "set",
+      "ask": [
+        "heat"
+      ]
+    },
+    {
+      "id": "use-topic",
+      "label": "Raised it",
+      "by": "gm",
+      "record": "topic",
+      "do": "add",
+      "field": "used",
+      "amount": 1
+    },
+    {
+      "id": "go-mingle",
+      "label": "Mingle",
+      "by": "owner",
+      "record": "move",
+      "do": "create",
+      "set": {
+        "approach": "mingle"
+      },
+      "ask": [
+        "where"
+      ],
+      "effect": {
+        "chat": "{name} works the room."
+      }
+    },
+    {
+      "id": "go-listen",
+      "label": "Eavesdrop",
+      "by": "owner",
+      "record": "move",
+      "do": "create",
+      "set": {
+        "approach": "eavesdrop"
+      },
+      "ask": [
+        "where"
+      ]
+    },
+    {
+      "id": "go-perform",
+      "label": "Perform or entertain",
+      "by": "owner",
+      "record": "move",
+      "do": "create",
+      "set": {
+        "approach": "perform"
+      },
+      "ask": [
+        "where"
+      ],
+      "effect": {
+        "chat": "{name} takes the floor."
+      }
+    },
+    {
+      "id": "go-snoop",
+      "label": "Snoop around",
+      "by": "owner",
+      "record": "move",
+      "do": "create",
+      "set": {
+        "approach": "snoop"
+      },
+      "ask": [
+        "where"
+      ]
+    },
+    {
+      "id": "go-quiet",
+      "label": "Stay out of sight",
+      "by": "owner",
+      "record": "move",
+      "do": "create",
+      "set": {
+        "approach": "lowprofile"
+      },
+      "ask": [
+        "where"
+      ]
+    },
+    {
+      "id": "move-result",
+      "label": "Say what happens",
+      "by": "gm",
+      "record": "move",
+      "do": "set",
+      "ask": [
+        "result"
+      ]
+    },
+    {
+      "id": "new-idea",
+      "label": "Add an idea",
+      "by": "gm",
+      "record": "idea",
+      "do": "create",
+      "ask": [
+        "kind",
+        "text"
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "id": "prepare",
+      "record": "event",
+      "on": "nextDay",
+      "where": {
+        "status": "planning"
+      },
+      "field": "prep",
+      "add": 1,
+      "goal": "prepGoal",
+      "done": {
+        "set": {
+          "status": "running",
+          "hour": 0
+        },
+        "chat": "{event.name} begins tonight."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "id": "the-hour",
+      "button": "The hour turns",
+      "title": "What do you do this hour?",
+      "text": "Pick your approach. The GM sets the scene and the DC.",
+      "choices": [
+        {
+          "label": "Mingle",
+          "action": "go-mingle"
+        },
+        {
+          "label": "Eavesdrop",
+          "action": "go-listen"
+        },
+        {
+          "label": "Perform",
+          "action": "go-perform"
+        },
+        {
+          "label": "Snoop around",
+          "action": "go-snoop"
+        },
+        {
+          "label": "Stay out of sight",
+          "action": "go-quiet"
+        },
+        {
+          "label": "Skip",
+          "skip": true
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "events",
+      "title": "Events",
+      "record": "event",
+      "place": "gm",
+      "columns": [
+        "name",
+        "kind",
+        "status",
+        "hour",
+        "tension",
+        "prep",
+        "prepGoal"
+      ],
+      "actions": [
+        "begin",
+        "advance",
+        "tension",
+        "end"
+      ]
+    },
+    {
+      "id": "zones",
+      "title": "Venue zones",
+      "record": "zone",
+      "place": "gm",
+      "columns": [
+        "name",
+        "feature",
+        "crowd",
+        "secret"
+      ],
+      "actions": [
+        "crowd"
+      ]
+    },
+    {
+      "id": "guests",
+      "title": "Guests",
+      "record": "guest",
+      "place": "gm",
+      "columns": [
+        "name",
+        "role",
+        "agenda",
+        "zone",
+        "mood",
+        "status"
+      ],
+      "actions": [
+        "update-guest",
+        "guest-leaves"
+      ]
+    },
+    {
+      "id": "timeline",
+      "title": "Timeline",
+      "record": "beat",
+      "place": "gm",
+      "columns": [
+        "at",
+        "what",
+        "derail",
+        "status"
+      ],
+      "actions": [
+        "run-beat",
+        "derail",
+        "beat-done"
+      ]
+    },
+    {
+      "id": "topics",
+      "title": "Topics",
+      "record": "topic",
+      "place": "gm",
+      "columns": [
+        "name",
+        "effect",
+        "heat",
+        "used"
+      ],
+      "actions": [
+        "topic-heat",
+        "use-topic"
+      ]
+    },
+    {
+      "id": "plans",
+      "title": "Hour plans",
+      "record": "move",
+      "place": "gm",
+      "columns": [
+        "approach",
+        "where",
+        "result"
+      ],
+      "actions": [
+        "move-result"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "who-is-here",
+      "title": "Who is here",
+      "record": "guest",
+      "place": "player",
+      "columns": [
+        "name",
+        "role",
+        "zone"
+      ],
+      "where": {
+        "status": "present"
+      },
+      "actions": []
+    },
+    {
+      "id": "talk",
+      "title": "Talk of the evening",
+      "record": "topic",
+      "place": "player",
+      "columns": [
+        "name",
+        "heat"
+      ],
+      "actions": []
+    }
+  ],
+  "widgets": [
+    {
+      "id": "poise",
+      "title": "Social event",
+      "place": "own",
+      "show": [
+        {
+          "resource": "poise",
+          "label": "Poise"
+        },
+        {
+          "roll": "mingle"
+        },
+        {
+          "action": "keep-face"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Social events (house rule)",
+      "text": "A **social event** is a scene of **zones** (3 to 5 places), **guests** (about 10), a **timeline** (about 5 events) and **topics** (about 5). The party arrives, spends **hours** mingling, and the timeline moves on whether they act or not. They win by getting what they came for before the event ends, without a scandal."
+    },
+    {
+      "term": "The quick version",
+      "text": "Pick **3 to 5 zones**, **10 guests** and **5 timeline events** and **5 topics** from the Quick ideas list, or write your own. Each guest has one thing they **want tonight**. Write one line for each of the timeline's five hours and say **how the party can derail it**. That is all you need to run an evening."
+    },
+    {
+      "term": "Each hour",
+      "text": "The GM presses **The hour turns**. Each player picks an approach: **mingle**, **eavesdrop**, **perform**, **snoop** or **stay out of sight**, and says where. The GM names a DC (10 friendly, 13 guarded, 16 hostile) and the players roll (**/mingle** or a normal check). On a success the player learns something, gains a guest's goodwill, or gets closer to their aim. On a failure, **tension** rises by 1. Then the GM presses **Next hour** and runs the timeline event for that hour."
+    },
+    {
+      "term": "Guests and agendas",
+      "text": "Each guest has a **mood** toward the party (hostile to fond) and an **agenda**. A kind word or a favour moves the mood by one. A guest whose agenda the party helps becomes **warm**; a guest whose agenda they spoil turns **cool** or **hostile**. A guest at 'fond' will take a risk for the party once."
+    },
+    {
+      "term": "Tension and scandal",
+      "text": "**Tension** runs 0 to 12 (8 by default is a scandal). It goes up on a failed check, a faux pas, an insult, or a plan derailed. It goes down on a warm song, a good joke, a calming word or a guest who vouches for someone. At scandal, the event breaks: a fight, a walkout, a guard call. **Poise** (**/poise**) lets a player turn a failure into a near miss, or take 1 off the tension."
+    },
+    {
+      "term": "Derailing the timeline",
+      "text": "Each timeline event says **how the party can derail it** (steal the letter, warn the guest, break the toast). If they do it before its hour, mark it **derailed** and say what happens instead. Derailing is often better than letting it happen, but it can anger someone. A derailed event never happens twice."
+    },
+    {
+      "term": "Topics of conversation",
+      "text": "A **topic** is something people talk about. Raising a **hot** topic gets attention and a risk; a **warm** one is safe; a **cold** one is a dull way to meet someone. A topic's effect is written on it (for example \"the host's debts\": a guest who owes him leans closer). Raising it once makes it a little hotter."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "social event",
+      "the ball",
+      "a feast",
+      "market day",
+      "banquet",
+      "masquerade",
+      "mingle",
+      "work the room",
+      "the guests",
+      "guest list",
+      "the party attends",
+      "venue zones",
+      "gala"
+    ],
+    "gm": "Social Event builder is on. To build one fast: pick 3 to 5 zones, 10 guests with one agenda each, 5 timeline events and 5 topics (use the Quick ideas). Add them with new-event, add-zone, add-guest, add-beat, add-topic. During play, use Next hour and the timeline's run-beat; ask for mingle checks with the DC (10 friendly, 13 guarded, 16 hostile); add tension on failures; derail when the party spoils an event. Offer to call a scene challenge for a big moment, and living factions for who attends. Keep guests' secrets and agendas to yourself until earned.",
+    "player": "The party is at a social event. Say your approach each hour: mingle, eavesdrop, perform, snoop or stay out of sight, and where. You can see who is here and the talk of the evening. Spend poise (/poise) to save face. Do not look for guests' secrets in the lists; learn them in play."
+  }
+}

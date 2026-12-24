@@ -1,6 +1,7 @@
+import { codeModPageHashes } from './core/codemods.ts';
 import { RELEASE, VERSION } from './version.ts';
 import { gmRequest, gmValue } from './core/gmcompat.ts';
-import express, { type Request, type Response, type NextFunction } from 'express';
+import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type DB, openDb, run } from './core/db.ts';
@@ -10,7 +11,7 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, withAsker, withPriority } from './core/ai.ts';
+import { GM_PRIORITY, chat, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
@@ -35,8 +36,12 @@ import brokerRoutes from './routes/broker.ts';
 import approvalsRoutes from './routes/approvals.ts';
 import modelRoutes from './routes/models.ts';
 import mcpServerRoutes from './routes/mcpServer.ts';
-import { FEATURES, applyFeatureSchemas } from './features/registry.ts';
+import { FEATURES, applyFeatureSchema, applyFeatureSchemas, setAddonHost } from './features/registry.ts';
+import { partInUse } from './core/liveparts.ts';
+import { partOffIn } from './core/worldaddons.ts';
+import type { Feature } from './features/types.ts';
 import { registerFeatureHooks } from './features/mods/codehooks.ts';
+import { hasTrail, trail } from './core/trail.ts';
 
 export interface Deps {
   db: DB;
@@ -55,6 +60,17 @@ export interface Deps {
   startup: { warming: boolean; phase: string; since: number };
   /** Express's Router, for code mods (core/codemods.ts) that live outside the app's node_modules. */
   Router: typeof express.Router;
+  /**
+   * One JSON answer from the world's model for a job (core/ai.ts chatJson), for code mods that cannot import Alexandria's
+   * own files: null when no model answers or the answer is not JSON. Model calls count and log like any other.
+   */
+  askJson?: (job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<any | null>;
+  /** Model calls for code mods, which can't import the app's code: the same model jobs, queue, fallbacks and screening
+   *  as the app's own features (core/ai.ts). json gives the parsed object, or null when the model gave nothing usable. */
+  ai: {
+    json: <T = any>(job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<T | null>;
+    text: (job: TextJob, messages: ChatMessage[], opts?: { maxTokens?: number; temperature?: number }) => Promise<string>;
+  };
 }
 
 export interface AppOptions {
@@ -74,6 +90,7 @@ export interface AppOptions {
 
 export function audit(db: DB, worldId: string | null, accountId: string | null, action: string, detail = '') {
   run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
+  trail(db, { worldId, kind: 'action', name: action, accountId, detail: detail ? { detail: detail.slice(0, 500) } : undefined });
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -93,9 +110,15 @@ export function createApp(opts: AppOptions = {}) {
     jobs: jobsOf(db),
     startup: { warming: false, phase: '', since: Date.now() },
     Router: express.Router,
+    ai: null as unknown as Deps['ai'],
+  };
+  deps.ai = {
+    json: (job, messages, o) => chatJson(deps, job, messages, undefined, o),
+    text: async (job, messages, o) => (await chat(deps, job, { messages, maxTokens: o?.maxTokens, temperature: o?.temperature })).content,
   };
   // A check-in on /live stays fresh while its person keeps an event stream open.
   keepPresenceAlive(db, deps.hub);
+  deps.askJson = (job, messages, o = {}) => chatJson(deps, job, messages, undefined, o);
   // ALX_MODEL_CALLS=off starts with model calls switched off (and saves that); Admin → Models turns them back on.
   if (/^off$/i.test(deps.env.ALX_MODEL_CALLS ?? '')) setModelCalls(db, false);
 
@@ -110,7 +133,7 @@ export function createApp(opts: AppOptions = {}) {
   const hits = new Map<string, { n: number; at: number }>();
   const sweep = setInterval(() => { const cut = Date.now() - 60_000; for (const [k, v] of hits) if (v.at < cut) hits.delete(k); }, 60_000);
   sweep.unref();
-  app.use(['/api', '/mcp', '/v1'], (req, res, next) => {
+  app.use(['/api', '/mcp', '/v1', '/oauth'], (req, res, next) => {
     if (!limit) return next();
     const k = req.ip ?? 'unknown';
     const h = hits.get(k);
@@ -138,7 +161,8 @@ export function createApp(opts: AppOptions = {}) {
   });
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // A code mod's page (features/codemods) is shown in a frame inside Alexandria itself; nothing else may be framed.
+    res.setHeader('X-Frame-Options', req.path.startsWith('/codemod-pages/') ? 'SAMEORIGIN' : 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
@@ -166,10 +190,13 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/admin/models/activity', authenticate(db), requireAdmin, activityRoutes(deps));
   app.use('/api/admin/model-calls', authenticate(db), requireAdmin, modelCallsRoutes(deps));
   app.use('/api/admin/models/access', authenticate(db), requireAdmin, accessRoutes(deps));
-  for (const f of FEATURES) if (f.adminRoutes) app.use(`/api/admin/${f.adminMount ?? f.id}`, authenticate(db), requireAdmin, f.adminRoutes(deps));
+  // Parts mount into these slots, each behind a check that it is still the part in use (core/liveparts.ts): an addon
+  // package turned off, removed or replaced while the server runs stops answering, and a new one mounts here later.
+  const adminSlot = express.Router();
+  app.use('/api/admin', adminSlot);
 
   const w = express.Router({ mergeParams: true });
-  w.use(authenticate(db), loadWorld(db), gmGoesFirst);
+  w.use(authenticate(db), loadWorld(db), trailRequests(db), gmGoesFirst);
   w.use(worldRoutes(deps));
   w.use('/library', libraryRoutes(deps));
   w.use('/requests', requestRoutes(deps));
@@ -184,14 +211,58 @@ export function createApp(opts: AppOptions = {}) {
   w.use('/broker', brokerRoutes(deps));
   w.use('/approvals', approvalsRoutes(deps));
   // Hooks written in code (features and code mods): run where the feature's house rule is on (features/mods/codehooks.ts).
-  registerFeatureHooks(deps, FEATURES);
-  for (const f of FEATURES) if (f.worldRoutes) w.use(`/${f.worldMount ?? f.id}`, f.worldRoutes(deps));
+  const worldSlot = express.Router({ mergeParams: true });
+  w.use(worldSlot);
   app.use('/api/worlds/:world', w);
   app.get('/api/worlds', authenticate(db), listMyWorlds(deps));
 
   app.use('/v1', authenticate(db), modelRoutes(deps));
   app.use('/mcp', mcpServerRoutes(deps));
-  for (const f of FEATURES) f.appRoutes?.(app, deps);
+  const appSlot = express.Router();
+  app.use(appSlot);
+  const builtIn = new Set(FEATURES.map((f) => f.id));
+  const stops = new Map<Feature, () => void>();
+  const only = (f: Feature, r: express.Router) => {
+    const gate = (req: Request, res: Response, next: NextFunction) => (partInUse(f.id, f) ? r(req, res, next) : next());
+    // The router's routes stay visible to whoever walks the app (the security tests list every route this way).
+    return Object.assign(gate, { stack: r.stack });
+  };
+  // A part from an addon package answers in a world only when that world has the addon on (core/worldaddons.ts).
+  const onlyInWorld = (f: Feature, r: express.Router) => {
+    const gate = (req: Request, res: Response, next: NextFunction) => {
+      const w = res.locals.w as WorldCtx | undefined;
+      return partInUse(f.id, f) && !(w && partOffIn(db, w.world.id, f.id)) ? r(req, res, next) : next();
+    };
+    return Object.assign(gate, { stack: r.stack });
+  };
+  const mounted = new WeakSet<Feature>();
+  const mount = (f: Feature, live: boolean) => {
+    // The same feature object turned back on: its routes are still registered (they answer again by themselves).
+    if (mounted.has(f)) { if (live && !opts.noScheduler) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); } return; }
+    mounted.add(f);
+    if (f.adminRoutes) {
+      const r = express.Router();
+      r.use(authenticate(db), requireAdmin, f.adminRoutes(deps));
+      adminSlot.use(`/${f.adminMount ?? f.id}`, only(f, r));
+    }
+    if (f.worldRoutes) worldSlot.use(`/${f.worldMount ?? f.id}`, onlyInWorld(f, f.worldRoutes(deps)));
+    if (f.appRoutes) {
+      // Parts compiled in get the app itself (some add listeners, not routes); addon packages get a router of their own.
+      if (!live && builtIn.has(f.id)) f.appRoutes(app, deps);
+      else { const r = express.Router(); f.appRoutes(r as unknown as Express, deps); appSlot.use(only(f, r)); }
+    }
+    if (live) {
+      applyFeatureSchema(db, f);
+      registerFeatureHooks(deps, [f]);
+      if (!opts.noScheduler) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); }
+    }
+  };
+  registerFeatureHooks(deps, FEATURES);
+  for (const f of FEATURES) mount(f, false);
+  setAddonHost({
+    mount: (f) => mount(f, true),
+    unmount: (f) => { const stop = stops.get(f); stops.delete(f); try { stop?.(); } catch (e) { console.warn(`[addons] stopping ${f.id}:`, e); } },
+  });
 
   if (opts.webDir && fs.existsSync(path.join(opts.webDir, 'index.html'))) {
     const webDir = opts.webDir;
@@ -200,10 +271,12 @@ export function createApp(opts: AppOptions = {}) {
     // The players' screen alone may embed YouTube (privacy-enhanced domain, nothing else) and load YouTube's IFrame Player API script
     // (so it can start and unmute each queued video after the one click that unlocks sound); every other page stays frame-free and script-free of it.
     const screenCsp = csp.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https://www.youtube.com").replace("frame-ancestors 'none'", "frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
-    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : csp);
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', csp); } } }));
+    // Code mod pages are drawn in srcdoc frames, which take on this CSP: their inline scripts are allowed by hash only.
+    const withMods = (c: string) => { const h = codeModPageHashes(); return h.length ? c.replace("script-src 'self' 'wasm-unsafe-eval'", `script-src 'self' 'wasm-unsafe-eval' ${h.join(' ')}`) : c; };
+    const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : withMods(csp));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache'); if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', cspFor('/')); } } }));
     // Any other GET that is not an API path is a page of the app.
-    app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health).*/, (req, res) => {
+    app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health|addons\/|share\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Content-Security-Policy', cspFor(req.path));
       res.sendFile('index.html', { root: webDir }); // root: so a dot folder in webDir's own path is fine
@@ -216,15 +289,50 @@ export function createApp(opts: AppOptions = {}) {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
     console.error(err);
+    const wc = res.locals.w as WorldCtx | undefined;
+    trail(db, { worldId: wc?.world.id ?? null, kind: 'error', name: `${_req.method} ${worldPath(_req)}`, level: 'error', accountId: wc?.viewer.accountId ?? null, role: wc?.viewer.role ?? null, status: 500, detail: { message: String(err?.message ?? err).slice(0, 500), stack: String(err?.stack ?? '').split('\n').slice(0, 8).join('\n') } });
     res.status(500).json({ error: 'Something went wrong on the librarian' });
   });
 
-  if (!opts.noScheduler) for (const f of FEATURES) f.start?.(deps);
+  if (!opts.noScheduler) for (const f of FEATURES) { const stop = f.start?.(deps); if (typeof stop === 'function') stops.set(f, stop); }
   if (!opts.noScheduler) startScheduler({ db, library: deps.library, dataDir: deps.dataDir, vaultsDir: deps.vaultsDir, fetch: deps.fetch, env: deps.env });
   const timer = setInterval(() => { purgeExpiredThreads(db); pruneCalls(db); }, 60 * 60 * 1000);
   timer.unref();
 
   return { app, deps };
+}
+
+/** The path of a world request without /api/worlds/:world, so the same page reads the same in every world. */
+function worldPath(req: Request): string {
+  return (req.originalUrl.split('?')[0] ?? '').replace(/^\/api\/worlds\/[^/]+/, '') || '/';
+}
+
+/** A parsed JSON body worth keeping: not an upload (a Buffer of a file is never copied into the log), not empty. */
+const isPlainBody = (b: unknown): b is object => !!b && typeof b === 'object' && !ArrayBuffer.isView(b) && !(b instanceof ArrayBuffer) && Object.getPrototypeOf(b) === Object.prototype && Object.keys(b).length > 0;
+
+/**
+ * Every world request, once it is answered, for the trail (core/trail.ts, the session audit log): who, what, how it went
+ * and how long it took. A live event stream is not a request that finishes, so it is left out. Costs nothing with no listener.
+ */
+function trailRequests(db: DB) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!hasTrail(db) || /^\/events\/?$/.test(req.path)) return next();
+    const t0 = performance.now();
+    res.on('finish', () => {
+      const w = res.locals.w as WorldCtx | undefined;
+      if (!w) return;
+      const ms = Math.round(performance.now() - t0);
+      const status = res.statusCode;
+      const write = req.method !== 'GET' && req.method !== 'HEAD';
+      trail(db, {
+        worldId: w.world.id, kind: 'request', name: `${req.method} ${worldPath(req)}`,
+        level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+        accountId: w.viewer.accountId, role: w.viewer.role, status, ms,
+        detail: { write, ...(Object.keys(req.query ?? {}).length ? { query: req.query } : {}), ...(write && isPlainBody(req.body) ? { body: req.body } : {}) },
+      });
+    });
+    next();
+  };
 }
 
 /**

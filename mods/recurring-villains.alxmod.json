@@ -1,0 +1,247 @@
+{
+  "kit": 2,
+  "id": "recurring-villains",
+  "name": "Recurring Villains",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Each villain gets an escape budget and a grudge track, so they come back changed. Minerva reminds the GM when one is due.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "minerva",
+      "living-factions",
+      "encounters",
+      "initiative",
+      "morale",
+      "chronicle-deeds"
+    ]
+  },
+  "audience": "gm",
+  "options": {
+    "escapes": {
+      "type": "int",
+      "default": 2,
+      "min": 0,
+      "max": 5,
+      "label": "Escapes a new villain gets"
+    },
+    "returnAfter": {
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "label": "Sessions away before a return is due"
+    }
+  },
+  "records": {
+    "villain": {
+      "label": "Villain",
+      "plural": "Villains",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "goal": "text?",
+        "escapes": {
+          "type": "int",
+          "default": 2,
+          "min": 0,
+          "max": 9,
+          "label": "Escapes left"
+        },
+        "grudge": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 6,
+          "label": "Grudge"
+        },
+        "away": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 99,
+          "label": "Sessions away"
+        },
+        "change": "text?",
+        "state": {
+          "type": "enum",
+          "values": [
+            "active",
+            "fled",
+            "due",
+            "fallen"
+          ],
+          "label": "State",
+          "default": "active"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "add",
+      "label": "New villain",
+      "by": "gm",
+      "record": "villain",
+      "do": "create",
+      "ask": [
+        "name",
+        "goal"
+      ],
+      "set": {
+        "escapes": "$escapes"
+      }
+    },
+    {
+      "id": "escape",
+      "label": "Escapes",
+      "by": "gm",
+      "record": "villain",
+      "do": "set",
+      "ask": [
+        "change"
+      ],
+      "set": {
+        "state": "fled",
+        "away": 0
+      },
+      "where": {
+        "state": "active"
+      },
+      "effect": {
+        "gmnote": "{villain.name} escapes. Say how they will come back changed: {villain.change}"
+      }
+    },
+    {
+      "id": "spend",
+      "label": "Spend an escape",
+      "by": "gm",
+      "record": "villain",
+      "do": "add",
+      "field": "escapes",
+      "amount": -1,
+      "where": {
+        "state": "active"
+      }
+    },
+    {
+      "id": "grudge",
+      "label": "Grudge +1",
+      "by": "gm",
+      "record": "villain",
+      "do": "add",
+      "field": "grudge",
+      "amount": 1
+    },
+    {
+      "id": "calm",
+      "label": "Grudge -1",
+      "by": "gm",
+      "record": "villain",
+      "do": "add",
+      "field": "grudge",
+      "amount": -1
+    },
+    {
+      "id": "return",
+      "label": "They return",
+      "by": "gm",
+      "record": "villain",
+      "do": "set",
+      "set": {
+        "state": "active"
+      },
+      "where": {
+        "state": "due"
+      },
+      "effect": {
+        "chat": "{villain.name} is back."
+      }
+    },
+    {
+      "id": "fall",
+      "label": "Falls for good",
+      "by": "gm",
+      "record": "villain",
+      "do": "set",
+      "set": {
+        "state": "fallen"
+      }
+    }
+  ],
+  "timers": [
+    {
+      "id": "away",
+      "record": "villain",
+      "on": "sessionStart",
+      "where": {
+        "state": "fled"
+      },
+      "field": "away",
+      "add": 1,
+      "goal": "$returnAfter",
+      "done": {
+        "set": {
+          "state": "due"
+        }
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "villains",
+      "title": "Villains",
+      "record": "villain",
+      "place": "gm",
+      "columns": [
+        "name",
+        "escapes",
+        "grudge",
+        "away",
+        "state",
+        "change"
+      ],
+      "actions": [
+        "escape",
+        "spend",
+        "grudge",
+        "calm",
+        "return",
+        "fall"
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "id": "villain-drop",
+      "label": "Villain drops",
+      "on": "damage",
+      "if": {
+        "who": "monster",
+        "dropped": true
+      },
+      "do": [
+        {
+          "gmnote": "{name} dropped. If this is a recurring villain, spend an escape instead of killing them, and note how they come back changed."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Recurring Villains (house rule)",
+      "text": "A recurring villain has an **escape budget** (2 by default) and a **grudge** track (0 to 6). When they would die and have an escape left, they get away instead (spend an escape) and the GM says how they come back **changed**: a scar, a new ally, a new weapon, a harder plan. Each defeat raises the grudge by 1. At grudge 3 they go after what the heroes love. At 6 they will risk anything. With no escapes left they can fall. A villain who has fled becomes **due** after a number of sessions (option)."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "recurring villain",
+      "villain escapes",
+      "grudge track",
+      "nemesis",
+      "villain returns"
+    ],
+    "gm": "Recurring Villains is on, for the GM alone. When a villain would die and has escapes left, spend one with the spend action and set escape with how they change. At the start of a session, check the villain list: any villain in state due should come back this session, and remind the GM which one and what changed. Raise the grudge when the heroes beat them."
+  }
+}

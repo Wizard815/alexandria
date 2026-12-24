@@ -67,6 +67,22 @@ type Link = { kind: string; id: string; title: string; page?: string; map?: stri
 interface Str { id: string; a: string; b: string; label: string }
 const cardOut = (c: Card, link: Link = null) => ({ id: c.id, kind: c.kind, title: c.title, text: c.text, ref: c.ref || null, link, x: c.x, y: c.y, updatedAt: c.updated_at });
 
+/** Pin a card on the GM's or the party's board from another addon (a clue a scene challenge turned up). Placed in a loose
+ *  grid after the cards already there; nothing happens on a full board. `ref` marks where it came from, so it is pinned once. */
+export function pinCard(d: Pick<Deps, 'db' | 'hub'>, worldId: string, board: 'gm' | 'party', c: { kind?: string; title: string; text?: string; ref: string }): string | null {
+  const have = one<{ id: string }>(d.db, 'SELECT id FROM clue_cards WHERE world_id = ? AND board = ? AND ref = ?', worldId, board, c.ref);
+  if (have) return have.id;
+  const n = one<{ n: number }>(d.db, 'SELECT COUNT(*) AS n FROM clue_cards WHERE world_id = ? AND board = ?', worldId, board)!.n;
+  if (n >= MAX_CARDS) return null;
+  const id = newId('clu_');
+  const at = now();
+  const kind = (KINDS as readonly string[]).includes(c.kind ?? '') ? c.kind! : 'clue';
+  run(d.db, 'INSERT INTO clue_cards (id, world_id, board, kind, title, text, ref, x, y, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, worldId, board, kind, c.title.slice(0, 120), (c.text ?? '').slice(0, 2000), c.ref.slice(0, 300), 80 + (n % 8) * 260, 80 + Math.floor(n / 8) % 6 * 220, at, at);
+  d.hub.emit(worldId, 'clueboard', { board }, board === 'gm' ? gmOnly : everyone);
+  return id;
+}
+
 const feature: Feature = {
   id: 'clueboard',
   schema,

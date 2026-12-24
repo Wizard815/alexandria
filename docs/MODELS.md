@@ -28,8 +28,9 @@ keep their old names.
 | **shield** | Prompt Shield. Optional. A small text classifier that spots prompt injections and jailbreaks in what players type and in world text before an assistant reads it ([PROMPT_SHIELD.md](PROMPT_SHIELD.md)). A CPU is enough. Unset: the Prompt Shield plugin can run its model inside this server. The base URL is the server's root (a trailing `/v1` is dropped). | `POST {base}/predict` (text-embeddings-inference) |
 | **listen** | Bard. Optional. The music tagger's listener: a CLAP model in the separate `bard` service ([bard/README.md](../bard/README.md)) turns 10-second music clips and tag words into vectors in one space ([MUSIC_TAGGER.md](MUSIC_TAGGER.md)). Model: `music-speech` (default), `general` (also knows sound effects), `music` or `htsat-unfused`. Never an Argos or chat server. | `POST {base}/clap/audio`, `POST {base}/clap/text` |
 | **helper** | Squire. Optional. The players' quick helper: a small second model (4B or less, under about 6 GB) for rules lookups, turn options and sheet summaries. Unset: the Players model, then Chat. See [Squire, the players' quick helper](#squire-the-players-quick-helper-a-small-second-model). | `POST {base}/chat/completions` |
-| **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). Handwriting intake uses the same job to read handwritten pages ([HANDWRITING.md](HANDWRITING.md)); with no model that can see, the pages wait. | `POST {base}/chat/completions` with an `image_url` part |
+| **vision** (part of chat) | Oracle. Map vision: reads a map picture and says where its rooms are, so the assistant uncovers fog in the right place (`look_at_map`, then `reveal_fog`). Not set: Minerva's model (the GM assistant). Before a picture is sent, the provider's `/models` list is checked: Argos `capabilities.vision`, or an `image` input modality (OpenRouter). A model listed without image input is never sent a map, and the GM is told to attach one that can see (Hy4 Flash, Gemma 3, Qwen VL). Handwriting intake uses the same job to read handwritten pages ([HANDWRITING.md](HANDWRITING.md)); with no model that can see, the pages wait. Pictures sent in a chat go to the chat model when it can see them, and otherwise to this job, which describes them for the chat model ([AGENTS.md](AGENTS.md), section 8). | `POST {base}/chat/completions` with an `image_url` part |
 | **alt** | ALT. Optional, and never falls back to another model: unset, no ALT button shows anywhere. The GM's second model, often a fast frontier one (OpenRouter, OpenAI...), for when the local model is slow and you want text now (a shop, a description, names). The **ALT** button beside Send (the docked assistant, its pop-out, the phone's Ask tab and the quick chat; Alt+Enter on the desktop) sends that one request to it with the chat so far (last 12 messages) and the same context block Minerva would get (library matches, the page on screen, the campaign status, the date: GM notes included). It has no tools and changes nothing. The request and answer stay in the chat marked ALT, so Minerva can use the answer next ("add that shop to the library"). A cloud ALT model means those words leave your server; classified text is still refused. Set it in Admin → Models or GM → Setup → Models. | `POST {base}/chat/completions` (streamed) |
+| **pick** | Tool picker. Optional, and never falls back to another model. Before an assistant answers, this model reads every tool Alexandria has (about 330, one line each) and names the one to four the message needs ([TOOL_PICKER.md](TOOL_PICKER.md)). Helps small chat models that pick the wrong tool; Gemma 4 26B-A4B picked right 29 of 30 times in the house test. | `POST {base}/chat/completions` |
 
 ### Providers
 
@@ -450,9 +451,34 @@ All admin only (others get 403).
   `POST /api/admin/models/:job/warm` return `{ ok, job, ms, sample }` or
   `{ ok: false, error }`.
 
-The voice feature can ask for preset voice names with
-`listVoiceNames(deps)` from `features/models/index.ts`: Argos's
-`/v1/audio/voices` for the voice job's model, or `[]` for any other server.
+- `POST /api/admin/models/voices` `{ providerId?, model?, options? }`: the voice
+  list for a provider and model picked on the page (saved or not), as
+  `{ voices: [{ id, name }], from, current, note? }`.
+- `POST /api/admin/models/voice-test` `{ providerId?, model?, voice?, text }`:
+  the test phrase (300 characters at most) as audio.
+
+### Voice providers and voice lists
+
+The Voice job's card has a **Default voice** dropdown and a test phrase with
+**Hear it**. The dropdown writes `voice` into the job's options. The list comes
+from whatever runs the voice model (`features/models/voices.ts`, cached ten
+minutes, cleared on save):
+
+| Provider | How it speaks | Where the voices come from |
+|---|---|---|
+| Kokoro-FastAPI, Argos, any self-hosted OpenAI-style server | `POST {base}/audio/speech` | `GET {base}/audio/voices` |
+| OpenAI (`gpt-4o-mini-tts`, `tts-1`) | `POST {base}/audio/speech` | OpenAI's built-in voices (alloy ... marin, cedar) |
+| OpenRouter (`https://openrouter.ai/api/v1`) | `POST {base}/audio/speech` | `GET {base}/audio/speech/models/{model}` |
+| ElevenLabs (`https://api.elevenlabs.io/v1`) | `POST /v1/text-to-speech/{voice_id}`, key in `xi-api-key` | `GET /v2/voices` (your voice library) |
+| Anything else | `POST {base}/audio/speech` | no list: type the voice name its docs give |
+
+ElevenLabs needs a voice picked (it has no default); its model name is the
+ElevenLabs model id (e.g. `eleven_flash_v2_5`, default
+`eleven_multilingual_v2`). Every player can pick their own Squire's voice from
+the same list (Ask, Your Squire); the default voice is used otherwise.
+
+The voice feature can ask for voice names with `listVoiceNames(deps)` from
+`features/models/index.ts` (the same list, ids only).
 
 ## Argos (one link for everything)
 

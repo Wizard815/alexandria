@@ -8,7 +8,9 @@
 import type { Num, Who } from './format.ts';
 
 export type FieldType = 'text' | 'int' | 'bool' | 'enum' | 'ref';
-export interface Field { type: FieldType; label: string; optional: boolean; values?: string[]; ref?: string; min?: number; max?: number; default?: unknown }
+export interface Field { type: FieldType; label: string; optional: boolean; values?: string[]; ref?: string; min?: number; max?: number; default?: unknown;
+  /** GM only: players never get this field (record lists, the log, action replies, the player helper). */
+  secret?: boolean }
 export interface RecordKind {
   id: string; label: string; plural: string;
   /** Each record belongs to one player (a `player` field the server fills). */
@@ -237,6 +239,7 @@ export function checkSystem(o: any, ctx: Ctx): System {
     const place = PLACES.includes(v.place) ? v.place as ViewPlace : (err(`${at}.place must be one of ${PLACES.join(', ')} (gm: a tab on the GM's Mods page, sheet: a card on the player's home, player: the player's Mods page)`), 'gm' as ViewPlace);
     const columns = list(v.columns, `${at}.columns`, 8).filter((c: unknown) => (typeof c === 'string' && (k?.fields[c] || ['player', 'createdAt', 'updatedAt'].includes(c)) ? true : (err(`${at}.columns: "${String(c)}" is not a field of ${kid}`), false)));
     const actions = list(v.actions, `${at}.actions`, 8).filter((a: unknown) => { const ra = recAct(String(a)); if (!ra) { err(`${at}.actions: "${String(a)}" is not a record action of this rule`); return false; } if (ra.record !== kid) { err(`${at}.actions: "${ra.id}" works on ${ra.record}, not ${kid}`); return false; } return true; });
+    if (place !== 'gm' && k) for (const c of columns) if (k.fields[c]?.secret) err(`${at}.columns: ${c} is a GM-only (secret) field, so a ${place} view cannot show it`);
     sys.views.push({ id: typeof v.id === 'string' && SLUG.test(v.id) ? v.id : `view-${i + 1}`, title: text(v.title, `${at}.title`, 40, true), record: kid, place, columns: columns.length ? columns : k ? [k.title] : [], where: k ? values(kid, v.where, `${at}.where`) : {}, actions, groupByPlayer: v.groupByPlayer === true });
   });
 
@@ -270,6 +273,7 @@ function field(f: any, at: string, err: Err): Field {
   if (!f || typeof f !== 'object') { err(`${at} must be a type like "text" or { type, label }`); return { type: 'text', label: '', optional: true }; }
   const type = ['text', 'int', 'bool', 'enum', 'ref'].includes(f.type) ? f.type as FieldType : (err(`${at}.type must be text, int, bool, enum or ref`), 'text' as FieldType);
   const out: Field = { type, label: typeof f.label === 'string' ? f.label.slice(0, 40) : '', optional: f.optional === true };
+  if (f.secret === true) out.secret = true;
   if (type === 'enum') { out.values = Array.isArray(f.values) ? f.values.filter((x: unknown) => typeof x === 'string').slice(0, 20) : []; if (!out.values!.length) err(`${at}.values must list the choices`); }
   if (type === 'ref') out.ref = typeof f.ref === 'string' ? f.ref : '';
   if (type === 'int') { if (Number.isInteger(f.min)) out.min = f.min; if (Number.isInteger(f.max)) out.max = f.max; }
@@ -290,3 +294,13 @@ export function fieldError(f: Field, v: unknown): string {
 }
 
 export const hasSystem = (s: System) => s.records.length > 0;
+
+/** A record as a player may see it: GM-only (secret) fields left out. */
+export function hideSecrets<T extends Record<string, unknown> | null>(k: RecordKind | undefined, rec: T): T {
+  if (!rec || !k) return rec;
+  const secret = Object.entries(k.fields).filter(([, f]) => f.secret).map(([id]) => id);
+  if (!secret.length) return rec;
+  const out: Record<string, unknown> = { ...rec };
+  for (const id of secret) delete out[id];
+  return out as T;
+}

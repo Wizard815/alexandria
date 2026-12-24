@@ -305,6 +305,24 @@ test('TestApprovals_GMQuietChangeSkipsTheAlert', async () => {
   assert.equal(await alerts(), before + 1);
 });
 
+test('TestApprovals_GMTellsOnePlayerAboutAPartyChange', async () => {
+  const seen = async (t: string) => (await ok('GET', `/api/worlds/${W}/approvals/mine`, t)).alerts.map((a: any) => a.after?.name ?? a.before?.name);
+  // Told to Jess only: Tom never sees it, Jess does and can answer it; Tom cannot.
+  await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: 'party', name: 'Forged deed', qty: 1, reason: 'Slipped in', tellOnly: ID.jess });
+  assert.ok((await seen(T.jess)).includes('Forged deed'));
+  assert.ok(!(await seen(T.tom)).includes('Forged deed'), 'the rest of the party is not told');
+  const ch = (await ok('GET', `/api/worlds/${W}/approvals/mine`, T.jess)).alerts.find((a: any) => a.after?.name === 'Forged deed');
+  assert.equal((await call('POST', `/api/worlds/${W}/approvals/${ch.id}/ack`, T.tom, {})).status, 404);
+  await ok('POST', `/api/worlds/${W}/approvals/${ch.id}/ack`, T.jess, {});
+  // Without tellOnly a party change is told to everyone; tellOnly must be a player.
+  await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: 'party', name: 'Rope', qty: 1, reason: 'Bought' });
+  assert.ok((await seen(T.tom)).includes('Rope'));
+  assert.equal((await call('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: 'party', name: 'X', reason: 'x', tellOnly: 'acc_nope' })).status, 400);
+  // A player cannot use it.
+  const r = await call('POST', `/api/worlds/${W}/inventory`, T.jess, { owner: 'party', name: 'Y', tellOnly: ID.tom });
+  assert.notEqual(r.status, 500);
+});
+
 test('TestBroker_MCPQuoteToolNeverCharges', async () => {
   // A read key can quote (GET) but not ask.
   const k = await ok('POST', '/api/keys', T.jess, { scope: 'scribe', worldId: W, label: 'ai', access: 'read' });

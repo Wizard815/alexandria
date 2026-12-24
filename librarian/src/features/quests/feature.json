@@ -1,0 +1,14 @@
+{
+  "name": "Quest Log and Job Board",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "quest-log",
+  "addonName": "Quest Log and Job Board",
+  "requires": {},
+  "worksWith": {
+    "clock": "^1",
+    "factions": "^1",
+    "sessionlog": "^1",
+    "travel": "^1"
+  }
+}

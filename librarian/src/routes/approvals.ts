@@ -66,21 +66,21 @@ export default function approvalsRoutes(d: Deps) {
     res.json({
       coin: all<any>(db, `SELECT * FROM ledger WHERE world_id = ? AND by_id = ? AND status IN ('pending', 'rejected') ORDER BY at DESC LIMIT 30`, w, mine).map(coin),
       items: all<any>(db, `SELECT * FROM item_changes WHERE world_id = ? AND by_id = ? AND status IN ('pending', 'rejected', 'approved') ORDER BY at DESC LIMIT 30`, w, mine).map((x) => parse(x, false)),
-      alerts: all<any>(db, `SELECT * FROM item_changes WHERE world_id = ? AND status IN ('alert', 'disputed', 'reverted', 'ok') AND by_id <> ? AND (owner = ? OR owner = 'party') ORDER BY at DESC LIMIT 30`, w, mine, mine).map((x) => parse(x, false)),
+      alerts: all<any>(db, `SELECT * FROM item_changes WHERE world_id = ? AND status IN ('alert', 'disputed', 'reverted', 'ok') AND by_id <> ? AND (owner = ? OR (owner = 'party' AND (only_id IS NULL OR only_id = ?))) ORDER BY at DESC LIMIT 30`, w, mine, mine, mine).map((x) => parse(x, false)),
       party,
     });
   });
 
   const alertFor = (res: Response, cid: string) => {
     const ch = one<any>(db, 'SELECT * FROM item_changes WHERE id = ? AND world_id = ?', cid, ctx(res).world.id);
-    if (!ch || (ch.owner !== me(res) && ch.owner !== 'party')) throw new HttpError(404, 'Change not found');
+    if (!ch || (ch.owner !== me(res) && ch.owner !== 'party') || (ch.owner === 'party' && ch.only_id && ch.only_id !== me(res))) throw new HttpError(404, 'Change not found');
     if (!['alert', 'disputed', 'ok'].includes(ch.status)) throw new HttpError(409, 'Nothing to answer on this change');
     return ch;
   };
   r.post('/:id/ack', (req, res) => {
     const ch = alertFor(res, String(req.params.id));
     run(db, `UPDATE item_changes SET status = 'ok', decided_at = ? WHERE id = ?`, now(), ch.id);
-    event(res, { id: ch.id, status: 'ok' }, ch.owner);
+    event(res, { id: ch.id, status: 'ok' }, (ch.owner === 'party' && ch.only_id) || ch.owner);
     res.json({ ok: true });
   });
   r.post('/:id/dispute', (req, res) => {
@@ -88,7 +88,7 @@ export default function approvalsRoutes(d: Deps) {
     const note = str(req.body?.note, 'note', { max: 500 });
     run(db, `UPDATE item_changes SET status = 'disputed', dispute_note = ?, decided_at = ? WHERE id = ?`, note, now(), ch.id);
     audit(db, ctx(res).world.id, me(res), 'item.dispute', ch.id);
-    event(res, { id: ch.id, status: 'disputed' }, ch.owner);
+    event(res, { id: ch.id, status: 'disputed' }, (ch.owner === 'party' && ch.only_id) || ch.owner);
     res.json({ ok: true });
   });
 
@@ -142,7 +142,7 @@ export default function approvalsRoutes(d: Deps) {
     }
     audit(db, w, me(res), `item.${action}`, ch.id);
     const after = one<any>(db, 'SELECT * FROM item_changes WHERE id = ?', ch.id);
-    event(res, { id: ch.id, type: 'item', status: after.status }, ch.owner);
+    event(res, { id: ch.id, type: 'item', status: after.status }, (ch.owner === 'party' && ch.only_id) || ch.owner);
     if (ch.by_id !== ch.owner) event(res, { id: ch.id, type: 'item', status: after.status }, ch.by_id);
     d.hub.emit(w, 'item', { id: ch.item_id }, ch.owner === 'party' ? () => true : gmAnd(ch.owner, ch.by_id));
     res.json(parse(after, isGM(res)));

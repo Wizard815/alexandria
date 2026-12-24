@@ -10,14 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkMod, unpack, type ModFile } from './format.ts';
 
-export interface Shipped { mod: ModFile; feature: string; file?: string }
+export interface Shipped { mod: ModFile; feature: string; file?: string; dir?: string }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The folder of built-in rule files: the repo's mods/ (in the Docker image /app/mods). */
 export const MODS_DIR = path.resolve(process.env.ALX_MODS_DIR || path.join(here, '../../../../mods'));
 
 const shipped = new Map<string, Shipped>();
-const files = new Map<string, { mod: ModFile; file: string }>();
+const files = new Map<string, { mod: ModFile; file: string; dir: string }>();
 
 /** Read every rule file in the folder. A broken file is skipped with a warning so one bad drop-in never stops the server. */
 export function loadModsDir(dir = MODS_DIR): { loaded: string[]; problems: string[] } {
@@ -32,7 +32,7 @@ export function loadModsDir(dir = MODS_DIR): { loaded: string[]; problems: strin
     if (!mods.length) { problems.push(`${name}: ${errors.join('; ')}`); continue; }
     for (const mod of mods) {
       if (files.has(mod.id) || shipped.has(mod.id)) { problems.push(`${name}: house rule ${mod.id} already exists`); continue; }
-      files.set(mod.id, { mod, file: name });
+      files.set(mod.id, { mod, file: name, dir });
       loaded.push(mod.id);
     }
   }
@@ -47,7 +47,7 @@ export function addHouseRules(feature: string, raws: unknown[]) {
       const f = files.get(raw);
       if (!f) throw new Error(`features/${feature}: house rule ${raw} is not in ${MODS_DIR}`);
       files.delete(raw);
-      shipped.set(raw, { mod: f.mod, feature, file: f.file });
+      shipped.set(raw, { mod: f.mod, feature, file: f.file, dir: f.dir });
       continue;
     }
     const { mod, errors } = checkMod(raw);
@@ -63,10 +63,45 @@ export const shippedMod = (id: string): Shipped | undefined => shipped.get(id) ?
 
 loadModsDir();
 
+/** Drop rules an addon brought, when it is turned off, removed or replaced (core/addons.ts). Worlds keep their settings. */
+export function forgetRules(ids: string[]) { for (const id of ids) { shipped.delete(id); files.delete(id); } }
+/**
+ * A feature leaves (its addon turned off, removed or replaced): rules it declared in code go, and rule files it claimed
+ * go back to being plain rule files, unless they came from one of `ownDirs` (its own package's rules), which go too.
+ */
+export function releaseRules(feature: string, ownDirs: string[] = []) {
+  for (const [id, s] of [...shipped]) {
+    if (s.feature !== feature) continue;
+    shipped.delete(id);
+    if (s.file && s.dir && !ownDirs.includes(s.dir)) files.set(id, { mod: s.mod, file: s.file, dir: s.dir });
+  }
+}
+
 // ---- targets: the parts of Alexandria a rule can be built for --------------------------------------------------------
 
 let featureIds = new Set<string>();
-export function setFeatureIds(ids: string[]) { featureIds = new Set(ids); }
+/** Addon id (feature.json "addon") → its name, and whether any of its parts is on this server. */
+let addons = new Map<string, string>();
+/** Feature id → the name of the addon it belongs to, for labels. */
+let addonNameOfFeature = new Map<string, string>();
+export function setFeatureIds(ids: string[], parts: { id: string; addon: string; addonName: string }[] = []) {
+  featureIds = new Set(ids);
+  addons = new Map(parts.filter((p) => p.addon).map((p) => [p.addon, p.addonName || p.addon]));
+  addonNameOfFeature = new Map(parts.filter((p) => p.addonName).map((p) => [p.id, p.addonName]));
+}
+
+/** Addons other threads are building that rules may already name in worksWith: known, just not on this server yet. */
+export const PENDING_ADDONS: Record<string, string> = {
+  'random-tables': 'Random tables and decks',
+  'quest-log': 'Quest Log and Job Board',
+  'safety-tools': 'Session Zero and Safety Tools',
+  'scene-challenges': 'Scene challenges',
+  'weather-sky': 'Weather and Sky',
+  'rumour-mill': 'Rumour Mill and Broadsheet',
+  'living-factions': 'Living Factions',
+  delve: 'Delve',
+  'auto-life': 'Auto-Life',
+};
 
 /** Target names people write → the feature that provides it. Parts of the core (no feature) are always there. */
 const TARGETS: Record<string, { label: string; feature?: string }> = {
@@ -75,6 +110,7 @@ const TARGETS: Record<string, { label: string; feature?: string }> = {
   spells: { label: 'Codex (spells)', feature: 'spells' },
   chat: { label: 'Session chat', feature: 'sessionchat' },
   clock: { label: 'World clock', feature: 'clock' },
+  calendar: { label: 'World calendar', feature: 'clock' },
   shop: { label: 'Shops', feature: 'shop' },
   map: { label: 'Map', feature: 'fog' },
   encounters: { label: 'Encounters', feature: 'encounters' },
@@ -94,10 +130,23 @@ const TARGETS: Record<string, { label: string; feature?: string }> = {
   switches: { label: 'Switches' },
 };
 
-/** Is this target here, for a world whose game modules are `gameModules`? Unknown names are a game module id or another feature. */
-export function targetInfo(id: string, gameModules: string[]): { id: string; label: string; ok: boolean } {
+/**
+ * Is this target here, for a world whose game modules are `gameModules`? A name is, in order: a named part above, a
+ * game module, a feature, an addon (feature.json "addon"), another rule (`worldMods`: the world's rule ids → whether
+ * it is on; without it, the shipped rules count as there) or an addon still being built.
+ */
+export function targetInfo(id: string, gameModules: string[], worldMods?: Map<string, boolean>): { id: string; label: string; ok: boolean; kind?: 'part' | 'game' | 'feature' | 'addon' | 'mod' | 'pending' | 'unknown' } {
   const t = TARGETS[id];
-  if (t) return { id, label: t.label, ok: !t.feature || featureIds.has(t.feature) };
-  if (gameModules.includes(id)) return { id, label: id, ok: true };
-  return { id, label: id, ok: featureIds.has(id) };
+  if (t) return { id, label: t.label, ok: !t.feature || featureIds.has(t.feature), kind: 'part' };
+  if (gameModules.includes(id)) return { id, label: id, ok: true, kind: 'game' };
+  if (featureIds.has(id)) return { id, label: addonNameOfFeature.get(id) ?? id, ok: true, kind: 'feature' };
+  if (addons.has(id)) return { id, label: addons.get(id)!, ok: true, kind: 'addon' };
+  const m = shippedMod(id);
+  if (m || worldMods?.has(id)) return { id, label: m?.mod.name ?? id, ok: worldMods ? !!worldMods.get(id) : true, kind: 'mod' };
+  if (PENDING_ADDONS[id]) return { id, label: PENDING_ADDONS[id], ok: false, kind: 'pending' };
+  return { id, label: id, ok: false, kind: 'unknown' };
 }
+
+/** Is `id` a name targets can resolve to anything at all (a check for typos in shipped rules)? */
+export const knownTarget = (id: string) => targetInfo(id, []).kind !== 'unknown';
+

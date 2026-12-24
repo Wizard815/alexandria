@@ -6,14 +6,89 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Battle board: Minerva plays creature turns from real token positions
+  (reach, range, how far it moves, Dash, falling back, Pack Tactics
+  advantage, long range, opportunity attacks); read_board, board_move_token
+  and link_token tools; GM → Play → Battle board
+- Token positions from Foundry VTT (module 1.1, with Material Plane minis),
+  Roll20 (Mod and bridge 1.1, with or without Pro) and Owlbear Rodeo
+  (extension 1.1), with moves back
+- Table Link: a companion app on the GM's PC for Arkenforge and real minis
+  (Material Plane sensor, screen look read by Oracle)
+- Setting for how many transcript lines a creature turn reads (default 8)
+- Square or hex grid on Alexandria's own map (the GM picks per map picture),
+  with tokens that snap to it: the map is a battle board without any VTT,
+  and creature turns count hex steps on hexes
+- Table Link 1.1: IR touch tables (TUIO markers and touches), a camera
+  (`--camera`, `--look photo|game`), and Read a picture on the Table Link page
+  (phone photo, VTT or 3D game screenshot; angled photos are flattened from
+  the grid's corners); Large and bigger creatures cover their squares from
+  their stat block size
+- Table Link corner markers: print four ArUco markers for the mat's corners;
+  a photo with them is read on an exact grid drawn onto the picture (about
+  half a foot off instead of about 5 ft in tests); photos and 3D game
+  screenshots without markers get a second look on the grid the model found
 - Blocks and Tree views for guides, macros and quick events; the quick-event builder keeps passive checks (no failure outcome) (#40)
+- Base System builds: the Docker image compiles only the Base System; addons, plugins and rules ship as
+  `.alxaddon` packages that install, turn off, update (one or all) and go back a version while the server runs.
+  Admin → Addons, update sources (GitHub/Forgejo releases, a catalog.json, another Alexandria server), and the
+  release attaches the packages and catalog.json. First packages: Crew, Discord, Foundry, Open5e, Owlbear,
+  Roll20, Tavern games and 30 house rules for 5e worlds (docs/ADDONS.md)
+- Addons per world: every world gets the Base System, and each world has its own addons on top. The admin sends
+  an addon to worlds (Admin → Addons, Send to worlds…); the GM picks under World settings → Addons. Players are
+  sent only their world's addon code, and an addon's routes, house rules and hooks answer only where it is on
 - Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
+- Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
+
 ### Fixed
+- An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
+- Local 12B models find what they are asked for far more often (tested on
+  Gemma 3 12B and Mistral Nemo 12B, 30 lookups): players can be named by
+  character name in inventory and coin lookups (the error lists who is
+  there), `get_inventory` returns the coin too and `owner=all` finds who holds
+  an item, tool calls a model writes as text are made for it, an empty answer
+  gets one more go, empty campaign-memory pages no longer crowd out the library
+  matches, and the GM's questions about a player's things or about dates bring
+  the live inventory and the world calendar with them
+- Small models get the hard parts worked out by code: travel times stated in
+  library pages ("two days by cart to Kelpford") are summed along the route,
+  with the round trip and a check against the calendar event the question
+  names; "list all" questions bring 12 pages plus the pages the best match
+  names; an answer naming something that is nowhere in the notes is asked
+  once more (creative asks are left alone)
 - A closed tab no longer leaves a phantom person checked in on /live (and a
   table chat session that never ends): a check-in lasts 3 minutes
   (`ALX_PRESENCE_TTL_MS`) unless it is renewed by a new check-in or an open
   event stream
+
+### Changed
+- One Chats button in the bottom-right corner replaces the separate Chat,
+  Assistant and Quick buttons (and the player's Squire button): every chat
+  panel has the same tabs (Table chat, Minerva, Quick / Squire) and one chat is
+  open at a time
+- One Give or trade dialog for players replaces Trade…, Give / split… and
+  Give coin…: leave "You want back" empty and it is handed over at once (to a
+  player or the party stash), ask for something and it is a trade offer; one
+  button per screen, and an item's row opens it with that item picked
+
+### Fixed
+- Phones: the table chat's message box and Send button stayed hidden at the
+  bottom of the chat drawer
+- The folded dock on phones showed a red dot for things already on the kept
+  buttons, and a hidden quick chat showed a dot like an unread message
+- Trades: coin typed in a way the app can't read (like "five gold") was sent
+  as nothing; it is now refused with a hint
+- Trades: asking for an item failed when the biggest stack of it had a change
+  waiting for the GM, even with another stack free
+- Sign-in: with Authentik off, the web app's sign-in check logged a 401 error
+  on every page load (it now gets 204)
+- Pictures in the assistant chats (GM and players): attach, paste or drop up to 4; a chat model that can see gets them, otherwise the Oracle describes them for it ([docs/AGENTS.md](docs/AGENTS.md))
+- Voices: the Models page lists the voice model's voices (Kokoro/Argos, any self-hosted server with /audio/voices, OpenAI, OpenRouter, ElevenLabs) with a test phrase and Hear it; ElevenLabs speech; each player picks their Squire's voice ([docs/MODELS.md](docs/MODELS.md))
+- Voice in players' chats: the mic (the world's speech model) and Read aloud (the voice model, their own replies only); `agentPlayerVoice` turns it off ([docs/AGENTS.md](docs/AGENTS.md))
+- Session audit log addon: every change, crash, model call, app error and live event per table session, a health report with a verdict, Mark this moment, bug report and full log export, MCP tools; a Report a problem flag in the corner for the GM and players that sends their words with their recent error log, tracked open or fixed (docs/AUDIT_LOG.md)
+- Build a missing app from source: when the server has no macOS or Linux build of its version, This device gives a one-line Terminal command that builds the app on that computer, installs it, and uploads the build, so the next person on that platform just updates (ALX_APPS_REVIEW_BUILDS=1 holds players' builds for an admin's OK)
+- Mac updater: a double-click `Update Alexandria.command` on the Desktop that installs the newest Mac app from the server over the old one, or builds and shares it when the server has none; Skip this version, no automatic updates during a session or Pre-flight, and Go back to the previous build
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

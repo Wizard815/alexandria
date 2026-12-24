@@ -67,3 +67,4 @@ jobs:
           node e2e/banned.mjs
           node e2e/travel.mjs
           node e2e/spellgain.mjs
+          node e2e/addons-split.mjs

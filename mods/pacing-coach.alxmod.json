@@ -1,0 +1,79 @@
+{
+  "kit": 2,
+  "id": "pacing-coach",
+  "name": "Pacing coach",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Spotlight taps per player, the beat of the night, a break reminder and quick table polls on phones.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["sessionchat", "initiative", "prep"] },
+  "options": {
+    "breakEvery": { "type": "int", "default": 90, "min": 30, "max": 240, "label": "Break reminder (minutes)", "help": "The assistant reminds the GM about this often." }
+  },
+  "resources": [
+    { "id": "spotlight", "label": "Spotlight", "icon": "fa-lightbulb", "max": null, "start": 0, "private": true }
+  ],
+  "triggers": [{ "on": "sessionStart", "resource": "spotlight", "set": 0 }],
+  "actions": [
+    { "id": "tap", "label": "Spotlight tap", "by": "gm", "resource": "spotlight", "add": 1 },
+    { "id": "untap", "label": "Undo tap", "by": "gm", "resource": "spotlight", "add": -1 }
+  ],
+  "gmBand": { "chips": ["spotlight"], "actions": ["tap", "untap"] },
+  "records": {
+    "beat": {
+      "label": "Beat",
+      "plural": "Beats",
+      "title": "what",
+      "fields": {
+        "what": { "type": "text", "label": "What is happening" },
+        "kind": { "type": "enum", "values": ["talk", "explore", "fight", "puzzle", "rest", "reveal"], "default": "talk", "label": "Kind" },
+        "status": { "type": "enum", "values": ["now", "done"], "default": "now", "label": "Status" }
+      }
+    },
+    "vote": {
+      "label": "Poll answer",
+      "plural": "Poll answers",
+      "owned": true,
+      "title": "answer",
+      "fields": {
+        "poll": { "type": "text", "label": "Poll" },
+        "answer": { "type": "text", "label": "Answer" },
+        "status": { "type": "enum", "values": ["open", "closed"], "default": "open", "label": "Status" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "beat-new", "label": "New beat", "by": "gm", "record": "beat", "do": "create", "ask": ["what", "kind"], "effect": { "gmnote": "Beat: {beat.kind}. {beat.what}" } },
+    { "id": "beat-done", "label": "Beat done", "by": "gm", "record": "beat", "do": "set", "set": { "status": "done" }, "where": { "status": "now" } },
+    { "id": "next-fight", "label": "Fight", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "what next", "answer": "Fight" } },
+    { "id": "next-talk", "label": "Talk", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "what next", "answer": "Talk" } },
+    { "id": "next-explore", "label": "Explore", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "what next", "answer": "Explore" } },
+    { "id": "next-rest", "label": "Rest or plan", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "what next", "answer": "Rest or plan" } },
+    { "id": "break-yes", "label": "Break now", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "break", "answer": "Break now" } },
+    { "id": "break-soon", "label": "After this scene", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "break", "answer": "After this scene" } },
+    { "id": "pace-slow", "label": "Too slow", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "pace", "answer": "Too slow" } },
+    { "id": "pace-ok", "label": "Just right", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "pace", "answer": "Just right" } },
+    { "id": "pace-fast", "label": "Too fast", "by": "owner", "record": "vote", "do": "create", "set": { "poll": "pace", "answer": "Too fast" } },
+    { "id": "poll-close", "label": "Close", "by": "gm", "record": "vote", "do": "set", "set": { "status": "closed" }, "where": { "status": "open" } }
+  ],
+  "prompts": [
+    { "id": "what-next", "button": "What next?", "title": "What next?", "text": "Tap what you want to do next.",
+      "choices": [{ "label": "Fight", "action": "next-fight" }, { "label": "Talk", "action": "next-talk" }, { "label": "Explore", "action": "next-explore" }, { "label": "Rest or plan", "action": "next-rest" }, { "label": "No preference", "skip": true }] },
+    { "id": "break-check", "button": "Break?", "title": "Time for a break?", "text": "Stretch, drink, check your phone.",
+      "choices": [{ "label": "Break now", "action": "break-yes" }, { "label": "After this scene", "action": "break-soon" }, { "label": "Keep going", "skip": true }] },
+    { "id": "pace-check", "button": "Pace check", "title": "How is the pace?", "text": "One tap, no names shown to the others.",
+      "choices": [{ "label": "Too slow", "action": "pace-slow" }, { "label": "Just right", "action": "pace-ok" }, { "label": "Too fast", "action": "pace-fast" }] }
+  ],
+  "views": [
+    { "id": "beats", "title": "Beat of the night", "record": "beat", "place": "gm", "columns": ["what", "kind", "status"], "actions": ["beat-done"] },
+    { "id": "polls", "title": "Poll answers", "record": "vote", "place": "gm", "columns": ["poll", "answer", "status"], "where": { "status": "open" }, "actions": ["poll-close"], "groupByPlayer": true }
+  ],
+  "rules": [
+    { "term": "Pacing coach", "text": "This is a tool for the GM. The **spotlight** count goes up by one each time the GM gives a player a turn in the story; it starts again at 0 each session. A player at 0 late in the night is the next one to ask. The **beat** says what kind of scene the night is in (talk, explore, fight, puzzle, rest, reveal). A good night mixes them. After about **90 minutes** the GM calls a break. Three buttons ask every phone one question: **What next?**, **Break?** and **Pace check**." }
+  ],
+  "assistant": {
+    "words": ["spotlight", "pacing", "take a break", "what next", "pace check", "beat of the night", "who has not acted"],
+    "gm": "Pacing coach is on. Spotlight counts are private to you. Name the players with the lowest count and suggest a hook for each. Track the beat: if three beats in a row are the same kind, suggest a different one. Remind the GM about a break about every 90 minutes (see the Break reminder option) and offer the Break? button. Use What next? when the table is stuck and Pace check after a long scene.",
+    "player": "If asked, say the GM can call a quick poll (What next?, Break? or Pace check) and answers go only to the GM."
+  }
+}

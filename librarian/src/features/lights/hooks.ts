@@ -24,6 +24,8 @@ export interface Hooks {
   mood: { on: boolean; brightness: number; transitionMs: number };
   recording: { on: boolean; scene: string };
   quickEvent: { on: boolean; scene: string };
+  /** Cues other addons fire (addLightHook): a scene, or a short flash of a colour when no scene is picked. */
+  cues: Record<string, { on: boolean; scene: string; color: string }>;
 }
 
 export const DEFAULT_HOOKS: Hooks = {
@@ -35,7 +37,34 @@ export const DEFAULT_HOOKS: Hooks = {
   mood: { on: false, brightness: 60, transitionMs: 2000 },
   recording: { on: false, scene: '' },
   quickEvent: { on: false, scene: '' },
+  cues: {},
 };
+
+// ---- cues from other addons ----------------------------------------------------------
+// An addon (Scene challenges, Safety tools, Weather, Delve...) names its moments once with addLightHook and calls
+// lightCue when one happens. The GM switches each on under Lights → Event hooks and picks a scene or a flash colour.
+export interface LightCue { key: string; label: string; from: string; color?: string }
+const CUES = new Map<string, LightCue>();
+/** Name a moment another addon can light. Safe to call more than once. */
+export function addLightHook(c: LightCue) { CUES.set(c.key, c); }
+export const lightCueList = (): LightCue[] => [...CUES.values()].sort((a, b) => a.from.localeCompare(b.from) || a.label.localeCompare(b.label));
+
+/** Light a named moment, if the GM switched its cue on. opts.color overrides the flash colour. Never throws. */
+export function lightCue(d: Deps, worldId: string, key: string, opts: { color?: string } = {}): boolean {
+  try {
+    const def = CUES.get(key);
+    if (!def) return false;
+    const c = getHooks(d, worldId).cues[key];
+    if (!c?.on) return false;
+    if (c.scene) { runSceneQuiet(d, worldId, c.scene); return true; }
+    const rgb = parseColor(opts.color ?? c.color ?? def.color ?? '#ffffff');
+    if (rgb) flash(d, worldId, rgb, 700);
+    return true;
+  } catch (e) {
+    console.error('lights: cue failed', key, (e as Error)?.message);
+    return false;
+  }
+}
 
 export function getHooks(d: Deps, worldId: string): Hooks {
   const row = one<{ config: string }>(d.db, 'SELECT config FROM lights_hooks WHERE world_id = ?', worldId);
@@ -91,6 +120,19 @@ export function cleanHooks(d: Deps, worldId: string, input: any, cur: Hooks): Ho
     if (x.ms !== undefined) out.damage.ms = num(x.ms, 'damage.ms', 100, 3000);
     if (x.pcOnly !== undefined) out.damage.pcOnly = bool(x.pcOnly, 'damage.pcOnly');
   }
+  if (b.cues !== undefined) {
+    if (typeof b.cues !== 'object' || b.cues === null || Array.isArray(b.cues)) throw new HttpError(400, 'cues must map cue names to settings');
+    for (const [k, x] of Object.entries<any>(b.cues)) {
+      const def = CUES.get(k);
+      if (!def) throw new HttpError(400, `${k} is not a light cue any addon has named`);
+      if (typeof x !== 'object' || x === null) throw new HttpError(400, `cues.${k} must be an object`);
+      const c = { ...(out.cues[k] ?? { on: false, scene: '', color: def.color ?? '#ffffff' }) };
+      if (x.on !== undefined) c.on = bool(x.on, `cues.${k}.on`);
+      if (x.scene !== undefined) c.scene = scene(x.scene, `cues.${k}.scene`);
+      if (x.color !== undefined) c.color = colour(x.color, `cues.${k}.color`);
+      out.cues[k] = c;
+    }
+  }
   if (b.mood !== undefined) {
     const x = b.mood;
     if (typeof x !== 'object' || x === null) throw new HttpError(400, 'mood must be an object');
@@ -104,7 +146,7 @@ export function cleanHooks(d: Deps, worldId: string, input: any, cur: Hooks): Ho
 export const saveHooks = (d: Deps, worldId: string, h: Hooks) =>
   run(d.db, 'INSERT INTO lights_hooks (world_id, config, updated_at) VALUES (?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at', worldId, JSON.stringify(h), now());
 
-export const anyOn = (h: Hooks) => Object.values(h).some((x: any) => x.on);
+export const anyOn = (h: Hooks) => Object.entries(h).some(([k, x]: any) => k !== 'cues' && x.on);
 
 // ---- what changed since last time ----------------------------------------------------
 

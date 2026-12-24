@@ -37,7 +37,9 @@ export default function Access() {
               <dt>Address</dt><dd className="mono">{url}</dd>
               <dt>Public address</dt><dd>{d.url ? 'set (ALX_PUBLIC_URL)' : <span className="muted">not set (ALX_PUBLIC_URL); this is the address of this browser tab</span>}</dd>
             </dl>
-            <h3>Add to an app</h3>
+            <h3>Claude Desktop</h3>
+            <p className="small">Download the <a href={`${url}/claude-desktop.mcpb`} download="alexandria.mcpb">Alexandria extension</a>, open it in Claude Desktop and paste a scribe key. It runs on that computer and passes messages on to this address, so the server can stay on your home network.</p>
+            <h3>Claude Code, Cursor and other MCP apps</h3>
             <pre className="adm-code" tabIndex={0}>{config}</pre>
             <p className="small muted">Use a scribe key, so the app gets that person's access and nothing more. Scribe keys are made in a world, by its players and GM.</p>
           </Section>

@@ -1,0 +1,71 @@
+{
+  "kit": 2,
+  "id": "solo-oracle",
+  "name": "Solo and GM-less oracle",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "A yes/no oracle with odds, scene twists and NPC reactions for solo or GM-less play. Our own tables, with Ironsworn oracle wording credited.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["random-tables", "playerhelp", "vows-progress"] },
+  "options": {
+    "odds": { "type": "enum", "default": "even", "values": ["unlikely", "even", "likely"], "label": "Usual odds", "help": "The odds the table uses when nobody says." }
+  },
+  "resources": [
+    { "id": "scene", "label": "Scene", "icon": "fa-clapperboard", "max": null, "start": 0 },
+    { "id": "questions", "label": "Oracle questions", "icon": "fa-circle-question", "max": null, "start": 0 }
+  ],
+  "actions": [
+    { "id": "new-scene", "label": "New scene", "by": "any", "resource": "scene", "add": 1, "askReason": true, "effect": { "chat": "A new scene begins ({name}): {note}" } },
+    { "id": "ask", "label": "Ask the oracle", "by": "owner", "resource": "questions", "add": 1, "askReason": true, "effect": { "chat": "{name} asks the oracle: {note}" } }
+  ],
+  "commands": [
+    { "word": "newscene", "action": "new-scene" },
+    { "word": "askoracle", "action": "ask" }
+  ],
+  "rolls": [
+    { "id": "oracle", "label": "Oracle: even odds", "kind": "d20", "mode": "normal", "note": "oracle yes or no, 11 or more is yes", "places": ["sheet", "home", "phone"], "word": "oracle" },
+    { "id": "oracle-likely", "label": "Oracle: likely", "kind": "d20", "mode": "advantage", "note": "oracle likely, 11 or more is yes", "places": ["sheet", "phone"], "word": "oraclelikely" },
+    { "id": "oracle-unlikely", "label": "Oracle: unlikely", "kind": "d20", "mode": "disadvantage", "note": "oracle unlikely, 11 or more is yes", "places": ["sheet"], "word": "oracleunlikely" }
+  ],
+  "hooks": [
+    { "id": "oracle-yes-and", "label": "Oracle: yes, and", "on": "roll", "if": { "natural": [20], "word": "oracle" },
+      "do": [{ "chat": "Oracle: a natural 20. YES, and something extra goes your way. Roll a scene twist." }] },
+    { "id": "oracle-no-but", "label": "Oracle: no, and", "on": "roll", "if": { "natural": [1], "word": "oracle" },
+      "do": [{ "chat": "Oracle: a natural 1. NO, and it gets worse. Roll a scene twist." }] }
+  ],
+  "records": {
+    "answer": {
+      "label": "Oracle answer",
+      "plural": "Oracle log",
+      "title": "question",
+      "fields": {
+        "question": { "type": "text", "label": "Question" },
+        "result": { "type": "enum", "values": ["yes", "no", "yes, and", "no, and", "yes, but", "no, but"], "default": "yes", "label": "Answer" },
+        "meaning": { "type": "text", "optional": true, "label": "What it means" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "log-answer", "label": "Log an answer", "by": "any", "record": "answer", "do": "create", "ask": ["question", "result", "meaning"], "effect": { "chat": "Oracle: {answer.question} {answer.result}." } },
+    { "id": "clear-answer", "label": "Remove", "by": "any", "record": "answer", "do": "remove" }
+  ],
+  "views": [
+    { "id": "log", "title": "Oracle log", "record": "answer", "place": "player", "columns": ["question", "result", "meaning"], "actions": ["clear-answer"] },
+    { "id": "log-gm", "title": "Oracle log", "record": "answer", "place": "gm", "columns": ["question", "result", "meaning"], "actions": ["clear-answer"] }
+  ],
+  "rules": [
+    { "term": "The yes/no oracle", "text": "Ask a question that can be answered yes or no. Pick the odds from how likely it seems: **unlikely** (roll with disadvantage), **even** (a plain d20), **likely** (advantage). Roll a d20: **11 or more is yes**, 10 or less is no. A **natural 20** is *yes, and* (something extra goes well). A **natural 1** is *no, and* (it gets worse). On a *and* result, roll a scene twist. In chat: `/oracle`, `/oraclelikely`, `/oracleunlikely`. If a /roll is used, add the word *oracle* to it (`/roll d20 oracle`)." },
+    { "term": "Scene twist (d20)", "text": "1 A rival arrives. 2 A promise comes due. 3 The weather turns. 4 A tool or item fails. 5 An ally is in trouble. 6 A secret slips out. 7 A path is blocked. 8 Help from a stranger. 9 A clue points the wrong way. 10 Nothing changes, but it feels wrong. 11 A noise nearby. 12 Someone is watching. 13 A lie is found. 14 A supply runs short. 15 A friend is not who they seem. 16 The place itself shifts. 17 An old foe leaves a sign. 18 A choice with a price. 19 A gift with a catch. 20 Something big changes the goal." },
+    { "term": "NPC reaction (2d6)", "text": "2 Hostile and acts at once. 3-4 Hostile, but will talk. 5-6 Wary and cold. 7-8 Neutral, wants something. 9-10 Friendly. 11 Helpful for a price. 12 Helpful and loyal. Add 1 if the party is kind, take 1 if they are rude." },
+    { "term": "Action and theme words", "text": "Roll two d20 or pick two: 1 Seek 2 Hide 3 Break 4 Guard 5 Gather 6 Betray 7 Bargain 8 Warn 9 Carry 10 Follow 11 Mend 12 Burn 13 Claim 14 Escape 15 Discover 16 Command 17 Abandon 18 Share 19 Sacrifice 20 Return. Read them as what someone does, then ask the oracle if it fits the scene." },
+    { "term": "Credits", "text": "This work is based on Ironsworn and Ironsworn: Starforged, created by Shawn Tomkin, and licensed for our use under the Creative Commons Attribution 4.0 International license (https://creativecommons.org/licenses/by/4.0/). The odds and the idea of oracle questions come from it. The tables here are our own." }
+  ],
+  "assistant": {
+    "words": ["solo play", "gm-less", "ask the oracle", "yes or no oracle", "scene twist", "npc reaction", "play without a gm", "oracle"],
+    "gm": "Solo oracle is on, for tables with no GM or a player who wants to play alone. For a yes/no question pick the odds (unlikely, even, likely) and roll the oracle: 11 or more is yes; a natural 20 is yes, and; a natural 1 is no, and; on an 'and' roll a scene twist. Use the rules tables for twists, NPC reactions and action words. Log answers with log-answer. Never invent a result: roll it.",
+    "player": "Help a solo or GM-less player word a yes/no question, pick the odds and roll with /oracle, /oraclelikely or /oracleunlikely. After the roll, read the answer as a story: yes means it goes their way, no means it does not, and 'and' means it goes further. Use the scene twist and NPC reaction tables when asked. Do not decide the answer without a roll."
+  },
+  "widgets": [
+    { "id": "oracle", "title": "Oracle", "place": "own", "show": [{ "resource": "scene", "label": "Scene" }, { "roll": "oracle" }, { "roll": "oracle-likely" }] }
+  ]
+}

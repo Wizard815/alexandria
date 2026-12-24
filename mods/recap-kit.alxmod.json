@@ -1,0 +1,77 @@
+{
+  "kit": 2,
+  "id": "recap-kit",
+  "name": "Recap kit",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Session gems voted by the table, a recap style the assistant follows, a catch-me-up note for late players and continuity checks.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": [], "worksWith": ["sessionlog", "minerva", "broker2"] },
+  "options": {
+    "style": { "type": "enum", "default": "plain", "values": ["plain", "bard-song", "newspaper", "diary", "campfire-tale", "war-report"], "label": "Recap style", "help": "How the assistant writes the recap." },
+    "length": { "type": "enum", "default": "short", "values": ["short", "medium", "long"], "label": "Recap length" }
+  },
+  "records": {
+    "gem": {
+      "label": "Gem",
+      "plural": "Gems",
+      "owned": true,
+      "title": "text",
+      "fields": {
+        "text": { "type": "text", "label": "The moment or the line" },
+        "kind": { "type": "enum", "values": ["best-moment", "best-line", "funniest", "bravest"], "default": "best-moment", "label": "Kind" },
+        "votes": { "type": "int", "default": 0, "min": 0, "max": 99, "label": "Votes" },
+        "status": { "type": "enum", "values": ["open", "kept"], "default": "open", "label": "Status" }
+      }
+    },
+    "catchup": {
+      "label": "Catch-me-up note",
+      "plural": "Catch-me-up notes",
+      "title": "title",
+      "fields": {
+        "title": { "type": "text", "label": "Session" },
+        "text": { "type": "text", "label": "What you missed" }
+      }
+    },
+    "thread": {
+      "label": "Continuity thread",
+      "plural": "Continuity threads",
+      "title": "fact",
+      "fields": {
+        "fact": { "type": "text", "label": "Fact to keep straight" },
+        "kind": { "type": "enum", "values": ["name", "place", "promise", "clue", "timeline"], "default": "clue", "label": "Kind" },
+        "status": { "type": "enum", "values": ["open", "checked", "conflict"], "default": "open", "label": "Status" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "gem-moment", "label": "Best moment", "by": "owner", "record": "gem", "do": "create", "set": { "kind": "best-moment" }, "ask": ["text"] },
+    { "id": "gem-line", "label": "Best line", "by": "owner", "record": "gem", "do": "create", "set": { "kind": "best-line" }, "ask": ["text"] },
+    { "id": "gem-add", "label": "Add a gem", "by": "gm", "record": "gem", "do": "create", "ask": ["text", "kind"] },
+    { "id": "vote", "label": "Vote", "by": "player", "record": "gem", "do": "add", "field": "votes", "amount": 1, "where": { "status": "open" } },
+    { "id": "keep", "label": "Keep it", "by": "gm", "record": "gem", "do": "set", "set": { "status": "kept" }, "where": { "status": "open" }, "effect": { "chat": "Gem of the session ({gem.kind}): {gem.text}" } },
+    { "id": "post-catchup", "label": "Post a catch-me-up note", "by": "gm", "record": "catchup", "do": "create", "ask": ["title", "text"], "effect": { "chat": "Catch-me-up, {catchup.title}: {catchup.text}" } },
+    { "id": "thread-add", "label": "Note a fact", "by": "gm", "record": "thread", "do": "create", "ask": ["fact", "kind"] },
+    { "id": "thread-ok", "label": "Checked", "by": "gm", "record": "thread", "do": "set", "set": { "status": "checked" }, "where": { "status": "open" } },
+    { "id": "thread-clash", "label": "Flag a conflict", "by": "gm", "record": "thread", "do": "set", "set": { "status": "conflict" }, "effect": { "gmnote": "Continuity: {thread.fact} clashes with an earlier session. Fix it in the next recap." } }
+  ],
+  "prompts": [
+    { "id": "gems", "button": "Session gems", "title": "Gem of the night", "text": "What was the best moment or the best line tonight?",
+      "choices": [{ "label": "Best moment", "action": "gem-moment" }, { "label": "Best line", "action": "gem-line" }, { "label": "Nothing to add", "skip": true }] }
+  ],
+  "views": [
+    { "id": "gems-table", "title": "Gems", "record": "gem", "place": "player", "columns": ["text", "kind", "votes", "status"], "actions": ["vote"] },
+    { "id": "gems-gm", "title": "Gems", "record": "gem", "place": "gm", "columns": ["text", "kind", "votes", "status"], "actions": ["keep"], "groupByPlayer": true },
+    { "id": "catchups", "title": "Catch me up", "record": "catchup", "place": "player", "columns": ["title", "text"] },
+    { "id": "threads", "title": "Continuity", "record": "thread", "place": "gm", "columns": ["fact", "kind", "status"], "actions": ["thread-ok", "thread-clash"] }
+  ],
+  "rules": [
+    { "term": "Recap kit", "text": "At the end of a session the GM presses **Session gems**. Everyone names the **best moment** or the **best line**, then votes for the ones they like. The GM keeps the winners and they join the recap. A **catch-me-up note** is a short text for a player who was late or away. The recap is written in the style the GM picked (plain, bard song, newspaper, diary, campfire tale or war report)." },
+    { "term": "Recap styles", "text": "**Bard song**: rhymed verses, the heroes by name. **Newspaper**: headline, byline, short columns and a letter to the editor. **Diary**: one hero's voice, first person, with doubts. **Campfire tale**: a storyteller to listeners, with asides. **War report**: dated dispatches, losses and orders. In every style: only what happened at the table, no new facts." }
+  ],
+  "assistant": {
+    "words": ["session recap", "catch me up", "what did i miss", "gem of the night", "best moment", "best line", "recap style", "continuity"],
+    "gm": "Recap kit is on. Write recaps in the style set in the Recap style option and its length. Use only facts from the session log and the kept gems; add no new facts. Quote the kept gems. For a late player, write a catch-me-up of at most five sentences with post-catchup. Before writing, compare names, places and promises with the open continuity threads and flag clashes with thread-clash. The Session gems button asks every player for a moment or a line.",
+    "player": "If asked what they missed, read the latest catch-me-up notes and the kept gems, and say it in a few sentences without spoilers the character would not know. They can vote for gems on the Mods page."
+  }
+}

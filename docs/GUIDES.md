@@ -10,6 +10,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Quickstart](QUICKSTART.md) | A fresh Linux server to a working table: Docker, nginx, HTTPS, first run, players, microphones, the apps |
 | [Hosting](HOSTING.md) | Domains, reverse proxies, backups, running on a LAN |
 | [Models](MODELS.md) | Linking local or cloud models, one per job, backups and switching mid-session |
+| [Claude and other AI apps (MCP)](MCP.md) | Claude Desktop extension, Claude Code, Cursor, which key sees what, tools from mods and code mods |
 | [Security](SECURITY.md) | What is checked on the server and how secrets stay with the Game Master |
 | [Licensing](LICENSING.md) | PolyForm Shield in plain English, and the free-mods policy |
 
@@ -22,6 +23,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Sculpting templates](SCULPTING.md) | Building your own templates |
 | [NPC encounters](ENCOUNTERS.md) | NPCs who walk up to a player, story events by place, Blocks and Tree views |
 | [Prompt Shield](PROMPT_SHIELD.md) | Stopping prompt injections and jailbreaks before an assistant reads them; running the shield over an API or on this server's CPU |
+| [Tool picker](TOOL_PICKER.md) | An optional second model that reads every tool and hands the assistant the few a message needs; which models it helps |
 | [Music tagger](MUSIC_TAGGER.md) | Bard listens to your music library; timing how long it takes (step 1 of the tagger) |
 | [Party travel](TRAVEL.md) | Where the party is, routes with terrain and votes, the travel log, points of interest |
 | [World calendar](CALENDAR.md) | The in-world clock, rests, moons, and GM, party and private events |
@@ -33,6 +35,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Generators](GENERATORS.md) | Names, loot, weather and other quick generators |
 | [Macros](MACROS.md) | Key bindings, trigger URLs and smart lights |
 | [Handwriting](HANDWRITING.md) | Reading handwritten notes into the library |
+| [Session audit log](AUDIT_LOG.md) | Check a session went well, find what broke and when, export a bug report |
 
 ## Your world and its memory
 
@@ -58,6 +61,8 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Foundry VTT](FOUNDRY.md) | The bridge module: maps, tokens, fog, HP, conditions |
 | [Roll20](ROLL20.md) | With or without Pro |
 | [Owlbear Rodeo](OWLBEAR.md) | Map and fog of war on an Owlbear table |
+| [Table Link](TABLE_LINK.md) | Arkenforge and real minis (Material Plane) on the battle board |
+| [Battle board](BATTLE_BOARD.md) | Where tokens stand, for creature turns: distances, reach, range |
 
 ## Build on Alexandria
 

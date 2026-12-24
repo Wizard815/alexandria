@@ -41,7 +41,7 @@ export const PLAYER_ROUTES = ['', 'live', 'library', 'codex', 'broker', 'people'
 /** Console noise that is expected: permission checks (403/404), fonts, ResizeObserver. */
 export const quiet = (t) => /Failed to load resource.*(40[34])|fonts\.g|net::ERR_|ResizeObserver/.test(t);
 
-export const DESTRUCTIVE = /delete|remove|sign out|log ?out|wipe|unload|end (the )?(session|combat|fight)|clear|discard|revoke|purge|reset|disconnect|✕|×|trash|archive|stop (session|recording)|kick|\bban\b|leave world/i;
+export const DESTRUCTIVE = /delete|remove|sign out|log ?out|wipe|unload|end (the )?(session|combat|fight)|clear|discard|revoke|purge|reset|disconnect|✕|×|trash|archive|stop (session|recording)|kick|\bban\b|leave world|pause the table/i;
 
 // Helper installed in every page: lists and finds controls the same way every time.
 export const INIT = () => {
@@ -116,3 +116,14 @@ export const AUDIT = () => {
   }
   return out;
 };
+
+/** Open one chat from the dock's Chats button (ui/Chats.tsx): 'table', 'assistant', 'quick' or 'squire'. */
+export async function openChatTab(page, id) {
+  const tab = page.locator(`[data-testid="chat-tab-${id}"]:visible`);
+  if (!(await tab.count())) {
+    await page.getByTestId('dock-chats').click();
+    await page.locator('[data-testid^="chat-tab-"]:visible').first().waitFor({ timeout: 8000 });
+  }
+  // The open chat's own tab is disabled: nothing to press.
+  if ((await tab.first().getAttribute('aria-pressed')) !== 'true') await tab.first().click();
+}

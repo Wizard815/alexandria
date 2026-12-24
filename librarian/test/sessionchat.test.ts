@@ -9,7 +9,7 @@ import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { run, one } from '../src/core/db.ts';
+import { all, run, one } from '../src/core/db.ts';
 import { parseRoll } from '../src/features/sessionchat/dice.ts';
 import { toolsFor } from '../src/routes/mcpServer.ts';
 
@@ -77,6 +77,7 @@ before(async () => {
   ID.gm = gm.account.id;
   T.gm = (await ok('POST', '/api/auth/login', undefined, { username: 'dungeon', password: 'gm password 123' })).token;
   W = (await ok('POST', '/api/admin/worlds', T.admin, { name: 'Chatland', gmAccountId: ID.gm })).id;
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true }); // players may use an AI key on /mcp
   for (const [name, role] of [['jess', 'player'], ['tom', 'player'], ['gus', 'guest']] as const) {
     const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role });
     const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: name, password: 'player pass 123', characterName: name === 'jess' ? 'Jessamine' : name });
@@ -347,7 +348,7 @@ test('TestSessionChat_TradeDeclineCancelAndOwnership', async () => {
   assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 9_999_999, wantCp: 10 })).status, 402);
   assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.jess, offerCp: 5, wantCp: 10 })).status, 400);
   assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.gm, offerCp: 5, wantCp: 10 })).status, 400, 'with players only');
-  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 5 })).status, 400, 'must ask for something');
+  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, wantCp: 5 })).status, 400, 'must offer something');
   // Decline: nothing moves.
   const before = JSON.stringify([await items('jess'), await items('tom'), await coin('jess'), await coin('tom')]);
   const t = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: ruby.id, offerQty: 1, wantCp: 100 });
@@ -386,6 +387,44 @@ test('TestSessionChat_TradeIsAtomicWhenOneSideFails', async () => {
   await ok('POST', `/api/worlds/${W}/live/ledger`, T.gm, { owner: ID.jess, amountCp: 1000, note: 'refund' });
   await ok('POST', `/api/worlds/${W}/inventory/${ruby.id}/move`, T.jess, { to: 'party' });
   assert.equal((await call('POST', C(`/trades/${t2.id}/accept`), T.tom, {})).status, 409);
+});
+
+test('TestSessionChat_TradeGiftAsksForNothingAndMovesAtOnce', async () => {
+  const cloak = await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: 'Wool cloak', qty: 2, reason: 'test' });
+  const before = { jess: await coin('jess'), tom: await coin('tom') };
+  // Coin and an item for nothing: a gift, handed over now, both parts together.
+  const g = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: cloak.id, offerQty: 1, offerCp: 25, note: 'for the cold' });
+  assert.equal(g.gift, true);
+  assert.equal(g.status, 'accepted');
+  assert.equal(await coin('jess'), before.jess - 25);
+  assert.equal(await coin('tom'), before.tom + 25);
+  assert.equal((await items('tom')).find((x) => x.name === 'Wool cloak').qty, 1);
+  assert.equal((await items('jess')).find((x) => x.name === 'Wool cloak').qty, 1);
+  assert.equal((await call('POST', C(`/trades/${g.id}/decline`), T.tom, {})).status, 409, 'nothing left to decline');
+  // The purse and the transfer log say gift, made by the giver.
+  const ledger = all<any>(deps.db, "SELECT note, by_id FROM ledger WHERE world_id = ? AND owner = ? ORDER BY at DESC LIMIT 1", W, ID.tom);
+  assert.match(ledger[0].note, /^Gift from /);
+  assert.equal(ledger[0].by_id, ID.jess);
+  const log = (await ok('GET', `/api/worlds/${W}/inventory/transfers`, T.gm)).transfers;
+  assert.ok(log.some((x: any) => x.kind === 'item' && x.item_name === 'Wool cloak' && x.note === 'Gift' && x.by_id === ID.jess));
+  // More coin than she has, or an item that is not hers: nothing moves at all.
+  const snap = JSON.stringify([await items('jess'), await items('tom'), await coin('jess'), await coin('tom')]);
+  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: cloak.id, offerQty: 1, offerCp: 99_999_999 })).status, 402);
+  const tomCloak = (await items('tom')).find((x) => x.name === 'Wool cloak');
+  assert.equal((await call('POST', C('/trades'), T.jess, { to: ID.tom, offerItemId: tomCloak.id, offerQty: 1 })).status, 403);
+  assert.equal(JSON.stringify([await items('jess'), await items('tom'), await coin('jess'), await coin('tom')]), snap);
+});
+
+test('TestSessionChat_TradeSkipsAWantedStackWaitingForTheGM', async () => {
+  // Tom has two stacks of torches; the bigger one has a change waiting for the GM, the other can still go.
+  const big = await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.tom, name: 'Torch', qty: 5, reason: 'test' });
+  const small = await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.tom, name: 'Torch', qty: 2, note: 'spare', reason: 'test' });
+  run(deps.db, `INSERT INTO item_changes (id, world_id, item_id, owner, kind, after_json, reason, by_id, at, status) VALUES ('chg_t', ?, ?, ?, 'edit', '{}', 'x', ?, ?, 'pending')`, W, big.id, ID.tom, ID.tom, new Date().toISOString());
+  const t = await ok('POST', C('/trades'), T.jess, { to: ID.tom, offerCp: 3, wantItem: 'torch', wantQty: 1 });
+  await ok('POST', C(`/trades/${t.id}/accept`), T.tom, {});
+  assert.equal(one<any>(deps.db, 'SELECT qty FROM items WHERE id = ?', big.id)!.qty, 5, 'the waiting stack is untouched');
+  assert.equal(one<any>(deps.db, 'SELECT qty FROM items WHERE id = ?', small.id)!.qty, 1);
+  run(deps.db, "DELETE FROM item_changes WHERE id = 'chg_t'");
 });
 
 test('TestSessionChat_GivingWorksBetweenTwoPlayers', async () => {

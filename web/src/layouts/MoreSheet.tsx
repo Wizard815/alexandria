@@ -16,6 +16,8 @@ interface Props {
   onPins: (ids: string[] | null) => void;
   onClose: () => void;
   onSignOut: () => void;
+  /** Entries to leave out, e.g. 'connect' while the GM has not let players connect AI apps. */
+  hide?: string[];
 }
 
 // Entries that are not in the tab list (they cannot be pinned).
@@ -25,7 +27,7 @@ const EXTRA: (NavItem & { id: string; group: string; href?: string })[] = [
   { id: 'worlds', to: '/', label: 'Your worlds', icon: 'fa-earth-americas', group: 'Settings & account', href: '/' },
 ];
 
-export function MoreSheet({ base, links, tabIds, isDefault, badge, name, onPins, onClose, onSignOut }: Props) {
+export function MoreSheet({ base, links, tabIds, isDefault, badge, name, onPins, onClose, onSignOut, hide = [] }: Props) {
   const [q, setQ] = useState('');
   const [arrange, setArrange] = useState(false);
   const [note, setNote] = useState('');
@@ -43,11 +45,11 @@ export function MoreSheet({ base, links, tabIds, isDefault, badge, name, onPins,
   const groups = useMemo(() => {
     const items = [
       ...links.map((l) => ({ ...l, id: l.to, group: groupOf(l.to), href: undefined as string | undefined, pin: true })),
-      ...EXTRA.map((e) => ({ ...e, pin: false })),
+      ...EXTRA.filter((e) => !hide.includes(e.id)).map((e) => ({ ...e, pin: false })),
     ].filter((i) => !needle || i.label.toLowerCase().includes(needle));
     const names = [...GROUPS, FALLBACK_GROUP];
     return names.map((g) => ({ g, items: items.filter((i) => i.group === g) })).filter((x) => x.items.length);
-  }, [links, needle]);
+  }, [links, needle, hide.join()]);
 
   const pin = (to: string) => {
     if (tabIds.includes(to)) { setNote(''); onPins(tabIds.filter((t) => t !== to)); return; }

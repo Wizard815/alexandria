@@ -1,0 +1,826 @@
+{
+  "kit": 2,
+  "id": "loot-stash",
+  "name": "Loot, stash and wagon",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Need or greed loot split, unidentified items that reveal over time, signature items that grow, a shared stash, and a wagon or ship hold with capacity.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "shop",
+      "itemcards",
+      "slot-encumbrance",
+      "crew",
+      "strongholds",
+      "harvest-craft",
+      "travel",
+      "hirelings"
+    ]
+  },
+  "options": {
+    "growEvery": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "label": "Sessions until a signature item can grow"
+    },
+    "priority": {
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "label": "Most priority tokens"
+    }
+  },
+  "resources": [
+    {
+      "id": "priority",
+      "label": "Loot priority",
+      "icon": "fa-hand",
+      "max": "$priority",
+      "start": 0
+    }
+  ],
+  "actions": [
+    {
+      "id": "use-priority",
+      "label": "Use priority",
+      "by": "owner",
+      "resource": "priority",
+      "add": -1,
+      "askReason": true,
+      "effect": {
+        "chat": "{name} uses a priority token to win the tie: {note}"
+      }
+    },
+    {
+      "id": "give-priority",
+      "label": "Give priority",
+      "by": "gm",
+      "resource": "priority",
+      "add": 1,
+      "askReason": true
+    }
+  ],
+  "commands": [
+    {
+      "word": "priority",
+      "action": "use-priority"
+    }
+  ],
+  "sheet": {
+    "title": "Loot",
+    "resources": [
+      "priority"
+    ]
+  },
+  "gmBand": {
+    "chips": [
+      "priority"
+    ],
+    "actions": [
+      "give-priority"
+    ]
+  },
+  "rolls": [
+    {
+      "id": "loot",
+      "label": "Roll for loot",
+      "kind": "d20",
+      "mode": "normal",
+      "note": "A plain d20. Highest wins within need, then greed.",
+      "places": [
+        "sheet",
+        "phone"
+      ],
+      "word": "lootroll"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "loot-note",
+      "label": "A loot roll",
+      "on": "roll",
+      "if": {
+        "kind": [
+          "check",
+          "other"
+        ],
+        "word": "lootroll"
+      },
+      "do": [
+        {
+          "gmnote": "{name} rolled {total} for the loot. Need beats greed; highest roll wins within each; a tie goes to the player with a priority token."
+        }
+      ]
+    }
+  ],
+  "records": {
+    "item": {
+      "label": "Item",
+      "plural": "Items",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "looks": {
+          "type": "text",
+          "optional": true,
+          "label": "What it looks like"
+        },
+        "truth": {
+          "type": "text",
+          "optional": true,
+          "label": "What it really is (GM)",
+          "secret": true
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "known",
+            "unknown",
+            "studying"
+          ],
+          "default": "known",
+          "label": "Identified"
+        },
+        "days": {
+          "type": "int",
+          "default": 3,
+          "min": 1,
+          "max": 365,
+          "label": "Days to learn it"
+        },
+        "done": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Days studied"
+        },
+        "place": {
+          "type": "enum",
+          "values": [
+            "found",
+            "carried",
+            "stash",
+            "wagon",
+            "sold"
+          ],
+          "default": "found",
+          "label": "Where"
+        },
+        "holder": {
+          "type": "text",
+          "optional": true,
+          "label": "Who has it"
+        },
+        "slots": {
+          "type": "int",
+          "default": 1,
+          "min": 0,
+          "max": 50,
+          "label": "Slots"
+        },
+        "value": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 1000000,
+          "label": "Worth (gp)"
+        },
+        "split": {
+          "type": "enum",
+          "values": [
+            "none",
+            "rolling",
+            "given"
+          ],
+          "default": "none",
+          "label": "Loot call"
+        }
+      }
+    },
+    "claim": {
+      "label": "Loot claim",
+      "plural": "Loot claims",
+      "owned": true,
+      "title": "item",
+      "fields": {
+        "item": "ref:item",
+        "pick": {
+          "type": "enum",
+          "values": [
+            "need",
+            "greed",
+            "pass"
+          ],
+          "default": "greed",
+          "label": "Pick"
+        }
+      }
+    },
+    "signature": {
+      "label": "Signature item",
+      "plural": "Signature items",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "base": {
+          "type": "text",
+          "label": "What it is"
+        },
+        "tier": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 5,
+          "label": "Tier (0 to 5)"
+        },
+        "powers": {
+          "type": "text",
+          "optional": true,
+          "label": "What it can do now"
+        },
+        "deeds": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Deeds"
+        },
+        "sessions": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "label": "Sessions since it grew"
+        },
+        "ready": {
+          "type": "bool",
+          "default": false,
+          "label": "Ready to grow"
+        }
+      }
+    },
+    "hold": {
+      "label": "Stash or hold",
+      "plural": "Stashes and holds",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "kind": {
+          "type": "enum",
+          "values": [
+            "stash",
+            "wagon",
+            "ship",
+            "pack-animals",
+            "stronghold-vault"
+          ],
+          "default": "stash",
+          "label": "Kind"
+        },
+        "capacity": {
+          "type": "int",
+          "default": 20,
+          "min": 1,
+          "max": 1000,
+          "label": "Slots it holds"
+        },
+        "used": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 1000,
+          "label": "Slots used"
+        },
+        "coin": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 100000000,
+          "label": "Coin stored (gp)"
+        },
+        "where": {
+          "type": "text",
+          "optional": true,
+          "label": "Where it is"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "safe",
+            "guarded",
+            "exposed",
+            "damaged",
+            "lost"
+          ],
+          "default": "safe",
+          "label": "State"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "add-item",
+      "label": "Add an item",
+      "by": "any",
+      "record": "item",
+      "do": "create",
+      "ask": [
+        "name",
+        "looks",
+        "slots",
+        "value",
+        "place"
+      ],
+      "effect": {
+        "chat": "The party finds {item.name}."
+      }
+    },
+    {
+      "id": "set-truth",
+      "label": "Make it unknown",
+      "by": "gm",
+      "record": "item",
+      "do": "set",
+      "set": {
+        "status": "unknown"
+      },
+      "ask": [
+        "truth",
+        "days"
+      ]
+    },
+    {
+      "id": "study",
+      "label": "Study it",
+      "by": "any",
+      "record": "item",
+      "do": "set",
+      "set": {
+        "status": "studying"
+      },
+      "where": {
+        "status": "unknown"
+      },
+      "effect": {
+        "chat": "{name} starts studying {item.name}."
+      }
+    },
+    {
+      "id": "reveal-now",
+      "label": "Reveal it",
+      "by": "gm",
+      "record": "item",
+      "do": "set",
+      "set": {
+        "status": "known"
+      },
+      "effect": {
+        "chat": "{item.name} is revealed: {item.truth}"
+      }
+    },
+    {
+      "id": "move-item",
+      "label": "Move it",
+      "by": "any",
+      "record": "item",
+      "do": "set",
+      "ask": [
+        "place",
+        "holder"
+      ]
+    },
+    {
+      "id": "start-split",
+      "label": "Call for need or greed",
+      "by": "gm",
+      "record": "item",
+      "do": "set",
+      "set": {
+        "split": "rolling"
+      },
+      "where": {
+        "split": "none"
+      },
+      "effect": {
+        "chat": "Loot call: {item.name}. Need, greed or pass?"
+      }
+    },
+    {
+      "id": "assign",
+      "label": "Give it to...",
+      "by": "gm",
+      "record": "item",
+      "do": "set",
+      "set": {
+        "split": "given",
+        "place": "carried"
+      },
+      "ask": [
+        "holder"
+      ],
+      "effect": {
+        "chat": "{item.name} goes to {item.holder}."
+      }
+    },
+    {
+      "id": "need-it",
+      "label": "Need",
+      "by": "owner",
+      "record": "claim",
+      "do": "create",
+      "set": {
+        "pick": "need"
+      },
+      "ask": [
+        "item"
+      ],
+      "effect": {
+        "chat": "{name} needs {claim.item}."
+      }
+    },
+    {
+      "id": "greed-it",
+      "label": "Greed",
+      "by": "owner",
+      "record": "claim",
+      "do": "create",
+      "set": {
+        "pick": "greed"
+      },
+      "ask": [
+        "item"
+      ],
+      "effect": {
+        "chat": "{name} would like {claim.item}."
+      }
+    },
+    {
+      "id": "pass-it",
+      "label": "Pass",
+      "by": "owner",
+      "record": "claim",
+      "do": "create",
+      "set": {
+        "pick": "pass"
+      },
+      "ask": [
+        "item"
+      ]
+    },
+    {
+      "id": "clear-claim",
+      "label": "Clear",
+      "by": "gm",
+      "record": "claim",
+      "do": "remove"
+    },
+    {
+      "id": "add-signature",
+      "label": "Make it signature",
+      "by": "owner",
+      "record": "signature",
+      "do": "create",
+      "ask": [
+        "name",
+        "base"
+      ],
+      "effect": {
+        "chat": "{name} binds {signature.name} as their signature item."
+      }
+    },
+    {
+      "id": "deed",
+      "label": "A deed with it",
+      "by": "any",
+      "record": "signature",
+      "do": "add",
+      "field": "deeds",
+      "amount": 1,
+      "effect": {
+        "chat": "{signature.name} has seen another deed ({signature.deeds})."
+      }
+    },
+    {
+      "id": "grow",
+      "label": "Let it grow",
+      "by": "gm",
+      "record": "signature",
+      "do": "set",
+      "set": {
+        "ready": false,
+        "sessions": 0
+      },
+      "ask": [
+        "tier",
+        "powers"
+      ],
+      "where": {
+        "ready": true
+      },
+      "effect": {
+        "chat": "{signature.name} grows: {signature.powers}"
+      }
+    },
+    {
+      "id": "add-hold",
+      "label": "Add a stash or hold",
+      "by": "any",
+      "record": "hold",
+      "do": "create",
+      "ask": [
+        "name",
+        "kind",
+        "capacity",
+        "where"
+      ]
+    },
+    {
+      "id": "load",
+      "label": "Load or unload slots",
+      "by": "any",
+      "record": "hold",
+      "do": "add",
+      "field": "used",
+      "amount": "ask",
+      "effect": {
+        "chat": "{hold.name}: {used} of {hold.capacity} slots used."
+      }
+    },
+    {
+      "id": "coin",
+      "label": "Add or take coin",
+      "by": "any",
+      "record": "hold",
+      "do": "add",
+      "field": "coin",
+      "amount": "ask",
+      "effect": {
+        "chat": "{hold.name} holds {coin} gp. {note}"
+      }
+    },
+    {
+      "id": "hold-state",
+      "label": "Set its state and place",
+      "by": "any",
+      "record": "hold",
+      "do": "set",
+      "ask": [
+        "state",
+        "where"
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "id": "study-day",
+      "record": "item",
+      "on": "nextDay",
+      "where": {
+        "status": "studying"
+      },
+      "field": "done",
+      "add": 1,
+      "goal": "days",
+      "done": {
+        "set": {
+          "status": "known"
+        },
+        "chat": "{item.name} is no longer a mystery: {item.truth}"
+      }
+    },
+    {
+      "id": "grow-wait",
+      "record": "signature",
+      "on": "sessionEnd",
+      "where": {
+        "ready": false
+      },
+      "field": "sessions",
+      "add": 1,
+      "goal": "$growEvery",
+      "done": {
+        "set": {
+          "ready": true
+        },
+        "chat": "{name}'s {signature.name} is ready to grow."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "id": "loot-call",
+      "button": "Need or greed",
+      "title": "Loot!",
+      "text": "Pick the item, then say if you need it, want it or pass. Roll /lootroll after. Need beats greed.",
+      "choices": [
+        {
+          "label": "Need",
+          "action": "need-it"
+        },
+        {
+          "label": "Greed",
+          "action": "greed-it"
+        },
+        {
+          "label": "Pass",
+          "action": "pass-it"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "items",
+      "title": "Loot and items",
+      "record": "item",
+      "place": "gm",
+      "columns": [
+        "name",
+        "status",
+        "place",
+        "holder",
+        "slots",
+        "value",
+        "split"
+      ],
+      "actions": [
+        "set-truth",
+        "reveal-now",
+        "start-split",
+        "assign",
+        "move-item"
+      ]
+    },
+    {
+      "id": "claims",
+      "title": "Loot claims",
+      "record": "claim",
+      "place": "gm",
+      "columns": [
+        "item",
+        "pick"
+      ],
+      "actions": [
+        "clear-claim"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "holds",
+      "title": "Stashes and holds",
+      "record": "hold",
+      "place": "gm",
+      "columns": [
+        "name",
+        "kind",
+        "capacity",
+        "used",
+        "coin",
+        "state",
+        "where"
+      ],
+      "actions": [
+        "load",
+        "coin",
+        "hold-state"
+      ]
+    },
+    {
+      "id": "signatures",
+      "title": "Signature items",
+      "record": "signature",
+      "place": "gm",
+      "columns": [
+        "name",
+        "tier",
+        "deeds",
+        "sessions",
+        "ready",
+        "powers"
+      ],
+      "actions": [
+        "grow"
+      ],
+      "groupByPlayer": true
+    },
+    {
+      "id": "party-items",
+      "title": "Party items",
+      "record": "item",
+      "place": "player",
+      "columns": [
+        "name",
+        "looks",
+        "status",
+        "place",
+        "holder",
+        "slots"
+      ],
+      "actions": [
+        "study",
+        "move-item"
+      ]
+    },
+    {
+      "id": "party-holds",
+      "title": "Stash and wagon",
+      "record": "hold",
+      "place": "player",
+      "columns": [
+        "name",
+        "kind",
+        "capacity",
+        "used",
+        "coin",
+        "state"
+      ],
+      "actions": [
+        "load",
+        "coin"
+      ]
+    },
+    {
+      "id": "mine",
+      "title": "My signature item",
+      "record": "signature",
+      "place": "sheet",
+      "columns": [
+        "name",
+        "tier",
+        "deeds",
+        "ready"
+      ],
+      "actions": [
+        "deed"
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "id": "loot",
+      "title": "Loot",
+      "place": "own",
+      "show": [
+        {
+          "resource": "priority",
+          "label": "Priority"
+        },
+        {
+          "records": "signature",
+          "label": "Signature items"
+        },
+        {
+          "roll": "loot"
+        },
+        {
+          "action": "use-priority"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Loot split (house rule)",
+      "text": "When the party finds an item the GM presses **Call for need or greed**, then **Need or greed** on the prompt. Each player picks the item and **need** (it fits your build or your class and you will use it now), **greed** (you want it but do not need it) or **pass**. Everyone who picks need or greed rolls a plain d20 (**/lootroll**). **Need beats greed.** The highest roll wins inside each group. A tie goes to the player with a **priority token** (**/priority**). A player who **passes** on something worth 50 gp or more earns a priority token (the GM gives it). The winner takes the item; the GM presses **Give it to**."
+    },
+    {
+      "term": "Unidentified items",
+      "text": "A magic or odd item can be **unknown**: the party sees only **what it looks like**. Any character can **study** it: each **Next day** adds a day, and at its **days to learn** (3 by default) it is revealed. A spell that identifies it, a sage, or a lucky roll reveals it sooner (the GM presses **Reveal it**). Using an unknown item is a risk the GM names."
+    },
+    {
+      "term": "Signature items",
+      "text": "Each player may name **one signature item**: a weapon, a coat, a book, a tool. It starts at **tier 0** with a simple power. Press **A deed with it** when it matters in a fight or a scene. Every few sessions (3 by default) it is **ready to grow**; the GM presses **Let it grow**, raises the tier by one (up to 5) and writes its new power (a new die, a bonus, a rule, a name). A lost signature item becomes a quest."
+    },
+    {
+      "term": "Stash, wagon and ship",
+      "text": "A **stash** is a shared store the party can reach (a chest at an inn, a vault, a hidden cache). A **wagon**, a **ship's hold** or a team of **pack animals** goes with the party. Each has a **capacity** in **slots** (one slot is a pack's worth; a bulky thing is 2 or more). Press **Load or unload slots**; a hold that is full takes nothing more. Coin stored there is not on anyone's person. A hold that is **exposed** can be raided; **guarded** costs a guard's wage; **damaged** holds half; **lost** is a quest."
+    },
+    {
+      "term": "Capacity",
+      "text": "Suggested starts: a **handcart** 8 slots, a **wagon** 20, a **large wagon** 40, a **pack mule** 4, a **rowboat** 10, a **ship** 100, an **inn chest** 10, a **stronghold vault** 50. Use **Slot inventory** for what each person carries."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "need or greed",
+      "loot split",
+      "who gets the",
+      "unidentified",
+      "identify it",
+      "signature item",
+      "our stash",
+      "the wagon",
+      "ship hold",
+      "loot priority",
+      "party stash",
+      "carrying capacity"
+    ],
+    "gm": "Loot, stash and wagon is on. When the party finds a loot item, add it with add-item. For an unknown magic item, use set-truth with what it really is and the days to learn. Press Need or greed to let players claim; compare their /lootroll results: need beats greed, highest wins, a tie goes to priority. Press assign to give it out. Track the stash and wagon's slots; refuse a load that goes over capacity. Offer to let a signature item grow when it is ready. Use the shop and item cards for values.",
+    "player": "You can claim loot with need, greed or pass, then roll /lootroll. Study unknown items to learn them over days. You can name one signature item and add a deed when it matters. The party stash and wagon have a slot capacity: say how many slots something takes before loading it."
+  }
+}

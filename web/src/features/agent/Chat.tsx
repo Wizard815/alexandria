@@ -14,6 +14,7 @@ import { buzz } from '../gmphone/hooks.ts';
 import { AloudToggle, OPEN_CHAT, chatKey, claimSpoken, rememberChat, rememberedChat, speakAloud, stopSpeaking, useReadAloud } from './aloud.tsx';
 import { AutoSwitch, ChatMessages, ChatSwitcher, MicButton, type Act, type ChatRow, type ChatState, type Item, type Live } from './ChatParts.tsx';
 import { PREFILL_EVENT, takePrefill } from './prefill.ts';
+import { MAX_PICTURES, PendingPictures, pictureFiles, pictureTitle, shrink, uploadPicture, usePictureInfo, type Pending } from './pictures.tsx';
 import { ChatNav, rememberView, rememberedView, type ChatView, type TreeTools } from './ChatTree.tsx';
 import './agent.css';
 
@@ -90,6 +91,12 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const [model, setModel] = useState<boolean | null>(null);
   const [alwaysAsk, setAlwaysAsk] = useState<string[]>([]);
   const [alt, setAlt] = useState<AltModel | null>(null);
+  // Voice (GET /agent/status): the GM's chat always has the mic and Read aloud; a player's has them when the world's speech
+  // (audio job) or voice model is set and the GM has not turned voice off for players (agentPlayerVoice).
+  const [voice, setVoice] = useState<{ listen: boolean; speak: boolean; players: boolean } | null>(null);
+  const gmVoice = isGM && harness === 'gm';
+  const canMic = isGM || (harness === 'player' && !!voice?.players && !!voice.listen);
+  const canAloud = gmVoice || (harness === 'player' && !isGM && !!voice?.players && !!voice.speak);
   // The tools the GM let run without a card (agentAutoApprove), kept live by the settings event.
   const trusted: string[] = Array.isArray((info.settings as any)?.agentAutoApprove) ? (info.settings as any).agentAutoApprove : [];
   // Auto mode: the world's setting (kept live by the settings event). `autoNow` shows a tap at once, until the server's answer arrives.
@@ -102,6 +109,26 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const log = useRef<HTMLDivElement>(null);
   const loadSeq = useRef(0);
   const lastSent = useRef<{ text: string; alt: boolean }>({ text: '', alt: false });
+  // Pictures for the next message (pictures.tsx): shrunk on the device, uploaded when it is sent.
+  const [pics, setPics] = useState<Pending[]>([]);
+  const picInfo = usePictureInfo(w, harness);
+  const picInput = useRef<HTMLInputElement>(null);
+  const picsRef = useRef(pics); picsRef.current = pics;
+  useEffect(() => () => { for (const p of picsRef.current) URL.revokeObjectURL(p.url); }, []);
+  const addPictures = async (files: File[]) => {
+    if (!files.length) return;
+    if (picInfo && !picInfo.ok) { setError(picInfo.why ?? 'Pictures cannot be sent now'); return; }
+    const room = MAX_PICTURES - picsRef.current.length;
+    if (room <= 0) { setError(`A message can carry up to ${MAX_PICTURES} pictures`); return; }
+    const made: Pending[] = [];
+    for (const f of files.slice(0, room)) { const blob = await shrink(f); made.push({ key: `${Date.now()}-${Math.random()}`, blob, url: URL.createObjectURL(blob) }); }
+    setPics((cur) => [...cur, ...made].slice(0, MAX_PICTURES));
+    if (files.length > room) setError(`Only ${MAX_PICTURES} pictures go with one message; the rest were left out`);
+  };
+  const dropPic = (key: string) => setPics((cur) => { const p = cur.find((x) => x.key === key); if (p) URL.revokeObjectURL(p.url); return cur.filter((x) => x.key !== key); });
+  const onPaste = (e: React.ClipboardEvent) => { const f = pictureFiles(e.clipboardData?.files); if (f.length) { e.preventDefault(); void addPictures(f); } };
+  const onDrop = (e: React.DragEvent) => { const f = pictureFiles(e.dataTransfer?.files); if (f.length) { e.preventDefault(); void addPictures(f); } };
+  const canPic = picInfo?.ok !== false || !/turned pictures off/.test(picInfo?.why ?? '');
   const { busy, error, setError, run } = useAction();
   const { client } = useAuth();
   const [aloud] = useReadAloud();
@@ -150,7 +177,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     (async () => {
       try {
         const st = await w.call<any>('GET', '/agent/status');
-        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); setAlt(st.alt?.model ? st.alt : null); }
+        if (alive) { setModel(!!st.model); setAlwaysAsk(Array.isArray(st.alwaysAsk) ? st.alwaysAsk : []); setAlt(st.alt?.model ? st.alt : null); setVoice(st.voice ?? null); }
         const id = remembered(key);
         if (id) { try { const c = await w.call<ChatState>('GET', `/agent/chats/${id}`); if (alive) setChat(c); return; } catch { /* a deleted chat: start fresh */ } }
         // The quick chat never opens an older chat: it starts empty.
@@ -202,8 +229,8 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
     for (const m of fresh) seen.current.ids.add(m.id);
     const last = fresh.at(-1);
     if (last && phone) buzz([10, 40, 10]);
-    if (last && aloud && isGM && harness === 'gm' && claimSpoken(last.id)) void speakAloud(info.id, client.token, last.text).then((n) => setAloudNote(n ?? ''));
-  }, [chat, aloud, isGM, harness, phone, info.id, client]);
+    if (last && aloud && canAloud && claimSpoken(last.id)) void speakAloud(info.id, client.token, last.text, gmVoice ? undefined : last.id).then((n) => setAloudNote(n ?? ''));
+  }, [chat, aloud, canAloud, gmVoice, phone, info.id, client]);
   useEffect(() => { if (!aloud) setAloudNote(''); }, [aloud]);
 
   // The title of the page that is attached, and whether a fight is running (GM only: only the GM's assistant is given it).
@@ -300,21 +327,26 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   // `toAlt`: this one request goes to the ALT model instead (with the same page, selection and chat).
   const send = (override?: string, toAlt = false) => run(async () => {
     const body = (override ?? text).trim();
-    if (!body) return;
+    // Pictures go with a typed message (not a quick prompt, not the ALT model).
+    const sendPics = override === undefined && !toAlt ? pics : [];
+    if (!body && !sendPics.length) return;
     lastSent.current = { text: body, alt: toAlt };
     if (phone) buzz(10);
     // What the phone attaches is read now, so a fight that moved on since it was picked is not described by old numbers.
     const extra = context ? await context.get().catch(() => undefined) : undefined;
     let id = chat?.id;
     if (!id) { const c = await w.call<ChatState>('POST', '/agent/chats', newBody()); id = c.id; remember(key, id); seen.current = { chat: id, ids: new Set() }; }
+    let picIds: string[] = [];
+    if (sendPics.length) picIds = await Promise.all(sendPics.map((p) => uploadPicture(w, id!, p.blob)));
     setText('');
+    if (sendPics.length) { for (const p of sendPics) URL.revokeObjectURL(p.url); setPics([]); }
     stopSpeaking();
     toEnd();
     setLive({ text: '', status: '' });
     const sel = [selection, extra].filter(Boolean).join('\n\n').slice(0, 3000);
     setSelection('');
     try {
-      setChat(await w.call<ChatState>('POST', `/agent/chats/${id}/${toAlt ? 'alt' : 'messages'}`, { text: body, page: attachedPage, selection: sel || undefined }));
+      setChat(await w.call<ChatState>('POST', `/agent/chats/${id}/${toAlt ? 'alt' : 'messages'}`, { text: body, page: attachedPage, selection: sel || undefined, ...(picIds.length ? { pictures: picIds } : {}) }));
     } catch (e) {
       // Nothing was sent: the words come back to the box, the input stays usable, and the error shows above it.
       setLive(null);
@@ -424,7 +456,7 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   );
   const nav = (ph?: boolean) => (template ? <ChatSwitcher phone={ph} s={switcher} /> : <ChatNav s={switcher} t={tree} phone={ph} recent={<ChatSwitcher phone={ph} s={switcher} />} />);
   const gmCards = harness === 'gm' && isGM;
-  const messages = <ChatMessages phone={phone} items={items} live={live} isGM={isGM} auto={autoOn} retry={retry} libraryHref={libraryHref} compendiumHref={compendiumHref} onLink={goLink} onNavigate={navigate} decide={decide} cardTools={gmCards ? { edit: editAction, trust: trustAction } : undefined} />;
+  const messages = <ChatMessages pictures={chat ? { w, chatId: chat.id } : undefined} phone={phone} items={items} live={live} isGM={isGM} auto={autoOn} retry={retry} libraryHref={libraryHref} compendiumHref={compendiumHref} onLink={goLink} onNavigate={navigate} decide={decide} cardTools={gmCards ? { edit: editAction, trust: trustAction } : undefined} />;
   const modeSwitch = gmCards && <AutoSwitch phone={phone} on={autoOn} saving={savingAuto} onToggle={() => void toggleAuto()} alwaysAsk={alwaysAsk} trusted={trusted} untrust={untrust} />;
   const bulk = gmCards && pending >= 2 && (
     <div className={phone ? 'row ag-bulk' : 'row ag-bulk'} role="group" aria-label="All waiting changes" data-testid="ag-bulk">
@@ -436,6 +468,10 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
   const jump = away && <button type="button" className={phone ? 'b chip ag-jump' : 'btn small ag-jump'} onClick={toEnd} data-testid="ag-jump"><i className="fa-solid fa-arrow-down" aria-hidden="true" /> Latest</button>;
   const noModel = model === false && <p className="tiny muted">No chat model is set yet (Admin → Models). Dice, the date and simple combat commands still work.</p>;
   const hello = harness === 'gm' ? 'Ask about your world, the last session, the rules or the fight. It can propose changes; nothing happens until you approve it.' : 'Ask about what your character knows: places, people, what happened, your items.';
+
+  const ready = !!text.trim() || pics.length > 0;
+  const picker = canPic && <input ref={picInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => { void addPictures(pictureFiles(e.target.files)); e.target.value = ''; }} data-testid="ag-pic-input" />;
+  const picBtn = (ph?: boolean) => canPic && <button type="button" className={ph ? 'b' : 'btn small'} disabled={busy || working || pics.length >= MAX_PICTURES || picInfo?.ok === false} title={pictureTitle(picInfo)} aria-label="Add a picture" onClick={() => picInput.current?.click()} data-testid="ag-pic"><i className="fa-solid fa-image" aria-hidden="true" /></button>;
 
   if (phone) {
     return (
@@ -463,16 +499,19 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
             {isGM && combat?.active && <span className="pill gold" title="The fight now is sent with your message"><i className="fa-solid fa-khanda" aria-hidden="true" /> Round {combat.round}</span>}
             {(quickPrompts ?? []).map((q) => <button key={q.label} type="button" className="b chip" disabled={busy || working} onClick={() => void send(q.text)}>{q.label}</button>)}
             {onEditQuick && <button type="button" className="b chip" aria-label="Edit quick prompts" title="Edit quick prompts" onClick={onEditQuick} data-testid="quick-edit"><i className="fa-solid fa-pen" aria-hidden="true" /></button>}
-            {isGM && harness === 'gm' && <AloudToggle phone note={aloudNote} />}
+            {canAloud && <AloudToggle phone note={aloudNote} />}
           </div>
-          <form className="row ask-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <PendingPictures list={pics} remove={dropPic} phone />
+          <form className="row ask-form" onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+            {picker}
+            {picBtn(true)}
             <label className="grow"><span className="sr-only">Message</span>
-              <textarea ref={box} data-ag-input rows={1} value={text} placeholder={placeholder ?? 'Ask…'} enterKeyHint="send" onChange={(e) => setText(e.target.value)} /></label>
-            {isGM && <MicButton hold disabled={busy || working} onText={addText} onError={setError} />}
+              <textarea ref={box} data-ag-input rows={1} value={text} placeholder={placeholder ?? 'Ask…'} enterKeyHint="send" onChange={(e) => setText(e.target.value)} onPaste={onPaste} /></label>
+            {canMic && <MicButton hold disabled={busy || working} onText={addText} onError={setError} />}
             {working
               ? <button type="button" className="b danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /></button>
               : <>{canAlt && <button type="button" className="b ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt">ALT</button>}
-                <button type="submit" className="b primary" disabled={busy || !text.trim()} aria-label="Send"><i className="fa-solid fa-paper-plane" aria-hidden="true" /></button></>}
+                <button type="submit" className="b primary" disabled={busy || !ready} aria-label="Send"><i className="fa-solid fa-paper-plane" aria-hidden="true" /></button></>}
           </form>
         </div>
       </div>
@@ -507,18 +546,24 @@ export default function Chat({ harness, page, placeholder, mode, template, phone
         {quickActs.map((q) => <button key={q.label} type="button" className="chip ag-quick-btn" disabled={busy || working} onClick={() => { if (q.send) void send(q.send); else { setText(q.fill ?? ''); focusInput(); } }}>{q.label}</button>)}
         <button type="button" className="chip ag-quick-btn" onClick={() => void fresh()}>New chat</button>
         {!template && <button type="button" className="chip ag-quick-btn" title="Not saved, deleted when you leave it" onClick={() => void incognito()}><i className="fa-solid fa-user-secret" aria-hidden="true" /> Incognito</button>}
-        {isGM && harness === 'gm' && <AloudToggle note={aloudNote} />}
+        {canAloud && <AloudToggle note={aloudNote} />}
       </div>}
-      <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <label className="grow" style={{ flex: 1 }}><span className="sr-only">Message</span>
-          <textarea ref={box} {...inputAttr} rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(undefined, e.altKey && canAlt); } }} />
+      {/* On a narrow chat (a phone, the docked panel) the box takes the whole row and the buttons go under it (agent.css). */}
+      <div className="ag-compose">
+      <PendingPictures list={pics} remove={dropPic} />
+      <form className="row ag-form" onSubmit={(e) => { e.preventDefault(); void send(); }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+        {picker}
+        <label className="grow ag-box"><span className="sr-only">Message</span>
+          <textarea ref={box} {...inputAttr} rows={2} style={{ width: '100%' }} value={text} placeholder={placeholder ?? 'Ask…'} onChange={(e) => setText(e.target.value)} onPaste={onPaste} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!working) void send(undefined, e.altKey && canAlt); } }} />
         </label>
-        {isGM && <MicButton disabled={busy || working} onText={addText} />}
+        {picBtn()}
+        {canMic && <MicButton disabled={busy || working} onText={addText} onError={setError} />}
         {working
-          ? <button type="button" className="btn small danger" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
+          ? <button type="button" className="btn small danger ag-send" onClick={stop} aria-label="Stop the answer"><i className="fa-solid fa-stop" aria-hidden="true" /> Stop</button>
           : <>{canAlt && <button type="button" className="btn small ag-alt-btn" disabled={busy || !text.trim()} aria-label={`Send to the ALT model (${alt!.model})`} title={altTitle} onClick={() => void send(undefined, true)} data-testid="ag-alt"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT</button>}
-            <button type="submit" className="btn primary small" disabled={busy || !text.trim()}>Send</button></>}
+            <button type="submit" className="btn primary small ag-send" disabled={busy || !ready}>Send</button></>}
       </form>
+      </div>
     </div>
   );
 }

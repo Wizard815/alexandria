@@ -1,4 +1,5 @@
-// The GM's worker: keeps the Owlbear scene's map picture and fog in step with Alexandria. It runs in the background
+// The GM's worker: keeps the Owlbear scene's map picture and fog in step with Alexandria, and sends where the
+// character tokens stand (for Alexandria's battle board, so Minerva plays creature turns from real distances). It runs in the background
 // page (and, if that page is not running, in the popover), once per browser: a Web Lock makes sure of that. In a
 // player's browser it does nothing.
 import OBR, { buildImage, buildPath, type Image, type Item } from '@owlbear-rodeo/sdk';
@@ -30,6 +31,7 @@ export function startWorker(): () => void {
   let lastMask: string | null = null;
   let note: WorkerNote = { state: 'idle', text: 'Starting', at: Date.now() };
   let busy = false, again = false, stopped = false;
+  let tokenPolls = 0;
 
   const say = (n: Omit<WorkerNote, 'at'>) => {
     note = { ...n, world: n.world ?? hello?.world.name, at: Date.now() };
@@ -108,6 +110,37 @@ export function startWorker(): () => void {
     return true;
   }
 
+  /**
+   * The battle board: every image on the Character and Mount layers, in grid squares (position / the scene's grid DPI;
+   * an Owlbear token's position is its center). Sent when something moved; the answer brings moves Alexandria asked for.
+   */
+  let lastTokens = '';
+  async function syncTokens(force = false) {
+    const dpi = await OBR.scene.grid.getDpi();
+    const scale = await OBR.scene.grid.getScale();
+    const unit = String(scale?.parsed?.unit ?? 'ft').toLowerCase();
+    const feet = /^(ft|feet|foot)/.test(unit) ? Number(scale?.parsed?.multiplier) || 5 : unit.startsWith('m') ? (Number(scale?.parsed?.multiplier) || 1.5) / 0.3 : 5;
+    const items = await OBR.scene.items.getItems((it) => (it.layer === 'CHARACTER' || it.layer === 'MOUNT') && it.type === 'IMAGE') as Image[];
+    const tokens = items.slice(0, 300).map((it) => {
+      const k = dpi / Math.max(1, it.grid?.dpi || dpi);
+      return {
+        id: it.id, name: (it as any).text?.plainText || it.name || 'Token',
+        x: it.position.x / dpi, y: it.position.y / dpi,
+        w: (it.image.width * Math.abs(it.scale.x) * k) / dpi, h: (it.image.height * Math.abs(it.scale.y) * k) / dpi,
+        hidden: it.visible === false,
+      };
+    });
+    const sig = JSON.stringify(tokens.map((t) => [t.id, Math.round(t.x * 10), Math.round(t.y * 10), t.hidden]));
+    if (!force && sig === lastTokens) return;
+    const r = await api<{ ok: boolean; moves: { token: string; x: number; y: number }[] }>('PUT', '/tokens', { name: (await OBR.scene.getMetadata())?.name ?? 'Owlbear Rodeo scene', feet, tokens });
+    lastTokens = sig;
+    const moves = (r.moves ?? []).filter((m) => items.some((it) => it.id === m.token));
+    if (moves.length) {
+      await OBR.scene.items.updateItems(moves.map((m) => m.token), (d) => { for (const it of d) { const m = moves.find((x) => x.token === it.id)!; it.position = { x: m.x * dpi, y: m.y * dpi }; } });
+      lastTokens = '';
+    }
+  }
+
   async function step() {
     if ((await OBR.player.getRole()) !== 'GM') { say({ state: 'player', text: 'Only the GM links the room to Alexandria.' }); return; }
     const key = getKey();
@@ -120,6 +153,8 @@ export function startWorker(): () => void {
       await sharedInfo(hello);
     }
     const st = await api<Status>('GET', '/state');
+    // Tokens first: the battle board works without a linked map picture. A move waiting in Alexandria is fetched every few polls.
+    if (st.tokens !== false) { tokenPolls = (tokenPolls + 1) % 3; await syncTokens(tokenPolls === 0).catch((e) => console.warn('Alexandria: tokens not sent', e)); }
     if (!st.target.pic || !st.target.url) {
       say({ state: 'nothing', lead: st.link.lead, picture: null, text: st.target.hidden
         ? 'The table screen shows a map picture the players may not see. Share its page with them, or pick another picture.'
@@ -164,7 +199,8 @@ export function startWorker(): () => void {
       if (m.type === 'kick') { lastFog = ''; kick(); }
     }),
     // Owlbear leads: a fog change is sent soon after the GM stops drawing.
-    OBR.scene.items.onChange(() => { if (lastLead === 'owlbear') kick(700); }),
+    // A token moved: sent soon after it is dropped. Owlbear leads: a fog change likewise.
+    OBR.scene.items.onChange(() => kick(lastLead === 'owlbear' ? 700 : 500)),
     OBR.scene.onReadyChange(() => { lastFog = ''; lastLead = null; kick(); }),
   ];
   void tick();

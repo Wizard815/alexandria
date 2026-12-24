@@ -10,9 +10,10 @@ addons) plus things a world can add:
 | Plugin | An addon that lives under another and needs it | MANA under Spells |
 | Rules | House rules: the rule files in [`mods/`](../mods/README.md) | Inspiration rerolls |
 
-This is step 1: every part now says what it is and what it needs, and that is
-checked. Nothing can be switched off yet; later steps untangle the parts and add
-the per-world switch.
+Every part says what it is and what it needs, and that is checked. Addons the
+Base System no longer imports ship as packages that the server installs, turns
+off, updates and removes while it runs: see [ADDONS.md](ADDONS.md). The per-world
+switch comes later.
 
 ## feature.json
 
@@ -40,7 +41,10 @@ Every folder in `librarian/src/features/` has a `feature.json` next to its
   rule files use). A part that imports code from another part must list it here.
 - `worksWith`: parts it uses when present but never needs.
 
-Approved [code mods](CODE_MODS.md) show up as addons of their own.
+Approved [code mods](CODE_MODS.md) show up as addons of their own, with the name,
+version and needs from their `codemod.json`. Each plugin a code mod lists is a
+part of kind `plugin` under it (`code-<mod>-<plugin>`), switched per world by
+the GM.
 
 ## What goes wrong
 

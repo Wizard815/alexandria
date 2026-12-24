@@ -261,11 +261,24 @@ export function TransfersList({ limit = 20, title = 'Given and moved' }: { limit
 }
 
 /** "Don't tell": the GM's item changes skip the owner's alert (for the story). Off by default. */
-export function QuietToggle({ on, set, party }: { on: boolean; set: (v: boolean) => void; party?: boolean }) {
+export function QuietToggle({ on, set, party, only, setOnly }: { on: boolean; set: (v: boolean) => void; party?: boolean; only?: string; setOnly?: (v: string) => void }) {
+  const { members } = useWorld();
+  const players = members.filter((m) => m.role !== 'gm');
   return (
-    <label className="row tiny muted" style={{ gap: 6, cursor: 'pointer' }} title={party ? 'The players are not told about these item changes' : 'The player is not told about these item changes'}>
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} data-testid="gm-quiet" />
-      <span><i className="fa-solid fa-eye-slash" aria-hidden="true" /> Don’t tell {party ? 'the players' : 'the player'}{on && ' (they won’t get an alert)'}</span>
-    </label>
+    <div className="row wrap" style={{ gap: 10 }}>
+      <label className="row tiny muted" style={{ gap: 6, cursor: 'pointer' }} title={party ? 'The players are not told about these item changes' : 'The player is not told about these item changes'}>
+        <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} data-testid="gm-quiet" />
+        <span><i className="fa-solid fa-eye-slash" aria-hidden="true" /> Don’t tell {party ? 'the players' : 'the player'}{on && ' (they won’t get an alert)'}</span>
+      </label>
+      {party && !on && setOnly && (
+        <label className="row tiny muted" style={{ gap: 6 }} title="Only this player and you see the change; the rest of the party is not told">
+          <i className="fa-solid fa-user-secret" aria-hidden="true" /> Tell
+          <select className="input" style={{ width: 'auto', minHeight: 28 }} value={only ?? ''} onChange={(e) => setOnly(e.target.value)} data-testid="gm-tell-only" aria-label="Who is told">
+            <option value="">the whole party</option>
+            {players.map((m) => <option key={m.id} value={m.id}>only {m.character_name || m.display_name}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }

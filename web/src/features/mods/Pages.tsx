@@ -8,22 +8,27 @@ import { Empty, ErrorBox, Loading, PageHead, Switch, Tabs, useAction, useToast }
 import { Changes, MakeHouseRule, RulesList } from './Settings.tsx';
 import { HomebrewRollsCard } from './Homebrew.tsx';
 import { houseRuleTabs } from '../registry.ts';
+import { GMModTab, useCodeModParts } from '../codemods/ModPage.tsx';
 import { GMSystemTab, ViewsFor } from './System.tsx';
+import { CollectionsTab } from './Collections.tsx';
 import { Chip, useHouseRules, type HouseRule, type LogLine } from './shared.tsx';
 
 const withCounters = (list: HouseRule[]) => list.filter((r) => r.enabled && r.resources.length);
 
-type Tab = string; // 'play' | 'rules' | 'make' | `x:<mod>:<title>` for a system rule's own tab
+type Tab = string; // 'play' | 'rules' | 'collections' | 'make' | `x:<mod>:<title>` for a system rule's own tab
 
 /** The GM's house rules hub: counters in play, every rule with its switch, and making or adding one. */
 export function GMHouseRules() {
   const { list, rules } = useHouseRules();
   const [tab, setTab] = useState<Tab | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
+  const codeParts = useCodeModParts();
   const on = list.filter((r) => r.enabled).length;
   const extra: { key: string; title: string; render: () => ReactNode }[] = [
     ...houseRuleTabs.filter((t) => list.some((r) => r.id === t.mod && r.enabled)).map((t) => ({ key: `x:${t.mod}:${t.title}`, title: t.title, render: () => { const C = t.component; return <C />; } })),
     // A data system's own tab: its prompt buttons and the views it puts on the GM's page.
+    // A code mod's own pages (its plugin switches on top), while it is on in this world.
+    ...(codeParts.data?.mods ?? []).filter((m) => m.active).flatMap((m) => m.pages.map((p) => ({ key: `x:code:${m.id}:${p.id}`, title: p.title, render: () => <GMModTab mod={m} page={p} reload={() => void codeParts.reload()} /> }))),
     ...list.filter((r) => r.enabled && r.system && (r.system.views.some((v) => v.place === 'gm') || r.system.prompts.length)).map((r) => ({
       key: `x:sys:${r.id}`, title: r.system!.views.find((v) => v.place === 'gm')?.title ?? r.name, render: () => <GMSystemTab rule={r} />,
     })),
@@ -38,11 +43,13 @@ export function GMHouseRules() {
         ['play', 'In play'],
         ['rules', rules.data ? `Rules (${on} on of ${list.length})` : 'Rules'],
         ...extra.map((t) => [t.key, t.title] as [Tab, string]),
+        ['collections', 'Collections'],
         ['make', 'Make or add one'],
       ]} />
       {extra1?.render()}
       {shown === 'play' && <InPlay onRules={() => setTab('rules')} />}
       {shown === 'rules' && <RulesList fresh={fresh} />}
+      {shown === 'collections' && <CollectionsTab />}
       {shown === 'make' && <MakeHouseRule onMade={(id) => { setFresh(id ?? null); setTab('rules'); }} />}
     </div>
   );

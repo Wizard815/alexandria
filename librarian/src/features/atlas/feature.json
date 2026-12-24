@@ -1,0 +1,13 @@
+{
+  "name": "Atlas import",
+  "version": "1.0.0",
+  "kind": "plugin",
+  "addon": "travel",
+  "addonName": "Party travel",
+  "parent": "travel",
+  "requires": {
+    "travel": "^1",
+    "mods": "^1"
+  },
+  "worksWith": { "shop": "^1" }
+}

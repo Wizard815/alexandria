@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
 import { InstallHint, isIOS, isStandalone } from '../../lib/install.tsx';
-import { changeServer, inAndroidApp, inApp, linkWidget, unlinkWidget } from '../../lib/nativeApp.ts';
+import { appInfo, changeServer, inAndroidApp, inApp, linkWidget, unlinkWidget } from '../../lib/nativeApp.ts';
+import { MacUpdater, browserPlatform } from './BuildFromSource.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { Downloads, UpdateCard } from './Downloads.tsx';
 
@@ -92,6 +93,7 @@ export default function AppPage() {
       <NotificationsCard isGM={isGM} linkPhone={android && info.role !== 'guest' ? () => void link() : undefined} />
       {info.role !== 'guest' && <OfflineCard />}
       <UpdateCard />
+      {info.role !== 'guest' && (appInfo()?.platform ?? (inApp() ? null : browserPlatform())) === 'macos' && <MacUpdater />}
       <Downloads />
 
       <section className="card" aria-labelledby="get-h">

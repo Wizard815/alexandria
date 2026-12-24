@@ -198,7 +198,7 @@ try {
   if (await page.locator('.dock-btn[aria-label^="Close Minerva"]').count()) await click(page.locator('.dock-btn[aria-label^="Close Minerva"]').first(), 400);
   await sleep(4000);
   // Ask Minerva from the dock.
-  if (await click(page.getByTestId('dock-agent'), 900)) {
+  if (await click(page.getByTestId('dock-chats'), 500) && await click(page.locator('[data-testid="chat-tab-assistant"]:visible').first(), 900)) {
     const panel = page.locator('aside.ag-panel');
     const box = panel.locator('textarea[data-ag-input]').first();
     await box.click().catch(() => {});

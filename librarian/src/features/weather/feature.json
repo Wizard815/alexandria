@@ -1,0 +1,15 @@
+{
+  "name": "Weather and Sky",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "weather-sky",
+  "addonName": "Weather and Sky",
+  "requires": {
+    "clock": "^1"
+  },
+  "worksWith": {
+    "lights": "^1",
+    "tables": "^1",
+    "travel": "^1"
+  }
+}

@@ -271,7 +271,8 @@ test('TestLive_CombatViewHidesHealthAndHidden', async () => {
   await ok('PUT', `/api/worlds/${W}/live/combat`, T.gm, { active: true, turn: 1 });
   const v = await ok('GET', `/api/worlds/${W}/live/combat`, T.jess);
   const s = JSON.stringify(v);
-  assert.ok(!s.includes('Sniper') && !s.includes('31') && !s.includes('"hp"'));
+  // 31 as a value (Mira's hp), not as part of a random id or a timestamp, which made this fail now and then.
+  assert.ok(!s.includes('Sniper') && !/[:,[]31[,}\]]/.test(s) && !s.includes('"hp"'));
   assert.equal(v.combatants.find((c: any) => c.name === 'Dock thug').health, 'Bloodied');
   assert.equal(v.combatants.find((c: any) => c.name === 'Mira').health, null, 'no health for the party');
   assert.equal(v.myTurn, true);
@@ -407,6 +408,13 @@ test('TestMcpServer_ReadAndWriteTools', async () => {
   const rk = (await ok('POST', '/api/keys', T.jess, { scope: 'scribe', label: 'ai', worldId: W })).key;
   const wk = (await ok('POST', '/api/keys', T.gm, { scope: 'scribe', label: 'ai', worldId: W, access: 'write' })).key;
   assert.equal((await rpc(T.jess, 'initialize')).status, 401, 'sessions cannot use /mcp');
+  // Players' AI apps are off until the GM turns them on; the GM's own key always works.
+  const off = await rpc(rk, 'tools/list');
+  assert.equal(off.status, 403);
+  assert.match(off.body.error.message, /Players can connect AI apps/);
+  assert.ok((await rpc(wk, 'tools/list')).body.result.tools.length > 0, 'the GM is never blocked');
+  assert.equal((await call('PATCH', `/api/worlds/${W}/settings`, T.jess, { aiPlayers: true })).status, 403, 'only the GM flips it');
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   assert.ok((await rpc(rk, 'initialize')).body.result.instructions.includes('read-only'));
   const readTools = (await rpc(rk, 'tools/list')).body.result.tools.map((t: any) => t.name);
   const writeTools = (await rpc(wk, 'tools/list')).body.result.tools.map((t: any) => t.name);
@@ -424,6 +432,7 @@ test('TestMcpServer_ReadAndWriteTools', async () => {
 test('TestJoin_AutoReadOnlyMcpKeyAndSignedInJoin', async () => {
   const inv = await ok('POST', `/api/worlds/${W}/invites`, T.gm, { role: 'player' });
   const j = await ok('POST', '/api/join', undefined, { code: inv.code, username: 'newbie', password: 'player pass 123' });
+  assert.ok(j.mcp, 'the GM turned on player AI apps earlier, so the join gives a key');
   assert.equal(j.mcp.access, 'read');
   assert.ok(j.mcp.key.startsWith('alx_scr_') && j.mcp.url.endsWith('/mcp'));
   assert.equal(j.mcp.config.mcpServers.alexandria.headers.Authorization, `Bearer ${j.mcp.key}`);
@@ -434,6 +443,7 @@ test('TestJoin_AutoReadOnlyMcpKeyAndSignedInJoin', async () => {
   const w2 = await ok('POST', '/api/admin/worlds', T.admin, { name: 'Second World', gmAccountId: ID.gm });
   const inv2 = await ok('POST', `/api/worlds/${w2.id}/invites`, T.gm, { role: 'player' });
   const j2 = await ok('POST', '/api/join', T.tom, { code: inv2.code });
+  assert.equal(j2.mcp, null, 'a world where the GM has not turned on player AI apps gives no join key');
   assert.equal(j2.account.id, ID.tom);
   assert.equal(j2.token, T.tom);
 });

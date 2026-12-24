@@ -8,6 +8,7 @@ import {
   validatePassword, validateUsername, Throttle,
 } from '../core/auth.ts';
 import { HttpError, now, oneOf, sha256, str } from '../core/util.ts';
+import { mayConnect } from '../features/appconnect/policy.ts';
 
 /** Ready-to-paste MCP settings for a scribe key (Claude, Claude Code, Cursor...). */
 export function mcpConnection(req: Request, key: string, access: 'read' | 'write') {
@@ -18,6 +19,8 @@ export function mcpConnection(req: Request, key: string, access: 'read' | 'write
     url,
     key,
     access,
+    // Claude Desktop: the Alexandria extension (routes/mcpBundle.ts); it asks for the address and this key on install.
+    desktopBundle: `${url}/claude-desktop.mcpb`,
     config: { mcpServers: { alexandria: { type: 'http', url, headers: { Authorization: `Bearer ${key}` } } } },
     claudeCode: `claude mcp add --transport http alexandria ${url} --header "Authorization: Bearer ${key}"`,
   };
@@ -82,8 +85,11 @@ export default function authRoutes(d: Deps) {
   // also needs the Authentik admin group. Returns a normal table session.
   r.post('/auth/authentik', (req, res) => {
     const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
+    // Off (no secret set): nothing to sign in with. 204, not 401, so the web app's check on every page load is not an
+    // error in the browser console.
+    if (!secret) { res.status(204).end(); return; }
     const gate = String(req.headers['x-authentik-gate'] ?? '');
-    if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
+    if (!gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
     const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
     const map = new Map((d.env.ALX_AUTHENTIK_USERS ?? '').split(',').map((p) => p.split('=').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2 && p[0] && p[1]) as [string, string][]);
     const name = map.get(user) ?? user;
@@ -156,10 +162,11 @@ export default function authRoutes(d: Deps) {
       return a;
     });
     token = signedIn ? h!.slice(7).trim() : createSession(db, acc.id);
-    const k = createKey(db, acc.id, 'scribe', 'AI connection (read-only, made at join)', inv.world_id, 'read');
+    // A player gets a read-only AI key at once only where the GM lets players connect AI apps.
+    const k = mayConnect(db, inv.world_id, inv.role) ? createKey(db, acc.id, 'scribe', 'AI connection (read-only, made at join)', inv.world_id, 'read') : null;
     audit(db, inv.world_id, acc.id, 'join', `${inv.role}${signedIn ? ' existing account' : ''}`);
     const world = one<any>(db, 'SELECT slug FROM worlds WHERE id = ?', inv.world_id);
-    res.status(201).json({ account: acc, token, worldId: inv.world_id, worldSlug: world?.slug, mcp: mcpConnection(req, k.key, 'read') });
+    res.status(201).json({ account: acc, token, worldId: inv.world_id, worldSlug: world?.slug, mcp: k ? mcpConnection(req, k.key, 'read') : null });
   });
 
   const A = authenticate(db);

@@ -16,7 +16,7 @@ import { HttpError, id, int, now, parseJson, str } from '../core/util.ts';
 import { applyDamage, applyHeal, gainTempHp, isDying, rollDeathSave, syncDeathTags, tickEffects, type Concentration, type DeathSaves, type Effect, type Fighter } from '../core/combatRules.ts';
 import { rollMonsterInitiative } from '../features/modules/search.ts';
 import { fromCombat, seedForCombat } from '../features/sheet/vitals.ts';
-import { ctx, isGM, me, memberIds, readerFor, settings } from './_shared.ts';
+import { ctx, isGM, me, memberIds, memberRef, noSuchMember, readerFor, settings } from './_shared.ts';
 
 export default function liveRoutes(d: Deps) {
   const r = Router({ mergeParams: true });
@@ -112,9 +112,12 @@ export default function liveRoutes(d: Deps) {
     }
     if (raw === 'me') return me(res);
     if (!isGM(res)) throw new HttpError(403, 'You can only see your own coin and the party pouch');
+    const w = ctx(res).world.id;
+    const acc = memberRef(db, w, raw);
+    if (acc === me(res)) return acc;
     if (writing && !s.gmEditsInventory) throw new HttpError(403, 'GM edits to player coin are off in World settings');
-    if (!memberIds(db, ctx(res).world.id).includes(raw)) throw new HttpError(404, 'Player not found');
-    return raw;
+    if (!acc) throw new HttpError(404, noSuchMember(db, w, raw));
+    return acc;
   }
 
   // Combat (GM)

@@ -55,14 +55,17 @@ export function Login() {
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const a = useAction();
+  // Back to where sign-in was asked for (an app waiting on /connect), only ever a path on this site.
+  const nextRaw = new URLSearchParams(window.location.search).get('next') ?? '';
+  const next = /^\/(?![\/\\])/.test(nextRaw) ? nextRaw : '/';
   if (needsSetup) return <Navigate to="/setup" replace />;
-  if (me) return <Navigate to="/" replace />;
+  if (me) return <Navigate to={next} replace />;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void a.run(async () => {
       const r = await client.login(u, p);
       await signIn(r.token);
-      nav('/');
+      nav(next);
     });
   };
   return (
@@ -87,7 +90,7 @@ export function Join() {
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const [character, setCharacter] = useState('');
-  const [done, setDone] = useState<{ slug: string; mcp: McpConnection } | null>(null);
+  const [done, setDone] = useState<{ slug: string; mcp: McpConnection | null } | null>(null);
   const a = useAction();
 
   const submit = (e: FormEvent) => {
@@ -102,8 +105,8 @@ export function Join() {
 
   if (done) {
     return (
-      <Frame title="You're in" lead="Welcome to the table. Your AI app can be connected right now. Nothing else to set up.">
-        <McpCard mcp={done.mcp} />
+      <Frame title="You're in" lead={done.mcp ? 'Welcome to the table. Your AI app can be connected right now. Nothing else to set up.' : 'Welcome to the table. Nothing else to set up.'}>
+        {done.mcp && <McpCard mcp={done.mcp} />}
         <button type="button" className="btn primary" onClick={() => nav(`/w/${done.slug}`)}>Open the world</button>
       </Frame>
     );

@@ -14,7 +14,7 @@ export const CONCISE: Record<string, string> = {
   get_live: 'Use for who is online at the table right now, the party pouch and combat as seen live. Example: "is everyone logged in tonight".',
   list_calendar: 'Use for real-life game nights and RSVPs, not in-world dates. Example: "did the group RSVP for Saturday".',
   list_requests: 'Use to see players\' change requests and questions. Example: "has a player asked me anything in the app".',
-  get_inventory: 'Use to see what the party or one player carries. Example: "what is Jessamine holding".',
+  get_inventory: 'Use to see what the party or one player carries and their coin; owner can be the character\'s name. owner "all" with q finds who holds an item. Examples: "what is Jessamine holding", "how much gold does Tomas have", "who has the healing potions".',
   ask_broker_quote: 'Use to price a question to the information broker without asking it. Example: "what would the broker charge for a rumour about the mayor".',
   list_broker_requests: 'Use to see what players asked the broker and which answers wait. Example: "which broker questions are still waiting for an answer".',
   broker_pay_options: 'Use to see how a price can be paid: own coin or the party pouch, both balances, and whether the party pouch is allowed. Example: "can the party pouch pay the broker, and how much is in it".',

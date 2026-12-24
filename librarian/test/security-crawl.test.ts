@@ -335,6 +335,7 @@ test('TestSecurityCrawl_SearchNeverFindsASecretMarker', async () => {
 });
 
 test('TestSecurityCrawl_PlayersMcpEndpointLeaksNothing', async () => {
+  await http.ok('PATCH', `/api/worlds/${S.W}/settings`, S.T.gm, { aiPlayers: true });
   const leaks: string[] = [];
   const rpc = async (key: string, method: string, params: unknown) => (await call('POST', '/mcp', key, { jsonrpc: '2.0', id: 1, method, params })).json;
   const argsFor = (props: Record<string, any>, pageRef: string): Record<string, unknown> => {
@@ -740,6 +741,10 @@ const PLAYER_ROUTES = [
   // Clue boards: a player's own board and the party's shared one (the board itself decides; the GM's stays GM-only).
   'POST /clueboard/cards', 'PATCH /clueboard/cards/:id', 'DELETE /clueboard/cards/:id', 'POST /clueboard/strings', 'DELETE /clueboard/strings/:id', 'POST /clueboard/pin-threads',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',
+  // A picture for the next message in their own chat (404 for anyone else's chat; agent/pictures.ts).
+  'POST /agent/chats/:id/pictures',
+  // Voice in their own chats: dictation (their own recording) and reading aloud one of their own replies by id.
+  'POST /agent/dictate', 'POST /agent/speak',
   'POST /approvals/:id/ack', 'POST /approvals/:id/dispute',
   'POST /audio/consent', 'POST /audio/mics', 'POST /audio/sessions/:sid/chunks', 'POST /audio/sessions/:sid/holds', 'DELETE /audio/mics/:id', 'POST /audio/sessions/:sid/chunks/:seq/text', 'POST /audio/mics/:id/stt',
   'POST /broker/:id/accept', 'POST /broker/:id/decline', 'POST /broker/ask', 'POST /broker/offers/:oid/decline', 'POST /broker/offers/:oid/pay', 'POST /broker/quote',
@@ -785,14 +790,28 @@ const PLAYER_ROUTES = [
   // Handwriting intake: a player reads in, fixes, re-reads, saves and shares their own notes (each only their own; 404 otherwise).
   'POST /handwriting/docs', 'POST /handwriting/docs/:id/file', 'PATCH /handwriting/docs/:id', 'DELETE /handwriting/docs/:id', 'PUT /handwriting/docs/:id/pages/:n',
   'POST /handwriting/docs/:id/pages/:n/reread', 'POST /handwriting/docs/:id/retry', 'POST /handwriting/docs/:id/save', 'POST /handwriting/docs/:id/share',
+  // Map grid tokens: a player places their own token (party side, theirs only) and moves only their own (403 otherwise).
+  'POST /battlemap/pieces', 'PUT /battlemap/pieces/:id',
   // Travel: a player writes in the travel log (their arrivals wait for the GM) and takes back their own entry, proposes a
   // route, changes or deletes their own proposal while it is one, and votes (features/travel checks each).
   'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
   'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence', 'POST /travel/routes/:rid/reverse',
   'POST /travel/plans', 'PATCH /travel/plans/:pid', 'DELETE /travel/plans/:pid', 'POST /travel/plans/:pid/reverse',
+  // Random tables and decks: a player rolls a table and draws or discards from a deck the GM lets them see (checked per table/deck).
+  'POST /tables/roll', 'POST /tables/t/:id/roll', 'POST /tables/d/:id/draw', 'POST /tables/d/:id/discard',
+  // Safety tools: a player sets their own lines and veils, pauses the table, and answers a check-in (their own answer only).
+  'PUT /safety/mine', 'POST /safety/pause', 'POST /safety/checkin/answer',
+  // Quests: a player votes on and adds notes to a quest they can see. Scene challenges: a player makes a check for their own character.
+  'POST /quests/q/:id/vote', 'POST /quests/q/:id/note', 'POST /challenges/c/:id/check',
+  // Rumours: a player gathers rumours where the party is. Delve: the party lights and tends its own light sources.
+  'POST /rumours/gather', 'POST /delve/d/:id/lights', 'PATCH /delve/d/:id/lights/:lid',
+  // Any member's app reports its own errors to the session audit log (features/auditlog); reading the log is GM only.
+  'POST /auditlog/client', 'POST /auditlog/report',
+  // Play-by-post: a player posts in a scene they may post in, takes down their own post, and passes their own turn.
+  'POST /pbp/:id/posts', 'DELETE /pbp/:id/posts/:pid', 'POST /pbp/:id/pass',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
-const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;
+const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout|authentik)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|apps\/source\/|push\/)/;
 
 test('TestSecurityAuth_PlayersCannotCallGmRoutes', async () => {
   const mine = new Set(PLAYER_ROUTES.map((x) => `${x.split(' ')[0]} /api/worlds/:world${x.split(' ')[1]}`));
@@ -804,7 +823,8 @@ test('TestSecurityAuth_PlayersCannotCallGmRoutes', async () => {
   for (const v of [{ label: 'jess', token: S.T.jess }, { label: 'tom', token: S.T.tom }, { label: 'guest', token: S.T.guest }]) {
     for (const r of writes) {
       const key = `${r.method} ${r.path}`;
-      if (mine.has(key) || EVERYONE.test(key) || /^(GET|POST|DELETE) \/(mcp|v1)/.test(key)) continue;
+      // The OAuth endpoints are public by design (an app asks before it has any key; features/appconnect).
+      if (mine.has(key) || EVERYONE.test(key) || /^(GET|POST|DELETE) \/(mcp|v1)/.test(key) || /^OPTIONS /.test(key) || /^POST \/oauth\//.test(key)) continue;
       for (const url of urlsFor(r).slice(0, 8)) {
         const res = await call(r.method, url, v.token, {});
         if (![401, 403, 404].includes(res.status)) bad.push(`${v.label}: ${r.method} ${url.replace(S.W, ':world')} -> ${res.status}`);
@@ -840,6 +860,7 @@ test('TestSecurityAuth_OtherWorldsAreClosedToEveryone', async () => {
 });
 
 test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
+  await http.ok('PATCH', `/api/worlds/${S.W}/settings`, S.T.gm, { aiPlayers: true });
   const W = `/api/worlds/${S.W}`;
   const k = await http.ok('POST', '/api/keys', S.T.jess, { scope: 'scribe', worldId: S.W, label: 'short lived', access: 'read' });
   assert.equal((await call('GET', `${W}/library/pages`, k.key)).status, 200);
@@ -865,7 +886,7 @@ test('TestSecurityAuth_RevokedAndSignedOutCredentialsStopWorking', async () => {
 
 test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   const bad: string[] = [];
-  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/foundry\/bridge/.test(r.path));
+  const writes = routes.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && r.method !== 'OPTIONS' && !/^\/oauth\//.test(r.path) && !/^\/api\/(setup|auth\/login|auth\/reset|auth\/authentik|join|admin-auth\/login)/.test(r.path) && !/^\/api\/intake|^\/mcp|^\/api\/media|^\/api\/trigger|^\/api\/roll20\/bridge|^\/api\/owlbear\/|^\/api\/tablelink\/|^\/api\/foundry\/bridge|^\/api\/apps\/source\/upload\//.test(r.path));
   for (const [label, key] of [['jess read key', S.K.jessRead], ['gm read key', S.K.gmRead]] as const) {
     for (const r of writes) for (const url of urlsFor(r).slice(0, 4)) {
       const res = await call(r.method, url, key, {});
@@ -879,6 +900,8 @@ test('TestSecurityAuth_ReadKeysCannotWrite', async () => {
   for (const r of routes.filter((x) => x.path.startsWith('/api/roll20/bridge'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // The Owlbear Rodeo extension's routes take only an Owlbear link key: any other key is not signed in there.
   for (const r of routes.filter((x) => x.path.startsWith('/api/owlbear/') && !x.path.startsWith('/api/owlbear/pic'))) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, r.method === 'GET' ? undefined : {})).status, 401, r.path);
+  // Table Link's companion routes take only a Table Link key.
+  for (const r of routes.filter((x) => x.path.startsWith('/api/tablelink/') && x.method !== 'GET')) for (const key of [S.K.jessRead, S.K.gmRead]) assert.equal((await call(r.method, r.path, key, {})).status, 401, r.path);
   // A write key whose owner is a player is read-only too: players cannot make one.
   const made = await call('POST', '/api/keys', S.T.jess, { scope: 'scribe', worldId: S.W, label: 'sneaky', access: 'write' });
   assert.equal(made.status, 403);

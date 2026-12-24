@@ -6,6 +6,7 @@
 import type { Deps } from '../../app.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { parseJson } from '../../core/util.ts';
+import { townPriceHooks } from '../../core/hooks.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { getClock } from '../clock/api.ts';
 import type { ItemRow } from './items.ts';
@@ -120,15 +121,21 @@ export const unitPrice = (shop: Pick<ShopRow, 'markup_pct'>, st: Pick<StockRow, 
 export const priceWord = (pct: number) => (pct <= -15 ? 'cheap' : pct < -4 ? 'a little cheap' : pct <= 4 ? 'fair' : pct <= 15 ? 'a little dear' : pct <= 40 ? 'dear' : 'steep');
 
 /** The shop's town (id, name, price level), or null. */
-export function townFor(db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }): { id: string; name: string; description: string; price_pct: number } | null {
+export function townFor(db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }): { id: string; name: string; description: string; price_pct: number; location_page_id: string | null } | null {
   if (!s.town_id) return null;
-  return one<any>(db, 'SELECT id, name, description, price_pct FROM shop_towns WHERE id = ? AND world_id = ?', s.town_id, s.world_id) ?? null;
+  return one<any>(db, 'SELECT id, name, description, price_pct, location_page_id FROM shop_towns WHERE id = ? AND world_id = ?', s.town_id, s.world_id) ?? null;
 }
 /** The world's price level (setting shopWorldPricePct): how common coin is in this world. +60 = gold is 1.6x as common, so everything costs 1.6x. */
 export const worldPricePct = (db: DB, worldId: string): number => { const v = Number(parseJson<Record<string, unknown>>(one<any>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings, {}).shopWorldPricePct ?? 0); return Number.isFinite(v) ? Math.max(-90, Math.min(500, Math.round(v))) : 0; };
 /** World price level and the town's together, as one percent (they multiply: +60% world, +20% town = +92%). */
 export const levelPct = (worldPct: number, townPct: number) => Math.round(((100 + worldPct) * (100 + townPct)) / 100 - 100);
-export const townPctOf = (db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }) => levelPct(worldPricePct(db, s.world_id), townFor(db, s)?.price_pct ?? 0);
+/**
+ * A town's own level as it stands now: the GM's price_pct, then whatever a hook adds (a code mod's living economy,
+ * core/hooks.ts townPrices), multiplied together like the world and town levels.
+ */
+export const liveTownPct = (db: DB, worldId: string, town: { id: string; name: string; price_pct: number; location_page_id?: string | null } | null) =>
+  town ? levelPct(town.price_pct ?? 0, townPriceHooks(db, worldId, { id: town.id, name: town.name, pageId: town.location_page_id ?? null })) : 0;
+export const townPctOf = (db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }) => levelPct(worldPricePct(db, s.world_id), liveTownPct(db, s.world_id, townFor(db, s)));
 
 export const keeperOf = (s: ShopRow): Keeper => parseJson<Keeper>(s.keeper, {});
 
@@ -180,12 +187,13 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
   if (!playerVisible(s)) return null;
   const k = keeperOf(s);
   const town = townFor(db, s);
+  const live = liveTownPct(db, s.world_id, town);
   const out: any = {
     id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
     keeper: k.name ? { name: k.name ?? '', race: k.race ?? '', role: k.role ?? '', look: k.look ?? '', voice: k.voice ?? '', personality: k.personality ?? '' } : null,
     location: locationFor(d, s, viewer), sellPct: null as number | null,
     // The town's name, its public description and its prices in words; never its GM notes or the exact level.
-    town: town ? { name: town.name, description: town.description, prices: priceWord(town.price_pct) } : null,
+    town: town ? { name: town.name, description: town.description, prices: priceWord(live) } : null,
     haggles: (s.barter_pct ?? 0) > 0,
   };
   // A shop with a door rule shows its door (never the code word) and no stock until this player is in.
@@ -196,7 +204,7 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
   const sign = afterHours(db, s);
   out.hours = { label: hoursLabel(h), always: h.always };
   if (sign) { out.status = 'closed'; out.sign = sign; }
-  if (withStock && s.status === 'open' && !sign && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, levelPct(worldPricePct(db, s.world_id), town?.price_pct ?? 0)));
+  if (withStock && s.status === 'open' && !sign && inside) out.stock = stockRows(db, s.id).filter((r) => !r.hidden).map((r) => playerLine(s, r, r.item, levelPct(worldPricePct(db, s.world_id), live)));
   else out.stock = [];
   return out;
 }
@@ -205,14 +213,15 @@ export function playerShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer, withStoc
 export function gmShop(d: Deps, db: DB, s: ShopRow, viewer: Viewer) {
   const k = keeperOf(s);
   const town = townFor(db, s);
-  const tp = levelPct(worldPricePct(db, s.world_id), town?.price_pct ?? 0);
+  const live = liveTownPct(db, s.world_id, town);
+  const tp = levelPct(worldPricePct(db, s.world_id), live);
   return {
     id: s.id, name: s.name, kind: s.kind, kindLabel: KIND_LABEL[s.kind as ShopKind] ?? s.kind, group: groupOf(s.kind), description: s.description, status: s.status,
     hours: cleanHours(s.hours ?? '{}'), openNow: openNow(db, s), closesInMin: s.status === 'open' ? (Number.isFinite(closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes)) ? closesIn(cleanHours(s.hours ?? '{}'), getClock(db, s.world_id).minutes) : null) : null, afterHours: afterHours(db, s),
     hereStatus: s.here_status ?? 'open', entry: entryOf(s), entries: entriesOf(db, s.id).map((x) => ({ accountId: x.account_id, how: x.how, at: x.at })),
     keeper: k, locationPageId: s.location_page_id, location: locationFor(d, s, viewer), markupPct: s.markup_pct, haggle: s.haggle, gmNotes: s.gm_notes,
     restock: { rule: s.restock_rule, days: s.restock_days, at: s.restocked_at }, sellPct: s.sell_pct, gen: parseJson<Record<string, unknown>>(s.gen, {}),
-    townId: s.town_id ?? null, town: town ? { id: town.id, name: town.name, pricePct: town.price_pct, prices: priceWord(town.price_pct) } : null, goldCp: s.gold_cp ?? null, barterPct: s.barter_pct ?? 0,
+    townId: s.town_id ?? null, town: town ? { id: town.id, name: town.name, pricePct: town.price_pct, livePct: live, prices: priceWord(live) } : null, goldCp: s.gold_cp ?? null, barterPct: s.barter_pct ?? 0,
     stock: stockRows(db, s.id).map((r) => ({ ...playerLine(s, r, r.item, tp), itemId: r.item_id, priceOverrideCp: r.price_cp, costCp: r.item.cost_cp, baseQty: r.base_qty, hidden: !!r.hidden, gmNote: r.gm_note, gmNotes: r.item.gm_notes })),
     createdAt: s.created_at, updatedAt: s.updated_at,
   };

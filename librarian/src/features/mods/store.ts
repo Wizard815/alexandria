@@ -9,6 +9,7 @@ import { enabledIds as gameModuleIds, invalidate as invalidateGlossary } from '.
 import { VERSION } from '../../version.ts';
 import { shippedMod, shippedMods, targetInfo } from './catalog.ts';
 import { satisfies } from './semver.ts';
+import { ruleOffIn } from '../../core/worldaddons.ts';
 import { seedRecords } from './recstore.ts';
 import { MOD_API, checkMod, toFile, okOption, presetValues, resolveOptions, val, type Action, type ModFile, type Resource } from './format.ts';
 
@@ -104,12 +105,13 @@ function annotate(db: DB, worldId: string, list: Installed[]): Installed[] {
   try { games = gameModuleIds(db, worldId); } catch { /* no game modules table yet */ }
   const byId = new Map(list.map((m) => [m.mod.id, m]));
   const own = new Map<string, string[]>();
+  const onNow = new Map(list.map((m) => [m.mod.id, m.enabled]));
   for (const m of list) {
     const n: string[] = [];
     if (m.mod.alexandria && !satisfies(VERSION, m.mod.alexandria)) n.push(`Needs Alexandria ${m.mod.alexandria} (this server runs ${VERSION})`);
     if (m.mod.api > MOD_API) n.push(`Needs mod API ${m.mod.api} (this Alexandria offers ${MOD_API})`);
     if (m.missing.length) n.push(`Needs a part of Alexandria this server does not have yet (${m.missing.join(', ')})`);
-    m.targets = { builtFor: m.mod.targets.builtFor.map((t) => targetInfo(t, games)), worksWith: m.mod.targets.worksWith.map((t) => targetInfo(t, games)) };
+    m.targets = { builtFor: m.mod.targets.builtFor.map((t) => targetInfo(t, games, onNow)), worksWith: m.mod.targets.worksWith.map((t) => targetInfo(t, games, onNow)) };
     for (const t of m.targets.builtFor) if (!t.ok) n.push(`Built for ${t.label}, which this world does not have`);
     for (const [rid, range] of Object.entries(m.mod.requires.mods)) {
       const r = byId.get(rid);
@@ -140,7 +142,8 @@ function annotate(db: DB, worldId: string, list: Installed[]): Installed[] {
 /** Every house rule this world could turn on: shipped ones, then its imports. */
 export function listMods(db: DB, worldId: string): Installed[] {
   const rows = new Map(all<any>(db, 'SELECT * FROM mods WHERE world_id = ?', worldId).map((r) => [r.id, r]));
-  const out = shippedMods().map((s) => build(s.mod, 'shipped', rows.get(s.mod.id), s.feature));
+  // Rules that come with an addon this world does not have on are not here (their saved state stays for when it is).
+  const out = shippedMods().filter((s) => !ruleOffIn(db, worldId, s.mod.id, s.feature)).map((s) => build(s.mod, 'shipped', rows.get(s.mod.id), s.feature));
   for (const r of rows.values()) {
     if (r.source !== 'imported') continue;
     const { mod } = checkMod(r.json);
@@ -159,7 +162,7 @@ export function getMod(db: DB, worldId: string, modId: string): Installed {
 export function getModRaw(db: DB, worldId: string, modId: string): Installed {
   const s = shippedMod(modId);
   const row = one<any>(db, 'SELECT * FROM mods WHERE world_id = ? AND id = ?', worldId, modId);
-  if (s) return build(s.mod, 'shipped', row, s.feature);
+  if (s && !ruleOffIn(db, worldId, s.mod.id, s.feature)) return build(s.mod, 'shipped', row, s.feature);
   if (row?.source === 'imported') {
     const { mod } = checkMod(row.json);
     if (mod) return build(mod, 'imported', row);

@@ -25,7 +25,7 @@ import { type DB, one, all, run, tx } from '../core/db.ts';
 import { requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { HttpError, id, int, now, str } from '../core/util.ts';
-import { ctx, isGM, me, memberIds, names, settings } from './_shared.ts';
+import { ctx, isGM, me, memberIds, memberRef, names, noSuchMember, settings } from './_shared.ts';
 import { balance, money, spendable } from '../core/coin.ts';
 import { checkPageId } from '../features/itemcards/link.ts';
 
@@ -82,9 +82,12 @@ export default function inventoryRoutes(d: Deps) {
     if (raw === 'party') return 'party';
     if (raw === 'me' || raw === me(res)) return me(res);
     if (!isGM(res)) throw new HttpError(403, 'You can only see your own and the party inventory');
+    const w = ctx(res).world.id;
+    const acc = memberRef(db, w, raw);
+    if (acc === me(res)) return acc;
     if (writing && !settings(res).gmEditsInventory) throw new HttpError(403, 'GM edits to player inventories are off in World settings');
-    if (!memberIds(db, ctx(res).world.id).includes(raw)) throw new HttpError(404, 'Player not found');
-    return raw;
+    if (!acc) throw new HttpError(404, noSuchMember(db, w, raw));
+    return acc;
   }
 
   const playerShown = (s: any, it: any) => {
@@ -118,9 +121,9 @@ export default function inventoryRoutes(d: Deps) {
       return out;
     });
   };
-  const approvalEvent = (res: Response, ch: { id: string; owner: string; kind: string }, status: string) => {
+  const approvalEvent = (res: Response, ch: { id: string; owner: string; kind: string; only?: string | null }, status: string) => {
     const c = ctx(res);
-    const party = ch.owner === 'party' ? memberIds(db, c.world.id) : [];
+    const party = ch.owner === 'party' ? (ch.only ? [ch.only] : memberIds(db, c.world.id)) : [];
     d.hub.emit(c.world.id, 'approval', { id: ch.id, kind: ch.kind, status }, gmAnd(me(res), ...(ch.owner !== 'party' ? [ch.owner] : party)));
   };
 
@@ -129,9 +132,10 @@ export default function inventoryRoutes(d: Deps) {
   function gmAlert(res: Response, kind: 'add' | 'edit' | 'remove', itemId: string, ownerId: string, before: any, after: any, reason: string) {
     const c = ctx(res);
     if (ownerId === me(res) || res.locals.gmQuiet) return;
-    const ch = { id: id('chg_'), owner: ownerId, kind };
-    run(db, `INSERT INTO item_changes (id, world_id, item_id, owner, kind, before_json, after_json, reason, by_id, at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'alert')`,
-      ch.id, c.world.id, itemId, ownerId, kind, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, reason, me(res), now());
+    const only: string | null = ownerId === 'party' ? res.locals.gmTellOnly ?? null : null;
+    const ch = { id: id('chg_'), owner: ownerId, kind, only };
+    run(db, `INSERT INTO item_changes (id, world_id, item_id, owner, kind, before_json, after_json, reason, by_id, at, status, only_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'alert', ?)`,
+      ch.id, c.world.id, itemId, ownerId, kind, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, reason, me(res), now(), only);
     approvalEvent(res, ch, 'alert');
   }
   /**
@@ -145,6 +149,13 @@ export default function inventoryRoutes(d: Deps) {
     const reason = str(b?.reason, 'reason', { max: 300, optional: true });
     const q = b?.quiet;
     res.locals.gmQuiet = isGM(res) && (q === true || q === 'true' || q === '1');
+    // `tellOnly`: a change to the party stash is told to that one player, not the whole party.
+    res.locals.gmTellOnly = null;
+    if (isGM(res) && b?.tellOnly) {
+      const who = String(b.tellOnly);
+      if (!one(db, "SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role <> 'gm'", ctx(res).world.id, who)) throw new HttpError(400, 'tellOnly must be a player in this world');
+      res.locals.gmTellOnly = who;
+    }
     if (res.locals.gmQuiet) return reason;
     if (isGM(res) && ownerId !== 'party' && ownerId !== me(res) && settings(res).gmChangeReason && !reason.trim()) throw new HttpError(400, 'Say why you are changing this player’s items (reason)');
     return reason;
@@ -215,9 +226,11 @@ export default function inventoryRoutes(d: Deps) {
     const w = ctx(res).world.id;
     if (v === 'party') return 'party'; // the stash always exists; coin checks partyPurse
     if (v === 'me' || v === me(res)) return me(res);
-    if (!memberIds(db, w).includes(v)) throw new HttpError(404, 'Player not found');
+    const acc = memberRef(db, w, v);
+    if (!acc) throw new HttpError(404, noSuchMember(db, w, v));
+    if (acc === me(res)) return acc;
     if (role === 'from' && !isGM(res)) throw new HttpError(403, 'You can only give your own things, or take from the party');
-    return v;
+    return acc;
   }
   const logTransfer = (res: Response, t: { kind: 'coin' | 'item'; from: string; to: string; amount?: number; item?: string; qty?: number; note: string }) => {
     const c = ctx(res);
@@ -434,10 +447,32 @@ export default function inventoryRoutes(d: Deps) {
 
   r.get('/', (req, res) => {
     const c = ctx(res);
+    // GM: everyone's things at once ("who has the healing potions?"), each player's coin with them.
+    if (req.query.owner === 'all') {
+      if (!isGM(res)) throw new HttpError(403, 'You can only see your own and the party inventory');
+      const s = settings(res);
+      const who = names(db, c.world.id);
+      const owners = ['party', ...memberIds(db, c.world.id, ['player'])];
+      // Words, each matched loosely ("healing potions" finds "Potion of healing").
+      const words = (typeof req.query.q === 'string' ? req.query.q.toLowerCase().slice(0, 80) : '').split(/[^a-z0-9]+/).map((w) => w.replace(/(ies)$/, 'y').replace(/(?<=[a-z]{3})(es|s)$/, '')).filter((w) => w.length >= 3);
+      const q = words.length > 0;
+      const fits = (it: any) => { const hay = `${it.name} ${it.note ?? ''}`.toLowerCase(); return words.every((w) => hay.includes(w)); };
+      const byOwner = owners.map((o) => {
+        const items = all(db, `SELECT * FROM items WHERE world_id = ? AND owner = ? AND status IN ('approved', 'pending') ORDER BY status, name`, c.world.id, o).map((it) => shape(res, it))
+          .filter((it: any) => !q || fits(it));
+        const cp = balance(db, c.world.id, o);
+        return { owner: o, name: o === 'party' ? 'Party pouch' : who[o] ?? o, cp, coin: money(cp), items };
+      }).filter((x) => !q || x.items.length);
+      res.json({ owner: 'all', owners: byOwner, trackWeight: s.trackWeight, coins: s.coins, ...(q && !byOwner.length ? { note: `Nobody holds an item matching "${String(req.query.q).slice(0, 80)}".` } : {}) });
+      return;
+    }
     const o = owner(res, String(req.query.owner ?? 'me'), false);
     const items = all(db, `SELECT * FROM items WHERE world_id = ? AND owner = ? AND status IN ('approved', 'pending') ORDER BY status, name`, c.world.id, o).map((it) => shape(res, it));
     const s = settings(res);
     const out: any = { owner: o, items, trackWeight: s.trackWeight, coins: s.coins };
+    // Their coin with their things, so one read answers "what does Jessamine have" (copper; money() for the GM's words).
+    if (o !== 'party' || s.partyPurse) { const cp = balance(db, c.world.id, o); out.cp = cp; out.coin = money(cp); }
+    if (o !== 'party') out.name = names(db, c.world.id)[o] ?? o;
     if (s.trackWeight) out.totalWeight = items.filter((it: any) => it.status === 'approved').reduce((n: number, it: any) => n + (it.weight ?? 0) * it.qty, 0);
     res.json(out);
   });

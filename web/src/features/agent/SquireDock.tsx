@@ -1,11 +1,12 @@
-// Squire in the dock: one button on every player page (kept visible on phones, where the rest of the dock folds), with
-// the player's Squire's name on it. It opens the Squire card above the dock: the instant lookups (HP, pack, coin,
+// Squire in the dock: a tab of the dock's one Chats button (ui/Chats.tsx, kept visible on phones, where the rest of
+// the dock folds), with the player's Squire's name on it. It opens the Squire card above the dock: the instant lookups (HP, pack, coin,
 // slots, spells, stats), the small model's quick jobs and a question box. A hand-off opens the Ask page with the
 // question waiting in the Squire's full chat box or The Broker's.
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
-import { DockItem, useExclusivePanel } from '../../ui/Dock.tsx';
+import { useExclusivePanel } from '../../ui/Dock.tsx';
+import { ChatTabs, ChatsDock, closeChat, openChat, useChatTab } from '../../ui/Chats.tsx';
 import QuickHelp, { SQUIRE_CHANGED, type QuickHandoff, type QuickStatus } from './QuickHelp.tsx';
 import SquireWatch, { useSquireWatch } from './SquireWatch.tsx';
 import './agent.css';
@@ -20,31 +21,38 @@ export default function SquireDock() {
 }
 
 function Dock() {
-  const { w, info } = useWorld();
-  const [open, setOpen] = useState(false);
+  const { w } = useWorld();
   const [status, setStatus] = useState<QuickStatus | null>(null);
+  const load = useCallback(() => { w.call<QuickStatus>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { window.addEventListener(SQUIRE_CHANGED, load); return () => window.removeEventListener(SQUIRE_CHANGED, load); }, [load]);
+  // Only a tab under Chats once the Squire is on for this player.
+  return status?.on ? <SquireTab status={status} reload={load} /> : null;
+}
+
+function SquireTab({ status, reload }: { status: QuickStatus; reload: () => void }) {
+  const { info } = useWorld();
   const loc = useLocation();
   const navigate = useNavigate();
-  const close = useCallback(() => setOpen(false), []);
   const watch = useSquireWatch();
   const waiting = watch.data?.on ? watch.data.nudges.length : 0;
+  const name = status.squire?.name ?? 'Squire';
+  const open = useChatTab('squire', { label: name, icon: 'fa-hat-wizard', order: 20, badge: waiting, title: `${name}: quick help` });
+  const setOpen = useCallback((v: boolean) => (v ? openChat('squire') : closeChat('squire')), []);
+  const close = useCallback(() => setOpen(false), [setOpen]);
   useExclusivePanel('squire', open, close);
-  const load = useCallback(() => { w.call<QuickStatus>('GET', '/helper/quick').then(setStatus).catch(() => setStatus(null)); }, [w]);
-  useEffect(() => { load(); }, [load, open]);
-  useEffect(() => { window.addEventListener(SQUIRE_CHANGED, load); return () => window.removeEventListener(SQUIRE_CHANGED, load); }, [load]);
+  useEffect(() => { if (open) reload(); }, [open, reload]);
   // Their turn in a fight: the Squire's options arrive (only this player gets the event), so the panel opens on them.
   const { on } = useWorld();
-  useEffect(() => on(['squire-turn'], () => setOpen(true)), [on]);
+  useEffect(() => on(['squire-turn'], () => setOpen(true)), [on, setOpen]);
   // A link in an answer (a spell's Compendium entry, the codex) goes to another page: the panel closes behind it.
-  useEffect(() => { setOpen(false); }, [loc.pathname, loc.search]);
+  useEffect(() => { setOpen(false); }, [loc.pathname, loc.search, setOpen]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
-  if (!status?.on) return null;
-  const name = status.squire?.name ?? 'Squire';
+  }, [open, setOpen]);
   const handoff = (h: QuickHandoff) => {
     try { sessionStorage.setItem(SQUIRE_HANDOFF, JSON.stringify(h)); } catch { /* private window */ }
     setOpen(false);
@@ -57,18 +65,12 @@ function Dock() {
     <>
       {open && (
         <div className="squire-panel dock-panel" role="dialog" aria-label={name} data-testid="squire-panel">
-          <button type="button" className="btn ghost small squire-close" onClick={() => setOpen(false)} aria-label={`Close ${name}`}>✕</button>
+          <div className="row between chat-head"><ChatTabs current="squire" /><button type="button" className="btn ghost small" onClick={() => setOpen(false)} aria-label={`Close ${name}`}>✕</button></div>
           <SquireWatch name={status?.squire?.name ?? 'Squire'} watch={watch} />
           <QuickHelp dock onHandoff={handoff} />
         </div>
       )}
-      <DockItem order={5} keep>
-        <button type="button" className={`dock-btn squire-btn${open ? ' on' : ''}`} aria-label={name} aria-pressed={open} title={`${name}: quick help`} onClick={() => setOpen((o) => !o)} data-testid="dock-squire">
-          <i className="fa-solid fa-hat-wizard" aria-hidden="true" />
-          <span className="dock-text">{name}</span>
-          {waiting > 0 && <span className="squire-badge" aria-label={`${waiting} new`} data-testid="squire-badge">{waiting}</span>}
-        </button>
-      </DockItem>
+      <ChatsDock id="squire" />
     </>
   );
 }

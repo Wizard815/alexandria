@@ -26,6 +26,8 @@ export interface Trade {
   id: string; from: string; to: string; status: 'open' | 'accepted' | 'declined' | 'cancelled'; note: string;
   offer: { itemId: string | null; item: string | null; qty: number; cp: number };
   want: { item: string | null; qty: number; cp: number };
+  /** Asks for nothing back: the other side only accepts or declines. */
+  gift?: boolean;
   reason?: string | null; at?: string; decidedAt?: string | null;
 }
 

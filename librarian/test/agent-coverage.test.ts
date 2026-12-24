@@ -20,6 +20,7 @@ import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { allTools, toolsFor } from '../src/routes/mcpServer.ts';
 import { offerableTools, selectTools } from '../src/features/agent/intent.ts';
+import { putBoard } from '../src/features/battlemap/board.ts';
 import { startFakeModels } from '../scripts/fake-models.ts';
 import { toneWav } from './soundTone.ts';
 
@@ -236,6 +237,9 @@ const foundryToken = () => once('ftoken', async () => {
   return 'mk_covtoken';
 });
 
+// A battle board an Owlbear room sent, with one token Alexandria may move.
+const covBoard = () => once('covboard', async () => { putBoard(deps.db, W, 'owlbear', { id: 'covroom', name: 'Cove', feet: 5, canMove: true }, [{ id: 'cov-tok', name: 'Cove goblin', x: 0.5, y: 0.5 }]); return 'covroom'; });
+
 /** Arguments that need real ids or values. A tool not listed gets values made from its schema. */
 // DownTime: the house rule on, a fresh task per tool, a round open or closed as the tool needs.
 const dtOn = () => once('downtime-on', async () => { await gm('PUT', '/mods/downtime/enabled', { on: true }); return true; });
@@ -256,6 +260,17 @@ const dtEvent = async () => {
 
 const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
+  roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
+  draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
+  delve_turn: async () => ({ delveId: (await gm('POST', '/delve/d', { name: `Coverage crypt ${Math.random().toString(36).slice(2, 8)}` })).id, action: 'explore' }),
+  set_person_standing: async () => ({ personId: await person(), by: 1, note: 'helped at the docks' }),
+  tick_faction: async () => ({ factionId: (await gm('POST', '/factions/f', { name: `Coverage guild ${Math.random().toString(36).slice(2, 8)}` })).id, by: 1 }),
+  set_weather: async () => { const r = (await gm('GET', '/weather')).regions[0]; return { regionId: r.id, label: r.ladder[0].label }; },
+  start_challenge: () => ({ template: 'chase', title: `Coverage chase ${Math.random().toString(36).slice(2, 8)}` }),
+  score_challenge: async () => ({ challengeId: (await gm('POST', '/challenges/c', { template: 'heist', start: true, title: `Coverage heist ${Math.random().toString(36).slice(2, 8)}` })).id, skill: 'Stealth', outcome: 'success' }),
+  make_quest: () => ({ title: `Coverage quest ${Math.random().toString(36).slice(2, 8)}`, steps: ['Find the well'] }),
+  set_quest_status: async () => ({ questId: (await gm('POST', '/quests/q', { title: `Coverage status ${Math.random().toString(36).slice(2, 8)}` })).id, status: 'done' }),
+  make_table: () => ({ name: `Coverage table ${Math.random().toString(36).slice(2, 8)}`, die: 'd4', rows: [{ min: 1, max: 4, text: 'a thing' }] }),
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),
@@ -263,6 +278,9 @@ const ARGS: Record<string, Maker> = {
   foundry_send_handout: () => ({ page: ID.saltmarsh }),
   foundry_send_map: async () => ({ pic: await foundryPic(), name: 'Cove' }),
   foundry_move_token: async () => ({ token: await foundryToken(), x: 40, y: 60 }),
+  board_move_token: async () => ({ board: `owlbear:${await covBoard()}`, token: 'cov-tok', x: 2.5, y: 2.5 }),
+  link_token: async () => ({ combatant: await combatant('Goblin 1'), token: `owlbear:${await covBoard()}:cov-tok` }),
+  look_at_table: () => once('tablelink', async () => { await gm('POST', '/tablelink/key', {}); return 'ok'; }).then(() => ({})),
   roll20_send_handout: () => ({ page: ID.saltmarsh }),
   owlbear_link: () => once('owlbear', async () => { await gm('POST', '/owlbear/key', {}); return 'ok'; }).then(() => ({ lead: 'alexandria' })),
   search_library: () => ({ query: 'Saltmarsh' }),
@@ -429,6 +447,10 @@ const ARGS: Record<string, Maker> = {
   set_party_location: () => ({ leave: true }),
   start_tavern_game: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return { game: 'trolls-dice', players: 'none', npcs: 2, pace: 0 }; },
   tavern_status: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return {}; },
+  list_pbp_threads: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return {}; },
+  read_pbp_thread: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return { thread: (await gm('POST', '/pbp', { title: 'Coverage scene' })).id }; },
+  close_pbp_thread: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return { thread: (await gm('POST', '/pbp', { title: 'Coverage close' })).id, summary: 'It ended.' }; },
+  encounter_dry_run: async () => { await gm('PUT', '/mods/encounter-dry-run/enabled', { on: true }); return { party: [{ level: 3 }, { level: 3 }], foes: [{ name: 'Ogre', cr: 2 }] }; },
   house_rule_grant: async () => { await gm('PUT', '/mods/inspiration-rerolls/enabled', { on: true }); return { mod: 'inspiration-rerolls', player: ID.tom, resource: 'gm', note: 'Stayed in character' }; },
   downtime_suggest: async () => { await dtOn(); return { player: 'jess', want: 'earn money' }; },
   downtime_start: async () => { await dtOn(); return { activityId: 'pre-carouse' }; },
@@ -653,6 +675,7 @@ test('Coverage: the player harness offers and runs read tools only', async () =>
 });
 
 test('Coverage: a player key over MCP lists and runs read tools only', async () => {
+  await ok('PATCH', w('/settings'), T.gm, { aiPlayers: true });
   const key = (await ok('POST', '/api/keys', T.jess, { scope: 'scribe', worldId: W, label: 'jess read', access: 'read' })).key;
   const rpc = async (method: string, params?: unknown) => (await call('POST', '/mcp', key, { jsonrpc: '2.0', id: 1, method, params })).body;
   const listed = (await rpc('tools/list')).result.tools.map((t: any) => t.name);

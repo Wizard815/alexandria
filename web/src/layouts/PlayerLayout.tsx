@@ -84,7 +84,8 @@ export function PlayerLayout() {
       </nav>
       {menu && (
         <MoreSheet base={base} links={links} tabIds={tabIds} isDefault={!pinned} badge={badge} name={me?.account.display_name ?? ''}
-          onPins={update} onClose={() => setMenu(false)} onSignOut={() => void signOut()} />
+          onPins={update} onClose={() => setMenu(false)} onSignOut={() => void signOut()}
+          hide={info.settings?.aiPlayers || isGM ? [] : ['connect']} />
       )}
       <QuickPrompt />
       {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}

@@ -87,3 +87,7 @@ like any other.
 Not yet tried against a real Foundry server: the module follows the v12/v13
 document API (`actor.toggleStatusEffect`, `scene.dimensions`, `FilePicker`,
 `Scene.create`), and the fog overlay is a PIXI sprite on `canvas.stage`.
+
+## Battle board
+
+The bridge (1.1+) also sends each linked scene's grid (squares and feet per square), so Minerva measures real distances for creature turns. With Material Plane in Foundry, real minis move the tokens and Alexandria follows. See [BATTLE_BOARD.md](BATTLE_BOARD.md).

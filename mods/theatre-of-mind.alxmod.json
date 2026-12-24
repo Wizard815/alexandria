@@ -1,0 +1,429 @@
+{
+  "kit": 2,
+  "id": "theatre-of-mind",
+  "name": "Theatre-of-mind combat",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Zones instead of a grid, hordes as one stat block, and countdown dials for big threats.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": [
+      "initiative",
+      "stage",
+      "morale",
+      "encounters",
+      "combatreveal",
+      "scenes"
+    ]
+  },
+  "options": {
+    "dialSize": {
+      "type": "int",
+      "default": 6,
+      "min": 3,
+      "max": 12,
+      "label": "Segments on a new dial"
+    },
+    "hordeHit": {
+      "type": "int",
+      "default": 1,
+      "min": 1,
+      "max": 5,
+      "label": "Horde loses this many per hit"
+    }
+  },
+  "records": {
+    "zone": {
+      "label": "Zone",
+      "plural": "Zones",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "feature": "text?",
+        "range": {
+          "type": "enum",
+          "values": [
+            "close",
+            "near",
+            "far"
+          ],
+          "label": "From the middle",
+          "default": "near"
+        }
+      }
+    },
+    "unit": {
+      "label": "Creature or horde",
+      "plural": "Creatures and hordes",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "side": {
+          "type": "enum",
+          "values": [
+            "hero",
+            "foe"
+          ],
+          "label": "Side",
+          "default": "foe"
+        },
+        "zone": "ref:zone?",
+        "horde": {
+          "type": "bool",
+          "default": false,
+          "label": "Horde"
+        },
+        "count": {
+          "type": "int",
+          "default": 1,
+          "min": 0,
+          "max": 99,
+          "label": "How many"
+        },
+        "hits": {
+          "type": "int",
+          "default": 1,
+          "min": 1,
+          "max": 10,
+          "label": "Hits it takes"
+        },
+        "status": {
+          "type": "enum",
+          "values": [
+            "fighting",
+            "fled",
+            "down"
+          ],
+          "label": "Status",
+          "default": "fighting"
+        }
+      }
+    },
+    "dial": {
+      "label": "Countdown dial",
+      "plural": "Countdown dials",
+      "title": "name",
+      "fields": {
+        "name": "text",
+        "threat": "text",
+        "ticks": {
+          "type": "int",
+          "default": 0,
+          "min": 0,
+          "max": 12,
+          "label": "Ticks"
+        },
+        "size": {
+          "type": "int",
+          "default": 6,
+          "min": 3,
+          "max": 12,
+          "label": "Segments"
+        },
+        "state": {
+          "type": "enum",
+          "values": [
+            "ticking",
+            "done",
+            "stopped"
+          ],
+          "label": "State",
+          "default": "ticking"
+        }
+      }
+    }
+  },
+  "recordActions": [
+    {
+      "id": "zone-new",
+      "label": "New zone",
+      "by": "gm",
+      "record": "zone",
+      "do": "create",
+      "ask": [
+        "name",
+        "feature",
+        "range"
+      ]
+    },
+    {
+      "id": "place",
+      "label": "Add to the fight",
+      "by": "gm",
+      "record": "unit",
+      "do": "create",
+      "ask": [
+        "name",
+        "side",
+        "zone",
+        "horde",
+        "count",
+        "hits"
+      ]
+    },
+    {
+      "id": "move",
+      "label": "Move to a zone",
+      "by": "any",
+      "record": "unit",
+      "do": "set",
+      "ask": [
+        "zone"
+      ],
+      "where": {
+        "status": "fighting"
+      },
+      "effect": {
+        "chat": "{unit.name} moves to {zone.name}."
+      }
+    },
+    {
+      "id": "cut",
+      "label": "Horde loses members",
+      "by": "gm",
+      "record": "unit",
+      "do": "add",
+      "field": "count",
+      "amount": "ask",
+      "where": {
+        "horde": true,
+        "status": "fighting"
+      }
+    },
+    {
+      "id": "fled",
+      "label": "Flees",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "status": "fled"
+      },
+      "where": {
+        "status": "fighting"
+      },
+      "effect": {
+        "chat": "{unit.name} breaks and flees."
+      }
+    },
+    {
+      "id": "down",
+      "label": "Down",
+      "by": "gm",
+      "record": "unit",
+      "do": "set",
+      "set": {
+        "status": "down"
+      },
+      "where": {
+        "status": "fighting"
+      }
+    },
+    {
+      "id": "dial-new",
+      "label": "New dial",
+      "by": "gm",
+      "record": "dial",
+      "do": "create",
+      "ask": [
+        "name",
+        "threat",
+        "size"
+      ]
+    },
+    {
+      "id": "tick",
+      "label": "Tick the dial",
+      "by": "gm",
+      "record": "dial",
+      "do": "add",
+      "field": "ticks",
+      "amount": 1,
+      "where": {
+        "state": "ticking"
+      },
+      "effect": {
+        "gmnote": "{dial.name} ticks. When it fills: {dial.threat}"
+      }
+    },
+    {
+      "id": "untick",
+      "label": "Wind it back",
+      "by": "gm",
+      "record": "dial",
+      "do": "add",
+      "field": "ticks",
+      "amount": -1,
+      "where": {
+        "state": "ticking"
+      }
+    },
+    {
+      "id": "dial-done",
+      "label": "It goes off",
+      "by": "gm",
+      "record": "dial",
+      "do": "set",
+      "set": {
+        "state": "done"
+      },
+      "where": {
+        "state": "ticking"
+      },
+      "effect": {
+        "chat": "{dial.name}: {dial.threat}!"
+      }
+    },
+    {
+      "id": "dial-stop",
+      "label": "Stopped",
+      "by": "any",
+      "record": "dial",
+      "do": "set",
+      "set": {
+        "state": "stopped"
+      },
+      "where": {
+        "state": "ticking"
+      },
+      "effect": {
+        "chat": "The heroes stop {dial.name}."
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "zones",
+      "title": "Zones",
+      "record": "zone",
+      "place": "gm",
+      "columns": [
+        "name",
+        "feature",
+        "range"
+      ]
+    },
+    {
+      "id": "units",
+      "title": "Who is where",
+      "record": "unit",
+      "place": "gm",
+      "columns": [
+        "name",
+        "side",
+        "zone",
+        "count",
+        "hits",
+        "status"
+      ],
+      "actions": [
+        "move",
+        "cut",
+        "fled",
+        "down"
+      ]
+    },
+    {
+      "id": "dials",
+      "title": "Dials",
+      "record": "dial",
+      "place": "gm",
+      "columns": [
+        "name",
+        "ticks",
+        "size",
+        "state",
+        "threat"
+      ],
+      "actions": [
+        "tick",
+        "untick",
+        "dial-done",
+        "dial-stop"
+      ]
+    },
+    {
+      "id": "scene",
+      "title": "The scene",
+      "record": "unit",
+      "place": "player",
+      "columns": [
+        "name",
+        "side",
+        "zone",
+        "count",
+        "status"
+      ],
+      "where": {
+        "status": "fighting"
+      },
+      "actions": [
+        "move"
+      ]
+    },
+    {
+      "id": "threats",
+      "title": "Looming threats",
+      "record": "dial",
+      "place": "player",
+      "columns": [
+        "name",
+        "ticks",
+        "size",
+        "state"
+      ],
+      "where": {
+        "state": "ticking"
+      },
+      "actions": [
+        "dial-stop"
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "id": "horde-hit",
+      "label": "Horde hit",
+      "on": "damage",
+      "if": {
+        "who": "monster",
+        "dropped": true
+      },
+      "do": [
+        {
+          "gmnote": "{name} dropped. If it is a horde, use Horde loses members ({hordeHit} per hit) instead; else mark it Down."
+        }
+      ]
+    },
+    {
+      "id": "half-down",
+      "label": "Foes wavering",
+      "on": "foesHalfDown",
+      "if": {},
+      "do": [
+        {
+          "gmnote": "Half the foes are down. Tick a dial, or call for a morale check."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": "Theatre-of-mind combat (house rule)",
+      "text": "No grid. The GM sets up a few **zones** (a hall, a balcony, the stairs). A zone is a place you can describe, with a feature to use. From the middle, zones are *close*, *near* or *far*.\n\n- **Moving**: a move takes you one zone. Two zones takes your action.\n- **Melee** needs the same zone. **Ranged** reaches a near zone, and far with disadvantage.\n- **Hordes**: a group of identical creatures is one stat block. It has a **count**. Each hit that lands removes one (or the option's number); strong blows remove more. A horde acts once, and attacks at +1 per 5 members, to a maximum of +3. At half its members it makes a morale check.\n- **Countdown dials**: a big threat (a ritual, a collapsing roof, a rising flood) gets a dial of 6 segments (an option). The GM ticks it on a round or on a failure. When it fills, the threat goes off. The players can stop it with a clever deed.\n\nKeep it fast: say where everyone is and what is near them, and let the fiction decide the rest."
+    }
+  ],
+  "assistant": {
+    "words": [
+      "theatre of the mind",
+      "theater of the mind",
+      "combat zones",
+      "horde",
+      "countdown dial",
+      "doom clock"
+    ],
+    "gm": "Theatre-of-mind combat is on. Describe zones, not squares: place creatures with the add action and move them by zone. Run a horde as one stat block with a count. Start a dial for any big threat and tick it on a round or a setback. When a dial fills, narrate the threat. Half the foes down means a morale check.",
+    "player": "There is no grid. The GM names zones; you move one zone for a move and two for your action. Melee is same zone, ranged reaches near. Hordes shrink one member per hit. Watch the dials: they tick toward something bad, and you can stop one with a smart deed."
+  }
+}

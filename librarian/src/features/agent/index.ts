@@ -5,7 +5,9 @@
 // approves them (POST /actions/:id). Combat tools and statblocks live here.
 import express, { Router } from 'express';
 import type { Feature } from '../types.ts';
-import { hasJob, transcribe, speak, ModelUnavailable, withPriority } from '../../core/ai.ts';
+import { hasJob, jobConfig, transcribe, speak, ModelUnavailable, withPriority } from '../../core/ai.ts';
+import { voicesFor } from '../models/voices.ts';
+import { getSquire, squireVoice } from '../playerhelp/quick.ts';
 import { buildHint } from '../audio/hint.ts';
 import { all, one, run } from '../../core/db.ts';
 import { only } from '../../core/events.ts';
@@ -24,6 +26,7 @@ import { speakable } from './speakable.ts';
 import { logAgentCall, logAgentCommand } from '../active/log.ts';
 import { tryChatCommand } from '../active/commands.ts';
 import { addMessage, actionView, chatFolder, chatView, dropIncognito, newChat, ownChat, SCHEMA } from './store.ts';
+import { attachPictures, loosePictures, MAX_PICTURE_BYTES, pictureBytes, pictureRoute, savePicture, SCHEMA as PICTURES_SCHEMA } from './pictures.ts';
 import { researchNote } from '../templates/web.ts';
 import { getTemplate } from '../templates/store.ts';
 import { buildStatblock, mod, normalizeStatblock, rollInitiative, saveStatblockPage, statblockFromBody, type Statblock } from './statblock.ts';
@@ -51,7 +54,7 @@ function routes(d: import('../../app.ts').Deps) {
 
   r.get('/status', (_req, res) => {
     const s = settings(res);
-    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [], alt: isGM(res) ? altInfo(d) : null });
+    res.json({ model: hasJob(d, 'chat'), stream: true, harness: isGM(res) ? 'gm' : 'player', voice: { listen: hasJob(d, 'audio'), speak: hasJob(d, 'voice'), players: featureSetting<boolean>(s, 'agentPlayerVoice') !== false }, playerChat: featureSetting<boolean>(s, 'agentPlayerChat') !== false, autoApprove: isGM(res) ? featureSetting<string[]>(s, 'agentAutoApprove') ?? [] : [], auto: isGM(res) && featureSetting<boolean>(s, 'agentAuto') === true, alwaysAsk: isGM(res) ? ALWAYS_ASK : [], alt: isGM(res) ? altInfo(d) : null });
   });
 
   // ---- chats ----
@@ -132,8 +135,10 @@ function routes(d: import('../../app.ts').Deps) {
 
   // Talk to the assistant: a short recording from the chat's mic button, turned into text by the world's own speech
   // model (the audio job), never a browser or cloud dictation service. The text goes back to the box to send.
-  r.post('/dictate', requireGM, express.raw({ type: ['audio/*', 'video/webm', 'application/octet-stream'], limit: 8 * 1024 * 1024 }), async (req, res) => {
+  // Players too (their own chats; the world setting agentPlayerVoice turns it off). The hint holds party-visible names only.
+  r.post('/dictate', express.raw({ type: ['audio/*', 'video/webm', 'application/octet-stream'], limit: 8 * 1024 * 1024 }), async (req, res) => {
     const c = ctx(res);
+    if (caller(req, res).harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) throw new HttpError(403, 'The GM has turned voice off in player chats');
     if (!Buffer.isBuffer(req.body) || req.body.length < 100) throw new HttpError(400, 'Send the recording as the request body');
     if (!hasJob(d, 'audio')) throw new HttpError(503, 'No speech model is set (Admin, Models: the audio job)');
     try {
@@ -147,18 +152,76 @@ function routes(d: import('../../app.ts').Deps) {
 
   // Read a reply aloud on the GM's own device: the text goes to the world's own text-to-speech model (the voice job) and the
   // audio comes back to the caller only. It is never played to the table; the GM-only text of a reply stays on the GM's device.
-  r.post('/speak', requireGM, async (req, res) => {
-    const text = speakable(str(req.body?.text, 'text', { max: 20000 }));
+  // A player reads only a reply from their own chat ({messageId}), never text of their choosing; their Squire's chat
+  // speaks in the voice they picked for it. { test: true, voice? } reads a fixed line ("Hello, I am <Squire>...") so a
+  // player can hear a voice before picking it. The GM may name a voice for one request ({ text, voice }).
+  r.post('/speak', async (req, res) => {
+    const who = caller(req, res);
+    let raw: string;
+    let voice = '';
+    if (who.harness === 'gm') {
+      raw = str(req.body?.text, 'text', { max: 20000 });
+      voice = squireVoice(req.body?.voice);
+    } else {
+      if (featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) throw new HttpError(403, 'The GM has turned voice off in player chats');
+      const sq = getSquire(d.db, W(res), me(res));
+      if (req.body?.test === true) {
+        raw = `Hello, I am ${sq.name}, your Squire. Ready when you are.`;
+        voice = req.body?.voice === undefined ? sq.voice : squireVoice(req.body.voice);
+      } else {
+        const mid = str(req.body?.messageId, 'messageId', { max: 80 });
+        const m = one<{ content: string; mode: string }>(d.db, `SELECT m.content, c.mode FROM agent_messages m JOIN agent_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND m.status = 'done' AND m.blocked = 0 AND c.world_id = ? AND c.account_id = ? AND c.harness = 'player'`, mid, W(res), me(res));
+        if (!m) throw new HttpError(404, 'Reply not found');
+        raw = m.content.slice(0, 20000);
+        if (m.mode === 'helper') voice = sq.voice;
+      }
+    }
+    const text = speakable(raw);
     if (!text) throw new HttpError(400, 'There is nothing to read aloud');
     if (!hasJob(d, 'voice')) throw new HttpError(503, 'No voice model is set (Admin, Models: the voice job)');
     try {
-      const out = await speak(d, text, { format: 'mp3' });
+      const out = await speak(d, text, { format: 'mp3', ...(voice ? { voice } : {}) });
       res.setHeader('Cache-Control', 'no-store');
       res.type(out.mime).send(Buffer.from(out.audio));
     } catch (e) {
       if (e instanceof ModelUnavailable) throw new HttpError(503, 'The voice model is not available right now');
       throw e;
     }
+  });
+
+  // The voices the world's voice model offers (models/voices.ts), for a player's Squire voice and the GM. Any member.
+  r.get('/voices', async (req, res) => {
+    const who = caller(req, res);
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerVoice') === false) return res.json({ voices: [], from: 'none', current: '', note: 'The GM has turned voice off in player chats' });
+    const list = await voicesFor(d, jobConfig(d, 'voice'));
+    res.json({ ...list, ...(who.harness === 'player' ? { squire: getSquire(d.db, W(res), me(res)).voice } : {}) });
+  });
+
+  // A picture for the next message in this chat (the raw bytes as the body). Only the chat's owner can add or fetch one.
+  r.post('/chats/:id/pictures', express.raw({ type: () => true, limit: MAX_PICTURE_BYTES }), (req, res) => {
+    const who = caller(req, res);
+    const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
+    if (!chat) throw new HttpError(404, 'Chat not found');
+    if (chat.harness !== who.harness) throw new HttpError(403, 'This chat belongs to another role');
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) throw new HttpError(403, 'The GM has turned pictures off in player chats');
+    res.status(201).json(savePicture(d, chat.id, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)));
+  });
+  r.get('/chats/:id/pictures/:pic', (req, res) => {
+    caller(req, res);
+    const chat = ownChat(d.db, W(res), me(res), String(req.params.id));
+    const p = chat ? pictureBytes(d, chat.id, String(req.params.pic)) : null;
+    if (!p) throw new HttpError(404, 'Picture not found');
+    res.setHeader('Content-Type', p.mime);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(Buffer.from(p.data));
+  });
+  // Whether pictures can go in this chat now, and which model will see them (the attach button shows this).
+  r.get('/pictures', async (req, res) => {
+    const who = caller(req, res);
+    if (who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) return res.json({ ok: false, why: 'The GM has turned pictures off in player chats' });
+    try { const route = await pictureRoute(d, who.harness); res.json({ ok: true, how: route.how, model: route.model, sure: route.sure }); }
+    catch (e) { if (e instanceof HttpError) return res.json({ ok: false, why: e.message }); throw e; }
   });
 
   r.post('/chats/:id/messages', async (req, res) => {
@@ -169,12 +232,18 @@ function routes(d: import('../../app.ts').Deps) {
     // A player's helper chat (checked before anything is stored: a refused message leaves nothing behind).
     const mode = (one<any>(d.db, 'SELECT mode FROM agent_chats WHERE id = ?', chat.id)?.mode ?? '') === 'helper' && who.harness === 'player' ? 'helper' as const : undefined;
     if (mode === 'helper' && featureSetting<boolean>(settings(res), 'agentPlayerHelper') === false) throw new HttpError(403, 'The GM has turned the Squire chat off');
-    const text = str(req.body?.text, 'text', { max: 8000 }).trim();
-    if (!text) throw new HttpError(400, 'text is required');
+    // Pictures uploaded to this chat first (POST /chats/:id/pictures); a message may be only pictures.
+    const picIds = loosePictures(d, chat.id, req.body?.pictures);
+    if (picIds.length && who.harness === 'player' && featureSetting<boolean>(settings(res), 'agentPlayerPictures') === false) throw new HttpError(403, 'The GM has turned pictures off in player chats');
+    const typed = str(req.body?.text, 'text', { max: 8000, optional: picIds.length > 0 }).trim();
+    if (!typed && !picIds.length) throw new HttpError(400, 'text is required');
+    const text = typed || (picIds.length === 1 ? 'What is in this picture?' : 'What is in these pictures?');
     const page = str(req.body?.page, 'page', { max: 300, optional: true });
     const selection = str(req.body?.selection, 'selection', { max: 3000, optional: true });
+    // Which model sees the pictures, checked before anything is stored (a refused message leaves nothing behind).
+    const picRoute = picIds.length ? await pictureRoute(d, who.harness) : null;
     // /takeover, /auto music on and the like: Active mode's own commands, no model needed.
-    const cmdReply = who.harness === 'gm' ? tryChatCommand(d, W(res), text) : null;
+    const cmdReply = who.harness === 'gm' && !picIds.length ? tryChatCommand(d, W(res), text) : null;
     if (cmdReply !== null) {
       addMessage(d.db, chat.id, 'user', text, {});
       if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', text.slice(0, 60), chat.id);
@@ -183,17 +252,18 @@ function routes(d: import('../../app.ts').Deps) {
       return res.status(202).json(chatView(d.db, chat.id));
     }
     // Dice, the date, "next turn" and the like are answered by a rule, so they work with no model at all.
-    const fast = fastPlan(text, who.harness === 'gm');
+    const fast = picIds.length ? null : fastPlan(text, who.harness === 'gm');
     if (!fast) needModel();
     if (one(d.db, `SELECT 1 FROM agent_messages WHERE chat_id = ? AND status = 'working' AND created_at > ?`, chat.id, new Date(Date.now() - 10 * 60_000).toISOString())) throw new HttpError(409, 'The assistant is still answering the last message');
     const { messages: history, summary } = historyFor(d, chat.id, budgetFor(d).history);
-    addMessage(d.db, chat.id, 'user', text, { context: { page: page || undefined, selection: selection || undefined } });
-    if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', text.slice(0, 60), chat.id);
+    const asked = addMessage(d.db, chat.id, 'user', text, { context: { page: page || undefined, selection: selection || undefined } });
+    attachPictures(d, asked.id, picIds);
+    if (!chat.title) run(d.db, 'UPDATE agent_chats SET title = ? WHERE id = ?', (typed || 'Picture').slice(0, 60), chat.id);
     const reply = addMessage(d.db, chat.id, 'assistant', '', { status: 'working' });
     // The GM's questions go before players' when the model server is busy (core/ai.ts, the queue).
     void withPriority(
       who.harness === 'gm' ? 2 : 1,
-      () => runAgent(d, { ...who, mode }, { chatId: chat.id, replyId: reply.id, text, context: { page: page || undefined, selection: selection || undefined }, history, summary, fast }),
+      () => runAgent(d, { ...who, mode }, { chatId: chat.id, replyId: reply.id, text, context: { page: page || undefined, selection: selection || undefined }, history, summary, fast, ...(picRoute ? { pictures: { ids: picIds, route: picRoute } } : {}) }),
       // Queued behind other requests to the same model: the asker sees "Waiting for the model (N ahead)".
       (ahead) => d.hub.emit(who.worldId, 'agent', { chatId: chat.id, messageId: reply.id, kind: 'queue', ahead, text: `Waiting for the model (${ahead} ahead)` }, only(who.accountId)),
     );
@@ -246,7 +316,7 @@ function routes(d: import('../../app.ts').Deps) {
     const raw = req.body?.args;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'args must be an object');
     if (JSON.stringify(raw).length > 20_000) throw new HttpError(400, 'args is too large');
-    const tool = (await harnessTools('gm')).find((t) => t.name === a.tool && t.write);
+    const tool = (await harnessTools('gm', { db: d.db, worldId, accountId: null })).find((t) => t.name === a.tool && t.write);
     if (!tool) throw new HttpError(409, 'That tool is no longer available');
     const chk = checkArgs(tool, raw);
     if (chk.problems.length) throw new HttpError(400, chk.problems.join('; '));
@@ -304,7 +374,7 @@ function routes(d: import('../../app.ts').Deps) {
     // work, so after a moment the GM gets "running" and the card finishes by itself when the event arrives. The GM's approval jumps
     // the model queue (priority 3) so it is not held behind chat turns.
     const work = withPriority(3, async () => {
-      const tool = (await harnessTools('gm')).find((t) => t.name === a.tool && t.write);
+      const tool = (await harnessTools('gm', { db: d.db, worldId, accountId: null })).find((t) => t.name === a.tool && t.write);
       let ok = false;
       let out = '';
       if (!tool) out = 'That tool is no longer available.';
@@ -386,7 +456,7 @@ const COMBAT_NOTE = 'Combat ids come from get_combat.';
 const COND_ITEM = { anyOf: [{ type: 'string' }, { type: 'object', properties: { name: { type: 'string' }, rounds: { type: 'integer' }, untilEndOf: { type: 'string' }, untilStartOf: { type: 'string' } }, required: ['name'] }] };
 const feature: Feature = {
   id: 'agent',
-  schema: SCHEMA,
+  schema: SCHEMA + PICTURES_SCHEMA,
   migrate(db) {
     // An action approved just before the server stopped never finished: say so instead of showing it as running forever.
     try { db.prepare(`UPDATE agent_actions SET status = 'failed', result = ? WHERE status = 'running'`).run(JSON.stringify({ error: 'The server restarted before this finished. Check whether it happened, then ask again.' })); } catch { /* table not made yet */ }
@@ -422,6 +492,10 @@ const feature: Feature = {
     agentPlayerChat: { type: 'boolean', default: true },
     // A player's own out-of-character helper (their character, items, rules, what the party learned), beside the broker.
     agentPlayerHelper: { type: 'boolean', default: true },
+    // Players may send pictures in their chats (their Squire and the table helper). The GM's chat always can.
+    agentPlayerPictures: { type: 'boolean', default: true },
+    // Players may talk to their chats (the mic, the world's speech model) and have replies read aloud (the voice model).
+    agentPlayerVoice: { type: 'boolean', default: true },
     combatRemoveDefeated: { type: 'boolean', default: false },
   },
   worldMount: 'agent',
@@ -467,7 +541,7 @@ const feature: Feature = {
     },
     {
       name: 'make_statblock', write: true,
-      description: 'GM: build a statblock and save it as a GM-only page in the Statblocks folder. Give one of: moduleTermId (copy a game-module monster, e.g. dnd-2024:monster-goblin-warrior), pageId (a library page about the creature) or prompt (describe it). addToCombat puts it in initiative with its HP and AC.',
+      description: 'GM: build a statblock (stats for a monster or NPC, by challenge rating) and save it as a GM-only page in the Statblocks folder. Give one of: moduleTermId (copy a game-module monster, e.g. dnd-2024:monster-goblin-warrior), pageId (a library page about the creature) or prompt (describe it). addToCombat puts it in initiative with its HP and AC.',
       props: { prompt: S('What the creature is'), pageId: S('Library page id'), moduleTermId: S('Module term id'), addToCombat: { type: 'boolean' }, initiative: { type: 'integer' }, name: S('Name in combat, if different') },
       call: (a) => ({ method: 'POST', path: '/agent/statblock', body: { prompt: a.prompt, pageId: a.pageId, moduleTermId: a.moduleTermId, addToCombat: a.addToCombat, initiative: a.initiative, name: a.name } }),
     },

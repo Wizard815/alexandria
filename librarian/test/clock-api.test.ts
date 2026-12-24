@@ -253,6 +253,7 @@ test('TestClock_UpcomingRangeIsPerPerson', async () => {
 });
 
 test('TestClock_McpToolsAndReadKeys', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const rk = (await ok('POST', '/api/keys', T.jess, { scope: 'scribe', label: 'ai', worldId: W })).key;
   const dk = (await ok('POST', '/api/keys', T.gm, { scope: 'scribe', label: 'gm ai', worldId: W, access: 'write' })).key;
   const dr = (await ok('POST', '/api/keys', T.gm, { scope: 'scribe', label: 'gm read', worldId: W, access: 'read' })).key;
@@ -442,6 +443,7 @@ test('TestClock_MonthViewAndMoons', async () => {
 });
 
 test('TestClock_PlayerCalendarToolsAndNewMcpTools', async () => {
+  await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { aiPlayers: true });
   const mcp = await import('../src/routes/mcpServer.ts');
   const all = mcp.allTools();
   const t = (n: string) => all.find((x: any) => x.name === n) as any;

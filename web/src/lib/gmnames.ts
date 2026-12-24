@@ -21,12 +21,20 @@ export const GM_HUB: Partial<Record<GMGroupId, string>> = { players: 'crew' };
 export const GM_NAMES: Record<string, GMName> = {
   '': { group: 'run', label: 'Table', icon: 'fa-table-cells-large', desc: 'Everything live in the world, at a glance.' },
   combat: { group: 'run', label: 'Combat', icon: 'fa-khanda', desc: 'Initiative, conditions and monster health.' },
+  board: { group: 'run', label: 'Battle board', icon: 'fa-chess-knight', desc: 'Where every token stands, as Minerva reads it for creature turns.' },
   quick: { group: 'run', label: 'Quick events', icon: 'fa-bolt', desc: 'Timed prompts on the players’ screens.' },
   chat: { group: 'run', label: 'Table chat', icon: 'fa-comments', desc: 'Live chat for the whole table or just the party.' },
   sound: { group: 'run', label: 'Sound', icon: 'fa-music', desc: 'Music, ambience and sound effects.' },
   scenes: { group: 'run', label: 'Scenes', icon: 'fa-clapperboard', desc: 'One button sets the TV, sound, lights and map.' },
   encounters: { group: 'run', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
   generators: { group: 'run', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
+  factions: { group: 'world', label: 'Factions', icon: 'fa-chess-rook', desc: 'The groups that move the world: goals, progress clocks, standing, and faction turns.' },
+  rumours: { group: 'world', label: 'Rumours', icon: 'fa-comments', desc: 'What people say in each town, true or not, the mill after each session, and the broadsheet.' },
+  weather: { group: 'world', label: 'Weather', icon: 'fa-cloud-sun', desc: 'Today’s weather in each region, what it does at the table, omens, and locks and nudges.' },
+  delve: { group: 'run', label: 'Delve', icon: 'fa-dungeon', desc: 'Run a dungeon turn by turn: encounter checks, lights that burn down, rooms, restocking and traps.' },
+  challenges: { group: 'run', label: 'Challenges', icon: 'fa-flag-checkered', desc: 'Chases, infiltrations, heists and debates as points toward a goal, with a bar on players’ screens.' },
+  quests: { group: 'run', label: 'Quests', icon: 'fa-scroll', desc: 'The quest log and each town’s job board: steps, hidden steps, rewards, deadlines and the party’s votes.' },
+  tables: { group: 'run', label: 'Tables', icon: 'fa-dice-d6', desc: 'Your own random tables and card decks: roll, draw, deal, and paste tables in.' },
   macros: { group: 'run', label: 'Macros', icon: 'fa-bolt-lightning', desc: 'Named sequences of actions, run from a button or key.' },
   recordings: { group: 'run', label: 'Recordings', icon: 'fa-record-vinyl', desc: 'Play, download and clear each session’s audio and transcript.' },
   stage: { group: 'run', label: 'Stage', icon: 'fa-image', desc: 'Prepare cards, then show them to the table.' },
@@ -36,6 +44,7 @@ export const GM_NAMES: Record<string, GMName> = {
   'session-cache': { group: 'run', label: 'Session cache', icon: 'fa-box-archive', desc: 'What the assistants keep for themselves between questions, saved with each session. Review it before a session.' },
   active: { group: 'run', label: 'Active mode', icon: 'fa-ear-listen', desc: 'Let the assistant listen and act while a session records.' },
 
+  safety: { group: 'players', label: 'Safety tools', icon: 'fa-shield-heart', desc: 'Session zero, lines and veils, the anonymous Pause and check-ins after a session.' },
   crew: { group: 'players', label: 'Crew', icon: 'fa-people-group', desc: 'Everyone in the party at a glance: players, pets, companions and mounts, then the party’s pouch and links.' },
   inbox: { group: 'players', label: 'Inbox', icon: 'fa-inbox', desc: 'Coin and item approvals, and what players ask for.' },
   'squire-notebook': { group: 'players', label: 'Squire notebooks', icon: 'fa-book-bookmark', desc: 'What each player’s Squire remembers for them: their notes and pages (read only).' },
@@ -81,6 +90,8 @@ export const GM_NAMES: Record<string, GMName> = {
   foundry: { group: 'setup', label: 'Foundry VTT', icon: 'fa-chess-rook', desc: 'Keep a Foundry world in step: maps, tokens, fog, HP and conditions.' },
   roll20: { group: 'setup', label: 'Roll20', icon: 'fa-dice-d20', desc: 'Keep a Roll20 game in step: HP, conditions, rolls and handouts.' },
   owlbear: { group: 'setup', label: 'Owlbear Rodeo', icon: 'fa-chess-board', desc: 'Play online on an Owlbear Rodeo table with your maps and fog of war.' },
+  'audit-log': { group: 'setup', label: 'Audit log', icon: 'fa-clipboard-list', desc: 'What the app did, session by session: errors, slow pages, model calls and app errors, to check a night went well or find a bug.' },
+  tablelink: { group: 'setup', label: 'Table Link', icon: 'fa-tv', desc: 'Arkenforge and real minis: a companion app on your PC tells Alexandria where everything stands.' },
 };
 
 /**
@@ -91,7 +102,9 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log',
+  // The table and story addons: one tap away under More (star one to keep it on the strip).
+  'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
 ]);
 
 /** The page's name, for a page header or a picker: the same words as the menu. */

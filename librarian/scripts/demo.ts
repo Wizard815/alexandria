@@ -117,6 +117,12 @@ const gmAcc = await call('POST', '/api/admin/accounts', admin, { username: 'gm',
 const gm = (await call('POST', '/api/auth/login', undefined, { username: 'gm', password: PASS.gm })).token as string;
 const world = await call('POST', '/api/admin/worlds', admin, { name: 'Saltreach', gmAccountId: gmAcc.account.id });
 const W = `/api/worlds/${world.slug}`;
+// The gateway sends every addon package on this server to the demo world (a new world starts with the Base System).
+await step('Every addon sent to Saltreach', async () => {
+  const list = (await call('GET', '/api/admin/addons', admin)).addons.filter((a: any) => a.kind !== 'rules');
+  for (const a of list) await call('PUT', `/api/admin/addons/${a.id}/worlds`, admin, { worlds: [world.id], on: true });
+  console.log(`    ${list.length} addons on`);
+});
 
 const players: Record<string, { token: string; id: string; name: string }> = {};
 for (const [user, character] of [['jess', 'Jessamine'], ['tom', 'Tomas'], ['ana', 'Anselm']]) {

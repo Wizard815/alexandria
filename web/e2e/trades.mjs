@@ -7,7 +7,7 @@
 // TRADES_SHOTS=<dir> also saves screenshots there.
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, quiet } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, quiet, openChatTab } from './lib.mjs';
 
 const PORT = Number(process.env.TRADES_PORT || 19814);
 const SHOTS = process.env.TRADES_SHOTS || '';
@@ -118,6 +118,48 @@ try {
   await again.waitFor({ state: 'detached', timeout: 8000 });
   check(await tom.getByTestId('trade-alert').filter({ hasText: 'declined' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'Tom told about the decline');
   note('accept and decline both reach the other side');
+
+  // 7. A gift through the one Give or trade dialog in the chat: coin for nothing moves at once. Coin text that is not coin
+  // is refused, and the party stash is a choice too.
+  const coinOf = async (tok) => (await api(tok, 'GET', '/live/ledger')).cp;
+  const jessBefore = await coinOf(jessLogin.token), tomBefore = await coinOf(tomLogin.token);
+  await tom.goto(`${W}/sheet`);
+  await openChatTab(tom, 'table');
+  await tom.locator('.sc-drawer').getByTestId('give-or-trade').click();
+  const dlg = tom.locator('.modal[role=dialog]');
+  check(await dlg.getByTestId('give-to').locator('option[value=party]').count() === 1, 'the party stash is one of the choices');
+  await dlg.getByTestId('give-to').selectOption(jessId);
+  await dlg.getByLabel('Coin you give').fill('five gold');
+  check(/^\s*Give/.test(await dlg.innerText()), 'nothing asked back: the dialog says Give');
+  await dlg.getByTestId('trade-send').click();
+  check(/write coin like/.test(await dlg.innerText()), 'coin text that is not coin is refused, not sent as 0');
+  await dlg.getByLabel('Coin you give').fill('2 gp 5 sp');
+  await shot(tom, '5-tom-give-dialog');
+  await dlg.getByTestId('trade-send').click();
+  await dlg.waitFor({ state: 'detached', timeout: 8000 });
+  check(await coinOf(jessLogin.token) === jessBefore + 250, 'Jess got 2 gp 5 sp at once');
+  check(await coinOf(tomLogin.token) === tomBefore - 250, 'Tom paid 2 gp 5 sp');
+  const gAlert = jess.getByTestId('trade-alert').filter({ hasText: 'Tomas gave you 2 gp 5 sp' });
+  check(await gAlert.waitFor({ timeout: 8000 }).then(() => true, () => false), 'Jess told about the gift');
+  await shot(jess, '6-jess-got-gift');
+  // An item row opens the same dialog with that item picked; to the party stash it just moves.
+  await tom.keyboard.press('Escape').catch(() => {});
+  await tom.goto(`${W}/inventory`);
+  await openChatTab(tom, 'table');
+  check(!(await tom.locator('.sc-drawer').getByTestId('give-or-trade').count()), 'on Inventory the chat shows no second Give or trade button');
+  await tom.getByRole('button', { name: 'Close chat' }).click();
+  const row = tom.locator('li').filter({ has: tom.getByTestId('give-or-trade') }).filter({ hasText: 'Lantern' }).first();
+  await row.getByTestId('give-or-trade').click();
+  const d2 = tom.locator('.modal[role=dialog]');
+  await d2.getByLabel('Item you give').locator('option', { hasText: 'Lantern' }).waitFor({ state: 'attached', timeout: 8000 });
+  check(/Lantern/.test(await d2.getByLabel('Item you give').evaluate((el) => el.selectedOptions[0]?.textContent ?? '')), 'the row\'s item is picked');
+  await d2.getByTestId('give-to').selectOption('party');
+  check(!(await d2.getByLabel('Item you want').count()), 'nothing to ask back from the party');
+  await d2.getByTestId('trade-send').click();
+  await d2.waitFor({ state: 'detached', timeout: 8000 });
+  const party = (await api(tomLogin.token, 'GET', '/inventory?owner=party')).items;
+  check(party.some((i) => i.name === 'Lantern'), 'the lantern is in the party stash');
+  note('one Give or trade dialog: a coin gift from the chat, an item to the party from its row');
 } catch (e) {
   problems.push(`crashed: ${e.stack || e}`);
 } finally {

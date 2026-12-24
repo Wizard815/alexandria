@@ -33,10 +33,11 @@ import type { Deps } from '../app.ts';
 import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
+import { hasTrail, trail } from './trail.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
 /** Jobs that answer in text. */
-export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt';
+export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
 export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'shield'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
@@ -47,9 +48,10 @@ export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank'
 export const CHAT_PARTS: Job[] = ['gm', 'player', 'bible', 'helper', 'vision'];
 /**
  * Text jobs that only ever use a model of their own (never the chat model): the GM's ALT model, a second model (often a
- * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere.
+ * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere. And the Tool
+ * picker's decision model (features/toolpick): it reads every tool and hands the assistant the few that fit. Unset: off.
  */
-export const OWN_ONLY: Job[] = ['alt'];
+export const OWN_ONLY: Job[] = ['alt', 'pick'];
 export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS, ...OWN_ONLY];
 const isPart = (job: Job) => CHAT_PARTS.includes(job);
 const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job) || OWN_ONLY.includes(job);
@@ -309,6 +311,13 @@ export const withAsker = <T>(a: Asker, fn: () => T): T => askerStore.run(a, fn);
 export const withoutAsker = <T>(fn: () => T): T => askerStore.exit(fn);
 /** Who the calls made from here are for (undefined: background work, or no signed-in request). */
 export const currentAsker = (): Asker | undefined => askerStore.getStore();
+/** Tell the trail (core/trail.ts, the session audit log) about a model call, in the world of whoever asked. */
+function trailModel(d: Deps, job: string, model: string, status: number, ms: number, error?: string) {
+  if (!hasTrail(d.db)) return;
+  const who = askerStore.getStore();
+  const bad = status === 0 || status >= 400;
+  trail(d.db, { worldId: who?.worldId ?? null, kind: 'model', name: `${job} ${bad ? (status || 'no answer') : 'ok'}`, level: bad ? 'error' : 'info', accountId: who?.accountId ?? null, role: who?.role ?? null, status, ms: Math.round(ms), detail: { job, model, ...(error ? { error } : {}) } });
+}
 /** The model calls running or waiting now for people in this world. */
 export const askingIn = (worldId: string): Asking[] => [...asking.values()].filter((a) => a.worldId === worldId);
 /** The priority the calls made from here run at. */
@@ -727,7 +736,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
   const bytes = body instanceof Uint8Array;
   if (bytes) headers['Content-Type'] = 'application/octet-stream';
   else if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
+  if (c.apiKey) { if (isElevenLabs(c.baseUrl)) headers['xi-api-key'] = c.apiKey; else headers.Authorization = `Bearer ${c.apiKey}`; }
   Object.assign(headers, argosHeaders(c));
   const payload = body instanceof FormData || bytes ? body as FormData | Uint8Array : JSON.stringify(body);
   const ms = timeoutFor(job, c);
@@ -740,6 +749,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
     } catch (err: any) {
       guard.clear();
       recordCall(d.db, { job, model: c.model, status: 0, ms: performance.now() - t0 });
+      trailModel(d, job, c.model, 0, performance.now() - t0, guard.timedOut ? 'timed out' : String(err?.message ?? err).slice(0, 200));
       if (guard.timedOut) throw new ModelUnavailable(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError') throw err;
       throw new ModelUnavailable(job, `The ${job} model did not answer: ${String(err?.message ?? err).slice(0, 160)}`);
@@ -761,6 +771,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
       continue;
     }
     recordCall(d.db, { job, model: c.model, status: r.status, ms: performance.now() - t0 });
+    trailModel(d, job, c.model, r.status, performance.now() - t0);
     return { r, guard, attempts: n + 1, ttfbMs: performance.now() - t0 };
   }
 }
@@ -945,6 +956,14 @@ function normalizeToolCalls(raw: unknown): ToolCall[] {
 export type PromptGuard = (d: Deps, job: TextJob, req: ChatRequest) => Promise<ChatRequest>;
 let promptGuard: PromptGuard | null = null;
 export function setPromptGuard(g: PromptGuard | null) { promptGuard = g; }
+
+// The Tool picker plugin (features/toolpick): a decision model that reads the whole toolbox and names the few tools a
+// message needs. Null = not installed, off for this chat, or it could not answer: the usual tool selection stands.
+export interface ToolPick { names: string[]; mode: 'narrow' | 'add' }
+export type ToolPicker = (d: Deps, ask: { text: string; harness: 'gm' | 'player' | 'helper' | 'task'; earlier?: string; tools: { name: string; description: string }[] }) => Promise<ToolPick | null>;
+let toolPicker: ToolPicker | null = null;
+export function setToolPicker(f: ToolPicker | null) { toolPicker = f; }
+export const toolPickerNow = () => toolPicker;
 const guarded = (d: Deps, job: TextJob, req: ChatRequest): Promise<ChatRequest> | ChatRequest => (promptGuard && !(d as any)[PIN] ? promptGuard(d, job, req) : req);
 
 /**
@@ -1238,11 +1257,66 @@ export async function speak(d: Deps, text: string, opts: { voice?: string; speed
   return viaChain(d, 'voice', () => screenOutgoing(d, 'voice', [text]), (c, sig) => speakOne(d, c, text, opts, sig), { signal });
 }
 
+/** ElevenLabs speaks its own API (not OpenAI's /audio/speech): an xi-api-key header and the voice id in the path. */
+export const isElevenLabs = (baseUrl: string) => /(^|\/\/|\.)elevenlabs\.io(\/|:|$)/i.test(baseUrl);
+
+/**
+ * The voice when nothing picked one: the job option `voice`, else a voice the provider has. Kokoro (and Argos) know
+ * af_heart; OpenAI's models (direct or through OpenRouter) know marin; ElevenLabs needs a voice id picked in Models.
+ */
+export function defaultVoice(c: JobConfig): string {
+  const v = typeof c.options?.voice === 'string' ? c.options.voice.trim() : '';
+  if (v) return v;
+  if (isElevenLabs(c.baseUrl)) return '';
+  if (/(^|\/)(gpt-[\w.-]*tts|tts-1)/i.test(c.model)) return 'marin';
+  // OpenRouter's other speech models each have their own voices (voices.ts lists them): leave it to the provider.
+  if (/(^|\/\/|\.)openrouter\.ai(\/|:|$)/i.test(c.baseUrl)) return '';
+  return 'af_heart';
+}
+
+/** Speak with one given model, outside the job's chain (the Models page tries a voice before it is saved). */
+export const speakWith = (d: Deps, c: JobConfig, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' } = {}, signal?: AbortSignal) => speakOne(d, c, text, opts, signal);
+
 async function speakOne(d: Deps, c: JobConfig, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' }, signal?: AbortSignal): Promise<{ audio: Uint8Array; mime: string }> {
   const format = opts.format ?? 'mp3';
-  const r = await post(d, 'voice', c, '/audio/speech', { ...bodyOptions(c), model: c.model, input: text.slice(0, 4000), voice: opts.voice ?? (c.options?.voice as string) ?? 'af_heart', speed: opts.speed ?? 1, response_format: format }, signal);
+  const voice = opts.voice || defaultVoice(c);
+  if (isElevenLabs(c.baseUrl)) {
+    if (!voice) throw new ModelUnavailable('voice', 'Pick a voice for ElevenLabs in Models (Voice: Default voice)');
+    const r = await post(d, 'voice', c, `/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, { text: text.slice(0, 4000), model_id: c.model && c.model !== 'default' ? c.model : 'eleven_multilingual_v2', ...(opts.speed && opts.speed !== 1 ? { voice_settings: { speed: opts.speed } } : {}) }, signal);
+    return { audio: new Uint8Array(await r.arrayBuffer()), mime: 'audio/mpeg' };
+  }
+  const ask = (fmt: string) => post(d, 'voice', c, '/audio/speech', { ...bodyOptions(c), model: c.model, input: text.slice(0, 4000), ...(voice ? { voice } : {}), speed: opts.speed ?? 1, response_format: fmt }, signal);
+  let r: Response;
+  let sent: string = format;
+  try { r = await ask(format); }
+  catch (e: any) {
+    // Some providers (seen on OpenRouter) take only certain formats and say which: ask again in one the browser plays.
+    const m = /response_format[^.]*not supported[^]*?Supported:\s*([\w ,]+)/i.exec(String(e?.message ?? ''));
+    if (!m) throw e;
+    const ok = m[1].toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const next = ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'].find((f) => f !== format && ok.includes(f));
+    if (!next) throw e;
+    sent = next;
+    r = await ask(next);
+  }
   const buf = new Uint8Array(await r.arrayBuffer());
-  return { audio: buf, mime: r.headers.get('content-type') ?? (format === 'mp3' ? 'audio/mpeg' : format === 'wav' ? 'audio/wav' : 'audio/ogg') };
+  // Raw PCM (OpenAI's convention: 24 kHz, 16-bit, mono) gets a WAV header so a browser can play it.
+  if (sent === 'pcm') return { audio: pcmToWav(buf, 24000), mime: 'audio/wav' };
+  const mime = r.headers.get('content-type');
+  return { audio: buf, mime: mime && !/octet-stream/i.test(mime) ? mime : (sent === 'mp3' ? 'audio/mpeg' : sent === 'wav' ? 'audio/wav' : sent === 'aac' ? 'audio/aac' : sent === 'flac' ? 'audio/flac' : 'audio/ogg') };
+}
+
+/** A WAV file around raw 16-bit little-endian mono PCM. */
+export function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
+  const out = new Uint8Array(44 + pcm.length);
+  const v = new DataView(out.buffer);
+  const tag = (o: number, t: string) => { for (let i = 0; i < 4; i++) out[o + i] = t.charCodeAt(i); };
+  tag(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  tag(36, 'data'); v.setUint32(40, pcm.length, true);
+  out.set(pcm, 44);
+  return out;
 }
 
 // ---- extra: embeddings -----------------------------------------------------

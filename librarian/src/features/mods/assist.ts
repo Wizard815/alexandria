@@ -8,6 +8,7 @@ import type { DB } from '../../core/db.ts';
 import { names as accountNames } from '../../routes/_shared.ts';
 import { appliesTo, counters, enabledMods, playerIds, type Installed } from './store.ts';
 import { listRecords, type Rec } from './recstore.ts';
+import { hideSecrets } from './system.ts';
 import type { RecordKind } from './system.ts';
 
 export interface RuleHints { tools: string[]; text: string; mods: string[] }
@@ -41,7 +42,7 @@ const fieldHint = (k: RecordKind, f: string) => {
 /** A record in one line; a ref field shows the title of the record it points at (a task shows its activity's name). */
 const short = (k: RecordKind, r: Rec, nm: Record<string, string>, withPlayer: boolean, titleOf: (id: unknown) => string | null) => {
   const show = (f: string) => (k.fields[f]?.type === 'ref' ? titleOf(r[f]) : null) ?? String(r[f] ?? '-');
-  const rest = Object.keys(k.fields).filter((f) => f !== k.title).slice(0, 4).map((f) => `${f} ${show(f)}`).join(', ');
+  const rest = Object.keys(k.fields).filter((f) => f !== k.title && (!k.fields[f].secret || f in r)).slice(0, 4).map((f) => `${f} ${show(f)}`).join(', ');
   return `${withPlayer && r.player ? `${nm[r.player] ?? 'a player'}: ` : ''}${r[k.title] !== undefined ? show(k.title) : r.id} (id ${r.id}${rest ? `; ${rest}` : ''})`;
 };
 
@@ -92,7 +93,7 @@ function ruleNote(db: DB, worldId: string, m: Installed, gm: boolean, accountId:
     if (!rows.length) continue;
     tools.add('house_rule_records');
     const head = k.owned ? (gm ? `${k.plural} (by player)` : `Their ${k.plural.toLowerCase()}`) : k.plural;
-    L.push(`${head}: ${rows.slice(0, 14).map((r) => short(k, r, nm, gm && k.owned, titleOf)).join('; ')}${rows.length > 14 ? `; and ${rows.length - 14} more (house_rule_records)` : ''}`);
+    L.push(`${head}: ${rows.slice(0, 14).map((r) => short(k, gm ? r : hideSecrets(k, r), nm, gm && k.owned, titleOf)).join('; ')}${rows.length > 14 ? `; and ${rows.length - 14} more (house_rule_records)` : ''}`);
   }
   if (mod.resources.length) {
     tools.add('house_rule_counters');

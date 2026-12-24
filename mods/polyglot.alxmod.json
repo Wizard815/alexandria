@@ -1,0 +1,46 @@
+{
+  "kit": 2,
+  "id": "polyglot",
+  "name": "Polyglot",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Languages matter: a chat message in a language you don't speak shows as garbled words.",
+  "alexandria": ">=0.1",
+  "targets": { "builtFor": ["chat"], "worksWith": ["sheet", "assistant", "glance", "handout-shop"] },
+  "options": {
+    "common": { "type": "string", "default": "Common", "label": "Language everyone speaks" },
+    "partialWords": { "type": "int", "default": 40, "min": 10, "max": 90, "label": "A little: share of words understood (%)" }
+  },
+  "records": {
+    "language": {
+      "label": "Language",
+      "plural": "Languages",
+      "owned": true,
+      "title": "name",
+      "fields": {
+        "name": { "type": "text", "label": "Language" },
+        "level": { "type": "enum", "values": ["fluent", "a little"], "default": "fluent", "label": "How well" }
+      }
+    }
+  },
+  "recordActions": [
+    { "id": "learn", "label": "Add a language", "by": "any", "record": "language", "do": "create", "ask": ["name", "level"], "effect": { "chat": "{name} speaks {language.name} ({language.level})." } },
+    { "id": "level", "label": "Change how well", "by": "gm", "record": "language", "do": "set", "ask": ["level"] },
+    { "id": "forget", "label": "Remove", "by": "any", "record": "language", "do": "remove" }
+  ],
+  "views": [
+    { "id": "mine", "title": "Languages", "record": "language", "place": "sheet", "columns": ["name", "level"], "actions": ["learn", "forget"] },
+    { "id": "gm", "title": "Languages", "record": "language", "place": "gm", "columns": ["name", "level"], "actions": ["learn", "level", "forget"], "groupByPlayer": true }
+  ],
+  "rules": [
+    {
+      "term": "Polyglot (house rule)",
+      "text": "Start a chat message with the language in brackets, like `[Elvish] Meet us at the old oak.` Players who speak it read it as written. Players who speak it **a little** catch some of the words. Everyone else sees garbled words of the same length. The GM always reads the real text. The language everyone speaks (an option, Common by default) needs no brackets."
+    }
+  ],
+  "assistant": {
+    "words": ["polyglot", "language", "speak elvish", "in dwarvish", "translate", "garbled"],
+    "gm": "Polyglot is on: a chat message that starts with [Language] reads as garbled to players who don't speak it. Each player's languages are records here (house_rule_records). Suggest a check (Intelligence, or Insight for tone) when a player wants the gist of a language they don't speak, and never translate it for them yourself.",
+    "player": "Polyglot is on. Your languages are listed on your sheet. Messages in a language you don't speak are garbled: never guess or translate them, but you can suggest a check to get the gist. To speak a language, start a message with it in brackets, like [Elvish] hello."
+  }
+}

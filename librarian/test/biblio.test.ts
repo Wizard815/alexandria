@@ -263,6 +263,7 @@ test('TestBiblio_ImportExportAndGuards', async () => {
 test('TestBiblio_McpTools', async () => {
   const t = await boot();
   try {
+    await t.ok('PATCH', `/api/worlds/${t.W}/settings`, t.T.gm, { aiPlayers: true });
     await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'Odda', level: 'party', body: 'The smith.' });
     await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'The Bell', level: 'classified', body: 'CLASSIFIED_BELL keys.' });
     await t.ok('POST', `${t.B}/articles`, t.T.gm, { title: 'Spy Ring', body: 'GMONLY_RING runs the docks.' });

@@ -1,0 +1,181 @@
+{
+  "kit": 2,
+  "id": "time-skip",
+  "name": "Time Skip and Generations",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "Jump months or years: the clock moves, everyone picks what they did, characters age, heirs take over, and a What changed recap tells the table.",
+  "alexandria": ">=0.1",
+  "targets": {
+    "builtFor": [],
+    "worksWith": ["clock", "downtime", "living-factions", "strongholds", "calendar", "hirelings", "bonds-backstories", "gritty-rests"]
+  },
+  "options": {
+    "trainDays": { "type": "int", "default": 90, "min": 7, "max": 730, "label": "Days to train an heir", "help": "Each Next day trains a waiting heir by a day. Add days with the skip action." },
+    "legacyMax": { "type": "int", "default": 5, "min": 1, "max": 10, "label": "Most legacy points" }
+  },
+  "resources": [
+    { "id": "legacy", "label": "Legacy", "icon": "fa-landmark-flag", "max": "$legacyMax", "start": 0 }
+  ],
+  "actions": [
+    { "id": "pass-on", "label": "Pass something on", "by": "owner", "resource": "legacy", "add": -1, "askReason": true,
+      "effect": { "chat": "{name} spends legacy: {note}" } },
+    { "id": "earn-legacy", "label": "Give legacy", "by": "gm", "resource": "legacy", "add": 1, "askReason": true,
+      "effect": { "chat": "{name}'s deeds are remembered: {note}" } }
+  ],
+  "commands": [{ "word": "legacy", "action": "pass-on" }],
+  "sheet": { "title": "Legacy", "resources": ["legacy"] },
+  "gmBand": { "chips": ["legacy"], "actions": ["earn-legacy"] },
+  "records": {
+    "skip": {
+      "label": "Time skip", "plural": "Time skips", "title": "name",
+      "fields": {
+        "name": "text",
+        "length": { "type": "enum", "values": ["weeks", "months", "season", "year", "years", "decade"], "default": "months", "label": "How long" },
+        "days": { "type": "int", "default": 30, "min": 1, "max": 7300, "label": "Days" },
+        "done": { "type": "int", "default": 0, "min": 0, "label": "Days passed" },
+        "why": { "type": "text", "optional": true, "label": "Why the jump" },
+        "status": { "type": "enum", "values": ["planned", "running", "ready", "closed"], "default": "planned", "label": "Status" }
+      }
+    },
+    "sprint": {
+      "label": "What I did", "plural": "What everyone did", "owned": true, "title": "path",
+      "fields": {
+        "path": { "type": "enum", "values": ["train", "earn", "wander", "settle", "serve"], "default": "train", "label": "Path" },
+        "note": { "type": "text", "optional": true, "label": "In a few words" },
+        "result": { "type": "text", "optional": true, "label": "Result" }
+      }
+    },
+    "age": {
+      "label": "Character", "plural": "Characters and ages", "owned": true, "title": "who",
+      "fields": {
+        "who": { "type": "text", "label": "Character" },
+        "age": { "type": "int", "default": 25, "min": 1, "max": 1000, "label": "Age" },
+        "lifespan": { "type": "int", "default": 80, "min": 10, "max": 1000, "label": "Long life at" },
+        "stage": { "type": "enum", "values": ["young", "adult", "mature", "old", "venerable"], "default": "adult", "label": "Stage" },
+        "status": { "type": "enum", "values": ["active", "retired", "fallen"], "default": "active", "label": "Status" },
+        "note": { "type": "text", "optional": true, "label": "Note" }
+      }
+    },
+    "heir": {
+      "label": "Heir", "plural": "Heirs", "owned": true, "title": "name",
+      "fields": {
+        "name": "text",
+        "of": { "type": "text", "label": "Heir of" },
+        "relation": { "type": "text", "optional": true, "label": "Relation" },
+        "age": { "type": "int", "default": 16, "min": 1, "max": 200, "label": "Age" },
+        "trained": { "type": "int", "default": 0, "min": 0, "label": "Days trained" },
+        "gift": { "type": "text", "optional": true, "label": "What they inherit" },
+        "status": { "type": "enum", "values": ["waiting", "ready", "active"], "default": "waiting", "label": "Status" }
+      }
+    },
+    "change": {
+      "label": "What changed", "plural": "What changed", "title": "what",
+      "fields": {
+        "domain": { "type": "enum", "values": ["people", "place", "faction", "stronghold", "economy", "nature", "magic"], "default": "people", "label": "Where" },
+        "what": { "type": "text", "label": "What changed" },
+        "skip": "ref:skip?",
+        "known": { "type": "bool", "default": false, "label": "The party knows" }
+      }
+    },
+    "idea": {
+      "label": "Change idea", "plural": "Change ideas", "title": "text",
+      "fields": {
+        "domain": { "type": "enum", "values": ["people", "place", "faction", "stronghold", "economy", "nature", "magic"], "default": "people", "label": "Where" },
+        "text": "text"
+      },
+      "seed": [
+        { "domain": "people", "text": "A friend has married, moved away or died." },
+        { "domain": "people", "text": "A child is old enough to remember the party." },
+        { "domain": "people", "text": "A rival has risen to a post of power." },
+        { "domain": "people", "text": "A mentor has grown frail and is looking for a successor." },
+        { "domain": "place", "text": "A village has grown into a town, or been abandoned." },
+        { "domain": "place", "text": "A road, a bridge or a wall is new." },
+        { "domain": "place", "text": "A well-known inn has a new name and a new owner." },
+        { "domain": "faction", "text": "A faction has a new leader, and a new aim." },
+        { "domain": "faction", "text": "Two factions have made peace, or gone to war." },
+        { "domain": "faction", "text": "A secret group has come into the open." },
+        { "domain": "stronghold", "text": "The stronghold has grown by its staff's own work." },
+        { "domain": "stronghold", "text": "Something was lost: a storehouse, a tower, a loyal servant." },
+        { "domain": "economy", "text": "A good that was cheap is dear. A bad harvest, a war, a new trade." },
+        { "domain": "economy", "text": "A new coin or tax is in use." },
+        { "domain": "nature", "text": "A forest has crept closer, or a river has changed course." },
+        { "domain": "nature", "text": "A monster that was feared is gone, and a new one has come." },
+        { "domain": "magic", "text": "A school of magic is outlawed, or in fashion." },
+        { "domain": "magic", "text": "A place of power has woken, or gone quiet." }
+      ]
+    }
+  },
+  "recordActions": [
+    { "id": "plan-skip", "label": "Plan a time skip", "by": "gm", "record": "skip", "do": "create", "ask": ["name", "length", "days", "why"] },
+    { "id": "begin-skip", "label": "Begin the skip", "by": "gm", "record": "skip", "do": "set", "set": { "status": "running" }, "where": { "status": "planned" },
+      "effect": { "chat": "Time passes: {skip.name} ({skip.length})." } },
+    { "id": "add-days", "label": "Add days", "by": "gm", "record": "skip", "do": "add", "field": "done", "amount": "ask", "where": { "status": "running" } },
+    { "id": "close-skip", "label": "Close the skip", "by": "gm", "record": "skip", "do": "set", "set": { "status": "closed" }, "where": { "status": "ready" },
+      "effect": { "chat": "The time skip ends: {skip.name}. Here is what changed." } },
+    { "id": "add-change", "label": "Note a change", "by": "gm", "record": "change", "do": "create", "ask": ["domain", "what", "skip"] },
+    { "id": "reveal-change", "label": "Tell the party", "by": "gm", "record": "change", "do": "set", "set": { "known": true }, "where": { "known": false },
+      "effect": { "chat": "What changed: {change.what}" } },
+    { "id": "hide-change", "label": "Keep it secret", "by": "gm", "record": "change", "do": "set", "set": { "known": false }, "where": { "known": true } },
+    { "id": "go-train", "label": "Train and study", "by": "owner", "record": "sprint", "do": "create", "set": { "path": "train" }, "ask": ["note"],
+      "effect": { "chat": "{name} spends the time training and studying." } },
+    { "id": "go-earn", "label": "Work and save", "by": "owner", "record": "sprint", "do": "create", "set": { "path": "earn" }, "ask": ["note"],
+      "effect": { "chat": "{name} spends the time working and saving." } },
+    { "id": "go-wander", "label": "Travel and learn", "by": "owner", "record": "sprint", "do": "create", "set": { "path": "wander" }, "ask": ["note"],
+      "effect": { "chat": "{name} spends the time on the road." } },
+    { "id": "go-settle", "label": "Settle and build", "by": "owner", "record": "sprint", "do": "create", "set": { "path": "settle" }, "ask": ["note"],
+      "effect": { "chat": "{name} spends the time settling and building." } },
+    { "id": "go-serve", "label": "Serve a cause", "by": "owner", "record": "sprint", "do": "create", "set": { "path": "serve" }, "ask": ["note"],
+      "effect": { "chat": "{name} spends the time serving a cause." } },
+    { "id": "sprint-result", "label": "Say what they gain", "by": "gm", "record": "sprint", "do": "set", "ask": ["result"] },
+    { "id": "add-age", "label": "Add a character", "by": "any", "record": "age", "do": "create", "ask": ["who", "age", "lifespan", "stage"] },
+    { "id": "age-up", "label": "Add or take years", "by": "gm", "record": "age", "do": "add", "field": "age", "amount": "ask", "where": { "status": "active" },
+      "effect": { "chat": "{age.who} is now {age} years old." } },
+    { "id": "set-stage", "label": "Set their stage", "by": "gm", "record": "age", "do": "set", "ask": ["stage"], "where": { "status": "active" } },
+    { "id": "retire", "label": "Retire", "by": "any", "record": "age", "do": "set", "set": { "status": "retired" }, "where": { "status": "active" },
+      "effect": { "chat": "{age.who} retires from the road." } },
+    { "id": "name-heir", "label": "Name an heir", "by": "owner", "record": "heir", "do": "create", "ask": ["name", "of", "relation", "age", "gift"],
+      "effect": { "chat": "{name} names {heir.name} as heir to {heir.of}." } },
+    { "id": "train-heir", "label": "Add training days", "by": "gm", "record": "heir", "do": "add", "field": "trained", "amount": "ask", "where": { "status": "waiting" } },
+    { "id": "take-over", "label": "Takes over", "by": "gm", "record": "heir", "do": "set", "set": { "status": "active" }, "where": { "status": "ready" },
+      "effect": { "chat": "{heir.name} takes up the work of {heir.of}." } },
+    { "id": "new-idea", "label": "Add a change idea", "by": "gm", "record": "idea", "do": "create", "ask": ["domain", "text"] }
+  ],
+  "timers": [
+    { "id": "skip-day", "record": "skip", "on": "nextDay", "where": { "status": "running" }, "field": "done", "add": 1, "goal": "days",
+      "done": { "set": { "status": "ready" }, "chat": "The skip {skip.name} has run its course. Time to ask what changed." } },
+    { "id": "train", "record": "heir", "on": "nextDay", "where": { "status": "waiting" }, "field": "trained", "add": 1, "goal": "$trainDays",
+      "done": { "set": { "status": "ready" }, "chat": "{name}: {heir.name} is ready to take over." } }
+  ],
+  "prompts": [
+    { "id": "time-skip", "button": "Time skip", "title": "Time passes", "text": "What do you do with the time?",
+      "choices": [{ "label": "Train and study", "action": "go-train" }, { "label": "Work and save", "action": "go-earn" }, { "label": "Travel and learn", "action": "go-wander" }, { "label": "Settle and build", "action": "go-settle" }, { "label": "Serve a cause", "action": "go-serve" }, { "label": "Skip", "skip": true }] }
+  ],
+  "views": [
+    { "id": "skips", "title": "Time skips", "record": "skip", "place": "gm", "columns": ["name", "length", "days", "done", "status", "why"], "actions": ["begin-skip", "add-days", "close-skip"] },
+    { "id": "paths", "title": "What everyone did", "record": "sprint", "place": "gm", "columns": ["path", "note", "result"], "actions": ["sprint-result"], "groupByPlayer": true },
+    { "id": "changes", "title": "What changed", "record": "change", "place": "gm", "columns": ["domain", "what", "skip", "known"], "actions": ["reveal-change", "hide-change"] },
+    { "id": "ages", "title": "Ages", "record": "age", "place": "gm", "columns": ["who", "age", "lifespan", "stage", "status"], "actions": ["age-up", "set-stage"], "groupByPlayer": true },
+    { "id": "heirs", "title": "Heirs", "record": "heir", "place": "gm", "columns": ["name", "of", "age", "trained", "status", "gift"], "actions": ["train-heir", "take-over"], "groupByPlayer": true },
+    { "id": "ideas", "title": "Change ideas", "record": "idea", "place": "gm", "columns": ["domain", "text"], "actions": [] },
+    { "id": "recap", "title": "What changed", "record": "change", "place": "player", "columns": ["domain", "what"], "where": { "known": true }, "actions": [] },
+    { "id": "mine", "title": "Age and heir", "record": "age", "place": "sheet", "columns": ["who", "age", "stage", "status"], "actions": ["retire"] }
+  ],
+  "widgets": [
+    { "id": "legacy", "title": "Legacy", "place": "own", "show": [{ "resource": "legacy", "label": "Legacy" }, { "records": "heir", "label": "Heirs" }, { "action": "pass-on" }] }
+  ],
+  "rules": [
+    { "term": "Time skips (house rule)", "text": "When the story jumps, the GM plans a **time skip**: a **length** (weeks, months, a season, a year, years, a decade) and the **days** it covers. Press **Begin the skip** and move the world clock. Each **Next day** adds a day; or **Add days** for the whole span at once. When the days are in, the skip is **ready**, and the GM asks what changed." },
+    { "term": "What everyone did", "text": "Press **Time skip**. Each player picks a **path**: **train and study** (a new tool, language or +1 to a skill), **work and save** (gold equal to 10 gp times the months), **travel and learn** (a rumour, a map, a new contact), **settle and build** (a stronghold room, a home, a business) or **serve a cause** (renown with a faction). For a skip of a year or more, one path gives a **feat-sized** gain instead. The GM writes what each player gains." },
+    { "term": "Ageing", "text": "Track each character's **age** and **stage**: **young** (under 20), **adult** (20 to 39), **mature** (40 to 59), **old** (60 to their long-life age), **venerable** (past it). A mature character takes -1 to Strength, Dexterity and Constitution checks and gets +1 to Intelligence, Wisdom and Charisma checks. An old character takes -2 and +2. A venerable one takes -3 and +3. Other peoples (the long-lived) use their own **long-life age** instead of 80." },
+    { "term": "Heirs", "text": "A player may **name an heir** at any time: a child, a student, an apprentice, a sibling. An heir is **waiting** until trained (90 days by default). When trained they are **ready**. When a character **retires** or **falls**, the heir takes over: they start **one level lower** than the character left off, keep one **gift** (an item, a title, a bond), and begin with the old character's **legacy points** spent as the player likes (**/legacy**)." },
+    { "term": "Legacy", "text": "**Legacy** points come from deeds the world remembers. Spend one to pass something on to an heir: a contact, a favour owed, a minor item, a skill proficiency, or a place in a faction. The GM decides what a point is worth; one point is about a **minor** gift." },
+    { "term": "What changed", "text": "After each skip the GM makes a list of what changed, about **one per domain** for every month, or **one per two** for every year: **people**, **place**, **faction**, **stronghold**, **economy**, **nature** and **magic**. Use the Change ideas. The GM tells the players some at once (**Tell the party**) and keeps some for the story to uncover." }
+  ],
+  "assistant": {
+    "words": ["time skip", "skip ahead", "years later", "months pass", "a year passes", "generations", "heir", "what changed", "ageing", "retire my character", "decade later"],
+    "tools": ["advance_world_time"],
+    "gm": "Time Skip is on. To run a skip: plan-skip with a length and number of days, begin-skip, open the Time skip prompt so each player picks what they did, move the clock with advance_world_time (and Add days to the skip), then list what changed (one per domain per month) and Tell the party the ones they would know. Age characters with age-up. Offer downtime activities and a stronghold turn when it fits. When a character retires or falls, help the player name an heir; an heir starts one level lower.",
+    "player": "The story is jumping forward. Pick what your character did with the time (train, work, travel, settle, serve). You can name an heir and spend legacy (/legacy) to pass something on. Check the What changed list for what the party knows."
+  }
+}

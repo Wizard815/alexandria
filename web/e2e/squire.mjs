@@ -3,7 +3,7 @@
 // Run from web/: npm run build && node e2e/squire.mjs   (SQUIRE_PORT, default 19817; E2E_DSF=2 for screenshots)
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, signIn, quiet } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, signIn, quiet, openChatTab } from './lib.mjs';
 
 const PORT = Number(process.env.SQUIRE_PORT || 19817);
 const base = `http://127.0.0.1:${PORT}`;
@@ -39,9 +39,8 @@ try {
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !quiet(m.text())) problems.push(`console: ${m.text()}`); });
   await page.goto(W);
-  const btn = page.getByTestId('dock-squire');
-  await btn.waitFor({ timeout: 15000 }).catch(() => problems.push('no Squire button in the dock'));
-  await btn.click();
+  await page.getByTestId('dock-chats').waitFor({ timeout: 15000 }).catch(() => problems.push('no Chats button in the dock'));
+  await openChatTab(page, 'squire').catch(() => problems.push('no Squire tab under Chats'));
   const panel = page.getByTestId('squire-panel');
   await panel.waitFor({ timeout: 8000 }).catch(() => problems.push('the Squire panel did not open'));
   // Name it.
@@ -50,8 +49,8 @@ try {
   await panel.getByLabel("Your Squire's personality").fill('a nervous halfling who loves pies');
   await panel.getByRole('button', { name: 'Save' }).click();
   await panel.getByTestId('squire-name').filter({ hasText: 'Pip' }).waitFor({ timeout: 8000 }).catch(() => problems.push('the name did not stick'));
-  await page.waitForFunction(() => document.querySelector('[data-testid="dock-squire"]')?.getAttribute('aria-label') === 'Pip', null, { timeout: 8000 })
-    .catch(() => problems.push('the dock button did not take the new name'));
+  await page.waitForFunction(() => document.querySelector('[data-testid="chat-tab-squire"]')?.textContent?.includes('Pip'), null, { timeout: 8000 })
+    .catch(() => problems.push('the Squire tab did not take the new name'));
   // The lookups: no model, instant.
   for (const [task, want] of [['hp', /HP \d+/], ['slots', /Spell slots left:\s*L1 \d\/\d/], ['items', /Pack|Coin/], ['spells', /Spells/], ['stats', /AC \d+/]]) {
     await panel.getByTestId(`quick-${task}`).click();
@@ -74,7 +73,7 @@ try {
     await page.getByTestId('squire-panel').waitFor({ state: 'detached', timeout: 5000 }).catch(() => problems.push('desktop: the Squire panel stays open over the Compendium'));
     note(`a spell name (${linkName}) opens its Compendium entry`);
     await page.goto(W);
-    await btn.click();
+    await openChatTab(page, 'squire');
     await panel.waitFor({ timeout: 8000 });
   }
   // A typed lookup is a script too.
@@ -96,11 +95,11 @@ try {
   const ph = await signIn(browser, base, 'jess', 'player pass 123', { width: 390, height: 844 }, true);
   ph.page.on('pageerror', (e) => problems.push(`phone page error: ${e.message}`));
   await ph.page.goto(`${W}/sheet`);
-  const pbtn = ph.page.getByTestId('dock-squire');
-  await pbtn.waitFor({ timeout: 15000 }).catch(() => problems.push('no Squire button on the phone'));
-  check(await pbtn.isVisible(), 'the Squire button is hidden behind the folded dock on a phone');
+  const pbtn = ph.page.getByTestId('dock-chats');
+  await pbtn.waitFor({ timeout: 15000 }).catch(() => problems.push('no Chats button on the phone'));
+  check(await pbtn.isVisible(), 'the Chats button is hidden behind the folded dock on a phone');
   await ph.page.screenshot({ path: path.join(out, '4-phone-squire-button.png') });
-  await pbtn.click();
+  await openChatTab(ph.page, 'squire');
   const pp = ph.page.getByTestId('squire-panel');
   await pp.getByTestId('quick-hp').click();
   await pp.getByTestId('quick-scripted').waitFor({ timeout: 8000 }).catch(() => problems.push('phone: no instant HP'));
@@ -110,7 +109,7 @@ try {
   await pp.getByTestId('quick-items').click();
   await ph.page.waitForTimeout(400);
   await ph.page.screenshot({ path: path.join(out, '6-phone-squire-pack.png') });
-  note('phone: one tap to Squire, the panel fits the screen');
+  note('phone: Squire under Chats, the panel fits the screen');
 
   // ---- a world with mana: slots give way to mana, spells come from the codex ----
   await api('PATCH', `/api/worlds/${WID}/settings`, gm, { spellMana: true });
@@ -122,7 +121,7 @@ try {
   check(!(await ph.page.getByLabel('Spell slots', { exact: true }).count()), 'mana world: the Character module still shows spell slots');
   await ph.page.getByTestId('ddb-mana').scrollIntoViewIfNeeded().catch(() => {});
   await ph.page.screenshot({ path: path.join(out, '7-phone-mana-world-character.png') });
-  await ph.page.getByTestId('dock-squire').click();
+  await openChatTab(ph.page, 'squire');
   const mp = ph.page.getByTestId('squire-panel');
   await mp.getByTestId('quick-slots').click();
   await mp.getByTestId('quick-scripted').waitFor({ timeout: 8000 }).catch(() => problems.push('mana world: no instant slots answer'));
@@ -168,7 +167,9 @@ try {
   // The GM has no Squire button.
   const g = await signIn(browser, base, 'gm', 'game master 123', { width: 1280, height: 860 }, false, /\/w\/saltreach\/gm/);
   await g.page.waitForTimeout(1500);
-  check(!(await g.page.getByTestId('dock-squire').count()), 'the GM should not get a Squire button');
+  await g.page.getByTestId('dock-chats').click();
+  await g.page.waitForTimeout(400);
+  check(!(await g.page.getByTestId('chat-tab-squire').count()), 'the GM should not get a Squire tab');
 } finally {
   await browser.close();
   srv.kill();

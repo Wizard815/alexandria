@@ -1,0 +1,2706 @@
+{
+  "type": "alexandria-collection",
+  "kit": 1,
+  "id": "gritty-survival",
+  "name": "Gritty survival",
+  "version": "1.0.0",
+  "author": "Alexandria",
+  "summary": "A slow, dangerous way to play: long rests take a week, supplies spoil, journeys have roles, and injuries linger. Five house rules, turned on together.",
+  "exported": "2026-12-13T00:00:00.000Z",
+  "alexandria": ">=0.1",
+  "needs": {
+    "mods": {},
+    "addons": [
+      "clock"
+    ]
+  },
+  "parts": {
+    "mods": [
+      {
+        "kit": 2,
+        "id": "gritty-rests",
+        "name": "Gritty realism rests",
+        "version": "1.1.0",
+        "author": "Alexandria",
+        "summary": "A short rest is 8 hours and a long rest is 7 days, for slower, grittier campaigns.",
+        "alexandria": ">=0.1",
+        "targets": {
+          "builtFor": [
+            "clock"
+          ],
+          "worksWith": [
+            "assistant"
+          ]
+        },
+        "presets": {
+          "restLength": "gritty"
+        },
+        "rules": [
+          {
+            "term": "Gritty realism (house rule)",
+            "text": "A **short rest takes 8 hours** (a night's sleep) and a **long rest takes 7 days** of rest somewhere safe. Spells and features keep their usual recovery; only the time changes."
+          }
+        ],
+        "assistant": {
+          "words": [
+            "short rest",
+            "long rest",
+            "resting",
+            "gritty"
+          ],
+          "gm": "Gritty realism is on: the clock's Short rest moves 8 hours and Long rest 7 days by itself. Remind the table that a long rest needs somewhere safe for the whole week.",
+          "player": "Gritty realism is on at this table: a short rest is 8 hours and a long rest is 7 days somewhere safe, so plan spells and hit dice around fewer rests."
+        }
+      },
+      {
+        "kit": 2,
+        "id": "seventh-stat",
+        "name": "Seventh stat pack",
+        "version": "1.0.0",
+        "author": "Alexandria",
+        "summary": "An extra track for the world: sanity, corruption, divine favour, or grind conditions (hunger, thirst, fatigue).",
+        "alexandria": ">=0.1",
+        "targets": {
+          "builtFor": [],
+          "worksWith": [
+            "sheet",
+            "gritty-rests",
+            "delve",
+            "expedition-kit",
+            "stress",
+            "clock"
+          ]
+        },
+        "options": {
+          "sanityMax": {
+            "type": "int",
+            "default": 10,
+            "min": 3,
+            "max": 20,
+            "label": "Sanity: starting and top value"
+          },
+          "corruptionMax": {
+            "type": "int",
+            "default": 10,
+            "min": 3,
+            "max": 20,
+            "label": "Corruption: limit"
+          },
+          "favourMax": {
+            "type": "int",
+            "default": 5,
+            "min": 1,
+            "max": 10,
+            "label": "Divine favour: limit"
+          },
+          "grindMax": {
+            "type": "int",
+            "default": 5,
+            "min": 2,
+            "max": 10,
+            "label": "Grind: levels before it bites"
+          },
+          "grindRate": {
+            "type": "int",
+            "default": 1,
+            "min": 1,
+            "max": 3,
+            "label": "Grind added each long rest"
+          }
+        },
+        "records": {
+          "track": {
+            "label": "Track",
+            "plural": "Tracks",
+            "owned": true,
+            "title": "kind",
+            "fields": {
+              "kind": {
+                "type": "enum",
+                "values": [
+                  "sanity",
+                  "corruption",
+                  "favour",
+                  "hunger",
+                  "thirst",
+                  "fatigue"
+                ],
+                "label": "Track"
+              },
+              "value": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "max": 30,
+                "label": "Now"
+              },
+              "limit": {
+                "type": "int",
+                "default": 5,
+                "min": 1,
+                "max": 30,
+                "label": "Limit"
+              },
+              "broken": {
+                "type": "bool",
+                "default": false,
+                "label": "At the limit"
+              }
+            }
+          }
+        },
+        "recordActions": [
+          {
+            "id": "start-sanity",
+            "label": "Turn on sanity",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "sanity",
+              "value": "$sanityMax",
+              "limit": "$sanityMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "start-corruption",
+            "label": "Turn on corruption",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "corruption",
+              "value": 0,
+              "limit": "$corruptionMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "start-favour",
+            "label": "Turn on divine favour",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "favour",
+              "value": 0,
+              "limit": "$favourMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "start-hunger",
+            "label": "Turn on hunger",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "hunger",
+              "value": 0,
+              "limit": "$grindMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "start-thirst",
+            "label": "Turn on thirst",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "thirst",
+              "value": 0,
+              "limit": "$grindMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "start-fatigue",
+            "label": "Turn on fatigue",
+            "by": "gm",
+            "record": "track",
+            "do": "create",
+            "set": {
+              "kind": "fatigue",
+              "value": 0,
+              "limit": "$grindMax"
+            },
+            "effect": {
+              "chat": "{name} now has a {track.kind} track."
+            }
+          },
+          {
+            "id": "change",
+            "label": "Change the track",
+            "by": "gm",
+            "record": "track",
+            "do": "add",
+            "field": "value",
+            "amount": "ask"
+          },
+          {
+            "id": "eat",
+            "label": "Eat a meal",
+            "by": "any",
+            "record": "track",
+            "do": "set",
+            "set": {
+              "value": 0,
+              "broken": false
+            },
+            "where": {
+              "kind": "hunger"
+            },
+            "effect": {
+              "chat": "{name} eats and is no longer hungry."
+            }
+          },
+          {
+            "id": "drink",
+            "label": "Drink",
+            "by": "any",
+            "record": "track",
+            "do": "set",
+            "set": {
+              "value": 0,
+              "broken": false
+            },
+            "where": {
+              "kind": "thirst"
+            },
+            "effect": {
+              "chat": "{name} drinks and is no longer thirsty."
+            }
+          },
+          {
+            "id": "sleep",
+            "label": "Sleep it off",
+            "by": "any",
+            "record": "track",
+            "do": "set",
+            "set": {
+              "value": 0,
+              "broken": false
+            },
+            "where": {
+              "kind": "fatigue"
+            },
+            "effect": {
+              "chat": "{name} sleeps and is rested."
+            }
+          },
+          {
+            "id": "turn-off",
+            "label": "Turn it off",
+            "by": "gm",
+            "record": "track",
+            "do": "remove"
+          }
+        ],
+        "timers": [
+          {
+            "id": "grind-hunger",
+            "record": "track",
+            "on": "longRest",
+            "where": {
+              "kind": "hunger"
+            },
+            "field": "value",
+            "add": "$grindRate",
+            "goal": "limit",
+            "done": {
+              "set": {
+                "broken": true
+              },
+              "chat": "{name} is at the limit of {track.kind}."
+            }
+          },
+          {
+            "id": "grind-thirst",
+            "record": "track",
+            "on": "longRest",
+            "where": {
+              "kind": "thirst"
+            },
+            "field": "value",
+            "add": "$grindRate",
+            "goal": "limit",
+            "done": {
+              "set": {
+                "broken": true
+              },
+              "chat": "{name} is at the limit of {track.kind}."
+            }
+          },
+          {
+            "id": "grind-fatigue",
+            "record": "track",
+            "on": "longRest",
+            "where": {
+              "kind": "fatigue"
+            },
+            "field": "value",
+            "add": "$grindRate",
+            "goal": "limit",
+            "done": {
+              "set": {
+                "broken": true
+              },
+              "chat": "{name} is at the limit of {track.kind}."
+            }
+          }
+        ],
+        "views": [
+          {
+            "id": "mine",
+            "title": "Tracks",
+            "record": "track",
+            "place": "sheet",
+            "columns": [
+              "kind",
+              "value",
+              "limit",
+              "broken"
+            ],
+            "actions": [
+              "eat",
+              "drink",
+              "sleep"
+            ]
+          },
+          {
+            "id": "gm",
+            "title": "Tracks",
+            "record": "track",
+            "place": "gm",
+            "columns": [
+              "kind",
+              "value",
+              "limit",
+              "broken"
+            ],
+            "actions": [
+              "change",
+              "turn-off"
+            ],
+            "groupByPlayer": true
+          }
+        ],
+        "hooks": [
+          {
+            "id": "sanity-fail",
+            "label": "Sanity save",
+            "on": "roll",
+            "if": {
+              "word": "sanity",
+              "kind": [
+                "save"
+              ],
+              "who": "pc",
+              "natural": [
+                1
+              ]
+            },
+            "do": [
+              {
+                "gmnote": "{name} rolled a natural 1 on a sanity save: lose 2 sanity instead of 1."
+              }
+            ]
+          },
+          {
+            "id": "sanity-hit",
+            "label": "Sanity check",
+            "on": "roll",
+            "if": {
+              "word": "sanity",
+              "who": "pc"
+            },
+            "do": [
+              {
+                "gmnote": "{name} rolled {total} on a sanity roll. If it failed, use the change action: -1 sanity."
+              }
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "term": "Seventh stat pack (house rule)",
+            "text": "The GM turns on the tracks the world needs, for each player, with the **Turn on** actions. Each track has a limit set in the options. Rolls for a track use a save with its name: `/roll d20+2 save sanity`.\n\n- **Sanity** starts full and goes **down** on horror, forbidden lore and loss. At 0 the character cracks: a lasting flaw the GM picks.\n- **Corruption** starts at 0 and goes **up** when using dark power. At the limit the world changes them, and the GM picks a mark.\n- **Divine favour** starts at 0 and goes **up** for deeds your god likes (and down for what they hate). Spend a point for a boon the GM approves.\n- **Grind** conditions are **hunger**, **thirst** and **fatigue**. Each long rest adds levels (option). At the limit, take disadvantage on checks until you eat, drink or sleep. Gritty rests make long rests slow, so it bites harder."
+          }
+        ],
+        "assistant": {
+          "words": [
+            "sanity",
+            "corruption",
+            "divine favour",
+            "hunger and thirst",
+            "fatigue track",
+            "grind"
+          ],
+          "gm": "The seventh stat pack is on. Use the Turn on actions to give a player only the tracks this world needs (sanity, corruption, favour, hunger, thirst, fatigue). Change a track with the change action and a reason. Grind tracks rise each long rest by themselves and say when someone reaches the limit.",
+          "player": "The GM may give you extra tracks: sanity (goes down), corruption (goes up), divine favour, or hunger, thirst and fatigue. Check your tracks on your sheet. Eat, drink or sleep to clear a grind track."
+        }
+      },
+      {
+        "kit": 2,
+        "id": "expedition-kit",
+        "name": "Expedition kit",
+        "version": "1.0.0",
+        "author": "Alexandria",
+        "summary": "Journey roles, supplies that spoil, and Camp and Rest scenes with camp activities and night danger checks. Plugs into Party travel.",
+        "alexandria": ">=0.1",
+        "targets": {
+          "builtFor": [],
+          "worksWith": [
+            "travel",
+            "weather-sky",
+            "harvest-craft",
+            "gritty-rests",
+            "clock",
+            "encounters",
+            "rumour-mill",
+            "delve"
+          ]
+        },
+        "options": {
+          "partySize": {
+            "type": "int",
+            "default": 4,
+            "min": 1,
+            "max": 12,
+            "label": "People to feed",
+            "help": "Supplies are counted in person-days. Each Next day uses this many."
+          },
+          "maxStrain": {
+            "type": "int",
+            "default": 6,
+            "min": 3,
+            "max": 12,
+            "label": "Strain limit",
+            "help": "At the limit a traveller is exhausted until a long rest."
+          }
+        },
+        "resources": [
+          {
+            "id": "strain",
+            "label": "Journey strain",
+            "icon": "fa-person-hiking",
+            "max": "$maxStrain",
+            "start": 0
+          }
+        ],
+        "actions": [
+          {
+            "id": "push-on",
+            "label": "Push on",
+            "by": "owner",
+            "resource": "strain",
+            "add": 1,
+            "askReason": true,
+            "effect": {
+              "chat": "{name} pushes on, tired and sore: {note}"
+            }
+          },
+          {
+            "id": "ease",
+            "label": "Take strain off",
+            "by": "gm",
+            "resource": "strain",
+            "add": -1,
+            "askReason": true
+          }
+        ],
+        "triggers": [
+          {
+            "on": "longRest",
+            "resource": "strain",
+            "add": -2
+          }
+        ],
+        "commands": [
+          {
+            "word": "pushon",
+            "action": "push-on"
+          }
+        ],
+        "sheet": {
+          "title": "Journey",
+          "resources": [
+            "strain"
+          ]
+        },
+        "gmBand": {
+          "chips": [
+            "strain"
+          ],
+          "actions": [
+            "ease"
+          ]
+        },
+        "rolls": [
+          {
+            "id": "forage",
+            "label": "Forage",
+            "kind": "d20",
+            "mode": "normal",
+            "note": "Wisdom (Survival). DC is the land's: 10 easy, 15 hard, 20 barren.",
+            "places": [
+              "sheet",
+              "phone"
+            ],
+            "word": "foragecheck"
+          },
+          {
+            "id": "watch",
+            "label": "Night watch",
+            "kind": "d20",
+            "mode": "normal",
+            "note": "Wisdom (Perception) against the danger's DC.",
+            "places": [
+              "sheet"
+            ],
+            "word": "watchcheck"
+          }
+        ],
+        "hooks": [
+          {
+            "id": "forage-20",
+            "label": "A good find",
+            "on": "roll",
+            "if": {
+              "kind": [
+                "check"
+              ],
+              "word": "foragecheck",
+              "natural": [
+                20
+              ]
+            },
+            "do": [
+              {
+                "chat": "{name} finds enough food and clean water for the whole party today."
+              }
+            ]
+          },
+          {
+            "id": "watch-1",
+            "label": "Dozed off",
+            "on": "roll",
+            "if": {
+              "kind": [
+                "check"
+              ],
+              "word": "watchcheck",
+              "natural": [
+                1
+              ]
+            },
+            "do": [
+              {
+                "gmnote": "{name} nodded off on watch. Whatever stirs in the night gets a free round, and the watcher counts as asleep."
+              }
+            ]
+          }
+        ],
+        "records": {
+          "role": {
+            "label": "Journey role",
+            "plural": "Journey roles",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "skill": {
+                "type": "text",
+                "label": "Best skill"
+              },
+              "does": {
+                "type": "text",
+                "label": "What the role does"
+              },
+              "risk": {
+                "type": "text",
+                "label": "If it fails"
+              }
+            },
+            "seed": [
+              {
+                "name": "Scout",
+                "skill": "Stealth or Perception",
+                "does": "Goes ahead. On a success the party is never surprised today and learns what lies ahead.",
+                "risk": "The scout is alone and may meet trouble first."
+              },
+              {
+                "name": "Guide",
+                "skill": "Survival",
+                "does": "Picks the way. On a success the party keeps its pace on rough ground and does not get lost.",
+                "risk": "The party loses half a day."
+              },
+              {
+                "name": "Forager",
+                "skill": "Survival or Nature",
+                "does": "Finds food and water on the move. On a success one person-day of supplies per 5 on the check, up to the party's size.",
+                "risk": "No food found. A supply is eaten as normal."
+              },
+              {
+                "name": "Lookout",
+                "skill": "Perception",
+                "does": "Watches the flanks and the rear. On a success the party notices ambushes and tracks.",
+                "risk": "Ambushers get a surprise round."
+              }
+            ]
+          },
+          "duty": {
+            "label": "Day's duty",
+            "plural": "Journey log",
+            "owned": true,
+            "title": "role",
+            "fields": {
+              "role": {
+                "type": "enum",
+                "values": [
+                  "scout",
+                  "guide",
+                  "forager",
+                  "lookout"
+                ],
+                "default": "guide",
+                "label": "Role"
+              },
+              "result": {
+                "type": "text",
+                "optional": true,
+                "label": "How it went"
+              },
+              "status": {
+                "type": "enum",
+                "values": [
+                  "open",
+                  "done"
+                ],
+                "default": "open",
+                "label": "Status"
+              }
+            }
+          },
+          "supply": {
+            "label": "Supply",
+            "plural": "Supplies",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "kind": {
+                "type": "enum",
+                "values": [
+                  "food",
+                  "water",
+                  "torches",
+                  "gear",
+                  "medicine"
+                ],
+                "default": "food",
+                "label": "Kind"
+              },
+              "qty": {
+                "type": "int",
+                "default": 10,
+                "min": 0,
+                "max": 9999,
+                "label": "How many (person-days)"
+              },
+              "used": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "label": "Used so far"
+              },
+              "daily": {
+                "type": "bool",
+                "default": true,
+                "label": "Used every day"
+              },
+              "shelf": {
+                "type": "int",
+                "default": 30,
+                "min": 1,
+                "max": 3650,
+                "label": "Days until it spoils"
+              },
+              "age": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "label": "Days old"
+              },
+              "status": {
+                "type": "enum",
+                "values": [
+                  "fresh",
+                  "spoiled",
+                  "out"
+                ],
+                "default": "fresh",
+                "label": "Status"
+              }
+            }
+          },
+          "camp": {
+            "label": "Camp",
+            "plural": "Camps",
+            "title": "place",
+            "fields": {
+              "place": "text",
+              "quality": {
+                "type": "enum",
+                "values": [
+                  "bare",
+                  "decent",
+                  "good",
+                  "fortified"
+                ],
+                "default": "decent",
+                "label": "Site"
+              },
+              "danger": {
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "max": 5,
+                "label": "Danger (1 to 5)"
+              },
+              "night": {
+                "type": "enum",
+                "values": [
+                  "quiet",
+                  "disturbed",
+                  "attacked"
+                ],
+                "default": "quiet",
+                "label": "The night"
+              },
+              "notes": {
+                "type": "text",
+                "optional": true,
+                "label": "Notes"
+              }
+            }
+          },
+          "activity": {
+            "label": "Camp activity",
+            "plural": "Camp activities",
+            "owned": true,
+            "title": "activity",
+            "fields": {
+              "activity": {
+                "type": "enum",
+                "values": [
+                  "watch",
+                  "cook",
+                  "forage",
+                  "rest",
+                  "tend",
+                  "sleep"
+                ],
+                "default": "rest",
+                "label": "Activity"
+              },
+              "result": {
+                "type": "text",
+                "optional": true,
+                "label": "Result"
+              }
+            }
+          },
+          "danger": {
+            "label": "Night danger",
+            "plural": "Night dangers",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "terrain": {
+                "type": "text",
+                "label": "Where"
+              },
+              "dc": {
+                "type": "int",
+                "default": 12,
+                "min": 5,
+                "max": 25,
+                "label": "Watch DC"
+              },
+              "outcome": {
+                "type": "text",
+                "label": "If the watch fails"
+              }
+            },
+            "seed": [
+              {
+                "name": "Wolves circle the fire",
+                "terrain": "Forest, hills",
+                "dc": 11,
+                "outcome": "A fight at dawn, with the sleepers in their bedrolls. One ration is stolen."
+              },
+              {
+                "name": "A thief in the dark",
+                "terrain": "Road, village edge",
+                "dc": 12,
+                "outcome": "Someone loses a pouch or a pack. The watch hears nothing until morning."
+              },
+              {
+                "name": "A sudden storm",
+                "terrain": "Anywhere",
+                "dc": 10,
+                "outcome": "Fires die and tents tear. Nobody rests well: no strain is taken off."
+              },
+              {
+                "name": "Something walks past the camp",
+                "terrain": "Ruins, swamp",
+                "dc": 14,
+                "outcome": "A creature sniffs the camp and leaves, or does not. The GM picks."
+              },
+              {
+                "name": "A bad dream",
+                "terrain": "Haunted ground",
+                "dc": 13,
+                "outcome": "Everyone who slept makes a DC 12 Wisdom save or takes 1 strain."
+              },
+              {
+                "name": "Cold snap",
+                "terrain": "Mountains, snow",
+                "dc": 12,
+                "outcome": "Without a good fire or warm gear, take 1 strain and use a day of water."
+              },
+              {
+                "name": "A stranger at the edge of the light",
+                "terrain": "Any",
+                "dc": 10,
+                "outcome": "A lost traveller, a spy, or a monster in disguise. The watch sees them first only on a success."
+              },
+              {
+                "name": "Quiet night",
+                "terrain": "Any",
+                "dc": 8,
+                "outcome": "Nothing happens. The party rests well."
+              }
+            ]
+          }
+        },
+        "recordActions": [
+          {
+            "id": "take-scout",
+            "label": "Scout ahead",
+            "by": "owner",
+            "record": "duty",
+            "do": "create",
+            "set": {
+              "role": "scout"
+            },
+            "effect": {
+              "chat": "{name} scouts ahead today."
+            }
+          },
+          {
+            "id": "take-guide",
+            "label": "Guide the way",
+            "by": "owner",
+            "record": "duty",
+            "do": "create",
+            "set": {
+              "role": "guide"
+            },
+            "effect": {
+              "chat": "{name} guides the party today."
+            }
+          },
+          {
+            "id": "take-forager",
+            "label": "Forage on the way",
+            "by": "owner",
+            "record": "duty",
+            "do": "create",
+            "set": {
+              "role": "forager"
+            },
+            "effect": {
+              "chat": "{name} forages for the party today."
+            }
+          },
+          {
+            "id": "take-lookout",
+            "label": "Keep a lookout",
+            "by": "owner",
+            "record": "duty",
+            "do": "create",
+            "set": {
+              "role": "lookout"
+            },
+            "effect": {
+              "chat": "{name} keeps a lookout today."
+            }
+          },
+          {
+            "id": "duty-done",
+            "label": "Say how it went",
+            "by": "gm",
+            "record": "duty",
+            "do": "set",
+            "ask": [
+              "result"
+            ],
+            "set": {
+              "status": "done"
+            },
+            "where": {
+              "status": "open"
+            }
+          },
+          {
+            "id": "add-supply",
+            "label": "Add a supply",
+            "by": "any",
+            "record": "supply",
+            "do": "create",
+            "ask": [
+              "name",
+              "kind",
+              "qty",
+              "shelf",
+              "daily"
+            ],
+            "effect": {
+              "chat": "{name} adds {supply.qty} person-days of {supply.name} to the party's supplies."
+            }
+          },
+          {
+            "id": "restock",
+            "label": "Add or take some",
+            "by": "any",
+            "record": "supply",
+            "do": "add",
+            "field": "qty",
+            "amount": "ask",
+            "where": {
+              "status": "fresh"
+            }
+          },
+          {
+            "id": "toss",
+            "label": "Throw it away",
+            "by": "any",
+            "record": "supply",
+            "do": "remove"
+          },
+          {
+            "id": "found-camp",
+            "label": "Make camp",
+            "by": "any",
+            "record": "camp",
+            "do": "create",
+            "ask": [
+              "place",
+              "quality",
+              "danger"
+            ],
+            "effect": {
+              "chat": "The party makes camp at {camp.place}."
+            }
+          },
+          {
+            "id": "night-strike",
+            "label": "Settle the night",
+            "by": "gm",
+            "record": "camp",
+            "do": "set",
+            "ask": [
+              "night",
+              "notes"
+            ],
+            "effect": {
+              "chat": "The night at {camp.place} is {camp.night}."
+            }
+          },
+          {
+            "id": "act-watch",
+            "label": "Stand watch",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "watch"
+            },
+            "effect": {
+              "chat": "{name} takes a watch."
+            }
+          },
+          {
+            "id": "act-cook",
+            "label": "Cook and eat",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "cook"
+            },
+            "effect": {
+              "chat": "{name} cooks for the camp."
+            }
+          },
+          {
+            "id": "act-forage",
+            "label": "Hunt or forage nearby",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "forage"
+            },
+            "effect": {
+              "chat": "{name} goes looking for food near camp."
+            }
+          },
+          {
+            "id": "act-rest",
+            "label": "Rest well",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "rest"
+            }
+          },
+          {
+            "id": "act-tend",
+            "label": "Tend gear and wounds",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "tend"
+            },
+            "effect": {
+              "chat": "{name} tends to gear and wounds."
+            }
+          },
+          {
+            "id": "act-sleep",
+            "label": "Sleep through it",
+            "by": "owner",
+            "record": "activity",
+            "do": "create",
+            "set": {
+              "activity": "sleep"
+            }
+          },
+          {
+            "id": "act-result",
+            "label": "Note the result",
+            "by": "gm",
+            "record": "activity",
+            "do": "set",
+            "ask": [
+              "result"
+            ]
+          },
+          {
+            "id": "clear-activity",
+            "label": "Clear",
+            "by": "gm",
+            "record": "activity",
+            "do": "remove"
+          },
+          {
+            "id": "new-danger",
+            "label": "Add a night danger",
+            "by": "gm",
+            "record": "danger",
+            "do": "create",
+            "ask": [
+              "name",
+              "terrain",
+              "dc",
+              "outcome"
+            ]
+          }
+        ],
+        "timers": [
+          {
+            "id": "eat",
+            "record": "supply",
+            "on": "nextDay",
+            "where": {
+              "status": "fresh",
+              "daily": true
+            },
+            "field": "used",
+            "add": "$partySize",
+            "goal": "qty",
+            "done": {
+              "set": {
+                "status": "out"
+              },
+              "chat": "The party has run out of {supply.name}."
+            }
+          },
+          {
+            "id": "spoil",
+            "record": "supply",
+            "on": "nextDay",
+            "where": {
+              "status": "fresh"
+            },
+            "field": "age",
+            "add": 1,
+            "goal": "shelf",
+            "done": {
+              "set": {
+                "status": "spoiled"
+              },
+              "chat": "The party's {supply.name} has gone bad."
+            }
+          }
+        ],
+        "prompts": [
+          {
+            "id": "journey-day",
+            "button": "Journey day",
+            "title": "Today's journey",
+            "text": "What is your job on the road today?",
+            "choices": [
+              {
+                "label": "Scout",
+                "action": "take-scout"
+              },
+              {
+                "label": "Guide",
+                "action": "take-guide"
+              },
+              {
+                "label": "Forager",
+                "action": "take-forager"
+              },
+              {
+                "label": "Lookout",
+                "action": "take-lookout"
+              },
+              {
+                "label": "No job today",
+                "skip": true
+              }
+            ]
+          },
+          {
+            "id": "make-camp",
+            "button": "Make camp",
+            "title": "The party makes camp",
+            "text": "What do you do while the camp is set up?",
+            "choices": [
+              {
+                "label": "Stand watch",
+                "action": "act-watch"
+              },
+              {
+                "label": "Cook and eat",
+                "action": "act-cook"
+              },
+              {
+                "label": "Hunt or forage",
+                "action": "act-forage"
+              },
+              {
+                "label": "Tend gear and wounds",
+                "action": "act-tend"
+              },
+              {
+                "label": "Rest well",
+                "action": "act-rest"
+              },
+              {
+                "label": "Skip",
+                "skip": true
+              }
+            ]
+          },
+          {
+            "id": "night-danger",
+            "button": "Night danger",
+            "title": "Something stirs in the night",
+            "text": "Are you on watch or asleep? Watchers make a Perception check.",
+            "choices": [
+              {
+                "label": "I am on watch",
+                "action": "act-watch"
+              },
+              {
+                "label": "I am asleep",
+                "action": "act-sleep"
+              },
+              {
+                "label": "Skip",
+                "skip": true
+              }
+            ]
+          }
+        ],
+        "views": [
+          {
+            "id": "stores",
+            "title": "Supplies",
+            "record": "supply",
+            "place": "gm",
+            "columns": [
+              "name",
+              "kind",
+              "qty",
+              "used",
+              "age",
+              "shelf",
+              "status"
+            ],
+            "actions": [
+              "restock",
+              "toss"
+            ]
+          },
+          {
+            "id": "camps",
+            "title": "Camps",
+            "record": "camp",
+            "place": "gm",
+            "columns": [
+              "place",
+              "quality",
+              "danger",
+              "night",
+              "notes"
+            ],
+            "actions": [
+              "night-strike"
+            ]
+          },
+          {
+            "id": "camp-acts",
+            "title": "Camp activities",
+            "record": "activity",
+            "place": "gm",
+            "columns": [
+              "activity",
+              "result"
+            ],
+            "actions": [
+              "act-result",
+              "clear-activity"
+            ],
+            "groupByPlayer": true
+          },
+          {
+            "id": "journey-log",
+            "title": "Journey log",
+            "record": "duty",
+            "place": "gm",
+            "columns": [
+              "role",
+              "result",
+              "status"
+            ],
+            "actions": [
+              "duty-done"
+            ],
+            "groupByPlayer": true
+          },
+          {
+            "id": "dangers",
+            "title": "Night dangers",
+            "record": "danger",
+            "place": "gm",
+            "columns": [
+              "name",
+              "terrain",
+              "dc",
+              "outcome"
+            ],
+            "actions": []
+          },
+          {
+            "id": "party-stores",
+            "title": "Party supplies",
+            "record": "supply",
+            "place": "player",
+            "columns": [
+              "name",
+              "kind",
+              "qty",
+              "used",
+              "status"
+            ],
+            "where": {
+              "status": "fresh"
+            },
+            "actions": [
+              "restock"
+            ]
+          },
+          {
+            "id": "roles",
+            "title": "Journey roles",
+            "record": "role",
+            "place": "player",
+            "columns": [
+              "name",
+              "skill",
+              "does",
+              "risk"
+            ],
+            "actions": []
+          },
+          {
+            "id": "my-camp",
+            "title": "My camp activity",
+            "record": "activity",
+            "place": "sheet",
+            "columns": [
+              "activity",
+              "result"
+            ],
+            "actions": []
+          }
+        ],
+        "widgets": [
+          {
+            "id": "journey",
+            "title": "Journey",
+            "place": "own",
+            "show": [
+              {
+                "resource": "strain",
+                "label": "Strain"
+              },
+              {
+                "action": "push-on"
+              },
+              {
+                "roll": "forage"
+              }
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "term": "Journey roles (house rule)",
+            "text": "Each travel day the GM presses **Journey day** and each player may take one **role**: **Scout**, **Guide**, **Forager** or **Lookout**. Make one check for the role (Stealth or Perception, Survival, Survival or Nature, Perception). The DC comes from the land: **10** easy, **13** rough, **15** hard, **18** wild. A success gives the benefit in the Journey roles list. A failure costs what the list says. Nobody can take more than one role a day. A traveller with no role just walks."
+          },
+          {
+            "term": "Supplies",
+            "text": "Supplies are counted in **person-days** (one meal and drink for one person for one day). Each **Next day** uses as many as the party has people (set in the options). When a supply is used up it is **out**. Each has a **shelf life**: fresh meat and herbs spoil in 3 to 7 days, trail rations in 30, hard biscuit and dried fruit last a season. A spoiled supply is gone. A day without food or water gives **1 strain**; two days is **exhaustion**."
+          },
+          {
+            "term": "Journey strain",
+            "text": "Pressing on (a forced march, a night without sleep, a day without water) gives **strain** (**/pushon**). At the limit (6 by default) you are exhausted: disadvantage on checks and speed halved until a long rest. A **long rest** takes 2 off. A **good camp** takes 1 more off."
+          },
+          {
+            "term": "Camp and Rest scenes",
+            "text": "When the party stops, the GM presses **Make camp**. Each player picks an activity: **stand watch**, **cook and eat**, **hunt or forage**, **tend gear and wounds**, or **rest well**. Cooking with a Cook's kit (DC 10) makes the meal feed an extra person. Tending gear removes 1 tool wear (see Harvest and Craft). Resting well takes 1 strain off. Foraging near camp is one **/foragecheck** against the land's DC. A camp site is **bare**, **decent**, **good** or **fortified**; a fortified site gives advantage on the watch checks."
+          },
+          {
+            "term": "Night danger",
+            "text": "After the camp is made the GM may press **Night danger**. Players say if they are **on watch** or **asleep**. Watchers make a **/watchcheck** against the danger's DC (from the table, or 10 plus the camp's danger). If **any** watcher succeeds the party wakes ready. If **all** fail, the danger gets its way as the table says and sleepers wake in their bedrolls. With no watch, the DC is 5 higher for the sleepers' passive Perception. The GM then settles the night as **quiet**, **disturbed** or **attacked**."
+          },
+          {
+            "term": "Using Party travel",
+            "text": "Expedition kit leaves distance, map and points of interest to **Party travel**. Use Travel's pace for how far you go, its camp points for where the party stops, and its day log for the record. Each day on the road, press **Journey day**; each stop, **Make camp**."
+          }
+        ],
+        "assistant": {
+          "words": [
+            "journey role",
+            "travel day",
+            "make camp",
+            "camp activity",
+            "night watch",
+            "night danger",
+            "keep watch",
+            "supplies",
+            "rations",
+            "spoil",
+            "forage",
+            "lookout",
+            "scout ahead",
+            "long road"
+          ],
+          "gm": "Expedition kit is on. At the start of a travel day offer the Journey day prompt, then set the land's DC (10 easy, 13 rough, 15 hard, 18 wild). At a stop, offer Make camp, then Night danger; pick a danger from the table that fits the terrain and call the Perception checks. Supplies run in person-days: add-supply when the party shops or forages, and warn when something is low or about to spoil. Settle the night with night-strike. Take strain off for a good camp. Use Travel's pace and weather for the land and the weather.",
+          "player": "You are on a journey. Each travel day you can take one role: scout, guide, forager or lookout. At camp pick an activity (watch, cook, forage, tend gear, rest). Supplies are shared, in person-days, and some spoil. Type /pushon when you push on past your limit. Say your role and the DC the GM sets before you roll."
+        }
+      },
+      {
+        "kit": 2,
+        "id": "harvest-craft",
+        "name": "Harvest and Craft",
+        "version": "1.0.0",
+        "author": "Alexandria",
+        "summary": "Gather by biome with tools and danger, harvest monster parts, then brew and craft from recipes with time and checks.",
+        "alexandria": ">=0.1",
+        "targets": {
+          "builtFor": [],
+          "worksWith": [
+            "crafting-projects",
+            "shop",
+            "travel",
+            "downtime",
+            "itemcards",
+            "slot-encumbrance",
+            "random-tables"
+          ]
+        },
+        "options": {
+          "breakAt": {
+            "type": "int",
+            "default": 5,
+            "min": 2,
+            "max": 10,
+            "label": "Tool wear until it breaks",
+            "help": "Each gathering check wears a tool. At this number it breaks."
+          },
+          "dangerBase": {
+            "type": "int",
+            "default": 8,
+            "min": 5,
+            "max": 15,
+            "label": "Base DC of a gathering check",
+            "help": "The DC is this plus 2 for each point of the biome's danger."
+          }
+        },
+        "resources": [
+          {
+            "id": "wear",
+            "label": "Tool wear",
+            "icon": "fa-screwdriver-wrench",
+            "max": "$breakAt",
+            "start": 0
+          }
+        ],
+        "actions": [
+          {
+            "id": "wear-tool",
+            "label": "Use your tools",
+            "by": "owner",
+            "resource": "wear",
+            "add": 1,
+            "askReason": true,
+            "effect": {
+              "chat": "{name} works the tools hard: {note}"
+            }
+          },
+          {
+            "id": "mend-tool",
+            "label": "Mend tools",
+            "by": "any",
+            "resource": "wear",
+            "add": -1,
+            "askReason": true,
+            "effect": {
+              "chat": "{name} mends their tools: {note}"
+            }
+          }
+        ],
+        "triggers": [
+          {
+            "on": "longRest",
+            "resource": "wear",
+            "add": -1
+          }
+        ],
+        "commands": [
+          {
+            "word": "toolwear",
+            "action": "wear-tool"
+          }
+        ],
+        "rolls": [
+          {
+            "id": "gather",
+            "label": "Gather",
+            "kind": "d20",
+            "mode": "normal",
+            "note": "Add your skill. DC is the biome's.",
+            "places": [
+              "sheet",
+              "phone"
+            ],
+            "word": "gather"
+          },
+          {
+            "id": "harvest",
+            "label": "Harvest a part",
+            "kind": "d20",
+            "mode": "normal",
+            "note": "Add your skill. DC is the part's.",
+            "places": [
+              "sheet"
+            ],
+            "word": "harvestpart"
+          },
+          {
+            "id": "brew",
+            "label": "Craft check",
+            "kind": "d20",
+            "mode": "normal",
+            "note": "Add your tool bonus. DC is the recipe's.",
+            "places": [
+              "sheet"
+            ],
+            "word": "craftcheck"
+          }
+        ],
+        "hooks": [
+          {
+            "id": "gather-fumble",
+            "label": "Gathering goes wrong",
+            "on": "roll",
+            "if": {
+              "kind": [
+                "check"
+              ],
+              "word": "gather",
+              "natural": [
+                1
+              ]
+            },
+            "do": [
+              {
+                "counter": {
+                  "resource": "wear",
+                  "add": 1
+                }
+              },
+              {
+                "gmnote": "{name} rolled a natural 1 while gathering. Use the biome's hazard, and the tools wear an extra point."
+              }
+            ]
+          },
+          {
+            "id": "gather-rich",
+            "label": "A rich find",
+            "on": "roll",
+            "if": {
+              "kind": [
+                "check"
+              ],
+              "word": "gather",
+              "natural": [
+                20
+              ]
+            },
+            "do": [
+              {
+                "chat": "{name} finds a rich patch: double yield, and one piece is fine quality."
+              }
+            ]
+          },
+          {
+            "id": "harvest-fumble",
+            "label": "A spoiled part",
+            "on": "roll",
+            "if": {
+              "kind": [
+                "check"
+              ],
+              "word": "harvestpart",
+              "natural": [
+                1
+              ]
+            },
+            "do": [
+              {
+                "gmnote": "{name} ruined the part on a natural 1. It is lost, and the creature's blood or poison may spill on them."
+              }
+            ]
+          }
+        ],
+        "records": {
+          "biome": {
+            "label": "Biome",
+            "plural": "Biomes",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "danger": {
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "max": 5,
+                "label": "Danger (1 to 5)"
+              },
+              "tool": {
+                "type": "text",
+                "label": "Best tool"
+              },
+              "yields": {
+                "type": "text",
+                "label": "What grows or lies here"
+              },
+              "hazard": {
+                "type": "text",
+                "label": "On a failed check"
+              }
+            },
+            "seed": [
+              {
+                "name": "Meadow and farmland",
+                "danger": 1,
+                "tool": "Herbalism kit",
+                "yields": "Healing moss, honey, flax, wild grain",
+                "hazard": "Stinging insects. 1d4 damage."
+              },
+              {
+                "name": "Forest",
+                "danger": 2,
+                "tool": "Herbalism kit",
+                "yields": "Bark, mushrooms, resin, hardwood, nightshade",
+                "hazard": "Lost for an hour, or a startled beast."
+              },
+              {
+                "name": "Hills and quarry",
+                "danger": 2,
+                "tool": "Mason's or smith's tools",
+                "yields": "Iron ore, flint, clay, gemstones",
+                "hazard": "A rockslide. DC 12 Dexterity save or 1d6 damage."
+              },
+              {
+                "name": "Swamp and fen",
+                "danger": 3,
+                "tool": "Herbalism kit",
+                "yields": "Bog iron, glow-reed, leeches, black peat",
+                "hazard": "Disease. DC 11 Constitution save or poisoned for a day."
+              },
+              {
+                "name": "Coast and reef",
+                "danger": 3,
+                "tool": "Fisher's net or diving gear",
+                "yields": "Pearls, salt, kelp, ink, coral",
+                "hazard": "A riptide or a stinging shoal. DC 12 Strength save."
+              },
+              {
+                "name": "Cave and underdark",
+                "danger": 4,
+                "tool": "Miner's pick, light",
+                "yields": "Glowcap, crystals, bat guano, silver ore",
+                "hazard": "Darkness and foul air. Light may fail."
+              },
+              {
+                "name": "Mountain and ice",
+                "danger": 4,
+                "tool": "Climbing kit",
+                "yields": "Frost lichen, mountain flowers, rare ore",
+                "hazard": "Cold and falls. DC 13 Constitution save or a level of strain."
+              },
+              {
+                "name": "Desert and wasteland",
+                "danger": 5,
+                "tool": "Waterskin, guide",
+                "yields": "Cactus sap, sunstone, bleached bone, glass",
+                "hazard": "Heat and thirst. Lose a day of water."
+              }
+            ]
+          },
+          "part": {
+            "label": "Monster part",
+            "plural": "Monster parts",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "creature": {
+                "type": "text",
+                "label": "From"
+              },
+              "dc": {
+                "type": "int",
+                "default": 12,
+                "min": 5,
+                "max": 30,
+                "label": "Harvest DC"
+              },
+              "tool": {
+                "type": "text",
+                "optional": true,
+                "label": "Tool"
+              },
+              "use": {
+                "type": "text",
+                "label": "Used for"
+              },
+              "value": {
+                "type": "int",
+                "default": 10,
+                "min": 0,
+                "max": 100000,
+                "label": "Worth (gp)"
+              }
+            },
+            "seed": [
+              {
+                "name": "Wolf pelt",
+                "creature": "Wolf, dire wolf",
+                "dc": 10,
+                "tool": "Skinning knife",
+                "use": "Cloaks, cold-weather gear",
+                "value": 5
+              },
+              {
+                "name": "Spider silk gland",
+                "creature": "Giant spider",
+                "dc": 12,
+                "tool": "Alchemist's supplies",
+                "use": "Rope, nets, sticky bombs",
+                "value": 25
+              },
+              {
+                "name": "Troll blood",
+                "creature": "Troll",
+                "dc": 14,
+                "tool": "Alchemist's supplies",
+                "use": "Slow-healing tonic",
+                "value": 60
+              },
+              {
+                "name": "Wyvern venom sac",
+                "creature": "Wyvern",
+                "dc": 15,
+                "tool": "Poisoner's kit",
+                "use": "Strong poison, antivenom",
+                "value": 100
+              },
+              {
+                "name": "Ooze core",
+                "creature": "Ooze",
+                "dc": 13,
+                "tool": "Alchemist's supplies",
+                "use": "Acid flasks, solvents",
+                "value": 40
+              },
+              {
+                "name": "Dragon scale",
+                "creature": "Dragon",
+                "dc": 18,
+                "tool": "Leatherworker's or smith's tools",
+                "use": "Armor, shields, resistance",
+                "value": 500
+              },
+              {
+                "name": "Owlbear feather",
+                "creature": "Owlbear",
+                "dc": 11,
+                "tool": "Skinning knife",
+                "use": "Arrow fletching, charms",
+                "value": 15
+              },
+              {
+                "name": "Ghost ichor",
+                "creature": "Undead spirit",
+                "dc": 16,
+                "tool": "Arcane focus",
+                "use": "Ink and potions that see the unseen",
+                "value": 120
+              },
+              {
+                "name": "Basilisk eye",
+                "creature": "Basilisk",
+                "dc": 16,
+                "tool": "Alchemist's supplies",
+                "use": "Stone-touch salve (use gloves)",
+                "value": 200
+              },
+              {
+                "name": "Bone and sinew",
+                "creature": "Any large beast",
+                "dc": 9,
+                "tool": "Skinning knife",
+                "use": "Bows, bone tools, glue",
+                "value": 3
+              }
+            ]
+          },
+          "recipe": {
+            "label": "Recipe",
+            "plural": "Recipes",
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "kind": {
+                "type": "enum",
+                "values": [
+                  "potion",
+                  "poison",
+                  "tool",
+                  "armor",
+                  "weapon",
+                  "food",
+                  "charm"
+                ],
+                "default": "potion",
+                "label": "Kind"
+              },
+              "needs": {
+                "type": "text",
+                "label": "Materials"
+              },
+              "tool": {
+                "type": "text",
+                "label": "Tool"
+              },
+              "dc": {
+                "type": "int",
+                "default": 12,
+                "min": 5,
+                "max": 30,
+                "label": "Craft DC"
+              },
+              "days": {
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "max": 365,
+                "label": "Days"
+              },
+              "value": {
+                "type": "int",
+                "default": 50,
+                "min": 0,
+                "max": 100000,
+                "label": "Worth (gp)"
+              },
+              "effect": {
+                "type": "text",
+                "label": "What it does"
+              }
+            },
+            "seed": [
+              {
+                "name": "Healing draught",
+                "kind": "potion",
+                "needs": "2 healing moss, 1 honey",
+                "tool": "Herbalism kit",
+                "dc": 11,
+                "days": 1,
+                "value": 50,
+                "effect": "Heals 2d4+2 hit points."
+              },
+              {
+                "name": "Antivenom",
+                "kind": "potion",
+                "needs": "1 venom sac or spider gland, 1 bark",
+                "tool": "Alchemist's supplies",
+                "dc": 13,
+                "days": 2,
+                "value": 75,
+                "effect": "Advantage on saves against poison for an hour; ends one poison."
+              },
+              {
+                "name": "Night-sight tonic",
+                "kind": "potion",
+                "needs": "2 glowcap, 1 salt",
+                "tool": "Herbalism kit",
+                "dc": 12,
+                "days": 1,
+                "value": 60,
+                "effect": "Darkvision 60 feet for 8 hours."
+              },
+              {
+                "name": "Troll tonic",
+                "kind": "potion",
+                "needs": "1 troll blood, 1 honey",
+                "tool": "Alchemist's supplies",
+                "dc": 15,
+                "days": 3,
+                "value": 150,
+                "effect": "Regain 1 hit point each round for 1 minute."
+              },
+              {
+                "name": "Acid flask",
+                "kind": "weapon",
+                "needs": "1 ooze core, 1 glass vial",
+                "tool": "Alchemist's supplies",
+                "dc": 12,
+                "days": 1,
+                "value": 25,
+                "effect": "Thrown. 2d6 acid damage."
+              },
+              {
+                "name": "Poison, strong",
+                "kind": "poison",
+                "needs": "1 wyvern venom sac",
+                "tool": "Poisoner's kit",
+                "dc": 15,
+                "days": 2,
+                "value": 200,
+                "effect": "Coats a weapon. DC 14 Constitution save or 3d6 poison damage."
+              },
+              {
+                "name": "Silk rope",
+                "kind": "tool",
+                "needs": "2 spider silk glands",
+                "tool": "Weaver's tools",
+                "dc": 11,
+                "days": 3,
+                "value": 50,
+                "effect": "50 feet, light, holds 500 pounds."
+              },
+              {
+                "name": "Pelt cloak",
+                "kind": "armor",
+                "needs": "3 wolf pelts",
+                "tool": "Leatherworker's tools",
+                "dc": 12,
+                "days": 4,
+                "value": 40,
+                "effect": "Advantage on saves against cold weather."
+              },
+              {
+                "name": "Scale shield",
+                "kind": "armor",
+                "needs": "3 dragon scales, 1 steel",
+                "tool": "Smith's tools",
+                "dc": 18,
+                "days": 20,
+                "value": 2500,
+                "effect": "A shield with resistance to one damage type of the dragon."
+              },
+              {
+                "name": "Traveller's feast",
+                "kind": "food",
+                "needs": "Mushrooms, grain, honey",
+                "tool": "Cook's utensils",
+                "dc": 10,
+                "days": 1,
+                "value": 10,
+                "effect": "Everyone who eats gains 5 temporary hit points."
+              },
+              {
+                "name": "Ghost ink",
+                "kind": "charm",
+                "needs": "1 ghost ichor, 1 pearl",
+                "tool": "Calligrapher's supplies",
+                "dc": 16,
+                "days": 5,
+                "value": 400,
+                "effect": "Writing glows only to those who see spirits."
+              },
+              {
+                "name": "Fletched arrows (20)",
+                "kind": "weapon",
+                "needs": "2 owlbear feathers, 1 bone and sinew",
+                "tool": "Woodcarver's tools",
+                "dc": 10,
+                "days": 1,
+                "value": 10,
+                "effect": "20 arrows, +1 to hit while they last."
+              }
+            ]
+          },
+          "material": {
+            "label": "Material",
+            "plural": "Materials",
+            "owned": true,
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "source": {
+                "type": "text",
+                "optional": true,
+                "label": "From"
+              },
+              "qty": {
+                "type": "int",
+                "default": 1,
+                "min": 0,
+                "max": 9999,
+                "label": "How many"
+              },
+              "quality": {
+                "type": "enum",
+                "values": [
+                  "poor",
+                  "good",
+                  "fine",
+                  "rare"
+                ],
+                "default": "good",
+                "label": "Quality"
+              },
+              "shelf": {
+                "type": "int",
+                "default": 30,
+                "min": 1,
+                "max": 3650,
+                "label": "Days until it spoils"
+              },
+              "age": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "label": "Days old"
+              },
+              "status": {
+                "type": "enum",
+                "values": [
+                  "fresh",
+                  "spoiled"
+                ],
+                "default": "fresh",
+                "label": "Status"
+              }
+            }
+          },
+          "batch": {
+            "label": "Batch",
+            "plural": "Batches",
+            "owned": true,
+            "title": "recipe",
+            "fields": {
+              "recipe": {
+                "type": "ref",
+                "ref": "recipe",
+                "label": "Recipe"
+              },
+              "done": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "label": "Days worked"
+              },
+              "goal": {
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "label": "Days needed"
+              },
+              "clock": {
+                "type": "enum",
+                "values": [
+                  "longRest",
+                  "nextDay"
+                ],
+                "default": "longRest",
+                "label": "Days count on"
+              },
+              "status": {
+                "type": "enum",
+                "values": [
+                  "working",
+                  "finished",
+                  "collected",
+                  "spoiled"
+                ],
+                "default": "working",
+                "label": "Status"
+              }
+            }
+          }
+        },
+        "recordActions": [
+          {
+            "id": "add-material",
+            "label": "Add a material",
+            "by": "owner",
+            "record": "material",
+            "do": "create",
+            "ask": [
+              "name",
+              "source",
+              "qty",
+              "quality",
+              "shelf"
+            ],
+            "effect": {
+              "chat": "{name} gathers {material.qty} {material.name} ({material.quality})."
+            }
+          },
+          {
+            "id": "use-material",
+            "label": "Use some",
+            "by": "owner",
+            "record": "material",
+            "do": "add",
+            "field": "qty",
+            "amount": "ask",
+            "where": {
+              "status": "fresh"
+            }
+          },
+          {
+            "id": "discard",
+            "label": "Throw away",
+            "by": "any",
+            "record": "material",
+            "do": "remove"
+          },
+          {
+            "id": "start-batch",
+            "label": "Start a batch",
+            "by": "owner",
+            "record": "batch",
+            "do": "create",
+            "ask": [
+              "recipe",
+              "clock"
+            ],
+            "copy": {
+              "via": "recipe",
+              "fields": {
+                "goal": "days"
+              }
+            },
+            "effect": {
+              "chat": "{name} starts crafting {recipe.name}."
+            }
+          },
+          {
+            "id": "work-batch",
+            "label": "Add or take days",
+            "by": "gm",
+            "record": "batch",
+            "do": "add",
+            "field": "done",
+            "amount": "ask",
+            "where": {
+              "status": "working"
+            }
+          },
+          {
+            "id": "collect",
+            "label": "Collect it",
+            "by": "owner",
+            "record": "batch",
+            "do": "set",
+            "set": {
+              "status": "collected"
+            },
+            "where": {
+              "status": "finished"
+            },
+            "effect": {
+              "chat": "{name} takes the finished {recipe.name}. Add it to the pack."
+            }
+          },
+          {
+            "id": "spoil",
+            "label": "Ruin the batch",
+            "by": "any",
+            "record": "batch",
+            "do": "set",
+            "set": {
+              "status": "spoiled"
+            },
+            "where": {
+              "status": "working"
+            },
+            "effect": {
+              "chat": "{name}'s batch of {recipe.name} is ruined."
+            }
+          },
+          {
+            "id": "new-recipe",
+            "label": "Add a recipe",
+            "by": "any",
+            "record": "recipe",
+            "do": "create",
+            "ask": [
+              "name",
+              "kind",
+              "needs",
+              "tool",
+              "dc",
+              "days",
+              "value",
+              "effect"
+            ]
+          },
+          {
+            "id": "new-part",
+            "label": "Add a monster part",
+            "by": "gm",
+            "record": "part",
+            "do": "create",
+            "ask": [
+              "name",
+              "creature",
+              "dc",
+              "tool",
+              "use",
+              "value"
+            ]
+          },
+          {
+            "id": "new-biome",
+            "label": "Add a biome",
+            "by": "gm",
+            "record": "biome",
+            "do": "create",
+            "ask": [
+              "name",
+              "danger",
+              "tool",
+              "yields",
+              "hazard"
+            ]
+          }
+        ],
+        "timers": [
+          {
+            "id": "age-day",
+            "record": "material",
+            "on": "nextDay",
+            "where": {
+              "status": "fresh"
+            },
+            "field": "age",
+            "add": 1,
+            "goal": "shelf",
+            "done": {
+              "set": {
+                "status": "spoiled"
+              },
+              "chat": "{name}: {material.name} has gone bad."
+            }
+          },
+          {
+            "id": "batch-rest",
+            "record": "batch",
+            "on": "longRest",
+            "where": {
+              "status": "working",
+              "clock": "longRest"
+            },
+            "field": "done",
+            "add": 1,
+            "goal": "goal",
+            "done": {
+              "set": {
+                "status": "finished"
+              },
+              "chat": "{name} finishes crafting {recipe.name}. Make the craft check."
+            }
+          },
+          {
+            "id": "batch-day",
+            "record": "batch",
+            "on": "nextDay",
+            "where": {
+              "status": "working",
+              "clock": "nextDay"
+            },
+            "field": "done",
+            "add": 1,
+            "goal": "goal",
+            "done": {
+              "set": {
+                "status": "finished"
+              },
+              "chat": "{name} finishes crafting {recipe.name}. Make the craft check."
+            }
+          }
+        ],
+        "views": [
+          {
+            "id": "pack",
+            "title": "Materials",
+            "record": "material",
+            "place": "sheet",
+            "columns": [
+              "name",
+              "qty",
+              "quality",
+              "age",
+              "shelf",
+              "status"
+            ],
+            "where": {
+              "status": "fresh"
+            },
+            "actions": [
+              "use-material",
+              "discard"
+            ]
+          },
+          {
+            "id": "mine",
+            "title": "Crafting",
+            "record": "batch",
+            "place": "sheet",
+            "columns": [
+              "recipe",
+              "done",
+              "goal",
+              "status"
+            ],
+            "actions": [
+              "collect",
+              "spoil"
+            ]
+          },
+          {
+            "id": "recipes",
+            "title": "Recipes",
+            "record": "recipe",
+            "place": "player",
+            "columns": [
+              "name",
+              "kind",
+              "needs",
+              "tool",
+              "dc",
+              "days",
+              "value"
+            ],
+            "actions": []
+          },
+          {
+            "id": "biomes",
+            "title": "Biomes",
+            "record": "biome",
+            "place": "player",
+            "columns": [
+              "name",
+              "danger",
+              "tool",
+              "yields"
+            ],
+            "actions": []
+          },
+          {
+            "id": "gm-batches",
+            "title": "Batches",
+            "record": "batch",
+            "place": "gm",
+            "columns": [
+              "recipe",
+              "done",
+              "goal",
+              "clock",
+              "status"
+            ],
+            "actions": [
+              "work-batch",
+              "spoil"
+            ],
+            "groupByPlayer": true
+          },
+          {
+            "id": "gm-parts",
+            "title": "Monster parts",
+            "record": "part",
+            "place": "gm",
+            "columns": [
+              "name",
+              "creature",
+              "dc",
+              "tool",
+              "use",
+              "value"
+            ],
+            "actions": []
+          },
+          {
+            "id": "gm-hazards",
+            "title": "Biome hazards",
+            "record": "biome",
+            "place": "gm",
+            "columns": [
+              "name",
+              "danger",
+              "hazard"
+            ],
+            "actions": []
+          }
+        ],
+        "widgets": [
+          {
+            "id": "tools",
+            "title": "Harvest and craft",
+            "place": "own",
+            "show": [
+              {
+                "resource": "wear",
+                "label": "Tool wear"
+              },
+              {
+                "records": "batch",
+                "label": "Batches"
+              },
+              {
+                "roll": "gather"
+              }
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "term": "Gathering (house rule)",
+            "text": "To gather, name the **biome**, the **tool** and the time (1 hour). Make an ability check with the right skill (Nature, Survival, or a tool proficiency). The **DC** is the base DC plus **2 per point of the biome's danger** (8 + 2 x 3 = 14 in a swamp). Success: one **portion** of a common material. Beat the DC by 5: two portions, or one **fine** one. Fail by 5 or more: the biome's **hazard**. The right tool gives advantage; no tool gives disadvantage."
+          },
+          {
+            "term": "Tool wear",
+            "text": "Each gathering or harvest check wears your tools by 1 (use **/toolwear**). At the wear limit (5 by default) the tool breaks until you mend it. Mend one point with a short rest and the right kit, or all of it at a workshop. A long rest takes 1 off."
+          },
+          {
+            "term": "Harvesting monster parts",
+            "text": "A creature that has just died can be harvested in **10 minutes per size step above Small** (Medium 10, Large 20, Huge 30, Gargantuan 40). Make a check against the **part's DC** with the right tool. Success: the part. Fail by 5 or more: the part is ruined. A part spoils in **a week** unless treated with salt or an alchemist's preservative. Dangerous parts (poison, acid, blood) can hurt the harvester on a natural 1."
+          },
+          {
+            "term": "Spoilage",
+            "text": "Every material has a **shelf life** in days. Herbs spoil in a week, meat in three days, minerals and bone never. Each **Next day** adds a day of age. When it reaches the shelf life, the material is **spoiled** and cannot be used."
+          },
+          {
+            "term": "Crafting and brewing",
+            "text": "A **recipe** names its materials, its tool, a **DC**, the **days** and its worth. Start a batch with the materials in your pack. Each day of work (a **long rest**, or **Next day** if you chose that) adds a day. When the days are in, make the **craft check** against the DC: success gives the item. Beat it by 5 for a **fine** item (one extra use or +1 to its worth tier). Fail by 5 or more: the batch is ruined and half the materials are lost. A natural 20 makes a **rare** item the GM names."
+          },
+          {
+            "term": "Quality",
+            "text": "**Poor**: half effect. **Good**: as written. **Fine**: one extra use, or a +1 bonus the recipe allows. **Rare**: the recipe's effect plus something special the GM adds. Materials of a higher quality raise the batch's quality by one step when at least half of them are of that quality."
+          },
+          {
+            "term": "Crafting projects",
+            "text": "Harvest and Craft works beside **Crafting projects**. Use Crafting projects for simple items bought by price and days; use Harvest and Craft when the materials, the biome and the recipe matter. A GM can run both at once; one item should use only one of them."
+          }
+        ],
+        "assistant": {
+          "words": [
+            "gather",
+            "forage",
+            "harvest",
+            "monster part",
+            "brew a potion",
+            "craft a potion",
+            "recipe",
+            "herbalism",
+            "skin the",
+            "materials",
+            "spoil",
+            "crafting batch"
+          ],
+          "gm": "Harvest and Craft is on. When the party enters a biome, give the biome's danger and the gather DC (base DC + 2 x danger). After a kill, offer the matching monster part and its harvest DC. Track each player's materials with add-material; spoilage runs on Next day. When a player asks to craft, check they have the materials and the tool, start a batch with start-batch and call for the craft check when it finishes. On a failed check by 5 or more use the biome's hazard. It works beside Crafting projects: use one system per item.",
+          "player": "You can gather in a biome, harvest monster parts, keep materials and craft from recipes. Check the Recipes and Biomes lists. Add what you gather with add-material and start a batch with start-batch. Say the DC, the tool and the days. Remind players that materials spoil."
+        }
+      },
+      {
+        "kit": 2,
+        "id": "lingering-injuries",
+        "name": "Lingering injuries",
+        "version": "1.1.0",
+        "author": "Alexandria",
+        "summary": "A critical hit or a drop to 0 HP can leave a lasting injury the GM records, until it heals or is healed by magic.",
+        "alexandria": ">=0.1",
+        "targets": {
+          "builtFor": [
+            "sheet"
+          ],
+          "worksWith": [
+            "combat",
+            "table",
+            "assistant"
+          ]
+        },
+        "records": {
+          "injury": {
+            "label": "Injury",
+            "plural": "Injuries",
+            "owned": true,
+            "title": "name",
+            "fields": {
+              "name": "text",
+              "effect": "text",
+              "days": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "max": 365,
+                "label": "Days to heal (0: magic only)"
+              },
+              "healed": {
+                "type": "int",
+                "default": 0,
+                "min": 0,
+                "label": "Days rested"
+              },
+              "status": {
+                "type": "enum",
+                "values": [
+                  "open",
+                  "healed"
+                ],
+                "default": "open",
+                "label": "Status"
+              }
+            }
+          }
+        },
+        "recordActions": [
+          {
+            "id": "injure",
+            "label": "Give an injury",
+            "by": "gm",
+            "record": "injury",
+            "do": "create",
+            "ask": [
+              "name",
+              "effect",
+              "days"
+            ],
+            "effect": {
+              "chat": "{name} suffers a lingering injury: {injury.name}. {effect}"
+            }
+          },
+          {
+            "id": "heal",
+            "label": "Heal it",
+            "by": "gm",
+            "record": "injury",
+            "do": "set",
+            "set": {
+              "status": "healed"
+            },
+            "where": {
+              "status": "open"
+            },
+            "effect": {
+              "chat": "{name}'s {injury.name} has healed."
+            }
+          },
+          {
+            "id": "rest-days",
+            "label": "Add or take rest days",
+            "by": "gm",
+            "record": "injury",
+            "do": "add",
+            "field": "healed",
+            "amount": "ask",
+            "where": {
+              "status": "open"
+            }
+          }
+        ],
+        "timers": [
+          {
+            "id": "mend",
+            "record": "injury",
+            "on": "longRest",
+            "where": {
+              "status": "open"
+            },
+            "field": "healed",
+            "add": 1,
+            "goal": "days",
+            "done": {
+              "set": {
+                "status": "healed"
+              },
+              "chat": "{name}'s {injury.name} has healed."
+            }
+          }
+        ],
+        "views": [
+          {
+            "id": "mine",
+            "title": "Injuries",
+            "record": "injury",
+            "place": "sheet",
+            "columns": [
+              "name",
+              "effect",
+              "healed",
+              "days"
+            ],
+            "where": {
+              "status": "open"
+            }
+          },
+          {
+            "id": "gm",
+            "title": "Injuries",
+            "record": "injury",
+            "place": "gm",
+            "columns": [
+              "name",
+              "effect",
+              "healed",
+              "days",
+              "status"
+            ],
+            "actions": [
+              "heal",
+              "rest-days"
+            ],
+            "groupByPlayer": true
+          }
+        ],
+        "hooks": [
+          {
+            "id": "injury-down",
+            "label": "Lingering injury",
+            "on": "damage",
+            "if": {
+              "who": "pc",
+              "dropped": true
+            },
+            "do": [
+              {
+                "gmnote": "{name} dropped to 0 HP: give a lingering injury?"
+              }
+            ]
+          },
+          {
+            "id": "injury-crit",
+            "label": "Lingering injury",
+            "on": "damage",
+            "if": {
+              "who": "pc",
+              "crit": true
+            },
+            "do": [
+              {
+                "gmnote": "{name} took a critical hit: give a lingering injury?"
+              }
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "term": "Lingering injuries (house rule)",
+            "text": "When a creature takes a **critical hit** or **drops to 0 hit points**, the GM may give it a lingering injury (a lost eye, a limp, a broken rib) with its effect. It heals after its days of long rests, or with magic such as *regenerate*. An injury of 0 days heals only with magic."
+          }
+        ],
+        "assistant": {
+          "words": [
+            "injury",
+            "injuries",
+            "injured",
+            "lingering"
+          ],
+          "gm": "When a creature takes a critical hit or drops to 0 HP you may give a lingering injury with the injure action: a short name, its effect in play, and days of long rests to heal (0 means only magic heals it). Suggest one that fits the blow, for example Broken ribs: disadvantage on Constitution saves, 7 days.",
+          "player": "Explain their lingering injuries: the effect in play and how many long rests are left before it heals. Only the GM gives or heals injuries; magic like regenerate heals any."
+        }
+      }
+    ],
+    "pages": [
+      {
+        "title": "Gritty survival: how this table plays",
+        "template": "note",
+        "level": "party",
+        "tags": [
+          "house-rules",
+          "gritty-survival"
+        ],
+        "summary": "What changes when the gritty survival collection is on.",
+        "body": "# Gritty survival\n\nThis table plays a slower, more dangerous game.\n\n- **Rests are long.** A short rest takes 8 hours and a long rest takes 7 days (Gritty realism rests).\n- **A seventh track.** Every character carries one extra counter the GM names: hunger, thirst, corruption or whatever fits the story (Seventh stat pack).\n- **Journeys have roles.** Someone navigates, someone forages, someone keeps watch. Supplies spoil (Expedition kit).\n- **Gather, then craft.** Harvest by biome and brew or craft from recipes, with time and checks (Harvest and Craft).\n- **Injuries linger.** A critical hit or a drop to 0 HP can leave an injury that lasts until it heals (Lingering injuries).\n\nThe GM can turn any of these off under Mods without losing the others."
+      }
+    ]
+  }
+}

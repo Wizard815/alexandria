@@ -1,0 +1,15 @@
+{
+  "name": "Living Factions",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "living-factions",
+  "addonName": "Living Factions",
+  "requires": {
+    "clock": "^1"
+  },
+  "worksWith": {
+    "quests": "^1",
+    "rumours": "^1",
+    "sessionlog": "^1"
+  }
+}

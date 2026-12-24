@@ -12,6 +12,8 @@
 //   DELETE /api/admin/models/providers/:id
 //   POST   /api/admin/models/discover             list a provider's models and suggest a model per job
 //   GET    /api/admin/models/providers/:id/voices preset voices (Argos GET /v1/audio/voices)
+//   POST   /api/admin/models/voices               the Voice job's voices ({ providerId, model } before saving), voices.ts
+//   POST   /api/admin/models/voice-test           { providerId, model, voice, text }: the test phrase as audio
 //   POST   /api/admin/models/:job/test            ?which=fallback tests the fallback
 //   POST   /api/admin/models/:job/warm            a tiny request so the model is loaded
 //   GET    /api/admin/models/lifecycle            game night: phase, why it is live, held models, per provider backend (probed once, cached), per job policy
@@ -32,8 +34,9 @@ import { all, one, run, type DB } from '../../core/db.ts';
 import { ctx, names } from '../../routes/_shared.ts';
 import { requireGM, type Auth } from '../../core/auth.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, gateStats, askingIn, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
+import { ALL_JOBS, CHAT_PARTS, clearJobHealth, hasJob, JOBS, activeJobs, ownJobConfig, chat, chainFor, speakWith, gateStats, askingIn, embed, normalizeGmFirst, setGmFirstResolver, GM_FIRST_DEFAULTS, type GmFirst, jobConfig, inferLocation, pinned, rerank, setJobResolver, speak, transcribe, ModelUnavailable, type Job, type JobConfig, type Location } from '../../core/ai.ts';
 import { argosWebUrl, discover, fetchVoices, listModels, type ModelStatus } from './argos.ts';
+import { forgetVoices, voicesFor } from './voices.ts';
 import { testJob } from './probe.ts';
 import { accessFor, attachHealthNotices, gmAccessAdminRoutes, gmSwitchRoutes, reindexAll, tellChanged } from './gmswitch.ts';
 import { startBulkIfBacklog } from '../search/bulkbuild.ts';
@@ -65,6 +68,7 @@ const USES: Record<Job, string> = {
   helper: 'Squire, the players’ quick helper: a small model (4B or less) for rules, turn options and sheet summaries. Not set: The Broker (players) model',
   vision: 'Oracle, map vision: a model that can see pictures reads a map (where the rooms are) so the assistant uncovers fog in the right place. Not set: Minerva’s model (the GM assistant), if it can see pictures',
   alt: 'ALT: a second model the GM sends one request to with the ALT button in Minerva’s chats and the quick chat (often a fast frontier model). It gets the message, the chat so far and Minerva’s context for it (GM notes included) and has no tools. Not set: no ALT button',
+  pick: 'Tool picker (optional): a decision model that reads every tool before an assistant answers and names the one to four the message needs (the Tool picker plugin). Gemma 4 26B-A4B picked right 29 of 30 in the house test; Mistral Nemo 12B 27 of 30. Not set: tools are chosen by words and meaning as before',
 };
 
 const saved = (d: Deps, job: Job) => one<Row>(d.db, 'SELECT * FROM models_jobs WHERE job = ?', job);
@@ -216,12 +220,9 @@ async function statusOf(d: Deps) {
   return { providers, jobs };
 }
 
-/** Preset voice names for the voice job from Argos (GET /v1/audio/voices); [] when the voice job is not on an Argos provider or it lists none. */
+/** The voice job's voices, from whatever provider runs it (voices.ts); [] when it lists none. */
 export async function listVoiceNames(d: Deps): Promise<string[]> {
-  const r = saved(d, 'voice');
-  const p = r && r.enabled ? getProvider(d.db, r.provider_id) : undefined;
-  if (!p || p.kind !== 'argos') return [];
-  try { return await fetchVoices(d, { baseUrl: p.base_url, apiKey: p.api_key || undefined }, r!.model || undefined); } catch { return []; }
+  return (await voicesFor(d, jobConfig(d, 'voice'))).voices.map((v) => v.id);
 }
 
 // ---- saving job settings (Admin → Models, and the GM's switcher) ----------------------------------------------
@@ -230,6 +231,7 @@ export async function listVoiceNames(d: Deps): Promise<string[]> {
 // The old shape { baseUrl, apiKey } still works: it finds or makes a provider for that URL.
 // Only the jobs and fields sent change. apiKey "••••" or missing keeps the saved key; "" clears it.
 export function applyJobs(d: Deps, jobsBody: unknown, accountId: string | null, worldId: string | null = null, opts: { confirmReindex?: boolean } = {}): Job[] {
+  forgetVoices(); // a new voice model or provider lists its own voices
   const body = jobsBody as any;
   if (!body || typeof body !== 'object') throw new HttpError(400, 'Send { jobs: { chat: {...} } }');
   // The Historian: a new embeddings model means every stored vector no longer matches. Nothing changes until someone says
@@ -588,6 +590,33 @@ const feature: Feature = {
       return job;
     };
     const pin = (req: any): 'primary' | 'fallback' => (req.query.which === 'fallback' ? 'fallback' : 'primary');
+
+    // Voices for the Voice job's dropdown: { providerId, model } as picked on the page (not saved yet), else the saved job.
+    const voiceConfig = (b: any): JobConfig | null => {
+      if (b?.providerId) {
+        const p = getProvider(d.db, String(b.providerId));
+        if (!p) throw new HttpError(404, 'No such provider');
+        let options: Record<string, unknown> | undefined;
+        if (typeof b.options === 'string' && b.options.trim()) { try { const o = JSON.parse(b.options); if (o && typeof o === 'object' && !Array.isArray(o)) options = o; } catch { /* typed JSON not finished */ } }
+        return { baseUrl: p.base_url.replace(/\/$/, ''), apiKey: p.api_key || undefined, model: String(b.model ?? '').trim().slice(0, 200) || 'default', ...(options ? { options } : {}) };
+      }
+      return jobConfig(d, 'voice');
+    };
+    r.post('/voices', async (req, res) => { res.json(await voicesFor(d, voiceConfig(req.body))); });
+    // Hear a voice: a test phrase (typed on the page, 300 characters at most) in the picked voice, before saving.
+    r.post('/voice-test', async (req, res) => {
+      const c = voiceConfig(req.body);
+      if (!c) throw new HttpError(409, 'Pick a provider and a model for Voice first');
+      const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'Greetings, travellers. The tavern door creaks open.';
+      const voice = typeof req.body?.voice === 'string' ? req.body.voice.trim().slice(0, 100) : '';
+      try {
+        const out = await speakWith(d, c, text, { voice: voice || undefined, format: 'mp3' });
+        res.setHeader('Cache-Control', 'no-store');
+        res.type(out.mime).send(Buffer.from(out.audio));
+      } catch (e: any) {
+        throw new HttpError(502, `The voice model did not answer: ${String(e?.message ?? e).slice(0, 200)}`);
+      }
+    });
 
     r.post('/:job/test', async (req, res) => {
       const job = jobParam(req);
