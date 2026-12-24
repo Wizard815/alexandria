@@ -37,3 +37,4 @@ deploy/examples/*.local.*
 
 # Build agents' working copies
 .claude/worktrees/
+dist-split/

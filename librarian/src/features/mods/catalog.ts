@@ -10,14 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkMod, unpack, type ModFile } from './format.ts';
 
-export interface Shipped { mod: ModFile; feature: string; file?: string }
+export interface Shipped { mod: ModFile; feature: string; file?: string; dir?: string }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The folder of built-in rule files: the repo's mods/ (in the Docker image /app/mods). */
 export const MODS_DIR = path.resolve(process.env.ALX_MODS_DIR || path.join(here, '../../../../mods'));
 
 const shipped = new Map<string, Shipped>();
-const files = new Map<string, { mod: ModFile; file: string }>();
+const files = new Map<string, { mod: ModFile; file: string; dir: string }>();
 
 /** Read every rule file in the folder. A broken file is skipped with a warning so one bad drop-in never stops the server. */
 export function loadModsDir(dir = MODS_DIR): { loaded: string[]; problems: string[] } {
@@ -32,7 +32,7 @@ export function loadModsDir(dir = MODS_DIR): { loaded: string[]; problems: strin
     if (!mods.length) { problems.push(`${name}: ${errors.join('; ')}`); continue; }
     for (const mod of mods) {
       if (files.has(mod.id) || shipped.has(mod.id)) { problems.push(`${name}: house rule ${mod.id} already exists`); continue; }
-      files.set(mod.id, { mod, file: name });
+      files.set(mod.id, { mod, file: name, dir });
       loaded.push(mod.id);
     }
   }
@@ -47,7 +47,7 @@ export function addHouseRules(feature: string, raws: unknown[]) {
       const f = files.get(raw);
       if (!f) throw new Error(`features/${feature}: house rule ${raw} is not in ${MODS_DIR}`);
       files.delete(raw);
-      shipped.set(raw, { mod: f.mod, feature, file: f.file });
+      shipped.set(raw, { mod: f.mod, feature, file: f.file, dir: f.dir });
       continue;
     }
     const { mod, errors } = checkMod(raw);
@@ -62,6 +62,20 @@ export const shippedMods = (): Shipped[] => [...shipped.values(), ...[...files.v
 export const shippedMod = (id: string): Shipped | undefined => shipped.get(id) ?? (files.has(id) ? { mod: files.get(id)!.mod, feature: 'mods', file: files.get(id)!.file } : undefined);
 
 loadModsDir();
+
+/** Drop rules an addon brought, when it is turned off, removed or replaced (core/addons.ts). Worlds keep their settings. */
+export function forgetRules(ids: string[]) { for (const id of ids) { shipped.delete(id); files.delete(id); } }
+/**
+ * A feature leaves (its addon turned off, removed or replaced): rules it declared in code go, and rule files it claimed
+ * go back to being plain rule files, unless they came from one of `ownDirs` (its own package's rules), which go too.
+ */
+export function releaseRules(feature: string, ownDirs: string[] = []) {
+  for (const [id, s] of [...shipped]) {
+    if (s.feature !== feature) continue;
+    shipped.delete(id);
+    if (s.file && s.dir && !ownDirs.includes(s.dir)) files.set(id, { mod: s.mod, file: s.file, dir: s.dir });
+  }
+}
 
 // ---- targets: the parts of Alexandria a rule can be built for --------------------------------------------------------
 

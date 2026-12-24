@@ -11,14 +11,23 @@
 #   --build-arg NODE_IMAGE=mirror.gcr.io/library/node:24-alpine
 ARG NODE_IMAGE=node:24-alpine
 
-# ---- 1. Build the web app -------------------------------------------------
+# ---- 1. Build the Base System and the addon packages ----------------------
+# scripts/addons/build.mjs (docs/ADDONS.md) compiles only the Base System: the server without the addons that ship
+# as packages, its rule files, and the web app with the shared modules addons load against. Every addon, plugin and
+# rule that can leave the base becomes a .alxaddon package; the image carries them in /app/addons and installs them on
+# first start, and from then on each one updates, turns off or goes on its own, with no new image.
 FROM ${NODE_IMAGE} AS web
 WORKDIR /src
 COPY packages/client/src ./packages/client/src
 COPY web/package.json web/package-lock.json ./web/
 RUN cd web && npm ci --no-audit --no-fund
 COPY web ./web
-RUN cd web && npm run build
+COPY librarian/package.json ./librarian/
+COPY librarian/src ./librarian/src
+COPY mods ./mods
+COPY scripts/addons ./scripts/addons
+COPY VERSION RELEASE_NAME ./
+RUN cd web && npx tsc --noEmit -p . && node ../scripts/addons/build.mjs /out
 
 # ---- 2. Librarian dependencies (production only) ---------------------------
 FROM ${NODE_IMAGE} AS deps
@@ -40,16 +49,20 @@ RUN apk add --no-cache git tini ffmpeg poppler-utils su-exec \
 WORKDIR /app
 COPY --from=deps /app/librarian/node_modules ./librarian/node_modules
 COPY librarian/package.json librarian/tsconfig.json ./librarian/
-COPY librarian/src ./librarian/src
-# Built-in house rules (rule files); a server adds its own with ALX_MODS_DIR.
-COPY mods ./mods
+# The Base System server (librarian/src without the packaged addons) and the rule files it still uses itself.
+COPY --from=web /out/server ./librarian/src
+COPY --from=web /out/mods ./mods
+# Addon, plugin and rule packages that come with this image (installed on first start; Admin → Addons).
+COPY --from=web /out/addons ./addons
 # Example code mods (never loaded from here; a server keeps its own in /data/code-mods, docs/CODE_MODS.md).
 COPY code-mods ./code-mods
 COPY templates ./templates
-COPY --from=web /src/web/dist ./web/dist
+COPY --from=web /out/web ./web/dist
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-ARG ALX_VERSION=0.1.0-alpha.1
-ARG ALX_RELEASE=AlphaV1
+# Empty unless the build passes them: the server then reads /app/VERSION and /app/RELEASE_NAME (librarian/src/version.ts).
+COPY VERSION RELEASE_NAME ./
+ARG ALX_VERSION=
+ARG ALX_RELEASE=
 ENV ALX_VERSION=${ALX_VERSION} ALX_RELEASE=${ALX_RELEASE}
 # The memory V8 may use for the JavaScript heap. A home server with 2 GB of RAM shares it with the database cache, the page cache and
 # the models' clients: 1.5 GB leaves room, and the memory guard (core/memguard.ts) drops caches and stops big jobs before it is reached
@@ -59,6 +72,7 @@ ENV NODE_OPTIONS=--max-old-space-size=1536 \
     ALX_DATA_DIR=/data \
     ALX_VAULTS_DIR=/vaults \
     ALX_WEB_DIR=/app/web/dist \
+    ALX_BUNDLED_ADDONS_DIR=/app/addons \
     LIBRARIAN_PORT=8090
 VOLUME /data
 EXPOSE 8090

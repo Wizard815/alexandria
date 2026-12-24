@@ -5,6 +5,7 @@
 // into view, and every 15 minutes while it is in view) and, when its main script is not the one
 // this page runs, offers a reload. Nothing reloads by itself, so nothing typed is lost.
 import { useEffect, useState } from 'react';
+import { fetchAddonList, loadedAddonStamp } from '../../lib/addons.ts';
 
 const EVERY = 15 * 60_000;
 const ENTRY = /<script[^>]+type="module"[^>]+src="(\/assets\/[^"]+\.js)"/;
@@ -38,6 +39,9 @@ export default function NewWebBuild() {
       last = Date.now();
       const theirs = await serverEntry();
       if (!off && theirs && theirs !== mine) setStale(true);
+      // An addon installed, updated, turned off or removed on the server (no new build): the same reload picks it up.
+      const addons = await fetchAddonList();
+      if (!off && addons && loadedAddonStamp !== null && addons.stamp !== loadedAddonStamp) setStale(true);
     };
     const t = setInterval(() => void check(), EVERY);
     const onShow = () => void check();
@@ -48,7 +52,7 @@ export default function NewWebBuild() {
   if (!stale || hidden) return null;
   return (
     <div className="update-banner" role="status" data-testid="new-web-build">
-      <span className="grow">Alexandria was updated on the server. Reload to use the new version.</span>
+      <span className="grow">Alexandria or its addons were updated on the server. Reload to use the new version.</span>
       <button type="button" className="btn small" onClick={() => location.reload()}>Reload</button>
       <button type="button" className="icon-btn" aria-label="Later" onClick={() => setHidden(true)}><i className="fa-solid fa-xmark" aria-hidden="true" /></button>
     </div>

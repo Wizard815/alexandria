@@ -10,9 +10,10 @@ addons) plus things a world can add:
 | Plugin | An addon that lives under another and needs it | MANA under Spells |
 | Rules | House rules: the rule files in [`mods/`](../mods/README.md) | Inspiration rerolls |
 
-This is step 1: every part now says what it is and what it needs, and that is
-checked. Nothing can be switched off yet; later steps untangle the parts and add
-the per-world switch.
+Every part says what it is and what it needs, and that is checked. Addons the
+Base System no longer imports ship as packages that the server installs, turns
+off, updates and removes while it runs: see [ADDONS.md](ADDONS.md). The per-world
+switch comes later.
 
 ## feature.json
 
