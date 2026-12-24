@@ -741,6 +741,10 @@ const PLAYER_ROUTES = [
   // Clue boards: a player's own board and the party's shared one (the board itself decides; the GM's stays GM-only).
   'POST /clueboard/cards', 'PATCH /clueboard/cards/:id', 'DELETE /clueboard/cards/:id', 'POST /clueboard/strings', 'DELETE /clueboard/strings/:id', 'POST /clueboard/pin-threads',
   'POST /agent/chats', 'POST /agent/chats/:id/messages', 'POST /agent/chats/:id/stop', 'POST /agent/chats/folders/rename',
+  // A picture for the next message in their own chat (404 for anyone else's chat; agent/pictures.ts).
+  'POST /agent/chats/:id/pictures',
+  // Voice in their own chats: dictation (their own recording) and reading aloud one of their own replies by id.
+  'POST /agent/dictate', 'POST /agent/speak',
   'POST /approvals/:id/ack', 'POST /approvals/:id/dispute',
   'POST /audio/consent', 'POST /audio/mics', 'POST /audio/sessions/:sid/chunks', 'POST /audio/sessions/:sid/holds', 'DELETE /audio/mics/:id', 'POST /audio/sessions/:sid/chunks/:seq/text', 'POST /audio/mics/:id/stt',
   'POST /broker/:id/accept', 'POST /broker/:id/decline', 'POST /broker/ask', 'POST /broker/offers/:oid/decline', 'POST /broker/offers/:oid/pay', 'POST /broker/quote',

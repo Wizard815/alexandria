@@ -9,6 +9,8 @@ import GatewayLogCard from './GatewayLogCard.tsx';
 import PromptShieldCard from './PromptShieldCard.tsx';
 import ToolPickerCard from './ToolPickerCard.tsx';
 import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
+import VoicePick from '../voice/VoicePick.tsx';
+import type { VoiceList } from '../agent/aloud.tsx';
 
 type Kind = 'argos' | 'openai' | 'ollama' | 'lmstudio' | 'openai-compatible';
 type Location = 'local' | 'cloud';
@@ -215,6 +217,47 @@ function AddProvider({ onDone }: { onDone: () => void }) {
   );
 }
 
+// ---- the Voice job's voice ------------------------------------------------------------------------
+// The default voice, picked from whatever the provider lists (voices.ts on the server), with a test phrase to hear it
+// before saving. It is kept in the job's options as "voice", so the JSON box below shows it too.
+
+const optionsOf = (s: string): Record<string, unknown> | null => {
+  if (!s.trim()) return {};
+  try { const o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; }
+};
+
+function VoiceField({ client, providerId, model, options, setOptions }: { client: any; providerId: string; model: string; options: string; setOptions: (s: string) => void }) {
+  const [list, setList] = useState<VoiceList | null>(null);
+  const opts = optionsOf(options);
+  const voice = typeof opts?.voice === 'string' ? opts.voice : '';
+  // Ask again when the provider or the model changes (typing a model name waits a moment).
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    const t = setTimeout(() => {
+      client.request('POST', '/api/admin/models/voices', providerId ? { providerId, model, options: JSON.stringify({ ...(optionsOf(options) ?? {}), voice: undefined }) } : {})
+        .then((l: VoiceList) => { if (live) setList(l); })
+        .catch((e: any) => { if (live) setList({ voices: [], from: 'none', current: '', note: String(e?.message ?? e) }); });
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, providerId, model]);
+  const set = (v: string) => {
+    const o = { ...(opts ?? {}) };
+    if (v) o.voice = v; else delete o.voice;
+    setOptions(Object.keys(o).length ? JSON.stringify(o) : '');
+  };
+  return (
+    <div className="field" data-testid="voice-field">
+      <span className="label">Default voice</span>
+      <VoicePick list={list} value={voice} onChange={set} label="Voice default voice" testId="voice-pick"
+        defaultLabel={list?.current ? `Provider default (${list.current})` : 'Provider default'}
+        test={{ url: '/api/admin/models/voice-test', token: client.token, body: (v, text) => ({ ...(providerId ? { providerId, model, options } : {}), voice: v, text }) }} />
+      <span className="tiny muted">{opts === null ? 'Fix the Extra options JSON below to pick a voice here.' : 'Players can pick their own Squire voice; this is the one used otherwise.'}</span>
+    </div>
+  );
+}
+
 // ---- one job ---------------------------------------------------------------------------------------
 
 function JobRow({ j, providers, models, status, onSaved }: { j: JobView; providers: Provider[]; models: Record<string, Found[]>; status?: { primary?: Seen; fallback?: Seen }; onSaved: () => void }) {
@@ -297,6 +340,7 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
         <ModelPick value={model} onChange={setModel} found={models[providerId] ?? []} label={`${NAMES[j.job]} model`} argos={main?.kind === 'argos'} />
       </Field>
       {status?.primary && <p className="small" style={{ margin: 0 }}>On {main?.name ?? 'the provider'}: <StatusChip s={status.primary} /></p>}
+      {j.job === 'voice' && <VoiceField client={client} providerId={providerId} model={model} options={options} setOptions={setOptions} />}
       <Field label="Extra options (JSON)" help={'Sent with every request, e.g. {"voice":"af_heart"}'}><input value={options} onChange={(e) => setOptions(e.target.value)} placeholder="{}" /></Field>
 
       <div className="stack tight">

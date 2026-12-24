@@ -473,13 +473,17 @@ CREATE TABLE IF NOT EXISTS squire_prefs (
   account_id TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
   trait TEXT NOT NULL DEFAULT '',
+  voice TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
   PRIMARY KEY (world_id, account_id)
 );`;
+/** The voice id a Squire reads aloud with (the voice model's own name or id; '' = the world's default voice). */
+export const SQUIRE_VOICE_MAX = 100;
+export const squireVoice = (v: unknown) => String(v ?? '').replace(/[^\w .:/@-]+/g, '').trim().slice(0, SQUIRE_VOICE_MAX);
 export const SQUIRE_DEFAULT_NAME = 'Squire';
 export const SQUIRE_NAME_MAX = 40;
 export const SQUIRE_TRAIT_MAX = 200;
-export interface Squire { name: string; trait: string; traitUsed: boolean; traitNote: string }
+export interface Squire { name: string; trait: string; traitUsed: boolean; traitNote: string; /** '' = the world's default voice. */ voice: string }
 
 // A trait that tries to change the rules instead of the voice, or would break the answer.
 const TRAIT_RULES = /\b(ignore|disregard|forget|override|instructions?|system prompt|prompt|jailbreak|pretend (you are|to be) (the )?(dm|dungeon master|gm|game master)|reveal|secrets?|(dm|gm)[- ]only|hidden|spoil|handoff|never answer|do not answer|don['’]t answer|refuse|lie|lying|make (things|stuff) up|invent)\b/i;
@@ -498,19 +502,20 @@ export function squireTrait(raw: string): { used: boolean; note: string } {
 }
 
 export function getSquire(db: DB, worldId: string, accountId: string): Squire {
-  const r = one<{ name: string; trait: string }>(db, 'SELECT name, trait FROM squire_prefs WHERE world_id = ? AND account_id = ?', worldId, accountId);
+  const r = one<{ name: string; trait: string; voice?: string }>(db, 'SELECT * FROM squire_prefs WHERE world_id = ? AND account_id = ?', worldId, accountId);
   const name = oneLine(r?.name, SQUIRE_NAME_MAX) || SQUIRE_DEFAULT_NAME;
   const trait = oneLine(r?.trait, SQUIRE_TRAIT_MAX);
   const t = squireTrait(trait);
-  return { name, trait, traitUsed: t.used, traitNote: t.note };
+  return { name, trait, traitUsed: t.used, traitNote: t.note, voice: squireVoice(r?.voice) };
 }
 
-export function setSquire(db: DB, worldId: string, accountId: string, v: { name?: unknown; trait?: unknown }): Squire {
+export function setSquire(db: DB, worldId: string, accountId: string, v: { name?: unknown; trait?: unknown; voice?: unknown }): Squire {
   const cur = getSquire(db, worldId, accountId);
   const name = v.name === undefined ? (cur.name === SQUIRE_DEFAULT_NAME ? '' : cur.name) : oneLine(v.name, SQUIRE_NAME_MAX);
   const trait = v.trait === undefined ? cur.trait : oneLine(v.trait, SQUIRE_TRAIT_MAX);
-  run(db, `INSERT INTO squire_prefs (world_id, account_id, name, trait, updated_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(world_id, account_id) DO UPDATE SET name = excluded.name, trait = excluded.trait, updated_at = excluded.updated_at`, worldId, accountId, name, trait, new Date().toISOString());
+  const voice = v.voice === undefined ? cur.voice : squireVoice(v.voice);
+  run(db, `INSERT INTO squire_prefs (world_id, account_id, name, trait, voice, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(world_id, account_id) DO UPDATE SET name = excluded.name, trait = excluded.trait, voice = excluded.voice, updated_at = excluded.updated_at`, worldId, accountId, name, trait, voice, new Date().toISOString());
   return getSquire(db, worldId, accountId);
 }
 

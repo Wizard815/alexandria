@@ -482,10 +482,14 @@ test('ModelsVoices_PresetNamesForTheVoiceFeature', async () => {
   const v = await ok('GET', `${A}/providers/${fakeArgos.id}/voices?model=fake-kokoro`, adminT);
   assert.deepEqual(v.voices, ['af_heart', 'af_bella', 'bm_george', 'bf_emma']);
   assert.ok(fake.requests.some((r) => r.path === '/v1/audio/voices'));
-  // A voice job on a plain OpenAI-style provider has no preset list.
+  // Any self-hosted OpenAI-style server that answers GET /audio/voices lists its voices too (not only Argos).
   const plain = (await ok('POST', `${A}/providers`, adminT, { kind: 'openai-compatible', baseUrl: fake.baseUrl, location: 'local', name: 'Plain' })).provider;
   await ok('PUT', A, adminT, { jobs: { voice: { providerId: plain.id } } });
-  assert.deepEqual(await listVoiceNames(deps), []);
+  assert.deepEqual(await listVoiceNames(deps), ['af_heart', 'af_bella', 'bm_george', 'bf_emma']);
+  // The Models page asks before saving: the same list, with the voice used when none is picked.
+  const picked = await ok('POST', `${A}/voices`, adminT, { providerId: plain.id, model: 'fake-kokoro' });
+  assert.equal(picked.from, 'server');
+  assert.equal(picked.current, 'af_heart');
   await ok('PUT', A, adminT, { jobs: { voice: { providerId: fakeArgos.id } } });
 });
 

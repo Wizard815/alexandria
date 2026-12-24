@@ -1,6 +1,8 @@
 // The pieces of the assistant chat that both layouts draw: the chat switcher, the messages with their approval cards
 // and sources, and the dictation button. `phone` swaps the desktop classes for the GM phone's big-target ones; the
 // state and behaviour live in Chat.tsx, so there is one chat, not a desktop one and a phone copy.
+import type { WorldClient } from '@alx/client';
+import { SentPictures } from './pictures.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Markdown } from '../../ui/index.tsx';
@@ -13,7 +15,7 @@ export interface Citation { kind: string; id: string; title: string; path?: stri
 export interface Timings { totalMs: number; firstTokenMs?: number; modelMs: number; toolMs: number; gatewayMs: number; rounds: number; toolCalls: number; fast?: boolean }
 export interface GuideStep { kind: string; label: string; status: 'done' | 'waiting' | 'skipped' | 'blocked'; detail?: string }
 export interface GuideNote { id: string; name: string; version: number; why: string; steps: GuideStep[] }
-export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[]; /** Sent to (user) or written by (assistant) the GM's ALT model: its name. */ alt?: string }
+export interface Msg { id: string; role: 'user' | 'assistant'; text: string; status: 'done' | 'working' | 'error'; citations: Citation[]; at: string; timings?: Timings | null; guides?: GuideNote[]; /** Sent to (user) or written by (assistant) the GM's ALT model: its name. */ alt?: string; /** Pictures sent with this message (ids). */ pictures?: string[] }
 
 const STEP_ICON: Record<GuideStep['status'], string> = { done: 'fa-circle-check', waiting: 'fa-hourglass-half', skipped: 'fa-circle-minus', blocked: 'fa-ban' };
 /** "Using guide: Towns" above a reply, with what each of the guide's steps did. */
@@ -256,7 +258,9 @@ export function AutoSwitch({ phone, on, saving, onToggle, alwaysAsk, trusted = [
 }
 
 /** Messages and the actions waiting on the GM, in the order they happened. */
-export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, compendiumHref, onLink, onNavigate, decide, retry, cardTools }: {
+export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, compendiumHref, onLink, onNavigate, decide, retry, cardTools, pictures }: {
+  /** Shows the pictures a message carries: the chat they are in, and the world to fetch them from. */
+  pictures?: { w: WorldClient; chatId: string };
   phone?: boolean; items: Item[]; live: Live | null; isGM: boolean; auto?: boolean; retry?: () => void; cardTools?: CardTools;
   libraryHref: (id: string) => string; compendiumHref?: (id: string) => string; onLink: (e: React.MouseEvent) => void; onNavigate: (href: string) => void;
   decide: (a: Act, d: 'approve' | 'reject') => void;
@@ -290,11 +294,13 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
         const timing = isGM && m.role === 'assistant' && m.timings && m.status !== 'working' ? <span title={timingTitle(m.timings)}>{timingText(m.timings)}</span> : null;
         const share = m.role === 'assistant' && m.status === 'done' && m.text.trim() ? <ShareButton type="assistant" id={m.id} title="the assistant’s reply" className={phone ? 'b ag-share' : 'btn ghost small ag-share'} label="Share" /> : null;
         const altTag = m.alt ? <span className="ag-alt-tag" title={m.role === 'user' ? `Sent to the ALT model (${m.alt})` : `Written by the ALT model (${m.alt}); no tools ran`} data-testid="ag-alt-tag"><i className="fa-solid fa-bolt" aria-hidden="true" /> ALT{m.role === 'assistant' ? ` · ${m.alt}` : ''}</span> : null;
+        const pics = pictures && m.pictures?.length ? <SentPictures w={pictures.w} chatId={pictures.chatId} ids={m.pictures} /> : null;
         const stamp = m.status === 'working' ? null : <time dateTime={m.at} title={new Date(m.at).toLocaleString()} className={phone ? 'sub' : undefined}>{clock(m.at)}</time>;
         if (phone) {
           return (
             <div key={m.id} className={`msg ag-msg${m.role === 'user' ? ' me' : ''}${m.alt ? ' ag-alt' : ''}`} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} phone /> : null}
+              {pics}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="sub"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="b" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}
@@ -308,6 +314,7 @@ export function ChatMessages({ phone, items, live, isGM, auto, libraryHref, comp
           <div key={m.id} className="stack tight" style={{ alignItems: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
             <div className={`card ag-msg${m.alt ? ' ag-alt' : ''}`} style={{ padding: '8px 12px', maxWidth: '92%', borderColor: m.role === 'user' ? 'var(--accent)' : undefined }} onClick={onLink}>
               {m.guides?.length ? <GuideBox guides={m.guides} /> : null}
+              {pics}
               {body}
               {m.status === 'working' && shown && live?.status && <span className="tiny muted"> Using {live.status}…</span>}
               {m.status === 'error' && retry && it.m.id === lastErr && <div><button type="button" className="btn small" onClick={retry} data-testid="ag-retry"><i className="fa-solid fa-rotate-right" aria-hidden="true" /> Try again</button></div>}

@@ -61,6 +61,9 @@ semver; a version with a `-` is a pre-release.
   waiting for the GM, even with another stack free
 - Sign-in: with Authentik off, the web app's sign-in check logged a 401 error
   on every page load (it now gets 204)
+- Pictures in the assistant chats (GM and players): attach, paste or drop up to 4; a chat model that can see gets them, otherwise the Oracle describes them for it ([docs/AGENTS.md](docs/AGENTS.md))
+- Voices: the Models page lists the voice model's voices (Kokoro/Argos, any self-hosted server with /audio/voices, OpenAI, OpenRouter, ElevenLabs) with a test phrase and Hear it; ElevenLabs speech; each player picks their Squire's voice ([docs/MODELS.md](docs/MODELS.md))
+- Voice in players' chats: the mic (the world's speech model) and Read aloud (the voice model, their own replies only); `agentPlayerVoice` turns it off ([docs/AGENTS.md](docs/AGENTS.md))
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

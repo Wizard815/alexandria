@@ -26,6 +26,7 @@ import { GM_SHELF, keepNote, markUsed, preloadPart, type CacheNote } from '../se
 import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { chatStream, hasJob, jobConfig, rerankItems, ModelPreempted, ModelUnavailable, PromptBlocked, toolPickerNow, type ChatMessage, type ToolPick, type ChatTool } from '../../core/ai.ts';
+import { historyNote, preparePictures, withPictures, type Prepared, type Route } from './pictures.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly, only } from '../../core/events.ts';
 import type { Viewer, WorldSettings } from '../../core/policy.ts';
@@ -895,7 +896,7 @@ export const TASK_DENY = AUTO_NEVER;
 /** What a task may do when the macro names no allowlist. */
 export const TASK_DEFAULT_TOOLS = ['play_music', 'stop_music', 'play_ambience', 'play_sfx', 'show_on_stage', 'hide_stage_card', 'send_quick_event', 'set_combat', 'next_turn', 'add_combatant', 'damage_combatant', 'heal_combatant', 'set_conditions', 'set_initiative', 'remove_combatant', 'add_item', 'add_coin', 'move_item', 'advance_world_time', 'speak', 'send_scene', 'send_table_chat', 'make_statblock', 'generate', 'generate_items', 'generate_coins', 'draft_session_summary', 'add_world_event', 'status_update', 'memory_log'];
 const TASK_READS = ['get_combat', 'get_sound_now', 'get_stage', 'get_inventory', 'list_members', 'list_sound_library', 'search_library', 'read_page', 'list_pages', 'list_people', 'get_world_date', 'who_is', 'context_for', 'search_transcript', 'list_session_log', 'lookup_term', 'read_term', 'list_quick_events', 'list_sound_scenes', 'list_macros'];
-export interface RunInput { chatId: string; replyId: string; text: string; context: MessageContext; history: ChatMessage[]; summary?: string; fast?: FastPlan | null; exec?: TaskExec }
+export interface RunInput { chatId: string; replyId: string; text: string; context: MessageContext; history: ChatMessage[]; summary?: string; fast?: FastPlan | null; exec?: TaskExec; /** Pictures sent with this message (pictures.ts) and which model sees them. */ pictures?: { ids: string[]; route: Route } }
 
 /** Runs in progress, so the Stop button can end one. */
 const running = new Map<string, AbortController>();
@@ -1237,7 +1238,14 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     // The broker never gives the GM's assistant away: her name, or that it works for the GM, blocks the reply like GM-only text does.
     const check = base ? (t: string) => { const g = personaGiveaway(t, agentName(d, c.worldId)); return g ? { blocked: true, match: g } : base(t); } : null;
     const taskNote = exec ? `\n\nThis message is a TASK from a macro or a spoken command, not a conversation. ${exec.mode === 'do' ? 'Carry it out now by calling the tools: they run at once with no confirmation. Do all the steps in one go (call several tools together). Use only the tools offered. Never invent ids: read them first (get_combat, search_library, list_sound_library).' : 'Propose the steps with the write tools (the GM confirms each).'} Players see what you change on their screens, so only show them party-level pages. Finish with one short line saying what you did.` : '';
-    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(c, input.summary, gmPersona(d, c), opts.skills) + taskNote }, ...input.history, { role: 'user', content: withContext(built.text, input.text), said: input.text }];
+    // Pictures: the chat model sees them itself, or reads what the Oracle saw (pictures.ts).
+    let pics: Prepared | null = null;
+    if (input.pictures?.ids.length) {
+      if (input.pictures.route.how === 'oracle') { live.status('the Oracle is looking at the picture'); }
+      pics = await preparePictures(d, input.chatId, input.pictures.ids, input.text, input.pictures.route, ac.signal);
+      if (gmHarness) think(d, c.worldId, { ...meta, kind: 'look', chatId: input.chatId, text: pics.route.how === 'oracle' ? `The Oracle (${pics.route.model}) described ${input.pictures.ids.length === 1 ? 'the picture' : `${input.pictures.ids.length} pictures`}.` : `Sent ${input.pictures.ids.length === 1 ? 'the picture' : `${input.pictures.ids.length} pictures`} to ${pics.route.model}.` });
+    }
+    const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(c, input.summary, gmPersona(d, c), opts.skills) + taskNote }, ...input.history, withPictures({ role: 'user', content: withContext(built.text, input.text), said: input.text }, pics)];
 
     let reply = '';
     let done = false;
@@ -1438,7 +1446,7 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
  * and the running summary of what came before.
  */
 export function historyFor(d: Deps, chatId: string, window = HISTORY_WINDOW): { messages: ChatMessage[]; summary: string } {
-  const rows = all<any>(d.db, `SELECT rowid AS rid, role, content, created_at, alt FROM agent_messages WHERE chat_id = ? AND status = 'done' AND content <> '' ORDER BY rowid`, chatId);
+  const rows = all<any>(d.db, `SELECT rowid AS rid, id, role, content, created_at, alt FROM agent_messages WHERE chat_id = ? AND status = 'done' AND content <> '' ORDER BY rowid`, chatId);
   const chat = one<any>(d.db, 'SELECT summary, summary_upto FROM agent_chats WHERE id = ?', chatId);
   const upto = chat?.summary_upto ?? 0;
   const firstNew = rows.findIndex((r) => r.rid > upto);
@@ -1449,7 +1457,7 @@ export function historyFor(d: Deps, chatId: string, window = HISTORY_WINDOW): { 
   const tagged = rows.map((r, i) => {
     // What the GM asked the ALT model and its answer (alt.ts) stay in the chat, marked, so "use that" works next turn.
     if (r.alt) return { role: r.role, content: r.role === 'user' ? `[sent to the ALT model, ${r.alt}] ${r.content}` : `[the ALT model (${r.alt}) wrote this, not you; no tools ran]\n${r.content}` };
-    if (r.role !== 'assistant') return { role: r.role, content: r.content };
+    if (r.role !== 'assistant') return { role: r.role, content: r.content + historyNote(d, r.id) };
     const from = [...rows.slice(0, i)].reverse().find((x) => x.role === 'user')?.created_at ?? '';
     const to = rows.slice(i + 1).find((x) => x.role === 'user')?.created_at ?? '\uffff';
     const mine = acts.filter((a) => a.created_at >= from && a.created_at < to);

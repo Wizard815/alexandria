@@ -728,7 +728,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
   const bytes = body instanceof Uint8Array;
   if (bytes) headers['Content-Type'] = 'application/octet-stream';
   else if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
+  if (c.apiKey) { if (isElevenLabs(c.baseUrl)) headers['xi-api-key'] = c.apiKey; else headers.Authorization = `Bearer ${c.apiKey}`; }
   Object.assign(headers, argosHeaders(c));
   const payload = body instanceof FormData || bytes ? body as FormData | Uint8Array : JSON.stringify(body);
   const ms = timeoutFor(job, c);
@@ -1247,11 +1247,66 @@ export async function speak(d: Deps, text: string, opts: { voice?: string; speed
   return viaChain(d, 'voice', () => screenOutgoing(d, 'voice', [text]), (c, sig) => speakOne(d, c, text, opts, sig), { signal });
 }
 
+/** ElevenLabs speaks its own API (not OpenAI's /audio/speech): an xi-api-key header and the voice id in the path. */
+export const isElevenLabs = (baseUrl: string) => /(^|\/\/|\.)elevenlabs\.io(\/|:|$)/i.test(baseUrl);
+
+/**
+ * The voice when nothing picked one: the job option `voice`, else a voice the provider has. Kokoro (and Argos) know
+ * af_heart; OpenAI's models (direct or through OpenRouter) know marin; ElevenLabs needs a voice id picked in Models.
+ */
+export function defaultVoice(c: JobConfig): string {
+  const v = typeof c.options?.voice === 'string' ? c.options.voice.trim() : '';
+  if (v) return v;
+  if (isElevenLabs(c.baseUrl)) return '';
+  if (/(^|\/)(gpt-[\w.-]*tts|tts-1)/i.test(c.model)) return 'marin';
+  // OpenRouter's other speech models each have their own voices (voices.ts lists them): leave it to the provider.
+  if (/(^|\/\/|\.)openrouter\.ai(\/|:|$)/i.test(c.baseUrl)) return '';
+  return 'af_heart';
+}
+
+/** Speak with one given model, outside the job's chain (the Models page tries a voice before it is saved). */
+export const speakWith = (d: Deps, c: JobConfig, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' } = {}, signal?: AbortSignal) => speakOne(d, c, text, opts, signal);
+
 async function speakOne(d: Deps, c: JobConfig, text: string, opts: { voice?: string; speed?: number; format?: 'mp3' | 'wav' | 'opus' }, signal?: AbortSignal): Promise<{ audio: Uint8Array; mime: string }> {
   const format = opts.format ?? 'mp3';
-  const r = await post(d, 'voice', c, '/audio/speech', { ...bodyOptions(c), model: c.model, input: text.slice(0, 4000), voice: opts.voice ?? (c.options?.voice as string) ?? 'af_heart', speed: opts.speed ?? 1, response_format: format }, signal);
+  const voice = opts.voice || defaultVoice(c);
+  if (isElevenLabs(c.baseUrl)) {
+    if (!voice) throw new ModelUnavailable('voice', 'Pick a voice for ElevenLabs in Models (Voice: Default voice)');
+    const r = await post(d, 'voice', c, `/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, { text: text.slice(0, 4000), model_id: c.model && c.model !== 'default' ? c.model : 'eleven_multilingual_v2', ...(opts.speed && opts.speed !== 1 ? { voice_settings: { speed: opts.speed } } : {}) }, signal);
+    return { audio: new Uint8Array(await r.arrayBuffer()), mime: 'audio/mpeg' };
+  }
+  const ask = (fmt: string) => post(d, 'voice', c, '/audio/speech', { ...bodyOptions(c), model: c.model, input: text.slice(0, 4000), ...(voice ? { voice } : {}), speed: opts.speed ?? 1, response_format: fmt }, signal);
+  let r: Response;
+  let sent: string = format;
+  try { r = await ask(format); }
+  catch (e: any) {
+    // Some providers (seen on OpenRouter) take only certain formats and say which: ask again in one the browser plays.
+    const m = /response_format[^.]*not supported[^]*?Supported:\s*([\w ,]+)/i.exec(String(e?.message ?? ''));
+    if (!m) throw e;
+    const ok = m[1].toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const next = ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'].find((f) => f !== format && ok.includes(f));
+    if (!next) throw e;
+    sent = next;
+    r = await ask(next);
+  }
   const buf = new Uint8Array(await r.arrayBuffer());
-  return { audio: buf, mime: r.headers.get('content-type') ?? (format === 'mp3' ? 'audio/mpeg' : format === 'wav' ? 'audio/wav' : 'audio/ogg') };
+  // Raw PCM (OpenAI's convention: 24 kHz, 16-bit, mono) gets a WAV header so a browser can play it.
+  if (sent === 'pcm') return { audio: pcmToWav(buf, 24000), mime: 'audio/wav' };
+  const mime = r.headers.get('content-type');
+  return { audio: buf, mime: mime && !/octet-stream/i.test(mime) ? mime : (sent === 'mp3' ? 'audio/mpeg' : sent === 'wav' ? 'audio/wav' : sent === 'aac' ? 'audio/aac' : sent === 'flac' ? 'audio/flac' : 'audio/ogg') };
+}
+
+/** A WAV file around raw 16-bit little-endian mono PCM. */
+export function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
+  const out = new Uint8Array(44 + pcm.length);
+  const v = new DataView(out.buffer);
+  const tag = (o: number, t: string) => { for (let i = 0; i < 4; i++) out[o + i] = t.charCodeAt(i); };
+  tag(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  tag(36, 'data'); v.setUint32(40, pcm.length, true);
+  out.set(pcm, 44);
+  return out;
 }
 
 // ---- extra: embeddings -----------------------------------------------------

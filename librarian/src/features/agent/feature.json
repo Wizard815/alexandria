@@ -10,6 +10,7 @@
     "clock": "^1",
     "connections": "^1",
     "minerva": "^1",
+    "models": "^1",
     "mods": "^1",
     "modules": "^1",
     "playerhelp": "^1",

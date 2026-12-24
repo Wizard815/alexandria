@@ -10,48 +10,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Deps } from '../../app.ts';
-import { chat, jobConfig, ModelUnavailable, type JobConfig } from '../../core/ai.ts';
+import { chat, jobConfig, ModelUnavailable } from '../../core/ai.ts';
 import { one } from '../../core/db.ts';
 import { HttpError } from '../../core/util.ts';
-import { listModels } from '../models/argos.ts';
+import { forgetSight, sightOf, type Sight } from '../models/sight.ts';
 
-export type Sight = 'yes' | 'no' | 'unknown';
+export type { Sight };
+/** For tests: forget what was looked up. */
+export const forgetVision = forgetSight;
+
 export interface VisionCheck { model: string | null; sees: Sight; why: string }
-
-const CACHE_MS = 10 * 60_000;
-const seen = new Map<string, { at: number; sees: Sight }>();
 
 /** Whether the model attached to map vision can see pictures, from the provider's model list. */
 export async function visionCheck(d: Deps): Promise<VisionCheck> {
   const c = jobConfig(d, 'vision');
   if (!c) return { model: null, sees: 'no', why: 'No model is attached for map vision or the GM assistant (Admin → Models).' };
-  const key = `${c.baseUrl}|${c.model}`;
-  const hit = seen.get(key);
-  let sees: Sight;
-  if (hit && Date.now() - hit.at < CACHE_MS) sees = hit.sees;
-  else {
-    sees = await lookUp(d, c);
-    seen.set(key, { at: Date.now(), sees });
-  }
+  const sees = await sightOf(d, c);
   const why = sees === 'yes' ? `${c.model} can see pictures.`
     : sees === 'no' ? `${c.model} cannot see pictures. Attach a model that can (for example Hy4 Flash, Gemma 3 or Qwen VL) to Oracle (Map vision) in Admin → Models.`
     : `The provider does not say whether ${c.model} can see pictures; it is tried, and a model that cannot will answer badly.`;
   return { model: c.model, sees, why };
 }
-
-async function lookUp(d: Deps, c: JobConfig): Promise<Sight> {
-  try {
-    const models = await listModels(d, { baseUrl: c.baseUrl, apiKey: c.apiKey });
-    const m = models.find((x) => x.id === c.model) ?? models.find((x) => x.id.toLowerCase() === c.model.toLowerCase());
-    if (!m) return 'unknown';
-    if (m.vision) return 'yes';
-    // A model whose metadata says nothing about input is not proof it is blind.
-    return m.inputModalities.length ? 'no' : 'unknown';
-  } catch { return 'unknown'; }
-}
-
-/** For tests: forget what was looked up. */
-export const forgetVision = () => seen.clear();
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const IMAGE_MIME = /^image\/(png|jpe?g|webp|gif)$/i;

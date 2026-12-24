@@ -112,11 +112,15 @@ const feature: Feature = {
     // NPC voices listen to encounters and quick events (once per app; routes are built once).
     startNpcVoices(d);
 
-    // Voice names the voice model offers (Argos lists Kokoro's voices); empty when unknown.
+    // Voices the voice model offers (models/voices.ts: Kokoro and other servers, OpenAI, OpenRouter, ElevenLabs);
+    // `voices` are the ids to send, `named` the same with a readable name (ElevenLabs ids are not words).
     r.get('/voices', requireGM, async (_req, res) => {
-      let names: string[] = [];
-      try { names = await (await import('../models/index.ts')).listVoiceNames(d); } catch { /* no models feature or no list */ }
-      res.json({ voices: names });
+      try {
+        const { voicesFor } = await import('../models/voices.ts');
+        const { jobConfig } = await import('../../core/ai.ts');
+        const list = await voicesFor(d, jobConfig(d, 'voice'));
+        res.json({ voices: list.voices.map((v) => v.id), named: list.voices, current: list.current, note: list.note });
+      } catch { res.json({ voices: [] }); }
     });
     r.get('/presets', requireGM, (_req, res) => res.json(all<any>(db, 'SELECT * FROM voice_presets WHERE world_id = ? ORDER BY name', wid(res)).map(presetOut)));
     const fields = (b: any, cur?: any) => ({
