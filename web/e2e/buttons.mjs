@@ -57,6 +57,13 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       if (/already there/.test(body)) { console.log(`  note: ${tag} ${here}: a move raced the GM crawl (${body.slice(0, 60)})`); return; }
       if (/already|no longer possible|waiting for the GM|do not have|No session|offer is gone|Nothing to decline/i.test(body)) { console.log(`  note: ${tag} ${here}: a trade or broker offer raced the GM crawl (${body.slice(0, 80)})`); return; }
     }
+    // The desktop and the phone GM crawl share one world: one can close a quick event while the other still shows it, and the
+    // server rightly refuses the second Resolve ("Already closed"). Only that answer on that route is a race, not a bug.
+    if (user === 'gm' && s === 409 && r.request().method() === 'POST' && /\/quick-events\/[^/]+\/resolve$/.test(r.url())) {
+      conflictUrls.add(r.url());
+      const body = await r.text().catch(() => '');
+      if (/Already closed/.test(body)) { console.log(`  note: ${tag} ${here}: a quick event was closed by the other GM crawl first`); return; }
+    }
     bad(`${s} ${r.request().method()} ${r.url().replace(base, '')}`);
   });
   page.on('requestfailed', (r) => { const f = r.failure()?.errorText ?? ''; if (!/ABORTED/.test(f) && !r.url().includes('fonts.g') && !r.url().includes('/events')) bad(`request failed (${f}) ${r.url().replace(base, '')}`); });
