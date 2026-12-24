@@ -11,14 +11,14 @@ body:has(.bottomnav) .dock.at-top { bottom: auto; }
 .dock-btn.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-strong); }
 .dock-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .dock-text { font-size: 13px; white-space: nowrap; }
-.dock-badge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; }
+.dock-badge { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 700; }
 .dock-live { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #E5484D; animation: au-pulse 1.6s infinite; }
 .dock-toggle { display: none; position: relative; order: 100; width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 16px; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 @media (max-width: 760px) {
   .dock-toggle { display: inline-flex; align-items: center; justify-content: center; }
   .dock:not(.open) .dock-slot:not(.keep) { display: none; }
-  /* A dot on the folded button when something wants attention (unread chat, recording, sound blocked). */
-  .dock:not(.open):has(.dock-badge, .dock-live, .dock-btn.primary) .dock-toggle::after { content: ''; position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; border-radius: 50%; background: var(--danger); border: 2px solid var(--panel); }
+  /* A dot on the folded button when a folded-away tool wants attention (recording, sound blocked); kept buttons show their own badge. */
+  .dock:not(.open):has(.dock-slot:not(.keep) :is(.dock-badge, .dock-live, .dock-btn.primary)) .dock-toggle::after { content: ''; position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; border-radius: 50%; background: var(--danger); border: 2px solid var(--panel); }
   .dock-text { display: none; }
   .dock-btn { padding: 0; width: 44px; }
   .dock { gap: 6px; }
@@ -35,3 +35,17 @@ body:has(.bottomnav) .dock.at-top { bottom: auto; }
 .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 /* A modal (a quick event, a confirm) is in front: the dock goes under its backdrop so no dock button covers its buttons. */
 body:has(.modal-back) .dock, body:has(.modal-back) .dock-panel { z-index: 40; }
+/* The tab strip on top of every chat panel (ui/Chats.tsx): one tap between the table chat, the assistant, quick chat, the Squire. */
+.chat-tabs { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.chat-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.chat-tab:hover { border-color: var(--accent); }
+.chat-tab:disabled { opacity: 1; cursor: default; }
+.chat-tab.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-strong); font-weight: 600; }
+.chat-tab-badge { min-width: 18px; height: 18px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 700; }
+/* A chat panel's first row: the tabs, then its own buttons (close, hide...). */
+.chat-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ag-head .chat-tabs, .chat-head .chat-tabs { flex: 1; }
+/* In the assistant's narrow header the tabs stay on one row. */
+.ag-head .chat-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ag-head .chat-tab { padding: 0 8px; }
+@media (max-width: 760px) { .chat-tab { min-height: 36px; } }

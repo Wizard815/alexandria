@@ -1,5 +1,7 @@
 // Trade offers between two players: A gives an item and/or coin, B gives an
-// item and/or coin back. Accepting makes both moves in one transaction, using
+// item and/or coin back. Asking for nothing makes it a gift: handed over at
+// once (giveNow), like passing something across the table, and kept in the
+// same list as an accepted trade. Accepting makes both moves in one transaction, using
 // the same rules as free giving in the inventory (you can only hand over what
 // you own, stacks merge, every move is logged in `transfers` and the coin
 // ledger). Declining or cancelling moves nothing.
@@ -51,24 +53,24 @@ function logTransfer(db: DB, worldId: string, by: string, t: { kind: 'coin' | 'i
   return tid;
 }
 
-function moveCoin(db: DB, worldId: string, from: string, to: string, amount: number, by: string, note: string, label: (x: string) => string) {
+function moveCoin(db: DB, worldId: string, from: string, to: string, amount: number, by: string, note: string, label: (x: string) => string, gift = false) {
   if (spendable(db, worldId, from) < amount) throw new HttpError(402, `Not enough coin: ${label(from)} would need ${money(amount)}`);
   const tid = logTransfer(db, worldId, by, { kind: 'coin', from, to, amount, note });
-  run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), worldId, from, -amount, `Trade with ${label(to)}`.slice(0, 200), by, now(), tid);
-  run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), worldId, to, amount, `Trade with ${label(from)}`.slice(0, 200), by, now(), tid);
+  run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), worldId, from, -amount, (gift ? `Gift to ${label(to)}` : `Trade with ${label(to)}`).slice(0, 200), by, now(), tid);
+  run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), worldId, to, amount, (gift ? `Gift from ${label(from)}` : `Trade with ${label(from)}`).slice(0, 200), by, now(), tid);
 }
 
 export const tradeOut = (t: any) => ({
   id: t.id, from: t.from_id, to: t.to_id,
   offer: { itemId: t.offer_item_id, item: t.offer_item_name, qty: t.offer_qty, cp: t.offer_cp },
   want: { item: t.want_item_name, qty: t.want_qty, cp: t.want_cp },
+  gift: !t.want_item_name && !t.want_cp,
   note: t.note, status: t.status, reason: t.fail_reason, at: t.created_at, decidedAt: t.decided_at,
 });
 
 export function createTrade(db: DB, worldId: string, t: TradeInput) {
   if (t.fromId === t.toId) throw new HttpError(400, 'Pick someone else to trade with');
   if (!t.offerItemId && !t.offerCp) throw new HttpError(400, 'Offer an item or some coin');
-  if (!t.wantItemName && !t.wantCp) throw new HttpError(400, 'Ask for an item or some coin');
   let offerName: string | null = null;
   if (t.offerItemId) offerName = ownedItem(db, worldId, t.fromId, t.offerItemId, t.offerQty).name;
   if (t.offerCp && spendable(db, worldId, t.fromId) < t.offerCp) throw new HttpError(402, `You only have ${money(Math.max(0, spendable(db, worldId, t.fromId)))}`);
@@ -85,7 +87,12 @@ export function createTrade(db: DB, worldId: string, t: TradeInput) {
  * hand over when B has several that match the name.
  */
 export function acceptTrade(db: DB, worldId: string, tradeId: string, by: string, wantItemId: string | null, label: (x: string) => string) {
-  return tx(db, () => {
+  return tx(db, () => settle(db, worldId, tradeId, by, wantItemId, label, by));
+}
+
+/** The moves of an accepted trade (call inside a transaction). `actor` is who is recorded as making them. */
+function settle(db: DB, worldId: string, tradeId: string, by: string, wantItemId: string | null, label: (x: string) => string, actor: string) {
+  {
     const t = one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ? AND world_id = ?', tradeId, worldId);
     if (!t) throw new HttpError(404, 'Trade not found');
     if (t.to_id !== by) throw new HttpError(403, 'Only the person it was offered to can accept');
@@ -94,7 +101,8 @@ export function acceptTrade(db: DB, worldId: string, tradeId: string, by: string
     if (t.want_item_name) {
       if (wantItemId) mine = ownedItem(db, worldId, by, wantItemId, t.want_qty);
       else {
-        const candidates = all<any>(db, `SELECT * FROM items WHERE world_id = ? AND owner = ? AND status = 'approved' AND lower(name) = lower(?) ORDER BY qty DESC`, worldId, by, t.want_item_name);
+        // Skip a stack with a change waiting for the GM: another stack of the same thing can still go.
+        const candidates = all<any>(db, `SELECT * FROM items i WHERE world_id = ? AND owner = ? AND status = 'approved' AND lower(name) = lower(?) AND NOT EXISTS (SELECT 1 FROM item_changes c WHERE c.item_id = i.id AND c.status = 'pending') ORDER BY qty DESC`, worldId, by, t.want_item_name);
         const found = candidates.find((c) => c.qty >= t.want_qty);
         if (!found) throw new HttpError(409, `You do not have ${t.want_qty} ${t.want_item_name}`);
         mine = ownedItem(db, worldId, by, found.id, t.want_qty);
@@ -111,13 +119,15 @@ export function acceptTrade(db: DB, worldId: string, tradeId: string, by: string
     if (t.want_cp && spendable(db, worldId, by) < t.want_cp) throw new HttpError(402, `Not enough coin: you need ${money(t.want_cp)}`);
     // Stacks may merge during the first move, so read each row again before moving it.
     const fresh = (it: any) => one<any>(db, 'SELECT * FROM items WHERE id = ?', it.id)!;
-    if (theirs) { moveItem(db, worldId, fresh(theirs), by, t.offer_qty, by); logTransfer(db, worldId, by, { kind: 'item', from: t.from_id, to: by, item: theirs.name, qty: t.offer_qty, note: 'Trade' }); }
+    const gift = !t.want_item_name && !t.want_cp;
+    const why = gift ? 'Gift' : 'Trade';
+    if (theirs) { moveItem(db, worldId, fresh(theirs), by, t.offer_qty, actor); logTransfer(db, worldId, actor, { kind: 'item', from: t.from_id, to: by, item: theirs.name, qty: t.offer_qty, note: why }); }
     if (mine) { moveItem(db, worldId, fresh(mine), t.from_id, t.want_qty, by); logTransfer(db, worldId, by, { kind: 'item', from: by, to: t.from_id, item: mine.name, qty: t.want_qty, note: 'Trade' }); }
-    if (t.offer_cp) moveCoin(db, worldId, t.from_id, by, t.offer_cp, by, 'Trade', label);
+    if (t.offer_cp) moveCoin(db, worldId, t.from_id, by, t.offer_cp, actor, why, label, gift);
     if (t.want_cp) moveCoin(db, worldId, by, t.from_id, t.want_cp, by, 'Trade', label);
     run(db, `UPDATE sessionchat_trades SET status = 'accepted', decided_at = ? WHERE id = ?`, now(), t.id);
     return one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ?', t.id)!;
-  });
+  }
 }
 
 export function closeTrade(db: DB, worldId: string, tradeId: string, by: string, how: 'declined' | 'cancelled') {
@@ -127,4 +137,12 @@ export function closeTrade(db: DB, worldId: string, tradeId: string, by: string,
   if (t.status !== 'open') throw new HttpError(409, `This trade is already ${t.status}`);
   run(db, 'UPDATE sessionchat_trades SET status = ?, decided_at = ? WHERE id = ?', how, now(), t.id);
   return one<any>(db, 'SELECT * FROM sessionchat_trades WHERE id = ?', t.id)!;
+}
+
+/** A gift: the offer moves at once, in one transaction, and the row is stored already accepted. */
+export function giveNow(db: DB, worldId: string, t: TradeInput, label: (x: string) => string) {
+  return tx(db, () => {
+    const row = createTrade(db, worldId, { ...t, wantItemName: null, wantQty: 0, wantCp: 0 });
+    return settle(db, worldId, row.id, t.toId, null, label, t.fromId);
+  });
 }

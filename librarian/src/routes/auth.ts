@@ -82,8 +82,11 @@ export default function authRoutes(d: Deps) {
   // also needs the Authentik admin group. Returns a normal table session.
   r.post('/auth/authentik', (req, res) => {
     const secret = d.env.ALX_AUTHENTIK_GATE_SECRET ?? '';
+    // Off (no secret set): nothing to sign in with. 204, not 401, so the web app's check on every page load is not an
+    // error in the browser console.
+    if (!secret) { res.status(204).end(); return; }
     const gate = String(req.headers['x-authentik-gate'] ?? '');
-    if (!secret || !gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
+    if (!gate || !sameSecret(gate, secret)) throw new HttpError(401, 'Not signed in through Authentik');
     const user = String(req.headers['x-authentik-username'] ?? '').trim().toLowerCase();
     const map = new Map((d.env.ALX_AUTHENTIK_USERS ?? '').split(',').map((p) => p.split('=').map((x) => x.trim().toLowerCase())).filter((p) => p.length === 2 && p[0] && p[1]) as [string, string][]);
     const name = map.get(user) ?? user;
