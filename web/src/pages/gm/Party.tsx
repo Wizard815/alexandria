@@ -98,6 +98,7 @@ function Items({ owner, onDecided }: { owner: string; onDecided: () => Promise<v
   const reason = useReason();
   const [why, setWhy] = useState('');
   const [quiet, setQuiet] = useState(false);
+  const [only, setOnly] = useState('');
   const act = useAction();
   const [name, setName] = useState('');
   const [qty, setQty] = useState('1');
@@ -110,7 +111,7 @@ function Items({ owner, onDecided }: { owner: string; onDecided: () => Promise<v
 
   const add = (e: FormEvent) => act.run(async () => {
     e.preventDefault();
-    await w.addItem({ owner, name: name.trim(), qty: parseInt(qty, 10) || 1, ...(weightOn && weight ? { weight: Number(weight) } : {}), note, gmNote, reason: why.trim(), image, ...(pageId ? { pageId } : {}), ...(quiet ? { quiet: true } : {}) });
+    await w.addItem({ owner, name: name.trim(), qty: parseInt(qty, 10) || 1, ...(weightOn && weight ? { weight: Number(weight) } : {}), note, gmNote, reason: why.trim(), image, ...(pageId ? { pageId } : {}), ...(quiet ? { quiet: true } : only && owner === 'party' ? { tellOnly: only } : {}) });
     setPageId(null); setName(''); setQty('1'); setWeight(''); setNote(''); setGmNote(''); setWhy(''); setImage(null);
     void inv.reload();
   });
@@ -169,7 +170,7 @@ function Items({ owner, onDecided }: { owner: string; onDecided: () => Promise<v
           </div>
           <PagePicker value={pageId} onChange={setPageId} />
           <ImageField value={image} name={name} onChange={setImage} />
-          <QuietToggle on={quiet} set={setQuiet} party={owner === 'party'} />
+          <QuietToggle on={quiet} set={setQuiet} party={owner === 'party'} only={only} setOnly={setOnly} />
           {reason.need && !quiet && <Field label="Why" help={owner === 'party' ? 'The party sees this with the change' : 'The player sees this and can confirm or dispute'}><input required value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} placeholder="Loot from the crypt" /></Field>}
           <ErrorBox error={act.error} />
           <div className="row end"><button type="submit" className="btn primary small" disabled={act.busy || !name.trim() || (reason.need && !quiet && !why.trim())}>Add item</button></div>
@@ -190,10 +191,11 @@ function EditRow({ it, weightOn, players, ask, onDone }: { it: any; weightOn: bo
   const [owner, setOwner] = useState(it.owner);
   const [why, setWhy] = useState('');
   const [quiet, setQuiet] = useState(false);
+  const [only, setOnly] = useState('');
   const [image, setImage] = useState<string | null>(it.image ?? null);
   const [pageId, setPageId] = useState<string | null>(it.pageId ?? null);
   const save = () => act.run(async () => {
-    await w.updateItem(it.id, { name, qty: parseInt(qty, 10) || 0, note, gmNote, owner, image, pageId, reason: why.trim(), ...(quiet ? { quiet: true } : {}), ...(weightOn ? { weight: weight === '' ? null : Number(weight) } : {}) });
+    await w.updateItem(it.id, { name, qty: parseInt(qty, 10) || 0, note, gmNote, owner, image, pageId, reason: why.trim(), ...(quiet ? { quiet: true } : only && (owner === 'party' || it.owner === 'party') ? { tellOnly: only } : {}), ...(weightOn ? { weight: weight === '' ? null : Number(weight) } : {}) });
     onDone();
   });
   return (
@@ -217,11 +219,11 @@ function EditRow({ it, weightOn, players, ask, onDone }: { it: any; weightOn: bo
           </div>
           <PagePicker value={pageId} onChange={setPageId} />
           <ImageField value={image} name={name} onChange={setImage} />
-          <QuietToggle on={quiet} set={setQuiet} party={it.owner === 'party'} />
+          <QuietToggle on={quiet} set={setQuiet} party={it.owner === 'party'} only={only} setOnly={setOnly} />
           {!quiet && <Field label="Why" help="The owner sees this and can confirm or dispute"><input value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} placeholder="Used it on the door" /></Field>}
           <ErrorBox error={act.error} />
           <div className="row end">
-            <button type="button" className="btn small danger" disabled={act.busy} onClick={() => { const r = quiet ? '' : why.trim() || ask(`remove ${it.name}`); if (r !== null && confirm(`Remove ${it.name}?`)) void act.run(async () => { await w.call('DELETE', `/inventory/${it.id}`, { reason: r, ...(quiet ? { quiet: true } : {}) }); onDone(); }); }}>Remove</button>
+            <button type="button" className="btn small danger" disabled={act.busy} onClick={() => { const r = quiet ? '' : why.trim() || ask(`remove ${it.name}`); if (r !== null && confirm(`Remove ${it.name}?`)) void act.run(async () => { await w.call('DELETE', `/inventory/${it.id}`, { reason: r, ...(quiet ? { quiet: true } : only && it.owner === 'party' ? { tellOnly: only } : {}) }); onDone(); }); }}>Remove</button>
             <button type="button" className="btn small" onClick={onDone}>Cancel</button>
             <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void save()}>Save</button>
           </div>

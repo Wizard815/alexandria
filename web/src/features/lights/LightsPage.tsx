@@ -163,6 +163,7 @@ function Hooks() {
   const { w } = useWorld();
   const hooks = useLoad(() => w.call<any>('GET', '/lights/hooks'), [w]);
   const scenes = useLoad(() => w.call<Scene[]>('GET', '/lights/scenes'), [w]);
+  const cues = useLoad(() => w.call<{ key: string; label: string; from: string; color?: string }[]>('GET', '/lights/cues'), [w]);
   const act = useAction();
   if (!hooks.data || !scenes.data) return <Loading />;
   const patch = (body: any) => act.run(async () => { hooks.setData(await w.call('PUT', '/lights/hooks', body)); });
@@ -179,6 +180,21 @@ function Hooks() {
           )}
         </div>
       ))}
+      {!!cues.data?.length && <h3>From other addons</h3>}
+      {cues.data?.map((c) => {
+        const cur = hooks.data.cues?.[c.key] ?? { on: false, scene: '', color: c.color ?? '#ffffff' };
+        return (
+          <div key={c.key} className="card row between">
+            <Switch checked={!!cur.on} onChange={(v) => void patch({ cues: { [c.key]: { on: v } } })} label={`${c.from}: ${c.label}`} />
+            <div className="row">
+              <select aria-label={`${c.label}: scene`} value={cur.scene} onChange={(e) => void patch({ cues: { [c.key]: { scene: e.target.value } } })}>
+                <option value="">(flash a colour)</option>{scenes.data!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              {!cur.scene && <input type="color" aria-label={`${c.label}: flash colour`} value={cur.color} onChange={(e) => void patch({ cues: { [c.key]: { color: e.target.value } } })} />}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -20,9 +20,9 @@ export const GROUPS = ['At the table', 'My character', 'World', 'Settings & acco
 export const FALLBACK_GROUP = 'More';
 const GROUP_OF: Record<string, string> = {};
 const put = (g: (typeof GROUPS)[number], ...ids: string[]) => ids.forEach((id) => { GROUP_OF[id] = g; });
-put('At the table', '', 'live', 'crew', 'assistant', 'stage', 'chat', 'rules', 'whiteboard', 'map', 'travel', 'ask', 'tavern');
+put('At the table', '', 'live', 'crew', 'assistant', 'stage', 'chat', 'rules', 'whiteboard', 'map', 'travel', 'ask', 'tavern', 'tables', 'safety', 'delve');
 put('My character', 'sheet', 'me', 'inventory', 'codex', 'downtime', 'house-rules', 'handwriting', 'journal', 'squire-notebook');
-put('World', 'library', 'compendium', 'people', 'encounters', 'world-calendar', 'calendar', 'bible', 'biblio', 'log', 'broker', 'shop', 'messages');
+put('World', 'quests', 'rumours', 'factions', 'weather', 'library', 'compendium', 'people', 'encounters', 'world-calendar', 'calendar', 'bible', 'biblio', 'log', 'broker', 'shop', 'messages');
 // Device and table setup: the phone as a microphone, its recordings, and the colour the room lights show on your turn.
 put('Settings & account', 'audio', 'recordings', 'lights', 'app', 'discord', 'my-keys', 'connect');
 /** A page nobody has filed yet lands in "More", so a new feature never goes missing. */

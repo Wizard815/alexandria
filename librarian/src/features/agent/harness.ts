@@ -66,6 +66,7 @@ import { saveProblem } from '../mods/drafts.ts';
 import { ruleHints } from '../mods/assist.ts';
 import { switchById } from '../mods/switches.ts';
 import { alwaysNote } from '../mods/homebrew.ts';
+import { assistantNotes } from '../../core/notes.ts';
 import { enabledModFiles } from '../mods/store.ts';
 import { heldItemFacts, itemHints } from '../shop/assist.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
@@ -1210,6 +1211,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
     {
       const always = alwaysNote(enabledModFiles(d.db, c.worldId), gmHarness);
       if (always) built.text += `\n\n${always}`;
+      const notes = assistantNotes(d.db, c.worldId, gmHarness);
+      if (notes) built.text += `\n\n${notes}`;
     }
     // Items from the world's item database that the GM's message names (a new homebrew item has no word in the tool picker).
     if (gmHarness) {

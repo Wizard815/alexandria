@@ -1,0 +1,15 @@
+{
+  "name": "Delve",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "delve",
+  "addonName": "Delve",
+  "requires": {
+    "clock": "^1",
+    "tables": "^1"
+  },
+  "worksWith": {
+    "lights": "^1",
+    "weather": "^1"
+  }
+}

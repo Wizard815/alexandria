@@ -790,6 +790,14 @@ const PLAYER_ROUTES = [
   'POST /travel/log', 'PATCH /travel/log/:lid', 'DELETE /travel/log/:lid', 'POST /travel/routes', 'PATCH /travel/routes/:rid', 'DELETE /travel/routes/:rid', 'POST /travel/routes/:rid/vote',
   'POST /travel/routes/:rid/comments', 'DELETE /travel/routes/:rid/comments/:cid', 'POST /travel/presence', 'POST /travel/routes/:rid/reverse',
   'POST /travel/plans', 'PATCH /travel/plans/:pid', 'DELETE /travel/plans/:pid', 'POST /travel/plans/:pid/reverse',
+  // Random tables and decks: a player rolls a table and draws or discards from a deck the GM lets them see (checked per table/deck).
+  'POST /tables/roll', 'POST /tables/t/:id/roll', 'POST /tables/d/:id/draw', 'POST /tables/d/:id/discard',
+  // Safety tools: a player sets their own lines and veils, pauses the table, and answers a check-in (their own answer only).
+  'PUT /safety/mine', 'POST /safety/pause', 'POST /safety/checkin/answer',
+  // Quests: a player votes on and adds notes to a quest they can see. Scene challenges: a player makes a check for their own character.
+  'POST /quests/q/:id/vote', 'POST /quests/q/:id/note', 'POST /challenges/c/:id/check',
+  // Rumours: a player gathers rumours where the party is. Delve: the party lights and tends its own light sources.
+  'POST /rumours/gather', 'POST /delve/d/:id/lights', 'PATCH /delve/d/:id/lights/:lid',
 ];
 /** Routes outside a world that are for any signed-in person, or for no one signed in. */
 const EVERYONE = /^(POST|PUT|DELETE) \/api\/(setup|auth\/(login|reset|logout|authentik)|join|me\/(theme|password|notifications|ui\/)|keys(\/:id)?|admin-auth\/(login|logout)|media\/|intake\/|apps\/builds\/|push\/)/;

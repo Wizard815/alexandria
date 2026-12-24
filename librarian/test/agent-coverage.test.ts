@@ -256,6 +256,17 @@ const dtEvent = async () => {
 
 const ARGS: Record<string, Maker> = {
   import_content: () => ({ source: 'open5e', books: ['tob'], kinds: ['condition'] }),
+  roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
+  draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
+  delve_turn: async () => ({ delveId: (await gm('POST', '/delve/d', { name: `Coverage crypt ${Math.random().toString(36).slice(2, 8)}` })).id, action: 'explore' }),
+  set_person_standing: async () => ({ personId: await person(), by: 1, note: 'helped at the docks' }),
+  tick_faction: async () => ({ factionId: (await gm('POST', '/factions/f', { name: `Coverage guild ${Math.random().toString(36).slice(2, 8)}` })).id, by: 1 }),
+  set_weather: async () => { const r = (await gm('GET', '/weather')).regions[0]; return { regionId: r.id, label: r.ladder[0].label }; },
+  start_challenge: () => ({ template: 'chase', title: `Coverage chase ${Math.random().toString(36).slice(2, 8)}` }),
+  score_challenge: async () => ({ challengeId: (await gm('POST', '/challenges/c', { template: 'heist', start: true, title: `Coverage heist ${Math.random().toString(36).slice(2, 8)}` })).id, skill: 'Stealth', outcome: 'success' }),
+  make_quest: () => ({ title: `Coverage quest ${Math.random().toString(36).slice(2, 8)}`, steps: ['Find the well'] }),
+  set_quest_status: async () => ({ questId: (await gm('POST', '/quests/q', { title: `Coverage status ${Math.random().toString(36).slice(2, 8)}` })).id, status: 'done' }),
+  make_table: () => ({ name: `Coverage table ${Math.random().toString(36).slice(2, 8)}`, die: 'd4', rows: [{ min: 1, max: 4, text: 'a thing' }] }),
   run_macro: () => once('macro', async () => { await gm('POST', '/actions/macros', { name: 'Coverage roll', steps: [{ action: 'dice.roll' }] }); return 'ok'; }).then(() => ({ macro: 'Coverage roll' })),
   share_library_item: () => ({ kind: 'page', id: ID.saltmarsh, to: 'party', notify: true }),
   read_page: () => ({ page: ID.saltmarsh }),

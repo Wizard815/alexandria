@@ -1,0 +1,41 @@
+// The starting topics for the lines-and-veils checklist (our own wording). The GM can add, rename and remove them.
+export const STARTER_TOPICS: { group: string; label: string }[] = [
+  { group: 'Violence', label: 'Graphic violence and gore' },
+  { group: 'Violence', label: 'Torture' },
+  { group: 'Violence', label: 'Harm to children' },
+  { group: 'Violence', label: 'Harm to animals' },
+  { group: 'Violence', label: 'Violence by police or soldiers against people' },
+  { group: 'Body and mind', label: 'Body horror' },
+  { group: 'Body and mind', label: 'Self-harm' },
+  { group: 'Body and mind', label: 'Suicide' },
+  { group: 'Body and mind', label: 'Mind control or losing control of your character' },
+  { group: 'Body and mind', label: 'Mental illness' },
+  { group: 'Body and mind', label: 'Pregnancy and childbirth' },
+  { group: 'Body and mind', label: 'Disease and plague' },
+  { group: 'People', label: 'Sexual content' },
+  { group: 'People', label: 'Romance between player characters' },
+  { group: 'People', label: 'Romance with characters the GM plays' },
+  { group: 'People', label: 'Abuse in families or relationships' },
+  { group: 'People', label: 'Slavery' },
+  { group: 'People', label: 'Racism and bigotry' },
+  { group: 'People', label: 'Death of a loved one' },
+  { group: 'World', label: 'Real-world religion' },
+  { group: 'World', label: 'Real-world politics' },
+  { group: 'World', label: 'Drugs and alcohol' },
+  { group: 'Fears', label: 'Spiders and insects' },
+  { group: 'Fears', label: 'Being trapped in small spaces' },
+  { group: 'Fears', label: 'Drowning' },
+  { group: 'Fears', label: 'Fire' },
+  { group: 'Fears', label: 'Heights' },
+  { group: 'Fears', label: 'Needles' },
+];
+
+/** Session zero questions the GM answers for everyone. */
+export const STARTER_QUESTIONS: string[] = [
+  'What is the tone: light and funny, heroic, grim, or a mix?',
+  'Can player characters fight or steal from each other?',
+  'How likely is character death, and what happens after one?',
+  'How do we handle a player who misses a session?',
+  'Phones, snacks and breaks: what are the table habits?',
+  'What happens when the rules are unclear: GM call now, look it up later?',
+];

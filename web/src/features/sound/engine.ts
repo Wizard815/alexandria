@@ -148,6 +148,8 @@ export class Engine {
       if (old) void old.fadeTo(0, ev.fadeMs).then(() => old.stopNow());
       return;
     }
+    // A volume change for what is playing (Safety tools ducks the music during a pause), not a new track.
+    if (old && ev.action === 'set') { old.volume = ev.volume; old.apply(); return; }
     const v = await this.make('music', ev.url, true, ev.volume);
     if (!v) return;
     v.level = 0; v.apply();
