@@ -89,6 +89,7 @@ export const GM_NAMES: Record<string, GMName> = {
   foundry: { group: 'setup', label: 'Foundry VTT', icon: 'fa-chess-rook', desc: 'Keep a Foundry world in step: maps, tokens, fog, HP and conditions.' },
   roll20: { group: 'setup', label: 'Roll20', icon: 'fa-dice-d20', desc: 'Keep a Roll20 game in step: HP, conditions, rolls and handouts.' },
   owlbear: { group: 'setup', label: 'Owlbear Rodeo', icon: 'fa-chess-board', desc: 'Play online on an Owlbear Rodeo table with your maps and fog of war.' },
+  'audit-log': { group: 'setup', label: 'Audit log', icon: 'fa-clipboard-list', desc: 'What the app did, session by session: errors, slow pages, model calls and app errors, to check a night went well or find a bug.' },
 };
 
 /**
@@ -99,7 +100,7 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'audit-log',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
   'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
 ]);

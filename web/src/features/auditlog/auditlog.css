@@ -1,0 +1,37 @@
+/* Setup → Audit log */
+.al-top { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.al-mark { flex: 1 1 320px; max-width: 560px; }
+.al-mark .input { flex: 1 1 auto; }
+.al-verdict { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
+.al-verdict.green { color: var(--ok-text); }
+.al-verdict.gold { color: var(--accent-strong); }
+.al-verdict.red { color: var(--danger-text); }
+.al-lines { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.al-h { font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 2px; font-weight: 600; }
+.al-h2 { font-size: 16px; margin: 0; }
+.al-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.al-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.al-table th { text-align: left; font-weight: 500; color: var(--muted); }
+.al-table td, .al-table th { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.al-table tr.bad td { color: var(--danger-text); }
+.al-filters { flex-wrap: wrap; }
+.al-list { display: flex; flex-direction: column; }
+.al-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 6px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.al-row:hover { background: var(--panel-2, rgba(127,127,127,0.06)); }
+.al-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.al-time { min-width: 76px; }
+.al-who { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-lvl { width: 16px; color: var(--muted); }
+.al-entry.warn .al-lvl { color: var(--accent-strong); }
+.al-entry.error .al-lvl { color: var(--danger-text); }
+.al-json { margin: 4px 0 8px 24px; padding: 8px 10px; max-height: 320px; overflow: auto; background: var(--input); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 640px) {
+  .al-time { min-width: 0; }
+  .al-who, .al-row .chip.tiny:first-of-type { display: none; }
+}
+.al-prose { font-family: inherit; font-size: 14px; }
+.al-prob-body { padding: 8px 6px 12px 24px; border-bottom: 1px solid var(--line); }
+.al-said { margin: 0; white-space: pre-wrap; font-size: 15px; }
+.al-mini { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.al-mini.warn .al-lvl { color: var(--accent-strong); }
+.al-mini.error .al-lvl { color: var(--danger-text); }

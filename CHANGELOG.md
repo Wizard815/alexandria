@@ -64,6 +64,7 @@ semver; a version with a `-` is a pre-release.
 - Pictures in the assistant chats (GM and players): attach, paste or drop up to 4; a chat model that can see gets them, otherwise the Oracle describes them for it ([docs/AGENTS.md](docs/AGENTS.md))
 - Voices: the Models page lists the voice model's voices (Kokoro/Argos, any self-hosted server with /audio/voices, OpenAI, OpenRouter, ElevenLabs) with a test phrase and Hear it; ElevenLabs speech; each player picks their Squire's voice ([docs/MODELS.md](docs/MODELS.md))
 - Voice in players' chats: the mic (the world's speech model) and Read aloud (the voice model, their own replies only); `agentPlayerVoice` turns it off ([docs/AGENTS.md](docs/AGENTS.md))
+- Session audit log addon: every change, crash, model call, app error and live event per table session, a health report with a verdict, Mark this moment, bug report and full log export, MCP tools; a Report a problem flag in the corner for the GM and players that sends their words with their recent error log, tracked open or fixed (docs/AUDIT_LOG.md)
 
 ## 1.5.0-beta.4 (BetaV1.5.4)
 

@@ -33,6 +33,7 @@ import type { Deps } from '../app.ts';
 import { classifiedMatch } from './levels.ts';
 import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
+import { hasTrail, trail } from './trail.ts';
 
 export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
 /** Jobs that answer in text. */
@@ -310,6 +311,13 @@ export const withAsker = <T>(a: Asker, fn: () => T): T => askerStore.run(a, fn);
 export const withoutAsker = <T>(fn: () => T): T => askerStore.exit(fn);
 /** Who the calls made from here are for (undefined: background work, or no signed-in request). */
 export const currentAsker = (): Asker | undefined => askerStore.getStore();
+/** Tell the trail (core/trail.ts, the session audit log) about a model call, in the world of whoever asked. */
+function trailModel(d: Deps, job: string, model: string, status: number, ms: number, error?: string) {
+  if (!hasTrail(d.db)) return;
+  const who = askerStore.getStore();
+  const bad = status === 0 || status >= 400;
+  trail(d.db, { worldId: who?.worldId ?? null, kind: 'model', name: `${job} ${bad ? (status || 'no answer') : 'ok'}`, level: bad ? 'error' : 'info', accountId: who?.accountId ?? null, role: who?.role ?? null, status, ms: Math.round(ms), detail: { job, model, ...(error ? { error } : {}) } });
+}
 /** The model calls running or waiting now for people in this world. */
 export const askingIn = (worldId: string): Asking[] => [...asking.values()].filter((a) => a.worldId === worldId);
 /** The priority the calls made from here run at. */
@@ -741,6 +749,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
     } catch (err: any) {
       guard.clear();
       recordCall(d.db, { job, model: c.model, status: 0, ms: performance.now() - t0 });
+      trailModel(d, job, c.model, 0, performance.now() - t0, guard.timedOut ? 'timed out' : String(err?.message ?? err).slice(0, 200));
       if (guard.timedOut) throw new ModelUnavailable(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError') throw err;
       throw new ModelUnavailable(job, `The ${job} model did not answer: ${String(err?.message ?? err).slice(0, 160)}`);
@@ -762,6 +771,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
       continue;
     }
     recordCall(d.db, { job, model: c.model, status: r.status, ms: performance.now() - t0 });
+    trailModel(d, job, c.model, r.status, performance.now() - t0);
     return { r, guard, attempts: n + 1, ttfbMs: performance.now() - t0 };
   }
 }

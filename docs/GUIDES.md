@@ -35,6 +35,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Generators](GENERATORS.md) | Names, loot, weather and other quick generators |
 | [Macros](MACROS.md) | Key bindings, trigger URLs and smart lights |
 | [Handwriting](HANDWRITING.md) | Reading handwritten notes into the library |
+| [Session audit log](AUDIT_LOG.md) | Check a session went well, find what broke and when, export a bug report |
 
 ## Your world and its memory
 

@@ -42,6 +42,7 @@ import { partInUse } from './core/liveparts.ts';
 import { partOffIn } from './core/worldaddons.ts';
 import type { Feature } from './features/types.ts';
 import { registerFeatureHooks } from './features/mods/codehooks.ts';
+import { hasTrail, trail } from './core/trail.ts';
 
 export interface Deps {
   db: DB;
@@ -90,6 +91,7 @@ export interface AppOptions {
 
 export function audit(db: DB, worldId: string | null, accountId: string | null, action: string, detail = '') {
   run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
+  trail(db, { worldId, kind: 'action', name: action, accountId, detail: detail ? { detail: detail.slice(0, 500) } : undefined });
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -195,7 +197,7 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/admin', adminSlot);
 
   const w = express.Router({ mergeParams: true });
-  w.use(authenticate(db), loadWorld(db), gmGoesFirst);
+  w.use(authenticate(db), loadWorld(db), trailRequests(db), gmGoesFirst);
   w.use(worldRoutes(deps));
   w.use('/library', libraryRoutes(deps));
   w.use('/requests', requestRoutes(deps));
@@ -288,6 +290,8 @@ export function createApp(opts: AppOptions = {}) {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
     console.error(err);
+    const wc = res.locals.w as WorldCtx | undefined;
+    trail(db, { worldId: wc?.world.id ?? null, kind: 'error', name: `${_req.method} ${worldPath(_req)}`, level: 'error', accountId: wc?.viewer.accountId ?? null, role: wc?.viewer.role ?? null, status: 500, detail: { message: String(err?.message ?? err).slice(0, 500), stack: String(err?.stack ?? '').split('\n').slice(0, 8).join('\n') } });
     res.status(500).json({ error: 'Something went wrong on the librarian' });
   });
 
@@ -297,6 +301,39 @@ export function createApp(opts: AppOptions = {}) {
   timer.unref();
 
   return { app, deps };
+}
+
+/** The path of a world request without /api/worlds/:world, so the same page reads the same in every world. */
+function worldPath(req: Request): string {
+  return (req.originalUrl.split('?')[0] ?? '').replace(/^\/api\/worlds\/[^/]+/, '') || '/';
+}
+
+/** A parsed JSON body worth keeping: not an upload (a Buffer of a file is never copied into the log), not empty. */
+const isPlainBody = (b: unknown): b is object => !!b && typeof b === 'object' && !ArrayBuffer.isView(b) && !(b instanceof ArrayBuffer) && Object.getPrototypeOf(b) === Object.prototype && Object.keys(b).length > 0;
+
+/**
+ * Every world request, once it is answered, for the trail (core/trail.ts, the session audit log): who, what, how it went
+ * and how long it took. A live event stream is not a request that finishes, so it is left out. Costs nothing with no listener.
+ */
+function trailRequests(db: DB) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!hasTrail(db) || /^\/events\/?$/.test(req.path)) return next();
+    const t0 = performance.now();
+    res.on('finish', () => {
+      const w = res.locals.w as WorldCtx | undefined;
+      if (!w) return;
+      const ms = Math.round(performance.now() - t0);
+      const status = res.statusCode;
+      const write = req.method !== 'GET' && req.method !== 'HEAD';
+      trail(db, {
+        worldId: w.world.id, kind: 'request', name: `${req.method} ${worldPath(req)}`,
+        level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+        accountId: w.viewer.accountId, role: w.viewer.role, status, ms,
+        detail: { write, ...(Object.keys(req.query ?? {}).length ? { query: req.query } : {}), ...(write && isPlainBody(req.body) ? { body: req.body } : {}) },
+      });
+    });
+    next();
+  };
 }
 
 /**
