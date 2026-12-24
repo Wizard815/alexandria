@@ -31,12 +31,13 @@ import { ctx, me, names, settings } from '../../routes/_shared.ts';
 import { addMessage, canRead, currentSession, viewMessage } from '../sessionchat/chat.ts';
 import { changeVitals, vitalsOf, type VitalsChange } from '../sheet/vitals.ts';
 import type { Feature } from '../types.ts';
+import { dropBoards, putBoard, takeMoves } from '../battlemap/board.ts';
 import {
   activity, agree, conditionsFromMarkers, firstTime, forget, guessAccount, linkOf, linksOf, markerMap, pendingPushes,
   rollFrom, validateMarkers, type R20Roll,
 } from './sync.ts';
 
-export const MOD_VERSION = '1.0.0';
+export const MOD_VERSION = '1.1.0';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FILES: Record<string, string> = { 'alexandria.mod.js': 'alexandria.mod.js', 'alexandria-bridge.user.js': 'alexandria-bridge.user.js' };
 const KEY_PREFIX = 'alx_r20_';
@@ -57,6 +58,8 @@ function modConfig(s: WorldSettings) {
     rollsIn: opt<boolean>(s, 'roll20RollsIn'),
     hp: opt<boolean>(s, 'roll20Hp'),
     conditions: opt<boolean>(s, 'roll20Conditions'),
+    // Token positions on the players' page, for the battle board (features/battlemap).
+    tokens: opt<boolean>(s, 'roll20Tokens'),
   };
 }
 
@@ -129,6 +132,21 @@ function applyEvent(d: Deps, worldId: string, owner: string, s: WorldSettings, e
       const who = link.r20_name;
       if (e.t === 'markers') return `${who}: conditions ${out.after.conditions.join(', ') || 'none'}`;
       return `${who}: HP ${before.hp ?? '?'} → ${out.after.hp ?? '?'}${out.after.maxHp !== null ? `/${out.after.maxHp}` : ''}${out.after.tempHp ? ` (+${out.after.tempHp} temp)` : ''}`;
+    }
+    case 'tokens': {
+      // The players' page: where every token stands, for the battle board. Only that page counts.
+      if (!opt<boolean>(s, 'roll20Tokens')) return '';
+      const pg = e.page && typeof e.page === 'object' ? e.page : {};
+      const pid = String(pg.id ?? '').slice(0, 80) || 'page';
+      const list = (Array.isArray(e.list) ? e.list.slice(0, 400) : []).map((t: any) => ({
+        id: t?.id, name: t?.name, x: t?.x, y: t?.y, w: t?.w, h: t?.h, hidden: t?.hidden === true,
+        account: typeof t?.character === 'string' && t.character ? linkOf(db, worldId, t.character)?.account_id ?? null : null,
+      }));
+      const first = !one(db, "SELECT 1 FROM board_pushed WHERE world_id = ? AND source = 'roll20' AND board_id = ?", worldId, pid);
+      putBoard(db, worldId, 'roll20', { id: pid, name: String(pg.name ?? '') || 'Roll20 page', cols: Number(pg.cols) || null, rows: Number(pg.rows) || null, feet: Number(pg.feet) || 5, canMove: true }, list);
+      dropBoards(db, worldId, 'roll20', [pid]);
+      d.hub.emit(worldId, 'battlemap', { kind: 'board' }, (v) => v.role === 'gm');
+      return first ? `Battle board: ${list.length} token${list.length === 1 ? '' : 's'} on ${String(pg.name ?? 'the players\' page')}` : '';
     }
     case 'roll': {
       if (!opt<boolean>(s, 'roll20RollsIn')) return '';
@@ -252,8 +270,11 @@ function bridgeRoutes(app: Express, d: Deps) {
         rolls = r.rolls;
         run(db, 'UPDATE roll20_bridges SET roll_cursor = ? WHERE world_id = ?', r.cursor, w);
       } else run(db, 'UPDATE roll20_bridges SET roll_cursor = ? WHERE world_id = ?', now(), w);
-      return { pushes, items, rolls };
+      // Token moves Alexandria asked for (a creature turn card, the board_move_token tool).
+      const moves = opt<boolean>(s, 'roll20Tokens') ? takeMoves(db, w, 'roll20') : [];
+      return { pushes, items, rolls, moves };
     });
+    for (const m of out.moves) activity(db, w, 'out', `Moved a token to square (${Math.round(m.x * 10) / 10}, ${Math.round(m.y * 10) / 10})`);
     for (const p of out.pushes) activity(db, w, 'out', `${p.name}: ${[p.hp !== undefined ? `HP ${p.hp}${p.maxHp != null ? `/${p.maxHp}` : ''}` : p.maxHp !== undefined ? `max HP ${p.maxHp}` : '', p.markers ? `markers ${p.markers.join(', ') || 'none'}` : ''].filter(Boolean).join(', ') || 'temporary HP'}`);
     for (const x of out.items) activity(db, w, 'out', x.kind === 'handout' ? `Handout "${x.name}"` : `Said: ${String(x.text ?? '').slice(0, 80)}`);
     if (out.pushes.length || out.items.length) d.hub.emit(w, 'roll20', {}, (v) => v.role === 'gm');
@@ -422,6 +443,7 @@ const feature: Feature = {
     roll20TempAttr: { type: 'string', default: 'hp_temp', max: 60 },
     roll20HpBar: { type: 'enum', default: 'bar1', values: ['bar1', 'bar2', 'bar3'] },
     roll20Markers: { type: 'json', default: {}, validate: validateMarkers },
+    roll20Tokens: { type: 'boolean', default: true },
   },
   migrate: (db) => {
     const cols = all<any>(db, 'PRAGMA table_info(roll20_bridges)').map((c) => c.name);

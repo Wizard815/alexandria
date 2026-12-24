@@ -21,6 +21,7 @@ export const GM_HUB: Partial<Record<GMGroupId, string>> = { players: 'crew' };
 export const GM_NAMES: Record<string, GMName> = {
   '': { group: 'run', label: 'Table', icon: 'fa-table-cells-large', desc: 'Everything live in the world, at a glance.' },
   combat: { group: 'run', label: 'Combat', icon: 'fa-khanda', desc: 'Initiative, conditions and monster health.' },
+  board: { group: 'run', label: 'Battle board', icon: 'fa-chess-knight', desc: 'Where every token stands, as Minerva reads it for creature turns.' },
   quick: { group: 'run', label: 'Quick events', icon: 'fa-bolt', desc: 'Timed prompts on the players’ screens.' },
   chat: { group: 'run', label: 'Table chat', icon: 'fa-comments', desc: 'Live chat for the whole table or just the party.' },
   sound: { group: 'run', label: 'Sound', icon: 'fa-music', desc: 'Music, ambience and sound effects.' },
@@ -90,6 +91,7 @@ export const GM_NAMES: Record<string, GMName> = {
   roll20: { group: 'setup', label: 'Roll20', icon: 'fa-dice-d20', desc: 'Keep a Roll20 game in step: HP, conditions, rolls and handouts.' },
   owlbear: { group: 'setup', label: 'Owlbear Rodeo', icon: 'fa-chess-board', desc: 'Play online on an Owlbear Rodeo table with your maps and fog of war.' },
   'audit-log': { group: 'setup', label: 'Audit log', icon: 'fa-clipboard-list', desc: 'What the app did, session by session: errors, slow pages, model calls and app errors, to check a night went well or find a bug.' },
+  tablelink: { group: 'setup', label: 'Table Link', icon: 'fa-tv', desc: 'Arkenforge and real minis: a companion app on your PC tells Alexandria where everything stands.' },
 };
 
 /**
@@ -100,7 +102,7 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'atlas', 'pbp', 'audit-log',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
   'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
 ]);

@@ -17,6 +17,8 @@ export interface Status {
   link: { follow: boolean; mapId: string | null; pic: string | null; lead: 'alexandria' | 'owlbear'; cells: number };
   target: { mapId: string; pic: string | null; label: string | null; mime: string | null; url: string | null; hidden: boolean };
   fog: { enabled: boolean; version: number } | null;
+  /** Whether token positions go to the battle board. */
+  tokens?: boolean;
 }
 export interface Hello extends Status { world: { id: string; slug: string; name: string }; version: string; pictures: Picture[] }
 export interface FogCells { enabled: boolean; version: number; cols: number; rows: number; rects: [number, number, number, number][]; pic: string }

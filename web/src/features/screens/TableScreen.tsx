@@ -6,6 +6,7 @@
 // AC or a map picture only the GM may see is never in the page to begin with.
 import { useEffect, useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
+import { GridLayer, useMapGrid, withPieces } from '../../lib/mapGrid.tsx';
 import { MarkLayer, RouteLayer, ICONS, type Mark } from '../../pages/player/mapParts.tsx';
 import type { CombatView } from '../../pages/player/Live.tsx';
 import { FogCanvas, pickPicture, pictureStyle, useFog, useMapPictures, useTableDisplay } from './fog.tsx';
@@ -45,6 +46,9 @@ export default function TableScreen() {
   const want = display?.pic ?? stored<Record<string, string>>(`alx.mapbg.${info.id}`, {})[mapId] ?? '';
   const pic = pickPicture(options, want);
   const fog = useFog(mapId, pic?.value ?? 'none', 'players');
+  // The grid as players see it: one the GM keeps to themselves is not drawn on the face-up screen.
+  const grid = useMapGrid(mapId, pic?.value ?? 'none');
+  const tableGrid = grid.data?.players ? grid.data : null;
 
   const rotate = (by: number) => { const r = ((((rot + by) % 360) + 360) % 360) as Rot; setRot(r); keep(ROT_KEY, r); };
 
@@ -91,9 +95,10 @@ export default function TableScreen() {
                 <div className="ts-scroll">
                   <div className="ts-map" data-testid="table-map" style={{ width: `${ZOOMS[zoom] * 100}%`, ...pictureStyle(pic, fog.ready) }}
                     onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-mark]')) setSel(null); }}>
+                    <GridLayer grid={tableGrid} />
                     {fog.ready && fog.state && <FogCanvas state={fog.state} />}
                     <RouteLayer marks={marks.data ?? []} draft={[]} selected={sel} onPick={(m) => setSel(m.id)} />
-                    <MarkLayer marks={marks.data ?? []} selected={sel} onPick={(m) => setSel(m.id)} />
+                    <MarkLayer marks={withPieces(marks.data ?? [], grid.data)} selected={sel} onPick={(m) => setSel(m.id)} />
                   </div>
                 </div>
                 {selected && <MarkCard m={selected} onClose={() => setSel(null)} />}

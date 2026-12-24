@@ -13,12 +13,13 @@ import { PinButton } from '../../features/clueboard/index.tsx';
 import { NO_DOCK } from '../../ui/Dock.tsx';
 import { FogCanvas, FogDraw, FogToolbar, pictureStyle, useFog, useFogEditor, useTableDisplay } from '../../features/screens/fog.tsx';
 import { rememberMapIds } from '../../lib/mapTabs.ts';
+import { GRID_KINDS, GridLayer, GridPanel, SIDE_LABEL, SIZES, pieceOf, useMapGrid, withPieces, type MapGrid, type Side } from '../../lib/mapGrid.tsx';
 import { TRAVEL_CSS, TRAVEL_HINT, TRAVEL_TOOLS, useTravelOnMap } from '../../features/travel/map.tsx';
 
 interface ImportedMap { id: string; name: string; url: string; page: { id: string; title: string } | null }
-type Tool = 'select' | 'ruler' | 'pin' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog' | 'travel' | 'poi' | 'party';
+type Tool = 'select' | 'ruler' | 'pin' | 'token' | 'note' | 'route' | 'stop' | 'icon' | 'erase' | 'fog' | 'travel' | 'poi' | 'party';
 const TOOLS: [Tool, string, string][] = [
-  ['select', '➤', 'Select'], ['ruler', '📏', 'Ruler'], ['pin', '📍', 'Pin'], ['note', '🗒', 'Note'], ['route', '✎', 'Route'],
+  ['select', '➤', 'Select'], ['ruler', '📏', 'Ruler'], ['pin', '📍', 'Pin'], ['token', '♟', 'Token'], ['note', '🗒', 'Note'], ['route', '✎', 'Route'],
   ['stop', '①', 'Stop'], ['icon', '⛺', 'Icon'], ['erase', '⌫', 'Erase'], ['fog', '☁', 'Fog'],
   // Party travel (features/travel): plan a route with terrain, drop a point of interest, put the party somewhere.
   ...TRAVEL_TOOLS,
@@ -27,6 +28,7 @@ const HINT: Record<Tool, string> = {
   select: 'Click a mark to see it.',
   ruler: 'Click from place to place; pins snap. Press Esc to start again.',
   pin: 'Click the map to drop a pin.',
+  token: 'Click a cell to put a token there. Drag a token to move it; it snaps to the grid.',
   note: 'Click the map to stick a note.',
   route: 'Click to add points. Double-click or press Enter to finish, Esc to cancel.',
   stop: 'Click to place the next numbered stop.',
@@ -83,17 +85,30 @@ export default function MapBoard() {
   const fog = useFog(mapId, picKey);
   const table = useTableDisplay();
   const fogEd = useFogEditor(mapId, picKey, fog);
+  // The square or hex grid of this picture (features/battlemap): the GM edits it, everyone sees it unless the GM keeps it.
+  const grid = useMapGrid(mapId, picKey);
+  const [gridDraft, setGridDraft] = useState<MapGrid | null>(null);
+  const shownGrid = gridDraft ?? grid.data;
+  const hasGrid = !!shownGrid && shownGrid.kind !== 'none';
   const [tool, setTool] = useState<Tool>('select');
   // The picture's own shape: the map is drawn in it, not stretched.
   const [aspect, setAspect] = useState(16 / 10);
+  // Which picture `aspect` was measured from, so the grid is never saved with the shape of the last one.
+  const [aspectOf, setAspectOf] = useState('');
   useEffect(() => {
-    if (!bg) { setAspect(16 / 10); return; }
+    if (!bg) { setAspect(16 / 10); setAspectOf(''); return; }
     const im = new Image();
     let on = true;
-    im.onload = () => { if (on && im.naturalWidth && im.naturalHeight) setAspect(im.naturalWidth / im.naturalHeight); };
+    im.onload = () => { if (on && im.naturalWidth && im.naturalHeight) { setAspect(im.naturalWidth / im.naturalHeight); setAspectOf(bg); } };
     im.src = bg;
     return () => { on = false; };
   }, [bg]);
+  // The grid keeps the picture's shape (rows come from it): a GM opening the map fixes a shape saved from another picture.
+  useEffect(() => {
+    const g = grid.data;
+    if (!isGM || !g || g.kind === 'none' || (bg && aspectOf !== bg) || (!bg && aspect !== 16 / 10)) return;
+    if (Math.abs(g.aspect - aspect) / aspect > 0.01) void w.call('PUT', '/battlemap/grid', { map: mapId, pic: picKey, aspect }).then(() => grid.reload()).catch(() => {});
+  }, [grid.data, aspect, aspectOf, bg]); // eslint-disable-line react-hooks/exhaustive-deps
   const [zoom, setZoom] = useState(1);
   const tv = useTravelOnMap({ mapId, picKey, aspect, tool, onDone: () => setTool('select') });
   // The pins this picture has in its source, and the scale for the ruler.
@@ -129,7 +144,7 @@ export default function MapBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   const [draft, setDraft] = useState<Pt[]>([]);
-  const [pending, setPending] = useState<{ kind: 'pin' | 'note' | 'icon'; x: number; y: number } | null>(null);
+  const [pending, setPending] = useState<{ kind: 'pin' | 'note' | 'icon' | 'token'; x: number; y: number } | null>(null);
   const [cursor, setCursor] = useState<Pt>({ x: 50, y: 50 });
   const [focused, setFocused] = useState(false);
   const act = useAction();
@@ -139,7 +154,7 @@ export default function MapBoard() {
   const allowed: Record<Tool, boolean> = {
     select: true, erase: true, ruler: true,
     fog: isGM,
-    pin: isGM || s.mapPins, note: isGM || s.mapPins, icon: isGM || s.mapPins,
+    pin: isGM || s.mapPins, token: hasGrid && (isGM || s.mapPins), note: isGM || s.mapPins, icon: isGM || s.mapPins,
     route: isGM || s.mapDraw, stop: isGM || s.mapStops,
     ...tv.allowed,
   };
@@ -170,7 +185,7 @@ export default function MapBoard() {
   const placeAt = (p: Pt) => {
     if (tv.click(p)) return;
     if (tool === 'ruler') { setRuler((r) => [...r, snap(p)]); return; }
-    if (tool === 'pin' || tool === 'note' || tool === 'icon') setPending({ kind: tool, ...p });
+    if (tool === 'pin' || tool === 'note' || tool === 'icon' || tool === 'token') setPending({ kind: tool, ...p });
     else if (tool === 'stop') void create({ kind: 'stop', x: p.x, y: p.y, plan });
     else if (tool === 'route') setDraft((d) => [...d, p]);
   };
@@ -222,7 +237,7 @@ export default function MapBoard() {
       <ErrorBox error={marks.error ?? act.error} />
 
       <div className="row" role="toolbar" aria-label="Map tools" style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--side)', border: '1px solid var(--line)' }}>
-        {TOOLS.filter(([k]) => (k !== 'fog' && k !== 'poi' && k !== 'party') || isGM).filter(([k]) => k !== 'travel' || allowed.travel).map(([k, glyph, label]) => (
+        {TOOLS.filter(([k]) => (k !== 'fog' && k !== 'poi' && k !== 'party') || isGM).filter(([k]) => k !== 'token' || hasGrid).filter(([k]) => k !== 'travel' || allowed.travel).map(([k, glyph, label]) => (
           <button key={k} type="button" className={`btn small${tool === k ? ' on' : ''}`} aria-pressed={tool === k} disabled={!allowed[k]}
             title={allowed[k] ? HINT[k] : 'Turned off by the GM in World settings'} onClick={() => setTool(k)}>
             <span aria-hidden="true">{glyph}</span> {label}
@@ -236,7 +251,15 @@ export default function MapBoard() {
         {tool === 'stop' && (
           <label className="row small" style={{ gap: 6 }}>Plan <input className="input" style={{ width: 120, minHeight: 30 }} value={plan} onChange={(e) => setPlan(e.target.value.slice(0, 60))} /></label>
         )}
-        <span className="row" style={{ marginLeft: 'auto', gap: 6 }}>
+        {isGM && (
+          <label className="row small" style={{ marginLeft: 'auto', gap: 6 }}>Grid
+            <select className="input" data-testid="toolbar-grid" style={{ width: 'auto', minHeight: 30 }} value={grid.data?.kind ?? 'none'} aria-label="Grid on this map picture"
+              onChange={(e) => void act.run(async () => { await w.call('PUT', '/battlemap/grid', { map: mapId, pic: picKey, kind: e.target.value, aspect }); await grid.reload(); setGridDraft(null); toast(e.target.value === 'none' ? 'Grid off' : 'Grid on: size and shift it in the Grid card'); })}>
+              {GRID_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+        )}
+        <span className="row" style={{ marginLeft: isGM ? undefined : 'auto', gap: 6 }}>
           <span className="small muted">New marks:</span>
           <select className="input" style={{ width: 'auto', minHeight: 30 }} value={vis} onChange={(e) => setVis(e.target.value as any)} aria-label="Who sees new marks">
             <option value="party">Party</option><option value="me">Only me</option>{isGM && <option value="gm">GM only</option>}
@@ -255,13 +278,18 @@ export default function MapBoard() {
               // The picture waits for its fog state, so a fogged map is never seen uncovered first.
               background: bg ? (fog.ready ? `center / 100% 100% no-repeat url("${bg.replace(/"/g, '%22')}"), #15212D` : '#15212D') : 'radial-gradient(ellipse 40% 32% at 30% 42%, #4B4632 0 60%, transparent 61%), radial-gradient(ellipse 30% 40% at 64% 56%, #47432F 0 62%, transparent 63%), linear-gradient(160deg, #1A2A38, #15212D)',
             }}>
+            <GridLayer grid={shownGrid} />
             {fog.ready && fog.state && <FogCanvas state={fog.state} extra={fogEd.pending} tint={isGM} />}
             <RouteLayer marks={shown} draft={draft} selected={sel} onPick={onMark} />
             {tv.layer}
             <SourcePins pins={pins} selected={spin?.id ?? null} labels={labels} active={tool === 'select'} onPick={(p) => { setSel(null); setSpin(p); }} />
-            <MarkLayer marks={shown} selected={sel} onPick={onMark} me={me}
-              canMove={(m) => tool === 'select' && !!m.data.token && (isGM || ((s as unknown as Record<string, unknown>).foundryPlayersMove !== false && m.data.token.account === me))}
-              onMove={(m, p) => void act.run(async () => { await w.call('PUT', `/foundry/tokens/${encodeURIComponent(m.id)}`, p); await marks.reload(); })} />
+            <MarkLayer marks={withPieces(shown, shownGrid)} selected={sel} onPick={onMark} me={me}
+              canMove={(m) => (tool === 'select' || tool === 'token') && !!m.data.token && (pieceOf(m) ? isGM || pieceOf(m)!.account === me : isGM || ((s as unknown as Record<string, unknown>).foundryPlayersMove !== false && m.data.token.account === me))}
+              onMove={(m, p) => void act.run(async () => {
+                if (pieceOf(m)) await w.call('PUT', `/battlemap/pieces/${encodeURIComponent(m.id)}`, { pic: picKey, ...p });
+                else await w.call('PUT', `/foundry/tokens/${encodeURIComponent(m.id)}`, p);
+                await marks.reload();
+              })} />
             <Ruler points={ruler} cursor={hover} aspect={aspect} scale={scale.data} />
             <FogDraw ed={fogEd} active={isGM && tool === 'fog' && fogEd.enabled} />
             {pending && <span aria-hidden="true" style={{ position: 'absolute', left: `${pending.x}%`, top: `${pending.y}%`, transform: 'translate(-50%,-50%)', width: 16, height: 16, borderRadius: '50%', border: '2px dashed var(--accent)' }} />}
@@ -277,8 +305,10 @@ export default function MapBoard() {
         </div>
 
         <aside className="col-1 stack loose">
+          {pending?.kind === 'token' && <TokenForm key={`${pending.x},${pending.y}`} isGM={isGM} busy={act.busy} onCancel={() => setPending(null)}
+            onPlace={(b) => act.run(async () => { const m = await w.call('POST', '/battlemap/pieces', { map: mapId, pic: picKey, x: pending.x, y: pending.y, ...b }) as Mark; await marks.reload(); setSel(m.id); setPending(null); })} />}
           {tv.panel}
-          {pending && <PendingForm key={`${pending.x},${pending.y}`} p={pending} icon={icon} busy={act.busy} onCancel={() => setPending(null)}
+          {pending && pending.kind !== 'token' && <PendingForm key={`${pending.x},${pending.y}`} p={pending as { kind: 'pin' | 'note' | 'icon'; x: number; y: number }} icon={icon} busy={act.busy} onCancel={() => setPending(null)}
             onPlace={async (label, text) => { const m = await create({ kind: pending.kind, x: pending.x, y: pending.y, label, ...(pending.kind === 'note' ? { text } : {}), ...(pending.kind === 'icon' ? { icon } : {}) }); if (m) setPending(null); }} />}
 
           {spin && (
@@ -298,6 +328,10 @@ export default function MapBoard() {
               onSave={(patch) => act.run(async () => { await w.call('PATCH', `/map/${encodeURIComponent(mapId)}/marks/${selected.id}`, patch); await marks.reload(); toast('Saved'); })}
               onErase={() => act.run(async () => { await w.removeMark(mapId, selected.id); setSel(null); await marks.reload(); })} />
           ) : null}
+          {selected && isGM && pieceOf(selected) && <PieceCard m={selected} busy={act.busy} onSave={(patch) => act.run(async () => { await w.call('PATCH', `/battlemap/pieces/${encodeURIComponent(selected.id)}`, patch); await marks.reload(); toast('Token saved'); })} />}
+
+          {isGM && <GridPanel grid={grid.data} aspect={aspect} busy={act.busy} onDraft={setGridDraft}
+            onSave={(g) => act.run(async () => { await w.call('PUT', '/battlemap/grid', { ...g, map: mapId, pic: picKey }); await grid.reload(); setGridDraft(null); toast('Grid saved'); })} />}
 
           {isGM && (
             <section className="card" aria-labelledby="fog-h" data-testid="map-fog">
@@ -417,7 +451,7 @@ function MarkPanel({ m, author, canEdit, canErase, isGM, slug, onSave, onErase }
   const [label, setLabel] = useState(m.data.label ?? '');
   const [text, setText] = useState(m.data.text ?? '');
   useEffect(() => { setLabel(m.data.label ?? ''); setText(m.data.text ?? ''); }, [m.id, m.data.label, m.data.text]);
-  const kind = m.kind === 'stop' ? `Stop ${m.data.n ?? ''}` : m.kind === 'icon' ? (ICONS.find((i) => i[0] === m.data.icon)?.[2] ?? 'Icon') : m.kind[0].toUpperCase() + m.kind.slice(1);
+  const kind = (m.data as any).piece ? 'Token' : m.kind === 'stop' ? `Stop ${m.data.n ?? ''}` : m.kind === 'icon' ? (ICONS.find((i) => i[0] === m.data.icon)?.[2] ?? 'Icon') : m.kind[0].toUpperCase() + m.kind.slice(1);
   return (
     <section className="card" aria-label="Selected mark">
       <div className="card-head"><h3>{kind}</h3><span className="row" style={{ gap: 4 }}><VisChip v={m.visibility} />{m.hidden_by_gm && <span className="chip red">Hidden</span>}</span></div>
@@ -464,5 +498,50 @@ function LinkPicker({ current, onPick }: { current: string; onPick: (articleId: 
         {list.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
       </select>
     </Field>
+  );
+}
+
+function TokenForm({ isGM, busy, onPlace, onCancel }: { isGM: boolean; busy: boolean; onPlace: (b: { label: string; side: Side; size: number; account: string | null; visibility: 'party' | 'gm' }) => void; onCancel: () => void }) {
+  const { members } = useWorld();
+  const players = members.filter((m) => m.role === 'player');
+  const [label, setLabel] = useState('');
+  const [side, setSide] = useState<Side>('foe');
+  const [size, setSize] = useState(1);
+  const [account, setAccount] = useState('');
+  const [hidden, setHidden] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <form className="card gold" data-testid="token-form" onSubmit={(e) => { e.preventDefault(); onPlace({ label: label.trim() || 'Token', side: isGM ? side : 'friend', size, account: account || null, visibility: hidden ? 'gm' : 'party' }); }}>
+      <h3>New token</h3>
+      <Field label="Name" help="Name it like the combatant (Goblin 2) so Minerva knows who it is."><input ref={ref} maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+      {isGM && (
+        <>
+          <Field label="Side"><select value={side} onChange={(e) => setSide(e.target.value as Side)}>{(Object.keys(SIDE_LABEL) as Side[]).map((k) => <option key={k} value={k}>{SIDE_LABEL[k]}</option>)}</select></Field>
+          <Field label="Size"><select value={size} onChange={(e) => setSize(Number(e.target.value))}>{SIZES.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
+          <Field label="Player who moves it"><select value={account} onChange={(e) => { setAccount(e.target.value); if (e.target.value) setSide('friend'); }}><option value="">Only the GM</option>{players.map((p) => <option key={p.id} value={p.id}>{p.character_name || p.display_name}</option>)}</select></Field>
+          <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> Hidden from players</label>
+        </>
+      )}
+      {!isGM && <p className="small muted">Your own token, on the party's side. You can drag it; the GM can too.</p>}
+      <div className="row end">
+        <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn small primary" disabled={busy}>Place</button>
+      </div>
+    </form>
+  );
+}
+
+function PieceCard({ m, busy, onSave }: { m: Mark; busy: boolean; onSave: (p: Record<string, unknown>) => void }) {
+  const { members } = useWorld();
+  const p = pieceOf(m)!;
+  const players = members.filter((x) => x.role === 'player');
+  return (
+    <section className="card" aria-label="Token" data-testid="piece-card">
+      <h3>Token</h3>
+      <Field label="Side"><select disabled={busy} value={p.side} onChange={(e) => onSave({ side: e.target.value })}>{(Object.keys(SIDE_LABEL) as Side[]).map((k) => <option key={k} value={k}>{SIDE_LABEL[k]}</option>)}</select></Field>
+      <Field label="Size"><select disabled={busy} value={p.size} onChange={(e) => onSave({ size: Number(e.target.value) })}>{SIZES.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
+      <Field label="Player who moves it"><select disabled={busy} value={p.account ?? ''} onChange={(e) => onSave({ account: e.target.value || null })}><option value="">Only the GM</option>{players.map((x) => <option key={x.id} value={x.id}>{x.character_name || x.display_name}</option>)}</select></Field>
+    </section>
   );
 }

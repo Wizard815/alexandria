@@ -145,3 +145,7 @@ change): the chat box `#textchat-input textarea` and button
 `basicdiceroll` spans), script messages having `playerid` `API`, and, for the
 no-Mod way only, `window.Campaign` (reached through the userscript's
 `unsafeWindow`).
+
+## Battle board
+
+The Mod script (1.1+) sends where every token stands on the players' page (objects and GM layers, the GM layer as hidden), with the page's grid and scale; without the Mod, the bridge reads the same from the GM's tab. Alexandria can move a token back (a creature turn card, `board_move_token`). Setting `roll20Tokens` turns it off. See [BATTLE_BOARD.md](BATTLE_BOARD.md).
