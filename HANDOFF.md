@@ -2,8 +2,7 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
-which is `main` plus every other open pull request, merged and fixed so they work together.
+**Which branch to start from:** `handoff`. Pull requests go into `handoff` too, see "Branches and pull requests". `main` holds what the owner has approved.
 
 ## What this is
 
@@ -44,7 +43,7 @@ docker compose up -d --build                                # the real thing, se
 If the root install lacks a tool, run `npm ci` in `librarian/` too. Model servers and keys are set in the app under
 Admin, then Models, or with `ALX_MODEL_<JOB>_URL/_KEY` settings (docs/MODELS.md). No key belongs in this repo.
 
-## What the `handoff` branch brings in
+## What the 2026-12-24 merge brought in (#105)
 
 Merged in this order. The original branches still exist. The owner said on 2026-12-24 to merge all of it.
 
@@ -81,21 +80,27 @@ of the same change (#104). Every other `claude/*` branch is already fully in mai
 
 ### State of the checks
 
-Types pass for server and web, and the web app builds. The server suite (1,949 tests) had 6 failures after
-the merge. All 6 were tests with outdated expectations; they are fixed and pass, but the whole suite was not run again
-afterwards. Of the browser tests, only `web/e2e/smoke.mjs` was run (it passes). **Run the rest first.**
+All checks pass on `main` at `5a73aea1` (2026-12-25): types, the server suite, the web build and the browser tests in CI.
+The browser tests that CI does not run passed on the same work. Not run: tests that call paid models.
 
-## Merging
+## Branches and pull requests
 
-`main` takes pull requests with one approving review from the owner. Never push to `main` directly. Once the pull
-request from `handoff` is merged, the source PRs in the table can be closed.
+The owner's rule, 2026-12-25:
+
+- **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
+- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
+- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
+  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
+  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- Never push straight to `handoff` or `main`, and never go around the review rule.
+- The checks in `.github/workflows/ci.yml` run on every pull request, about 40 minutes.
+
 Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts `.github/workflows/release.yml`.
 
 ## What to do next
 
-1. Run the browser tests that CI does not cover and fix what the combination broke. Likely spots: the GM tab strip allows at
-   most 12 tabs (new pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`), and dock buttons moved into Chats.
-2. Close the source PRs after the merge, and delete their branches when the owner agrees.
+1. New pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`: the GM tab strip allows at most 12 tabs.
+2. Delete the old `claude/*` branches when the owner agrees.
 3. Check these on real hardware or accounts; none has been tried outside tests: the Mac updater on a Mac, the Claude
    Desktop extension, a photo of a real table for Table Link, ElevenLabs voices, a real game night with players' phones.
 4. Finish the split: 22 addons are still compiled in because base code imports them.
