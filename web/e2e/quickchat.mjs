@@ -51,6 +51,8 @@ try {
   await box.fill('Make a small potion shop for the harbour');
   await page.getByTestId('ag-alt').first().click();
   await page.locator('.ag-panel [data-testid=ag-alt-tag]').nth(1).waitFor({ timeout: 15000 }).catch(() => problems.push('the ALT answer never showed in the docked assistant'));
+  // The answer's tag shows as soon as it starts: wait for its words.
+  await page.locator('.ag-panel .ag-msg.ag-alt').last().getByText('You said:').waitFor({ timeout: 15000 }).catch(() => {});
   const last = await page.locator('.ag-panel .ag-msg.ag-alt').last().innerText().catch(() => '');
   check(/You said: "Make a small potion shop/.test(last), `the ALT answer should be the model's reply, got: ${last.slice(0, 120)}`);
   check(/ALT · fake-alt/.test(await page.locator('.ag-panel').innerText()), 'the answer should name the ALT model');
