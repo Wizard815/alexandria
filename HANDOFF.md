@@ -88,10 +88,12 @@ The browser tests that CI does not run passed on the same work. Not run: tests t
 The owner's rule, 2026-12-25:
 
 - **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
-- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
-- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
-  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
-  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- **Local models build this project from now on.** Claude is no longer on it day to day, and joins only when the owner asks.
+- **The owner merges into `handoff`**, unless the owner has told you that you may. While one pull request waits, take the next
+  task on its own branch from `handoff`. If it needs the waiting work, branch from that work and say so in the pull request.
+- **`main` gets only what the owner has approved.** `handoff` can hold work that is not approved yet, so an approved pull
+  request goes there with its own commits only, on a pull request of its own. After that, `main` is merged back into `handoff`.
+  Do this only when the owner asks you to. Keep each pull request to one change, so it stays easy.
 - Never push straight to `handoff` or `main`, and never go around the review rule.
 - The checks in `.github/workflows/ci.yml` run on every pull request, about 40 minutes.
 
@@ -99,15 +101,55 @@ Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts 
 
 ## What to do next
 
-1. New pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`: the GM tab strip allows at most 12 tabs.
-2. Delete the old `claude/*` branches when the owner agrees.
-3. Check these on real hardware or accounts; none has been tried outside tests: the Mac updater on a Mac, the Claude
-   Desktop extension, a photo of a real table for Table Link, ElevenLabs voices, a real game night with players' phones.
-4. Finish the split: 22 addons are still compiled in because base code imports them.
-   `node scripts/addons/graph.mjs` lists them and why. Use hooks to cut the import, then add the addon to PACKAGED in
-   `librarian/test/addons-split.test.ts`.
-5. Smaller open items: a voice dropdown on the GM's Switch models page; death saves and conditions in Lantern Deep's
-   fights; pruning old problem reports; a setting to hide standing from players; weather and rumours fed by Auto-Life.
+Nothing here is started unless it says so. One task, one branch, one pull request.
+
+### 1. Approved by the owner on 2026-12-24, build these first
+
+1. **Voice dropdown on the GM's Switch models page.** The admin's page has it: `VoiceField` in
+   `web/src/features/models/ModelsPage.tsx`. Share it with `SwitchPage.tsx` in the same folder. The admin routes are in
+   `librarian/src/features/models/index.ts` (`/voices`, `/voice-test`), and the GM's own routes come from `gmSwitchRoutes`.
+   Done when a GM who is not an admin can list, hear and save a voice, and a player gets refused. Test: `model-voices.test.ts`.
+2. **Hide a person's standing from players.** A switch for each person. The table is `people_standing` in
+   `librarian/src/features/factions/index.ts`, and the player's view is built in the same file. Done when a hidden standing
+   is missing from every player answer, assistant tools included. Test: `factions.test.ts`.
+3. **Rumours overheard on arrival.** When the party arrives in a town, compare passive Insight with a DC on the rumour.
+   `arrivedHooks` in `librarian/src/core/hooks.ts` fires on arrival, and `gatherFor` in `features/rumours/index.ts` hands
+   out a rumour. Auto-Life's events should feed the mill too. Never show players if a rumour is true. Test: `rumours.test.ts`.
+4. **Weather from Auto-Life.** `setWeatherDriver` in `features/weather/index.ts` is ready and nothing calls it yet. The kit
+   answers `GET /w/<id>/weather`. The driver must answer at once, so keep the last answer in a cache. With Auto-Life off,
+   the dice decide as they do today. Test: `weather.test.ts`.
+5. **Secret sleight of hand with the party stash.** An option when a player moves something in or out of the stash
+   (`librarian/src/routes/inventory.ts`). The other players must not learn of it, not even through live events. How the check
+   is judged is not decided: ask the owner before you build that part.
+
+Addons must not import each other. Quests, factions, rumours and challenges talk through
+`librarian/src/core/storylinks.ts`; use it, or a hook in `core/hooks.ts`, for anything new.
+
+### 2. Started, not finished
+
+| What | What works now | What is left |
+|---|---|---|
+| Addon split (`docs/ADDONS.md`) | 21 addons ship as packages | 22 are still compiled in because base code imports them. `node scripts/addons/graph.mjs` lists each one and why. Cut the import with a hook, then add the addon to PACKAGED in `librarian/test/addons-split.test.ts` |
+| Music tagger (`docs/MUSIC_TAGGER.md`) | Step 1: the `bard/` service listens to the library and stores what it heard | Step 2, tags with a review page for the GM. Step 3, picking music by tag, with Auto, Half (the default) and Manual. Step 4, looking up genres on Wikidata and Discogs. Step 5, Spotify by song name, artist and playlist only: its rules forbid running its music through a model |
+| Lantern Deep (`code-mods/delve-game`) | Playable dives with turn-based fights | Death saves, conditions, spells from the sheet, turn order shared with the Combat page. The name is a placeholder |
+| Battle board and Table Link (`docs/BATTLE_BOARD.md`, `docs/TABLE_LINK.md`) | Tested against stand-ins only | A try with the real Foundry, Roll20, Owlbear, Arkenforge and Material Plane, and a photo of a real table |
+| Problem reports (`docs/AUDIT_LOG.md`) | Players and the GM can send them | Old reports are never deleted. There is no page for admins across worlds |
+
+### 3. Planned, not started
+
+Ask the owner before starting one of these. They are ideas from the mod list, and each needs real code: e-paper badges, a
+dice bridge (Pixels dice first), a Discord activity, an image studio, a host for mini games, an open table, 3D dice skins and
+an accessibility kit.
+
+### 4. Only on real hardware or accounts
+
+Not tried outside tests: the Mac updater on a Mac, the Claude Desktop extension, ElevenLabs voices, and a real game night
+with players on phones.
+
+### Good to know
+
+- New GM pages go in `GM_MORE` in `web/src/lib/gmnames.ts`: the GM tab strip allows at most 12 tabs.
+- The old `claude/*` branches are all in `main`. Delete them only when the owner agrees.
 
 `PLAN.md`, `TODO.md` and `Spell_Plan.md` are early plans from November. Trust the code and `docs/` over them.
 
