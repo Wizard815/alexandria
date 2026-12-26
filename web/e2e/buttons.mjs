@@ -92,7 +92,11 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       const why = String(e.message);
       // The other crawl (GM and player run at once) can pop a dialog here at any moment (a request, a quick event). A dialog
       // is closable: Escape it and try once more; only a control still covered after that is a real problem.
-      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|qg-back|role="dialog"|aria-modal/.test(why) && !retried) {
+      // Playwright names only the innermost block that got the press, which can be a plain part of a tall dialog (a
+      // <div class="stack"> of "Gift spells" after "Add another gift"), so ask the page whether a dialog is open too.
+      const DIALOG = '.modal-back, .sx-back, .qg-back, [aria-modal=true]';
+      const inDialog = async () => /modal-back|sx-back|qg-back|role="dialog"|aria-modal/.test(why) || await page.evaluate((d) => !!document.querySelector(d), DIALOG).catch(() => false);
+      if (/intercepts pointer events/.test(why) && !retried && await inDialog()) {
         await page.keyboard.press('Escape').catch(() => {});
         await page.waitForTimeout(300);
         if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, .qg-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {

@@ -10,6 +10,8 @@ export interface ActiveState {
   mode: 'assistant' | 'active'; effective: 'assistant' | 'active'; recording: boolean; sessionId: string | null; sessionOverride: 'assistant' | 'active' | null;
   wakeWord: string; cats: Record<string, Setting>; presets: Record<string, { name: string; cats: Record<string, Setting> }>; takeoverOn: boolean;
   listen: { gm: boolean; players: boolean; room: boolean }; askTtlMin: number; scan: boolean; categories: string[]; model: { audit: boolean; chat: boolean }; cards: LogRow[]; gmMics: { id: string; label: string; mode: string; room: boolean }[];
+  /** Every GM mic is a room mic, so nothing can tell the GM is speaking; and how many players' Squires watch the table. */
+  gmUnknown?: boolean; squires?: number;
   /** Turn help, both assistants: creature turns (off, suggest, auto) and each player's Squire on their turn. */
   turns?: { creatures: 'off' | 'suggest' | 'auto'; squire: boolean; model: { gm: boolean; helper: boolean }; lines?: number; moveTokens?: boolean };
 }

@@ -747,7 +747,9 @@ player who turned it on, and their Squire nudges only them (event `squire-nudge`
 Changes are proposals: **Approve** sends them through the player's own routes (sheet vitals, `/live/ledger`, where
 "player changes need approval" still applies), **✕** dismisses. Nudges last 20 minutes. Never read: GM-only lines,
 GM-only or classified pages, a line naming only another player's character, a what-if or a price ("If Aiko takes 7",
-"costs 50 gold"). A room mic counts as the GM only when Active mode is told so. The GM turns it off for the world with
+"costs 50 gold"). A room mic counts as the GM only when Active mode is told so; until then the player's
+panel, the GM's Table (while recording) and the pre-flight say that the GM's voice is not known, with *It's my own mic*
+to fix it. The GM turns it off for the world with
 the `squireWatch` setting. API: `GET /helper/watch`, `PUT /helper/watch {on}`, `POST /helper/watch/:id {status}`.
 
 On the 2-hour BloodEarth test transcript it made, per player, 8-9 roll nudges, 1-5 HP changes, 1 coin entry and 37

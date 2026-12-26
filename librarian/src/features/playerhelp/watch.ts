@@ -68,7 +68,7 @@ export interface WatchCtx {
   others: string[];
   /** The roll bonus for a sheet row ("initiative", "dex save", "stealth"), or null when the sheet does not have it. */
   bonus: (row: string) => string | null;
-  hp: { now: number | null; max: number | null; conditions: string[] };
+  hp: { now: number | null; max: number | null; temp?: number; conditions: string[] };
   /** Library names this player may read: [name, title, page id]. */
   lore: [string, string, string][];
   /** One line about a page (its player copy). */
@@ -125,7 +125,12 @@ export function readLine(line: WatchLine, c: WatchCtx): Nudge[] {
   const forMe = line.speaker === 'gm' ? aimedAt(low, c, false) === 'named' : mine;
   if (forMe && !HYPOTHETICAL.test(low)) {
     const hp = c.hp.now;
-    const show = (n: number, sign: -1 | 1) => (hp === null ? '' : ` (HP ${hp} → ${Math.max(sign < 0 ? -999 : 0, Math.min(c.hp.max ?? 99999, hp + sign * n))})`);
+    // Temporary HP takes the damage first, as the sheet does when they approve it.
+    const show = (n: number, sign: -1 | 1) => {
+      if (hp === null) return '';
+      const soak = sign < 0 ? Math.min(c.hp.temp ?? 0, n) : 0;
+      return ` (HP ${hp} → ${Math.max(sign < 0 ? -999 : 0, Math.min(c.hp.max ?? 99999, hp + sign * (n - soak)))}${soak ? `, ${soak} from temporary HP` : ''})`;
+    };
     let m = new RegExp(`\\b(?:takes?|taking|took|suffers?|for|deals?|that's|thats|is)\\s+${NUM}\\s+(?:points?\\s+of\\s+)?(?:[a-z]+\\s+)?damage\\b`).exec(low);
     if (m) { const n = num(m[1]); if (n && n < 1000) out.push({ kind: 'hp', key: `dmg:${n}`, text: `Take ${n} damage${show(n, -1)}?`, action: { label: `Take ${n}`, method: 'POST', path: sheet, body: { damage: n, note: 'From the table (Squire)' } } }); }
     m = new RegExp(`\\b(?:heals?|healed|regains?|regained|recovers?|gets? back|gain)\\s+(?:for\\s+)?${NUM}\\s*(?:hit points|hp|health)?\\b`).exec(low);
@@ -253,7 +258,7 @@ function ctxFor(d: Deps, w: string, a: string): WatchCtx {
     names: me ? namesOf(me) : [],
     others: party.filter((r) => r.id !== a).flatMap(namesOf),
     bonus: (row) => { const r = rowFor(row); const l = r && sheet?.lines.find((x) => x.key === r.key); return l && l.total !== null ? explain(l) : null; },
-    hp: { now: v?.hp ?? null, max: v?.maxHp ?? null, conditions: Array.isArray(v?.conditions) ? v.conditions : [] },
+    hp: { now: v?.hp ?? null, max: v?.maxHp ?? null, temp: v?.tempHp ?? 0, conditions: Array.isArray(v?.conditions) ? v.conditions : [] },
     lore: cache.lore,
     about: (pid) => aboutPage(d, w, a, cache, pid),
     notes: (name) => notes.filter((n) => has(`${n.title} ${n.text}`.toLowerCase(), name)).map((n) => { const t = (n.title ? `${n.title}: ` : '') + n.text.replace(/\s+/g, ' '); return t.length > 160 ? `${t.slice(0, 159)}…` : t; }),
