@@ -11,7 +11,7 @@ import { askAssistant } from '../agent/prefill.ts';
 
 interface Today { label: string; icon: string; effects: string; travel: 'normal' | 'slow' | 'halt'; color: string; ambience: string | null; severe: boolean; omen: string }
 interface Region { id: string; name: string; climate: string; climateLabel: string; places: string[]; season: string; today: Today; locked?: boolean; ladder?: { label: string; icon: string; now: boolean }[] }
-interface Data { climates: { key: string; label: string; about: string }[]; season: string; here: string; regions: Region[] }
+interface Data { climates: { key: string; label: string; about: string }[]; season: string; here: string; regions: Region[]; source?: 'dice' | 'auto-life'; autoLife?: { linked: boolean; error: string | null } }
 
 const TRAVEL: Record<Today['travel'], string> = { normal: 'Travel as usual', slow: 'Travel at half pace', halt: 'Travel stops: find shelter' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -30,9 +30,37 @@ function WeatherPage() {
         {isGM && <button type="button" className="btn primary" onClick={() => setEditing({ name: '', climate: 'temperate', places: [] })}>New region</button>}
         {isGM && <button type="button" className="btn ghost" onClick={() => askAssistant('Describe today\'s weather where the party is (get_weather) as a short read-aloud line, and how it could change the plan: ')}>Ask Minerva</button>}
       </PageHead>
+      {isGM && <SourceCard d={d} />}
       {!regions.length && <Empty>No regions.</Empty>}
       {regions.map((r) => <RegionCard key={r.id} r={r} here={r.id === d.here} onEdit={() => setEditing(r)} />)}
       {editing && <RegionEditor r={editing} climates={d.climates} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+/** Where the weather comes from: the dice, or the Auto-Life living world (regions named like the sim's regions follow it). */
+function SourceCard({ d }: { d: Data }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [msg, setMsg] = useState('');
+  const src = d.source ?? 'dice';
+  const set = (source: string) => act.run(async () => { await w.call('PUT', '/weather/source', { source }); setMsg(''); });
+  return (
+    <div className="card stack tight" data-testid="weather-source">
+      <div className="row wrap" style={{ gap: 8 }}>
+        <b>Weather comes from</b>
+        <div className="tabs" role="radiogroup" aria-label="Weather comes from">
+          <button type="button" role="radio" aria-checked={src === 'dice'} className={`btn small${src === 'dice' ? ' on' : ''}`} disabled={act.busy} onClick={() => void set('dice')}>The dice</button>
+          <button type="button" role="radio" aria-checked={src === 'auto-life'} className={`btn small${src === 'auto-life' ? ' on' : ''}`} disabled={act.busy || !d.autoLife?.linked} title={d.autoLife?.linked ? '' : 'Link this world to an Auto-Life living world first'} onClick={() => void set('auto-life')}>Auto-Life</button>
+        </div>
+        {src === 'auto-life' && <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(async () => { const r = await w.call<{ ok: boolean; error: string | null }>('POST', '/weather/source/pull'); setMsg(r.ok ? 'Today now follows the living world.' : r.error ?? ''); })}>Ask Auto-Life again</button>}
+      </div>
+      <span className="small muted">{src === 'auto-life'
+        ? 'Each new day the living world decides. A region named like one of its regions follows it, and the party\'s region follows the weather at the party\'s town. Other regions, and locked ones, keep the dice.'
+        : d.autoLife?.linked ? 'Each region walks its ladder with 2d6. You can switch to the Auto-Life living world\'s weather.' : 'Each region walks its ladder with 2d6.'}</span>
+      {src === 'auto-life' && d.autoLife?.error && <span className="small" style={{ color: 'var(--danger-text)' }}>Last try: {d.autoLife.error}. The dice stood in.</span>}
+      {msg && <span className="small" role="status">{msg}</span>}
+      <ErrorBox error={act.error} />
     </div>
   );
 }

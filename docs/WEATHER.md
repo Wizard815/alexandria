@@ -45,6 +45,22 @@ The world starts with one region, **Everywhere**. Add regions with a climate and
 - **Play ... ambience**: starts the matching ambience layer (rain, wind, storm) on the sound board.
 - **Past days** shows the last 30 days (the GM also sees the 2d6 roll).
 
+## Weather from Auto-Life
+
+If the world is linked to an Auto-Life living world (the auto-life code mod), the GM can pick **Weather comes from:
+Auto-Life** at the top of the Weather page (or Minerva with `weather_source`). Each new day Alexandria asks the
+Auto-Life sidecar for today's weather and picks the step of each ladder that fits it best:
+
+- a storm becomes a thunderstorm (a blizzard when it is freezing, a sandstorm on a dry ladder);
+- snow falling becomes flurries or heavy snow; rain becomes drizzle, steady rain or a downpour;
+- a dry day becomes clear, hot or scorching, or cold and crisp, by the temperature.
+
+A region whose name matches one of the living world's regions follows it. The party's region follows the weather at
+the party's town (the shops' "Party is here", matched to a sim place on the Auto-Life page). Every other region,
+and any region the GM locked, keeps rolling the dice. If the sidecar does not answer, the dice stand in for that day
+and the Weather page says why. **Ask Auto-Life again** redoes today. The server uses the same settings as the mod:
+`ALX_AUTO_LIFE_URL` and `ALX_AUTO_LIFE_TOKEN`.
+
 ## Lights
 
 Two cues under **Lights → Event hooks → From other addons**: the weather changes where the party is (it
