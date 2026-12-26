@@ -164,9 +164,19 @@ bust, and what each bet pays and how often) for the Squire. When a
 game ends, a line goes to the table chat, to Minerva's memory and to the
 next session log.
 
-## Casinos
+## Buildings: casinos, taverns, inns and dens
 
-A casino is a place with its own crowd and tables. On the House screen, **Casinos → New casino** asks only how many people come; everything else is rolled at random unless the GM sets it under **Choose more yourself**, and all of it can be changed after. Players see none of a casino until the GM presses **Open to players**. The choices:
+A building is a place with its own crowd and tables: a casino, a tavern, an inn, a gambling den or a gambling hall. On the House screen, **Buildings → New building** starts from one of three things (**Start from**):
+
+- **A ready-made building.** Its own tables and games, with names, who sits where and a high-limit room if it has one. Five come with the Tavern games mod: *Tavern corner* (one dice table), *Inn card room* (a card table run by the House and a bluffing table), *Dockside den* (illegal, dice only), *Gambling hall* (wheel, cards, reels, dice and a high-limit room) and *Grand casino* (never closes, nine tables). It also fills in its crowd, hours, legal or not and the town's money; anything you set yourself wins. Other mods can add buildings under `content.tavernBuildings`, the same way they add games.
+- **Set the tables myself.** List the tables: a game, a name, who sits there and whether it is high limit.
+- **Roll the tables from the crowd.** The tables are rolled from how big the place is (below).
+
+Each table has **Who sits**: *The crowd* (gamblers fill it, the usual), *Just the House* (no gamblers: the table waits for players, and the simulation leaves it alone until one sits down), or *Up to n gamblers*. Change it in the building's table list at any time; it counts from the next game. A building's **⋯** menu has **Add a table…**, and each table's **⋯** has **Make it high limit** and **Remove this table** (not while a game is on). **Save as a ready-made building…** keeps a building's tables, crowd, hours and rules under a name, so the next one like it is one click; saved ones show under *Saved by you* in **Start from**, with **Forget this saved building**.
+
+### Rolled tables
+
+**New building** with *Roll the tables from the crowd* asks only how many people come; everything else is rolled at random unless the GM sets it under **Choose more yourself**, and all of it can be changed after. Players see none of a casino until the GM presses **Open to players**. The choices:
 
 | Answer | What it does |
 | --- | --- |
@@ -189,7 +199,11 @@ Players can join a casino only when all three hold: the GM opened it to players,
 
 ### A one-off game at the bar
 
-For a single game the players start with a few NPCs, and no casino, use **Tables → New table**: pick the game, add the players and how many gamblers, and Start. When it is over, remove it or press **Play again**.
+For a single game the players start with a few NPCs, and no building, use **Tables → New table**: pick the game, add the players and how many gamblers, and Start. When it is over, remove it or press **Play again**.
+
+### An empty table with just the House
+
+In **Tables → New table**, set **Who sits here** to *Nobody yet: just the House, players sit down*. The table waits with only the House; players take a seat from their Tavern page, then the GM presses **Start**. A game against the House (Giant's Twenty-One, the wheel, the reels) starts with one player; a pot game needs two seats. At a building, *Just the House* on a table does the same, and the simulation starts the game when a player sits down.
 
 
 ## Fixing a table

@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { parseCoins, when } from '../../lib/format.ts';
-import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
+import { Toggle } from './Toggle.tsx';
 import { Avatar, DiceRow, History, Log, PHASE_LABEL, Paytable, STATUS_LABEL, Timer, Wheel, lastSpin, lastSpinRec, money } from './Dice.tsx';
 import { MoveBar } from './Moves.tsx';
 import type { Config, GameEntry, Move, Npc, Seat, Table } from './types.ts';
@@ -27,7 +28,7 @@ export default function TavernGM() {
     <div className="page wide stack tv-house">
       <PageHead title="Tavern games" lead="The House: dice games at the tavern with the players and NPC gamblers. You see every hidden die, purse and loaded roll; the players see only their own." />
       {!on ? <Empty>Tavern games are off. Turn on the Tavern games rule under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</Empty> : !config.data ? <><ErrorBox error={config.error} />{!config.error && <Loading />}</> : <>
-        <Tabs label="Tavern" value={tab} onChange={setTab} items={[['casinos', 'Casinos'], ['tables', 'Tables'], ['npcs', 'Gamblers'], ['games', 'Games'], ['results', 'Past games']]} />
+        <Tabs label="Tavern" value={tab} onChange={setTab} items={[['casinos', 'Buildings'], ['tables', 'Tables'], ['npcs', 'Gamblers'], ['games', 'Games'], ['results', 'Past games']]} />
         {tab === 'casinos' && <Casinos config={config.data} />}
         {tab === 'tables' && <Tables config={config.data} />}
         {tab === 'npcs' && <Gamblers config={config.data} />}
@@ -70,6 +71,8 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
   const [who, setWho] = useState<string[]>(players.map((p) => p.id));
   const [regulars, setRegulars] = useState<string[]>([]);
   const [fill, setFill] = useState('3');
+  // "Empty": nobody but the House; players sit down themselves.
+  const [empty, setEmpty] = useState(false);
   const [tier, setTier] = useState('');
   const [mode, setMode] = useState<'auto' | 'gm'>('auto');
   const [pace, setPace] = useState(1);
@@ -95,7 +98,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
     if (rounds.trim()) changes.rounds = Number(rounds);
     if (g?.cards && (decks.trim() || cut.trim())) changes.cards = { ...(decks.trim() ? { decks: Number(decks) } : {}), ...(cut.trim() ? { cut: Number(cut) } : {}) };
     await w.call('POST', '/tavern/tables', {
-      game, name: name || undefined, players: who, npcs: regulars, fill: Number(fill) || 0, tier: tier || undefined, mode, pace, useModels, onScreen, open, start, changes,
+      game, name: name || undefined, players: empty ? [] : who, npcs: empty ? [] : regulars, fill: empty ? 0 : Number(fill) || 0, empty, tier: tier || undefined, mode, pace, useModels, onScreen, open: empty || open, start: !empty && start, changes,
       options: { rakePct: Number(rake) || 0, tableLimit: limit.trim() || null, maxBet: maxBet.trim() || null, turnSecs: Number(turnSecs) || 0, cheating, houseBias: Number(bias) || 0, tableDice: !!g?.tableDiceOk && tableDice },
     });
     done();
@@ -109,7 +112,14 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
         </Field>
         {g && <p className="small muted">{g.summary}</p>}
         <Field label="Table name"><input className="input" value={name} placeholder={g ? `${g.name} table` : ''} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Players">
+        <Field label="Who sits here">
+          <select className="input" value={empty ? 'empty' : 'seated'} onChange={(e) => setEmpty(e.target.value === 'empty')} data-testid="tavern-new-who">
+            <option value="seated">Players and gamblers I pick</option>
+            <option value="empty">Nobody yet: just the House, players sit down</option>
+          </select>
+        </Field>
+        {empty && <p className="small muted">The table waits with only the House. Players take a seat from their Tavern page, then you press Start.{g?.mode === 'pot' ? ' This game needs two seats to start.' : ' One player against the House is enough.'}</p>}
+        {!empty && <><Field label="Players">
           <div className="row wrap">{players.length ? players.map((p) => <label key={p.id} className="small"><input type="checkbox" checked={who.includes(p.id)} onChange={() => tog(who, setWho, p.id)} /> {p.character_name || p.display_name}</label>) : <span className="small muted">No players in this world yet.</span>}</div>
         </Field>
         {free.length > 0 && (
@@ -120,7 +130,7 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
         <div className="cols">
           <Field label="More gamblers" help="Free regulars first, then new ones."><input className="input" inputMode="numeric" value={fill} onChange={(e) => setFill(e.target.value.replace(/\D/g, ''))} /></Field>
           <Field label="New ones' purses"><select className="input" value={tier} onChange={(e) => setTier(e.target.value)}><option value="">Any</option>{config.tiers.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
-        </div>
+        </div></>}
         <div className="cols">
           <Field label="Gamblers' moves"><select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'auto' | 'gm')}><option value="auto">They play themselves</option><option value="gm">I click their moves</option></select></Field>
           <Field label="Pace"><select className="input" value={pace} onChange={(e) => setPace(Number(e.target.value))}>{PACE.map((p, i) => <option key={i} value={i}>{p}</option>)}</select></Field>
@@ -147,16 +157,16 @@ function NewTable({ config, npcs, onClose, done }: { config: Config; npcs: Npc[]
               <Field label="Max bet a round"><input className="input" value={maxBet} placeholder="none" onChange={(e) => setMaxBet(e.target.value)} /></Field>
             </div>
             <Field label="Turn timer (seconds, 0 for none)" help="A player who runs out of time banks or stands."><input className="input" inputMode="numeric" value={turnSecs} onChange={(e) => setTurnSecs(e.target.value.replace(/\D/g, ''))} /></Field>
-            <Switch checked={cheating} onChange={setCheating} label="Cheating allowed (cheat gamblers, player tricks)" />
+            <Toggle checked={cheating} onChange={setCheating} label="Cheating allowed (cheat gamblers, player tricks)" />
           </div>
         </details>
-        {g?.tableDiceOk && <Switch checked={tableDice} onChange={setTableDice} label="Players roll real dice at the table (they tap the faces; the server rolls for gamblers)" />}
-        <Switch checked={useModels} onChange={setUseModels} label="Gamblers think with the AI models (rules when none answers)" />
-        <Switch checked={onScreen} onChange={setOnScreen} label="Show on the players' screen" />
-        <Switch checked={open} onChange={setOpen} label="Players can take a seat themselves" />
-        <Switch checked={start} onChange={setStart} label="Start right away" />
+        {g?.tableDiceOk && <Toggle checked={tableDice} onChange={setTableDice} label="Players roll real dice at the table (they tap the faces; the server rolls for gamblers)" />}
+        <Toggle checked={useModels} onChange={setUseModels} label="Gamblers think with the AI models (rules when none answers)" />
+        <Toggle checked={onScreen} onChange={setOnScreen} label="Show on the players' screen" />
+        {!empty && <Toggle checked={open} onChange={setOpen} label="Players can take a seat themselves" />}
+        {!empty && <Toggle checked={start} onChange={setStart} label="Start right away" />}
         <ErrorBox error={act.error} />
-        <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={act.busy || !game} onClick={go}>{start ? 'Set up and start' : 'Set up'}</button></div>
+        <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={act.busy || !game} onClick={go}>{!empty && start ? 'Set up and start' : 'Set up'}</button></div>
       </div>
     </Modal>
   );

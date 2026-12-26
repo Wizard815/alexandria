@@ -46,7 +46,7 @@ import {
 import { makeRng } from './rng.ts';
 import { decide } from './brains.ts';
 import { TIERS, TIER_LABEL, genNpc, type Tier } from './npcs.ts';
-import { LIMITS_CASINO, SIZES, SIZE_LABEL, crowd, houseRules, shuffleCrowd, stakesFor, tablePlan, type Size } from './casino.ts';
+import { KINDS, KIND_LABEL, LIMITS_CASINO, SIZES, SIZE_LABEL, cleanLayout, cleanLayoutTable, crowd, houseRules, parseBuilding, shuffleCrowd, sizeForTables, stakesFor, tablePlan, type Building, type Kind, type LayoutTable, type Size } from './casino.ts';
 
 export { parseGame, coinText } from './engine.ts';
 
@@ -54,6 +54,15 @@ const RULE = 'tavern-games';
 const SIM_TICK_MS = 4000;
 const CONTENT_KEY = 'tavernGames';
 registerModContent(CONTENT_KEY, checkGames);
+// Ready-made buildings (a tavern corner, an inn's card room, a grand casino): their own tables and games.
+const BUILDINGS_KEY = 'tavernBuildings';
+registerModContent(BUILDINGS_KEY, (v) => {
+  if (!Array.isArray(v)) return ['must be a list of buildings'];
+  if (v.length > 24) return ['holds at most 24 buildings'];
+  const out: string[] = [];
+  v.forEach((b, i) => { try { parseBuilding(b); } catch (e: any) { out.push(`building ${i + 1}: ${e.message}`); } });
+  return out;
+});
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tavern_games (
@@ -173,6 +182,13 @@ CREATE TABLE IF NOT EXISTS tavern_casinos (
 );
 CREATE INDEX IF NOT EXISTS tavern_casinos_world ON tavern_casinos (world_id, created_at);
 -- A table as each round began, for the GM's Undo (the last 10 per table). coin_at: the last tavern_coin rowid then.
+-- Building layouts the GM saved (a building's tables and games, to make another like it).
+CREATE TABLE IF NOT EXISTS tavern_layouts (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  def TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tavern_snaps (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL,
@@ -189,11 +205,11 @@ CREATE INDEX IF NOT EXISTS tavern_snaps_table ON tavern_snaps (table_id, at);
 
 interface TableRow {
   id: string; world_id: string; name: string; game_id: string; def: string; state: string; status: 'setup' | 'playing' | 'paused' | 'done';
-  open: number; on_screen: number; pace: number; use_models: number; keep_simple?: number; seed: string; rng_n: number; deadline: string | null; deadline_key: string | null;
+  open: number; on_screen: number; pace: number; use_models: number; keep_simple?: number; npc_seats?: number | null; seed: string; rng_n: number; deadline: string | null; deadline_key: string | null;
   version: number; created_by: string; created_at: string; updated_at: string;
   casino_id: string | null; high_limit: number; waiting: string;
 }
-interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; simple: number; town_id: string | null; hours: string; created_at: string; updated_at: string }
+interface CasinoRow { id: string; world_id: string; name: string; place: string; people: number; high_pct: number; town_gp: number; size: Size; legal: number; tax_pct: number; raid_pct: number; bank_cp: number; sim: number; open: number; simple: number; kind?: string; town_id: string | null; hours: string; created_at: string; updated_at: string }
 interface NpcRow { id: string; world_id: string; name: string; blurb: string; portrait: string; tier: Tier; purse_cp: number; temperament: Temperament; sleight: number; tell: string; person_id: string | null; table_id: string | null; casino_id?: string | null; high?: number; created_at: string; updated_at: string }
 
 const audit = (db: DB, worldId: string, accountId: string | null, action: string, detail = '') =>
@@ -224,6 +240,25 @@ export function gamesFor(db: DB, worldId: string): GameEntry[] {
   }
   for (const r of all<any>(db, 'SELECT def FROM tavern_games WHERE world_id = ? ORDER BY created_at', worldId)) {
     try { const def = parseGame(JSON.parse(r.def)); if (seen.has(def.id)) continue; seen.add(def.id); out.push({ def, source: 'world' }); } catch { /* skipped */ }
+  }
+  return out;
+}
+
+/** Ready-made buildings: from enabled mods (content.tavernBuildings), then the ones this world's GM saved. */
+export function buildingsFor(db: DB, worldId: string): (Building & { source: 'builtin' | 'pack' | 'world'; pack?: string })[] {
+  const out: (Building & { source: 'builtin' | 'pack' | 'world'; pack?: string })[] = [];
+  const seen = new Set<string>();
+  let mods: ReturnType<typeof enabledMods> = [];
+  try { mods = enabledMods(db, worldId); } catch { /* no mods table yet */ }
+  for (const m of mods) {
+    const list = m.mod.content?.[BUILDINGS_KEY];
+    if (!Array.isArray(list)) continue;
+    for (const raw of list.slice(0, 24)) {
+      try { const b = parseBuilding(raw); if (seen.has(b.id)) continue; seen.add(b.id); out.push({ ...b, source: m.mod.id === RULE ? 'builtin' : 'pack', ...(m.mod.id === RULE ? {} : { pack: m.mod.id }) }); } catch { /* a bad entry is skipped */ }
+    }
+  }
+  for (const r of all<any>(db, 'SELECT id, def FROM tavern_layouts WHERE world_id = ? ORDER BY created_at', worldId)) {
+    try { const b = parseBuilding({ ...JSON.parse(r.def), id: r.id }); out.push({ ...b, id: r.id, source: 'world' }); } catch { /* skipped */ }
   }
   return out;
 }
@@ -297,7 +332,7 @@ function tableView(db: DB, row: TableRow, v: Viewer) {
     casino: casinoOf(db, row), waiting: waitingOf(row).map((x) => ({ name: names(db, row.world_id)[x.accountId] ?? 'A player', you: x.accountId === v.accountId })),
   };
   if (v.gm) {
-    out.pace = row.pace; out.useModels = !!row.use_models; out.keepSimple = !!row.keep_simple; out.houseCp = st.houseCp;
+    out.pace = row.pace; out.useModels = !!row.use_models; out.keepSimple = !!row.keep_simple; out.npcSeats = row.npc_seats ?? null; out.houseCp = st.houseCp;
     out.options = { ...out.options, cheatChance: st.opts.cheatChance, houseBias: st.opts.houseBias, houseWatch: st.opts.houseWatch };
     out.asks = all<any>(db, 'SELECT * FROM tavern_asks WHERE world_id = ? AND table_id = ? ORDER BY created_at DESC LIMIT 40', row.world_id, row.id).map(askOut);
     out.coin = all<any>(db, 'SELECT seat, who, cp, reason, at FROM tavern_coin WHERE world_id = ? AND table_id = ? ORDER BY at DESC, rowid DESC LIMIT 60', row.world_id, row.id);
@@ -782,7 +817,9 @@ function routes(d: Deps) {
     const pids: string[] = b.players === 'all' ? memberIds(db, w, ['player']) : Array.isArray(b.players) ? b.players.filter((x: unknown) => typeof x === 'string') : [];
     for (const aid of pids) st.seats.splice(st.seats.length - (st.seats.at(-1)?.kind === 'house' ? 1 : 0), 0, seatFor(w, st, { accountId: aid, payFrom: b.payFrom }, true, me(res), S(res)));
     const npcIds: string[] = Array.isArray(b.npcs) ? b.npcs.filter((x: unknown) => typeof x === 'string') : [];
-    const fill = Math.max(0, Math.min(LIMITS.npcs - npcIds.length, Math.round(Number(b.fill ?? 0)) || 0));
+    // An empty table: just the House, waiting for players to sit down.
+    const fill = b.empty ? 0 : Math.max(0, Math.min(LIMITS.npcs - npcIds.length, Math.round(Number(b.fill ?? 0)) || 0));
+    if (b.empty) npcIds.length = 0;
     if (fill) {
       const rng = makeRng(`${seed}:npcs`);
       // Regulars who are free and can cover the game's first coin, the longest idle first.
@@ -796,13 +833,13 @@ function routes(d: Deps) {
     const control = b.mode === 'gm' ? 'gm' : 'auto';
     for (const nid of npcIds) st.seats.splice(st.seats.length - (st.seats.at(-1)?.kind === 'house' ? 1 : 0), 0, seatFor(w, st, { npcId: nid, control }, true, me(res), S(res)));
     tx(db, () => {
-      run(db, 'INSERT INTO tavern_tables (id, world_id, name, game_id, def, state, status, open, on_screen, pace, use_models, seed, rng_n, version, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)',
-        tid, w, name, def.id, JSON.stringify(def), JSON.stringify(st), 'setup', b.open === false ? 0 : 1, b.onScreen ? 1 : 0, pace, b.useModels === false ? 0 : 1, seed, me(res), now(), now());
+      run(db, 'INSERT INTO tavern_tables (id, world_id, name, game_id, def, state, status, open, on_screen, pace, use_models, seed, rng_n, version, created_by, created_at, updated_at, npc_seats) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)',
+        tid, w, name, def.id, JSON.stringify(def), JSON.stringify(st), 'setup', b.open === false ? 0 : 1, b.onScreen ? 1 : 0, pace, b.useModels === false ? 0 : 1, seed, me(res), now(), now(), b.empty ? 0 : null);
       for (const s of st.seats) if (s.npcId) run(db, 'UPDATE tavern_npcs SET table_id = ? WHERE id = ?', tid, s.npcId);
     });
     audit(db, w, me(res), 'tavern.table', `${name}: ${def.name}, ${st.seats.length} seats`);
     changed({ id: tid, world_id: w });
-    if (b.start) {
+    if (b.start && st.seats.some((s) => s.kind !== 'house')) {
       commit(w, tid, (_r, df, s0, rng) => { try { return start(df, s0, rng); } catch (e: any) { throw new HttpError(400, e.message); } }, me(res), 'playing');
       await kick(w, tid, wait);
     }
@@ -822,6 +859,9 @@ function routes(d: Deps) {
     const sets: string[] = [], vals: unknown[] = [];
     if (typeof b.name === 'string' && b.name.trim()) { sets.push('name = ?'); vals.push(b.name.trim().slice(0, 60)); }
     if (b.open !== undefined) { sets.push('open = ?'); vals.push(b.open ? 1 : 0); }
+    // Who sits here besides the players: null the crowd, 0 nobody (just the House), n at most n gamblers. From the next game.
+    if (b.npcSeats !== undefined) { let n: number | null; try { n = cleanLayoutTable({ game: 'x', npcs: b.npcSeats }).npcs ?? null; } catch (e: any) { throw new HttpError(400, e.message); } sets.push('npc_seats = ?'); vals.push(n); }
+    if (b.highLimit !== undefined && row.casino_id) { sets.push('high_limit = ?'); vals.push(b.highLimit ? 1 : 0); }
     if (b.onScreen !== undefined) { sets.push('on_screen = ?'); vals.push(b.onScreen ? 1 : 0); }
     if (b.pace !== undefined) { sets.push('pace = ?'); vals.push(Math.max(0, Math.min(3, Math.round(Number(b.pace)) || 0))); }
     if (b.useModels !== undefined) {
@@ -1371,19 +1411,20 @@ function routes(d: Deps) {
     const tables = casinoTables(c);
     const people = all<NpcRow>(db, 'SELECT * FROM tavern_npcs WHERE casino_id = ? ORDER BY purse_cp DESC', c.id);
     return {
-      id: c.id, name: c.name, place: c.place, people: c.people, highPct: c.high_pct, townGp: c.town_gp, size: c.size, sizeLabel: SIZE_LABEL[c.size], legal: !!c.legal, taxPct: c.tax_pct, raidPct: c.raid_pct,
+      id: c.id, name: c.name, kind: (c.kind ?? 'casino') as Kind, kindLabel: KIND_LABEL[(c.kind ?? 'casino') as Kind] ?? 'Casino', place: c.place, people: c.people, highPct: c.high_pct, townGp: c.town_gp, size: c.size, sizeLabel: SIZE_LABEL[c.size], legal: !!c.legal, taxPct: c.tax_pct, raidPct: c.raid_pct,
       ...(() => { const dr = doorsOf(db, c); return { townId: c.town_id, town: dr.town, hours: dr.hours, hoursLabel: hoursLabel(dr.hours), inHours: dr.inHours, partyHere: dr.here, playersCanJoin: dr.usable, sign: dr.sign }; })(),
       sim: !!c.sim, open: !!c.open, simple: !!c.simple, busy: busy.has(c.id), startCp: c.bank_cp, bankCp: bankOf(c),
-      tables: tables.map((t) => { const st: State = JSON.parse(t.state); const def: GameDef = JSON.parse(t.def); return { id: t.id, name: t.name, game: def.name, status: t.status, highLimit: !!t.high_limit, round: st.round, rounds: def.rounds, seated: st.seats.filter((s) => s.kind !== 'house').length, players: st.seats.filter((s) => s.kind === 'player').map((s) => s.name), waiting: waitingOf(t).length, onScreen: !!t.on_screen }; }),
+      tables: tables.map((t) => { const st: State = JSON.parse(t.state); const def: GameDef = JSON.parse(t.def); return { id: t.id, name: t.name, game: def.name, gameId: def.id, npcSeats: t.npc_seats ?? null, status: t.status, highLimit: !!t.high_limit, round: st.round, rounds: def.rounds, seated: st.seats.filter((s) => s.kind !== 'house').length, players: st.seats.filter((s) => s.kind === 'player').map((s) => s.name), waiting: waitingOf(t).length, onScreen: !!t.on_screen }; }),
       crowd: { total: people.length, seated: people.filter((n) => n.table_id).length, broke: people.filter((n) => n.purse_cp < 100).length, high: people.filter((n) => n.high).length, purseCp: people.reduce((a, n) => a + n.purse_cp, 0) },
       richest: people.slice(0, 5).map((n) => ({ id: n.id, name: n.name, purseCp: n.purse_cp, high: !!n.high })),
     };
   }
 
   /** A table for a casino: the game scaled to the town (stakes, a short game so the crowd moves), the house's rules. */
-  function casinoTable(c: CasinoRow, gameId: string, highLimit: boolean, nameTaken: Set<string>, by: string): string {
+  function casinoTable(c: CasinoRow, gameId: string, highLimit: boolean, nameTaken: Set<string>, by: string, o: { name?: string; npcs?: number | null } = {}): string {
     const w = c.world_id;
-    const g = gamesFor(db, w).find((x) => x.def.id === gameId)!.def;
+    const g = gamesFor(db, w).find((x) => x.def.id === gameId)?.def;
+    if (!g) throw new HttpError(400, `No game called ${gameId} in this world`);
     const k = stakesFor(c.town_gp, highLimit);
     const changes: any = { rounds: Math.min(g.rounds, 3) };
     if (g.mode === 'pot') { changes.buyInCp = g.buyInCp ? k.buyInCp : 0; if (g.anteCp) changes.anteCp = Math.max(1, Math.round(k.buyInCp / 10)); }
@@ -1393,18 +1434,31 @@ function routes(d: Deps) {
     const hr = houseRules({ legal: !!c.legal, townGp: c.town_gp }, highLimit);
     const opts = { ...newState(def, []).opts, ...hr.options, cheating: cfg(worldSettings(db, w)).cheating } as Options;
     const st = newState(def, [], opts);
-    let name = `${highLimit ? 'High-limit ' : ''}${def.name}`.slice(0, 60);
-    for (let i = 2; nameTaken.has(name); i++) name = `${highLimit ? 'High-limit ' : ''}${def.name} ${i}`.slice(0, 60);
+    const base0 = o.name || `${highLimit ? 'High-limit ' : ''}${def.name}`;
+    let name = base0.slice(0, 60);
+    for (let i = 2; nameTaken.has(name); i++) name = `${base0} ${i}`.slice(0, 60);
     nameTaken.add(name);
     const tid = newId('tvt_');
-    run(db, "INSERT INTO tavern_tables (id, world_id, name, game_id, def, state, status, open, on_screen, pace, use_models, seed, rng_n, version, created_by, created_at, updated_at, casino_id, high_limit, waiting) VALUES (?, ?, ?, ?, ?, ?, 'setup', 1, 0, 2, 0, ?, 0, 0, ?, ?, ?, ?, ?, '[]')",
-      tid, w, name, def.id, JSON.stringify(def), JSON.stringify(st), randomBytes(12).toString('hex'), by, now(), now(), c.id, highLimit ? 1 : 0);
+    run(db, "INSERT INTO tavern_tables (id, world_id, name, game_id, def, state, status, open, on_screen, pace, use_models, seed, rng_n, version, created_by, created_at, updated_at, casino_id, high_limit, waiting, npc_seats) VALUES (?, ?, ?, ?, ?, ?, 'setup', 1, 0, 2, 0, ?, 0, 0, ?, ?, ?, ?, ?, '[]', ?)",
+      tid, w, name, def.id, JSON.stringify(def), JSON.stringify(st), randomBytes(12).toString('hex'), by, now(), now(), c.id, highLimit ? 1 : 0, o.npcs ?? null);
     return tid;
   }
 
   /** What the GM left blank is rolled: a name, the high rollers, the town's money, the size (from the crowd), legal or not. */
   const NAMES = ['The Gilded Wyrm', 'The Lucky Drake', 'The Copper Crown', 'The Broken Die', 'The Silver Stag', 'The Rat and Rook', 'The Painted Lady', 'The Last Coin'];
-  const rollBlanks = (b: any) => {
+  const rollBlanks = (b0: any) => {
+    // A ready-made building gives its own answers for anything the GM left blank (its tables come from it too).
+    const blank0 = (v: unknown) => v === undefined || v === null || v === '';
+    let b = b0;
+    if (b0.building) {
+      const pre = buildingsFor(db, b0.worldId).find((x) => x.id === b0.building);
+      if (!pre) throw new HttpError(400, 'No such ready-made building');
+      b = { ...b0 };
+      for (const k of ['people', 'size', 'legal', 'townGp', 'highPct', 'hours', 'kind'] as const) if (blank0(b[k]) && (pre as any)[k] !== undefined) b[k] = (pre as any)[k];
+      if (blank0(b.name)) b.name = pre.name;
+      if (!Array.isArray(b.layout)) b.layout = pre.tables;
+    }
+    if (Array.isArray(b.layout) && blank0(b.size)) b = { ...b, size: sizeForTables(b.layout.length) };
     const rng = makeRng(randomBytes(6).toString('hex'));
     const blank = (v: unknown) => v === undefined || v === null || v === '';
     const people = blank(b.people) ? 30 : Number(b.people);
@@ -1439,6 +1493,7 @@ function routes(d: Deps) {
     const legal = b.legal === undefined ? (base ? !!base.legal : true) : !!b.legal;
     return {
       name, place: typeof b.place === 'string' ? b.place.trim().slice(0, 80) : base?.place ?? '', size, legal,
+      kind: (KINDS as readonly string[]).includes(b.kind) ? (b.kind as Kind) : ((base?.kind as Kind) ?? 'casino'),
       people: int(b.people, 2, LIMITS_CASINO.people, 'people', base?.people ?? 30),
       highPct: int(b.highPct, 0, 100, 'highPct', base?.high_pct ?? 10),
       townGp: int(b.townGp, 1, LIMITS_CASINO.townGp, 'townGp', base?.town_gp ?? 40),
@@ -1462,22 +1517,31 @@ function routes(d: Deps) {
     if (npcCount + x.people > 400) throw new HttpError(400, `That is too many gamblers for one world (${npcCount} already): make the crowd smaller`);
     const games = gamesFor(db, w).map((g) => g.def.id).filter((id) => !Array.isArray(b.games) || b.games.includes(id));
     if (!games.length) throw new HttpError(400, 'Pick at least one game for the tables');
+    // Set tables (a layout, or a ready-made building's), or tables rolled from the size.
+    let layout: LayoutTable[] | null = null;
+    if (Array.isArray(b.layout)) {
+      try { layout = cleanLayout(b.layout); } catch (e: any) { throw new HttpError(400, e.message); }
+      const have = new Set(gamesFor(db, w).map((g) => g.def.id));
+      const missing = layout.filter((t) => !have.has(t.game)).map((t) => t.game);
+      if (missing.length) throw new HttpError(400, `This world has no game called ${[...new Set(missing)].join(', ')}: turn on the mod that has it, or pick another game`);
+    }
     const rng = makeRng(randomBytes(8).toString('hex'));
     const cid = newId('tvx_');
     tx(db, () => {
       // The house starts with enough to cover a bad night: twice what the whole crowd carries, at least 100 gp.
       const people = crowd(rng, x);
       const bank = Math.max(10000, people.reduce((a, p) => a + p.purseCp, 0) * 2);
-      run(db, 'INSERT INTO tavern_casinos (id, world_id, name, place, people, high_pct, town_gp, size, legal, tax_pct, raid_pct, bank_cp, sim, town_id, hours, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
-        cid, w, x.name, x.place, x.people, x.highPct, x.townGp, x.size, x.legal ? 1 : 0, x.taxPct, x.raidPct, bank, x.townId, x.hours, now(), now());
+      run(db, 'INSERT INTO tavern_casinos (id, world_id, name, place, people, high_pct, town_gp, size, legal, tax_pct, raid_pct, bank_cp, sim, town_id, hours, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)',
+        cid, w, x.name, x.place, x.people, x.highPct, x.townGp, x.size, x.legal ? 1 : 0, x.taxPct, x.raidPct, bank, x.townId, x.hours, x.kind, now(), now());
       for (const p of people) {
         const n = insertNpc(w, fromDraft(p));
         run(db, 'UPDATE tavern_npcs SET casino_id = ?, high = ? WHERE id = ?', cid, p.high ? 1 : 0, n.id);
       }
       const c = casinoRow(w, cid);
       const taken = new Set<string>();
-      for (const t of tablePlan(rng, games, x.size, b.tables)) {
-        const tid = casinoTable(c, t.gameId, t.highLimit, taken, me(res));
+      const plan = layout ? layout.map((t) => ({ gameId: t.game, highLimit: !!t.highLimit, name: t.name, npcs: t.npcs ?? null })) : tablePlan(rng, games, x.size, b.tables);
+      for (const t of plan) {
+        const tid = casinoTable(c, t.gameId, t.highLimit, taken, me(res), { name: (t as any).name, npcs: (t as any).npcs });
         reseat(c, rowOf(w, tid), rng);
       }
     });
@@ -1491,6 +1555,7 @@ function routes(d: Deps) {
     const w = W(res);
     const c = casinoRow(w, String(req.params.cid));
     const x = cleanCasino({ ...req.body, size: undefined }, c);
+    run(db, 'UPDATE tavern_casinos SET kind = ? WHERE id = ?', x.kind, c.id);
     run(db, 'UPDATE tavern_casinos SET name = ?, place = ?, legal = ?, tax_pct = ?, raid_pct = ?, town_gp = ?, high_pct = ?, open = ?, simple = ?, town_id = ?, hours = ?, updated_at = ? WHERE id = ?', x.name, x.place, x.legal ? 1 : 0, x.taxPct, x.raidPct, x.townGp, x.highPct, req.body?.open === undefined ? c.open : req.body.open ? 1 : 0, req.body?.simple === undefined ? c.simple : req.body.simple ? 1 : 0, x.townId, x.hours, now(), c.id);
     // Where and when it opens changes what players see.
     if (req.body?.townId !== undefined || req.body?.hours !== undefined) for (const t of casinoTables(c)) changed(t);
@@ -1520,6 +1585,60 @@ function routes(d: Deps) {
     });
     audit(db, w, me(res), 'tavern.casino_delete', c.name);
     changed({ id: c.id, world_id: w });
+    res.json({ ok: true });
+  });
+
+  /** Add a table to a building: a game, a name, high limit or not, and who sits there (the crowd, nobody but the House, or up to n). */
+  r.post('/casinos/:cid/tables', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const c = casinoRow(w, String(req.params.cid));
+    const tables = casinoTables(c);
+    if (tables.length >= LIMITS_CASINO.tables) throw new HttpError(400, `A building holds up to ${LIMITS_CASINO.tables} tables`);
+    let t: LayoutTable;
+    try { t = cleanLayoutTable(req.body ?? {}); } catch (e: any) { throw new HttpError(400, e.message); }
+    const tid = casinoTable(c, t.game, !!t.highLimit, new Set(tables.map((x) => x.name)), me(res), { name: t.name, npcs: t.npcs ?? null });
+    reseat(c, rowOf(w, tid));
+    audit(db, w, me(res), 'tavern.casino_table', `${c.name}: ${rowOf(w, tid).name}`);
+    changed({ id: tid, world_id: w });
+    gmChanged(w, c.id);
+    res.status(201).json(casinoOut(casinoRow(w, c.id)));
+  });
+
+  /** Ready-made buildings (from mods, and the GM's saved ones) and the kinds of building. */
+  r.get('/buildings', requireGM, (_req, res) => {
+    need(res);
+    res.json({ buildings: buildingsFor(db, W(res)), kinds: KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })) });
+  });
+
+  /** Save a building's tables (or a list given) as a ready-made layout, to make more like it. */
+  r.post('/buildings', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const b = req.body ?? {};
+    let base: any = { name: b.name, summary: b.summary, kind: b.kind, tables: b.tables };
+    if (b.fromCasino) {
+      const c = casinoRow(w, String(b.fromCasino));
+      base = {
+        name: b.name || c.name, summary: b.summary || '', kind: c.kind ?? 'casino', people: c.people, size: c.size, legal: !!c.legal, townGp: c.town_gp, highPct: c.high_pct, hours: cleanHours(c.hours),
+        tables: casinoTables(c).map((t) => ({ game: t.game_id, name: t.name, highLimit: !!t.high_limit, npcs: t.npc_seats ?? null })),
+      };
+    }
+    if (all(db, 'SELECT 1 FROM tavern_layouts WHERE world_id = ?', w).length >= 24) throw new HttpError(400, 'A world keeps up to 24 saved buildings');
+    const id = newId('tvl_');
+    let def: Building;
+    try { def = parseBuilding({ ...base, id }); } catch (e: any) { throw new HttpError(400, e.message); }
+    run(db, 'INSERT INTO tavern_layouts (id, world_id, def, created_at) VALUES (?, ?, ?, ?)', id, w, JSON.stringify(def), now());
+    audit(db, w, me(res), 'tavern.layout_save', def.name);
+    res.status(201).json({ ...def, id, source: 'world' });
+  });
+
+  r.delete('/buildings/:id', requireGM, (req, res) => {
+    need(res);
+    const w = W(res);
+    const ok = one(db, 'SELECT 1 FROM tavern_layouts WHERE id = ? AND world_id = ?', String(req.params.id), w);
+    if (!ok) throw new HttpError(404, 'Only buildings you saved can be removed');
+    run(db, 'DELETE FROM tavern_layouts WHERE id = ?', String(req.params.id));
     res.json({ ok: true });
   });
 
@@ -1593,8 +1712,11 @@ function routes(d: Deps) {
       lines.push(`${nm} takes a seat.`);
     }
     // NPCs: the ones who stay, then the crowd fills the table (high rollers first in the high-limit room).
-    const target = Math.min(LIMITS.npcs, Math.max(2, 5 - seats.length + rng.int(0, 1)));
+    // A table set to "just the House" seats no gamblers; one with a cap seats at most that many.
+    const cap = row.npc_seats ?? null;
+    const target = cap === 0 ? 0 : Math.min(cap ?? LIMITS.npcs, LIMITS.npcs, Math.max(2, 5 - seats.length + rng.int(0, 1)));
     const pick: string[] = stay.map((m) => m.npcId);
+    if (pick.length > target) { for (const id of pick.splice(target)) run(db, 'UPDATE tavern_npcs SET table_id = NULL WHERE id = ?', id); }
     const free = [...npcs.values()].filter((n) => !n.table_id && n.purse_cp >= needCp && !pick.includes(n.id) && (row.high_limit ? true : !n.high || !hasHigh || rng.int(1, 4) === 1));
     for (let i = free.length - 1; i > 0; i--) { const j = rng.int(0, i); [free[i], free[j]] = [free[j], free[i]]; }
     // The high-limit room seats the deepest purses first (high rollers, and winners who came up from the floor).
@@ -1611,7 +1733,8 @@ function routes(d: Deps) {
     fresh.log.push(...lines.map((text) => ({ round: 0, text })));
     run(db, "UPDATE tavern_tables SET state = ?, status = 'setup', waiting = '[]', deadline = NULL, deadline_key = NULL, version = version + 1, updated_at = ? WHERE id = ?", JSON.stringify(fresh), now(), row.id);
     for (const id of pick) run(db, 'UPDATE tavern_npcs SET table_id = ? WHERE id = ?', row.id, id);
-    return seats.length >= 2;
+    // A game against the House starts with one player; a pot game needs two seats.
+    return seats.length >= (def.mode === 'pot' ? 2 : 1);
   }
 
   /** One table, one step of the simulation: keep it playing, and between games let the crowd move. */
@@ -1625,6 +1748,8 @@ function routes(d: Deps) {
     if (row.use_models !== models || row.pace !== pace) run(db, 'UPDATE tavern_tables SET use_models = ?, pace = ? WHERE id = ?', models, pace, row.id);
     if (row.status === 'paused') return 'idle';
     if (row.status === 'playing') { if (!driving.has(row.id)) void drive(w, row.id); return 'playing'; }
+    // Just the House: nothing to do until a player sits down or waits.
+    if (row.npc_seats === 0 && !live) return 'idle';
     // Closing time: the games running now finish, no new ones start until it opens again.
     if (!force && !doorsOf(db, c).inHours) return 'idle';
     const idle = Date.now() - Date.parse(row.updated_at);
@@ -1830,6 +1955,8 @@ const feature: Feature = {
     if (!cols('tavern_casinos').includes('town_id')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN town_id TEXT');
     if (!cols('tavern_casinos').includes('hours')) db.exec(`ALTER TABLE tavern_casinos ADD COLUMN hours TEXT NOT NULL DEFAULT '{"always":true,"from":0,"to":0}'`);
     if (!cols('tavern_casinos').includes('simple')) db.exec('ALTER TABLE tavern_casinos ADD COLUMN simple INTEGER NOT NULL DEFAULT 0');
+    if (!cols('tavern_tables').includes('npc_seats')) db.exec('ALTER TABLE tavern_tables ADD COLUMN npc_seats INTEGER');
+    if (!cols('tavern_casinos').includes('kind')) db.exec("ALTER TABLE tavern_casinos ADD COLUMN kind TEXT NOT NULL DEFAULT 'casino'");
     if (!cols('tavern_tables').includes('keep_simple')) db.exec('ALTER TABLE tavern_tables ADD COLUMN keep_simple INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_npcs').includes('casino_id')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN casino_id TEXT');
     if (!cols('tavern_npcs').includes('high')) db.exec('ALTER TABLE tavern_npcs ADD COLUMN high INTEGER NOT NULL DEFAULT 0');

@@ -828,6 +828,59 @@ test('TestHours_OpenAndClosedOnTheWorldClock', () => {
   assert.equal(cleanHours('nonsense').always, true);
 });
 
+test('TestTavern_AnEmptyTableWithJustTheHouse', async () => {
+  give(ID.jess, 5000);
+  const t = await ok('POST', `${V()}/tables`, T.gm, { game: 'giants-twenty-one', name: 'Quiet card table', empty: true, fill: 4, start: true });
+  assert.equal(t.status, 'setup', 'nobody to play: it waits');
+  assert.equal(t.seats.filter((s: any) => s.kind !== 'house').length, 0, 'only the House sits there');
+  assert.equal(t.npcSeats, 0);
+  await ok('POST', `${V()}/tables/${t.id}/join`, T.jess, {});
+  const live = await ok('POST', `${V()}/tables/${t.id}/start`, T.gm, {});
+  assert.equal(live.status, 'playing', 'one player against the House is a game');
+  await ok('POST', `${V()}/tables/${t.id}/end`, T.gm, { refund: true });
+  await ok('DELETE', `${V()}/tables/${t.id}`, T.gm);
+});
+
+test('TestTavern_ABuildingWithItsOwnTables', async () => {
+  const list = await ok('GET', `${V()}/buildings`, T.gm);
+  assert.ok(list.buildings.some((b: any) => b.id === 'grand-casino' && b.source === 'builtin'), 'ready-made buildings come from the mod');
+  assert.ok(list.kinds.some((k: any) => k.label === 'Tavern'));
+  // From a ready-made one: its tables, names and who sits where.
+  const inn = await ok('POST', `${V()}/casinos`, T.gm, { building: 'inn-card-room', hours: { always: true } });
+  assert.equal(inn.name, 'Inn card room'); assert.equal(inn.kind, 'inn'); assert.equal(inn.kindLabel, 'Inn'); assert.equal(inn.people, 12);
+  assert.deepEqual(inn.tables.map((t: any) => t.name).sort(), ['The bluffing table', 'The card table']);
+  const house = inn.tables.find((t: any) => t.name === 'The card table');
+  assert.equal(house.npcSeats, 0); assert.equal(house.seated, 0, 'just the House');
+  assert.ok(inn.tables.find((t: any) => t.name === 'The bluffing table').seated >= 2, 'the crowd sits at the other');
+  // Simulating leaves the House table alone until a player comes.
+  await ok('POST', `${V()}/casinos/${inn.id}/sim`, T.gm, { on: true });
+  const quiet = await ok('GET', `${V()}/tables/${house.id}`, T.gm);
+  assert.equal(quiet.status, 'setup'); assert.equal(quiet.seats.filter((s: any) => s.kind === 'npc').length, 0);
+  await ok('POST', `${V()}/casinos/${inn.id}/sim`, T.gm, { on: false });
+  // The GM changes the tables: one more, the crowd at the card table after all, and the gamblers capped elsewhere.
+  const more = await ok('POST', `${V()}/casinos/${inn.id}/tables`, T.gm, { game: 'wyrms-wheel', name: 'The little wheel', npcs: 0 });
+  assert.equal(more.tables.length, 3);
+  assert.equal((await call('POST', `${V()}/casinos/${inn.id}/tables`, T.gm, { game: 'no-such-game' })).status, 400);
+  const p = await ok('PATCH', `${V()}/tables/${house.id}`, T.gm, { npcSeats: 2 });
+  assert.equal(p.npcSeats, 2);
+  assert.equal((await call('PATCH', `${V()}/tables/${house.id}`, T.gm, { npcSeats: 40 })).status, 400);
+  // Saved as a layout, then another building made from it.
+  const saved = await ok('POST', `${V()}/buildings`, T.gm, { fromCasino: inn.id, name: 'Our inn' });
+  assert.equal(saved.source, 'world'); assert.equal(saved.tables.length, 3);
+  assert.ok(saved.tables.some((t: any) => t.name === 'The little wheel' && t.npcs === 0));
+  const copy = await ok('POST', `${V()}/casinos`, T.gm, { building: saved.id, name: 'The second inn', people: 6 });
+  assert.equal(copy.name, 'The second inn'); assert.equal(copy.tables.length, 3); assert.equal(copy.kind, 'inn');
+  // Or a list of tables typed in at once.
+  const own = await ok('POST', `${V()}/casinos`, T.gm, { name: 'Two tables', people: 6, layout: [{ game: 'kings-gambit', name: 'Kings' }, { game: 'gnome-reels', npcs: 0 }] });
+  assert.equal(own.tables.length, 2); assert.equal(own.size, 'den');
+  assert.equal((await call('POST', `${V()}/casinos`, T.gm, { people: 6, layout: [{ game: 'chess' }] })).status, 400);
+  assert.equal((await call('POST', `${V()}/casinos`, T.gm, { people: 6, layout: [] })).status, 400);
+  assert.equal((await call('DELETE', `${V()}/buildings/grand-casino`, T.gm)).status, 404, 'a mod\'s building is not the GM\'s to remove');
+  await ok('DELETE', `${V()}/buildings/${saved.id}`, T.gm);
+  for (const c of [inn, copy, own]) await ok('DELETE', `${V()}/casinos/${c.id}`, T.gm);
+  assert.equal((await call('GET', `${V()}/buildings`, T.jess)).status, 403);
+});
+
 test('TestTavern_ACasinoKeepsHoursAndAPlace', async () => {
   const setHour = (h: number) => { const m = getClock(deps.db, W).minutes; run(deps.db, 'UPDATE clock_worlds SET minutes = ? WHERE world_id = ?', Math.floor(m / 1440) * 1440 + h * 60, W); };
   setHour(12);

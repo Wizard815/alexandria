@@ -6,6 +6,14 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Tavern games: buildings with their own tables. A new building (casino,
+  tavern, inn, gambling den or hall) starts from a ready-made layout (five
+  come with the Tavern games mod; mods add more under
+  content.tavernBuildings), from tables the GM lists, or rolled from its
+  size. Each table can take the crowd, just the House or up to n gamblers;
+  tables can be added, removed or made high limit later, and a building can
+  be saved as a ready-made layout
+- Tavern games: an empty table with just the House, waiting for players
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token
