@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { CLIMATES } from '../src/features/weather/climates.ts';
 import { skyLabel } from '../src/features/weather/autolife.ts';
+import { getClock } from '../src/features/clock/api.ts';
 
 let base = '';
 let server: any;
@@ -44,11 +45,15 @@ const ok = async (method: string, url: string, token?: string, body?: unknown) =
   assert.ok(r.status < 300, `${method} ${url} -> ${r.status} ${JSON.stringify(r.body)}`);
   return r.body;
 };
-const wait = () => new Promise((r) => setTimeout(r, 120));
+const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+// The mod's clockPassed sync: the living world reaches the clock a little after the clock moves.
+const syncSim = (lagMs: number) => setTimeout(() => {
+  db.prepare('UPDATE auto_life_worlds SET synced_minutes = ? WHERE world_id = ?').run(getClock(db, W).minutes, W);
+}, lagMs);
 
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-weather-al-'));
-  const made = createApp({ noScheduler: true, fetch: fakeFetch, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0', ALX_AUTO_LIFE_URL: 'http://sim.test', ALX_AUTO_LIFE_TOKEN: 'test-token' } });
+  const made = createApp({ noScheduler: true, fetch: fakeFetch, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0', ALX_AUTO_LIFE_URL: 'http://sim.test', ALX_AUTO_LIFE_TOKEN: 'test-token', ALX_WEATHER_SIM_WAIT_MS: '600' } });
   db = made.deps.db;
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
@@ -70,6 +75,9 @@ test('Weather_SkyLabel: the sim\'s weather picks the closest step of each ladder
   assert.equal(skyLabel({ temp: 15, rain: 7, snow: 0, storm: false }, t.spring), 'Steady rain');
   assert.equal(skyLabel({ temp: 31, rain: 0, snow: 0, storm: false }, t.summer), 'Clear and hot');
   assert.equal(skyLabel({ temp: 38, rain: 0, snow: 0, storm: false }, CLIMATES.arid.tracks.summer), 'Scorching');
+  // A spring ladder has no snow: the nearest wet step, never fog.
+  assert.equal(skyLabel({ temp: -1, rain: 7, fall: 6.9, snow: 10, storm: false }, t.spring), 'Steady rain');
+  assert.equal(skyLabel({ temp: -1, rain: 1, fall: 1, snow: 2, storm: false }, t.spring), 'Drizzle');
   assert.equal(skyLabel({ temp: 30, rain: 0, snow: 0, storm: true }, CLIMATES.arid.tracks.summer), 'Sandstorm');
   // Every answer is on the ladder it was asked about.
   for (const c of Object.values(CLIMATES)) for (const l of Object.values(c.tracks)) for (const x of [{ temp: 20, rain: 30, snow: 0, storm: false }, { temp: -10, rain: 0, snow: 0, storm: false }, { temp: 10, rain: 0, snow: 0, storm: true }]) {
@@ -92,9 +100,13 @@ test('Weather_FromAutoLife: a linked world follows the sim each new day; unknown
   const north = await ok('POST', A('/regions'), T.gm, { name: 'North', climate: 'cold' });
   await ok('POST', A('/regions'), T.gm, { name: 'Middle Reach', climate: 'temperate' });
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { minutes: 24 * 60 });
+  syncSim(200);
   await ok('GET', A(), T.gm);
-  await wait();
+  await wait(60);
+  assert.ok(!seen.some((u) => u.includes('/w/life-1/weather')), 'waits for the living world to reach today');
+  await wait(350);
   assert.ok(seen.some((u) => u.includes('/w/life-1/weather')), 'asked the sidecar');
+  assert.equal((await ok('GET', A(), T.gm)).autoLife.error, null);
   const now = await ok('GET', A(), T.gm);
   const n = now.regions.find((r: any) => r.id === north.id);
   const want = skyLabel(sim.regions.north, n.ladder.map((x: any) => ({ label: x.label })) as any);
@@ -108,9 +120,20 @@ test('Weather_FromAutoLife: a linked world follows the sim each new day; unknown
   const again = await ok('POST', A('/source/pull'), T.gm);
   assert.equal(again.ok, true);
   assert.equal(again.regions.find((r: any) => r.id === north.id).today.label, skyLabel(sim.regions.north, n.ladder as any));
+  // The living world does not catch up in time: its weather is used anyway, and the GM is told it is late.
+  await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { minutes: 24 * 60 });
+  await ok('GET', A(), T.gm);
+  await wait(900);
+  const late = await ok('GET', A(), T.gm);
+  assert.match(late.autoLife.error, /not reached today/);
+  assert.equal((await ok('GET', A(`/regions/${north.id}/days`), T.gm))[0].how, 'Auto-Life');
+  syncSim(0);
+  await wait(20);
   // A dead sidecar: the next day falls back to the dice and the GM sees why.
   up = false;
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { minutes: 24 * 60 });
+  syncSim(0);
+  await wait(20);
   await ok('GET', A(), T.gm);
   await wait();
   const dead = await ok('GET', A(), T.gm);

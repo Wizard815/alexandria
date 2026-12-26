@@ -58,7 +58,7 @@ function SourceCard({ d }: { d: Data }) {
       <span className="small muted">{src === 'auto-life'
         ? 'Each new day the living world decides. A region named like one of its regions follows it, and the party\'s region follows the weather at the party\'s town. Other regions, and locked ones, keep the dice.'
         : d.autoLife?.linked ? 'Each region walks its ladder with 2d6. You can switch to the Auto-Life living world\'s weather.' : 'Each region walks its ladder with 2d6.'}</span>
-      {src === 'auto-life' && d.autoLife?.error && <span className="small" style={{ color: 'var(--danger-text)' }}>Last try: {d.autoLife.error}. The dice stood in.</span>}
+      {src === 'auto-life' && d.autoLife?.error && <span className="small" style={{ color: 'var(--danger-text)' }}>Last try: {d.autoLife.error}{/not reached today/.test(d.autoLife.error) ? '' : '. The dice stood in.'}</span>}
       {msg && <span className="small" role="status">{msg}</span>}
       <ErrorBox error={act.error} />
     </div>

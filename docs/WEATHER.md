@@ -58,7 +58,10 @@ Auto-Life sidecar for today's weather and picks the step of each ladder that fit
 A region whose name matches one of the living world's regions follows it. The party's region follows the weather at
 the party's town (the shops' "Party is here", matched to a sim place on the Auto-Life page). Every other region,
 and any region the GM locked, keeps rolling the dice. If the sidecar does not answer, the dice stand in for that day
-and the Weather page says why. **Ask Auto-Life again** redoes today. The server uses the same settings as the mod:
+and the Weather page says why. Each new day waits (up to 90 seconds) for the mod to bring the living world up to
+today first, so the weather is today's, not yesterday's. If it is still behind, its latest weather is used and the
+page says so. When a season's ladder has no snow on it (a temperate spring), a snowy day shows as the nearest wet
+step (drizzle or steady rain). **Ask Auto-Life again** redoes today. The server uses the same settings as the mod:
 `ALX_AUTO_LIFE_URL` and `ALX_AUTO_LIFE_TOKEN`.
 
 ## Lights

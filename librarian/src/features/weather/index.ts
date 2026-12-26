@@ -90,9 +90,10 @@ export async function pullSky(d: Deps, w: string, day: number): Promise<SkyToday
   if (pulling.has(w)) return null;
   pulling.add(w);
   try {
-    const t = await fetchSky(d.db, d.env, d.fetch, w, day);
+    const t = await fetchSky(d.db, d.env, d.fetch, w, day, { waitMs: Number(d.env.ALX_WEATHER_SIM_WAIT_MS ?? 90_000) });
     skies.set(w, t);
-    run(d.db, `INSERT INTO weather_world (world_id, source, last_error) VALUES (?, 'auto-life', ?) ON CONFLICT (world_id) DO UPDATE SET last_error = excluded.last_error`, w, t.failed ?? null);
+    const note = t.failed ?? (t.late ? 'The living world had not reached today yet, so this is its weather from a day or more before. Ask Auto-Life again once it has caught up.' : null);
+    run(d.db, `INSERT INTO weather_world (world_id, source, last_error) VALUES (?, 'auto-life', ?) ON CONFLICT (world_id) DO UPDATE SET last_error = excluded.last_error`, w, note);
     catchUp(d, w);
     return t;
   } finally { pulling.delete(w); }
