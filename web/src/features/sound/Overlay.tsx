@@ -7,6 +7,7 @@ import { useWorld } from '../../lib/world.tsx';
 import { DockButton } from '../../ui/Dock.tsx';
 import { Engine, loadSpeakers, type Channel, type SoundEvent } from './engine.ts';
 import { getSwitches, loadSwitches } from './switches.ts';
+import VibeCard from './VibeCard.tsx';
 
 const switchFor = (c: Channel): 'music' | 'ambience' | 'sfx' => (c === 'voice' ? 'sfx' : c);
 
@@ -68,6 +69,10 @@ export default function SoundOverlay() {
     return () => { off(); unsub(); window.removeEventListener('alx-speakers', speakersChanged); e.stopAll(); };
   }, [w, on, isGM, info.id]);
 
-  if (!blocked) return null;
-  return <DockButton order={5} primary icon="fa-volume-high" label="Tap to allow sound" text="Allow sound" onClick={() => { setBlocked(false); eng.current?.refresh(); }} testId="dock-sound" />;
+  return (
+    <>
+      {isGM && <VibeCard />}
+      {blocked && <DockButton order={5} primary icon="fa-volume-high" label="Tap to allow sound" text="Allow sound" onClick={() => { setBlocked(false); eng.current?.refresh(); }} testId="dock-sound" />}
+    </>
+  );
 }
