@@ -168,3 +168,27 @@ test('Factions_PeopleStandingMembersAndQuestGivers: people have standing, member
   await ok('POST', `/api/worlds/${W}/quests/q/${q2.id}/status`, T.gm, { status: 'failed' });
   assert.equal((await ok('GET', A(), T.gm)).factions.find((x: any) => x.id === f.id).standing, -1);
 });
+
+test('Factions_HidePersonStanding: the GM hides one person\'s standing from players and shows it again', async () => {
+  const p = await ok('POST', `/api/worlds/${W}/people`, T.gm, { name: 'Brother Fen', visibility: 'party' });
+  await ok('POST', A(`/people/${p.id}/standing`), T.gm, { by: -2, note: 'caught lying' });
+  assert.ok((await ok('GET', A(), T.jess)).people.some((x: any) => x.id === p.id));
+  assert.equal((await call('POST', A(`/people/${p.id}/standing`), T.jess, { by: 0, hidden: true })).status, 403);
+  assert.equal((await call('POST', A(`/people/${p.id}/standing`), T.gm, { by: 0, hidden: 'yes' })).status, 400);
+  await ok('POST', A(`/people/${p.id}/standing`), T.gm, { by: 0, hidden: true });
+  const g = (await ok('GET', A(), T.gm)).people.find((x: any) => x.id === p.id);
+  assert.equal(g.hidden, true);
+  assert.equal(g.standing, -2, 'hiding does not move standing');
+  assert.ok(!(await ok('GET', A(), T.jess)).people.some((x: any) => x.id === p.id), 'players no longer see it');
+  // Moving standing keeps it hidden.
+  await ok('POST', A(`/people/${p.id}/standing`), T.gm, { by: 1 });
+  assert.ok(!(await ok('GET', A(), T.jess)).people.some((x: any) => x.id === p.id));
+  await ok('POST', A(`/people/${p.id}/standing`), T.gm, { by: 0, hidden: false });
+  const back = (await ok('GET', A(), T.jess)).people.find((x: any) => x.id === p.id);
+  assert.equal(back.standing, -1);
+  assert.equal(back.hidden, undefined, 'players never get the flag');
+  // Hiding someone with no standing row yet works too.
+  const q = await ok('POST', `/api/worlds/${W}/people`, T.gm, { name: 'Quiet Mara', visibility: 'party' });
+  await ok('POST', A(`/people/${q.id}/standing`), T.gm, { by: 0, hidden: true });
+  assert.ok(!(await ok('GET', A(), T.jess)).people.some((x: any) => x.id === q.id));
+});
