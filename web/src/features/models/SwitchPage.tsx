@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react';
 import { ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ROLE_USES, onWhat, roleName, type JobHealth } from './roles.ts';
+import { useAuth } from '../../lib/auth.tsx';
+import VoicePick from '../voice/VoicePick.tsx';
+import type { VoiceList } from '../agent/aloud.tsx';
 
 type Access = 'off' | 'switch' | 'setup';
 type Location = 'local' | 'cloud';
@@ -285,6 +288,34 @@ function RoleGrid({ d, onPick }: { d: View; onPick: (job: string) => void }) {
   );
 }
 
+/** The Voice job's default voice: picked from what the voice model's provider lists, heard first with a test phrase. */
+interface VoiceView { list: VoiceList; voice: string; model: string | null; canChange: boolean; why?: string }
+function VoiceCard() {
+  const { w, info } = useWorld();
+  const { client } = useAuth();
+  const v = useLoad(() => w.call<VoiceView>('GET', '/models/switch/voice'), [w], ['models-changed']);
+  const [voice, setVoice] = useState<string | null>(null);
+  const act = useAction();
+  const { toast, toastNode } = useToast();
+  if (!v.data) return v.error ? <ErrorBox error={v.error} /> : null;
+  const d = v.data;
+  if (!d.model) return null; // no voice model: nothing to pick
+  const cur = voice ?? d.voice;
+  const save = () => act.run(async () => { v.setData(await w.call<VoiceView>('PUT', '/models/switch/voice', { voice: cur })); setVoice(null); toast('Saved'); });
+  return (
+    <section className="card stack tight" aria-label="Voice" data-role="voice" data-testid="gm-voice-card">
+      {toastNode}
+      <div><h2 style={{ margin: 0 }}>Voice</h2><p className="muted small" style={{ margin: 0 }}>The default voice for Read aloud and narration ({d.model}). Each player can pick their own Squire's voice.</p></div>
+      <VoicePick list={d.list} value={cur} onChange={setVoice} label="Default voice" testId="gm-voice-pick" inputClass="input"
+        defaultLabel={d.list.current ? `Provider default (${d.list.current})` : 'Provider default'}
+        test={{ url: `/api/worlds/${encodeURIComponent(info.id)}/models/switch/voice/test`, token: client.token, body: (voice, text) => ({ voice, text }) }} />
+      {d.why && <p className="tiny muted" style={{ margin: 0 }} data-testid="gm-voice-why">{d.why}</p>}
+      <ErrorBox error={act.error} />
+      {d.canChange && <div className="row"><button type="button" className="btn primary small" onClick={save} disabled={act.busy || cur === d.voice} data-testid="gm-voice-save">Save voice</button></div>}
+    </section>
+  );
+}
+
 export default function SwitchPage() {
   const { w } = useWorld();
   // A change in Admin → Models (or by another GM) reloads this page: models-changed.
@@ -312,8 +343,9 @@ export default function SwitchPage() {
       {reembed && <p className="small" role="status" data-testid="reembedding">Every world is being embedded again with the new model. Search uses keywords until it is done; the story bible keeps its facts.</p>}
       {narrow ? <RoleGrid d={d} onPick={setOpen} /> : d.roles.map(card)}
       {narrow && picked && <Modal title={roleName(picked.job)} onClose={() => setOpen(null)}>{card(picked)}</Modal>}
+      <VoiceCard />
       {d.access === 'setup' && <AddProvider onAdded={(providers) => v.setData({ ...d, providers })} />}
-      <p className="tiny muted">Speech, voice and per-model options are in Admin → Models.</p>
+      <p className="tiny muted">The speech and voice models themselves, and per-model options, are in Admin → Models.</p>
     </div>
   );
 }

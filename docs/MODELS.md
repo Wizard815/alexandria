@@ -472,6 +472,13 @@ minutes, cleared on save):
 | ElevenLabs (`https://api.elevenlabs.io/v1`) | `POST /v1/text-to-speech/{voice_id}`, key in `xi-api-key` | `GET /v2/voices` (your voice library) |
 | Anything else | `POST {base}/audio/speech` | no list: type the voice name its docs give |
 
+The GM can pick the default voice too: GM → Setup → Models → Voice, with the
+same dropdown and test phrase (`GET/PUT /api/worlds/:world/models/switch/voice`,
+`POST .../switch/voice/test`). Saving needs the admin's GM access level
+`switch` or `setup`; listing and hearing a voice are open to any GM; players
+get 403. Only the voice changes: the provider and model stay in Admin → Models.
+A voice model set only in the environment can't be changed there.
+
 ElevenLabs needs a voice picked (it has no default); its model name is the
 ElevenLabs model id (e.g. `eleven_flash_v2_5`, default
 `eleven_multilingual_v2`). Every player can pick their own Squire's voice from
