@@ -56,7 +56,6 @@ body:has(.modal-back) .dock, body:has(.modal-back) .dock-panel { z-index: 40; }
 @media (max-width: 1150px) {
   .sleight-notice { top: auto !important; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 }
-.sleight-notice > .card { flex-wrap: nowrap; }
 body:has(.act-cards:not(.phone)) [data-testid="vibe-card"] { right: 392px !important; }
 @media (max-width: 760px) {
   body:has(.act-cards:not(.phone)) [data-testid="vibe-card"] { right: 16px !important; top: 120px; bottom: auto !important; }

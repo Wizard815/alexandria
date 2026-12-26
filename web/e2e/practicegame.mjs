@@ -170,11 +170,11 @@ try {
     for (const t of ['quick', 'assistant']) {
       await openChatTab(G, t);
       const box = t === 'quick' ? G.getByTestId('quick-chat').locator('textarea').first() : G.locator('textarea[data-ag-input]:visible').first();
-      const seen = await G.evaluate(() => [...document.querySelectorAll('.ag-msg')].filter((x) => !x.classList.contains('me') && x.getBoundingClientRect().width > 0).length);
       await box.fill('In one sentence: what is the weather in the game right now, and which quests are open?');
       await box.press('Enter');
       const at = Date.now();
-      const ok = await G.waitForFunction((n) => { const m = [...document.querySelectorAll('.ag-msg')].filter((x) => !x.classList.contains('me') && x.getBoundingClientRect().width > 0); return m.length > n && !/Thinking/.test(m[m.length - 1].textContent) && m[m.length - 1].textContent.trim().length > 20 && !document.querySelector('[aria-label="Stop the answer"]'); }, seen, { timeout: 90_000, polling: 300 }).then(() => true, () => false);
+      // The answer below this question: older messages can still be loading in.
+      const ok = await G.waitForFunction(() => { const m = [...document.querySelectorAll('.ag-msg')].filter((x) => x.getBoundingClientRect().width > 0); const last = m.at(-1); return !!last && !last.classList.contains('me') && !!m.at(-2)?.classList.contains('me') && m.at(-2).textContent.includes('In one sentence') && !/Thinking/.test(last.textContent) && last.textContent.trim().length > 20 && !document.querySelector('[aria-label="Stop the answer"]'); }, null, { timeout: 90_000, polling: 300 }).then(() => true, () => false);
       const text = await G.evaluate(() => { const m = [...document.querySelectorAll('.ag-msg')].filter((x) => x.getBoundingClientRect().width > 0); return m.at(-1)?.textContent ?? ''; });
       log(`   GM ${t} (${Date.now() - at} ms): ${short(text, 300)}`);
       check(ok && !/not available|went wrong/i.test(text), `the GM's ${t} tab answers`, short(text));
