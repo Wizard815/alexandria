@@ -117,6 +117,9 @@ Nothing here is started unless it says so. One task, one branch, one pull reques
 
 ### 1. Approved by the owner on 2026-12-24, build these first
 
+**Do not start these five.** On 2026-12-25 the owner paused local work, and Claude is building them now. They arrive as pull
+requests into `main`. Check there before you pick one up.
+
 1. **Voice dropdown on the GM's Switch models page.** The admin's page has it: `VoiceField` in
    `web/src/features/models/ModelsPage.tsx`. Share it with `SwitchPage.tsx` in the same folder. The admin routes are in
    `librarian/src/features/models/index.ts` (`/voices`, `/voice-test`), and the GM's own routes come from `gmSwitchRoutes`.
