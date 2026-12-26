@@ -93,9 +93,12 @@
 /* The Squire watching the table: its switch and what it noticed, above the quick help in the dock panel. */
 .squire-panel .squire-watch { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .squire-nudges { list-style: none; margin: 0; padding: 0; }
+.squire-nudge.row { flex-wrap: nowrap; }
 .squire-nudge { gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2, var(--panel)); }
 .squire-nudge > i { margin-top: 3px; color: var(--accent-strong); }
+.squire-nudge .grow { min-width: 0; }
 .squire-nudge .grow p { margin: 0; }
+.squire-nudge .btn { flex: none; }
 
 /* The ALT model (a second model the GM sends one request to): its button beside Send and its messages in the chat. */
 .ag-alt-btn { border-color: var(--gold, #c9a227); color: var(--gold, #c9a227); font-weight: 600; }

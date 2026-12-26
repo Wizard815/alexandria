@@ -42,6 +42,11 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- A GM's always-on mic is a room mic by default, so players' watching Squires
+  silently missed every roll call, damage and coin the GM spoke: the GM's
+  Table (while recording), the pre-flight and the player's Squire panel now
+  say so, with "It's my own mic" to fix it
+- The Squire's damage note counts temporary HP, and its notes fit on a phone
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
 - Local 12B models find what they are asked for far more often (tested on
   Gemma 3 12B and Mistral Nemo 12B, 30 lookups): players can be named by

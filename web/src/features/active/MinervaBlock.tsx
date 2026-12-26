@@ -7,6 +7,7 @@ import { TableCard } from '../../ui/TableCard.tsx';
 import { useAction } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { useActive, type LogRow } from './shared.tsx';
+import { RoomMicCard } from './RoomMic.tsx';
 import { DoneList, ownCards, useMinervaBlockMounted, usePending, WaitingList } from './Waiting.tsx';
 import { openThoughts, type Thought } from './Thoughts.tsx';
 
@@ -73,6 +74,8 @@ export function MinervaBlock() {
         </span>
         <span className="tiny muted grow mv-status">{active ? (s?.recording ? 'Listening' : 'Not recording') : 'Acts when asked'}</span>
       </div>
+
+      {s?.recording && <RoomMicCard s={s} reload={st.reload} compact />}
 
       {/* Only the oldest waiting card sits here, short; the rest (and each card's full detail) are in the thoughts window. */}
       {first && <WaitingList cards={[first]} pending={[]} reloadCards={st.reload} reloadPending={loadPending} testId="mv-waiting" itemId="mv" compact />}

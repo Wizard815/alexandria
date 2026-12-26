@@ -33,6 +33,7 @@ test('TestSquireWatch_HpAndConditionsAreProposalsForTheNamedCharacterOnly', () =
   assert.equal(n.length, 1);
   assert.equal(n[0].text, 'Take 7 damage (HP 22 → 15)?');
   assert.deepEqual(n[0].action, { label: 'Take 7', method: 'POST', path: '/sheet/acc_a/vitals', body: { damage: 7, note: 'From the table (Squire)' } });
+  assert.equal(readLine({ text: 'Aiko takes 7 damage.', speaker: 'gm' }, ctx({ hp: { now: 22, max: 30, temp: 3, conditions: [] } }))[0].text, 'Take 7 damage (HP 22 → 18, 3 from temporary HP)?');
   assert.deepEqual(readLine({ text: 'Aiko regains 5 hit points.', speaker: 'gm' }, ctx())[0].action?.body, { heal: 5, note: 'From the table (Squire)' });
   assert.deepEqual(readLine({ text: 'Aiko, you are poisoned.', speaker: 'gm' }, ctx())[0].action?.body, { conditions: ['Poisoned'] });
   assert.deepEqual(kinds('Aiko, you are poisoned.', 'gm', ctx({ hp: { now: 22, max: 30, conditions: ['Poisoned'] } })), [], 'already on the sheet');
@@ -160,4 +161,20 @@ test('TestSquireWatch_GmOffSwitchStopsIt', async () => {
   await ok('PATCH', A('/settings'), T.gm, { squireWatch: true });
   await say('gm', 'Okay, everyone roll initiative now.');
   assert.ok((await nudges('aiko')).some((n) => n.kind === 'roll'));
+});
+
+test('TestSquireWatch_SaysWhenTheGmsMicNamesNoSpeaker', async () => {
+  const view = () => ok('GET', A('/helper/watch'), T.aiko);
+  const gm = () => ok('GET', A('/active'), T.gm);
+  assert.equal((await view()).gmUnknown, undefined, 'the GM has their own mic');
+  await ok('PATCH', A(`/audio/mics/${MIC.gm}`), T.gm, { room: true });
+  assert.equal((await view()).gmUnknown, true);
+  assert.deepEqual([(await gm()).gmUnknown, (await gm()).squires], [true, 1]);
+  // Either fix clears it: the room mic counts as the GM, or the mic is the GM's own.
+  await ok('PUT', A('/active'), T.gm, { listen: { gm: true, players: true, room: true } });
+  assert.equal((await view()).gmUnknown, undefined);
+  await ok('PUT', A('/active'), T.gm, { listen: { gm: true, players: true, room: false } });
+  assert.equal((await view()).gmUnknown, true);
+  await ok('PATCH', A(`/audio/mics/${MIC.gm}`), T.gm, { room: false });
+  assert.equal((await view()).gmUnknown, undefined);
 });

@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Deps } from '../../app.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { all, one } from '../../core/db.ts';
+import { gmVoiceUnknown, squiresWatching } from '../../core/gmvoice.ts';
 import { presenceCutoff } from '../../core/presence.ts';
 import { chainFor, hasJob, pinned, type Job } from '../../core/ai.ts';
 import { getPolicy, lifecycleTick, lifecycleView, manualBy, sessionLive, setManual, targetsFor, watchWorld } from '../models/lifecycle.ts';
@@ -156,6 +157,12 @@ async function table(c: StepCtx) {
   let here = 0;
   try { here = players.length ? Number(one<{ n: number }>(d.db, `SELECT count(*) AS n FROM presence WHERE world_id = ? AND at >= ? AND account_id IN (${players.map(() => '?').join(',')})`, worldId, presenceCutoff(), ...players)?.n ?? 0) : 0; } catch { /* no presence */ }
   lines.push({ text: players.length ? `${here} of ${players.length} player${players.length === 1 ? '' : 's'} checked in.` : 'No players in this world yet.', state: 'ok' });
+  const squires = squiresWatching(d.db, worldId);
+  const activeMode = q<{ mode: string }>('SELECT mode FROM active_state WHERE world_id = ?', worldId)?.mode === 'active';
+  if ((squires || activeMode) && gmVoiceUnknown(d.db, worldId)) {
+    const who = [activeMode ? 'Active mode' : '', squires ? (squires === 1 ? 'A player’s Squire' : `${squires} players’ Squires`) : ''].filter(Boolean).join(' and ');
+    lines.push({ text: `${who} cannot tell when you speak: your mic is set to hear the whole table. Say it is your own mic.`, state: 'warn', link: 'active' });
+  }
   const state = worst(lines.map((l) => l.state));
   return { state, lines, note: state === 'ok' ? 'The table is clear.' : 'Worth a look before you start.' };
 }
