@@ -33,7 +33,7 @@ export default function VibeCard() {
       <div className="row" style={{ alignItems: 'center', gap: 8 }}>
         <i className="fa-solid fa-music" aria-hidden />
         <strong style={{ flex: 1 }}>{s.why}</strong>
-        <button type="button" className="btn small ghost" aria-label="Close" disabled={act.busy} onClick={() => go('dismiss')}>×</button>
+        <button type="button" className="btn small ghost" aria-label="Dismiss music suggestion" disabled={act.busy} onClick={() => go('dismiss')}>×</button>
       </div>
       {s.mode === 'half' ? (
         <>
