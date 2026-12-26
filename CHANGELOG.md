@@ -6,6 +6,16 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Music tagger step 2, tags: Sound → Tags scores every heard track against a
+  tag list of about 50 tags (category, subcategory, type, mood, setting,
+  extras), the GM fixes them with ✓ and ✗, and a tag learns from 5 yes and 5
+  no fixes; "Sounds like this", tag packs (export and import), mood map spots
+  from tags for tracks with none
+- Music tagger step 3, music by mood: Auto, Half (default) and Manual modes;
+  a fight starting or ending and the party arriving in or leaving a town ask
+  for music; a card with Play and Skip on every GM page; skipped and recently
+  played tracks go down the list; `play_music` takes a `vibe`, and mood picks
+  use the tags too
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

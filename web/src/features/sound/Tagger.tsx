@@ -63,7 +63,7 @@ export function TaggerTab() {
   if (st.loading && !s) return <Loading what="the music tagger" />;
   return (
     <div className="card">
-      <div className="card-head"><h3 style={{ margin: 0 }}>Music tagger</h3><span className="tiny muted">Bard listens to your music so it can be tagged by how it sounds.</span></div>
+      <div className="card-head"><h3 style={{ margin: 0 }}>Music tagger</h3><span className="tiny muted">Bard listens to your music so it can be tagged by how it sounds. Then open Tags.</span></div>
       <ErrorBox error={st.error ?? act.error} />
       {s && !s.bard.set && <Empty>{s.bard.note}</Empty>}
       {s && (

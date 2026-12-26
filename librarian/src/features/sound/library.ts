@@ -13,7 +13,7 @@ export const CORNERS: Record<string, { x: number; y: number }> = {
   combat: { x: 1, y: 1 },
 };
 
-export interface Mood { x: number; y: number; src: 'folder' | 'yaml' | 'gm' }
+export interface Mood { x: number; y: number; src: 'folder' | 'yaml' | 'gm' | 'tagger' }
 export interface Track { id: string; kind: 'music'; path: string; area: string; sub: string; title: string; duration: number | null; mood: Mood | null }
 export interface AmbienceFile { id: string; kind: 'ambience'; path: string; layer: string; name: string; duration: number | null }
 export interface SfxFile { id: string; kind: 'sfx'; path: string; bank: string; name: string; duration: number | null }
