@@ -48,6 +48,9 @@ decide each faction's move instead of the dice.
 
 - **People have standing too**, on the same Hostile (−3) to Allied (+3) scale. The Factions page has a People tab
   with arrows to move it; players see the people they know who feel some way about the party.
+- **Hide one person's standing.** The eye button next to a person keeps their standing from the players (the
+  GM still sees it, marked "Hidden from players"). Moving their standing keeps it hidden. Minerva can do the same
+  with `set_person_standing` and `hidden: true`. Players can never change standing or the switch.
 - **Members** of a faction are the people whose Library page says `member_of: "[[Faction name]]"` (Relations).
   They are listed on the faction's card.
 - **Quests move standing.** A quest can be given by a person and/or for a faction. When it ends, standing with

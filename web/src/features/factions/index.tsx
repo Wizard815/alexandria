@@ -9,7 +9,7 @@ import { Chip } from '../../ui/blocks.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 
 interface Faction { id: string; name: string; about: string; town: string; tier: number; standing: number; standingLabel: string; status: string; visibility: string; goal: string; goalKnown: boolean; clock: number | null; clockSize: number | null; mode?: 'threat' | 'turns'; notes?: string }
-interface Person { id: string; name: string; standing: number; standingLabel: string; note?: string }
+interface Person { id: string; name: string; standing: number; standingLabel: string; note?: string; hidden?: boolean }
 interface Data { cadence: 'off' | 'weekly' | 'daily'; factions: (Faction & { members?: string[] })[]; people?: Person[] }
 
 function Clock({ filled, size, label }: { filled: number; size: number; label: string }) {
@@ -102,9 +102,10 @@ function PeopleStanding({ people }: { people: Person[] }) {
   const [q, setQ] = useState('');
   const shown = people.filter((p) => (isGM || p.standing !== 0) && (!q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())));
   const move = (p: Person, by: number) => act.run(() => w.call('POST', `/factions/people/${p.id}/standing`, { by }));
+  const hide = (p: Person) => act.run(() => w.call('POST', `/factions/people/${p.id}/standing`, { by: 0, hidden: !p.hidden }));
   return (
     <div className="card stack">
-      <p className="small muted" style={{ margin: 0 }}>{isGM ? 'How each person sees the party. Finishing a quest they gave moves it too. Members of a faction come from Relations (member_of on their page).' : 'People who feel some way about the party.'}</p>
+      <p className="small muted" style={{ margin: 0 }}>{isGM ? 'How each person sees the party. Finishing a quest they gave moves it too. The eye hides one person\'s standing from the players. Members of a faction come from Relations (member_of on their page).' : 'People who feel some way about the party.'}</p>
       {people.length > 8 && <input className="input" type="search" placeholder="Find a person" aria-label="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />}
       {!shown.length && <Empty>{isGM ? 'No people yet. Add them on the People page.' : 'Nobody has strong feelings about you yet.'}</Empty>}
       {shown.map((p) => (
@@ -112,7 +113,9 @@ function PeopleStanding({ people }: { people: Person[] }) {
           <span><b>{p.name}</b>{isGM && p.note ? <span className="small muted"> · last: {p.note}</span> : null}</span>
           <span className="row">
             <Chip tone={p.standing > 0 ? 'teal' : p.standing < 0 ? 'red' : 'muted'}>{p.standingLabel}</Chip>
+            {isGM && p.hidden && <Chip tone="muted">Hidden from players</Chip>}
             {isGM && <>
+              <button type="button" className={`btn small${p.hidden ? '' : ' ghost'}`} aria-pressed={!!p.hidden} aria-label={`${p.name}: ${p.hidden ? 'show standing to players' : 'hide standing from players'}`} title={p.hidden ? 'Players can\'t see this. Tap to show it.' : 'Hide from players'} disabled={act.busy} onClick={() => void hide(p)}><i className={`fa-solid ${p.hidden ? 'fa-eye-slash' : 'fa-eye'}`} /></button>
               <button type="button" className="btn small" aria-label={`${p.name}: standing better`} disabled={act.busy || p.standing >= 3} onClick={() => void move(p, 1)}><i className="fa-solid fa-arrow-up" /></button>
               <button type="button" className="btn small" aria-label={`${p.name}: standing worse`} disabled={act.busy || p.standing <= -3} onClick={() => void move(p, -1)}><i className="fa-solid fa-arrow-down" /></button>
             </>}
