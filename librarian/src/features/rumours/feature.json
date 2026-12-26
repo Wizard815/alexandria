@@ -8,6 +8,7 @@
   "worksWith": {
     "downtime": "^1",
     "quests": "^1",
+    "sheet": "^1",
     "tables": "^1",
     "travel": "^1",
     "weather": "^1"
