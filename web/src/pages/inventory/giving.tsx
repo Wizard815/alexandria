@@ -7,6 +7,8 @@ import { useAuth } from '../../lib/auth.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { ErrorBox, Field, Modal, useAction } from '../../ui/index.tsx';
+import { SheetDiceRoll } from '../../features/sheet/bonuses.tsx';
+import type { DiceSpend } from '../../ui/DiceRoll.tsx';
 
 export interface Item {
   id: string; owner: string; name: string; qty: number; note: string; link: string | null; pageId?: string | null; image?: string | null; weight?: number | null;
@@ -14,7 +16,22 @@ export interface Item {
   pendingChange?: { id: string; kind: 'add' | 'edit' | 'remove'; by: string; to?: Partial<Item> };
 }
 export interface CoinRequest { id: string; from: string; to: string; amount_cp: number; given_cp: number; note: string; offer_id: string | null; status: 'open' | 'done' | 'declined' | 'cancelled'; at: string }
-export interface Transfer { id: string; kind: 'coin' | 'item'; from_owner: string; to_owner: string; amount_cp: number | null; item_name: string | null; qty: number | null; note: string; by_id: string; at: string; seen: boolean }
+export interface Transfer { id: string; kind: 'coin' | 'item'; from_owner: string; to_owner: string; amount_cp: number | null; item_name: string | null; qty: number | null; note: string; by_id: string; at: string; seen: boolean;
+  /** Sleight of hand: a secret move. The GM gets the roll and who noticed; the mover the roll; a player who noticed, `noticed`. */
+  secret?: boolean; sleight?: { d20: number; bonus: number; total: number } | null; noticedBy?: string[]; noticed?: boolean }
+type SleightRes = { sleight?: { d20: number; bonus: number; total: number } };
+const sleightBody = (s: DiceSpend) => ({ sleight: 'rolls' in s ? { d20: s.rolls[0] } : {} });
+const sleightMsg = (r: SleightRes) => (r.sleight ? ` (Sleight of Hand ${r.sleight.total}: anyone whose passive Perception beats it noticed)` : '');
+
+/** A player's "do it secretly" switch for a move in or out of the party stash; the roll is the shared roll prompt. */
+function SleightToggle({ on, set }: { on: boolean; set: (v: boolean) => void }) {
+  return (
+    <label className="row tiny muted" style={{ gap: 6, cursor: 'pointer' }} title="Only the GM sees it, plus any player whose passive Perception beats your Sleight of Hand">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} data-testid="sleight-toggle" />
+      <span><i className="fa-solid fa-hand-sparkles" aria-hidden="true" /> Sleight of hand (secret; roll Sleight of Hand)</span>
+    </label>
+  );
+}
 
 /** Whether players may give freely (world setting; on unless the GM turned it off). */
 export const givingOn = (s: unknown) => (s as { playerTransfers?: boolean }).playerTransfers !== false;
@@ -111,10 +128,14 @@ export function GiveCoinModal({ from = 'me', to: initialTo, onClose, onDone }: {
   const cp = parseCoins(amount);
   const bal = useLoad(() => w.coin(src === 'me' ? 'me' : src) as Promise<{ cp: number }>, [w, src], ['coin']);
   const nm = (x: string) => (x === 'me' ? 'You' : label(x === me ? me : x));
-  const go = () => act.run(async () => {
-    await w.call('POST', '/inventory/coin/transfer', { from: src, to, amountCp: cp, note: note.trim() || undefined });
-    onDone(`Gave ${coins(cp ?? 0, info.settings.coins)} to ${to === 'party' ? 'the party pouch' : nm(to)}`);
+  const [secret, setSecret] = useState(false);
+  const canSleight = !isGM && (src === 'party' || to === 'party');
+  const sly = secret && canSleight;
+  const go = (roll?: DiceSpend) => act.run(async () => {
+    const r = await w.call<SleightRes>('POST', '/inventory/coin/transfer', { from: src, to, amountCp: cp, note: note.trim() || undefined, ...(roll ? sleightBody(roll) : {}) });
+    onDone(`${roll ? 'Slipped' : 'Gave'} ${coins(cp ?? 0, info.settings.coins)} ${roll && src === 'party' ? 'out of the party pouch' : `to ${to === 'party' ? 'the party pouch' : nm(to)}`}${sleightMsg(r)}`);
   });
+  const bad = !cp || cp <= 0 || !to || (!!bal.data && cp > bal.data.cp);
   return (
     <Modal title="Give coin" onClose={onClose}>
       <p className="small muted">Coin moves at once. The GM sees it in their log; nothing waits for approval.</p>
@@ -125,10 +146,12 @@ export function GiveCoinModal({ from = 'me', to: initialTo, onClose, onDone }: {
       <Field label="Amount" help={bal.data ? `Available: ${coins(bal.data.cp, info.settings.coins)}` : 'e.g. 5 gp 2 sp'}><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="5 gp" inputMode="text" /></Field>
       <Field label="What for (optional)"><input value={note} maxLength={160} onChange={(e) => setNote(e.target.value)} placeholder="My share of the room" /></Field>
       {cp !== null && bal.data && cp > bal.data.cp && <p className="small" style={{ color: 'var(--danger-text)' }}>That's more than {src === 'party' ? 'the pouch holds' : 'there is'}.</p>}
+      {canSleight && <SleightToggle on={secret} set={setSecret} />}
+      {sly && <SheetDiceRoll check="Sleight of Hand" die={20} label="Sleight of Hand" busy={act.busy} disabled={bad} onRoll={(s) => void go(s)} testid="sleight-roll" />}
       <ErrorBox error={act.error} />
       <div className="row end">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={act.busy || !cp || cp <= 0 || !to || (!!bal.data && cp > bal.data.cp)} onClick={() => void go()}>Give</button>
+        {!sly && <button type="button" className="btn primary" disabled={act.busy || bad} onClick={() => void go()}>Give</button>}
       </div>
     </Modal>
   );
@@ -146,9 +169,12 @@ export function MoveItemModal({ item, onClose, onDone }: { item: Item; onClose: 
   const [reason, setReason] = useState('');
   const [quiet, setQuiet] = useState(false);
   const needReason = isGM && !quiet && item.owner !== 'party' && (info.settings as { gmChangeReason?: boolean }).gmChangeReason !== false;
-  const go = () => act.run(async () => {
-    await w.call('POST', `/inventory/${item.id}/move`, { to, qty, reason: reason.trim() || undefined, ...(quiet ? { quiet: true } : {}) });
-    onDone(`${qty} × ${item.name} → ${to === 'party' ? 'the party stash' : label(to)}`);
+  const [secret, setSecret] = useState(false);
+  const canSleight = !isGM && (item.owner === 'party' || to === 'party');
+  const sly = secret && canSleight;
+  const go = (roll?: DiceSpend) => act.run(async () => {
+    const r = await w.call<SleightRes>('POST', `/inventory/${item.id}/move`, { to, qty, reason: reason.trim() || undefined, ...(quiet ? { quiet: true } : {}), ...(roll ? sleightBody(roll) : {}) });
+    onDone(`${qty} × ${item.name} → ${to === 'party' ? 'the party stash' : label(to)}${sleightMsg(r)}`);
   });
   return (
     <Modal title={`Give or move ${item.name}`} onClose={onClose}>
@@ -160,10 +186,12 @@ export function MoveItemModal({ item, onClose, onDone }: { item: Item; onClose: 
       {item.qty > 1 && <input type="range" min={1} max={item.qty} value={qty} onChange={(e) => setQty(Number(e.target.value))} aria-label="How many" style={{ width: '100%' }} />}
       {isGM && item.owner !== 'party' && <QuietToggle on={quiet} set={setQuiet} />}
       {needReason && <Field label="Why (the player sees this)"><input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></Field>}
+      {canSleight && <SleightToggle on={secret} set={setSecret} />}
+      {sly && <SheetDiceRoll check="Sleight of Hand" die={20} label="Sleight of Hand" busy={act.busy} disabled={!to} onRoll={(s) => void go(s)} testid="sleight-roll" />}
       <ErrorBox error={act.error} />
       <div className="row end">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={act.busy || !to || (needReason && !reason.trim())} onClick={() => void go()}>Move {qty}</button>
+        {!sly && <button type="button" className="btn primary" disabled={act.busy || !to || (needReason && !reason.trim())} onClick={() => void go()}>Move {qty}</button>}
       </div>
     </Modal>
   );
@@ -250,7 +278,8 @@ export function TransfersList({ limit = 20, title = 'Given and moved' }: { limit
         <ul className="stack tight small" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {rows.map((t) => (
             <li key={t.id} className="row between" style={{ gap: 6, opacity: isGM && t.seen ? 0.75 : 1 }}>
-              <span className="grow">{who(t.from_owner)} → {who(t.to_owner)}: {t.kind === 'coin' ? coins(t.amount_cp ?? 0, info.settings.coins) : `${t.qty} × ${t.item_name}`}{t.note ? <span className="faint"> · {t.note}</span> : null}</span>
+              <span className="grow">{t.secret && <i className="fa-solid fa-hand-sparkles" aria-label="Sleight of hand" title="Sleight of hand" style={{ marginRight: 4 }} />}{who(t.from_owner)} → {who(t.to_owner)}: {t.kind === 'coin' ? coins(t.amount_cp ?? 0, info.settings.coins) : `${t.qty} × ${t.item_name}`}{t.note ? <span className="faint"> · {t.note}</span> : null}
+                {t.secret && <span className="faint" data-testid="sleight-line"> · {t.noticed ? 'you noticed this' : `secret, Sleight of Hand ${t.sleight?.total ?? '?'}${t.noticedBy ? (t.noticedBy.length ? `, noticed by ${t.noticedBy.join(', ')}` : ', nobody noticed') : ''}`}</span>}</span>
               <span className="tiny faint">{t.by_id !== t.from_owner && t.by_id !== t.to_owner ? `by ${nameOf(t.by_id)} · ` : ''}{when(t.at)}</span>
             </li>
           ))}

@@ -28,6 +28,9 @@ import { HttpError, id, int, now, str } from '../core/util.ts';
 import { ctx, isGM, me, memberIds, memberRef, names, noSuchMember, settings } from './_shared.ts';
 import { balance, money, spendable } from '../core/coin.ts';
 import { checkPageId } from '../features/itemcards/link.ts';
+import { randomInt } from 'node:crypto';
+import { bonusOf } from '../features/sheet/bonuses.ts';
+import { passiveOf } from './quick.ts';
 
 const ITEM_COLS = ['owner', 'name', 'qty', 'weight', 'note', 'gm_note', 'link', 'image'] as const;
 export const itemSnapshot = (it: any) => Object.fromEntries(ITEM_COLS.map((k) => [k, it[k] ?? null]));
@@ -232,32 +235,54 @@ export default function inventoryRoutes(d: Deps) {
     if (role === 'from' && !isGM(res)) throw new HttpError(403, 'You can only give your own things, or take from the party');
     return acc;
   }
-  const logTransfer = (res: Response, t: { kind: 'coin' | 'item'; from: string; to: string; amount?: number; item?: string; qty?: number; note: string }) => {
+  /** A sleight-of-hand roll: the player's d20 (tapped at the table) or one rolled here, plus their sheet's Sleight of Hand. */
+  type Sleight = { d20: number; bonus: number; total: number; noticedBy: string[] };
+  /**
+   * `sleight: { d20? }` from a player moving something in or out of the party stash or pouch: the move is secret. Every
+   * other player whose passive Perception (sheet, else 10) meets or beats the total notices; the rest never see it.
+   */
+  function sleightOf(res: Response, b: any, from: string, to: string): Sleight | null {
+    if (!b?.sleight) return null;
+    if (isGM(res)) throw new HttpError(400, 'Sleight of hand is for players; the GM can use quiet or tellOnly');
+    if (from !== 'party' && to !== 'party') throw new HttpError(400, 'Sleight of hand only works on the party stash or pouch');
+    const w = ctx(res).world.id;
+    const d20 = b.sleight.d20 === undefined || b.sleight.d20 === null ? randomInt(1, 21) : int(b.sleight.d20, 'sleight.d20', { min: 1, max: 20 })!;
+    let bonus = 0;
+    try { bonus = bonusOf(db, w, me(res), 'Sleight of Hand')?.total ?? 0; } catch { /* no sheet */ }
+    const total = d20 + bonus;
+    const noticedBy = memberIds(db, w, ['player']).filter((a) => a !== me(res) && (passiveOf(db, w, a, 'Perception') ?? 10) >= total);
+    return { d20, bonus, total, noticedBy };
+  }
+  const logTransfer = (res: Response, t: { kind: 'coin' | 'item'; from: string; to: string; amount?: number; item?: string; qty?: number; note: string; sleight?: Sleight | null }) => {
     const c = ctx(res);
     const tid = id('trf_');
-    run(db, 'INSERT INTO transfers (id, world_id, kind, from_owner, to_owner, amount_cp, item_name, qty, note, by_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      tid, c.world.id, t.kind, t.from, t.to, t.amount ?? null, t.item ?? null, t.qty ?? null, t.note, me(res), now());
-    audit(db, c.world.id, me(res), `give.${t.kind}`, `${t.from}->${t.to} ${t.kind === 'coin' ? t.amount : `${t.item} x${t.qty}`}`);
-    // A note to the GM and the people involved; nothing waits on it.
+    const sl = t.sleight ?? null;
+    run(db, 'INSERT INTO transfers (id, world_id, kind, from_owner, to_owner, amount_cp, item_name, qty, note, by_id, at, secret, noticed_by, sleight_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      tid, c.world.id, t.kind, t.from, t.to, t.amount ?? null, t.item ?? null, t.qty ?? null, t.note, me(res), now(), sl ? 1 : 0, JSON.stringify(sl?.noticedBy ?? []), sl ? JSON.stringify({ d20: sl.d20, bonus: sl.bonus, total: sl.total }) : null);
+    audit(db, c.world.id, me(res), `give.${t.kind}`, `${t.from}->${t.to} ${t.kind === 'coin' ? t.amount : `${t.item} x${t.qty}`}${sl ? ` (sleight of hand ${sl.total})` : ''}`);
+    // A note to the GM and the people involved; nothing waits on it. A secret move: the GM, the mover and whoever noticed.
     const involved = [t.from, t.to].filter((x) => x !== 'party');
-    const aud = t.from === 'party' || t.to === 'party' ? () => true : gmAnd(...involved);
-    d.hub.emit(c.world.id, 'transfer', { id: tid, kind: t.kind, from: t.from, to: t.to, amount_cp: t.amount ?? null, item: t.item ?? null, qty: t.qty ?? null, by: me(res) }, aud);
+    const aud = sl ? gmAnd(me(res), ...sl.noticedBy) : t.from === 'party' || t.to === 'party' ? () => true : gmAnd(...involved);
+    d.hub.emit(c.world.id, 'transfer', { id: tid, kind: t.kind, from: t.from, to: t.to, amount_cp: t.amount ?? null, item: t.item ?? null, qty: t.qty ?? null, by: me(res), ...(sl ? { secret: true } : {}) }, aud);
+    if (sl) for (const a of sl.noticedBy) d.hub.emit(c.world.id, 'sleight-noticed', { transfer: tid, by: me(res), kind: t.kind, from: t.from, to: t.to, item: t.item ?? null, qty: t.qty ?? null, amount_cp: t.amount ?? null }, gmAnd(a));
     return tid;
   };
   const partyCoinOn = (res: Response, ...xs: string[]) => { if (xs.includes('party') && !settings(res).partyPurse) throw new HttpError(404, 'The party pouch is off for this world'); };
 
-  function giveCoin(res: Response, from: string, to: string, amount: number, note: string) {
+  function giveCoin(res: Response, from: string, to: string, amount: number, note: string, sleight: Sleight | null = null) {
     const c = ctx(res);
     if (from === to) throw new HttpError(400, 'Pick someone else to give to');
     partyCoinOn(res, from, to);
     return tx(db, () => {
       const have = spendable(db, c.world.id, from);
       if (have < amount) throw new HttpError(402, `Not enough coin: ${from === 'party' ? 'the party pouch has' : from === me(res) ? 'you have' : 'they have'} ${money(Math.max(0, have))}`);
-      const tid = logTransfer(res, { kind: 'coin', from, to, amount, note });
+      const tid = logTransfer(res, { kind: 'coin', from, to, amount, note, sleight });
       const nm = names(db, c.world.id);
-      const label = (x: string) => (x === 'party' ? 'the party pouch' : nm[x] ?? 'someone');
-      run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), c.world.id, from, -amount, `To ${label(to)}${note ? `: ${note}` : ''}`.slice(0, 200), me(res), now(), tid);
-      run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), c.world.id, to, amount, `From ${label(from)}${note ? `: ${note}` : ''}`.slice(0, 200), me(res), now(), tid);
+      // The party pouch's own line never names a secret mover (everyone reads the pouch).
+      const label = (x: string, onParty = false) => (x === 'party' ? 'the party pouch' : sleight && onParty ? 'someone' : nm[x] ?? 'someone');
+      const noteOn = (owner: string) => (sleight && owner === 'party' ? '' : note ? `: ${note}` : '');
+      run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), c.world.id, from, -amount, `To ${label(to, from === 'party')}${noteOn(from)}`.slice(0, 200), me(res), now(), tid);
+      run(db, `INSERT INTO ledger (id, world_id, owner, amount_cp, note, by_id, at, status, transfer_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)`, id('led_'), c.world.id, to, amount, `From ${label(from, to === 'party')}${noteOn(to)}`.slice(0, 200), me(res), now(), tid);
       return tid;
     });
   }
@@ -272,10 +297,11 @@ export default function inventoryRoutes(d: Deps) {
     const from = holder(res, b.from ?? 'me', 'from');
     const to = holder(res, b.to, 'to');
     const amount = int(b.amountCp, 'amountCp', { min: 1, max: 100_000_000 })!;
-    const tid = giveCoin(res, from, to, amount, str(b.note, 'note', { max: 160, optional: true }));
+    const sleight = sleightOf(res, b, from, to);
+    const tid = giveCoin(res, from, to, amount, str(b.note, 'note', { max: 160, optional: true }), sleight);
     coinEvents(res, from, to);
     const w = ctx(res).world.id;
-    res.status(201).json({ id: tid, from, to, amount_cp: amount, balance: balance(db, w, from === 'party' && !isGM(res) ? me(res) : from) });
+    res.status(201).json({ id: tid, from, to, amount_cp: amount, balance: balance(db, w, from === 'party' && !isGM(res) ? me(res) : from), ...(sleight ? { sleight: { d20: sleight.d20, bonus: sleight.bonus, total: sleight.total } } : {}) });
   });
 
   r.post('/:iid/move', requirePlayerOrGM, (req, res) => {
@@ -291,24 +317,27 @@ export default function inventoryRoutes(d: Deps) {
     const qty = int(b.qty, 'qty', { min: 1, max: 1_000_000, optional: true }) ?? it.qty;
     if (qty > it.qty) throw new HttpError(400, `There are only ${it.qty}`);
     const reason = isGM(res) && it.owner !== 'party' ? gmReason(res, b, it.owner) : '';
+    const sleight = sleightOf(res, b, it.owner, to);
+    // A secret move leaves no name on the party's own items (everyone reads the stash).
+    const byOn = (owner: string) => (sleight && owner === 'party' ? '' : me(res));
     // Same thing already there? Stack it.
     const same = one<any>(db, `SELECT * FROM items WHERE world_id = ? AND owner = ? AND status = 'approved' AND lower(name) = lower(?) AND IFNULL(link, '') = IFNULL(?, '') AND IFNULL(image, '') = IFNULL(?, '') AND IFNULL(page_id, '') = IFNULL(?, '') AND gm_note = ? AND IFNULL(weight, -1) = IFNULL(?, -1) AND id <> ?`,
       c.world.id, to, it.name, it.link, it.image, it.page_id, it.gm_note, it.weight, it.id);
     let movedId = it.id;
     tx(db, () => {
-      if (qty === it.qty && !same) run(db, 'UPDATE items SET owner = ?, updated_at = ?, updated_by = ? WHERE id = ?', to, now(), me(res), it.id);
+      if (qty === it.qty && !same) run(db, 'UPDATE items SET owner = ?, updated_at = ?, updated_by = ? WHERE id = ?', to, now(), byOn(to), it.id);
       else {
         if (qty === it.qty) run(db, 'DELETE FROM items WHERE id = ?', it.id);
-        else run(db, 'UPDATE items SET qty = qty - ?, updated_at = ?, updated_by = ? WHERE id = ?', qty, now(), me(res), it.id);
-        if (same) { run(db, 'UPDATE items SET qty = qty + ?, updated_at = ?, updated_by = ? WHERE id = ?', qty, now(), me(res), same.id); movedId = same.id; }
+        else run(db, 'UPDATE items SET qty = qty - ?, updated_at = ?, updated_by = ? WHERE id = ?', qty, now(), byOn(it.owner), it.id);
+        if (same) { run(db, 'UPDATE items SET qty = qty + ?, updated_at = ?, updated_by = ? WHERE id = ?', qty, now(), byOn(to), same.id); movedId = same.id; }
         else {
           movedId = id('itm_');
           run(db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, gm_note, link, image, updated_at, updated_by, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
-            movedId, c.world.id, to, it.name, qty, it.weight, it.note, it.gm_note, it.link, it.image, now(), me(res));
+            movedId, c.world.id, to, it.name, qty, it.weight, it.note, it.gm_note, it.link, it.image, now(), byOn(to));
           if (it.page_id) run(db, 'UPDATE items SET page_id = ? WHERE id = ?', it.page_id, movedId);
         }
       }
-      logTransfer(res, { kind: 'item', from: it.owner, to, item: it.name, qty, note: reason || str(b.note, 'note', { max: 160, optional: true }) });
+      logTransfer(res, { kind: 'item', from: it.owner, to, item: it.name, qty, note: reason || str(b.note, 'note', { max: 160, optional: true }), sleight });
       if (isGM(res) && reason && qty === it.qty && !same) gmAlert(res, 'edit', it.id, it.owner, itemSnapshot(it), itemSnapshot({ ...it, owner: to }), reason);
     });
     const left = one<any>(db, 'SELECT * FROM items WHERE id = ?', it.id);
@@ -316,16 +345,25 @@ export default function inventoryRoutes(d: Deps) {
     else d.hub.emit(c.world.id, 'item-moved', { id: it.id, from: it.owner }, it.owner === 'party' ? () => true : gmAnd(it.owner));
     const moved = one<any>(db, 'SELECT * FROM items WHERE id = ?', movedId);
     notify(res, moved, 'item');
-    res.json({ moved: shape(res, moved), left: left && left.owner === it.owner ? shape(res, left) : null });
+    res.json({ moved: shape(res, moved), left: left && left.owner === it.owner ? shape(res, left) : null, ...(sleight ? { sleight: { d20: sleight.d20, bonus: sleight.bonus, total: sleight.total } } : {}) });
   });
 
   r.get('/transfers', (req, res) => {
     const c = ctx(res);
     const limit = Math.min(200, Number(req.query.limit) || 50);
+    const nm = names(db, c.world.id);
     const rows = isGM(res)
       ? all<any>(db, 'SELECT * FROM transfers WHERE world_id = ? ORDER BY at DESC LIMIT ?', c.world.id, limit)
-      : all<any>(db, `SELECT * FROM transfers WHERE world_id = ? AND (from_owner IN (?, 'party') OR to_owner IN (?, 'party')) ORDER BY at DESC LIMIT ?`, c.world.id, me(res), me(res), limit);
-    res.json({ transfers: rows.map((t) => ({ ...t, seen: !!t.seen })), unseen: isGM(res) ? one<any>(db, 'SELECT COUNT(*) AS n FROM transfers WHERE world_id = ? AND seen = 0', c.world.id)!.n : undefined });
+      // Players: their own and the party's, but a secret move only when they made it or noticed it.
+      : all<any>(db, `SELECT * FROM transfers WHERE world_id = ? AND (from_owner IN (?, 'party') OR to_owner IN (?, 'party'))
+          AND (secret = 0 OR by_id = ? OR EXISTS (SELECT 1 FROM json_each(noticed_by) WHERE value = ?)) ORDER BY at DESC LIMIT ?`, c.world.id, me(res), me(res), me(res), me(res), limit);
+    res.json({
+      transfers: rows.map(({ noticed_by, sleight_json, secret, ...t }) => ({
+        ...t, seen: !!t.seen,
+        ...(secret ? { secret: true, ...(isGM(res) ? { sleight: JSON.parse(sleight_json || 'null'), noticedBy: (JSON.parse(noticed_by || '[]') as string[]).map((a) => nm[a] ?? a) } : t.by_id === me(res) ? { sleight: JSON.parse(sleight_json || 'null') } : { noticed: true }) } : {}),
+      })),
+      unseen: isGM(res) ? one<any>(db, 'SELECT COUNT(*) AS n FROM transfers WHERE world_id = ? AND seen = 0', c.world.id)!.n : undefined,
+    });
   });
   r.post('/transfers/seen', (req, res) => {
     if (!isGM(res)) throw new HttpError(403, 'GM only');
