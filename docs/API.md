@@ -232,11 +232,20 @@ the party stash, without the GM's approval (setting `playerTransfers`,
 default on). Every give is checked (you can only give what you have) and
 logged for the GM.
 
+**Sleight of hand.** A player moving coin or an item in or out of the party
+stash or pouch can add `sleight: {d20?}` to `/coin/transfer` or `/:id/move`
+(the d20 face they rolled at the table, or none to roll on the server). The
+total is d20 + the sheet's Sleight of Hand. Every other player whose passive
+Perception (sheet, else 10) meets or beats it notices: they get the move in
+`/transfers` (`noticed: true`) and a `sleight-noticed` event. Nobody else sees
+it, and the stash and pouch lines name no one. The GM always sees it, with
+the roll and `noticedBy`. The reply carries `sleight: {d20, bonus, total}`.
+
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | POST | `/coin/transfer` | player, GM | `{from?: "me" \| "party", to: accountId \| "party", amountCp, note?}`. Players give only their own coin or take from the party pouch. |
 | POST | `/:id/move` | player, GM | `{to: accountId \| "party" \| "me", qty?}`. Moving part of a stack splits it; matching items stack. |
-| GET | `/transfers` | all | Recent gives (players: theirs and the party's) |
+| GET | `/transfers` | all | Recent gives (players: theirs and the party's; a secret one only if they made or noticed it) |
 | POST | `/transfers/seen` | GM | Mark them seen |
 | GET/POST | `/coin-requests` | player | Ask a player or the party for coin: `{to, amountCp, note?, offerId?}` |
 | POST | `/coin-requests/:rid/give` | player | `{amountCp?}`, defaults to what's left |

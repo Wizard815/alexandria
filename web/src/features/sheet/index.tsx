@@ -3,6 +3,7 @@
 // player's health and mana. See librarian/src/features/sheet.
 import PartyStatusBar from './StatusBar.tsx';
 import RestPrompt from './RestPrompt.tsx';
+import SleightNotice from './SleightNotice.tsx';
 import { useSearchParams } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
 import { useWorld } from '../../lib/world.tsx';
@@ -52,7 +53,7 @@ const feature: WebFeature = {
   playerNav: [{ to: 'sheet', label: 'Sheet', icon: 'fa-id-card' }],
   gmNav: [{ to: 'sheets' }],
   gmBand: Band,
-  overlay: () => <RestPrompt />,
+  overlay: () => <><RestPrompt /><SleightNotice /></>,
   settings: { title: 'Player sheets', component: SheetSettings },
   playerHome: [DdbHomeCard],
 };
