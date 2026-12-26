@@ -2,7 +2,7 @@
   "kit": 2,
   "id": "tavern-games",
   "name": "Tavern Games",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Wizard",
   "summary": "Games at the tavern: dice (Troll's Dice, King's Gambit, Dragon's Hoard, Bones and Bluff), real cards (Giant's Twenty-One), a roulette wheel and slot reels, with a real pot, NPC gamblers, a House screen for the GM and big buttons or real dice for players.",
   "alexandria": ">=0.1",
@@ -666,6 +666,177 @@
           4,
           4,
           6
+        ]
+      }
+    ],
+    "tavernBuildings": [
+      {
+        "id": "tavern-corner",
+        "name": "Tavern corner",
+        "kind": "tavern",
+        "summary": "One dice table in the corner of the common room. A handful of locals.",
+        "people": 8,
+        "size": "den",
+        "legal": true,
+        "townGp": 20,
+        "highPct": 5,
+        "hours": {
+          "from": "16:00",
+          "to": "02:00"
+        },
+        "tables": [
+          {
+            "game": "trolls-dice",
+            "name": "The corner table",
+            "npcs": 3
+          }
+        ]
+      },
+      {
+        "id": "inn-card-room",
+        "name": "Inn card room",
+        "kind": "inn",
+        "summary": "A back room with a card table run by the House and a bluffing table for guests.",
+        "people": 12,
+        "size": "den",
+        "legal": true,
+        "townGp": 40,
+        "highPct": 10,
+        "hours": {
+          "from": "18:00",
+          "to": "01:00"
+        },
+        "tables": [
+          {
+            "game": "giants-twenty-one",
+            "name": "The card table",
+            "npcs": 0
+          },
+          {
+            "game": "bones-and-bluff",
+            "name": "The bluffing table"
+          }
+        ]
+      },
+      {
+        "id": "dockside-den",
+        "name": "Dockside den",
+        "kind": "den",
+        "summary": "An illegal cellar by the docks: dice for sailors, no limits, and the watch is never far.",
+        "people": 18,
+        "size": "den",
+        "legal": false,
+        "townGp": 15,
+        "highPct": 5,
+        "hours": {
+          "from": "20:00",
+          "to": "06:00"
+        },
+        "tables": [
+          {
+            "game": "kings-gambit",
+            "name": "The crate table"
+          },
+          {
+            "game": "dragons-hoard",
+            "name": "The hoard pit"
+          }
+        ]
+      },
+      {
+        "id": "gambling-hall",
+        "name": "Gambling hall",
+        "kind": "hall",
+        "summary": "A licensed hall: the wheel, cards, reels, dice, and a high-limit room upstairs.",
+        "people": 40,
+        "size": "hall",
+        "legal": true,
+        "townGp": 40,
+        "highPct": 12,
+        "hours": {
+          "from": "12:00",
+          "to": "02:00"
+        },
+        "tables": [
+          {
+            "game": "wyrms-wheel",
+            "name": "The wheel"
+          },
+          {
+            "game": "giants-twenty-one",
+            "name": "Twenty-one"
+          },
+          {
+            "game": "gnome-reels",
+            "name": "The reels",
+            "npcs": 2
+          },
+          {
+            "game": "trolls-dice",
+            "name": "Dice table"
+          },
+          {
+            "game": "dragons-hoard",
+            "name": "Upstairs: the hoard",
+            "highLimit": true
+          }
+        ]
+      },
+      {
+        "id": "grand-casino",
+        "name": "Grand casino",
+        "kind": "casino",
+        "summary": "Never closes. Every game on the floor, two rows of reels, and a high-limit room for the rich.",
+        "people": 90,
+        "size": "grand",
+        "legal": true,
+        "townGp": 60,
+        "highPct": 15,
+        "hours": {
+          "always": true
+        },
+        "tables": [
+          {
+            "game": "giants-twenty-one",
+            "name": "Twenty-one, table one"
+          },
+          {
+            "game": "giants-twenty-one",
+            "name": "Twenty-one, table two",
+            "npcs": 0
+          },
+          {
+            "game": "wyrms-wheel",
+            "name": "The great wheel"
+          },
+          {
+            "game": "gnome-reels",
+            "name": "Reels row",
+            "npcs": 3
+          },
+          {
+            "game": "gnome-reels",
+            "name": "Reels by the bar",
+            "npcs": 0
+          },
+          {
+            "game": "bones-and-bluff",
+            "name": "The bluffing room"
+          },
+          {
+            "game": "kings-gambit",
+            "name": "King's table"
+          },
+          {
+            "game": "giants-twenty-one",
+            "name": "High-limit twenty-one",
+            "highLimit": true
+          },
+          {
+            "game": "wyrms-wheel",
+            "name": "High-limit wheel",
+            "highLimit": true
+          }
         ]
       }
     ]
