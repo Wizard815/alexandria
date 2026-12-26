@@ -340,17 +340,22 @@ const feature: Feature = {
       skies.delete(w);
       changed(w);
       res.json({ source });
+      // Switching to Auto-Life redoes today from the living world at once (not only from tomorrow).
+      if (source === 'auto-life') { try { void redoToday(w); } catch { /* no clock */ } }
     });
 
     // Ask the sim again and redo today in every region that follows it (a region the GM locked stays).
-    r.post('/source/pull', requireGM, async (_req, res) => {
-      const w = W(res);
-      if (sourceOf(db, w) !== 'auto-life') throw new HttpError(409, 'This world takes its weather from the dice');
+    const redoToday = (w: string) => {
       const sn = seasonNow(db, w);
       skies.delete(w);
       run(db, 'UPDATE weather_regions SET last_day = ? WHERE world_id = ? AND last_day = ? AND locked = 0', sn.day - 1, w, sn.day);
       run(db, 'DELETE FROM weather_days WHERE world_id = ? AND day = ? AND region_id IN (SELECT id FROM weather_regions WHERE world_id = ? AND locked = 0)', w, sn.day, w);
-      const t = await pullSky(d, w, sn.day);
+      return pullSky(d, w, sn.day);
+    };
+    r.post('/source/pull', requireGM, async (_req, res) => {
+      const w = W(res);
+      if (sourceOf(db, w) !== 'auto-life') throw new HttpError(409, 'This world takes its weather from the dice');
+      const t = await redoToday(w);
       changed(w);
       res.json({ ok: !t?.failed, error: t?.failed ?? null, regions: regionsOf(db, w).map((x) => regionOut(db, w, x, true)) });
     });

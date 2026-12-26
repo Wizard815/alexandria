@@ -96,9 +96,12 @@ test('Weather_FromAutoLife: a linked world follows the sim each new day; unknown
   // The Auto-Life mod's link (its own table).
   db.exec('CREATE TABLE IF NOT EXISTS auto_life_worlds (world_id TEXT PRIMARY KEY, life_id TEXT NOT NULL, synced_minutes INTEGER NOT NULL, linked_at TEXT NOT NULL, last_error TEXT)');
   db.prepare('INSERT INTO auto_life_worlds VALUES (?, ?, 0, ?, NULL)').run(W, 'life-1', new Date().toISOString());
-  await ok('PUT', A('/source'), T.gm, { source: 'auto-life' });
   const north = await ok('POST', A('/regions'), T.gm, { name: 'North', climate: 'cold' });
   await ok('POST', A('/regions'), T.gm, { name: 'Middle Reach', climate: 'temperate' });
+  await ok('PUT', A('/source'), T.gm, { source: 'auto-life' });
+  await wait();
+  assert.ok(seen.some((u) => u.includes('/w/life-1/weather')), 'switching asks the living world for today at once');
+  seen.length = 0;
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { minutes: 24 * 60 });
   syncSim(200);
   await ok('GET', A(), T.gm);
