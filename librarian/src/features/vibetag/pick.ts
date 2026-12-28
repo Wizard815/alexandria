@@ -7,6 +7,8 @@
 // except a fight starting), half (the default) shows the GM a card with Play and Skip, manual shows the top five.
 // Signals that ask for music: a fight starts or ends, the party arrives in a town or leaves it. The play_music tool
 // and Active mode's cues go through Sound's /music/mood, which asks pickFor() and plays at once (the GM asked).
+// Step 5: when the world's music comes from Spotify (spotifylists.ts), the signals, the card and "What fits?" rank the
+// approved playlists' songs by their tags and mood spot only (never by Bard), and play the pick on the GM's Spotify.
 import type { Deps } from '../../app.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly } from '../../core/events.ts';
@@ -15,6 +17,8 @@ import { hasJob } from '../../core/ai.ts';
 import { CORNERS, inArea, type Track } from '../sound/library.ts';
 import { currentMusic, musicTracks, playMusicTrack } from '../sound/index.ts';
 import { heardTracks, modelOf, tagTable, textVectors, vocab, wordsFit, wordsToTags, type Tag } from './tags.ts';
+import { playTracks } from '../sound/spotify.ts';
+import { SP, songTracks, sourceOf } from './spotifylists.ts';
 
 export const PICK_SCHEMA = `
 -- Music that played, for "passes over what played in the last hour".
@@ -73,11 +77,14 @@ export function vibeOf(tags: Tag[], ask: { vibe?: string | null; tags?: string[]
 export const vibeKey = (v: Vibe) => `${v.tags.join('+')}|${v.words}|${cornerOf(v.spot) ?? (v.spot ? `${v.spot.x.toFixed(1)},${v.spot.y.toFixed(1)}` : '')}|${v.area ?? ''}`;
 
 /** Rank the world's tracks for a vibe. `useBard: false` never calls Bard (words then only match tags). */
-export async function rank(d: Deps, worldId: string, v: Vibe, o: { tracks?: Track[]; current?: string | null; limit?: number; useBard?: boolean } = {}): Promise<Pick[]> {
-  const tracks = (o.tracks ?? musicTracks(d, worldId)).filter((t) => inArea(t, v.area));
+export async function rank(d: Deps, worldId: string, v: Vibe, o: { tracks?: Track[]; current?: string | null; limit?: number; useBard?: boolean; spotify?: ReturnType<typeof songTracks> } = {}): Promise<Pick[]> {
+  const sp = o.spotify;
+  // Spotify songs: their area is "spotify", so a scene area does not filter them out.
+  const tracks = sp ? sp.tracks : (o.tracks ?? musicTracks(d, worldId)).filter((t) => inArea(t, v.area));
   if (!tracks.length) return [];
   const tags = vocab(d, worldId);
-  const model = modelOf(d);
+  // Bard never hears or judges a Spotify song: only its tags (GM, playlist labels, web genres) and mood spot count.
+  const model = sp ? null : modelOf(d);
   const heard = model ? heardTracks(d, worldId, model, tracks) : [];
   const keyOf = new Map(heard.map((h) => [h.track.id, h]));
   const table = model && v.tags.length ? tagTable(d, worldId, model) : null;
@@ -102,7 +109,7 @@ export async function rank(d: Deps, worldId: string, v: Vibe, o: { tracks?: Trac
     let sum = 0, w = 0;
     const why: string[] = [];
     const h = keyOf.get(t.id);
-    const row = table && h ? table.get(h.key) : undefined;
+    const row = sp ? sp.table.get(t.id) : table && h ? table.get(h.key) : undefined;
     if (row && v.tags.length) {
       const ps = v.tags.map((id) => row.get(id)?.p ?? 0);
       const fit = ps.reduce((a, b) => a + b, 0) / ps.length;
@@ -172,7 +179,7 @@ const pickOut = (p: Pick) => ({ id: p.track.id, title: p.track.title, path: p.tr
 export function suggestionView(d: Deps, row: any) {
   if (!row) return null;
   const ids: string[] = JSON.parse(row.picks);
-  const byId = new Map(musicTracks(d, row.world_id).map((t) => [t.id, t]));
+  const byId = new Map([...musicTracks(d, row.world_id), ...(ids.some((i) => i.startsWith(SP)) ? songTracks(d, row.world_id).tracks : [])].map((t) => [t.id, t]));
   return {
     id: row.id, mode: row.mode, why: row.why, state: row.state, at: row.at, vibe: JSON.parse(row.vibe),
     picks: ids.map((i) => byId.get(i)).filter(Boolean).map((t: any) => ({ id: t.id, title: t.title, path: t.path, area: t.area })),
@@ -183,13 +190,34 @@ export const openSuggestion = (d: Deps, worldId: string) => one<any>(d.db, "SELE
 
 const tell = (d: Deps, worldId: string, what: string, data: unknown) => d.hub.emit(worldId, 'vibetag', { what, ...(data as object) }, gmOnly);
 
-/** Play a picked track, the way the board would, keeping the volume and listeners of what plays now. */
-export function playPick(d: Deps, worldId: string, t: Track, o: { fadeMs?: number; volume?: number; target?: any } = {}) {
-  const cur = currentMusic(d, worldId);
-  const ev = playMusicTrack(d, worldId, t, { volume: o.volume ?? cur?.volume ?? 0.7, fadeMs: o.fadeMs ?? 4000, target: o.target ?? cur?.target ?? 'table' });
+/** Play a picked track, the way the board would, keeping the volume and listeners of what plays now. A Spotify song
+ *  plays on the GM's own Spotify app instead. */
+export async function playPick(d: Deps, worldId: string, t: Track, o: { fadeMs?: number; volume?: number; target?: any } = {}) {
+  let ev: unknown;
+  if (t.id.startsWith(SP)) {
+    ev = await playTracks(d, worldId, [`spotify:track:${t.id.slice(SP.length)}`]);
+    notePlay(d, worldId, t.id);
+  } else {
+    const cur = currentMusic(d, worldId);
+    ev = playMusicTrack(d, worldId, t, { volume: o.volume ?? cur?.volume ?? 0.7, fadeMs: o.fadeMs ?? 4000, target: o.target ?? cur?.target ?? 'table' });
+  }
   run(d.db, 'INSERT INTO vibetag_world (world_id, last_switch_at) VALUES (?, ?) ON CONFLICT(world_id) DO UPDATE SET last_switch_at = excluded.last_switch_at', worldId, Date.now());
   return ev;
 }
+
+/** What plays now: the board's track, or with Spotify as the source the last song the picker started (Spotify itself
+ *  is not asked; a song counts as playing for six minutes). */
+export function nowPlaying(d: Deps, worldId: string): string | null {
+  if (sourceOf(d, worldId) === 'spotify') {
+    const r = one<{ track_id: string }>(d.db, "SELECT track_id FROM sound_plays WHERE world_id = ? AND track_id LIKE 'sp:%' AND at > ? ORDER BY at DESC LIMIT 1", worldId, Date.now() - 6 * 60_000);
+    return r?.track_id ?? null;
+  }
+  return currentMusic(d, worldId)?.id ?? null;
+}
+
+/** Rank for the world's music source. */
+export const rankHere = (d: Deps, worldId: string, v: Vibe, o: { limit?: number } = {}) =>
+  rank(d, worldId, v, { current: nowPlaying(d, worldId), limit: o.limit, ...(sourceOf(d, worldId) === 'spotify' ? { spotify: songTracks(d, worldId) } : {}) });
 
 /**
  * Something asks for music (a signal, or the GM's "What fits now?"). Auto plays the pick (not within 90 seconds of the
@@ -200,13 +228,13 @@ export async function offer(d: Deps, worldId: string, ask: { vibe?: string | nul
   const s = settingsOf(d, worldId);
   const mode = o.mode ?? s.mode;
   const v = vibeOf(vocab(d, worldId), ask);
-  const cur = currentMusic(d, worldId);
-  const picks = await rank(d, worldId, v, { current: cur?.id ?? null, limit: 5 });
-  if (!picks.length) return { action: 'none' as const, note: 'No track fits that vibe yet: tag the library or give tracks a mood spot.' };
-  if (picks[0].track.id === cur?.id) return { action: 'none' as const, note: 'What plays now already fits.', picks: picks.map(pickOut) };
+  const cur = nowPlaying(d, worldId);
+  const picks = await rankHere(d, worldId, v, { limit: 5 });
+  if (!picks.length) return { action: 'none' as const, note: sourceOf(d, worldId) === 'spotify' ? 'No Spotify song fits that vibe yet: label your playlists or tag songs on the Spotify tab.' : 'No track fits that vibe yet: tag the library or give tracks a mood spot.' };
+  if (picks[0].track.id === cur) return { action: 'none' as const, note: 'What plays now already fits.', picks: picks.map(pickOut) };
   if (mode === 'auto') {
     if (!o.urgent && Date.now() - s.lastSwitchAt < SWITCH_GAP_MS) return { action: 'held' as const, note: 'The music changed less than 90 seconds ago.', picks: picks.map(pickOut) };
-    const ev = playPick(d, worldId, picks[0].track, { fadeMs: o.urgent ? 1500 : 4000 });
+    const ev = await playPick(d, worldId, picks[0].track, { fadeMs: o.urgent ? 1500 : 4000 });
     tell(d, worldId, 'played', { why, track: pickOut(picks[0]) });
     return { action: 'played' as const, track: pickOut(picks[0]), event: ev };
   }
@@ -219,16 +247,16 @@ export async function offer(d: Deps, worldId: string, ask: { vibe?: string | nul
   return { action: 'offered' as const, suggestion: view };
 }
 
-export function playSuggestion(d: Deps, worldId: string, id: string, trackId?: string) {
+export async function playSuggestion(d: Deps, worldId: string, id: string, trackId?: string) {
   const row = one<any>(d.db, "SELECT * FROM sound_queue WHERE id = ? AND world_id = ?", id, worldId);
   if (!row) throw new HttpError(404, 'Suggestion not found');
   if (row.state !== 'open') throw new HttpError(409, 'That suggestion was already answered or replaced');
   const ids: string[] = JSON.parse(row.picks);
   const tid = trackId ?? ids[0];
   if (!ids.includes(tid)) throw new HttpError(400, 'trackId must be one of the suggested tracks');
-  const t = musicTracks(d, worldId).find((x) => x.id === tid);
-  if (!t) throw new HttpError(404, 'That track is no longer in the library');
-  const ev = playPick(d, worldId, t);
+  const t = (tid.startsWith(SP) ? songTracks(d, worldId).tracks : musicTracks(d, worldId)).find((x) => x.id === tid);
+  if (!t) throw new HttpError(404, tid.startsWith(SP) ? 'That song is no longer in an approved playlist' : 'That track is no longer in the library');
+  const ev = await playPick(d, worldId, t);
   run(d.db, "UPDATE sound_queue SET state = 'played' WHERE id = ?", id);
   tell(d, worldId, 'closed', { id });
   return { track: { id: t.id, title: t.title, path: t.path }, event: ev };

@@ -12,8 +12,12 @@ built in steps:
    the party arrives in a town or leaves it, or Minerva plays a vibe, in
    **Auto**, **Half** (the default) or **Manual** mode.
 
-Still to come: genres looked up on Wikidata and Discogs (step 4), and Spotify
-playlists by song name, artist and playlist only (step 5).
+4. **Genres from the web:** each file's artist and song (from its tags, else
+   its name) are looked up on Wikidata and, with your own token, Discogs. The
+   genres nudge the tags; what Bard hears counts most.
+5. **Spotify playlists:** approve playlists, label them, tag songs; the picker
+   can then play songs from them on your own Spotify. Only song name, artist
+   and playlist are used.
 
 ## How it listens
 
@@ -170,3 +174,91 @@ signal would), `POST /suggestions/:id/play|skip|dismiss`.
 - **No card shows in Half mode**: the signal is off, the world never used the
   sound board, or what plays already fits best.
 - **Auto mode did not switch**: the music changed less than 90 seconds ago.
+
+## Genres from the web (step 4)
+
+**Sound → Tags → Genres from the web** (on by default). Press **Look up
+genres**: for each music file Alexandria works out who it is, then asks:
+
+- **The file itself**: its genre tag, if it has one.
+- **Wikidata** (no account, CC0 data): the song's genres, else the album's,
+  else the artist's.
+- **Discogs** (optional): paste a personal access token from discogs.com →
+  Settings → Developers. Genres and styles found on at least two matching
+  releases count. Discogs genres show with "Data provided by Discogs." and a
+  link, as Discogs' terms ask. This application uses Discogs' API but is not
+  affiliated with, sponsored or endorsed by Discogs.
+
+Who a file is comes from its **tags** (artist and title) first, else its name:
+
+| File | Artist | Song |
+|---|---|---|
+| `Clannad - Harry's Game.mp3`, `07. Clannad – Harry's Game (Official Video).mp3` | Clannad | Harry's Game |
+| `Harry's Game by Clannad.mp3` | Clannad | Harry's Game |
+| `Clannad/Magical Ring/01 - Harry's Game.mp3` | Clannad | Harry's Game (album Magical Ring) |
+
+Folders named after a scene, a mood corner or a tag (`town/calm/…`) are never
+read as an artist. Genres become small pushes on tags by fixed rules ("heavy
+metal" pushes Action and Combat up and Calm down; "sea shanty" pushes Sea
+voyage; a genre that names one of your own tags pushes it). The push is
+smaller than what Bard hears, so a clear "no" from Bard stays a no. When the
+lookup ends, the world is tagged again. Turn it off and the genres stop
+counting (they are kept).
+
+MusicBrainz tags and Last.fm are not used: their data may not be used in a
+commercial product without a deal. The lookup asks about one source a second.
+
+API (GM only): `GET|PUT .../vibetag/lookup { on?, discogsToken? }`,
+`POST .../vibetag/lookup/run { force? }`, `POST .../vibetag/lookup/stop`.
+The token is never sent back to a page.
+
+## Spotify playlists (step 5)
+
+**Sound → Spotify → Playlists for music by mood.** Connect Spotify first (the
+card above it). Then:
+
+1. Paste a playlist link, pick labels ("Tavern", "Joyful") and press
+   **Approve playlist**. Alexandria reads its songs.
+2. Under **Songs**, ✓ or ✗ a song's tag, or add one. Your tag on a song beats
+   a playlist label, which beats a genre from the web.
+3. Set **Music comes from** to **Spotify**. Fights starting or ending, towns,
+   the music card and "What fits?" now pick from these songs and play the pick
+   on your own Spotify app, in Auto, Half or Manual mode.
+
+From Spotify, Alexandria keeps only each song's name, artists, Spotify id and
+which approved playlist it is in. No audio, previews, Spotify genres or audio
+features, and no AI model ever sees a Spotify song: Spotify's Developer Policy
+forbids analysing Spotify content or feeding it to AI. Bard never hears or
+judges Spotify songs; their tags come only from you, your playlist labels and
+Wikidata or Discogs genres found by song name and artist (on their own those
+only reach "maybe"). Removing a playlist forgets its songs and what was looked
+up for them.
+
+Your Spotify app is your own: Spotify's Personal tier (development mode) is for
+personal, non-commercial use, needs Premium for playback and allows five
+users per app.
+
+API (GM only): `GET|PUT .../vibetag/spotify { source: library | spotify }`,
+`POST .../vibetag/spotify/playlists { link, tags? }`,
+`PUT|DELETE .../vibetag/spotify/playlists/:id`,
+`POST .../vibetag/spotify/playlists/:id/sync`,
+`GET .../vibetag/spotify/songs?q&playlist&offset&limit`,
+`PUT .../vibetag/spotify/songs/:songId/:tagId { yes: true | false | null }`.
+
+## What goes wrong (genres and Spotify)
+
+- **Few files have genres**: the files have no artist and title tags and their
+  names are not "Artist - Song". Fix the tags (any tag editor) or rename them,
+  then **Look up all again**.
+- **The wrong artist matched**: a common name can match someone else on
+  Wikidata. Fix the tags the genres pushed wrong; the fixes win.
+- **"api.discogs.com refused the key"**: the Discogs token is wrong or was
+  revoked. Make a new one and save it.
+- **"Spotify refused to show that playlist. … sign in again"**: you connected
+  Spotify before Alexandria asked to read playlists. Press **Disconnect**, then
+  **Connect Spotify** again.
+- **Spotify can't be picked as the source**: Spotify is not connected.
+- **"Spotify has no active device"**: open Spotify on your computer or phone
+  and start any song once.
+- **Minerva's play_music still plays the library**: it does in this step; the
+  Spotify source is for signals, the music card and "What fits?".

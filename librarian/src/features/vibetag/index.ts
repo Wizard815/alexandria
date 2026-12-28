@@ -23,6 +23,15 @@
 //   POST /pick                       { vibe?, tags?, mood?, area? }  the ranked picks, nothing plays
 //   POST /offer                      the same, as a signal would: auto plays, half and manual show the GM a card
 //   POST /suggestions/:id/play|skip|dismiss
+// Step 4, genres from the web (lookup.ts):
+//   GET|PUT /lookup                  on/off (on by default) and the GM's Discogs token; counts and the run going now
+//   POST /lookup/run  { force? }     read every music file's tags or name and ask Wikidata (and Discogs) for genres
+//   POST /lookup/stop
+// Step 5, Spotify playlists (spotifylists.ts): song name, artist and playlist only, never seen by a model.
+//   GET|PUT /spotify                 { source: library | spotify }  where the picker's music comes from
+//   POST /spotify/playlists          { link, tags? }  approve a playlist and label it; PUT|DELETE /spotify/playlists/:id
+//   POST /spotify/playlists/:id/sync read it again
+//   GET  /spotify/songs?q&playlist   songs with their tags; PUT /spotify/songs/:songId/:tagId { yes }  the GM's song tag
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
@@ -37,15 +46,17 @@ import { ctx } from '../../routes/_shared.ts';
 import { APPLY, MAYBE, MIN_NO, MIN_YES } from './learn.ts';
 import { GROUPS } from './vocab.ts';
 import { TAG_SCHEMA, checkGroup, headsView, modelOf, retag, reviewList, setLabel, slug, soundsLike, taggerSpots, tagsChanged, vocab, type TagState } from './tags.ts';
-import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSuggestion, rank, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
+import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSuggestion, rankHere, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
 import { exportPack, importPack } from './pack.ts';
 import { DISCOGS_NOTICE, LOOKUP_SCHEMA, lookupCounts, lookupSettings, lookupTrack, saveLookupSettings, type LookupCounts } from './lookup.ts';
 import { ALIASES } from './vocab.ts';
 import { CORNERS } from '../sound/library.ts';
+import { spotifyStatus } from '../sound/spotify.ts';
+import { SPOTIFY_SCHEMA, addPlaylist, labelPlaylist, lookupSongs, playlists, removePlaylist, setSongTag, setSource, songList, songsOf, sourceOf, syncPlaylist } from './spotifylists.ts';
 import type { Track } from '../sound/library.ts';
 import { clipStarts, decodeClip, fileKey, meanUnit, probeDuration, toBlob } from './clips.ts';
 
-const schema = TAG_SCHEMA + PICK_SCHEMA + LOOKUP_SCHEMA + `
+const schema = TAG_SCHEMA + PICK_SCHEMA + LOOKUP_SCHEMA + SPOTIFY_SCHEMA + `
 -- What Bard heard: one vector per clip (clip_at = where it starts, in seconds) and the track's mean (clip_at = -1).
 CREATE TABLE IF NOT EXISTS sound_vectors (
   file_key TEXT NOT NULL, model TEXT NOT NULL, clip_at REAL NOT NULL, dims INTEGER NOT NULL, vec BLOB NOT NULL,
@@ -81,7 +92,8 @@ function startLookup(d: Deps, worldId: string, tracks: Track[], force: boolean) 
   const s = lookupSettings(d, worldId);
   if (!s.on) throw new HttpError(400, 'Web lookup is off for this world. Turn it on first.');
   const gapMs = d.env.ALX_LOOKUP_GAP_MS !== undefined ? Number(d.env.ALX_LOOKUP_GAP_MS) : 1100;
-  const job: LookupRun = { worldId, abort: new AbortController(), startedAt: now(), finishedAt: null, state: 'running', error: null, counts: { total: tracks.length, done: 0, found: 0, failed: 0, skipped: 0 } };
+  const songs = songsOf(d, worldId).length;
+  const job: LookupRun = { worldId, abort: new AbortController(), startedAt: now(), finishedAt: null, state: 'running', error: null, counts: { total: tracks.length + songs, done: 0, found: 0, failed: 0, skipped: 0 } };
   lookups.set(d, job);
   // Scene and mood folder names are never read as an artist or album.
   const skip = new Set(['music', ...Object.keys(CORNERS), ...Object.keys(ALIASES), ...vocab(d, worldId, false).flatMap((t) => [t.id, t.name.toLowerCase()])]);
@@ -99,6 +111,8 @@ function startLookup(d: Deps, worldId: string, tracks: Track[], force: boolean) 
         if (r.failed) job.counts.failed++;
         if (r.asked) await new Promise((res) => setTimeout(res, gapMs));
       }
+      // The approved Spotify playlists' songs: name and artist are search words; nothing of Spotify's goes to a model.
+      if (songs && !job.abort.signal.aborted) await lookupSongs(d, worldId, { token: s.token, force, gapMs, signal: job.abort.signal, onSong: (found, failed) => { job.counts.done++; if (found) job.counts.found++; if (failed) job.counts.failed++; } });
       job.state = job.abort.signal.aborted ? 'stopped' : 'finished';
     } catch (e: any) {
       job.state = 'failed';
@@ -315,6 +329,32 @@ const feature: Feature = {
       res.json({ stopped: j?.state === 'running' });
     });
 
+    // ---- step 5: Spotify playlists (song name, artist and playlist only) ------------------------------------------
+    const spotifyView = (w: string) => ({ source: sourceOf(d, w), connected: spotifyStatus(d, w).connected, playlists: playlists(d, w), songs: songsOf(d, w).length });
+    r.get('/spotify', requireGM, (_req, res) => res.json(spotifyView(wid(res))));
+    r.put('/spotify', requireGM, (req, res) => { setSource(d, wid(res), req.body?.source); res.json(spotifyView(wid(res))); });
+    r.post('/spotify/playlists', requireGM, async (req, res) => { await addPlaylist(d, wid(res), req.body?.link, req.body?.tags ?? []); res.status(201).json(spotifyView(wid(res))); });
+    r.put('/spotify/playlists/:id', requireGM, (req, res) => { labelPlaylist(d, wid(res), String(req.params.id), req.body?.tags); res.json(spotifyView(wid(res))); });
+    r.post('/spotify/playlists/:id/sync', requireGM, async (req, res) => {
+      const w = wid(res);
+      if (!playlists(d, w).some((p) => p.id === req.params.id)) throw new HttpError(404, 'That playlist is not approved here');
+      await syncPlaylist(d, w, String(req.params.id));
+      res.json(spotifyView(w));
+    });
+    r.delete('/spotify/playlists/:id', requireGM, (req, res) => { removePlaylist(d, wid(res), String(req.params.id)); res.json(spotifyView(wid(res))); });
+    r.get('/spotify/songs', requireGM, (req, res) => {
+      const q = req.query as Record<string, string | undefined>;
+      const offset = Math.max(0, Number(q.offset ?? 0) || 0);
+      const limit = Math.min(100, Math.max(1, Number(q.limit ?? 30) || 30));
+      res.json(songList(d, wid(res), { q: q.q?.slice(0, 100), playlist: q.playlist, offset, limit }));
+    });
+    r.put('/spotify/songs/:songId/:tagId', requireGM, async (req, res) => {
+      const yes = req.body?.yes;
+      if (yes !== true && yes !== false && yes !== null) throw new HttpError(400, 'yes must be true, false or null');
+      await setSongTag(d, wid(res), String(req.params.songId), String(req.params.tagId), yes);
+      res.json({ ok: true });
+    });
+
     // ---- step 2: tags -------------------------------------------------------------------------------------------
     const wid = (res: any): string => ctx(res).world.id;
     const tagsView = (w: string) => {
@@ -433,8 +473,7 @@ const feature: Feature = {
       const lim = req.body?.limit === undefined ? 5 : Number(req.body.limit);
       if (!Number.isInteger(lim) || lim < 1 || lim > 50) throw new HttpError(400, 'limit must be 1 to 50');
       const v = vibeOf(vocab(d, w), ask);
-      const cur = one<any>(d.db, 'SELECT music FROM sound_state WHERE world_id = ?', w);
-      const picks = await rank(d, w, v, { current: cur?.music ? JSON.parse(cur.music).id ?? null : null, limit: lim });
+      const picks = await rankHere(d, w, v, { limit: lim });
       res.json({ vibe: v, picks: picks.map(pickOut) });
     });
     r.post('/offer', requireGM, async (req, res) => {
@@ -444,7 +483,7 @@ const feature: Feature = {
       res.json(await offer(d, wid(res), askOf(req.body), why, { urgent: !!req.body?.urgent, mode: mode as any }));
     });
     const trackIdOf = (b: any) => (b?.trackId === undefined ? undefined : String(b.trackId));
-    r.post('/suggestions/:id/play', requireGM, (req, res) => res.json(playSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body))));
+    r.post('/suggestions/:id/play', requireGM, async (req, res) => res.json(await playSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body))));
     r.post('/suggestions/:id/skip', requireGM, (req, res) => res.json({ suggestion: skipSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body)) }));
     r.post('/suggestions/:id/dismiss', requireGM, (req, res) => { dismissSuggestion(d, wid(res), String(req.params.id)); res.json({ ok: true }); });
     return r;

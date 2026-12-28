@@ -205,15 +205,16 @@ export interface LookupCounts { total: number; done: number; found: number; fail
 /** Who the track is (cached per file), then each source not asked yet (or all again with force). */
 export async function lookupTrack(d: Deps, t: Track, abs: string, o: LookupOpts & { token: string | null; force?: boolean; skip?: Set<string> }) {
   const key = fileKey(abs);
-  let m = one<any>(d.db, 'SELECT * FROM sound_meta WHERE file_key = ?', key);
-  if (!m || o.force) {
-    const who = whoOf(await readFileTags(abs, d.env), t.path, o.skip);
-    run(d.db, `INSERT INTO sound_meta (file_key, artist, title, album, src, file_genres, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(file_key) DO UPDATE SET artist = excluded.artist, title = excluded.title, album = excluded.album, src = excluded.src, file_genres = excluded.file_genres, at = excluded.at`,
-      key, who.artist, who.title, who.album, who.src, JSON.stringify(who.genres), now());
-    m = one<any>(d.db, 'SELECT * FROM sound_meta WHERE file_key = ?', key);
-  }
-  const who: Who = { artist: m.artist, title: m.title, album: m.album, src: m.src, genres: JSON.parse(m.file_genres) };
+  const m = one<any>(d.db, 'SELECT * FROM sound_meta WHERE file_key = ?', key);
+  const who: Who = m && !o.force ? { artist: m.artist, title: m.title, album: m.album, src: m.src, genres: JSON.parse(m.file_genres) } : whoOf(await readFileTags(abs, d.env), t.path, o.skip);
+  return lookupTrackWho(d, key, who, o);
+}
+
+/** Keep who a file (or a Spotify song, key sp:<id>) is, then ask each web source not asked yet. */
+export async function lookupTrackWho(d: Deps, key: string, who: Who, o: LookupOpts & { token: string | null; force?: boolean; srcName?: string }) {
+  run(d.db, `INSERT INTO sound_meta (file_key, artist, title, album, src, file_genres, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(file_key) DO UPDATE SET artist = excluded.artist, title = excluded.title, album = excluded.album, src = excluded.src, file_genres = excluded.file_genres, at = excluded.at`,
+    key, who.artist, who.title, who.album, o.srcName ?? who.src, JSON.stringify(who.genres), now());
   let found = who.genres.length > 0;
   let failed = 0;
   let asked = 0;
@@ -237,6 +238,11 @@ export async function lookupTrack(d: Deps, t: Track, abs: string, o: LookupOpts 
     }
   }
   return { who, found, failed, asked };
+}
+
+/** Forget what was looked up for Spotify songs no world has approved any more (names stay only while needed). */
+export function forgetSpotifySongs(d: Deps) {
+  for (const t of ['sound_meta', 'sound_web']) run(d.db, `DELETE FROM ${t} WHERE file_key LIKE 'sp:%' AND substr(file_key, 4) NOT IN (SELECT id FROM sp_songs)`);
 }
 
 const hasWeb = (d: Deps, key: string, source: string) => {
