@@ -98,7 +98,7 @@ export function SpotifyPlaylists() {
             ))}
             {!v.connected && <span className="tiny muted">Connect Spotify above first.</span>}
           </div>
-          <p className="tiny muted" style={{ margin: '6px 0' }}>With Spotify, fights starting or ending, towns and "What fits?" pick from these songs. Minerva's play_music still plays the music library.</p>
+          <p className="tiny muted" style={{ margin: '6px 0' }}>With Spotify, fights starting or ending, towns, "What fits?", Minerva's play_music and the board's mood buttons pick from these songs.</p>
           {v.playlists.length === 0 && <Empty>No playlists approved yet.</Empty>}
           {v.playlists.map((p) => (
             <div key={p.id} className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>

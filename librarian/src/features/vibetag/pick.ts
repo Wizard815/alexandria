@@ -292,6 +292,18 @@ export async function pickFor(d: Deps, worldId: string, ask: { spot: { x: number
   return picks[0]?.track ?? null;
 }
 
+/** Sound's /music/mood with Spotify as the source: the best song plays on the GM's Spotify (the GM or Minerva asked). */
+export async function playSpotifyFor(d: Deps, worldId: string, ask: { spot: { x: number; y: number } | null; vibe: string | null; area?: string }) {
+  const v = vibeOf(vocab(d, worldId), { vibe: ask.vibe, spot: ask.spot });
+  const picks = await rankHere(d, worldId, v, { limit: 1 });
+  if (!picks.length) return { track: null, changed: false, fadeMs: 0, where: 'spotify', note: 'No Spotify song fits that: label your playlists or tag songs on the Spotify tab.' };
+  const track = { id: picks[0].track.id, title: picks[0].track.title, path: picks[0].track.path };
+  if (picks[0].track.id === nowPlaying(d, worldId)) return { track, changed: false, fadeMs: 0, where: 'spotify' };
+  await playPick(d, worldId, picks[0].track);
+  tell(d, worldId, 'played', { why: ask.vibe ? `Asked for "${ask.vibe}"` : 'Asked for a mood', track: pickOut(picks[0]) });
+  return { track, changed: true, fadeMs: 0, where: 'spotify', note: 'Playing on your Spotify.' };
+}
+
 /** Keep the plays list short: a day is plenty for "the last hour". */
 export function notePlay(d: Deps, worldId: string, trackId: string) {
   run(d.db, 'INSERT INTO sound_plays (world_id, track_id, at) VALUES (?, ?, ?)', worldId, trackId, Date.now());

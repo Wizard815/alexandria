@@ -162,6 +162,16 @@ test('TestVibetagSpotify_PickerPlaysOnTheGMsSpotify', async () => {
   assert.equal(a.action, 'played');
   assert.equal(a.track.id, 'sp:sp00000000009');
   await ok('PUT', `${V()}/picker`, T.gm, { mode: 'half' });
+
+  // Minerva's play_music and cues go through Sound's /music/mood: with Spotify as the source they play there too.
+  const n = spotifyCalls.length;
+  const m = await ok('POST', `/api/worlds/${W}/sound/music/mood`, T.gm, { vibe: 'tavern' });
+  assert.equal(m.where, 'spotify');
+  assert.equal(m.changed, true);
+  assert.ok(m.track.id.startsWith('sp:'));
+  assert.deepEqual(spotifyCalls.slice(n).find((c) => c.path === '/v1/me/player/play')!.body, { uris: [`spotify:track:${m.track.id.slice(3)}`] });
+  const same = await ok('POST', `/api/worlds/${W}/sound/music/mood`, T.gm, { vibe: 'combat' });
+  assert.equal(same.where, 'spotify');
 });
 
 test('TestVibetagSpotify_OldSignInAndRemoving', async () => {

@@ -39,14 +39,14 @@ import { all, one, run, tx } from '../../core/db.ts';
 import { requireGM } from '../../core/auth.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { hasJob, jobConfig, listenAudio, listenText, ModelUnavailable } from '../../core/ai.ts';
-import { indexOf, setMoodFill, setMoodPicker } from '../sound/index.ts';
+import { indexOf, setMoodElsewhere, setMoodFill, setMoodPicker } from '../sound/index.ts';
 import { addHookRunner, removeHookRunner } from '../../core/hooks.ts';
 import { partOffIn } from '../../core/worldaddons.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { APPLY, MAYBE, MIN_NO, MIN_YES } from './learn.ts';
 import { GROUPS } from './vocab.ts';
 import { TAG_SCHEMA, checkGroup, headsView, modelOf, retag, reviewList, setLabel, slug, soundsLike, taggerSpots, tagsChanged, vocab, type TagState } from './tags.ts';
-import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSuggestion, rankHere, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
+import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSpotifyFor, playSuggestion, rankHere, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
 import { exportPack, importPack } from './pack.ts';
 import { DISCOGS_NOTICE, LOOKUP_SCHEMA, lookupCounts, lookupSettings, lookupTrack, saveLookupSettings, type LookupCounts } from './lookup.ts';
 import { ALIASES } from './vocab.ts';
@@ -264,6 +264,8 @@ const feature: Feature = {
     // turned the tagger off).
     setMoodFill(d, (w, tracks) => (partOffIn(d.db, w, 'vibetag') ? new Map() : taggerSpots(d, w, tracks)));
     setMoodPicker(d, (w, ask, tracks, current) => (partOffIn(d.db, w, 'vibetag') ? null : pickFor(d, w, ask, tracks, current)));
+    // With Spotify as the world's music source, play_music, cues and mood asks play a song on the GM's Spotify.
+    setMoodElsewhere(d, (w, ask) => (partOffIn(d.db, w, 'vibetag') || sourceOf(d, w) !== 'spotify' ? Promise.resolve(null) : playSpotifyFor(d, w, ask)));
     const music = () => indexOf(d).music;
     const accountOf = (res: any): string | null => res.locals?.auth?.account?.id ?? null;
     const lastOf = (kind: Kind, n: number) => runView(one(d.db, 'SELECT * FROM vibetag_runs WHERE kind = ? ORDER BY started_at DESC, rowid DESC LIMIT 1', kind), n);

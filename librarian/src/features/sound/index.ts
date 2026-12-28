@@ -111,6 +111,11 @@ const fills = new WeakMap<Deps, MoodFill>();
 const pickers = new WeakMap<Deps, MoodPicker>();
 export const setMoodFill = (d: Deps, fn: MoodFill | null) => { if (fn) fills.set(d, fn); else fills.delete(d); };
 export const setMoodPicker = (d: Deps, fn: MoodPicker | null) => { if (fn) pickers.set(d, fn); else pickers.delete(d); };
+/** A plugin that plays the world's music somewhere else (the music tagger with Spotify as the source) answers a mood or
+ *  vibe ask itself; null means "not mine", and the library plays as usual. */
+export type MoodElsewhere = (worldId: string, ask: { spot: { x: number; y: number } | null; vibe: string | null; area?: string }) => Promise<Record<string, unknown> | null>;
+const elsewhere = new WeakMap<Deps, MoodElsewhere>();
+export const setMoodElsewhere = (d: Deps, fn: MoodElsewhere | null) => { if (fn) elsewhere.set(d, fn); else elsewhere.delete(d); };
 
 /** The world's music: the GM's own spots first, then moods.yaml and folder names, then the tagger's guess (src 'tagger'). */
 export function musicTracks(d: Deps, worldId: string): Track[] {
@@ -190,7 +195,7 @@ const feature: Feature = {
     { name: 'get_sound_now', description: 'What music and ambience are playing now (a player sees only what is aimed at players). For the GM it also says how many players have each sound channel on.', props: {}, call: () => ({ method: 'GET', path: '/sound/now' }) },
     {
       name: 'play_music', write: true,
-      description: "GM: play background music. If the result has a note that no player has Allow sound on, tell the GM. Give a mood (calm, tense, sneaky or combat: the nearest track plays, in the area if given), a vibe in a few words (e.g. tense forest exploration, or tavern folk; with the music tagger on it picks by tags, else it plays by mood), or a trackId from list_sound_library. target: table (the GM's device, default), players or both.",
+      description: "GM: play background music. If the result has a note that no player has Allow sound on, tell the GM. Give a mood (calm, tense, sneaky or combat: the nearest track plays, in the area if given), a vibe in a few words (e.g. tense forest exploration, or tavern folk; with the music tagger on it picks by tags, else it plays by mood; when the world plays music from Spotify, the song plays on the GM's Spotify and players do not hear it), or a trackId from list_sound_library. target: table (the GM's device, default), players or both.",
       props: { mood: { type: 'string', enum: ['calm', 'tense', 'sneaky', 'combat'] }, vibe: { type: 'string', description: 'A few words: what the scene is, its mood, where it is' }, area: { type: 'string', description: 'Music folder, e.g. dungeon' }, trackId: { type: 'string' }, volume: { type: 'number', description: '0 to 1' }, fadeMs: { type: 'integer' }, target: { type: 'string', enum: [...TARGETS] } },
       call: (a) => (a.trackId ? { method: 'POST', path: '/sound/music/play', body: { trackId: a.trackId, volume: a.volume, fadeMs: a.fadeMs, target: a.target } } : { method: 'POST', path: '/sound/music/mood', body: { mood: a.mood ?? (a.vibe ? undefined : 'calm'), vibe: a.vibe, area: a.area, volume: a.volume, fadeMs: a.fadeMs, target: a.target } }),
     },
@@ -324,6 +329,9 @@ const feature: Feature = {
       const spotAt = corner ? { ...corner } : hasSpot ? { x: spot(req.body?.x, 'x'), y: spot(req.body?.y, 'y') } : null;
       if (!spotAt && !vibe) throw new HttpError(400, 'Give a mood, a spot (x and y) or a vibe');
       const area = req.body?.area ? str(req.body.area, 'area', { max: 120 }) : undefined;
+      const other = elsewhere.get(d);
+      const played = other ? await other(wid(res), { spot: spotAt, vibe, area }) : null;
+      if (played) return res.json(played);
       const list = tracks(wid(res));
       const cur = getState(wid(res)).music;
       // The music tagger (when on) picks by tags too and passes over what played lately; else the nearest track.

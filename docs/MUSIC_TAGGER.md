@@ -223,7 +223,9 @@ card above it). Then:
    a playlist label, which beats a genre from the web.
 3. Set **Music comes from** to **Spotify**. Fights starting or ending, towns,
    the music card and "What fits?" now pick from these songs and play the pick
-   on your own Spotify app, in Auto, Half or Manual mode.
+   on your own Spotify app, in Auto, Half or Manual mode. Minerva's
+   `play_music`, Active mode's music cues and the board's mood buttons play
+   the best song on your Spotify too.
 
 From Spotify, Alexandria keeps only each song's name, artists, Spotify id and
 which approved playlist it is in. No audio, previews, Spotify genres or audio
@@ -260,5 +262,6 @@ API (GM only): `GET|PUT .../vibetag/spotify { source: library | spotify }`,
 - **Spotify can't be picked as the source**: Spotify is not connected.
 - **"Spotify has no active device"**: open Spotify on your computer or phone
   and start any song once.
-- **Minerva's play_music still plays the library**: it does in this step; the
-  Spotify source is for signals, the music card and "What fits?".
+- **The board's mood buttons play on Spotify**: with Spotify as the source,
+  every mood or vibe ask goes there. Set **Music comes from** back to **The
+  music library** to play your files.
