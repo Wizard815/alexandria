@@ -38,13 +38,13 @@ export const DEFAULT_FOES = [
   { id: 'd-crab', name: 'Giant crab', look: 9, hp: 13, ac: 15, hit: 3, damage: '1d6+1', words: 'crab crabs' },
 ];
 
-/** Damage cantrips: dice at level 1 (more dice at 5, 11 and 17). `save` ones roll against the spell save DC instead. */
+/** Damage cantrips of the SRD 5.1 (checked 2026-12-28): dice at level 1 (more dice at 5, 11 and 17; eldritch blast
+ * gets more beams, counted here as dice). `save` ones roll against the spell save DC instead. */
 export const CANTRIPS = {
   'fire bolt': { die: 'd10', n: 1 }, 'eldritch blast': { die: 'd10', n: 1 }, 'ray of frost': { die: 'd8', n: 1 },
   'sacred flame': { die: 'd8', n: 1, save: true }, 'shocking grasp': { die: 'd8', n: 1 }, 'chill touch': { die: 'd8', n: 1 },
   'acid splash': { die: 'd6', n: 1, save: true }, 'poison spray': { die: 'd12', n: 1, save: true }, 'produce flame': { die: 'd8', n: 1 },
-  'vicious mockery': { die: 'd4', n: 1, save: true }, 'thorn whip': { die: 'd6', n: 1 }, 'toll the dead': { die: 'd8', n: 1, save: true },
-  'word of radiance': { die: 'd6', n: 1, save: true }, 'mind sliver': { die: 'd6', n: 1, save: true }, 'frostbite': { die: 'd6', n: 1, save: true },
+  'vicious mockery': { die: 'd4', n: 1, save: true },
 };
 
 /** Healing spells a hero casts on a friend who is down to half or less (slots allowing). */
