@@ -24,7 +24,7 @@ import { Connections } from '../../features/bible/Connections.tsx';
 import { DepthBadge } from '../../features/connections/Tiers.tsx';
 import { StatusBanner, WaitingForSite } from '../../features/connections/StatusBanner.tsx';
 import { ShareButton } from '../../features/sourcekeys/ShareButton.tsx';
-import { PinButton } from '../../features/clueboard/index.tsx';
+import { Slot } from '../../ui/Slot.tsx';
 import { escapeHtml, safeMarks, snippetOf } from '../../features/search/marks.ts';
 import '../../features/search/search.css';
 import { FILES_CSS, FilesTab, PageFiles } from '../../features/libfiles/Files.tsx';
@@ -404,7 +404,7 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
         </div>
         <div className="row wrap lib-actions">
           {!offlineAt && !readOnly && (isGM ? <ShareControl target={{ kind: 'page', id: pg.id, title: pg.title }} onDone={toast} primary /> : <ShareButton pageId={pg.id} />)}
-          {!offlineAt && !readOnly && <PinButton link={{ kind: 'page', id: pg.id }} title={pg.title} />}
+          {!offlineAt && !readOnly && <Slot name="pinButton" link={{ kind: 'page', id: pg.id }} title={pg.title} />}
           {!readOnly && <button type="button" className={`btn small${savedAt ? ' on' : ''}`} onClick={() => void toggleSave()} disabled={!!offlineAt} aria-pressed={!!savedAt}>
             <i className={`fa-solid ${savedAt ? 'fa-circle-check' : 'fa-download'}`} aria-hidden="true" /> {savedAt ? 'Saved for offline' : 'Save for offline'}
           </button>}

@@ -6,6 +6,8 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- The clue board ships as an addon package: base pages show its pin button through a slot (`ui/Slot.tsx`,
+  `WebFeature.slots`), and the journal's note editor and link finder moved to Minerva's folder
 - Biblio ships as an addon package: the Base System no longer imports it (accepted requests on an article's page
   go through `core/pagewriters.ts`), so a Base System build leaves it out and worlds add it like any addon
 - Battle board: Minerva plays creature turns from real token positions
