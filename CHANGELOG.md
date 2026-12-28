@@ -6,6 +6,8 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Biblio ships as an addon package: the Base System no longer imports it (accepted requests on an article's page
+  go through `core/pagewriters.ts`), so a Base System build leaves it out and worlds add it like any addon
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token
