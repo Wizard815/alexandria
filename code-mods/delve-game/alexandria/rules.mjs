@@ -59,28 +59,30 @@ export const HEALS = { 'healing word': 'd4', 'cure wounds': 'd8', 'mass healing 
  *   up     what one slot level above the spell's own adds: more dice, or one more dart/ray/target
  *   cond   the condition it gives, for `rounds` rounds (or until a save at the end of each of the target's turns:
  *          `repeat`); `conc`: the caster concentrates, and losing it ends the conditions
- * From the 5e SRD 5.1 (CC BY 4.0), written from memory: a Game Master should check the ones their players use.
+ * Checked against the 5e SRD 5.1 (CC BY 4.0) on 2026-12-28 (dnd5eapi.co's copy): level, range, area, damage and its
+ * scaling, save, duration and concentration. A cell is 5 feet. Shapes are squares on the board: a cone or cube next
+ * to the caster (burning hands, thunderwave) is a 3 x 3 burst, and the repeat save stands for web's and entangle's
+ * Strength check. Hold person and hold monster don't check creature types: the Game Master does.
  */
+/** Names on sheets for an SRD spell (D&D Beyond writes the long name). */
+export const SPELL_NAMES = { "tasha's hideous laughter": 'hideous laughter' };
 export const SPELLS = {
   'magic missile': { level: 1, kind: 'darts', darts: 3, dice: '1d4+1', reach: 24, up: 'dart' },
-  'chromatic orb': { level: 1, kind: 'attack', dice: '3d8', reach: 18, up: '1d8' },
   'guiding bolt': { level: 1, kind: 'attack', dice: '4d6', reach: 24, up: '1d6', cond: 'marked', rounds: 1 },
   'inflict wounds': { level: 1, kind: 'attack', dice: '3d10', reach: 1, up: '1d10' },
-  'ray of sickness': { level: 1, kind: 'attack', dice: '2d8', reach: 12, up: '1d8', cond: 'poisoned', rounds: 1, save: 'con' },
-  'burning hands': { level: 1, kind: 'area', save: 'dex', dice: '3d6', half: true, range: 1, r: 1, up: '1d6' },
+  'burning hands': { level: 1, kind: 'area', save: 'dex', dice: '3d6', half: true, range: 2, r: 1, up: '1d6' },
   'thunderwave': { level: 1, kind: 'area', save: 'con', dice: '2d8', half: true, range: 0, r: 1, up: '1d8', self: true },
   'entangle': { level: 1, kind: 'area', save: 'str', cond: 'restrained', range: 18, r: 2, rounds: 10, repeat: true, conc: true },
   'sleep': { level: 1, kind: 'sleep', dice: '5d8', range: 18, r: 4, up: '2d8', rounds: 10 },
   'hideous laughter': { level: 1, kind: 'save', save: 'wis', cond: 'laughing', reach: 6, rounds: 10, repeat: true, conc: true },
-  "tasha's hideous laughter": { level: 1, kind: 'save', save: 'wis', cond: 'laughing', reach: 6, rounds: 10, repeat: true, conc: true },
   'bless': { level: 1, kind: 'buff', cond: 'blessed', targets: 3, reach: 6, rounds: 10, conc: true, up: 'target' },
-  'shield of faith': { level: 1, kind: 'buff', cond: 'shielded', targets: 1, reach: 12, rounds: 10, conc: true },
+  'shield of faith': { level: 1, kind: 'buff', cond: 'shielded', targets: 1, reach: 12, rounds: 100, conc: true },
   'cure wounds': { level: 1, kind: 'heal', dice: '1d8', reach: 1, up: '1d8', mod: true },
   'healing word': { level: 1, kind: 'heal', dice: '1d4', reach: 12, up: '1d4', mod: true },
   'hold person': { level: 2, kind: 'save', save: 'wis', cond: 'paralyzed', reach: 12, rounds: 10, repeat: true, conc: true },
   'scorching ray': { level: 2, kind: 'rays', rays: 3, dice: '2d6', reach: 24, up: 'ray' },
-  'shatter': { level: 2, kind: 'area', save: 'con', dice: '3d8', half: true, range: 24, r: 2, up: '1d8' },
-  'web': { level: 2, kind: 'area', save: 'dex', cond: 'restrained', range: 12, r: 2, rounds: 10, repeat: true, conc: true },
+  'shatter': { level: 2, kind: 'area', save: 'con', dice: '3d8', half: true, range: 12, r: 2, up: '1d8' },
+  'web': { level: 2, kind: 'area', save: 'dex', cond: 'restrained', range: 12, r: 2, rounds: 600, repeat: true, conc: true },
   'fireball': { level: 3, kind: 'area', save: 'dex', dice: '8d6', half: true, range: 30, r: 4, up: '1d6' },
   'mass healing word': { level: 3, kind: 'heal', dice: '1d4', reach: 12, up: '1d4', mod: true, targets: 6 },
   'hold monster': { level: 5, kind: 'save', save: 'wis', cond: 'paralyzed', reach: 18, rounds: 10, repeat: true, conc: true },
@@ -236,7 +238,7 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   for (const a of Array.isArray(ch.attacks) ? ch.attacks : []) {
     if (a?.name && parseDice(a.damage)?.sides) options.push({ name: String(a.name).slice(0, 40), hit: int(a.hit, -5, 30, prof + 2), damage: diceText(parseDice(a.damage)), from: 'sheet' });
   }
-  const spells = (Array.isArray(ch.spells) ? ch.spells : []).map((s) => String(s?.name ?? s ?? '').toLowerCase().trim());
+  const spells = (Array.isArray(ch.spells) ? ch.spells : []).map((s) => String(s?.name ?? s ?? '').toLowerCase().trim()).map((s) => SPELL_NAMES[s] ?? s);
   const spellHit = ch.spellAttack != null ? int(ch.spellAttack, -5, 30, prof + 3) : ch.spellDc != null ? int(ch.spellDc, 1, 40, 13) - 8 : null;
   if (spellHit !== null) {
     for (const s of spells) {

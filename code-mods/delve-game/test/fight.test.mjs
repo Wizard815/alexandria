@@ -33,7 +33,7 @@ test('a hero walks up and hits; the turn passes; won when the last foe falls', (
   assert.throws(() => act(st, u.id, { attack: { target: 'f-0' } }), /reach/);
   st.units.find((x) => x.id === 'f-0').x = 5;
   st.units.find((x) => x.id === 'f-0').y = u.y;
-  act(st, u.id, { attack: { target: 'f-0' } });
+  act(st, u.id, { attack: { target: 'f-0' } }, seq(0.9));
   assert.equal(st.status, 'won');
   assert.ok(st.log.some((l) => l.kind === 'move') && st.log.some((l) => l.kind === 'hit' || l.kind === 'crit'));
   assert.equal(fightResult(st).foes[0].down, true);

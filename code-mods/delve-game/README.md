@@ -107,8 +107,8 @@ what happens. They can light their own torch.
   creature's turns. Heroes start with the ones on their sheet; a foe's hit can give one (the Wolf knocks prone on a
   failed DC 11 Strength save: a foe's `rider` in the Foes list); the GM's **Condition** puts one on anyone or takes it
   off. A tag over a unit shows its first condition.
-- **Spells from the sheet**: **Spells** lists the spells on the hero's sheet that the board knows (22 of levels 1 to 5,
-  from magic missile and bless to fireball and hold monster: `alexandria/rules.mjs` SPELLS), cast with the sheet's spell
+- **Spells from the sheet**: **Spells** lists the spells on the hero's sheet that the board knows (19 of levels 1 to 5,
+  from magic missile and bless to fireball and hold monster, checked against the SRD 5.1: `alexandria/rules.mjs` SPELLS), cast with the sheet's spell
   slots: the Counters rows the player ticks ("Spell slots L1", "Pact slots (L2)"), else the D&D Beyond import's own
   slots. The lowest slot that fits is used (a higher one adds the spell's dice); click a foe, a friend or a cell. Areas
   hit everyone in them, friends too, with a save against the hero's spell save DC. Concentration ends when the caster
