@@ -32,14 +32,12 @@ import {
 import { selfCall } from '../sculpt/outputs.ts';
 import type { Request } from 'express';
 import { LK_SCHEMA, lkLink, lkPull, lkPush, lkRow, lkUnlink, lkView } from './lk.ts';
+import { arrive } from '../../core/arrivals.ts';
 
 export { partyWhere, travelForLog } from './store.ts';
 
-// Shops open where the party is (features/shop `arriveAt`, from the shops work). Looked up at start, so travel works
-// the same with or without it: when the party's place changes, the shops of a town matching its page or name open,
-// and the town they left closes.
-const shopApi: { arriveAt?: (d: Deps, w: string, where: { pageId?: string | null; name?: string | null } | null, o: { by?: string | null; via?: string }) => unknown } | null =
-  await import('../shop/index.ts').catch(() => null) as any;
+// Shops open where the party is: when the party's place changes, travel tells core/arrivals.ts, and the Shop addon
+// (when it is here) opens the shops of a town matching its page or name, and closes the town they left.
 
 const MAX_POINTS = 300;
 const MAX_POIS = 500;
@@ -223,14 +221,11 @@ function routes(d: Deps) {
   const tellShops = (res: Response, before: { place_label: string; place_page_id: string | null }) => {
     const now_ = stateRow(db, W(res));
     if (now_.place_label === before.place_label && now_.place_page_id === before.place_page_id) return;
-    if (!shopApi?.arriveAt) return;
-    try {
-      const o = { by: me(res), via: 'travel' };
-      // A town that matches the new place's page, or else its name, opens; none (open country, a camp) leaves the old town.
-      const hit = (now_.place_page_id && shopApi.arriveAt(d, W(res), { pageId: now_.place_page_id }, o))
-        || (now_.place_label && shopApi.arriveAt(d, W(res), { name: now_.place_label }, o));
-      if (!hit && (before.place_label || before.place_page_id)) shopApi.arriveAt(d, W(res), null, o);
-    } catch { /* shops are a help; travel never fails for them */ }
+    const o = { by: me(res), via: 'travel' };
+    // A town that matches the new place's page, or else its name, opens; none (open country, a camp) leaves the old town.
+    const hit = (now_.place_page_id && arrive(d, W(res), { pageId: now_.place_page_id }, o))
+      || (now_.place_label && arrive(d, W(res), { name: now_.place_label }, o));
+    if (!hit && (before.place_label || before.place_page_id)) arrive(d, W(res), null, o);
   };
   /** The party leaves the route they are on: a plan's route waits ('chosen', progress kept) to be picked up again. */
   const pauseActive = (w: string, except: string | null) => {

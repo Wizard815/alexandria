@@ -5,14 +5,13 @@
 // own home (the world spell list, the item database), so the Codex, the shop,
 // the spell tree and the assistants all read the same thing.
 import { ShareButton, offerShare } from '../sessionchat/shared.tsx';
-import { Slot } from '../../ui/Slot.tsx';
+import { Slot, hasSlot } from '../../ui/Slot.tsx';
 import { hasFeature } from '../registry.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Loading, Markdown, MoreMenu, PageHead, Switch, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ImportModal, SpellEditor } from '../spells/GMCodex.tsx';
-import { ItemModal } from '../shop/ItemsGM.tsx';
 
 export interface Entry { id: string; name: string; kind: string; type: string; summary: string; aliases: string[]; source: string; sourceName: string; sourceType: SourceType; public?: boolean; editable?: 'spell' | 'item'; alternatives?: { id: string; sourceName: string; inUse: boolean; main: boolean }[]; inUse?: boolean }
 export type SourceType = 'core' | 'book' | 'import' | 'mod' | 'homebrew';
@@ -87,7 +86,8 @@ export default function CompendiumPage() {
             { label: 'New spell', icon: 'fa-wand-sparkles', outside: true, tone: 'primary', testid: 'cp-new-spell', run: () => setMaking('spell') },
             { label: 'Books and sources', icon: 'fa-book', outside: true, testid: 'cp-sources-btn', run: () => setShowSources((v) => !v) },
             { label: 'Import spells', icon: 'fa-file-import', run: () => setMaking('import') },
-            { label: 'New item', icon: 'fa-hammer', run: () => setMaking('item') },
+            // The item database is the Shop addon's: it fills the newItem slot when it is here.
+            { label: 'New item', icon: 'fa-hammer', hidden: !hasSlot('newItem'), run: () => setMaking('item') },
           ]} />
         )}
       </PageHead>
@@ -135,7 +135,7 @@ export default function CompendiumPage() {
       </div>
       {making === 'spell' && <SpellEditor spell={null} onClose={() => setMaking('')} onSaved={(s) => { setMaking(''); toast(`${s.name} is in the world spell list`); pick(`spell:${s.id}`); }} />}
       {making === 'import' && <ImportModal onClose={() => setMaking('')} />}
-      {making === 'item' && <NewItem onClose={() => setMaking('')} onDone={(m) => { setMaking(''); toast(m); }} />}
+      {making === 'item' && <Slot name="newItem" onClose={() => setMaking('')} onDone={(m: string) => { setMaking(''); toast(m); }} />}
       {toastNode}
     </div>
   );
@@ -229,12 +229,6 @@ function EditSpell({ id, onClose, onSaved }: { id: string; onClose: () => void; 
   const { w } = useWorld();
   const s = useLoad<any>(() => w.call('GET', `/spells/s/${encodeURIComponent(id)}`), [w, id]);
   return s.data ? <SpellEditor spell={s.data} onClose={onClose} onSaved={onSaved} /> : null;
-}
-
-function NewItem({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
-  const { w } = useWorld();
-  const cfg = useLoad<any>(() => w.call('GET', '/shop/config'), [w]);
-  return cfg.data ? <ItemModal item={null} cfg={cfg.data} onClose={onClose} onDone={onDone} /> : null;
 }
 
 function SourcesPanel({ sources, onDone }: { sources: Source[]; onDone: (m: string) => void }) {

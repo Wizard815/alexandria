@@ -22,7 +22,6 @@ import { featureSetting } from '../../core/policy.ts';
 import { balance, money, spendable } from '../../core/coin.ts';
 import { HttpError, id as newId, int, now, parseJson, str } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
-import { playerVisible } from '../shop/shops.ts';
 import { stateOf as minervaState } from '../minerva/store.ts';
 import { memoryLog } from '../minerva/after.ts';
 import { draftEncounter, fillEncounter } from './draft.ts';
@@ -117,15 +116,18 @@ const nodeOf = (sc: Script, nid: string): Node => sc.nodes.find((n) => n.id === 
  * players can see. Only a shop a player could open on the Shop page counts.
  */
 export function resolveShop(db: DB, worldId: string, effectShop: string, sentShop: string | null): { id: string; name: string } | null {
-  const ok = (sid: string | null) => {
-    if (!sid) return null;
-    const s = one<{ id: string; name: string; status: string }>(db, 'SELECT id, name, status FROM shops WHERE id = ? AND world_id = ?', sid, worldId);
-    return s && playerVisible(s as any) && s.status === 'open' ? { id: s.id, name: s.name } : null;
-  };
-  if (effectShop) return ok(effectShop);
-  if (sentShop) return ok(sentShop);
-  const open = all<{ id: string; name: string }>(db, `SELECT id, name FROM shops WHERE world_id = ? AND status = 'open' ORDER BY id`, worldId);
-  return open.length ? open[Math.floor(Math.random() * open.length)] : null;
+  // The shops table is the Shop addon's: without it (not installed yet) no shop opens.
+  try {
+    const ok = (sid: string | null) => {
+      if (!sid) return null;
+      const s = one<{ id: string; name: string; status: string }>(db, 'SELECT id, name, status FROM shops WHERE id = ? AND world_id = ?', sid, worldId);
+      return s && s.status === 'open' ? { id: s.id, name: s.name } : null;
+    };
+    if (effectShop) return ok(effectShop);
+    if (sentShop) return ok(sentShop);
+    const open = all<{ id: string; name: string }>(db, `SELECT id, name FROM shops WHERE world_id = ? AND status = 'open' ORDER BY id`, worldId);
+    return open.length ? open[Math.floor(Math.random() * open.length)] : null;
+  } catch { return null; }
 }
 
 function routes(d: Deps) {

@@ -6,7 +6,6 @@
   "addonName": "NPC encounters",
   "requires": {
     "minerva": "^1",
-    "shop": "^1",
     "templates": "^1"
   }
 }
