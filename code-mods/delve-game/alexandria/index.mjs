@@ -155,6 +155,34 @@ async function selfCall(req, method, path, body) {
   return j;
 }
 
+/**
+ * Each player's page in the world's spell book (features/spells), for the party's fight numbers: the spells they
+ * know, their spell level and casting ability, and in a world that casts with mana (the MANA house rule) their pool,
+ * the cost table and each spell's own cost. Asked as the caller, so a player gets only their own. A world without
+ * the spell book (or a player without a page) gets nothing here, and the sheet's own spells and slots count.
+ */
+async function booksOf(req, res, d) {
+  const out = {};
+  let book;
+  try { book = await selfCall(req, 'GET', '/spells'); } catch { return out; }
+  const w = worldOf(res);
+  const ids = all(d, "SELECT account_id AS id FROM members WHERE world_id = ? AND role = 'player'", w).map((x) => x.id)
+    .filter((id) => isGM(res) || id === me(res));
+  for (const aid of ids) {
+    let c;
+    try { c = await selfCall(req, 'GET', `/spells/characters/${encodeURIComponent(aid)}`); } catch { continue; }
+    const score = c?.castingAbility ? Number(c.abilities?.[c.castingAbility]) : NaN;
+    const mana = book?.mana?.on && c?.mana?.on && c.mana.max != null
+      ? { now: c.mana.now ?? c.mana.max, max: c.mana.max, top: c.mana.maxCastLevel ?? null, costs: book.mana.costs, over: book.mana.overdraw === true }
+      : null;
+    out[aid] = {
+      names: (Array.isArray(c?.known) ? c.known : []).map((s) => ({ name: String(s?.name ?? ''), cost: s?.manaCost ?? null })).filter((s) => s.name),
+      level: c?.level ?? null, castMod: Number.isFinite(score) ? Math.floor((score - 10) / 2) : null, mana,
+    };
+  }
+  return out;
+}
+
 /** cleanFoe/cleanNpc throw plain messages: a 400 here. */
 const bad = (fn) => { try { return fn(); } catch (e) { throw fail(400, e.message); } };
 
@@ -322,7 +350,7 @@ function itemsOf(d, worldId, owner) {
  * The run's party: every player in the world who is diving (the GM can leave some out) and the GM's companions.
  * The GM gets fight stats (from sheets and inventories); a player gets names and looks, and their own stats.
  */
-function partyOut(d, res, runId) {
+function partyOut(d, res, runId, books = {}) {
   const w = worldOf(res);
   const row = rowOf(d, runId);
   const party = json(row?.party, {});
@@ -334,7 +362,7 @@ function partyOut(d, res, runId) {
   const heroes = [];
   players.forEach((p, i) => {
     const h = { id: p.id, kind: 'pc', name: p.character_name || p.display_name, look: looks[p.id] ?? (i * 7) % LOOKS, diving: !out.has(p.id), mine: p.id === me(res) };
-    if (gm || h.mine) Object.assign(h, heroStats({ ...characterOf(d, w, p.id), items: itemsOf(d, w, p.id) }));
+    if (gm || h.mine) Object.assign(h, heroStats({ ...characterOf(d, w, p.id), items: itemsOf(d, w, p.id), book: books[p.id] ?? null }));
     heroes.push(h);
   });
   for (const n of Array.isArray(party.npcs) ? party.npcs : []) {
@@ -507,10 +535,10 @@ export default {
     }));
 
     // ---- the party: who dives, companions, and the fight stats from sheets and packs ----
-    r.get('/party/:run', handler((req, res) => partyOut(d, res, runOf(d, res, String(req.params.run)).id)));
+    r.get('/party/:run', handler(async (req, res) => { const x = runOf(d, res, String(req.params.run)); return partyOut(d, res, x.id, await booksOf(req, res, d)); }));
     // GM: { out: [accountId] (players not diving), npcs: [{ id?, name, look, hp, maxHp, ac, hit, damage, personId?, diving? }] }
     // or { npcHp: { npcId: hp } } after a fight.
-    r.put('/party/:run', handler((req, res) => {
+    r.put('/party/:run', handler(async (req, res) => {
       gmOnly(res, 'Only the Game Master sets up the party');
       const x = runOf(d, res, String(req.params.run));
       const b = req.body ?? {};
@@ -534,7 +562,7 @@ export default {
         party.npcs = (party.npcs ?? []).map((n) => (b.npcHp[n.id] !== undefined ? { ...n, hp: int(b.npcHp[n.id], 0, n.maxHp) } : n));
       }
       saveRow(d, x.id, W(res), { party: JSON.stringify(party) });
-      return partyOut(d, res, x.id);
+      return partyOut(d, res, x.id, await booksOf(req, res, d));
     }));
 
     // ---- turn-based fights (fight.mjs): the mod keeps the fight and rolls every die ----
@@ -612,7 +640,7 @@ export default {
       if (fightOf(x.id)?.status === 'on') throw fail(409, 'A fight is going on: end it first');
       const foes = (Array.isArray(req.body?.foes) ? req.body.foes : []).slice(0, 14).map((f) => bad(() => cleanFoe(f)));
       if (!foes.length) throw fail(400, 'A fight needs a foe');
-      const p = partyOut(d, res, x.id);
+      const p = partyOut(d, res, x.id, await booksOf(req, res, d));
       const heroes = p.heroes.filter((h) => h.diving);
       if (!heroes.length) throw fail(400, 'Nobody is diving');
       const f = newFight({ heroes, foes, init: p.init, stash: p.stashPotions, room: `${x.id}:${rowOf(d, x.id)?.at_room ?? ''}`, ai: req.body?.ai !== false });
@@ -656,7 +684,7 @@ export default {
       saveFight(x.id, W(res), f);
       return fightOut(res, f);
     }));
-    // { spent: { '1': n, pact: n }, add: [conditions], remove: [conditions] } (GM, the Apply card): spell slots used in
+    // { spent: { '1': n, pact: n, mana: n }, add: [conditions], remove: [conditions] } (GM, the Apply card): spell slots (or mana) used in
     // a fight come off the sheet, and conditions the fight gave or ended go on or off it (through the sheet's own
     // vitals route, so its log says so); the sheet's other conditions (exhaustion, charmed...) stay
     r.post('/apply/:aid', handler(async (req, res) => {
@@ -664,6 +692,14 @@ export default {
       const aid = String(req.params.aid);
       if (!one(d, "SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role = 'player'", W(res), aid)) throw fail(404, 'No such player');
       const done = spendSlots(d, W(res), aid, req.body?.spent ?? {});
+      // mana goes off the spell book's pool through its own route, so the spells log says so
+      const mana = Math.max(0, Math.min(99999, Math.round(Number(req.body?.spent?.mana) || 0)));
+      let manaLeft = null;
+      if (mana) {
+        const m = await selfCall(req, 'POST', `/spells/characters/${encodeURIComponent(aid)}/mana`, { delta: -mana, note: String(req.body?.note ?? 'Lantern Deep fight').slice(0, 200) });
+        manaLeft = m?.mana?.now ?? m?.now ?? null;
+        done.push(`mana -${mana}`);
+      }
       if (done.length) try { d.hub.emit(W(res), 'sheet', { accountId: aid }, (v) => v.role === 'gm' || v.accountId === aid); } catch { /* fine */ }
       const list = (v) => (Array.isArray(v) ? v.map((c) => String(c).toLowerCase().trim()).filter((c) => CONDITIONS.includes(c) && !BOARD_ONLY.includes(c)) : []);
       const add = list(req.body?.add), remove = list(req.body?.remove);
@@ -675,7 +711,7 @@ export default {
         await selfCall(req, 'POST', `/sheet/${encodeURIComponent(aid)}/vitals`, { conditions: kept, note: String(req.body?.note ?? 'Lantern Deep fight').slice(0, 200) });
         conditions = kept;
       }
-      return { ok: true, slots: done, conditions };
+      return { ok: true, slots: done, conditions, ...(mana ? { mana: manaLeft } : {}) };
     }));
     // The GM ends it (won, lost, or the party runs): the result goes back for the Apply card; the fight is cleared.
     r.post('/fight/:run/end', handler(async (req, res) => {

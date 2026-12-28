@@ -227,10 +227,16 @@ const scaled = (c, level) => ({ ...c, n: c.n * (level >= 17 ? 4 : level >= 11 ? 
  * import or typed by hand: ac, level, prof, attacks, spells, spellAttack, spellDc, slots, pact, abilities) and the
  * hero's own inventory (items not on the sheet: weapons, healing potions).
  */
-export function heroStats({ vitals = {}, character = null, items = [], counters = [] } = {}) {
+/**
+ * A hero's fight numbers from their sheet. `book` is their page in Alexandria's spell book (0.6), when the world has
+ * one: { names: [{ name, cost }] known spells and their mana cost, level, castMod, mana: { now, max, top, costs, over } }
+ * where mana is set only in a world that casts with mana (the MANA house rule) instead of spell slots.
+ */
+export function heroStats({ vitals = {}, character = null, items = [], counters = [], book: spellBook = null } = {}) {
   const ch = character && typeof character === 'object' ? character : {};
-  const level = int(ch.level, 1, 20, 1);
-  const prof = int(ch.prof, 2, 6, 2);
+  const bk = spellBook && typeof spellBook === 'object' ? spellBook : {};
+  const level = int(ch.level ?? bk.level, 1, 20, 1);
+  const prof = int(ch.prof, 2, 6, 2 + Math.floor((level - 1) / 4));
   const maxHp = int(vitals.maxHp ?? ch.hp?.max, 1, 9999, 8 + 6 * (level - 1));
   const hp = int(vitals.hp ?? ch.hp?.now, -999, 9999, maxHp);
   const ac = int(ch.ac, 1, 40, 12);
@@ -238,8 +244,13 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   for (const a of Array.isArray(ch.attacks) ? ch.attacks : []) {
     if (a?.name && parseDice(a.damage)?.sides) options.push({ name: String(a.name).slice(0, 40), hit: int(a.hit, -5, 30, prof + 2), damage: diceText(parseDice(a.damage)), from: 'sheet' });
   }
-  const spells = (Array.isArray(ch.spells) ? ch.spells : []).map((s) => String(s?.name ?? s ?? '').toLowerCase().trim()).map((s) => SPELL_NAMES[s] ?? s);
-  const spellHit = ch.spellAttack != null ? int(ch.spellAttack, -5, 30, prof + 3) : ch.spellDc != null ? int(ch.spellDc, 1, 40, 13) - 8 : null;
+  const spellKey = (s) => { const k = String(s?.name ?? s ?? '').toLowerCase().trim(); return SPELL_NAMES[k] ?? k; };
+  const bookNames = Array.isArray(bk.names) ? bk.names : [];
+  const spells = [...(Array.isArray(ch.spells) ? ch.spells : []), ...bookNames].map(spellKey);
+  const bookMod = bk.castMod != null ? int(bk.castMod, -5, 10, 0) : null;
+  const spellHit = ch.spellAttack != null ? int(ch.spellAttack, -5, 30, prof + 3) : ch.spellDc != null ? int(ch.spellDc, 1, 40, 13) - 8
+    : bookMod !== null && bookNames.length ? prof + bookMod : null;
+  const mana = manaOf(bk.mana);
   if (spellHit !== null) {
     for (const s of spells) {
       const c = CANTRIPS[s];
@@ -264,7 +275,7 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   const slots = (Array.isArray(ch.slots) ? ch.slots : []).reduce((n, s) => n + Math.max(0, int(s?.max, 0, 9, 0) - int(s?.used, 0, 9, 0)), 0)
     + Math.max(0, int(ch.pact?.max, 0, 9, 0) - int(ch.pact?.used, 0, 9, 0));
   const healName = spells.find((s) => HEALS[s]);
-  if (healName && (slots > 0 || ch.mana)) {
+  if (healName && (slots > 0 || ch.mana || mana)) {
     const castMod = spellHit !== null ? Math.max(0, spellHit - prof) : 2;
     heal = { name: titleCase(healName), dice: `1${HEALS[healName]}+${castMod}`, uses: Math.min(2, Math.max(1, slots)) };
   }
@@ -274,9 +285,12 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   const saves = savesOf(ch, prof);
   const castMod = spellHit !== null ? Math.max(0, spellHit - prof) : 0;
   const spellDc = ch.spellDc != null ? int(ch.spellDc, 1, 40, 13) : spellHit !== null ? spellHit + 8 : null;
+  // a spell's own mana cost (the Game Master's, from the spell book), else the world's cost table
+  const own = Object.fromEntries(bookNames.filter((x) => x?.cost != null).map((x) => [spellKey(x), int(x.cost, 0, 999, 0)]));
   const book = [...new Set(spells)].filter((s) => SPELLS[s]).slice(0, 12)
-    .map((s) => ({ key: s, name: titleCase(s), level: SPELLS[s].level, kind: SPELLS[s].kind }));
-  const { slots: slotLeft, pact } = slotsOf(ch, counters);
+    .map((s) => ({ key: s, name: titleCase(s), level: SPELLS[s].level, kind: SPELLS[s].kind, ...(mana ? { mana: own[s] ?? mana.costs[SPELLS[s].level] ?? 0 } : {}) }));
+  // a mana world casts with mana only: the sheet's slots don't count there
+  const { slots: slotLeft, pact } = mana ? { slots: {}, pact: null } : slotsOf(ch, counters);
   const wis = modOf(Object.entries(ch.abilities ?? {}).find(([k]) => abKey(k) === 'wis')?.[1]);
   const medProf = (Array.isArray(ch.skills) ? ch.skills : []).find((x) => /medicine/i.test(String(x?.name ?? x)));
   const medicine = wis + (medProf ? prof * (medProf.expertise ? 2 : 1) : 0);
@@ -284,9 +298,17 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   // sheet: false when there is no Character module (a D&D Beyond import or typed in): the numbers are a guess
   return {
     level, hp, maxHp, ac, attack, options: options.slice(0, 4), heal, potions, sheet: !!character,
-    spells: book, slots: slotLeft, pact, spellDc: book.length ? spellDc ?? 8 + prof + castMod : null, spellHit: book.length ? spellHit ?? prof + castMod : null, castMod,
+    spells: book, slots: slotLeft, pact, ...(mana ? { mana } : {}), spellDc: book.length ? spellDc ?? 8 + prof + castMod : null, spellHit: book.length ? spellHit ?? prof + castMod : null, castMod,
     saves, medicine, conditions,
   };
+}
+
+/** The mana a hero casts with, or null in a world with spell slots: { now, max, top (highest level, null: any), costs, over }. */
+export function manaOf(m) {
+  if (!m || typeof m !== 'object' || m.max == null) return null;
+  const max = int(m.max, 0, 99999, 0);
+  const costs = Array.from({ length: 10 }, (_, i) => int(Array.isArray(m.costs) ? m.costs[i] : undefined, 0, 999, [0, 2, 3, 5, 6, 7, 9, 11, 13, 15][i]));
+  return { now: int(m.now ?? max, -9999, 99999, max), max, top: m.top == null ? null : int(m.top, 0, 9, 9), costs, over: m.over === true };
 }
 
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());

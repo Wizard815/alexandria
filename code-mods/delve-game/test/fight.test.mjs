@@ -226,3 +226,29 @@ test('sleep puts the weakest to sleep first; damage wakes them', () => {
   assert.ok(unit(st, 'f-0').conds.some((c) => c.name === 'unconscious'));
   assert.ok(!unit(st, 'f-1').conds.some((c) => c.name === 'unconscious'), 'the ogre has too many hit points');
 });
+
+test('a mana world (0.6): spell-book spells cast with mana (own cost, more for a higher level), within the pool and top level', () => {
+  const sheet = heroStats({
+    counters: [{ label: 'Spell slots L1', value: 4, max: 4 }],
+    book: { names: [{ name: 'Magic Missile', cost: null }, { name: 'Hold Person', cost: 4 }, { name: 'Fire Bolt' }], level: 5, castMod: 3,
+      mana: { now: 9, max: 20, top: 2, costs: [0, 2, 3, 5, 6, 7, 9, 11, 13, 15] } },
+  });
+  assert.deepEqual(sheet.slots, {}, 'a mana world has no slots');
+  assert.equal(sheet.mana.now, 9);
+  assert.deepEqual(sheet.spells.map((s) => [s.key, s.mana]), [['magic missile', 2], ['hold person', 4]]);
+  assert.equal(sheet.spellHit, 6, 'proficiency 3 + the casting ability');
+  assert.equal(sheet.attack.name, 'Fire Bolt', 'a known cantrip is an attack');
+  const mage = { ...hero('m'), ...sheet, hp: 20, maxHp: 20 };
+  const st = newFight({ heroes: [mage, hero('b')], foes: [foe('Goblin', { hp: 40 }), foe('Rat', { hp: 3 })], init: { m: 30, b: 1 }, ai: false, rng: seq(0.2) }); R = seq(0.2);
+  put(st, 'f-1', 3, 3);
+  const m = unit(st, 'h-m');
+  assert.throws(() => go(st, 'h-m', { cast: { spell: 'magic missile', target: 'f-1', level: 3 } }), /mana/, 'above the top level');
+  go(st, 'h-m', { cast: { spell: 'magic missile', target: 'f-1', level: 2 } });
+  assert.equal(m.mana.now, 6, '2 for magic missile + 1 for casting it a level higher');
+  until(st, 'h-m');
+  go(st, 'h-m', { cast: { spell: 'hold person', target: 'f-0' } });
+  assert.equal(m.mana.now, 2, 'the spell\'s own cost');
+  until(st, 'h-m');
+  assert.throws(() => go(st, 'h-m', { cast: { spell: 'hold person', target: 'f-0' } }), /Not enough mana/);
+  assert.deepEqual(fightResult(st).heroes[0].spent, { mana: 7 });
+});

@@ -87,6 +87,9 @@ func spell_def(key: String) -> Dictionary:
 
 ## Spell slots left as text: "1:2 2:1 P3:1".
 func slots_text(u: Dictionary) -> String:
+	var mn = u.get("mana", null)
+	if mn is Dictionary:
+		return "%d/%d" % [int(mn.now), int(mn.max)]
 	var parts: Array = []
 	var sl: Dictionary = u.get("slots", {})
 	var keys := sl.keys()
@@ -99,7 +102,10 @@ func slots_text(u: Dictionary) -> String:
 	return " ".join(parts)
 
 
-func has_slot(u: Dictionary, level: int) -> bool:
+func has_slot(u: Dictionary, level: int, cost: int = 0) -> bool:
+	var mn = u.get("mana", null)
+	if mn is Dictionary:
+		return (mn.get("top", null) == null or int(mn.top) >= level) and (int(mn.now) >= cost or mn.get("over", false))
 	var sl: Dictionary = u.get("slots", {})
 	for k in sl.keys():
 		if int(k) >= level and int(sl[k]) > 0:
@@ -417,10 +423,16 @@ func _build_bar() -> void:
 	elif mine() and status == "on" and spell_mode:
 		for sp in u.get("spells", []):
 			var key := str(sp.key)
-			var ok := has_slot(u, int(sp.level))
-			var b := _btn("%s %d" % [str(sp.name).to_upper().substr(0, 14), int(sp.level)], game.W.TIP_SPELL % [str(sp.name), int(sp.level)], func(): _pick_spell(u, key), pick == "spell:" + key)
+			var manaw := u.get("mana", null) is Dictionary
+			var ok := has_slot(u, int(sp.level), int(sp.get("mana", 0)))
+			var label := "%s %d" % [str(sp.name).to_upper().substr(0, 14), int(sp.get("mana", 0)) if manaw else int(sp.level)]
+			var tip: String = game.W.TIP_SPELL_MANA % [str(sp.name), int(sp.level), int(sp.get("mana", 0))] if manaw else game.W.TIP_SPELL % [str(sp.name), int(sp.level)]
+			var b := _btn(label, tip, func(): _pick_spell(u, key), pick == "spell:" + key)
 			b.disabled = not ok or fight.get("acted", false)
-		_btn(game.W.SLOTS % slots_text(u), game.W.TIP_SLOTS, func(): pass, false).disabled = true
+		if u.get("mana", null) is Dictionary:
+			_btn(game.W.MANA % slots_text(u), game.W.TIP_MANA, func(): pass, false).disabled = true
+		else:
+			_btn(game.W.SLOTS % slots_text(u), game.W.TIP_SLOTS, func(): pass, false).disabled = true
 		_btn(game.W.BACK, game.W.TIP_BACK, func(): spell_mode = false; pick = "0"; _build_bar(), false)
 	elif mine() and status == "on":
 		if not pick.is_valid_int() and not ((pick == "heal" and u.get("heal") != null) or pick == "potion" or pick == "stab" or pick.begins_with("spell:")):

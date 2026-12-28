@@ -120,9 +120,22 @@ what happens. They can light their own torch.
   ended, and the spell slots spent: **Apply** takes the slots off the sheet and changes those conditions (others, like
   exhaustion, stay).
 
-Not yet: a world that uses mana instead of slots (spells there need slots on the sheet), spells known only in
-Alexandria's own spell book (the board reads the Character module), reactions and opportunity attacks, more than one
-attack per foe, foe spells.
+Not yet: reactions and opportunity attacks, more than one attack per foe, foe spells.
+
+## Mana worlds and the spell book (0.6)
+
+- **The spell book**: the spells a hero knows in Alexandria's own spell book (**Spells** page) join the ones on their
+  sheet, so a hero with no D&D Beyond import casts too. Their spell sheet's level and casting ability give the spell
+  attack and save DC when the sheet has none, and a known cantrip (Fire Bolt...) is an attack.
+- **Mana instead of slots**: in a world with the MANA house rule on (**Spells → Mana**), heroes cast with their mana
+  pool, not slots. Each spell button shows its mana cost (the GM's cost for that spell, else the world's cost table;
+  a level higher adds the table's step), the bar shows **MANA now/max**, and the highest level mana allows at their
+  level is kept. Overdraw follows the world's setting.
+- **After the fight** the Apply card lists the mana spent, and **Apply** takes it off the hero's pool through the
+  spell book, so its log shows "Lantern Deep" as the reason.
+
+The board uses the plain mana cost: the MANA rules engine's extras (surges, dual casting, components) stay on the
+**Spells** page.
 
 ## Install in Alexandria
 
@@ -151,7 +164,7 @@ export templates) and approve the mod again (its files changed).
 | `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
 | `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| cast: { spell, level?, target?, targets?, cell? } \| heal: { target } \| potion: { target? } \| stabilize: { target } \| deathSave \| dash \| end }` |
 | `POST .../fight/:run/cond` | GM | `{ unit, name, rounds?, off? }` a condition on or off |
-| `POST .../apply/:aid` | GM | `{ spent: { '1': n, pact: n }, add, remove }` spell slots and conditions from a fight onto a player's sheet |
+| `POST .../apply/:aid` | GM | `{ spent: { '1': n, pact: n, mana: n }, add, remove }` spell slots (or mana) and conditions from a fight onto a player's sheet |
 | `POST .../fight/:run/end` | GM | `{ fled? }` -> `{ result }` (hit points before and after, potions drunk) |
 | `POST .../vote/:run` | players | `{ room }` (empty to take it back) |
 | `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29, or 100+ for this world's own pictures |

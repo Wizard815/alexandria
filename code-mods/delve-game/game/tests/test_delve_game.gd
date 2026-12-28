@@ -22,6 +22,7 @@ func _init() -> void:
 	await _game_gm()
 	await _game_player()
 	await _board_05()
+	await _board_06_mana()
 	print("%d checks passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -363,6 +364,35 @@ func _board_05() -> void:
 	fe.call()
 	await _press_until(g, func(): return not demo.heroes.acc_j.slots.is_empty() and int(demo.heroes.acc_j.slots["1"]) == 3, {"SHEETS": 0}, 300)
 	check(int(demo.heroes.acc_j.slots["1"]) == 3, "Apply takes the spent slot off Jessamine's sheet")
+	g.queue_free()
+	await process_frame
+
+
+## 0.6: a world that casts with mana: the board shows the pool and costs, a cast takes mana, Apply takes it off.
+func _board_06_mana() -> void:
+	var g := await _start("gm")
+	var demo: DelveDemo = g.backend.demo
+	var jj: Dictionary = demo.heroes.acc_j
+	jj.slots = {}
+	jj.mana = {"now": 14, "max": 20, "top": 2, "costs": [0, 2, 3, 5, 6, 7, 9, 11, 13, 15], "over": false}
+	for sp in jj.spells:
+		sp["mana"] = 2 if int(sp.level) == 1 else 3
+	demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 5, "npc-brin": 1}
+	var r: Dictionary = demo.handle("POST", "/codemods/delve-game/fight/dlv_demo", {"foes": [{"name": "Giant rat", "look": 0, "hp": 30, "ac": 12, "hit": 4, "damage": "1d4+2"}], "ai": false})
+	g._show_fight(r)
+	var b: DelveBoard = g.board
+	var labels := func() -> Array: return b.bar.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.text))
+	b.spell_mode = true
+	b._build_bar()
+	check(labels.call().has(g.W.MANA % "14/20") and labels.call().has("BLESS 2"), "a mana world shows the pool and each spell's cost")
+	var anselm := b.unit("h-acc_a")
+	b._pick_spell(b.current(), "bless")
+	await b.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+	check(int(demo._unit("h-acc_j").mana.now) == 12 and int(demo._unit("h-acc_j").spent.mana) == 2, "bless takes 2 mana, no slot")
+	var fe := func(): await g.fight_end()
+	fe.call()
+	await _press_until(g, func(): return int(jj.mana.now) == 12, {"SHEETS": 0}, 300)
+	check(int(jj.mana.now) == 12, "Apply takes the mana off her pool")
 	g.queue_free()
 	await process_frame
 

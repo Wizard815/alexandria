@@ -320,6 +320,31 @@ try {
   await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
   await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { hp: 30, conditions: [] });
 
+  // 0.6: a world that casts with mana (the MANA house rule): the spell book's spells and pool, Apply takes mana off
+  await api('PATCH', `${A}/settings`, gm, { spellMana: true });
+  await api('PUT', `${A}/spells/characters/${jessId}`, gm, { manaMax: 12, mana: 12 });
+  const kn = await api('POST', `${A}/spells/characters/${jessId}/known`, gm, { spell: 'Magic Missile' });
+  check(kn.ok === true, 'the GM gives her Magic Missile in the spell book');
+  const pm = (await api('GET', `${M}/party/${dv.id}`, gm)).heroes.find((h) => h.id === jessId);
+  console.log('  (mana hero:', JSON.stringify({ spells: pm?.spells?.map((x) => `${x.key}:${x.mana}`), mana: pm?.mana, slots: pm?.slots }), ')');
+  check(pm?.mana?.now === 12 && pm.mana.max === 12 && JSON.stringify(pm.slots) === '{}', 'in a mana world she casts from her pool, not slots');
+  check(pm?.spells?.find((x) => x.key === 'magic missile')?.mana === 2, 'a spell-book spell joins her sheet spells, with its mana cost');
+  check((await api('GET', `${M}/party/${dv.id}`, jess)).heroes.find((h) => h.id === jessId)?.mana?.now === 12, 'she sees her own pool');
+  const f7 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Giant rat', hp: 30, ac: 12, hit: 4, damage: '1d4+2', look: 0 }], ai: false });
+  const rat7 = f7.fight.units.find((u) => u.side === 'foe');
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const mm = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'magic missile', target: rat7.id } });
+  check(mm.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Magic Missile' && l.mana === 2) && mm.fight.units.find((u) => u.ref === jessId)?.mana?.now === 10, 'Magic Missile costs her 2 mana');
+  const r7 = (await api('POST', `${M}/fight/${dv.id}/end`, gm, {})).result?.heroes?.find((h) => h.id === jessId);
+  check(r7?.spent?.mana === 2, 'the result has the mana she spent');
+  const ap7 = await api('POST', `${M}/apply/${jessId}`, gm, { spent: r7.spent });
+  const sc = await api('GET', `${A}/spells/characters/${jessId}`, gm);
+  check(ap7.mana === 10 && sc.mana?.now === 10, 'Apply takes it off her spell book pool');
+  const lg = await api('GET', `${A}/spells/log?accountId=${jessId}`, gm);
+  check(JSON.stringify(lg).includes('Lantern Deep'), 'and the spells log says so');
+  await api('PATCH', `${A}/settings`, gm, { spellMana: false });
+
   await G.ctx.close();
   await P.ctx.close();
 } catch (e) {

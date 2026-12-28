@@ -19,6 +19,7 @@
 //   - spells from the sheet (rules.mjs SPELLS): cast with a spell slot (the lowest that fits, or one asked for),
 //     attacks, saves, areas on a cell (friends in it too), sleep, buffs and heals; concentration ends when the caster
 //     fails a Constitution save after damage, drops, or casts another.
+//     In a world that casts with mana (the MANA house rule, 0.6) a spell costs mana from the hero's pool instead.
 //
 // Pure functions: the routes in index.mjs load and save the state. `rng` is () => [0, 1).
 import { BOARD_ONLY, CONDITIONS, SPELLS, foeSave, parseDice } from './rules.mjs';
@@ -159,14 +160,21 @@ function casterOf(h) {
     .slice(0, 12).map((k) => {
       const x = SPELLS[k];
       // what the board needs to aim it: a foe, friends, or a cell, and how far
-      return { key: k, name: k.replace(/(^|\s)\w/g, (c) => c.toUpperCase()), level: x.level, kind: x.kind, reach: x.reach ?? x.range ?? 1, range: x.range ?? x.reach ?? 1, r: x.r ?? 0, targets: x.targets ?? 1 };
+      const own = (Array.isArray(h.spells) ? h.spells : []).find((y) => String(y?.key ?? '').toLowerCase() === k)?.mana;
+      return { key: k, name: k.replace(/(^|\s)\w/g, (c) => c.toUpperCase()), level: x.level, kind: x.kind, reach: x.reach ?? x.range ?? 1, range: x.range ?? x.reach ?? 1, r: x.r ?? 0, targets: x.targets ?? 1,
+        ...(h.mana ? { mana: Math.max(0, Number(own ?? h.mana.costs?.[x.level]) || 0) } : {}) };
     });
+  // a world that casts with mana (0.6): the pool instead of slots
+  const mana = h.mana && Number.isFinite(Number(h.mana.max)) ? {
+    now: Number(h.mana.now ?? h.mana.max) || 0, max: Number(h.mana.max) || 0, top: h.mana.top == null ? null : Number(h.mana.top),
+    costs: Array.from({ length: 10 }, (_, i) => Math.max(0, Number(h.mana.costs?.[i]) || 0)), over: h.mana.over === true,
+  } : null;
   const slots = {};
   for (const [lv, n] of Object.entries(h.slots ?? {})) if (Number(lv) >= 1 && Number(lv) <= 9) slots[Number(lv)] = Math.max(0, Math.min(99, Number(n) || 0));
   return {
     conds: [...new Set((h.conditions ?? []).map(String))].filter((c) => CONDITIONS.includes(c) && !BOARD_ONLY.includes(c)).map((name) => ({ name, sheet: true })),
     saves: h.saves ?? {}, medicine: Number(h.medicine) || 0,
-    spells, slots, pact: h.pact ? { level: Number(h.pact.level) || 1, left: Math.max(0, Number(h.pact.left) || 0) } : null,
+    spells, ...(mana ? { mana } : {}), slots: mana ? {} : slots, pact: !mana && h.pact ? { level: Number(h.pact.level) || 1, left: Math.max(0, Number(h.pact.left) || 0) } : null,
     dc: Number(h.spellDc) || 10, shit: Number(h.spellHit) || 0, cmod: Number(h.castMod) || 0, spent: {}, conc: null, ds: null,
   };
 }
@@ -434,8 +442,18 @@ function deathSave(st, u, rng) {
   log(st, { kind: 'deathsave', unit: u.id, face, ds: { ...u.ds }, text: u.ds.dead ? `${u.name} dies.` : u.ds.stable ? `${u.name} is stable.` : '' });
 }
 
-/** The lowest slot that fits (a pact slot when it is no higher), or the asked-for level. */
-function pickSlot(u, spellLevel, want) {
+/** The lowest slot that fits (a pact slot when it is no higher), or the asked-for level. With mana: the spell's cost
+ *  (its own, plus the table's step for each level higher), within the pool and the highest level it may cast. */
+function pickSlot(u, spellLevel, want, sp) {
+  if (u.mana) {
+    const at = want != null ? Number(want) : spellLevel;
+    if (!Number.isInteger(at) || at < spellLevel || at > 9) return null;
+    if (u.mana.top !== null && at > u.mana.top) return null;
+    const c = u.mana.costs;
+    const cost = (sp?.mana ?? c[spellLevel] ?? 0) + Math.max(0, (c[at] ?? 0) - (c[spellLevel] ?? 0));
+    if (cost > u.mana.now && !u.mana.over) return null;
+    return { level: at, mana: cost };
+  }
   const opts = [];
   for (const [lv, n] of Object.entries(u.slots ?? {})) if (n > 0 && Number(lv) >= spellLevel) opts.push({ level: Number(lv), pact: false });
   if (u.pact && u.pact.left > 0 && u.pact.level >= spellLevel) opts.push({ level: u.pact.level, pact: true });
@@ -458,8 +476,8 @@ function cast(st, u, c, rng, anyone) {
   const sp = (u.spells ?? []).find((x) => x.key === String(c?.spell ?? '').toLowerCase());
   if (!sp) throw err('That spell is not on their sheet');
   const def = SPELLS[sp.key];
-  const slot = pickSlot(u, def.level, c.level);
-  if (!slot) throw err(`No spell slot left for ${sp.name}`);
+  const slot = pickSlot(u, def.level, c.level, sp);
+  if (!slot) throw err(u.mana ? `Not enough mana for ${sp.name}` : `No spell slot left for ${sp.name}`);
   const extra = slot.level - def.level;
   const dice = def.dice ? upcast(def.dice, def.up, extra) : null;
   const ids = (Array.isArray(c.targets) ? c.targets : c.target ? [c.target] : []).map(String);
@@ -486,10 +504,15 @@ function cast(st, u, c, rng, anyone) {
     if (dist(u, center) > def.range) throw err('Too far for that spell');
     hits = st.units.filter((o) => o !== u && !o.fled && !o.down && dist(o, center) <= def.r);
   }
-  if (slot.pact) u.pact.left -= 1; else u.slots[slot.level] -= 1;
-  const k = slot.pact ? 'pact' : String(slot.level);
-  u.spent[k] = (u.spent[k] ?? 0) + 1;
-  log(st, { kind: 'cast', unit: u.id, with: sp.name, level: slot.level, ...(center ? { cell: [center.x, center.y], r: def.r } : {}) });
+  if (slot.mana !== undefined) {
+    u.mana.now -= slot.mana;
+    u.spent.mana = (u.spent.mana ?? 0) + slot.mana;
+  } else {
+    if (slot.pact) u.pact.left -= 1; else u.slots[slot.level] -= 1;
+    const k = slot.pact ? 'pact' : String(slot.level);
+    u.spent[k] = (u.spent[k] ?? 0) + 1;
+  }
+  log(st, { kind: 'cast', unit: u.id, with: sp.name, level: slot.level, ...(slot.mana !== undefined ? { mana: slot.mana } : {}), ...(center ? { cell: [center.x, center.y], r: def.r } : {}) });
   if (def.conc) endConc(st, u, 'new');
   const give = (t) => addCond(st, t, {
     name: def.cond, by: u.id, ...(def.rounds ? { rounds: def.rounds } : {}), ...(def.conc ? { conc: true } : {}),

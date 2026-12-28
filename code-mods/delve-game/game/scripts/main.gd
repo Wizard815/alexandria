@@ -163,8 +163,15 @@ func _play_scene(name: String) -> void:
 			await turn_fight(fight_text, [wolf, sk, sk])
 		"door":
 			open_door("drm_4")
-		"spells", "dying":
+		"spells", "dying", "mana":
 			# 0.5: Tomas is down and dying, the foes have conditions, Jessamine has her sheet's spells
+			# (0.6, "mana": a world that casts with mana instead of spell slots)
+			if name == "mana":
+				var jj: Dictionary = backend.demo.heroes.acc_j
+				jj.slots = {}
+				jj.mana = {"now": 14, "max": 20, "top": 2, "costs": [0, 2, 3, 5, 6, 7, 9, 11, 13, 15], "over": false}
+				for sp in jj.spells:
+					sp["mana"] = 2 if int(sp.level) == 1 else 3
 			backend.demo.heroes.acc_t.hp = 0
 			backend.demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 12, "npc-brin": 7}
 			_apply_party(await backend.party(str(run.id)))
@@ -635,6 +642,8 @@ func _offer_apply(res: Dictionary) -> void:
 			lines.append(W.CONDS_LINE % [nm, " ".join(bits)])
 		if e.slots > 0:
 			lines.append(W.SLOTS_LINE % [nm, e.slots])
+		if e.mana > 0:
+			lines.append(W.MANA_LINE % [nm, e.mana])
 	if lines.is_empty():
 		return
 	var pick := await ask(W.APPLY_TITLE, "\n".join(lines.slice(0, 8)), W.APPLY, W.NOTE_ONLY, W.TIP_APPLY, W.TIP_NOTE_ONLY)
@@ -654,7 +663,7 @@ func _offer_apply(res: Dictionary) -> void:
 		await backend.set_party(str(run.id), {"npcHp": npc_hp})
 	for i in extra.keys():
 		var e2: Dictionary = extra[i]
-		if heroes[int(i)].kind == "pc" and (e2.slots > 0 or not e2.add.is_empty() or not e2.remove.is_empty()):
+		if heroes[int(i)].kind == "pc" and (e2.slots > 0 or e2.mana > 0 or not e2.add.is_empty() or not e2.remove.is_empty()):
 			await backend.apply_fight(str(heroes[int(i)].id), {"spent": e2.spent, "add": e2.add, "remove": e2.remove, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	var counts := {}
 	for u in res.used:
@@ -671,7 +680,7 @@ func _apply_extra(res: Dictionary) -> Dictionary:
 	for i in range(heroes.size()):
 		if i >= res.get("ds", []).size():
 			break
-		var e := {"add": [], "remove": [], "spent": res.spent[i], "slots": 0}
+		var e := {"add": [], "remove": [], "spent": res.spent[i], "slots": 0, "mana": 0}
 		if res.ds[i] is Dictionary:
 			e["ds"] = res.ds[i]
 		var start: Array = res.conds_start[i]
@@ -679,8 +688,11 @@ func _apply_extra(res: Dictionary) -> Dictionary:
 		e.add = end.filter(func(c): return not start.has(c))
 		e.remove = start.filter(func(c): return not end.has(c))
 		for k in e.spent.keys():
-			e.slots += int(e.spent[k])
-		if e.has("ds") or not e.add.is_empty() or not e.remove.is_empty() or e.slots > 0:
+			if str(k) == "mana":
+				e.mana += int(e.spent[k])
+			else:
+				e.slots += int(e.spent[k])
+		if e.has("ds") or not e.add.is_empty() or not e.remove.is_empty() or e.slots > 0 or e.mana > 0:
 			out[i] = e
 	return out
 

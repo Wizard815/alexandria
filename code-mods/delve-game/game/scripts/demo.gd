@@ -16,7 +16,7 @@ var npcs: Array = [{"id": "npc-brin", "name": "Brin the porter", "look": 14, "hp
 var heroes := {
 	"acc_a": {"name": "Anselm", "level": 3, "hp": 28, "maxHp": 28, "ac": 17, "attack": {"name": "Longsword", "hit": 5, "damage": "1d8+3", "from": "sheet"}, "heal": null, "potions": []},
 	"acc_j": {"name": "Jessamine", "level": 3, "hp": 21, "maxHp": 21, "ac": 16, "attack": {"name": "Sacred Flame", "hit": 5, "damage": "1d8", "from": "spell"}, "heal": {"name": "Cure Wounds", "dice": "1d8+3", "uses": 2}, "potions": [],
-		"spells": [{"key": "guiding bolt", "name": "Guiding Bolt", "level": 1, "kind": "attack", "reach": 24, "range": 24, "r": 0, "targets": 1}, {"key": "bless", "name": "Bless", "level": 1, "kind": "buff", "reach": 6, "range": 6, "r": 0, "targets": 3}, {"key": "hold person", "name": "Hold Person", "level": 2, "kind": "save", "reach": 12, "range": 12, "r": 0, "targets": 1}, {"key": "shatter", "name": "Shatter", "level": 2, "kind": "area", "reach": 24, "range": 24, "r": 2, "targets": 1}],
+		"spells": [{"key": "guiding bolt", "name": "Guiding Bolt", "level": 1, "kind": "attack", "reach": 24, "range": 24, "r": 0, "targets": 1}, {"key": "bless", "name": "Bless", "level": 1, "kind": "buff", "reach": 6, "range": 6, "r": 0, "targets": 3}, {"key": "hold person", "name": "Hold Person", "level": 2, "kind": "save", "reach": 12, "range": 12, "r": 0, "targets": 1}, {"key": "shatter", "name": "Shatter", "level": 2, "kind": "area", "reach": 12, "range": 12, "r": 2, "targets": 1}],
 		"slots": {"1": 4, "2": 2}, "pact": null, "spellDc": 13, "spellHit": 5, "castMod": 3, "saves": {"wis": 5, "con": 1}, "medicine": 5, "conditions": []},
 	"acc_t": {"name": "Tomas", "level": 3, "hp": 18, "maxHp": 18, "ac": 14, "attack": {"name": "Shortbow", "hit": 5, "damage": "1d6+3", "from": "sheet"}, "heal": null, "potions": [{"itemId": "itm_t1", "name": "Potion of Healing", "qty": 1, "dice": "2d4+2"}]},
 }
@@ -310,6 +310,8 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 			if not gm:
 				return {"error": "The Game Master applies a fight"}
 			var hh: Dictionary = heroes.get(parts[3], {})
+			if hh.get("mana", null) is Dictionary and b.get("spent", {}).has("mana"):
+				hh.mana.now = max(0, int(hh.mana.now) - int(b.spent.mana))
 			for k in b.get("spent", {}).keys():
 				if hh.has("slots") and hh.slots.has(str(k)):
 					hh.slots[str(k)] = max(0, int(hh.slots[str(k)]) - int(b.spent[k]))
@@ -356,7 +358,7 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		for h in _party_gm():
 			units.append({"id": "h-" + str(h.id), "side": "hero", "ref": str(h.id), "kind": h.kind, "name": h.name, "look": h.look, "x": 0, "y": 1 + i, "hp": int(h.hp), "max": int(h.maxHp), "ac": int(h.ac),
 				"opts": [{"name": h.attack.name, "hit": h.attack.hit, "damage": h.attack.damage, "reach": 12 if h.attack.from == "spell" else 1}], "heal": null if h.has("spells") else h.heal, "potions": [], "init": int(init.get(str(h.id), 10)), "down": int(h.hp) <= 0,
-				"spells": h.get("spells", []).duplicate(true), "slots": h.get("slots", {}).duplicate(), "pact": null, "conds": h.get("conditions", []).map(func(c): return {"name": c, "sheet": true}), "spent": {}, "ds": {"s": 0, "f": 0} if int(h.hp) <= 0 and h.kind == "pc" else null})
+				"spells": h.get("spells", []).duplicate(true), "slots": h.get("slots", {}).duplicate(), "pact": null, "mana": h.get("mana", null).duplicate() if h.get("mana", null) is Dictionary else null, "conds": h.get("conditions", []).map(func(c): return {"name": c, "sheet": true}), "spent": {}, "ds": {"s": 0, "f": 0} if int(h.hp) <= 0 and h.kind == "pc" else null})
 			i += 1
 		var j := 0
 		for f in b.get("foes", []):
@@ -412,16 +414,24 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		if sp.is_empty():
 			return {"error": "That spell is not on their sheet"}
 		var lv := -1
-		var keys: Array = u.slots.keys()
-		keys.sort()
-		for k in keys:
-			if int(k) >= int(sp.level) and int(u.slots[k]) > 0:
-				lv = int(k)
-				break
-		if lv < 0:
-			return {"error": "No spell slot left for " + str(sp.name)}
-		u.slots[str(lv)] = int(u.slots[str(lv)]) - 1
-		u.spent[str(lv)] = int(u.spent.get(str(lv), 0)) + 1
+		if u.get("mana", null) is Dictionary:
+			var cost := int(sp.get("mana", 0))
+			if int(u.mana.now) < cost:
+				return {"error": "Not enough mana for " + str(sp.name)}
+			u.mana.now = int(u.mana.now) - cost
+			u.spent["mana"] = int(u.spent.get("mana", 0)) + cost
+			lv = int(sp.level)
+		else:
+			var keys: Array = u.slots.keys()
+			keys.sort()
+			for k in keys:
+				if int(k) >= int(sp.level) and int(u.slots[k]) > 0:
+					lv = int(k)
+					break
+			if lv < 0:
+				return {"error": "No spell slot left for " + str(sp.name)}
+			u.slots[str(lv)] = int(u.slots[str(lv)]) - 1
+			u.spent[str(lv)] = int(u.spent.get(str(lv), 0)) + 1
 		_flog({"kind": "cast", "unit": u.id, "with": sp.name, "level": lv})
 		var hit_ids: Array = []
 		if b.cast.has("cell"):
