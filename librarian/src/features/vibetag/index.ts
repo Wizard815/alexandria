@@ -39,10 +39,13 @@ import { GROUPS } from './vocab.ts';
 import { TAG_SCHEMA, checkGroup, headsView, modelOf, retag, reviewList, setLabel, slug, soundsLike, taggerSpots, tagsChanged, vocab, type TagState } from './tags.ts';
 import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSuggestion, rank, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
 import { exportPack, importPack } from './pack.ts';
+import { DISCOGS_NOTICE, LOOKUP_SCHEMA, lookupCounts, lookupSettings, lookupTrack, saveLookupSettings, type LookupCounts } from './lookup.ts';
+import { ALIASES } from './vocab.ts';
+import { CORNERS } from '../sound/library.ts';
 import type { Track } from '../sound/library.ts';
 import { clipStarts, decodeClip, fileKey, meanUnit, probeDuration, toBlob } from './clips.ts';
 
-const schema = TAG_SCHEMA + PICK_SCHEMA + `
+const schema = TAG_SCHEMA + PICK_SCHEMA + LOOKUP_SCHEMA + `
 -- What Bard heard: one vector per clip (clip_at = where it starts, in seconds) and the track's mean (clip_at = -1).
 CREATE TABLE IF NOT EXISTS sound_vectors (
   file_key TEXT NOT NULL, model TEXT NOT NULL, clip_at REAL NOT NULL, dims INTEGER NOT NULL, vec BLOB NOT NULL,
@@ -68,6 +71,45 @@ CREATE TABLE IF NOT EXISTS vibetag_runs (
 type Kind = 'listen' | 'time';
 interface Live { id: string; kind: Kind; abort: AbortController }
 const live = new WeakMap<Deps, Live>();
+// Step 4: one web lookup at a time per server (the web sources ask for one request a second).
+interface LookupRun { worldId: string; abort: AbortController; startedAt: string; finishedAt: string | null; state: 'running' | 'finished' | 'stopped' | 'failed'; error: string | null; counts: LookupCounts }
+const lookups = new WeakMap<Deps, LookupRun>();
+
+function startLookup(d: Deps, worldId: string, tracks: Track[], force: boolean) {
+  const cur = lookups.get(d);
+  if (cur?.state === 'running') throw new HttpError(409, 'A genre lookup is already running. Wait for it or stop it.');
+  const s = lookupSettings(d, worldId);
+  if (!s.on) throw new HttpError(400, 'Web lookup is off for this world. Turn it on first.');
+  const gapMs = d.env.ALX_LOOKUP_GAP_MS !== undefined ? Number(d.env.ALX_LOOKUP_GAP_MS) : 1100;
+  const job: LookupRun = { worldId, abort: new AbortController(), startedAt: now(), finishedAt: null, state: 'running', error: null, counts: { total: tracks.length, done: 0, found: 0, failed: 0, skipped: 0 } };
+  lookups.set(d, job);
+  // Scene and mood folder names are never read as an artist or album.
+  const skip = new Set(['music', ...Object.keys(CORNERS), ...Object.keys(ALIASES), ...vocab(d, worldId, false).flatMap((t) => [t.id, t.name.toLowerCase()])]);
+  const files = indexOf(d).files;
+  (async () => {
+    try {
+      for (const t of tracks) {
+        if (job.abort.signal.aborted) break;
+        const f = files.get(t.id);
+        if (!f) { job.counts.skipped++; continue; }
+        const r = await lookupTrack(d, t, f.abs, { token: s.token, force, skip, gapMs, signal: job.abort.signal });
+        job.counts.done++;
+        if (!r.who.artist) job.counts.skipped++;
+        if (r.found) job.counts.found++;
+        if (r.failed) job.counts.failed++;
+        if (r.asked) await new Promise((res) => setTimeout(res, gapMs));
+      }
+      job.state = job.abort.signal.aborted ? 'stopped' : 'finished';
+    } catch (e: any) {
+      job.state = 'failed';
+      job.error = String(e?.message ?? e).slice(0, 200);
+    }
+    job.finishedAt = now();
+    // The new genres count at once, if the world was tagged before.
+    try { if (modelOf(d) && one(d.db, 'SELECT 1 FROM vibetag_world WHERE world_id = ? AND tagged_at IS NOT NULL', worldId)) await retag(d, worldId); } catch { /* tag again by hand */ }
+  })();
+}
+const lookupView = (j: LookupRun | undefined) => j && { state: j.state, startedAt: j.startedAt, finishedAt: j.finishedAt, error: j.error, ...j.counts };
 
 const NO_BARD = 'Bard is not set up. Start the bard service and set the Bard (listen) model under Admin → Models.';
 
@@ -249,6 +291,28 @@ const feature: Feature = {
       const cur = live.get(d);
       if (cur) cur.abort.abort();
       res.json({ stopped: !!cur });
+    });
+
+    // ---- step 4: genres from the web ----------------------------------------------------------------------------------
+    r.get('/lookup', requireGM, (_req, res) => {
+      const w = ctx(res).world.id;
+      const s = lookupSettings(d, w);
+      const files = indexOf(d).files;
+      const keys = music().map((t) => files.get(t.id)?.abs).filter((x): x is string => !!x).map(fileKey);
+      const j = lookups.get(d);
+      res.json({ on: s.on, discogs: s.discogs, discogsNotice: DISCOGS_NOTICE, counts: lookupCounts(d, keys), running: j?.worldId === w || j?.state === 'running' ? lookupView(j) : null });
+    });
+    r.put('/lookup', requireGM, (req, res) => res.json(saveLookupSettings(d, ctx(res).world.id, req.body ?? {})));
+    r.post('/lookup/run', requireGM, (req, res) => {
+      const m = music();
+      if (!m.length) throw new HttpError(400, 'The music library is empty. Put music in the music folder first.');
+      startLookup(d, ctx(res).world.id, m, req.body?.force === true);
+      res.status(202).json(lookupView(lookups.get(d)));
+    });
+    r.post('/lookup/stop', requireGM, (_req, res) => {
+      const j = lookups.get(d);
+      if (j?.state === 'running') j.abort.abort();
+      res.json({ stopped: j?.state === 'running' });
     });
 
     // ---- step 2: tags -------------------------------------------------------------------------------------------
