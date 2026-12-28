@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { planSplit } from '../../scripts/addons/graph.mjs';
 
 // Addons that ship as packages (2026-12-14). Add to this list as more are untangled; never take one off.
-const PACKAGED = ['audit-log', 'biblio', 'clueboard', 'collections', 'crew', 'delve', 'discord', 'encounter-dry-run', 'foundry', 'living-factions', 'open5e', 'owlbear', 'play-by-post', 'polyglot', 'quest-log', 'random-tables', 'roll20', 'rumour-mill', 'safety-tools', 'scene-challenges', 'tablelink', 'tavern', 'weather-sky'];
+const PACKAGED = ['audit-log', 'biblio', 'clueboard', 'collections', 'crew', 'delve', 'discord', 'encounter-dry-run', 'foundry', 'lights', 'living-factions', 'open5e', 'owlbear', 'play-by-post', 'polyglot', 'quest-log', 'random-tables', 'roll20', 'rumour-mill', 'safety-tools', 'scene-challenges', 'tablelink', 'tavern', 'weather-sky'];
 
 test('TestAddonSplit_PackagedAddonsStayOutOfTheBase', () => {
   const plan = planSplit();
