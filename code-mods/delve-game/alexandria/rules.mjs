@@ -29,7 +29,7 @@ export const DEFAULT_FOES = [
   { id: 'd-orc', name: 'Orc', look: 11, hp: 15, ac: 13, hit: 5, damage: '1d12+3', words: 'orc orcs' },
   { id: 'd-bandit', name: 'Bandit', look: 12, hp: 11, ac: 12, hit: 3, damage: '1d6+1', words: 'bandit bandits thug patrol' },
   { id: 'd-cultist', name: 'Cultist', look: 13, hp: 9, ac: 12, hit: 3, damage: '1d6+1', words: 'cultist cultists priest acolyte' },
-  { id: 'd-wolf', name: 'Wolf', look: 14, hp: 11, ac: 13, hit: 4, damage: '2d4+2', words: 'wolf wolves beast hound hunt' },
+  { id: 'd-wolf', name: 'Wolf', look: 14, hp: 11, ac: 13, hit: 4, damage: '2d4+2', words: 'wolf wolves beast hound hunt', rider: { cond: 'prone', save: 'str', dc: 11 } },
   { id: 'd-ogre', name: 'Ogre', look: 15, hp: 59, ac: 11, hit: 6, damage: '2d8+4', words: 'ogre giant brute cyclops' },
   { id: 'd-imp', name: 'Imp', look: 16, hp: 10, ac: 13, hit: 5, damage: '1d4+3', words: 'imp demon devil fiend' },
   { id: 'd-mimic', name: 'Mimic', look: 17, hp: 58, ac: 12, hit: 5, damage: '1d8+3', words: 'mimic chest' },
@@ -49,6 +49,94 @@ export const CANTRIPS = {
 
 /** Healing spells a hero casts on a friend who is down to half or less (slots allowing). */
 export const HEALS = { 'healing word': 'd4', 'cure wounds': 'd8', 'mass healing word': 'd4', 'prayer of healing': 'd8' };
+
+/**
+ * Spells of level 1 and up the board knows (0.5): what each does in a fight. A hero gets the ones on their sheet's
+ * Character module and casts them with its spell slots (Counters "Spell slots L1".., else the module's own slots).
+ *   kind   attack: a spell attack roll; darts: never miss (magic missile); rays: several attack rolls; save: one
+ *          creature saves or takes the condition; area: everyone in `r` cells of a cell saves (friends too);
+ *          sleep: hit points from the lowest up fall asleep; buff: friends get a condition; heal: friends get hit points
+ *   up     what one slot level above the spell's own adds: more dice, or one more dart/ray/target
+ *   cond   the condition it gives, for `rounds` rounds (or until a save at the end of each of the target's turns:
+ *          `repeat`); `conc`: the caster concentrates, and losing it ends the conditions
+ * From the 5e SRD 5.1 (CC BY 4.0), written from memory: a Game Master should check the ones their players use.
+ */
+export const SPELLS = {
+  'magic missile': { level: 1, kind: 'darts', darts: 3, dice: '1d4+1', reach: 24, up: 'dart' },
+  'chromatic orb': { level: 1, kind: 'attack', dice: '3d8', reach: 18, up: '1d8' },
+  'guiding bolt': { level: 1, kind: 'attack', dice: '4d6', reach: 24, up: '1d6', cond: 'marked', rounds: 1 },
+  'inflict wounds': { level: 1, kind: 'attack', dice: '3d10', reach: 1, up: '1d10' },
+  'ray of sickness': { level: 1, kind: 'attack', dice: '2d8', reach: 12, up: '1d8', cond: 'poisoned', rounds: 1, save: 'con' },
+  'burning hands': { level: 1, kind: 'area', save: 'dex', dice: '3d6', half: true, range: 1, r: 1, up: '1d6' },
+  'thunderwave': { level: 1, kind: 'area', save: 'con', dice: '2d8', half: true, range: 0, r: 1, up: '1d8', self: true },
+  'entangle': { level: 1, kind: 'area', save: 'str', cond: 'restrained', range: 18, r: 2, rounds: 10, repeat: true, conc: true },
+  'sleep': { level: 1, kind: 'sleep', dice: '5d8', range: 18, r: 4, up: '2d8', rounds: 10 },
+  'hideous laughter': { level: 1, kind: 'save', save: 'wis', cond: 'laughing', reach: 6, rounds: 10, repeat: true, conc: true },
+  "tasha's hideous laughter": { level: 1, kind: 'save', save: 'wis', cond: 'laughing', reach: 6, rounds: 10, repeat: true, conc: true },
+  'bless': { level: 1, kind: 'buff', cond: 'blessed', targets: 3, reach: 6, rounds: 10, conc: true, up: 'target' },
+  'shield of faith': { level: 1, kind: 'buff', cond: 'shielded', targets: 1, reach: 12, rounds: 10, conc: true },
+  'cure wounds': { level: 1, kind: 'heal', dice: '1d8', reach: 1, up: '1d8', mod: true },
+  'healing word': { level: 1, kind: 'heal', dice: '1d4', reach: 12, up: '1d4', mod: true },
+  'hold person': { level: 2, kind: 'save', save: 'wis', cond: 'paralyzed', reach: 12, rounds: 10, repeat: true, conc: true },
+  'scorching ray': { level: 2, kind: 'rays', rays: 3, dice: '2d6', reach: 24, up: 'ray' },
+  'shatter': { level: 2, kind: 'area', save: 'con', dice: '3d8', half: true, range: 24, r: 2, up: '1d8' },
+  'web': { level: 2, kind: 'area', save: 'dex', cond: 'restrained', range: 12, r: 2, rounds: 10, repeat: true, conc: true },
+  'fireball': { level: 3, kind: 'area', save: 'dex', dice: '8d6', half: true, range: 30, r: 4, up: '1d6' },
+  'mass healing word': { level: 3, kind: 'heal', dice: '1d4', reach: 12, up: '1d4', mod: true, targets: 6 },
+  'hold monster': { level: 5, kind: 'save', save: 'wis', cond: 'paralyzed', reach: 18, rounds: 10, repeat: true, conc: true },
+};
+
+/** Conditions the board plays (0.5). The names match the 5e ones a sheet keeps, plus a few spell marks. */
+export const CONDITIONS = ['prone', 'poisoned', 'frightened', 'blinded', 'restrained', 'grappled', 'paralyzed', 'stunned', 'unconscious', 'incapacitated', 'invisible', 'laughing', 'marked', 'blessed', 'shielded'];
+/** Conditions that come from a spell on the board only, and never go to a sheet. */
+export const BOARD_ONLY = ['laughing', 'marked', 'blessed', 'shielded'];
+const ABS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+const ABS_LONG = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
+const abKey = (k) => { const s = String(k ?? '').toLowerCase().trim(); return ABS.includes(s) ? s : ABS_LONG[s] ?? ABS.find((a) => s.startsWith(a)) ?? null; };
+const modOf = (score) => (Number.isFinite(Number(score)) ? Math.floor((Number(score) - 10) / 2) : 0);
+
+/** A sheet's condition name as the board's, or null when the board doesn't play it (exhaustion, charmed, deafened...). */
+export function boardCondition(name) {
+  const n = String(name ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').trim().split(/\s+/)[0] ?? '';
+  return CONDITIONS.includes(n) && !BOARD_ONLY.includes(n) ? n : null;
+}
+
+/** Saving throw bonuses from the Character module: ability modifier, plus proficiency where the sheet says so. */
+export function savesOf(ch, prof) {
+  const ab = ch?.abilities && typeof ch.abilities === 'object' ? ch.abilities : {};
+  const scores = {};
+  for (const [k, v] of Object.entries(ab)) { const a = abKey(k); if (a) scores[a] = Number(v); }
+  const profSaves = new Set((Array.isArray(ch?.saves) ? ch.saves : []).map(abKey).filter(Boolean));
+  return Object.fromEntries(ABS.map((a) => [a, modOf(scores[a]) + (profSaves.has(a) ? prof : 0)]));
+}
+
+/**
+ * Spell slots left, by level, and pact slots: from the sheet's Counters ("Spell slots L1", "Pact slots (L2)": what the
+ * player ticks in play) when there are any, else from the Character module's own slots (a D&D Beyond import).
+ */
+export function slotsOf(ch, counters = []) {
+  const slots = {};
+  let pact = null;
+  const rows = Array.isArray(counters) ? counters : [];
+  const fromCounters = rows.filter((e) => /^(spell slots l\d|pact slots)/i.test(String(e?.label ?? '')));
+  if (fromCounters.length) {
+    for (const e of fromCounters) {
+      const label = String(e.label);
+      const m = /l(\d)/i.exec(label);
+      if (!m) continue;
+      const left = int(e.value, 0, 99, 0);
+      if (/^pact/i.test(label)) pact = { level: int(m[1], 1, 9, 1), left };
+      else slots[int(m[1], 1, 9, 1)] = left;
+    }
+    return { slots, pact, from: 'counters' };
+  }
+  for (const s of Array.isArray(ch?.slots) ? ch.slots : []) {
+    const lv = int(s?.level, 1, 9, 1), left = Math.max(0, int(s?.max, 0, 99, 0) - int(s?.used, 0, 99, 0));
+    if (int(s?.max, 0, 99, 0) > 0) slots[lv] = left;
+  }
+  if (ch?.pact && int(ch.pact.max, 0, 99, 0) > 0) pact = { level: int(ch.pact.level, 1, 9, 1), left: Math.max(0, int(ch.pact.max, 0, 99, 0) - int(ch.pact.used, 0, 99, 0)) };
+  return { slots, pact, from: 'character' };
+}
 
 /** Weapons found in a pack when the sheet lists no attacks: their damage die. */
 export const WEAPONS = [
@@ -96,11 +184,23 @@ export function cleanFoe(b) {
   if (!name) throw new Error('name is required');
   const damage = String(b?.damage ?? '1d6').trim().slice(0, 30);
   if (!parseDice(damage)) throw new Error('damage must be dice like 1d8+2');
-  return {
+  const out = {
     name, look: lookOf(b?.look, FOE_LOOKS), hp: int(b?.hp, 1, 999, 10), ac: int(b?.ac, 1, 40, 12), hit: int(b?.hit, -5, 30, 3), damage,
     words: String(b?.words ?? '').toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
   };
+  // 0.5: a saving throw bonus (else one from its bonus to hit), and a condition its hit gives on a failed save
+  if (b?.save !== undefined && b?.save !== null && b?.save !== '') out.save = int(b.save, -5, 20, 0);
+  const rd = b?.rider;
+  if (rd && typeof rd === 'object' && rd.cond) {
+    const cond = String(rd.cond).toLowerCase().trim();
+    if (!CONDITIONS.includes(cond) || BOARD_ONLY.includes(cond)) throw new Error(`rider.cond must be one of ${CONDITIONS.filter((c) => !BOARD_ONLY.includes(c)).join(', ')}`);
+    out.rider = { cond, save: abKey(rd.save) ?? 'con', dc: int(rd.dc, 5, 30, 12), ...(rd.rounds ? { rounds: int(rd.rounds, 1, 10, 1) } : {}) };
+  }
+  return out;
 }
+
+/** A foe's saving throw bonus: the GM's, or a rough one from its bonus to hit. */
+export const foeSave = (f) => (Number.isFinite(Number(f?.save)) ? Number(f.save) : Math.max(0, (Number(f?.hit) || 0) - 3));
 
 /** The foe an encounter's text names: the GM's own foes first, then the defaults; null when nothing matches. */
 export function matchFoe(text, foes) {
@@ -125,7 +225,7 @@ const scaled = (c, level) => ({ ...c, n: c.n * (level >= 17 ? 4 : level >= 11 ? 
  * import or typed by hand: ac, level, prof, attacks, spells, spellAttack, spellDc, slots, pact, abilities) and the
  * hero's own inventory (items not on the sheet: weapons, healing potions).
  */
-export function heroStats({ vitals = {}, character = null, items = [] } = {}) {
+export function heroStats({ vitals = {}, character = null, items = [], counters = [] } = {}) {
   const ch = character && typeof character === 'object' ? character : {};
   const level = int(ch.level, 1, 20, 1);
   const prof = int(ch.prof, 2, 6, 2);
@@ -168,8 +268,23 @@ export function heroStats({ vitals = {}, character = null, items = [] } = {}) {
   }
   const potions = items.map((it) => ({ itemId: it.id, name: String(it.name).slice(0, 40), qty: int(it.qty, 0, 99, 1), dice: potionDice(it.name) }))
     .filter((p) => p.dice && p.qty > 0);
+  // 0.5: the sheet's own spells, slots, saves and conditions for the board
+  const saves = savesOf(ch, prof);
+  const castMod = spellHit !== null ? Math.max(0, spellHit - prof) : 0;
+  const spellDc = ch.spellDc != null ? int(ch.spellDc, 1, 40, 13) : spellHit !== null ? spellHit + 8 : null;
+  const book = [...new Set(spells)].filter((s) => SPELLS[s]).slice(0, 12)
+    .map((s) => ({ key: s, name: titleCase(s), level: SPELLS[s].level, kind: SPELLS[s].kind }));
+  const { slots: slotLeft, pact } = slotsOf(ch, counters);
+  const wis = modOf(Object.entries(ch.abilities ?? {}).find(([k]) => abKey(k) === 'wis')?.[1]);
+  const medProf = (Array.isArray(ch.skills) ? ch.skills : []).find((x) => /medicine/i.test(String(x?.name ?? x)));
+  const medicine = wis + (medProf ? prof * (medProf.expertise ? 2 : 1) : 0);
+  const conditions = [...new Set((Array.isArray(vitals.conditions) ? vitals.conditions : []).map(boardCondition).filter(Boolean))];
   // sheet: false when there is no Character module (a D&D Beyond import or typed in): the numbers are a guess
-  return { level, hp, maxHp, ac, attack, options: options.slice(0, 4), heal, potions, sheet: !!character };
+  return {
+    level, hp, maxHp, ac, attack, options: options.slice(0, 4), heal, potions, sheet: !!character,
+    spells: book, slots: slotLeft, pact, spellDc: book.length ? spellDc ?? 8 + prof + castMod : null, spellHit: book.length ? spellHit ?? prof + castMod : null, castMod,
+    saves, medicine, conditions,
+  };
 }
 
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());

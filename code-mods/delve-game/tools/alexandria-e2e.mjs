@@ -262,6 +262,64 @@ try {
   check(Array.isArray(fe.result?.heroes) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight === null, 'the GM ends it: hit points come back for the Apply card');
   check(!(await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'and the Combat tracker is cleared');
 
+  // 0.5: spells and slots from the sheet, conditions both ways, the Combat tracker's turn, death saves
+  const modsPut = await api('PUT', `${A}/sheet/me/modules`, jess, { modules: [
+    { id: 'character', type: 'character', title: 'Character', wide: true, private: false, collapsed: false, data: { source: 'dndbeyond', name: 'Jessamine', level: 5, prof: 3, ac: 16, abilities: { str: 10, dex: 12, con: 14, int: 10, wis: 16, cha: 10 }, saves: ['wis', 'con'], spellDc: 14, spellAttack: 6, castingAbility: 'wis', spells: [{ name: 'Bless', level: 1 }, { name: 'Hold Person', level: 2 }, { name: 'Guiding Bolt', level: 1 }, { name: 'Sacred Flame', level: 0 }], skills: [{ name: 'Medicine' }], hp: { max: 30, now: 30, temp: 0 } } },
+    { id: 'counters', type: 'counters', title: 'Counters', wide: false, private: false, collapsed: false, data: { entries: [{ label: 'Spell slots L1', value: 4, max: 4 }, { label: 'Spell slots L2', value: 3, max: 3 }] } },
+  ] });
+  check(modsPut._status === 200, 'a player sheet with spells and slot counters');
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { conditions: ['Poisoned', 'Exhaustion 1'] });
+  const ph = (await api('GET', `${M}/party/${dv.id}`, gm)).heroes.find((h) => h.id === jessId);
+  console.log('  (hero:', JSON.stringify({ spells: ph?.spells?.map((x) => x.key), slots: ph?.slots, dc: ph?.spellDc, saves: ph?.saves }), ')');
+  check(ph?.spells?.length === 3 && ph.slots?.[2] === 3 && ph.spellDc === 14 && ph.saves?.wis === 6, 'the GM gets her spells the board knows, slots left and saves');
+  check(JSON.stringify(ph?.conditions) === '["poisoned"]', 'her sheet conditions the board plays come in (exhaustion stays on the sheet)');
+  const f5 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Crypt skeleton', hp: 40, ac: 13, hit: 4, damage: '1d6+2', look: 19 }, { name: 'Wolf', hp: 30, ac: 13, hit: 4, damage: '2d4+2', look: 14, rider: { cond: 'prone', save: 'str', dc: 11 } }], ai: false });
+  check(f5._status === 201, 'a fight with foes that do more than hit');
+  const trackerNow = async () => { const t = await api('GET', `${A}/live/combat`, gm); return { t, cur: t.combatants?.[t.turn]?.name }; };
+  let tk = await trackerNow();
+  check(tk.t.combatants?.find((c) => c.account_id === jessId)?.effects?.some((e) => e.name === 'Poisoned'), 'the tracker shows her conditions as effects');
+  const curName = () => api('GET', `${M}/fight/${dv.id}`, gm).then((x) => { const fx = x.fight; return fx.units.find((u) => u.id === fx.order[fx.turn]); });
+  let cu = await curName();
+  check(tk.cur && cu && tk.cur.startsWith(cu.name.split(' ')[0]), `the tracker's turn is the board's (${tk.cur})`);
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const skel = f5.fight.units.find((u) => /skeleton/i.test(u.name));
+  const cast = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'hold person', target: skel.id } });
+  const me5 = cast.fight?.units?.find((u) => u.ref === jessId);
+  check(cast.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Hold Person' && l.level === 2) && me5?.slots?.[2] === 2, 'she casts Hold Person from her sheet with a level 2 slot');
+  check(cast.fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.dc === 14), 'the skeleton saves against her spell save DC');
+  cu = await curName(); // the GM's game looks: the tracker catches up with a player's move
+  tk = await trackerNow();
+  console.log('  (after her turn: tracker', tk.cur, tk.t.turn, tk.t.combatants?.map((c) => c.name).join('/'), '; board', cu.name, ')');
+  check(tk.cur && tk.cur.startsWith(cu.name.split(' ')[0]), "after her turn the tracker's turn moved with the board");
+  const before5 = cu.id;
+  await api('POST', `${A}/live/combat/next`, gm, {});
+  cu = await curName();
+  check(cu.id !== before5, "the Combat page's Next ends the board's turn too");
+  const wolf = f5.fight.units.find((u) => u.name === 'Wolf');
+  const cd = await api('POST', `${M}/fight/${dv.id}/cond`, gm, { unit: wolf.id, name: 'restrained', rounds: 2 });
+  check(cd.fight?.units?.find((u) => u.id === wolf.id)?.conds?.some((c) => c.name === 'restrained'), 'the GM puts a condition on the wolf');
+  check((await api('POST', `${M}/fight/${dv.id}/cond`, jess, { unit: wolf.id, name: 'prone' }))._status === 403, 'players cannot');
+  tk = await trackerNow();
+  check(tk.t.combatants?.find((c) => /Wolf/.test(c.name))?.effects?.some((e) => e.name === 'Restrained' && e.rounds === 2), 'it shows on the Combat page with its rounds');
+  const end5 = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  const r5 = end5.result?.heroes?.find((h) => h.id === jessId);
+  check(r5?.spent?.['2'] === 1 && JSON.stringify(r5.sheetConds) === '["poisoned"]', 'the result has the slot she spent and her sheet conditions');
+  const ap = await api('POST', `${M}/apply/${jessId}`, gm, { spent: r5.spent, remove: ['poisoned'], add: ['prone'] });
+  check(ap.slots?.length === 1 && ap.conditions?.includes('Prone') && !ap.conditions.includes('Poisoned') && ap.conditions.includes('Exhaustion 1'), 'Apply: the slot comes off her counters, conditions change, exhaustion stays');
+  check((await api('POST', `${M}/apply/${jessId}`, jess, { spent: { 1: 1 } }))._status === 403, 'only the GM applies');
+  // death saves: she comes in at 0 HP and rolls on her turn
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { hp: 0 });
+  const f6 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Giant rat', hp: 7, ac: 12, hit: 4, damage: '1d4+2', look: 0 }], ai: false });
+  const dj = f6.fight?.units?.find((u) => u.ref === jessId);
+  check(dj?.down && dj.ds?.s === 0 && dj.ds.f === 0, 'a hero at 0 HP is dying, with death saves');
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, end: true }))._status === 400, 'a dying hero cannot just end the turn');
+  const ds = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, deathSave: true });
+  check(ds.fight?.log?.some((l) => (l.kind === 'deathsave' || l.kind === 'rise') && l.unit === cu.id), 'she rolls her death save');
+  await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { hp: 30, conditions: [] });
+
   await G.ctx.close();
   await P.ctx.close();
 } catch (e) {

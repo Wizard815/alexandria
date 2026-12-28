@@ -93,6 +93,37 @@ what happens. They can light their own torch.
   same. The fight shows in the Combat tracker while it lasts. When it ends (or **End fight**) the hit points and drunk
   potions go to the Apply card, and a won fight clears the room. **Quick fight** and **At the table** are still there.
 
+## Death saves, conditions and spells (0.5)
+
+- **Death saves**: a player's hero at 0 HP is dying, not out of the fight. On their turn the bar only has **Death save**
+  (10 or more a success, a 1 two failures, a 20 back up with 1 HP); pips under the hero show them. Three successes and
+  they are stable, three failures and they are dead. A hit on a dying hero is a failure (a crit two, and any hit from
+  next to them is a crit); damage of their max HP or more kills. A friend next to them can **Stabilize** (Medicine,
+  DC 10), and a heal or a potion brings them back. A hero who starts the fight at 0 HP starts dying.
+- **Conditions**: prone, poisoned, frightened, blinded, restrained, grappled, paralyzed, stunned, asleep, incapacitated
+  and invisible do what 5e says to attacks (advantage, disadvantage, a crit from next to a paralyzed or sleeping
+  creature), moving (none when restrained or grappled; standing from prone takes half the move) and turns (paralyzed,
+  stunned, asleep and laughing lose them). Some last a number of rounds, some until a save at the end of each of the
+  creature's turns. Heroes start with the ones on their sheet; a foe's hit can give one (the Wolf knocks prone on a
+  failed DC 11 Strength save: a foe's `rider` in the Foes list); the GM's **Condition** puts one on anyone or takes it
+  off. A tag over a unit shows its first condition.
+- **Spells from the sheet**: **Spells** lists the spells on the hero's sheet that the board knows (22 of levels 1 to 5,
+  from magic missile and bless to fireball and hold monster: `alexandria/rules.mjs` SPELLS), cast with the sheet's spell
+  slots: the Counters rows the player ticks ("Spell slots L1", "Pact slots (L2)"), else the D&D Beyond import's own
+  slots. The lowest slot that fits is used (a higher one adds the spell's dice); click a foe, a friend or a cell. Areas
+  hit everyone in them, friends too, with a save against the hero's spell save DC. Concentration ends when the caster
+  fails a Constitution save after damage, drops, or casts another.
+- **The Combat page**: the tracker's turn follows the board's, conditions show as effects with their rounds, and
+  **Next** on the Combat page ends the board's turn. Players' moves reach the tracker when the GM's game next looks
+  (about a second).
+- **After the fight** the Apply card also lists who is still dying, stable or dead, the conditions the fight gave or
+  ended, and the spell slots spent: **Apply** takes the slots off the sheet and changes those conditions (others, like
+  exhaustion, stay).
+
+Not yet: a world that uses mana instead of slots (spells there need slots on the sheet), spells known only in
+Alexandria's own spell book (the board reads the Character module), reactions and opportunity attacks, more than one
+attack per foe, foe spells.
+
 ## Install in Alexandria
 
 Needs Alexandria with the Delve addon and code mods.
@@ -118,7 +149,9 @@ export templates) and approve the mod again (its files changed).
 | `GET .../fight/:run` | GM, players | the fight (players without the foes' to-hit and damage), `result` when it is over |
 | `POST .../fight/:run` | GM | `{ foes, ai }` starts a fight (initiative from the dive), adds it to the Combat tracker |
 | `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
-| `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| heal: { target } \| potion: { target? } \| dash \| end }` |
+| `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| cast: { spell, level?, target?, targets?, cell? } \| heal: { target } \| potion: { target? } \| stabilize: { target } \| deathSave \| dash \| end }` |
+| `POST .../fight/:run/cond` | GM | `{ unit, name, rounds?, off? }` a condition on or off |
+| `POST .../apply/:aid` | GM | `{ spent: { '1': n, pact: n }, add, remove }` spell slots and conditions from a fight onto a player's sheet |
 | `POST .../fight/:run/end` | GM | `{ fled? }` -> `{ result }` (hit points before and after, potions drunk) |
 | `POST .../vote/:run` | players | `{ room }` (empty to take it back) |
 | `GET .../looks`, `PUT .../looks/:who` | players their own (`me`), GM anyone | `{ look }` 0 to 29, or 100+ for this world's own pictures |
@@ -129,13 +162,13 @@ export templates) and approve the mod again (its files changed).
 | `POST .../draft` | GM | `{ pageId, runId? }` -> `{ draft, sources }` (asks the world's model; 501 on an Alexandria too old to lend it) |
 | `POST .../draft/save` | GM | `{ draft, pageId, runId? }` -> `{ runId, rooms, foes, traps }` |
 | `GET .../source/:run` | GM | the page a delve was made from |
-| `GET/POST .../foes`, `PUT/DELETE .../foes/:id` | GM | the Foes list |
+| `GET/POST .../foes`, `PUT/DELETE .../foes/:id` | GM | the Foes list (`save?`, `rider?: { cond, save, dc, rounds? }`) |
 | `GET .../party/:run`, `PUT .../party/:run` | GET: GM (stats), players (names, looks, their own stats); PUT: GM | `{ out, npcs, npcHp, init, disarmed }` |
 
 Everything else the game does is the Delve addon's own routes (turn, rooms, enter, traps, lights, depth, end), as the
 viewer: the page hands the game the viewer's token by `postMessage` (same origin only, never in a URL).
 
-Tests: `tools/test.sh` (the game, headless, 100 checks), `node --test test/rules.test.mjs test/fight.test.mjs` (the mod's rules and the turn-based fight),
+Tests: `tools/test.sh` (the game, headless, 112 checks), `node --test test/rules.test.mjs test/fight.test.mjs` (the mod's rules and the turn-based fight),
 `tools/alexandria-e2e.mjs` (a real Alexandria demo server in a browser).
 
 ## Try it alone

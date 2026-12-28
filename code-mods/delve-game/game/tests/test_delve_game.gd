@@ -21,6 +21,7 @@ func _init() -> void:
 	_demo()
 	await _game_gm()
 	await _game_player()
+	await _board_05()
 	print("%d checks passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -319,6 +320,49 @@ func _game_player() -> void:
 	await g.board.click_cell(Vector2i(10, 2))
 	check(g.board.fight.units.any(func(u): return u.id == "f-0" and int(u.hp) < 7), "a click on a foe attacks it (a cantrip reaches)")
 	check(not g.board.mine(), "the turn passes after the action")
+	g.queue_free()
+	await process_frame
+
+
+## 0.5 on the board: spells from the sheet, a dying hero's death save, the GM's conditions, and the Apply card.
+func _board_05() -> void:
+	var g := await _start("gm")
+	var demo: DelveDemo = g.backend.demo
+	demo.heroes.acc_t.hp = 0
+	demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 5, "npc-brin": 1}
+	var r: Dictionary = demo.handle("POST", "/codemods/delve-game/fight/dlv_demo", {"foes": [{"name": "Giant rat", "look": 0, "hp": 30, "ac": 12, "hit": 4, "damage": "1d4+2"}], "ai": false})
+	g._show_fight(r)
+	var b: DelveBoard = g.board
+	check(b.visible and str(b.current().name) == "Jessamine", "the board opens on Jessamine's turn")
+	check(b.dying(b.unit("h-acc_t")), "Tomas comes in at 0 HP: dying")
+	var labels := func() -> Array: return b.bar.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.text))
+	check(labels.call().has(g.W.SPELLS), "a caster gets SPELLS")
+	b.spell_mode = true
+	b._build_bar()
+	check(labels.call().any(func(t): return t.begins_with("BLESS")) and labels.call().any(func(t): return t.begins_with("SLOTS")), "the sheet's spells and slots show")
+	var anselm := b.unit("h-acc_a")
+	b._pick_spell(b.current(), "bless")
+	await b.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+	check(demo.fight.units.filter(func(u): return u.conds.any(func(c): return c.name == "blessed")).size() >= 2, "bless takes the friend clicked and the nearest others")
+	check(int(demo._unit("h-acc_j").slots["1"]) == 3, "a level 1 slot is spent")
+	check(str(b.current().name) == "Tomas" and b.mine(), "Tomas's turn: he is dying")
+	check(labels.call().has(g.W.DEATH_SAVE) and not labels.call().has(g.W.END_TURN), "a dying hero only rolls the death save")
+	await g.fight_act({"unit": b.current().id, "deathSave": true})
+	check(int(demo._unit("h-acc_t").ds.s) == 1, "the death save counts")
+	# the GM's conditions: pick the rat, knock it prone
+	b.pick = "cond"
+	var rat := b.unit("f-0")
+	await b.click_cell(Vector2i(int(rat.x), int(rat.y)))
+	check(b.cond_unit == "f-0" and labels.call().has("PRONE"), "the GM picks someone and gets the conditions")
+	await g.fight_cond("f-0", "prone", false)
+	check(demo._unit("f-0").conds.any(func(c): return c.name == "prone"), "the condition goes on")
+	b.queue_redraw()
+	await process_frame
+	# end it: the Apply card lists Tomas still dying and Jessamine's spell slot, and puts the slot on her sheet
+	var fe := func(): await g.fight_end()
+	fe.call()
+	await _press_until(g, func(): return not demo.heroes.acc_j.slots.is_empty() and int(demo.heroes.acc_j.slots["1"]) == 3, {"SHEETS": 0}, 300)
+	check(int(demo.heroes.acc_j.slots["1"]) == 3, "Apply takes the spent slot off Jessamine's sheet")
 	g.queue_free()
 	await process_frame
 

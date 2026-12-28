@@ -175,3 +175,48 @@ const TIP_FOES_MIND := "Who runs the foes: their simple mind, or you"
 const END_FIGHT := "END FIGHT"
 const TIP_END_FIGHT := "End it now (the party runs, or you call it); hit points go to the Apply card"
 const TURNS_NOTE := "Fight in %s: %s (%s, %d rounds)."
+
+# 0.5: death saves, conditions, spells from the sheet (all placeholders)
+const DEATH_SAVE := "DEATH SAVE"
+const TIP_DEATH_SAVE := "Roll a d20: 10 or more is a success, a 1 is two failures, a 20 gets you back up"
+const DYING_TURN := "%s IS DYING (%d SAVED, %d FAILED): ROLL THE DEATH SAVE"
+const DS_FLOAT := "SAVE %d"
+const DS_FAIL := "FAILED SAVE"
+const DS_NOW := "%s: %d SAVED, %d FAILED"
+const STABLE := "STABLE"
+const STABILIZE := "STABILIZE"
+const TIP_STABILIZE := "Then click a dying friend next to you: Medicine, 10 or more"
+const SAVE_OK := "SAVED"
+const SAVE_FAIL := "FAILED"
+const SPELLS := "SPELLS"
+const TIP_SPELLS := "Spells from your sheet, cast with your spell slots"
+const TIP_SPELL := "%s (level %d): uses the lowest spell slot that fits"
+const SPELL_AIM := "%s: CLICK WHERE IT GOES"
+const SLOTS := "SLOTS %s"
+const TIP_SLOTS := "Spell slots left by level (P is pact magic)"
+const BACK := "BACK"
+const TIP_BACK := "Back to the other actions"
+const DONE := "DONE"
+const CASTS := "%s CASTS %s (LEVEL %d)"
+const CONC_LOST := "CONCENTRATION LOST"
+const PICK_FOE := "CLICK A FOE FOR THAT ONE"
+const PICK_FRIEND := "CLICK A FRIEND FOR THAT ONE"
+const CONDITION := "CONDITION"
+const TIP_CONDITION := "Put a condition on anyone, or take one off: click them on the board"
+const COND_PICK := "CLICK SOMEONE ON THE BOARD"
+const COND_ON := "CONDITIONS ON %s: CLICK ONE TO PUT IT ON OR TAKE IT OFF"
+const TIP_COND_TOGGLE := "On or off"
+const COND_NAMES := {
+	"prone": "Prone", "poisoned": "Poisoned", "frightened": "Frightened", "blinded": "Blinded", "restrained": "Restrained",
+	"grappled": "Grappled", "paralyzed": "Paralyzed", "stunned": "Stunned", "unconscious": "Asleep", "incapacitated": "Incapacitated",
+	"invisible": "Invisible", "laughing": "Laughing", "marked": "Marked", "blessed": "Blessed", "shielded": "Shielded",
+}
+const COND_TAGS := {
+	"prone": "PR", "poisoned": "PO", "frightened": "FR", "blinded": "BL", "restrained": "RE", "grappled": "GR", "paralyzed": "PA",
+	"stunned": "ST", "unconscious": "ZZ", "incapacitated": "IN", "invisible": "IV", "laughing": "HA", "marked": "MK", "blessed": "BS", "shielded": "SH",
+}
+const DS_LINE_STABLE := "%s: STABLE AT 0 HP"
+const DS_LINE_DYING := "%s: STILL DYING (%d SAVED, %d FAILED)"
+const DS_LINE_DEAD := "%s: DEAD"
+const SLOTS_LINE := "%s: %d SPELL SLOTS USED"
+const CONDS_LINE := "%s: %s"

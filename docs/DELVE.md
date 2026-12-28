@@ -72,5 +72,8 @@ foes, items and their own 16 x 16 hero pictures on an **Ideas** tab; the Game Ma
 The party moves by clicking rooms, arrow keys or on-screen arrows. Doors can be locked (pick, break or a spell), traps
 go off as quick-time saves and found ones can be disarmed: the rolls reach players as the standard roll prompt. Fights
 can be played turn by turn on a small board, in initiative order (players roll once per dive), with the foes run by
-the Game Master or by a simple mind; the fight shows in the Combat tracker.
+the Game Master or by a simple mind; the fight shows in the Combat tracker. On the board a hero at 0 HP rolls death saves (friends
+can stabilize or heal them), conditions (prone, restrained, paralyzed and the rest) change attacks, moving and turns,
+casters cast the spells on their sheet with its spell slots, and the Combat page's turn and effects follow the board.
+After the fight the Game Master's Apply card puts hit points, spent slots and changed conditions on the sheets.
 Without the mod the page is unchanged.

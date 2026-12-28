@@ -78,7 +78,7 @@ var floats: Array = []     # {text, pos, color, life}
 var ready_done := false
 var hover_room := ""
 var publish_left := 0.5
-var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap
+var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap|board|door|spells|dying
 
 var cam: Camera2D
 var view: MapView
@@ -163,6 +163,27 @@ func _play_scene(name: String) -> void:
 			await turn_fight(fight_text, [wolf, sk, sk])
 		"door":
 			open_door("drm_4")
+		"spells", "dying":
+			# 0.5: Tomas is down and dying, the foes have conditions, Jessamine has her sheet's spells
+			backend.demo.heroes.acc_t.hp = 0
+			backend.demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 12, "npc-brin": 7}
+			_apply_party(await backend.party(str(run.id)))
+			var wolf2: Dictionary = foe_list.filter(func(f): return str(f.name) == "Wolf")[0]
+			var sk2: Dictionary = foe_list.filter(func(f): return str(f.name) == "Crypt skeleton")[0]
+			fight_text = "A wolf and two skeletons"
+			turn_fight(fight_text, [wolf2, sk2, sk2])
+			await get_tree().create_timer(0.8).timeout
+			await fight_cond("f-0", "prone", false)
+			await fight_cond("f-1", "paralyzed", false)
+			backend.demo._unit("h-acc_t").ds = {"s": 1, "f": 1}
+			if name == "dying":
+				var anselm: Dictionary = board.unit("h-acc_a")
+				board._pick_spell(board.current(), "bless")
+				await board.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+			else:
+				await _poll_fight()
+				board.spell_mode = true
+				board._pick_spell(board.current(), "shatter")
 
 
 # --- connecting ------------------------------------------------------------------------------------------------
@@ -601,6 +622,19 @@ func _offer_apply(res: Dictionary) -> void:
 			lines.append(W.HP_CHANGE % [str(heroes[i].name).to_upper(), d])
 	for u in res.used:
 		lines.append(W.DRANK % [str(heroes[int(u.hero)].name).to_upper(), _item_name(str(u.itemId)).to_upper()])
+	# 0.5: death saves, conditions and spell slots from a board fight
+	var extra := _apply_extra(res)
+	for i in extra.keys():
+		var nm := str(heroes[int(i)].name).to_upper()
+		var e: Dictionary = extra[i]
+		if e.has("ds"):
+			var ds: Dictionary = e.ds
+			lines.append(W.DS_LINE_DEAD % nm if ds.get("dead", false) else (W.DS_LINE_STABLE % nm if ds.get("stable", false) else W.DS_LINE_DYING % [nm, int(ds.get("s", 0)), int(ds.get("f", 0))]))
+		if not e.add.is_empty() or not e.remove.is_empty():
+			var bits: Array = e.add.map(func(c): return "+" + str(W.COND_NAMES.get(c, c)).to_upper()) + e.remove.map(func(c): return "-" + str(W.COND_NAMES.get(c, c)).to_upper())
+			lines.append(W.CONDS_LINE % [nm, " ".join(bits)])
+		if e.slots > 0:
+			lines.append(W.SLOTS_LINE % [nm, e.slots])
 	if lines.is_empty():
 		return
 	var pick := await ask(W.APPLY_TITLE, "\n".join(lines.slice(0, 8)), W.APPLY, W.NOTE_ONLY, W.TIP_APPLY, W.TIP_NOTE_ONLY)
@@ -618,6 +652,10 @@ func _offer_apply(res: Dictionary) -> void:
 			await backend.vitals(str(h.id), {"heal": d2, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	if not npc_hp.is_empty():
 		await backend.set_party(str(run.id), {"npcHp": npc_hp})
+	for i in extra.keys():
+		var e2: Dictionary = extra[i]
+		if heroes[int(i)].kind == "pc" and (e2.slots > 0 or not e2.add.is_empty() or not e2.remove.is_empty()):
+			await backend.apply_fight(str(heroes[int(i)].id), {"spent": e2.spent, "add": e2.add, "remove": e2.remove, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	var counts := {}
 	for u in res.used:
 		counts[str(u.itemId)] = int(counts.get(str(u.itemId), 0)) + 1
@@ -625,6 +663,26 @@ func _offer_apply(res: Dictionary) -> void:
 		await backend.item_qty(item, max(0, _item_qty(item) - int(counts[item])), W.TIP_APPLY)
 	_apply_party(await backend.party(str(run.id)))
 	toast(W.APPLIED, GOOD)
+
+
+## Per hero (by index): death saves when they ended down, conditions to put on or take off the sheet, slots spent.
+func _apply_extra(res: Dictionary) -> Dictionary:
+	var out := {}
+	for i in range(heroes.size()):
+		if i >= res.get("ds", []).size():
+			break
+		var e := {"add": [], "remove": [], "spent": res.spent[i], "slots": 0}
+		if res.ds[i] is Dictionary:
+			e["ds"] = res.ds[i]
+		var start: Array = res.conds_start[i]
+		var end: Array = res.conds_end[i]
+		e.add = end.filter(func(c): return not start.has(c))
+		e.remove = start.filter(func(c): return not end.has(c))
+		for k in e.spent.keys():
+			e.slots += int(e.spent[k])
+		if e.has("ds") or not e.add.is_empty() or not e.remove.is_empty() or e.slots > 0:
+			out[i] = e
+	return out
 
 
 func _item_name(item: String) -> String:
@@ -1738,7 +1796,7 @@ func _ensure_init() -> void:
 func turn_fight(text: String, list: Array) -> void:
 	rng.randomize()
 	await _ensure_init()
-	var r := await backend.fight_start(str(run.id), list.map(func(f): return {"name": f.get("name", "Foe"), "look": int(f.get("look", 0)), "hp": int(f.get("hp", 7)), "ac": int(f.get("ac", 12)), "hit": int(f.get("hit", 3)), "damage": str(f.get("damage", "1d6"))}), true)
+	var r := await backend.fight_start(str(run.id), list.map(_foe_body), true)
 	if r.has("error") or not r.has("fight"):
 		return
 	fight_text = text
@@ -1749,6 +1807,16 @@ func turn_fight(text: String, list: Array) -> void:
 
 
 var fight_text := ""
+
+
+## A foe as the fight wants it: its numbers, plus (0.5) its saving throw bonus and what its hit does.
+func _foe_body(f: Dictionary) -> Dictionary:
+	var out := {"name": f.get("name", "Foe"), "look": int(f.get("look", 0)), "hp": int(f.get("hp", 7)), "ac": int(f.get("ac", 12)), "hit": int(f.get("hit", 3)), "damage": str(f.get("damage", "1d6"))}
+	if f.has("save"):
+		out["save"] = int(f.save)
+	if f.get("rider", null) is Dictionary:
+		out["rider"] = f.rider
+	return out
 
 
 func _show_fight(r: Dictionary) -> void:
@@ -1789,6 +1857,15 @@ func fight_act(body: Dictionary) -> void:
 	_show_fight(r)
 
 
+## The Game Master puts a condition on someone on the board, or takes it off.
+func fight_cond(unit_id: String, cond: String, off: bool) -> void:
+	var r := await backend.fight_cond(str(run.id), {"unit": unit_id, "name": cond, "off": off})
+	if r.has("error"):
+		toast(str(r.error).to_upper(), BAD)
+		return
+	_show_fight(r)
+
+
 func fight_ai(on: bool) -> void:
 	var r := await backend.fight_set(str(run.id), {"ai": on})
 	if not r.has("error"):
@@ -1806,7 +1883,7 @@ func fight_end() -> void:
 	if not r.has("result"):
 		return
 	var out: Dictionary = r.result
-	var res := {"hero_start": [], "hero_end": [], "used": []}
+	var res := {"hero_start": [], "hero_end": [], "used": [], "ds": [], "conds_start": [], "conds_end": [], "spent": []}
 	var by_id := {}
 	for h in out.get("heroes", []):
 		by_id[str(h.id)] = h
@@ -1814,6 +1891,10 @@ func fight_end() -> void:
 		var x: Dictionary = by_id.get(str(h.id), {})
 		res.hero_start.append(int(x.get("start", h.get("hp", 0))))
 		res.hero_end.append(int(x.get("end", h.get("hp", 0))))
+		res.ds.append(x.get("ds", null))
+		res.conds_start.append(x.get("sheetConds", []))
+		res.conds_end.append(x.get("conds", []))
+		res.spent.append(x.get("spent", {}))
 	for u in out.get("used", []):
 		var idx := heroes.map(func(h): return str(h.id)).find(str(u.hero))
 		if idx >= 0:
