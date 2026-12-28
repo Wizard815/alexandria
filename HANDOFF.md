@@ -2,6 +2,9 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
+**Who builds right now: Claude** (the owner's decision, 2026-12-28). Local models: do not start a task unless the owner tells you to.
+The rest of this file stays valid for when the owner switches back; then only this line changes.
+
 **Which branch to start from:** `handoff`. Finished work goes from there to `main`, see "Branches and pull requests".
 
 ## What this is
@@ -87,7 +90,8 @@ The browser tests that CI does not run passed on the same work. Not run: tests t
 
 The owner's rule, 2026-12-25: **`handoff` is the place to work from. Finished work goes from `handoff` to `main`.**
 
-- **Local models build this project from now on.** Claude joins only when the owner asks.
+- **Who builds** is the line at the top of this file. The steps below are for local models, when it is their turn. Claude opens its
+  pull requests straight into `main`.
 - **Working:** make a branch from `handoff` for each task. Merge it into `handoff` yourself and push, with no need to wait for
   anyone. Half-done work may sit there, but it must not break the build or the tests. Never force-push `handoff`.
 - **Finished** means the whole task is done and its tests pass. Then open a pull request into `main`. **The owner merges it.** Never
@@ -117,8 +121,8 @@ Nothing here is started unless it says so. One task, one branch, one pull reques
 
 ### 1. Approved by the owner on 2026-12-24, build these first
 
-**Do not start these five.** On 2026-12-25 the owner paused local work, and Claude is building them now. They arrive as pull
-requests into `main`. Check there before you pick one up.
+**All five are built** and wait as open pull requests into `main` (2026-12-28): #108 voice dropdown, #107 hidden standing, #110 rumours,
+#111 weather, #109 sleight of hand. The notes below are what was asked for. Skip any whose pull request is merged.
 
 1. **Voice dropdown on the GM's Switch models page.** The admin's page has it: `VoiceField` in
    `web/src/features/models/ModelsPage.tsx`. Share it with `SwitchPage.tsx` in the same folder. The admin routes are in
@@ -141,6 +145,9 @@ Addons must not import each other. Quests, factions, rumours and challenges talk
 `librarian/src/core/storylinks.ts`; use it, or a hook in `core/hooks.ts`, for anything new.
 
 ### 2. Started, not finished
+
+Claude is working on the addon split, the music tagger, Lantern Deep and problem reports since 2026-12-28. Before you take one, look
+at the open pull requests and the newest branches. Music tagger steps 2 and 3 are in #114.
 
 | What | What works now | What is left |
 |---|---|---|
