@@ -6,6 +6,9 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Problem reports: Admin → Problem reports lists them from every world (text
+  that quotes a secret page stays hidden there); closed reports are dropped
+  after 180 days (setting `auditReportDays`, 0 keeps them all)
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

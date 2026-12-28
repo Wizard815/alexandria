@@ -6,6 +6,8 @@ import { trail } from '../src/core/trail.ts';
 import { chat, withAsker } from '../src/core/ai.ts';
 import { clean, prune, recorderOf } from '../src/features/auditlog/store.ts';
 import { run } from '../src/core/db.ts';
+import { levelWords } from '../src/core/levels.ts';
+import { pruneReports } from '../src/features/auditlog/reports.ts';
 
 test('TestAuditLog_ChangesAreKeptWithTheirSessionAndSecretsHidden', async () => {
   const k = await boot();
@@ -198,4 +200,60 @@ test('TestAuditLog_UploadsAreNeverWalkedByteByByte', () => {
   assert.equal(c.file, `[${big.length} bytes]`);
   assert.equal(c.nested.bytes, '[1000 bytes]');
   assert.equal(clean(big), `[${big.length} bytes]`);
+});
+
+test('TestAuditLog_AdminSeesReportsFromEveryWorldWithSecretsKeptOut', async () => {
+  const k = await boot();
+  try {
+    const secret = 'the harbour master is secretly the drowned king returned from the deep';
+    k.deps.library.classifiedGrams = () => levelWords(secret);
+    const a = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { category: 'slow', summary: 'The map took a minute to load' });
+    const b = await k.ok('POST', k.w2('/auditlog/report'), k.T.wendy, { category: 'bug', summary: 'Dice tray is empty' });
+    const s = await k.ok('POST', k.w('/auditlog/report'), k.T.gm, { category: 'wrong', summary: `Recap said ${secret} out loud` });
+    // Only the server admin, never a GM or a player.
+    assert.equal((await k.call('GET', '/api/admin/auditlog/reports', k.T.gm)).status, 403);
+    assert.equal((await k.call('GET', '/api/admin/auditlog/reports', k.T.jess)).status, 403);
+    const all = await k.ok('GET', '/api/admin/auditlog/reports', k.T.admin);
+    assert.equal(all.reports.length, 3);
+    assert.equal(all.open, 3);
+    assert.deepEqual(all.worlds.map((w: any) => [w.name, w.open]).sort(), [['Elsewhere', 1], ['Harbourtown', 2]]);
+    assert.equal(all.reports.find((r: any) => r.id === b.id).world, 'Elsewhere');
+    const hid = all.reports.find((r: any) => r.id === s.id);
+    assert.equal(hid.hidden, true);
+    assert.ok(!JSON.stringify(all).includes('drowned king'), 'classified text stays in its page');
+    assert.ok(!(await k.ok('GET', `/api/admin/auditlog/reports/${s.id}?format=md`, k.T.admin)).text.includes('drowned king'));
+    // The GM of that world still reads it in full.
+    assert.match((await k.ok('GET', k.w(`/auditlog/reports/${s.id}`), k.T.gm)).summary, /drowned king/);
+    // Filter by world, then fix one from the admin page.
+    assert.equal((await k.ok('GET', `/api/admin/auditlog/reports?world=${k.W2}`, k.T.admin)).reports.length, 1);
+    const fixed = await k.ok('PATCH', `/api/admin/auditlog/reports/${a.id}`, k.T.admin, { status: 'fixed', note: 'Tiles cached now' });
+    assert.equal(fixed.status, 'fixed');
+    assert.equal((await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).open, 1, 'the world sees the admin\'s fix');
+    assert.equal((await k.call('PATCH', `/api/admin/auditlog/reports/${s.id}`, k.T.admin, { status: 'fixed', note: '' })).status, 200, 'a hidden summary can still be closed');
+    assert.equal((await k.call('PATCH', '/api/admin/auditlog/reports/rep_nope', k.T.admin, { status: 'fixed' })).status, 404);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_ClosedReportsGoAfterTheirDaysOpenOnesStay', async () => {
+  const k = await boot();
+  try {
+    const old = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { summary: 'Old and fixed' });
+    const open = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { summary: 'Old but still open' });
+    const fresh = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { summary: 'Fixed yesterday' });
+    await k.ok('PATCH', k.w(`/auditlog/reports/${old.id}`), k.T.gm, { status: 'fixed' });
+    await k.ok('PATCH', k.w(`/auditlog/reports/${fresh.id}`), k.T.gm, { status: 'wontfix' });
+    const long = new Date(Date.now() - 200 * 86_400_000).toISOString();
+    run(k.deps.db, 'UPDATE auditlog_reports SET at = ?, updated_at = ? WHERE id IN (?, ?)', long, long, old.id, open.id);
+    run(k.deps.db, 'UPDATE auditlog_reports SET updated_at = ? WHERE id = ?', new Date(Date.now() - 86_400_000).toISOString(), fresh.id);
+    assert.equal(pruneReports(k.deps.db), 1, 'the default keeps closed reports 180 days');
+    const ids = (await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).reports.map((r: any) => r.id).sort();
+    assert.deepEqual(ids, [open.id, fresh.id].sort());
+    // 0 keeps them all; a short setting drops the one closed yesterday.
+    await k.ok('PATCH', k.w('/settings'), k.T.gm, { auditReportDays: 0 });
+    run(k.deps.db, 'UPDATE auditlog_reports SET updated_at = ? WHERE id = ?', long, fresh.id);
+    assert.equal(pruneReports(k.deps.db), 0);
+    await k.ok('PATCH', k.w('/settings'), k.T.gm, { auditReportDays: 30 });
+    assert.equal(pruneReports(k.deps.db), 1);
+    assert.equal((await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).reports.length, 1, 'the open one stays');
+  } finally { k.close(); }
 });
