@@ -6,6 +6,7 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

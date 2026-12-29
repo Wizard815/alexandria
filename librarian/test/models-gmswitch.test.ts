@@ -256,3 +256,42 @@ test('ModelsGmSwitch_EmbeddingModelIsRefusedForATextJob', async () => {
   assert.equal(looksLikeEmbedding('ternary-bonsai-2.5-27b-q2_0-mtp'), false);
   assert.equal(looksLikeEmbedding('tencent/hy4-flash'), false);
 });
+
+test('ModelsGmSwitch_GmPicksTheDefaultVoiceAndPlayersCannot', async () => {
+  const p = (await ok('POST', '/api/admin/models/providers', T.admin, { name: 'Voice box', kind: 'argos', baseUrl: fake.baseUrl, location: 'local' })).provider;
+  await ok('PUT', '/api/admin/models', T.admin, { jobs: { voice: { providerId: p.id, model: 'fake-kokoro', options: '{"speed":1.1}', enabled: true } } });
+  // Players can't list, hear or change it.
+  assert.equal((await call('GET', `${S()}/switch/voice`, T.player)).status, 403);
+  assert.equal((await call('POST', `${S()}/switch/voice/test`, T.player, { voice: 'bf_emma', text: 'x' })).status, 403);
+  assert.equal((await call('PUT', `${S()}/switch/voice`, T.player, { voice: 'bf_emma' })).status, 403);
+  // The GM (not an admin) lists the provider's voices and hears one.
+  let v = await ok('GET', `${S()}/switch/voice`, T.gm);
+  assert.equal(v.canChange, true);
+  assert.equal(v.model, 'fake-kokoro');
+  assert.ok(v.list.voices.length >= 2, JSON.stringify(v.list));
+  const pick = v.list.voices[1].id;
+  const r = await fetch(`${base}${S()}/switch/voice/test`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${T.gm}` }, body: JSON.stringify({ voice: pick, text: 'The ferry leaves at dawn.' }) });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') ?? '', /audio/);
+  assert.ok((await r.arrayBuffer()).byteLength > 0);
+  // Saving changes only the voice; the job's other options stay.
+  v = await ok('PUT', `${S()}/switch/voice`, T.gm, { voice: pick });
+  assert.equal(v.voice, pick);
+  const job = (await ok('GET', '/api/admin/models', T.admin)).jobs.find((j: any) => j.job === 'voice');
+  assert.deepEqual(job.options, { speed: 1.1, voice: pick });
+  assert.equal(job.providerId, p.id);
+  assert.equal(job.model, 'fake-kokoro');
+  assert.equal((await call('PUT', `${S()}/switch/voice`, T.gm, { voice: 'x'.repeat(101) })).status, 400);
+  // Access "off": the GM still lists and hears, but can't save.
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'off' });
+  v = await ok('GET', `${S()}/switch/voice`, T.gm);
+  assert.equal(v.canChange, false);
+  assert.match(v.why, /not let GMs change models/);
+  assert.equal((await call('PUT', `${S()}/switch/voice`, T.gm, { voice: '' })).status, 403);
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'switch' });
+  // "switch" is enough; '' goes back to the provider's default.
+  v = await ok('PUT', `${S()}/switch/voice`, T.gm, { voice: '' });
+  assert.equal(v.voice, '');
+  assert.deepEqual((await ok('GET', '/api/admin/models', T.admin)).jobs.find((j: any) => j.job === 'voice').options, { speed: 1.1 });
+  await ok('PUT', '/api/admin/models/gm-access', T.admin, { level: 'setup' });
+});
