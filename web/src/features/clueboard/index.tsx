@@ -1,7 +1,7 @@
 // Clue boards: notes as a detective's cork board. Drag cards anywhere, tap one pin and then another to tie red string
 // between them, tap a string's knot to cut it. A thread needs no arc: it branches by string.
 // The GM has their own board (Prep → Clue board), and reads each player's; every player has their own board and the
-// party's shared one, on My journal (ClueBoard, exported for it). See librarian/src/features/clueboard.
+// party's shared one, on My journal (the journalBoard slot). See librarian/src/features/clueboard.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { WebFeature } from '../registry.ts';
@@ -13,9 +13,9 @@ type Kind = 'note' | 'thread' | 'clue' | 'person' | 'place' | 'session';
  * What a card is about: a library page (Biblio articles too), a Compendium entry, a journal note or goal (`note`, a vault
  * path; `page` is its library id, for the GM) or a map mark (`map` says which map). Hidden when this viewer cannot read it.
  */
-import { FindBox, NoteText, type LinkKind } from './find.tsx';
-import { NoteEditor } from './NoteEditor.tsx';
-export { FindBox, NoteText, useFind, tagFor, type Hit, type LinkKind } from './find.tsx';
+import { FindBox, NoteText, type LinkKind } from '../minerva/find.tsx';
+import { NoteEditor } from '../minerva/NoteEditor.tsx';
+export { FindBox, NoteText, useFind, tagFor, type Hit, type LinkKind } from '../minerva/find.tsx';
 export type CardLink = { kind: LinkKind; id: string; title: string; page?: string; map?: string } | { kind: LinkKind; hidden: true } | null;
 const LINK_ICON: Record<LinkKind, string> = { page: 'fa-book', compendium: 'fa-book-atlas', note: 'fa-feather', mark: 'fa-map-location-dot' };
 const LINK_OPEN: Record<LinkKind, string> = { page: 'Open the page', compendium: 'Open in the Compendium', note: 'Open the note', mark: 'Show on the map' };
@@ -313,6 +313,9 @@ const feature: WebFeature = {
   id: 'clueboard',
   gmRoutes: [{ path: 'clueboard', element: <ClueBoardPage /> }],
   gmNav: [{ to: 'clueboard' }],
+  // The base pages show these without importing the clue board (ui/Slot.tsx): the pin button on library pages,
+  // Compendium entries and map marks, and the boards on a player's journal.
+  slots: { pinButton: PinButton, journalBoard: ClueBoard },
 };
 export default feature;
 

@@ -31,6 +31,12 @@ semver; a version with a `-` is a pre-release.
 - Music tagger step 5, Spotify playlists: approve and label playlists, tag
   songs, and let the picker play songs on the GM's Spotify; only song name,
   artist and playlist are kept, and no model sees them
+- Lights ship as an addon package: the "Run a light scene" action goes through the lights API like the other
+  actions, so Minerva's actions no longer need the lights code
+- The clue board ships as an addon package: base pages show its pin button through a slot (`ui/Slot.tsx`,
+  `WebFeature.slots`), and the journal's note editor and link finder moved to Minerva's folder
+- Biblio ships as an addon package: the Base System no longer imports it (accepted requests on an article's page
+  go through `core/pagewriters.ts`), so a Base System build leaves it out and worlds add it like any addon
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

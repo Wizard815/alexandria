@@ -5,7 +5,8 @@
 // own home (the world spell list, the item database), so the Codex, the shop,
 // the spell tree and the assistants all read the same thing.
 import { ShareButton, offerShare } from '../sessionchat/shared.tsx';
-import { PinButton } from '../clueboard/index.tsx';
+import { Slot } from '../../ui/Slot.tsx';
+import { hasFeature } from '../registry.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Loading, Markdown, MoreMenu, PageHead, Switch, useAction, useToast } from '../../ui/index.tsx';
@@ -171,7 +172,7 @@ function EntryView({ e, onChanged, onOpen }: { e: Entry & { text: string; data: 
       {isGM && e.data?.gmNotes && <p className="tiny muted"><strong>Your notes:</strong> {e.data.gmNotes}</p>}
       {e.attribution && <p className="tiny faint">{e.attribution}</p>}
       {!!e.alternatives?.length && <Alternatives e={e} onOpen={onOpen} onChanged={onChanged} />}
-      {!isGM && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><ShareButton type="compendium" id={e.id} title={e.name} /><PinButton link={{ kind: 'compendium', id: e.id }} title={e.name} /></div>}
+      {!isGM && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><ShareButton type="compendium" id={e.id} title={e.name} /><Slot name="pinButton" link={{ kind: 'compendium', id: e.id }} title={e.name} /></div>}
       {isGM && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <ErrorBox error={act.error} />
@@ -179,8 +180,8 @@ function EntryView({ e, onChanged, onOpen }: { e: Entry & { text: string; data: 
             { label: 'Edit spell', icon: 'fa-pen', outside: true, hidden: !spellId, run: () => setEditing(true) },
             { label: 'Share to chat', short: 'Share', icon: 'fa-share', outside: true, testid: 'share-btn', hidden: !(e.public !== false && e.editable !== 'item'), run: () => offerShare({ type: 'compendium', id: e.id, title: e.name }) },
             { label: e.public ? 'Hide from players' : 'Show to players', icon: e.public ? 'fa-eye-slash' : 'fa-eye', hidden: !spellId, disabled: act.busy, run: () => void act.run(async () => { await w.call('PUT', `/spells/s/${encodeURIComponent(spellId)}/meta`, { public: !e.public }); onChanged(e.public ? 'Hidden from players' : 'Players can read it now'); }) },
-            { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', run: () => pin('gm') },
-            { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', run: () => pin('party') },
+            { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', hidden: !hasFeature('clueboard'), run: () => pin('gm') },
+            { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', hidden: !hasFeature('clueboard'), run: () => pin('party') },
             { label: 'Open the Codex', icon: 'fa-book-journal-whills', hidden: e.kind !== 'spell', run: () => nav('../codex') },
             { label: 'Open the item database', icon: 'fa-box-open', hidden: e.editable !== 'item', run: () => nav('../items') },
           ]} />
