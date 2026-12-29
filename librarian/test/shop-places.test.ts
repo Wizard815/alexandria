@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { generateShop } from '../src/features/shop/gen.ts';
 import { arriveAt } from '../src/features/shop/index.ts';
-import { blocksFromText, specFromBlocks } from '../src/features/shop/blocks.ts';
+import { blocksFromText, specFromBlocks } from '../src/features/templates/shopblocks.ts';
 
 let base = '';
 let server: any;

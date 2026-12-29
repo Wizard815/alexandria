@@ -99,9 +99,16 @@ for (const a of plan.packaged) {
   for (const r of rules) files.push({ name: `rules/${r}.alxmod.json`, data: fs.readFileSync(path.join(RULES_DIR, ruleFiles.get(r).file)) });
   const w = webOut.get(a.id);
   if (w) files.push(...filesUnder(w.dir, 'web'));
-  const first = plan.parts.get(a.parts[0]);
-  // A plugin of a Base System part has no parent package to wait for (the base is always there): it ships as an addon.
-  const parent = first.kind === 'plugin' && first.parent && plan.parts.get(first.parent)?.kind !== 'base' ? plan.parts.get(first.parent)?.addon ?? first.parent : null;
+  // A package is a plugin only when all its parts are plugins of one other package. A plugin of a Base System part has
+  // no parent package to wait for (the base is always there), and a plugin whose parent ships in the same package
+  // (the battle board in maps) is just part of it: both ship as an addon.
+  const parents = new Set(a.parts.map((id) => {
+    const p = plan.parts.get(id);
+    if (p.kind !== 'plugin' || !p.parent || plan.parts.get(p.parent)?.kind === 'base') return null;
+    return plan.parts.get(p.parent)?.addon ?? p.parent;
+  }));
+  const only = parents.size === 1 ? [...parents][0] : null;
+  const parent = only && only !== a.id ? only : null;
   writePackage({
     id: a.id, name: a.name, version: a.version, kind: parent ? 'plugin' : 'addon', ...(parent ? { parent } : {}),
     summary: `${a.name}: ${a.parts.length} part${a.parts.length === 1 ? '' : 's'} (${a.parts.join(', ')})`,

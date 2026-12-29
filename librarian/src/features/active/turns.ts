@@ -20,7 +20,7 @@ import { parseJson } from '../../core/util.ts';
 import { worldInSession } from '../bible/when.ts';
 import { liveLines } from '../minerva/live.ts';
 import { findMonster } from '../modules/search.ts';
-import { adjacent, boardKey, currentBoard, feetBetween, ruleFor, matchTokens, sourceLabel, speedOf, stepToward, type Board, type BoardToken, type Measure } from '../battlemap/board.ts';
+import { adjacent, boardKey, boardLabel, feetBetween, readBoard, speedOf, stepToward, type Board, type BoardToken, type Measure } from '../../core/grid.ts';
 import type { Call } from './intents.ts';
 import { execCalls } from './exec.ts';
 import { addLog, getLog, getState, listLog, setLog, type LogRow } from './store.ts';
@@ -351,7 +351,7 @@ export function planMove(F: Field, temper: Temper, action: Action | null, target
 /** The board for the model: distances to each foe, what reaches now or after moving, who stands next to whom. */
 function boardText(F: Field, self: Fighter, actions: Action[], foes: Fighter[], allies: Fighter[]): string {
   const attacks = actions.filter((a) => a.kind !== 'other' && !/multiattack/i.test(a.name));
-  const lines = [`Battle board (${sourceLabel(F.board.source)}, ${F.feet} ft ${F.board.grid?.startsWith('hex') ? 'hexes' : 'squares'}; distances are straight lines, walls are not known). ${self.name} moves ${F.speed} ft.`];
+  const lines = [`Battle board (${boardLabel(F.board.source)}, ${F.feet} ft ${F.board.grid?.startsWith('hex') ? 'hexes' : 'squares'}; distances are straight lines, walls are not known). ${self.name} moves ${F.speed} ft.`];
   for (const f of foes) {
     const dd = distOf(F, f);
     if (dd === null) { lines.push(`- ${f.name}: not on the board`); continue; }
@@ -454,8 +454,10 @@ export async function proposeTurn(d: Deps, worldId: string, combatantId: string,
   const { temper, roll } = rollTemper(weights, o.rng);
   // The battle board, when the fight is on a map a VTT bridge (or Table Link) keeps: real distances.
   const s = settingsOf(d.db, worldId);
-  const board = currentBoard(d, worldId, s);
-  const matched = board ? matchTokens(d.db, worldId, board, list) : new Map<string, BoardToken>();
+  // Read through core/grid.ts: the battle board is part of the maps addon, which a world may not have.
+  const read = readBoard(d, worldId, s, list);
+  const board = read?.board ?? null;
+  const matched = read?.matched ?? new Map<string, BoardToken>();
   // Its foes: the player characters, and on a board any token the VTT calls friendly to the party (a PC or an ally NPC
   // the GM runs without a player account).
   const friendly = (f: Fighter) => matched.get(f.id)?.side === 'friend';
@@ -464,7 +466,7 @@ export async function proposeTurn(d: Deps, worldId: string, combatantId: string,
   const onParty = friendly(self);
   const foes = list.filter((f) => f.id !== self.id && up(f) && party(f) !== onParty);
   const allies = list.filter((f) => f.id !== self.id && up(f) && party(f) === onParty);
-  const field = fieldFor(board, ruleFor(board, s), matched, self.id, speedOf(sheet.text, sheet.data), allies);
+  const field = fieldFor(board, read?.rule ?? 'five', matched, self.id, speedOf(sheet.text, sheet.data), allies);
   const rules = rulesPick(temper, sheet.actions, foes, { hpFrac, text: sheet.text }, o.rng, field);
   let action = rules.action, target = rules.target, movement = rules.movement, narration = '';
   let source: Proposal['source'] = 'rules';

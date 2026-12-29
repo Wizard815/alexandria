@@ -5,7 +5,7 @@ import { PageHead } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { canManageWindows, detectMonitors, openDisplay, type Monitor } from './open.ts';
 import { panelUrl } from './names.ts';
-import { PANELS } from './panels.tsx';
+import { livePanels } from './panels.tsx';
 import { GM_NAMES } from '../../lib/gmnames.ts';
 import { useAssignments, useMainPrefs } from './prefs.ts';
 import './screens.css';
@@ -99,7 +99,7 @@ export default function ScreensPage() {
           <p className="small muted">One panel in its own window. The ↗ button on a page does the same.</p>
           <Pick id="panels" />
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            {PANELS.map((p) => (
+            {livePanels().map((p) => (
               <button key={p.id} type="button" className="btn small" title={p.desc} data-testid={`open-panel-${p.id}`} onClick={() => void open(panelUrl(info.slug, p.id), `alx-panel-${p.id}`, 'panels')}>
                 <i className={`fa-solid ${p.icon}`} aria-hidden="true" /> {p.title}
               </button>

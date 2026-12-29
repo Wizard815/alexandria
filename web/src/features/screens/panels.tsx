@@ -10,7 +10,7 @@ import ClockPage from '../clock/ClockPage.tsx';
 import ChatPage from '../sessionchat/Page.tsx';
 import { AssistantBody } from '../agent/AssistantWindow.tsx';
 import FogPanel from './FogPanel.tsx';
-import ScenePanel from '../scenes/ScenePanel.tsx';
+import { Slot, hasSlot } from '../../ui/Slot.tsx';
 import { TranscriptPanel } from '../audio/TranscriptView.tsx';
 import { GM_NAMES } from '../../lib/gmnames.ts';
 import '../agent/agent.css';
@@ -24,6 +24,8 @@ export interface PanelDef {
   /** A page (padded, scrolls) rather than something that fills its box itself. */
   page: boolean;
   render: () => ReactNode;
+  /** Drawn by an addon through this slot: the panel is offered only while some feature fills it. */
+  slot?: string;
 }
 
 // Names, icons and descriptions are the menu's (lib/gmnames.ts); only the panels that are not a menu page name themselves.
@@ -36,11 +38,14 @@ export const PANELS: PanelDef[] = [
   named('combat', 'combat', true, () => <GMCombat />),
   named('approvals', 'inbox', true, () => <GMApprovals />, 'Approvals'),
   named('sound', 'sound', true, () => <SoundBoard />),
-  named('scenes', 'scenes', true, () => <ScenePanel />),
+  // Scenes are part of the maps addon: listed only while it is here (it fills the panelScenes slot; addons load late).
+  { ...named('scenes', 'scenes', true, () => <Slot name="panelScenes" />), slot: 'panelScenes' },
   { id: 'fog', title: 'Map & fog', icon: 'fa-cloud', desc: 'Reveal or hide parts of the map for the players.', page: true, render: () => <FogPanel /> },
   named('chat', 'chat', true, () => <ChatPage />),
   named('clock', 'clock', true, () => <ClockPage />),
   named('quick', 'quick', true, () => <GMQuickEvents />),
   named('party', 'party', true, () => <GMParty />),
 ];
-export const panelById = (id: string) => PANELS.find((p) => p.id === id);
+/** The panels that can be shown now (an addon's panel only while the addon is here). */
+export const livePanels = () => PANELS.filter((p) => !p.slot || hasSlot(p.slot));
+export const panelById = (id: string) => livePanels().find((p) => p.id === id);

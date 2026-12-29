@@ -1,7 +1,7 @@
 // What a GM template is: its kind, the shape of each kind's spec, and how a spec is cleaned (every write goes through
 // cleanTemplate, so the store only ever holds a valid template). Pure: no database, no model.
 import { HttpError } from '../../core/util.ts';
-import { BLOCK_KINDS, specFromBlocks } from '../shop/blocks.ts';
+import { BLOCK_KINDS, specFromBlocks } from './shopblocks.ts';
 
 export const KINDS = ['guide', 'generator', 'macro', 'assist', 'shop', 'library', 'event', 'spell'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -47,7 +47,7 @@ export interface GuideSpec {
 export interface GeneratorSpec { generator: string; fields: { name: string; hint: string }[]; sections: string[]; instructions: string; folder: string }
 export interface MacroSpec { prompt: string; params: { name: string; label: string; default: string }[]; mode: 'do' | 'propose'; tools: string }
 export interface AssistSpec { layout: 'one' | 'cols' | 'rows' | 'grid' | 'side'; panes: string[]; prompt: string }
-import type { ShopBlock } from '../shop/blocks.ts';
+import type { ShopBlock } from './shopblocks.ts';
 export interface ShopSpec { guide: string; stock: string[]; priceNotes: string; shopType: string; blocks?: ShopBlock[] }
 export interface LibrarySpec { folder: string; titlePattern: string; sections: string[]; tags: string[]; body: string }
 /** How the assistant makes quick events (small things that happen to a player) for this world. */

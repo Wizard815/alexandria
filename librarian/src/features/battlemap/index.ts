@@ -16,6 +16,7 @@ import { HttpError, str } from '../../core/util.ts';
 import { ctx, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
 import { GRID_SCHEMA, gridRoutes } from './grid.ts';
+import { setBoardReader } from '../../core/grid.ts';
 import { BOARD_SCHEMA, allBoards, boardKey, currentBoard, diagonalsOf, feetBetween, ruleFor, matchTokens, moveToken, setLink, sourceLabel, type Board, type BoardToken } from './board.ts';
 
 const W = (res: any) => ctx(res).world.id;
@@ -104,6 +105,16 @@ function worldRoutes(d: Deps) {
   });
   return r;
 }
+
+// Minerva's creature turns read the fight's board through core/grid.ts, so they never import the battle board.
+setBoardReader({
+  part: 'battlemap',
+  read(d, worldId, s, list) {
+    const board = currentBoard(d, worldId, s);
+    return board ? { board, matched: matchTokens(d.db, worldId, board, list), rule: ruleFor(board, s) } : null;
+  },
+  label: sourceLabel,
+});
 
 const feature: Feature = {
   id: 'battlemap',
