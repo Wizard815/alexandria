@@ -1160,7 +1160,7 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
 }
 
 /** A JSON answer from a chat job, or null if the model is missing or its reply isn't JSON. Never throws for a model problem. */
-export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean } = {}): Promise<T | null> {
+export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean; throwUnavailable?: boolean } = {}): Promise<T | null> {
   try {
     const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0, noThink: opts.noThink }, signal);
     const t = r.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
@@ -1168,7 +1168,7 @@ export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMes
     const e = t.lastIndexOf('}');
     return s >= 0 && e > s ? JSON.parse(t.slice(s, e + 1)) : null;
   } catch (err) {
-    if (err instanceof ModelUnavailable || err instanceof SyntaxError) return null;
+    if (err instanceof SyntaxError || (err instanceof ModelUnavailable && !opts.throwUnavailable)) return null;
     throw err;
   }
 }

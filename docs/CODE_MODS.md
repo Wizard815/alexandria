@@ -138,7 +138,8 @@ More a Feature can do for a super addon:
 - Model calls: a code mod can't import the app's code, so `d.ai` gives it the
   app's own model jobs (with their queue, fallbacks and screening):
   `await d.ai.json(job, messages, { schema, maxTokens })` gives the parsed
-  object (or null when the model gave nothing usable), and
+  object, or null when the answer wasn't JSON. When the job has no model, or the
+  model refused (a wrong key, down), it throws with the reason to show the GM.
   `await d.ai.text(job, messages, { maxTokens })` gives the text. `job` is
   one of the text jobs (`gm` is the Game Master's model, `alt`, `chat`...).
 - Assistant tools (`mcpTools`): give `path` from the world, starting with

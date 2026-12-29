@@ -66,7 +66,8 @@ export interface Deps {
    */
   askJson?: (job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<any | null>;
   /** Model calls for code mods, which can't import the app's code: the same model jobs, queue, fallbacks and screening
-   *  as the app's own features (core/ai.ts). json gives the parsed object, or null when the model gave nothing usable. */
+   *  as the app's own features (core/ai.ts). json gives the parsed object, or null when the answer wasn't JSON; a job
+   *  with no model, or a model that refused, throws (ModelUnavailable) with the reason. */
   ai: {
     json: <T = any>(job: TextJob, messages: ChatMessage[], opts?: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean }) => Promise<T | null>;
     text: (job: TextJob, messages: ChatMessage[], opts?: { maxTokens?: number; temperature?: number }) => Promise<string>;
@@ -113,7 +114,9 @@ export function createApp(opts: AppOptions = {}) {
     ai: null as unknown as Deps['ai'],
   };
   deps.ai = {
-    json: (job, messages, o) => chatJson(deps, job, messages, undefined, o),
+    // A model that isn't set up or refused (ModelUnavailable) is thrown with its reason, so a mod can tell the GM why;
+    // only an answer that isn't JSON gives null.
+    json: (job, messages, o) => chatJson(deps, job, messages, undefined, { ...o, throwUnavailable: true }),
     text: async (job, messages, o) => (await chat(deps, job, { messages, maxTokens: o?.maxTokens, temperature: o?.temperature })).content,
   };
   // A check-in on /live stays fresh while its person keeps an event stream open.
