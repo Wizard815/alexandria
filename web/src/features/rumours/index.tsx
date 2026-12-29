@@ -1,7 +1,9 @@
 // Rumour Mill and Broadsheet (librarian/src/features/rumours). The GM keeps what is being said in each town and
 // whether it is true; players keep the rumours they heard (asking around, or a downtime day) and read the
 // broadsheet. After a session the mill suggests which rumours die out, spread or grow, and the GM approves.
-import { useState } from 'react';
+// A rumour with a DC is overheard on arrival: players whose passive Perception meets it hear it when the party gets
+// to its town, and see a note (OverheardNotice).
+import { useEffect, useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { Empty, ErrorBox, Field, Loading, Markdown, Modal, PageHead, Tabs, useAction } from '../../ui/index.tsx';
@@ -9,7 +11,7 @@ import { Chip } from '../../ui/blocks.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 
 type Truth = 'true' | 'partial' | 'false';
-interface Rumour { id: string; text: string; town: string; source: string; status: string; about: { id: string; name: string } | null; truth?: Truth; truthNote?: string; heard?: string[]; questId?: string | null }
+interface Rumour { id: string; text: string; town: string; source: string; status: string; about: { id: string; name: string } | null; truth?: Truth; truthNote?: string; heard?: string[]; questId?: string | null; dc?: number | null }
 interface List { here: string; towns: string[]; rumours: Rumour[]; waiting?: number }
 interface MillItem { id: string; rumourId: string; text: string; from: string; roll: number; change: 'dies' | 'spreads' | 'grows'; town: string }
 interface Sheet { id: string; number: number; title: string; body: string; status: 'draft' | 'published'; publishedAt: string | null }
@@ -33,7 +35,8 @@ function RumoursPage() {
       <PageHead title="Rumours" lead={isGM ? 'What people are saying in each town, and whether it is true (only you see that).' : 'What you have heard. Not all of it is true.'}>
         {isGM && tab === 'rumours' && (
           <>
-            <button type="button" className="btn primary" onClick={() => setEditing({ text: '', truth: 'true', town: d.here, source: '' })}>New rumour</button>
+            <button type="button" className="btn primary" onClick={() => setEditing({ text: '', truth: 'true', town: d.here, source: '', dc: 12 })}>New rumour</button>
+            {d.here && <button type="button" className="btn" disabled={act.busy} title="Players whose passive Perception meets a rumour's DC hear it now" onClick={() => void act.run(async () => { const out = await w.call<{ town: string; heard: { who: string; text: string }[] }>('POST', '/rumours/overhear', {}); setSaid(out.heard.length ? `Overheard in ${out.town}: ${out.heard.map((h) => `${h.who} heard “${h.text}”`).join('; ')}` : `Nobody overheard anything new in ${out.town}.`); })}>Overhear in {d.here}</button>}
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run(() => w.call('POST', '/rumours/seed', { count: 3 }))}>Roll 3 drafts</button>
             <button type="button" className="btn ghost" onClick={() => askAssistant(`Write three rumours going round ${d.here || 'the town the party is in'} (make_rumour, status draft): one true, one half true, one false, one aimed at a player character.`)}>Ask Minerva</button>
           </>
@@ -72,6 +75,7 @@ function RumourCard({ r, onEdit }: { r: Rumour; onEdit: () => void }) {
         <span>“{r.text}”</span>
         <div className="row">
           {isGM && r.truth && <Chip tone={TRUTH[r.truth][1]}>{TRUTH[r.truth][0]}</Chip>}
+          {isGM && r.dc != null && <Chip tone="muted" icon="fa-ear-listen">Overheard DC {r.dc}</Chip>}
           {r.status !== 'circulating' && <Chip>{r.status === 'draft' ? 'Draft' : r.status === 'spent' ? 'Died out' : 'Debunked'}</Chip>}
         </div>
       </div>
@@ -98,10 +102,11 @@ function RumourCard({ r, onEdit }: { r: Rumour; onEdit: () => void }) {
 function Editor({ r, towns, onClose }: { r: Partial<Rumour>; towns: string[]; onClose: () => void }) {
   const { w, members } = useWorld();
   const act = useAction();
-  const [d, setD] = useState({ text: r.text ?? '', truth: (r.truth ?? 'true') as Truth, truthNote: r.truthNote ?? '', town: r.town ?? '', source: r.source ?? '', about: r.about?.id ?? '', status: r.status ?? 'circulating' });
+  const [d, setD] = useState({ text: r.text ?? '', truth: (r.truth ?? 'true') as Truth, truthNote: r.truthNote ?? '', town: r.town ?? '', source: r.source ?? '', about: r.about?.id ?? '', status: r.status ?? 'circulating', dc: r.dc == null ? '' : String(r.dc) });
   const save = () => act.run(async () => {
-    if (r.id) await w.call('PATCH', `/rumours/r/${r.id}`, { ...d, about: d.about || null });
-    else await w.call('POST', '/rumours/r', { ...d, about: d.about || null });
+    const body = { ...d, about: d.about || null, dc: d.dc.trim() ? Number(d.dc) : null };
+    if (r.id) await w.call('PATCH', `/rumours/r/${r.id}`, body);
+    else await w.call('POST', '/rumours/r', body);
     onClose();
   });
   return (
@@ -124,6 +129,9 @@ function Editor({ r, towns, onClose }: { r: Partial<Rumour>; towns: string[]; on
               <option value="">(nobody)</option>
               {members.filter((m) => m.role !== 'gm').map((m) => <option key={m.id} value={m.id}>{m.character_name || m.display_name}</option>)}
             </select>
+          </Field>
+          <Field label="Overheard on arrival, DC" help="Players whose passive Perception meets this hear it when the party arrives in the town. Blank: only by asking around.">
+            <input className="input" type="number" min={1} max={30} style={{ width: 90 }} value={d.dc} placeholder="(no)" onChange={(e) => setD({ ...d, dc: e.target.value })} data-testid="rumour-dc" />
           </Field>
           <Field label="State">
             <select className="input" value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}>
@@ -209,8 +217,25 @@ function Sheets() {
   );
 }
 
+/** A player overheard rumours as the party arrived: a note until they close it (the rumours are on their page too). */
+function OverheardNotice() {
+  const { on, isGM } = useWorld();
+  const [got, setGot] = useState<{ town: string; rumours: { id: string; text: string }[] } | null>(null);
+  useEffect(() => (isGM ? undefined : on(['rumour-overheard'], (e) => setGot(e.data as { town: string; rumours: { id: string; text: string }[] }))), [on, isGM]);
+  if (!got) return null;
+  return (
+    <div className="card stack tight" role="status" data-testid="rumour-overheard" style={{ position: 'fixed', top: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 60, maxWidth: 420, padding: '10px 14px', borderLeft: '3px solid var(--accent)' }}>
+      <div className="row between"><b className="small"><i className="fa-solid fa-ear-listen" aria-hidden="true" /> Overheard in {got.town}</b>
+        <button type="button" className="btn small ghost" aria-label="Close" onClick={() => setGot(null)}><i className="fa-solid fa-xmark" /></button></div>
+      {got.rumours.map((r) => <span key={r.id} className="small">“{r.text}”</span>)}
+      <span className="tiny muted">Not all of it is true. It is on your Rumours page.</span>
+    </div>
+  );
+}
+
 const feature: WebFeature = {
   id: 'rumours',
+  overlay: OverheardNotice,
   gmRoutes: [{ path: 'rumours', element: <RumoursPage /> }],
   playerRoutes: [{ path: 'rumours', element: <RumoursPage /> }],
   gmNav: [{ to: 'rumours' }],

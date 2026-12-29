@@ -13,6 +13,11 @@
 //   POST   /api/worlds/:world/rumours/r/:id/quest         make it a lead in the quest log (GM)
 //   POST   /api/worlds/:world/rumours/seed                { town?, count? } draft rumours from the "Rumour seed" table (GM)
 //   POST   /api/worlds/:world/rumours/gather              { town? } a player asks around where the party is
+//   POST   /api/worlds/:world/rumours/overhear            { town? } (GM) players overhear the town's rumours now
+//
+// Overheard on arrival: a rumour with a DC (`dc`) is heard, without asking, by each player whose passive Perception
+// (sheet, else 10) meets it when the party arrives in its town (travel, or the shops' "Party is here"). At most two
+// per player per arrival, the ones aimed at them first. The GM gets a note of who heard what.
 //   GET    /api/worlds/:world/rumours/mill                the mill's waiting suggestions (GM)
 //   POST   /api/worlds/:world/rumours/mill                turn the mill now (GM; it turns by itself when a session closes)
 //   POST   /api/worlds/:world/rumours/mill/:id            { approve: true | false } (GM)
@@ -40,6 +45,10 @@ import { offerStoryLinks, storyLink } from '../../core/storylinks.ts';
 import { rollTableByName } from '../tables/index.ts';
 import { partyWhere } from '../travel/store.ts';
 import { weatherNow } from '../weather/index.ts';
+import { addHookRunner } from '../../core/hooks.ts';
+import { passiveScore } from '../sheet/bonuses.ts';
+
+const passiveOf = (db: DB, w: string, a: string, skill: string): number | null => { try { return passiveScore(db, w, a, skill); } catch { return null; } };
 
 const schema = `
 CREATE TABLE IF NOT EXISTS rumours (
@@ -59,6 +68,10 @@ CREATE TABLE IF NOT EXISTS rumours (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rumours_world ON rumours (world_id, status);
+CREATE TABLE IF NOT EXISTS rumours_place (
+  world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE,
+  last_place TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS rumours_mill (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
@@ -87,7 +100,14 @@ const CHANGES = ['dies', 'stays', 'spreads', 'grows'] as const;
 type Change = (typeof CHANGES)[number];
 const MAX_RUMOURS = 2000;
 
-interface RRow { id: string; world_id: string; text: string; truth: string; truth_note: string; town: string; source: string; about: string | null; status: string; heard: string; quest_id: string | null; origin: string; created_at: string; updated_at: string }
+interface RRow { id: string; world_id: string; text: string; truth: string; truth_note: string; town: string; source: string; about: string | null; status: string; heard: string; quest_id: string | null; origin: string; dc: number | null; created_at: string; updated_at: string }
+/** An overhear DC: a whole number 1-30, or null for "only by asking around". */
+const dcIn = (v: unknown): number | null => {
+  if (v === null || v === '' || v === undefined) return null;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 1 || n > 30) throw new HttpError(400, 'dc must be a whole number from 1 to 30, or null');
+  return n;
+};
 
 const heardOf = (r: RRow) => parseJson<string[]>(r.heard, []);
 const hasHeard = (r: RRow, accountId: string) => { const h = heardOf(r); return h.includes('party') || h.includes(accountId); };
@@ -103,13 +123,13 @@ function rumourOut(r: RRow, v: Viewer, nameOf: (id: string) => string) {
   return {
     id: r.id, text: r.text, town: r.town, source: r.source, status: r.status,
     about: r.about ? { id: r.about, name: nameOf(r.about) } : null,
-    ...(gm ? { truth: r.truth, truthNote: r.truth_note, heard: heardOf(r), questId: r.quest_id, origin: r.origin } : { mine: true }),
+    ...(gm ? { truth: r.truth, truthNote: r.truth_note, heard: heardOf(r), questId: r.quest_id, origin: r.origin, dc: r.dc ?? null } : { mine: true }),
     updatedAt: r.updated_at,
   };
 }
 
 /** Add a rumour (other addons: a faction's move, the Auto-Life news). Returns its id. */
-export function addRumour(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: { text: string; truth?: string; truthNote?: string; town?: string; source?: string; about?: string | null; status?: string; origin?: string }): string {
+export function addRumour(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: { text: string; truth?: string; truthNote?: string; town?: string; source?: string; about?: string | null; status?: string; origin?: string; dc?: number | null }): string {
   const text = String(b.text ?? '').trim().slice(0, 600);
   if (!text) throw new HttpError(400, 'text is required');
   const truth = b.truth ?? 'true';
@@ -119,8 +139,9 @@ export function addRumour(d: Pick<Deps, 'db' | 'hub'>, worldId: string, b: { tex
   if (b.about && !one(d.db, 'SELECT 1 FROM members WHERE world_id = ? AND account_id = ?', worldId, b.about)) throw new HttpError(400, 'about must be a member of this world');
   if (one<{ n: number }>(d.db, 'SELECT COUNT(*) AS n FROM rumours WHERE world_id = ?', worldId)!.n >= MAX_RUMOURS) throw new HttpError(409, `A world holds at most ${MAX_RUMOURS} rumours`);
   const rid = newId('rum_');
-  run(d.db, 'INSERT INTO rumours (id, world_id, text, truth, truth_note, town, source, about, status, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    rid, worldId, text, truth, String(b.truthNote ?? '').slice(0, 1000), String(b.town ?? '').slice(0, 120), String(b.source ?? '').slice(0, 120), b.about ?? null, status, String(b.origin ?? '').slice(0, 60), now(), now());
+  const dc = dcIn(b.dc);
+  run(d.db, 'INSERT INTO rumours (id, world_id, text, truth, truth_note, town, source, about, status, origin, dc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    rid, worldId, text, truth, String(b.truthNote ?? '').slice(0, 1000), String(b.town ?? '').slice(0, 120), String(b.source ?? '').slice(0, 120), b.about ?? null, status, String(b.origin ?? '').slice(0, 60), dc, now(), now());
   d.hub.emit(worldId, 'rumours', {}, gmAnd());
   return rid;
 }
@@ -135,6 +156,56 @@ export function gatherFor(d: Pick<Deps, 'db' | 'hub'>, worldId: string, accountI
   run(d.db, 'UPDATE rumours SET heard = ?, updated_at = ? WHERE id = ?', JSON.stringify([...heardOf(pick), accountId]), now(), pick.id);
   d.hub.emit(worldId, 'rumours', {}, gmAnd(accountId));
   return one<RRow>(d.db, 'SELECT * FROM rumours WHERE id = ?', pick.id)!;
+}
+
+const OVERHEAR_MAX = 2;
+/**
+ * The party is in `town`: every player whose passive Perception meets a circulating rumour's DC there hears it (at most
+ * two each, aimed-at-them first). Returns who heard what; the GM gets one note.
+ */
+export function overhear(d: Pick<Deps, 'db' | 'hub'>, worldId: string, town: string): { accountId: string; rumourId: string; text: string }[] {
+  if (!town.trim()) return [];
+  const pool = all<RRow>(d.db, "SELECT * FROM rumours WHERE world_id = ? AND status = 'circulating' AND dc IS NOT NULL AND town = ? COLLATE NOCASE ORDER BY dc, updated_at", worldId, town.trim());
+  if (!pool.length) return [];
+  const players = all<{ account_id: string }>(d.db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'player'", worldId).map((m) => m.account_id);
+  const out: { accountId: string; rumourId: string; text: string }[] = [];
+  tx(d.db, () => {
+    for (const a of players) {
+      const passive = passiveOf(d.db, worldId, a, 'Perception') ?? 10;
+      const fresh = pool.map((r) => one<RRow>(d.db, 'SELECT * FROM rumours WHERE id = ?', r.id)!).filter((r) => !hasHeard(r, a) && passive >= (r.dc ?? 99));
+      const pick = [...fresh.filter((r) => r.about === a), ...fresh.filter((r) => r.about !== a)].slice(0, OVERHEAR_MAX);
+      for (const r of pick) {
+        run(d.db, 'UPDATE rumours SET heard = ?, updated_at = ? WHERE id = ?', JSON.stringify([...heardOf(r), a]), now(), r.id);
+        out.push({ accountId: a, rumourId: r.id, text: r.text });
+      }
+    }
+  });
+  if (!out.length) return out;
+  for (const a of new Set(out.map((x) => x.accountId))) {
+    d.hub.emit(worldId, 'rumour-overheard', { town, rumours: out.filter((x) => x.accountId === a).map((x) => ({ id: x.rumourId, text: x.text })) }, gmAnd(a));
+    d.hub.emit(worldId, 'rumours', {}, gmAnd(a));
+  }
+  d.hub.emit(worldId, 'rumours', {}, gmAnd());
+  return out;
+}
+/** Overhear once per new place: the party's place changed since we last looked. */
+function arrivedAt(d: Pick<Deps, 'db' | 'hub'>, worldId: string, place: string) {
+  const p = place.trim();
+  if (!p) return;
+  const last = one<{ last_place: string }>(d.db, 'SELECT last_place FROM rumours_place WHERE world_id = ?', worldId)?.last_place ?? '';
+  if (last.toLowerCase() === p.toLowerCase()) return;
+  run(d.db, 'INSERT INTO rumours_place (world_id, last_place) VALUES (?, ?) ON CONFLICT (world_id) DO UPDATE SET last_place = excluded.last_place', worldId, p);
+  overhear(d, worldId, p);
+}
+
+// Arrivals: a travel change of place, or the shops' "Party is here" (the `arrived` hook). Once per app (database).
+const listening = new WeakSet<object>();
+function listenForArrivals(d: Pick<Deps, 'db' | 'hub'>) {
+  if (listening.has(d.db)) return;
+  listening.add(d.db);
+  const soon = (w: string, place: () => string) => setImmediate(() => { try { arrivedAt(d, w, place()); } catch (e: any) { console.error('rumours: overhear failed', e?.message ?? e); } });
+  addHookRunner(d.db, { arrived: (w, town) => { if (town) soon(w, () => town.name); } });
+  d.hub.tap((w: string, type: string) => { if (type === 'travel') soon(w, () => here(d.db, w)); });
 }
 
 /** Turn the mill: a suggestion per circulating rumour (the GM approves). Replaces suggestions still waiting. */
@@ -194,6 +265,7 @@ const feature: Feature = {
   worldRoutes: (d: Deps) => {
     const { db } = d;
     const r = Router();
+    listenForArrivals(d);
     const W = (res: any) => ctx(res).world.id;
     const V = (res: any) => ctx(res).viewer;
     const changed = (w: string) => d.hub.emit(w, 'rumours', {}, everyone);
@@ -226,7 +298,7 @@ const feature: Feature = {
 
     r.post('/r', requireGM, (req, res) => {
       const b = req.body ?? {};
-      const rid = addRumour(d, W(res), { text: b.text, truth: b.truth, truthNote: b.truthNote, town: b.town, source: b.source, about: b.about || null, status: b.status, origin: 'gm' });
+      const rid = addRumour(d, W(res), { text: b.text, truth: b.truth, truthNote: b.truthNote, town: b.town, source: b.source, about: b.about || null, status: b.status, origin: 'gm', dc: b.dc });
       changed(W(res));
       res.status(201).json(rumourOut(row(res, rid), V(res), nameOf(W(res))));
     });
@@ -240,9 +312,10 @@ const feature: Feature = {
       if (b.about && !one(db, 'SELECT 1 FROM members WHERE world_id = ? AND account_id = ?', w, b.about)) throw new HttpError(400, 'about must be a member of this world');
       const text = b.text === undefined ? x.text : str(b.text, 'text', { max: 600 }).trim();
       if (!text) throw new HttpError(400, 'text cannot be empty');
-      run(db, 'UPDATE rumours SET text = ?, truth = ?, truth_note = ?, town = ?, source = ?, about = ?, status = ?, updated_at = ? WHERE id = ?',
+      const dc = b.dc === undefined ? x.dc : dcIn(b.dc);
+      run(db, 'UPDATE rumours SET text = ?, truth = ?, truth_note = ?, town = ?, source = ?, about = ?, status = ?, dc = ?, updated_at = ? WHERE id = ?',
         text, b.truth ?? x.truth, b.truthNote === undefined ? x.truth_note : String(b.truthNote).slice(0, 1000), b.town === undefined ? x.town : String(b.town).slice(0, 120),
-        b.source === undefined ? x.source : String(b.source).slice(0, 120), b.about === undefined ? x.about : b.about || null, b.status ?? x.status, now(), x.id);
+        b.source === undefined ? x.source : String(b.source).slice(0, 120), b.about === undefined ? x.about : b.about || null, b.status ?? x.status, dc, now(), x.id);
       changed(w);
       res.json(rumourOut(row(res, x.id), V(res), nameOf(w)));
     });
@@ -326,6 +399,15 @@ const feature: Feature = {
       res.json({ ok: true });
     });
 
+    r.post('/overhear', requireGM, (req, res) => {
+      const w = W(res);
+      const town = str(req.body?.town, 'town', { max: 120, optional: true }) || here(db, w);
+      if (!town) throw new HttpError(400, 'Say which town (the party has no place set)');
+      const heard = overhear(d, w, town);
+      const nm = nameOf(w);
+      res.json({ town, heard: heard.map((x) => ({ who: nm(x.accountId), accountId: x.accountId, rumourId: x.rumourId, text: x.text })) });
+    });
+
     r.get('/sheets', requirePlayerOrGM, (_req, res) => {
       const gm = V(res).role === 'gm';
       res.json(all<any>(db, `SELECT * FROM rumours_sheets WHERE world_id = ? ${gm ? '' : "AND status = 'published'"} ORDER BY number DESC LIMIT 50`, W(res)).map(sheetOut));
@@ -368,6 +450,10 @@ const feature: Feature = {
 
     return r;
   },
+  migrate(db) {
+    const cols = (db.prepare('PRAGMA table_info(rumours)').all() as { name: string }[]).map((c) => c.name);
+    if (cols.length && !cols.includes('dc')) db.exec('ALTER TABLE rumours ADD COLUMN dc INTEGER');
+  },
   // After a session closes, the mill turns (the GM approves each change on the Rumours page).
   start: (d: Deps) => {
     const off = d.hub.tap((w: string, type: string) => {
@@ -378,7 +464,7 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'list_rumours', description: 'Rumours going round (town, who spreads it, who it is about). The GM also sees whether each is true, half true or false and what is really going on; a player sees only the rumours they heard, never whether they are true.', props: {}, call: () => ({ method: 'GET', path: '/rumours' }) },
-    { name: 'make_rumour', write: true, gmOnly: true, description: 'GM: add a rumour. truth: true, partial or false; truthNote says what is really going on (GM only). town is where it goes round; about is a player\'s account id when it is aimed at their character. status draft keeps it from being heard yet.', props: { text: { type: 'string' }, truth: { type: 'string', enum: [...TRUTHS] }, truthNote: { type: 'string' }, town: { type: 'string' }, source: { type: 'string' }, about: { type: 'string' }, status: { type: 'string', enum: ['draft', 'circulating'] } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/rumours/r', body: a }) },
+    { name: 'make_rumour', write: true, gmOnly: true, description: 'GM: add a rumour. truth: true, partial or false; truthNote says what is really going on (GM only). town is where it goes round; about is a player\'s account id when it is aimed at their character. status draft keeps it from being heard yet. dc (1-30): players whose passive Perception meets it overhear it when the party arrives in its town; leave it out for rumours heard only by asking around.', props: { text: { type: 'string' }, truth: { type: 'string', enum: [...TRUTHS] }, truthNote: { type: 'string' }, town: { type: 'string' }, source: { type: 'string' }, about: { type: 'string' }, status: { type: 'string', enum: ['draft', 'circulating'] }, dc: { type: 'integer' } }, required: ['text'], call: (a) => ({ method: 'POST', path: '/rumours/r', body: a }) },
   ],
 };
 
