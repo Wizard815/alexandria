@@ -28,6 +28,7 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { all } from '../../core/db.ts';
 import { requirePlayerOrGM } from '../../core/auth.ts';
+import { gmVoiceUnknown } from '../../core/gmvoice.ts';
 import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, settings } from '../../routes/_shared.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
@@ -115,7 +116,9 @@ const feature: Feature = {
     r.get('/watch', (_req, res) => {
       if (isGM(res)) throw new HttpError(403, 'The Squire is for players');
       const w = ctx(res).world.id;
-      res.json({ allowed: watchAllowed(d, w), on: watchOn(d, w, me(res)), nudges: listNudges(d, w, me(res)) });
+      const on = watchOn(d, w, me(res));
+      // Every GM mic is a room mic: the Squire hears names, but not that the GM called a roll or gave damage or coin.
+      res.json({ allowed: watchAllowed(d, w), on, nudges: listNudges(d, w, me(res)), ...(on && gmVoiceUnknown(d.db, w) ? { gmUnknown: true } : {}) });
     });
     r.put('/watch', (req, res) => {
       if (isGM(res)) throw new HttpError(403, 'The Squire is for players');

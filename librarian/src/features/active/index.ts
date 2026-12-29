@@ -23,6 +23,7 @@ import { all } from '../../core/db.ts';
 import { ctx, me, settings } from '../../routes/_shared.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { hasJob } from '../../core/ai.ts';
+import { gmVoiceUnknown, squiresWatching } from '../../core/gmvoice.ts';
 import { listSessions } from '../audio/api.ts';
 import { gmOnly } from '../../core/events.ts';
 import { CATEGORIES } from './cues.ts';
@@ -58,6 +59,8 @@ function routes(d: import('../../app.ts').Deps) {
       cards: listLog(d, w, { status: 'pending', limit: 50 }),
       // The GM's own mics: a room mic names no speaker, so Active mode and the wake word cannot tell it is the GM (the page warns).
       gmMics: myMics(w, me(res)),
+      // Players' watching Squires miss the GM the same way, in either mode.
+      gmUnknown: gmVoiceUnknown(d.db, w), squires: squiresWatching(d.db, w),
       // Turn help, both assistants: Minerva for the creatures, each player's Squire for their own turn.
       turns: { creatures: featureSetting<string>(settings(res), 'creatureTurns') ?? 'suggest', lines: featureSetting<number>(settings(res), 'creatureTurnLines') ?? 8, moveTokens: featureSetting<boolean>(settings(res), 'boardMoveTokens') === true, squire: featureSetting<boolean>(settings(res), 'squireTurnHelp') !== false && featureSetting<boolean>(settings(res), 'quickHelper') !== false, model: { gm: hasJob(d, 'gm'), helper: hasJob(d, 'helper') } },
     };

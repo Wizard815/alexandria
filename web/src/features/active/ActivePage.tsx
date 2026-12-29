@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useWorld } from '../../lib/world.tsx';
 import { CATEGORY_INFO, seesText, triggerText, useActive, useActiveLog, when, type Setting } from './shared.tsx';
+import { RoomMicCard } from './RoomMic.tsx';
 import './active.css';
 
 export default function ActivePage() {
@@ -78,17 +79,7 @@ function Settings() {
         ))}
       </div>
 
-      {s.mode === 'active' && s.listen.gm && !s.listen.room && s.gmMics.length > 0 && s.gmMics.every((m) => m.room) && (
-        <div className="card" role="alert" data-testid="active-room-mic">
-          <strong>Active mode can't hear you yet</strong>
-          <p className="small">{s.gmMics.length === 1 ? `Your mic (${s.gmMics[0].label}) is set` : 'Your mics are set'} as a room mic: it hears the whole table and names no speaker, so Active mode and the wake word skip what you say.</p>
-          <div className="row">
-            {s.gmMics.map((m) => <button key={m.id} type="button" className="btn small primary" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('PATCH', `/audio/mics/${m.id}`, { room: false }); await st.reload(); toast(`${m.label} is your own mic now`); })}>{s.gmMics.length === 1 ? "It's my own mic" : `${m.label} is my own mic`}</button>)}
-            <button type="button" className="btn small" disabled={act.busy} onClick={() => void put({ listen: { ...s.listen, room: true } })}>The room mic counts as my voice</button>
-          </div>
-          <p className="tiny muted">With the room mic as your voice, players' words it picks up can set things off too, and the wake word still needs your own mic.</p>
-        </div>
-      )}
+      <RoomMicCard s={s} reload={st.reload} />
 
       {s.turns && (
         <div className="card" data-testid="turn-help">

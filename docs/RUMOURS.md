@@ -20,6 +20,12 @@ own table) with a truth rolled for each: about 6 in 10 true, 2 half true, 2 fals
   not heard yet. A rumour aimed at their character comes first.
 - **Gather rumours**: a one-day DownTime activity that does the same.
 - The GM can **let them hear it**: the whole party or one player.
+- **Overheard on arrival**: give a rumour a DC ("Overheard on arrival, DC" in the editor; new rumours start at 12).
+  When the party arrives in its town, each player whose passive Perception (from their sheet, else 10) meets the
+  DC hears it without asking and gets a note on screen. Each player overhears at most two per arrival, rumours aimed
+  at them first. Arrival means Party travel moved them to a new place, or the GM set "Party is here" for a town on
+  the Shops page. Staying in the same place does not overhear again. **Overhear in <town>** on the Rumours page
+  does it now (say, when they walk into the tavern). A blank DC means the rumour is heard only by asking around.
 
 Players keep the rumours they heard on their Rumours page. They never see whether a rumour is true. What one
 player heard is theirs until the GM tells the party.

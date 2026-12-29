@@ -18,6 +18,9 @@
 //   PUT  /api/worlds/:world/models/switch            { job, providerId, model, fallback?: { providerId, model, allowCloud? } | null, follow?: true, confirmReindex? }
 //   POST /api/worlds/:world/models/switch/test       { job, which?: 'primary' | 'fallback' }
 //   POST /api/worlds/:world/models/switch/providers  setup only: { name, kind, baseUrl, apiKey, location }
+//   GET  /api/worlds/:world/models/switch/voice      { list (voices.ts), voice, canChange, why? }: the Voice job's default voice
+//   POST /api/worlds/:world/models/switch/voice/test { voice?, text }: a test phrase (300 characters at most) as audio; any GM
+//   PUT  /api/worlds/:world/models/switch/voice      switch: { voice } ('' = the provider's default); only the voice changes
 //   GET  /api/admin/models/gm-access                 { level }
 //   PUT  /api/admin/models/gm-access                 { level: 'off' | 'switch' | 'setup' }
 import type { Router } from 'express';
@@ -25,13 +28,14 @@ import type { Deps } from '../../app.ts';
 import type { Auth, WorldCtx } from '../../core/auth.ts';
 import { gmOnly } from '../../core/events.ts';
 import { HttpError } from '../../core/util.ts';
-import { ALL_JOBS, chainFor, inferLocation, jobConfig, jobHealth as rawHealth, ownJobConfig, pinned, setHealthListener, type Job, type JobConfig } from '../../core/ai.ts';
+import { ALL_JOBS, ModelUnavailable, speakWith, chainFor, inferLocation, jobConfig, jobHealth as rawHealth, ownJobConfig, pinned, setHealthListener, type Job, type JobConfig } from '../../core/ai.ts';
 import { listModels } from './argos.ts';
 import { startBulkBuild } from '../search/bulkbuild.ts';
 import { dropFactVectors } from '../bible/extract.ts';
 import { getPolicy, lifecycleTick, POLICIES, sessionLive, setManual, setPolicy, unloadEverything, type Policy } from './lifecycle.ts';
 import { vectorStore } from '../search/vectorstore.ts';
 import { testJob } from './probe.ts';
+import { voicesFor } from './voices.ts';
 import { KINDS, MASK, createProvider, getProvider, listProviders, metaGet, metaSet, normalizeBase, type Kind, type ProviderRow } from './providers.ts';
 
 export type GmAccess = 'off' | 'switch' | 'setup';
@@ -250,6 +254,55 @@ export function gmSwitchRoutes(d: Deps, r: Router, hooks: SwitchHooks, requireGM
     const dd = pinned(d, which);
     if (!chainFor(dd, job).length) return res.json({ ok: false, job, ms: 0, error: which === 'fallback' ? 'No backup is set for this role.' : 'No model is set for this role.' });
     res.json(await testJob(dd, job));
+  });
+
+  // ---- the Voice job's default voice (the provider and model stay in Admin → Models: they need options) ----
+  // The GM picks only the voice, from the list the voice model's provider gives. Saving needs "switch"; listing and
+  // hearing a voice are open to any GM, like Test. A voice set only in the server's environment is the admin's to change.
+  const voiceRow = () => {
+    const own = ownJobConfig(d, 'voice');
+    return own?.providerId ? own : null;
+  };
+  const voiceView = async (res: any) => {
+    const c = jobConfig(d, 'voice');
+    const own = voiceRow();
+    const level = accessFor(d, res);
+    const why = !c ? 'No voice model is set (Admin → Models → Voice).'
+      : !own ? 'The voice model is set in the server environment: the admin changes its voice there.'
+      : GM_ACCESS_LEVELS.indexOf(level) < GM_ACCESS_LEVELS.indexOf('switch') ? 'The admin has not let GMs change models (Admin → Models → GMs and models).' : undefined;
+    const voice = typeof c?.options?.voice === 'string' ? c.options.voice : '';
+    const list = await voicesFor(d, c ? { ...c, options: { ...(c.options ?? {}), voice: undefined } } : null);
+    return { list, voice, model: c?.model ?? null, canChange: !why, ...(why ? { why } : {}) };
+  };
+  r.get('/switch/voice', requireGM, async (_req, res) => { res.json(await voiceView(res)); });
+  r.post('/switch/voice/test', requireGM, async (req, res) => {
+    const c = jobConfig(d, 'voice');
+    if (!c) throw new HttpError(409, 'No voice model is set (Admin → Models → Voice)');
+    const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'Greetings, travellers. The tavern door creaks open.';
+    const voice = typeof req.body?.voice === 'string' ? req.body.voice.replace(/[^\w .:/@-]/g, '').trim().slice(0, 100) : '';
+    try {
+      const out = await speakWith(d, c, text, { voice: voice || undefined, format: 'mp3' });
+      res.setHeader('Cache-Control', 'no-store');
+      res.type(out.mime).send(Buffer.from(out.audio));
+    } catch (e: any) {
+      if (e instanceof ModelUnavailable) throw new HttpError(503, e.message);
+      throw new HttpError(502, `The voice model did not answer: ${String(e?.message ?? e).slice(0, 200)}`);
+    }
+  });
+  r.put('/switch/voice', requireGM, async (req, res) => {
+    mayChange(d, res, 'switch');
+    const own = voiceRow();
+    if (!own) throw new HttpError(409, jobConfig(d, 'voice') ? 'The voice model is set in the server environment: the admin changes its voice there' : 'No voice model is set (Admin → Models → Voice)');
+    if (req.body?.voice !== undefined && typeof req.body.voice !== 'string') throw new HttpError(400, 'voice must be text');
+    const raw = String(req.body?.voice ?? '');
+    if (raw.length > 100) throw new HttpError(400, 'That voice name is too long');
+    const voice = raw.replace(/[^\w .:/@-]/g, '').trim();
+    const options: Record<string, unknown> = { ...(own.options ?? {}) };
+    if (voice) options.voice = voice; else delete options.voice;
+    hooks.apply(d, { voice: { options: JSON.stringify(options) } }, accountOf(res), worldOf(res));
+    hooks.audit(d, worldOf(res), accountOf(res), 'models.gm_voice', `voice: ${voice || '(provider default)'}`);
+    tellChanged(d);
+    res.json(await voiceView(res));
   });
 
   r.post('/switch/providers', requireGM, (req, res) => {

@@ -5,7 +5,6 @@
   "addon": "minerva",
   "addonName": "Minerva",
   "requires": {
-    "agent": "^1",
-    "lights": "^1"
+    "agent": "^1"
   }
 }

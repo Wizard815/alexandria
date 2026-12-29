@@ -4,9 +4,7 @@
 // own token (so every route's own rules apply a second time), or a feature
 // function where one is exported.
 import type { Deps } from '../../app.ts';
-import { HttpError } from '../../core/util.ts';
 import { rollDice } from '../agent/intent.ts';
-import { runScene } from '../lights/engine.ts';
 
 export type Role = 'gm' | 'player';
 
@@ -261,9 +259,10 @@ export const ACTIONS: ActionDef[] = [
   // ---- lights ----
   {
     id: 'lights.scene', title: 'Run a light scene', group: 'Lights', description: 'Set the lights to a saved scene.', roles: ['gm'], args: [A({ name: 'scene', type: 'string', label: 'Scene name or id', required: true, maxLength: 80 })],
+    // Through the lights API like the other actions (lights is an addon: a world without it answers 404).
     run: async (rc, a) => {
-      try { const r = runScene(rc.d, rc.worldId, a.scene); return { scene: r.scene.name, queued: r.queued }; }
-      catch (e) { if (e instanceof HttpError) throw new ActionError(e.message, e.status); throw e; }
+      const r = await ok(rc, 'POST', `/lights/scenes/${encodeURIComponent(a.scene)}/run`);
+      return { scene: r.scene?.name ?? a.scene, queued: r.queued };
     },
   },
   // ---- Minerva ----
