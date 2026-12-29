@@ -2,10 +2,18 @@
 
 The music tagger tags your music library by how it sounds, so the sound board
 can pick music by vibe. It is a plugin of Sound (`features/vibetag`) and is
-built in steps. **Step 1 (this one):** Bard listens to the library and keeps
-what it heard, and a timing run tells you how long your whole library takes.
-Tags, the review page, play modes (Auto, Half, Manual) and Spotify playlists
-come in later steps.
+built in steps:
+
+1. **Listening:** Bard listens to the library and keeps what it heard; a timing
+   run tells you how long your whole library takes.
+2. **Tags:** each heard track gets tags from what it sounds like, and you fix
+   them on **Sound → Tags**. Each tag learns from your fixes.
+3. **Music by mood:** music is picked by its tags when a fight starts or ends,
+   the party arrives in a town or leaves it, or Minerva plays a vibe, in
+   **Auto**, **Half** (the default) or **Manual** mode.
+
+Still to come: genres looked up on Wikidata and Discogs (step 4), and Spotify
+playlists by song name, artist and playlist only (step 5).
 
 ## How it listens
 
@@ -71,3 +79,94 @@ API (GM only): `GET /api/worlds/:w/vibetag/status`,
   of memory. A run stops at the first such error instead of failing every track.
 - **Changing Bard's model** (for example to `general`) means every track is
   heard again: vectors from different models never mix.
+
+## Tags (step 2)
+
+On **Sound → Tags**, press **Tag the library**. Bard turns each tag's words
+into a vector once (they are kept), and every heard track is scored against
+every tag. It takes well under a second for a few hundred tracks.
+
+- **The tag list** starts with about 50 tags in six groups: Category (Combat,
+  Town, Dungeon…), Subcategory (a kind of one category: Skirmish is a kind of
+  Combat), Type (Orchestral, Folk, Choir…), Mood, Setting and Extras. Each has
+  words Bard compares the music with, like "merry tavern folk music with fiddle
+  and lute". Say how it **sounds**, not only what it is for. Add your own,
+  change the words, or switch a tag off under **Tag list**.
+- **How sure:** 70% or more and the tag is on; 40 to 70% is a maybe (dashed).
+  A tag counts for a track when it fits better than it fits your library's
+  usual track, and better than the track's other tags do. So the same track can
+  get different tags in a different library.
+- **Fixing:** the list shows the least sure tracks first. Press ✓ (yes) or ✗
+  (no) on a tag, or **+ tag** for one it is missing; ↺ takes a fix back. Your
+  fix always wins for that track. Once a tag has **5 yes and 5 no** fixes it
+  learns from them (a small classifier on Bard's vectors, started from what the
+  words said) and the other tracks move too. The Tag list shows what each tag
+  still needs.
+- **Sounds like this** lists the ten tracks that sound nearest, to fix a batch
+  of similar tracks at once.
+- **Mood map:** a track with no spot (not placed by you, by `moods.yaml` or by
+  a folder named calm, tense, sneaky or combat) gets one from its Calm, Tense,
+  Sneaky and Action tags, so the mood buttons and Active mode can play it.
+- **Tag packs:** **Export** saves the tag list and what the tags learned as a
+  JSON file (tick **with my fixes** to include them); **Import** brings one in.
+  What a tag learned only fits the Bard model that heard the music, so a pack
+  from another model brings just its tag list.
+
+Tags and fixes belong to a world; what Bard heard belongs to the server.
+
+## Music by mood (step 3)
+
+A **vibe** is a few words ("tense forest exploration"). Words that name a tag
+(or a plain word for one, like "fight" or "spooky") pick that tag; Bard hears
+the rest as words, so "haunted swamp" still finds swampy, haunted-sounding
+music. A mood (calm, tense, sneaky, combat) adds its spot on the mood map.
+
+Each track gets a fit from what it has: its tags, how it sounds, its mood spot.
+Only tracks close to the best fit are candidates; among them, a track that
+played in the last hour or that you skipped for this vibe goes down the list. A
+poor fit never wins just because the good ones played lately.
+
+**Modes** (top of Sound → Tags):
+
+| Mode | What happens when something asks for music |
+|---|---|
+| Auto | The best pick plays. At most one change every 90 seconds, except a fight starting, which changes at once |
+| Half (default) | A card shows on any page with the pick: **Play** or **Skip** (the next pick; the skipped one goes down the list for this vibe) |
+| Manual | The card shows the top five |
+
+**Signals** that ask for music, each with its own vibe and mood, each can be
+switched off: a fight starts (combat, combat corner), a fight ends
+(exploration, calm), the party arrives in a town (town), the party leaves town
+(travel). Signals only act in a world that uses the sound board.
+
+**Minerva and Active mode:** `play_music` takes a `vibe` ("tavern folk") as
+well as a mood. Those play at once, because the GM asked. The mood buttons,
+Active mode's music cues and `play_music` with a mood also use the tagger: the
+track that plays now stays if it still fits, otherwise a fitting track that did
+not play lately.
+
+**What fits?** at the top of the page lists the picks for any vibe without
+playing anything.
+
+API (GM only, under `/api/worlds/:w/vibetag`): `GET /tags`, `POST /tags/run`,
+`POST /vocab`, `PUT|DELETE /vocab/:id`, `GET /review?tag&state&q&offset&limit`,
+`PUT /review/:trackId/:tagId { yes: true|false|null }`,
+`GET /review/:trackId/like`, `GET|POST /pack`, `GET|PUT /picker`,
+`POST /pick { vibe?, tags?, mood?, area? }`, `POST /offer` (the same, as a
+signal would), `POST /suggestions/:id/play|skip|dismiss`.
+
+## What goes wrong (tags and picking)
+
+- **"Bard has not heard the library yet"**: run **Listen to the library** on
+  the Tagger tab first.
+- **"Bard is not set up, and these tags have new words"**: a new or changed tag
+  needs Bard to read its words once. Start Bard and press **Tag the library**.
+- **"Bard is running another model now"**: the library was heard with one CLAP
+  model and Bard now runs another. Listen to the library again, or set Bard
+  back.
+- **Every tag lands on a few odd tracks**: a small library of very different
+  sounds (sound effects mixed into music) skews what "usual" means. Keep
+  effects in `sfx/` and ambience in `ambience/`, and fix a few tags.
+- **No card shows in Half mode**: the signal is off, the world never used the
+  sound board, or what plays already fits best.
+- **Auto mode did not switch**: the music changed less than 90 seconds ago.

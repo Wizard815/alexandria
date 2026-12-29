@@ -102,11 +102,56 @@ export function indexOf(d: Deps, force = false): Index {
   return i;
 }
 
+// Plugins of Sound (the music tagger) can fill in mood spots for tracks that have none and choose which track a mood
+// plays. Sound never imports them: they register here.
+type MoodFill = (worldId: string, tracks: Track[]) => Map<string, { x: number; y: number }>;
+/** Pick a track for a mood spot and/or a vibe in words ("tense forest"). Null: no opinion (the nearest track plays). */
+export type MoodPicker = (worldId: string, ask: { spot: { x: number; y: number } | null; vibe: string | null; area?: string }, tracks: Track[], current: string | null) => Promise<Track | null> | Track | null;
+const fills = new WeakMap<Deps, MoodFill>();
+const pickers = new WeakMap<Deps, MoodPicker>();
+export const setMoodFill = (d: Deps, fn: MoodFill | null) => { if (fn) fills.set(d, fn); else fills.delete(d); };
+export const setMoodPicker = (d: Deps, fn: MoodPicker | null) => { if (fn) pickers.set(d, fn); else pickers.delete(d); };
+
+/** The world's music: the GM's own spots first, then moods.yaml and folder names, then the tagger's guess (src 'tagger'). */
+export function musicTracks(d: Deps, worldId: string): Track[] {
+  const over = new Map(all<any>(d.db, 'SELECT track_id, x, y FROM sound_moods WHERE world_id = ?', worldId).map((m) => [m.track_id, { x: m.x, y: m.y }]));
+  const list = withOverrides(indexOf(d).music, over);
+  const fill = fills.get(d);
+  if (!fill || list.every((t) => t.mood)) return list;
+  let spots: Map<string, { x: number; y: number }>;
+  try { spots = fill(worldId, list.filter((t) => !t.mood)); } catch { return list; }
+  return list.map((t) => (!t.mood && spots.has(t.id) ? { ...t, mood: { ...spots.get(t.id)!, src: 'tagger' as const } } : t));
+}
+
+/** What is playing on the music channel now (the sound_state row), or null. */
+export function currentMusic(d: Deps, worldId: string): any {
+  const s = one<any>(d.db, 'SELECT music FROM sound_state WHERE world_id = ?', worldId);
+  return s?.music ? JSON.parse(s.music) : null;
+}
+
+/** Play a track on the music channel (the same as the board's Play): allows it for players if aimed at them, keeps it as what is playing, sends the event. */
+export function playMusicTrack(d: Deps, worldId: string, t: Track, o: { volume: number; fadeMs: number; target: Target }) {
+  const ev = {
+    channel: 'music' as const, action: 'play' as const, url: `/api/worlds/${worldId}/sound/file/music/${t.id}`, volume: o.volume, loop: true, fadeMs: o.fadeMs, target: o.target,
+    id: t.id, title: t.title,
+  };
+  run(d.db, 'DELETE FROM sound_allowed WHERE world_id = ? AND kind = ?', worldId, 'music');
+  if (toPlayers(o.target)) run(d.db, 'INSERT OR REPLACE INTO sound_allowed (world_id, kind, file_id, expires_at) VALUES (?, ?, ?, NULL)', worldId, 'music', t.id);
+  run(d.db, 'INSERT OR IGNORE INTO sound_state (world_id) VALUES (?)', worldId);
+  run(d.db, 'UPDATE sound_state SET music = ?, updated_at = ? WHERE world_id = ?', JSON.stringify({ ...ev, at: now() }), now(), worldId);
+  return sendSound(d, worldId, ev);
+}
+
+/** What to tell the GM about who can hear music aimed at players. */
+export function musicHearing(d: Deps, worldId: string, t: Target): { playersHearing?: number; note?: string } {
+  if (!toPlayers(t)) return {};
+  const n = listeningPlayers(d, worldId, 'music');
+  return n ? { playersHearing: n } : { playersHearing: 0, note: NO_ONE };
+}
+
 /** What the sound library really holds, as a sentence the sound tools carry (the moods that have a track, the music areas, the ambience layer kinds). */
 export function soundHint(d: Deps, worldId: string): string {
-  const i = indexOf(d);
-  const over = new Map(all<any>(d.db, 'SELECT track_id, x, y FROM sound_moods WHERE world_id = ?', worldId).map((m) => [m.track_id, { x: m.x, y: m.y }]));
-  return libraryHint(i, withOverrides(i.music, over));
+  return libraryHint(indexOf(d), musicTracks(d, worldId));
 }
 
 /** How many players have the sound channel switched on (the GM's own devices do not count). */
@@ -145,9 +190,9 @@ const feature: Feature = {
     { name: 'get_sound_now', description: 'What music and ambience are playing now (a player sees only what is aimed at players). For the GM it also says how many players have each sound channel on.', props: {}, call: () => ({ method: 'GET', path: '/sound/now' }) },
     {
       name: 'play_music', write: true,
-      description: "GM: play background music. If the result has a note that no player has Allow sound on, tell the GM. Give a mood (calm, tense, sneaky or combat: the nearest track plays, in the area if given), or a trackId from list_sound_library. target: table (the GM's device, default), players or both.",
-      props: { mood: { type: 'string', enum: ['calm', 'tense', 'sneaky', 'combat'] }, area: { type: 'string', description: 'Music folder, e.g. dungeon' }, trackId: { type: 'string' }, volume: { type: 'number', description: '0 to 1' }, fadeMs: { type: 'integer' }, target: { type: 'string', enum: [...TARGETS] } },
-      call: (a) => (a.trackId ? { method: 'POST', path: '/sound/music/play', body: { trackId: a.trackId, volume: a.volume, fadeMs: a.fadeMs, target: a.target } } : { method: 'POST', path: '/sound/music/mood', body: { mood: a.mood ?? 'calm', area: a.area, volume: a.volume, fadeMs: a.fadeMs, target: a.target } }),
+      description: "GM: play background music. If the result has a note that no player has Allow sound on, tell the GM. Give a mood (calm, tense, sneaky or combat: the nearest track plays, in the area if given), a vibe in a few words (e.g. tense forest exploration, or tavern folk; with the music tagger on it picks by tags, else it plays by mood), or a trackId from list_sound_library. target: table (the GM's device, default), players or both.",
+      props: { mood: { type: 'string', enum: ['calm', 'tense', 'sneaky', 'combat'] }, vibe: { type: 'string', description: 'A few words: what the scene is, its mood, where it is' }, area: { type: 'string', description: 'Music folder, e.g. dungeon' }, trackId: { type: 'string' }, volume: { type: 'number', description: '0 to 1' }, fadeMs: { type: 'integer' }, target: { type: 'string', enum: [...TARGETS] } },
+      call: (a) => (a.trackId ? { method: 'POST', path: '/sound/music/play', body: { trackId: a.trackId, volume: a.volume, fadeMs: a.fadeMs, target: a.target } } : { method: 'POST', path: '/sound/music/mood', body: { mood: a.mood ?? (a.vibe ? undefined : 'calm'), vibe: a.vibe, area: a.area, volume: a.volume, fadeMs: a.fadeMs, target: a.target } }),
     },
     { name: 'stop_music', write: true, description: 'GM: fade out the background music.', props: { fadeMs: { type: 'integer' } }, call: (a) => ({ method: 'POST', path: '/sound/music/stop', body: { fadeMs: a.fadeMs } }) },
     {
@@ -169,8 +214,7 @@ const feature: Feature = {
     const idx = (force = false): Index => indexOf(d, force);
     const wid = (res: express.Response) => ctx(res).world.id;
     const url = (res: express.Response, kind: Kind, fid: string) => `/api/worlds/${wid(res)}/sound/file/${kind}/${fid}`;
-    const overrides = (worldId: string) => new Map(all<any>(db, 'SELECT track_id, x, y FROM sound_moods WHERE world_id = ?', worldId).map((m) => [m.track_id, { x: m.x, y: m.y }]));
-    const tracks = (worldId: string): Track[] => withOverrides(idx().music, overrides(worldId));
+    const tracks = (worldId: string): Track[] => musicTracks(d, worldId);
     const getState = (worldId: string) => {
       const s = one<any>(db, 'SELECT * FROM sound_state WHERE world_id = ?', worldId);
       return { music: s?.music ? JSON.parse(s.music) : null, ambience: s?.ambience ? JSON.parse(s.ambience) : null };
@@ -262,17 +306,7 @@ const feature: Feature = {
     });
 
     // ---- music -------------------------------------------------------------
-    const playTrack = (res: express.Response, t: Track, o: { volume: number; fadeMs: number; target: Target; reason?: string }) => {
-      const ev = {
-        channel: 'music' as const, action: 'play' as const, url: url(res, 'music', t.id), volume: o.volume, loop: true, fadeMs: o.fadeMs, target: o.target,
-        id: t.id, title: t.title,
-      };
-      const w = wid(res);
-      clearAllowed(w, 'music');
-      if (toPlayers(o.target)) allow(w, 'music', t.id, null);
-      setState(w, { music: { ...ev, at: now() } });
-      return sendSound(d, w, ev);
-    };
+    const playTrack = (res: express.Response, t: Track, o: { volume: number; fadeMs: number; target: Target }) => playMusicTrack(d, wid(res), t, o);
 
     r.post('/music/play', requireGM, (req, res) => {
       const t = idx().music.find((x) => x.id === String(req.body?.trackId));
@@ -280,15 +314,25 @@ const feature: Feature = {
       const ev = playTrack(res, tracks(wid(res)).find((x) => x.id === t.id)!, { volume: vol(req.body?.volume, 'volume', 0.7), fadeMs: fade(req.body?.fadeMs, 1500), target: target(req.body?.target, 'table') });
       res.json({ track: t, event: ev, ...hearing(wid(res), 'music', ev.target) });
     });
-    r.post('/music/mood', requireGM, (req, res) => {
-      // A corner name (calm, tense, sneaky, combat) stands for its spot on the map.
+    r.post('/music/mood', requireGM, async (req, res) => {
+      // A corner name (calm, tense, sneaky, combat) stands for its spot on the map. A vibe ("tense forest") goes to the
+      // music tagger when it is on; without it, a vibe with no mood or spot plays the calm corner's nearest track.
+      const vibe = typeof req.body?.vibe === 'string' && req.body.vibe.trim() ? str(req.body.vibe, 'vibe', { max: 200 }).trim() : null;
       const corner = typeof req.body?.mood === 'string' ? CORNERS[req.body.mood.trim().toLowerCase()] : undefined;
-      if (req.body?.mood !== undefined && !corner) throw new HttpError(400, `mood must be one of ${Object.keys(CORNERS).join(', ')}`);
-      const x = corner ? corner.x : spot(req.body?.x, 'x'), y = corner ? corner.y : spot(req.body?.y, 'y');
+      if (req.body?.mood !== undefined && req.body?.mood !== null && !corner) throw new HttpError(400, `mood must be one of ${Object.keys(CORNERS).join(', ')}`);
+      const hasSpot = !!corner || (req.body?.x !== undefined && req.body?.y !== undefined);
+      const spotAt = corner ? { ...corner } : hasSpot ? { x: spot(req.body?.x, 'x'), y: spot(req.body?.y, 'y') } : null;
+      if (!spotAt && !vibe) throw new HttpError(400, 'Give a mood, a spot (x and y) or a vibe');
       const area = req.body?.area ? str(req.body.area, 'area', { max: 120 }) : undefined;
-      const pick = nearest(tracks(wid(res)), x, y, area);
-      if (!pick) return res.json({ track: null, changed: false, fadeMs: 0, note: 'No track with a mood spot in that area' });
+      const list = tracks(wid(res));
       const cur = getState(wid(res)).music;
+      // The music tagger (when on) picks by tags too and passes over what played lately; else the nearest track.
+      let pick: Track | null = null;
+      const picker = pickers.get(d);
+      if (picker) { try { pick = await picker(wid(res), { spot: spotAt, vibe, area }, list, cur?.id ?? null); } catch { pick = null; } }
+      const at = spotAt ?? CORNERS.calm;
+      pick ??= nearest(list, at.x, at.y, area);
+      if (!pick) return res.json({ track: null, changed: false, fadeMs: 0, note: 'No track with a mood spot in that area' });
       const fadeMs = fade(req.body?.fadeMs, 4000);
       // Same track as now, for the same listeners: leave it playing, no new event. (A new target is a change.)
       if (cur?.id === pick.id && (req.body?.target === undefined || req.body.target === cur.target)) return res.json({ track: pick, changed: false, fadeMs: 0 });
