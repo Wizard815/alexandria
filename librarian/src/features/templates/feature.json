@@ -5,7 +5,6 @@
   "addon": "generators",
   "addonName": "Generators and templates",
   "requires": {
-    "encounters": "^1",
     "models": "^1",
     "spells": "^1"
   }

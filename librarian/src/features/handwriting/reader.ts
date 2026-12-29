@@ -16,7 +16,7 @@ import { ClassifiedRefused, GM_PRIORITY, ModelUnavailable, chat, jobConfig, with
 import { now } from '../../core/util.ts';
 import { buildHint } from '../audio/hint.ts';
 import { visionCheck } from '../models/sight.ts';
-import { readPdf } from './pdf.ts';
+import { readPdf } from '../../core/pdf.ts';
 import { MIME, fixPhoto, renderPage, tools, turnPicture, type Kind } from './images.ts';
 import { type Doc, type Page, audienceOf, fileOf, log, pagesOf } from './store.ts';
 

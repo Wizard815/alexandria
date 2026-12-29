@@ -18,7 +18,12 @@ import { featureSetting, type WorldSettings } from '../../core/policy.ts';
 import { gmAnd } from '../../core/events.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
-import { canRead, pagesOf, textOf, type Doc } from '../handwriting/store.ts';
+import type { Viewer } from '../../core/policy.ts';
+
+/** Text of a handwritten page for a spell import, from the Oracle's handwriting addon (it registers this). */
+export type PaperReader = (d: Deps, worldId: string, docId: string, viewer: Viewer, accountId: string, gm: boolean) => string | null;
+let paperReader: PaperReader | null = null;
+export function setPaperReader(f: PaperReader) { paperReader = f; }
 import { type ManaRules, maxCastLevel } from './mana.ts';
 import { DEFAULT_STUDY_LIMIT, EDIT_MODES, GRANT_TYPES, STUDY_LIMIT_TEXT, editModeFor, grantOut, matchNames, namesIn, pickBudget, pickCap, resolvePicks, rightsOf, saveRights, studyLimitFor, type EditMode, type Grant, type Picks, type StudyLimit } from './gain.ts';
 import { openStudy, proficiency, saveStudy, studies } from './study.ts';
@@ -242,10 +247,9 @@ export function changeRoutes(r: Router, d: Deps, h: GainHelpers) {
     }
     if (source === 'paper') {
       if (featureSetting<boolean>(S(res), 'handwritingOn') !== true) throw new HttpError(403, 'Handwriting intake is off in this world');
-      const doc = one<Doc>(db, 'SELECT * FROM handwriting_docs WHERE id = ? AND world_id = ?', String(b.docId ?? ''), W(res));
-      // A player's own page; the GM's view of a page a player shared, or their own.
-      if (!doc || !canRead(doc, ctx(res).viewer) || (!isGM(res) && doc.owner_id !== aid)) throw new HttpError(404, 'Handwritten page not found');
-      const text = pagesOf(d, doc).map(textOf).join('\n');
+      if (!paperReader) throw new HttpError(409, 'Handwriting (Oracle) is not installed');
+      const text = paperReader(d, W(res), String(b.docId ?? ''), ctx(res).viewer, aid, isGM(res));
+      if (text === null) throw new HttpError(404, 'Handwritten page not found');
       if (!text.trim()) throw new HttpError(409, 'Oracle has not read that page yet');
       return text;
     }

@@ -9,8 +9,7 @@ import { names } from '../../routes/_shared.ts';
 import { formatDate, getCalendar, getClock } from '../clock/api.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { lineIsAside } from './leak.ts';
-import { handwrittenForLog } from '../handwriting/feed.ts';
-import { momentsFor } from './hooks.ts';
+import { momentsFor, logSourceFor } from './hooks.ts';
 import { travelForLog } from '../travel/store.ts';
 
 export const SECTIONS = ['Recap', 'Key moments', 'Loot & coin', 'People met', 'Open threads'] as const;
@@ -98,7 +97,7 @@ export function gather(db: DB, worldId: string, range: { from: string; to: strin
   const worldStartMinutes = clockRows.length ? (clockRows[0].before_minutes as number) : getClock(db, worldId).minutes;
   const meetings = all<any>(db, `SELECT account_id, npc_name, source FROM encounters WHERE world_id = ? AND ${inRange('created_at')} ORDER BY created_at`, worldId, range.from, range.to)
     .map((e) => `${nm[e.account_id] ?? 'Someone'} met ${e.npc_name}${e.source === 'wander' ? ' while wandering' : ''}`);
-  const handwritten = handwrittenForLog(db, worldId, range.from, range.to);
+  const handwritten = logSourceFor('handwritten', db, worldId, range.from, range.to);
   const moments = momentsFor(db, worldId, range.from, range.to);
   const travel = travelForLog(db, worldId, range.from, range.to);
   return { from: range.from, to: range.to, worldStartMinutes, playerLines, gmLines, combat, coin, loot, broker, clock, audioSessionIds: range.sessionIds, notes, meetings, handwritten, moments, travel };

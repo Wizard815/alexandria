@@ -22,7 +22,7 @@ import { HttpError, id as newId, now, oneOf, parseJson, str } from '../../core/u
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { advance, getClock } from '../clock/api.ts';
 import { GM_SHELF, keepNote } from '../sessioncache/store.ts';
-import { PLACES, PLACE_LABEL, type Place } from '../encounters/script.ts';
+import { PLACES, PLACE_LABEL, type Place } from '../../core/places.ts';
 import {
   CHECK_KINDS, LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
   distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, planRow, poiRow, pointAt, pointsOf, reversed, routeRow, saveState, stateRow, stretch, travelSettings,

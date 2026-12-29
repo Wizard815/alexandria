@@ -8,7 +8,7 @@
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
 import { HttpError, parseJson } from '../../core/util.ts';
-import type { Place } from '../encounters/script.ts';
+import type { Place } from '../../core/places.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS travel_state (

@@ -1,6 +1,7 @@
 // "What were these days?": when the GM passes several days, they split them up in order (2 downtime, 3 travel,
 // 1 shopping, 1 stealing something). Downtime and travel days become Downtime rounds, one after another; the
-// other days only go in the clock's log. Used by the Downtime button and the world clock (Table and Clock page).
+// other days only go in the clock's log. Used by the Downtime button, and by the world clock's Pass days
+// (clock/PassDays.tsx) through the dayPlan slot.
 import { useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Modal, useAction } from '../../ui/index.tsx';
@@ -67,29 +68,5 @@ export function DayPlan({ days, onClose, onDone }: { days: number; onClose: () =
         </div>
       </div>
     </Modal>
-  );
-}
-
-/**
- * "Pass days" for the world clock. With DownTime on, the GM says what the days were first; with it off, the clock
- * just moves.
- */
-export function PassDays({ onDone, reason }: { onDone?: (msg: string) => void; reason?: string }) {
-  const { w, info } = useWorld();
-  const act = useAction();
-  const [days, setDays] = useState(2);
-  const [plan, setPlan] = useState(false);
-  const on = (info.settings as any).downtimeOn === true;
-  const pass = () => on ? setPlan(true) : act.run(async () => { await w.call('POST', '/clock/advance', { minutes: days * 1440, reason: reason || `${plural(days)} pass` }); onDone?.(`${plural(days)} passed`); });
-  return (
-    <span className="row" style={{ gap: 6, alignItems: 'center' }} data-testid="pass-days">
-      <style>{CSS}</style>
-      <span className="dt-step">
-        <input className="input" type="number" min={1} max={365} value={days} aria-label="Days to pass" style={{ width: 64 }} onChange={(e) => setDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} />
-      </span>
-      <button type="button" className="btn small" disabled={act.busy} onClick={() => void pass()} data-testid="pass-days-go">Pass days{on ? '…' : ''}</button>
-      <ErrorBox error={act.error} />
-      {plan && <DayPlan days={days} onClose={() => setPlan(false)} onDone={onDone} />}
-    </span>
   );
 }

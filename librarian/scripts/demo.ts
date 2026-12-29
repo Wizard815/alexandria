@@ -405,7 +405,7 @@ await step('handwriting: the Game Master\'s notebook (some lines shown to player
   // Oracle reads pictures: give the vision job a model the fake server says can see.
   if (providerId) await call('PUT', '/api/admin/models', admin, { jobs: { vision: { providerId, model: 'fake-vision', enabled: true } } });
   await call('PUT', `${W}/mods/handwriting-intake/enabled`, gm, { on: true });
-  const { makePdf } = await import('../src/features/handwriting/pdf.ts');
+  const { makePdf } = await import('../src/core/pdf.ts');
   const notebook = makePdf([
     { text: 'Session 23, the harbour\nMet Odo Fennick at the quay\nThe lighthouse went dark a month ago\n(a tower on a cliff, an arrow to a cave)\nVelmira pays the clerk ...' },
     { text: 'Loot\n- 40 gp from the crates\n- a brass key with a gull\nCaptain Brask wants a word\nAsk Old Hennet about the blue light' },
