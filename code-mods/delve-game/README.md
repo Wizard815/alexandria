@@ -190,6 +190,17 @@ Open `web/index.html?demo` from any static server (`python3 -m http.server` in `
 Alexandria in memory (`game/scripts/demo.gd`). `?demo=player` is the player view; `&scene=fight|rest|map|trap` sets
 up a moment for pictures.
 
+To play it for real without a server of your own, `tools/playtest.mjs` starts a throwaway Alexandria (the made-up
+demo world, fake models, data thrown away on Ctrl+C) with this mod approved, a delve ready to dive and three players'
+sheets: Jessamine with spells and slots, Anselm poisoned, Tomas at 0 HP. `--mana` makes it a mana world.
+
+```
+npm ci && npm --prefix web ci && npm run build          # once, in the Alexandria checkout
+node --experimental-strip-types code-mods/delve-game/tools/playtest.mjs [--port 8495] [--mana]
+```
+
+It answers on every address of the machine, so players can join from other devices on the LAN.
+
 ## Tests
 
 - `tools/test.sh`: 100 headless Godot checks (map layout, quick fights, the demo, GM and player views).
