@@ -25,6 +25,12 @@ semver; a version with a `-` is a pre-release.
   for music; a card with Play and Skip on every GM page; skipped and recently
   played tracks go down the list; `play_music` takes a `vibe`, and mood picks
   use the tags too
+- Music tagger step 4, genres from the web: artist and song from each file's
+  tags or name, genres from the file, Wikidata and (with the GM's own token)
+  Discogs nudge the tags; Bard still counts most
+- Music tagger step 5, Spotify playlists: approve and label playlists, tag
+  songs, and let the picker play songs on the GM's Spotify; only song name,
+  artist and playlist are kept, and no model sees them
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

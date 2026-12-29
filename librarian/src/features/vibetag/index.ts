@@ -23,6 +23,15 @@
 //   POST /pick                       { vibe?, tags?, mood?, area? }  the ranked picks, nothing plays
 //   POST /offer                      the same, as a signal would: auto plays, half and manual show the GM a card
 //   POST /suggestions/:id/play|skip|dismiss
+// Step 4, genres from the web (lookup.ts):
+//   GET|PUT /lookup                  on/off (on by default) and the GM's Discogs token; counts and the run going now
+//   POST /lookup/run  { force? }     read every music file's tags or name and ask Wikidata (and Discogs) for genres
+//   POST /lookup/stop
+// Step 5, Spotify playlists (spotifylists.ts): song name, artist and playlist only, never seen by a model.
+//   GET|PUT /spotify                 { source: library | spotify }  where the picker's music comes from
+//   POST /spotify/playlists          { link, tags? }  approve a playlist and label it; PUT|DELETE /spotify/playlists/:id
+//   POST /spotify/playlists/:id/sync read it again
+//   GET  /spotify/songs?q&playlist   songs with their tags; PUT /spotify/songs/:songId/:tagId { yes }  the GM's song tag
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
@@ -30,19 +39,24 @@ import { all, one, run, tx } from '../../core/db.ts';
 import { requireGM } from '../../core/auth.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { hasJob, jobConfig, listenAudio, listenText, ModelUnavailable } from '../../core/ai.ts';
-import { indexOf, setMoodFill, setMoodPicker } from '../sound/index.ts';
+import { indexOf, setMoodElsewhere, setMoodFill, setMoodPicker } from '../sound/index.ts';
 import { addHookRunner, removeHookRunner } from '../../core/hooks.ts';
 import { partOffIn } from '../../core/worldaddons.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { APPLY, MAYBE, MIN_NO, MIN_YES } from './learn.ts';
 import { GROUPS } from './vocab.ts';
 import { TAG_SCHEMA, checkGroup, headsView, modelOf, retag, reviewList, setLabel, slug, soundsLike, taggerSpots, tagsChanged, vocab, type TagState } from './tags.ts';
-import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSuggestion, rank, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
+import { MODES, PICK_SCHEMA, SIGNALS, dismissSuggestion, notePlay, offer, openSuggestion, pickFor, pickOut, playSpotifyFor, playSuggestion, rankHere, saveSettings, settingsOf, skipSuggestion, suggestionView, usesSound, vibeOf } from './pick.ts';
 import { exportPack, importPack } from './pack.ts';
+import { DISCOGS_NOTICE, LOOKUP_SCHEMA, lookupCounts, lookupSettings, lookupTrack, saveLookupSettings, type LookupCounts } from './lookup.ts';
+import { ALIASES } from './vocab.ts';
+import { CORNERS } from '../sound/library.ts';
+import { spotifyStatus } from '../sound/spotify.ts';
+import { SPOTIFY_SCHEMA, addPlaylist, labelPlaylist, lookupSongs, playlists, removePlaylist, setSongTag, setSource, songList, songsOf, sourceOf, syncPlaylist } from './spotifylists.ts';
 import type { Track } from '../sound/library.ts';
 import { clipStarts, decodeClip, fileKey, meanUnit, probeDuration, toBlob } from './clips.ts';
 
-const schema = TAG_SCHEMA + PICK_SCHEMA + `
+const schema = TAG_SCHEMA + PICK_SCHEMA + LOOKUP_SCHEMA + SPOTIFY_SCHEMA + `
 -- What Bard heard: one vector per clip (clip_at = where it starts, in seconds) and the track's mean (clip_at = -1).
 CREATE TABLE IF NOT EXISTS sound_vectors (
   file_key TEXT NOT NULL, model TEXT NOT NULL, clip_at REAL NOT NULL, dims INTEGER NOT NULL, vec BLOB NOT NULL,
@@ -68,6 +82,48 @@ CREATE TABLE IF NOT EXISTS vibetag_runs (
 type Kind = 'listen' | 'time';
 interface Live { id: string; kind: Kind; abort: AbortController }
 const live = new WeakMap<Deps, Live>();
+// Step 4: one web lookup at a time per server (the web sources ask for one request a second).
+interface LookupRun { worldId: string; abort: AbortController; startedAt: string; finishedAt: string | null; state: 'running' | 'finished' | 'stopped' | 'failed'; error: string | null; counts: LookupCounts }
+const lookups = new WeakMap<Deps, LookupRun>();
+
+function startLookup(d: Deps, worldId: string, tracks: Track[], force: boolean) {
+  const cur = lookups.get(d);
+  if (cur?.state === 'running') throw new HttpError(409, 'A genre lookup is already running. Wait for it or stop it.');
+  const s = lookupSettings(d, worldId);
+  if (!s.on) throw new HttpError(400, 'Web lookup is off for this world. Turn it on first.');
+  const gapMs = d.env.ALX_LOOKUP_GAP_MS !== undefined ? Number(d.env.ALX_LOOKUP_GAP_MS) : 1100;
+  const songs = songsOf(d, worldId).length;
+  const job: LookupRun = { worldId, abort: new AbortController(), startedAt: now(), finishedAt: null, state: 'running', error: null, counts: { total: tracks.length + songs, done: 0, found: 0, failed: 0, skipped: 0 } };
+  lookups.set(d, job);
+  // Scene and mood folder names are never read as an artist or album.
+  const skip = new Set(['music', ...Object.keys(CORNERS), ...Object.keys(ALIASES), ...vocab(d, worldId, false).flatMap((t) => [t.id, t.name.toLowerCase()])]);
+  const files = indexOf(d).files;
+  (async () => {
+    try {
+      for (const t of tracks) {
+        if (job.abort.signal.aborted) break;
+        const f = files.get(t.id);
+        if (!f) { job.counts.skipped++; continue; }
+        const r = await lookupTrack(d, t, f.abs, { token: s.token, force, skip, gapMs, signal: job.abort.signal });
+        job.counts.done++;
+        if (!r.who.artist) job.counts.skipped++;
+        if (r.found) job.counts.found++;
+        if (r.failed) job.counts.failed++;
+        if (r.asked) await new Promise((res) => setTimeout(res, gapMs));
+      }
+      // The approved Spotify playlists' songs: name and artist are search words; nothing of Spotify's goes to a model.
+      if (songs && !job.abort.signal.aborted) await lookupSongs(d, worldId, { token: s.token, force, gapMs, signal: job.abort.signal, onSong: (found, failed) => { job.counts.done++; if (found) job.counts.found++; if (failed) job.counts.failed++; } });
+      job.state = job.abort.signal.aborted ? 'stopped' : 'finished';
+    } catch (e: any) {
+      job.state = 'failed';
+      job.error = String(e?.message ?? e).slice(0, 200);
+    }
+    job.finishedAt = now();
+    // The new genres count at once, if the world was tagged before.
+    try { if (modelOf(d) && one(d.db, 'SELECT 1 FROM vibetag_world WHERE world_id = ? AND tagged_at IS NOT NULL', worldId)) await retag(d, worldId); } catch { /* tag again by hand */ }
+  })();
+}
+const lookupView = (j: LookupRun | undefined) => j && { state: j.state, startedAt: j.startedAt, finishedAt: j.finishedAt, error: j.error, ...j.counts };
 
 const NO_BARD = 'Bard is not set up. Start the bard service and set the Bard (listen) model under Admin → Models.';
 
@@ -208,6 +264,8 @@ const feature: Feature = {
     // turned the tagger off).
     setMoodFill(d, (w, tracks) => (partOffIn(d.db, w, 'vibetag') ? new Map() : taggerSpots(d, w, tracks)));
     setMoodPicker(d, (w, ask, tracks, current) => (partOffIn(d.db, w, 'vibetag') ? null : pickFor(d, w, ask, tracks, current)));
+    // With Spotify as the world's music source, play_music, cues and mood asks play a song on the GM's Spotify.
+    setMoodElsewhere(d, (w, ask) => (partOffIn(d.db, w, 'vibetag') || sourceOf(d, w) !== 'spotify' ? Promise.resolve(null) : playSpotifyFor(d, w, ask)));
     const music = () => indexOf(d).music;
     const accountOf = (res: any): string | null => res.locals?.auth?.account?.id ?? null;
     const lastOf = (kind: Kind, n: number) => runView(one(d.db, 'SELECT * FROM vibetag_runs WHERE kind = ? ORDER BY started_at DESC, rowid DESC LIMIT 1', kind), n);
@@ -249,6 +307,54 @@ const feature: Feature = {
       const cur = live.get(d);
       if (cur) cur.abort.abort();
       res.json({ stopped: !!cur });
+    });
+
+    // ---- step 4: genres from the web ----------------------------------------------------------------------------------
+    r.get('/lookup', requireGM, (_req, res) => {
+      const w = ctx(res).world.id;
+      const s = lookupSettings(d, w);
+      const files = indexOf(d).files;
+      const keys = music().map((t) => files.get(t.id)?.abs).filter((x): x is string => !!x).map(fileKey);
+      const j = lookups.get(d);
+      res.json({ on: s.on, discogs: s.discogs, discogsNotice: DISCOGS_NOTICE, counts: lookupCounts(d, keys), running: j?.worldId === w || j?.state === 'running' ? lookupView(j) : null });
+    });
+    r.put('/lookup', requireGM, (req, res) => res.json(saveLookupSettings(d, ctx(res).world.id, req.body ?? {})));
+    r.post('/lookup/run', requireGM, (req, res) => {
+      const m = music();
+      if (!m.length) throw new HttpError(400, 'The music library is empty. Put music in the music folder first.');
+      startLookup(d, ctx(res).world.id, m, req.body?.force === true);
+      res.status(202).json(lookupView(lookups.get(d)));
+    });
+    r.post('/lookup/stop', requireGM, (_req, res) => {
+      const j = lookups.get(d);
+      if (j?.state === 'running') j.abort.abort();
+      res.json({ stopped: j?.state === 'running' });
+    });
+
+    // ---- step 5: Spotify playlists (song name, artist and playlist only) ------------------------------------------
+    const spotifyView = (w: string) => ({ source: sourceOf(d, w), connected: spotifyStatus(d, w).connected, playlists: playlists(d, w), songs: songsOf(d, w).length });
+    r.get('/spotify', requireGM, (_req, res) => res.json(spotifyView(wid(res))));
+    r.put('/spotify', requireGM, (req, res) => { setSource(d, wid(res), req.body?.source); res.json(spotifyView(wid(res))); });
+    r.post('/spotify/playlists', requireGM, async (req, res) => { await addPlaylist(d, wid(res), req.body?.link, req.body?.tags ?? []); res.status(201).json(spotifyView(wid(res))); });
+    r.put('/spotify/playlists/:id', requireGM, (req, res) => { labelPlaylist(d, wid(res), String(req.params.id), req.body?.tags); res.json(spotifyView(wid(res))); });
+    r.post('/spotify/playlists/:id/sync', requireGM, async (req, res) => {
+      const w = wid(res);
+      if (!playlists(d, w).some((p) => p.id === req.params.id)) throw new HttpError(404, 'That playlist is not approved here');
+      await syncPlaylist(d, w, String(req.params.id));
+      res.json(spotifyView(w));
+    });
+    r.delete('/spotify/playlists/:id', requireGM, (req, res) => { removePlaylist(d, wid(res), String(req.params.id)); res.json(spotifyView(wid(res))); });
+    r.get('/spotify/songs', requireGM, (req, res) => {
+      const q = req.query as Record<string, string | undefined>;
+      const offset = Math.max(0, Number(q.offset ?? 0) || 0);
+      const limit = Math.min(100, Math.max(1, Number(q.limit ?? 30) || 30));
+      res.json(songList(d, wid(res), { q: q.q?.slice(0, 100), playlist: q.playlist, offset, limit }));
+    });
+    r.put('/spotify/songs/:songId/:tagId', requireGM, async (req, res) => {
+      const yes = req.body?.yes;
+      if (yes !== true && yes !== false && yes !== null) throw new HttpError(400, 'yes must be true, false or null');
+      await setSongTag(d, wid(res), String(req.params.songId), String(req.params.tagId), yes);
+      res.json({ ok: true });
     });
 
     // ---- step 2: tags -------------------------------------------------------------------------------------------
@@ -369,8 +475,7 @@ const feature: Feature = {
       const lim = req.body?.limit === undefined ? 5 : Number(req.body.limit);
       if (!Number.isInteger(lim) || lim < 1 || lim > 50) throw new HttpError(400, 'limit must be 1 to 50');
       const v = vibeOf(vocab(d, w), ask);
-      const cur = one<any>(d.db, 'SELECT music FROM sound_state WHERE world_id = ?', w);
-      const picks = await rank(d, w, v, { current: cur?.music ? JSON.parse(cur.music).id ?? null : null, limit: lim });
+      const picks = await rankHere(d, w, v, { limit: lim });
       res.json({ vibe: v, picks: picks.map(pickOut) });
     });
     r.post('/offer', requireGM, async (req, res) => {
@@ -380,7 +485,7 @@ const feature: Feature = {
       res.json(await offer(d, wid(res), askOf(req.body), why, { urgent: !!req.body?.urgent, mode: mode as any }));
     });
     const trackIdOf = (b: any) => (b?.trackId === undefined ? undefined : String(b.trackId));
-    r.post('/suggestions/:id/play', requireGM, (req, res) => res.json(playSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body))));
+    r.post('/suggestions/:id/play', requireGM, async (req, res) => res.json(await playSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body))));
     r.post('/suggestions/:id/skip', requireGM, (req, res) => res.json({ suggestion: skipSuggestion(d, wid(res), String(req.params.id), trackIdOf(req.body)) }));
     r.post('/suggestions/:id/dismiss', requireGM, (req, res) => { dismissSuggestion(d, wid(res), String(req.params.id)); res.json({ ok: true }); });
     return r;

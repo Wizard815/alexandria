@@ -3,6 +3,7 @@
 // Tags: Bard's guesses for each heard track, least sure first. Tap ✓ or ✗ on a tag to fix it (the tag learns from
 // fixes once it has five of each), add a tag a track is missing, hear what sounds like a track. The tag list itself
 // (names, the words Bard compares the music with) and tag packs are below.
+// Genres from the web (step 4): the lookup switch, the GM's Discogs token and the genres under each track.
 // Music by mood: the picker's mode (Auto, Half, Manual), the signals that ask for music, and "What fits?".
 import { useEffect, useState } from 'react';
 import { ErrorBox, Empty, Loading, Switch, useAction } from '../../ui/index.tsx';
@@ -14,7 +15,11 @@ interface Tag { id: string; group: Group; name: string; prompt: string; parent: 
 interface HeadInfo { id: string; name: string; group: Group; yes: number; no: number; learned: boolean; accuracy: number | null; needs: { yes: number; no: number } }
 interface TagsView { model: string | null; taggedAt: string | null; stale: boolean; groups: Group[]; vocab: Tag[]; heads: HeadInfo[]; thresholds: { apply: number; maybe: number; learnAt: { yes: number; no: number } } }
 interface TrackTag { id: string; name: string; group: Group; p: number; src: 'gm' | 'learned' | 'heard'; state: 'on' | 'maybe' | 'off' }
-interface TrackRow { id: string; path: string; title: string; area: string; tags: TrackTag[]; spot: { x: number; y: number } | null; likeness?: number }
+interface WebSource { source: 'file' | 'wikidata' | 'discogs'; genres: string[]; url: string | null; error: string | null }
+interface WebInfo { artist: string | null; title: string | null; album: string | null; from: 'tags' | 'name' | 'none'; sources: WebSource[] }
+interface TrackRow { id: string; path: string; title: string; area: string; tags: TrackTag[]; spot: { x: number; y: number } | null; likeness?: number; web?: WebInfo | null }
+interface LookupRun { state: 'running' | 'finished' | 'stopped' | 'failed'; error: string | null; total: number; done: number; found: number; failed: number; skipped: number }
+interface LookupView { on: boolean; discogs: boolean; discogsNotice: string; counts: { library: number; known: number; read: number; withGenres: number; failed: number; bySource: Record<string, number> }; running: LookupRun | null }
 interface Review { model: string | null; taggedAt: string | null; stale: boolean; untagged?: number; total: number; tracks: TrackRow[] }
 interface PickRow { id: string; title: string; path: string; area: string; score?: number; fit?: number; why?: string[] }
 interface Signal { on: boolean; vibe: string; mood: string | null; label: string }
@@ -27,6 +32,70 @@ const MODES: [Picker['mode'], string, string][] = [
   ['manual', 'Manual', 'Shows you the top five; you choose.'],
 ];
 const pct = (p: number) => `${Math.round(p * 100)}%`;
+const SOURCE_NAMES: Record<WebSource['source'], string> = { file: 'File', wikidata: 'Wikidata', discogs: 'Discogs' };
+
+/** Who the track is and the genres each source gave. Discogs genres carry their link and notice (Discogs' terms). */
+function WebGenres({ web }: { web: WebInfo }) {
+  const said = web.sources.filter((s) => s.genres.length);
+  if (!web.artist && !said.length) return null;
+  return (
+    <div className="tiny muted" style={{ marginTop: 4 }}>
+      {web.artist && <span>{web.artist}{web.title ? ` · ${web.title}` : ''}{web.from === 'name' ? ' (from the file name)' : ''}. </span>}
+      {said.map((s) => (
+        <span key={s.source} style={{ marginRight: 8 }}>
+          {SOURCE_NAMES[s.source]}: {s.genres.join(', ')}
+          {s.url && <> (<a href={s.url} target="_blank" rel="noreferrer">{s.source === 'discogs' ? 'Data provided by Discogs.' : 'source'}</a>)</>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Step 4: genres from the file's tags and the web, as hints next to Bard. */
+function WebLookup({ onDone }: { onDone: () => void }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const lv = useLoad(() => w.call<LookupView>('GET', '/vibetag/lookup'), [w]);
+  const [token, setToken] = useState('');
+  const v = lv.data;
+  const running = v?.running?.state === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => lv.reload(), 2000);
+    return () => clearInterval(t);
+  }, [running]);
+  const [wasRunning, setWasRunning] = useState(false);
+  useEffect(() => { if (wasRunning && !running) onDone(); setWasRunning(running); }, [running]);
+  const save = (b: Record<string, unknown>) => act.run(async () => { await w.call('PUT', '/vibetag/lookup', b); setToken(''); lv.reload(); });
+  if (!v) return <ErrorBox error={lv.error} />;
+  const r = v.running;
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="card-head"><h4 style={{ margin: 0 }}>Genres from the web</h4><span className="tiny muted">Artist and song come from the file's tags, else its name ("Artist - Song") or folders (Artist/Album/Song). The genres nudge the tags; what Bard hears counts most.</span></div>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Switch checked={v.on} label="Use genres from the web" disabled={act.busy} onChange={(on) => save({ on })} />
+        <span>{v.on ? 'On' : 'Off'}</span>
+        <button type="button" className="btn small primary" disabled={act.busy || running || !v.on} onClick={() => act.run(async () => { await w.call('POST', '/vibetag/lookup/run', {}); lv.reload(); })}>Look up genres</button>
+        <button type="button" className="btn small ghost" disabled={act.busy || running || !v.on} onClick={() => act.run(async () => { await w.call('POST', '/vibetag/lookup/run', { force: true }); lv.reload(); })} title="Read every file and ask every source again">Look up all again</button>
+        {running && <button type="button" className="btn small" onClick={() => act.run(async () => { await w.call('POST', '/vibetag/lookup/stop', {}); lv.reload(); })}>Stop</button>}
+      </div>
+      <p className="tiny muted" style={{ margin: '6px 0' }}>
+        {r && (r.state === 'running' ? `Looking up ${r.done} of ${r.total}…` : `Last lookup ${r.state}: ${r.done} of ${r.total} files, ${r.found} with genres${r.failed ? `, ${r.failed} could not be asked` : ''}.`)}
+        {' '}{v.counts.known} of {v.counts.library} files have an artist and song; {v.counts.withGenres} have genres (Wikidata {v.counts.bySource.wikidata ?? 0}, Discogs {v.counts.bySource.discogs ?? 0}).
+      </p>
+      {r?.error && <p className="tiny" style={{ color: 'var(--danger, #c33)' }}>{r.error}</p>}
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <strong className="tiny">Discogs</strong>
+        {v.discogs ? <><span className="tiny">Your token is saved.</span><button type="button" className="btn small ghost" disabled={act.busy} onClick={() => save({ discogsToken: null })}>Remove</button></>
+          : <><input type="password" autoComplete="off" placeholder="Personal access token" aria-label="Discogs personal access token" value={token} onChange={(e) => setToken(e.target.value)} />
+            <button type="button" className="btn small" disabled={act.busy || !token.trim()} onClick={() => save({ discogsToken: token })}>Save</button>
+            <span className="tiny muted">Optional. Make one at discogs.com → Settings → Developers.</span></>}
+      </div>
+      <p className="tiny muted" style={{ margin: '6px 0 0' }}>Wikidata needs no account. {v.discogsNotice}</p>
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
 
 function Chip({ t, onFix, busy }: { t: TrackTag; onFix: (yes: boolean | null) => void; busy: boolean }) {
   const gm = t.src === 'gm';
@@ -73,6 +142,7 @@ function TrackLine({ t, vocab, fix, busy, onLike, like }: { t: TrackRow; vocab: 
           {vocab.filter((v) => v.on && !shown.has(v.id)).map((v) => <option key={v.id} value={v.id}>{GROUP_NAMES[v.group]}: {v.name}</option>)}
         </select>
       </div>
+      {t.web && <WebGenres web={t.web} />}
       <ErrorBox error={act.error} />
       {like && (
         <div style={{ marginLeft: 16 }}>
@@ -171,7 +241,7 @@ export function TagsTab() {
   const v = tv.data;
   const fix = (trackId: string, tagId: string, yes: boolean | null) => act.run(async () => {
     const r = await w.call<{ track: TrackRow | null }>('PUT', `/vibetag/review/${trackId}/${tagId}`, { yes });
-    if (r.track) setRows((l) => l.map((x) => (x.id === trackId ? r.track! : x)));
+    if (r.track) setRows((l) => l.map((x) => (x.id === trackId ? { ...r.track!, web: x.web } : x)));
     setLike((m) => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, l.map((x) => (x.id === trackId && r.track ? { ...r.track, likeness: x.likeness } : x))])));
     tv.reload();
   });
@@ -208,6 +278,7 @@ export function TagsTab() {
             {rv.data && rv.data.total > rows.length && <button type="button" className="btn small" style={{ marginTop: 8 }} onClick={() => setLimit(limit + 30)}>Show more</button>}
           </>
         )}
+        <WebLookup onDone={() => { tv.reload(); rv.reload(); }} />
         {v && <TagList view={v} reload={() => { tv.reload(); rv.reload(); }} />}
       </div>
     </div>

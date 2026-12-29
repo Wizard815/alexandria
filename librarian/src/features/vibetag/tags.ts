@@ -13,6 +13,7 @@ import type { Track } from '../sound/library.ts';
 import { fromBlob, toBlob } from './clips.ts';
 import { APPLY, MAYBE, MIN_NO, MIN_YES, doubt, dot, headFromBlob, headP, headToBlob, stats, sure, trainHead, unit, type Head } from './learn.ts';
 import { ALIASES, DEFAULT_VOCAB, GROUPS, type Group } from './vocab.ts';
+import { genresOf, lookupSettings, nudge, webHints } from './lookup.ts';
 
 export const TAG_SCHEMA = `
 -- A world's tag list (seeded from vocab.ts the first time; a shipped tag the GM removes is kept, turned off).
@@ -183,12 +184,14 @@ export async function retag(d: Deps, worldId: string, o: { only?: string[]; trai
   const heard = heardTracks(d, worldId, model);
   const tv = await textVectors(d, model, all_.map((t) => t.prompt), o.signal);
   const Z = zMatrix(heard, all_.map((t) => tv.get(t.prompt)!));
+  // Step 4: genres from the file's tags and the web push each tag a little (lookup.ts). Bard's score stays the larger part.
+  const web = webHints(d, worldId, all_);
   const rows: [string, string, number, number][] = [];
   for (const t of tags) {
     const k = all_.indexOf(t);
     const zs = heard.map((_, i) => Z[i][k]);
     const head = o.train ? trainTag(d, worldId, model, t.id, heard, zs) : headOf(d, worldId, model, t.id);
-    heard.forEach((h, i) => rows.push([h.key, t.id, head ? headP(head, zs[i], h.vec) : sure(zs[i]), zs[i]]));
+    heard.forEach((h, i) => rows.push([h.key, t.id, nudge(head ? headP(head, zs[i], h.vec) : sure(zs[i]), web.get(h.key)?.get(t.id)), zs[i]]));
   }
   tx(d.db, () => {
     if (o.only) for (const t of tags) run(d.db, 'DELETE FROM sound_tags WHERE world_id = ? AND model = ? AND tag_id = ?', worldId, model, t.id);
@@ -349,11 +352,12 @@ export function reviewList(d: Deps, worldId: string, o: { tag?: string; state?: 
   if (o.tag) list = list.filter((x) => { const v = x.row?.get(o.tag!); return v && (o.state ? stateOf(v.p) === o.state : stateOf(v.p) !== 'off'); });
   if (o.q) { const q = o.q.toLowerCase(); list = list.filter((x) => x.h.track.path.toLowerCase().includes(q)); }
   list.sort((a, b) => b.doubt - a.doubt || a.h.track.path.localeCompare(b.h.track.path));
+  const discogs = lookupSettings(d, worldId).discogs;
   return {
     model, taggedAt: w?.tagged_at ?? null, stale: !w?.tagged_model || w.tagged_model !== model,
     untagged: heard.filter((h) => !table.has(h.key)).length,
     total: list.length,
-    tracks: list.slice(o.offset, o.offset + o.limit).map((x) => trackOut(x.h, tags, x.row)),
+    tracks: list.slice(o.offset, o.offset + o.limit).map((x) => ({ ...trackOut(x.h, tags, x.row), web: genresOf(d, x.h.key, discogs) })),
   };
 }
 
