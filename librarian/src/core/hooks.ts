@@ -36,6 +36,7 @@ export interface HookKit { chat(worldId: string, text: string): void; gmNote(wor
 
 const RUNNERS = new WeakMap<object, HookRunner[]>();
 export function addHookRunner(db: DB, r: HookRunner) { const l = RUNNERS.get(db) ?? []; l.push(r); RUNNERS.set(db, l); }
+export function removeHookRunner(db: DB, r: HookRunner) { const l = RUNNERS.get(db); if (l) RUNNERS.set(db, l.filter((x) => x !== r)); }
 const runners = (db: DB) => RUNNERS.get(db) ?? [];
 /** Later, once the caller's own message or response is out (so a hook's chat line comes after the roll). */
 export const later = (fns: (() => void)[]) => { if (fns.length) setImmediate(() => { for (const f of fns) { try { f(); } catch { /* a hook's follow-up never breaks the roll */ } } }); };

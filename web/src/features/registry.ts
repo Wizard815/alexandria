@@ -40,6 +40,9 @@ export interface WebFeature {
   chatActions?: ComponentType<{ message: ChatActionMessage; channel: 'table' | 'party' }>[];
   /** Tabs on the GM's House rules page for a system rule (shown while the rule `mod` is on), e.g. DownTime's activities. */
   houseRuleTabs?: { mod: string; title: string; component: ComponentType }[];
+  /** Components an addon puts into the Base System's own pages, by slot name (ui/Slot.tsx), e.g. the clue board's
+   * pin button on library pages and map marks. The base names the slot and its props; nothing shows when no addon fills it. */
+  slots?: Record<string, ComponentType<any>>;
 }
 /** What a chat action sees of a message. */
 export interface ChatActionMessage { id: string; authorId: string; kind: 'text' | 'roll' | 'share'; roll: { total: number; expr: string } | null }
@@ -67,6 +70,9 @@ export const topbars = flat((f) => f.topbar);
 export const gmBands = flat((f) => f.gmBand);
 export const chatActions = flat((f) => f.chatActions);
 export const houseRuleTabs = flat((f) => f.houseRuleTabs);
+export const slots = flat((f) => (f.slots ? Object.entries(f.slots).map(([name, component]) => ({ id: f.id, name, component })) : undefined));
+/** Is this feature here (compiled in, or an addon this world has on)? For a button that calls an addon's API. */
+export const hasFeature = (id: string) => FEATURES.some((f) => f.id === id);
 
 /** Adds features from addon packages (lib/addons.ts). Call before the app first draws; a feature already here is skipped. */
 export function addFeatures(list: WebFeature[]) {

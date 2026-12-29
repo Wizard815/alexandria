@@ -37,6 +37,7 @@ export default function AuditLogSettings() {
   const reads = (s.auditLogReads as string) ?? 'problems';
   const [slow, setSlow] = useState(String(s.auditLogSlowMs ?? 2000));
   const [days, setDays] = useState(String(s.auditLogDays ?? 30));
+  const [reportDays, setReportDays] = useState(String(s.auditReportDays ?? 180));
   const save = (patch: S) => act.run(async () => { await w.updateSettings(patch); await reloadInfo(); toast('Saved'); });
   return (
     <section className="card flush" data-testid="auditlog-settings">
@@ -67,6 +68,12 @@ export default function AuditLogSettings() {
           </span>
         </Row>
       </>}
+      <Row title="Keep closed reports for" help="Problem reports marked fixed or won’t fix are dropped this many days after. Open ones always stay. 0 keeps them all.">
+        <span className="row tight">
+          <input className="input" style={{ width: 70 }} type="number" min={0} max={3650} value={reportDays} aria-label="Days to keep closed reports" onChange={(e) => setReportDays(e.target.value)} onBlur={() => { const n = Number(reportDays); if (reportDays !== '' && n >= 0 && n <= 3650 && n !== s.auditReportDays) void save({ auditReportDays: Math.round(n) }); }} />
+          <span className="small muted">days</span>
+        </span>
+      </Row>
       {toastNode}
     </section>
   );

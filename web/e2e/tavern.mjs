@@ -223,7 +223,7 @@ try {
   await shot(gm.page, 'tavern-house-all');
 
   // A casino: the GM makes one from the six answers, plays an hour ahead, and simulates it.
-  await gm.page.getByRole('tab', { name: 'Casinos' }).click();
+  await gm.page.getByRole('tab', { name: 'Buildings' }).click();
   await gm.page.getByTestId('tavern-new-casino').click();
   await gm.page.getByTestId('casino-people').fill('24');
   await shot(gm.page, 'tavern-casino-new');
@@ -300,6 +300,49 @@ try {
     const u = await api(gmTok, 'POST', `/tavern/tables/${sim.id}/undo`).catch((e) => ({ error: e.message }));
     check(u.status === 'paused' || /nothing before|Nothing to undo/.test(u.error ?? ''), `undo puts the round back: ${u.status ?? u.error}`);
   }
+
+  // A building with its own tables: the GM starts from a ready-made inn card room, changes a table, adds one and saves it.
+  await gm.page.getByRole('tab', { name: 'Buildings' }).click();
+  await gm.page.getByTestId('tavern-new-casino').click();
+  await gm.page.getByTestId('casino-from').selectOption('inn-card-room');
+  await gm.page.getByTestId('casino-layout').waitFor({ timeout: 5000 });
+  check((await gm.page.getByTestId('casino-people').inputValue()) === '12', 'the ready-made building fills in its crowd');
+  await gm.page.getByTestId('casino-layout-add').click();
+  await gm.page.getByLabel('Game at table 3').selectOption('wyrms-wheel');
+  await gm.page.getByLabel('Name of table 3').fill('The little wheel');
+  await gm.page.getByLabel('Who sits at table 3').selectOption('0');
+  await shot(gm.page, 'tavern-building-new');
+  await gm.page.getByTestId('casino-generate').click();
+  const inn = gm.page.locator('section[data-testid="tavern-casino"]', { has: gm.page.getByRole('heading', { name: 'Inn card room', exact: true }) });
+  await inn.waitFor({ timeout: 10000 });
+  const innData = (await api(gmTok, 'GET', '/tavern/casinos')).casinos.find((c) => c.name === 'Inn card room');
+  check(innData?.kind === 'inn' && innData.tables.length === 3, `the inn has its three set tables: ${JSON.stringify(innData && innData.tables.map((t) => t.name))}`);
+  const houseOnly = innData?.tables.filter((t) => t.npcSeats === 0) ?? [];
+  check(houseOnly.length === 2 && houseOnly.every((t) => t.seated === 0), 'the House-only tables have nobody at them');
+  await inn.getByLabel('Who sits at The bluffing table').selectOption('3');
+  await gm.page.waitForTimeout(400);
+  check((await api(gmTok, 'GET', '/tavern/casinos')).casinos.find((c) => c.name === 'Inn card room')?.tables.find((t) => t.name === 'The bluffing table')?.npcSeats === 3, 'the GM capped the gamblers at a table');
+  // Bring the menu button to the middle first: a scroll while the menu is open closes it.
+  const innMore = inn.getByRole('button', { name: 'More for Inn card room', exact: true });
+  await innMore.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await gm.page.waitForTimeout(300);
+  await innMore.click();
+  await gm.page.getByRole('menuitem', { name: /Save as a ready-made building/ }).click();
+  await gm.page.getByTestId('tavern-save-building-name').fill('Our inn');
+  await gm.page.getByTestId('tavern-save-building').click();
+  await gm.page.waitForTimeout(500);
+  check((await api(gmTok, 'GET', '/tavern/buildings')).buildings.some((b) => b.name === 'Our inn' && b.source === 'world'), 'the building is saved to make more like it');
+  await inn.screenshot({ path: SHOTS ? path.join(SHOTS, 'tavern-building.png') : '/dev/null' }).catch(() => {});
+
+  // An empty table with just the House.
+  await gm.page.getByRole('tab', { name: 'Tables' }).click();
+  await gm.page.getByRole('button', { name: '＋ New table' }).click();
+  await gm.page.getByTestId('tavern-new-who').selectOption('empty');
+  await shot(gm.page, 'tavern-table-empty-new');
+  await gm.page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await gm.page.waitForTimeout(600);
+  const emptyT = (await api(gmTok, 'GET', '/tavern/tables')).tables.find((t) => t.npcSeats === 0 && !t.casino);
+  check(!!emptyT && emptyT.seats.every((x) => x.kind === 'house') && emptyT.status === 'setup', `an empty table waits with only the House: ${JSON.stringify(emptyT && emptyT.seats.map((x) => x.kind))}`);
 } catch (e) {
   problems.push(`crashed: ${e.stack ?? e}`);
 } finally {

@@ -23,6 +23,7 @@ import { HttpError, id, int, now, oneOf, str } from '../../core/util.ts';
 import { gmAnd } from '../../core/events.ts';
 import { ctx, isGM, me } from '../../routes/_shared.ts';
 import { visibleMarks } from '../../core/marks.ts';
+import { addPageWriter } from '../../core/pagewriters.ts';
 import {
   SCHEMA, SOURCE_KIND, backlinks, deleteTemplate, existingSource, exportAll, getArticle, importExport, importPages, listArticles, publish, purgeArticle,
   readerOf, republishAll, restoreArticle, restoreRevision, revision, revisions, saveArticle, saveTemplate, sourceId, templateOf, templates, timeline, trashArticle,
@@ -287,6 +288,18 @@ function routes(d: Deps) {
 
 const LEVEL = { type: 'string', enum: ['party', 'broker', 'gm', 'classified'], description: 'Who may read it. party: the players. broker: GM only, but the information broker may sell it. gm: the GM only (default). An AI cannot use classified.' };
 const FIELDS = { type: 'object', description: 'Infobox fields by key (see biblio_templates), e.g. {"home": "[[Old Kesh]]", "member_of": "[[The Gilded Hand]]"}. Only the keys given change; an empty string clears one.', additionalProperties: { type: 'string' } };
+
+// A request accepted on a Biblio article's page changes the article (its infobox, versions and place stay), not the
+// published page underneath it (core/pagewriters.ts).
+addPageWriter({
+  part: 'biblio',
+  write(d, worldId, pageId, input) {
+    const art = one<{ id: string }>(d.db, 'SELECT id FROM biblio_articles WHERE world_id = ? AND page_id = ? AND deleted_at IS NULL', worldId, pageId);
+    if (!art) return null;
+    const a = saveArticle(d, worldId, art.id, input.mode === 'append' ? { append: input.text, note: input.note } : { body: input.text, note: input.note }, { by: input.by, reader: readerOf(input.viewer) });
+    return { id: a.pageId, path: a.title, title: a.title, visibility: a.level, articleId: a.id };
+  },
+});
 
 const feature: Feature = {
   id: 'biblio',

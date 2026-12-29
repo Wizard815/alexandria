@@ -217,3 +217,15 @@ button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px
 .tv-game-card.turn { box-shadow: 0 0 0 2px var(--accent); }
 .tv-game-kind { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: rgba(0, 0, 0, 0.25); color: var(--accent); font-size: 1.1rem; }
 .tv-back { align-self: flex-start; }
+
+/* A building's tables as rows (New building, set tables). */
+.tv-layout { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 10px; padding: 10px; }
+.tv-layout-row { flex-wrap: wrap; gap: 6px; align-items: center; }
+.tv-layout-row > select:first-child { flex: 1 1 11em; width: auto; }
+.tv-layout-row > input.input { flex: 1 1 10em; width: auto; }
+.tv-layout-row .tv-who { flex: 0 1 12em; width: auto; }
+.tv-grid .tv-who { min-width: 9.5em; padding-top: 4px; padding-bottom: 4px; }
+.tv-toggle { align-items: center; gap: 10px; flex-wrap: nowrap; }
+.tv-toggle > span { cursor: pointer; }
+.tv-layout-row { padding-bottom: 6px; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); }
+.tv-layout-row:last-of-type { border-bottom: 0; }

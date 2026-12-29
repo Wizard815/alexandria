@@ -7,6 +7,39 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
+- Tavern games: buildings with their own tables. A new building (casino,
+  tavern, inn, gambling den or hall) starts from a ready-made layout (five
+  come with the Tavern games mod; mods add more under
+  content.tavernBuildings), from tables the GM lists, or rolled from its
+  size. Each table can take the crowd, just the House or up to n gamblers;
+  tables can be added, removed or made high limit later, and a building can
+  be saved as a ready-made layout
+- Tavern games: an empty table with just the House, waiting for players
+- Music tagger step 2, tags: Sound → Tags scores every heard track against a
+  tag list of about 50 tags (category, subcategory, type, mood, setting,
+  extras), the GM fixes them with ✓ and ✗, and a tag learns from 5 yes and 5
+  no fixes; "Sounds like this", tag packs (export and import), mood map spots
+  from tags for tracks with none
+- Music tagger step 3, music by mood: Auto, Half (default) and Manual modes;
+  a fight starting or ending and the party arriving in or leaving a town ask
+  for music; a card with Play and Skip on every GM page; skipped and recently
+  played tracks go down the list; `play_music` takes a `vibe`, and mood picks
+  use the tags too
+- Music tagger step 4, genres from the web: artist and song from each file's
+  tags or name, genres from the file, Wikidata and (with the GM's own token)
+  Discogs nudge the tags; Bard still counts most
+- Music tagger step 5, Spotify playlists: approve and label playlists, tag
+  songs, and let the picker play songs on the GM's Spotify; only song name,
+  artist and playlist are kept, and no model sees them
+- Lights ship as an addon package: the "Run a light scene" action goes through the lights API like the other
+  actions, so Minerva's actions no longer need the lights code
+- The clue board ships as an addon package: base pages show its pin button through a slot (`ui/Slot.tsx`,
+  `WebFeature.slots`), and the journal's note editor and link finder moved to Minerva's folder
+- Biblio ships as an addon package: the Base System no longer imports it (accepted requests on an article's page
+  go through `core/pagewriters.ts`), so a Base System build leaves it out and worlds add it like any addon
+- Problem reports: Admin → Problem reports lists them from every world (text
+  that quotes a secret page stays hidden there); closed reports are dropped
+  after 180 days (setting `auditReportDays`, 0 keeps them all)
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ErrorBox, Empty, Field, useAction, useToast } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
+import { SpotifyPlaylists } from './SpotifyTags.tsx';
 import { when } from '../../lib/format.ts';
 import { loadSpeakers, saveSpeakers, sinkSupported, type Channel, type Speakers } from './engine.ts';
 
@@ -96,6 +97,7 @@ export function SpotifyTab() {
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>Save the events before playing one. A new link is checked when you save.</p>
       </div>
+      <SpotifyPlaylists />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { HttpError, id, now, oneOf, str } from '../core/util.ts';
 import { ctx, isGM, me, settings } from './_shared.ts';
+import { writeOwnedPage } from '../core/pagewriters.ts';
 
 export default function requestRoutes(d: Deps) {
   const r = Router({ mergeParams: true });
@@ -44,7 +45,7 @@ export default function requestRoutes(d: Deps) {
   });
 
   // GM decides. body: { decision: 'accepted'|'rejected', reply?, apply?: { mode: 'append'|'replace'|'create', path?, visibility? } }
-  r.post('/:id/decide', requireGM, async (req, res) => {
+  r.post('/:id/decide', requireGM, (req, res) => {
     const c = ctx(res);
     const row = one<any>(db, 'SELECT * FROM requests WHERE id = ? AND world_id = ?', String(req.params.id), c.world.id);
     if (!row) throw new HttpError(404, 'Request not found');
@@ -61,13 +62,10 @@ export default function requestRoutes(d: Deps) {
         applied = d.library.save(c.world.id, { path: str(apply.path, 'apply.path', { max: 300 }), title: row.title, body: text, visibility: oneOf(apply.visibility, 'apply.visibility', ['gm', 'party'] as const, 'gm') }, me(res));
       } else {
         if (!row.page_id) throw new HttpError(400, 'This request is not about a page');
-        // A Biblio article is changed through Biblio, so it keeps its infobox, its versions and its place.
-        const art = one<any>(db, 'SELECT id FROM biblio_articles WHERE world_id = ? AND page_id = ? AND deleted_at IS NULL', c.world.id, row.page_id);
-        if (art) {
-          // Loaded here, not at the top: features load after the routes (a static import would be a cycle with the feature registry).
-          const { readerOf, saveArticle } = await import('../features/biblio/store.ts');
-          const a = saveArticle(d, c.world.id, art.id, mode === 'append' ? { append: text, note: 'From a request' } : { body: text, note: 'From a request' }, { by: me(res), reader: readerOf(c.viewer) });
-          applied = { id: a.pageId, path: a.title, title: a.title, visibility: a.level, articleId: a.id };
+        // A page an addon keeps (a Biblio article) is changed through that addon, so it keeps its own history and fields.
+        const owned = writeOwnedPage(d, c.world.id, row.page_id, { mode, text, note: 'From a request', by: me(res), viewer: c.viewer });
+        if (owned) {
+          applied = owned;
         } else {
           const pg = d.library.get(c.world.id, row.page_id, { accountId: c.viewer.accountId, role: c.viewer.role }) as any;
           applied = d.library.save(c.world.id, { path: pg.path, title: pg.title, frontmatter: pg.frontmatter, visibility: pg.visibility, body: mode === 'append' ? `${pg.body.trimEnd()}\n\n${text}\n` : text }, me(res));
