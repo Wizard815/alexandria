@@ -72,6 +72,30 @@ try {
   await probs.getByRole('button', { name: /Mark fixed/ }).click();
   await probs.getByText('No open reports.').waitFor({ timeout: 8000 });
   check(true, 'the GM marks it fixed');
+
+  // The server admin sees reports from every world on Admin → Problem reports.
+  await api(pl, 'POST', '/api/worlds/saltreach/auditlog/report', { category: 'slow', summary: 'The map took a minute to open' });
+  const actx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ad = await actx.newPage();
+  await ad.goto(base + '/admin/login');
+  await ad.getByLabel('Username').fill('admin');
+  await ad.getByLabel('Password').fill('library admin 123');
+  await ad.getByRole('button', { name: /sign in|log in/i }).click();
+  await ad.waitForURL((u) => u.pathname.startsWith('/admin') && !u.pathname.startsWith('/admin/login'), { timeout: 15000 });
+  await ad.goto(`${base}/admin/problem-reports`);
+  const adm = ad.getByTestId('admin-reports');
+  await adm.getByText(/The map took a minute/).first().waitFor({ timeout: 10000 });
+  check(await adm.locator('.al-world').first().isVisible(), 'the admin sees which world a report came from');
+  await adm.getByRole('tab', { name: 'All' }).click();
+  await adm.getByText(/My pack went blank/).first().waitFor({ timeout: 8000 });
+  check(true, 'the admin sees the fixed report too');
+  await adm.getByRole('tab', { name: 'Open' }).click();
+  await adm.getByTestId('problem-report').first().locator('.al-row').click();
+  await shot(ad, '7-admin-problem-reports');
+  await adm.getByRole('button', { name: /Mark fixed/ }).click();
+  await adm.getByText('No open reports in any world.').waitFor({ timeout: 8000 });
+  check(true, 'the admin marks it fixed');
+  await actx.close();
   const rep = gm.getByTestId('audit-report');
   check(await rep.getByText('Something went wrong').isVisible(), 'the report says something went wrong');
   check(await rep.getByText(/error.* in someone's app/).isVisible(), 'the app error is in the report');

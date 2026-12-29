@@ -47,6 +47,25 @@ fix**, or **Save for a fix** to get the report as a Markdown file. Someone
 can send at most 10 reports an hour. World settings → Session audit log →
 *Report a problem flag* shows it to everyone, only the GM, or no one.
 
+Reports marked fixed or won't fix are dropped once an hour after the days
+set in *Keep closed reports for* (180 by default, counted from when they were
+closed; 0 keeps them all). Open reports are never dropped.
+
+### Every world, for the server admin
+
+**Admin → Problem reports** lists the reports from every world on the
+server, newest first, with the world each came from and how many are open in
+each. Pick a world or Open, Fixed or All; open a report to read both logs,
+add a note, mark it fixed or save it as Markdown, as the GM can. The world's
+GM sees the change.
+
+The admin is not always that world's GM, so this page keeps the same rule as
+the rest of the log: classified text lives only in its page. A summary or
+note that quotes a page marked secret is replaced with a line saying so, and
+app or server lines that quote one are left out. The GM reads the report in
+full in the world's own Audit log, and a hidden note can only be changed
+there.
+
 ## Reading a session
 
 Pick a session (it opens on the newest). The report on top gives a verdict:
@@ -75,6 +94,7 @@ World settings → **Session audit log**:
 | `auditLogSlowMs` | 2000 | A request this slow counts as a warning |
 | `auditLogDays` | 30 | Older entries are dropped once an hour |
 | `auditReportButton` | `everyone` | Who sees the Report a problem flag: `everyone`, `gm`, `off` |
+| `auditReportDays` | 180 | Days a fixed or won't-fix report is kept after it was closed; open ones stay; 0 keeps them all |
 
 ## API and MCP
 
@@ -83,7 +103,9 @@ World settings → **Session audit log**:
 - `GET .../auditlog/export?session=&format=md|ndjson|json`
 - `POST .../auditlog/note {text}` (GM), `POST .../auditlog/client {message, stack, page}` (any member, 20 a minute)
 - `POST .../auditlog/report {category, summary, page, client}` (any member, 10 an hour), `GET .../auditlog/reports?status=`, `GET .../auditlog/reports/:id?format=md`, `PATCH .../auditlog/reports/:id {status, note}` (GM)
-- `DELETE .../auditlog?before=` clears it
+- `DELETE .../auditlog?before=` clears it (problem reports are kept)
+- Server admin: `GET /api/admin/auditlog/reports` (`?status ?world ?limit`) returns `{reports, worlds, open}`,
+  `GET /api/admin/auditlog/reports/:id?format=md`, `PATCH /api/admin/auditlog/reports/:id {status, note}`
 
 MCP tools for the GM (Minerva, Claude Desktop): `audit_sessions`,
 `audit_report`, `audit_entries`, `audit_problem_reports`. Ask "did last night's session go well?" or
@@ -96,6 +118,11 @@ MCP tools for the GM (Minerva, Claude Desktop): `audit_sessions`,
 - **The server's own lines are missing**: they show only to the server admin.
 - **An error happened but no app error shows**: the device was offline, or
   the same error was already sent in the last minute.
+- **A report says "Hidden: this quotes a secret page"**: it is on the admin
+  page, and the GM's words matched a page marked secret. Read it in that
+  world's Audit log.
+- **An old report is gone**: it was closed longer ago than *Keep closed
+  reports for*. Set it to 0 to keep every report.
 - **The file is big**: set Reads to *Problems only* and Detail to *Light*, or
   lower the days kept.
 

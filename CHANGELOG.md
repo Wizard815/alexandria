@@ -37,6 +37,9 @@ semver; a version with a `-` is a pre-release.
   `WebFeature.slots`), and the journal's note editor and link finder moved to Minerva's folder
 - Biblio ships as an addon package: the Base System no longer imports it (accepted requests on an article's page
   go through `core/pagewriters.ts`), so a Base System build leaves it out and worlds add it like any addon
+- Problem reports: Admin → Problem reports lists them from every world (text
+  that quotes a secret page stays hidden there); closed reports are dropped
+  after 180 days (setting `auditReportDays`, 0 keeps them all)
 - Battle board: Minerva plays creature turns from real token positions
   (reach, range, how far it moves, Dash, falling back, Pack Tactics
   advantage, long range, opportunity attacks); read_board, board_move_token

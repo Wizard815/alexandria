@@ -4,6 +4,7 @@
 import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
 import { id as newId, now, parseJson } from '../../core/util.ts';
+import { featureSetting, DEFAULT_SETTINGS, type WorldSettings } from '../../core/policy.ts';
 import { clean, entries, type Entry } from './store.ts';
 
 export const REPORTS_SCHEMA = `
@@ -94,6 +95,70 @@ export function setReport(db: DB, worldId: string, id: string, patch: { status?:
   if (!r) return false;
   run(db, 'UPDATE auditlog_reports SET status = ?, note = ?, updated_at = ? WHERE id = ?', patch.status ?? r.status, patch.note ?? r.note, now(), id);
   return true;
+}
+
+/** Days a closed report (fixed or won't fix) is kept after it was closed; 0 keeps them all. Open reports always stay. */
+export function reportDays(s: WorldSettings): number {
+  const n = Number(featureSetting<number>(s, 'auditReportDays') ?? 180);
+  return Number.isFinite(n) && n >= 0 ? n : 180;
+}
+
+/** Drop closed reports whose world keeps them for fewer days than they have been closed. Open reports are never dropped. */
+export function pruneReports(db: DB): number {
+  let n = 0;
+  for (const w of all<{ id: string; settings: string }>(db, 'SELECT id, settings FROM worlds')) {
+    const days = reportDays({ ...DEFAULT_SETTINGS, ...parseJson(w.settings, {}) } as WorldSettings);
+    if (!days) continue;
+    const before = new Date(Date.now() - days * 86_400_000).toISOString();
+    n += run(db, `DELETE FROM auditlog_reports WHERE world_id = ? AND status != 'open' AND COALESCE(updated_at, at) < ?`, w.id, before);
+  }
+  return n;
+}
+
+// ---- every world, for the server's admin -----------------------------------------------------------------------------
+
+/** A report as an admin sees it: which world it came from, and nothing that quotes a secret page (see guardReport). */
+export interface AdminReport extends Report { worldId: string; world: string; hidden: boolean; noteHidden: boolean }
+
+const HIDDEN = '[Hidden: this quotes a secret page. Read it in that world\'s Audit log.]';
+
+/**
+ * An admin is not always the GM of the world a report came from, so classified text stays in its page: a summary or
+ * note that quotes one is replaced, and app or server lines that quote one are dropped (docs/AUDIT_LOG.md).
+ */
+export function guardReport(r: Report, isSecret: (text: string) => boolean): Report & { hidden: boolean; noteHidden: boolean } {
+  const summaryHidden = isSecret(r.summary);
+  const noteHidden = !!r.note && isSecret(r.note);
+  const keep = (x: unknown) => !isSecret(typeof x === 'string' ? x : JSON.stringify(x) ?? '');
+  const client = r.client ? { ...r.client, recent: Array.isArray(r.client.recent) ? r.client.recent.filter(keep) : r.client.recent } : null;
+  return { ...r, summary: summaryHidden ? HIDDEN : r.summary, note: noteHidden ? HIDDEN : r.note, client, server: r.server.filter(keep), hidden: summaryHidden || noteHidden, noteHidden };
+}
+
+export interface WorldReports { id: string; name: string; open: number; total: number }
+
+/** Each world that has reports, with how many are open. */
+export function reportWorlds(db: DB): WorldReports[] {
+  return all<any>(db, `SELECT w.id, w.name, sum(CASE WHEN r.status = 'open' THEN 1 ELSE 0 END) AS open, count(r.id) AS total
+    FROM auditlog_reports r JOIN worlds w ON w.id = r.world_id GROUP BY w.id ORDER BY open DESC, w.name`)
+    .map((w) => ({ id: w.id, name: w.name, open: Number(w.open), total: Number(w.total) }));
+}
+
+/** Reports from every world, newest first (or one world's), guarded for the admin. */
+export function listAllReports(db: DB, isSecret: (text: string) => boolean, opts: { status?: string | null; worldId?: string | null; limit?: number } = {}): AdminReport[] {
+  const parts = ['1 = 1'];
+  const args: unknown[] = [];
+  if (opts.status) { parts.push('r.status = ?'); args.push(opts.status); }
+  if (opts.worldId) { parts.push('r.world_id = ?'); args.push(opts.worldId); }
+  const who = new Map<string, Record<string, string>>();
+  const namesOf = (w: string) => { if (!who.has(w)) who.set(w, names(db, w)); return who.get(w)!; };
+  return all<any>(db, `SELECT r.*, w.name AS world_name FROM auditlog_reports r JOIN worlds w ON w.id = r.world_id WHERE ${parts.join(' AND ')} ORDER BY r.at DESC LIMIT ?`, ...args, Math.min(500, opts.limit ?? 100))
+    .map((r) => ({ ...guardReport(toReport(r, namesOf(r.world_id), true), isSecret), worldId: r.world_id, world: r.world_name }));
+}
+
+/** One report from any world, guarded for the admin. */
+export function getAnyReport(db: DB, id: string, isSecret: (text: string) => boolean): AdminReport | null {
+  const r = one<any>(db, 'SELECT r.*, w.name AS world_name FROM auditlog_reports r JOIN worlds w ON w.id = r.world_id WHERE r.id = ?', id);
+  return r ? { ...guardReport(toReport(r, names(db, r.world_id), true), isSecret), worldId: r.world_id, world: r.world_name } : null;
 }
 
 export const openCount = (db: DB, worldId: string): number => Number(one<{ n: number }>(db, `SELECT count(*) AS n FROM auditlog_reports WHERE world_id = ? AND status = 'open'`, worldId)?.n ?? 0);

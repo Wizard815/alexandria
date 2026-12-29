@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Empty, ErrorBox, Loading, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './auditlog.css';
+import { LEVEL_ICON, ReportItem, clock, save, when, type Entry, type ProblemReport } from './ReportItem.tsx';
 
 interface Session { id: string; title: string; startedAt: string; endedAt: string | null; entries: number; errors: number; warnings: number }
 interface Group { name: string; kind: string; count: number; firstAt: string; lastAt: string; sample: unknown; status: number | null }
@@ -17,15 +18,7 @@ interface Report {
   people: { accountId: string; who: string | null; requests: number; problems: number }[];
   notes: { at: string; text: string; who: string | null }[];
 }
-interface ProblemReport {
-  id: string; at: string; who: string | null; role: string | null; category: string; summary: string; page: string | null; status: string; note: string;
-  client: { recent?: { at?: string; kind?: string; message?: string; path?: string; method?: string; status?: number; ms?: number }[]; pages?: { path?: string }[]; screen?: string; app?: string; online?: boolean } | null;
-  server: Entry[];
-}
-const CATEGORY: Record<string, string> = { bug: 'Something broke', slow: 'Slow or stuck', wrong: 'Wrong information', idea: 'Idea', other: 'Other' };
-const STATUS: Record<string, [string, string]> = { open: ['red', 'Open'], fixed: ['green', 'Fixed'], wontfix: ['', 'Won’t fix'] };
 
-interface Entry { id: number; at: string; kind: string; name: string; level: string; who: string | null; role: string | null; status: number | null; ms: number | null; detail: unknown; server: boolean }
 
 const VERDICT: Record<Report['verdict'], [string, string, string]> = {
   clean: ['green', 'fa-circle-check', 'Went well'],
@@ -38,20 +31,7 @@ const FILTERS: [string, string, Record<string, string>][] = [
   ['error', 'Crashes', { kind: 'error' }], ['client', 'App errors', { kind: 'client' }], ['model', 'Models', { kind: 'model' }],
   ['action', 'GM actions', { kind: 'action' }], ['report', 'Reports', { kind: 'report' }], ['event', 'Live events', { kind: 'event' }], ['note', 'Marked', { kind: 'note' }], ['server', 'Server', { kind: 'server' }],
 ];
-const LEVEL_ICON: Record<string, string> = { info: 'fa-circle-info', warn: 'fa-triangle-exclamation', error: 'fa-circle-xmark' };
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-
-function save(name: string, text: string, type: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 
 function Detail({ value }: { value: unknown }) {
   if (value === null || value === undefined) return <p className="tiny muted">No detail kept.</p>;
@@ -133,50 +113,6 @@ function ReportCard({ r }: { r: Report }) {
   );
 }
 
-function ReportItem({ r, onChanged }: { r: ProblemReport; onChanged: () => Promise<void> }) {
-  const { w } = useWorld();
-  const act = useAction();
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState(r.note);
-  const set = (status: string) => act.run(async () => { await w.call('PATCH', `/auditlog/reports/${r.id}`, { status, note }); await onChanged(); });
-  const download = () => act.run(async () => { const f = await w.call<{ file: string; type: string; text: string }>('GET', `/auditlog/reports/${r.id}?format=md`); save(f.file, f.text, f.type); });
-  const [tone, label] = STATUS[r.status] ?? ['', r.status];
-  const recent = r.client?.recent ?? [];
-  return (
-    <div className={`al-prob ${r.status}`} data-testid="problem-report">
-      <button type="button" className="al-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={`chip tiny ${tone}`}>{label}</span>
-        <span className="chip tiny">{CATEGORY[r.category] ?? r.category}</span>
-        <span className="al-name al-prose">{r.summary}</span>
-        <span className="tiny muted al-who">{r.who ?? 'someone'}</span>
-        <span className="tiny muted">{when(r.at)}</span>
-      </button>
-      {open && (
-        <div className="stack tight al-prob-body">
-          <p className="al-said">{r.summary}</p>
-          <div className="tiny muted">{[r.page && `On ${r.page}`, r.client?.pages?.length ? `before: ${r.client.pages.map((p) => p.path).join(' → ')}` : '', r.client?.screen, r.client?.app, r.client?.online === false ? 'offline' : ''].filter(Boolean).join(' · ')}</div>
-          <h3 className="al-h">Their app</h3>
-          {recent.length ? recent.map((x, i) => (
-            <div key={i} className="small al-mini"><span className="tiny muted">{x.at ? clock(x.at) : ''}</span> <span className="chip tiny">{x.kind}</span> {x.kind === 'call' ? `${x.method} ${x.path} → ${x.status || 'no answer'}${x.ms ? ` (${x.ms} ms)` : ''}` : x.message}</div>
-          )) : <p className="tiny muted">No errors in their app before the report.</p>}
-          <h3 className="al-h">Server log for them (15 minutes before)</h3>
-          {r.server.length ? r.server.map((e) => (
-            <div key={e.id} className={`small al-mini ${e.level}`}><span className="tiny muted">{clock(e.at)}</span> <i className={`fa-solid ${LEVEL_ICON[e.level] ?? 'fa-circle'} al-lvl`} aria-label={e.level} /> {e.name}{e.status ? ` → ${e.status}` : ''}</div>
-          )) : <p className="tiny muted">Nothing logged for them.</p>}
-          <textarea className="input" rows={2} maxLength={2000} placeholder="Your note: cause, fix, version it was fixed in" aria-label="GM note" value={note} onChange={(e) => setNote(e.target.value)} style={{ padding: '6px 10px' }} />
-          <ErrorBox error={act.error} />
-          <div className="row tight wrap">
-            {r.status !== 'fixed' && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void set('fixed')}><i className="fa-solid fa-check" aria-hidden /> Mark fixed</button>}
-            {r.status === 'open' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set('wontfix')}>Won’t fix</button>}
-            {r.status !== 'open' && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set('open')}>Reopen</button>}
-            {note !== r.note && <button type="button" className="btn small" disabled={act.busy} onClick={() => void set(r.status)}>Save note</button>}
-            <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void download()} title="The report with both logs, as text to fix from or hand to whoever fixes it"><i className="fa-solid fa-file-arrow-down" aria-hidden /> Save for a fix</button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function ProblemReports() {
   const { w } = useWorld();
@@ -193,7 +129,7 @@ function ProblemReports() {
       <p className="tiny muted">Sent with the flag in the corner by you or a player: what they said, their app’s recent errors and the server’s log for them.</p>
       <ErrorBox error={list.error} />
       {list.loading && !list.data ? <Loading /> : !list.data?.reports.length ? <Empty>{status === 'open' ? 'No open reports.' : 'No reports here.'}</Empty> : (
-        <div className="al-list">{list.data.reports.map((r) => <ReportItem key={r.id + r.status + r.note} r={r} onChanged={list.reload} />)}</div>
+        <div className="al-list">{list.data.reports.map((r) => <ReportItem key={r.id + r.status + r.note} r={r} onChanged={list.reload} call={(m, p, b) => w.call(m as any, `/auditlog${p}`, b)} />)}</div>
       )}
     </section>
   );
