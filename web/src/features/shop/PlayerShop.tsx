@@ -110,13 +110,16 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
   const { w, info } = useWorld();
   const shop = useLoad<Shop>(() => w.call('GET', `/shop/shops/${encodeURIComponent(id)}`), [w, id], ['shop', 'settings', 'clock']);
   const opts = useLoad<PayOptions>(() => w.call('GET', '/shop/pay-options'), [w], ['coin', 'settings']);
-  const [buying, setBuying] = useState<Line | null>(null);
+  const [buyId, setBuyId] = useState('');
   const [selling, setSelling] = useState(false);
-  const [haggling, setHaggling] = useState<Line | null>(null);
+  const [haggleId, setHaggleId] = useState('');
   const { toast, toastNode } = useToast();
   if (!shop.data) return <section className="card"><ErrorBox error={shop.error} />{!shop.error && <Loading />}</section>;
   const s = shop.data;
   const money = (cp: number) => coins(cp, info.settings.coins);
+  // The open dialog follows the line live, so its price and stock are never older than the page behind it.
+  const buying = s.stock.find((l) => l.id === buyId) ?? null;
+  const haggling = s.stock.find((l) => l.id === haggleId) ?? null;
   return (
     <>
       <section className="card stack" aria-labelledby="shop-h" data-testid="shop-view">
@@ -173,18 +176,20 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
                     </div>
                   </details>
                   <span className="stack tight">
-                    <button type="button" className="btn small primary" data-testid="buy-btn" disabled={l.priceCp === null || l.qty === 0} onClick={() => setBuying(l)}>Buy</button>
-                    {s.haggles && info.role !== 'gm' && l.priceCp !== null && l.qty !== 0 && !l.dealPct && <button type="button" className="btn small ghost" data-testid="haggle-btn" onClick={() => setHaggling(l)}>Haggle</button>}
+                    <button type="button" className="btn small primary" data-testid="buy-btn" disabled={l.priceCp === null || l.qty === 0} onClick={() => setBuyId(l.id)}>Buy</button>
+                    {s.haggles && info.role !== 'gm' && l.priceCp !== null && l.qty !== 0 && !l.dealPct && (l.haggled
+                      ? <span className="tiny faint shop-haggled" data-testid="haggle-done">Haggled today</span>
+                      : <button type="button" className="btn small ghost" data-testid="haggle-btn" onClick={() => setHaggleId(l.id)}>Haggle</button>)}
                   </span>
                 </li>
               ))}
             </ul>
           )}
-          {s.sellPct !== null && s.sellPct !== undefined && <div className="row between"><span className="small muted">This shop buys things at {s.sellPct}% of their price.</span><button type="button" className="btn small" onClick={() => setSelling(true)}>Sell something…</button></div>}
+          {s.sellPct !== null && s.sellPct !== undefined && <div className="row between"><span className="small muted">This shop buys things at {s.sellPct}% of their usual price.</span><button type="button" className="btn small" onClick={() => setSelling(true)}>Sell something…</button></div>}
         </section>
       )}
-      {buying && <BuyModal shop={s} line={buying} opts={opts.data} config={config} onClose={() => setBuying(null)} onDone={(m) => { setBuying(null); toast(m); void shop.reload(); void opts.reload(); }} />}
-      {haggling && <HaggleModal shop={s} line={haggling} onClose={() => setHaggling(null)} onDone={(m) => { setHaggling(null); toast(m); void shop.reload(); }} />}
+      {buying && <BuyModal shop={s} line={buying} opts={opts.data} config={config} onClose={() => setBuyId('')} onDone={(m) => { setBuyId(''); toast(m); void shop.reload(); void opts.reload(); }} />}
+      {haggling && <HaggleModal shop={s} line={haggling} onClose={() => setHaggleId('')} onDone={(m) => { setHaggleId(''); toast(m); void shop.reload(); }} />}
       {selling && <SellModal shop={s} onClose={() => setSelling(false)} onDone={(m) => { setSelling(false); toast(m); }} />}
       {toastNode}
     </>
@@ -200,7 +205,7 @@ function BuyModal({ shop, line, opts, config, onClose, onDone }: { shop: Shop; l
   const act = useAction();
   const max = line.unlimited ? 99 : Math.max(1, line.qty ?? 1);
   const buy = () => act.run(async () => {
-    const r = await w.call<{ pending: boolean }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/buy`, { stockId: line.id, qty, from, to });
+    const r = await w.call<{ pending: boolean }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/buy`, { stockId: line.id, qty, from, to, expectCp: total });
     onDone(r.pending ? 'Asked: your GM approves the purchase. The coin is held until then.' : `Bought ${qty > 1 ? `${qty} × ` : ''}${line.name}.`);
   });
   return (
@@ -212,6 +217,7 @@ function BuyModal({ shop, line, opts, config, onClose, onDone }: { shop: Shop; l
         </Field>
         {total > 0 && <PayChoice cost={total} value={from} onChange={setFrom} opts={opts} />}
         <div className="row between"><span>Total</span><strong data-testid="buy-total">{coins(total, info.settings.coins)}</strong></div>
+        {!!line.dealPct && <span className="small" data-testid="buy-deal">Your {line.dealPct}% off is used up by this purchase, however many you take.</span>}
         {config.approval && <span className="tiny faint">Your GM approves shop purchases: the coin is held until they do.</span>}
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
@@ -223,11 +229,22 @@ function BuyModal({ shop, line, opts, config, onClose, onDone }: { shop: Shop; l
   );
 }
 
+/** What a player can tell about a keeper's taste for bargaining before they ask. */
+const TEMPER: Record<'none' | 'tight' | 'fair' | 'keen', (who: string) => string> = {
+  none: (who) => `${who} does not look open to bargaining.`,
+  tight: (who) => `${who} hardly ever moves on a price. Ask for very little.`,
+  fair: (who) => `${who} will hear a fair offer.`,
+  keen: (who) => `${who} enjoys a good haggle.`,
+};
+
 function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; onClose: () => void; onDone: (msg: string) => void }) {
   const { w, info } = useWorld();
-  const [pct, setPct] = useState(10);
+  const [pct, setPct] = useState(shop.you?.temper === 'tight' ? 3 : 5);
   const act = useAction();
-  const price = line.priceCp ?? 0;
+  // The keeper's goodwill and the haggle come off the usual price together, as the shop charges it.
+  const list = line.listPriceCp ?? line.priceCp ?? 0;
+  const would = Math.round((list * (100 - Math.max(-50, Math.min(90, (shop.you?.repPct ?? 0) + pct)))) / 100);
+  const saves = would < (line.priceCp ?? 0);
   // The keeper may ask for a Persuasion check first: then the roll prompt shows and the total goes with the same ask.
   const [rolling, setRolling] = useState<{ message: string; check: string; pct: number } | null>(null);
   const ask = (extra: Record<string, unknown> = {}) => act.run(async () => {
@@ -254,12 +271,14 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
     <Modal title={`Haggle over ${line.name}`} onClose={onClose}>
       <div className="stack">
         <span className="small muted">Ask {shop.keeper?.name || 'the keeper'} for a better price. A modest ask is easy; a greedy one may sour them. You get one try a day on each thing.</span>
+        {shop.you?.temper && <span className="small" data-testid="haggle-temper">{TEMPER[shop.you.temper](shop.keeper?.name || 'The keeper')}</span>}
         <Field label={`Ask for ${pct}% off`}><input type="range" min={1} max={50} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Percent off to ask for" /></Field>
-        <div className="row between"><span>You would pay</span><strong>{coins(Math.round((price * (100 - pct)) / 100), info.settings.coins)}</strong></div>
+        <div className="row between"><span>You would pay</span><strong data-testid="haggle-would">{coins(would, info.settings.coins)}</strong></div>
+        {!saves && <span className="small muted" data-testid="haggle-nothing">That is too little to save a single copper on something this cheap.</span>}
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn primary" data-testid="haggle-go" disabled={act.busy} onClick={() => void ask()}>Make the offer</button>
+          <button type="button" className="btn primary" data-testid="haggle-go" disabled={act.busy || !saves} onClick={() => void ask()}>Make the offer</button>
         </div>
       </div>
     </Modal>
@@ -267,7 +286,7 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
 }
 
 function SellModal({ shop, onClose, onDone }: { shop: Shop; onClose: () => void; onDone: (msg: string) => void }) {
-  const { w } = useWorld();
+  const { w, info } = useWorld();
   const mine = useLoad<{ items: any[] }>(() => w.inventory('me') as Promise<any>, [w], ['item']);
   const party = useLoad<{ items: any[] }>(() => w.inventory('party') as Promise<any>, [w], ['item']);
   const [itemId, setItemId] = useState('');
@@ -275,6 +294,17 @@ function SellModal({ shop, onClose, onDone }: { shop: Shop; onClose: () => void;
   const act = useAction();
   const items = [...(mine.data?.items ?? []).map((i) => ({ ...i, where: 'My pack' })), ...(party.data?.items ?? []).map((i) => ({ ...i, where: 'Party stash' }))].filter((i) => i.status === 'approved');
   const cur = items.find((i) => i.id === itemId);
+  // What the keeper would pay, asked again when the item or the number changes.
+  const [offer, setOffer] = useState<{ known: boolean; pct: number; unitCp: number; totalCp: number; afford: boolean } | null>(null);
+  const [no, setNo] = useState('');
+  useEffect(() => {
+    setOffer(null); setNo('');
+    if (!itemId) return;
+    let live = true;
+    w.call<NonNullable<typeof offer>>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/sell`, { itemId, qty, quote: true }).then((r) => { if (live) setOffer(r); }).catch((e) => { if (live) setNo((e as Error).message); });
+    return () => { live = false; };
+  }, [w, shop.id, itemId, qty]);
+  const keeper = shop.keeper?.name || 'The keeper';
   const sell = () => act.run(async () => {
     await w.call('POST', `/shop/shops/${encodeURIComponent(shop.id)}/sell`, { itemId, qty });
     onDone('Offered: your GM decides, and the coin comes when they agree.');
@@ -286,13 +316,15 @@ function SellModal({ shop, onClose, onDone }: { shop: Shop; onClose: () => void;
           <>
             <Field label="What"><select value={itemId} onChange={(e) => { setItemId(e.target.value); setQty(1); }} aria-label="What to sell"><option value="">Pick something…</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name} ×{i.qty} ({i.where})</option>)}</select></Field>
             {cur && cur.qty > 1 && <Field label="How many"><input type="number" min={1} max={cur.qty} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(cur.qty, Math.floor(Number(e.target.value) || 1))))} /></Field>}
-            <span className="tiny faint">The shop offers {shop.sellPct}% of what it would charge. Your GM approves the sale.</span>
+            {offer && <span className="small" data-testid="sell-offer">{!offer.known ? `${keeper} does not know what that is worth: your GM names the price.` : !offer.afford ? `${keeper} cannot afford ${coins(offer.totalCp, info.settings.coins)} right now. Try fewer, or another shop.` : <>{keeper} offers <strong>{coins(offer.totalCp, info.settings.coins)}</strong>{qty > 1 ? ` (${coins(offer.unitCp, info.settings.coins)} each)` : ''}.</>}</span>}
+            {no && <span className="small" style={{ color: 'var(--danger-text)' }}>{no}</span>}
+            <span className="tiny faint">The shop pays {shop.sellPct}% of the usual price, or of its own price if that is lower. Your GM approves the sale and may change it.</span>
           </>
         )}
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn primary" disabled={!itemId || act.busy} onClick={() => void sell()}>Offer to sell</button>
+          <button type="button" className="btn primary" disabled={!itemId || act.busy || !!no || (!!offer && !offer.afford)} onClick={() => void sell()}>Offer to sell</button>
         </div>
       </div>
     </Modal>

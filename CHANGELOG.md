@@ -6,6 +6,12 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Shops: spell scrolls of every spell, +1 to +3 weapons, armor, shields and
+  ammunition, stronger healing potions and giant strength items in the item
+  database (worlds already in play get them once); staples on every kind of
+  shop's shelves; what a shop offers shows before you sell; the Haggle dialog
+  hints how the keeper takes to bargaining
+  ([docs/SHOPS.md](docs/SHOPS.md))
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
 - Tavern games: buildings with their own tables. A new building (casino,
   tavern, inn, gambling den or hall) starts from a ready-made layout (five
@@ -83,6 +89,13 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- Shops: the plain Shield was missing from every shop; hamlets sold plate
+  armor; a blacksmith, enchanter or curio shop saved as a template came back as
+  another kind; the Generate draft ignored world and location prices and could
+  save a different shop than the one shown; a price change while buying
+  charged the new price unseen; selling back where it was cheaper made a
+  profit; many tiny purchases farmed reputation; an ordinary 10% ask insulted
+  tight-fisted keepers
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's
   Table (while recording), the pre-flight and the player's Squire panel now

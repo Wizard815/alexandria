@@ -13,6 +13,7 @@ import { makeRng } from '../quickgen/rng.ts';
 import { priceFor } from '../quickgen/items.ts';
 import { leftOut, moduleDoc } from '../modules/store.ts';
 import type { Term } from '../modules/format.ts';
+import { versionsOf } from './versions.ts';
 
 export const ITEM_TYPES = ['weapon', 'armor', 'shield', 'ammunition', 'gear', 'tool', 'potion', 'scroll', 'ring', 'rod', 'staff', 'wand', 'wondrous item', 'mount', 'food', 'other'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -166,7 +167,7 @@ export function fromTerm(t: Term): Omit<NewItem, 'source' | 'sourceLabel' | 'att
 function typeOf(name: string, category: string, text: string, magic: boolean): ItemType {
   const c = category.toLowerCase();
   const n = name.toLowerCase();
-  if (/\bscroll\b/.test(n)) return 'scroll';
+  if (/\bscroll\b/.test(n) && !/^case\b|\bcase$/.test(n)) return 'scroll';
   if (/^potion\b|\bpotion of\b|\boil of\b|\bphilter\b|\belixir\b/.test(n)) return 'potion';
   if (/\b(arrows?|bolts?|bullets?|needles?|sling bullets?)\b|ammunition/.test(n) && !/case|quiver|catching/.test(n)) return 'ammunition';
   if (/\bshield\b/.test(n) && !/sentinel|guardian|arrow-catching|missile/.test(n) && !magic) return 'shield';
@@ -283,23 +284,54 @@ export function moduleItems(db: DB, worldId: string, moduleId: string): NewItem[
   const m = moduleDoc(db, worldId, moduleId);
   if (!m) throw new HttpError(404, `No game module ${moduleId.slice(0, 60)} in this world`);
   const label = m.builtin ? (moduleId === 'dnd-2014' ? 'SRD 5.1' : 'SRD 5.2') : m.doc.name;
-  const out: NewItem[] = [];
   const skip = leftOut(db, worldId, moduleId);
-  for (const t of m.doc.terms) {
-    if (t.kind !== 'item' || skip.has(t.id)) continue;
-    const f = fromTerm(t);
-    out.push({ ...f, source: moduleId, sourceLabel: label.slice(0, 80), sourceRef: `${moduleId}:${f.sourceRef}`, attribution: m.doc.attribution.slice(0, 1000) });
-  }
-  return out;
+  const terms = m.doc.terms.filter((t) => !skip.has(t.id));
+  const own = terms.filter((t) => t.kind === 'item').map(fromTerm);
+  // The built-in rules' "rarity varies" entries as priced versions (versions.ts). An entry with a price comes before one
+  // without of the same name, so the plain Shield is what a shop finds under "Shield", not the "+1, +2 or +3" entry.
+  const recs = m.builtin ? [...own.filter((x) => x.rarity !== 'varies'), ...versionsOf(terms, own), ...own.filter((x) => x.rarity === 'varies')] : own;
+  return recs.map((f) => ({ gmNotes: '', ...f, source: moduleId, sourceLabel: label.slice(0, 80), sourceRef: `${moduleId}:${f.sourceRef}`, attribution: m.doc.attribution.slice(0, 1000) }));
 }
 
-/** First visit: the item database is filled from the world's enabled built-in modules (SRD 5.2 by default). Once only. */
+const BUILTIN = ['dnd-2024', 'dnd-2014'];
+/** Raise this when the built-in items gain rows a world seeded earlier should get too. */
+const SEED_VERSION = 1;
+
+export function migrate(db: DB) {
+  if (!(db.prepare('PRAGMA table_info(shop_meta)').all() as { name: string }[]).some((c) => c.name === 'seed_version')) db.exec('ALTER TABLE shop_meta ADD COLUMN seed_version INTEGER NOT NULL DEFAULT 0');
+}
+
+/**
+ * First visit: the item database is filled from the world's enabled built-in modules (SRD 5.2 by default). Once only.
+ * A world filled before the priced versions existed gets just those, once; nothing the GM deleted or edited comes back.
+ */
 export function ensureSeeded(db: DB, worldId: string, enabled: string[]) {
-  if (one(db, 'SELECT 1 FROM shop_meta WHERE world_id = ? AND seeded_at IS NOT NULL', worldId)) return;
-  const ids = enabled.filter((x) => x === 'dnd-2024' || x === 'dnd-2014');
-  const recs = (ids.length ? ids : ['dnd-2024']).flatMap((m) => moduleItems(db, worldId, m));
-  importItems(db, worldId, recs, { by: null });
-  run(db, 'INSERT INTO shop_meta (world_id, seeded_at) VALUES (?, ?) ON CONFLICT (world_id) DO UPDATE SET seeded_at = excluded.seeded_at', worldId, now());
+  const meta = one<{ seeded_at: string | null; seed_version: number }>(db, 'SELECT seeded_at, seed_version FROM shop_meta WHERE world_id = ?', worldId);
+  if (meta?.seeded_at && meta.seed_version >= SEED_VERSION) return;
+  if (meta?.seeded_at) topUp(db, worldId);
+  else {
+    const ids = enabled.filter((x) => BUILTIN.includes(x));
+    importItems(db, worldId, (ids.length ? ids : ['dnd-2024']).flatMap((m) => moduleItems(db, worldId, m)), { by: null });
+  }
+  markSeeded(db, worldId);
+  run(db, 'UPDATE shop_meta SET seed_version = ? WHERE world_id = ?', SEED_VERSION, worldId);
+}
+
+/** The world has its items: they are not filled in again. (A world filled earlier keeps its seed_version, so it still gets its top-up.) */
+export function markSeeded(db: DB, worldId: string) {
+  run(db, 'INSERT INTO shop_meta (world_id, seeded_at, seed_version) VALUES (?, ?, ?) ON CONFLICT (world_id) DO UPDATE SET seeded_at = COALESCE(shop_meta.seeded_at, excluded.seeded_at)', worldId, now(), SEED_VERSION);
+}
+
+function topUp(db: DB, worldId: string) {
+  for (const m of BUILTIN) {
+    const rows = all<ItemRow>(db, 'SELECT * FROM shop_items WHERE world_id = ? AND source = ?', worldId, m);
+    if (!rows.length) continue;
+    const recs = moduleItems(db, worldId, m);
+    const priced = new Map(recs.filter((x) => x.costCp !== null).map((x) => [nameKey(x.name), x]));
+    // "Shield" (and "Potion of Healing" in 5.1) was stored as the unpriced "rarity varies" entry: it becomes the plain one.
+    for (const r of rows) { const p = priced.get(r.name_key); if (r.rarity === 'varies' && r.cost_cp === null && p) updateItem(db, r.id, { ...p, gmNotes: r.gm_notes }, null); }
+    importItems(db, worldId, recs.filter((x) => /:(scroll|plus\d):/.test(x.sourceRef ?? '') || / \((greater|superior|supreme|hill|frost or stone|fire|cloud|storm)\)$|^Wand of the War Mage, \+\d$/.test(x.name)), { by: null });
+  }
 }
 
 // ---- CSV ------------------------------------------------------------------

@@ -7,6 +7,9 @@
 .shop-line:first-child { border-top: 0; }
 .shop-line details { flex: 1 1 auto; min-width: 0; }
 .shop-line summary { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; list-style: none; min-height: 44px; }
+.shop-line summary > .grow { flex: 1 1 0; }
+.shop-line summary > :last-child { flex: none; max-width: 50%; text-align: right; }
+.shop-haggled { text-align: center; }
 .shop-line summary::-webkit-details-marker { display: none; }
 .shop-line .btn { flex: none; min-height: 40px; }
 .shop-desc { padding: 6px 0 0; }

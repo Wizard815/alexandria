@@ -150,12 +150,23 @@ try {
     const haggled = (await first.locator('summary strong').first().innerText()).trim();
     const hl = pl.getByTestId('shop-line').filter({ hasText: haggled }).first();
     await hl.getByTestId('haggle-btn').click();
+    check(/enjoys a good haggle/.test(await pl.getByTestId('haggle-temper').innerText()), 'the dialog hints how the keeper takes to haggling');
     await pl.getByLabel('Percent off to ask for').fill('3');
     await pl.getByTestId('haggle-go').click();
     const agreed = await pl.getByText(/nods: 3% off/).first().waitFor({ timeout: 8000 }).then(() => true, () => false);
     check(agreed, 'a small haggle is agreed');
     const struck = await hl.locator('s').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
     check(struck, 'the usual price is struck through after the deal');
+    // The Buy dialog follows a live price change, and the used deal shows as haggled today.
+    await hl.getByTestId('buy-btn').click();
+    check(await pl.getByTestId('buy-deal').isVisible(), 'the Buy dialog says the deal is used up');
+    const hid = (await api(tokGM, 'GET', `/shop/shops/${gmShop.id}`)).stock.find((l) => l.name === haggled).id;
+    await api(tokGM, 'PATCH', `/shop/shops/${gmShop.id}/stock/${hid}`, { priceCp: 200 });
+    const moved = await pl.waitForFunction(() => document.querySelector('[data-testid=buy-total]')?.textContent === '1 gp 9 sp 4 cp', null, { timeout: 8000 }).then(() => true, () => false);
+    check(moved, 'an open Buy dialog shows the new price');
+    await pl.getByTestId('buy-confirm').click();
+    const doneSign = await pl.getByTestId('haggle-done').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+    check(doneSign, 'after the deal is used the line says Haggled today');
     const wide2 = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide2 <= 1, `the shop page scrolls sideways by ${wide2}px on a phone after haggling`);
   }

@@ -324,7 +324,7 @@ function AddStock({ onAdd }: { onAdd: (itemId: string, qty: number | null) => Pr
   );
 }
 
-interface Draft { seed: string; kind: string; kindLabel: string; size: string; level: number; name: string; description: string; keeper: Keeper; markupPct: number; haggle: string; maxRarity: string; goldCp: number; barterPct: number; stock: { itemId: string; name: string; type: string; rarity: string; priceCp: number | null; qty: number | null; hidden: boolean }[]; notes: string[]; enriched: boolean }
+interface Draft { seed: string; kind: string; kindLabel: string; size: string; level: number; name: string; description: string; keeper: Keeper; markupPct: number; haggle: string; maxRarity: string; goldCp: number; barterPct: number; pricePct?: number; stock: { itemId: string; name: string; type: string; rarity: string; priceCp: number | null; qty: number | null; hidden: boolean }[]; notes: string[]; enriched: boolean }
 
 function Generate({ cfg, tpl, onSaved }: { cfg: ShopConfig; tpl: string; onSaved: (id: string) => void }) {
   const { w, info } = useWorld();
@@ -332,13 +332,16 @@ function Generate({ cfg, tpl, onSaved }: { cfg: ShopConfig; tpl: string; onSaved
   const [o, setO] = useState({ templateId: tpl, kind: tpl ? '' : 'general', size: 'town', townId: '', level: '', theme: '', guide: '', enrich: false, open: false });
   const towns = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns']);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The choices the draft on screen was made with: saving uses these, so what is saved is what was shown.
+  const [made, setMade] = useState<Record<string, unknown> | null>(null);
   const act = useAction();
   const body = (seed?: string) => ({ templateId: o.templateId || undefined, kind: o.kind || undefined, size: o.townId ? undefined : o.size, townId: o.townId || undefined, level: o.level === '' ? undefined : Number(o.level), theme: o.theme || undefined, guide: o.guide || undefined, enrich: o.enrich, seed });
-  const gen = (seed?: string) => act.run(async () => { const r = await w.call<{ draft: Draft }>('POST', '/shop/generate', body(seed)); setDraft(r.draft); });
+  const gen = (seed?: string) => act.run(async () => { const b = body(seed); const r = await w.call<{ draft: Draft }>('POST', '/shop/generate', b); setDraft(r.draft); setMade(b); });
+  const stale = !!draft && JSON.stringify({ ...body(), seed: '' }) !== JSON.stringify({ ...made, seed: '' });
   const save = () => act.run(async () => {
     if (!draft) return;
     // Saving regenerates from the same seed, so the shop matches the draft; the model's wording (if any) is kept as edits.
-    const r = await w.call<{ shop: Shop }>('POST', '/shop/generate', { ...body(draft.seed), enrich: false, save: true, status: o.open ? 'open' : 'hidden' });
+    const r = await w.call<{ shop: Shop }>('POST', '/shop/generate', { ...made, seed: draft.seed, enrich: false, save: true, status: o.open ? 'open' : 'hidden' });
     if (draft.enriched) await w.call('PATCH', `/shop/shops/${r.shop.id}`, { description: draft.description, keeper: draft.keeper });
     onSaved(r.shop.id);
   });
@@ -367,7 +370,7 @@ function Generate({ cfg, tpl, onSaved }: { cfg: ShopConfig; tpl: string; onSaved
       {draft && (
         <section className="card stack" data-testid="gen-draft">
           <div className="row between"><h2 style={{ margin: 0 }}>{draft.name}</h2><span className="chip">seed {draft.seed}</span></div>
-          <span className="small muted">{draft.kindLabel} in a {draft.size}, party level {draft.level}, up to {draft.maxRarity} · markup {draft.markupPct}% · purse {coins(draft.goldCp, info.settings.coins)} · haggles up to {draft.barterPct}%{draft.enriched ? ' · wording by the model' : ''}</span>
+          <span className="small muted">{draft.kindLabel} in a {draft.size}, party level {draft.level}, up to {draft.maxRarity} · markup {draft.markupPct}%{draft.pricePct ? ` · prices here ${draft.pricePct > 0 ? '+' : ''}${draft.pricePct}% (in the list below)` : ''} · purse {coins(draft.goldCp, info.settings.coins)} · haggles up to {draft.barterPct}%{draft.enriched ? ' · wording by the model' : ''}</span>
           <p className="read" style={{ margin: 0 }}>{draft.description}</p>
           <div className="shop-keeper stack tight">
             <strong>{draft.keeper.name}, {draft.keeper.role}, {draft.keeper.race}</strong>
@@ -380,7 +383,7 @@ function Generate({ cfg, tpl, onSaved }: { cfg: ShopConfig; tpl: string; onSaved
           <div className="shop-scroll"><table className="shop-table"><thead><tr><th>Item</th><th>Price</th><th>Qty</th></tr></thead><tbody>
             {draft.stock.map((l) => <tr key={l.itemId} className={l.hidden ? 'hid' : ''}><td>{l.name}<div className="tiny muted">{[rarityLabel(l.rarity), l.type, l.hidden ? 'under the counter (hidden)' : ''].filter(Boolean).join(' · ')}</div></td><td>{l.priceCp === null ? '—' : coins(l.priceCp, info.settings.coins)}</td><td>{l.qty ?? '∞'}</td></tr>)}
           </tbody></table></div>
-          <div className="row" style={{ gap: 8 }}><button type="button" className="btn primary" data-testid="gen-save" disabled={act.busy} onClick={() => void save()}>Save shop</button></div>
+          <div className="row" style={{ gap: 8 }}><button type="button" className="btn primary" data-testid="gen-save" disabled={act.busy} onClick={() => void save()}>Save shop</button>{stale && <span className="small muted" data-testid="gen-stale">You changed the choices above. Save keeps this shop as shown; press Generate for a new one.</span>}</div>
         </section>
       )}
     </div>
