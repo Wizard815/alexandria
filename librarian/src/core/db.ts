@@ -526,6 +526,13 @@ function migrate(db: DB) {
   if (!cols('api_keys').includes('access')) db.exec(`ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read'`);
   // A GM change to the party stash told to one player only (the rest of the party never sees it).
   if (!cols('item_changes').includes('only_id')) db.exec('ALTER TABLE item_changes ADD COLUMN only_id TEXT');
+  // Sleight of hand: a player's secret move in or out of the party stash. Only the GM, the mover and the players
+  // whose passive Perception beat the roll (noticed_by) see it; sleight_json is the roll, for the GM.
+  if (!cols('transfers').includes('secret')) {
+    db.exec('ALTER TABLE transfers ADD COLUMN secret INTEGER NOT NULL DEFAULT 0');
+    db.exec(`ALTER TABLE transfers ADD COLUMN noticed_by TEXT NOT NULL DEFAULT '[]'`);
+    db.exec('ALTER TABLE transfers ADD COLUMN sleight_json TEXT');
+  }
 
   // Sources used to allow only four kinds; any connector id is fine now.
   const srcSql = (db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'sources'`).get() as any)?.sql ?? '';
