@@ -74,3 +74,71 @@ export function shuffleCrowd(rng: Rng, seated: Mover[], needCp: number, highLimi
   }
   return { stay, lines, toHigh };
 }
+
+// ---- buildings with set tables --------------------------------------------------------------------------------------
+// A building (a casino, a tavern, an inn, a gambling den) can follow a layout: its own list of tables and games, rather
+// than tables rolled from its size. A table's `npcs` says who sits there besides the players:
+//   null  the crowd fills it (the usual),   0  nobody: just the House (players only),   n  at most n gamblers.
+// Ready-made layouts come from mods (content.tavernBuildings); the GM can save a building's tables as a layout too.
+
+export const KINDS = ['casino', 'tavern', 'inn', 'den', 'hall'] as const;
+export type Kind = (typeof KINDS)[number];
+export const KIND_LABEL: Record<Kind, string> = { casino: 'Casino', tavern: 'Tavern', inn: 'Inn', den: 'Gambling den', hall: 'Gambling hall' };
+
+export interface LayoutTable { game: string; name?: string; highLimit?: boolean; npcs?: number | null }
+export interface Building {
+  id: string; name: string; summary?: string; kind: Kind;
+  people?: number; size?: Size; legal?: boolean; townGp?: number; highPct?: number;
+  hours?: { always?: boolean; from?: number | string; to?: number | string };
+  tables: LayoutTable[];
+}
+
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/** One table of a layout, checked. Throws on a bad entry. */
+export function cleanLayoutTable(raw: unknown): LayoutTable {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const game = str(o.game, 60);
+  if (!game) throw new Error('Each table needs a game');
+  const out: LayoutTable = { game };
+  const name = str(o.name, 60);
+  if (name) out.name = name;
+  if (o.highLimit) out.highLimit = true;
+  if (o.npcs === null || o.npcs === undefined || o.npcs === '' || o.npcs === 'crowd') out.npcs = null;
+  else {
+    const n = Math.round(Number(o.npcs));
+    if (!Number.isFinite(n) || n < 0 || n > 10) throw new Error('Gamblers at a table: none (0) to 10, or the crowd');
+    out.npcs = n;
+  }
+  return out;
+}
+
+export function cleanLayout(raw: unknown): LayoutTable[] {
+  if (!Array.isArray(raw)) throw new Error('A layout is a list of tables');
+  if (!raw.length) throw new Error('A layout needs at least one table');
+  if (raw.length > LIMITS_CASINO.tables) throw new Error(`A building holds up to ${LIMITS_CASINO.tables} tables`);
+  return raw.map(cleanLayoutTable);
+}
+
+/** A ready-made building, from a mod or saved by the GM. Throws on a bad entry. */
+export function parseBuilding(raw: unknown): Building {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const id = str(o.id, 60).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const name = str(o.name, 60);
+  if (!id || !name) throw new Error('A building needs an id and a name');
+  const kind = (KINDS as readonly string[]).includes(o.kind as string) ? (o.kind as Kind) : 'casino';
+  const b: Building = { id, name, kind, tables: cleanLayout(o.tables) };
+  const summary = str(o.summary, 240);
+  if (summary) b.summary = summary;
+  const int = (v: unknown, lo: number, hi: number) => { const x = Math.round(Number(v)); return Number.isFinite(x) && x >= lo && x <= hi ? x : undefined; };
+  const people = int(o.people, 2, LIMITS_CASINO.people); if (people) b.people = people;
+  if ((SIZES as readonly string[]).includes(o.size as string)) b.size = o.size as Size;
+  if (typeof o.legal === 'boolean') b.legal = o.legal;
+  const townGp = int(o.townGp, 1, LIMITS_CASINO.townGp); if (townGp) b.townGp = townGp;
+  const highPct = int(o.highPct, 0, 100); if (highPct !== undefined) b.highPct = highPct;
+  if (o.hours && typeof o.hours === 'object') b.hours = o.hours as Building['hours'];
+  return b;
+}
+
+/** The size that fits a number of tables (for buildings made from a layout). */
+export const sizeForTables = (n: number): Size => (n <= SIZE_TABLES.den[1] ? 'den' : n <= SIZE_TABLES.hall[1] ? 'hall' : 'grand');
