@@ -8,7 +8,7 @@ import { Markdown } from '../../ui/index.tsx';
 
 export interface NudgeAction { label: string; method: 'POST'; path: string; body: Record<string, unknown> }
 export interface Nudge { id: string; kind: 'roll' | 'hp' | 'coin' | 'lore'; text: string; action: NudgeAction | null; created_at: string }
-export interface WatchView { allowed: boolean; on: boolean; nudges: Nudge[] }
+export interface WatchView { allowed: boolean; on: boolean; nudges: Nudge[]; /** The GM's mic names no speaker: roll calls, damage and coin are missed. */ gmUnknown?: boolean }
 
 /** The player's watch state, reloaded when a nudge arrives or the recording starts or stops. */
 export function useSquireWatch() {
@@ -44,6 +44,7 @@ export default function SquireWatch({ name, watch }: { name: string; watch: Retu
         <span>{name} watches the table for me</span>
       </label>
       {v.on && !v.nudges.length && <p className="tiny muted">While a session records, {name} points out your rolls, names you can look up, and changes to your HP or purse for you to approve.</p>}
+      {v.on && v.gmUnknown && <p className="tiny" data-testid="squire-gm-unknown">{name} cannot tell when the GM speaks, so only names and what you say count. The GM can fix it on their Table: “It's my own mic”.</p>}
       {error && <p className="tiny" style={{ color: 'var(--danger-text)' }}>{error}</p>}
       {v.nudges.length > 0 && (
         <ul className="squire-nudges stack tight" aria-label={`${name} noticed`} onClick={goLink}>
