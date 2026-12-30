@@ -17,8 +17,10 @@ import { useLoad, useWorld } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
-import { ENTRY_LABEL, type EntryKind, HERE_LABEL, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
+import { ENTRY_LABEL, type EntryKind, HERE_LABEL, kindIcon, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
 import ShopTemplates from './TemplatesGM.tsx';
+import SetupTown from './SetupTown.tsx';
+import { MoreMenu } from '../../ui/MoreMenu.tsx';
 import { HoursField, type Hours } from '../../ui/HoursField.tsx';
 import './shop.css';
 
@@ -46,6 +48,8 @@ function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id:
   const towns = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns']);
   const act = useAction();
   const { toast, toastNode } = useToast();
+  const [, go] = useSearchParams();
+  const [setup, setSetup] = useState(false);
   const [find, setFind] = useState('');
   const [folds, setFolds] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '{}') ?? {}; } catch { return {}; } });
   const create = () => act.run(async () => { const s = await w.call<Shop>('POST', '/shop/shops', { name: 'New shop', kind: 'general', status: 'hidden' }); await list.reload(); pick(s.id); });
@@ -57,16 +61,29 @@ function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id:
   const isOpen = (g: { id: string | null; here: boolean; shops: Shop[] }) => { const k = g.id ?? 'general'; if (q) return true; if (k in folds) return folds[k]; return g.here || g.shops.some((s) => s.id === sel); };
   const setFold = (next: Record<string, boolean>) => { setFolds(next); try { localStorage.setItem(FOLDS_KEY, JSON.stringify(next)); } catch { /* private mode */ } };
   const many = groups.length > 4;
+  const setupBox = setup && <SetupTown cfg={cfg} onClose={() => setSetup(false)} onDone={(m, first) => { setSetup(false); toast(m); void list.reload(); void towns.reload(); pick(first); }} />;
+  if (!shops.length) return (
+    <section className="card stack shop-start" data-testid="shop-start">
+      <h2>Give the party somewhere to spend their coin</h2>
+      <p className="muted">Pick a town and the kinds of shop it has. Each one is made for you with a name, a keeper, stock and prices, and opens to players when the party arrives.</p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn primary" data-testid="setup-open" onClick={() => setSetup(true)}><i className="fa-solid fa-store" aria-hidden="true" /> Set up a location</button>
+        <Link className="btn" to="?tab=generate">Generate one shop</Link>
+        <button type="button" className="btn ghost" disabled={act.busy} onClick={() => void create()}>Start with an empty shop</button>
+      </div>
+      <ErrorBox error={act.error} />
+      {setupBox}{toastNode}
+    </section>
+  );
   return (
-    <div className="cols">
+    <div className={`cols${sel ? ' shop-cols picked' : ''}`}>
       <nav className="col-1 stack" aria-label="Shops">
-        <div className="row" style={{ gap: 8 }}>
-          <button type="button" className="btn" disabled={act.busy} onClick={() => void create()}>New shop</button>
-          <Link className="btn ghost" to="?tab=generate">Generate…</Link>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <button type="button" className="btn primary grow" data-testid="setup-open" onClick={() => setSetup(true)}>Set up a location</button>
+          <MoreMenu label="adding shops" testid="shop-add-more" items={[{ label: 'Generate one shop', icon: 'fa-dice', run: () => go({ tab: 'generate' }) }, { label: 'New empty shop', icon: 'fa-plus', disabled: act.busy, run: () => void create() }]} />
         </div>
         <ErrorBox error={act.error} />
         <PartyHere here={list.data.here} towns={towns.data?.towns ?? []} onMoved={(m) => { toast(m); void list.reload(); }} />
-        {!shops.length && <Empty>No shops yet. Generate one, or start an empty one.</Empty>}
         {many && <div className="row" style={{ gap: 8 }}>
           <input type="search" value={find} placeholder="Find a shop or location…" aria-label="Find a shop or location" data-testid="gm-shop-find" onChange={(e) => setFind(e.target.value)} style={{ flex: '1 1 160px' }} />
           <button type="button" className="btn small ghost" data-testid="gm-shop-fold-all" onClick={() => setFold(Object.fromEntries(groups.map((g) => [g.id ?? 'general', false])))}>Close all</button>
@@ -79,16 +96,16 @@ function ShopList({ cfg, sel, pick }: { cfg: ShopConfig; sel: string; pick: (id:
             </button>
             {open && g.shops.map((s) => (
               <button key={s.id} type="button" className={`card shop-pick${s.id === sel ? ' on' : ''}`} data-testid="gm-shop" onClick={() => pick(s.id === sel ? '' : s.id)}>
-                <div className="row between"><strong>{s.name}</strong><span className={statusChip(s.status)} title={s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden because the party is not in this location. It opens when they arrive.' : undefined}>{s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden: party away' : STATUS_LABEL[s.status]}</span></div>
+                <div className="row between"><strong><i className={`fa-solid ${kindIcon(s.kind)} shop-ico`} aria-hidden="true" />{s.name}</strong><span className={statusChip(s.status)} title={s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden because the party is not in this location. It opens when they arrive.' : undefined}>{s.status === 'hidden' && s.townId && !g.here && s.hereStatus !== 'stay' ? 'Hidden: party away' : STATUS_LABEL[s.status]}</span></div>
                 <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''} · {s.stockCount ?? 0} lines</span>
               </button>
             ))}
           </div>
         ); })}
         {q && !groups.length && <Empty>No shop or location matches.</Empty>}
-        {toastNode}
+        {setupBox}{toastNode}
       </nav>
-      <div className="col-2 stack loose">{sel ? <ShopEditor key={sel} id={sel} cfg={cfg} onGone={() => pick('')} /> : shops.length ? <Empty>Pick a shop to edit its stock and keeper, or open it to players.</Empty> : null}</div>
+      <div className="col-2 stack loose">{sel && <button type="button" className="btn ghost small shop-back" data-testid="gm-shop-back" onClick={() => pick('')}><i className="fa-solid fa-arrow-left" aria-hidden="true" /> All shops</button>}{sel ? <ShopEditor key={sel} id={sel} cfg={cfg} onGone={() => pick('')} /> : <Empty>Pick a shop to edit its stock and keeper, or open it to players.</Empty>}</div>
     </div>
   );
 }
@@ -145,6 +162,7 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
   const { toast, toastNode } = useToast();
   const [form, setForm] = useState<Shop | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [part, setPart] = useState<'stock' | 'shop' | 'keeper' | 'players'>('stock');
   // Live changes refresh the form, unless the GM is in the middle of editing it.
   useEffect(() => { if (shop.data) setForm((f) => (f && f.id === shop.data!.id && dirty ? f : shop.data)); }, [shop.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!shop.data || !form) return <section className="card"><ErrorBox error={shop.error} />{!shop.error && <Loading />}</section>;
@@ -161,75 +179,36 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
   const status = (st: Shop['status']) => run(() => w.call('POST', `${path}/status`, { status: st }), st === 'open' ? 'Open: players can buy now' : st === 'closed' ? 'Closed: players see the sign, not the stock' : 'Hidden from players');
   const line = (l: Line, patch: Record<string, unknown>) => run(() => w.call('PATCH', `${path}/stock/${l.id}`, patch));
 
+  const del = () => { if (confirm(`Delete ${s.name}? Its stock lines go too; the items stay in the item database.`)) void act.run(async () => { await w.call('DELETE', path); onGone(); }); };
   return (
     <>
-      <section className="card stack" aria-labelledby="se-h">
+      <section className="card stack shop-edit-head" aria-labelledby="se-h">
         <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <h2 id="se-h" style={{ margin: 0 }}>{s.name}</h2>
-          <div className="shop-status" role="group" aria-label="Status">
-            {(['hidden', 'closed', 'open'] as const).map((st) => <button key={st} type="button" data-testid={`shop-status-${st}`} className={s.status === st ? 'on' : ''} aria-pressed={s.status === st} disabled={act.busy} onClick={() => void status(st)}>{STATUS_LABEL[st]}</button>)}
-          </div>
+          <h2 id="se-h" style={{ margin: 0 }}><i className={`fa-solid ${kindIcon(s.kind)} shop-ico`} aria-hidden="true" />{s.name}</h2>
+          <span className="row" style={{ gap: 8 }}>
+            <div className="shop-status" role="group" aria-label="Status">
+              {(['hidden', 'closed', 'open'] as const).map((st) => <button key={st} type="button" data-testid={`shop-status-${st}`} className={s.status === st ? 'on' : ''} aria-pressed={s.status === st} disabled={act.busy} onClick={() => void status(st)}>{STATUS_LABEL[st]}</button>)}
+            </div>
+            <MoreMenu label={s.name} testid="shop-more" items={[
+              { label: 'Show on players’ TV', icon: 'fa-tv', testid: 'shop-show-tv', disabled: act.busy, run: () => void run(() => w.call('POST', `${path}/stage`, { show: true }), 'Shown on the players’ TV') },
+              { label: 'Stage it (not shown yet)', icon: 'fa-clapperboard', disabled: act.busy, run: () => void run(() => w.call('POST', `${path}/stage`, { show: false }), 'Staged: it is on the stage, not shown yet') },
+              { label: 'Restock now', icon: 'fa-boxes-stacked', disabled: act.busy, run: () => void run(() => w.call('POST', `${path}/restock`), 'Restocked') },
+              { label: 'Save as template', icon: 'fa-copy', testid: 'shop-save-template', disabled: act.busy, run: () => void run(() => w.call('POST', `${path}/template`, {}), 'Saved as a template: Shops → Templates') },
+              { label: 'Delete shop', icon: 'fa-trash', danger: true, disabled: act.busy, run: del },
+            ]} />
+          </span>
         </div>
-        <span className="small muted">{s.status === 'open' ? 'Players see this shop and can buy.' : s.status === 'closed' ? 'Players see the shop is closed; no stock is shown.' : 'Players do not know this shop exists.'}</span>
-        <div className="shop-grid">
-          <Field label="Name"><input value={form.name} maxLength={120} onChange={(e) => upd({ name: e.target.value })} /></Field>
-          <Field label="Kind"><select value={form.kind} onChange={(e) => upd({ kind: e.target.value })}>{cfg.kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select></Field>
-          <Field label="Markup %" help="Negative for a discount. A line's own price wins."><input type="number" min={-90} max={1000} value={form.markupPct ?? 0} onChange={(e) => upd({ markupPct: Math.round(Number(e.target.value) || 0) })} /></Field>
-          <Field label="Location" help={s.town ? `Prices there: ${(s.town.pricePct ?? 0) > 0 ? '+' : ''}${s.town.pricePct ?? 0}%` : 'A location (town) sets a price level for all its shops and opens them when the party is there.'}>
-            <select value={form.townId ?? ''} data-testid="shop-town-pick" onChange={(e) => upd({ townId: e.target.value || null })}><option value="">General list (no location)</option>{(towns.data?.towns ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.pricePct > 0 ? '+' : ''}{t.pricePct}%)</option>)}</select>
-          </Field>
-          <Field label="When the party is here" help={form.townId ? 'What happens when you mark the party in this location (and hidden again when they leave).' : 'Pick a location first: shops in no location stay as you set them.'}>
-            <select value={form.hereStatus ?? 'open'} data-testid="shop-here-status" disabled={!form.townId} onChange={(e) => upd({ hereStatus: e.target.value as HereStatus })}>{(Object.keys(HERE_LABEL) as HereStatus[]).map((k) => <option key={k} value={k}>{HERE_LABEL[k]}</option>)}</select>
-          </Field>
-          <Field label="Keeper's purse" help="What they can pay for things players sell. Blank: never runs out."><input type="text" aria-label="Keeper's purse" defaultValue={form.goldCp === null || form.goldCp === undefined ? '' : coins(form.goldCp, 'gsc')} key={`gold-${s.goldCp}`} placeholder="∞" onBlur={(e) => { const v = e.target.value.trim(); const cp = v ? parseCoins(v) : null; if (v && cp === null) return; if (cp !== (form.goldCp ?? null)) upd({ goldCp: cp }); }} /></Field>
-          <Field label="Haggles up to %" help="0: never haggles. Reputation moves it by up to 10 points."><input type="number" min={0} max={90} value={form.barterPct ?? 0} onChange={(e) => upd({ barterPct: Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))) })} /></Field>
-          <Field label="Restock">
-            <select value={form.restock?.rule ?? 'manual'} onChange={(e) => upd({ restock: { ...(form.restock ?? { days: 7, at: null }), rule: e.target.value as 'manual' | 'days' } })}><option value="manual">By hand</option><option value="days">Every few game days</option></select>
-          </Field>
-          {form.restock?.rule === 'days' && <Field label="Every (game days)"><input type="number" min={1} max={3650} value={form.restock.days} onChange={(e) => upd({ restock: { ...form.restock!, days: Math.max(1, Math.floor(Number(e.target.value) || 1)) } })} /></Field>}
-          {cfg.sellBack && <Field label="Buys back at %" help={`Blank: the world's ${cfg.sellPct}%`}><input type="number" min={0} max={100} value={form.sellPct ?? ''} onChange={(e) => upd({ sellPct: e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })} /></Field>}
-        </div>
-        <HoursField testid="shop-hours" value={form.hours && 'from' in form.hours ? form.hours : { always: true, from: 0, to: 0 }} onChange={(h) => upd({ hours: h as Hours })} />
-        {s.afterHours && <p className="small muted" data-testid="shop-after-hours"><i className="fa-solid fa-moon" aria-hidden="true" /> Right now players see: {s.afterHours}</p>}
-        <GettingIn shop={s} entry={form.entry ?? { kind: 'none' }} onChange={(entry) => upd({ entry })} onChanged={() => void shop.reload()} />
-        <Field label="Description (players see it)"><textarea rows={2} maxLength={2000} value={form.description} onChange={(e) => upd({ description: e.target.value })} /></Field>
-        <Field label="Library page" help="A library page about the shop; players see it only if they can open that page."><PagePicker value={form.locationPageId ?? null} onChange={(v) => upd({ locationPageId: v })} /></Field>
-        <Field label="Haggle note (GM only)"><input value={form.haggle ?? ''} maxLength={1000} onChange={(e) => upd({ haggle: e.target.value })} /></Field>
-        <Field label="GM notes (GM only)"><textarea rows={2} maxLength={4000} value={form.gmNotes ?? ''} onChange={(e) => upd({ gmNotes: e.target.value })} /></Field>
-        <h3 style={{ margin: 0 }}>Shopkeeper</h3>
-        <div className="shop-grid">
-          <Field label="Name"><input value={form.keeper?.name ?? ''} maxLength={120} onChange={(e) => updK({ name: e.target.value })} /></Field>
-          <Field label="Race"><input value={form.keeper?.race ?? ''} maxLength={60} onChange={(e) => updK({ race: e.target.value })} /></Field>
-          <Field label="Trade"><input value={form.keeper?.role ?? ''} maxLength={80} onChange={(e) => updK({ role: e.target.value })} /></Field>
-        </div>
-        <Field label="Look"><textarea rows={2} value={form.keeper?.look ?? ''} maxLength={1000} onChange={(e) => updK({ look: e.target.value })} /></Field>
-        <div className="shop-grid">
-          <Field label="Voice"><input value={form.keeper?.voice ?? ''} maxLength={600} onChange={(e) => updK({ voice: e.target.value })} /></Field>
-          <Field label="Personality"><input value={form.keeper?.personality ?? ''} maxLength={600} onChange={(e) => updK({ personality: e.target.value })} /></Field>
-        </div>
-        <Field label="Secret (GM only)"><textarea rows={2} value={form.keeper?.secret ?? ''} maxLength={2000} onChange={(e) => updK({ secret: e.target.value })} /></Field>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="btn primary" disabled={act.busy || !dirty} onClick={() => void save()}>Save</button>
-          <button type="button" className="btn" disabled={act.busy} onClick={() => void run(async () => { await w.call('POST', '/shop/keeper', { shopId: s.id, kind: s.kind }); setDirty(false); }, 'A new shopkeeper')}>New keeper</button>
-          <button type="button" className="btn" disabled={act.busy || !s.keeper?.name} onClick={() => void run(() => w.call('POST', `${path}/keeper-page`), 'Saved as a GM-only NPC page')}>{s.keeper?.pageId ? 'Update NPC page' : 'Save keeper as NPC page'}</button>
-          {s.keeper?.pageId && <Link className="btn ghost" to={`/w/${info.slug}/gm/library?page=${encodeURIComponent(s.keeper.pageId)}`}>Open NPC page</Link>}
-          <button type="button" className="btn ghost" data-testid="shop-save-template" disabled={act.busy} onClick={() => void run(() => w.call('POST', `${path}/template`, {}), 'Saved as a template: Shops → Templates')}>Save as template</button>
-        </div>
+        <span className="small muted">{s.kindLabel}{s.town ? ` · ${s.town.name}` : ''} · {s.status === 'open' ? 'Players see this shop and can buy.' : s.status === 'closed' ? 'Players see the shop is closed; no stock is shown.' : 'Players do not know this shop exists.'}</span>
+        {s.afterHours && <span className="small muted" data-testid="shop-after-hours"><i className="fa-solid fa-moon" aria-hidden="true" /> Right now players see: {s.afterHours}</span>}
+        <Tabs label="Parts of the shop" value={part} onChange={setPart} items={[['stock', `Stock (${s.stock.length})`], ['shop', 'Shop'], ['keeper', 'Keeper'], ['players', 'Players']]} />
         <ErrorBox error={act.error} />
       </section>
 
-      <section className="card stack" aria-labelledby="stock-h">
-        <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <h2 id="stock-h">Stock</h2>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn small" disabled={act.busy} onClick={() => void run(() => w.call('POST', `${path}/restock`), 'Restocked')}>Restock now</button>
-            <button type="button" className="btn small" disabled={act.busy} onClick={() => void run(() => w.call('POST', `${path}/stage`, { show: false }), 'Staged: it is on the stage, not shown yet')}>Stage it</button>
-            <button type="button" className="btn small primary" data-testid="shop-show-tv" disabled={act.busy} onClick={() => void run(() => w.call('POST', `${path}/stage`, { show: true }), 'Shown on the players’ TV')}>Show on players’ TV</button>
-          </div>
-        </div>
+      {part === 'stock' && <section className="card stack" aria-labelledby="stock-h">
+        <div className="card-head"><h2 id="stock-h">Stock</h2><span className="tiny muted">{s.restock?.at ? `Last restocked ${when(s.restock.at)}` : 'A blank price follows the shop; a blank number never runs out.'}</span></div>
         {!s.stock.length ? <Empty>Nothing on the shelves. Add items below.</Empty> : (
           <div className="shop-scroll">
-            <table className="shop-table">
+            <table className="shop-table gm-stock">
               <thead><tr><th>Item</th><th className="wide">Cost</th><th>Price</th><th>Qty</th><th className="wide">Usual</th><th>Hidden</th><th /></tr></thead>
               <tbody>
                 {s.stock.map((l) => (
@@ -248,13 +227,65 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
           </div>
         )}
         <AddStock onAdd={(itemId, qty) => run(() => w.call('POST', `${path}/stock`, { itemId, qty }), 'Added')} />
-      </section>
-      <SendToPlayers shop={s} onDone={(m) => { toast(m); void shop.reload(); }} />
-      <KeeperMemory shop={s} />
-      <section className="card row between">
-        <span className="small muted">{s.restock?.at ? `Last restocked ${when(s.restock.at)}` : 'Not restocked yet'}</span>
-        <button type="button" className="btn ghost small" disabled={act.busy} onClick={() => { if (confirm(`Delete ${s.name}? Its stock lines go too; the items stay in the item database.`)) void act.run(async () => { await w.call('DELETE', path); onGone(); }); }}>Delete shop</button>
-      </section>
+      </section>}
+
+      {part === 'shop' && <section className="card stack" aria-label="Shop details">
+        <div className="shop-grid">
+          <Field label="Name"><input value={form.name} maxLength={120} onChange={(e) => upd({ name: e.target.value })} /></Field>
+          <Field label="Kind"><select value={form.kind} onChange={(e) => upd({ kind: e.target.value })}>{cfg.kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select></Field>
+          <Field label="Markup %" help="Negative for a discount. A line's own price wins."><input type="number" min={-90} max={1000} value={form.markupPct ?? 0} onChange={(e) => upd({ markupPct: Math.round(Number(e.target.value) || 0) })} /></Field>
+          <Field label="Location" help={s.town ? `Prices there: ${(s.town.pricePct ?? 0) > 0 ? '+' : ''}${s.town.pricePct ?? 0}%` : 'A location (town) sets a price level for all its shops and opens them when the party is there.'}>
+            <select value={form.townId ?? ''} data-testid="shop-town-pick" onChange={(e) => upd({ townId: e.target.value || null })}><option value="">General list (no location)</option>{(towns.data?.towns ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.pricePct > 0 ? '+' : ''}{t.pricePct}%)</option>)}</select>
+          </Field>
+          <Field label="When the party is here" help={form.townId ? 'What happens when you mark the party in this location (and hidden again when they leave).' : 'Pick a location first: shops in no location stay as you set them.'}>
+            <select value={form.hereStatus ?? 'open'} data-testid="shop-here-status" disabled={!form.townId} onChange={(e) => upd({ hereStatus: e.target.value as HereStatus })}>{(Object.keys(HERE_LABEL) as HereStatus[]).map((k) => <option key={k} value={k}>{HERE_LABEL[k]}</option>)}</select>
+          </Field>
+          <Field label="Keeper's purse" help="What they can pay for things players sell. Blank: never runs out."><input type="text" aria-label="Keeper's purse" defaultValue={form.goldCp === null || form.goldCp === undefined ? '' : coins(form.goldCp, 'gsc')} key={`gold-${s.goldCp}`} placeholder="∞" onBlur={(e) => { const v = e.target.value.trim(); const cp = v ? parseCoins(v) : null; if (v && cp === null) return; if (cp !== (form.goldCp ?? null)) upd({ goldCp: cp }); }} /></Field>
+          <Field label="Haggles up to %" help="0: never haggles. Reputation moves it by up to 10 points."><input type="number" min={0} max={90} value={form.barterPct ?? 0} onChange={(e) => upd({ barterPct: Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))) })} /></Field>
+          <Field label="Restock">
+            <select value={form.restock?.rule ?? 'manual'} onChange={(e) => upd({ restock: { ...(form.restock ?? { days: 7, at: null }), rule: e.target.value as 'manual' | 'days' } })}><option value="manual">By hand</option><option value="days">Every few game days</option></select>
+          </Field>
+          {form.restock?.rule === 'days' && <Field label="Every (game days)"><input type="number" min={1} max={3650} value={form.restock.days} onChange={(e) => upd({ restock: { ...form.restock!, days: Math.max(1, Math.floor(Number(e.target.value) || 1)) } })} /></Field>}
+          {cfg.sellBack && <Field label="Buys back at %" help={`Blank: the world's ${cfg.sellPct}%`}><input type="number" min={0} max={100} value={form.sellPct ?? ''} onChange={(e) => upd({ sellPct: e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })} /></Field>}
+        </div>
+        <Field label="Description (players see it)"><textarea rows={2} maxLength={2000} value={form.description} onChange={(e) => upd({ description: e.target.value })} /></Field>
+        <HoursField testid="shop-hours" value={form.hours && 'from' in form.hours ? form.hours : { always: true, from: 0, to: 0 }} onChange={(h) => upd({ hours: h as Hours })} />
+        <GettingIn shop={s} entry={form.entry ?? { kind: 'none' }} onChange={(entry) => upd({ entry })} onChanged={() => void shop.reload()} />
+        <Field label="Library page" help="A library page about the shop; players see it only if they can open that page."><PagePicker value={form.locationPageId ?? null} onChange={(v) => upd({ locationPageId: v })} /></Field>
+        <Field label="Haggle note (GM only)"><input value={form.haggle ?? ''} maxLength={1000} onChange={(e) => upd({ haggle: e.target.value })} /></Field>
+        <Field label="GM notes (GM only)"><textarea rows={2} maxLength={4000} value={form.gmNotes ?? ''} onChange={(e) => upd({ gmNotes: e.target.value })} /></Field>
+      </section>}
+
+      {part === 'keeper' && <section className="card stack" aria-labelledby="keeper-h">
+        <div className="card-head">
+          <h2 id="keeper-h">Shopkeeper</h2>
+          <MoreMenu label="the shopkeeper" testid="keeper-more" items={[
+            { label: 'New keeper', icon: 'fa-dice', outside: true, disabled: act.busy, run: () => void run(async () => { await w.call('POST', '/shop/keeper', { shopId: s.id, kind: s.kind }); setDirty(false); }, 'A new shopkeeper') },
+            { label: s.keeper?.pageId ? 'Update NPC page' : 'Save keeper as NPC page', icon: 'fa-address-card', disabled: act.busy || !s.keeper?.name, run: () => void run(() => w.call('POST', `${path}/keeper-page`), 'Saved as a GM-only NPC page') },
+          ]} />
+        </div>
+        <div className="shop-grid">
+          <Field label="Name"><input value={form.keeper?.name ?? ''} maxLength={120} onChange={(e) => updK({ name: e.target.value })} /></Field>
+          <Field label="Race"><input value={form.keeper?.race ?? ''} maxLength={60} onChange={(e) => updK({ race: e.target.value })} /></Field>
+          <Field label="Trade"><input value={form.keeper?.role ?? ''} maxLength={80} onChange={(e) => updK({ role: e.target.value })} /></Field>
+        </div>
+        <Field label="Look"><textarea rows={2} value={form.keeper?.look ?? ''} maxLength={1000} onChange={(e) => updK({ look: e.target.value })} /></Field>
+        <div className="shop-grid">
+          <Field label="Voice"><input value={form.keeper?.voice ?? ''} maxLength={600} onChange={(e) => updK({ voice: e.target.value })} /></Field>
+          <Field label="Personality"><input value={form.keeper?.personality ?? ''} maxLength={600} onChange={(e) => updK({ personality: e.target.value })} /></Field>
+        </div>
+        <Field label="Secret (GM only)"><textarea rows={2} value={form.keeper?.secret ?? ''} maxLength={2000} onChange={(e) => updK({ secret: e.target.value })} /></Field>
+        {s.keeper?.pageId && <Link className="small" to={`/w/${info.slug}/gm/library?page=${encodeURIComponent(s.keeper.pageId)}`}>Open the NPC page</Link>}
+      </section>}
+
+      {part === 'players' && <>
+        <SendToPlayers shop={s} onDone={(m) => { toast(m); void shop.reload(); }} />
+        <KeeperMemory shop={s} />
+      </>}
+      {(dirty || part === 'shop' || part === 'keeper') && <div className="shop-save" data-testid="shop-save-bar">
+        <span className="small muted">{dirty ? 'Not saved yet' : 'Everything is saved'}</span>
+        <button type="button" className="btn primary" disabled={act.busy || !dirty} onClick={() => void save()}>Save</button>
+      </div>}
       {toastNode}
     </>
   );
@@ -308,7 +339,7 @@ function AddStock({ onAdd }: { onAdd: (itemId: string, qty: number | null) => Pr
   }, [w, q]);
   return (
     <div className="stack tight">
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+      <div className="row shop-add" style={{ gap: 8, flexWrap: 'wrap' }}>
         <input type="search" placeholder="Add from the item database…" aria-label="Find an item to stock" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: '1 1 200px' }} />
         <input type="number" min={0} aria-label="How many to add (blank: unlimited)" placeholder="∞" value={qty} onChange={(e) => setQty(e.target.value)} style={{ width: 80 }} />
       </div>
@@ -552,6 +583,8 @@ function Towns({ cfg }: { cfg: ShopConfig }) {
   const { w } = useWorld();
   const list = useLoad<{ towns: Town[] }>(() => w.call('GET', '/shop/towns'), [w], ['shop-towns', 'shop', 'shop-here']);
   const act = useAction();
+  const [setup, setSetup] = useState<string | null>(null);
+  const { toast, toastNode } = useToast();
   const [name, setName] = useState('');
   if (!list.data) return <><ErrorBox error={list.error} />{!list.error && <Loading />}</>;
   const patch = (t: Town, p: Record<string, unknown>) => act.run(async () => { await w.call('PATCH', `/shop/towns/${t.id}`, p); await list.reload(); });
@@ -559,10 +592,12 @@ function Towns({ cfg }: { cfg: ShopConfig }) {
   return (
     <div className="stack loose">
       <section className="card stack">
+        {setup !== null && <SetupTown cfg={cfg} townId={setup || undefined} onClose={() => setSetup(null)} onDone={(m) => { setSetup(null); toast(m); void list.reload(); }} />}{toastNode}
         <span className="small muted">A location is a town (or a district, a camp, a port) with shops bound to it. Its price level raises or lowers every shop in it, on top of each shop's markup. Players see its name and whether prices there are cheap, fair or dear, never the number or your notes. "Party is here" opens its shops and hides the last location's.</span>
-        <div className="row" style={{ gap: 8 }}>
-          <input value={name} maxLength={120} placeholder="New location name" aria-label="New location name" onChange={(e) => setName(e.target.value)} style={{ flex: '1 1 200px' }} />
-          <button type="button" className="btn primary" disabled={act.busy || !name.trim()} onClick={() => void act.run(async () => { await w.call('POST', '/shop/towns', { name: name.trim() }); setName(''); await list.reload(); })}>Add location</button>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn primary" data-testid="setup-open" onClick={() => setSetup('')}>Set up a location with shops</button>
+          <input className="input" value={name} maxLength={120} placeholder="Or just a name, no shops" aria-label="New location name" onChange={(e) => setName(e.target.value)} style={{ flex: '1 1 180px' }} />
+          <button type="button" className="btn" disabled={act.busy || !name.trim()} onClick={() => void act.run(async () => { await w.call('POST', '/shop/towns', { name: name.trim() }); setName(''); await list.reload(); })}>Add</button>
         </div>
         <ErrorBox error={act.error} />
       </section>
@@ -576,6 +611,11 @@ function Towns({ cfg }: { cfg: ShopConfig }) {
                 : <button type="button" className="btn small primary" data-testid="town-here" disabled={act.busy} onClick={() => void here(t)}>Party is here</button>}
             </span>
           </div>
+          <span className="small muted">{t.shops.length ? <>Shops: {t.shops.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{x.name}{x.hereStatus && x.hereStatus !== 'open' && <span className="tiny faint"> ({x.hereStatus === 'stay' ? 'you open it by hand' : 'shows closed when the party is here'})</span>}</span>)}</> : 'No shops here yet.'}</span>
+          <div className="row"><button type="button" className="btn small" data-testid="town-add-shops" onClick={() => setSetup(t.id)}>Add shops</button></div>
+          <details className="shop-town-more" data-testid="town-edit">
+            <summary className="small">Name, size, prices and notes</summary>
+            <div className="stack">
           <div className="shop-grid">
             <Field label="Name"><input defaultValue={t.name} key={`n${t.name}`} maxLength={120} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== t.name) void patch(t, { name: e.target.value.trim() }); }} /></Field>
             <Field label="Size"><select value={t.size} onChange={(e) => void patch(t, { size: e.target.value })}>{cfg.sizes.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select></Field>
@@ -584,8 +624,9 @@ function Towns({ cfg }: { cfg: ShopConfig }) {
           <Field label="What players read about its market"><input defaultValue={t.description} key={`d${t.description}`} maxLength={2000} onBlur={(e) => { if (e.target.value !== t.description) void patch(t, { description: e.target.value }); }} /></Field>
           <Field label="GM notes (GM only)"><input defaultValue={t.gmNotes} key={`m${t.gmNotes}`} maxLength={4000} onBlur={(e) => { if (e.target.value !== t.gmNotes) void patch(t, { gmNotes: e.target.value }); }} /></Field>
           <Field label="Library page (optional)" help="The travel log and session log find this location by its page."><PagePicker value={t.locationPageId ?? null} onChange={(v) => void patch(t, { locationPageId: v })} /></Field>
-          <span className="small muted">{t.shops.length ? <>Shops: {t.shops.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{x.name} <span className="tiny faint">({x.hereStatus === 'stay' ? 'opened by hand' : x.hereStatus === 'closed' ? 'shows closed' : 'opens'} when the party is here)</span></span>)}</> : 'No shops yet: pick this location on a shop, or generate one here.'}</span>
           <div className="row"><button type="button" className="btn ghost small" disabled={act.busy} onClick={() => { if (confirm(`Delete ${t.name}? Its shops move to the general list, at their own prices.`)) void act.run(async () => { await w.call('DELETE', `/shop/towns/${t.id}`); await list.reload(); }); }}>Delete location</button></div>
+            </div>
+          </details>
         </section>
       ))}
     </div>

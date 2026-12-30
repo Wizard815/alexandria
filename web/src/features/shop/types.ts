@@ -41,7 +41,7 @@ export interface Memory {
   players: { accountId: string; name: string; rep: number; standing: string; repPct: number; spentCp: number; soldCp: number; purchases: number; hagglesWon: number; hagglesLost: number; note: string; lastAt: string | null }[];
   deals: Deal[];
 }
-export interface ShopConfig { haggle?: boolean; repEffect?: number; worldPricePct?: number; haggleRoll?: boolean; haggleDcAdd?: number; approval: boolean; sellBack: boolean; sellPct: number; partyPay: boolean; coins: 'gsc' | 'all' | 'gold'; kinds: { id: string; label: string }[]; groups?: { id: string; label: string }[]; sizes: string[]; model?: boolean; types?: string[]; rarities?: string[] }
+export interface ShopConfig { haggle?: boolean; repEffect?: number; worldPricePct?: number; haggleRoll?: boolean; haggleDcAdd?: number; approval: boolean; sellBack: boolean; sellPct: number; partyPay: boolean; coins: 'gsc' | 'all' | 'gold'; kinds: { id: string; label: string }[]; groups?: { id: string; label: string }[]; sizes: string[]; model?: boolean; types?: string[]; rarities?: string[]; starters?: Record<string, string[]> }
 export interface Order { id: string; kind: 'buy' | 'sell'; shopId: string; shopName: string; itemName: string; qty: number; unitCp: number; totalCp: number; from: 'self' | 'party' | null; to: 'me' | 'party'; status: string; by: string; byName: string; at: string; decidedAt: string | null }
 export interface Item {
   id: string; name: string; type: string; category: string; rarity: string; costCp: number | null; weight: number | null; description: string; properties: string;
@@ -55,3 +55,13 @@ export const rarityLabel = (r: string) => (r === 'mundane' ? '' : r.replace(/^./
 export type EntryKind = 'none' | 'fee' | 'password' | 'secret';
 export interface Entry { kind: EntryKind; feeCp?: number; password?: string; hint?: string }
 export const ENTRY_LABEL: Record<EntryKind, string> = { none: 'Walk in', fee: 'Entry fee', password: 'Code word', secret: 'Secret way (you let them in)' };
+
+const KIND_ICON: Record<string, string> = { general: 'fa-basket-shopping', blacksmith: 'fa-hammer', weaponsmith: 'fa-khanda', armorer: 'fa-shield-halved', alchemist: 'fa-flask', enchanter: 'fa-wand-sparkles', magic: 'fa-hat-wizard', scribe: 'fa-scroll', craftsman: 'fa-screwdriver-wrench', curio: 'fa-gem', tavern: 'fa-beer-mug-empty', fence: 'fa-mask' };
+export const kindIcon = (kind: string) => KIND_ICON[kind] ?? 'fa-store';
+/** What one player pays for a list price with this many percent off, rounded as the server does (shop/pricing.ts personalPrice and tidyCp). */
+export function lessPct(listCp: number, off: number): number {
+  const o = Math.max(-50, Math.min(90, off));
+  const cp = (listCp * (100 - o)) / 100;
+  const step = !o ? 1 : cp >= 10_000 ? 100 : cp >= 1000 ? 10 : 1;
+  return cp > 0 ? Math.max(1, Math.round(cp / step) * step) : 0;
+}

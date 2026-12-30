@@ -286,3 +286,44 @@ test('TestShopPlaces_HaggleAsksForAPersuasionCheck', async () => {
   assert.equal((await ok('GET', `${P()}/config`, T.gm)).haggleRoll, false);
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopHaggleRoll: true });
 });
+
+test('TestShopPlaces_SetUpAWholeLocation', async () => {
+  const S = `${P()}/setup`;
+  const r = await ok('POST', S, T.gm, { name: 'Quayside', size: 'village', kinds: ['general', 'blacksmith', 'general'] });
+  assert.equal(r.town.name, 'Quayside');
+  assert.equal(r.here, false);
+  assert.equal(r.shops.length, 3);
+  assert.equal(new Set(r.shops.map((s: any) => s.name)).size, 3, 'no two shops share a name');
+  for (const s of r.shops) {
+    const v = await ok('GET', `${P()}/shops/${s.id}`, T.gm);
+    assert.equal(v.status, 'hidden');
+    assert.equal(v.townId, r.town.id);
+    assert.ok(v.stock.length >= 5 && v.keeper.name, 'stocked, with a keeper');
+  }
+  // More shops for the same location, and the party is there: all of them open.
+  const more = await ok('POST', S, T.gm, { townId: r.town.id, kinds: ['alchemist'], here: true });
+  assert.equal(more.here, true);
+  const seen = (await ok('GET', `${P()}/shops`, T.jess)).shops.filter((s: any) => s.here);
+  assert.deepEqual(new Set(seen.map((s: any) => s.id)), new Set([...r.shops, ...more.shops].map((s: any) => s.id)));
+  assert.ok(seen.every((s: any) => s.status === 'open'));
+  // With the party already there, new shops open at once.
+  const again = await ok('POST', S, T.gm, { townId: r.town.id, kinds: ['tavern'] });
+  assert.equal(again.shops[0].status, 'open');
+  // Refused: a player, no kinds, an unknown kind, a name that is taken (nothing half-made).
+  const before = (await ok('GET', `${P()}/shops`, T.gm)).shops.length;
+  assert.equal((await call('POST', S, T.jess, { name: 'X', kinds: ['general'] })).status, 403);
+  assert.equal((await call('POST', S, T.gm, { name: 'X', kinds: [] })).status, 400);
+  assert.equal((await call('POST', S, T.gm, { name: 'X', kinds: ['bakery'] })).status, 400);
+  assert.equal((await call('POST', S, T.gm, { name: 'quayside', kinds: ['general'] })).status, 409);
+  assert.equal((await ok('GET', `${P()}/shops`, T.gm)).shops.length, before);
+});
+
+test('TestShopPlaces_PricesAreTidyAndNeverFree', async () => {
+  const { listPrice, personalPrice, tidyCp } = await import('../src/features/shop/pricing.ts');
+  assert.deepEqual([0, 0.2, 7, 194, 1187, 14_253].map(tidyCp), [0, 1, 7, 194, 1190, 14_300]);
+  assert.equal(listPrice(-90, { markup_pct: 0 }, { price_cp: null }, { cost_cp: 1 }), 1, 'a torch still costs a copper');
+  assert.equal(listPrice(25, { markup_pct: -5 }, { price_cp: null }, { cost_cp: 5000 }), 5940);
+  assert.equal(listPrice(25, { markup_pct: -5 }, { price_cp: 1234 }, { cost_cp: 5000 }), 1234, "a line's own price is left alone");
+  assert.equal(personalPrice(1234, 0, 0), 1234);
+  assert.equal(personalPrice(10_000, 0, 1), 9900, 'one percent off still shows');
+});

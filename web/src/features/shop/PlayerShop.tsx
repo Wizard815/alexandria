@@ -7,13 +7,13 @@
 // off one line. The menu groups shops by what they sell (Magic, Weapons, Armor,
 // Alchemy, Spells, Craftsmen ...) and puts the shops of the town the party is
 // in first, under "Here in …".
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { coins, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { PayChoice, pickPayFrom, type PayFrom, type PayOptions } from '../../pages/broker/shared.tsx';
-import { rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
+import { kindIcon, lessPct, rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
 import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import './shop.css';
@@ -30,12 +30,12 @@ export default function PlayerShop() {
   const known = !sid || shops.some((s) => s.id === sid);
   useEffect(() => { if (list.data && !known) void list.reload(); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (info.role === 'guest') return <div className="page"><PageHead title="Shop" /><Empty>Shops are for the players at the table.</Empty></div>;
-  if (!list.data) return <div className="page"><PageHead title="Shop" /><ErrorBox error={list.error} />{!list.error && <Loading />}</div>;
+  if (info.role === 'guest') return <div className="page"><PageHead title="Shops" /><Empty>Shops are for the players at the table.</Empty></div>;
+  if (!list.data) return <div className="page"><PageHead title="Shops" /><ErrorBox error={list.error} />{!list.error && <Loading />}</div>;
 
   return (
     <div className="page shop-page">
-      <PageHead title="Shop" lead={isGM ? 'What players see: open and closed shops, never hidden ones.' : 'Browse what is for sale and buy with your own coin or the party pouch.'} />
+      <PageHead title="Shops" lead={isGM ? 'What players see: open and closed shops, never hidden ones.' : undefined} />
       {!shops.length ? <Empty>No shop is open to you right now. Your GM opens shops when you reach one.</Empty> : (
         <div className={`cols shop-cols${pick ? ' picked' : ''}`}>
           <nav className="col-1 stack" aria-label="Shops">
@@ -43,7 +43,7 @@ export default function PlayerShop() {
           </nav>
           <div className="col-2 stack loose">
             {pick && shops.length > 1 && <button type="button" className="btn ghost small shop-back" data-testid="shop-back" onClick={() => setSp({})}><i className="fa-solid fa-arrow-left" aria-hidden="true" /> All shops</button>}
-            {pick ? <ShopView key={pick} id={pick} config={list.data.config} /> : <Empty>Pick a shop.</Empty>}
+            {pick && <ShopView key={pick} id={pick} config={list.data.config} />}
             <MyOrders />
           </div>
         </div>
@@ -60,7 +60,7 @@ function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shop
   const rest = shown.filter((s) => !s.here);
   const card = (s: Shop) => (
     <button key={s.id} type="button" data-testid="shop-card" className={`card shop-pick${s.id === pick ? ' on' : ''}`} onClick={() => onPick(s.id)} aria-pressed={s.id === pick}>
-      <div className="row between"><strong>{s.door && !s.door.inside && <i className="fa-solid fa-lock" aria-label="Locked" style={{ marginRight: 6 }} />}{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
+      <div className="row between"><strong><i className={`fa-solid ${kindIcon(s.kind)} shop-ico`} aria-hidden="true" />{s.door && !s.door.inside && <i className="fa-solid fa-lock" aria-label="Locked" style={{ marginRight: 6 }} />}{s.name}</strong><span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span></div>
       <span className="small muted">{s.kindLabel}{s.keeper?.name ? ` · ${s.keeper.name}` : ''}{!s.here && s.town ? ` · ${s.town.name}` : ''}</span>
       {s.sign && <span className="tiny faint" data-testid="shop-sign"><i className="fa-solid fa-moon" aria-hidden="true" /> {s.sign}</span>}
       {s.status === 'open' && <span className="tiny faint">{s.stockCount ?? 0} thing{s.stockCount === 1 ? '' : 's'} for sale</span>}
@@ -76,9 +76,9 @@ function ShopMenu({ shops, groups, here, group, setGroup, pick, onPick }: { shop
         </div>
       )}
       {!!atHere.length && rest.length > 0 && <span className="tiny muted shop-sec">Here</span>}
-      {atHere.map(card)}
+      {!!atHere.length && <div className="shop-cards">{atHere.map(card)}</div>}
       {!!atHere.length && rest.length > 0 && <span className="tiny muted shop-sec">Elsewhere</span>}
-      {rest.map(card)}
+      {!!rest.length && <div className="shop-cards">{rest.map(card)}</div>}
       {!shown.length && <Empty>No shop of that kind is open to you.</Empty>}
     </>
   );
@@ -125,19 +125,21 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
       <section className="card stack" aria-labelledby="shop-h" data-testid="shop-view">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div className="stack tight">
-            <h2 id="shop-h" style={{ margin: 0 }}>{s.name}</h2>
+            <h2 id="shop-h" style={{ margin: 0 }}><i className={`fa-solid ${kindIcon(s.kind)} shop-ico`} aria-hidden="true" />{s.name}</h2>
             <span className="small muted">{s.kindLabel}{s.town ? ` · ${s.town.name}` : ''}{s.location ? <> · <Link to={`/w/${info.slug}/library?page=${encodeURIComponent(s.location.id)}`}>{s.location.title}</Link></> : null}</span>
           </div>
           <span className={statusChip(s.status)}>{STATUS_LABEL[s.status]}</span>
         </div>
         {s.description && <p className="read" style={{ margin: 0 }}>{s.description}</p>}
         {s.keeper && (
-          <div className="shop-keeper stack tight">
-            <strong>{s.keeper.name}<span className="small muted">{[s.keeper.role, s.keeper.race].filter(Boolean).length ? `, ${[s.keeper.role, s.keeper.race].filter(Boolean).join(', ')}` : ''}</span></strong>
-            {s.keeper.look && <span className="small">{s.keeper.look}</span>}
-            {s.keeper.voice && <span className="small muted">{s.keeper.voice}</span>}
-            {s.keeper.personality && <span className="small muted">{s.keeper.personality}</span>}
-          </div>
+          <details className="shop-keeper" open={window.matchMedia('(min-width: 696px)').matches}>
+            <summary><strong>{s.keeper.name}</strong><span className="small muted">{[s.keeper.role, s.keeper.race].filter(Boolean).join(', ')}</span></summary>
+            <div className="stack tight">
+              {s.keeper.look && <span className="small">{s.keeper.look}</span>}
+              {s.keeper.voice && <span className="small muted">{s.keeper.voice}</span>}
+              {s.keeper.personality && <span className="small muted">{s.keeper.personality}</span>}
+            </div>
+          </details>
         )}
         {s.town && <span className="small muted" data-testid="shop-town">Prices in {s.town.name} are {s.town.prices}.{s.town.description ? ` ${s.town.description}` : ''}</span>}
         {s.you && s.keeper?.name && (
@@ -153,37 +155,7 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
         <section className="card stack" aria-labelledby="stock-h">
           <div className="card-head"><h2 id="stock-h">For sale</h2>{config.approval && <span className="chip">Your GM approves purchases</span>}</div>
           {!s.stock.length ? <Empty>The shelves are bare.</Empty> : (
-            <ul className="shop-lines">
-              {s.stock.map((l) => (
-                <li key={l.id} className="shop-line" data-testid="shop-line">
-                  <details>
-                    <summary>
-                      <span className="stack tight grow">
-                        <strong>{l.name}</strong>
-                        <span className="tiny muted">{[rarityLabel(l.rarity), l.type, l.attunement ? 'requires attunement' : ''].filter(Boolean).join(' · ')}</span>
-                      </span>
-                      <span className="stack tight" style={{ alignItems: 'flex-end' }}>
-                        <strong data-testid="shop-price">{l.priceCp === null ? 'Ask' : money(l.priceCp)}</strong>
-                        {l.listPriceCp !== undefined && l.listPriceCp !== null && l.priceCp !== null && l.listPriceCp !== l.priceCp && <s className="tiny faint" aria-label="Usual price">{money(l.listPriceCp)}</s>}
-                        <span className="tiny faint" data-testid="shop-qty">{l.unlimited ? 'plenty' : l.qty === 0 ? 'sold out' : `${l.qty} left`}</span>
-                      </span>
-                    </summary>
-                    <div className="stack tight shop-desc">
-                      {l.properties && <span className="small">{l.properties}</span>}
-                      {l.weight !== null && <span className="tiny muted">{l.weight} lb.</span>}
-                      {l.description && <p className="small read" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{l.description}</p>}
-                      {l.attribution && <span className="tiny faint">{l.source}: {l.attribution}</span>}
-                    </div>
-                  </details>
-                  <span className="stack tight">
-                    <button type="button" className="btn small primary" data-testid="buy-btn" disabled={l.priceCp === null || l.qty === 0} onClick={() => setBuyId(l.id)}>Buy</button>
-                    {s.haggles && info.role !== 'gm' && l.priceCp !== null && l.qty !== 0 && !l.dealPct && (l.haggled
-                      ? <span className="tiny faint shop-haggled" data-testid="haggle-done">Haggled today</span>
-                      : <button type="button" className="btn small ghost" data-testid="haggle-btn" onClick={() => setHaggleId(l.id)}>Haggle</button>)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <Shelves lines={s.stock}>{(l) => <StockLine key={l.id} l={l} money={money} haggles={!!s.haggles && info.role !== 'gm'} onBuy={() => setBuyId(l.id)} onHaggle={() => setHaggleId(l.id)} />}</Shelves>
           )}
           {s.sellPct !== null && s.sellPct !== undefined && <div className="row between"><span className="small muted">This shop buys things at {s.sellPct}% of their usual price.</span><button type="button" className="btn small" onClick={() => setSelling(true)}>Sell something…</button></div>}
         </section>
@@ -193,6 +165,66 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
       {selling && <SellModal shop={s} onClose={() => setSelling(false)} onDone={(m) => { setSelling(false); toast(m); }} />}
       {toastNode}
     </>
+  );
+}
+
+type Sort = 'shelf' | 'name' | 'low' | 'high';
+/** The stock list. A shop with more than a handful of things gets a search box, a type picker and a sort. */
+function Shelves({ lines, children }: { lines: Line[]; children: (l: Line) => ReactNode }) {
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('');
+  const [sort, setSort] = useState<Sort>('shelf');
+  const many = lines.length > 7;
+  const types = [...new Set(lines.map((l) => l.type))].sort();
+  const want = q.trim().toLowerCase();
+  const price = (l: Line) => l.priceCp ?? Infinity;
+  const shown = !many ? lines : lines.filter((l) => (!type || l.type === type) && (!want || `${l.name} ${l.type} ${l.rarity} ${l.properties}`.toLowerCase().includes(want)));
+  const sorted = !many || sort === 'shelf' ? shown : [...shown].sort((a, b) => (sort === 'name' ? 0 : sort === 'low' ? price(a) - price(b) : price(b) - price(a)) || a.name.localeCompare(b.name));
+  return (
+    <>
+      {many && (
+        <div className="shop-tools" role="search">
+          <input className="input" type="search" value={q} placeholder={`Search ${lines.length} things…`} aria-label="Search this shop" data-testid="shop-find" onChange={(e) => setQ(e.target.value)} />
+          {types.length > 1 && <select className="input" value={type} aria-label="Type of thing" data-testid="shop-type" onChange={(e) => setType(e.target.value)}><option value="">Everything</option>{types.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}</select>}
+          <select className="input" value={sort} aria-label="Sort by" data-testid="shop-sort" onChange={(e) => setSort(e.target.value as Sort)}><option value="shelf">As shelved</option><option value="name">By name</option><option value="low">Cheapest first</option><option value="high">Dearest first</option></select>
+        </div>
+      )}
+      {sorted.length ? <ul className="shop-lines">{sorted.map(children)}</ul> : <Empty>Nothing here matches that.</Empty>}
+    </>
+  );
+}
+
+/** One thing for sale: tap the name to read about it; Haggle and Buy beside it. */
+function StockLine({ l, money, haggles, onBuy, onHaggle }: { l: Line; money: (cp: number) => string; haggles: boolean; onBuy: () => void; onHaggle: () => void }) {
+  const [open, setOpen] = useState(false);
+  const cut = l.listPriceCp !== undefined && l.listPriceCp !== null && l.priceCp !== null && l.listPriceCp !== l.priceCp;
+  return (
+    <li className={`shop-line${l.qty === 0 ? ' out' : ''}`} data-testid="shop-line">
+      <button type="button" className="shop-name" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <strong data-testid="shop-item">{l.name}</strong>
+        <span className="tiny muted">{[rarityLabel(l.rarity), l.type, l.attunement ? 'requires attunement' : ''].filter(Boolean).join(' · ')} <i className={`fa-solid fa-chevron-${open ? 'up' : 'down'} shop-caret`} aria-hidden="true" /></span>
+      </button>
+      <span className="shop-cost">
+        <strong data-testid="shop-price">{l.priceCp === null ? 'Ask' : money(l.priceCp)}</strong>
+        {cut && <s className="tiny faint" aria-label="Usual price">{money(l.listPriceCp!)}</s>}
+        <span className="tiny faint" data-testid="shop-qty">{l.unlimited ? 'plenty' : l.qty === 0 ? 'sold out' : `${l.qty} left`}</span>
+      </span>
+      <span className="shop-acts">
+        {haggles && l.priceCp !== null && l.qty !== 0 && !l.dealPct && (l.haggled
+          ? <span className="tiny faint" data-testid="haggle-done">Haggled today</span>
+          : <button type="button" className="btn small ghost" data-testid="haggle-btn" onClick={onHaggle}>Haggle</button>)}
+        <button type="button" className="btn small primary" data-testid="buy-btn" disabled={l.priceCp === null || l.qty === 0} onClick={onBuy}>Buy</button>
+      </span>
+      {open && (
+        <div className="stack tight shop-desc">
+          {l.properties && <span className="small">{l.properties}</span>}
+          {l.weight !== null && <span className="tiny muted">{l.weight} lb.</span>}
+          {l.description && <p className="small read" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{l.description}</p>}
+          {l.attribution && <span className="tiny faint">{l.source}: {l.attribution}</span>}
+          {!l.properties && l.weight === null && !l.description && <span className="small muted">Nothing more to say about it.</span>}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -243,7 +275,7 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
   const act = useAction();
   // The keeper's goodwill and the haggle come off the usual price together, as the shop charges it.
   const list = line.listPriceCp ?? line.priceCp ?? 0;
-  const would = Math.round((list * (100 - Math.max(-50, Math.min(90, (shop.you?.repPct ?? 0) + pct)))) / 100);
+  const would = lessPct(list, (shop.you?.repPct ?? 0) + pct);
   const saves = would < (line.priceCp ?? 0);
   // The keeper may ask for a Persuasion check first: then the roll prompt shows and the total goes with the same ask.
   const [rolling, setRolling] = useState<{ message: string; check: string; pct: number } | null>(null);

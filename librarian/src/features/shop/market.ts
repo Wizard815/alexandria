@@ -11,7 +11,8 @@ import type { Deps } from '../../app.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { getClock } from '../clock/api.ts';
-import { keeperOf, listPrice, playerVisible, priceWord, type ShopRow } from './shops.ts';
+import { listPrice, personalPrice, priceWord, sellUnit } from './pricing.ts';
+import { keeperOf, playerVisible, type ShopRow } from './shops.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS shop_towns (
@@ -86,16 +87,11 @@ const clampRep = (n: number) => Math.max(REP_MIN, Math.min(REP_MAX, Math.round(n
 
 // ---------------- prices ----------------
 
-export { listPrice, priceWord };
+// The price rules themselves are in pricing.ts.
+export { listPrice, personalPrice, priceWord, sellUnit };
 
 /** Reputation as a price change in percent off: +100 rep with effect 10 is 10% off, -100 is 10% more. */
 export const repDiscount = (rep: number, effect: number) => Math.trunc((clampRep(rep) * Math.max(0, effect)) / 100);
-
-/** What one player pays: the list price less their reputation discount and their deal. Never below 10% of list. */
-export function personalPrice(list: number, repPct: number, dealPct: number): number {
-  const off = Math.max(-50, Math.min(90, repPct + dealPct));
-  return Math.max(0, Math.round((list * (100 - off)) / 100));
-}
 
 /** A standing a player can read: what the keeper thinks of them. */
 export const standing = (rep: number) => (rep <= -60 ? 'Unwelcome' : rep <= -20 ? 'Distrusted' : rep < 10 ? 'Stranger' : rep < 30 ? 'Customer' : rep < 60 ? 'Regular' : rep < 90 ? 'Friend' : 'Trusted friend');
@@ -173,9 +169,6 @@ export function rememberPurchase(db: DB, s: Pick<ShopRow, 'id' | 'world_id'>, ac
   remember(db, s, accountId, { rep: purchaseRep(totalCp, first), spent: totalCp, purchase: true });
   if (first) run(db, 'UPDATE shop_rep SET thanked_min = ? WHERE shop_id = ? AND account_id = ?', nowMin, s.id, accountId);
 }
-
-/** What a keeper pays for one: a share of the item's usual price in this world, or of what this shop charges for it when that is less (so nothing bought here sells back at a profit). */
-export const sellUnit = (usualCp: number, shopCp: number, pct: number) => Math.floor((Math.min(usualCp, shopCp) * pct) / 100);
 
 /** Has this player already haggled over this line within a game day? */
 export const haggledToday = (db: DB, shopId: string, accountId: string, stockId: string, nowMin: number) =>

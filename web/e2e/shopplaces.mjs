@@ -168,6 +168,7 @@ try {
   await ph.getByTestId('shop-back').click();
   await ph.getByTestId('shop-card').first().waitFor();
   await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByRole('tab', { name: 'Shop', exact: true }).click();
   await gm.getByTestId('shop-entry').waitFor();
   await gm.getByTestId('shop-entry').scrollIntoViewIfNeeded();
   await shot(gm, '9-gm-getting-in.png');
@@ -211,6 +212,7 @@ try {
   await pd.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
   await pd.screenshot({ path: path.join(SHOTS, '14-player-shop-open.png'), fullPage: true });
   await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByRole('tab', { name: 'Shop', exact: true }).click();
   await gm.getByTestId('shop-entry').waitFor();
   await gm.screenshot({ path: path.join(SHOTS, '15-gm-shop-page.png'), fullPage: true });
   // 11. Haggling with a Persuasion check: Quill & Lantern haggles up to 4%, so asking 3% needs a roll.

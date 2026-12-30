@@ -2,7 +2,8 @@
 
 Shops players can browse and buy from, stocked from an item database the GM
 owns. GM menu: **Shops** (Players group) and **Items** (World group).
-Players: **Shop** (in the phone's More menu under World). Code:
+Players: **Shops** (in the More menu under World), and a card at the top of
+their home page whenever there is a shop to visit. Code:
 `librarian/src/features/shop/`, `web/src/features/shop/`.
 
 ## The item database
@@ -85,6 +86,31 @@ its line.
 **Show on players' TV** sends the stock as a stage card (shown), **Stage it**
 stages it; the card holds only what players could see, and is refused if it
 repeats GM-only words.
+
+## Setting up a location in one go
+
+Shops → **Set up a location** makes a whole town's shops in one press: give
+it a name and a size (or pick a location you already have) and tick the kinds
+of shop. The kinds a place of that size usually has are ticked already (a
+village: general store, blacksmith, tavern). Every shop gets a name, a
+keeper, stock and prices, and opens when the party arrives; tick **The party
+is here now** to open them at once. **Add shops** on a location (Shops →
+Locations) opens the same dialog for it. To make one shop with a theme or a
+template, use Generate (the "…" beside the button).
+
+A picked shop has four parts: **Stock**, **Shop** (its settings), **Keeper**
+and **Players** (send it to their screens, reputation, deals). Its "…" menu
+shows it on the players' TV, restocks it, saves it as a template or deletes it.
+
+## How a price is worked out
+
+Every price rule is in `shop/pricing.ts`, in this order: the item's cost; the
+world's level × the location's level × the shop's markup (`listPrice`; a
+line's own price replaces all of that); the player's reputation and best deal
+(`personalPrice`). What a keeper pays is `sellUnit`. Worked-out prices are
+rounded to coins people would ask for: whole gold from 100 gp, whole silver
+from 10 gp, exact below; nothing with a price is ever free. A price the GM
+typed is never rounded.
 
 ## World price level
 
@@ -208,6 +234,11 @@ The menu groups shops by what they sell: Magic (enchanter, magic shop),
 Weapons (blacksmith, weaponsmith), Armor, Alchemy, Spells (spell scribe),
 Craftsmen, General goods (general store, tavern) and Other (curios,
 fence). A chip per group present filters the list.
+
+Players find shops in three ways: a **card on their home page** with the shops
+of the town the party is in (else any open shop), a **message when the party
+arrives** in a town with open shops, and Shops in the menu. A shop with more
+than seven things for sale has a search box, a type picker and a sort.
 
 ## What a keeper remembers
 

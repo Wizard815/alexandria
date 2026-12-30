@@ -31,6 +31,14 @@ import { PLUS_TAG, SCROLL_TAG } from './versions.ts';
 
 export const SIZES = ['hamlet', 'village', 'town', 'city', 'metropolis'] as const;
 export type Size = (typeof SIZES)[number];
+/** The shops a settlement of each size usually has: what "Set up a location" ticks first. */
+export const SIZE_KINDS: Record<Size, ShopKind[]> = {
+  hamlet: ['general'],
+  village: ['general', 'blacksmith', 'tavern'],
+  town: ['general', 'blacksmith', 'alchemist', 'tavern', 'scribe'],
+  city: ['general', 'weaponsmith', 'armorer', 'alchemist', 'magic', 'scribe', 'tavern', 'curio'],
+  metropolis: ['general', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'tavern', 'curio', 'fence'],
+};
 const RANK: Record<string, number> = { mundane: 0, common: 1, uncommon: 2, rare: 3, 'very rare': 4, legendary: 5 };
 const SIZE_CAP: Record<Size, number> = { hamlet: 1, village: 2, town: 3, city: 4, metropolis: 5 };
 const SIZE_COUNT: Record<Size, number> = { hamlet: 6, village: 9, town: 12, city: 16, metropolis: 20 };

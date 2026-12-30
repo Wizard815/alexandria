@@ -6,6 +6,11 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Shops are easy to find: players get a card on their home page with the shops
+  of the town they are in, and a message when they arrive. Set up a location
+  makes a town's shops in one press. Tidier shop pages on phone and computer,
+  with search and sort for players and the shop editor in four short parts
+  ([docs/SHOPS.md](docs/SHOPS.md))
 - Shops: spell scrolls of every spell, +1 to +3 weapons, armor, shields and
   ammunition, stronger healing potions and giant strength items in the item
   database (worlds already in play get them once); staples on every kind of
