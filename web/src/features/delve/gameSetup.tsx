@@ -19,7 +19,13 @@ interface Hero {
 interface Party { heroes: Hero[]; stash: { id: string; name: string; qty: number }[]; stashPotions: { qty: number }[] }
 interface Npc { id?: string; name: string; look: number; hp: number; maxHp: number; ac: number; hit: number; damage: string; personId?: string | null; diving?: boolean }
 interface Foe { id: string; name: string; look: number; hp: number; ac: number; hit: number; damage: string; words: string; own: boolean }
-interface State { rooms: Record<string, { from: string; kind: string; lock?: number; open?: boolean }> }
+interface PlanRoom { from: string; kind: string; lock?: number; open?: boolean; door?: string; links?: string[]; content?: string; foes?: string }
+interface State { rooms: Record<string, PlanRoom> }
+
+/** How the way into a room works (templates.mjs DOORS). */
+export const DOOR_LABEL: Record<string, string> = { open: 'Open way', door: 'Door', stuck: 'Stuck door', locked: 'Locked door', secret: 'Secret door' };
+/** What a room holds (templates.mjs CONTENTS). */
+export const CONTENT_LABEL: Record<string, string> = { empty: 'Empty', foes: 'Foes', boss: 'Big fight', trap: 'Trap', treasure: 'Treasure', puzzle: 'Puzzle or talk', hazard: 'Hazard' };
 interface RoomLite { id: string; name: string }
 
 const KIND_LABEL: Record<string, string> = {
@@ -41,6 +47,35 @@ export function Sprite({ base, sheet, i, size = 32, custom }: { base: string; sh
         backgroundPosition: `${-(i % 10) * size}px ${-Math.floor(i / 10) * size}px`,
       }}
     />
+  );
+}
+
+/** Keep this delve, as it is now, as one of the world's templates to start new ones from. */
+function KeepTemplate({ runId }: { runId: string }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const [name, setName] = useState<string | null>(null);
+  const [done, setDone] = useState('');
+  const keep = () => act.run(async () => {
+    if (!name?.trim()) return;
+    await w.call('POST', `${MOD}/templates`, { runId, name: name.trim() });
+    setDone(name.trim());
+    setName(null);
+  });
+  return (
+    <span className="row small wrap">
+      {done && <span className="muted">Kept as "{done}".</span>}
+      {name === null
+        ? <button type="button" className="btn small" title="Rooms, doors, what is in them, traps and the encounter table, to start other delves from" onClick={() => setName('')}>Keep as a template</button>
+        : (
+          <form className="row small" onSubmit={(e) => { e.preventDefault(); void keep(); }}>
+            <input className="input" aria-label="Template name" placeholder="Name the template" maxLength={80} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <button type="submit" className="btn small primary" disabled={act.busy || !name.trim()}>Keep</button>
+            <button type="button" className="btn small ghost" onClick={() => setName(null)}>Cancel</button>
+          </form>
+        )}
+      <ErrorBox error={act.error} />
+    </span>
   );
 }
 
@@ -76,7 +111,7 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
   const out = heroes.filter((h) => h.kind === 'pc' && !h.diving).map((h) => h.id);
   const saveParty = (body: object) => act.run(async () => { await w.call('PUT', `${MOD}/party/${runId}`, body); party.reload(); });
   const plan = state.data.rooms;
-  const setRoom = (id: string, v: { from?: string; kind?: string; lock?: number; open?: boolean }) => act.run(async () => { await w.call('PUT', `${MOD}/map/${runId}`, { rooms: { [id]: { from: plan[id]?.from ?? '', kind: plan[id]?.kind ?? 'room', ...v } } }); state.reload(); });
+  const setRoom = (id: string, v: Partial<PlanRoom>) => act.run(async () => { await w.call('PUT', `${MOD}/map/${runId}`, { rooms: { [id]: { from: plan[id]?.from ?? '', kind: plan[id]?.kind ?? 'room', ...v } } }); state.reload(); });
   const potions = party.data.stashPotions.reduce((n, p) => n + p.qty, 0);
   const pics = (kind: 'hero' | 'foe') => Object.fromEntries((sprites.data?.sprites ?? []).filter((x) => x.kind === kind).map((x) => [x.look, x.png]));
   const heroPics = pics('hero');
@@ -126,8 +161,8 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
       </div>
 
       <div className="card stack">
-        <h3>The dungeon</h3>
-        <p className="small muted">Which room opens off which, and what kind of room it is. The game lays the map out from this; rooms left on "next to the last rooms" are placed on their own. Players only ever see the doors leading out of rooms they have been in. A DC on a room locks the door into it (0 = no lock).</p>
+        <div className="row between wrap"><h3>The dungeon</h3><KeepTemplate runId={runId} /></div>
+        <p className="small muted">Which room opens off which, the door into it, what kind of room it is and what is in it. The game lays the map out from this; rooms left on "next to the last rooms" are placed on their own. Players only ever see the doors leading out of rooms they have been in, and never a secret door until it is found. The DC is for a locked or stuck door (pick or break it) and a secret one (search). Foes here start a fight when the party walks in.</p>
         {rooms.map((rm) => (
           <div key={rm.id} className="row wrap" style={{ alignItems: 'center' }}>
             <b style={{ minWidth: 160 }}>{rm.name}</b>
@@ -146,7 +181,20 @@ export function GameSetup({ runId, rooms, base, looks, foeLooks, kinds }: { runI
               <input className="input" type="number" min={0} max={30} style={{ width: 64 }} value={plan[rm.id]?.lock ?? 0} disabled={act.busy}
                 onChange={(e) => void setRoom(rm.id, { lock: Math.max(0, Math.min(30, Number(e.target.value) || 0)), open: false })} />
             </label>
-            {!!plan[rm.id]?.lock && <span className="small muted">{plan[rm.id]?.open ? 'open now' : 'shut'}</span>}
+            <label className="row small">Door
+              <select className="input" value={plan[rm.id]?.door ?? (plan[rm.id]?.lock ? 'locked' : 'open')} disabled={act.busy}
+                onChange={(e) => void setRoom(rm.id, { door: e.target.value, ...(['locked', 'stuck', 'secret'].includes(e.target.value) && !plan[rm.id]?.lock ? { lock: 12 } : {}), ...(['open', 'door'].includes(e.target.value) ? { lock: 0 } : {}), open: false })}>
+                {Object.entries(DOOR_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {!!plan[rm.id]?.lock && <span className="small muted">{plan[rm.id]?.open ? (plan[rm.id]?.door === 'secret' ? 'found' : 'open now') : (plan[rm.id]?.door === 'secret' ? 'hidden' : 'shut')}</span>}
+            <label className="row small">Holds
+              <select className="input" value={plan[rm.id]?.content ?? 'empty'} disabled={act.busy} onChange={(e) => void setRoom(rm.id, { content: e.target.value })}>
+                {Object.entries(CONTENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <input className="input" aria-label={`Foes in ${rm.name}`} placeholder="Foes here, like 3 goblins" style={{ flex: '1 1 160px' }} maxLength={200} defaultValue={plan[rm.id]?.foes ?? ''} disabled={act.busy}
+              onBlur={(e) => { if (e.target.value !== (plan[rm.id]?.foes ?? '')) void setRoom(rm.id, { foes: e.target.value.trim() }); }} />
           </div>
         ))}
         {!rooms.length && <span className="muted small">Add rooms in the Lists view first.</span>}

@@ -29,6 +29,7 @@ import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, cleanDraft, draftMessages, gatherSources, tableRows } from './draft.mjs';
 import { act as fightAct, current as fightCurrent, dying, fightResult, fightView, newFight, setCond, unit as fightUnit } from './fight.mjs';
+import { CONTENTS, DOORS, PREMADE, TEMPLATES, asTemplate, checkDraft, generate } from './templates.mjs';
 import { BOARD_ONLY, CONDITIONS, CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
 
 const ID = 'delve-game';
@@ -99,6 +100,15 @@ const SCHEMA = `
     name TEXT NOT NULL,
     png TEXT NOT NULL,
     by_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_templates (
+    id TEXT PRIMARY KEY,
+    world_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    blurb TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1,
+    draft TEXT NOT NULL,
     created_at TEXT NOT NULL
   );`;
 
@@ -248,11 +258,22 @@ function roomsOut(d, runId, row, gm = true) {
   const out = {};
   for (const [id, v] of Object.entries(json(row?.rooms, {}))) {
     if (!ids.has(id)) continue;
-    out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: ROOM_KINDS.includes(v?.kind) ? v.kind : 'room' };
+    const door = DOORS.includes(v?.door) ? v.door : (Number(v?.lock) || 0) > 0 ? 'locked' : 'open';
+    // a secret door nobody has found: players' maps keep its place (so nothing moves when it is found) but do not
+    // show it, and they do not learn its kind or links
+    if (!gm && door === 'secret' && !v.open) { out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: 'room', hidden: true }; continue; }
+    out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: ROOM_KINDS.includes(v?.kind) ? v.kind : 'room', door };
     // a locked door into the room: its DC is the Game Master's; everyone sees that it is locked, and when it opens
     const lock = Number(v?.lock) || 0;
     if (lock > 0) Object.assign(out[id], gm ? { lock, open: !!v.open } : { locked: true, open: !!v.open });
+    const links = (Array.isArray(v?.links) ? v.links : []).filter((x) => ids.has(x) && x !== id);
+    if (links.length) out[id].links = links;
+    // what is in it: the Game Master's
+    if (gm && CONTENTS.includes(v?.content) && v.content !== 'empty') out[id].content = v.content;
+    if (gm && v?.foes) out[id].foes = String(v.foes);
   }
+  // players: no links to rooms they cannot see
+  if (!gm) for (const v of Object.values(out)) if (v.links) v.links = v.links.filter((x) => out[x] && !out[x].hidden);
   return out;
 }
 
@@ -446,7 +467,7 @@ export default {
       }
       if (b.fx !== undefined) patch.fx = JSON.stringify(cleanFx(b.fx));
       saveRow(d, x.id, W(res), patch);
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res));
     }));
 
     // The dungeon plan (GM): { rooms: { roomId: { from: roomId | '', kind } } }. `from` is the room it opens off; the
@@ -465,7 +486,15 @@ export default {
         if (!ROOM_KINDS.includes(kind)) throw fail(400, `kind must be one of ${ROOM_KINDS.join(', ')}`);
         const lock = v?.lock !== undefined ? int(v.lock, 0, 30) : Number(prev[id]?.lock) || 0;
         const open = v?.open !== undefined ? !!v.open : !!prev[id]?.open;
-        next[id] = { from, kind, ...(lock ? { lock, open } : {}) };
+        const door = String(v?.door ?? prev[id]?.door ?? (lock ? 'locked' : 'open'));
+        if (!DOORS.includes(door)) throw fail(400, `door must be one of ${DOORS.join(', ')}`);
+        const links = v?.links !== undefined ? (Array.isArray(v.links) ? v.links.map(String) : []) : prev[id]?.links ?? [];
+        if (links.some((l) => !ids.has(l) || l === id)) throw fail(400, 'links must be other rooms of this delve');
+        const content = String(v?.content ?? prev[id]?.content ?? 'empty');
+        if (!CONTENTS.includes(content)) throw fail(400, `content must be one of ${CONTENTS.join(', ')}`);
+        const foes = String(v?.foes ?? prev[id]?.foes ?? '').slice(0, 200);
+        // a secret door is found like a lock is opened (open: true); it keeps its search DC in lock
+        next[id] = { from, kind, door, ...(lock || door === 'secret' ? { lock: lock || 12, open } : {}), ...(links.length ? { links: [...new Set(links)].slice(0, 3) } : {}), ...(content !== 'empty' ? { content } : {}), ...(foes ? { foes } : {}) };
       }
       // no loops: following `from` must end
       for (const id of Object.keys(next)) {
@@ -476,7 +505,7 @@ export default {
         }
       }
       saveRow(d, x.id, W(res), { rooms: JSON.stringify(next) });
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res));
     }));
 
     // A player's vote for where the party goes next ({ room } or { room: '' } to take it back).
@@ -488,7 +517,7 @@ export default {
       const votes = json(rowOf(d, x.id)?.votes, {});
       if (room) votes[me(res)] = room; else delete votes[me(res)];
       saveRow(d, x.id, W(res), { votes: JSON.stringify(votes) });
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res));
     }));
 
     // ---- looks: 30 hero looks, one per player per world; NPC companions have theirs in the party ----
@@ -784,6 +813,77 @@ export default {
       return { id: x.id, status: verdict === 'approve' ? 'approved' : 'rejected', ...out };
     }));
 
+    // ---- dungeons from templates (GM, 0.7): a template filled in, a premade dungeon, or one the GM kept ----
+    // Everything gives a draft (the same as "from a page"), checked against the 5e XP budget; saving is /draft/save.
+    const tplList = (w) => ({
+      templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, rooms: t.rooms.length })),
+      premade: PREMADE.map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, level: p.level, rooms: p.draft.rooms.length })),
+      own: all(d, 'SELECT id, name, blurb, level, draft FROM delve_game_templates WHERE world_id = ? ORDER BY name', w).map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, level: t.level, rooms: json(t.draft, {}).rooms?.length ?? 0 })),
+    });
+    r.get('/templates', handler((req, res) => { gmOnly(res, 'Only the Game Master makes delves'); return tplList(W(res)); }));
+    // { id, size?, level?, party?, seed? } -> { draft, check }
+    r.post('/templates/draft', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      const b = req.body ?? {};
+      const id = String(b.id ?? '');
+      const level = int(b.level ?? 1, 1, 20);
+      const party = int(b.party ?? 4, 1, 8);
+      let draft;
+      const tpl = TEMPLATES.find((t) => t.id === id);
+      if (tpl) draft = generate(tpl, { size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'small', level, party, seed: String(b.seed ?? Date.now()).slice(0, 40) });
+      else {
+        const pre = PREMADE.find((p) => p.id === id);
+        const own = pre ? null : one(d, 'SELECT draft FROM delve_game_templates WHERE id = ? AND world_id = ?', id, W(res));
+        if (!pre && !own) throw fail(404, 'No such template');
+        draft = structuredClone(pre ? pre.draft : json(own.draft, {}));
+      }
+      draft = cleanDraft(draft);
+      return { draft, check: checkDraft(draft, { level, party, foes: foesOf(d, W(res)) }) };
+    }));
+    // { draft, level?, party? } -> the XP check again, after the GM's edits
+    r.post('/templates/check', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      return checkDraft(cleanDraft(req.body?.draft), { level: int(req.body?.level ?? 1, 1, 20), party: int(req.body?.party ?? 4, 1, 8), foes: foesOf(d, W(res)) });
+    }));
+    // keep a delve (as it is now: rooms, plan, traps, its encounter table) or a draft as one of the world's templates
+    r.post('/templates', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master keeps templates');
+      const w = W(res);
+      let draft;
+      if (req.body?.runId) {
+        const x = { ...runOf(d, res, String(req.body.runId)) };
+        Object.assign(x, one(d, 'SELECT name, place, encounter_table FROM delve_runs WHERE id = ?', x.id));
+        const plan = json(rowOf(d, x.id)?.rooms, {});
+        const rms = all(d, 'SELECT id, name, notes FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', x.id);
+        const nameOf = Object.fromEntries(rms.map((m) => [m.id, m.name]));
+        let encounters = [];
+        try {
+          const enc = x.encounter_table ? one(d, 'SELECT rows FROM tables_tables WHERE world_id = ? AND name = ?', w, x.encounter_table) : null;
+          if (enc) encounters = (JSON.parse(enc.rows) ?? []).map((t) => String(t?.text ?? '')).filter(Boolean);
+        } catch { encounters = []; }
+        draft = {
+          name: x.name, place: x.place ?? '', cleared: false, encounters, signs: [], foes: [],
+          rooms: rms.map((m) => {
+            const p = plan[m.id] ?? {};
+            return { name: m.name, notes: m.notes ?? '', from: nameOf[p.from] ?? '', kind: p.kind ?? 'room', state: 'unexplored', loot: [], lock: Number(p.lock) || 0, door: p.door, links: (p.links ?? []).map((l) => nameOf[l]).filter(Boolean), content: p.content, foes: p.foes ?? '' };
+          }),
+          traps: all(d, 'SELECT name, room_id, trigger_text, check_text, effect FROM delve_traps WHERE run_id = ?', x.id).map((t) => ({ name: t.name, room: nameOf[t.room_id] ?? '', trigger: t.trigger_text ?? '', check: t.check_text ?? '', effect: t.effect ?? '' })),
+        };
+      } else draft = req.body?.draft;
+      draft = asTemplate(cleanDraft(draft));
+      if (!draft.rooms.length) throw fail(400, 'A template needs at least one room');
+      const name = String(req.body?.name ?? draft.name).replace(/\s+/g, ' ').trim().slice(0, 80) || draft.name;
+      const id = `tpl-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+      run(d, 'INSERT INTO delve_game_templates (id, world_id, name, blurb, level, draft, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, w, name, String(req.body?.blurb ?? '').slice(0, 300), int(req.body?.level ?? 1, 1, 20), JSON.stringify(draft), now());
+      return { id, ...tplList(w) };
+    }));
+    r.delete('/templates/:id', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master keeps templates');
+      run(d, 'DELETE FROM delve_game_templates WHERE id = ? AND world_id = ?', String(req.params.id), W(res));
+      return tplList(W(res));
+    }));
+
     // ---- make a delve from a page (GM): the world's model drafts, the GM reviews, saving uses the Delve routes ----
     // Pages to start from: dungeon-looking ones first, or a search.
     r.get('/pages', handler((req, res) => {
@@ -856,7 +956,12 @@ export default {
       const plan = json(rowOf(d, runId)?.rooms, {});
       for (const r of dr.rooms) {
         const had = plan[ids[r.name.toLowerCase()]] ?? {};
-        plan[ids[r.name.toLowerCase()]] = { from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind, ...(r.lock ? { lock: r.lock, open: !!had.open } : {}) };
+        const lock = r.lock || (r.door === 'secret' || r.door === 'locked' || r.door === 'stuck' ? 12 : 0);
+        const links = (r.links ?? []).map((n) => ids[n.toLowerCase()]).filter(Boolean);
+        plan[ids[r.name.toLowerCase()]] = {
+          from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind, door: r.door ?? (lock ? 'locked' : 'open'), ...(lock ? { lock, open: !!had.open } : {}),
+          ...(links.length ? { links } : {}), ...(r.content && r.content !== 'empty' ? { content: r.content } : {}), ...(r.foes ? { foes: r.foes } : {}),
+        };
       }
       saveRow(d, runId, w, { rooms: JSON.stringify(plan) });
       // foes: the GM's own list (one with the same name is updated)

@@ -1,7 +1,7 @@
 {
 	"id": "delve-game",
 	"name": "Lantern Deep (Delve game view)",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"api": 1,
 	"entry": "alexandria/index.mjs",
 	"author": "Zenth",

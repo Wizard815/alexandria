@@ -116,6 +116,11 @@ func _plan() -> void:
 	check(l.room_path("drm_0", "drm_1") == ["drm_0", "drm_3", "drm_1"], "the way there goes through the planned rooms")
 	var loop := DelveLayout.build(_rooms(3), "dlv_p", {"drm_1": {"from": "drm_2"}, "drm_2": {"from": "drm_1"}})
 	check(loop.rects.size() == 3, "a plan with a loop still places every room")
+	# 0.7: links make a second way round (a loop in the dungeon, not in "opens off")
+	var ring := DelveLayout.build(_rooms(4), "dlv_p", {"drm_1": {"from": "drm_0"}, "drm_2": {"from": "drm_1"}, "drm_3": {"from": "drm_2", "links": ["drm_0"]}})
+	check(ring.links["drm_3"].has("drm_0") and ring.corridors.has(DelveLayout._key("drm_0", "drm_3")), "a link joins two rooms with a corridor")
+	check(ring.room_path("drm_0", "drm_3") == ["drm_0", "drm_3"], "and the way there takes it")
+	check(not ring.walk_cells("drm_3", "drm_0").is_empty(), "the party can walk it")
 
 
 func _demo() -> void:
@@ -133,6 +138,8 @@ func _demo() -> void:
 	check(not pv.has("encounterTable"), "players do not see the encounter table")
 	check(d.handle("POST", "/delve/d/dlv_demo/turn", {}).has("error"), "players cannot take turns")
 	check(d.handle("PUT", "/codemods/delve-game/state/dlv_demo", {"atRoom": "drm_3"}).has("error"), "players cannot move the party")
+	var pst: Dictionary = d.handle("GET", "/codemods/delve-game/state/dlv_demo", null)
+	check(pst.rooms.drm_6.get("hidden", false) and not pst.rooms.drm_6.has("door") and not pst.rooms.drm_5.has("foes"), "players do not see a secret door, nor foes waiting")
 
 
 func _start(role: String) -> Node:
@@ -237,7 +244,9 @@ func _game_gm() -> void:
 	var from_room: String = g.at_room
 	var way := Vector2i.ZERO
 	for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
-		if g.neighbour(d) != "":
+		# a plain way on (no shut door, no foes waiting)
+		var nb: String = g.neighbour(d)
+		if nb != "" and not g.is_locked(nb) and str(g.plan.get(nb, {}).get("foes", "")) == "":
 			way = d
 			break
 	var next_room: String = g.neighbour(way)
@@ -426,6 +435,12 @@ func _gm_turns(g: Node) -> void:
 	check(g.wrap_text("FLOODED WELL ROOM", 80, 8, 2).size() == 2, "a long room name takes two lines")
 	check(g.fit_text("BRIN THE PORTER OF THE NORTH", 60, 8).ends_with(".."), "a name too long is cut with ..")
 	check(g.clock_label.text.begins_with(g.W.TURNS % int(g.run.turns)), "the clock shows the turn")
+	# 0.7: doors, foes and loops from the plan
+	check(g.room_marks("drm_6", "unexplored", true).has("secret") and g.room_marks("drm_5", "unexplored", true).has("stuck"), "the GM's map marks a secret and a stuck door")
+	check(g.room_marks("drm_5", "unexplored", true).has("foes") and not g.room_marks("drm_5", "cleared", true).has("foes"), "and foes waiting, until the room is cleared")
+	check(g.layout.links["drm_5"].has("drm_2"), "the plan's loop joins the stairs to the well room")
+	var mixed: Array = g.foes_for("1 specter and 2 giant rats", 7)
+	check(mixed.size() == 3 and mixed[0].name == "Specter" and mixed[2].name == "Giant rat", "a mixed group: each part its own foe and count")
 	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13
 	check(g.is_locked("drm_4"), "the GM's plan locks the Ossuary door")
 	var opened := [false]

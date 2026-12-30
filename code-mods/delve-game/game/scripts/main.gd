@@ -119,18 +119,24 @@ class MapView extends Node2D:
 ## The map's key: what each icon on a room means.
 class Legend extends Control:
 	var game
-	const ROWS := [["party", W.LEGEND_PARTY], ["cleared", W.LEGEND_CLEARED], ["unknown", W.LEGEND_UNKNOWN], ["locked", W.LEGEND_LOCKED], ["trap", W.LEGEND_TRAP], ["restocked", W.LEGEND_RESTOCKED]]
+	const ROWS := [["party", W.LEGEND_PARTY], ["cleared", W.LEGEND_CLEARED], ["unknown", W.LEGEND_UNKNOWN], ["locked", W.LEGEND_LOCKED], ["stuck", W.LEGEND_STUCK], ["secret", W.LEGEND_SECRET], ["foes", W.LEGEND_FOES], ["trap", W.LEGEND_TRAP], ["restocked", W.LEGEND_RESTOCKED]]
+
+	const GM_ONLY := ["unknown", "secret", "foes"]
+
+	func rows() -> Array:
+		return ROWS if game == null or game.backend.role == "gm" else ROWS.filter(func(r): return not GM_ONLY.has(r[0]))
 
 	func _ready() -> void:
-		custom_minimum_size = Vector2(112, ROWS.size() * 11 + 12)
+		custom_minimum_size = Vector2(112, rows().size() * 11 + 12)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
 		draw_string(FONT, Vector2(0, 7), W.LEGEND_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ACCENT)
-		for i in range(ROWS.size()):
+		var list := rows()
+		for i in range(list.size()):
 			var y := 12.0 + i * 11.0
-			game.draw_mark(self, Rect2(Vector2(1, y), Vector2(8, 8)), ROWS[i][0])
-			draw_string(FONT, Vector2(14, y + 7), str(ROWS[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
+			game.draw_mark(self, Rect2(Vector2(1, y), Vector2(8, 8)), list[i][0])
+			draw_string(FONT, Vector2(14, y + 7), str(list[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
 
 
 class PartyStrip extends Control:
@@ -496,7 +502,7 @@ func neighbour(dir: Vector2i) -> String:
 
 ## A player may vote for an unexplored room next to one the party has been in (they see its door).
 func _door_seen(id: String) -> bool:
-	return layout.links.get(id, []).has(at_room)
+	return layout.links.get(id, []).has(at_room) and not _hidden(id)
 
 
 ## The Game Master sends the party to a room: one Delve turn and an "enter" per room on the way. Stops early when
@@ -566,6 +572,12 @@ func _arrive(id: String) -> bool:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
+	# 0.7: foes the plan puts in the room (a template's guards, the big fight) wait there until the room is cleared
+	var here := str(plan.get(id, {}).get("foes", ""))
+	if here != "" and str(rooms.get(id, {}).get("state", "")) != "cleared" and not heroes.is_empty():
+		stop = true
+		toast(W.ROOM_FOES % [str(rm.get("name", "")).to_upper(), here.to_upper()], BAD)
+		await encounter(here)
 	_update_hud()
 	return stop
 
@@ -593,6 +605,19 @@ func _hidden_traps(room_id: String) -> Array:
 func foes_for(text: String, seed_value: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
+	# 0.7: a mixed group ("1 ogre and 2 orcs and 6 goblins"): each part its own count and foe
+	var parts := Array(text.replace(", ", " and ").split(" and ", false))
+	if parts.size() > 1:
+		var mixed: Array = []
+		for part in parts:
+			var pf := DelveBattle.match_foe(str(part), foe_list)
+			if pf.is_empty():
+				pf = DelveBattle.generic_foe(str(part), int(run.get("depth", 1)))
+			for i in range(DelveBattle.foe_count(str(part), rng)):
+				if mixed.size() < DelveBattle.MAX_FOES:
+					mixed.append(pf)
+		if not mixed.is_empty():
+			return mixed
 	var n := DelveBattle.foe_count(text, rng)
 	var f := DelveBattle.match_foe(text, foe_list)
 	if f.is_empty():
@@ -827,7 +852,7 @@ func vote_at(c: Vector2i) -> void:
 
 
 func vote_room(target: String) -> void:
-	if target == "" or target == at_room:
+	if target == "" or target == at_room or _hidden(target):
 		return
 	var mine := _my_vote()
 	var r := await backend.vote(str(run.id), "" if mine == target else target)
@@ -1030,13 +1055,20 @@ func _look_src(i: int) -> Rect2:
 func _visible_room(id: String) -> bool:
 	if backend.role == "gm":
 		return layout.rects.has(id)
-	return rooms.has(id) and rooms[id].state != "unexplored"
+	return rooms.has(id) and rooms[id].state != "unexplored" and not _hidden(id)
+
+
+## A room behind a secret door nobody has found (players only: the Game Master always sees it).
+func _hidden(id: String) -> bool:
+	return plan.get(id, {}).get("hidden", false)
 
 
 func _seen_cell(c: Vector2i, kind: int) -> bool:
 	if kind == DelveLayout.FLOOR:
 		return _visible_room(str(layout.cell_room.get(c, "")))
 	if kind == DelveLayout.CORRIDOR or kind == DelveLayout.DOOR:
+		if layout.corridor_ends(c).any(func(id): return _hidden(str(id))):
+			return false
 		for id in layout.corridor_ends(c):
 			if _visible_room(id) and (backend.role == "gm" or rooms[id].state != "unexplored"):
 				return true
@@ -1239,8 +1271,12 @@ static func wrap_text(text: String, width: float, fs: int, max_lines: int) -> Ar
 ## What a room shows: unexplored for the Game Master, locked, a found or sprung trap, votes are drawn elsewhere.
 func room_marks(id: String, state: String, gm: bool) -> Array:
 	var out: Array = []
+	var door := str(plan.get(id, {}).get("door", ""))
 	if is_locked(id):
-		out.append("locked")
+		out.append("secret" if door == "secret" else ("stuck" if door == "stuck" else "locked"))
+	# 0.7: foes waiting there (the Game Master's plan)
+	if gm and str(plan.get(id, {}).get("foes", "")) != "" and state != "cleared":
+		out.append("foes")
 	for trap in traps:
 		if str(trap.get("roomId", "")) == id and (trap.found or trap.sprung):
 			out.append("trap")
@@ -1283,6 +1319,17 @@ static func draw_mark(ci: CanvasItem, r: Rect2, m: String) -> void:
 			ci.draw_rect(Rect2(c + Vector2(-1, 1), Vector2(2, 3)), ACCENT)
 		"cleared":
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-3, 0), c + Vector2(-1, 2), c + Vector2(3, -2)]), GOOD, 1.5)
+		"secret":
+			# an eye: only the Game Master sees these
+			ci.draw_arc(c, 3.2, PI * 1.1, PI * 1.9, 6, Color(0.7, 0.6, 1.0), 1.0)
+			ci.draw_arc(c, 3.2, PI * 0.1, PI * 0.9, 6, Color(0.7, 0.6, 1.0), 1.0)
+			ci.draw_circle(c, 1.2, Color(0.7, 0.6, 1.0))
+		"stuck":
+			ci.draw_rect(Rect2(c + Vector2(-3, -3), Vector2(6, 6)), ACCENT, false, 1.0)
+			ci.draw_line(c + Vector2(-3, 3), c + Vector2(3, -3), ACCENT, 1.0)
+		"foes":
+			ci.draw_line(c + Vector2(-3, -3), c + Vector2(3, 3), BAD, 1.5)
+			ci.draw_line(c + Vector2(3, -3), c + Vector2(-3, 3), BAD, 1.5)
 
 
 func _draw_votes(ci: CanvasItem, id: String, at: Vector2, fs: int) -> void:
@@ -1862,29 +1909,49 @@ func is_locked(id: String) -> bool:
 	return (int(p.get("lock", 0)) > 0 or p.get("locked", false)) and not p.get("open", false)
 
 
-## The party is at a locked door: pick it (Sleight of Hand, the first to roll tries), break it (Athletics, loud: a
-## turn passes and the die may roll), a spell (Knock and the like: it opens), or turn back. True when it opens.
+## The party is at a shut door. Locked: pick it (Sleight of Hand, the first to roll tries), break it (Athletics, loud:
+## a turn passes and the die may roll), a spell (Knock and the like: it opens), or turn back. Stuck: only breaking it.
+## Secret (0.7, only the Game Master sees it): search for it (Perception, a turn passes). True when it opens.
 func open_door(id: String) -> bool:
-	var dc := int(plan.get(id, {}).get("lock", 12))
+	var p: Dictionary = plan.get(id, {})
+	var dc := int(p.get("lock", 12))
+	var door := str(p.get("door", "locked"))
 	var nm := str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper()
-	var pick := await ask_many(W.DOOR_TITLE % nm, W.DOOR_BODY % dc, [W.DOOR_PICK, W.DOOR_BREAK, W.DOOR_SPELL, W.DOOR_BACK], [W.TIP_DOOR_PICK, W.TIP_DOOR_BREAK, W.TIP_DOOR_SPELL, W.TIP_DOOR_BACK])
+	var acts: Array = ["pick", "break", "spell", "back"]
+	var title: String = W.DOOR_TITLE % nm
+	var body: String = W.DOOR_BODY % dc
+	if door == "stuck":
+		acts = ["break", "back"]
+		title = W.STUCK_TITLE % nm
+		body = W.STUCK_BODY % dc
+	elif door == "secret":
+		acts = ["search", "back"]
+		title = W.SECRET_TITLE % nm
+		body = W.SECRET_BODY % dc
+	var labels := {"pick": W.DOOR_PICK, "break": W.DOOR_BREAK, "spell": W.DOOR_SPELL, "back": W.DOOR_BACK, "search": W.DOOR_SEARCH}
+	var tips := {"pick": W.TIP_DOOR_PICK, "break": W.TIP_DOOR_BREAK, "spell": W.TIP_DOOR_SPELL, "back": W.TIP_DOOR_BACK, "search": W.TIP_DOOR_SEARCH}
+	var act: String = acts[await ask_many(title, body, acts.map(func(a): return labels[a]), acts.map(func(a): return tips[a]))]
 	var rid := str(run.id)
 	var opened := false
-	if pick == 0 or pick == 1:
-		var r := await party_check(W.DOOR_PICK_Q if pick == 0 else W.DOOR_BREAK_Q, W.DOOR_PROMPT % nm, "Sleight of Hand" if pick == 0 else "Athletics", dc, "group", 30, true)
+	if act == "pick" or act == "break" or act == "search":
+		var q: String = {"pick": W.DOOR_PICK_Q, "break": W.DOOR_BREAK_Q, "search": W.DOOR_SEARCH_Q}[act]
+		var skill: String = {"pick": "Sleight of Hand", "break": "Athletics", "search": "Perception"}[act]
+		var prompt: String = (W.SECRET_PROMPT if act == "search" else W.DOOR_PROMPT) % nm
+		var r := await party_check(q, prompt, skill, dc, "group", 30, true)
 		if r.cancelled:
 			return false
 		var who := _hero_name(str(r.first)).to_upper()
 		opened = r.ok
-		toast((W.DOOR_OPENED if pick == 0 else W.DOOR_BROKEN) % who if opened else W.DOOR_HOLDS % who, GOOD if opened else BAD)
-		if pick == 1:
-			# breaking it down is loud and takes time
-			var tr := await backend.turn(rid, "other", W.DOOR_NOISE % nm)
+		var good: String = {"pick": W.DOOR_OPENED, "break": W.DOOR_BROKEN, "search": W.DOOR_FOUND}[act]
+		toast(good % who if opened else (W.NOT_FOUND if act == "search" else W.DOOR_HOLDS % who), GOOD if opened else BAD)
+		if act != "pick":
+			# breaking a door down is loud, and searching a wall takes a while: a turn passes either way
+			var tr := await backend.turn(rid, "search" if act == "search" else "other", (W.SEARCH_NOTE if act == "search" else W.DOOR_NOISE) % nm)
 			if tr.has("run"):
 				_apply_run(tr.run, {"order": order_ids})
 			if await _after_turn(tr.get("rolls", [])):
 				opened = false
-	elif pick == 2:
+	elif act == "spell":
 		opened = true
 		toast(W.DOOR_SPELLED, GOOD)
 	if opened:

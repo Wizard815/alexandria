@@ -11,6 +11,7 @@ import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 import { GameSetup } from './gameSetup.tsx';
 import { FromPage } from './fromPage.tsx';
+import { FromTemplate } from './fromTemplate.tsx';
 import { PlayerIdeas } from './ideas.tsx';
 
 interface Light { id: string; label: string; kind: string; owner: string | null; turnsLeft: number; lit: boolean }
@@ -33,6 +34,7 @@ function DelvePage() {
   const [open, setOpen] = useState<string | null>(null);
   const game = useGameInfo();
   const [fromPage, setFromPage] = useState(false);
+  const [fromTpl, setFromTpl] = useState(false);
   if (data.error) return <div className="page"><ErrorBox error={data.error} /></div>;
   if (!data.data) return <div className="page"><Loading /></div>;
   const runs = data.data.runs;
@@ -40,6 +42,7 @@ function DelvePage() {
   return (
     <div className="page">
       <PageHead title="Delve" lead={isGM ? 'Run a dungeon turn by turn: ten minutes a turn, an encounter check every few turns, lights that burn down.' : 'The delve the party is in: lights, rooms and what happened.'}>
+        {isGM && game?.roomKinds && <button type="button" className="btn" onClick={() => setFromTpl(true)}>From a template</button>}
         {isGM && game?.roomKinds && <button type="button" className="btn" onClick={() => setFromPage(true)}>From a world page</button>}
         {isGM && <button type="button" className="btn primary" onClick={() => setMaking(true)}>New delve</button>}
       </PageHead>
@@ -48,6 +51,7 @@ function DelvePage() {
       )}
       {!current ? <Empty>{isGM ? 'No delve yet.' : 'The party is not in a delve.'}</Empty> : <RunView r={current} kinds={data.data.lightKinds} />}
       {making && <NewDelve onClose={() => setMaking(false)} />}
+      {fromTpl && game && <FromTemplate base={game.play.replace(/index\.html$/, '')} onClose={() => setFromTpl(false)} onSaved={(id) => { setFromTpl(false); setOpen(id); data.reload(); }} />}
       {fromPage && game && <FromPage base={game.play.replace(/index\.html$/, '')} onClose={() => setFromPage(false)} onSaved={(id) => { setFromPage(false); setOpen(id); data.reload(); }} />}
     </div>
   );

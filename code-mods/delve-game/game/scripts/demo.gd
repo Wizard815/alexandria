@@ -10,7 +10,8 @@ var fx := {}
 var data := {}
 var looks := {"acc_a": 5, "acc_j": 8, "acc_t": 18}
 var votes := {}
-var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs"}, "drm_6": {"from": "drm_4", "kind": "treasure"}, "drm_2": {"from": "drm_1", "kind": "water"}, "drm_4": {"from": "drm_3", "kind": "lair", "lock": 13}}
+var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs", "door": "stuck", "lock": 11, "foes": "2 giant crabs", "content": "foes", "links": ["drm_2"]},
+	"drm_6": {"from": "drm_4", "kind": "treasure", "door": "secret", "lock": 12}, "drm_2": {"from": "drm_1", "kind": "water"}, "drm_4": {"from": "drm_3", "kind": "lair", "lock": 13, "door": "locked"}}
 var out: Array = []
 var npcs: Array = [{"id": "npc-brin", "name": "Brin the porter", "look": 14, "hp": 11, "maxHp": 11, "ac": 12, "hit": 3, "damage": "1d6+1", "diving": true}]
 var heroes := {
@@ -225,6 +226,12 @@ func _state() -> Dictionary:
 	var shown := plan.duplicate(true)
 	if role != "gm":
 		for id in shown.keys():
+			# as the mod does: a secret door nobody found keeps its place on the map, nothing else
+			if str(shown[id].get("door", "")) == "secret" and not shown[id].get("open", false):
+				shown[id] = {"from": shown[id].get("from", ""), "kind": "room", "hidden": true}
+				continue
+			shown[id].erase("foes")
+			shown[id].erase("content")
 			if int(shown[id].get("lock", 0)) > 0:
 				shown[id].erase("lock")
 				shown[id]["locked"] = true

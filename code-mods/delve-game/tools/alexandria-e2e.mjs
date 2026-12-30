@@ -192,10 +192,22 @@ try {
   // the GM's set-up page
   await G.p.getByRole('tab', { name: 'Set up the game' }).click();
   await G.p.getByText('Who is diving').waitFor({ timeout: 10000 });
-  check(await G.p.getByText('Brin the porter').isVisible(), 'the Set up tab lists the companions');
+  check(await G.p.getByText('Brin the porter').first().isVisible(), 'the Set up tab lists the companions');
   check(await G.p.getByText('Crypt skeleton').isVisible(), 'and the Foes list');
   await G.p.waitForTimeout(600);
   await G.p.screenshot({ path: path.join(OUT, '7-gm-setup.png'), fullPage: true });
+  check(await G.p.getByRole('button', { name: 'Keep as a template' }).isVisible(), 'the dungeon plan offers Keep as a template');
+  // 0.7: start a delve from a template: pick, fill in, the XP check, the draft to edit
+  await G.p.getByRole('button', { name: 'From a template' }).click();
+  await G.p.getByRole('button', { name: /^Tomb/ }).click();
+  await G.p.getByLabel('Party level').fill('3');
+  await G.p.getByRole('button', { name: 'Make the draft' }).click();
+  await G.p.getByLabel('Fight check').waitFor({ timeout: 10000 });
+  check(await G.p.getByText(/Fights for 4 heroes of level 3/).isVisible(), 'the template draft shows the XP check');
+  check((await G.p.getByLabel('Foes here').count()) >= 5, 'and every room, with its door, contents and foes');
+  await G.p.waitForTimeout(400);
+  await G.p.screenshot({ path: path.join(OUT, '7b-gm-from-template.png'), fullPage: true });
+  await G.p.getByRole('button', { name: 'Cancel' }).last().click();
   // the lists are still there
   await G.p.getByRole('tab', { name: 'Lists' }).click();
   check(await G.p.getByText('Rooms', { exact: true }).isVisible(), 'the Lists tab shows the old Delve page');
@@ -236,6 +248,28 @@ try {
   check((await api('GET', `${M}/source/${sv.runId}`, gm)).title === 'Sunken Belfry', 'the delve remembers its page for Refresh');
   const sv2 = await api('POST', `${M}/draft/save`, gm, { draft: { ...draft, rooms: [...draft.rooms, { name: 'Belfry roof', notes: 'Wind.', from: 'Bell room', kind: 'exit' }] }, pageId: pg.id, runId: sv.runId });
   check(sv2.runId === sv.runId && (await api('GET', `${A}/delve/d/${sv.runId}`, gm)).rooms.length === 4, 'refreshing adds the new room to the same delve');
+  // 0.7: dungeons from templates: a generated one, a premade one, the XP check, a secret door players can't see, keep as template
+  const tl = await api('GET', `${M}/templates`, gm);
+  check(tl.templates?.some((t) => t.id === 'five-room') && tl.premade?.some((p) => p.id === 'sunken-crypt'), 'templates and premade dungeons are listed');
+  check((await api('GET', `${M}/templates`, jess))._status === 403, 'players cannot see the templates');
+  const gen = await api('POST', `${M}/templates/draft`, gm, { id: 'tomb', size: 'medium', level: 3, party: 4, seed: 'e2e' });
+  check(gen.draft?.rooms?.length === 7 && gen.check?.rooms?.length >= 2 && gen.check.budget?.moderate === 900, 'a tomb is generated with the XP check (level 3, 4 heroes)');
+  const pre = await api('POST', `${M}/templates/draft`, gm, { id: 'sunken-crypt', level: 2, party: 4 });
+  const ps = await api('POST', `${M}/draft/save`, gm, { draft: { ...pre.draft, name: 'Crypt from premade' } });
+  const pd = await api('GET', `${A}/delve/d/${ps.runId}`, gm);
+  const vault = pd.rooms?.find((r) => r.name === 'Drowned vault')?.id;
+  const ossu = pd.rooms?.find((r) => r.name === 'Ossuary')?.id;
+  const gst = await api('GET', `${M}/state/${ps.runId}`, gm);
+  check(gst.rooms?.[vault]?.door === 'secret' && gst.rooms?.[ossu]?.links?.length === 1 && /specter/.test(gst.rooms?.[pd.rooms.find((r) => r.name === 'Bone chapel').id]?.foes ?? ''), 'the premade delve keeps doors, loops and room foes');
+  const pvw = await api("GET", `${M}/state/${ps.runId}`, jess);
+  check(pvw.rooms?.[vault]?.hidden === true && pvw.rooms?.[vault]?.door === undefined && !Object.values(pvw.rooms ?? {}).some((r) => r.foes || r.content), 'players do not see the secret room, room foes or contents');
+  await api('PUT', `${M}/map/${ps.runId}`, gm, { rooms: { [vault]: { open: true } } });
+  check((await api('GET', `${M}/state/${ps.runId}`, jess)).rooms?.[vault]?.door === 'secret', 'once found, players see it');
+  const kept = await api('POST', `${M}/templates`, gm, { runId: ps.runId, name: 'My crypt', level: 2 });
+  check(kept.own?.some((t) => t.name === 'My crypt' && t.rooms === 7), 'the GM keeps a delve as a template');
+  const again = await api('POST', `${M}/templates/draft`, gm, { id: kept.id, level: 2 });
+  check(again.draft?.rooms?.find((r) => r.name === 'Drowned vault')?.door === 'secret' && again.draft.encounters.length === 5, 'and starts a new one from it');
+  check((await api('DELETE', `${M}/templates/${kept.id}`, gm)).own?.length === 0, 'and can remove it');
   // 0.4: a locked door in the plan, initiative for the dive, a turn-based fight kept by the mod
   const ossuary = id('Ossuary');
   await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [ossuary]: { lock: 14 } } });
