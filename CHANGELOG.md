@@ -31,6 +31,9 @@ semver; a version with a `-` is a pre-release.
 - Music tagger step 5, Spotify playlists: approve and label playlists, tag
   songs, and let the picker play songs on the GM's Spotify; only song name,
   artist and playlist are kept, and no model sees them
+- Addon updates reach servers when the code changed but the version did not: a new image replaces a bundled addon
+  whose files differ, Admin → Addons offers a source's same-version rebuild, and the new code runs without a restart.
+  `scripts/addons/versions.json` and the `TestAddonVersions_*` tests make a code change without a version bump fail.
 - Downtime, Encounters and Oracle (handwriting) ship as addon packages: the world clock's Pass days and the
   player sheet's Downtime module are slots; quick event templates draft through `templates/eventmaker.ts`; kinds of
   place moved to `core/places.ts`; the session log reads handwritten pages through `addLogSource`, and the spell

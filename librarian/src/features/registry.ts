@@ -14,8 +14,8 @@ import { addHouseRules, forgetRules, loadModsDir, releaseRules, setFeatureIds } 
 import { codeModFailed, loadCodeMods, loadedCodeMod } from '../core/codemods.ts';
 import { checkParts, loadPartManifest, readPartManifest, type PartManifest } from '../core/parts.ts';
 import {
-  AddonError, addonPartRoot, baseVersion, bundledPackages, fitsBase, forgetPartRoot, hookAddonImports, installedManifest, packageFile, prune, readPackage,
-  readState, unpackTo, versionDir, writeState, type AddonManifest,
+  AddonError, addonLoadQuery, addonPartRoot, baseVersion, bundledPackages, fitsBase, forgetPartRoot, hookAddonImports, installedManifest, packageFile, prune, readPackage,
+  readState, sameContent, unpackTo, versionDir, writeState, type AddonManifest,
 } from '../core/addons.ts';
 import { parseVer, satisfies } from './mods/semver.ts';
 import { cmpVersions } from './addons/sources.ts';
@@ -24,8 +24,8 @@ import { setPartAddon } from '../core/worldaddons.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-async function importFeature(dir: string, n: string): Promise<Feature> {
-  const mod = await import(pathToFileURL(path.join(dir, 'index.ts')).href);
+async function importFeature(dir: string, n: string, query = ''): Promise<Feature> {
+  const mod = await import(pathToFileURL(path.join(dir, 'index.ts')).href + query);
   const f: Feature = mod.default;
   if (!f || typeof f !== 'object' || !f.id) throw new Error(`features/${n}/index.ts must default-export a Feature with an id`);
   // Every part says its version, its mod and what it needs (core/parts.ts); a missing or bad feature.json stops the start.
@@ -130,11 +130,12 @@ async function loadAddon(m: AddonManifest): Promise<LoadedAddon> {
   const features: Feature[] = [];
   const skippedParts: string[] = [];
   const serverRoot = path.join(root, 'server');
+  const query = addonLoadQuery(m);
   for (const p of m.parts) if (!builtInIds.has(p)) addonPartRoot(p, serverRoot);
   for (const p of m.parts) {
     // Running from source (or a build that still compiles this part in): the built-in copy is the one in use.
     if (builtInIds.has(p)) { skippedParts.push(p); continue; }
-    const f = await importFeature(path.join(serverRoot, 'features', p), p);
+    const f = await importFeature(path.join(serverRoot, 'features', p), p, query);
     if (f.id !== p) throw new AddonError(`server/features/${p} exports a feature with id ${f.id}`);
     features.push(f);
   }
@@ -237,7 +238,10 @@ async function startAddons() {
       const s = readState();
       if (s.removed.includes(manifest.id)) continue;
       const cur = s.addons[manifest.id];
-      if (cur && (cur.from !== 'bundled' || cur.version === manifest.version)) continue;
+      // One the admin installed from elsewhere stays. A bundled one is replaced by another version, and by the same
+      // version when its files changed (a new image whose addon code changed without a version bump).
+      if (cur && cur.from !== 'bundled') continue;
+      if (cur && cur.version === manifest.version && sameContent(installedManifest(manifest.id, cur.version), manifest)) continue;
       installPackage(buf, 'bundled');
     } catch (e: any) { console.warn(`[addons] bundled ${file}: ${e.message}`); }
   }

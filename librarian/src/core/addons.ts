@@ -173,6 +173,20 @@ export function installedManifest(id: string, version: string, dir = addonsDir()
   try { return checkManifest(JSON.parse(fs.readFileSync(path.join(versionDir(id, version, dir), 'addon.json'), 'utf8'))); } catch { return null; }
 }
 
+/** Same files with the same contents: two builds of one addon version that differ in nothing (manifest.files is a
+ *  sha256 per file). A rebuild that changed code under an unchanged version number is not the same. */
+export function sameContent(a: Pick<AddonManifest, 'files'> | null, b: Pick<AddonManifest, 'files'>): boolean {
+  if (!a) return false;
+  const x = Object.entries(a.files).sort(([p], [q]) => (p < q ? -1 : 1));
+  const y = Object.entries(b.files).sort(([p], [q]) => (p < q ? -1 : 1));
+  return x.length === y.length && x.every(([k, h], i) => y[i][0] === k && y[i][1] === h);
+}
+
+/** sha256 of the package file an installed version came from, or null when it is not kept. */
+export function packageSha(id: string, version: string, dir = addonsDir()): string | null {
+  try { return crypto.createHash('sha256').update(fs.readFileSync(packageFile(id, version, dir))).digest('hex'); } catch { return null; }
+}
+
 /** Unpacks a checked package into <id>/<version>/ (written beside, then renamed, so a half-written folder never shows). */
 export function unpackTo(manifest: AddonManifest, files: TarFile[], dir = addonsDir()) {
   const target = versionDir(manifest.id, manifest.version, dir);
@@ -220,6 +234,34 @@ const partHome = new Map<string, string>(); // part id → its server/ root when
 let hooked = false;
 
 export function addonPartRoot(part: string, serverRoot: string) { partHome.set(part, serverRoot); }
+
+// Node keeps a module once imported, by its URL. A package installed again under the same version (a rebuild whose
+// code changed) unpacks into the same folder, so its files get a ?load=<n> on their URLs to be read afresh. n only
+// moves when the files differ from the last load of that folder: turning an addon off and on reuses its modules.
+const loads = new Map<string, { n: number; sig: string }>(); // <addons>/<id>/<version> → load count, files
+const sigOf = (m: Pick<AddonManifest, 'files'>) => Object.entries(m.files).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, h]) => `${k}:${h}`).join('|');
+
+/** Call before importing an addon version's files; returns the query its URLs carry ('' the first time). */
+export function addonLoadQuery(m: Pick<AddonManifest, 'id' | 'version' | 'files'>): string {
+  const k = versionDir(m.id, m.version);
+  const sig = sigOf(m);
+  const cur = loads.get(k);
+  if (!cur) loads.set(k, { n: 1, sig });
+  else if (cur.sig !== sig) loads.set(k, { n: cur.n + 1, sig });
+  const n = loads.get(k)!.n;
+  return n > 1 ? `?load=${n}` : '';
+}
+
+function queryFor(url: string): string {
+  if (!url.startsWith('file:') || url.includes('?')) return '';
+  const file = fileURLToPath(url);
+  const dir = addonsDir() + path.sep;
+  if (!file.startsWith(dir)) return '';
+  const rest = file.slice(dir.length).split(path.sep);
+  if (rest.length < 3) return '';
+  const n = loads.get(path.join(addonsDir(), rest[0], rest[1]))?.n ?? 1;
+  return n > 1 ? `?load=${n}` : '';
+}
 export function forgetPartRoot(part: string) { partHome.delete(part); }
 
 function rootOf(file: string): string | null {
@@ -254,9 +296,11 @@ export function hookAddonImports() {
     resolve(spec, context, next) {
       const parent = context.parentURL?.startsWith('file:') ? fileURLToPath(context.parentURL) : null;
       const m = parent ? mapAddonImport(spec, parent) : null;
-      if (m?.file) return next(pathToFileURL(m.file).href, context);
-      if (m?.bareFrom) return next(spec, { ...context, parentURL: pathToFileURL(m.bareFrom).href });
-      return next(spec, context);
+      const r = m?.file ? next(pathToFileURL(m.file).href, context)
+        : m?.bareFrom ? next(spec, { ...context, parentURL: pathToFileURL(m.bareFrom).href })
+          : next(spec, context);
+      const q = queryFor(r.url);
+      return q ? { ...r, url: r.url + q } : r;
     },
   });
 }

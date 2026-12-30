@@ -31,7 +31,7 @@ import { all, type DB } from '../../core/db.ts';
 import { requireGM, type WorldCtx } from '../../core/auth.ts';
 import { WORLD_ADDONS_SCHEMA, addonWorlds, seedNewAddons, setWorldAddon, worldAddons } from '../../core/worldaddons.ts';
 import {
-  AddonError, addonsDir, baseVersion, bundledDir, installedManifest, packageFile, readState, versionDir, writeState, type AddonManifest,
+  AddonError, addonsDir, baseVersion, bundledDir, installedManifest, packageFile, packageSha, readState, versionDir, writeState, type AddonManifest,
 } from '../../core/addons.ts';
 import { RELEASE } from '../../version.ts';
 import type { Feature } from '../types.ts';
@@ -151,6 +151,13 @@ function adminRoutes(d: Deps) {
     res.json({ sources: clean });
   });
 
+  /** The same version number, but the source's package is not the one installed (its code changed without a bump). */
+  const rebuilt = (a: CatalogAddon, installed: string) => {
+    if (cmpVersions(a.version, installed) !== 0) return false;
+    const have = packageSha(a.id, installed);
+    return !!have && have !== a.sha256;
+  };
+
   r.get('/updates', async (_req, res) => {
     const { results, best, base } = await offers(d);
     const { missingNeeds } = await reg();
@@ -160,7 +167,8 @@ function adminRoutes(d: Deps) {
       const fake = { ...a, format: 1, parts: [], rules: [], web: null, files: {} } as unknown as AddonManifest;
       return {
         id: a.id, name: a.name, kind: a.kind, summary: a.summary, gameSystem: a.gameSystem ?? null, latest: a.version, source,
-        installed: st?.version ?? null, newer: !!st && cmpVersions(a.version, st.version) > 0, missing: missingNeeds(fake), size: a.size,
+        installed: st?.version ?? null, newer: !!st && (cmpVersions(a.version, st.version) > 0 || rebuilt(a, st.version)), rebuilt: !!st && rebuilt(a, st.version),
+        missing: missingNeeds(fake), size: a.size,
       };
     }).sort((x, y) => Number(y.newer) - Number(x.newer) || x.name.localeCompare(y.name));
     res.json({
@@ -177,7 +185,7 @@ function adminRoutes(d: Deps) {
     const failed: { id: string; error: string }[] = [];
     for (const [id, st] of Object.entries(s.addons)) {
       const o = best.get(id);
-      if (!o || cmpVersions(o.a.version, st.version) <= 0) continue;
+      if (!o || (cmpVersions(o.a.version, st.version) <= 0 && !rebuilt(o.a, st.version))) continue;
       try {
         const buf = await downloadPackage(d, o.from, o.a, MAX_BYTES());
         const m = await installAndAttach(d, buf, o.source);
@@ -268,7 +276,7 @@ function adminRoutes(d: Deps) {
   return r;
 }
 
-/** What the browser loads: the addons in use that have a web part (only `ids`, when given). The stamp changes with the list. */
+/** What the browser loads: the addons in use that have a web part (only `ids`, when given). The stamp changes with the list and its web files. */
 async function webList(ids?: Set<string>) {
   const { ADDONS } = await reg();
   const list = [...ADDONS.values()].filter((a) => a.manifest.web && (!ids || ids.has(a.manifest.id))).map((a) => ({
@@ -278,7 +286,9 @@ async function webList(ids?: Set<string>) {
     // Every built file, for the page to keep on the device (offline play).
     files: Object.keys(a.manifest.files).filter((n) => n.startsWith('web/') && /\.(js|css|woff2?|png|svg|webp)$/.test(n)).map((n) => `/addons/${a.manifest.id}/${n}`),
   })).sort((x, y) => x.id.localeCompare(y.id));
-  const stamp = crypto.createHash('sha256').update(list.map((a) => `${a.id}@${a.version}`).join(',')).digest('hex').slice(0, 16);
+  // The web files' sha256s are in it too: a rebuild of the same version with new code is new to the browsers.
+  const webSig = (id: string) => { const m = ADDONS.get(id)?.manifest; return m ? Object.entries(m.files).filter(([n]) => n.startsWith('web/')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, h]) => h).join('') : ''; };
+  const stamp = crypto.createHash('sha256').update(list.map((a) => `${a.id}@${a.version}:${webSig(a.id)}`).join(',')).digest('hex').slice(0, 16);
   return { stamp, addons: list };
 }
 

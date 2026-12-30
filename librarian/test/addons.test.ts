@@ -19,13 +19,13 @@ const tarball = await import('../src/core/tarball.ts');
 const f = (name: string, text: string) => ({ name, data: Buffer.from(text) });
 
 /** A small addon with one server part that imports the Base System, a package name and its own file, a rule and a web entry. */
-function lantern(version: string) {
+function lantern(version: string, glow = `bright ${version}`) {
   return lib.makePackage({
     id: 'lantern', name: 'Lantern', version, kind: 'addon', summary: 'Test addon', base: '>=1', needs: {},
     gameSystem: '5e', parts: ['lantern'], web: { entry: 'index.js', css: ['lantern.css'] }, rules: ['lantern-dark'],
   }, [
     f('server/features/lantern/feature.json', JSON.stringify({ name: 'Lantern', version, kind: 'addon', addon: 'lantern', addonName: 'Lantern' })),
-    f('server/features/lantern/glow.ts', `export const glow = (): string => 'bright ${version}';`),
+    f('server/features/lantern/glow.ts', `export const glow = (): string => '${glow}';`),
     f('server/features/lantern/index.ts', `
 import { Router } from 'express';
 import { HttpError } from '../../core/util.ts';
@@ -217,6 +217,35 @@ test('TestAddons_UpdatesComeFromASourceAndAreChecked', async () => {
   assert.equal(bad.status, 502);
   assert.match(bad.body.error, /does not match the catalog's sha256/);
   assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).v, '1.2.0', 'nothing changed');
+});
+
+test('TestAddons_ASameVersionBuildWithNewCodeIsAnUpdate', async () => {
+  // A release whose lantern code changed but whose version did not: offered, and Update all installs it.
+  const stamp = (await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp;
+  const pkg = lantern('1.2.0', 'brighter 1.2.0');
+  const hash = (await import('node:crypto')).createHash('sha256').update(pkg).digest('hex');
+  const entry = { id: 'lantern', name: 'Lantern', kind: 'addon', version: '1.2.0', base: '>=1', needs: {}, summary: '', url: 'lantern-1.2.0b.alxaddon', sha256: hash, size: pkg.length };
+  served.set('/rel/catalog.json', Buffer.from(JSON.stringify({ format: 1, name: 'Test releases', addons: [entry] })));
+  served.set('/rel/lantern-1.2.0b.alxaddon', pkg);
+  const l = (await ok('GET', '/api/admin/addons/updates', T.admin)).addons.find((a: any) => a.id === 'lantern');
+  assert.deepEqual([l.installed, l.latest, l.newer, l.rebuilt], ['1.2.0', '1.2.0', true, true]);
+  const all = await ok('POST', '/api/admin/addons/update-all', T.admin);
+  assert.deepEqual(all.updated, [{ id: 'lantern', version: '1.2.0' }]);
+  assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).glow, 'brighter 1.2.0', 'the new code runs');
+  assert.equal(lib.readState().addons.lantern.version, '1.2.0');
+  assert.equal((await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp === stamp, true, 'same web files: browsers keep theirs');
+  // Now it is the same package: nothing more to update.
+  const again = (await ok('GET', '/api/admin/addons/updates', T.admin)).addons.find((a: any) => a.id === 'lantern');
+  assert.deepEqual([again.newer, again.rebuilt], [false, false]);
+  assert.deepEqual((await ok('POST', '/api/admin/addons/update-all', T.admin)).updated, []);
+});
+
+test('TestAddons_SameContentComparesEveryFile', () => {
+  const a = { files: { 'server/x.ts': '1'.repeat(64), 'web/index.js': '2'.repeat(64) } };
+  assert.equal(lib.sameContent(a, { files: { 'web/index.js': '2'.repeat(64), 'server/x.ts': '1'.repeat(64) } }), true, 'order does not matter');
+  assert.equal(lib.sameContent(a, { files: { 'server/x.ts': '1'.repeat(64), 'web/index.js': '3'.repeat(64) } }), false, 'a changed file');
+  assert.equal(lib.sameContent(a, { files: { 'server/x.ts': '1'.repeat(64) } }), false, 'a file gone');
+  assert.equal(lib.sameContent(null, a), false, 'nothing installed');
 });
 
 test('TestAddons_ARemovedBundledAddonStaysRemoved', async () => {
