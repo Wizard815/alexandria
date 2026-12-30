@@ -137,6 +137,28 @@ Not yet: reactions and opportunity attacks, more than one attack per foe, foe sp
 The board uses the plain mana cost: the MANA rules engine's extras (surges, dual casting, components) stay on the
 **Spells** page.
 
+## A cleaner screen, the fight board, dungeons from templates (0.7)
+
+- **The screen**: room names on plates, a map key (**KEY**), the clock (turn, time, next encounter check) after the
+  dungeon's name, lights with a meter, buttons in groups, the log in its own panel.
+- **The fight board**: the order across the top from whose turn it is (portraits, HP bars, death save pips, a dot
+  per condition), **ACTION** and **MOVE** pips under the board, a tip over a unit with its full condition names and,
+  for the Game Master, the chance to hit with the picked attack (players see the bonus and damage only: foes' AC is
+  hidden). The Game Master's tools sit apart on the right; **End turn** is alone at the bottom right. There is no bonus
+  action: the board does not model one.
+- **From a template** (Delve page): pick a template (five-room dungeon, tomb, monster lair, bandit hideout, ruined
+  temple) and a size, a premade dungeon (The Sunken Crypt, Goblin Warren) or one of the world's own templates (**Keep
+  as a template** on Set up the game). Give the party's level and size: fights are sized to the 5e XP budget per
+  character (SRD 5.2.1: low, moderate, high), traps to the SRD trap DCs and damage, and the draft shows each room's
+  fight against the budget. **Roll again** for another seed; edit, then **Make the delve**.
+- **Doors and loops**: a room's door is open, a door, stuck (break it), locked (pick, break or a spell) or secret
+  (search: Perception against its DC). Players never see a room behind a secret door until it is found. A room can
+  also join another (a loop), drawn as a second corridor. A room can hold foes: they start a fight when the party
+  walks in, until the room is cleared. A mixed group ("1 ogre and 2 orcs") fights as written, 6 foes at most.
+- **Listen** (Game Master): Perception DC 12, a turn passes, and you hear what waits next door. **Search** also looks
+  for secret doors out of the room. The encounter die is the Delve addon's (every 2 turns by default: 1 something
+  comes, 2 a sign); the clock moves only when the party does something, so it needs no pause.
+
 ## Install in Alexandria
 
 Needs Alexandria with the Delve addon and code mods.
@@ -158,7 +180,11 @@ export templates) and approve the mod again (its files changed).
 | `GET /api/worlds/:world/codemods/delve-game/info` | signed in | `{ version, built, play, looks, foeLooks, roomKinds }` |
 | `GET /api/worlds/:world/codemods/delve-game/state/:run` | GM, players (running delves) | `{ atRoom, order, fx }`: where the party stands, the rooms' ids in order (so everyone's map is laid out the same: ids only, never names or notes), the last quick fight (numbers only) |
 | `PUT /api/worlds/:world/codemods/delve-game/state/:run` | GM | `{ atRoom?, fx? }` (fx: the fight's blows, numbers only) |
-| `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind, lock?, open? } } }` the dungeon plan (no loops); `lock` is the DC of the door into the room |
+| `PUT .../map/:run` | GM | `{ rooms: { id: { from, kind, door?, lock?, open?, links?, content?, foes? } } }` the dungeon plan ("opens off" has no loops; `links` add them); `lock` is the DC of a locked, stuck or secret door |
+| `GET .../templates` | GM | `{ templates, premade, own }` |
+| `POST .../templates/draft` | GM | `{ id, size?, level?, party?, seed? }` -> `{ draft, check }` (the XP check) |
+| `POST .../templates/check` | GM | `{ draft, level?, party? }` -> the XP check again |
+| `POST .../templates`, `DELETE .../templates/:id` | GM | `{ runId \| draft, name, level? }` keep a delve or a draft as a template |
 | `GET .../fight/:run` | GM, players | the fight (players without the foes' to-hit and damage), `result` when it is over |
 | `POST .../fight/:run` | GM | `{ foes, ai }` starts a fight (initiative from the dive), adds it to the Combat tracker |
 | `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
@@ -181,7 +207,7 @@ export templates) and approve the mod again (its files changed).
 Everything else the game does is the Delve addon's own routes (turn, rooms, enter, traps, lights, depth, end), as the
 viewer: the page hands the game the viewer's token by `postMessage` (same origin only, never in a URL).
 
-Tests: `tools/test.sh` (the game, headless, 112 checks), `node --test test/rules.test.mjs test/fight.test.mjs` (the mod's rules and the turn-based fight),
+Tests: `tools/test.sh` (the game, headless, 136 checks), `node --test test/*.test.mjs` (the mod's rules, the turn-based fight, templates),
 `tools/alexandria-e2e.mjs` (a real Alexandria demo server in a browser).
 
 ## Try it alone
@@ -203,10 +229,10 @@ It answers on every address of the machine, so players can join from other devic
 
 ## Tests
 
-- `tools/test.sh`: 100 headless Godot checks (map layout, quick fights, the demo, GM and player views).
+- `tools/test.sh`: 136 headless Godot checks (map layout, quick fights, the demo, GM and player views).
 - `node --experimental-strip-types code-mods/delve-game/tools/alexandria-e2e.mjs . [out]` (from the repo root, with
   `web/dist` built): installs the mod in a fresh Alexandria demo, plays as the GM and a player in Chromium, checks the Delve log and the mod's state, and takes
-  screenshots. 63 checks.
+  screenshots. 99 checks.
 
 ## Files
 
@@ -218,6 +244,7 @@ It answers on every address of the machine, so players can join from other devic
 | `game/scripts/backend.gd` | Alexandria's routes; `demo.gd` the pretend Alexandria |
 | `game/scripts/words.gd` | every word on screen |
 | `alexandria/index.mjs` | the code mod |
+| `alexandria/templates.mjs` | templates, premade dungeons, the XP budget check |
 
 Art: Kenney's Tiny Dungeon and KenPixel font, CC0 (`game/assets/CREDITS.md`). The code is Alexandria's, under its
 licence.

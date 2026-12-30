@@ -439,6 +439,17 @@ func _gm_turns(g: Node) -> void:
 	check(g.room_marks("drm_6", "unexplored", true).has("secret") and g.room_marks("drm_5", "unexplored", true).has("stuck"), "the GM's map marks a secret and a stuck door")
 	check(g.room_marks("drm_5", "unexplored", true).has("foes") and not g.room_marks("drm_5", "cleared", true).has("foes"), "and foes waiting, until the room is cleared")
 	check(g.layout.links["drm_5"].has("drm_2"), "the plan's loop joins the stairs to the well room")
+	var was: String = g.at_room
+	g.at_room = "drm_4"
+	check(g.secret_doors_here() == ["drm_6"], "Search looks for the secret door out of the room")
+	check(g.heard_here() == ["drm_5"], "and Listen hears the foes waiting next door")
+	var heard := [false]
+	var ls := func(): await g.do_listen(); heard[0] = true
+	ls.call()
+	await _press_until(g, func(): return heard[0], {"BEYOND": 0, "ENCOUNTER": 1, "SIGN": 0, "SOMETHING": 1})
+	check(heard[0] and demo.quick.any(func(e): return e.skill == "Perception" and e.dc == 12), "Listen asks the players for Perception (DC 12) and takes a turn")
+	g.at_room = was
+	check(g.buttons.has("listen") and g.buttons.listen.visible, "the GM has a Listen button")
 	var mixed: Array = g.foes_for("1 specter and 2 giant rats", 7)
 	check(mixed.size() == 3 and mixed[0].name == "Specter" and mixed[2].name == "Giant rat", "a mixed group: each part its own foe and count")
 	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13

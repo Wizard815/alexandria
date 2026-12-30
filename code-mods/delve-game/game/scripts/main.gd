@@ -896,6 +896,56 @@ func do_search() -> void:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
+	# 0.7: a secret door out of this room: the party rolls Perception against its DC (the turn is already spent)
+	for id in secret_doors_here():
+		var nm := str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper()
+		var r := await party_check(W.DOOR_SEARCH_Q, W.SECRET_PROMPT % nm, "Perception", int(plan.get(id, {}).get("lock", 12)), "group", 30, true)
+		if r.cancelled:
+			break
+		if r.ok:
+			toast(W.DOOR_FOUND % _hero_name(str(r.first)).to_upper(), GOOD)
+			var st := await backend.set_map(rid, {id: {"open": true}})
+			if st.has("rooms"):
+				plan = st.rooms
+	busy = false
+	_set_buttons()
+	_update_hud()
+
+
+## Rooms behind a secret door nobody has found, joined to the party's room.
+func secret_doors_here() -> Array:
+	if layout == null:
+		return []
+	return layout.links.get(at_room, []).filter(func(id): return str(plan.get(id, {}).get("door", "")) == "secret" and not plan.get(id, {}).get("open", false))
+
+
+## Rooms next door where foes wait (the plan's), not cleared and not behind a door nobody has found.
+func heard_here() -> Array:
+	if layout == null:
+		return []
+	return layout.links.get(at_room, []).filter(func(id): return str(plan.get(id, {}).get("foes", "")) != "" and str(rooms.get(id, {}).get("state", "")) != "cleared")
+
+
+## Listen at the doors (0.7): a turn passes; the party rolls Perception and on a success the Game Master hears what
+## waits next door (foes the plan puts there). The players hear it from the Game Master.
+func do_listen() -> void:
+	busy = true
+	_set_buttons()
+	var rid := str(run.id)
+	var r := await party_check(W.LISTEN_Q, W.LISTEN_PROMPT, "Perception", 12, "group", 30, true)
+	if not r.cancelled:
+		var tr := await backend.turn(rid, "other", W.LISTEN_NOTE)
+		if tr.has("run"):
+			_apply_run(tr.run, {"order": order_ids})
+		var heard := heard_here()
+		if r.ok and not heard.is_empty():
+			var lines: Array = []
+			for id in heard:
+				lines.append(W.HEAR_LINE % [str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper(), str(plan[id].foes)])
+			await ask(W.HEAR_TITLE, "\n".join(lines), W.OK, W.OK, "", "")
+		else:
+			toast(W.HEAR_NOTHING, MUTED)
+		await _after_turn(tr.get("rolls", []))
 	busy = false
 	_set_buttons()
 	_update_hud()
@@ -1469,7 +1519,7 @@ func _build_hud() -> void:
 	bottom.add_theme_constant_override("separation", 3)
 	root.add_child(bottom)
 	var groups := [
-		[["search", W.SEARCH, W.TIP_SEARCH, do_search], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch]],
+		[["search", W.SEARCH, W.TIP_SEARCH, do_search], ["listen", W.LISTEN, W.TIP_LISTEN, do_listen], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch]],
 		[["loot", W.LOOT, W.TIP_LOOT, do_loot], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["legend", W.LEGEND, W.TIP_LEGEND, func(): legend.visible = not legend.visible]],
 		[["down", W.DOWN, W.TIP_DOWN, do_down], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]],
 	]
@@ -1522,7 +1572,7 @@ func _build_hud() -> void:
 	log_panel.position = Vector2(-4, -4)
 	log_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	log_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	log_panel.custom_minimum_size = Vector2(170, 0)
+	log_panel.custom_minimum_size = Vector2(152, 0)
 	log_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_panel.modulate = Color(1, 1, 1, 0.85)
 	root.add_child(log_panel)
@@ -1725,7 +1775,7 @@ func _update_hud() -> void:
 	var shown: Array = []
 	for i in range(log.size() - 1, -1, -1):
 		if backend.role == "gm" or log[i].get("party", false):
-			shown.push_front(fit_text(str(log[i].text), 164, 8))
+			shown.push_front(fit_text(str(log[i].text), 146, 8))
 		if shown.size() >= LOG_LINES:
 			break
 	log_label.text = "\n".join(shown)
