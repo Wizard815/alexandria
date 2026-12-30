@@ -25,6 +25,10 @@ var bar: HFlowContainer
 var info: Label
 var spell_mode := false       # the bar shows the hero's spells
 var cond_unit := ""           # the GM is setting conditions on this unit
+var hover := Vector2i(-1, -1) # the cell under the pointer (for the hit chance and the tip)
+var gm_bar: VBoxContainer     # the Game Master's own buttons, apart on the right
+var end_btn: Button           # End turn, alone at the bottom right
+const SPEED := 6              # cells a turn (fight.mjs SPEED)
 
 
 func _ready() -> void:
@@ -33,6 +37,14 @@ func _ready() -> void:
 	bar.add_theme_constant_override("h_separation", 3)
 	bar.add_theme_constant_override("v_separation", 2)
 	add_child(bar)
+	gm_bar = VBoxContainer.new()
+	gm_bar.add_theme_constant_override("separation", 2)
+	add_child(gm_bar)
+	end_btn = Button.new()
+	end_btn.custom_minimum_size = Vector2(0, 15)
+	end_btn.add_theme_color_override("font_color", game.ACCENT if game else Color(1, 0.78, 0.36))
+	add_child(end_btn)
+	end_btn.visible = false
 	info = Label.new()
 	add_child(info)
 
@@ -185,12 +197,18 @@ func _layout_board() -> void:
 	var vp := get_viewport_rect().size
 	var w := int(fight.get("w", 11))
 	var h := int(fight.get("h", 7))
-	cell_px = floorf(minf((vp.x - 20) / (w * CELL), (vp.y - 82) / (h * CELL)) * 4.0) / 4.0
+	# room on the right for the Game Master's buttons, below for the hotbar
+	var side := 62.0 if game.backend.role == "gm" else 0.0
+	cell_px = floorf(minf((vp.x - 20 - side * 2) / (w * CELL), (vp.y - 96) / (h * CELL)) * 4.0) / 4.0
 	cell_px = maxf(cell_px, 1.0)
-	origin = Vector2(floorf((vp.x - w * CELL * cell_px) / 2), 46)
-	bar.position = Vector2(maxf(4.0, origin.x - 60), origin.y + h * CELL * cell_px + 4)
-	bar.size = Vector2(minf(vp.x - 8, w * CELL * cell_px + 120), 0)
-	info.position = Vector2(origin.x, origin.y - 14)
+	origin = Vector2(floorf((vp.x - w * CELL * cell_px) / 2), 52)
+	var board_bottom := origin.y + h * CELL * cell_px
+	bar.position = Vector2(4, board_bottom + 5)
+	bar.size = Vector2(vp.x - 8 - 64, 0)
+	end_btn.position = Vector2(vp.x - 4 - end_btn.size.x, vp.y - 4 - end_btn.size.y)
+	gm_bar.position = Vector2(vp.x - 4 - 58, origin.y)
+	gm_bar.size = Vector2(58, 0)
+	info.position = Vector2(origin.x, origin.y - 12)
 
 
 func _screen(c: Vector2) -> Vector2:
@@ -236,21 +254,121 @@ func _draw() -> void:
 		elif u.get("ds", null) is Dictionary:
 			_draw_saves(r, u.ds)
 		_draw_tags(r, u)
-	# the order: who goes when
-	var x0 := origin.x
+	_draw_order(cur)
+	_draw_turn(cur)
+	_draw_hover(sz)
+
+
+## The order across the top, left to right from whose turn it is: a portrait, an HP bar (foes' only as a share for
+## players too: it is on the board anyway), death save pips on a dying hero, a dot per condition.
+func _draw_order(cur: Dictionary) -> void:
 	var font: Font = game.FONT
-	var top := origin.y - 29
-	draw_string(font, Vector2(x0, top + 8), game.W.ROUND % int(fight.get("round", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, game.MUTED)
+	var top := 17.0
+	var x0 := 4.0
+	draw_string(font, Vector2(x0, top + 11), game.W.ROUND % int(fight.get("round", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, game.MUTED)
 	x0 += 44
-	for id in fight.get("order", []):
-		var u := unit(str(id))
+	var order: Array = fight.get("order", [])
+	var at := maxi(0, order.find(cur.get("id", "")))
+	for k in range(order.size()):
+		var u := unit(str(order[(at + k) % order.size()]))
 		if u.is_empty() or u.get("fled", false) or (u.get("down", false) and not dying(u)):
 			continue
-		var rr := Rect2(Vector2(x0, top), Vector2(10, 10))
-		if id == cur.get("id", ""):
-			draw_rect(rr.grow(1), game.ACCENT, false, 1.0)
-		game._draw_look(self, rr, int(u.look), u.side == "foe")
-		x0 += 13
+		var now: bool = u.id == cur.get("id", "")
+		var sz := 18.0 if now else 14.0
+		var rr := Rect2(Vector2(x0, top + (0.0 if now else 2.0)), Vector2(sz, sz))
+		draw_rect(rr.grow(1), Color(0.05, 0.04, 0.07, 0.9))
+		draw_rect(rr.grow(1), game.ACCENT if now else (Color(0.5, 0.9, 0.6, 0.4) if u.side == "hero" else Color(1, 0.42, 0.36, 0.4)), false, 1.0)
+		game._draw_look(self, rr, int(u.look), u.side == "foe", Color(1, 1, 1, 0.5) if u.get("down", false) else Color.WHITE)
+		var share := clampf(float(u.hp) / maxf(1.0, float(u.max)), 0.0, 1.0)
+		draw_rect(Rect2(Vector2(rr.position.x, rr.end.y + 2), Vector2(sz, 2)), Color(0.2, 0.05, 0.05))
+		draw_rect(Rect2(Vector2(rr.position.x, rr.end.y + 2), Vector2(sz * share, 2)), game.GOOD if u.side == "hero" else game.BAD)
+		if u.get("ds", null) is Dictionary and dying(u):
+			for i in range(3):
+				draw_rect(Rect2(Vector2(rr.position.x + i * 3, rr.end.y + 5), Vector2(2, 2)), game.GOOD if int(u.ds.get("s", 0)) > i else Color(0.12, 0.25, 0.12))
+				draw_rect(Rect2(Vector2(rr.position.x + 9 + i * 3, rr.end.y + 5), Vector2(2, 2)), game.BAD if int(u.ds.get("f", 0)) > i else Color(0.28, 0.08, 0.08))
+		var ci := 0
+		for c in u.get("conds", []):
+			draw_circle(Vector2(rr.end.x - 2 - ci * 4, rr.position.y + 2), 1.6, cond_color(str(c.name)))
+			ci += 1
+		x0 += sz + 4
+		if x0 > get_viewport_rect().size.x - 20:
+			break
+
+
+## What the unit whose turn it is has left: the action, and a pip per cell of movement.
+func _draw_turn(cur: Dictionary) -> void:
+	if cur.is_empty() or str(fight.get("status", "on")) != "on" or dying(cur):
+		return
+	var font: Font = game.FONT
+	var y := origin.y + int(fight.get("h", 7)) * CELL * cell_px + 1
+	var x := origin.x + int(fight.get("w", 11)) * CELL * cell_px
+	var acted: bool = fight.get("acted", false)
+	var left := int(fight.get("left", 0))
+	# right-aligned under the board: ACTION [o]  MOVE ......
+	var mv_w := SPEED * 4.0
+	var mx := x - mv_w
+	for i in range(SPEED):
+		draw_rect(Rect2(Vector2(mx + i * 4, y + 1), Vector2(3, 3)), game.ACCENT if i < left else Color(1, 1, 1, 0.12))
+	var mw := font.get_string_size(game.W.MOVE_LEFT, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+	draw_string(font, Vector2(mx - mw - 3, y + 6), game.W.MOVE_LEFT, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, game.MUTED)
+	var ax := mx - mw - 16
+	draw_rect(Rect2(Vector2(ax, y), Vector2(5, 5)), game.MUTED if acted else game.GOOD, acted, 1.0)
+	var aw := font.get_string_size(game.W.ACTION_LEFT, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+	draw_string(font, Vector2(ax - aw - 3, y + 6), game.W.ACTION_LEFT, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, game.MUTED if acted else game.INK)
+
+
+## A colour per condition (the same on the board, the order and the tip).
+static func cond_color(name: String) -> Color:
+	match name:
+		"prone", "grappled", "restrained": return Color(0.85, 0.65, 0.35)
+		"poisoned": return Color(0.45, 0.85, 0.35)
+		"frightened", "laughing": return Color(0.75, 0.5, 0.95)
+		"paralyzed", "stunned", "asleep", "incapacitated", "unconscious": return Color(0.5, 0.7, 1.0)
+		"blinded", "invisible": return Color(0.7, 0.7, 0.75)
+		"blessed", "shielded": return Color(1.0, 0.85, 0.4)
+		"marked": return Color(1.0, 0.5, 0.4)
+	return Color(0.9, 0.9, 0.9)
+
+
+## The chance to hit (a d20 + `hit` against `ac`): a 1 always misses and a 20 always hits.
+static func hit_chance(hit: int, ac: int) -> int:
+	return clampi(21 - (ac - hit), 1, 19) * 5
+
+
+## Over the cell under the pointer: who it is, their conditions in full, and for an attack the chance to hit.
+func _draw_hover(sz: Vector2) -> void:
+	var t := unit_at(hover)
+	if t.is_empty():
+		return
+	var lines: Array = [str(t.name).to_upper()]
+	if t.side == "hero" or game.backend.role == "gm":
+		lines[0] += "  %d/%d" % [int(t.hp), int(t.max)]
+	for c in t.get("conds", []):
+		var nm := str(game.W.COND_NAMES.get(str(c.name), str(c.name))).to_upper()
+		lines.append(nm + (" (%d)" % int(c.rounds) if c.get("rounds", null) != null else ""))
+	var u := current()
+	if mine() and not u.is_empty() and t.side != u.side and pick.is_valid_int():
+		var opts: Array = u.get("opts", [])
+		if int(pick) < opts.size():
+			var o: Dictionary = opts[int(pick)]
+			if t.get("ac", null) != null:
+				lines.append(game.W.HIT_CHANCE % [hit_chance(int(o.hit), int(t.ac)), str(o.damage)])
+			else:
+				lines.append(game.W.HIT_BONUS % [int(o.hit), str(o.damage)])
+	var font: Font = game.FONT
+	var w := 0.0
+	for ln in lines:
+		w = maxf(w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x)
+	var p := _screen(Vector2(hover)) + Vector2(sz.x + 3, 0)
+	var vp := get_viewport_rect().size
+	if p.x + w + 6 > vp.x:
+		p.x = _screen(Vector2(hover)).x - w - 9
+	var box := Rect2(p, Vector2(w + 6, lines.size() * 9 + 4))
+	draw_rect(box, Color(0.05, 0.04, 0.07, 0.95))
+	draw_rect(box, Color(1, 1, 1, 0.15), false, 1.0)
+	for i in range(lines.size()):
+		var col: Color = game.ACCENT if i == 0 else (cond_color(str(t.conds[i - 1].name)) if i - 1 < t.get("conds", []).size() else game.INK)
+		draw_string(font, p + Vector2(3, 9 + i * 9), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, col)
 
 
 ## Death saves under a downed hero: three green pips for successes, three red for failures; a cross when dead.
@@ -274,14 +392,15 @@ func _draw_tags(r: Rect2, u: Dictionary) -> void:
 	var conds: Array = u.get("conds", [])
 	if conds.is_empty():
 		return
+	# a coloured dot per condition along the top (the tip names them); the first one's short tag too
 	var tag: String = game.W.COND_TAGS.get(str(conds[0].name), str(conds[0].name).substr(0, 2).to_upper())
-	if conds.size() > 1:
-		tag += "+%d" % (conds.size() - 1)
 	var font: Font = game.FONT
 	var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
-	var at := Vector2(r.position.x + (r.size.x - tw) / 2, r.position.y + 7)
-	draw_rect(Rect2(at - Vector2(1, 7), Vector2(tw + 2, 8)), Color(0, 0, 0, 0.7))
-	draw_string(font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, game.ACCENT)
+	var at := Vector2(r.position.x + 1, r.position.y + 7)
+	draw_rect(Rect2(at - Vector2(1, 7), Vector2(tw + 2 + (conds.size() - 1) * 4, 8)), Color(0, 0, 0, 0.75))
+	draw_string(font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, cond_color(str(conds[0].name)))
+	for i in range(1, conds.size()):
+		draw_circle(at + Vector2(tw + 2 + (i - 1) * 4, -3.5), 1.5, cond_color(str(conds[i].name)))
 
 
 ## Cells the unit can walk to with `steps` moves (diagonals count one), as Vector2i.
@@ -328,6 +447,11 @@ func unit_at(c: Vector2i) -> Dictionary:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var hc := cell_at(event.position)
+		if hc != hover:
+			hover = hc
+			queue_redraw()
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
 		var c := cell_at(event.position)
@@ -397,6 +521,11 @@ func _cast_at(u: Dictionary, key: String, c: Vector2i, t: Dictionary) -> void:
 func _build_bar() -> void:
 	for c in bar.get_children():
 		c.queue_free()
+	for c in gm_bar.get_children():
+		c.queue_free()
+	end_btn.visible = false
+	for cn in end_btn.pressed.get_connections():
+		end_btn.pressed.disconnect(cn.callable)
 	var u := current()
 	var gm: bool = game.backend.role == "gm"
 	var status := str(fight.get("status", "on"))
@@ -409,7 +538,7 @@ func _build_bar() -> void:
 	elif mine() and pick.begins_with("spell:"):
 		info.text = game.W.SPELL_AIM % str(spell_def(pick.substr(6)).get("name", "")).to_upper()
 	elif mine():
-		info.text = game.W.YOUR_MOVE % [str(u.name).to_upper(), int(fight.get("left", 0))]
+		info.text = game.W.YOUR_MOVE % str(u.name).to_upper()
 		var conds: Array = u.get("conds", [])
 		if not conds.is_empty():
 			info.text += "  " + ", ".join(conds.map(func(x): return game.W.COND_NAMES.get(str(x.name), str(x.name)).to_upper()))
@@ -441,7 +570,8 @@ func _build_bar() -> void:
 		for i in range(opts.size()):
 			_btn(str(opts[i].name).to_upper().substr(0, 14), game.W.TIP_ATTACK % [str(opts[i].name), int(opts[i].hit), str(opts[i].damage)], func(): pick = str(i); _build_bar(), pick == str(i))
 		if not u.get("spells", []).is_empty():
-			_btn(game.W.SPELLS, game.W.TIP_SPELLS, func(): spell_mode = true; _build_bar(), false)
+			var stext := slots_text(u)
+			_btn(game.W.SPELLS + (" " + stext if stext != "" else ""), game.W.TIP_SPELLS, func(): spell_mode = true; _build_bar(), false)
 		if u.get("heal") != null and int(u.heal.get("uses", 0)) > 0:
 			_btn(str(u.heal.name).to_upper().substr(0, 14), game.W.TIP_HEAL_PICK, func(): pick = "heal"; _build_bar(), pick == "heal")
 		_btn(game.W.POTION, game.W.TIP_POTION, func(): pick = "potion"; _build_bar(), pick == "potion")
@@ -449,11 +579,19 @@ func _build_bar() -> void:
 			_btn(game.W.STABILIZE, game.W.TIP_STABILIZE, func(): pick = "stab"; _build_bar(), pick == "stab")
 		if not fight.get("acted", false):
 			_btn(game.W.DASH, game.W.TIP_DASH, func(): game.fight_act({"unit": u.id, "dash": true}), false)
-		_btn(game.W.END_TURN, game.W.TIP_END_TURN, func(): game.fight_act({"unit": u.id, "end": true}), false)
+		end_btn.text = game.W.END_TURN
+		end_btn.tooltip_text = game.W.TIP_END_TURN
+		end_btn.pressed.connect(func(): game.fight_act({"unit": u.id, "end": true}))
+		end_btn.visible = true
+		end_btn.reset_size()
 	if gm:
-		_btn(game.W.CONDITION, game.W.TIP_CONDITION, func(): pick = "cond"; cond_unit = ""; _build_bar(), false)
-		_btn(game.W.FOES_AI if fight.get("ai", true) else game.W.FOES_GM, game.W.TIP_FOES_MIND, func(): game.fight_ai(not fight.get("ai", true)), false)
-		_btn(game.W.END_FIGHT, game.W.TIP_END_FIGHT, func(): game.fight_end(), false)
+		var gl := Label.new()
+		gl.text = game.W.GM_TOOLS
+		gl.modulate = Color(1, 1, 1, 0.6)
+		gm_bar.add_child(gl)
+		_btn(game.W.CONDITION, game.W.TIP_CONDITION, func(): pick = "cond"; cond_unit = ""; _build_bar(), false, gm_bar)
+		_btn(game.W.FOES_AI if fight.get("ai", true) else game.W.FOES_GM, game.W.TIP_FOES_MIND, func(): game.fight_ai(not fight.get("ai", true)), false, gm_bar)
+		_btn(game.W.END_FIGHT, game.W.TIP_END_FIGHT, func(): game.fight_end(), false, gm_bar).add_theme_color_override("font_color", game.BAD)
 
 
 func _pick_spell(u: Dictionary, key: String) -> void:
@@ -479,7 +617,7 @@ func _cond_bar() -> void:
 	_btn(game.W.DONE, game.W.TIP_BACK, func(): pick = "0"; cond_unit = ""; _build_bar(); queue_redraw(), false)
 
 
-func _btn(text: String, tip: String, f: Callable, on: bool) -> Button:
+func _btn(text: String, tip: String, f: Callable, on: bool, into: Container = null) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
@@ -487,5 +625,5 @@ func _btn(text: String, tip: String, f: Callable, on: bool) -> Button:
 	if on:
 		b.add_theme_color_override("font_color", game.ACCENT)
 	b.pressed.connect(f)
-	bar.add_child(b)
+	(into if into != null else bar).add_child(b)
 	return b

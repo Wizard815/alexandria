@@ -337,7 +337,10 @@ func _board_05() -> void:
 	check(b.visible and str(b.current().name) == "Jessamine", "the board opens on Jessamine's turn")
 	check(b.dying(b.unit("h-acc_t")), "Tomas comes in at 0 HP: dying")
 	var labels := func() -> Array: return b.bar.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.text))
-	check(labels.call().has(g.W.SPELLS), "a caster gets SPELLS")
+	check(labels.call().any(func(t): return t.begins_with(g.W.SPELLS + " 1:4")), "a caster gets SPELLS, with the slots left")
+	check(b.end_btn.visible and b.end_btn.text == g.W.END_TURN and not labels.call().has(g.W.END_TURN), "End turn sits alone, not in the hotbar")
+	check(b.gm_bar.get_children().any(func(c): return c is Button and c.text == g.W.END_FIGHT), "the Game Master's tools are in their own panel")
+	check(b.hit_chance(5, 12) == 70 and b.hit_chance(30, 10) == 95 and b.hit_chance(0, 30) == 5, "hit chance: d20 + hit vs AC, a 1 misses and a 20 hits")
 	b.spell_mode = true
 	b._build_bar()
 	check(labels.call().any(func(t): return t.begins_with("BLESS")) and labels.call().any(func(t): return t.begins_with("SLOTS")), "the sheet's spells and slots show")
@@ -347,7 +350,7 @@ func _board_05() -> void:
 	check(demo.fight.units.filter(func(u): return u.conds.any(func(c): return c.name == "blessed")).size() >= 2, "bless takes the friend clicked and the nearest others")
 	check(int(demo._unit("h-acc_j").slots["1"]) == 3, "a level 1 slot is spent")
 	check(str(b.current().name) == "Tomas" and b.mine(), "Tomas's turn: he is dying")
-	check(labels.call().has(g.W.DEATH_SAVE) and not labels.call().has(g.W.END_TURN), "a dying hero only rolls the death save")
+	check(labels.call().has(g.W.DEATH_SAVE) and not b.end_btn.visible, "a dying hero only rolls the death save")
 	await g.fight_act({"unit": b.current().id, "deathSave": true})
 	check(int(demo._unit("h-acc_t").ds.s) == 1, "the death save counts")
 	# the GM's conditions: pick the rat, knock it prone
