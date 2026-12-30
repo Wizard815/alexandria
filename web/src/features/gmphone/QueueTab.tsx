@@ -139,7 +139,7 @@ function Swipe({ onYes, onNo, children }: { onYes: () => unknown; onNo: () => un
   );
 }
 
-function EditSheet({ edit, busy, mode, onClose, send }: { edit: Edit; busy: boolean; mode: 'gsc' | 'all' | 'gold'; onClose: () => void; send: (m: string, p: string, b?: unknown) => Promise<void> }) {
+function EditSheet({ edit, busy, mode, onClose, send }: { edit: Edit; busy: boolean; mode: string; onClose: () => void; send: (m: string, p: string, b?: unknown) => Promise<void> }) {
   const r = edit.row;
   const [gp, setGp] = useState(edit.kind === 'coin' ? String(r.amount_cp / 100) : edit.kind === 'price' ? '0' : '');
   const [text, setText] = useState(edit.kind === 'price' ? String(r.answer ?? '') : '');

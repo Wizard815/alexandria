@@ -1,6 +1,7 @@
 // Generators for {{gen:name ...}} and for fields with a `gen` or `fallback`.
 // Everything here is deterministic for a seed and calls no model.
 import { genCoins, genItems, genNames } from '../quickgen/api.ts';
+import { lootLevel } from '../../core/money.ts';
 import { worldModules } from '../modules/store.ts';
 import { dice, int, pick } from '../quickgen/rng.ts';
 import type { RenderCtx } from './ctx.ts';
@@ -104,7 +105,7 @@ const items: Gen = (rc, p, r) => {
 };
 const coins: Gen = (rc, p, r) => {
   try {
-    return genCoins({ mode: (p.mode || 'individual').toLowerCase(), level: p.cr ? undefined : num(p.level, rc.partyLevel(), 1, 20), cr: p.cr || undefined, coins: rc.coinSetting(), seed: String(Math.floor(r() * 1e9)) }).text;
+    return genCoins({ mode: (p.mode || 'individual').toLowerCase(), level: p.cr ? undefined : num(p.level, rc.partyLevel(), 1, 20), cr: p.cr || undefined, coins: rc.coinSetting(), pricePct: lootLevel(rc.d.db, rc.worldId), seed: String(Math.floor(r() * 1e9)) }).text;
   } catch { return `${pick(r, [5, 10, 25, 50, 100])} gp`; }
 };
 const valuables: Gen = (rc, p, r) => {

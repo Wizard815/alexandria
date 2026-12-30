@@ -115,6 +115,8 @@ export const CONCISE: Record<string, string> = {
   give_shop_deal: 'Use to give a player a discount at a shop. Example: "give Jess 15% off at the armorer for saving his son".',
   list_towns: 'Use to see towns and their price levels. Example: "which towns are expensive?".',
   set_town: 'Use to create a town or change its price level. Example: "the siege raised prices in Harrowgate by 40%".',
+  money_scale: 'Use to see how dear things are in this world and what a thing or service costs here. Example: "what does a night at an inn cost in my world".',
+  set_money_scale: 'Use to raise or lower every price in the world, or change which coins it uses. Example: "make everything 20% more expensive" or "we don\'t use electrum".',
   generate_items: 'Use to roll magic or other items by rarity and type. Example: "draw two uncommon potions".',
   generate_coins: 'Use to roll coins for a creature or a hoard. Example: "what is in the troll\'s purse".',
   sculpt: 'Use to fill a sculpting template (rumour table, trap, shop, letter, encounter...). Example: "fill in the shop template for a pawnbroker".',

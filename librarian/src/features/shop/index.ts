@@ -24,6 +24,8 @@ import { featureSetting } from '../../core/policy.ts';
 import { hasJob } from '../../core/ai.ts';
 import { HttpError, id as newId, int, now, oneOf, parseJson, str } from '../../core/util.ts';
 import { balance, money, spendable } from '../../core/coin.ts';
+import { setPriceBook } from '../money/api.ts';
+import { correctPrices, costs, rebase } from './reprice.ts';
 import { ctx, isGM, me, names, settings } from '../../routes/_shared.ts';
 import { available, enabledIds } from '../modules/store.ts';
 import { selfCall } from '../sculpt/outputs.ts';
@@ -92,6 +94,7 @@ function routes(d: Deps) {
   const r = Router({ mergeParams: true });
   const { db } = d;
   const W = (res: Response) => ctx(res).world.id;
+  correctPrices(db);
   // Guests get nothing here: shops are for the people who buy.
   r.use(requirePlayerOrGM);
 
@@ -1054,6 +1057,7 @@ function routes(d: Deps) {
 setShopMaker('shop', (d, worldId, t, opts) => generateShopWithTemplate(d, worldId, t, opts as any));
 addArrival({ part: 'shop', arrive: (d, worldId, where, o) => arriveAt(d, worldId, where, o) });
 setItemFacts({ part: 'shop', hints: itemHints, held: heldItemFacts });
+setPriceBook({ part: 'shop', costs, rebase });
 
 const feature: Feature = {
   id: 'shop',
@@ -1062,7 +1066,6 @@ const feature: Feature = {
   settings: {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },
-    shopWorldPricePct: { type: 'int', default: 0, min: -90, max: 500 },
     shopHaggleRoll: { type: 'boolean', default: true },
     shopHaggleDcAdd: { type: 'int', default: 0, min: -10, max: 10 },
     shopApproval: { type: 'boolean', default: false },

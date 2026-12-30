@@ -28,6 +28,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Party travel](TRAVEL.md) | Where the party is, routes with terrain and votes, the travel log, points of interest |
 | [World calendar](CALENDAR.md) | The in-world clock, rests, moons, and GM, party and private events |
 | [DownTime](DOWNTIME.md) | Activities, random events, travel days, event packs |
+| [Money and prices](MONEY.md) | Which coins the world uses, its price level (inflation), and example prices |
 | [Shops](SHOPS.md) | Towns, shopkeepers who remember, haggling, trades |
 | [Spells](SPELLS.md) | The Codex, mana and spell crafting |
 | [Compendium](COMPENDIUM.md) | One searchable list of every spell, item, monster and rule |

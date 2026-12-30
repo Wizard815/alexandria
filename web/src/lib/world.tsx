@@ -11,7 +11,7 @@ import { prefetchWorld } from './prefetch.ts';
 export type Role = 'gm' | 'player' | 'guest';
 
 export interface WorldSettings {
-  trackWeight: boolean; coins: 'gsc' | 'all' | 'gold'; partyPurse: boolean; gmEditsInventory: boolean;
+  trackWeight: boolean; coins: string; partyPurse: boolean; gmEditsInventory: boolean;
   monsterHealth: 'none' | 'words' | 'bar' | 'exact'; initiativeVisible: boolean;
   mapPins: boolean; mapDraw: boolean; mapStops: boolean; whiteboardWipe: 'gm' | 'all';
   messageDays: number | null; captions: boolean; rules: string; requestDefault: 'gm' | 'party';
@@ -170,19 +170,23 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], events: string
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setLoading(true); void reload(); }, deps);
 
+  // `on` keeps its identity while the world's state changes, so an event that also changes that state (settings) does not
+  // cancel the reload it just asked for.
+  const on = ctx?.on;
+
   // Back online: everything on screen reloads.
   useEffect(() => onReconnect(() => void reload()), [reload]);
 
   useEffect(() => {
-    if (!ctx || !events.length) return;
+    if (!on || !events.length) return;
     let t: ReturnType<typeof setTimeout> | undefined;
-    const off = ctx.on(events, () => {
+    const off = on(events, () => {
       clearTimeout(t);
       t = setTimeout(() => void reload(), 150);
     });
     return () => { clearTimeout(t); off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx, events.join(','), reload]);
+  }, [on, events.join(','), reload]);
 
   return { data, error, loading, reload, setData };
 }

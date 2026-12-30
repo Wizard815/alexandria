@@ -206,7 +206,8 @@ export function levelAllows(level: string, audience: Audience): boolean {
 
 export interface WorldSettings {
   trackWeight: boolean;
-  coins: 'gsc' | 'all' | 'gold';
+  /** 'gsc', 'all', 'gold', or a list like 'pp,gp,sp,cp' (core/money.ts coinList). */
+  coins: string;
   partyPurse: boolean;
   gmEditsInventory: boolean;
   monsterHealth: 'none' | 'words' | 'bar' | 'exact';
@@ -263,11 +264,16 @@ export const DEFAULT_SETTINGS: WorldSettings = {
 
 // Settings added by features (src/features/*), with their validation.
 import type { SettingSpec } from '../features/types.ts';
+import { cleanCoins } from './money.ts';
 const FEATURE_SPECS: Record<string, SettingSpec> = {};
+
+/** Settings that moved from an addon to the Base System: an older package of the addon still declares them. */
+const MOVED = new Set(['shopWorldPricePct']);
 
 /** Called by the feature registry at load: adds a feature's settings and their defaults. */
 export function registerSettings(featureId: string, specs: Record<string, SettingSpec>) {
   for (const [k, spec] of Object.entries(specs)) {
+    if (MOVED.has(k) && k in FEATURE_SPECS) continue;
     if (k in DEFAULT_SETTINGS || k in FEATURE_SPECS) throw new Error(`Feature ${featureId}: setting ${k} already exists`);
     FEATURE_SPECS[k] = spec;
     (DEFAULT_SETTINGS as any)[k] = spec.default;
@@ -309,7 +315,6 @@ export function settingsFor<T extends object>(s: T, role: string): Partial<T> {
 export function mergeSettings(cur: WorldSettings, patch: Record<string, unknown>): WorldSettings {
   const out: any = { ...cur };
   const enums: Record<string, readonly string[]> = {
-    coins: ['gsc', 'all', 'gold'],
     monsterHealth: ['none', 'words', 'bar', 'exact'],
     whiteboardWipe: ['gm', 'all'],
     requestDefault: ['gm', 'party'],
@@ -319,6 +324,7 @@ export function mergeSettings(cur: WorldSettings, patch: Record<string, unknown>
   for (const [k, v] of Object.entries(patch)) {
     if (FEATURE_SPECS[k]) { checkFeatureSetting(k, FEATURE_SPECS[k], v); out[k] = v; continue; }
     if (!(k in DEFAULT_SETTINGS)) throw new Error(`Unknown setting: ${k}`);
+    if (k === 'coins') { out[k] = cleanCoins(v); continue; }
     const d = (DEFAULT_SETTINGS as any)[k];
     if (enums[k]) {
       if (typeof v !== 'string' || !enums[k].includes(v)) throw new Error(`${k} must be one of ${enums[k].join(', ')}`);

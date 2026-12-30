@@ -121,6 +121,7 @@ const CATEGORIES: Category[] = [
   { re: /\b(answer .*question|(player|players|anselm|jess\w*|tomas?)['’]?s? questions?|requests?|approvals?|approve)\b/i, tools: ['list_requests', 'decide_request', 'list_approvals', 'decide_approval'] },
   { re: /\b(promote|arcs?|goals?|mystery|mysteries|revelations?|capture|transcript|clues?|campaign status|status doc|hooks?|threads?|accrete|codex|memory)\b/i, tools: ['codex_upsert', 'revelation_mark', 'goal_update', 'promote', 'search_transcript', 'memory_capture', 'revelation_create', 'arc_close', 'arc_start', 'conversation_log'] },
   { re: /\b(names?|name for|naming)\b/i, tools: ['generate_names'] },
+  { re: /\b(inflation|econom(?:y|ic)|prices?|price level|money scale|cost of living|electrum|silver standard|(?:more|less) expensive|how much (?:does|is|would|do)|costs?|wages?|which coins|coin types?)\b/i, tools: ['money_scale', 'set_money_scale'] },
   { re: /\b(coins?|gold|loot|hoard|treasure|copper|silver|platinum)\b/i, tools: ['generate_coins', 'add_coin', 'generate_items'] },
   { re: /\b(inventory|stash|items?|give|gave|given|pouch|purse|coins?|gold|money|carr(y|ies|ying)|holding|potions?)\b/i, tools: ['get_inventory', 'add_item', 'add_coin', 'move_item', 'list_transfers', 'generate_items', 'list_my_trades'] },
   { re: /\b(npc|npcs|villain|monster|boss|creature|dungeon|cave|castle|keep|battle ?map|town map|city map|world map|region map|forest map|wilderness|floor ?plan|map of|homebrew|generat(e|or|ors)|random(ly)?|roll up)\b/i, tools: ['generate', 'generate_map', 'save_generated', 'make_statblock'] },

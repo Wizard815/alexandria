@@ -80,8 +80,8 @@ repeats GM-only words.
 ## World price level
 
 Item costs come from the item database (the 5e book prices). The world
-setting **World price level** (`shopWorldPricePct`, Shops → Settings,
--90 to 500, default 0) says how common coin is in this world: 60 means gold
+setting **Price level** (`shopWorldPricePct`, World → Money, see
+[MONEY.md](MONEY.md), -90 to 500, default 0) says how common coin is in this world: 60 means gold
 is 1.6 times as common, so every price is 1.6 times the book price, and
 shops pay that much more when they buy. A location's price level and a
 shop's markup go on top, each multiplying: world +60%, town +20%, markup

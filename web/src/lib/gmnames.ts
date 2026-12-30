@@ -64,6 +64,7 @@ export const GM_NAMES: Record<string, GMName> = {
   travel: { group: 'run', label: 'Travel', icon: 'fa-route', desc: 'Where the party is, routes with terrain, the travel log and points of interest.' },
   compendium: { group: 'world', label: 'Compendium', icon: 'fa-book-atlas', desc: 'Every spell, weapon, item, monster and rule: core rules, add-on books, mods and homebrew, with sources.' },
   items: { group: 'world', label: 'Items', icon: 'fa-box-open', desc: 'The item database shops stock from: SRD items, your own and imports.' },
+  money: { group: 'world', label: 'Money', icon: 'fa-coins', desc: 'Which coins the world uses and how dear things are, with example prices.' },
   'house-rules': { group: 'world', label: 'Mods & rules', icon: 'fa-dice', desc: 'Mods and your table’s own rules: rerolls, hero points, spell points, whole systems like DownTime. Turn them on, grant and track them here.' },
   codex: { group: 'world', label: 'Codex', icon: 'fa-book-journal-whills', desc: 'Every spell, mana, and spells players learn by combining others.' },
   biblio: { group: 'world', label: 'Biblio', icon: 'fa-book-atlas', desc: 'Your world’s own library, kept in Alexandria: articles, templates, timeline and history.' },
@@ -101,7 +102,7 @@ export const GM_NAMES: Record<string, GMName> = {
  */
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
-  'knowledge',
+  'knowledge', 'money',
   'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
   'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',

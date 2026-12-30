@@ -74,7 +74,7 @@ export function makeCtx(d: Deps, worldId: string, player: boolean, overrides: Ov
     },
     season() { return c.vars()['world.season'] ?? ''; },
     coinSetting() {
-      try { return String(one<any>(d.db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings?.match(/"coins":"(\w+)"/)?.[1] ?? 'gsc'); } catch { return 'gsc'; }
+      try { return String(one<any>(d.db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings?.match(/"coins":"([\w,]+)"/)?.[1] ?? 'gsc'); } catch { return 'gsc'; }
     },
     vars() {
       if (vars) return vars;

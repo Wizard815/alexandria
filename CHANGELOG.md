@@ -7,6 +7,9 @@ semver; a version with a `-` is a pre-release.
 
 ### Added
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
+- Money page (World → Money): pick the coins the world uses, set its price level
+  with a slider, choose whose prices are the standard, and see what goods,
+  magic, crafting and services then cost ([docs/MONEY.md](docs/MONEY.md))
 - Tavern games: buildings with their own tables. A new building (casino,
   tavern, inn, gambling den or hall) starts from a ready-made layout (five
   come with the Tavern games mod; mods add more under
@@ -87,6 +90,12 @@ semver; a version with a `-` is a pre-release.
   silently missed every roll call, damage and coin the GM spoke: the GM's
   Table (while recording), the pre-flight and the player's Squire panel now
   say so, with "It's my own mic" to fix it
+- 15 prices in the built-in 5e 2024 rules did not match the SRD 5.2.1 (a longbow
+  cost 5 gp, not 50; a hand crossbow 25, not 75; a chest 50, not 5; a dart 5 gp,
+  not 5 cp). Item lists already filled from it are corrected; prices a GM
+  changed stay
+- A page that reloads on a live change no longer misses it when a world setting
+  changes at the same moment (a shop's new prices reach players at once)
 - The Squire's damage note counts temporary HP, and its notes fit on a phone
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
 - Local 12B models find what they are asked for far more often (tested on

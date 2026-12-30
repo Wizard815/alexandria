@@ -1,0 +1,18 @@
+/* The Money page: price level, coins and example prices. */
+.money .money-level { font-size: 20px; font-variant-numeric: tabular-nums; color: var(--accent-strong); }
+.money-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.money-slide { display: flex; align-items: center; gap: 14px; }
+.money-slide input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.money-slide input[type=number] { width: 84px; }
+.money-slide .row { flex-wrap: nowrap; }
+.money-coins { display: flex; flex-direction: column; }
+.money-coin { display: grid; grid-template-columns: 20px 34px 1fr auto; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.money-disc { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #1d1a14; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.22); }
+.money-disc.pp { background: #dfe5ea; } .money-disc.gp { background: #e6b94d; } .money-disc.ep { background: #cfd08c; } .money-disc.sp { background: #b9c0c7; } .money-disc.cp { background: #cf8a5b; }
+.money-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.money-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.money-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); padding: 4px 6px; }
+.money-table td { padding: 6px; border-top: 1px solid var(--line); }
+.money-table th:not(:first-child), .money-table td:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.money-now { font-weight: 600; }
+.money-own { color: var(--accent-strong); }
