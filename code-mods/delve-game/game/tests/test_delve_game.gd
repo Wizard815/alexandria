@@ -414,6 +414,15 @@ func _press_until(g: Node, done: Callable, presses: Dictionary, frames := 600) -
 
 func _gm_turns(g: Node) -> void:
 	var demo: DelveDemo = g.backend.demo
+	# the cleaned-up screen: the map key opens and closes, names fit their rooms, the clock is apart from the name
+	check(g.buttons.has("legend") and g.buttons.legend.visible, "the map key button shows")
+	g.buttons.legend.emit_signal("pressed")
+	check(g.legend.visible, "the map key opens")
+	g.buttons.legend.emit_signal("pressed")
+	check(not g.legend.visible, "and closes")
+	check(g.wrap_text("FLOODED WELL ROOM", 80, 8, 2).size() == 2, "a long room name takes two lines")
+	check(g.fit_text("BRIN THE PORTER OF THE NORTH", 60, 8).ends_with(".."), "a name too long is cut with ..")
+	check(g.clock_label.text.begins_with(g.W.TURNS % int(g.run.turns)), "the clock shows the turn")
 	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13
 	check(g.is_locked("drm_4"), "the GM's plan locks the Ossuary door")
 	var opened := [false]
@@ -442,13 +451,23 @@ func _gm_turns(g: Node) -> void:
 	tf.call()
 	await _press_until(g, func(): return g.board.visible, {}, 200)
 	check(demo.init.get("acc_a") == 15 and demo.init.get("acc_j") == 9 and demo.init.has("npc-brin"), "initiative: the players' rolls, the companion rolled here")
-	check(g.board.visible and str(g.board.fight.order[0]) == "h-acc_a", "the board opens, Anselm (15) first")
-	for i in range(80):
+	# the companion's roll is a real d20, so the highest goes first (Anselm's 15 unless Brin beats it)
+	var top_init := -1
+	for x in g.board.fight.units if g.board.visible else []:
+		top_init = maxi(top_init, int(x.init))
+	check(g.board.visible and int(g.board.unit(str(g.board.fight.order[0])).init) == top_init and int(g.board.unit("h-acc_a").init) == 15, "the board opens in initiative order (Anselm 15)")
+	for i in range(160):
 		if not g.board.visible:
 			break
 		var u: Dictionary = g.board.current()
 		if u.is_empty() or g.board.fight.get("status", "on") != "on":
 			await process_frame
+			continue
+		# a hero who dropped rolls the death save (the demo's always succeed)
+		if g.board.dying(u):
+			await g.fight_act({"unit": u.id, "deathSave": true})
+			for k in range(3):
+				await process_frame
 			continue
 		var foe: Dictionary = {}
 		for x in g.board.fight.units:

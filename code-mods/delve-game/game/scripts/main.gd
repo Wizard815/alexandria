@@ -25,6 +25,9 @@ const LOOK_COUNT := 30
 const CUSTOM := 100   # looks from 100 up: pictures players gave, approved by the Game Master (the mod's /sprites)
 
 # a room kind's mark in the middle of the room (Tiny Dungeon tiles)
+const STRIP_W := 112.0  # the party panel's width
+const LOG_LINES := 4
+const LIGHT_MAX := {"torch": 6, "lantern": 36, "candle": 6, "spell": 6}
 const KIND_TILES := {"stairs": 39, "shrine": 32, "treasure": 89, "lair": 65, "exit": 46, "water": 19}
 const FLOOR_TILES := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 24]
 const CORRIDOR_TILE := 48
@@ -85,7 +88,12 @@ var view: MapView
 var hud: CanvasLayer
 var top_label: Label
 var lights_box: HBoxContainer
+var clock_label: Label
 var log_label: Label
+var log_panel: PanelContainer
+var legend: PanelContainer
+var group_gaps: Array = []
+var plate_cache := {}
 var toast_label: Label
 var toast_left := 0.0
 var buttons := {}
@@ -106,6 +114,23 @@ class MapView extends Node2D:
 
 	func _draw() -> void:
 		game.draw_map(self)
+
+
+## The map's key: what each icon on a room means.
+class Legend extends Control:
+	var game
+	const ROWS := [["party", W.LEGEND_PARTY], ["cleared", W.LEGEND_CLEARED], ["unknown", W.LEGEND_UNKNOWN], ["locked", W.LEGEND_LOCKED], ["trap", W.LEGEND_TRAP], ["restocked", W.LEGEND_RESTOCKED]]
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(112, ROWS.size() * 11 + 12)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_string(FONT, Vector2(0, 7), W.LEGEND_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ACCENT)
+		for i in range(ROWS.size()):
+			var y := 12.0 + i * 11.0
+			game.draw_mark(self, Rect2(Vector2(1, y), Vector2(8, 8)), ROWS[i][0])
+			draw_string(FONT, Vector2(14, y + 7), str(ROWS[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
 
 
 class PartyStrip extends Control:
@@ -1140,8 +1165,6 @@ func _draw_rooms(ci: CanvasItem) -> void:
 			var kc := rect.position + Vector2i(rect.size.x / 2, 1)
 			ci.draw_texture_rect_region(TEX, Rect2(Vector2(kc) * TILE, Vector2(TILE, TILE)), _src(KIND_TILES[kind]), Color(0.9, 0.85, 0.75) if state != "unexplored" else Color(0.5, 0.5, 0.65))
 		var label := str(rm.get("name", W.UNEXPLORED)).to_upper()
-		if is_locked(id):
-			label = W.LOCKED_MARK + " " + label
 		var colr := INK
 		match state:
 			"cleared": colr = GOOD
@@ -1150,21 +1173,116 @@ func _draw_rooms(ci: CanvasItem) -> void:
 		if id == hover_room:
 			colr = ACCENT
 			ci.draw_rect(Rect2(Vector2(rect.position) * TILE, Vector2(rect.size) * TILE), Color(ACCENT, 0.6), false, 1.0)
-		# on the whole-dungeon map the names grow so they stay readable when zoomed out
+		# the name on a plate over the room's wall, cut to the room's width (the tip has it whole); on the
+		# whole-dungeon map the names grow so they stay readable when zoomed out
 		var fs := 8 if cam.zoom.x >= 0.99 else 8 * int(ceil(1.0 / cam.zoom.x))
-		var top := Vector2(rect.position.x * TILE - 96, rect.position.y * TILE - 11 - fs)
-		var w := float(rect.size.x * TILE + 192)
-		ci.draw_string(FONT, top + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(0, 0, 0, 0.8))
-		ci.draw_string(FONT, top, label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, colr)
-		if state == "unexplored" and gm:
-			var mid := Vector2(rect.position + rect.size / 2) * TILE
-			ci.draw_string(FONT, mid + Vector2(-8, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(MUTED, 0.7))
+		var room_px := Rect2(Vector2(rect.position) * TILE, Vector2(rect.size) * TILE)
+		# a long name takes two lines, then is cut
+		# measured once per name and size (drawing runs every frame)
+		var key := "%s|%d|%d" % [label, rect.size.x, fs]
+		if not plate_cache.has(key):
+			var ls := wrap_text(label, room_px.size.x + 32, fs, 2)
+			var w0 := 0.0
+			for ln in ls:
+				w0 = maxf(w0, FONT.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+			plate_cache[key] = [ls, w0]
+		var lines: Array = plate_cache[key][0]
+		var tw: float = plate_cache[key][1]
+		var lh := fs + 1
+		var plate := Rect2(Vector2(room_px.position.x + (room_px.size.x - tw) / 2 - 2, room_px.position.y - lh * lines.size() - 4), Vector2(tw + 4, lh * lines.size() + 2))
+		ci.draw_rect(plate, Color(0.05, 0.04, 0.07, 0.85))
+		ci.draw_rect(plate, Color(colr, 0.35), false, 1.0)
+		for li in range(lines.size()):
+			ci.draw_string(FONT, plate.position + Vector2(2, fs + li * lh), lines[li], HORIZONTAL_ALIGNMENT_CENTER, tw, fs, colr)
+		# what is known about the room, as icons along its floor (the legend explains them)
+		_draw_marks(ci, id, room_px, state, gm)
 		_draw_votes(ci, id, Vector2(rect.position + Vector2i(rect.size.x / 2, rect.size.y)) * TILE + Vector2(0, 2), fs)
 	# votes for rooms the players cannot see yet sit on the door that leads there
 	if not gm:
 		for id in votes.keys():
 			if layout.rects.has(id) and not _visible_room(id):
 				_draw_votes(ci, id, _door_of(id), 8)
+
+
+## `text` cut with "..." to fit `width` pixels at size `fs`.
+static func fit_text(text: String, width: float, fs: int) -> String:
+	if FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= width:
+		return text
+	var t2 := text
+	while t2.length() > 1 and FONT.get_string_size(t2 + "..", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+		t2 = t2.substr(0, t2.length() - 1)
+	return t2.strip_edges() + ".."
+
+
+## Words in up to `max_lines` lines of `width` pixels; the last one cut with ".." if it still runs over.
+static func wrap_text(text: String, width: float, fs: int, max_lines: int) -> Array:
+	var out: Array = []
+	var cur := ""
+	for word in text.split(" ", false):
+		var next := word if cur == "" else cur + " " + word
+		if cur != "" and FONT.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+			out.append(cur)
+			cur = word
+		else:
+			cur = next
+	if cur != "":
+		out.append(cur)
+	if out.size() > max_lines:
+		var rest := " ".join(out.slice(max_lines - 1))
+		out = out.slice(0, max_lines - 1)
+		out.append(rest)
+	if not out.is_empty():
+		out[out.size() - 1] = fit_text(out[out.size() - 1], width, fs)
+	return out
+
+
+## What a room shows: unexplored for the Game Master, locked, a found or sprung trap, votes are drawn elsewhere.
+func room_marks(id: String, state: String, gm: bool) -> Array:
+	var out: Array = []
+	if is_locked(id):
+		out.append("locked")
+	for trap in traps:
+		if str(trap.get("roomId", "")) == id and (trap.found or trap.sprung):
+			out.append("trap")
+			break
+	if state == "unexplored" and gm:
+		out.append("unknown")
+	if state == "restocked":
+		out.append("restocked")
+	if state == "cleared":
+		out.append("cleared")
+	return out
+
+
+func _draw_marks(ci: CanvasItem, id: String, room_px: Rect2, state: String, gm: bool) -> void:
+	var marks := room_marks(id, state, gm)
+	var x := room_px.position.x + 3
+	var y := room_px.end.y - 11
+	for m in marks:
+		draw_mark(ci, Rect2(Vector2(x, y), Vector2(8, 8)), m)
+		x += 10
+
+
+## One small icon: drawn shapes, so they read the same at every zoom.
+static func draw_mark(ci: CanvasItem, r: Rect2, m: String) -> void:
+	ci.draw_rect(r.grow(1), Color(0.05, 0.04, 0.07, 0.85))
+	var c := r.get_center()
+	match m:
+		"locked":
+			ci.draw_rect(Rect2(c + Vector2(-3, -1), Vector2(6, 5)), ACCENT)
+			ci.draw_arc(c + Vector2(0, -1), 2.2, PI, TAU, 6, ACCENT, 1.0)
+		"trap":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 3), c + Vector2(-4, 3)]), BAD)
+			ci.draw_rect(Rect2(c + Vector2(-0.5, -1.5), Vector2(1, 2.5)), Color(0.05, 0.04, 0.07))
+		"unknown":
+			ci.draw_string(FONT, r.position + Vector2(1, 8), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, MUTED)
+		"restocked":
+			ci.draw_circle(c, 3.0, BAD)
+		"party":
+			ci.draw_circle(c + Vector2(0, -1), 2.0, ACCENT)
+			ci.draw_rect(Rect2(c + Vector2(-1, 1), Vector2(2, 3)), ACCENT)
+		"cleared":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-3, 0), c + Vector2(-1, 2), c + Vector2(3, -2)]), GOOD, 1.5)
 
 
 func _draw_votes(ci: CanvasItem, id: String, at: Vector2, fs: int) -> void:
@@ -1221,18 +1339,22 @@ func _draw_party(ci: CanvasItem) -> void:
 func draw_strip(ci: CanvasItem) -> void:
 	if run.is_empty() or heroes.is_empty():
 		return
-	ci.draw_rect(Rect2(Vector2(-2, -1), Vector2(96, heroes.size() * 17 + 1)), Color(0.05, 0.04, 0.07, 0.85))
+	var w := STRIP_W
+	var panel := Rect2(Vector2(-2, -2), Vector2(w + 4, heroes.size() * 18 + 3))
+	ci.draw_rect(panel, Color(0.05, 0.04, 0.07, 0.88))
+	ci.draw_rect(panel, Color(1, 1, 1, 0.1), false, 1.0)
 	var y := 0.0
 	for h in heroes:
-		_draw_look(ci, Rect2(Vector2(0, y), Vector2(TILE, TILE)), int(h.look), false)
+		_draw_look(ci, Rect2(Vector2(0, y), Vector2(TILE, TILE)), int(h.look), false, Color(1, 1, 1, 0.45 if h.has("hp") and int(h.hp) <= 0 else 1.0))
 		var nm := str(h.name).to_upper()
-		ci.draw_string(FONT, Vector2(18, y + 7), nm.substr(0, 13), HORIZONTAL_ALIGNMENT_LEFT, 58, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
+		var hp_w := 22.0 if h.has("hp") else 0.0
+		ci.draw_string(FONT, Vector2(19, y + 7), fit_text(nm, w - 19 - hp_w, 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
 		if h.has("hp"):
 			var share: float = float(h.hp) / max(float(h.get("maxHp", 1)), 1.0)
-			ci.draw_string(FONT, Vector2(72, y + 7), "%d" % int(h.hp), HORIZONTAL_ALIGNMENT_RIGHT, 20, 8, MUTED)
-			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74, 3)), Color(0, 0, 0, 0.8))
-			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74.0 * clampf(share, 0.0, 1.0), 3)), GOOD if share > 0.5 else (ACCENT if share > 0.25 else BAD))
-		y += 17.0
+			ci.draw_string(FONT, Vector2(w - 22, y + 7), "%d" % int(h.hp), HORIZONTAL_ALIGNMENT_RIGHT, 22, 8, BAD if int(h.hp) <= 0 else MUTED)
+			ci.draw_rect(Rect2(Vector2(19, y + 10), Vector2(w - 19, 3)), Color(0, 0, 0, 0.8))
+			ci.draw_rect(Rect2(Vector2(19, y + 10), Vector2((w - 19) * clampf(share, 0.0, 1.0), 3)), GOOD if share > 0.5 else (ACCENT if share > 0.25 else BAD))
+		y += 18.0
 
 
 # --- HUD -----------------------------------------------------------------------------------------------------------
@@ -1276,45 +1398,67 @@ func _build_hud() -> void:
 	var topbar := ColorRect.new()
 	topbar.color = Color(0.05, 0.04, 0.07, 0.75)
 	topbar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	topbar.custom_minimum_size = Vector2(0, 14)
+	topbar.custom_minimum_size = Vector2(0, 15)
 	topbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(topbar)
 	top_label = Label.new()
 	top_label.position = Vector2(4, 3)
 	root.add_child(top_label)
+	clock_label = Label.new()
+	clock_label.position = Vector2(4, 3)
+	clock_label.add_theme_color_override("font_color", ACCENT)
+	root.add_child(clock_label)
 	lights_box = HBoxContainer.new()
 	lights_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	lights_box.position = Vector2(-4, 2)
 	lights_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	lights_box.add_theme_constant_override("separation", 6)
 	root.add_child(lights_box)
+	# the buttons in groups: exploring, the party, the Game Master's own, then leaving on its own
 	var bottom := HBoxContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bottom.position = Vector2(4, -16)
+	bottom.position = Vector2(4, -17)
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_theme_constant_override("separation", 3)
 	root.add_child(bottom)
-	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["loot", W.LOOT, W.TIP_LOOT, do_loot], ["down", W.DOWN, W.TIP_DOWN, do_down], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
-		var b := Button.new()
-		b.text = spec[1]
-		b.tooltip_text = spec[2]
-		b.custom_minimum_size = Vector2(0, 13)
-		b.pressed.connect(spec[3])
-		bottom.add_child(b)
-		buttons[spec[0]] = b
+	var groups := [
+		[["search", W.SEARCH, W.TIP_SEARCH, do_search], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch]],
+		[["loot", W.LOOT, W.TIP_LOOT, do_loot], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["legend", W.LEGEND, W.TIP_LEGEND, func(): legend.visible = not legend.visible]],
+		[["down", W.DOWN, W.TIP_DOWN, do_down], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]],
+	]
+	for gi in range(groups.size()):
+		if gi > 0:
+			var gap := ColorRect.new()
+			gap.color = Color(1, 1, 1, 0.12)
+			gap.custom_minimum_size = Vector2(1, 11)
+			gap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bottom.add_child(gap)
+			group_gaps.append(gap)
+		for spec in groups[gi]:
+			var b := Button.new()
+			b.text = spec[1]
+			b.tooltip_text = spec[2]
+			b.custom_minimum_size = Vector2(0, 13)
+			b.pressed.connect(spec[3])
+			bottom.add_child(b)
+			buttons[spec[0]] = b
+	buttons.leave.add_theme_color_override("font_color", BAD)
+	# the walking pad sits in the bottom right corner, over the log, out of the dungeon's way
 	pad = GridContainer.new()
 	pad.columns = 3
-	pad.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	pad.position = Vector2(-44, -20)
+	pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pad.position = Vector2(-46, -88)
 	pad.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pad.modulate = Color(1, 1, 1, 0.75)
 	pad.add_theme_constant_override("h_separation", 1)
 	pad.add_theme_constant_override("v_separation", 1)
 	for spec in [["", Vector2i.ZERO], ["up", Vector2i(0, -1)], ["", Vector2i.ZERO], ["left", Vector2i(-1, 0)], ["", Vector2i.ZERO], ["right", Vector2i(1, 0)], ["", Vector2i.ZERO], ["down", Vector2i(0, 1)], ["", Vector2i.ZERO]]:
 		if spec[0] == "":
-			var gap := Control.new()
-			gap.custom_minimum_size = Vector2(13, 13)
-			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pad.add_child(gap)
+			var gap2 := Control.new()
+			gap2.custom_minimum_size = Vector2(13, 13)
+			gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pad.add_child(gap2)
 			continue
 		var pb := Button.new()
 		pb.text = W.ARROWS[spec[0]]
@@ -1325,14 +1469,28 @@ func _build_hud() -> void:
 		pad.add_child(pb)
 		buttons["go_" + spec[0]] = pb
 	root.add_child(pad)
+	# the log: the last few things that happened, in a panel
+	log_panel = PanelContainer.new()
+	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	log_panel.position = Vector2(-4, -4)
+	log_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	log_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	log_panel.custom_minimum_size = Vector2(170, 0)
+	log_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_panel.modulate = Color(1, 1, 1, 0.85)
+	root.add_child(log_panel)
+	legend = PanelContainer.new()
+	legend.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	legend.position = Vector2(-4, -50)
+	legend.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	legend.visible = false
+	var lg := Legend.new()
+	lg.game = self
+	legend.add_child(lg)
+	root.add_child(legend)
 	log_label = Label.new()
-	log_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	log_label.position = Vector2(-4, -14)
-	log_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	log_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	log_label.modulate = Color(1, 1, 1, 0.7)
-	root.add_child(log_label)
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	log_panel.add_child(log_label)
 	toast_label = Label.new()
 	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_label.position = Vector2(0, 22)
@@ -1359,7 +1517,7 @@ func _build_hud() -> void:
 	strip = PartyStrip.new()
 	strip.game = self
 	strip.position = Vector2(2, 17)
-	strip.size = Vector2(80, 160)
+	strip.size = Vector2(STRIP_W, 160)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(strip)
 	picker = PanelContainer.new()
@@ -1449,13 +1607,17 @@ func _set_buttons() -> void:
 	var running: bool = run.get("status", "") == "running"
 	for k in buttons.keys():
 		var b: Button = buttons[k]
-		b.visible = (gm and k != "look" or k in ["torch", "map"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
+		b.visible = (gm and k != "look" or k in ["torch", "map", "legend"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
 		if board != null and board.visible:
 			b.visible = false
 			continue
 		if k == "disarm":
 			b.visible = b.visible and not _disarmable().is_empty()
-		b.disabled = (busy or not running) and k != "map"
+		b.disabled = (busy or not running) and k != "map" and k != "legend"
+	# a divider shows only when the group after it has a button showing
+	var after := [["loot", "look", "map", "legend"], ["down", "leave"]]
+	for i in range(group_gaps.size()):
+		group_gaps[i].visible = (after[i] as Array).any(func(k): return buttons[k].visible)
 
 
 func _update_hud() -> void:
@@ -1464,15 +1626,19 @@ func _update_hud() -> void:
 		c.queue_free()
 	if run.is_empty():
 		top_label.text = W.TITLE + ("  -  " + W.DEMO if backend.is_demo() else "")
+		clock_label.text = ""
 		log_label.text = ""
+		log_panel.visible = false
 		return
 	var mins := int(run.get("minutes", 0))
-	var bits := [str(run.get("name", "")).to_upper(), W.LEVEL % int(run.get("depth", 1)), W.TURNS % int(run.get("turns", 0)), "%d:%02d" % [mins / 60, mins % 60]]
-	if backend.role == "gm" and run.get("nextCheckIn", null) != null:
-		bits.append(W.CHECK_IN % int(run.nextCheckIn))
-	if backend.is_demo():
-		bits.append(W.DEMO)
+	var bits := [str(run.get("name", "")).to_upper(), W.LEVEL % int(run.get("depth", 1))]
 	top_label.text = "  ".join(bits)
+	var clock := [W.TURNS % int(run.get("turns", 0)), W.CLOCK % [mins / 60, mins % 60]]
+	if backend.role == "gm" and run.get("nextCheckIn", null) != null:
+		clock.append(W.CHECK_IN % int(run.nextCheckIn))
+	clock_label.text = "   ".join(clock)
+	# the clock follows the name
+	clock_label.position.x = 4 + FONT.get_string_size(top_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x + 14
 	var any_lit := false
 	for l in run.get("lights", []):
 		var box := HBoxContainer.new()
@@ -1483,12 +1649,24 @@ func _update_hud() -> void:
 		box.add_child(flame)
 		var lab := Label.new()
 		var never := str(l.kind) == "everburning"
-		lab.text = (str(l.label).get_slice(" ", 0).to_upper().substr(0, 9)) + " " + (W.NEVER_OUT if never else W.LEFT % int(l.turnsLeft))
+		# whose light, in a word ("Jessamine's torch" -> JESSAMINE); the tip has the whole label
+		lab.text = fit_text(str(l.label).get_slice(" ", 0).trim_suffix("'s").trim_suffix("’s").to_upper(), 58, 8)
 		lab.modulate = Color(1, 1, 1, 1.0 if l.lit else 0.4)
-		if l.lit and not never and int(l.turnsLeft) <= 1:
-			lab.add_theme_color_override("font_color", BAD)
 		box.add_child(lab)
-		box.tooltip_text = str(l.label)
+		# a meter of the turns left (full = a fresh one of its kind)
+		var left := int(l.turnsLeft)
+		var mx := maxi(int(LIGHT_MAX.get(str(l.kind), 6)), left)
+		var meter := ProgressBar.new()
+		meter.show_percentage = false
+		meter.custom_minimum_size = Vector2(22, 4)
+		meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		meter.max_value = 1.0 if never else float(mx)
+		meter.value = 1.0 if never else float(left)
+		var low: bool = l.lit and not never and left <= 1
+		meter.add_theme_stylebox_override("background", _flat(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.15), 1, 0))
+		meter.add_theme_stylebox_override("fill", _flat(BAD if low else (ACCENT if l.lit else Color(0.3, 0.28, 0.3)), Color(0, 0, 0, 0), 1, 0))
+		box.add_child(meter)
+		box.tooltip_text = "%s: %s" % [str(l.label), W.NEVER_OUT if never else W.TURNS_LEFT % left]
 		lights_box.add_child(box)
 		any_lit = any_lit or l.lit
 	if not any_lit:
@@ -1500,11 +1678,11 @@ func _update_hud() -> void:
 	var shown: Array = []
 	for i in range(log.size() - 1, -1, -1):
 		if backend.role == "gm" or log[i].get("party", false):
-			var line := str(log[i].text)
-			shown.push_front(line if line.length() <= 44 else line.substr(0, 43) + "...")
-		if shown.size() >= 2:
+			shown.push_front(fit_text(str(log[i].text), 164, 8))
+		if shown.size() >= LOG_LINES:
 			break
 	log_label.text = "\n".join(shown)
+	log_panel.visible = not shown.is_empty() and not (board != null and board.visible)
 
 
 ## A choice card with two buttons; gives 0 or 1.
@@ -1806,7 +1984,9 @@ func _ensure_init() -> void:
 
 
 func turn_fight(text: String, list: Array) -> void:
-	rng.randomize()
+	# the demo keeps its dice the same every time (its pictures and the tests rely on it)
+	if not backend.is_demo():
+		rng.randomize()
 	await _ensure_init()
 	var r := await backend.fight_start(str(run.id), list.map(_foe_body), true)
 	if r.has("error") or not r.has("fight"):
