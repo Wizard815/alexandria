@@ -1,0 +1,223 @@
+<!doctype html>
+<!-- The Game Master's Director page (Mods → Director): the GM's hand on the living world. It's the GM's story: make
+     something happen now, give someone a goal they work toward on their own, plant a thought, or plan a story beat.
+     Every change is logged with its reason; a secret one stays GM-only. All calls go through Alexandria's frame bridge. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { opacity: .7; } .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+  button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+  .err { color: #c55; } .ok { color: #4a4; }
+  .scroll { max-height: 300px; overflow: auto; }
+  .plot { border-top: 1px solid var(--line); padding: 8px 0 4px; margin-top: 8px; }
+  .bar { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 12%, transparent); vertical-align: middle; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  input.wide { flex: 1; min-width: 14em; }
+</style>
+</head>
+<body>
+<div id="err" class="err" role="alert"></div>
+<div id="nolink" class="muted" hidden>Link a living world first (Living world tab or World builder).</div>
+<section id="act-box" hidden>
+  <h2>Make it happen now</h2>
+  <div class="row"><select id="act-kind"></select><span id="act-fields" class="row"></span></div>
+  <div class="row"><input id="act-why" class="wide" placeholder="Why (your story's reason, kept in the log and in their heads)"><label class="small"><input id="act-secret" type="checkbox"> secret (GM-only news)</label><button id="act-go">Do it</button></div>
+  <div id="act-out" class="small"></div>
+</section>
+<section id="goal-box" hidden>
+  <h2>Give someone a goal</h2>
+  <p class="small muted">They work toward it on their own: travel by road and do it when they get there, or fail (the log says why).</p>
+  <div class="row"><select id="g-agent"></select><select id="g-kind"><option value="go">goes to</option><option value="kill">kills</option><option value="marry">marries</option><option value="join">joins</option><option value="meet">befriends</option></select><select id="g-target"></select>
+    <label class="small">within <input id="g-days" type="number" value="120" min="1" style="width:5em"> days</label></div>
+  <div class="row"><input id="g-why" class="wide" placeholder="Why"><label class="small"><input id="g-secret" type="checkbox"> secret</label><button id="g-go">Set the goal</button></div>
+</section>
+<section id="beat-box" hidden>
+  <h2>Plan a story beat</h2>
+  <p class="small muted">A moment that will come: on its day it happens, with stand-ins if someone is gone. People in its roles work toward it beforehand and can be protected until then.</p>
+  <div class="row"><input id="b-text" class="wide" placeholder="What happens (as players would hear it)"><label class="small">in <input id="b-days" type="number" value="30" min="1" style="width:5em"> days</label></div>
+  <div class="row"><select id="b-do"><option value="">(only news)</option><option value="death">someone dies</option><option value="war">war</option><option value="peace">peace</option><option value="set_lord">a new lord</option><option value="aggression">a side turns warlike</option><option value="unrest">unrest in a town</option></select><span id="b-fields" class="row"></span></div>
+  <div class="row"><label class="small"><input id="b-protect" type="checkbox"> protect the people in it until then</label><label class="small"><input id="b-secret" type="checkbox"> secret</label><button id="b-go">Plan it</button></div>
+</section>
+<section id="causes-box" hidden>
+  <h2>Causes and groups</h2>
+  <p class="small muted">What the world feeds (raids, hangings, hunger) heats a cause in that town. Where it burns, the people it fits band together: a militia stands guard, a warband goes after its target, a gang stirs unrest.</p>
+  <div class="row"><select id="c-want"></select><span class="small muted">against</span><select id="c-against"></select><input id="c-name" placeholder="Name (optional)" style="width:12em"><button id="c-go">Add the cause</button></div>
+  <div id="causes"></div>
+</section>
+<section id="plots-box" hidden>
+  <h2>Conspiracies</h2>
+  <p class="small muted">A hidden plot grows on its own, draws people in and leaves leads in towns; on its day it strikes through your hand (the world's rules still hold). Leads the party finds go in their ledger; enough of them expose it.</p>
+  <div class="row"><input id="p-name" placeholder="Name (e.g. The Mill Oath)" style="width:14em"><span class="small muted">led by</span><select id="p-leader"></select>
+    <span class="small muted">to</span><select id="p-kind"><option value="kill">kill</option><option value="take">take a town</option><option value="rebel">raise a town</option><option value="turn">turn someone</option><option value="steal">rob a treasury</option></select><select id="p-target"></select>
+    <label class="small">in about <input id="p-days" type="number" value="120" min="1" style="width:5em"> days</label></div>
+  <div class="row"><input id="p-secret" class="wide" placeholder="What only you know (why, who is behind it)"><button id="p-go">Start the plot</button></div>
+  <div id="plots"></div>
+</section>
+<section id="goals-box" hidden><h2>Goals on their way</h2><div id="goals" class="scroll"></div></section>
+<section id="log-box" hidden><h2>Your changes (log)</h2><div id="log" class="scroll small"></div></section>
+<script>
+const MOD = 'auto-life';
+let seq = 0, V = null;
+const waiting = new Map();
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') { applyTheme(m.theme); start(); }
+});
+const call = (method, p, body) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}`, body }, '*'); });
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+const err = (e) => { el('err').textContent = e ? String(e.message || e) : ''; fit(); };
+async function act(fn) { try { err(null); await fn(); await load(); } catch (e) { err(e); } }
+
+// What each act asks for: [field, kind of picker, label].
+const FIELDS = {
+  death: [['agent', 'person', 'who']], assassinate: [['target', 'person', 'target'], ['hired_by', 'person?', 'paid by'], ['by', 'person?', 'blade (or the nearest)']],
+  marry: [['a', 'person', ''], ['b', 'person', 'and']], move: [['agent', 'person', ''], ['to', 'place', 'to']], join: [['agent', 'person', ''], ['faction', 'side', 'joins']],
+  owner: [['place', 'town', ''], ['faction', 'side?', 'now held by']], war: [['a', 'side', ''], ['b', 'side', 'against']], peace: [['a', 'side', ''], ['b', 'side', 'and']],
+  aggression: [['faction', 'side', ''], ['value', 'number', 'warlike 0..1']], set_lord: [['faction', 'side', ''], ['agent', 'person', 'new lord']],
+  unrest: [['place', 'town', ''], ['value', 'number', 'how much 0..1']], thought: [['of', 'person', ''], ['about', 'person', 'thinks of'], ['value', 'number', '-100 hates .. 100 loves']],
+  memory: [['agent', 'person', ''], ['text', 'text', 'now remembers']], mood: [['agent', 'person', ''], ['value', 'number', '-1..1']],
+  money: [['agent', 'person?', 'person'], ['place', 'town?', 'or town'], ['coins', 'number', 'coins (- takes)']], trait: [['agent', 'person', ''], ['trait', 'trait', ''], ['value', 'number', '0..1']],
+  role: [['agent', 'person', ''], ['role', 'text', 'new role']], add_person: [['name', 'text', 'name'], ['role', 'text', 'role'], ['faction', 'side?', 'side'], ['home', 'place', 'home']],
+};
+const picker = (kind, id) => {
+  const opt = (list, none) => `<select id="${id}">${none ? '<option value="">(none)</option>' : ''}${list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.at_name ? ` (${esc(x.at_name)})` : ''}</option>`).join('')}</select>`;
+  const k = kind.replace('?', ''), none = kind.endsWith('?');
+  if (k === 'person') return opt(V.people, none);
+  if (k === 'side') return opt(V.factions, none);
+  if (k === 'town' || k === 'place') return opt(V.towns, none);
+  if (k === 'trait') return `<select id="${id}">${['greed', 'bravery', 'loyalty', 'honor', 'ambition'].map((t) => `<option>${t}</option>`).join('')}</select>`;
+  if (k === 'number') return `<input id="${id}" type="number" step="any" style="width:7em">`;
+  return `<input id="${id}" style="width:14em">`;
+};
+function fields(kind, box, prefix) {
+  el(box).innerHTML = (FIELDS[kind] || []).map(([f, k, label]) => `${label ? `<span class="small muted">${esc(label)}</span>` : ''}${picker(k, prefix + f)}`).join(' ');
+  fit();
+}
+function read(kind, prefix) {
+  const out = {};
+  for (const [f, k] of FIELDS[kind] || []) {
+    const v = el(prefix + f)?.value ?? '';
+    if (v === '') continue;
+    out[f] = k === 'number' ? Number(v) : v;
+  }
+  if (kind === 'add_person') out.id = String(out.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return out;
+}
+
+let started = false;
+async function start() {
+  if (started) return; started = true;
+  el('act-kind').onchange = () => fields(el('act-kind').value, 'act-fields', 'a-');
+  el('b-do').onchange = () => { const k = el('b-do').value; fields(k === 'death' ? 'death' : k, 'b-fields', 'bf-'); };
+  el('g-kind').onchange = () => targets();
+  el('act-go').onclick = () => act(async () => {
+    const kind = el('act-kind').value;
+    const r = await call('POST', 'director/act', { kind, args: read(kind, 'a-'), why: el('act-why').value, secret: el('act-secret').checked });
+    el('act-out').innerHTML = `<span class="ok">Done.</span> ${esc(r.note || '')}`;
+  });
+  el('g-go').onclick = () => act(() => call('POST', 'director/goal', { agent: el('g-agent').value, kind: el('g-kind').value, target: el('g-target').value,
+    why: el('g-why').value, secret: el('g-secret').checked, by_day: undefined }));
+  el('b-go').onclick = () => act(async () => {
+    const k = el('b-do').value;
+    const args = k ? read(k === 'death' ? 'death' : k, 'bf-') : {};
+    const roles = {};
+    for (const [f, kind] of FIELDS[k === 'death' ? 'death' : k] || []) if (kind.startsWith('person') && args[f]) { roles[f] = args[f]; args[f] = '$' + f; }
+    const body = { text: el('b-text').value, in_days: Number(el('b-days').value) || 30, secret: el('b-secret').checked, roles };
+    if (k) body.do = { do: k, ...args, text: el('b-text').value };
+    if (el('b-protect').checked) body.protect = Object.keys(roles);
+    await call('POST', 'director/beat', body);
+  });
+  el('p-kind').onchange = () => plotTargets();
+  el('c-go').onclick = () => act(() => call('POST', 'causes/add', { want: el('c-want').value, against: el('c-against').value, name: el('c-name').value || undefined }));
+  el('p-go').onclick = () => act(() => call('POST', 'plots/add', { name: el('p-name').value || undefined, leader: el('p-leader').value,
+    goal: { kind: el('p-kind').value, target: el('p-target').value }, days: Number(el('p-days').value) || 120, secret: el('p-secret').value }));
+  await load();
+}
+function plotTargets() {
+  const k = el('p-kind').value;
+  el('p-target').innerHTML = (['kill', 'turn'].includes(k) ? V.people : V.towns).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+}
+const bar = (v) => `<span class="bar"><i style="width:${Math.round((v || 0) * 100)}%"></i></span> ${Math.round((v || 0) * 100)}%`;
+async function loadCauses() {
+  const got = await call('GET', 'causes').catch((e) => ({ off: e.message }));
+  if (got.off) { el('causes-box').hidden = true; return; }
+  el('causes-box').hidden = false;
+  if (!el('c-want').options.length) el('c-want').innerHTML = got.wants.map((x) => `<option>${x}</option>`).join('');
+  const cur = el('c-against').value;
+  el('c-against').innerHTML = '<option value="">(nobody)</option>' + V.factions.map((f) => `<option value="${esc(f.id)}">${esc(f.name)} (side)</option>`).join('') + V.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if (cur) el('c-against').value = cur;
+  const towns = V.towns.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  el('causes').innerHTML = (got.causes.length ? `<table class="small"><tr><th>Cause</th><th>Hot in</th><th></th></tr>${got.causes.map((c) => `<tr><td>${esc(c.want)}${c.against ? ` against ${esc(c.against)}` : ''} <span class="muted">(${esc(c.forms)})</span></td><td>${c.hot.map((h) => `${esc(h.place)} ${h.heat}`).join(', ') || '<span class="muted">nowhere yet</span>'}</td><td><select data-ct="${esc(c.id)}">${towns}</select><button data-spark="${esc(c.id)}">Light it</button></td></tr>`).join('')}</table>` : '<p class="small muted">No causes yet.</p>')
+    + (got.groups.length ? `<table class="small"><tr><th>Group</th><th>Led by</th><th>Members</th><th>State</th><th></th></tr>${got.groups.slice().reverse().map((g) => `<tr><td>${esc(g.name)}</td><td>${esc(g.leader)}</td><td>${g.members.map((m) => esc(m.name)).join(', ')}</td><td>${esc(g.state)}${g.note ? `: ${esc(g.note)}` : ''}</td><td>${g.state === 'active' ? `<button data-disband="${esc(g.id)}">Break up</button>` : ''}</td></tr>`).join('')}</table>` : '');
+  el('causes').querySelectorAll('[data-spark]').forEach((b) => { const id = b.dataset.spark; b.onclick = () => act(() => call('POST', 'causes/spark', { cause: id, place: el('causes').querySelector(`[data-ct="${id}"]`).value, heat: 6 })); });
+  el('causes').querySelectorAll('[data-disband]').forEach((b) => { b.onclick = () => act(() => call('POST', 'causes/disband', { group: b.dataset.disband, why: 'the GM' })); });
+}
+async function loadPlots() {
+  const got = await call('GET', 'plots').catch((e) => ({ off: e.message }));
+  if (got.off) { el('plots-box').hidden = /off in this world|no conspiracies/.test(got.off); el('plots').innerHTML = `<p class="small muted">${esc(got.off)}</p>`; return; }
+  el('plots-box').hidden = false;
+  const cur = el('p-leader').value;
+  el('p-leader').innerHTML = V.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if (cur) el('p-leader').value = cur;
+  if (!el('p-target').options.length) plotTargets();
+  const list = (got.plots || []).slice().reverse();
+  const hows = ['witness', 'rumour', 'document', 'watch'];
+  el('plots').innerHTML = list.length ? list.map((p) => `<div class="plot">
+    <div><strong>${esc(p.name)}</strong> <span class="small muted">led by ${esc(p.leader)}, to ${esc(p.goal.kind)} ${esc(p.goal.target)} · ${esc(p.state)}${p.state === 'plotting' ? `, about ${p.days_left} days left` : p.note ? `: ${esc(p.note)}` : ''}</span></div>
+    <div class="small">ready ${bar(p.progress)} &nbsp; exposed ${bar(p.exposure)}${p.members.length ? ` &nbsp; with ${p.members.map((m) => `${esc(m.name)} <span class="muted">(${esc(m.how)})</span>`).join(', ')}` : ''}</div>
+    ${p.secret ? `<div class="small muted">Only you know: ${esc(p.secret)}</div>` : ''}
+    <table class="small"><tr><th>Lead</th><th>Where</th><th>How</th><th></th></tr>${p.leads.map((l) => `<tr><td>${esc(l.text)}</td><td>${esc(l.place)}</td><td>${esc(l.how)}</td><td>${l.found ? '<span class="ok">found</span>' : p.state === 'plotting' ? `<button data-find="${esc(p.id)}|${esc(l.id)}">Party found it</button>` : ''}</td></tr>`).join('')}</table>
+    ${p.state === 'plotting' ? `<div class="row"><input data-lt="${esc(p.id)}" class="wide" placeholder="A new lead (what the party could find)"><select data-lp="${esc(p.id)}">${V.towns.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select><select data-lh="${esc(p.id)}">${hows.map((h) => `<option>${h}</option>`).join('')}</select><button data-lead="${esc(p.id)}">Add lead</button><button data-expose="${esc(p.id)}">Expose it</button><button data-pdrop="${esc(p.id)}">Drop</button></div>` : ''}
+  </div>`).join('') : '<p class="small muted">No conspiracies yet.</p>';
+  el('plots').querySelectorAll('[data-find]').forEach((b) => { const [plot, lead] = b.dataset.find.split('|'); b.onclick = () => act(() => call('POST', 'plots/find', { plot, lead })); });
+  el('plots').querySelectorAll('[data-lead]').forEach((b) => { const id = b.dataset.lead; b.onclick = () => act(() => call('POST', 'plots/lead', { plot: id,
+    text: el('plots').querySelector(`[data-lt="${id}"]`).value, place: el('plots').querySelector(`[data-lp="${id}"]`).value, how: el('plots').querySelector(`[data-lh="${id}"]`).value })); });
+  el('plots').querySelectorAll('[data-expose]').forEach((b) => { b.onclick = () => act(() => call('POST', 'plots/expose', { plot: b.dataset.expose, why: 'the GM' })); });
+  el('plots').querySelectorAll('[data-pdrop]').forEach((b) => { b.onclick = () => act(() => call('POST', 'plots/drop', { plot: b.dataset.pdrop })); });
+}
+function targets() {
+  const k = el('g-kind').value;
+  const list = k === 'go' ? V.towns : k === 'join' ? V.factions : V.people;
+  el('g-target').innerHTML = list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+}
+async function load() {
+  try { V = await call('GET', 'director'); } catch (e) { el('nolink').hidden = false; el('nolink').textContent = e.message; return fit(); }
+  for (const id of ['act-box', 'goal-box', 'beat-box', 'goals-box', 'log-box']) el(id).hidden = false;
+  if (!el('act-kind').options.length) {
+    el('act-kind').innerHTML = V.acts.map((a) => `<option value="${a}">${a.replace('_', ' ')}</option>`).join('');
+    fields(el('act-kind').value, 'act-fields', 'a-');
+  }
+  const cur = el('g-agent').value;
+  el('g-agent').innerHTML = V.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.role)}, ${esc(p.at_name)})</option>`).join('');
+  if (cur) el('g-agent').value = cur;
+  targets();
+  const goals = Object.entries(V.goals || {}).reverse();
+  el('goals').innerHTML = goals.length ? `<table><tr><th>Who</th><th>Goal</th><th>State</th><th>Note</th><th></th></tr>${goals.map(([id, g]) => `<tr><td>${esc(g.agent)}</td><td>${esc(g.kind)} ${esc(g.target)}${g.secret ? ' <span class="small muted">(secret)</span>' : ''}</td><td>${esc(g.state)}</td><td class="small">${esc(g.note || g.why)}</td><td>${g.state === 'going' ? `<button data-drop="${esc(id)}">Drop</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="small muted">None yet.</p>';
+  el('goals').querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => act(() => call('POST', 'director/drop', { goal: b.dataset.drop })); });
+  const log = (V.log || []).slice().reverse();
+  await loadPlots();
+  await loadCauses();
+  el('log').innerHTML = log.length ? `<table><tr><th>Day</th><th>What</th><th>Why</th><th></th></tr>${log.map((l) => `<tr><td>${l.day}</td><td>${esc(l.kind)} ${esc(l.note)}${l.secret ? ' (secret)' : ''}</td><td>${esc(l.why)}</td><td>${l.ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
+  fit();
+}
+</script>
+</body>
+</html>

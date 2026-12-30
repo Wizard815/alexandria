@@ -1,0 +1,115 @@
+{
+	"id": "auto-life",
+	"name": "Auto-Life living world",
+	"version": "0.8.0",
+	"api": 1,
+	"entry": "alexandria/index.mjs",
+	"author": "Zenth",
+	"summary": "Work in progress, not ready for a live table yet. The world lives on between sessions, run by the Auto-Life simulation and steered by an Architect model with your story notes: news and rumours, a job board, prices that follow the world's markets, NPCs whose minds the party can sway, and what changed since the party was last in a town (needs its sidecar: see README).",
+	"source": {
+		"repo": "https://github.com/Wizard815/auto-life-ttrpg",
+		"tags": "v*"
+	},
+	"requires": {
+		"clock": "^1"
+	},
+	"worksWith": {
+		"shop": "^1",
+		"travel": "^1"
+	},
+	"plugins": [
+		{
+			"id": "news",
+			"name": "News and rumours",
+			"summary": "Players hear what reached them, as it is told. Off: only the Game Master sees the living world's news."
+		},
+		{
+			"id": "review",
+			"name": "News you approve",
+			"summary": "Players hear living-world news only after you show it (Living world page, or ask Minerva). Off: they hear what reached them at once.",
+			"default": false
+		},
+		{
+			"id": "arrivals",
+			"name": "Since you were here",
+			"summary": "When the party arrives in a matched town, you get what happened there since their last visit."
+		},
+		{
+			"id": "market",
+			"name": "Living markets",
+			"summary": "Shop prices in matched towns follow the living world's market there, on top of your own town price level."
+		},
+		{
+			"id": "jobs",
+			"name": "Job board",
+			"summary": "The jobs the living world's towns post (clear a lair, with a reward), for you and your players."
+		},
+		{
+			"id": "arcs",
+			"name": "Arcs and fate",
+			"summary": "Your levers on arcs, plots and quests: see how each stands, record the party's deeds against a beat."
+		},
+		{
+			"id": "architect",
+			"name": "The Architect",
+			"summary": "A model looks at the living world every few days and steers it with your story notes: small nudges at once, big moves (a death, a war, a town changing hands) wait for you. Uses your Game Master model."
+		},
+		{
+			"id": "feel",
+			"name": "Feel sliders",
+			"summary": "A few sliders on the Living world tab (Lives matter, War, Chaos, Gossip, Groups, Monsters), each moving many of the world's rules at once. 1 is the world as built."
+		},
+		{
+			"id": "causes",
+			"name": "Causes and groups",
+			"summary": "Causes you set (defend the valley, revenge on a lord, a rebellion) catch fire where the world feeds them, and the people they fit band together into militias, warbands and cults that act on their own."
+		},
+		{
+			"id": "plots",
+			"name": "Conspiracies and leads",
+			"summary": "Hidden plots you (or the world) start grow, recruit and strike on their own, and leave leads in towns. When the party finds one, it goes in their leads ledger; enough leads expose the plot."
+		},
+		{
+			"id": "minds",
+			"name": "Minds and sway",
+			"summary": "Minerva reads what an NPC really thinks before playing them, and records the party persuading, threatening, lying to, bribing or inspiring them after a roll."
+		},
+		{
+			"id": "srd5e",
+			"name": "5e table tools",
+			"summary": "The living world at a 5e table: SRD stat blocks for its people and monsters, encounter tables from who is really out there, travel pace over its roads, its towns' prices on SRD gear, downtime, standing with its sides, dungeons stocked by CR, and a session recap. Uses SRD 5.1 and 5.2.1 (CC BY 4.0)."
+		}
+	],
+	"pages": [
+		{
+			"id": "gm",
+			"title": "Living world",
+			"file": "alexandria/pages/gm.html",
+			"audience": "gm"
+		},
+		{
+			"id": "builder",
+			"title": "World builder",
+			"file": "alexandria/pages/builder.html",
+			"audience": "gm"
+		},
+		{
+			"id": "director",
+			"title": "Director",
+			"file": "alexandria/pages/director.html",
+			"audience": "gm"
+		},
+		{
+			"id": "table5e",
+			"title": "5e table",
+			"file": "alexandria/pages/table5e.html",
+			"audience": "gm"
+		},
+		{
+			"id": "board",
+			"title": "News and jobs",
+			"file": "alexandria/pages/board.html",
+			"audience": "everyone"
+		}
+	]
+}

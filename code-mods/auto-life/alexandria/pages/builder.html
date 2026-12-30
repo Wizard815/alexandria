@@ -1,0 +1,278 @@
+<!doctype html>
+<!-- The Game Master's World builder page, shown inside Alexandria (Mods → World builder). The living world is built only
+     from the GM's LegendKeeper export and its map picture: the export gives the pins and regions, the picture gives the
+     first guesses of the land (water, height, biome), and the GM paints over them, adds places and edits roads.
+     Every call goes through Alexandria's frame bridge (alx:call) to this mod's own routes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { opacity: .7; } .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+  button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
+  button { cursor: pointer; } button:not([disabled]):hover { border-color: var(--accent); } button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+  .err { color: #c55; } .ok { color: #4a4; }
+  .scroll { max-height: 320px; overflow: auto; }
+  #mapwrap { position: relative; overflow: auto; max-height: 720px; border: 1px solid var(--line); border-radius: 8px; }
+  #map { display: block; image-rendering: pixelated; cursor: crosshair; }
+</style>
+</head>
+<body>
+<div id="err" class="err" role="alert"></div>
+<section>
+  <h2>1. Your LegendKeeper export</h2>
+  <p class="small muted">The map's pins become places, its region outlines or labels become regions. Kinds come from the page folders (Dungeons/ → dungeon).</p>
+  <div class="row"><select id="src"></select><button id="use-src">Use it</button><span class="muted small">or</span><input id="lkfile" type="file" accept=".lk,.json,.gz"></div>
+  <div class="row" id="maps"></div>
+  <div id="lk-state" class="small muted"></div>
+</section>
+<section>
+  <h2>2. The map picture</h2>
+  <p class="small muted">The same picture as in LegendKeeper. Water, height and biomes are guessed from its colours; you fix them below.</p>
+  <div class="row"><input id="imgfile" type="file" accept="image/*"><span id="img-state" class="small muted"></span></div>
+</section>
+<section id="edit" hidden>
+  <h2>3. Fix the land, places and roads</h2>
+  <div class="row">
+    <span class="small">Tool</span>
+    <button data-tool="biome" class="on">Paint biome</button><button data-tool="height">Paint height</button><button data-tool="place">Add place</button><button data-tool="road">Add road</button>
+    <select id="biome"></select>
+    <label class="small">Height <input id="height" type="number" min="1" max="255" value="120" style="width:5em"></label>
+    <label class="small">Brush <input id="brush" type="number" min="0" max="12" value="2" style="width:4em"></label>
+    <input id="pname" placeholder="New place's name" style="width:12em">
+    <label class="small">Zoom <input id="zoom" type="number" min="1" max="6" value="2" style="width:4em"></label>
+  </div>
+  <div id="hint" class="small muted"></div>
+  <div id="mapwrap"><canvas id="map"></canvas></div>
+  <div class="row small muted" id="counts"></div>
+</section>
+<section id="scale-box" hidden>
+  <h2>Scale</h2>
+  <p class="small muted">Two places and the real distance between them set how far a map pixel is, so roads get their travel days.</p>
+  <div class="row"><select id="sa"></select><select id="sb"></select><input id="skm" type="number" min="1" placeholder="km" style="width:7em"><button id="set-scale">Set</button>
+    <label class="small">km a day on foot <input id="kpd" type="number" min="5" max="100" style="width:5em"></label><button id="set-kpd">Save</button></div>
+  <div id="scale-state" class="small muted"></div>
+</section>
+<section id="places-box" hidden><h2>Places</h2><div class="scroll" id="places"></div></section>
+<section id="roads-box" hidden><h2>Roads</h2><div class="row"><button id="propose">Propose roads again</button><span class="small muted">Your own roads and removals are kept.</span></div><div class="scroll" id="roads"></div></section>
+<section id="lore-box" hidden>
+  <h2>4. Sides, people and towns from your lore</h2>
+  <p class="small muted">A first guess from your pages' tags and Facts boxes (Side, Controlled by, Leader, Population, Known for, Role, Location, Member of, Seat, Rivals). Nothing is made up: each line says what it came from. Remove or change what's wrong.</p>
+  <h3 class="small">Sides that hold towns (factions)</h3><div class="scroll" id="lore-sides"></div>
+  <h3 class="small">Towns</h3><div class="scroll" id="lore-towns"></div>
+  <h3 class="small">People</h3><div class="scroll" id="lore-people"></div>
+  <h3 class="small">Groups with no town (kept for causes later)</h3><div id="lore-groups" class="small"></div>
+</section>
+<section id="build-box" hidden>
+  <h2>5. Build the living world</h2>
+  <p class="small muted">Makes this world's living world from the draft and follows the world clock from today. It replaces a living world already linked. Markets start from the biome plus what each town is known for.</p>
+  <div class="row"><label class="small">Rival factions <select id="conflict"><option value="quiet">stay quiet (default)</option><option value="tense">may come to blows</option><option value="war">start at war</option></select></label>
+    <span class="small muted">Rivals come from your lore's Rivals facts. Quiet: no war starts by itself (you can still start one in the Director).</span></div>
+  <div class="row"><label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="build">Build the living world</button><span id="build-state" class="small"></span></div>
+</section>
+<script>
+const MOD = 'auto-life';
+let seq = 0, draft = null, tool = 'biome', roadFrom = null, preview = null;
+const waiting = new Map();
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') { applyTheme(m.theme); start(); }
+});
+const call = (method, p, body) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}`, body }, '*'); });
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+const err = (e) => { el('err').textContent = e ? String(e.message || e) : ''; fit(); };
+async function act(fn) { try { err(null); await fn(); } catch (e) { err(e); } }
+const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+const readFile = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsArrayBuffer(f); });
+
+let started = false;
+async function start() {
+  if (started) return; started = true;
+  el('biome').innerHTML = ['water', 'plains', 'forest', 'hills', 'mountains', 'snow', 'desert', 'wetland'].map((b, i) => `<option value="${i}">${b}</option>`).join('');
+  el('biome').value = '2';
+  document.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => { tool = b.dataset.tool; roadFrom = null; document.querySelectorAll('[data-tool]').forEach((x) => x.classList.toggle('on', x === b)); hint(); });
+  el('zoom').onchange = () => draw();
+  el('use-src').onclick = () => act(() => sendLk({ source: el('src').value }));
+  el('lkfile').onchange = () => act(async () => sendLk({ lk: b64(await readFile(el('lkfile').files[0])) }));
+  el('imgfile').onchange = () => act(sendImage);
+  el('set-scale').onclick = () => act(async () => { await call('POST', 'builder/scale', { a: el('sa').value, b: el('sb').value, km: Number(el('skm').value) }); await call('POST', 'builder/roads', {}); await refresh(); });
+  el('set-kpd').onclick = () => act(async () => { await call('POST', 'builder/settings', { km_per_day: Number(el('kpd').value) }); await call('POST', 'builder/roads', {}); await refresh(); });
+  el('propose').onclick = () => act(async () => { await call('POST', 'builder/roads', {}); await refresh(); });
+  el('conflict').onchange = () => act(() => call('POST', 'builder/settings', { conflict: el('conflict').value }));
+  el('build').onclick = () => act(async () => {
+    el('build-state').textContent = 'Building…';
+    const out = await call('POST', 'builder/build', { seed: Number(el('seed').value) || 1 });
+    el('build-state').innerHTML = `<span class="ok">Built and linked: ${esc(out.date)}. The Living world tab runs it from here.</span>`;
+  });
+  el('map').addEventListener('mousedown', (e) => act(() => clickMap(e)));
+  try { const ex = await call('GET', 'builder/exports'); el('src').innerHTML = ex.exports.length ? ex.exports.map((x) => `<option value="${esc(x.source)}">${esc(x.name)}</option>`).join('') : '<option value="">No LegendKeeper export uploaded to this world</option>'; el('use-src').disabled = !ex.exports.length; } catch (e) { err(e); }
+  await refresh();
+}
+
+async function sendLk(body) {
+  el('lk-state').textContent = 'Reading the export…';
+  const out = await call('POST', 'builder/lk', body);
+  if (!out.map) {
+    el('maps').innerHTML = '<span class="small">Pick its map:</span>' + out.maps.map((m) => `<button data-map="${esc(m.name)}">${esc(m.name)} (${m.pins} pins)</button>`).join('');
+    el('maps').querySelectorAll('button').forEach((b) => b.onclick = () => act(() => sendLk({ ...body, map: b.dataset.map })));
+    el('lk-state').textContent = 'The export has more than one map.';
+    return fit();
+  }
+  el('maps').innerHTML = '';
+  await refresh();
+}
+
+/** The picture, made smaller in the page when it is big (the guesses need about 512 cells across, not every pixel). */
+async function sendImage() {
+  const f = el('imgfile').files[0];
+  if (!f) return;
+  el('img-state').textContent = 'Reading the picture…';
+  const url = URL.createObjectURL(f);
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture could not be read')); i.src = url; });
+  const s = Math.min(1, 2400 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  const data = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  el('img-state').textContent = 'Guessing the land…';
+  await call('POST', 'builder/image', { image: data });
+  el('img-state').textContent = `${c.width} × ${c.height} px`;
+  await refresh();
+}
+
+async function refresh() {
+  draft = await call('GET', 'builder');
+  const has = !!draft.grid;
+  el('lk-state').textContent = draft.map.name ? `Map "${draft.map.name}": ${draft.map.pins} pins, ${draft.places.length} places, ${draft.regions.length} regions.` : 'No export yet.';
+  if (has && !el('img-state').textContent) el('img-state').textContent = `${draft.image_size.join(' × ')} px, grid ${draft.grid.w} × ${draft.grid.h}`;
+  for (const id of ['edit', 'scale-box', 'places-box', 'roads-box', 'build-box']) el(id).hidden = !has;
+  await lore();
+  if (!has) return fit();
+  const opts = draft.places.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  const [a, b] = [el('sa').value, el('sb').value];
+  el('sa').innerHTML = opts; el('sb').innerHTML = opts;
+  if (a) el('sa').value = a; if (b) el('sb').value = b; else if (draft.places[1]) el('sb').value = draft.places[1].id;
+  el('kpd').value = draft.settings.km_per_day;
+  el('conflict').value = draft.settings.conflict || 'quiet';
+  el('scale-state').textContent = `One map pixel is ${Number(draft.settings.km_per_px).toFixed(3)} km.`;
+  const kinds = ['town', 'village', 'city', 'fort', 'dungeon', 'ruin', 'camp', 'site', 'wild'];
+  el('places').innerHTML = `<table><tr><th>Place</th><th>Kind</th><th>Region</th><th></th></tr>${draft.places.map((p) => `<tr><td>${esc(p.name)}</td><td><select data-kind="${esc(p.id)}">${kinds.concat(kinds.includes(p.kind) ? [] : [p.kind]).map((k) => `<option${k === p.kind ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></td><td class="small">${esc(p.region)}</td><td><button data-del="${esc(p.id)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('places').querySelectorAll('[data-kind]').forEach((s) => s.onchange = () => act(async () => { await call('POST', 'builder/place', { id: s.dataset.kind, kind: s.value }); await refresh(); }));
+  el('places').querySelectorAll('[data-del]').forEach((b) => b.onclick = () => act(async () => { await call('POST', 'builder/place', { id: b.dataset.del, remove: true }); await refresh(); }));
+  const name = Object.fromEntries(draft.places.map((p) => [p.id, p.name]));
+  el('roads').innerHTML = `<table><tr><th>From</th><th>To</th><th>By</th><th>Days</th><th></th></tr>${draft.links.map((l) => `<tr><td>${esc(name[l.a])}</td><td>${esc(name[l.b])}</td><td>${esc(l.by)}${l.gm ? ' <span class="small muted">(yours)</span>' : ''}</td><td>${l.days}</td><td><button data-a="${esc(l.a)}" data-b="${esc(l.b)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('roads').querySelectorAll('[data-a]').forEach((b) => b.onclick = () => act(async () => { await call('POST', 'builder/road', { a: b.dataset.a, b: b.dataset.b, remove: true }); await refresh(); }));
+  el('counts').textContent = `${draft.places.length} places, ${draft.links.length} roads (${draft.links.filter((l) => l.by === 'sea').length} by sea), ${draft.edits} brush strokes.`;
+  const pv = await call('GET', 'builder/preview');
+  preview = await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = 'data:image/png;base64,' + pv.png; });
+  draw();
+  hint();
+}
+
+async function lore() {
+  const g = await call('GET', 'builder/lore').catch(() => ({}));
+  el('lore-box').hidden = !g.factions;
+  if (!g.factions) return;
+  const why = Object.fromEntries((g.notes || []).map((n) => [n.kind + ':' + n.id, n.because]));
+  const sides = Object.entries(g.factions).filter(([id]) => id !== 'free');
+  const sideOpts = (sel) => `<option value="">nobody</option>${sides.map(([id, f]) => `<option value="${esc(id)}"${id === sel ? ' selected' : ''}>${esc(f.name || id)}</option>`).join('')}`;
+  el('lore-sides').innerHTML = `<table><tr><th>Side</th><th>Seat</th><th>Lord</th><th>Why</th><th></th></tr>${sides.map(([id, f]) => `<tr><td>${esc(f.name || id)}</td><td>${esc(f.seat || '')}</td><td>${esc(f.lord || '')}</td><td class="small muted">${esc(why['side:' + id] || '')}</td><td><button data-rm-side="${esc(id)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('lore-towns').innerHTML = `<table><tr><th>Town</th><th>Held by</th><th>Size</th><th>Why</th></tr>${Object.entries(g.settlements).map(([id, t]) => `<tr><td>${esc(id)}</td><td><select data-owner="${esc(id)}">${sideOpts(t.owner)}</select></td><td>${t.size}</td><td class="small muted">${esc(why['town:' + id] || '')}</td></tr>`).join('')}</table>`;
+  const roles = ['lord', 'merchant', 'mercenary', 'priest', 'adventurer', 'commoner'];
+  el('lore-people').innerHTML = `<table><tr><th>Person</th><th>Role</th><th>Side</th><th>Home</th><th>Why</th><th></th></tr>${g.agents.map((a) => `<tr><td>${esc(a.name)}</td><td><select data-role="${esc(a.id)}">${roles.concat(roles.includes(a.role) ? [] : [a.role]).map((r) => `<option${r === a.role ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></td><td>${esc(a.faction)}</td><td>${esc(a.home || '')}</td><td class="small muted">${esc(why['person:' + a.id] || '')}</td><td><button data-rm-person="${esc(a.id)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('lore-groups').textContent = Object.values(g.groups || {}).map((x) => `${x.name} (${x.members.length})`).join(', ') || 'none';
+  const edit = (body) => act(async () => { await call('POST', 'builder/lore', body); await lore(); fit(); });
+  el('lore-sides').querySelectorAll('[data-rm-side]').forEach((b) => { b.onclick = () => edit({ kind: 'side', id: b.dataset.rmSide, remove: true }); });
+  el('lore-people').querySelectorAll('[data-rm-person]').forEach((b) => { b.onclick = () => edit({ kind: 'person', id: b.dataset.rmPerson, remove: true }); });
+  el('lore-people').querySelectorAll('[data-role]').forEach((s) => { s.onchange = () => edit({ kind: 'person', id: s.dataset.role, set: { role: s.value } }); });
+  el('lore-towns').querySelectorAll('[data-owner]').forEach((s) => { s.onchange = () => edit({ kind: 'town', id: s.dataset.owner, set: { owner: s.value } }); });
+}
+
+function draw() {
+  if (!preview) return;
+  const z = Number(el('zoom').value) || 2;
+  const c = el('map');
+  c.width = preview.width * z / 2; c.height = preview.height * z / 2;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(preview, 0, 0, c.width, c.height);
+  // Names next to the places (the preview draws the dots).
+  g.font = '11px system-ui, sans-serif';
+  g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3;
+  for (const p of draft.places) {
+    const x = (p.cell[0] + 1.5) * z, y = (p.cell[1] + 0.5) * z;
+    g.strokeText(p.name, x + 2, y + 4); g.fillText(p.name, x + 2, y + 4);
+    if (roadFrom === p.id) { g.strokeStyle = '#ff0'; g.strokeRect(p.cell[0] * z - 4, p.cell[1] * z - 4, z + 8, z + 8); g.strokeStyle = '#000'; }
+  }
+  fit();
+}
+
+function hint() {
+  el('hint').textContent = {
+    biome: 'Click or drag on the map to paint the chosen biome (water makes sea or lakes).',
+    height: 'Click or drag to set the height (1 low land to 255 the highest peaks).',
+    place: "Type the place's name in the box, then click where it is on the map (for towns that have no pin).",
+    road: roadFrom ? 'Now click the place the road goes to.' : 'Click a place, then another: a road between them (over the sea, it is a sea link).',
+  }[tool];
+}
+
+function cellAt(e) {
+  const z = Number(el('zoom').value) || 2;
+  const r = el('map').getBoundingClientRect();
+  return [Math.floor((e.clientX - r.left) / z), Math.floor((e.clientY - r.top) / z)];
+}
+function nearestPlace([x, y]) {
+  let best = null, bd = 1e9;
+  for (const p of draft.places) { const dd = Math.hypot(p.cell[0] - x, p.cell[1] - y); if (dd < bd) { bd = dd; best = p; } }
+  return bd <= 4 ? best : null;
+}
+
+async function clickMap(e) {
+  const c = cellAt(e);
+  if (tool === 'biome' || tool === 'height') {
+    const cells = new Set();
+    const add = (cc) => { const r = Number(el('brush').value) || 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + r) cells.add(`${cc[0] + dx},${cc[1] + dy}`); };
+    add(c);
+    const move = (ev) => add(cellAt(ev));
+    el('map').addEventListener('mousemove', move);
+    await new Promise((ok) => window.addEventListener('mouseup', ok, { once: true }));
+    el('map').removeEventListener('mousemove', move);
+    const list = [...cells].map((s) => s.split(',').map(Number));
+    await call('POST', 'builder/paint', { layer: tool, cells: list, value: tool === 'biome' ? Number(el('biome').value) : Number(el('height').value) });
+    return refresh();
+  }
+  if (tool === 'place') {
+    const name = el('pname').value.trim();
+    if (!name) throw new Error("Type the new place's name first (as in your lore), then click the map");
+    const cell = draft.grid.cell;
+    await call('POST', 'builder/place', { name, at: [c[0] * cell + cell / 2, c[1] * cell + cell / 2] });
+    return refresh();
+  }
+  if (tool === 'road') {
+    const p = nearestPlace(c);
+    if (!p) return;
+    if (!roadFrom) { roadFrom = p.id; draw(); return hint(); }
+    if (roadFrom !== p.id) await call('POST', 'builder/road', { a: roadFrom, b: p.id });
+    roadFrom = null;
+    return refresh();
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- News and jobs for everyone at the table, shown inside Alexandria (players: Home → Addons). Sandboxed: every call goes
+     through Alexandria's frame bridge with the viewer's own rights, and the sim only hands out what they may know. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 15px/1.45 var(--font, system-ui, sans-serif); }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; } ul { margin: 0; padding-left: 18px; } li { margin: 3px 0; }
+  .muted { opacity: .7; } .small { font-size: 13px; }
+</style>
+</head>
+<body>
+<section><h2>The date</h2><div id="date" class="muted">…</div></section>
+<section id="here-box" hidden><h2>Where you are</h2><div id="here"></div></section>
+<section id="news-box"><h2>What you have heard</h2><div id="news" class="muted">…</div><p class="small muted">Rumours travel and change on the way. Not all of it is true.</p></section>
+<section id="leads-box" hidden><h2>Your leads</h2><div id="leads"></div><p class="small muted">What the party has found that hints at a plot. Piece it together.</p></section>
+<section id="jobs-box"><h2>The job board here</h2><div id="jobs" class="muted">…</div></section>
+<script>
+const MOD = 'auto-life';
+let seq = 0;
+const waiting = new Map();
+// Alexandria sends its theme in the hello, so the page matches the app (dark or light).
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') applyTheme(m.theme);
+  if (m.type === 'alx:hello' || m.type === 'alx:event') load();
+});
+parent.postMessage({ type: 'alx:listen', types: ['clock', 'shop-here', 'mods-news'] }, '*');
+const call = (method, p) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}` }, '*'); });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (id) => document.getElementById(id);
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+async function load() {
+  const st = await call('GET', 'status').catch(() => ({ linked: false }));
+  $('date').textContent = st.linked ? st.date : 'The world is not living yet.';
+  const h = st.linked ? await call('GET', 'here').catch(() => null) : null;
+  $('here-box').hidden = !h;
+  if (h) {
+    const wx = h.weather ? `${h.weather.temp}°C${h.weather.storm ? ', a storm' : h.weather.rain > 8 ? (h.weather.temp <= 1 ? ', snowing' : ', raining') : ''}${h.weather.snow > 0 ? `, ${h.weather.snow} cm of snow` : ''}` : '';
+    $('here').innerHTML = [`<p><strong>${esc(h.name)}</strong>${wx ? ` · ${esc(wx)}` : ''}</p>`,
+      h.closed_roads?.length ? `<p class="small">Snow has shut the roads to ${h.closed_roads.map((r) => esc(r.to_name)).join(', ')}.</p>` : '',
+      h.states?.length ? `<p class="small">${h.states.map((s) => esc(s.state)).join(', ')}</p>` : '',
+      h.notables?.length ? `<p class="small">Known faces: ${h.notables.map((n) => esc(n.name)).join(', ')}</p>` : '',
+      h.draws?.length ? `<p class="small">People come here for ${h.draws.map((x) => esc(x.name)).join(', ')}.</p>` : '',
+      h.dungeons?.length ? `<p class="small">Dungeons: ${h.dungeons.map((x) => `${esc(x.id)} (${esc(x.rank || x.type)}, ${x.floors_cleared}/${x.floors} floors cleared)`).join(', ')}</p>` : '',
+      h.hidden_near?.length ? `<p class="small">You know the way to ${h.hidden_near.map((x) => esc(x.name)).join(', ')}.</p>` : ''].join('');
+  }
+  const got = await call('GET', 'news?limit=20').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
+  const n = got.events || [];
+  $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
+  const pl = await call('GET', 'plots').catch(() => ({ plots: [] }));
+  $('leads-box').hidden = !(pl.plots || []).length;
+  $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label ?? p.name)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
+  const j = await call('GET', 'jobs').catch((e) => { $('jobs-box').hidden = /off in this world/.test(e.message); return { jobs: [] }; });
+  $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target_name || x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
+  fit();
+}
+fit();
+</script>
+</body>
+</html>

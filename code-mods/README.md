@@ -14,3 +14,7 @@ Shipped here:
 
 - [`delve-game/`](delve-game/README.md): **Lantern Deep**, the Delve addon as a little Godot game (a Game view on
   the Delve page). Approve it to use it; in Docker, copy it to `/data/code-mods`.
+- [`auto-life/`](auto-life/README.md): **Auto-Life**, a living world sim in a Godot sidecar, plus 5e table tools
+  built only from SRD 5.1 / 5.2.1 (CC BY 4.0): stat blocks and CR, encounters from the world, travel, shop prices,
+  downtime, standing, dungeons and a session recap. Its tests run inside its folder:
+  `bash test.sh`.

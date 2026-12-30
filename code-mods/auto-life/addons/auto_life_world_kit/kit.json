@@ -1,0 +1,73 @@
+{
+	"id": "world_kit",
+	"version": "0.5.0",
+	"name": "Auto-Life world kit (the TTRPG Super-Addon)",
+	"requires": [
+		"core"
+	],
+	"features": {
+		"canon": {
+			"label": "World rules and protected",
+			"script": "life_canon.gd",
+			"requires": [],
+			"uses": [
+				"fate",
+				"ambition",
+				"laws",
+				"happenings",
+				"people"
+			]
+		},
+		"peoples": {
+			"label": "Peoples and cultures",
+			"script": "life_peoples.gd",
+			"requires": [],
+			"uses": [
+				"people",
+				"personality"
+			]
+		},
+
+		"arcs": {
+			"label": "Arcs, plots and quests",
+			"script": "life_arcs.gd",
+			"requires": [],
+			"uses": [
+				"gossip"
+			]
+		},
+		"macros": {
+			"label": "Feel sliders",
+			"script": "life_macros.gd",
+			"requires": [],
+			"uses": []
+		},
+		"director": {
+			"label": "The GM's hand (Director)",
+			"script": "life_director.gd",
+			"requires": [],
+			"uses": [
+				"reactions"
+			]
+		},
+		"causes": {
+			"label": "Causes and groups",
+			"script": "life_causes.gd",
+			"requires": [],
+			"uses": [
+				"director",
+				"canon"
+			]
+		},
+		"conspiracies": {
+			"label": "Conspiracies and leads",
+			"script": "life_conspiracies.gd",
+			"requires": [
+				"director"
+			],
+			"uses": [
+				"canon"
+			]
+		}
+	}
+}

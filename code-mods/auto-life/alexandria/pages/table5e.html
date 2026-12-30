@@ -1,0 +1,164 @@
+<!doctype html>
+<!-- The Game Master's 5e table page (Mods → 5e table): the living world at a 5e table. Encounter tables from who is
+     really out there, travel pace over its roads, its towns' prices on SRD gear, standing with its sides, dungeons
+     stocked by CR, and the session recap. Reads the mod's 5e routes through Alexandria's frame bridge. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { opacity: .7; } .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0; }
+  button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); vertical-align: top; }
+  .err { color: #c55; } .hot { font-weight: 600; }
+  .scroll { max-height: 340px; overflow: auto; }
+</style>
+</head>
+<body>
+<div id="err" class="err" role="alert"></div>
+<div id="off" class="muted" hidden></div>
+<datalist id="places"></datalist>
+<section id="party-box" hidden>
+  <h2>The party</h2>
+  <div class="row"><label class="small">character levels <input id="levels" placeholder="3, 3, 4, 4" style="width:10em"></label>
+    <label class="small">pace <select id="pace"><option>normal</option><option>fast</option><option>slow</option></select></label>
+    <label class="small">miles a sim day <input id="mpd" type="number" min="1" style="width:5em"></label><button id="party-save">Save</button></div>
+  <p class="small muted">Encounters and dungeons are weighed against these levels (SRD 5.2.1 XP budget per character).</p>
+</section>
+<section id="enc-box" hidden>
+  <h2>Encounter table</h2>
+  <div class="row"><input id="enc-place" list="places" placeholder="around a place (default: the party)" style="width:16em"><label class="small">within <input id="enc-days" type="number" min="0.5" step="0.5" value="2" style="width:4em"> days</label><span class="small muted">or region</span><input id="enc-region" placeholder="* = everywhere" style="width:9em">
+    <button id="enc-go">Show</button><button id="enc-roll">Roll d100</button></div>
+  <div id="enc" class="scroll"></div>
+</section>
+<section id="travel-box" hidden>
+  <h2>Travel</h2>
+  <div class="row"><input id="tr-from" list="places" placeholder="from (default: the party)" style="width:13em"><input id="tr-to" list="places" placeholder="to" style="width:13em">
+    <select id="tr-pace"><option value="">(party pace)</option><option>normal</option><option>fast</option><option>slow</option></select><button id="tr-go">Plan</button></div>
+  <div id="travel"></div>
+</section>
+<section id="shop-box" hidden>
+  <h2>Prices here</h2>
+  <div class="row"><input id="sh-place" list="places" placeholder="town (default: the party)" style="width:13em">
+    <select id="sh-cat"><option value="">(all)</option><option>Weapon</option><option>Armor</option><option>Adventuring Gear</option><option>Tools</option><option>Mounts and Vehicles</option></select><button id="sh-go">Show</button></div>
+  <div id="shop" class="scroll"></div>
+</section>
+<section id="dungeon-box" hidden><h2>Dungeons by CR</h2><div id="dungeons"></div><div id="dungeon"></div></section>
+<section id="standing-box" hidden><h2>Standing with the sides</h2><div id="standing"></div></section>
+<section id="links-box" hidden>
+  <h2>Stat blocks you linked</h2>
+  <p class="small muted">A monster side or kind with no plain SRD name gets no stat block until you link one. Key: side:&lt;id&gt;, species:&lt;id&gt;, class:, role:, person:, band:&lt;patrol...&gt;.</p>
+  <div class="row"><input id="ln-key" placeholder="side:barrow_dead" style="width:14em"><input id="ln-mon" placeholder="Zombie (or monster-zombie; empty unlinks)" style="width:18em"><button id="ln-go">Link</button></div>
+  <div id="links" class="small"></div>
+</section>
+<section id="recap-box" hidden>
+  <h2>Session recap</h2>
+  <div class="row"><button id="rc-go">Since last session</button><button id="rc-close">End the session here</button></div>
+  <div id="recap" class="scroll small"></div>
+</section>
+<p id="credits" class="small muted"></p>
+<script>
+const MOD = 'auto-life';
+let seq = 0;
+const waiting = new Map();
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') { applyTheme(m.theme); start(); }
+});
+const call = (method, p, body) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}`, body }, '*'); });
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+const err = (e) => { el('err').textContent = e ? String(e.message || e) : ''; fit(); };
+async function act(fn) { try { err(null); await fn(); } catch (e) { err(e); } fit(); }
+const stat = (s) => (s ? `<a title="${esc(s.compendium)}">${esc(s.stat_block)}</a> <span class="small muted">CR ${esc(s.cr_text)}</span>` : '<span class="muted">link one below</span>');
+
+function encTable(t) {
+  if (!t.rows.length) return `<p class="muted">${esc(t.note || 'Nobody is out there.')}</p>`;
+  return `<table><tr><th>d100</th><th>who</th><th>how many</th><th>stat block</th><th>XP · for the party</th></tr>${t.rows.map((r) => `<tr${t.result === r ? ' class="hot"' : ''}><td>${r.d100[0]}–${r.d100[1]}</td><td>${esc(r.what)}${r.leader ? `<br><span class="small muted">led by ${esc(r.leader)}</span>` : ''}</td><td>${r.heads}</td><td>${stat(r.stat)}</td><td>${r.fight ? `${r.fight.xp ?? '–'} · ${esc(r.fight.difficulty)}${r.fight.note ? `<br><span class="small muted">${esc(r.fight.note)}</span>` : ''}` : '<span class="muted">a meeting</span>'}</td></tr>`).join('')}</table>
+    ${t.roll ? `<p>Rolled <b>${t.roll}</b>: ${esc(t.result?.what ?? '')}</p>` : ''}<p class="small muted">${esc(t.from)}</p>`;
+}
+async function encounters(roll) {
+  const t = await call('GET', `5e/encounters?${qs({ place: el('enc-place').value, days: el('enc-days').value, region: el('enc-region').value, roll: roll ? 1 : '' })}`);
+  el('enc').innerHTML = encTable(t);
+}
+async function travel() {
+  const t = await call('GET', `5e/travel?${qs({ from: el('tr-from').value, to: el('tr-to').value, pace: el('tr-pace').value })}`);
+  el('travel').innerHTML = `<p><b>${esc(t.from)} → ${esc(t.to)}</b>: ${t.miles} miles, ${t.days} days at a ${esc(t.pace)} pace${t.pace_effect ? ` (${esc(t.pace_effect)})` : ''}${t.closed ? ' · <span class="err">a road is closed</span>' : ''} · chance of a hostile meeting ${Math.round(t.chance_of_a_hostile_meeting * 100)}%</p>
+    <table><tr><th>leg</th><th>by</th><th>miles</th><th>days</th><th>a day</th><th>on it now</th></tr>${t.legs.map((l) => `<tr><td>${esc(l.from)} → ${esc(l.to)}</td><td>${esc(l.by)}, ${esc(l.terrain)}${l.closed ? ' <span class="err">closed</span>' : ''}</td><td>${l.miles}</td><td>${l.days}</td><td>${Math.round(l.encounter_chance_per_day * 100)}%</td><td class="small">${l.threats.map(esc).join('<br>')}</td></tr>`).join('')}</table>
+    <p class="small muted">${esc(t.forced_march)}. ${esc(t.from_note)}.</p>`;
+}
+async function shop() {
+  const s = await call('GET', `5e/shop?${qs({ place: el('sh-place').value, category: el('sh-cat').value })}`);
+  el('shop').innerHTML = `<p class="small muted">${Object.entries(s.categories).map(([k, v]) => `${esc(k)} ×${v.factor} (${esc(v.by)})`).join(' · ')}</p>
+    <table><tr><th>item</th><th>SRD</th><th>here</th><th></th></tr>${s.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${i.srd_gp} gp</td><td>${i.gp} gp</td><td class="small">${esc(i.dear)}</td></tr>`).join('')}</table>`;
+}
+async function dungeons() {
+  const l = (await call('GET', '5e/dungeon')).dungeons;
+  el('dungeons').innerHTML = l.length ? `<table><tr><th>dungeon</th><th>rank</th><th>floors</th><th>CR band</th><th></th></tr>${l.map((x) => `<tr><td>${esc(x.place)}</td><td>${esc(x.rank)}</td><td>${x.floors_cleared}/${x.floors}</td><td>${esc(x.cr_band)}</td><td><button data-d="${esc(x.id)}">Stock</button></td></tr>`).join('')}</table>` : '<p class="muted">No dungeons.</p>';
+  for (const b of el('dungeons').querySelectorAll('button[data-d]')) b.addEventListener('click', () => act(async () => {
+    const s = await call('GET', `5e/dungeon?id=${encodeURIComponent(b.dataset.d)}`);
+    el('dungeon').innerHTML = `<p><b>${esc(s.place)}</b>, CR ${esc(s.band.lo_text)}–${esc(s.band.hi_text)} <span class="small muted">(${esc(s.band.from)})</span></p>`
+      + (s.floors.length ? s.floors.map((f) => `<p>Floor ${f.floor} (${esc(f.terrain)})${f.cleared ? ' · cleared' : ''}: ${f.rows.map((r) => `${r.heads} × ${r.boss ? '<b>boss</b> ' : ''}${esc(r.kind)} = ${stat(r.stat)}`).join(', ')} · ${f.xp} XP, ${esc(f.difficulty)}</p>`).join('')
+        : `<p>${s.monsters ? `Its monsters: ${stat(s.monsters.stat)}. ` : ''}${s.boss ? `Boss ${esc(s.boss.name)}: pick from ${s.boss.suggest.map((m) => esc(m.stat_block)).join(', ')}.` : ''}</p>`)
+      + (s.to_link ? `<p class="small">To link: ${s.to_link.map((x) => `<b>${esc(x.key)}</b> (for example ${x.suggest.slice(0, 4).map((m) => esc(m.stat_block)).join(', ')})`).join('; ')}</p>` : '');
+  }));
+}
+async function standing() {
+  const s = (await call('GET', '5e/standing')).sides;
+  el('standing').innerHTML = `<table><tr><th>side</th><th>standing</th><th>lord</th><th>knows the party</th></tr>${s.map((x) => `<tr><td>${esc(x.side)}</td><td>${x.standing > 0 ? '+' : ''}${x.standing} ${esc(x.word)}</td><td>${esc(x.lord)} ${x.lord ? `(${x.lord_standing > 0 ? '+' : ''}${x.lord_standing})` : ''}</td><td>${x.people_who_know_the_party} of ${x.people}</td></tr>`).join('')}</table>`;
+}
+async function links() {
+  const l = (await call('GET', '5e/links')).links;
+  el('links').innerHTML = l.length ? l.map((x) => `${esc(x.key)} → ${esc(x.stat_block)}`).join('<br>') : '<span class="muted">None yet.</span>';
+}
+async function recap() {
+  const r = await call('GET', '5e/recap');
+  el('recap').innerHTML = `<p>Days ${r.since_day}–${r.day} (${r.days} days).</p><p><b>News</b></p><ul>${r.headlines.map((h) => `<li>day ${h.day}: ${esc(h.text)}</li>`).join('') || '<li class="muted">nothing big</li>'}</ul>
+    <p><b>Your records</b></p><ul>${r.party.map((x) => `<li>${esc(x)}</li>`).join('') || '<li class="muted">none</li>'}</ul>
+    <p><b>Fights won</b>: ${r.fights.map((f) => `${esc(f.what)} (${f.xp} XP)`).join(', ') || 'none'}${r.xp_each !== null ? ` · ${r.xp_each} XP each` : ''}</p><p class="muted">${esc(r.note)}</p>`;
+}
+async function start() {
+  try {
+    err(null);
+    const s = await call('GET', '5e/settings');
+    for (const id of ['party-box', 'enc-box', 'travel-box', 'shop-box', 'dungeon-box', 'standing-box', 'links-box', 'recap-box']) el(id).hidden = false;
+    el('off').hidden = true;
+    el('levels').value = (s.settings.party || []).join(', ');
+    el('pace').value = s.settings.pace;
+    el('mpd').value = s.settings.miles_per_day;
+    const places = (await call('GET', 'places')).places || [];
+    el('places').innerHTML = places.map((p) => `<option value="${esc(p.name || p.id)}">`).join('');
+    el('credits').textContent = (await call('GET', '5e/credits')).credits.join(' ');
+    await Promise.all([dungeons(), standing(), links()]).catch(err);
+  } catch (e) { el('off').hidden = false; el('off').textContent = e.message; }
+  fit();
+}
+el('party-save').addEventListener('click', () => act(async () => {
+  const party = el('levels').value.split(/[ ,]+/).filter(Boolean).map(Number);
+  await call('POST', '5e/settings', { party, pace: el('pace').value, miles_per_day: Number(el('mpd').value) || null });
+}));
+el('enc-go').addEventListener('click', () => act(() => encounters(false)));
+el('enc-roll').addEventListener('click', () => act(() => encounters(true)));
+el('tr-go').addEventListener('click', () => act(travel));
+el('sh-go').addEventListener('click', () => act(shop));
+el('ln-go').addEventListener('click', () => act(async () => { await call('POST', '5e/links', { key: el('ln-key').value.trim(), monster: el('ln-mon').value.trim() || null }); await links(); }));
+el('rc-go').addEventListener('click', () => act(recap));
+el('rc-close').addEventListener('click', () => act(async () => { await call('POST', '5e/recap/close', {}); await recap(); }));
+</script>
+</body>
+</html>

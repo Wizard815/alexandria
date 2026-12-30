@@ -1,0 +1,48 @@
+{
+	"_read_me": "The 5e numbers the kit's table layer uses, from the System Reference Documents (both CC BY 4.0; see attribution). Numbers only, no rules text. The kit's own guesses (how a sim person's power becomes a CR, which goods a shop's items need) are not here: they are in alexandria/srd5e.mjs and the GM can change them per world.",
+	"license": "CC-BY-4.0",
+	"attribution": [
+		"This work includes material taken from the System Reference Document 5.1 (\"SRD 5.1\") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+		"This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
+	],
+	"xp_by_cr": {
+		"_from": "SRD 5.1, Monsters: Experience Points by Challenge Rating (CR 0 is 0 or 10 XP; 10 is used here)",
+		"0": 10, "0.125": 25, "0.25": 50, "0.5": 100, "1": 200, "2": 450, "3": 700, "4": 1100, "5": 1800, "6": 2300,
+		"7": 2900, "8": 3900, "9": 5000, "10": 5900, "11": 7200, "12": 8400, "13": 10000, "14": 11500, "15": 13000,
+		"16": 15000, "17": 18000, "18": 20000, "19": 22000, "20": 25000, "21": 33000, "22": 41000, "23": 50000,
+		"24": 62000, "25": 75000, "26": 90000, "27": 105000, "28": 120000, "29": 135000, "30": 155000
+	},
+	"proficiency_by_cr": {
+		"_from": "SRD 5.1, Monsters: Proficiency Bonus by Challenge Rating ([highest CR, bonus])",
+		"steps": [[4, 2], [8, 3], [12, 4], [16, 5], [20, 6], [24, 7], [28, 8], [30, 9]]
+	},
+	"xp_budget_per_character": {
+		"_from": "SRD 5.2.1, Gameplay Toolbox: Combat Encounters, XP Budget per Character (level: [low, moderate, high])",
+		"1": [50, 75, 100], "2": [100, 150, 200], "3": [150, 225, 400], "4": [250, 375, 500], "5": [500, 750, 1100],
+		"6": [600, 1000, 1400], "7": [750, 1300, 1700], "8": [1000, 1700, 2100], "9": [1300, 2000, 2600],
+		"10": [1600, 2300, 3100], "11": [1900, 2900, 4100], "12": [2200, 3700, 4700], "13": [2600, 4200, 5400],
+		"14": [2900, 4900, 6200], "15": [3300, 5400, 7800], "16": [3800, 6100, 9800], "17": [4500, 7200, 11700],
+		"18": [5000, 8700, 14200], "19": [5500, 10700, 17200], "20": [6400, 13200, 22000]
+	},
+	"travel_pace": {
+		"_from": "SRD 5.1, Movement: Travel Pace (8 hours of travel a day; difficult terrain halves the distance)",
+		"fast": { "miles_per_hour": 4, "miles_per_day": 30, "effect": "-5 to passive Wisdom (Perception)" },
+		"normal": { "miles_per_hour": 3, "miles_per_day": 24, "effect": "" },
+		"slow": { "miles_per_hour": 2, "miles_per_day": 18, "effect": "can use stealth" },
+		"hours_per_day": 8,
+		"forced_march_dc": { "base": 10, "per_hour_past_8": 1, "on_fail": "one level of exhaustion" }
+	},
+	"lifestyle_gp_per_day": {
+		"_from": "SRD 5.1, Equipment: Lifestyle Expenses (aristocratic is at least 10 gp)",
+		"wretched": 0, "squalid": 0.1, "poor": 0.2, "modest": 1, "comfortable": 2, "wealthy": 4, "aristocratic": 10
+	},
+	"downtime": {
+		"_from": "SRD 5.1, Between Adventures: Downtime Activities",
+		"min_hours_per_day": 8,
+		"crafting": { "gp_per_day": 5, "materials_share": 0.5, "lifestyle_free": "modest" },
+		"profession": { "lifestyle": "modest", "organization": "comfortable", "performance": "wealthy" },
+		"recuperating": { "days": 3, "dc": 15, "save": "Constitution" },
+		"researching": { "gp_per_day": 1 },
+		"training": { "days": 250, "gp_per_day": 1 }
+	}
+}

@@ -1,0 +1,17 @@
+# Docker ignores .gitignore, so this keeps the image to what the repo ships.
+# Lore, notes and DM-only data must never be baked into an image (same list as .gitignore).
+.git
+.godot/
+*.uid
+CLAUDE.md
+plans.md
+*.lk
+docs/private/
+tests/private/
+worlds/private/
+runs/
+# The engine copies are fetched fresh at build time from the commit in engine.json.
+addons/auto_life_world/
+worlds/continent/
+tests/data/fantasy_vale.json
+tests/data/eco_vale.json

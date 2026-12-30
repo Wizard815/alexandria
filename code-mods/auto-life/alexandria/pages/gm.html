@@ -1,0 +1,235 @@
+<!doctype html>
+<!-- The Game Master's Living world page, shown inside Alexandria (Mods → Living world). Alexandria serves it sandboxed:
+     no network, no cookies. Every call goes through Alexandria's frame bridge (alx:call) to this mod's own routes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  ul.plain { list-style: none; padding-left: 0; }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { opacity: .7; } .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
+  button { cursor: pointer; } button:not([disabled]):hover { border-color: var(--accent); } button[disabled] { opacity: .5; cursor: default; }
+  ul { margin: 0; padding-left: 18px; } li { margin: 2px 0; }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+  .err { color: #c55; } .ok { color: #4a4; } .warn { color: #c90; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+</style>
+</head>
+<body>
+<div id="err" class="err" role="alert"></div>
+<section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
+<section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
+<section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
+<section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
+<section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
+<section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
+<section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
+<section id="here-box" hidden><h2>Where the party is</h2><div id="here"></div></section>
+<section id="dun-box" hidden><h2>Dungeons</h2><p class="small muted">Record what the party did: floors cleared, a boss beaten.</p><div id="dun"></div></section>
+<section id="wx-box" hidden><h2>Weather today</h2><div id="wx"></div></section>
+<section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
+<section id="review-box" hidden><h2>News waiting for you</h2><p class="small muted">Players hear these only after you show them. Hide what should stay secret for now.</p><div id="review"></div></section>
+<section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
+<script>
+const MOD = 'auto-life';
+let seq = 0, plugins = {};
+const waiting = new Map();
+// Alexandria sends its theme in the hello, so the page matches the app (dark or light).
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') { applyTheme(m.theme); plugins = m.plugins || {}; load(); }
+  if (m.type === 'alx:event') load();
+});
+const call = (method, p, body) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}`, body }, '*'); });
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const show = (id, on) => { el(id).hidden = !on; };
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+const err = (e) => { el('err').textContent = e ? String(e.message || e) : ''; fit(); };
+parent.postMessage({ type: 'alx:listen', types: ['mods-note', 'clock', 'shop-here'] }, '*');
+
+async function act(fn) { try { err(null); await fn(); await load(); } catch (e) { err(e); } }
+
+async function load() {
+  let st;
+  try { st = await call('GET', 'status'); } catch (e) { el('link').innerHTML = `<p class="err">${esc(e.message)}</p>`; return fit(); }
+  if (!st.linked) {
+    el('link').innerHTML = `<p>This world has no living world yet. Start one:</p>
+      <div class="row"><select id="w"><option value="continent">Random continent</option><option value="vale">Small valley (test)</option></select>
+      <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
+      <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
+    el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
+    ['arch-box', 'feel-box', 'realm-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
+    return fit();
+  }
+  const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
+  el('link').innerHTML = `<p><strong>${esc(st.date)}</strong> <span class="muted">(sim day ${st.day})</span>
+      ${behind > 0 ? `<span class="warn">· ${behind} day${behind === 1 ? '' : 's'} behind the world clock</span>` : '<span class="ok">· in step with the world clock</span>'}</p>
+    ${st.lastError ? `<p class="err small">Last problem: ${esc(st.lastError)}</p>` : ''}
+    <div class="row"><button id="sync">Catch up now</button><label class="small">Live <input id="days" type="number" min="1" max="3650" value="7" style="width:5em"> days by hand</label><button id="adv">Go</button>
+    <button id="unlink" title="Stop following the clock (the living world is kept)">Unlink</button></div>`;
+  el('sync').onclick = () => act(() => call('POST', 'sync'));
+  el('adv').onclick = () => act(() => call('POST', 'advance', { days: Number(el('days').value) }));
+  el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
+  show('feat-box', true);
+  el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
+  await Promise.all([feel(), realms(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  fit();
+}
+
+// A move in plain words.
+function moveText(m) {
+  const b = m.body || {}; const a = b.args || {};
+  if (m.op === 'goal') return `${b.agent} sets out to ${b.kind} ${b.target}`;
+  if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
+  const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
+  return `${b.kind}: ${parts}`;
+}
+async function realms() {
+  const v = await call('GET', 'realms?limit=12').catch(() => null);
+  if (!v) return show('realm-box', false);
+  show('realm-box', true);
+  const big = v.sides.filter((x) => x.towns.length || x.lairs);
+  el('realms').innerHTML = `<details open><summary class="small">Sides (${big.length})</summary><table class="small"><tr><th>Side</th><th>Lord</th><th>Towns</th><th>At war with</th><th>Laws</th></tr>${big.slice(0, 20).map((x) => `<tr><td><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.kind)}</span>${x.lairs ? ` <span class="muted">· ${x.lairs} lair${x.lairs === 1 ? '' : 's'}</span>` : ''}</td><td>${esc(x.lord || '—')}</td><td>${x.towns.length ? esc(x.towns.slice(0, 4).join(', ')) + (x.towns.length > 4 ? ` +${x.towns.length - 4}` : '') : '—'}</td><td>${esc(x.at_war_with.join(', ') || '—')}</td><td>${esc(x.laws.join(', ') || '—')}</td></tr>`).join('')}</table></details>
+    <details><summary class="small">Chronicle (big events)</summary>${v.chronicle.length ? `<ul class="small">${v.chronicle.slice().reverse().map((c) => `<li><span class="muted">${esc(c.date)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing big yet.</p>'}</details>
+    <details><summary class="small">Stories people tell</summary>${v.stories.length ? `<ul class="small">${v.stories.map((x) => `<li><strong>${esc(x.about || x.name)}</strong> <span class="muted">(${esc(x.kind.replace(/_/g, ' '))})</span>${x.lines?.length ? `: ${esc(x.lines.slice(-1)[0])}` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No stories yet.</p>'}</details>`;
+  el('realms').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
+}
+async function feel() {
+  if (plugins.feel === false) return show('feel-box', false);
+  const v = await call('GET', 'macros').catch((e) => ({ error: e.message }));
+  if (v.error) { show('feel-box', !/no feel sliders/.test(v.error)); el('feel').innerHTML = `<p class="err small">${esc(v.error)}</p>`; return; }
+  show('feel-box', true);
+  el('feel').innerHTML = `<table>${v.sliders.map((x) => `<tr><td><strong>${esc(x.label)}</strong><div class="small muted">${esc(x.help)}</div></td>
+    <td><input type="range" data-feel="${esc(x.id)}" min="${x.min}" max="${x.max}" step="0.05" value="${x.value}" aria-label="${esc(x.label)}"></td>
+    <td><span data-feelv="${esc(x.id)}">${x.value}</span>${x.value !== x.default ? ` <button class="small" data-reset="${esc(x.id)}" data-d="${x.default}">back to ${x.default}</button>` : ''}</td></tr>`).join('')}</table>`;
+  el('feel').querySelectorAll('[data-feel]').forEach((r) => {
+    r.oninput = () => { el('feel').querySelector(`[data-feelv="${r.dataset.feel}"]`).textContent = Number(r.value).toFixed(2); };
+    r.onchange = () => act(() => call('PUT', 'macros', { values: { [r.dataset.feel]: Number(r.value) } }));
+  });
+  el('feel').querySelectorAll('[data-reset]').forEach((b) => { b.onclick = () => act(() => call('PUT', 'macros', { values: { [b.dataset.reset]: Number(b.dataset.d) } })); });
+}
+async function architect() {
+  if (plugins.architect === false) return show('arch-box', false);
+  let v;
+  try { v = await call('GET', 'architect'); } catch (e) { show('arch-box', true); el('arch').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
+  show('arch-box', true);
+  const s = v.settings;
+  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-no="${m.id}">No</button></div></li>`).join('')}</ul>` : '';
+  const runs = v.runs.length ? `<h3 style="font-size:14px;margin:10px 0 4px">What it saw</h3>${v.runs.slice(0, 3).map((r) => `<div style="margin:0 0 8px"><strong>${esc(r.date || 'day ' + r.day)}</strong>${r.error ? ` <span class="err small">${esc(r.error)}</span>` : ''}<div>${esc(r.summary)}</div>${r.hooks.length ? `<div class="small muted">Hooks: ${r.hooks.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}` : '<p class="small muted">It has not looked yet. It looks after the world lives a few days, or now with Look now.</p>';
+  const log = v.moves.length ? `<details><summary class="small">Its last moves (${v.moves.length})</summary><ul>${v.moves.map((m) => `<li><span class="tag">${esc(m.state)}</span> ${esc(moveText(m))} <span class="small muted">${esc(m.why)}${m.note ? ' · ' + esc(m.note) : ''}</span></li>`).join('')}</ul></details>` : '';
+  el('arch').innerHTML = `${v.model ? '' : '<p class="warn small">This Alexandria gives code mods no model calls yet: update Alexandria.</p>'}
+    <div class="row"><label class="small">Mode <select id="a-mode">${v.modes.map((m) => `<option ${m === s.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <label class="small">Every <input id="a-every" type="number" min="1" max="90" value="${s.every}" style="width:4em"> days</label>
+    <label class="small">Up to <input id="a-max" type="number" min="0" max="10" value="${s.max_moves}" style="width:3.5em"> moves</label>
+    <label class="small">Model <select id="a-job">${v.jobs.map((j) => `<option ${j === s.job ? 'selected' : ''} value="${j}">${{ gm: 'Game Master model', alt: 'ALT model', chat: 'Main chat model' }[j] || j}</option>`).join('')}</select></label></div>
+    <p class="small muted" style="margin:6px 0 2px">off: never · suggest: every move waits for you · half: nudges at once, big moves wait · auto: it all happens</p>
+    <label class="small" style="display:block;margin-top:6px">Your story notes (what the story builds toward, who must not die, what to keep secret)</label>
+    <textarea id="a-intent" rows="3" style="width:100%;box-sizing:border-box;font:inherit;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px">${esc(s.intent)}</textarea>
+    <div class="row" style="margin-top:6px"><button id="a-save">Save</button><button id="a-look" ${v.model ? '' : 'disabled'}>Look now</button></div>
+    ${waiting}${runs}${log}`;
+  el('a-save').onclick = () => act(() => call('PUT', 'architect', { mode: el('a-mode').value, every: Number(el('a-every').value), max_moves: Number(el('a-max').value), job: el('a-job').value, intent: el('a-intent').value }));
+  el('a-look').onclick = () => { el('a-look').disabled = true; el('a-look').textContent = 'Looking…'; act(() => call('POST', 'architect/look', {})); };
+  el('arch').querySelectorAll('[data-ok]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.ok}/approve`, {})); });
+  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, {})); });
+}
+
+async function arcs() {
+  show('arcs-box', plugins.arcs !== false);
+  if (plugins.arcs === false) return;
+  const a = (await call('GET', 'arcs').catch(() => ({ arcs: [] }))).arcs || [];
+  el('arcs').innerHTML = a.length ? `<table><tr><th>Arc</th><th>Kind</th><th>How it stands</th></tr>${a.map((x) => `<tr><td>${esc(x.id)}${x.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${esc(x.kind)}</td><td>${esc(typeof x.status === 'string' ? x.status : JSON.stringify(x.status))}</td></tr>`).join('')}</table>` : '<p class="muted small">No arcs in this world.</p>';
+}
+
+async function towns() {
+  show('towns-box', true);
+  let t;
+  try { t = await call('GET', 'places'); } catch (e) { el('towns').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
+  const opts = (sel) => `<option value="">(not matched)</option>${t.places.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}${p.market ? '' : ' (no market)'}</option>`).join('')}`;
+  el('towns').innerHTML = t.towns.length
+    ? `<table><tr><th>Your town</th><th>Living-world place</th></tr>${t.towns.map((x) => `<tr><td>${esc(x.name)}</td><td><select data-town="${esc(x.id)}">${opts(x.place)}</select>${x.place && !x.matched ? ' <span class="small muted">(by name)</span>' : ''}</td></tr>`).join('')}</table>`
+    : '<p class="small muted">No towns yet: make them under Shops → Towns.</p>';
+  el('towns').querySelectorAll('select').forEach((s) => { s.onchange = () => act(() => call('POST', 'places/map', { town: s.dataset.town, place: s.value })); });
+}
+
+const wxText = (x) => x ? `${x.temp}°C${x.storm ? ', storm' : x.rain > 8 ? (x.temp <= 1 ? ', snowing' : ', raining') : ''}${x.snow > 0 ? `, ${x.snow} cm of snow lying` : ''}` : '';
+async function here() {
+  const h = await call('GET', 'here').catch((e) => ({ error: e.message }));
+  show('here-box', true);
+  if (h.error) { el('here').innerHTML = `<p class="small muted">${esc(h.error)}</p>`; return; }
+  const bits = [];
+  bits.push(`<p><strong>${esc(h.name)}</strong> <span class="small muted">${esc(h.region)}</span>${h.weather ? ` · ${esc(wxText(h.weather))}` : ''}</p>`);
+  if (h.closed_roads?.length) bits.push(`<p class="warn small">Snowed shut: the roads to ${h.closed_roads.map((r) => esc(r.to_name)).join(', ')}</p>`);
+  if (h.states?.length) bits.push(`<p class="small">${h.states.map((s) => `<span class="tag">${esc(s.state)} (${esc(s.phase)})</span>`).join(' ')}</p>`);
+  if (h.people) bits.push(`<p class="small">${h.people.total} people${h.people.happiness !== undefined ? ` · happiness ${h.people.happiness} · crime ${h.people.crime}` : ''}</p>`);
+  if (h.notables?.length) bits.push(`<p class="small">Notables: ${h.notables.map((n) => `${esc(n.name)}${n.role ? ` <span class="muted">(${esc(n.role)})</span>` : ''}`).join(', ')}</p>`);
+  if (h.draws?.length) bits.push(`<p class="small">Draws visitors: ${h.draws.map((x) => `${esc(x.name)} <span class="muted">(fame ${x.fame}, ${x.visitors} visiting)</span> <button data-fame="${esc(x.id)}">+ fame</button>`).join(', ')}</p>`);
+  if (h.hidden_near?.length) bits.push(`<p class="small">Hidden nearby: ${h.hidden_near.map((x) => `${esc(x.name)} <span class="muted">(${x.known_by ?? 0} know the way)</span> <button data-reveal="${esc(x.place)}">The party found it</button>`).join(', ')}</p>`);
+  el('here').innerHTML = bits.join('');
+  el('here').querySelectorAll('[data-fame]').forEach((b) => { b.onclick = () => act(() => call('POST', 'fame', { draw: b.dataset.fame, x: 0.2, why: 'a deed of the party' })); });
+  el('here').querySelectorAll('[data-reveal]').forEach((b) => { b.onclick = () => act(() => call('POST', 'reveal', { place: b.dataset.reveal })); });
+}
+async function dungeons() {
+  const d = (await call('GET', 'dungeons').catch(() => ({ dungeons: [] }))).dungeons || [];
+  show('dun-box', d.length > 0);
+  el('dun').innerHTML = `<table><tr><th>Dungeon</th><th>Where</th><th>Rank</th><th>Floors</th><th>Boss</th><th></th></tr>${d.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.place_name)}</td><td>${esc(x.rank || x.type)}</td><td>${x.floors_cleared} / ${x.floors}</td><td>${x.boss_alive ? esc(x.boss_name || 'alive') : '<span class="muted">beaten</span>'}</td><td><button data-floor="${esc(x.id)}"${x.floors_cleared >= x.floors ? ' disabled' : ''}>Floor cleared</button> <button data-boss="${esc(x.id)}"${x.boss_alive ? '' : ' disabled'}>Boss beaten</button></td></tr>`).join('')}</table>`;
+  el('dun').querySelectorAll('[data-floor]').forEach((b) => { b.onclick = () => act(() => call('POST', 'dungeon', { id: b.dataset.floor, floors: 1 })); });
+  el('dun').querySelectorAll('[data-boss]').forEach((b) => { b.onclick = () => act(() => call('POST', 'dungeon', { id: b.dataset.boss, boss: true })); });
+}
+async function weather() {
+  const w = await call('GET', 'weather').catch(() => ({ on: false }));
+  show('wx-box', !!w.on);
+  if (!w.on) return;
+  el('wx').innerHTML = `<table><tr><th>Region</th><th>Today</th></tr>${Object.entries(w.regions).map(([r, x]) => `<tr><td>${esc(r)}</td><td>${esc(wxText(x))}</td></tr>`).join('')}</table>${w.closed.length ? `<p class="warn small">Roads snowed shut: ${w.closed.map((c) => `${esc(c.a_name)} – ${esc(c.b_name)}`).join(', ')}</p>` : ''}`;
+}
+
+async function jobs() {
+  show('jobs-box', plugins.jobs !== false);
+  if (plugins.jobs === false) return;
+  const j = await call('GET', 'jobs').catch((e) => ({ jobs: [], note: e.message }));
+  el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target_name || x.target)} (${esc(x.faction_name || x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
+}
+
+async function review() {
+  show('review-box', plugins.review === true);
+  if (plugins.review !== true) return;
+  const v = await call('GET', 'news/review?limit=100').catch((e) => ({ waiting: [], shown: [], note: e.message }));
+  const row = (e) => `<li><label><input type="checkbox" class="rv" value="${e.id}"> <span class="small muted">day ${e.day}</span> ${esc(e.text)}</label></li>`;
+  el('review').innerHTML = (v.note ? `<p class="err small">${esc(v.note)}</p>` : '')
+    + (v.waiting.length ? `<ul class="plain">${v.waiting.slice(0, 40).map(row).join('')}</ul>
+      <div class="row"><button id="rv-show">Show checked</button><button id="rv-hide">Hide checked</button><button id="rv-all">Show all ${v.waiting.length}</button></div>`
+      : '<p class="small muted">Nothing waiting.</p>')
+    + (v.shown.length ? `<details><summary class="small">Shown to players (${v.shown.length})</summary><ul>${v.shown.map((e) => `<li class="small">${esc(e.text)}</li>`).join('')}</ul></details>` : '')
+    + (v.hidden.length ? `<details><summary class="small">Hidden (${v.hidden.length})</summary><ul>${v.hidden.map((e) => `<li class="small">${esc(e.text)} <button class="rv-un" data-id="${e.id}">Back to waiting</button></li>`).join('')}</ul></details>` : '');
+  const checked = () => [...document.querySelectorAll('.rv:checked')].map((x) => Number(x.value));
+  if (el('rv-show')) el('rv-show').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', ids: checked() }));
+  if (el('rv-hide')) el('rv-hide').onclick = () => act(() => call('POST', 'news/review', { state: 'hidden', ids: checked() }));
+  if (el('rv-all')) el('rv-all').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', all: true }));
+  document.querySelectorAll('.rv-un').forEach((b) => { b.onclick = () => act(() => call('POST', 'news/review', { state: 'waiting', ids: [Number(b.dataset.id)] })); });
+}
+
+let allNews = false;
+async function news() {
+  show('news-box', true);
+  // A big world makes hundreds of small things a month (a roof falls in, a birth): by default only what matters.
+  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35'}`).catch(() => ({ events: [] }))).events || [];
+  el('news').innerHTML = `<label class="small"><input id="all-news" type="checkbox"${allNews ? ' checked' : ''}> show the small things too</label>` + (n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>');
+  el('all-news').onchange = () => { allNews = el('all-news').checked; news().then(fit); };
+}
+fit();
+</script>
+</body>
+</html>

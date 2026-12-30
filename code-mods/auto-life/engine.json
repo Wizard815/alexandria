@@ -1,0 +1,5 @@
+{
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. b769f79 = auto-life main (2026-12-24): 3938bbf (AL-22, LifeRng (PCG32) dice and exact money: stored balances in int units, scale 100; world data, prices and rewards stay in coins) plus the engine's HANDOFF.md. Move it with tools/check_upstream.sh --repin.",
+	"repo": "https://github.com/Wizard815/auto-life.git",
+	"commit": "b769f795265a984509c3916676fe9a7f1d6fd2fc"
+}

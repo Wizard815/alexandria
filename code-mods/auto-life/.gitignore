@@ -1,0 +1,15 @@
+.godot/
+*.uid
+# The engine and its test worlds come from github.com/Wizard815/auto-life (tools/get_engine.sh), not this repo.
+addons/auto_life_world/
+worlds/continent/
+tests/data/fantasy_vale.json
+tests/data/eco_vale.json
+# The owner's notes, campaign lore and lore exports stay out (lore, DM-only facts, local paths).
+CLAUDE.md
+plans.md
+*.lk
+docs/private/
+tests/private/
+worlds/private/
+runs/

@@ -1,0 +1,26 @@
+# Auto-Life next to Alexandria. Put this repo in Alexandria's code mods folder first:
+#   git clone https://github.com/Wizard815/auto-life-ttrpg data/code-mods/auto-life
+# then, from the Alexandria folder, with AUTO_LIFE_TOKEN=<a long random string> in .env:
+#   docker compose -f docker-compose.yml -f data/code-mods/auto-life/docker/alexandria.override.example.yml up -d --build
+# and approve the code mod under Admin > Code mods, restart Alexandria, and turn on the "Auto-Life living world"
+# house rule in a world.
+services:
+  alexandria:
+    environment:
+      ALX_AUTO_LIFE_URL: http://auto-life:8095
+      ALX_AUTO_LIFE_TOKEN: ${AUTO_LIFE_TOKEN:?set AUTO_LIFE_TOKEN in .env}
+  auto-life:
+    build:
+      context: ./data/code-mods/auto-life
+      dockerfile: docker/sidecar.Dockerfile
+    # init passes Docker's stop signal on to Godot, so stopping is quick (each change is already saved).
+    init: true
+    environment:
+      LIFE_TOKEN: ${AUTO_LIFE_TOKEN:?set AUTO_LIFE_TOKEN in .env}
+    expose:
+      - "8095"
+    volumes:
+      - auto-life:/data
+    restart: unless-stopped
+volumes:
+  auto-life:

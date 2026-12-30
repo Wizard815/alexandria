@@ -1,0 +1,1 @@
+{ "id": "kit_test", "requires": ["core"], "features": { "canon": { "label": "World rules", "script": "life_canon.gd", "requires": ["gossip"], "uses": [] } } }
