@@ -294,3 +294,30 @@ test('TestAuditLog_NeverSaysWhoUsedTheSafetyTools: no name, role or answer in th
     assert.equal(full.client.recent.length, 1);
   } finally { k.close(); }
 });
+
+test('TestAuditLog_WhatAPlayerKeepsPrivateIsNotInIt: titles, searches and chats between players are not for the GM', async () => {
+  const k = await boot({ settings: { auditLogReads: 'all' } });
+  try {
+    const J = k.T.jess;
+    const chat1 = await k.ok('POST', k.w('/agent/chats'), J, { title: 'zz agent chat' });
+    await k.ok('PATCH', k.w(`/agent/chats/${chat1.id ?? chat1.chat.id}`), J, { title: 'zzrenamed', folder: 'zzfolder' });
+    await k.ok('PUT', k.w('/profiles/me/blocks'), J, { section: 'story', title: 'zzcursed', body: 'zz body', visibility: 'me' });
+    await k.ok('POST', k.w('/messages'), J, { members: [k.ID.tom], title: 'zz plot against the GM' });
+    const mark = await k.ok('POST', k.w('/map/world/marks'), J, { kind: 'pin', x: 1, y: 1, label: 'zzstash', visibility: 'me' });
+    await k.ok('GET', k.w('/search?q=zzsearch'), J);
+    await k.ok('POST', k.w('/helper/notes'), J, { title: 'zznote', text: 'zz note text' });
+    await k.ok('PUT', k.w('/helper/squire'), J, { name: 'zzsquire' });
+    // The GM's own changes, and a player's change the GM hears of, keep their detail.
+    await k.ok('POST', k.w('/people'), k.T.gm, { name: 'Old Marta' });
+    await k.ok('POST', k.w('/map/world/marks'), J, { kind: 'pin', x: 2, y: 2, label: 'Our camp', visibility: 'party' });
+    // A row an older version kept.
+    run(k.deps.db, `INSERT INTO auditlog_entries (world_id, at, kind, name, account_id, role, detail) VALUES (?, ?, 'request', 'PUT /helper/squire', ?, 'player', '{"write":true,"body":{"name":"zzold"}}')`, k.W, new Date().toISOString(), k.ID.jess);
+    const text = (await k.call('GET', k.w('/auditlog/export?format=ndjson'), k.T.gm)).text;
+    const lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(lines.filter((l) => /zz/.test(JSON.stringify(l))), []);
+    const sent = lines.find((l) => l.name === 'POST /map/world/marks');
+    assert.deepEqual([sent.accountId, sent.detail.body.kind, sent.detail.body.visibility, sent.detail.body.x], [k.ID.jess, 'pin', 'me', 1], 'still says what kind of change it was');
+    assert.ok(lines.some((l) => l.name === 'event map-mark' && l.detail.data === '[not for the GM]') && mark.id);
+    assert.ok(/Old Marta/.test(text) && /Our camp/.test(text));
+  } finally { k.close(); }
+});

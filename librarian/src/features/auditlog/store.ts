@@ -50,6 +50,22 @@ const NAMELESS = /^[A-Z]+ \/+safety(\/|$)/i;
 export const nameless = (e: { kind: string; name: string }): boolean => (e.kind === 'request' || e.kind === 'error') && NAMELESS.test(e.name);
 const namelessDetail = (e: { kind: string; detail?: any }) => (e.kind === 'error' ? e.detail : { ...(e.detail?.write !== undefined ? { write: e.detail.write } : {}), withheld: 'the safety tools never say who' });
 
+/** In what a player sent, the short words worth keeping: which thing, which kind, how. Never a name, a title or a search. */
+const PLAIN_KEY = /(id|ids)$|^(kind|type|mode|status|visibility|level|owner|scope|board|action|decision|category|channel|format|unit|skill|ability|session|day|since|until|page|limit|sort|order)$/i;
+const PLAIN = /^[\w:.-]{0,64}$/;
+/**
+ * What a player sent, for the GM to read: what kind of change it was, never the words. A title of an "only me" note, a chat
+ * between two players or a question to their own assistant is as private as its text (docs/SECURITY.md).
+ */
+function wordless(v: unknown, key = ''): unknown {
+  if (typeof v === 'string') return !v || /^\[\d+ chars of text\]$/.test(v) || (PLAIN_KEY.test(key) && PLAIN.test(v)) ? v : `[${v.length} chars of text]`;
+  if (Array.isArray(v)) return v.map((x) => wordless(x, key));
+  if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) return Object.fromEntries(Object.entries(v).slice(0, 41).map(([k, x]) => [k, SECRET.test(k) ? '[hidden]' : wordless(x, k)]));
+  return v;
+}
+const fromPlayer = (e: { kind: string; role?: string | null }) => e.kind === 'request' && !!e.role && e.role !== 'gm';
+const playerDetail = (x: any) => (x?.cut ? { cut: true } : x && typeof x === 'object' ? { ...x, ...(x.query !== undefined ? { query: wordless(x.query) } : {}), ...(x.body !== undefined ? { body: wordless(x.body) } : {}) } : x);
+
 /**
  * A copy that is safe and small to keep: secrets replaced, long text and lists cut, depth limited. `prose`: what a
  * change or event carried, so written text is kept as its length (see PROSE); errors keep their words.
@@ -185,7 +201,7 @@ export class Recorder {
 
   /** Detail as stored: cleaned, written text cut for changes and events, and nothing kept that repeats classified text. */
   private detailOf(e: TrailEntry): string | null {
-    const t = detailText(e.detail, e.kind === 'request' || e.kind === 'event' || e.kind === 'action');
+    const t = detailText(fromPlayer(e) ? playerDetail(e.detail) : e.detail, e.kind === 'request' || e.kind === 'event' || e.kind === 'action');
     if (t && this.classified(t)) return JSON.stringify({ withheld: 'repeats classified text, which is kept only in its page' });
     return t;
   }
@@ -284,7 +300,7 @@ function toEntry(r: any, who: Record<string, string>): Entry {
     id: r.id, at: r.at, sessionId: r.session_id, kind: r.kind, name: r.name, level: r.level, accountId: r.account_id,
     who: r.account_id ? who[r.account_id] ?? null : null, role: r.role, status: r.status, ms: r.ms, detail: parseJson(r.detail, null), server: r.world_id === null,
   };
-  return nameless(e) ? { ...e, accountId: null, who: null, role: null, detail: namelessDetail(e) } : e;
+  return nameless(e) ? { ...e, accountId: null, who: null, role: null, detail: namelessDetail(e) } : fromPlayer(e) ? { ...e, detail: playerDetail(e.detail) } : e;
 }
 
 export interface Filter { kind?: string | null; level?: string | null; q?: string | null; before?: number | null; after?: number | null; limit?: number }

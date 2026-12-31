@@ -25,7 +25,12 @@ one piece. Passwords, keys, tokens and cookies are never kept. In what a change
 or live event carried, written text (page bodies, notes, chat lines, anything
 over 80 characters) is kept as its length only, never the words: the log is
 not a second copy of your world, and classified text stays only in its page.
-Anything that still repeats classified text is withheld whole. What people do
+Of what a player sent, only what kind of change it was is kept (ids, kinds,
+numbers), never a title, a name or a search, and a live update that went to
+players but not to you (a chat between two players, a mark only its author
+sees) is kept without what it carried: a player's private things stay
+private from the log too. Anything that still repeats classified text is
+withheld whole. What people do
 with the safety tools (Pause, lines and veils, check-ins) is kept without a
 name and without what was sent, and never travels with a problem report. Pictures and
 big lists are cut. Errors keep their message and stack.
