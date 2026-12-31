@@ -37,7 +37,9 @@ export const itemSnapshot = (it: any) => Object.fromEntries(ITEM_COLS.map((k) =>
 
 /** Apply a pending change (approve). `over` lets the GM edit it first. */
 export function applyChange(db: DB, ch: any, over: Record<string, any> = {}, by: string) {
-  const after = { ...JSON.parse(ch.after_json || '{}'), ...over };
+  // A new item is approved as it stands now: the GM may have changed it (a count, a GM note) while it waited.
+  const waiting = ch.kind === 'add' ? one<any>(db, 'SELECT * FROM items WHERE id = ?', ch.item_id) : null;
+  const after = { ...JSON.parse(ch.after_json || '{}'), ...(waiting ? itemSnapshot(waiting) : {}), ...over };
   tx(db, () => {
     if (ch.kind === 'add') {
       run(db, `UPDATE items SET status = 'approved', owner = ?, name = ?, qty = ?, weight = ?, note = ?, gm_note = ?, link = ?, image = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
@@ -355,7 +357,7 @@ export default function inventoryRoutes(d: Deps) {
 
   r.get('/transfers', (req, res) => {
     const c = ctx(res);
-    const limit = Math.min(200, Number(req.query.limit) || 50);
+    const limit = Math.max(1, Math.min(200, Math.trunc(Number(req.query.limit)) || 50));
     const nm = names(db, c.world.id);
     const rows = isGM(res)
       ? all<any>(db, 'SELECT * FROM transfers WHERE world_id = ? ORDER BY at DESC LIMIT ?', c.world.id, limit)
@@ -599,6 +601,7 @@ export default function inventoryRoutes(d: Deps) {
     tx(db, () => {
       run(db, 'UPDATE items SET owner = ?, name = ?, qty = ?, weight = ?, note = ?, gm_note = ?, link = ?, image = ?, updated_at = ?, updated_by = ? WHERE id = ?',
         next.owner, next.name, next.qty, next.weight, next.note, next.gm_note, next.link, next.image, next.updated_at, next.updated_by, it.id);
+      if (it.status === 'pending') run(db, `UPDATE item_changes SET owner = ?, after_json = ? WHERE item_id = ? AND kind = 'add' AND status = 'pending'`, next.owner, JSON.stringify(itemSnapshot(next)), it.id);
       if (isGM(res)) gmAlert(res, 'edit', it.id, it.owner, itemSnapshot(it), itemSnapshot(next), reason);
     });
     audit(db, c.world.id, me(res), 'item.update', `${it.owner}->${next.owner} ${next.name} x${next.qty}`);
@@ -630,6 +633,8 @@ export default function inventoryRoutes(d: Deps) {
     const reason = gmReason(res, { reason: req.body?.reason ?? req.query.reason, quiet: req.body?.quiet ?? req.query.quiet }, it.owner);
     tx(db, () => {
       run(db, 'DELETE FROM items WHERE id = ?', it.id);
+      // Nothing left to decide: a waiting request for it closes too.
+      run(db, `UPDATE item_changes SET status = 'rejected', decided_by = ?, decided_at = ? WHERE item_id = ? AND status = 'pending'`, me(res), now(), it.id);
       if (isGM(res)) gmAlert(res, 'remove', it.id, it.owner, itemSnapshot(it), null, reason);
     });
     audit(db, c.world.id, me(res), 'item.remove', `${it.owner} ${it.name}`);

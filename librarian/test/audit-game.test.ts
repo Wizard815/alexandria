@@ -11,6 +11,26 @@ after(() => k?.close());
 const items = async (who: string) => (await k.ok('GET', k.w(`/inventory?owner=${k.ID[who]}`), k.T.gm)).items as any[];
 const approvals = () => k.ok('GET', k.w('/approvals'), k.T.gm);
 
+test('AuditGame_Approve: what the GM changed on a waiting item stays when it is approved', async () => {
+  const p = await k.ok('POST', k.w('/inventory'), k.T.jess, { name: 'Odd ring', qty: 5 });
+  await k.ok('PATCH', k.w(`/inventory/${p.id}`), k.T.gm, { qty: 1, gmNote: 'cursed', quiet: true });
+  const ch = (await approvals()).items.find((x: any) => x.item_id === p.id);
+  assert.equal(ch.after.qty, 1, 'the list shows the item as it is now');
+  await k.ok('POST', k.w(`/approvals/${ch.id}`), k.T.gm, { action: 'approve' });
+  const it = (await items('jess')).find((x) => x.id === p.id);
+  assert.deepEqual([it.status, it.qty, it.gm_note], ['approved', 1, 'cursed']);
+});
+
+test('AuditGame_Approve: deleting a waiting item closes its request', async () => {
+  const p = await k.ok('POST', k.w('/inventory'), k.T.jess, { name: 'Cloud in a jar' });
+  await k.ok('DELETE', k.w(`/inventory/${p.id}?quiet=1`), k.T.gm);
+  assert.ok(!(await approvals()).items.some((x: any) => x.item_id === p.id));
+});
+
+test('AuditGame_Transfers: an odd limit is not a server error', async () => {
+  for (const n of ['1.5', '-3', 'x']) assert.equal((await k.call('GET', k.w(`/inventory/transfers?limit=${n}`), k.T.jess)).status, 200);
+});
+
 test('AuditGame_Calendar: a bad new time leaves the ask to reschedule open', async () => {
   const s = await k.ok('POST', k.w('/calendar'), k.T.gm, { title: 'Session', startsAt: '2027-01-01T18:00:00Z', endsAt: '2027-01-01T21:00:00Z' });
   const ask = await k.ok('POST', k.w(`/calendar/${s.id}/reschedule`), k.T.jess, { reason: 'Away' });
