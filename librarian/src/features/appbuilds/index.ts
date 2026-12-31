@@ -217,7 +217,8 @@ function sendFile(dir: string, file: string, res: Response, head: boolean) {
   res.setHeader('Content-Disposition', `attachment; filename="${file}"`);
   res.setHeader('Cache-Control', 'no-store');
   if (head) return res.end();
-  fs.createReadStream(full).pipe(res);
+  // pipeline, not pipe: a download that is cancelled closes the file too.
+  pipeline(fs.createReadStream(full), res).catch(() => undefined);
 }
 
 /** Builds that people made from source and that wait for an admin's OK. Never offered to the apps. */

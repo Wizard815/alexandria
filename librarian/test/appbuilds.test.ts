@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -322,4 +323,17 @@ test('AppBuilds_updater: the Mac updater file downloads the build, builds when t
   assert.ok(!('hash' in list[0]), 'the key hash is never shown');
   await ok('DELETE', `/api/admin/apps/updaters/${list[0].id}`, T.admin);
   assert.equal((await call('GET', `/api/apps/source/latest?k=${encodeURIComponent(again.key)}`)).status, 401);
+});
+
+test('AppBuilds_cancelled: a download that is cancelled does not leave the build open on the server', { skip: !fs.existsSync('/proc/self/fd') }, async () => {
+  const file = 'Alexandria-0.0.1-android-cancelled.apk';
+  const abs = path.join(apps, file);
+  fs.mkdirSync(apps, { recursive: true });
+  fs.writeFileSync(abs, Buffer.alloc(20_000_000));
+  const open = () => fs.readdirSync('/proc/self/fd').filter((f) => { try { return fs.readlinkSync(`/proc/self/fd/${f}`) === fs.realpathSync(abs); } catch { return false; } }).length;
+  const t = await ok('POST', `/api/apps/builds/${file}/ticket`, T.pat);
+  await new Promise<void>((done) => { const q = http.get(base + t.url, (r) => r.once('data', () => { q.destroy(); done(); })); q.on('error', () => { /* cut on purpose */ }); });
+  for (let i = 0; i < 50 && open(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(open(), 0);
+  fs.rmSync(abs);
 });
