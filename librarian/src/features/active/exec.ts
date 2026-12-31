@@ -115,6 +115,8 @@ export function undoFor(c: Call, before: Snap, r: CallResult): Call[] | null {
     case 'damage_combatant': case 'heal_combatant': {
       const b = before.combat.list.find((x) => x.id === c.args.combatant);
       if (!b) return null;
+      // The blow killed it and defeated creatures leave the tracker: add it again.
+      if (j.removed) return putBack(b, before);
       // Temp HP, concentration or death saves moved too: a plain heal/damage back would not put them right.
       const same = (a: unknown, z: unknown) => JSON.stringify(a ?? null) === JSON.stringify(z ?? null);
       if ((typeof j.tempHp === 'number' && j.tempHp !== (b.temp_hp ?? 0)) || ('concentration' in j && !same(j.concentration, parseJson(b.concentration, null))) || ('deathSaves' in j && !same(j.deathSaves, parseJson(b.death_saves, null)))) return [restore(b)];

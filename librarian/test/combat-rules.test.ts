@@ -384,3 +384,26 @@ test('Combat_Turn: rolls coming in before the first turn is over still put the h
   await patch(b, { initiative: 17 });
   assert.deepEqual(await upNow(), [1, 'Beech']);
 });
+
+test('Combat_Defeated: healed or undone, a creature is no longer Defeated; one the tracker removed comes back', async () => {
+  await emptyFight();
+  const id = await add({ name: 'Grub', initiative: 5, hp: 10 });
+  await patch(id, { damage: 10 });
+  assert.deepEqual((await view(id)).effects.map((e: any) => e.name), ['Defeated']);
+  await patch(id, { heal: 4 });
+  assert.deepEqual((await view(id)).effects, []);
+  const hit = await execCalls(k.deps, k.W, [{ tool: 'damage_combatant', args: { combatant: id, amount: 9 } }]);
+  assert.ok((await execCalls(k.deps, k.W, hit.undo!)).ok);
+  assert.deepEqual([(await view(id)).hp, (await view(id)).effects], [4, []]);
+  // With "take defeated creatures out" on, the undo adds it again, and the turn it died on is its own again.
+  await add({ name: 'Moth', initiative: 1, hp: 10 });
+  await k.ok('PATCH', k.w('/settings'), k.T.gm, { combatRemoveDefeated: true });
+  await k.ok('PUT', k.w('/live/combat'), k.T.gm, { active: true, round: 3, turn: 0 });
+  const kill = await execCalls(k.deps, k.W, [{ tool: 'damage_combatant', args: { combatant: id, amount: 9 } }]);
+  assert.deepEqual(await upNow(), [3, 'Moth']);
+  assert.ok((await execCalls(k.deps, k.W, kill.undo!)).ok);
+  assert.deepEqual(await upNow(), [3, 'Grub']);
+  const back = (await k.ok('GET', k.w('/live/combat'), k.T.gm)).combatants.find((x: any) => x.name === 'Grub');
+  assert.deepEqual([back.hp, back.effects], [4, []]);
+  await k.ok('PATCH', k.w('/settings'), k.T.gm, { combatRemoveDefeated: false });
+});

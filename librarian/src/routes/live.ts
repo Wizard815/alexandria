@@ -262,6 +262,8 @@ export default function liveRoutes(d: Deps) {
     let eff: Effect[] = b.effects !== undefined ? normEffects(b.effects, { ids: combatantIds(c.world.id), selfId: x.id, currentId: currentId(c.world.id), existing: had }) : had;
     const fell = !x.account_id && known(hp) && hp! <= 0 && !(known(x.hp) && x.hp <= 0);
     if (fell && !eff.some((e) => String(e?.name ?? e).toLowerCase() === 'defeated')) eff = [...eff, { name: 'Defeated' }];
+    // Healed (or a wrong hit undone): back above 0 HP it is no longer defeated.
+    if (!x.account_id && b.effects === undefined && known(x.hp) && x.hp <= 0 && known(hp) && hp! > 0) eff = eff.filter((e) => String(e?.name ?? e).toLowerCase() !== 'defeated');
     // Stable and Dead tags follow the death saves, unless the GM is setting the conditions by hand.
     for (const t of hookTags) if (!eff.some((e) => String(e?.name ?? e).toLowerCase() === t.name.toLowerCase())) eff = [...eff, { name: t.name, ...(t.rounds ? { rounds: t.rounds } : {}) }];
     if (isPc && b.effects === undefined && (b.damage !== undefined || b.deathSave !== undefined || b.deathSaves !== undefined || b.heal !== undefined || b.hp !== undefined)) eff = syncDeathTags(eff, f.deathSaves);
