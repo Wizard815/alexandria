@@ -321,10 +321,12 @@ export function toolShare(messages: ChatMessage[], b: Budget, n: number): number
 /**
  * Keep a request inside the model's window (about 3 characters a token, 80% of it, the rest for the answer): the
  * oldest tool results are cut down first, then the oldest history turns go. The system prompt and the newest
- * message always stay.
+ * message always stay, and so does the question being answered (its message carries `said`): its context block is cut
+ * short last. `toolChars` is how long the offered tools' descriptions are, which the window holds too.
  */
-export function fitToBudget(messages: ChatMessage[], tokens: number): ChatMessage[] {
-  const limit = Math.floor(tokens * 3 * 0.8);
+export function fitToBudget(messages: ChatMessage[], tokens: number, toolChars = 0): ChatMessage[] {
+  const window = Math.floor(tokens * 3 * 0.8);
+  const limit = Math.max(window - toolChars, Math.floor(window / 2));
   const size = (m: ChatMessage) => (typeof m.content === 'string' ? m.content.length : 0) + JSON.stringify((m as any).tool_calls ?? '').length;
   let total = messages.reduce((n, m) => n + size(m), 0);
   if (total <= limit) return messages;
@@ -335,11 +337,14 @@ export function fitToBudget(messages: ChatMessage[], tokens: number): ChatMessag
   }
   // Then whole history turns, oldest first (never the system prompt, the last message, or a tool reply without its call).
   while (total > limit) {
-    const i = out.findIndex((m, k) => k > 0 && k < out.length - 1 && (m.role === 'user' || m.role === 'assistant') && !(m as any).tool_calls);
+    const i = out.findIndex((m, k) => k > 0 && k < out.length - 1 && (m.role === 'user' || m.role === 'assistant') && !(m as any).tool_calls && m.said === undefined);
     if (i < 0) break;
     total -= size(out[i]);
     out.splice(i, 1);
   }
+  const q = out.find((m) => m.said !== undefined && typeof m.content === 'string');
+  const end = q ? q.content!.lastIndexOf('\n</context>') : -1;
+  if (q && total > limit && end > 0) q.content = `${q.content!.slice(0, Math.max(400, end - (total - limit)))} …(cut to fit the context window)${q.content!.slice(end)}`;
   return out;
 }
 
@@ -1276,7 +1281,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       const tm = performance.now();
       let r;
       try {
-        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
+        const offered = last ? undefined : offerNow();
+        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens, offered ? JSON.stringify(offered).length : 0), tools: offered, parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
         mustCall = false;
       } finally { T.modelMs += ms(tm); }
       T.rounds++;
