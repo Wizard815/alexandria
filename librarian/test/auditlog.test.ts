@@ -270,3 +270,27 @@ test('TestAuditLog_AnAdminsScribeKeyDoesNotReadTheServersOwnEntries', async () =
     assert.equal(await has(key), false, 'a key for one world does not');
   } finally { k.close(); }
 });
+
+test('TestAuditLog_NeverSaysWhoUsedTheSafetyTools: no name, role or answer in the log, its report, its export or a problem report', async () => {
+  const k = await boot({ settings: { auditLogReads: 'all' } });
+  try {
+    const topics = (await k.ok('GET', k.w('/safety'), k.T.jess)).topics;
+    await k.ok('PUT', k.w('/safety/mine'), k.T.jess, { answers: { [topics[0].id]: 'line' }, anonymous: true, done: true });
+    await k.ok('POST', k.w('/safety/pause'), k.T.jess, { kind: 'skip' });
+    await k.ok('POST', k.w('/safety/checkin'), k.T.gm, {});
+    await k.ok('POST', k.w('/safety/checkin/answer'), k.T.jess, { mood: 'talk', anonymous: true });
+    // Rows an older version wrote, with the name on them.
+    run(k.deps.db, `INSERT INTO auditlog_entries (world_id, at, kind, name, account_id, role, detail) VALUES (?, ?, 'request', 'POST /safety/pause', ?, 'player', '{"body":{"kind":"skip"}}')`, k.W, new Date().toISOString(), k.ID.jess);
+    const rep = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { summary: 'The map is slow', client: { recent: [{ kind: 'call', method: 'POST', path: '/safety/pause', status: 0 }, { kind: 'call', method: 'GET', path: '/map/ids', status: 500 }] } });
+
+    const list = (await k.ok('GET', k.w('/auditlog?limit=500'), k.T.gm)).entries;
+    const safety = list.filter((e: any) => / \/safety/.test(e.name));
+    assert.ok(safety.filter((e: any) => e.name === 'POST /safety/pause').length === 2 && safety.some((e: any) => e.name === 'PUT /safety/mine'), 'the log still shows that it happened');
+    for (const e of safety) assert.deepEqual([e.accountId, e.who, e.role, e.detail?.body], [null, null, null, undefined], JSON.stringify(e));
+    const exported = (await k.call('GET', k.w('/auditlog/export?format=ndjson'), k.T.gm)).text;
+    for (const l of exported.split('\n').filter((x) => / \/safety/.test(x))) assert.ok(!/jess|player|"line"|talk|skip/.test(l) && !l.includes(k.ID.jess), l);
+    const full = await k.ok('GET', k.w(`/auditlog/reports/${rep.id}`), k.T.gm);
+    assert.ok(!/safety/.test(JSON.stringify(full)), JSON.stringify(full));
+    assert.equal(full.client.recent.length, 1);
+  } finally { k.close(); }
+});

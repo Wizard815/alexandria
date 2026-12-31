@@ -42,6 +42,15 @@ const PROSE = /^(body|markdown|md|text|content|description|notes?|summary|messag
 const SHORT_TEXT = 80;
 
 /**
+ * What the safety tools promise nobody is told (docs/SAFETY_TOOLS.md): who paused the table, who drew a line, who sent a
+ * check-in without their name. These requests are kept, and shown when an older version kept them, with no name on them
+ * and nothing of what was sent.
+ */
+const NAMELESS = /^[A-Z]+ \/+safety(\/|$)/i;
+export const nameless = (e: { kind: string; name: string }): boolean => (e.kind === 'request' || e.kind === 'error') && NAMELESS.test(e.name);
+const namelessDetail = (e: { kind: string; detail?: any }) => (e.kind === 'error' ? e.detail : { ...(e.detail?.write !== undefined ? { write: e.detail.write } : {}), withheld: 'the safety tools never say who' });
+
+/**
  * A copy that is safe and small to keep: secrets replaced, long text and lists cut, depth limited. `prose`: what a
  * change or event carried, so written text is kept as its length (see PROSE); errors keep their words.
  */
@@ -159,6 +168,7 @@ export class Recorder {
       return this.soon();
     }
     if (!this.keeps(e)) return;
+    if (nameless(e)) e = { ...e, accountId: null, role: null, detail: namelessDetail(e) };
     if (e.worldId && this.prefsFor(e.worldId).detail === 'light' && e.kind !== 'error' && e.kind !== 'client' && e.kind !== 'note' && e.kind !== 'report' && e.level !== 'error') {
       const d = e.detail as any;
       e = { ...e, detail: d && typeof d === 'object' ? { ...(d.write !== undefined ? { write: d.write } : {}), ...(d.type ? { type: d.type } : {}), ...(d.job ? { job: d.job } : {}) } : undefined };
@@ -269,10 +279,13 @@ function names(db: DB, worldId: string): Record<string, string> {
   return out;
 }
 
-const toEntry = (r: any, who: Record<string, string>): Entry => ({
-  id: r.id, at: r.at, sessionId: r.session_id, kind: r.kind, name: r.name, level: r.level, accountId: r.account_id,
-  who: r.account_id ? who[r.account_id] ?? null : null, role: r.role, status: r.status, ms: r.ms, detail: parseJson(r.detail, null), server: r.world_id === null,
-});
+function toEntry(r: any, who: Record<string, string>): Entry {
+  const e: Entry = {
+    id: r.id, at: r.at, sessionId: r.session_id, kind: r.kind, name: r.name, level: r.level, accountId: r.account_id,
+    who: r.account_id ? who[r.account_id] ?? null : null, role: r.role, status: r.status, ms: r.ms, detail: parseJson(r.detail, null), server: r.world_id === null,
+  };
+  return nameless(e) ? { ...e, accountId: null, who: null, role: null, detail: namelessDetail(e) } : e;
+}
 
 export interface Filter { kind?: string | null; level?: string | null; q?: string | null; before?: number | null; after?: number | null; limit?: number }
 

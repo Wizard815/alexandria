@@ -5,7 +5,7 @@ import type { DB } from '../../core/db.ts';
 import { all, one, run } from '../../core/db.ts';
 import { id as newId, now, parseJson } from '../../core/util.ts';
 import { featureSetting, DEFAULT_SETTINGS, type WorldSettings } from '../../core/policy.ts';
-import { clean, entries, type Entry } from './store.ts';
+import { clean, entries, nameless, type Entry } from './store.ts';
 
 export const REPORTS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS auditlog_reports (
@@ -54,11 +54,17 @@ export function serverSlice(db: DB, worldId: string, accountId: string): Entry[]
   return [...problems, ...rest].slice(0, SERVER_MAX).sort((a, b) => b.id - a.id);
 }
 
+/** A report names its sender, so it never carries what the safety tools promise not to tell (a Pause that failed on their screen). */
+function withoutSafety(c: ClientLog): ClientLog {
+  if (!Array.isArray(c.recent)) return c;
+  return { ...c, recent: c.recent.filter((x: any) => !nameless({ kind: 'request', name: `${String(x?.method ?? 'GET')} ${String(x?.path ?? '').replace(/^\/api\/worlds\/[^/]+/, '')}` })) };
+}
+
 export function addReport(db: DB, r: { worldId: string; sessionId: string | null; accountId: string; role: string; category: Category; summary: string; page: string | null; client: ClientLog | null }): string {
   const id = newId('rep_');
   const server = serverSlice(db, r.worldId, r.accountId);
   run(db, 'INSERT INTO auditlog_reports (id, world_id, session_id, account_id, role, at, category, summary, page, client, server) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, r.worldId, r.sessionId, r.accountId, r.role, now(), r.category, r.summary, r.page, r.client ? JSON.stringify(clean(r.client)) : null, JSON.stringify(server));
+    id, r.worldId, r.sessionId, r.accountId, r.role, now(), r.category, r.summary, r.page, r.client ? JSON.stringify(clean(withoutSafety(r.client))) : null, JSON.stringify(server));
   return id;
 }
 
@@ -73,7 +79,7 @@ function names(db: DB, worldId: string): Record<string, string> {
 const toReport = (r: any, who: Record<string, string>, full: boolean): Report => ({
   id: r.id, at: r.at, sessionId: r.session_id, accountId: r.account_id, who: r.account_id ? who[r.account_id] ?? null : null, role: r.role,
   category: r.category, summary: r.summary, page: r.page, status: r.status, note: r.note, updatedAt: r.updated_at,
-  client: full ? parseJson(r.client, null) : null, server: full ? parseJson(r.server, []) : [],
+  client: full ? parseJson(r.client, null) : null, server: full ? parseJson<Entry[]>(r.server, []).filter((e) => !nameless(e)) : [],
 });
 
 export function listReports(db: DB, worldId: string, opts: { status?: string | null; sessionId?: string | null; limit?: number } = {}): Report[] {
