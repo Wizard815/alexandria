@@ -314,3 +314,20 @@ test('TestAdminAuth_AdminKeysWorkFromAnAdminSession', async () => {
     assert.equal((await h.call('GET', '/api/admin/overview', made.key)).status, 401);
   } finally { h.close(); }
 });
+
+test('TestAdminAuth_ANewPasswordEndsAdminSessionsToo', async () => {
+  const h = await boot();
+  try {
+    const admin = async (password: string) => (await adminLogin(h, { password })).body.token as string;
+    const works = async (t: string) => (await h.call('GET', '/api/admin/accounts', t)).status;
+    const a = await admin(PW);
+    await h.ok('POST', '/api/me/password', h.tableAdmin, { current: PW, password: 'second password 123' });
+    assert.equal(await works(a), 401, 'changing the password ends admin sessions');
+    const b = await admin('second password 123');
+    const id = (await h.ok('GET', '/api/admin/accounts', b)).find((x: any) => x.username === 'wizard').id;
+    const codes = [(await h.ok('POST', `/api/admin/accounts/${id}/reset-code`, b)).code, (await h.ok('POST', `/api/admin/accounts/${id}/reset-code`, b)).code];
+    await h.ok('POST', '/api/auth/reset', undefined, { username: 'wizard', code: codes[0], password: 'third password 123' });
+    assert.equal(await works(b), 401, 'a reset code signs the account out everywhere, the admin pages too');
+    assert.equal((await h.call('POST', '/api/auth/reset', undefined, { username: 'wizard', code: codes[1], password: 'fourth password 123' })).status, 400, 'an older code does not reset it again');
+  } finally { h.close(); }
+});

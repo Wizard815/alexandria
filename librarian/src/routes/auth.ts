@@ -124,7 +124,7 @@ export default function authRoutes(d: Deps) {
       throw new HttpError(400, 'That code is wrong or has expired');
     }
     tx(db, () => {
-      run(db, 'UPDATE reset_codes SET used = 1 WHERE code_hash = ?', row.code_hash);
+      run(db, 'UPDATE reset_codes SET used = 1 WHERE account_id = ?', row.id);
       run(db, 'UPDATE accounts SET pass_hash = ? WHERE id = ?', hashPassword(password), row.id);
       run(db, 'DELETE FROM sessions WHERE account_id = ?', row.id);
       run(db, 'DELETE FROM adminauth_sessions WHERE account_id = ?', row.id);
