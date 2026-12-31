@@ -10,13 +10,14 @@ Compose merges it on top.
 | [`../.env.example`](../.env.example) | Settings for the server setup in `deploy/` |
 | [`../docker-compose.override.example.yml`](../docker-compose.override.example.yml) | Change the server setup: prebuilt image, memory limits, log rotation |
 | [`ollama.override.yml`](ollama.override.yml) | Run a local model next to Alexandria |
-| [`argos.override.yml`](argos.override.yml) | Point chat, audit and embeddings at an Argos (llama-server) on another machine |
+| [`argos.override.yml`](argos.override.yml) | Point the model jobs (chat, audit, embeddings, speech, voice, rerank) at an Argos (llama-server) on another machine |
 | [`whisper.override.yml`](whisper.override.yml) | Run a faster-whisper server for speech to text (the audio job) |
 | [`kokoro.override.yml`](kokoro.override.yml) | Run a Kokoro server for text to speech (the voice job) |
 | [`kanka-stdio.override.yml`](kanka-stdio.override.yml) | Build the `with-kanka` image and run mcp-kanka inside it |
 | [`mcp-stdio.example.json`](mcp-stdio.example.json) | The shape of `ALX_MCP_STDIO` |
 | [`data-folder.override.yml`](data-folder.override.yml) | Keep data in a host folder instead of a Docker volume |
 | [`existing-proxy.override.yml`](existing-proxy.override.yml) | Turn off the bundled Caddy when you already run a proxy |
+| [`nginx.override.yml`](nginx.override.yml) | Publish the port on 127.0.0.1 only, for nginx on the same machine (what `scripts/build.sh up-nginx` uses) |
 | [`nginx.conf.example`](nginx.conf.example) | nginx in front of Alexandria |
 | [`traefik.override.yml`](traefik.override.yml) | Traefik in front of Alexandria |
 | [`Caddyfile.lan.example`](Caddyfile.lan.example) | HTTPS on a home network with no public domain |
@@ -45,6 +46,7 @@ docker compose up -d --build        # picks up docker-compose.override.yml by it
 |---|---|
 | `app` (default) | Node only. Enough for every connector except local stdio MCP servers that need Python. |
 | `with-kanka` | Adds Python, uv and mcp-kanka (`MCP_KANKA_SPEC`, default the Wizard815 fork). |
+| `with-obsidian` | Adds Obsidian's headless client for Obsidian Sync sources ([HOSTING.md](../../docs/HOSTING.md#obsidian-sync)). |
 
 | Build argument | Default | Use |
 |---|---|---|

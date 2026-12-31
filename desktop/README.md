@@ -69,7 +69,7 @@ Icons in `src-tauri/icons/` are generated from `app-icon.png`
 (`npm run icons`); that image comes from `web/scripts/make-icons.mjs`.
 
 Linux packaging: `npx tauri build --no-bundle` then `../scripts/package-linux.sh`
-makes `Alexandria-<release>-linux-x86_64.tar.gz` (binary, icon, .desktop file and an
+makes `Alexandria-<release>-<version>-linux-x86_64.tar.gz` (binary, icon, .desktop file and an
 `install.sh` that copies them under `~/.local`). Windows: `npx tauri build --bundles nsis`
 (the setup .exe). macOS: `npx tauri build --target universal-apple-darwin --bundles dmg`.
 
@@ -110,7 +110,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   HP, mana and conditions; for the GM, whose turn it is) and *Alexandria: table* (4x2: world date,
   the fight or session or next game night, quick events, the bars, and what waits for you). Link
   them in the app: More, This device, Home-screen widget. That makes a widget key on the server
-  (`alx_wdg_`, read-only, opens only `GET /api/worlds/<world>/glance`) and hands it to the app
+  (`alx_wdg_`, opens only `/api/worlds/<world>/glance`: read it, answer a quick event, roll a die, press a panel's button) and hands it to the app
   through `/app-link/widget#k=...&w=...`; `app_link` in `src/lib.rs` writes `widget.json`
   (server, world, key) next to `settings.json`, where only this app can read it. Changing server
   forgets it. The widgets load every 30 minutes (Android's shortest period), when you leave the
@@ -170,8 +170,7 @@ npx tauri android build --apk --target aarch64           # arm64 only, faster
   library page at once. The app opens with no connection through the service worker, which needs the
   server on https (or localhost); on plain http the copy shows only while the app is already open.
 - **Answer from the notification** (Android): a quick event's notification has "Roll for me" or its
-  first three choices. A tap answers with the widget's key (`POST /glance/answer`, its one allowed
-  write), so it needs the widget link for that world; without it, a tap opens the app.
+  first three choices. A tap answers with the widget's key (`POST /glance/answer`), so it needs the widget link for that world; without it, a tap opens the app.
 - **Tray** (desktop, `src/tray.rs`): closing the window keeps Alexandria in the tray (menu bar on
   macOS), so notifications keep coming. The tray menu: Open, Show Assistant, Keep running when the
   window is closed, Start with the computer (autostart plugin, starts in the tray), Quit.

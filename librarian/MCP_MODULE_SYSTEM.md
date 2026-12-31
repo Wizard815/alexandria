@@ -1,5 +1,8 @@
 # MCP Module System Design for Alexandria Librarian
 
+> **Old and not used.** An early design, kept for reference. Alexandria is one server (`librarian/`) and one web app
+> (`web/`); see [docs/CONNECTORS.md](../docs/CONNECTORS.md).
+
 ## Architecture Overview
 
 ```

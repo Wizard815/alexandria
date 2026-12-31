@@ -1,5 +1,8 @@
 # Alexandria Library Setup Guide
 
+> **Old and not used.** An early design, kept for reference. Alexandria is one server (`librarian/`) and one web app
+> (`web/`); see [docs/HOSTING.md](../../docs/HOSTING.md).
+
 This guide covers setting up the Alexandria Library with the Librarian, Admin GUI, and modular MCP modules.
 
 ## Architecture Overview
