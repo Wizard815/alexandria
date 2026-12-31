@@ -200,11 +200,12 @@ export function resetStuckBuilds(db: DB) {
   run(db, "UPDATE audio_sessions SET rec_status = NULL WHERE rec_status IN ('queued', 'building')");
 }
 
-/** Stopped sessions that still have raw chunks and no recording: build them, oldest first. Also clears chunks of built sessions. */
-export function sweepRecordings(d: Deps, nowMs = Date.now()) {
+/** Stopped sessions that still have raw chunks and no recording: build them, oldest first (not those in `skip`). Also clears chunks of built sessions. */
+export function sweepRecordings(d: Deps, nowMs = Date.now(), skip: ReadonlySet<string> = new Set()) {
   if (!d.dataDir) return;
   const cutoff = new Date(nowMs - 5 * 60_000).toISOString();
   for (const s of all<SessionRow>(d.db, "SELECT * FROM audio_sessions WHERE stopped_at IS NOT NULL AND stopped_at < ? AND audio_deleted_at IS NULL AND (rec_status IS NULL OR rec_status = 'ready') ORDER BY started_at", cutoff)) {
+    if (skip.has(s.id)) continue; // Still being listened to again: its chunks are needed, and the build follows.
     if (s.rec_status === 'ready') { cleanChunks(d, s.id); continue; }
     if (chunkFiles(d, s.id).length) enqueueBuild(d, s.id);
   }

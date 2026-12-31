@@ -127,8 +127,13 @@ export class ModelUnavailable extends Error {
   job: Job;
   /** The HTTP status the server answered with, if it answered. */
   status?: number;
+  /** It was reached but took too long. */
+  timedOut = false;
   constructor(job: Job, message: string, status?: number) { super(message); this.job = job; this.status = status; }
 }
+
+/** Nothing is there to answer (no model set, no connection, calls switched off, a server in front of a model that is down): it says nothing about the request, so trying again later is right. */
+export const modelAway = (err: unknown): boolean => err instanceof ModelUnavailable && !err.timedOut && (err.status === undefined ? !(err instanceof ClassifiedRefused) : [502, 503, 504].includes(err.status));
 
 /**
  * The last line of defence: text about to go to a model repeats classified
@@ -675,6 +680,8 @@ class Guard {
   clear() { clearTimeout(this.timer); this.off?.(); }
 }
 
+const tooSlow = (job: Job, message: string) => Object.assign(new ModelUnavailable(job, message), { timedOut: true });
+
 /** What the server said, in a few words (OpenAI-style { error: { message } } or plain text). */
 function serverMessage(text: string): string {
   try {
@@ -750,7 +757,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
       guard.clear();
       recordCall(d.db, { job, model: c.model, status: 0, ms: performance.now() - t0 });
       trailModel(d, job, c.model, 0, performance.now() - t0, guard.timedOut ? 'timed out' : String(err?.message ?? err).slice(0, 200));
-      if (guard.timedOut) throw new ModelUnavailable(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+      if (guard.timedOut) throw tooSlow(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError') throw err;
       throw new ModelUnavailable(job, `The ${job} model did not answer: ${String(err?.message ?? err).slice(0, 160)}`);
     }
@@ -794,7 +801,7 @@ async function readBody(s: Sent, job: Job, c: JobConfig, signal?: AbortSignal): 
       parts.push(value);
     }
   } catch (err: any) {
-    if (s.guard.timedOut) throw new ModelUnavailable(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+    if (s.guard.timedOut) throw tooSlow(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
     if (err?.name === 'AbortError' || signal?.aborted) throw err?.name === 'AbortError' ? err : new DOMException('Aborted', 'AbortError');
     throw new ModelUnavailable(job, `The ${job} model's answer broke off: ${String(err?.message ?? err).slice(0, 160)}`);
   } finally {
@@ -1184,7 +1191,7 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
         if (asm.done) break;
       }
     } catch (err: any) {
-      if (s.guard.timedOut) throw new ModelUnavailable(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+      if (s.guard.timedOut) throw tooSlow(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError' || signal?.aborted) throw err?.name === 'AbortError' ? err : new DOMException('Aborted', 'AbortError');
       if (err instanceof ModelUnavailable) throw err;
       throw new ModelUnavailable(job, `The ${job} model's stream broke: ${String(err?.message ?? err).slice(0, 160)}`);
