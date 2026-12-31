@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { boot, type Kit } from './audit-kit.ts';
 import { createKey } from '../src/core/auth.ts';
 import { createApp } from '../src/app.ts';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 const cleanups: (() => void)[] = [];
@@ -204,4 +205,34 @@ test('ModelGateway_ModelCallsOffFromTheEnvironmentAtStart', async () => {
   assert.equal((await k.call('GET', '/api/admin/model-calls', k.T.admin)).body.on, false);
   assert.equal((await k.call('POST', '/v1/chat/completions', k.T.gm, chat)).status, 503);
   assert.equal(upstream.length, 0);
+});
+
+test('ModelGateway_AStreamCutOffByEitherSideEndsCleanly', async () => {
+  // The model's server hangs up mid-answer, or talks on until its caller is gone.
+  let left = 0;
+  const model = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: {"choices":[]}\n\n');
+      if (body.includes('hang up')) return void setTimeout(() => res.destroy(), 50);
+      const t = setInterval(() => res.write('data: {"choices":[]}\n\n'), 20);
+      res.on('close', () => { clearInterval(t); left++; });
+    });
+  });
+  await new Promise<void>((r) => model.listen(0, '127.0.0.1', () => r()));
+  cleanups.push(() => { model.closeAllConnections(); model.close(); });
+  const k = await boot({ env: { ALX_MODEL_CHAT_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`, ALX_MODEL_CHAT_MODEL: 'chat-mock' } });
+  cleanups.push(k.close);
+  const ask = (content: string, signal?: AbortSignal) => fetch(`${k.base}/v1/chat/completions`, { method: 'POST', signal, headers: { Authorization: `Bearer ${k.T.gm}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ stream: true, messages: [{ role: 'user', content }] }) });
+  const cut = await ask('hang up', AbortSignal.timeout(5000));
+  await assert.rejects(cut.text(), (e: any) => e.name !== 'TimeoutError', 'the answer ends when the model does, it does not hang');
+  const stop = new AbortController();
+  const r = await ask('talk on', stop.signal);
+  await r.body!.getReader().read();
+  stop.abort();
+  for (let i = 0; i < 100 && !left; i++) await new Promise((x) => setTimeout(x, 20));
+  assert.equal(left, 1, 'the model stops when its caller leaves');
+  assert.equal((await k.call('GET', '/health')).status, 200);
 });
