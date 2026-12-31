@@ -4,7 +4,7 @@
 // other and written to the sheet log, so the GM can see every change, who
 // made it and where (the sheet, the combat tracker, the GM).
 import { type DB, all, one, run } from '../../core/db.ts';
-import { applyDamage, applyHeal, gainTempHp, syncDeathTags, type DeathSaves, type Effect } from '../../core/combatRules.ts';
+import { applyDamage, applyHeal, gainTempHp, syncDeathTags, type Concentration, type DeathSaves, type Effect } from '../../core/combatRules.ts';
 import { id, now, parseJson } from '../../core/util.ts';
 
 export interface Vitals { hp: number | null; maxHp: number | null; tempHp: number; conditions: string[] }
@@ -61,6 +61,7 @@ export function changeVitals(db: DB, worldId: string, accountId: string, ch: Vit
   const cb = combatantOf(db, worldId, accountId);
   let hp = before.hp, maxHp = before.maxHp, tempHp = before.tempHp;
   let deathSaves: DeathSaves | null = cb ? parseJson<DeathSaves | null>(cb.death_saves, null) : null;
+  let conc: Concentration | null = cb ? parseJson<Concentration | null>(cb.concentration, null) : null;
   const notes: string[] = [];
   if (ch.maxHp !== undefined) { maxHp = ch.maxHp; if (hp !== null && maxHp !== null && hp > maxHp) hp = maxHp; }
   if (ch.hp !== undefined) { hp = ch.hp; if (hp !== null && hp > 0) deathSaves = null; }
@@ -71,8 +72,8 @@ export function changeVitals(db: DB, worldId: string, accountId: string, ch: Vit
     notes.push(ch.tempHp > had ? `temporary HP now ${tempHp}` : `kept ${had} temporary HP (they do not stack)`);
   }
   if (ch.damage !== undefined && ch.damage > 0) {
-    const hit = applyDamage({ hp, maxHp, tempHp, isPc: true, concentration: null, deathSaves }, ch.damage, !!ch.crit);
-    hp = hit.hp; tempHp = hit.tempHp; deathSaves = hit.deathSaves;
+    const hit = applyDamage({ hp, maxHp, tempHp, isPc: true, concentration: conc, deathSaves }, ch.damage, !!ch.crit);
+    hp = hit.hp; tempHp = hit.tempHp; deathSaves = hit.deathSaves; conc = hit.concentration;
     notes.push(...hit.notes);
   }
   if (ch.heal !== undefined && ch.heal > 0) {
@@ -80,6 +81,8 @@ export function changeVitals(db: DB, worldId: string, accountId: string, ch: Vit
     hp = h.hp; deathSaves = h.deathSaves;
     if (h.revived) notes.push('back above 0 HP: death saves reset');
   }
+  // Down at 0 HP ends concentration however the HP got there, as in the tracker.
+  if (conc && hp !== null && hp <= 0 && !(before.hp !== null && before.hp <= 0)) { notes.push(`concentration on ${conc.spell} ends (down at 0 HP)`); conc = null; }
   const after: Vitals = { hp, maxHp, tempHp, conditions: ch.conditions ?? before.conditions };
   save(db, worldId, accountId, after);
   logDiff(db, worldId, accountId, before, after, note, source, by);
@@ -87,7 +90,7 @@ export function changeVitals(db: DB, worldId: string, accountId: string, ch: Vit
   if (cb && (after.hp !== cb.hp || after.maxHp !== cb.max_hp || after.tempHp !== (cb.temp_hp ?? 0) || ch.damage !== undefined || ch.heal !== undefined || ch.hp !== undefined)) {
     // Out of the tracker the sheet keeps no death saves; in it they follow the rules as for the GM's own changes.
     const eff = syncDeathTags(parseJson<Effect[]>(cb.effects, []), deathSaves);
-    run(db, 'UPDATE combatants SET hp = ?, max_hp = ?, temp_hp = ?, death_saves = ?, effects = ? WHERE id = ?', after.hp, after.maxHp, after.tempHp, deathSaves ? JSON.stringify(deathSaves) : null, JSON.stringify(eff), cb.id);
+    run(db, 'UPDATE combatants SET hp = ?, max_hp = ?, temp_hp = ?, concentration = ?, death_saves = ?, effects = ? WHERE id = ?', after.hp, after.maxHp, after.tempHp, conc ? JSON.stringify(conc) : null, deathSaves ? JSON.stringify(deathSaves) : null, JSON.stringify(eff), cb.id);
     combat = true;
   }
   return { before, after, notes, combat };
