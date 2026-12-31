@@ -22,6 +22,7 @@ import { ctx, names } from '../../routes/_shared.ts';
 import { addAlertSource, type Alert } from '../notify/alerts.ts';
 import { getMod } from '../mods/store.ts';
 import type { Feature } from '../types.ts';
+import { gmOnly } from '../../core/events.ts';
 import { addPost, advanceTurn, audienceOf, canSee, closeThread, createThread, deletePost, getThread, listThreads, markRead, nudgesDue, postRow, postsFor, SCHEMA, threadByChannel, threadOut, turnOf, updateThread, viewPost, type Thread } from './store.ts';
 import { run } from '../../core/db.ts';
 
@@ -98,8 +99,10 @@ addBridgeRoller((d, c, dice) => {
 
 // ---- live events and alerts ----
 
-function changed(d: Deps, t: Thread, post?: string) {
-  d.hub.emit(t.worldId, 'pbp', { thread: t.id, ...(post ? { post } : {}) }, audienceOf(t));
+/** `note`: a GM note came or went, which the players are not told. `was`: the scene before a change, so whoever just lost sight of it lets go of it. */
+function changed(d: Deps, t: Thread, post?: string, o: { note?: boolean; was?: Thread } = {}) {
+  const now = audienceOf(t), before = o.was ? audienceOf(o.was) : null;
+  d.hub.emit(t.worldId, 'pbp', { thread: t.id, ...(post ? { post } : {}) }, o.note ? gmOnly : (v) => now(v) || !!before?.(v));
 }
 
 // "Your turn" in a scene, and a nudge every nudgeHours while it stays your turn (each nudge is a new alert).
@@ -160,8 +163,9 @@ const feature: Feature = {
 
     r.patch('/:id', requireGM, (req, res) => {
       mustBeOn(d.db, W(res));
+      const was = getThread(d.db, W(res), String(req.params.id));
       const t = updateThread(d.db, W(res), String(req.params.id), req.body ?? {});
-      changed(d, t);
+      changed(d, t, undefined, { was });
       res.json(threadOut(d.db, t, viewer(res)));
     });
 
@@ -175,7 +179,7 @@ const feature: Feature = {
         const moved = o.autoAdvance && row.voice === 'ic' && turnOf(t) === v.accountId ? advanceTurn(d.db, t) : t;
         return { row, t: moved };
       });
-      changed(d, out.t, out.row.id);
+      changed(d, out.t, out.row.id, { note: out.row.voice === 'note' });
       void mirror(d, out.t, postRow(d.db, out.row.id));
       res.status(201).json({ post: viewPost(d.db, postRow(d.db, out.row.id), v), thread: threadOut(d.db, out.t, v) });
     });
@@ -185,7 +189,7 @@ const feature: Feature = {
       const t = seen(d.db, res, String(req.params.id));
       const p = deletePost(d.db, t, String(req.params.pid), viewer(res));
       if (p.outside_id && t.discordChannel) void bridgeRemove(d, t.worldId, t.discordChannel, p.outside_id);
-      changed(d, t, p.id);
+      changed(d, t, p.id, { note: p.voice === 'note' });
       res.json({ ok: true });
     });
 
