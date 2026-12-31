@@ -110,9 +110,9 @@ export default function calendarRoutes(d: Deps) {
     const x = one<any>(db, 'SELECT * FROM cal_reschedules WHERE id = ? AND session_id = ?', String(req.params.rid), s.id);
     if (!x) throw new HttpError(404, 'Reschedule request not found');
     const status = oneOf(req.body?.status, 'status', ['accepted', 'declined'] as const);
+    const start = status === 'accepted' && req.body?.moveTo ? isoDate(req.body.moveTo, 'moveTo') : null;
     run(db, 'UPDATE cal_reschedules SET status = ? WHERE id = ?', status, x.id);
-    if (status === 'accepted' && req.body?.moveTo) {
-      const start = isoDate(req.body.moveTo, 'moveTo');
+    if (start) {
       const len = Date.parse(s.ends_at) - Date.parse(s.starts_at);
       const end = new Date(Date.parse(start) + len).toISOString();
       run(db, 'UPDATE cal_sessions SET starts_at = ?, ends_at = ?, updated_at = ? WHERE id = ?', start, end, now(), s.id);
