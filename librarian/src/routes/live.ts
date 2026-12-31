@@ -6,7 +6,7 @@ import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
 import { COMBAT_ORDER, combatViewFor } from '../core/combatView.ts';
-import { moveTurn } from '../core/combatTurn.ts';
+import { keepTurn, moveTurn, removeCombatant } from '../core/combatTurn.ts';
 import { damageHooks, foesHalfDownHooks, later, type HookEffect } from '../core/hooks.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
@@ -189,8 +189,8 @@ export default function liveRoutes(d: Deps) {
     const ac = int(b.ac, 'ac', { min: 0, max: 99, optional: true });
     const sbPage = b.statblockPage ? str(b.statblockPage, 'statblockPage', { max: 80 }) : null;
     const eff = normEffects(b.effects, { ids: combatantIds(c.world.id), selfId: x.id, currentId: null, existing: [] });
-    run(db, 'INSERT INTO combatants (id, world_id, name, account_id, is_pc, initiative, hp, max_hp, effects, hidden, ac, statblock_page, temp_hp, concentration, death_saves) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.id, c.world.id, x.name, acc, acc ? 1 : 0, x.initiative ?? 0, x.hp, x.max_hp ?? x.hp, JSON.stringify(eff), b.hidden ? 1 : 0, ac, sbPage,
-      b.tempHp !== undefined ? int(b.tempHp, 'tempHp', { min: 0, max: 99999 }) : seed?.tempHp ?? 0, jsonOrNull(b.concentration === undefined ? null : concInput(b.concentration)), jsonOrNull(deathInput(b.deathSaves)));
+    keepTurn(db, c.world.id, () => run(db, 'INSERT INTO combatants (id, world_id, name, account_id, is_pc, initiative, hp, max_hp, effects, hidden, ac, statblock_page, temp_hp, concentration, death_saves) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.id, c.world.id, x.name, acc, acc ? 1 : 0, x.initiative ?? 0, x.hp, x.max_hp ?? x.hp, JSON.stringify(eff), b.hidden ? 1 : 0, ac, sbPage,
+      b.tempHp !== undefined ? int(b.tempHp, 'tempHp', { min: 0, max: 99999 }) : seed?.tempHp ?? 0, jsonOrNull(b.concentration === undefined ? null : concInput(b.concentration)), jsonOrNull(deathInput(b.deathSaves))));
     if (acc && !seed && (x.hp !== null || x.max_hp !== null) && fromCombat(db, c.world.id, acc, { hp: x.hp, maxHp: x.max_hp ?? x.hp, tempHp: b.tempHp !== undefined ? Number(b.tempHp) : 0 }, me(res), 'Joined combat')) d.hub.emit(c.world.id, 'sheet', { accountId: acc }, gmAnd(acc));
     pushCombat(res);
     res.status(201).json({ id: x.id, initiative: x.initiative ?? 0, ...(rolled ? { rolled } : {}) });
@@ -265,14 +265,14 @@ export default function liveRoutes(d: Deps) {
     // Stable and Dead tags follow the death saves, unless the GM is setting the conditions by hand.
     for (const t of hookTags) if (!eff.some((e) => String(e?.name ?? e).toLowerCase() === t.name.toLowerCase())) eff = [...eff, { name: t.name, ...(t.rounds ? { rounds: t.rounds } : {}) }];
     if (isPc && b.effects === undefined && (b.damage !== undefined || b.deathSave !== undefined || b.deathSaves !== undefined || b.heal !== undefined || b.hp !== undefined)) eff = syncDeathTags(eff, f.deathSaves);
-    run(db, 'UPDATE combatants SET name = ?, initiative = ?, hp = ?, max_hp = ?, effects = ?, hidden = ?, ac = ?, temp_hp = ?, concentration = ?, death_saves = ? WHERE id = ?',
+    keepTurn(db, c.world.id, () => run(db, 'UPDATE combatants SET name = ?, initiative = ?, hp = ?, max_hp = ?, effects = ?, hidden = ?, ac = ?, temp_hp = ?, concentration = ?, death_saves = ? WHERE id = ?',
       b.name !== undefined ? str(b.name, 'name', { max: 80 }) : x.name,
       b.initiative !== undefined ? int(b.initiative, 'initiative', { min: -20, max: 60 }) : x.initiative,
       hp, b.maxHp !== undefined ? int(b.maxHp, 'maxHp', { min: 0, max: 99999 }) : x.max_hp,
       JSON.stringify(eff),
       b.hidden !== undefined ? (b.hidden ? 1 : 0) : x.hidden,
       b.ac !== undefined ? int(b.ac, 'ac', { min: 0, max: 99 }) : x.ac ?? null,
-      f.tempHp, jsonOrNull(f.concentration), jsonOrNull(f.deathSaves), x.id);
+      f.tempHp, jsonOrNull(f.concentration), jsonOrNull(f.deathSaves), x.id));
     // A player's HP, max HP and temporary HP go to their sheet too, and into its log.
     if (isPc) {
       const maxHp = b.maxHp !== undefined ? int(b.maxHp, 'maxHp', { min: 0, max: 99999 }) : x.max_hp;
@@ -286,7 +286,7 @@ export default function liveRoutes(d: Deps) {
     }
     later(hookAfter);
     const removed = fell && featureSetting<boolean>(settings(res), 'combatRemoveDefeated') === true;
-    if (removed) run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', x.id, c.world.id);
+    if (removed) removeCombatant(db, c.world.id, x.id, me(res));
     pushCombat(res);
     res.json({
       ok: true, hp, tempHp: f.tempHp, defeated: fell, removed,
@@ -296,7 +296,7 @@ export default function liveRoutes(d: Deps) {
     });
   });
   r.delete('/combatants/:cid', requireGM, (req, res) => {
-    if (!run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', String(req.params.cid), ctx(res).world.id)) throw new HttpError(404, 'Combatant not found');
+    if (!removeCombatant(db, ctx(res).world.id, String(req.params.cid), me(res))) throw new HttpError(404, 'Combatant not found');
     pushCombat(res);
     res.json({ ok: true });
   });

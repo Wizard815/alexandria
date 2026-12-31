@@ -342,3 +342,45 @@ test('Combat_ConcentrationSentAsJsonTextIsReadAsTheObject', async () => {
   const id = await add({ name: 'Mage Orrin', initiative: 7, hp: 20, maxHp: 20 });
   assert.deepEqual((await patch(id, { concentration: '{"spell": "Bless", "dc": 10}' })).concentration, { spell: 'Bless', dc: 10 }, 'what a model sends as text');
 });
+
+const emptyFight = async () => { for (const x of (await k.ok('GET', k.w('/live/combat'), k.T.gm)).combatants) await k.ok('DELETE', C(`/${x.id}`), k.T.gm); await k.ok('PUT', k.w('/live/combat'), k.T.gm, { active: false, round: 1, turn: 0 }); };
+const upNow = async () => { const c = await k.ok('GET', k.w('/live/combat'), k.T.gm); return [c.round, c.combatants[c.turn % c.combatants.length].name]; };
+
+test('Combat_Turn: the turn stays with its creature when others join, leave or change initiative', async () => {
+  await emptyFight();
+  const a = await add({ name: 'Alder', initiative: 20, hp: 10 });
+  const b = await add({ name: 'Birch', initiative: 15, hp: 10 });
+  const c = await add({ name: 'Cedar', initiative: 10, hp: 10 });
+  const d = await add({ name: 'Dogwood', initiative: 5, hp: 10 });
+  await k.ok('PUT', k.w('/live/combat'), k.T.gm, { active: true, round: 1, turn: 0 });
+  await k.ok('POST', k.w('/live/combat/next'), k.T.gm);
+  await k.ok('POST', k.w('/live/combat/next'), k.T.gm);
+  assert.deepEqual(await upNow(), [1, 'Cedar']);
+  await k.ok('DELETE', C(`/${a}`), k.T.gm);
+  assert.deepEqual(await upNow(), [1, 'Cedar'], 'one that already went leaves');
+  await add({ name: 'Zelkova', initiative: 30, hp: 10 });
+  assert.deepEqual(await upNow(), [1, 'Cedar'], 'one joins at the top');
+  await patch(b, { initiative: 1 });
+  assert.deepEqual(await upNow(), [1, 'Cedar'], 'one moves from before to after');
+  await k.ok('PUT', k.w(`/initiative/${d}`), k.T.gm, { d20: 20, mod: 15 });
+  assert.deepEqual(await upNow(), [1, 'Cedar'], 'an initiative roll');
+  // Its own turn: the next one is up. The last of the round: a new round begins and its counters tick.
+  await patch(b, { effects: [{ name: 'Slowed', rounds: 1 }] });
+  await k.ok('DELETE', C(`/${c}`), k.T.gm);
+  assert.deepEqual(await upNow(), [1, 'Birch']);
+  const e = await add({ name: 'Elm', initiative: 0, hp: 10 });
+  await k.ok('POST', k.w('/live/combat/next'), k.T.gm);
+  await k.ok('DELETE', C(`/${e}`), k.T.gm);
+  assert.deepEqual(await upNow(), [2, 'Dogwood']);
+  assert.deepEqual((await view(b)).effects, []);
+});
+
+test('Combat_Turn: rolls coming in before the first turn is over still put the highest first', async () => {
+  await emptyFight();
+  const a = await add({ name: 'Ash', initiative: 0, hp: 10 });
+  const b = await add({ name: 'Beech', initiative: 0, hp: 10 });
+  await k.ok('PUT', k.w('/live/combat'), k.T.gm, { active: true, round: 1, turn: 0 });
+  await patch(a, { initiative: 8 });
+  await patch(b, { initiative: 17 });
+  assert.deepEqual(await upNow(), [1, 'Beech']);
+});
