@@ -470,3 +470,9 @@ test('TestAgentArgs_PlayerNamesPageIdsAndLooseAppliesResolve', async () => {
   assert.equal(genTavern({ seed: 'abc', flavour: '' as any }).flavour, 'common', 'an empty flavour is the default');
   assert.throws(() => genTavern({ seed: 'abc', flavour: 'spaceship' as any }));
 });
+
+test('TestApi_ABrokenRequestIsTheCallersMistakeNotAServerError', async () => {
+  assert.equal((await call('GET', '/api/worlds/%ZZ', T.gm)).status, 400);
+  const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'nonsense' }, body: '{}' });
+  assert.equal(r.status, 415);
+});
