@@ -1027,6 +1027,8 @@ export class ChunkAssembler {
   private calls: PartialCall[] = [];
   private buf = '';
   private fullMessage = false;
+  /** This server gives every call index 0. */
+  private zeroOnly = false;
   private onDelta?: (text: string) => void;
   private job: Job;
   constructor(onDelta?: (text: string) => void, job: Job = 'chat') { this.onDelta = onDelta; this.job = job; }
@@ -1071,9 +1073,18 @@ export class ChunkAssembler {
   private toolDelta(t: any) {
     if (!t || typeof t !== 'object') return;
     let idx: number;
-    if (typeof t.index === 'number') idx = t.index;
+    if (Number.isInteger(t.index) && t.index >= 0 && t.index < 256) idx = t.index;
     else if (t.id && (!this.calls.length || this.calls[this.calls.length - 1].id !== t.id)) idx = this.calls.length;
     else idx = Math.max(0, this.calls.length - 1);
+    // Ollama and some gateways send every parallel call with index 0: a new id with a name, once the call there is whole, is
+    // the next call (and nameless pieces that follow belong to it).
+    if (t.index === 0 && this.calls.length) {
+      const same = t.id ? this.calls.findIndex((c) => c.id === t.id) : -1;
+      const last = this.calls[this.calls.length - 1];
+      const whole = () => { if (!last.args.trim()) return true; try { JSON.parse(last.args); return true; } catch { return false; } };
+      if (t.id && t.function?.name && last.id && same < 0 && whole()) { this.zeroOnly = true; idx = this.calls.length; }
+      else if (this.zeroOnly) idx = same >= 0 ? same : this.calls.length - 1;
+    }
     // Indexes may skip or start at 1; keep them in order of arrival.
     while (this.calls.length <= idx) this.calls.push({ id: '', name: '', args: '' });
     const e = this.calls[idx];
