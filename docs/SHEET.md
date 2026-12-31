@@ -31,7 +31,7 @@ bold name under *People met*. A tap adds a person as an ally or an enemy.
 ## Import from D&D Beyond (unofficial)
 
 It is a house rule (`mods/dndbeyond-import.alxmod.json`, setting `sheetDdbImport`, off by default): the GM turns on
-**D&D Beyond import** under World → House rules, and then **Import** shows on the sheet (the player on their own, the GM
+**D&D Beyond import** under World → Mods & rules, and then **Import** shows on the sheet (the player on their own, the GM
 on any player's). It reads a character from D&D Beyond.
 D&D Beyond has **no official API**: this reads the character data the D&D Beyond site uses for itself
 (`character-service.dndbeyond.com/character/v5/character/<id>`), so it can break or change without notice. The import

@@ -21,11 +21,11 @@ rebuilt and nothing restarts.
 An addon can leave the build only when nothing in the Base System imports its
 code. `node scripts/addons/graph.mjs` prints the split:
 
-- **Packages:** Crew, Discord bot, Foundry VTT, Open5e, Owlbear Rodeo, Roll20,
-  Tavern games, and every house rule file that no compiled-in part claims (30
-  rules packages, all written for 5e worlds).
+- **Packages:** the addons in `PACKAGED` in `librarian/test/addons-split.test.ts`
+  (maps, shop, quest log, weather, lights, Discord, Foundry VTT, Tavern games and
+  more), and every house rule file that no compiled-in part claims.
 - **Still compiled in:** the other addons (player sheet, Minerva, spells, the
-  Broker, the clock, and so on). Each one is listed with the import that holds
+  Squire, the world clock, and so on). Each one is listed with the import that holds
   it, for example `librarian/src/routes/live.ts imports ../features/sheet/vitals.ts`.
   They move out as those links are untangled, one at a time.
 
@@ -137,7 +137,7 @@ packages once for all of them; which addons a world uses is set per world.
 - **Admin off beats world on:** an addon the admin turns off is hidden in every
   world; a world's choice comes back when the admin turns it on again.
 - **Rules packages** (house rules only) are not on this list: each world's GM
-  turns them on under House rules, as before.
+  turns them on under World → Mods & rules, as before.
 - **Compiled into the build:** addons the Base System still reaches into
   (listed under "Part of this build") are in every world until they become
   packages. Running from source, every part is compiled in, so per-world

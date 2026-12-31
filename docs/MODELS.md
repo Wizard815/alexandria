@@ -64,8 +64,8 @@ Each job is `{ providerId, model, options, fallback? }`:
 A job with nothing saved falls back to the environment:
 `ALX_MODEL_<JOB>_URL`, `ALX_MODEL_<JOB>_MODEL`, `ALX_MODEL_<JOB>_KEY`
 (`<JOB>` is `CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`, `RERANK`, `LISTEN`, `SHIELD`, or a part
-of chat with a model of its own: `GM`, `PLAYER`, `BIBLE`, `HELPER`), then
-`MODEL_BASE_URL` / `LOCAL_LLM_URL` and `MODEL_API_KEY`. With neither, the job
+of chat with a model of its own: `GM`, `PLAYER`, `BIBLE`, `HELPER`, `VISION`, `ALT`, `PICK`), then
+`MODEL_BASE_URL` (or `OPENAI_BASE_URL`, `LOCAL_LLM_URL`) and `MODEL_API_KEY` (or `OPENAI_API_KEY`). With neither, the job
 has no model, and features that need it fall back or stay off. Rerank, listen and
 shield are only switched on by `ALX_MODEL_RERANK_URL`, `ALX_MODEL_LISTEN_URL` and
 `ALX_MODEL_SHIELD_URL` (not by

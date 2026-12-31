@@ -625,7 +625,10 @@ spell), `POST /spells/changes/preview`, `POST /spells/changes`,
 | `spellManaMaxLevel` | off | `{on, table[20]}` |
 | `spellManaOverdraw` | false | |
 | `spellManaPlayerEdit` | true | Players may change their own mana, with a note |
-| `spellRules` | `{}` (all defaults) | The spell rules engine, below; only what the world changes |
+| `spellRulesOn` | false | The spell rules engine in casting and studying (needs `spellMana`) |
+| `spellRules` | `{}` (all defaults) | The spell rules engine, above; only what the world changes |
+| `spellSchoolPaths` | true | With the engine on, a spell with no recipe is taught by its school |
+| `spellBooks` | `{}` | Official books turned off, e.g. `{"XGE": false}` |
 | `spellCrafting` | false | |
 | `spellCraftApproval` | `gm` | or `auto` |
 | `spellCraftHidden` | `mystery` | or `hide` |
