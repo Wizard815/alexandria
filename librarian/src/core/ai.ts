@@ -1370,6 +1370,8 @@ export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role
       return await Promise.all(keys.map((k) => { const e = queryVecs.get(k)!; queryVecs.delete(k); queryVecs.set(k, e); return e.v; }));
     } catch (e: any) {
       if (e?.message === 'no vector') return texts.map(() => []);
+      // The request was another caller's, who gave up (or made way for the GM): this caller did not, so it asks itself.
+      if (e?.name === 'AbortError' && !sig?.aborted) return send(texts);
       throw e;
     }
   }, { signal });
