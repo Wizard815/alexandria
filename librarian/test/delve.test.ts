@@ -138,6 +138,11 @@ test('Delve_RoomsRestockAndTraps: players see explored rooms and found traps onl
   }
   assert.ok(restocked, 'a 1 in 3 chance comes up within 40 tries');
   assert.equal((await ok('GET', A(`/d/${d.id}`), T.jess)).rooms[0].state, 'cleared', 'players do not see a restock until they meet it');
+  // The GM marks a room restocked by hand: no line for the players either.
+  await ok('PATCH', A(`/d/${d.id}/rooms/${oss.id}`), T.gm, { state: 'cleared' });
+  await ok('PATCH', A(`/d/${d.id}/rooms/${oss.id}`), T.gm, { state: 'restocked' });
+  assert.ok(!/restocked/.test(JSON.stringify(await ok('GET', A(`/d/${d.id}`), T.jess))), 'players never read that a room was restocked');
+  assert.ok((await ok('GET', A(`/d/${d.id}`), T.gm)).log.some((l: any) => l.text === 'Ossuary: restocked.'));
   const tr = await ok('POST', A(`/d/${d.id}/traps`), T.gm, { name: 'Scything blade', check: 'DEX save DC 14', effect: '2d10 slashing', initiative: 15, roomId: oss.id });
   const trap = tr.traps[0];
   assert.equal((await ok('GET', A(`/d/${d.id}`), T.jess)).traps.length, 0);
