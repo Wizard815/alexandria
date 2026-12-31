@@ -19,6 +19,14 @@ test('AuditGame_Calendar: a bad new time leaves the ask to reschedule open', asy
   assert.deepEqual(open.map((x: any) => x.id), [ask.id]);
 });
 
+test('AuditGame_Map: a new stop never repeats a number after one is erased', async () => {
+  const stop = async () => k.ok('POST', k.w('/map/world/marks'), k.T.gm, { kind: 'stop', x: 10, y: 10 });
+  const one = await stop();
+  assert.equal((await stop()).data.n, 2);
+  await k.ok('DELETE', k.w(`/map/world/marks/${one.id}`), k.T.gm);
+  assert.equal((await stop()).data.n, 3);
+});
+
 test('AuditGame_Sheet: damage typed on the sheet asks for the concentration save, and dropping ends the spell', async () => {
   const { id } = await k.ok('POST', k.w('/live/combatants'), k.T.gm, { name: 'jess', accountId: k.ID.jess, initiative: 9, hp: 40, maxHp: 40, concentration: 'Bless' });
   const row = async () => (await k.ok('GET', k.w('/live/combat'), k.T.gm)).combatants.find((x: any) => x.id === id);
