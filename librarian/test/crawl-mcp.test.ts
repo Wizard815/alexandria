@@ -1,6 +1,7 @@
 // A generic source reached through another MCP server gets a detail tier: the list tool makes the index, and a per-item read tool (guessed from
 // the server's tool names and schemas, chosen in setup) gives whole pages later, on demand and in the background. Fake MCP server, synthetic data.
 import { test, after } from 'node:test';
+import { mcpClient } from '../src/core/mcp.ts';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
@@ -246,4 +247,11 @@ test('CrawlMcp_WithNoReadToolTheListIsAllThereIsAndNoReadIsEverMade', async () =
   await detailTick(t.sd(), { at: Date.now() });
   assert.deepEqual([...new Set(mcp.calls.map((c) => c.tool))], ['list_articles']);
   assert.equal(all<any>(t.deps.db, `SELECT 1 FROM pages WHERE world_id = ? AND depth <> 'full'`, w.wid).length, 0, 'every page counts as read: there is nothing deeper');
+});
+
+test('Mcp_AStdioServerThatIsNotInstalledIsAFailedCallNotACrash', async () => {
+  const c = mcpClient({ transport: 'stdio', server: 'x' }, { ALX_MCP_STDIO: JSON.stringify({ x: { command: ['no-such-program-here'] } }) }, fetch);
+  await assert.rejects(c.listTools(), /did not start/);
+  await assert.rejects(c.call('read', {}), /did not start/, 'later calls say so at once');
+  c.close();
 });
