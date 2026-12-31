@@ -156,8 +156,8 @@ export interface AdminGate {
   checkAdmin(auth: Auth): void;
 }
 const gateOf = (req: Request) => req.app.locals.adminGate as AdminGate | undefined;
-// Express matches paths whatever their case, so /API/Admin is an admin page too.
-const isAdminPath = (req: Request) => /^\/api\/admin(-auth)?(\/|\?|$)/i.test(req.originalUrl);
+/** Read from the path the router matched: routes match in any letter case, and originalUrl may be a whole address ("GET http://host/api/..."). */
+const isAdminPath = (req: Request) => /^\/api\/admin(-auth)?(\/|$)/i.test(req.baseUrl + req.path);
 /** The one route a widget key opens: reading a world's glance. */
 const isGlanceRead = (req: Request) => req.method === 'GET' && /^\/api\/worlds\/[^/?#]+\/glance\/?(\?|$)/.test(req.originalUrl);
 /** The writes a widget key may make: answering a quick event from an Android notification's button, the dice widget's roll, and a home-screen panel's button (each press checks the viewer again: features/glance/panels.ts, core/panels.ts). */

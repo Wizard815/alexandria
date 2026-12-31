@@ -2,7 +2,7 @@
 // recovery codes, allowed networks (CIDR), throttling and the audit log.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all } from '../src/core/db.ts';
 import { parseAllowList, ipAllowed } from '../src/features/adminauth/cidr.ts';
@@ -238,6 +238,14 @@ test('TestAdminAuth_AllowedNetworksRefuseOtherAddresses', async () => {
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key, undefined, '203.0.113.9')).status, 403);
     assert.equal((await h.call('GET', '/api/admin/accounts', undefined, undefined, '203.0.113.9')).status, 403);
     assert.equal((await h.call('GET', '/api/admin-auth/status', undefined, undefined, '203.0.113.9')).status, 403);
+    // However the path is written: the router ignores letter case, and a request line may carry the whole address.
+    for (const p of ['/api/Admin/accounts', '/API/ADMIN/accounts']) assert.equal((await h.call('GET', p, k.key, undefined, '203.0.113.9')).status, 403, p);
+    const line = await new Promise<string>((done, fail) => {
+      let got = '';
+      const s = net.connect((h.server.address() as AddressInfo).port, '127.0.0.1', () => s.write(`GET http://host/api/admin/accounts HTTP/1.1\r\nHost: host\r\nX-Forwarded-For: 203.0.113.9\r\nAuthorization: Bearer ${k.key}\r\nConnection: close\r\n\r\n`));
+      s.on('data', (c) => { got += c; }); s.on('close', () => done(got.split('\r\n')[0])); s.on('error', fail);
+    });
+    assert.match(line, / 403 /);
     // The same key from an allowed address works. Table routes are not restricted.
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key, undefined, '192.168.9.9')).status, 200);
     assert.equal((await h.call('GET', '/api/me', h.tableAdmin, undefined, '203.0.113.9')).status, 200);
