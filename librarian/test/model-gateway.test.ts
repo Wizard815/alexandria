@@ -113,6 +113,14 @@ test('ModelGateway_APerMinuteRateLimitAnswers429', async () => {
   assert.match(r.body.error, /3 a minute/);
 });
 
+test('ModelGateway_TheAdminSeesTheGmLimitsSetUnderTheOlderNames', async () => {
+  const k = await kit({ ALX_V1_RATE_PER_MIN_DM: '3', ALX_V1_DAILY_REQUESTS_DM: '40', ALX_V1_DAILY_TOKENS_DM: '900' });
+  for (let i = 0; i < 3; i++) await k.ok('GET', '/v1/models', k.T.gm);
+  assert.equal((await k.call('GET', '/v1/models', k.T.gm)).status, 429, 'the older name counts');
+  const { defaults } = await k.ok('GET', '/api/admin/models/access', k.T.admin);
+  assert.deepEqual(defaults.gm, { dailyRequests: 40, dailyTokens: 900, ratePerMinute: 3 }, 'and the admin is told the same limits');
+});
+
 test('ModelGateway_EveryCallIsLoggedForTheModelActivityView', async () => {
   const k = await kit();
   await k.ok('POST', '/v1/chat/completions', k.T.gm, chat);
