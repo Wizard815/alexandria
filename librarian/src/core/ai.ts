@@ -776,14 +776,44 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
   }
 }
 
-async function post(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal, raw = false): Promise<globalThis.Response> {
+/**
+ * The whole body of an answer, under the guard: headers that came say nothing about the rest, so a body that stalls
+ * times out, and the caller's abort still stops it. Without this a stalled answer kept its place in the queue for good.
+ */
+async function readBody(s: Sent, job: Job, c: JobConfig, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  if (!s.r.body) { s.guard.clear(); return new Uint8Array(0); }
+  const gone = new Promise<never>((_, rej) => { const f = () => rej(new DOMException('Aborted', 'AbortError')); if (s.guard.signal.aborted) f(); else s.guard.signal.addEventListener('abort', f, { once: true }); });
+  gone.catch(() => {});
+  const reader = s.r.body.getReader();
+  const parts: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const { value, done } = await Promise.race([reader.read(), gone]);
+      if (done) break;
+      s.guard.touch();
+      parts.push(value);
+    }
+  } catch (err: any) {
+    if (s.guard.timedOut) throw new ModelUnavailable(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+    if (err?.name === 'AbortError' || signal?.aborted) throw err?.name === 'AbortError' ? err : new DOMException('Aborted', 'AbortError');
+    throw new ModelUnavailable(job, `The ${job} model's answer broke off: ${String(err?.message ?? err).slice(0, 160)}`);
+  } finally {
+    s.guard.clear();
+    reader.cancel().catch(() => { /* already closed */ });
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+async function post(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal): Promise<globalThis.Response> {
   const s = await send(d, job, c, path, body, signal);
-  s.guard.clear();
-  if (!s.r.ok && !raw) {
-    const t = await s.r.text().catch(() => '');
+  if (!s.r.ok) {
+    const t = await readBody(s, job, c, signal).then((b) => new TextDecoder().decode(b), () => '');
     throw failure(job, c, s.r.status, t, s.r.status === 429 ? retryAfter(s.r, MAX_429_RETRIES) : undefined);
   }
-  return s.r;
+  return new Response(await readBody(s, job, c, signal), { headers: s.r.headers });
 }
 
 // ---- chat ------------------------------------------------------------------
@@ -996,8 +1026,9 @@ async function chatOne(d: Deps, job: TextJob, c: JobConfig, req0: ChatRequest, s
 async function chatOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
   const t0 = performance.now();
   const s = await chatSend(d, job, c, req, false, signal);
+  const text = new TextDecoder().decode(await readBody(s, job, c, signal));
   let j: any;
-  try { j = await s.r.json(); } catch { j = null; } finally { s.guard.clear(); }
+  try { j = JSON.parse(text); } catch { j = null; }
   const m = j?.choices?.[0]?.message;
   if (!m) throw new ModelUnavailable(job, `The ${job} model sent no message`);
   const toolCalls = normalizeToolCalls(m.tool_calls);
