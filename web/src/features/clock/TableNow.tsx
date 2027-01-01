@@ -5,7 +5,7 @@ import { ErrorBox, MoreMenu, useAction, type MoreItem } from '../../ui/index.tsx
 import { TableCard } from '../../ui/TableCard.tsx';
 import { useClock, type LogEntry } from './shared.tsx';
 import { EventList, type Upcoming } from './TodayCard.tsx';
-import { PassDays } from '../downtime/DayPlan.tsx';
+import { PassDays } from './PassDays.tsx';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const H12_KEY = 'alx.gm.clock12';

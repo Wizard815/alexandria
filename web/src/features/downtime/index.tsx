@@ -3,7 +3,8 @@
 // house rule that turns it on: mods/downtime.alxmod.json.
 import type { WebFeature } from '../registry.ts';
 import { Activities, GMDowntime, DowntimeCard } from './GM.tsx';
-import { DowntimePopup, PlayerDowntime } from './Player.tsx';
+import { DowntimeModule, DowntimePopup, PlayerDowntime } from './Player.tsx';
+import { DayPlan } from './DayPlan.tsx';
 
 const feature: WebFeature = {
   id: 'downtime',
@@ -13,6 +14,8 @@ const feature: WebFeature = {
   playerNav: [{ to: 'downtime', label: 'Downtime', icon: 'fa-hourglass-half' }],
   overlay: DowntimePopup,
   gmHome: [DowntimeCard],
+  // The world clock's Pass days and the player sheet's Downtime module draw these without importing downtime.
+  slots: { dayPlan: DayPlan, sheetDowntime: DowntimeModule },
   houseRuleTabs: [{ mod: 'downtime', title: 'DownTime activities', component: Activities }],
 };
 // The GM's Table (when this server has its block registry) shows the Downtime button in the "now" zone.

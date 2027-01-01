@@ -36,6 +36,10 @@ semver; a version with a `-` is a pre-release.
 - Music tagger step 5, Spotify playlists: approve and label playlists, tag
   songs, and let the picker play songs on the GM's Spotify; only song name,
   artist and playlist are kept, and no model sees them
+- Downtime, Encounters and Oracle (handwriting) ship as addon packages: the world clock's Pass days and the
+  player sheet's Downtime module are slots; quick event templates draft through `templates/eventmaker.ts`; kinds of
+  place moved to `core/places.ts`; the session log reads handwritten pages through `addLogSource`, and the spell
+  import reads them through `setPaperReader`; the PDF reader moved to `core/pdf.ts`.
 - Shop and items ship as an addon package: templates make shops through `templates/shopmaker.ts`, travel says
   where the party is through `core/arrivals.ts`, the assistants read item facts through `core/itemfacts.ts`, and
   the Compendium's New item is a slot. Quick generators moved to the Generators addon.

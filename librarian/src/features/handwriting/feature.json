@@ -6,6 +6,8 @@
   "addonName": "Oracle (handwriting)",
   "requires": {
     "audio": "^1",
-    "models": "^1"
+    "models": "^1",
+    "sessionlog": "^1",
+    "spells": "^1"
   }
 }

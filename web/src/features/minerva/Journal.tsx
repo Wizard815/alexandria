@@ -362,7 +362,7 @@ export default function Journal() {
     <div className="page">
       <PageHead title="My journal" lead={`Your notes, goals and what you have worked out. Kept for you by ${name}.`}>
         {/* Handwritten pages are notes too: one tap from the journal. */}
-        <Link className="btn" to={`/w/${info.slug}/handwriting`} data-testid="journal-handwriting"><i className="fa-solid fa-pen-nib" aria-hidden="true" /> Handwritten pages</Link>
+        {hasFeature('handwriting') && <Link className="btn" to={`/w/${info.slug}/handwriting`} data-testid="journal-handwriting"><i className="fa-solid fa-pen-nib" aria-hidden="true" /> Handwritten pages</Link>}
       </PageHead>
       <ErrorBox error={mine.error} />
       {/* The clue board works with or without anything on file: it is the player's own. */}

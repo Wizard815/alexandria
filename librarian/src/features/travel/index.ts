@@ -14,7 +14,9 @@
 import { Router, type Response } from 'express';
 import type { Feature, McpTool } from '../types.ts';
 import type { Deps } from '../../app.ts';
-import { all, one, run, tx } from '../../core/db.ts';
+import { all, hasTable, one, run, tx } from '../../core/db.ts';
+import { isPartOn } from '../../core/liveparts.ts';
+import { partOffIn } from '../../core/worldaddons.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { everyone, gmOnly } from '../../core/events.ts';
 import { chatJson, hasJob } from '../../core/ai.ts';
@@ -22,7 +24,7 @@ import { HttpError, id as newId, now, oneOf, parseJson, str } from '../../core/u
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { advance, getClock } from '../clock/api.ts';
 import { GM_SHELF, keepNote } from '../sessioncache/store.ts';
-import { PLACES, PLACE_LABEL, type Place } from '../encounters/script.ts';
+import { PLACES, PLACE_LABEL, type Place } from '../../core/places.ts';
 import {
   CHECK_KINDS, LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
   distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, planRow, poiRow, pointAt, pointsOf, reversed, routeRow, saveState, stateRow, stretch, travelSettings,
@@ -385,6 +387,7 @@ function routes(d: Deps) {
     // Players read the title and prompt: a place they have not found yet keeps its name.
     const label = p.hidden && !p.found_at ? 'Something nearby' : p.name;
     if (t.what === 'event') {
+      if (!isPartOn('encounters') || partOffIn(db, w, 'encounters')) throw new HttpError(409, 'Story events need the Encounters addon, which is not on in this world');
       await selfCall(req, w, 'POST', '/encounters', p.template_id ? { accountIds: to, templateId: p.template_id } : { accountIds: to, place: p.place || terrain || 'road', from: 'any' });
     } else {
       const c = t.check!;
@@ -406,13 +409,14 @@ function routes(d: Deps) {
       const t = trigOf(p);
       if (!t || (t.once && p.fired_at)) continue;
       run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', now(), p.id);
+      // Marked first, so a second move while it is being sent can't send it twice; taken back if the send fails.
       if (t.mode === 'ask') {
         run(db, 'INSERT INTO travel_triggers (id, world_id, poi_id, status, at) VALUES (?, ?, ?, ?, ?)', newId('tt_'), w, p.id, 'waiting', now());
         out.push({ poiId: p.id, name: p.name, status: 'waiting', text: trigText(w, t, p) });
         continue;
       }
       try { out.push({ poiId: p.id, name: p.name, status: 'sent', text: await fireOne(req, res, p, t) }); }
-      catch (e: any) { out.push({ poiId: p.id, name: p.name, status: 'failed', text: String(e?.message ?? e) }); }
+      catch (e: any) { run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', p.fired_at, p.id); out.push({ poiId: p.id, name: p.name, status: 'failed', text: String(e?.message ?? e) }); }
     }
     if (out.length) { d.hub.emit(w, 'travel-trigger', { triggers: out }, gmOnly); changed(w, 'trigger'); }
     return out;
@@ -951,7 +955,7 @@ function routes(d: Deps) {
     if (!name) throw new HttpError(400, 'name is required');
     const place = b.place === undefined ? cur?.place ?? '' : b.place === null || b.place === '' ? '' : oneOf(b.place, 'place', PLACES);
     const templateId = b.templateId === undefined ? cur?.template_id ?? null : str(b.templateId, 'templateId', { max: 60, optional: true }) || null;
-    if (templateId && !one(db, 'SELECT 1 FROM encounter_templates WHERE id = ? AND world_id = ?', templateId, W(res))) throw new HttpError(400, 'templateId is not a story event or encounter of this world');
+    if (templateId && templateId !== cur?.template_id && !(hasTable(db, 'encounter_templates') && one(db, 'SELECT 1 FROM encounter_templates WHERE id = ? AND world_id = ?', templateId, W(res)))) throw new HttpError(400, 'templateId is not a story event or encounter of this world');
     return {
       map_id: b.mapId === undefined ? cur?.map_id ?? 'world' : mapIdOf(b.mapId), x: pos.x, y: pos.y,
       radius: b.radius === undefined ? cur?.radius ?? 4 : num(b.radius, 'radius', 0.5, 50)!, name,
