@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-appconnect-'));
 let base = '';
 let server: any;
+let deps: any;
 const T: Record<string, string> = {};
 let W = '';
 let W2 = '';
@@ -46,6 +47,7 @@ before(async () => {
     return fetch(input, init);
   };
   const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch, env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  deps = made.deps;
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

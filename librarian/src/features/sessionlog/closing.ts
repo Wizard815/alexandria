@@ -68,28 +68,83 @@ export function closeSession(d: Deps, worldId: string, how: Closed['how'], draft
   return true;
 }
 
+/** A session that starts this long after the last one ended is another night, not the same one after a break. */
+const BREAK_MS = 6 * 3600_000;
+/** How long the draft waits for the last words of a recording that just stopped. */
+const LAST_WORDS_MS = 60_000;
+
+/** The table chat and the recording a closing row names: when each began and ended. */
+function partsOf(db: DB, row: { chat_session_id?: string | null; audio_session_id?: string | null } | null | undefined): { from: string; to: string }[] {
+  const out: { from: string; to: string }[] = [];
+  const add = (sql: string, sid: string | null | undefined) => {
+    if (!sid) return;
+    try { const s = one<{ a: string; b: string | null }>(db, sql, sid); if (s) out.push({ from: s.a, to: s.b ?? now() }); } catch { /* that feature is not there */ }
+  };
+  add('SELECT started_at AS a, ended_at AS b FROM sessionchat_sessions WHERE id = ?', row?.chat_session_id);
+  add('SELECT started_at AS a, stopped_at AS b FROM audio_sessions WHERE id = ?', row?.audio_session_id);
+  return out;
+}
+const firstOf = (xs: string[]): string | null => (xs.length ? xs.reduce((a, b) => (a <= b ? a : b)) : null);
+const lastOf = (xs: string[]): string | null => (xs.length ? xs.reduce((a, b) => (a >= b ? a : b)) : null);
+
 /** A recording stopped or the table chat ended. Once nothing is live, the world is ending (or closes now, by the setting). */
 export function sessionEnded(d: Deps, worldId: string, ids: { chat?: string | null; audio?: string | null } = {}) {
+  // The last session may still wait for its recap. A new night does not continue it: its draft stays on Recaps, and tonight gets its own.
+  const was = one<any>(d.db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
+  if (was) {
+    const began = firstOf(partsOf(d.db, { chat_session_id: ids.chat, audio_session_id: ids.audio }).map((p) => p.from));
+    const over = lastOf(partsOf(d.db, was).map((p) => p.to)) ?? (was.since as string);
+    if (began && Date.parse(began) - Date.parse(over) > BREAK_MS) run(d.db, 'DELETE FROM session_closing WHERE world_id = ?', worldId);
+  }
   run(d.db, `INSERT INTO session_closing (world_id, since, chat_session_id, audio_session_id) VALUES (?, ?, ?, ?)
     ON CONFLICT (world_id) DO UPDATE SET chat_session_id = COALESCE(excluded.chat_session_id, chat_session_id), audio_session_id = COALESCE(excluded.audio_session_id, audio_session_id)`,
   worldId, now(), ids.chat ?? null, ids.audio ?? null);
   if (worldInSession(d.db, worldId)) return; // the other half (chat or recording) is still on: wait for it
   if (!waitsForRecap(d.db, worldId)) { closeSession(d, worldId, 'auto'); return; }
   tell(d, worldId);
-  void autoDraft(d, worldId).catch((e) => console.error('session closing: drafting the recap failed', e?.message ?? e));
+  draftSoon(d, worldId);
 }
 
-/** The model drafts the recap of the ending session (once), for the GM to edit and approve. Returns the draft id. */
+/** Draft the recap in the background. One being written now (the first half, before a break) is finished first, then looked at again. */
+function draftSoon(d: Deps, worldId: string) {
+  void Promise.resolve(drafting.get(worldId)).catch(() => null).then(() => autoDraft(d, worldId)).catch((e) => console.error('session closing: drafting the recap failed', e?.message ?? e));
+}
+
+/** The last words of a recording that just stopped: chunks still on their way, being transcribed, or waiting to be put in lines. */
+async function lastWords(d: Deps, sessionId: string | null) {
+  try {
+    const s = sessionId ? one<{ stopped_at: string | null }>(d.db, 'SELECT stopped_at FROM audio_sessions WHERE id = ?', sessionId) : null;
+    if (!s?.stopped_at || Date.now() - Date.parse(s.stopped_at) > LAST_WORDS_MS || !one(d.db, 'SELECT 1 FROM audio_chunks WHERE session_id = ?', sessionId)) return;
+    const n = Number(d.env.ALX_AUDIO_MERGE_MS ?? 5000);
+    const merge = Number.isFinite(n) && n >= 0 ? n : 5000;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await sleep(merge);
+    const until = Date.now() + LAST_WORDS_MS;
+    while (Date.now() < until && one(d.db, "SELECT 1 FROM audio_chunks WHERE session_id = ? AND status IN ('awaiting', 'pending', 'queued')", sessionId)) await sleep(250);
+    await sleep(merge + 100);
+  } catch { /* no audio feature */ }
+}
+
+/** The model drafts the recap of the ending session, for the GM to edit and approve: once, and again when the night went on after a break. Returns the draft id. */
 export function autoDraft(d: Deps, worldId: string): Promise<string | null> {
   const busy = drafting.get(worldId);
   if (busy) return busy;
   const row = one<any>(d.db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
   if (!row) return Promise.resolve(null);
-  if (row.draft_id && one(d.db, 'SELECT 1 FROM sessionlog_drafts WHERE id = ?', row.draft_id)) return Promise.resolve(row.draft_id as string);
+  const old = row.draft_id ? one<any>(d.db, 'SELECT * FROM sessionlog_drafts WHERE id = ?', row.draft_id) : null;
+  const ended = lastOf(partsOf(d.db, row).map((p) => p.to));
+  if (old && (!ended || ended <= old.to_at)) return Promise.resolve(old.id as string);
   const work = (async () => {
+    await lastWords(d, row.audio_session_id);
     let title = 'Session summary';
     try { const t = row.chat_session_id && one<{ title: string }>(d.db, 'SELECT title FROM sessionchat_sessions WHERE id = ?', row.chat_session_id)?.title; if (t && t !== 'Game night') title = t; } catch { /* no chat feature */ }
-    const did = await createDraft(d, worldId, {}, title, null, 'drafted when the session ended');
+    // This night only (from its first half on): without a start the draft would take in everything since the last published entry.
+    const from = firstOf([...partsOf(d.db, row).map((p) => p.from), ...(old ? [old.from_at as string] : [])]);
+    const did = await createDraft(d, worldId, { ...(from ? { from } : {}), ...(ended ? { to: ended } : {}) }, title, null, 'drafted when the session ended');
+    // The first half's draft goes, unless the GM worked on it or it is the better one (a model wrote it, and none answered now).
+    const was = old ? one<any>(d.db, 'SELECT * FROM sessionlog_drafts WHERE id = ?', old.id) : null;
+    const now_ = one<any>(d.db, 'SELECT used_model FROM sessionlog_drafts WHERE id = ?', did);
+    if (was && was.current_version === 1 && !was.approved_at && !was.entry_id && was.date_status !== 'accepted' && was.timeline === old.timeline && was.title === old.title && (now_?.used_model || !was.used_model)) run(d.db, 'DELETE FROM sessionlog_drafts WHERE id = ?', was.id);
     run(d.db, 'UPDATE session_closing SET draft_id = ? WHERE world_id = ?', did, worldId);
     return did;
   })().finally(() => {
@@ -130,8 +185,12 @@ export function startClosing(d: Deps): () => void {
   const off = d.hub.tap((w: string, type: string, data: any) => {
     try {
       if (type === 'recording' && data?.on === false) sessionEnded(d, w, { audio: data?.sessionId ?? lastRecording(d.db, w) });
+      // A recording nobody stopped, closed after a long silence (audio/summary.ts), ends the session like one the GM stopped.
+      else if (type === 'audio-closed') sessionEnded(d, w, { audio: data?.sessionId ?? null });
       else if (type === 'session-end') sessionEnded(d, w, { chat: data?.sessionId ?? null });
     } catch (e: any) { console.error('session closing failed', e?.message ?? e); }
   });
+  // The server stopped before the recap was drafted: draft it now.
+  for (const r of all<{ world_id: string }>(d.db, 'SELECT world_id FROM session_closing WHERE draft_id IS NULL')) if (!worldInSession(d.db, r.world_id)) draftSoon(d, r.world_id);
   return typeof off === 'function' ? off : () => {};
 }
