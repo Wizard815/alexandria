@@ -22,7 +22,7 @@ const player = { accountId: 'p', role: 'player' as const };
 
 // ---- a fake LegendKeeper project ---------------------------------------------------------------------------------
 
-interface LkRes { blank?: boolean; id: string; name: string; parentId: string | null; isHidden: boolean; updatedAt: string; tags: string[]; text: string; perms: Record<string, number>; links?: string[]; map?: string; tabs?: string[] }
+interface LkRes { blank?: boolean; id: string; name: string; parentId: string | null; isHidden: boolean; updatedAt: string; tags: string[]; text: string; perms: Record<string, number>; links?: string[]; map?: string; tabs?: string[]; before?: string }
 const lk = {
   res: [] as LkRes[],
   calls: { list: 0, calendars: 0, detail: 0, blocks: 0, other: 0 },
@@ -43,7 +43,7 @@ const lkReset = (n: number) => {
   lk.blocks404 = new Set();
   resetAncestorMemo();
 };
-const lkListItem = (r: LkRes) => ({ id: r.id, name: r.name, parentId: r.parentId, tags: r.tags, aliases: [], rank: `r${r.id.length}${r.id}`, isHidden: r.isHidden, updatedAt: r.updatedAt, documents: [{ id: `d-${r.id}`, name: 'Main', type: r.blank ? 'blank' : r.map ? 'map' : 'page' }, ...(r.tabs ?? []).map((x) => ({ id: x, name: x, type: 'page' }))], hasChildren: false });
+const lkListItem = (r: LkRes) => ({ id: r.id, name: r.name, parentId: r.parentId, tags: r.tags, aliases: [], rank: `r${r.id.length}${r.id}`, isHidden: r.isHidden, updatedAt: r.updatedAt, documents: [...(r.before ? [{ id: r.before, name: r.before, type: 'page' }] : []), { id: `d-${r.id}`, name: 'Main', type: r.blank ? 'blank' : r.map ? 'map' : 'page' }, ...(r.tabs ?? []).map((x) => ({ id: x, name: x, type: 'page' }))], hasChildren: false });
 const lkFetch = (url: string): Response | null => {
   if (!url.startsWith(LK_BASE)) return null;
   const u = new URL(url);
@@ -75,7 +75,7 @@ const lkFetch = (url: string): Response | null => {
     lk.detailIds.push(m[1]);
     const r = lk.res.find((x) => x.id === m![1]);
     if (!r) return json({ code: 'NOT_FOUND' }, 404);
-    return json({ ...lkListItem(r), permissions: r.perms, ancestors: [], properties: [], documents: [{ id: `d-${r.id}`, name: 'Main', type: r.blank ? 'blank' : r.map ? 'map' : 'page', isHidden: false, rank: 'a', ...(r.map ? { mapImage: { url: r.map, width: 100, height: 80 } } : {}) }, ...(r.tabs ?? []).map((x, i) => ({ id: x, name: x, type: 'page', isHidden: false, rank: `b${i}` }))] });
+    return json({ ...lkListItem(r), permissions: r.perms, ancestors: [], properties: [], documents: [{ id: `d-${r.id}`, name: 'Main', type: r.blank ? 'blank' : r.map ? 'map' : 'page', isHidden: false, rank: 'a', ...(r.map ? { mapImage: { url: r.map, width: 100, height: 80 } } : {}) }, ...(r.tabs ?? []).map((x, i) => ({ id: x, name: x, type: 'page', isHidden: false, rank: `b${i}` })), ...(r.before ? [{ id: r.before, name: r.before, type: 'page', isHidden: false, rank: 'c' }] : [])] });
   }
   lk.calls.other++;
   return json({ code: 'NOT_FOUND' }, 404);
@@ -715,6 +715,27 @@ test('CrawlTiers_ATabThatCannotBeReadIsNotAskedForAgainAndAgainBecauseItsOtherTa
   assert.equal(lk.calls.detail + lk.calls.blocks, spent, 'no calls for it in the next minute');
   await detailTick(dep, { at: now + 400_000 });
   assert.ok(lk.calls.detail + lk.calls.blocks > spent, 'it is tried again later');
+});
+
+test('CrawlTiers_TabsListedInAnotherOrderThanTheyHaveKeepTheirPages', async () => {
+  const t = await boot();
+  const { wid, sid } = await lkWorld(t, 4);
+  // LegendKeeper's list sorts the documents of a resource by name; only the resource itself says the order of its tabs.
+  lk.res[2].before = 'Backstory';
+  await sync(t, sid);
+  const pages = () => all<any>(t.deps.db, "SELECT id, external_id, title, depth FROM pages WHERE world_id = ? AND (external_id = 'r3' OR external_id LIKE 'r3#%') ORDER BY external_id", wid);
+  const src = one<any>(t.deps.db, 'SELECT * FROM sources WHERE id = ?', sid);
+  await readPages(t.deps as any, src, [pages()[0]]);
+  await sync(t, sid);
+  const after = pages();
+  assert.deepEqual(after.map((p) => [p.external_id, p.title, p.depth]), [['r3', 'Page 3', 'full'], ['r3#Backstory', 'Page 3 · Backstory', 'full']], 'the tab that was read is kept, and the first tab is listed once');
+  const calls = { ...lk.calls };
+  for (let i = 0; i < 2; i++) {
+    const out = await sync(t, sid);
+    assert.equal(out.stats.removed, 0, 'nothing is dropped by the next listings');
+    assert.deepEqual(pages(), after);
+  }
+  assert.equal(lk.calls.detail, calls.detail, 'and nothing needs to be read again');
 });
 
 test('CrawlTiers_PagesReadOneByOneAskForTheirSharedFolderOnlyOnce', async () => {
