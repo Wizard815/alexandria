@@ -214,6 +214,12 @@ try {
   check(costs.every((c, i) => !i || c <= costs[i - 1]), 'dearest first sorts by price');
   const wide3 = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(wide3 <= 1, `a long shop scrolls sideways by ${wide3}px on a phone`);
+  // 9. A world with platinum: prices stay in gold, silver and copper; the player's own purse uses platinum.
+  await api(tokGM, 'PATCH', '/settings', { coins: 'pp,gp,sp,cp' });
+  await pl.reload();
+  await pl.getByTestId('shop-price').first().waitFor({ timeout: 8000 });
+  check(!(await pl.getByTestId('shop-price').allInnerTexts()).some((t) => /pp/.test(t)), 'shelf prices never show platinum');
+  check(/pp/.test(await pl.getByText(/^My coin:/).innerText()), 'the purse shows platinum');
   note('set up a town, arrive, home page card, search and sort');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
