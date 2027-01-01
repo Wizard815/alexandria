@@ -7,6 +7,7 @@ import GameNightCard from './GameNightCard.tsx';
 import VramCard from './VramCard.tsx';
 import GatewayLogCard from './GatewayLogCard.tsx';
 import PromptShieldCard from './PromptShieldCard.tsx';
+import BenchCard from './BenchCard.tsx';
 import ToolPickerCard from './ToolPickerCard.tsx';
 import EmbeddingsCard from '../bible/EmbeddingsCard.tsx';
 import VoicePick from '../voice/VoicePick.tsx';
@@ -404,8 +405,8 @@ function JobRow({ j, providers, models, status, onSaved }: { j: JobView; provide
   );
 }
 
-type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls';
-const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls']];
+type Tab = 'setup' | 'session' | 'memory' | 'embeddings' | 'calls' | 'bench';
+const TABS: [Tab, string][] = [['setup', 'Providers & jobs'], ['session', 'Game night'], ['memory', 'GPU & queue'], ['embeddings', 'Historian (embeddings)'], ['calls', 'Gateway calls'], ['bench', 'Test models']];
 
 // What a world's GM may do in GM → Setup → Models, and which of these providers they may pick.
 /** The "Model calls" switch: off stops every model call Alexandria makes (local or cloud), not the server. */
@@ -526,6 +527,7 @@ export default function ModelsPage() {
           )}
           {tab === 'embeddings' && <EmbeddingsCard />}
           {tab === 'calls' && <GatewayLogCard />}
+          {tab === 'bench' && <BenchCard models={models} />}
         </div>
       )}
     </div>
