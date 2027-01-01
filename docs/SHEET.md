@@ -73,7 +73,7 @@ When the Game Master takes a rest on the world clock (**Short rest** or **Long r
   set how many with − / + and **Roll 2d6** in the app, or tap **I rolled at the table…** and tap each die's number
   (then **Use 2 dice**; a big pool can be typed as one total). Each die heals the roll plus the Constitution modifier
   (at least 0) and is ticked off the hit dice counter. **Done** closes it.
-- **Long rest:** full HP, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
+- **Long rest:** full HP, temporary HP gone, one level of Exhaustion off, and every counter that comes back on a rest refills (spell
   slots, uses). Hit dice come back too: all of them (5e 2024, the default) or half the total, biggest dice first
   (Settings, Player sheets: **Hit dice back on a long rest**, `sheetHitDiceLong`).
 - Mana refills by the world's mana rules as before. Counters a player made by hand have no reset and are left alone;

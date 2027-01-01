@@ -1,7 +1,7 @@
 // Rests on the sheet. When the GM takes a rest on the world clock (features/clock emits `rest` to server listeners):
 //   short rest: counters that come back on a short rest refill (Second Wind, pact slots...), and each player gets a
 //               "spend hit dice" card: roll in the app or tap the rolls made at the table (several dice at once), and the HP is added.
-//   long rest:  full HP, one level of Exhaustion off, every counter that comes back on a rest refills (spell slots,
+//   long rest:  full HP, temporary HP gone, one level of Exhaustion off, every counter that comes back on a rest refills (spell slots,
 //               uses), and hit dice come back: all of them (5e 2024) or half the total (the older rule, sheetHitDiceLong).
 // Mana is the spells feature's own (it listens to the same event). Counters the player made by hand without a reset
 // are left alone. Every HP change is logged like any other.
@@ -93,8 +93,9 @@ export function restSheet(db: DB, w: string, a: string, kind: Reset, hitDiceLong
         return lv > 0 ? [`Exhaustion ${lv}`] : [];
       });
       const full = v.maxHp !== null && (v.hp ?? 0) < v.maxHp;
-      hp = full;
-      if (full || exhaustion) changeVitals(db, w, a, { ...(full ? { hp: v.maxHp } : {}), ...(exhaustion ? { conditions } : {}) }, 'gm', by, 'Long rest');
+      // Temporary HP last until they are used up or the next long rest.
+      hp = full || v.tempHp > 0;
+      if (hp || exhaustion) changeVitals(db, w, a, { ...(full ? { hp: v.maxHp } : {}), ...(v.tempHp > 0 ? { setTempHp: 0 } : {}), ...(exhaustion ? { conditions } : {}) }, 'gm', by, 'Long rest');
     }
     // A short rest asks the player about hit dice (the latest one only).
     if (kind === 'short') {
