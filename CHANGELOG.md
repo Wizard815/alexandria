@@ -31,6 +31,13 @@ semver; a version with a `-` is a pre-release.
 - Music tagger step 5, Spotify playlists: approve and label playlists, tag
   songs, and let the picker play songs on the GM's Spotify; only song name,
   artist and playlist are kept, and no model sees them
+- Shop and items ship as an addon package: templates make shops through `templates/shopmaker.ts`, travel says
+  where the party is through `core/arrivals.ts`, the assistants read item facts through `core/itemfacts.ts`, and
+  the Compendium's New item is a slot. Quick generators moved to the Generators addon.
+- Maps (battle board, fog, scenes) ship as an addon package: board shapes and distances moved to `core/grid.ts`,
+  Minerva reads the fight's board through `readBoard`, the map vision check moved to `models/sight.ts`, and the GM
+  phone and side-screen panels show scenes through slots. A package whose plugin's parent ships in the same package
+  is built as an addon, not a plugin of itself.
 - Lights ship as an addon package: the "Run a light scene" action goes through the lights API like the other
   actions, so Minerva's actions no longer need the lights code
 - The clue board ships as an addon package: base pages show its pin button through a slot (`ui/Slot.tsx`,

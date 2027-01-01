@@ -5,9 +5,10 @@ on:
   pull_request:
 
 jobs:
+  # Server checks and the browser tests run as parallel jobs: one job ran past 45 minutes on a slow runner.
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,45 +27,39 @@ jobs:
         run: cd librarian && npm test
       - name: Bard request checks (no model download)
         run: cd bard && npm test
-      - name: Web typecheck and build
-        run: cd web && npx tsc --noEmit -p . && npm run build
+      - name: Web typecheck
+        run: cd web && npx tsc --noEmit -p .
+  browser:
+    name: browser (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pages
+            tests: "e2e/smoke.mjs e2e/offline.mjs e2e/gm.mjs e2e/houserules.mjs e2e/compendium.mjs e2e/share.mjs e2e/downtime.mjs e2e/storyevents.mjs e2e/builders.mjs e2e/biblio.mjs e2e/table.mjs"
+          - name: phones and buttons
+            tests: "e2e/gmphone.mjs e2e/fold.mjs e2e/gmmobile.mjs e2e/mobile.mjs e2e/zoom.mjs e2e/sculpt.mjs e2e/buttons.mjs"
+          - name: features
+            tests: "e2e/leaks.mjs e2e/thoughts.mjs e2e/apps.mjs e2e/sheet.mjs e2e/ddb.mjs e2e/rests.mjs e2e/worldcal.mjs e2e/rolls.mjs e2e/notebook.mjs e2e/foundry.mjs e2e/roll20.mjs e2e/trades.mjs e2e/owlbear.mjs e2e/banned.mjs e2e/travel.mjs e2e/spellgain.mjs e2e/addons-split.mjs"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install ffmpeg (recording tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install
+        run: |
+          npm install --no-audit --no-fund
+          cd librarian && npm install --no-audit --no-fund
+          cd ../web && npm ci --no-audit --no-fund
+      - name: Web build
+        run: cd web && npm run build
       - name: Browser tests
         run: |
           cd web
           npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps chromium
-          node e2e/smoke.mjs
-          node e2e/offline.mjs
-          node e2e/gm.mjs
-          node e2e/houserules.mjs
-          node e2e/compendium.mjs
-          node e2e/share.mjs
-          node e2e/downtime.mjs
-          node e2e/storyevents.mjs
-          node e2e/builders.mjs
-          node e2e/biblio.mjs
-          node e2e/table.mjs
-          node e2e/gmphone.mjs
-          node e2e/fold.mjs
-          node e2e/gmmobile.mjs
-          node e2e/mobile.mjs
-          node e2e/zoom.mjs
-          node e2e/sculpt.mjs
-          node e2e/buttons.mjs
-          node e2e/leaks.mjs
-          node e2e/thoughts.mjs
-          node e2e/apps.mjs
-          node e2e/sheet.mjs
-          node e2e/ddb.mjs
-          node e2e/rests.mjs
-          node e2e/worldcal.mjs
-          node e2e/rolls.mjs
-          node e2e/notebook.mjs
-          node e2e/foundry.mjs
-          node e2e/roll20.mjs
-          node e2e/trades.mjs
-          node e2e/owlbear.mjs
-          node e2e/banned.mjs
-          node e2e/travel.mjs
-          node e2e/spellgain.mjs
-          node e2e/addons-split.mjs
+          for t in ${{ matrix.tests }}; do echo "::group::$t"; node "$t" || exit 1; echo "::endgroup::"; done

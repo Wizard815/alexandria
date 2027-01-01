@@ -184,11 +184,13 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       for (let j = 0; j < nf; j++) {
         const f = fields.nth(j);
         if (!(await f.isVisible().catch(() => false)) || !(await f.isEditable().catch(() => false))) continue;
-        const tag2 = await f.evaluate((e) => e.tagName);
-        const type = (await f.getAttribute('type')) ?? 'text';
         try {
-          if (tag2 === 'SELECT') { const n = await f.locator('option').count(); if (n > 1 && !(await f.inputValue())) await f.selectOption({ index: 1 }, { timeout: 1000 }); continue; }
-          if ((await f.inputValue()) !== '') continue;
+          // Short timeouts: a field can go away while the form is filled (a choice above it hides it), and a gone
+          // field must not hold the crawl for Playwright's 30 s default.
+          const tag2 = await f.evaluate((e) => e.tagName, undefined, { timeout: 1000 });
+          const type = (await f.getAttribute('type', { timeout: 1000 })) ?? 'text';
+          if (tag2 === 'SELECT') { const n = await f.locator('option').count(); if (n > 1 && !(await f.inputValue({ timeout: 1000 }))) await f.selectOption({ index: 1 }, { timeout: 1000 }); continue; }
+          if ((await f.inputValue({ timeout: 1000 })) !== '') continue;
           const v = type === 'number' ? '3' : type === 'email' ? 'crawler@example.com' : type === 'date' ? '2026-01-01' : type === 'time' ? '10:00' : type === 'url' ? 'https://example.com' : type === 'search' ? 'harbour' : 'Crawler sample';
           await f.fill(v, { timeout: 1000 });
         } catch { /* a field that will not take the value: the submit result decides */ }

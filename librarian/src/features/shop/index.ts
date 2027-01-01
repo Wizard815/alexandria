@@ -39,10 +39,15 @@ import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
 import * as E from './entry.ts';
-import { blocksFromText, guideOf, specFromBlocks } from './blocks.ts';
+import { blocksFromText, guideOf, specFromBlocks } from '../templates/shopblocks.ts';
 import { getTemplate, listTemplates, createTemplate } from '../templates/store.ts';
 import { cleanTemplate } from '../templates/spec.ts';
-import { shopKindFor } from '../templates/shop.ts';
+import { generateShopWithTemplate, shopKindFor } from './templated.ts';
+import { setShopMaker } from '../templates/shopmaker.ts';
+import { addArrival } from '../../core/arrivals.ts';
+import { setItemFacts } from '../../core/itemfacts.ts';
+import { heldItemFacts, itemHints } from './assist.ts';
+import { arriveAt } from './here.ts';
 
 export { generateShop } from './gen.ts';
 /** For other features (NPC encounters): put a shop on players' screens. See market.ts presentShop. */
@@ -1043,6 +1048,12 @@ function routes(d: Deps) {
 
   return r;
 }
+
+// Seams the base and held addons call without importing the shop: templates make shops, travel says where the party
+// is, and the assistants learn what the world's items are.
+setShopMaker('shop', (d, worldId, t, opts) => generateShopWithTemplate(d, worldId, t, opts as any));
+addArrival({ part: 'shop', arrive: (d, worldId, where, o) => arriveAt(d, worldId, where, o) });
+setItemFacts({ part: 'shop', hints: itemHints, held: heldItemFacts });
 
 const feature: Feature = {
   id: 'shop',

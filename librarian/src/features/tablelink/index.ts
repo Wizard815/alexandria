@@ -37,7 +37,7 @@ import { HttpError, now, parseJson, secret, sha256 } from '../../core/util.ts';
 import { COMBAT_ORDER } from '../../core/combatView.ts';
 import { ctx, me } from '../../routes/_shared.ts';
 import { creatureSizes, putBoard, type BoardToken } from '../battlemap/board.ts';
-import { visionCheck } from '../fog/vision.ts';
+import { visionCheck } from '../models/sight.ts';
 import { cornersFromMarkers, decode, drawGrid, encodePng, findMarkers, markerSvg, shrink, solve, type Pt } from './picture.ts';
 import type { Feature } from '../types.ts';
 

@@ -7,7 +7,6 @@
   "requires": {
     "encounters": "^1",
     "models": "^1",
-    "shop": "^1",
     "spells": "^1"
   }
 }

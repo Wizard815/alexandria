@@ -3,7 +3,7 @@
 import { Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import * as F from '../registry.ts';
-import { PANELS, panelById, type PanelDef } from '../screens/panels.tsx';
+import { livePanels, panelById, type PanelDef } from '../screens/panels.tsx';
 import { GM_NAMES } from '../../lib/gmnames.ts';
 import { menuEntries } from '../../layouts/GMMenu.tsx';
 import { routeOfPage } from '../../lib/workspace.ts';
@@ -73,4 +73,4 @@ export function pageChoices(): PageMeta[] {
   return out;
 }
 
-export const panelOnly = (id: string): PanelDef | undefined => (PANEL_ONLY.includes(id) ? PANELS.find((p) => p.id === id) : undefined);
+export const panelOnly = (id: string): PanelDef | undefined => (PANEL_ONLY.includes(id) ? livePanels().find((p) => p.id === id) : undefined);

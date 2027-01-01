@@ -364,7 +364,14 @@ export async function sculptMany(d: Deps, worldId: string, worldName: string, tp
   const base = opts.seed || (typeof input[SEED] === 'string' && input[SEED] && opts.only?.length ? input[SEED] : Math.floor(Math.random() * 0x7fffffff).toString(36));
   const reroll = opts.only?.length ? `:${Math.floor(Math.random() * 1e9).toString(36)}` : '';
   const items: Item[] = [];
-  for (let i = 0; i < count; i++) items.push(deterministic(rc, tpl, input, opts, count > 1 ? `${base}:${i}` : base, reroll));
+  // In a batch, a generated value another result already has (two NPCs drawn with the same name) is drawn again from
+  // a new seed, a few times at most: a small name list can run out, and then a repeat is kept.
+  const repeats = (it: Item) => it.filled.some((k) => it.values[k].trim() && items.some((o) => o.values[k] === it.values[k]));
+  for (let i = 0; i < count; i++) {
+    let it = deterministic(rc, tpl, input, opts, count > 1 ? `${base}:${i}` : base, reroll);
+    for (let r = 1; count > 1 && r <= 8 && repeats(it); r++) it = deterministic(rc, tpl, input, opts, `${base}:${i}.${r}`, reroll);
+    items.push(it);
+  }
   const notes: string[] = [];
   const blankKeys = items[0].blank;
 

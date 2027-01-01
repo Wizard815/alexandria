@@ -19,7 +19,7 @@ import { jobConfig } from '../../core/ai.ts';
 import { HttpError, id as newId, now, oneOf, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { mintTicket, readTicket } from '../../core/ticket.ts';
-import { visionCheck } from '../fog/vision.ts';
+import { visionCheck } from '../models/sight.ts';
 import { FOLDER_KINDS, folderOf, maxBytes, newDoc, newVersion, scanSource } from './ingest.ts';
 import { tools } from './images.ts';
 import { drain, resetReading, wakeWaiting, NO_MODEL } from './reader.ts';

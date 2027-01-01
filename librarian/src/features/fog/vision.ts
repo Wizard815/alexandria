@@ -13,24 +13,13 @@ import type { Deps } from '../../app.ts';
 import { chat, jobConfig, ModelUnavailable } from '../../core/ai.ts';
 import { one } from '../../core/db.ts';
 import { HttpError } from '../../core/util.ts';
-import { forgetSight, sightOf, type Sight } from '../models/sight.ts';
+import { forgetSight, visionCheck, type Sight, type VisionCheck } from '../models/sight.ts';
+// visionCheck lives with the model lookups so Oracle and Table Link use it without the maps addon.
+export { visionCheck, type VisionCheck };
 
 export type { Sight };
 /** For tests: forget what was looked up. */
 export const forgetVision = forgetSight;
-
-export interface VisionCheck { model: string | null; sees: Sight; why: string }
-
-/** Whether the model attached to map vision can see pictures, from the provider's model list. */
-export async function visionCheck(d: Deps): Promise<VisionCheck> {
-  const c = jobConfig(d, 'vision');
-  if (!c) return { model: null, sees: 'no', why: 'No model is attached for map vision or the GM assistant (Admin → Models).' };
-  const sees = await sightOf(d, c);
-  const why = sees === 'yes' ? `${c.model} can see pictures.`
-    : sees === 'no' ? `${c.model} cannot see pictures. Attach a model that can (for example Hy4 Flash, Gemma 3 or Qwen VL) to Oracle (Map vision) in Admin → Models.`
-    : `The provider does not say whether ${c.model} can see pictures; it is tried, and a model that cannot will answer badly.`;
-  return { model: c.model, sees, why };
-}
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const IMAGE_MIME = /^image\/(png|jpe?g|webp|gif)$/i;

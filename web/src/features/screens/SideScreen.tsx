@@ -3,7 +3,7 @@
 // The choice is remembered per browser.
 import { useEffect, useRef, useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
-import { PANELS, panelById } from './panels.tsx';
+import { livePanels, panelById } from './panels.tsx';
 import { popOutPanel } from './names.ts';
 import { loadSide, saveSide, type SidePanel } from './prefs.ts';
 import './screens.css';
@@ -33,7 +33,7 @@ export default function SideScreen() {
   };
 
   if (!isGM) return <div className="t-fantasy"><div className="page"><p className="muted">The side screen is for the GM.</p></div></div>;
-  const spare = PANELS.filter((p) => !stack.some((s) => s.id === p.id));
+  const spare = livePanels().filter((p) => !stack.some((s) => s.id === p.id));
   return (
     <div className="t-fantasy sc-side" data-testid="side-screen">
       <header className="sc-bar">
@@ -45,7 +45,7 @@ export default function SideScreen() {
         <section className="sc-pick card" aria-label="Choose panels">
           <p className="small muted">Add or remove panels; reorder them with the arrows.</p>
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            {PANELS.map((p) => {
+            {livePanels().map((p) => {
               const on = stack.some((s) => s.id === p.id);
               return (
                 <button key={p.id} type="button" className={`btn${on ? ' on' : ''}`} aria-pressed={on} title={p.desc} data-testid={`side-toggle-${p.id}`}

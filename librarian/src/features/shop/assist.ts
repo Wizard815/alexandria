@@ -7,7 +7,8 @@ import { all } from '../../core/db.ts';
 import { nameKey } from './items.ts';
 import { names as accountNames } from '../../routes/_shared.ts';
 
-export interface ItemHints { tools: string[]; text: string; items: string[] }
+export type { ItemHints } from '../../core/itemfacts.ts';
+import type { ItemHints } from '../../core/itemfacts.ts';
 
 interface Row { id: string; name: string; name_key: string; type: string; rarity: string; cost_cp: number | null; description: string; properties: string; attunement: number; source: string; source_label: string; gm_notes: string }
 
