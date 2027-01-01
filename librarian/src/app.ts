@@ -11,7 +11,7 @@ import { Jobs, jobsOf } from './core/jobs.ts';
 import { Library } from './core/library.ts';
 import { authenticate, loadWorld, requireAdmin, Throttle } from './core/auth.ts';
 import { HttpError, now } from './core/util.ts';
-import { GM_PRIORITY, chat, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
+import { GM_PRIORITY, ModelUnavailable, chat, chatJson, withAsker, withPriority, type ChatMessage, type ChatRequest, type TextJob } from './core/ai.ts';
 import type { WorldCtx } from './core/auth.ts';
 import authRoutes from './routes/auth.ts';
 import adminRoutes from './routes/admin.ts';
@@ -291,6 +291,11 @@ export function createApp(opts: AppOptions = {}) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
+    if (err instanceof ModelUnavailable) {
+      // A code mod that let the reason through (d.ai throws it): the GM reads why, players only that it is not there.
+      const gm = (res.locals.w as WorldCtx | undefined)?.viewer.role === 'gm';
+      return res.status(503).json({ error: gm ? err.message : 'The assistant is not available right now' });
+    }
     console.error(err);
     const wc = res.locals.w as WorldCtx | undefined;
     trail(db, { worldId: wc?.world.id ?? null, kind: 'error', name: `${_req.method} ${worldPath(_req)}`, level: 'error', accountId: wc?.viewer.accountId ?? null, role: wc?.viewer.role ?? null, status: 500, detail: { message: String(err?.message ?? err).slice(0, 500), stack: String(err?.stack ?? '').split('\n').slice(0, 8).join('\n') } });
