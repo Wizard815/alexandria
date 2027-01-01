@@ -295,7 +295,9 @@ function saveRoll(st, u, ab, dc, rng, why = '') {
 /** Damage to a unit: a dying hero gets death save failures; the rest lose hit points (and may lose concentration). */
 function hurt(st, t, dmg, crit, rng) {
   if (t.down) {
-    if (!dying(t)) return;
+    if (t.kind !== 'pc' || !t.ds || t.ds.dead) return;
+    // a stable hero who is hurt is dying again
+    if (t.ds.stable) t.ds = { s: 0, f: 0 };
     if (dmg >= t.max) t.ds.dead = true;
     else t.ds.f = Math.min(3, t.ds.f + (crit ? 2 : 1));
     if (t.ds.f >= 3) t.ds.dead = true;
@@ -328,6 +330,8 @@ function hurt(st, t, dmg, crit, rng) {
 function addCond(st, u, c) {
   u.conds = (u.conds ?? []).filter((x) => x.name !== c.name);
   u.conds.push(c);
+  // incapacitated in any way: concentration is gone
+  if (COND[c.name]?.out) endConc(st, u, 'out');
   log(st, { kind: 'cond', unit: u.id, cond: c.name, ...(c.rounds ? { rounds: c.rounds } : {}) });
 }
 
@@ -502,7 +506,8 @@ function cast(st, u, c, rng, anyone) {
     center = def.self ? { x: u.x, y: u.y } : Array.isArray(c.cell) ? { x: Number(c.cell[0]), y: Number(c.cell[1]) } : null;
     if (!center || center.x < 0 || center.y < 0 || center.x >= st.w || center.y >= st.h) throw err('Pick a cell');
     if (dist(u, center) > def.range) throw err('Too far for that spell');
-    hits = st.units.filter((o) => o !== u && !o.fled && !o.down && dist(o, center) <= def.r);
+    // a hero who is down (dying or stable) is hurt by a blast too
+    hits = st.units.filter((o) => o !== u && !o.fled && (!o.down || (def.kind === 'area' && o.kind === 'pc' && o.ds && !o.ds.dead)) && dist(o, center) <= def.r);
   }
   if (slot.mana !== undefined) {
     u.mana.now -= slot.mana;
@@ -584,14 +589,14 @@ function checkEnd(st) {
 }
 
 /** The end of the current unit's turn, then the next. */
-function finishTurn(st, rng) {
+function finishTurn(st, rng, depth = 0) {
   endOfTurn(st, current(st), rng);
-  return nextTurn(st, rng);
+  return nextTurn(st, rng, depth);
 }
 
 /** The next unit who takes a turn (standing, or a dying hero for their death save); a unit held by a condition loses
  *  its turn; a prone one stands up with half its move; foes run themselves when their mind is on. */
-export function nextTurn(st, rng = Math.random) {
+export function nextTurn(st, rng = Math.random, depth = 0) {
   if (st.status !== 'on' || checkEnd(st)) return st;
   for (let guard = 0; guard < st.order.length * 4; guard++) {
     let found = false;
@@ -620,15 +625,16 @@ export function nextTurn(st, rng = Math.random) {
     }
     break;
   }
-  runFoes(st, rng);
+  // foes who can do nothing to heroes who can do nothing: after a while it waits for the GM
+  if (depth < 200) runFoes(st, rng, depth + 1);
   return st;
 }
 
-function runFoes(st, rng) {
+function runFoes(st, rng, depth = 0) {
   if (st.status === 'on' && st.ai && current(st)?.side === 'foe') {
     foeMind(st, current(st), rng);
     if (st.status !== 'on') return;
-    finishTurn(st, rng);
+    finishTurn(st, rng, depth);
   }
 }
 
@@ -670,7 +676,10 @@ export function foeMind(st, u, rng = Math.random) {
 export function fightView(st, gm) {
   if (!st) return null;
   const units = st.units.map((u) => (gm || u.side === 'hero' ? u : { ...u, ac: undefined, opts: undefined, save: undefined }));
-  return { ...st, units, current: st.order[st.turn], left: Math.max(0, SPEED - st.moved), stash: gm ? st.stash : undefined };
+  // a foe's save shows as made or failed: its roll would give its bonus away
+  const foes = new Set(st.units.filter((u) => u.side !== 'hero').map((u) => u.id));
+  const seen = gm ? st.log : st.log.map((e) => { if (e.kind !== 'save' || !foes.has(e.unit)) return e; const { face, faces, total, dc, ...rest } = e; return rest; });
+  return { ...st, log: seen, units, current: st.order[st.turn], left: Math.max(0, SPEED - st.moved), stash: gm ? st.stash : undefined };
 }
 
 /** For the Game Master's Apply card: each hero's hit points before and after, death saves, conditions that stay

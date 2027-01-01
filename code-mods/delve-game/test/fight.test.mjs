@@ -252,3 +252,33 @@ test('a mana world (0.6): spell-book spells cast with mana (own cost, more for a
   assert.throws(() => go(st, 'h-m', { cast: { spell: 'hold person', target: 'f-0' } }), /Not enough mana/);
   assert.deepEqual(fightResult(st).heroes[0].spent, { mana: 7 });
 });
+
+test('a stable hero who is hurt is dying again; a blast reaches a dying one; foes\' saves show no numbers to players', () => {
+  const wiz = hero('w', { spells: [{ key: 'fireball', name: 'Fireball' }] });
+  const st = newFight({ heroes: [hero('a', { hp: 0 }), wiz], foes: [foe('Goblin')], init: { a: 20, w: 30 }, ai: false, rng: seq(0.5) });
+  const a = unit(st, 'h-a');
+  a.ds = { s: 3, f: 0, stable: true };
+  const f = unit(st, 'f-0');
+  f.x = a.x + 1; f.y = a.y;
+  while (current(st).id !== 'f-0') act(st, current(st).id, { end: true });
+  act(st, 'f-0', { attack: { target: 'h-a' } }, seq(0.9));
+  assert.ok(!a.ds.stable && a.ds.f >= 1, JSON.stringify(a.ds));
+  st.log.push({ n: 999, kind: 'save', unit: 'f-0', ab: 'wis', dc: 13, face: 7, total: 14, ok: true });
+  const e = fightView(st, false).log.at(-1);
+  assert.deepEqual([e.ok, e.total, e.face, fightView(st, true).log.at(-1).total], [true, undefined, undefined, 14]);
+});
+
+test('a stunned caster loses concentration', () => {
+  const st = newFight({ heroes: [hero('a')], foes: [foe('Goblin')], init: { a: 30 }, ai: false, rng: seq(0.5) });
+  unit(st, 'h-a').conc = { spell: 'Bless' };
+  setCond(st, 'h-a', { name: 'stunned', rounds: 1 });
+  assert.equal(unit(st, 'h-a').conc, null);
+});
+
+test('a fight where nobody can act does not run for ever', () => {
+  const st = newFight({ heroes: [hero('a')], foes: [foe('Goblin')], init: { a: 30 }, ai: true, rng: seq(0.5) });
+  setCond(st, 'f-0', { name: 'restrained' });
+  setCond(st, 'h-a', { name: 'paralyzed' });
+  act(st, 'h-a', { end: true }, seq(0.5));
+  assert.equal(st.status, 'on');
+});

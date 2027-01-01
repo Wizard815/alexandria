@@ -214,6 +214,16 @@ func _game_gm() -> void:
 	check(g.backend.demo.data.log.any(func(l): return str(l.text).contains("Quick fight")), "the quick fight is written in the Delve log")
 	check(g.rooms[target].state == "cleared", "a won quick fight clears the room")
 	check(g.backend.demo.fx.has("blows") and not str(g.backend.demo.fx).contains("skeletons"), "players get the blows, not the encounter text")
+	# something that wandered in is beaten: the room's own foes still wait, so it is not cleared
+	g.at_room = "drm_5"
+	g.encounter("1 giant rat")
+	for i in range(10):
+		await process_frame
+	check(not g.fight_clears, "a wandering encounter does not clear a room whose own foes wait")
+	g.press_card(2)
+	for i in range(20):
+		await process_frame
+	g.at_room = target
 	# the GM applies a fight to the sheets: damage, a companion's hit points, a used potion
 	var hp_a: int = g.backend.demo.heroes.acc_a.hp
 	var res := {"hero_start": [hp_a, 21, 18, 11], "hero_end": [hp_a - 8, 21, 18, 5], "used": [{"itemId": "itm_t1", "hero": 2}]}
@@ -450,6 +460,7 @@ func _gm_turns(g: Node) -> void:
 	check(heard[0] and demo.quick.any(func(e): return e.skill == "Perception" and e.dc == 12), "Listen asks the players for Perception (DC 12) and takes a turn")
 	g.at_room = was
 	check(g.buttons.has("listen") and g.buttons.listen.visible, "the GM has a Listen button")
+	check(g.foes_for("Something hunting alone, and it is hungry", 7).size() == 1, "a comma in an encounter's text is not another group")
 	var mixed: Array = g.foes_for("1 specter and 2 giant rats", 7)
 	check(mixed.size() == 3 and mixed[0].name == "Specter" and mixed[2].name == "Giant rat", "a mixed group: each part its own foe and count")
 	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13

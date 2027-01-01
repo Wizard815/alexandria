@@ -158,7 +158,7 @@ export function foeGroup(pool, band, level, party, r, boss = []) {
   let left = budget;
   if (boss.length) {
     const fits = boss.map(byId).filter((f) => f && FOE_XP[f.id] <= budget);
-    const lead = fits.sort((a, b) => FOE_XP[b.id] - FOE_XP[a.id])[0] ?? byId(boss[0]);
+    const lead = fits.sort((a, b) => FOE_XP[b.id] - FOE_XP[a.id])[0] ?? boss.map(byId).filter(Boolean).sort((a, b) => FOE_XP[a.id] - FOE_XP[b.id])[0];
     out.push({ foe: lead, n: 1 });
     left -= FOE_XP[lead.id];
   }
@@ -237,7 +237,11 @@ export function generate(tpl, { size = 'small', level = 1, party = 4, seed = 1 }
     const a = 1 + Math.floor(r() * Math.max(1, boss - 3));
     // never past the climax's door: a loop is a second way round, not a way past the big fight
     const b = Math.min(boss - 1, a + 2 + Math.floor(r() * 2));
-    if (b > a + 1 && out[b].door !== 'secret' && out[b].door !== 'locked' && out[b].from !== out[a].name && out[a].from !== out[b].name) out[a].links.push(out[b].name);
+    // nor round a door that is shut: every room from b back to where the two ways meet must be open
+    const up = (i) => { const list = [out[i]]; for (let at = out[i]; at?.from;) { at = out.find((x) => x.name === at.from); if (!at) break; list.push(at); } return list; };
+    const common = new Set(up(a));
+    const shut = up(b).slice(0, up(b).findIndex((x) => common.has(x))).some((x) => ['secret', 'locked', 'stuck'].includes(x.door));
+    if (b > a + 1 && !shut && out[b].from !== out[a].name && out[a].from !== out[b].name) out[a].links.push(out[b].name);
   }
   // the wandering table: the place's own foes in small groups
   const high = XP_BUDGET[L][2] * P;

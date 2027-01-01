@@ -263,6 +263,7 @@ try {
   check(gst.rooms?.[vault]?.door === 'secret' && gst.rooms?.[ossu]?.links?.length === 1 && /specter/.test(gst.rooms?.[pd.rooms.find((r) => r.name === 'Bone chapel').id]?.foes ?? ''), 'the premade delve keeps doors, loops and room foes');
   const pvw = await api("GET", `${M}/state/${ps.runId}`, jess);
   check(pvw.rooms?.[vault]?.hidden === true && pvw.rooms?.[vault]?.door === undefined && !Object.values(pvw.rooms ?? {}).some((r) => r.foes || r.content), 'players do not see the secret room, room foes or contents');
+  check(Object.values(pvw.rooms ?? {}).every((r) => r.kind === 'room' && (!r.door || !r.from)), 'nor the kind or door of any room before they stand next to it');
   await api('PUT', `${M}/map/${ps.runId}`, gm, { rooms: { [vault]: { open: true } } });
   check((await api('GET', `${M}/state/${ps.runId}`, jess)).rooms?.[vault]?.door === 'secret', 'once found, players see it');
   const kept = await api('POST', `${M}/templates`, gm, { runId: ps.runId, name: 'My crypt', level: 2 });
@@ -320,7 +321,7 @@ try {
   const cast = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'hold person', target: skel.id } });
   const me5 = cast.fight?.units?.find((u) => u.ref === jessId);
   check(cast.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Hold Person' && l.level === 2) && me5?.slots?.[2] === 2, 'she casts Hold Person from her sheet with a level 2 slot');
-  check(cast.fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.dc === 14), 'the skeleton saves against her spell save DC');
+  check(cast.fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.total === undefined) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.dc === 14), 'the skeleton saves against her spell save DC; she does not see its roll');
   cu = await curName(); // the GM's game looks: the tracker catches up with a player's move
   tk = await trackerNow();
   console.log('  (after her turn: tracker', tk.cur, tk.t.turn, tk.t.combatants?.map((c) => c.name).join('/'), '; board', cu.name, ')');
@@ -335,10 +336,15 @@ try {
   check((await api('POST', `${M}/fight/${dv.id}/cond`, jess, { unit: wolf.id, name: 'prone' }))._status === 403, 'players cannot');
   tk = await trackerNow();
   check(tk.t.combatants?.find((c) => /Wolf/.test(c.name))?.effects?.some((e) => e.name === 'Restrained' && e.rounds === 2), 'it shows on the Combat page with its rounds');
-  const end5 = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  // two windows end it at the same moment: one of them gets the result, so there is one Apply card
+  const both = await Promise.all([0, 1].map(() => api('POST', `${M}/fight/${dv.id}/end`, gm, {})));
+  check(both.filter((x) => x.result).length === 1, 'a fight ends once, even from two windows');
+  const end5 = both.find((x) => x.result);
   const r5 = end5.result?.heroes?.find((h) => h.id === jessId);
   check(r5?.spent?.['2'] === 1 && JSON.stringify(r5.sheetConds) === '["poisoned"]', 'the result has the slot she spent and her sheet conditions');
-  const ap = await api('POST', `${M}/apply/${jessId}`, gm, { spent: r5.spent, remove: ['poisoned'], add: ['prone'] });
+  const ap5 = { run: dv.id, fight: end5.result?.fight, spent: r5.spent, remove: ['poisoned'], add: ['prone'] };
+  const ap = await api('POST', `${M}/apply/${jessId}`, gm, ap5);
+  check((await api('POST', `${M}/apply/${jessId}`, gm, ap5)).already === true, 'a second Apply of the same fight changes nothing');
   check(ap.slots?.length === 1 && ap.conditions?.includes('Prone') && !ap.conditions.includes('Poisoned') && ap.conditions.includes('Exhaustion 1'), 'Apply: the slot comes off her counters, conditions change, exhaustion stays');
   check((await api('POST', `${M}/apply/${jessId}`, jess, { spent: { 1: 1 } }))._status === 403, 'only the GM applies');
   // death saves: she comes in at 0 HP and rolls on her turn

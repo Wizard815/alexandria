@@ -555,7 +555,7 @@ func _arrive(id: String) -> bool:
 	var stop := await _after_turn(tr.get("rolls", []))
 	if en.get("restocked", null) != null:
 		toast(W.RESTOCKED % str(en.restocked).to_upper(), BAD)
-		await encounter(str(en.restocked))
+		await encounter(str(en.restocked), str(plan.get(id, {}).get("foes", "")) == "")
 		stop = true
 	for trap in _hidden_traps(id):
 		stop = true
@@ -577,7 +577,7 @@ func _arrive(id: String) -> bool:
 	if here != "" and str(rooms.get(id, {}).get("state", "")) != "cleared" and not heroes.is_empty():
 		stop = true
 		toast(W.ROOM_FOES % [str(rm.get("name", "")).to_upper(), here.to_upper()], BAD)
-		await encounter(here)
+		await encounter(here, true)
 	_update_hud()
 	return stop
 
@@ -606,8 +606,10 @@ func foes_for(text: String, seed_value: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	# 0.7: a mixed group ("1 ogre and 2 orcs and 6 goblins"): each part its own count and foe
+	# (only when every part starts with a number or dice: "a wolf, lean and hungry" is one foe)
 	var parts := Array(text.replace(", ", " and ").split(" and ", false))
-	if parts.size() > 1:
+	var counted := RegEx.create_from_string("^\\s*\\d")
+	if parts.size() > 1 and parts.all(func(p): return counted.search(str(p)) != null):
 		var mixed: Array = []
 		for part in parts:
 			var pf := DelveBattle.match_foe(str(part), foe_list)
@@ -629,7 +631,9 @@ func foes_for(text: String, seed_value: int) -> Array:
 
 
 ## Something comes: the Game Master picks a quick fight here or the real thing at the table.
-func encounter(text: String) -> void:
+## own: the room's own foes. Beating something that wandered in does not clear a room whose own foes still wait.
+func encounter(text: String, own := false) -> void:
+	fight_clears = own or str(plan.get(at_room, {}).get("foes", "")) == ""
 	var seed_value := DelveLayout.hash_int(text + str(run.get("turns", 0)) + at_room)
 	var list := foes_for(text, seed_value)
 	_spawn_foes(list.map(func(f): return int(f.look)))
@@ -657,7 +661,7 @@ func encounter(text: String) -> void:
 		lost += max(0, int(res.hero_start[i]) - int(res.hero_end[i]))
 	var how: String = W.QUICK_WIN % [res.rounds, lost] if res.win else W.QUICK_LOSE
 	var rid := str(run.id)
-	if res.win:
+	if res.win and fight_clears:
 		await backend.set_room(rid, at_room, "cleared")
 	toast(W.WON % res.rounds if res.win else W.DRIVEN, GOOD if res.win else BAD)
 	await _offer_apply(res)
@@ -714,7 +718,7 @@ func _offer_apply(res: Dictionary) -> void:
 	for i in extra.keys():
 		var e2: Dictionary = extra[i]
 		if heroes[int(i)].kind == "pc" and (e2.slots > 0 or e2.mana > 0 or not e2.add.is_empty() or not e2.remove.is_empty()):
-			await backend.apply_fight(str(heroes[int(i)].id), {"spent": e2.spent, "add": e2.add, "remove": e2.remove, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
+			await backend.apply_fight(str(heroes[int(i)].id), {"spent": e2.spent, "add": e2.add, "remove": e2.remove, "run": str(run.id), "fight": str(res.get("fight", "")), "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	var counts := {}
 	for u in res.used:
 		counts[str(u.itemId)] = int(counts.get(str(u.itemId), 0)) + 1
@@ -896,17 +900,19 @@ func do_search() -> void:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
-	# 0.7: a secret door out of this room: the party rolls Perception against its DC (the turn is already spent)
-	for id in secret_doors_here():
-		var nm := str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper()
-		var r := await party_check(W.DOOR_SEARCH_Q, W.SECRET_PROMPT % nm, "Perception", int(plan.get(id, {}).get("lock", 12)), "group", 30, true)
-		if r.cancelled:
-			break
-		if r.ok:
+	# 0.7: a secret door out of this room: the party rolls Perception against its DC (the turn is already spent). In a
+	# dungeon whose plan has any secret door the roll is asked in every room, so being asked gives nothing away.
+	if plan.values().any(func(v): return str(v.get("door", "")) == "secret"):
+		var doors := secret_doors_here()
+		var id: String = str(doors[0]) if not doors.is_empty() else ""
+		var r := await party_check(W.DOOR_SEARCH_Q, W.SECRET_PROMPT, "Perception", int(plan.get(id, {}).get("lock", 12)), "group", 30, true)
+		if not r.cancelled and r.ok and id != "":
 			toast(W.DOOR_FOUND % _hero_name(str(r.first)).to_upper(), GOOD)
 			var st := await backend.set_map(rid, {id: {"open": true}})
 			if st.has("rooms"):
 				plan = st.rooms
+		elif not r.cancelled:
+			toast(W.NOT_FOUND, MUTED)
 	busy = false
 	_set_buttons()
 	_update_hud()
@@ -923,7 +929,7 @@ func secret_doors_here() -> Array:
 func heard_here() -> Array:
 	if layout == null:
 		return []
-	return layout.links.get(at_room, []).filter(func(id): return str(plan.get(id, {}).get("foes", "")) != "" and str(rooms.get(id, {}).get("state", "")) != "cleared")
+	return layout.links.get(at_room, []).filter(func(id): return not secret_doors_here().has(id) and str(plan.get(id, {}).get("foes", "")) != "" and str(rooms.get(id, {}).get("state", "")) != "cleared")
 
 
 ## Listen at the doors (0.7): a turn passes; the party rolls Perception and on a success the Game Master hears what
@@ -1986,7 +1992,7 @@ func open_door(id: String) -> bool:
 	if act == "pick" or act == "break" or act == "search":
 		var q: String = {"pick": W.DOOR_PICK_Q, "break": W.DOOR_BREAK_Q, "search": W.DOOR_SEARCH_Q}[act]
 		var skill: String = {"pick": "Sleight of Hand", "break": "Athletics", "search": "Perception"}[act]
-		var prompt: String = (W.SECRET_PROMPT if act == "search" else W.DOOR_PROMPT) % nm
+		var prompt: String = W.SECRET_PROMPT if act == "search" else W.DOOR_PROMPT % nm
 		var r := await party_check(q, prompt, skill, dc, "group", 30, true)
 		if r.cancelled:
 			return false
@@ -1996,7 +2002,7 @@ func open_door(id: String) -> bool:
 		toast(good % who if opened else (W.NOT_FOUND if act == "search" else W.DOOR_HOLDS % who), GOOD if opened else BAD)
 		if act != "pick":
 			# breaking a door down is loud, and searching a wall takes a while: a turn passes either way
-			var tr := await backend.turn(rid, "search" if act == "search" else "other", (W.SEARCH_NOTE if act == "search" else W.DOOR_NOISE) % nm)
+			var tr := await backend.turn(rid, "search" if act == "search" else "other", W.SEARCH_NOTE if act == "search" else W.DOOR_NOISE % nm)
 			if tr.has("run"):
 				_apply_run(tr.run, {"order": order_ids})
 			if await _after_turn(tr.get("rolls", [])):
@@ -2116,6 +2122,7 @@ func turn_fight(text: String, list: Array) -> void:
 
 
 var fight_text := ""
+var fight_clears := true
 
 
 ## A foe as the fight wants it: its numbers, plus (0.5) its saving throw bonus and what its hit does.
@@ -2204,13 +2211,14 @@ func fight_end() -> void:
 		res.conds_start.append(x.get("sheetConds", []))
 		res.conds_end.append(x.get("conds", []))
 		res.spent.append(x.get("spent", {}))
+	res["fight"] = str(out.get("fight", ""))
 	for u in out.get("used", []):
 		var idx := heroes.map(func(h): return str(h.id)).find(str(u.hero))
 		if idx >= 0:
 			res.used.append({"itemId": str(u.itemId), "hero": idx})
 	var won := str(out.get("status", "")) == "won"
 	var rid := str(run.id)
-	if won:
+	if won and fight_clears:
 		await backend.set_room(rid, at_room, "cleared")
 	toast(W.WON % int(out.get("rounds", 1)) if won else W.DRIVEN, GOOD if won else BAD)
 	await _offer_apply(res)

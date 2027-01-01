@@ -55,3 +55,17 @@ test('premade dungeons are clean drafts their foes are all known', () => {
     assert.ok(c.rooms.some((r) => r.door === 'secret'));
   }
 });
+
+test('a loop never goes round a shut door, and a small party gets the cheapest boss', () => {
+  for (const t of TEMPLATES) for (let seed = 1; seed <= 150; seed++) {
+    const d0 = generate(t, { size: seed % 2 ? 'medium' : 'large', level: 1 + (seed % 10), party: 3, seed });
+    const by = (n) => d0.rooms.find((x) => x.name === n);
+    const up = (n) => { const l = []; for (let r = by(n); r; r = by(r.from)) l.push(r); return l; };
+    for (const r of d0.rooms) for (const l of r.links) {
+      const here = up(r.name);
+      for (const x of up(l)) { if (here.includes(x)) break; assert.ok(!['secret', 'locked', 'stuck'].includes(x.door), `${t.id} ${seed}: ${r.name} to ${l} goes round ${x.name}`); }
+    }
+  }
+  const g = foeGroup([], 2, 1, 1, rng(1), ['d-ogre', 'd-goblin']);
+  assert.equal(g[0].foe.id, 'd-goblin');
+});
