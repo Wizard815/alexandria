@@ -166,7 +166,7 @@ function routes(d: Deps) {
     }
     const sources = new Map<string, { id: string; label: string; n: number }>();
     for (const x of rows) { const s = sources.get(x.source) ?? { id: x.source, label: x.source_label, n: 0 }; s.n++; sources.set(x.source, s); }
-    res.json({ total: hit.length, all: rows.length, items: hit.slice(offset, offset + limit).map(I.itemOut), sources: [...sources.values()], tags: [...new Set(rows.flatMap((x) => parseJson<string[]>(x.tags, [])))].sort() });
+    res.json({ total: hit.length, all: rows.length, items: hit.slice(offset, offset + limit).map((x) => ({ ...I.itemOut(x), worldCp: x.cost_cp === null ? null : worldUsual(db, W(res), x.cost_cp) })), sources: [...sources.values()], tags: [...new Set(rows.flatMap((x) => parseJson<string[]>(x.tags, [])))].sort() });
   });
 
   r.get('/items/export', requireGM, (req, res) => {
@@ -1143,7 +1143,7 @@ const feature: Feature = {
   mcpTools: [
     {
       name: 'search_items', gmOnly: true,
-      description: "Search the world's item database (what shops can stock: the SRD's generic items plus the GM's own and imported ones) by words, type (weapon, armor, shield, ammunition, gear, tool, potion, scroll, ring, rod, staff, wand, wondrous item, mount, food, other) and rarity (mundane, common, uncommon, rare, very rare, legendary, artifact, varies). Each item has an id, a cost in copper and GM notes.",
+      description: "Search the world's item database (what shops can stock: the SRD's generic items plus the GM's own and imported ones) by words, type (weapon, armor, shield, ammunition, gear, tool, potion, scroll, ring, rod, staff, wand, wondrous item, mount, food, other) and rarity (mundane, common, uncommon, rare, very rare, legendary, artifact, varies). Each item has an id, GM notes, costCp (the book price in copper) and worldCp (what it costs in this world now: name that one).",
       props: { q: S('Words in the name, category or properties'), type: S('Item type'), rarity: S('Rarity'), limit: N('How many (default 20)') },
       call: (a) => ({ method: 'GET', path: `/shop/items${qs({ q: a.q, type: a.type, rarity: a.rarity, limit: a.limit ?? 20 })}` }),
     },

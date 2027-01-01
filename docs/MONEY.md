@@ -29,9 +29,10 @@ and nothing with a price is ever free.
 
 What follows it by itself: shop prices and what shops pay (a location's price
 level and a shop's markup go on top, see [SHOPS.md](SHOPS.md)), tavern menus
-and rooms, and rolled items. **Treasure follows the price level** (off by
-default) ties rolled coins and hoards to it too. Coin people hold, and prices
-typed on a shelf or in the Broker, do not change.
+and rooms, rolled items, gems and art in rolled loot, and the prices Minerva
+names for items. **Treasure follows the price level** (off by default) ties
+rolled coins and hoards to it too. Coin people hold, prices typed on a shelf or
+in the Broker, and values written in your own roll tables do not change.
 
 The setting is `shopWorldPricePct`; it keeps the name it had as a Shop setting,
 so older worlds keep their value. `moneyLoot` is the treasure switch.

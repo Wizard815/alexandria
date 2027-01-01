@@ -125,7 +125,7 @@ export default function MoneyPage() {
           </Field>
         ) : <span className="small">Standard prices: <strong>{basis?.name ?? 'SRD 5.2'}</strong>. <span className="muted">Turn on another game module with item prices to choose between them.</span></span>}
         <div className="row between"><span><strong>Treasure follows the price level</strong><br /><span className="small muted">Rolled coins and hoards grow and shrink with prices. Off: they stay as the rules roll them, so a dear world leaves the party poorer.</span></span><Switch checked={m.lootFollows} label="Treasure follows the price level" onChange={(v) => void save({ lootFollows: v }, () => 'Saved')} /></div>
-        <span className="small muted">Shops, tavern menus and rolled items follow the price level by themselves. Crafting and services are a guide for you and Minerva: their book prices are from the 5e rules (SRD 5.2). Coin people already hold, and prices you typed on a shop shelf or in the Broker, stay as they are.{m.shop && <> Change one item's price under <Link to={`/w/${info.slug}/gm/items`}>Items</Link>.</>}</span>
+        <span className="small muted">Shops, tavern menus, rolled items, gems and art follow the price level by themselves. Crafting and services are a guide for you and Minerva: their book prices are from the 5e rules (SRD 5.2). Coin people already hold, and prices you typed on a shop shelf or in the Broker, stay as they are.{m.shop && <> Change one item's price under <Link to={`/w/${info.slug}/gm/items`}>Items</Link>.</>}</span>
       </section>
       {toastNode}
     </div>

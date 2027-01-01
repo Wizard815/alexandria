@@ -23,6 +23,8 @@ semver; a version with a `-` is a pre-release.
   hints how the keeper takes to bargaining
   ([docs/SHOPS.md](docs/SHOPS.md))
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
+- Gems and art in rolled loot, and the item prices Minerva names, follow the
+  world's price level ([docs/MONEY.md](docs/MONEY.md))
 - Money page (World → Money): pick the coins the world uses, set its price level
   with a slider, choose whose prices are the standard, and see what goods,
   magic, crafting and services then cost ([docs/MONEY.md](docs/MONEY.md))

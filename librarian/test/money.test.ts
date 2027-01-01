@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { itemHints } from '../src/features/shop/assist.ts';
+import { makeCtx } from '../src/features/sculpt/ctx.ts';
+import { runExpr } from '../src/features/sculpt/gens.ts';
 import { createApp } from '../src/app.ts';
 import { atLevel, cleanCoins, coinList, coinsText } from '../src/core/money.ts';
 import { genCoins } from '../src/features/quickgen/api.ts';
@@ -117,6 +120,24 @@ test('TestMoney_ShopsTavernsAndItemsFollow', async () => {
   await ok('PUT', '/money', T.gm, { lootFollows: true });
   assert.equal(await loot(), l0 * 2);
   await ok('PUT', '/money', T.gm, { pricePct: 0, lootFollows: false });
+});
+
+test('TestMoney_GemsArtAndMinervasItemPricesFollow', async () => {
+  const loot = () => runExpr(makeCtx(deps, W, false), 'gen:valuables count=6', 'seed', 'loot', () => '');
+  const hint = () => itemHints(deps.db, W, 'How much would a Longsword go for?').text;
+  await ok('PUT', '/money', T.gm, { pricePct: 0, coins: ['gp', 'sp', 'cp'] });
+  const gold = (s: string) => [...s.matchAll(/\(([\d,]+) gp\)/g)].map((m) => Number(m[1].replace(/,/g, '')));
+  const book = gold(loot());
+  assert.equal(book.length, 6);
+  assert.match(hint(), /Longsword \([^)]*; 15 gp; id/);
+  await ok('PUT', '/money', T.gm, { pricePct: 100 });
+  assert.deepEqual(gold(loot()), book.map((x) => x * 2), 'without the treasure switch too');
+  assert.match(hint(), /costs 30 gp in this world, 15 gp by the book/);
+  const sword = (await ok('GET', '/shop/items?q=longsword', T.gm)).items.find((x: any) => x.name === 'Longsword');
+  assert.deepEqual([sword.costCp, sword.worldCp], [1500, 3000]);
+  await ok('PUT', '/money', T.gm, { pricePct: -90 });
+  assert.match(loot(), / sp\)/);
+  await ok('PUT', '/money', T.gm, { pricePct: 0 });
 });
 
 test('TestMoney_AnotherModulesPricesKeepWhatTheGMSet', async () => {
