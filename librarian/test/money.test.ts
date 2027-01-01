@@ -150,3 +150,21 @@ test('TestMoney_WrongBuiltInPricesAreCorrectedOnce', async () => {
   assert.equal(get('Longbow'), 5000);
   assert.equal(get('Spear'), 500, 'a price the GM edited stays');
 });
+
+test('TestMoney_PricesFollowWhenTheStandardIsTurnedOffAndBackOn', async () => {
+  const cost = (n: string) => (deps.db.prepare('SELECT cost_cp FROM shop_items WHERE world_id = ? AND name = ?').get(W, n) as any).cost_cp;
+  const pack = () => cost("Priest's Pack");
+  await ok('PUT', '/modules/enabled', T.gm, { ids: ['dnd-2024', 'dnd-2014'] });
+  await ok('PUT', '/money', T.gm, { basis: 'dnd-2014' });
+  assert.equal(pack(), 1900);
+  await ok('PUT', '/modules/enabled', T.gm, { ids: ['dnd-2024'] });
+  assert.equal(pack(), 3300, 'the standard is off: back to the module that is on');
+  await ok('PUT', '/modules/enabled', T.gm, { ids: ['dnd-2024', 'dnd-2014'] });
+  assert.equal(pack(), 1900, 'on again: the GM’s pick counts again');
+  // A restart does not touch a world whose prices come from another module, even at an old wrong price.
+  deps.db.prepare("UPDATE shop_items SET cost_cp = 500, updated_by = NULL, source = 'dnd-2024' WHERE world_id = ? AND name = 'Longbow'").run(W);
+  correctPrices(deps.db);
+  assert.equal(cost('Longbow'), 500);
+  await ok('PUT', '/money', T.gm, { basis: 'dnd-2024' });
+  assert.equal(cost('Longbow'), 5000, 'picking the standard puts it right, edited by nobody');
+});

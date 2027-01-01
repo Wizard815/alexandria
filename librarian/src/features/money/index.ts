@@ -2,13 +2,14 @@
 // standard, with example prices so the GM sees what a setting does. The helpers others use are in core/money.ts.
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
-import { all, run } from '../../core/db.ts';
+import { run } from '../../core/db.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { PRICE_MAX, PRICE_MIN, atLevel, cleanCoins, coinList, coinsText, lootLevelOf, priceBook, priceLevelOf, priceMode } from '../../core/money.ts';
 import { mergeSettings, settingsFor } from '../../core/policy.ts';
 import { requireGM } from '../../core/auth.ts';
 import { ctx, me, settings } from '../../routes/_shared.ts';
 import { basisOf, examples, priceModules } from './examples.ts';
+import { shopsReload } from './standard.ts';
 
 const feature: Feature = {
   id: 'money',
@@ -51,16 +52,14 @@ const feature: Feature = {
       if (!Object.keys(patch).length) throw new HttpError(400, 'Nothing to change: send coins, pricePct, lootFollows or basis');
       let next;
       try { next = mergeSettings(cur, patch); } catch (e: any) { throw new HttpError(400, e.message); }
-      const before = basisOf(d.db, w, String((cur as any).moneyPriceModule ?? ''));
       run(d.db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify(next), w);
       run(d.db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', w, me(res), 'money.update', Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(', ').slice(0, 500), now());
-      const repriced = b.basis !== undefined && b.basis !== before ? priceBook(d.db, w)?.rebase(d, w, String(b.basis), before) ?? 0 : 0;
+      const repriced = b.basis !== undefined ? priceBook(d.db, w)?.rebase(d, w, String(b.basis)) ?? 0 : 0;
       d.hub.emitPer(w, 'settings', (v) => settingsFor(next, v.role));
       // Players' open shop pages load their prices again.
-      if (patch.shopWorldPricePct !== undefined || repriced) for (const s of shopIds(w)) d.hub.emit(w, 'shop', { id: s.id }, (v) => v.role === 'gm' || (v.role === 'player' && s.status !== 'hidden'));
+      if (patch.shopWorldPricePct !== undefined || repriced) shopsReload(d, w);
       res.json({ ...view(w, next), repriced });
     });
-    const shopIds = (w: string): { id: string; status: string }[] => (priceBook(d.db, w) ? all(d.db, 'SELECT id, status FROM shops WHERE world_id = ?', w) : []);
     return r;
   },
   mcpTools: [

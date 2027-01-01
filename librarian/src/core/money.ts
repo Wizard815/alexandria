@@ -76,8 +76,8 @@ export interface PriceBook {
   part: string;
   /** What these items cost in this world before the price level, by lower-case name; names it does not have are left out. */
   costs(db: DB, worldId: string, names: string[]): Map<string, number>;
-  /** The GM picked another module's prices: change the items still at book price. How many changed. */
-  rebase(d: Deps, worldId: string, moduleId: string, before: string): number;
+  /** This module's prices are the standard now: change the items still at a book price. How many changed. */
+  rebase(d: Deps, worldId: string, moduleId: string): number;
 }
 let book: PriceBook | null = null;
 export function setPriceBook(b: PriceBook) { book = b; }
