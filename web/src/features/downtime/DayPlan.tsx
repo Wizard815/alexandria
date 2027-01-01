@@ -36,6 +36,7 @@ export function DayPlan({ days, onClose, onDone }: { days: number; onClose: () =
   });
   return (
     <Modal title={`What were these ${plural(days)}?`} onClose={onClose}>
+      <style>{CSS}</style>
       <div className="stack" data-testid="day-plan">
         <p className="small muted" style={{ margin: 0 }}>In order. Only downtime and travel days go to downtime (and count as study days); the rest go in the clock's log.</p>
         {parts.map((p, i) => (

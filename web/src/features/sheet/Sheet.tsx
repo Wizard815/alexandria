@@ -2,7 +2,7 @@
 // remove modules) and fills it in; the GM reads it (without the private
 // modules) and can change health and mana from it. Built-in modules show
 // live data: health, mana, the pack, and recently seen people and places.
-import { Slot } from '../../ui/Slot.tsx';
+import { Slot, hasSlot } from '../../ui/Slot.tsx';
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -203,7 +203,7 @@ export default function Sheet({ account, page = false }: { account: string; page
               : m.type === 'vitals' ? <Vitals s={s} onChange={vitals} busy={act.busy} />
               : m.type === 'mana' ? (manaOn ? <ManaMod s={s} onChange={mana} busy={act.busy} name={pool} /> : <p className="tiny muted">{pool} is off in this world.</p>)
               : m.type === 'inventory' ? <Inventory account={account} own={own} />
-              : m.type === 'downtime' ? <Slot name="sheetDowntime" account={own ? 'me' : account} />
+              : m.type === 'downtime' ? (hasSlot('sheetDowntime') ? <Slot name="sheetDowntime" account={own ? 'me' : account} /> : <p className="tiny muted">Downtime is off in this world.</p>)
               : m.type === 'minimods' ? (own ? <MiniModRolls place="sheet" framed={false} /> : <p className="tiny muted">The player rolls their house rules here.</p>)
               : m.type === 'recent' ? <RecentMod account={account} onAdd={own ? (x) => setAdding1(x) : undefined} onAsk={own && canAsk ? setAsking : undefined} />
               : m.type === 'contacts' ? <PeopleMod entries={m.data?.entries ?? []} readOnly={!own} onChange={(entries) => update(m.id, { data: { entries } }, 0)} onAsk={own && canAsk ? setAsking : undefined} />
