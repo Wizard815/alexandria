@@ -35,7 +35,7 @@ import { listSessions, sessionLines } from '../audio/api.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { NOTES_SCHEMA, addNote, deleteNote, findNotes, getNote, listNotes, sessionCache, startNotebookEmbedding, updateNote } from './notebook.ts';
 import { WATCH_SCHEMA, decideNudge, listNudges, setWatch, watchAllowed, watchOn } from './watch.ts';
-import { RECALL_SCHEMA, findMoments, momentAt, recallCheck, settleRecall } from './recall.ts';
+import { RECALL_SCHEMA, findMoments, momentAt, recallCheck, settleRecall, unpublishedNight } from './recall.ts';
 import { buildOffer, offerFor, onPlayerTurn, turnHelpOn } from './turn.ts';
 import { currentTurn, watchTurns } from '../active/turnwatch.ts';
 import { currentSession } from '../sessionchat/chat.ts';
@@ -109,7 +109,7 @@ const feature: Feature = {
     r.get('/recap', (_req, res) => {
       const w = ctx(res).world.id;
       const rows = all<any>(d.db, 'SELECT number, title, summary, session_at FROM sessionlog_entries WHERE world_id = ? AND unpublished_at IS NULL ORDER BY number DESC LIMIT 3', w);
-      res.json({ entries: rows.map((x) => ({ number: x.number, title: x.title, summary: x.summary, at: x.session_at })) });
+      res.json({ entries: rows.map((x) => ({ number: x.number, title: x.title, summary: x.summary, at: x.session_at })), unpublished: unpublishedNight(d.db, w) });
     });
 
     // The Squire watching the table for this player: their switch, and what it noticed (the last 20 minutes, not decided yet).
@@ -326,7 +326,7 @@ const feature: Feature = {
     { name: 'squire_forget', playerOnly: true, selfAction: true, description: "Drop a note from this player's Squire notebook when they say it is done or wrong (the note id is in the context block).", props: { id: { type: 'string', description: 'Note id (sqn_...)' } }, required: ['id'], call: (a) => ({ method: 'DELETE', path: `/helper/notes/${encodeURIComponent(String(a.id))}` }) },
     { name: 'player_notebook', gmOnly: true, description: "GM only, read only: the players' Squire notebooks (what each player asked their Squire to keep: plans, debts, people, reminders). With q, search by words and meaning, in one player's notebook or (player left out) every player's. Without q, list one player's notes and pages (no player: who has a notebook and how much is in it); read a whole entry with id; prep:true shows what their Squire prepared for the next session. Use it to prep the session or to see what a player is planning; never quote it to other players.", props: { player: { type: 'string', description: "A player's character name, display name or account id (leave out with q to search everyone)" }, q: { type: 'string', description: 'What to look for' }, id: { type: 'string', description: 'One entry id (sqn_...) to read in full; needs player' }, prep: { type: 'boolean', description: "true: what this player's Squire has prepared for the coming session (needs player)" } }, call: (a) => { const acc = a.player ? `account=${encodeURIComponent(String(a.player))}` : ''; if (a.prep) return { method: 'GET', path: `/helper/notes/prep?${acc}` }; if (a.id) return { method: 'GET', path: `/helper/notes/${encodeURIComponent(String(a.id))}?${acc}` }; if (a.q) return { method: 'GET', path: `/helper/notes/search?q=${encodeURIComponent(String(a.q))}${acc ? `&${acc}` : ''}` }; return { method: 'GET', path: `/helper/notes?${acc}` }; } },
     { name: 'recall_moments', playerOnly: true, description: 'What the party heard at the table about something, from every recorded session (not only tonight): the moments (session, time, who spoke, the lines) that match the words. Use it for "what did X say", "how much did we pay", "what was in the chest", when the context block has no moment for it. Tell it in your own words with the session and time.', props: { q: { type: 'string', description: 'The question, or the words to look for' } }, required: ['q'], call: (a) => ({ method: 'GET', path: `/helper/recall?q=${encodeURIComponent(String(a.q))}` }) },
-    { name: 'my_recap', playerOnly: true, description: 'What happened in the last sessions, from the published session log (party-level only). Use it for "what happened last time" and "catch me up".', props: {}, call: () => ({ method: 'GET', path: '/helper/recap' }) },
+    { name: 'my_recap', playerOnly: true, description: 'What happened in the last sessions, from the published session log (party-level only). unpublished: a newer session whose recap the GM has not published, with the running notes the table may read. Use it for "what happened last time" and "catch me up".', props: {}, call: () => ({ method: 'GET', path: '/helper/recap' }) },
   ],
 };
 export default feature;

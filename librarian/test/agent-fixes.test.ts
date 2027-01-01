@@ -822,4 +822,17 @@ test('AgentBudget_ContextScalesWithTheModelWindowAndRequestsAreFitted', async ()
   assert.ok(JSON.stringify(fit).length < 4000 * 3, 'inside the window');
   assert.ok(fit.some((m: any) => m.role === 'tool'), 'a tool reply keeps its place next to its call');
   assert.deepEqual(fitToBudget(msgs, 1_000_000), msgs, 'nothing changes when it fits');
+  // A small window after tool calls: the question stays (its context is cut), or the model answers with no question in front of it.
+  const ask = [
+    { role: 'system' as const, content: 's'.repeat(3000) },
+    { role: 'user' as const, content: `<context>\n${'c'.repeat(9000)}\n</context>\n\nWho is Odda?`, said: 'Who is Odda?' },
+    { role: 'assistant' as const, content: null, tool_calls: [{ id: 'a', type: 'function' as const, function: { name: 'read_page', arguments: '{}' } }] },
+    { role: 'tool' as const, tool_call_id: 'a', content: 't'.repeat(3000) },
+  ];
+  const small = fitToBudget(ask, 4096);
+  assert.deepEqual(small.map((m) => m.role), ['system', 'user', 'assistant', 'tool']);
+  assert.match(small[1].content!, /^<context>\nc+ …\(cut to fit the context window\)\n<\/context>\n\nWho is Odda\?$/);
+  const total = (l: { content: string | null }[]) => l.reduce((n, m) => n + (m.content?.length ?? 0), 0);
+  assert.ok(total(small) < 4096 * 3 * 0.8 + 100);
+  assert.ok(total(fitToBudget(ask, 6000, 6000)) < total(fitToBudget(ask, 6000)), 'the tools offered take room too');
 });

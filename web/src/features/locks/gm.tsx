@@ -1,0 +1,380 @@
+// The GM's side: lock a page, hide something to find, give a page to a player, and sell a clue through the Broker.
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useLoad, useWorld } from '../../lib/world.tsx';
+import { coins, parseCoins, when } from '../../lib/format.ts';
+import { availableLinks } from '../../lib/playerNav.ts';
+import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction } from '../../ui/index.tsx';
+import { Chip } from '../../ui/blocks.tsx';
+import { MoreMenu } from '../../ui/MoreMenu.tsx';
+import { RUNES, RunePlate } from './puzzles.tsx';
+import type { FullPuzzle, GmView, PageParts, PuzzleType, Thing } from './types.ts';
+
+interface PageRef { id: string; title: string; visibility?: string; kind?: string }
+const PUZZLES: Record<PuzzleType, [string, string]> = {
+  none: ['Nothing to solve', 'Finding it is enough.'],
+  word: ['Code word or riddle', 'Players type a word, a pass phrase or the answer to a riddle.'],
+  letters: ['Shuffled letters', 'Players put the letters of a word back in order.'],
+  cipher: ['Cipher wheel', 'Every letter of a message is moved along the alphabet. Players turn a wheel until it reads right.'],
+  runes: ['Runes', 'Players press symbols in the right order. Put the order in a page, a picture or a rhyme.'],
+};
+const usePlayers = () => useWorld().members.filter((m) => m.role === 'player');
+/** Pages of the app something can be hidden on, by the name players know. */
+function usePlaces() {
+  const { info } = useWorld();
+  return useMemo(() => availableLinks(info.settings).filter((l) => l.to !== 'secrets').map((l) => ({ at: `app:${l.to || 'home'}`, label: l.label })), [info.settings]);
+}
+
+/** Find a library page by its title. */
+function PagePick({ label, help, value, onPick }: { label: string; help?: string; value: PageRef | null; onPick: (p: PageRef | null) => void }) {
+  const { w } = useWorld();
+  const pages = useLoad<PageRef[]>(() => w.call('GET', '/library/pages'), [w]);
+  const [q, setQ] = useState('');
+  const hits = q.trim() ? (pages.data ?? []).filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 30) : [];
+  if (value) return <div className="field"><span className="label">{label}</span><div className="row"><Chip icon="fa-file-lines">{value.title}</Chip><button type="button" className="btn small ghost" onClick={() => onPick(null)}>Choose another</button></div></div>;
+  return (
+    <div className="stack tight">
+      <Field label={label} help={help}><input type="search" value={q} placeholder="Type part of its title" onChange={(e) => setQ(e.target.value)} /></Field>
+      {q.trim() && <ul className="lk-pick">{hits.map((p) => <li key={p.id}><button type="button" className="btn small ghost" onClick={() => { onPick(p); setQ(''); }}>{p.title}</button></li>)}{pages.data && !hits.length && <li className="small muted">No page has that in its title.</li>}</ul>}
+    </div>
+  );
+}
+
+function PuzzleFields({ value, onChange, allowNone }: { value: FullPuzzle; onChange: (p: FullPuzzle) => void; allowNone: boolean }) {
+  const set = (b: Partial<FullPuzzle>) => onChange({ ...value, ...b });
+  const order = value.order ?? [];
+  return (
+    <>
+      <Field label="How it opens" help={PUZZLES[value.type][1]}>
+        <select value={value.type} onChange={(e) => set({ type: e.target.value as PuzzleType })}>{(Object.keys(PUZZLES) as PuzzleType[]).filter((k) => allowNone || k !== 'none').map((k) => <option key={k} value={k}>{PUZZLES[k][0]}</option>)}</select>
+      </Field>
+      {value.type === 'word' && <Field label="What opens it" help="One per line when several answers are right. Capitals, spaces and punctuation don't matter."><textarea rows={2} value={(value.answers ?? []).join('\n')} onChange={(e) => set({ answers: e.target.value.split('\n') })} /></Field>}
+      {value.type === 'letters' && <Field label="The word" help="3 to 24 letters."><input value={value.word ?? ''} maxLength={40} onChange={(e) => set({ word: e.target.value })} /></Field>}
+      {value.type === 'cipher' && <Field label="The message" help="Players see it scrambled. Use words in A to Z."><textarea rows={2} maxLength={300} value={value.text ?? ''} onChange={(e) => set({ text: e.target.value })} /></Field>}
+      {value.type === 'runes' && (
+        <div className="stack tight"><b className="small">The right order (3 to 8)</b>
+          <div className="row wrap">{order.length ? order.map((n, i) => <Chip key={i} tone="gold" icon={RUNES[n][1]}>{RUNES[n][0]}</Chip>) : <span className="small muted">Press the runes in order.</span>}{order.length > 0 && <button type="button" className="btn small ghost" onClick={() => set({ order: [] })}>Start over</button>}</div>
+          <RunePlate disabled={order.length >= 8} onPress={(n) => set({ order: [...order, n] })} />
+        </div>
+      )}
+      {value.type !== 'none' && <Field label="Riddle or question (optional)" help="Players read this above the puzzle."><textarea rows={2} maxLength={600} value={value.question ?? ''} onChange={(e) => set({ question: e.target.value })} /></Field>}
+    </>
+  );
+}
+
+/** Make or change a locked page (door) or a hidden find (mark). */
+function ThingModal({ kind, thing, page, onClose, onSaved }: { kind: 'door' | 'mark'; thing?: Thing; page?: PageRef; onClose: () => void; onSaved?: () => void }) {
+  const { w } = useWorld();
+  const places = usePlaces();
+  const act = useAction();
+  const door = kind === 'door';
+  const named = (p?: PageRef | null) => (p ? (p.visibility === 'party' ? p.title : 'A locked page') : '');
+  const [pg, setPg] = useState<PageRef | null>(page ?? null);
+  const [label, setLabel] = useState(thing?.label ?? named(page));
+  const [hint, setHint] = useState(thing?.hint ?? '');
+  const [puzzle, setPuzzle] = useState<FullPuzzle>(thing?.puzzle ?? { type: door ? 'word' : 'none' });
+  const [finder, setFinder] = useState(thing?.opens === 'finder');
+  const [inside, setInside] = useState(true);
+  const [spots, setSpots] = useState<{ at: string; label: string }[]>(thing?.spots.map((s) => ({ at: s.at, label: s.title ?? places.find((p) => p.at === s.at)?.label ?? s.at.slice(4) })) ?? []);
+  const [text, setText] = useState(thing?.reward.text ?? '');
+  const [item, setItem] = useState(thing?.reward.item ?? '');
+  const [qty, setQty] = useState(String(thing?.reward.qty ?? 1));
+  const [money, setMoney] = useState(thing?.reward.cp ? coins(thing.reward.cp) : '');
+  const addSpot = (s: { at: string; label: string }) => setSpots((l) => (l.some((x) => x.at === s.at) ? l : [...l, s]));
+  const save = () => act.run(async () => {
+    const cp = money.trim() ? parseCoins(money) : 0;
+    if (cp === null || cp < 0) throw new Error('Write the coins like "12 gp 5 sp"');
+    const body = { label, hint, puzzle, opens: finder ? 'finder' : 'party', reward: { text, item, qty: Number(qty) || 1, cp }, ...(door ? {} : { spots: spots.map((s) => s.at) }) };
+    if (thing) await w.call('PATCH', `/locks/things/${thing.id}`, body);
+    else await w.call('POST', '/locks/things', { ...body, kind, ...(pg ? { pageId: pg.id, inside } : {}) });
+    onSaved?.();
+    onClose();
+  });
+  return (
+    <Modal title={thing ? `Change “${thing.label}”` : door ? 'Lock a page' : 'Hide something to find'} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {door && !thing && <PagePick label="The page to lock" value={pg} onPick={(p) => { setPg(p); setLabel(named(p)); }} />}
+        <Field label={door ? 'Name on the door' : 'What it is called'} help={door ? 'Players see this in the library and on their Secrets page. Nothing else of the page reaches them until it opens.' : 'Players see this once they find it.'}><input value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} /></Field>
+        {!door && (
+          <div className="stack tight">
+            <b className="small">Where it is hidden</b>
+            <span className="small muted">A small mark shows at the end of that page. With more than one place, players must find every piece.</span>
+            {spots.length > 0 && <div className="row wrap">{spots.map((s) => <button key={s.at} type="button" className="chip" aria-label={`Take away ${s.label}`} onClick={() => setSpots((l) => l.filter((x) => x.at !== s.at))}><i className={`fa-solid ${s.at.startsWith('page:') ? 'fa-file-lines' : 'fa-window-maximize'}`} aria-hidden="true" /> {s.label} ✕</button>)}</div>}
+            <select className="input" aria-label="Hide it on a page of the app" value="" onChange={(e) => { const p = places.find((x) => x.at === e.target.value); if (p) addSpot(p); }}><option value="">A page of the app…</option>{places.map((p) => <option key={p.at} value={p.at}>{p.label}</option>)}</select>
+            <PagePick label="Or a library page" value={null} onPick={(p) => { if (p) addSpot({ at: `page:${p.id}`, label: p.title }); }} />
+          </div>
+        )}
+        <PuzzleFields value={puzzle} onChange={setPuzzle} allowNone={!door} />
+        <Field label="Hint (optional)" help="Players can read this from the start. To sell a hint instead, leave this empty and use “Sell through the Broker” later."><input value={hint} maxLength={600} onChange={(e) => setHint(e.target.value)} /></Field>
+        <details open={!door || !!(text || item || money)}>
+          <summary>{door ? 'Also give a reward (optional)' : 'What they get'}</summary>
+          <div className="stack" style={{ marginTop: 10 }}>
+            <Field label="Text they read"><textarea rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+            <div className="row wrap">
+              <Field label="Item"><input value={item} maxLength={120} onChange={(e) => setItem(e.target.value)} /></Field>
+              <Field label="How many"><input inputMode="numeric" style={{ width: 80 }} value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, '').slice(0, 4))} /></Field>
+              <Field label="Coins"><input style={{ width: 130 }} placeholder="12 gp 5 sp" value={money} onChange={(e) => setMoney(e.target.value)} /></Field>
+            </div>
+            {!door && !thing && <PagePick label="A page it opens (optional)" help="That page is locked until this is found." value={pg} onPick={setPg} />}
+          </div>
+        </details>
+        <Field label="Who it is for"><select value={finder ? 'finder' : 'party'} onChange={(e) => setFinder(e.target.value === 'finder')}><option value="party">The whole party, once anyone solves it</option><option value="finder">Only the player who solves it</option></select></Field>
+        {pg && !thing && <label className="lk-check"><input type="checkbox" checked={inside} onChange={(e) => setInside(e.target.checked)} /><span>Also lock the pages inside it</span></label>}
+        <ErrorBox error={act.error} />
+        <div className="row"><button className="btn primary" disabled={act.busy || (door && !thing && !pg) || (!door && !spots.length)}>{thing ? 'Save' : door ? 'Lock it' : 'Hide it'}</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** A clue or the answer itself, as an ordinary Broker offer. */
+function SellModal({ thing, onClose, onDone }: { thing: Thing; onClose: () => void; onDone: (s: string) => void }) {
+  const { w } = useWorld();
+  const players = usePlayers();
+  const act = useAction();
+  const [what, setWhat] = useState<'hint' | 'answer'>('hint');
+  const [title, setTitle] = useState(`Word about “${thing.label}”`);
+  const [info, setInfo] = useState(thing.hint);
+  const [price, setPrice] = useState('25 gp');
+  const [to, setTo] = useState('party');
+  const choose = (k: 'hint' | 'answer') => { setWhat(k); setInfo(k === 'hint' ? thing.hint : `What you need for “${thing.label}” is: ${thing.answer}`); };
+  return (
+    <Modal title="Sell through the Broker" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => {
+        const priceCp = parseCoins(price);
+        if (priceCp === null || priceCp < 0) throw new Error('Write the price like "25 gp"');
+        await w.call('POST', '/broker/offers', { title, teaser: what === 'hint' ? 'The Broker knows something that may help.' : 'The Broker knows exactly how to get in.', info, priceCp, targets: to === 'party' ? 'party' : [to], fallbackHours: 24 * 90 });
+        onDone('The Broker is offering it now.');
+        onClose();
+      }); }}>
+        <Tabs label="What to sell" value={what} onChange={choose} items={thing.answer ? [['hint', 'A hint'], ['answer', 'The answer']] : [['hint', 'A hint']]} />
+        <Field label="What players see on the offer"><input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="What they get when they pay"><textarea rows={3} maxLength={4000} value={info} onChange={(e) => setInfo(e.target.value)} /></Field>
+        <div className="row wrap">
+          <Field label="Price"><input style={{ width: 130 }} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Field label="Offer it to"><select value={to} onChange={(e) => setTo(e.target.value)}><option value="party">The whole party</option>{players.map((p) => <option key={p.id} value={p.id}>{p.character_name || p.display_name}</option>)}</select></Field>
+        </div>
+        <ErrorBox error={act.error} />
+        <div className="row"><button className="btn primary" disabled={act.busy || !title.trim() || !info.trim()}>Offer it</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function OpenForModal({ thing, onClose }: { thing: Thing; onClose: () => void }) {
+  const { w } = useWorld();
+  const players = usePlayers();
+  const act = useAction();
+  const open = (to: string) => void act.run(async () => { await w.call('POST', `/locks/things/${thing.id}/open`, { to }); onClose(); });
+  return (
+    <Modal title={`Open “${thing.label}”`} onClose={onClose}>
+      <div className="stack"><p className="muted" style={{ margin: 0 }}>They get the page and the reward without solving it.</p><ErrorBox error={act.error} />
+        <button type="button" className="btn primary" disabled={act.busy} onClick={() => open('party')}>The whole party</button>
+        {players.map((p) => <button key={p.id} type="button" className="btn" disabled={act.busy} onClick={() => open(p.id)}>{p.character_name || p.display_name}</button>)}
+      </div>
+    </Modal>
+  );
+}
+
+function ThingRow({ t, onEdit, onSell, onOpen }: { t: Thing; onEdit: () => void; onSell: () => void; onOpen: () => void }) {
+  const { w, info } = useWorld();
+  const places = usePlaces();
+  const act = useAction();
+  const door = t.kind === 'door';
+  const unseen = t.spots.filter((s) => !s.seen);
+  const solved = t.progress.filter((p) => p.solvedAt);
+  const gives = [t.reward.item && `${t.reward.qty > 1 ? `${t.reward.qty} × ` : ''}${t.reward.item}`, t.reward.cp && coins(t.reward.cp), t.reward.text && 'a text'].filter(Boolean).join(', ');
+  return (
+    <div className="card stack tight" data-testid="lock-row">
+      <div className="lk-row">
+        <div className="stack tight">
+          <b><i className={`fa-solid ${door ? 'fa-lock' : 'fa-star-of-life'}`} aria-hidden="true" /> {t.label}</b>
+          {t.page && <span className="small muted">{door ? 'Page' : 'Opens the page'}: {t.page.title ?? 'deleted'}{t.pages > 1 ? ` and ${t.pages - 1} inside it` : ''}</span>}
+          {!door && <span className="small muted">Hidden on: {t.spots.map((s) => s.title ?? places.find((p) => p.at === s.at)?.label ?? s.at.slice(4)).join(', ')}</span>}
+          <span className="small">{PUZZLES[t.puzzle.type][0]}{t.answer && <>: <span className="lk-answer">{t.answer}</span></>}</span>
+          {gives && <span className="small muted">Gives: {gives}</span>}
+        </div>
+        <MoreMenu label={t.label} items={[
+          { label: 'Change', icon: 'fa-pen', run: onEdit, outside: true },
+          { label: 'Sell through the Broker', short: 'Sell a clue', icon: 'fa-scale-balanced', run: onSell, outside: true, hidden: info.settings?.brokerEnabled === false || (!t.answer && !t.hint) },
+          { label: 'Open it for…', icon: 'fa-lock-open', run: onOpen },
+          { label: 'Close it again for everyone', icon: 'fa-rotate-left', hidden: !t.progress.length, run: () => { if (window.confirm(`Close “${t.label}” again? Players have to solve it once more. Rewards they got stay theirs, and it gives the reward again.`)) void act.run(() => w.call('POST', `/locks/things/${t.id}/reset`, {})); } },
+          { label: t.active ? 'Put it away for now' : 'Bring it back', icon: t.active ? 'fa-eye-slash' : 'fa-eye', run: () => void act.run(() => w.call('PATCH', `/locks/things/${t.id}`, { active: !t.active })) },
+          { label: door ? 'Take the lock off' : 'Delete', icon: 'fa-trash', danger: true, run: () => { if (window.confirm(t.page ? `Remove “${t.label}”? The page “${t.page.title ?? ''}” goes back to who could read it before it was locked.` : `Delete “${t.label}”?`)) void act.run(() => w.call('DELETE', `/locks/things/${t.id}`)); } },
+        ]} />
+      </div>
+      <div className="row wrap">
+        {!t.active && <Chip icon="fa-eye-slash">Put away: players don't see it</Chip>}
+        <Chip icon={t.opens === 'party' ? 'fa-users' : 'fa-user'}>{t.opens === 'party' ? 'For the party' : 'For who finds it'}</Chip>
+        {solved.map((p) => <Chip key={p.who} tone="teal" icon="fa-check" title={when(p.solvedAt)}>{p.who === 'party' ? (p.by ? `Opened by ${p.by}` : 'Opened by you') : `${p.name} has it`}</Chip>)}
+        {t.progress.filter((p) => !p.solvedAt && p.found > 0).map((p) => <Chip key={p.who} tone="gold">{p.name}: {t.spots.length > 1 ? `${p.found} of ${t.spots.length} pieces` : 'found, not solved'}</Chip>)}
+        {unseen.length > 0 && <Chip tone="red" icon="fa-triangle-exclamation" title="A mark on a page players can't open can't be found">{unseen.length === 1 ? 'One place is' : `${unseen.length} places are`} on a page not all players can open</Chip>}
+      </div>
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
+
+/** Whose private page is it. */
+function OwnerModal({ page, owner, onClose, onSaved }: { page?: PageRef; owner?: string; onClose: () => void; onSaved?: () => void }) {
+  const { w } = useWorld();
+  const players = usePlayers();
+  const act = useAction();
+  const [pg, setPg] = useState<PageRef | null>(page ?? null);
+  const [to, setTo] = useState(owner ?? players[0]?.id ?? '');
+  const [inside, setInside] = useState(true);
+  return (
+    <Modal title="Give a page to a player" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await w.call('PUT', `/locks/pages/${encodeURIComponent(pg!.id)}/owner`, { accountId: to, inside }); onSaved?.(); onClose(); }); }}>
+        <p className="muted" style={{ margin: 0 }}>Only that player and you can read it. They read the players' version: anything marked GM only inside the page stays hidden from them.</p>
+        <PagePick label="The page" value={pg} onPick={setPg} />
+        <Field label="Whose page is it"><select value={to} onChange={(e) => setTo(e.target.value)}>{players.map((p) => <option key={p.id} value={p.id}>{p.character_name || p.display_name}</option>)}</select></Field>
+        {!owner && <label className="lk-check"><input type="checkbox" checked={inside} onChange={(e) => setInside(e.target.checked)} /><span>Also the pages inside it</span></label>}
+        <ErrorBox error={act.error} />
+        <div className="row"><button className="btn primary" disabled={act.busy || !pg || !to}>Give it</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** The hidden parts of a page (LegendKeeper secrets, secret blocks, hidden facts), each with who may read it. */
+function PartsModal({ page, onClose }: { page?: PageRef; onClose: () => void }) {
+  const { w, nameOf } = useWorld();
+  const players = usePlayers();
+  const act = useAction();
+  const [pg, setPg] = useState<PageRef | null>(page ?? null);
+  const all = useLoad<{ id: string; title: string; parts: number; given: number }[]>(() => (page ? Promise.resolve([]) : w.call('GET', '/locks/parts')), [w, page], ['locks']);
+  const one = useLoad<PageParts | null>(() => (pg ? w.call('GET', `/locks/parts/${encodeURIComponent(pg.id)}`) : Promise.resolve(null)), [w, pg?.id], ['locks']);
+  const [q, setQ] = useState('');
+  const d = one.data?.page.id === pg?.id ? one.data : null;
+  const toggle = (key: string, now: string[], id: string) => void act.run(async () => { await w.call('PUT', `/locks/parts/${encodeURIComponent(pg!.id)}`, { key, players: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] }); });
+  const rows = (all.data ?? []).filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Modal title={pg ? `Hidden parts of “${pg.title}”` : 'Give a hidden part to a player'} onClose={onClose}>
+      <div className="stack">
+        <ErrorBox error={act.error ?? one.error ?? all.error} />
+        {!pg && (
+          <>
+            <p className="muted" style={{ margin: 0 }}>Pages with hidden parts: LegendKeeper secrets, secret blocks and hidden facts.</p>
+            <input className="input" type="search" aria-label="Find a page" placeholder="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
+            {!all.data ? <Loading /> : rows.length ? <ul className="lk-pick" style={{ maxHeight: 360 }}>{rows.map((p) => <li key={p.id}><button type="button" className="list-item" onClick={() => setPg(p)}>{p.title}<span className="tiny faint" style={{ marginLeft: 'auto' }}>{p.parts} hidden{p.given ? `, ${p.given} given` : ''}</span></button></li>)}</ul> : <Empty>No page has a hidden part.</Empty>}
+          </>
+        )}
+        {pg && !d && !one.error && <Loading />}
+        {pg && d && (
+          <>
+            {!page && <div><button type="button" className="btn small ghost" onClick={() => setPg(null)}><i className="fa-solid fa-arrow-left" aria-hidden="true" /> All pages</button></div>}
+            <p className="muted" style={{ margin: 0 }}>Press a name to let that player read a part. Nobody else sees it, and it stays that way when the page syncs again.</p>
+            {d.closedTo.length > 0 && <div className="notice small">{d.closedTo.length === players.length ? 'Players can’t open this page, so what you give here shows once they can. You can also give the whole page to a player.' : `${d.closedTo.map((a) => nameOf(a)).join(', ')} can’t open this page yet.`}</div>}
+            {d.parts.map((p) => (
+              <div key={p.key} className="card stack tight" data-testid="part">
+                <div className="lk-part">{p.text || 'A picture'}</div>
+                {p.revealed && <Chip tone="teal" icon="fa-eye">Its player showed it to everyone</Chip>}
+                <div className="row wrap" role="group" aria-label="Who may read it">{players.map((m) => <button key={m.id} type="button" className={`btn small${p.players.includes(m.id) ? ' on' : ''}`} aria-pressed={p.players.includes(m.id)} disabled={act.busy} onClick={() => toggle(p.key, p.players, m.id)}>{p.players.includes(m.id) && <i className="fa-solid fa-check" aria-hidden="true" />} {m.character_name || m.display_name}</button>)}</div>
+              </div>
+            ))}
+            {!d.parts.length && <Empty>This page has no hidden parts.</Empty>}
+            {d.lost.map((l) => <div key={l.id} className="notice small row between"><span>“{l.label}” was given to {l.name}, but it changed too much to be sure which part it is, so nobody sees it. Give it again above.</span><button type="button" className="btn small" disabled={act.busy} onClick={() => void act.run(() => w.call('DELETE', `/locks/parts/given/${l.id}`))}>OK</button></div>)}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+const sure = (title: string) => window.confirm(`Take back “${title}”? It goes back to who could read it before it was given.`);
+
+export function LocksPage() {
+  const { w, info } = useWorld();
+  const nav = useNavigate();
+  const list = useLoad<GmView>(() => w.call('GET', '/locks'), [w], ['locks', 'locks-found']);
+  const [tab, setTab] = useState<'door' | 'mark' | 'owned'>('owned');
+  const [making, setMaking] = useState<{ kind: 'door' | 'mark'; thing?: Thing } | null>(null);
+  const [selling, setSelling] = useState<Thing | null>(null);
+  const [opening, setOpening] = useState<Thing | null>(null);
+  const [giving, setGiving] = useState<'page' | 'part' | null>(null);
+  const [said, setSaid] = useState('');
+  const act = useAction();
+  if (list.error) return <div className="page"><ErrorBox error={list.error} /></div>;
+  if (!list.data) return <div className="page"><Loading /></div>;
+  const d = list.data;
+  const rows = d.things.filter((t) => t.kind === tab);
+  const owners = [...new Set([...d.owned.map((o) => o.ownerId), ...d.given.map((g) => g.accountId)])];
+  return (
+    <div className="page">
+      <PageHead title="Locks & finds" lead="Give players what only they may read, lock a page behind a code word, and hide things for players to find.">
+        {tab === 'door' && <button type="button" className="btn primary" onClick={() => setMaking({ kind: 'door' })}>Lock a page</button>}
+        {tab === 'mark' && <button type="button" className="btn primary" onClick={() => setMaking({ kind: 'mark' })}>Hide something</button>}
+        {tab === 'owned' && <button type="button" className="btn primary" onClick={() => setGiving('part')}>Give a hidden part</button>}
+        {tab === 'owned' && <button type="button" className="btn" onClick={() => setGiving('page')}>Give a whole page</button>}
+      </PageHead>
+      {said && <div className="notice" role="status">{said}</div>}
+      <ErrorBox error={act.error} />
+      <Tabs label="Locks and finds" value={tab} onChange={(t) => { setTab(t); setSaid(''); }} items={[['owned', 'For one player'], ['door', 'Locked pages'], ['mark', 'Hidden finds']]} />
+      <div className="stack" style={{ marginTop: 12 }}>
+        {tab !== 'owned' && (rows.length ? rows.map((t) => <ThingRow key={t.id} t={t} onEdit={() => setMaking({ kind: t.kind, thing: t })} onSell={() => setSelling(t)} onOpen={() => setOpening(t)} />)
+          : <Empty>{tab === 'door' ? 'No locked pages yet. Players see that a locked page is there, and the right code word opens it.' : 'Nothing hidden yet. Put a small mark on a library page or a page of the app, and choose what players get for finding it.'}</Empty>)}
+        {tab === 'owned' && (owners.length ? owners.map((id) => {
+          const mine = d.owned.filter((o) => o.ownerId === id);
+          const parts = d.given.filter((g) => g.accountId === id);
+          const name = mine[0]?.owner ?? parts[0].name;
+          return (
+            <div key={id} className="card stack tight">
+              <div className="row between wrap"><b><i className="fa-solid fa-user-lock" aria-hidden="true" /> {name}</b>
+                {d.pins.includes(id) ? <span className="row"><Chip tone="teal" icon="fa-key">Has a PIN</Chip><button type="button" className="btn small" disabled={act.busy} onClick={() => { if (window.confirm(`Clear ${name}'s PIN? They can set a new one on their Secrets page.`)) void act.run(() => w.call('DELETE', `/locks/pins/${id}`)); }}>Clear PIN</button></span> : <span className="small muted">No PIN yet. They set it on their Secrets page.</span>}
+              </div>
+              {mine.map((o) => (
+                <div key={o.pageId} className="row between">
+                  <button type="button" className="btn small ghost" onClick={() => nav(`/w/${info.slug}/gm/library?page=${encodeURIComponent(o.pageId)}`)}><i className="fa-solid fa-file-lines" aria-hidden="true" /> {o.title ?? 'A deleted page'}</button>{o.revealed && <Chip tone="teal" icon="fa-eye">Shown to everyone</Chip>}
+                  <button type="button" className="btn small" disabled={act.busy} aria-label={`Take back ${o.title ?? 'the page'}`} onClick={() => { if (sure(o.title ?? 'this page')) void act.run(() => w.call('PUT', `/locks/pages/${encodeURIComponent(o.pageId)}/owner`, { accountId: null })); }}>Take back</button>
+                </div>
+              ))}
+              {parts.map((g) => (
+                <div key={g.id} className="row between">
+                  <button type="button" className="btn small ghost" style={{ minWidth: 0, whiteSpace: 'normal', textAlign: 'left' }} onClick={() => nav(`/w/${info.slug}/gm/library?page=${encodeURIComponent(g.pageId)}`)}><i className="fa-solid fa-eye-low-vision" aria-hidden="true" /> {g.title ?? 'A deleted page'}: {g.label}</button>
+                  {g.lost ? <Chip tone="red" icon="fa-triangle-exclamation">Changed: give it again</Chip> : g.revealed ? <Chip tone="teal" icon="fa-eye">Shown to everyone</Chip> : !g.open && <Chip tone="red" icon="fa-triangle-exclamation">They can’t open this page</Chip>}
+                  <button type="button" className="btn small" disabled={act.busy} aria-label={`Take back ${g.label}`} onClick={() => void act.run(() => w.call('DELETE', `/locks/parts/given/${g.id}`))}>Take back</button>
+                </div>
+              ))}
+            </div>
+          );
+        }) : <Empty>No player has anything of their own yet. Give a player a hidden part of a page, such as a LegendKeeper secret, or a whole page.</Empty>)}
+      </div>
+      {making && <ThingModal key={making.thing?.id ?? making.kind} kind={making.kind} thing={making.thing} onClose={() => setMaking(null)} />}
+      {selling && <SellModal thing={selling} onClose={() => setSelling(null)} onDone={setSaid} />}
+      {opening && <OpenForModal thing={opening} onClose={() => setOpening(null)} />}
+      {giving === 'page' && <OwnerModal onClose={() => setGiving(null)} />}
+      {giving === 'part' && <PartsModal onClose={() => setGiving(null)} />}
+    </div>
+  );
+}
+
+interface LockInfo { revealed: boolean; parts: number; owner: { id: string; name: string } | null; thing: { id: string; kind: 'door' | 'mark'; label: string; answer: string } | null }
+/** On a library page: lock it, or see what locks it. */
+export function PageLockButton({ page, toast }: { page: PageRef; toast: (s: string) => void }) {
+  const { w, isGM, info } = useWorld();
+  const nav = useNavigate();
+  const lock = useLoad<LockInfo>(() => (isGM ? w.call('GET', `/locks/pages/${encodeURIComponent(page.id)}`) : Promise.resolve({ owner: null, thing: null, revealed: false, parts: 0 })), [w, page.id, isGM], ['locks']);
+  const [dialog, setDialog] = useState<'door' | 'owner' | 'parts' | null>(null);
+  const act = useAction();
+  if (!isGM || !lock.data) return null;
+  const { owner, thing, parts, revealed } = lock.data;
+  return (
+    <>
+      {owner && <Chip tone="gold" icon="fa-user-lock">{revealed ? `${owner.name} shows this to everyone` : `Only ${owner.name} and you`}</Chip>}
+      {thing && <Chip tone="gold" icon="fa-lock">Locked{thing.answer ? `: ${thing.answer}` : ''}</Chip>}
+      <MoreMenu label={`locks on ${page.title}`} testid="page-lock" items={[
+        { label: 'Who sees the hidden parts', short: 'Hidden parts', icon: 'fa-eye-low-vision', outside: true, hidden: !parts, run: () => setDialog('parts') },
+        { label: 'Lock with a code', short: 'Lock', icon: 'fa-lock', outside: true, hidden: !!owner || !!thing, run: () => setDialog('door') },
+        { label: 'Give to a player', icon: 'fa-user-lock', hidden: !!thing || !!owner, run: () => setDialog('owner') },
+        { label: 'Give to another player', icon: 'fa-user-lock', hidden: !owner, run: () => setDialog('owner') },
+        { label: 'Take it back', icon: 'fa-rotate-left', hidden: !owner, run: () => { if (sure(page.title)) void act.run(async () => { await w.call('PUT', `/locks/pages/${encodeURIComponent(page.id)}/owner`, { accountId: null }); toast('Taken back'); }); } },
+        { label: 'Locks & finds', icon: 'fa-key', run: () => nav(`/w/${info.slug}/gm/secrets`) },
+      ]} />
+      <ErrorBox error={act.error} />
+      {dialog === 'door' && <ThingModal kind="door" page={page} onClose={() => setDialog(null)} onSaved={() => toast('Locked')} />}
+      {dialog === 'parts' && <PartsModal page={page} onClose={() => setDialog(null)} />}
+      {dialog === 'owner' && <OwnerModal page={page} owner={owner?.id} onClose={() => setDialog(null)} onSaved={() => toast('Given')} />}
+    </>
+  );
+}

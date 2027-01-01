@@ -12,8 +12,8 @@ addons) plus things a world can add:
 
 Every part says what it is and what it needs, and that is checked. Addons the
 Base System no longer imports ship as packages that the server installs, turns
-off, updates and removes while it runs: see [ADDONS.md](ADDONS.md). The per-world
-switch comes later.
+off, updates and removes while it runs, and each world has its own list of addons
+on: see [ADDONS.md](ADDONS.md).
 
 ## feature.json
 
@@ -61,7 +61,7 @@ the GM.
 
 ## Seeing it
 
-**Admin → Parts** (`GET /api/admin/parts`) lists every part with its version,
+`GET /api/admin/parts` (admins; there is no page for it) lists every part with its version,
 kind and needs, the addons they group into, and the check: errors, Base System
 parts that still need an addon, and loops of parts that need each other.
 `GET /api/admin/parts/<id>` adds what that part pulls in and what needs it.

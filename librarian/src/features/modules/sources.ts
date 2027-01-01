@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { Deps } from '../../app.ts';
 import { HttpError } from '../../core/util.ts';
 import { KINDS, slug, type Kind, type Term } from './format.ts';
-import { checkRemote } from './importers.ts';
+import { checkRemote, fetchRemote } from './importers.ts';
 import { OPEN5E_BASE, OPEN5E_CONVERT, OPEN5E_ENDPOINTS, open5eAttribution, open5eLicense } from './open5e.ts';
 import { SRD_ATTRIBUTION, SRD_FILES_BY_KIND, buildSrd } from './srd5e.ts';
 
@@ -51,8 +51,8 @@ function kindsOf(v: unknown): Set<Kind> | null {
 async function getJson(d: Deps, url: string, state: { bytes: number }, allowLocal: boolean): Promise<any> {
   checkRemote(url, allowLocal, ['https:', 'http:']);
   let r: Response;
-  try { r = await d.fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(60_000) }); }
-  catch (e: any) { throw new HttpError(502, `${new URL(url).host} could not be reached (${String(e?.message ?? e).slice(0, 120)})`); }
+  try { r = await fetchRemote(d, url, allowLocal, { Accept: 'application/json' }, 60_000); }
+  catch (e: any) { if (e instanceof HttpError) throw e; throw new HttpError(502, `${new URL(url).host} could not be reached (${String(e?.message ?? e).slice(0, 120)})`); }
   if (r.status === 404) return null;
   if (r.status === 429) throw new HttpError(429, `${new URL(url).host} asks us to slow down; try again in a minute`);
   if (!r.ok) throw new HttpError(502, `${new URL(url).host} answered ${r.status}`);

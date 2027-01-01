@@ -257,3 +257,67 @@ test('TestAuditLog_ClosedReportsGoAfterTheirDaysOpenOnesStay', async () => {
     assert.equal((await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).reports.length, 1, 'the open one stays');
   } finally { k.close(); }
 });
+
+test('TestAuditLog_AnAdminsScribeKeyDoesNotReadTheServersOwnEntries', async () => {
+  const k = await boot();
+  try {
+    // The admin runs this table too, and gave an AI app a key for it.
+    run(k.deps.db, "INSERT INTO members (world_id, account_id, role) SELECT ?, id, 'gm' FROM accounts WHERE username = 'wizard'", k.W);
+    trail(k.deps.db, { worldId: null, kind: 'server', name: 'server-only entry' });
+    const key = (await k.ok('POST', '/api/keys', k.T.admin, { scope: 'scribe', worldId: k.W, label: 'ai', access: 'read' })).key;
+    const has = async (t: string) => (await k.ok('GET', k.w('/auditlog?limit=200'), t)).entries.some((e: any) => e.name === 'server-only entry');
+    assert.equal(await has(k.T.admin), true, 'signed in, the admin sees them');
+    assert.equal(await has(key), false, 'a key for one world does not');
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_NeverSaysWhoUsedTheSafetyTools: no name, role or answer in the log, its report, its export or a problem report', async () => {
+  const k = await boot({ settings: { auditLogReads: 'all' } });
+  try {
+    const topics = (await k.ok('GET', k.w('/safety'), k.T.jess)).topics;
+    await k.ok('PUT', k.w('/safety/mine'), k.T.jess, { answers: { [topics[0].id]: 'line' }, anonymous: true, done: true });
+    await k.ok('POST', k.w('/safety/pause'), k.T.jess, { kind: 'skip' });
+    await k.ok('POST', k.w('/safety/checkin'), k.T.gm, {});
+    await k.ok('POST', k.w('/safety/checkin/answer'), k.T.jess, { mood: 'talk', anonymous: true });
+    // Rows an older version wrote, with the name on them.
+    run(k.deps.db, `INSERT INTO auditlog_entries (world_id, at, kind, name, account_id, role, detail) VALUES (?, ?, 'request', 'POST /safety/pause', ?, 'player', '{"body":{"kind":"skip"}}')`, k.W, new Date().toISOString(), k.ID.jess);
+    const rep = await k.ok('POST', k.w('/auditlog/report'), k.T.jess, { summary: 'The map is slow', client: { recent: [{ kind: 'call', method: 'POST', path: '/safety/pause', status: 0 }, { kind: 'call', method: 'GET', path: '/map/ids', status: 500 }] } });
+
+    const list = (await k.ok('GET', k.w('/auditlog?limit=500'), k.T.gm)).entries;
+    const safety = list.filter((e: any) => / \/safety/.test(e.name));
+    assert.ok(safety.filter((e: any) => e.name === 'POST /safety/pause').length === 2 && safety.some((e: any) => e.name === 'PUT /safety/mine'), 'the log still shows that it happened');
+    for (const e of safety) assert.deepEqual([e.accountId, e.who, e.role, e.detail?.body], [null, null, null, undefined], JSON.stringify(e));
+    const exported = (await k.call('GET', k.w('/auditlog/export?format=ndjson'), k.T.gm)).text;
+    for (const l of exported.split('\n').filter((x) => / \/safety/.test(x))) assert.ok(!/jess|player|"line"|talk|skip/.test(l) && !l.includes(k.ID.jess), l);
+    const full = await k.ok('GET', k.w(`/auditlog/reports/${rep.id}`), k.T.gm);
+    assert.ok(!/safety/.test(JSON.stringify(full)), JSON.stringify(full));
+    assert.equal(full.client.recent.length, 1);
+  } finally { k.close(); }
+});
+
+test('TestAuditLog_WhatAPlayerKeepsPrivateIsNotInIt: titles, searches and chats between players are not for the GM', async () => {
+  const k = await boot({ settings: { auditLogReads: 'all' } });
+  try {
+    const J = k.T.jess;
+    const chat1 = await k.ok('POST', k.w('/agent/chats'), J, { title: 'zz agent chat' });
+    await k.ok('PATCH', k.w(`/agent/chats/${chat1.id ?? chat1.chat.id}`), J, { title: 'zzrenamed', folder: 'zzfolder' });
+    await k.ok('PUT', k.w('/profiles/me/blocks'), J, { section: 'story', title: 'zzcursed', body: 'zz body', visibility: 'me' });
+    await k.ok('POST', k.w('/messages'), J, { members: [k.ID.tom], title: 'zz plot against the GM' });
+    const mark = await k.ok('POST', k.w('/map/world/marks'), J, { kind: 'pin', x: 1, y: 1, label: 'zzstash', visibility: 'me' });
+    await k.ok('GET', k.w('/search?q=zzsearch'), J);
+    await k.ok('POST', k.w('/helper/notes'), J, { title: 'zznote', text: 'zz note text' });
+    await k.ok('PUT', k.w('/helper/squire'), J, { name: 'zzsquire' });
+    // The GM's own changes, and a player's change the GM hears of, keep their detail.
+    await k.ok('POST', k.w('/people'), k.T.gm, { name: 'Old Marta' });
+    await k.ok('POST', k.w('/map/world/marks'), J, { kind: 'pin', x: 2, y: 2, label: 'Our camp', visibility: 'party' });
+    // A row an older version kept.
+    run(k.deps.db, `INSERT INTO auditlog_entries (world_id, at, kind, name, account_id, role, detail) VALUES (?, ?, 'request', 'PUT /helper/squire', ?, 'player', '{"write":true,"body":{"name":"zzold"}}')`, k.W, new Date().toISOString(), k.ID.jess);
+    const text = (await k.call('GET', k.w('/auditlog/export?format=ndjson'), k.T.gm)).text;
+    const lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(lines.filter((l) => /zz/.test(JSON.stringify(l))), []);
+    const sent = lines.find((l) => l.name === 'POST /map/world/marks');
+    assert.deepEqual([sent.accountId, sent.detail.body.kind, sent.detail.body.visibility, sent.detail.body.x], [k.ID.jess, 'pin', 'me', 1], 'still says what kind of change it was');
+    assert.ok(lines.some((l) => l.name === 'event map-mark' && l.detail.data === '[not for the GM]') && mark.id);
+    assert.ok(/Old Marta/.test(text) && /Our camp/.test(text));
+  } finally { k.close(); }
+});

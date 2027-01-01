@@ -72,7 +72,8 @@ export interface Links { questId?: string; stepId?: string; factionId?: string; 
 const linksOf = (c: Pick<CRow, 'links'>) => parseJson<Links>(c.links || '{}', {});
 const setupOf = (c: CRow) => parseJson<Setup>(c.setup, TEMPLATES.custom);
 const logOf = (c: CRow) => parseJson<Entry[]>(c.log, []);
-const canSee = (v: Viewer, c: CRow) => v.role === 'gm' || (c.visibility === 'party' && c.status !== 'ready');
+const shownToAll = (c: CRow) => c.visibility === 'party' && c.status !== 'ready';
+const canSee = (v: Viewer, c: CRow) => v.role === 'gm' || shownToAll(c);
 
 function cleanSetup(b: any, base: Setup): Setup {
   const int = (v: unknown, f: string, min: number, max: number, dflt: number) => {
@@ -173,21 +174,24 @@ const feature: Feature = {
       for (const k of Object.keys(out) as (keyof Links)[]) if (out[k] === undefined) delete out[k];
       return out;
     };
+    /** Players may read this challenge's title (the board, the quest log and the faction's moves are theirs too). */
+    const shown = (c: CRow) => c.visibility === 'party';
     /** A threshold reached: pin its text on the linked clue board. */
     const pinThreshold = (w: string, c: CRow, th: { at: number; text: string }) => {
       const l = linksOf(c);
       if (!l.clues || !th.text) return;
-      try { pinCard(d, w, l.clues, { kind: 'clue', title: th.text.slice(0, 120), text: `From the scene challenge "${c.title}" (${th.at} points).`, ref: `challenge:${c.id}:${th.at}` }); } catch { /* no clue board */ }
+      try { pinCard(d, w, l.clues, { kind: 'clue', title: th.text.slice(0, 120), text: shown(c) || l.clues === 'gm' ? `From the scene challenge "${c.title}" (${th.at} points).` : '', ref: `challenge:${c.id}:${th.at}` }); } catch { /* no clue board */ }
     };
     /** A result: tick the quest step (won) or log the setback (lost), and move the faction's standing. Once per challenge. */
     const applyResult = (w: string, c: CRow, result: string) => {
       const l = linksOf(c);
       if (l.applied || (result !== 'won' && result !== 'lost')) return;
       const won = result === 'won';
+      const named = shown(c) ? `the scene challenge "${c.title}"` : 'a scene challenge';
       try {
-        if (l.questId) storyLink(d, w, 'questOutcome')(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: won ? `Won the scene challenge "${c.title}".` : `Lost the scene challenge "${c.title}".` });
+        if (l.questId) storyLink(d, w, 'questOutcome')(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: `${won ? 'Won' : 'Lost'} ${named}.` });
       } catch { /* quests off */ }
-      try { if (l.factionId) storyLink(d, w, 'shiftStanding')(d, w, l.factionId, won ? 1 : -1, `${won ? 'won' : 'lost'} "${c.title}"`); } catch { /* factions off */ }
+      try { if (l.factionId) storyLink(d, w, 'shiftStanding')(d, w, l.factionId, won ? 1 : -1, shown(c) ? `${won ? 'won' : 'lost'} "${c.title}"` : ''); } catch { /* factions off */ }
       run(db, 'UPDATE challenges SET links = ? WHERE id = ?', JSON.stringify({ ...l, applied: result }), c.id);
     };
     const say = (w: string, c: CRow, text: string) => {
@@ -197,7 +201,7 @@ const feature: Feature = {
       try { postChat(d, w, 'table', gm.account_id, 'gm', text); } catch { /* no session open: the bar still shows it */ }
     };
     const tell = (w: string, c: CRow, cue: Cue | 'change') => {
-      d.hub.emit(w, 'challenge', { id: c.id, cue }, c.visibility === 'party' && c.status !== 'ready' ? everyone : gmAnd());
+      d.hub.emit(w, 'challenge', { id: c.id, cue }, shownToAll(c) ? everyone : gmAnd());
       if (cue !== 'change') lightCue(d, w, `challenge-${cue}`);
     };
     /** Save a new log, finish the challenge when the tally says so, and send the right cue. */
@@ -264,14 +268,17 @@ const feature: Feature = {
       run(db, 'UPDATE challenges SET title = ?, setup = ?, visibility = ?, sounds = ?, notes = ? WHERE id = ?',
         b.title === undefined ? c.title : str(b.title, 'title', { max: 80 }).trim() || c.title, JSON.stringify(setup), b.visibility === undefined ? c.visibility : b.visibility === 'gm' ? 'gm' : 'party',
         JSON.stringify(sounds), b.notes === undefined ? c.notes : str(b.notes, 'notes', { max: 2000, optional: true }), c.id);
-      tell(w, fresh(c.id), 'change');
-      res.json(challengeOut(fresh(c.id), V(res), nameOf(w)));
+      const next = fresh(c.id);
+      // Hidden from the players just now: their screens hear it once more, and let go of it.
+      if (shownToAll(c) && !shownToAll(next)) d.hub.emit(w, 'challenge', { id: c.id, cue: 'change' }, everyone);
+      else tell(w, next, 'change');
+      res.json(challengeOut(next, V(res), nameOf(w)));
     });
 
     r.delete('/c/:id', requireGM, (req, res) => {
       const c = row(res, String(req.params.id));
       run(db, 'DELETE FROM challenges WHERE id = ?', c.id);
-      d.hub.emit(W(res), 'challenge', { id: c.id, cue: 'change' }, everyone);
+      d.hub.emit(W(res), 'challenge', { id: c.id, cue: 'change' }, shownToAll(c) ? everyone : gmAnd());
       res.json({ ok: true });
     });
 

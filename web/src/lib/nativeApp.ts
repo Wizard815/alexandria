@@ -23,7 +23,7 @@ export const appInfo = (): AppInfo | null => (typeof window !== 'undefined' ? ((
 
 export interface Build { file: string; platform: AppPlatform; arch: string; version: string | null; release: string | null; size: number; sha256: string; at: string; by?: string | null }
 /** Platforms with no build of the server's version that a person can build from source, and those with one waiting for an admin. */
-export interface SourceInfo { version: string; release: string; platforms: AppPlatform[]; pending: AppPlatform[] }
+export interface SourceInfo { version: string; release: string; platforms: AppPlatform[]; pending: AppPlatform[]; review?: boolean }
 export interface Builds { builds: Build[]; latest: Partial<Record<AppPlatform, Build>>; source?: SourceInfo }
 export interface BuildTicket { script: string; platform: AppPlatform; version: string; release: string; expiresAt: string }
 

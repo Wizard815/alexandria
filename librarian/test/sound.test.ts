@@ -2,9 +2,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.ts';
+import { serveFile } from '../src/features/sound/files.ts';
 import { toneWav, listen, wait, baseOf } from './soundTone.ts';
 
 let base = '';
@@ -349,4 +351,18 @@ test('TestSound_PlayersCannotUseGMEndpoints', async () => {
     ['POST', '/upload?kind=sfx&name=x', new Uint8Array(toneWav())], ['GET', '/listeners'],
   ];
   for (const [m, p, b] of calls) assert.equal((await call(m, S() + p, T.jess, b)).status, 403, `${m} ${p}`);
+});
+
+test('TestSound_ASkippedTrackDoesNotStayOpenOnTheServer', { skip: !fs.existsSync('/proc/self/fd') }, async () => {
+  const abs = path.join(tmp, 'long.wav');
+  fs.writeFileSync(abs, Buffer.alloc(20_000_000));
+  const srv = http.createServer((req, res) => serveFile(req as any, Object.assign(res, { status(n: number) { res.statusCode = n; return res; } }) as any, abs, 'audio/wav'));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const open = () => fs.readdirSync('/proc/self/fd').filter((f) => { try { return fs.readlinkSync(`/proc/self/fd/${f}`) === abs; } catch { return false; } }).length;
+  for (const headers of [{}, { Range: 'bytes=100-' }]) {
+    await new Promise<void>((done) => { const q = http.get({ port: (srv.address() as any).port, host: '127.0.0.1', headers }, (r) => r.once('data', () => { q.destroy(); done(); })); q.on('error', () => { /* cut on purpose */ }); });
+  }
+  for (let i = 0; i < 50 && open(); i++) await new Promise((r) => setTimeout(r, 20));
+  srv.close();
+  assert.equal(open(), 0);
 });

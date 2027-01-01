@@ -108,6 +108,19 @@ export function setSettings(db: DB, sourceId: string, s: { budget?: number | nul
   if (s.spread !== undefined) run(db, 'UPDATE connections_source_state SET spread_minutes = ? WHERE source_id = ?', s.spread, sourceId);
 }
 
+/**
+ * After reading pages: keep what the connector learned for its next listing. Only the entries that changed since `before` are written,
+ * into the cache as it is now: a listing or another read may have saved its own in the meantime.
+ */
+export function mergeCache(db: DB, sourceId: string, before: Record<string, any> | null, after: Record<string, any>) {
+  const cache: Record<string, any> = { ...(getState(db, sourceId).cache ?? {}) };
+  for (const [part, entries] of Object.entries(after)) {
+    if (entries === before?.[part]) continue;
+    cache[part] = { ...(cache[part] ?? {}), ...Object.fromEntries(Object.entries(entries as Record<string, any>).filter(([k, v]) => v !== before?.[part]?.[k])) };
+  }
+  run(db, 'UPDATE connections_source_state SET cache = ? WHERE source_id = ?', JSON.stringify(cache), sourceId);
+}
+
 /** After a listing: keep the token and cache the connector left, and count the calls. */
 export function saveIndexState(db: DB, sourceId: string, a: { token: string | null; cache: Record<string, any> | null; complete: boolean; calls: number }) {
   ensureTierSchema(db);

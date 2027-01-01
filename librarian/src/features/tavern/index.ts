@@ -155,7 +155,8 @@ CREATE TABLE IF NOT EXISTS tavern_results (
   summary TEXT NOT NULL,
   gm_summary TEXT NOT NULL DEFAULT '',
   moved_cp INTEGER NOT NULL DEFAULT 0,
-  at TEXT NOT NULL
+  at TEXT NOT NULL,
+  shown INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS tavern_results_world ON tavern_results (world_id, at);
 -- Casinos: a place with a crowd of gamblers and its tables (casino.ts). bank_cp is what the house started with.
@@ -370,7 +371,7 @@ export function doorsOf(db: DB, c: CasinoRow) {
     usable: !!c.open && here && inHours,
     sign: c.open && here && !inHours ? closedSign(hours) : null,
     opensInMin: opensIn(hours, minutes), closesInMin: closesIn(hours, minutes),
-    why: !c.open ? 'This casino is not open to players yet' : !here ? `The party is not in ${town ?? 'that place'}` : !inHours ? closedSign(hours) : '',
+    why: !c.open ? 'This casino is not open to players yet' : !here ? 'The party is not there' : !inHours ? closedSign(hours) : '',
   };
 }
 
@@ -503,9 +504,12 @@ function routes(d: Deps) {
       const cheats = st.seats.filter((s) => s.cheats > 0 && s.status !== 'caught').map((s) => `${s.name} (${s.cheats} loaded ${s.cheats === 1 ? 'roll' : 'rolls'})`);
       const pub = `${summary}${caught.length ? ` ${caught.join(' and ')} ${caught.length > 1 ? 'were' : 'was'} caught cheating.` : ''}`;
       const gmSum = `${pub}${cheats.length ? ` Cheated unseen: ${cheats.join(', ')}.` : ''} The House net: ${coinText(st.houseCp)}.`;
-      run(db, 'INSERT INTO tavern_results (id, world_id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', newId('tvr_'), w, row.id, row.name, def.name, pub, gmSum, Number(moved) || 0, now());
+      // Players hear of a game they sat in, one on their screen, or one they could have walked up to; never of a casino that is not open to them yet.
+      const casino = row.casino_id ? one<{ open: number }>(db, 'SELECT open FROM tavern_casinos WHERE id = ?', row.casino_id) : null;
+      const shown = st.seats.some((s) => s.kind === 'player') || !!row.on_screen || (!!row.open && (!row.casino_id || !!casino?.open));
+      run(db, 'INSERT INTO tavern_results (id, world_id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at, shown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', newId('tvr_'), w, row.id, row.name, def.name, pub, gmSum, Number(moved) || 0, now(), shown ? 1 : 0);
       audit(db, w, by, 'tavern.game_over', gmSum);
-      try { postChat(d, w, 'table', row.created_by, 'gm', `🎲 ${pub}`); } catch { /* no session running */ }
+      if (shown) try { postChat(d, w, 'table', row.created_by, 'gm', `🎲 ${pub}`); } catch { /* no session running */ }
       try { if (minervaState(db, w).enabled) memoryLog(d, w, { text: `Tavern game: ${gmSum}`.slice(0, 1900), about: row.name }, null); } catch { /* Minerva off */ }
     } catch (err) { console.error('tavern: wrap-up failed', err); }
   }
@@ -625,7 +629,7 @@ function routes(d: Deps) {
       const mine = t.mySeats.flatMap((id: string) => (t.moves[id] ?? []).map((m: any) => m.label));
       return `${t.name} (${t.id}): ${t.game.name}, ${t.status}${t.status === 'playing' ? `, round ${t.round} of ${t.game.rounds}` : ''}. Pot ${coinText(t.potCp)}. ${board}.${turn.length ? ` Waiting on: ${turn.join(', ')}.` : ''}${mine.length ? ` Your moves: ${mine.join(' | ')}.` : ''}${t.game.odds ? ` Odds: ${t.game.odds.note} ${t.game.odds.lines.map((l: any) => `${l.label} pays ${l.x}x, ${l.chancePct}%`).join('; ')}.` : ''}${t.result ? ` ${t.result.text}` : ''}`;
     });
-    const recent = all<any>(db, 'SELECT table_name, summary, gm_summary, at FROM tavern_results WHERE world_id = ? ORDER BY at DESC LIMIT 5', w).map((x) => `${x.at.slice(0, 16)} ${v.gm ? x.gm_summary : x.summary}`);
+    const recent = all<any>(db, 'SELECT table_name, summary, gm_summary, at FROM tavern_results WHERE world_id = ? AND (shown = 1 OR ?) ORDER BY at DESC LIMIT 5', w, v.gm ? 1 : 0).map((x) => `${x.at.slice(0, 16)} ${v.gm ? x.gm_summary : x.summary}`);
     res.json({ text: [lines.length ? lines.join('\n') : 'No tavern game is running.', recent.length ? `Recent games:\n${recent.join('\n')}` : ''].filter(Boolean).join('\n\n'), tables: tables.map((t) => ({ id: t.id, name: t.name, game: t.game.name, status: t.status, round: t.round, potCp: t.potCp })), games: gamesFor(db, w).map((g) => ({ id: g.def.id, name: g.def.name, summary: g.def.summary })) });
   });
 
@@ -639,7 +643,7 @@ function routes(d: Deps) {
   r.get('/results', (_req, res) => {
     need(res);
     const gm = isGM(res);
-    res.json(all<any>(db, 'SELECT id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at FROM tavern_results WHERE world_id = ? ORDER BY at DESC LIMIT 50', W(res)).map((x) => ({ id: x.id, tableId: x.table_id, table: x.table_name, game: x.game_name, summary: gm ? x.gm_summary : x.summary, movedCp: x.moved_cp, at: x.at })));
+    res.json(all<any>(db, 'SELECT id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at FROM tavern_results WHERE world_id = ? AND (shown = 1 OR ?) ORDER BY at DESC LIMIT 50', W(res), gm ? 1 : 0).map((x) => ({ id: x.id, tableId: x.table_id, table: x.table_name, game: x.game_name, summary: gm ? x.gm_summary : x.summary, movedCp: x.moved_cp, at: x.at })));
   });
 
   // ---- the world's own games (GM) ---------------------------------------------------------------------------------------
@@ -1789,7 +1793,7 @@ function routes(d: Deps) {
       } catch { /* already over */ }
     }
     const text = `The watch raided ${c.name}${c.place ? ` in ${c.place}` : ''}: ${ended} ${ended === 1 ? 'game was' : 'games were'} stopped and the stakes handed back.`;
-    run(db, 'INSERT INTO tavern_results (id, world_id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)', newId('tvr_'), w, '', c.name, 'Raid', text, `${text} The simulation stopped.`, now());
+    run(db, 'INSERT INTO tavern_results (id, world_id, table_id, table_name, game_name, summary, gm_summary, moved_cp, at, shown) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', newId('tvr_'), w, '', c.name, 'Raid', text, `${text} The simulation stopped.`, now(), c.open ? 1 : 0);
     audit(db, w, by, 'tavern.raid', text);
     gmChanged(w, c.id);
     return text;
@@ -1916,7 +1920,7 @@ addPanelPress('tavern', (d, w, aid, panelId, button, gm) => {
 });
 
 // ---- session log lines (player-safe) ------------------------------------------------------------------------------------
-addMoments((db, worldId, from, to) => all<any>(db, 'SELECT summary FROM tavern_results WHERE world_id = ? AND at >= ? AND at <= ? ORDER BY at', worldId, from, to).map((x) => x.summary as string));
+addMoments((db, worldId, from, to) => all<any>(db, 'SELECT summary FROM tavern_results WHERE world_id = ? AND shown = 1 AND at >= ? AND at <= ? ORDER BY at', worldId, from, to).map((x) => x.summary as string));
 
 const tools: McpTool[] = [
   {
@@ -1948,6 +1952,8 @@ const feature: Feature = {
   worldMount: 'tavern',
   migrate: (db) => {
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    // Results from before this column stay the GM's: nothing says which of them players were meant to see.
+    if (!cols('tavern_results').includes('shown')) db.exec('ALTER TABLE tavern_results ADD COLUMN shown INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('casino_id')) db.exec('ALTER TABLE tavern_tables ADD COLUMN casino_id TEXT');
     if (!cols('tavern_tables').includes('high_limit')) db.exec('ALTER TABLE tavern_tables ADD COLUMN high_limit INTEGER NOT NULL DEFAULT 0');
     if (!cols('tavern_tables').includes('waiting')) db.exec("ALTER TABLE tavern_tables ADD COLUMN waiting TEXT NOT NULL DEFAULT '[]'");

@@ -163,6 +163,7 @@ const sentencesOf = (text: string): string[] => text.replace(/^#+\s+/gm, '').spl
 export function partyVocabulary(db: DB, worldId: string): Set<string> {
   const out = new Set<string>();
   const add = (text: string | null | undefined) => { for (const w of wordsOf(text ?? '')) out.add(stemOf(w)); };
+  add(one<{ name: string }>(db, 'SELECT name FROM worlds WHERE id = ?', worldId)?.name); // players see it on every page
   for (const p of all<any>(db, 'SELECT id, updated_at, path, title, aliases, player_body, player_blocks, player_properties, player_frontmatter, frontmatter FROM pages WHERE world_id = ?', worldId)) {
     const shared = partyBody(db, worldId, p);
     // A player's own notebook in the vault (journal, knowledge, goals) is what that player knows.

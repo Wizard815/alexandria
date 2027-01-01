@@ -10,6 +10,8 @@ import { audienceOf, copyOfMarkdown, frontmatterFor, redactMarkdown, scrubHidden
 import { imageUrlOf, imageVisibleTo, imagesForPage, importedRelations } from '../intake/records.ts';
 import { mintTicket } from './ticket.ts';
 import { folderLifted } from '../features/libshare/grants.ts';
+import { partBlocks, relinkParts, settleParts } from './pageparts.ts';
+import { inheritLock, levelWithLock, lockOf, lockedPages, openLocked, relinkLock } from './pagelocks.ts';
 import { type Block, type Entry, type Mention, type PropertyGroup, blocksToMarkdown, markdownToBlocks, mentionsIn } from '../intake/model.ts';
 import { blocksFor, playerProperties, propertiesFor } from '../intake/player.ts';
 import { type Audience, type Level, RANK, canSeeLevel, copyFor, isLevel, levelForAccountKey, levelWords, maxLevel, normLevel, pageLevel } from './levels.ts';
@@ -234,11 +236,12 @@ export class Library {
     const tags = Array.isArray(fm.tags) ? fm.tags.map(String) : typeof fm.tags === 'string' ? fm.tags.split(/\s*,\s*/) : [];
     // The level is the page's visibility raised by its tags, in the frontmatter or written as #broker / #classified in the text.
     const bodyTags = [...body.matchAll(/(?:^|\s)#(broker|classified)\b/gi)].map((m) => m[1]);
-    const visibility: Level = pageLevel({ visibility: input.visibility ?? fm.visibility ?? null, tags: [...tags, ...bodyTags], frontmatter: fm });
+    const level: Level = pageLevel({ visibility: input.visibility ?? fm.visibility ?? null, tags: [...tags, ...bodyTags], frontmatter: fm });
     const aliases = Array.isArray(fm.aliases) ? fm.aliases.map(String) : [];
     const k = String(fm.knowledge ?? '').toLowerCase();
     const existing = one<any>(this.db, 'SELECT id, title, visibility, aliases, external_id FROM pages WHERE world_id = ? AND path = ?', worldId, p);
     const pid = existing?.id ?? id('pg_');
+    const visibility: Level = existing ? levelWithLock(this.db, pid, level) : level;
     tx(this.db, () => {
       if (existing) {
         run(this.db, `UPDATE pages SET title = ?, visibility = ?, frontmatter = ?, body = ?, blocks = ?, origin = 'markdown', tags = ?, aliases = ?, knowledge = ?,
@@ -249,6 +252,7 @@ export class Library {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'markdown', ?, ?, ?, ?, ?, ?, ?)`,
           pid, worldId, p, title, visibility, JSON.stringify(fm), body, JSON.stringify(markdownToBlocks(body)), JSON.stringify(tags), JSON.stringify(aliases), ['common', 'local', 'deep'].includes(k) ? k : null, input.sourceId ?? null, JSON.stringify(p.split('/').slice(0, -1)), now(), by);
       }
+      if (existing) settleParts(this.db, pid, { blocks: JSON.stringify(markdownToBlocks(body)) });
       this.reindexGm(worldId, pid, title, body, [...aliases, ...gmOnlyAliases(fm)], '');
       this.saveRelations(worldId, pid, title, fm, visibility);
     });
@@ -276,6 +280,7 @@ export class Library {
     if (pg.source_id || pg.origin !== 'markdown') throw new HttpError(409, 'This page comes from a source: change its level there (tag it broker or classified, or hide it)');
     const l = String(level ?? '').toLowerCase();
     if (!isLevel(l)) throw new HttpError(400, 'level must be party, broker, gm or classified');
+    if (lockOf(this.db, pg.id)) throw new HttpError(409, 'This page is locked. Take the lock off first, then change its level.');
     const fm = { ...(JSON.parse(pg.frontmatter || '{}') as FM), visibility: l };
     // A level change ends the page's shares: a share made at one level must not come back on its own
     // when the page is later lowered again. Sharing it again is one click.
@@ -283,6 +288,31 @@ export class Library {
       try { run(this.db, 'DELETE FROM sourcekeys_shares WHERE world_id = ? AND page_id = ?', worldId, pg.id); } catch { /* sharing not installed */ }
     }
     return this.save(worldId, { path: pg.path, title: pg.title, body: pg.body, frontmatter: fm, visibility: l }, by);
+  }
+
+  /**
+   * Locks were just made or taken off (their rows in locks_pages): give each page the level that goes with that (`level`: the
+   * one it goes back to), end the shares it had, and rebuild them and every page that names one, so nothing keeps their text
+   * or a link to them.
+   */
+  relock(worldId: string, pages: { id: string; level: Level }[]) {
+    const ids: string[] = [];
+    tx(this.db, () => {
+      for (const p of pages) {
+        const pg = one<any>(this.db, 'SELECT title, frontmatter FROM pages WHERE world_id = ? AND id = ?', worldId, p.id);
+        if (!pg) continue;
+        ids.push(p.id);
+        const vis = levelWithLock(this.db, p.id, p.level);
+        run(this.db, `UPDATE pages SET visibility = ?, ${CLEAR_COPIES} WHERE id = ?`, vis, p.id);
+        try { run(this.db, 'DELETE FROM sourcekeys_shares WHERE world_id = ? AND page_id = ?', worldId, p.id); } catch { /* sharing not installed */ }
+        this.saveRelations(worldId, p.id, pg.title, JSON.parse(pg.frontmatter || '{}'), vis);
+      }
+    });
+    if (!ids.length) return;
+    this.changed(worldId, ids);
+    this.rebuildPlayerCopies(worldId, [...this.pagesNaming(worldId, ids)]);
+    this.changed(worldId);
+    this.touchClassified();
   }
 
   /** Save an entry from a source connector. Always batch: the sync rebuilds player copies at the end. */
@@ -310,7 +340,12 @@ export class Library {
     const markerLevel: Level = pageLevel({ visibility: 'party', tags: e.tags, frontmatter: fm, level: maxLevel(marker(e.level), marker(fmLevel)) });
     // A page only listed so far (index depth) says nothing about who may read it: sharing a whole source does not share what was never read.
     const aud = this.audienceOf(sourceId);
-    const vis = e.depth === 'index' && aud === 'party' ? sourceLevel : levelForAudience(aud, sourceLevel, markerLevel);
+    const open = e.depth === 'index' && aud === 'party' ? sourceLevel : levelForAudience(aud, sourceLevel, markerLevel);
+    // A page coming back from its source under a new id takes its old lock along (its id is settled here, before its level is).
+    const newId = existing ? null : e.pageId && /^pg_[\w-]{6,40}$/.test(e.pageId) && !one(this.db, 'SELECT 1 FROM pages WHERE id = ?', e.pageId) ? e.pageId : id('pg_');
+    if (newId) { relinkLock(this.db, sourceId, e.externalId, newId); relinkParts(this.db, sourceId, e.externalId, newId); }
+    inheritLock(this.db, worldId, sourceId, e.externalId, e.parentExternalId, existing?.id ?? newId!, now());
+    const vis = levelWithLock(this.db, existing?.id ?? newId!, open);
     const vals = [title, vis, JSON.stringify(fm), body, JSON.stringify(blocks), isMd ? 'markdown' : 'blocks', e.parentExternalId ?? null, JSON.stringify(e.folder ?? []),
       JSON.stringify(e.aliases ?? []), JSON.stringify(e.tags ?? []), e.type ?? 'page', e.icon ? JSON.stringify(e.icon) : null, e.banner ?? null, safeSourceUrl(e.url),
       e.knowledge ?? null, JSON.stringify(e.properties ?? []), Number.isFinite(e.position) ? e.position : null, e.updatedAt || now(), by, sourceLevel, markerLevel];
@@ -325,10 +360,11 @@ export class Library {
           knowledge = ?, properties = ?, position = ?, updated_at = ?, updated_by = ?, source_level = ?, marker_level = ?, ${CLEAR_COPIES} WHERE id = ?`, ...vals, pid);
       } else {
         // A page that comes back (a Biblio article out of the trash) keeps its old id, so links, shares and people still find it.
-        pid = e.pageId && /^pg_[\w-]{6,40}$/.test(e.pageId) && !one(this.db, 'SELECT 1 FROM pages WHERE id = ?', e.pageId) ? e.pageId : id('pg_');
+        pid = newId!;
         run(this.db, `INSERT INTO pages (title, visibility, frontmatter, body, blocks, origin, parent_external, folder, aliases, tags, kind, icon, banner, url, knowledge, properties, position, updated_at, updated_by, source_level, marker_level, id, world_id, path, source_id, external_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ...vals, pid, worldId, p, sourceId, e.externalId);
       }
+      settleParts(this.db, pid, { blocks: JSON.stringify(blocks), properties: JSON.stringify(e.properties ?? []) });
       this.reindexGm(worldId, pid, title, body, (e.aliases ?? []).map(String), factsText(e.properties ?? []));
       this.saveRelations(worldId, pid, title, fm as FM, vis);
     });
@@ -381,7 +417,7 @@ export class Library {
         // without reading the page again. Pages the source hid, and pages it said nothing about (only listed), keep the level they have.
         if (r.source_shared === 1 && r.depth !== 'index') base = maxLevel(defaultParty ? 'party' : 'gm', markers);
         const idx = r.depth === 'index';
-        const vis = idx && aud === 'party' ? base : levelForAudience(aud, base, markers);
+        const vis = levelWithLock(this.db, r.id, idx && aud === 'party' ? base : levelForAudience(aud, base, markers));
         if (vis === r.visibility && isLevel(r.source_level) && isLevel(r.marker_level) && base === r.source_level) continue;
         run(this.db, `UPDATE pages SET visibility = ?, source_level = ?, marker_level = ?, ${CLEAR_COPIES} WHERE id = ?`, vis, base, markers, r.id);
         if (vis !== r.visibility) { changed++; this.saveRelations(worldId, r.id, r.title, fm as FM, vis); }
@@ -723,20 +759,24 @@ export class Library {
       const t = R.find(m, pg.source_id);
       return t ? t.title : m.name ?? null;
     };
+    // [[an alias]] or [[folder/page]] names a hidden page as surely as its title does.
+    const byOtherName = (name: string) => isHidden({ name } as Mention);
     let blocks: Block[];
     let pFm: FM;
     if (pg.origin === 'markdown') {
       const pc = copyOfMarkdown(level, aud, fm, pg.body)!;
-      pFm = scrubHiddenValues(pc.fm, hidden);
+      pFm = scrubHiddenValues(pc.fm, hidden, byOtherName);
       blocks = blocksFor(markdownToBlocks(pc.body), aud, isHidden);
     } else {
       pFm = {};
       blocks = blocksFor(JSON.parse(pg.blocks || '[]'), aud, isHidden);
     }
+    // A hidden part its player showed to everyone (core/pageparts.ts).
+    if (aud === 'player' && pg.id) blocks = [...partBlocks(this.db, pg, { revealed: true }, isHidden), ...blocks];
     const props = JSON.parse(pg.properties || '[]') as PropertyGroup[];
     const properties = aud === 'player' ? playerProperties(props, isHidden) : propertiesFor(props, aud, isHidden);
     // The Markdown copy is made from the blocks, then redacted again as a second guard.
-    const body = scrubHiddenLinks(redactMarkdown(blocksToMarkdown(blocks, (m) => (isHidden(m) ? null : titleOf(m))), aud), hidden);
+    const body = scrubHiddenLinks(redactMarkdown(blocksToMarkdown(blocks, (m) => (isHidden(m) ? null : titleOf(m))), aud), hidden, byOtherName);
     return { fm: pFm, body, blocks, properties };
   }
 
@@ -1020,7 +1060,7 @@ export class Library {
       const parent = r.parent_external ? byExternal.get(`${r.source_id}|${r.parent_external}`) ?? null : null;
       const out: any = { id: r.id, path: r.path, title: r.title, kind: r.kind, tags: JSON.parse(r.tags || '[]'), folder: JSON.parse(r.folder || '[]'), icon: r.icon ? JSON.parse(r.icon) : null, parentId: parent, source: r.source_name ?? null, ...(aud !== 'player' ? { sourceId: r.source_id ?? '', sourceKind: r.source_kind ?? null } : {}), position: r.position ?? null, updated_at: r.updated_at };
       if (aud !== 'player') out.visibility = r.visibility;
-      else if (lifted.has(r.id)) { out.via = lifted.get(r.id); out.sharedWithMe = lifted.get(r.id) !== 'key'; }
+      else if (lifted.has(r.id)) { out.via = lifted.get(r.id); out.sharedWithMe = lifted.get(r.id) === 'gm' || lifted.get(r.id) === 'share'; }
       return out;
     });
   }
@@ -1040,8 +1080,10 @@ export class Library {
    * page, a model the AI copy (never classified), the broker the broker copy,
    * and the GM everything. `links` maps each mention to the page it opens
    * (only pages this viewer may open). Anything the viewer has no copy of is a 404.
+   * `unlocked`: the caller just checked this viewer's code or PIN for this locked page, so they get its player copy once
+   * (features/locks: a guest, who keeps nothing).
    */
-  get(worldId: string, pageId: string, viewer: Viewer, shared?: ReturnType<Library['resolver']>) {
+  get(worldId: string, pageId: string, viewer: Viewer, shared?: ReturnType<Library['resolver']>, opts: { unlocked?: boolean } = {}) {
     const pg = one<any>(this.db, 'SELECT p.*, s.name AS source_name, s.kind AS source_kind, s.config AS source_config, s.last_sync_at AS source_synced_at FROM pages p LEFT JOIN sources s ON s.id = p.source_id WHERE p.world_id = ? AND (p.id = ? OR p.path = ?)', worldId, pageId, pageId);
     if (!pg) throw new HttpError(404, 'Page not found');
     const aud = audienceOf(viewer);
@@ -1050,13 +1092,16 @@ export class Library {
     // A page the source marks private, that this player's own per-user key sees: their player copy, built now and never stored.
     let fromKey = false;
     let via = '';
-    if (!copy && aud === 'player' && viewer.accountId && (via = this.liftedInfo(worldId, viewer.accountId, pg.id).get(pg.id) ?? '')) {
+    if (!copy && aud === 'player' && viewer.accountId && (via = opts.unlocked && level === 'gm' && lockOf(this.db, pg.id) ? 'lock' : this.liftedInfo(worldId, viewer.accountId, pg.id).get(pg.id) ?? '')) {
       const built = this.buildCopy({ ...pg, visibility: 'party' }, JSON.parse(pg.frontmatter || '{}'), 'player', shared ?? this.resolver(worldId), this.hiddenTitles(worldId, 'player'));
       if (built) { copy = { audience: 'player', blocks: built.blocks, markdown: built.body, properties: built.properties, frontmatter: built.fm }; fromKey = true; }
     }
     if (!copy) throw new HttpError(404, 'Page not found');
-    const { blocks, properties } = copy;
     const R = shared ?? this.resolver(worldId);
+    // Hidden parts the GM gave this player come first in their copy, made now and kept in no shared copy or index.
+    const own = aud === 'player' && viewer.accountId ? this.ownParts(pg, viewer.accountId, R) : [];
+    if (own.length) copy = { ...copy, blocks: [...own, ...copy.blocks], markdown: `${redactMarkdown(blocksToMarkdown(own, (m) => R.find(m, pg.source_id)?.title ?? m.name ?? null), 'player').trim()}\n\n${copy.markdown}` };
+    const { blocks, properties } = copy;
     const links: Record<string, string> = {};
     // The current title of each linked page, for links the source gave no words for.
     const linkTitles: Record<string, string> = {};
@@ -1080,7 +1125,7 @@ export class Library {
     };
     if (aud === 'gm') return { ...base, visibility: pg.visibility, level, origin: pg.origin, knowledge: pg.knowledge, url: pg.url, position: pg.position ?? null, frontmatter: copy.frontmatter, body: pg.body };
     // The source's own copy may hold more than the player copy, so players get the link only when the GM turned it on for the source.
-    if (aud === 'player') return { ...base, ...(pg.url && playersMayOpen(pg.source_config) && !fromKey ? { url: pg.url } : {}), ...(fromKey ? { fromKey: true, via } : {}), frontmatter: copy.frontmatter, body: copy.markdown };
+    if (aud === 'player') return { ...base, ...(pg.url && playersMayOpen(pg.source_config) && !fromKey ? { url: pg.url } : {}), ...(fromKey ? { fromKey: true, via } : {}), ...(own.length ? { ownParts: own.length } : {}), frontmatter: copy.frontmatter, body: copy.markdown };
     return { ...base, visibility: pg.visibility, level, frontmatter: copy.frontmatter, body: copy.markdown };
   }
 
@@ -1096,7 +1141,7 @@ export class Library {
     if (!viewer.accountId || !pg.source_id || !pg.external_id) return { list: [], local };
     const list: { id: string; name: string; url: string; map: boolean; primary: boolean }[] = [];
     for (const img of imagesForPage(this.db, worldId, pg.source_id, pg.external_id)) {
-      if (!imageVisibleTo(this.db, img, aud === 'gm' ? 'gm' : 'player')) continue;
+      if (!imageVisibleTo(this.db, img, aud === 'gm' ? 'gm' : 'player', viewer.accountId)) continue;
       const url = `/api/media/intake/${mintTicket({ w: worldId, k: 'intake', f: img.id, a: viewer.accountId })}`;
       const from = imageUrlOf(img);
       if (from && !local.has(from)) local.set(from, url);
@@ -1121,8 +1166,12 @@ export class Library {
    * that is not `per-user` (blanket and unsure keys never count) or an account
    * that is no longer a player gives nothing. `only` limits the check to one page.
    */
-  liftedInfo(worldId: string, accountId: string, only?: string, depth = 0): Map<string, 'key' | 'gm' | 'share'> {
-    const out = new Map<string, 'key' | 'gm' | 'share'>();
+  liftedInfo(worldId: string, accountId: string, only?: string, depth = 0): Map<string, 'key' | 'gm' | 'share' | 'lock'> {
+    const out = new Map<string, 'key' | 'gm' | 'share' | 'lock'>();
+    // A locked page opens only through its lock (its owner, or who found the code) or a share of that very page made since:
+    // never through a key of their own or a rule on the folder it is in (core/pagelocks.ts).
+    for (const id of openLocked(this.db, worldId, accountId, only)) out.set(id, 'lock');
+    const locked = lockedPages(this.db, worldId, only);
     let rows: any[];
     try {
       rows = all<any>(this.db, `SELECT DISTINCT p.id, p.visibility, p.source_level, p.marker_level, s.audience
@@ -1137,7 +1186,7 @@ export class Library {
     } catch { return out; }
     for (const r of rows) {
       const level = levelForAccountKey({ visibility: r.visibility, sourceLevel: r.source_level, markerLevel: r.marker_level, audience: r.audience ?? 'auto' }, true);
-      if (normLevel(r.visibility) !== 'party' && canSeeLevel(level, 'player')) out.set(r.id, 'key');
+      if (normLevel(r.visibility) !== 'party' && canSeeLevel(level, 'player') && !locked.has(r.id)) out.set(r.id, 'key');
     }
     // Pages the GM granted to this account (or the party), and pages another player shared with them. A grant is the same player copy:
     // only a page whose own marking is GM-only or none is eligible (never broker or classified), and a share is live only while the sharer can still see the page.
@@ -1155,7 +1204,7 @@ export class Library {
       } else if (g.from_id !== accountId && depth < 3 && this.liftedInfo(worldId, g.from_id, g.page_id, depth + 1).has(g.page_id)) out.set(g.page_id, 'share');
     }
     // Pages in a folder the GM shared (a rule that also covers pages added or moved in later).
-    for (const id of folderLifted(this.db, worldId, accountId, only)) if (!out.has(id)) out.set(id, 'gm');
+    for (const id of folderLifted(this.db, worldId, accountId, only)) if (!out.has(id) && !locked.has(id)) out.set(id, 'gm');
     return out;
   }
 
@@ -1174,8 +1223,29 @@ export class Library {
   search(worldId: string, q: string, viewer: Viewer, limit = 20): PageHit[] {
     const hits = searchPages(this.db, worldId, q, scopeOf(audienceOf(viewer)), limit);
     if (audienceOf(viewer) !== 'player' || !viewer.accountId) return hits;
-    const extra = this.liftedHits(worldId, q, viewer.accountId).filter((h) => !hits.some((x) => x.id === h.id));
+    const extra = [...this.liftedHits(worldId, q, viewer.accountId), ...this.partHits(worldId, q, viewer)].filter((h, i, l) => !hits.some((x) => x.id === h.id) && l.findIndex((x) => x.id === h.id) === i);
     return [...hits, ...extra].slice(0, Math.max(1, Math.min(limit, 200)));
+  }
+
+  /** The hidden parts of a page given to this player, as they read them. */
+  private ownParts(pg: any, accountId: string, R: ReturnType<Library['resolver']>): Block[] {
+    return partBlocks(this.db, pg, { accountId }, (m) => { const t = R.find(m, pg.source_id); return t ? !canSeeLevel(normLevel(t.visibility), 'player') : !!m.ref; });
+  }
+
+  /** Search the pages that hold a part given to this player: what is in no index is looked through now. */
+  private partHits(worldId: string, q: string, viewer: Viewer): PageHit[] {
+    let ids: string[] = [];
+    try { ids = all<{ page_id: string }>(this.db, 'SELECT DISTINCT page_id FROM page_parts WHERE world_id = ? AND account_id = ?', worldId, viewer.accountId!).map((x) => x.page_id); } catch { return []; }
+    const want = (q.toLowerCase().match(/[\p{L}\p{N}']{2,}/gu) ?? []).slice(0, 8);
+    if (!ids.length || !want.length) return [];
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return (this.getMany(worldId, ids, viewer) as any[]).flatMap((p) => {
+      const body = String(p.body ?? '');
+      if (!p.ownParts || !want.every((w) => `${p.title} ${body}`.toLowerCase().includes(w))) return [];
+      const at = Math.max(0, body.toLowerCase().indexOf(want[0]));
+      const snippet = body.slice(Math.max(0, at - 40), at + 160).replace(/\s+/g, ' ').trim();
+      return [{ id: p.id, path: p.path, title: p.title, snippet, snippetHtml: esc(snippet), score: 1, titleHtml: esc(p.title), matchedOn: 'text', tier: 0, relevance: 1 } as PageHit];
+    });
   }
 
   /** Search the pages lifted for one account (their key, a GM grant or a share) in their player copy, which is built now: they are in no index. */
@@ -1206,18 +1276,21 @@ export class Library {
     const imported = () => { try { return importedRelations(this.db, worldId, viewer); } catch { return []; } };
     if (aud === 'gm') return [...all(this.db, 'SELECT id, from_title, to_title, kind, visibility FROM relations WHERE world_id = ? ORDER BY from_title', worldId), ...imported()];
     const hidden = this.hiddenTitles(worldId, aud);
+    // By title, alias or path: whichever way a relation names a page above this audience's level, it is left out.
+    let R: ReturnType<Library['resolver']> | null = null;
+    const names = (t: unknown) => { const k = String(t ?? ''); if (hidden.has(k.toLowerCase())) return true; const p = hidden.size ? (R ??= this.resolver(worldId)).find({ name: k } as Mention, null) : undefined; return !!p && !canSeeLevel(normLevel(p.visibility), aud); };
     if (aud !== 'player') {
       // A model or the broker: relations of pages it may read, that name no page above its level.
       const guard = scopeGuard(scopeOf(aud), 'p');
       return [...all<any>(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind, r.visibility FROM relations r JOIN pages p ON p.id = r.page_id WHERE r.world_id = ? ${guard} ORDER BY r.from_title`, worldId)
-        .filter((r) => !hidden.has(String(r.to_title).toLowerCase()) && !hidden.has(String(r.from_title).toLowerCase())), ...imported()];
+        .filter((r) => !names(r.to_title) && !hidden.has(String(r.from_title).toLowerCase())), ...imported()];
     }
     // A shared relation that points at a GM-only page would leak that
     // page's name, so drop it.
-    return [...all(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind FROM relations r
+    return [...all<any>(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind FROM relations r
       WHERE r.world_id = ? AND r.visibility = 'party'
         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.world_id = r.world_id AND p.title = r.to_title COLLATE NOCASE AND p.visibility <> 'party')
-      ORDER BY r.from_title`, worldId), ...imported().map(({ id, from_title, to_title, kind }) => ({ id, from_title, to_title, kind }))];
+      ORDER BY r.from_title`, worldId).filter((r) => !names(r.to_title)), ...imported().map(({ id, from_title, to_title, kind }) => ({ id, from_title, to_title, kind }))];
   }
 
   /** Import a folder of Markdown files (kept for older callers; sources use the sync engine). */

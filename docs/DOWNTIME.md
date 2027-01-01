@@ -159,7 +159,7 @@ part with `downtimeEvents`, a list of events per ready-made activity id, and
 }
 ```
 
-- Add it like any rule (House rules, Make or add one) and turn it on. Its
+- Add it like any rule (Mods & rules, Make or add one) and turn it on. Its
   events join those activities' lists, even a list the GM edited, and go away
   when it is turned off. The editor lists them under "From event packs" and
   never saves them into the activity.

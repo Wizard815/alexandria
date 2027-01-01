@@ -29,6 +29,7 @@ export const GM_NAMES: Record<string, GMName> = {
   encounters: { group: 'run', label: 'Encounters', icon: 'fa-person-walking', desc: 'An NPC walks up to a player: talk, small gifts, a shop or a game of chance in their app.' },
   generators: { group: 'run', label: 'Generators', icon: 'fa-dice', desc: 'NPCs, monsters, maps, taverns and names.' },
   factions: { group: 'world', label: 'Factions', icon: 'fa-chess-rook', desc: 'The groups that move the world: goals, progress clocks, standing, and faction turns.' },
+  secrets: { group: 'world', label: 'Locks & finds', icon: 'fa-key', desc: 'Pages behind a code word, pages that belong to one player, and hidden things players find while they look around.' },
   rumours: { group: 'world', label: 'Rumours', icon: 'fa-comments', desc: 'What people say in each town, true or not, the mill after each session, and the broadsheet.' },
   weather: { group: 'world', label: 'Weather', icon: 'fa-cloud-sun', desc: 'Today’s weather in each region, what it does at the table, omens, and locks and nudges.' },
   delve: { group: 'run', label: 'Delve', icon: 'fa-dungeon', desc: 'Run a dungeon turn by turn: encounter checks, lights that burn down, rooms, restocking and traps.' },
@@ -64,6 +65,7 @@ export const GM_NAMES: Record<string, GMName> = {
   travel: { group: 'run', label: 'Travel', icon: 'fa-route', desc: 'Where the party is, routes with terrain, the travel log and points of interest.' },
   compendium: { group: 'world', label: 'Compendium', icon: 'fa-book-atlas', desc: 'Every spell, weapon, item, monster and rule: core rules, add-on books, mods and homebrew, with sources.' },
   items: { group: 'world', label: 'Items', icon: 'fa-box-open', desc: 'The item database shops stock from: SRD items, your own and imports.' },
+  money: { group: 'world', label: 'Money', icon: 'fa-coins', desc: 'Which coins the world uses and how dear things are, with example prices.' },
   'house-rules': { group: 'world', label: 'Mods & rules', icon: 'fa-dice', desc: 'Mods and your table’s own rules: rerolls, hero points, spell points, whole systems like DownTime. Turn them on, grant and track them here.' },
   codex: { group: 'world', label: 'Codex', icon: 'fa-book-journal-whills', desc: 'Every spell, mana, and spells players learn by combining others.' },
   biblio: { group: 'world', label: 'Biblio', icon: 'fa-book-atlas', desc: 'Your world’s own library, kept in Alexandria: articles, templates, timeline and history.' },
@@ -101,10 +103,10 @@ export const GM_NAMES: Record<string, GMName> = {
  */
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
-  'knowledge',
+  'knowledge', 'money',
   'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
-  'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions',
+  'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions', 'secrets',
 ]);
 
 /** The page's name, for a page header or a picker: the same words as the menu. */

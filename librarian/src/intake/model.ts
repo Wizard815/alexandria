@@ -41,7 +41,7 @@ export type Block =
   | { kind: 'tableRow'; children: Block[] }
   | { kind: 'tableCell'; header?: boolean; children: Block[] }
   /** A hidden block: `level` is gm unless it says broker or classified. */
-  | { kind: 'secret'; children: Block[]; level?: Level }
+  | { kind: 'secret'; children: Block[]; level?: Level; /** The source's own id of it, so a part given to a player is found again after a sync (core/pageparts.ts). */ id?: string }
   | { kind: 'callout'; variant: string; title?: Inline[]; children: Block[] }
   | { kind: 'toggle'; title: Inline[]; children: Block[] }
   | { kind: 'blockquote'; children: Block[] }

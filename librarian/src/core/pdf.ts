@@ -1,6 +1,6 @@
-// A small PDF reader for Handwriting intake: how many pages a PDF has, a fingerprint of each page, the page's own
-// picture when it is a scan (one JPEG on the page), and the date the PDF was made. No drawing: pages are drawn by
-// pdftoppm (see images.ts). Pure TypeScript, no packages.
+// A small PDF reader (Base System: Handwriting intake reads with it, and demos and tests make PDFs with makePdf):
+// how many pages a PDF has, a fingerprint of each page, the page's own picture when it is a scan (one JPEG on the
+// page), and the date the PDF was made. No drawing: Handwriting draws pages with pdftoppm. Pure TypeScript, no packages.
 //
 // The fingerprint is what lets a new version of the same notebook re-read only the pages that changed. It is a hash
 // of what the page draws (its content streams and everything its resources point at, followed by value, never by

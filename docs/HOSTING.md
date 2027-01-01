@@ -27,10 +27,11 @@ browser, a phone, or an AI app over MCP.
 3. **Open `https://<your domain>`** and create the admin account. The first
    account is always the admin.
 4. **Library admin → Worlds:** make a world and pick its GM.
-5. **Library admin → World sources:** add your LegendKeeper, Kanka, vault
+5. **Library admin → Sources:** add your LegendKeeper, Kanka, vault
    or other sources and press Sync.
-6. **As the GM, World settings → Invites:** give each player an invite
-   code. They open `/join`. Their read-only AI connection is made for them.
+6. **As the GM, World settings → Invite players:** give each player an invite
+   code. They open `/join`. Players can link their own AI apps (read-only) only
+   after you turn that on under Setup → Connect AI (see [MCP.md](MCP.md)).
 
 To run the LegendKeeper MCP server next to Alexandria:
 - Set `LK_MCP_TOKEN` and `LEGENDKEEPER_API_KEY` in `deploy/.env`.
@@ -91,13 +92,13 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_RATE_LIMIT` | Requests per minute per IP for the API and MCP (default 900; 0 turns it off) |
 | `ALX_VAULTS_DIR` | Folders under this path can be added as Markdown-folder sources |
 | `ALX_MCP_STDIO` | Local MCP servers the librarian may start, as JSON: `{"kanka": {"command": ["uvx", "mcp-kanka"], "env": {"KANKA_TOKEN": "…", "KANKA_CAMPAIGN_ID": "…"}}}`. Only these commands can ever be started. |
-| `ALX_APPS_DIR` | Where this server keeps the app builds it offers signed-in people on This device (default: `<data>/apps`). Drop the release files in as they are named (`Alexandria-<version>-android.apk`, `...-windows-x64-setup.exe`, `...-macos-universal.dmg`, `...-linux-x64.tar.gz`); the apps offer an update when a newer version is here. |
+| `ALX_APPS_DIR` | Where this server keeps the app builds it offers signed-in people on This device (default: `<data>/apps`). Drop the release files in as they are named (`Alexandria-<release>-<version>-android.apk`, `...-windows-x64-setup.exe`, `...-macos-universal.dmg`, `...-linux-x86_64.tar.gz`); the apps offer an update when a newer version is here. |
 | `ALX_APPS_AUTO_FETCH` | `1` fetches the latest release's builds from GitHub 30 seconds after start and every 12 hours, replacing older builds of the same platform. Off by default; an admin can also fetch by hand (`POST /api/admin/apps/fetch`). |
 | `ALX_PUSH_CONTACT` | The contact web push services see for this server (`mailto:you@example.com` or an https address). Default: the project's GitHub page. |
 | `ALX_PUSH_HOSTS` | More push service hosts to accept, comma-separated (the browsers' own are built in). |
 | `ALX_APPS_MAX_MB` | The largest build an admin can upload in Admin, App builds (default 1536). A reverse proxy in front of the server needs to allow bodies that big too (nginx: `client_max_body_size 1536m;` for `/api/admin/apps/`). |
-| `ALX_APPS_REVIEW_BUILDS` | When this server has no macOS or Linux build of its own version, This device offers "Build on this computer": one Terminal command builds the app from source there, installs it and uploads it, and by default every app on that platform is offered it at once. `1` holds a player's build under Admin, App builds, "Built by your players" until an admin approves it (an admin's own build never waits). A reverse proxy needs the same body size for `/api/apps/source/upload/`. |
-| (Mac updater) | This device, Mac updater: one Terminal paste puts `Update Alexandria.command` on the Desktop. Each double-click installs the newest macOS build from this server over the old app, or builds it from source when there is none and uploads it. Each person's updater key lasts a year; Admin, App builds lists them (`GET /api/admin/apps` `updaters`) and `DELETE /api/admin/apps/updaters/:id` revokes one. |
+| `ALX_APPS_REVIEW_BUILDS` | When this server has no macOS or Linux build of its own version, This device offers "Build on this computer": one Terminal command builds the app from source there, installs it and uploads it, and a player's build waits under Admin, App builds, "Built by your players" until an admin approves it (an admin's own build never waits). `0` offers it to every app on that platform at once: only for a table where you trust everyone with everyone's computer. A reverse proxy needs the same body size for `/api/apps/source/upload/`. |
+| (Mac updater) | This device, Mac updater: one Terminal paste puts `Update Alexandria.command` on the Desktop. Each double-click installs the newest macOS build from this server over the old app, or builds it from source when there is none and uploads it (it waits for an admin like any player's build). Each person's updater key lasts a year; Admin, App builds lists them (`GET /api/admin/apps` `updaters`) and `DELETE /api/admin/apps/updaters/:id` revokes one. |
 | `ALX_APP_SOURCE_URL` | The source tarball (https) the build-from-source script downloads. Default: the `v<version>` tag of `ALX_APP_RELEASES_REPO` on GitHub, then its `main` branch. |
 | `ALX_APP_RELEASES_REPO` | The GitHub repository those builds come from (default `Wizard815/alexandria`). |
 | `ALX_APP_DOWNLOADS` | Where the public **Get the app** page (`/get-app`) sends people for the Android APK and the desktop installers (default: this project's GitHub releases page). Only an http(s) address is used. |
@@ -108,17 +109,45 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_CORS_ORIGINS` | Other origins allowed to call the API (e.g. a dev server). Empty (the default) means none. |
 | `ALX_MEMORY_MB` | The heap size the memory guard measures against (default: V8's limit, `NODE_OPTIONS=--max-old-space-size`) |
 | `ALX_AUDIO_STALE_MIN` | Minutes without a line or audio after which a recording session is closed (default 30; 0 turns it off) |
-| `ALX_V1_RATE_PER_MIN`, `ALX_V1_DAILY_REQUESTS`, `ALX_V1_DAILY_TOKENS` | Limits of a listed (non-GM) account or key on the `/v1` model gateway (20 a minute, 200 requests and 100 000 tokens a day). The GM and admin: `…_GM` (120, 5 000, 2 000 000; the older `…_DM` names still work). |
+| `ALX_V1_RATE_PER_MIN`, `ALX_V1_DAILY_REQUESTS`, `ALX_V1_DAILY_TOKENS` | Limits of a listed (non-GM) account or key on the `/v1` model gateway (20 a minute, 200 requests and 100 000 tokens a day). The GM and admin: `ALX_V1_RATE_PER_MIN_GM`, `ALX_V1_DAILY_REQUESTS_GM`, `ALX_V1_DAILY_TOKENS_GM` (120, 5 000, 2 000 000; the older names ending in `_DM` still work). |
 | `ALX_HANDWRITING_MAX_MB` | Largest handwriting upload in MB (default 60) |
 | `ALX_PDFTOPPM_BIN`, `ALX_MAGICK_BIN` | `pdftoppm` (draws handwritten PDF pages) and ImageMagick, if not on the PATH. Photos use `ffmpeg` first. |
 | `ALX_HANDWRITING_PDF`, `ALX_HANDWRITING_PHOTO` | `embedded` / `none`: do without those tools (see HANDWRITING.md) |
 | `MODEL_BASE_URL`, `MODEL_API_KEY`, `LOCAL_LLM_URL` | Model endpoint for AI features (OpenAI, Ollama, LM Studio, Argos…) |
+| `MODEL_NAME` | The model name for the text jobs when `ALX_MODEL_<JOB>_MODEL` is not set |
+| `ALX_LEAK_CHECK_AT` | When the nightly leak check runs, server time (`HH:MM`, default 04:00) |
+| `ALX_ALLOW_LOCAL_URLS` | `1` lets a game module or content library import read from a private address (default: refused) |
+| `ALX_STT_ASSETS` | `off` stops the server from fetching the on-device speech model for phones and browsers (default on) |
+| `ALX_STT_ASSET_DIR` | A folder that already holds those files, for a server with no internet (default `<data>/stt-cache`) |
 
 Notes on local MCP servers:
 - A stdio MCP server needs its own runtime inside the container. The
   standard image has Node only. For Kanka, the **Kanka (API token)**
   connector needs no MCP server at all.
 - To run mcp-kanka over stdio, build an image that adds Python and `uv`.
+
+### Tuning (rarely needed)
+
+The defaults suit a home server. These exist for tests and unusual setups.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ALX_CRAWL_RATE`, `ALX_CRAWL_RATE_PER_SEC`, `ALX_CRAWL_RATE_PER_HOUR`, `ALX_CRAWL_SPREAD` | unset | Replace every connection's own request limits: a minute, a second, an hour, and minutes to spread a crawl over. The last three only count when `ALX_CRAWL_RATE` is set. |
+| `ALX_LOOKUP_GAP_MS` | 1100 | Wait between the music tagger's genre look-ups |
+| `ALX_SEARCH_MIN_SIM`, `ALX_RELATED_MIN_SIM` | 0.2, 0.25 | How alike a page must be to count as a match by meaning, or as related |
+| `ALX_VECTOR_WORKER_AT` | 4000000 | Size (vectors × length) from which a search by meaning runs on its own thread |
+| `ALX_ARBITER_BROKER_GM`, `ALX_ARBITER_BROKER_MARGIN`, `ALX_ARBITER_BROKER_PUBLIC`, `ALX_ARBITER_BROKER_ANSWER`, `ALX_ARBITER_BROKER_MS` | 0.5, 0.15, 0.3, 0.05, 4000 | Arbiter's limits for broker questions ([MODELS.md](MODELS.md)) |
+| `ALX_ARBITER_LINE_KNOWN_SCORE` | 0.9 | Session log check: how sure Arbiter must be that a line is already known to the party |
+| `ALX_AUDIO_MERGE_MS`, `ALX_AUDIO_REFINE_DELAY_MS`, `ALX_AUDIO_TEXT_WAIT_MS`, `ALX_AUDIO_FINAL_WAIT_MS` | 5000, 20000, 45000, 15000 | Waits of the live transcript: merging microphones, the second pass, late text, the last lines after Stop |
+| `ALX_AUDIO_HANDOFF_DELAY_MS`, `ALX_RECORDINGS_BUILD_DELAY_MS` | 5000, 65000 | After a recording stops: the wait before the session notes, and before the audio is joined |
+| `ALX_CACHE_WAIT_MS` | 10000 | How often the session cache looks whether a bulk embedding is done |
+| `ALX_MODELS_CHECK_MS`, `ALX_MODELS_TICK_MS` | 60000, 20000 | How often held models are checked, and game night's own clock |
+| `ALX_PREFLIGHT_HOURS`, `ALX_PREFLIGHT_LOAD_MS`, `ALX_PREFLIGHT_POLL_MS` | 3, 300000, 1500 | The session check: hours it holds the models, how long it waits for one to load, how often it asks |
+| `ALX_LOOK_TWICE`, `ALX_LOOK_MARKED_BY` | on, `square` | Table Link photos: `0` looks once; `foot` marks positions by foot |
+| `ALX_WEATHER_SIM_WAIT_MS` | 90000 | How long weather waits for Auto-Life |
+| `ALX_STT_LIB_URL`, `ALX_STT_MODEL_URL`, `ALX_DISCORD_API` | the public addresses | Mirrors for the speech library, its models and Discord's API |
+| `ALX_VERSION`, `ALX_RELEASE` | the files `VERSION` and `RELEASE_NAME` | The version and release name the server reports; the Docker build sets them |
+| `ALX_DEBUG_VOICE` | off | `1` prints NPC voice errors to the log |
 
 ### Sign in with Authentik (optional)
 
@@ -135,8 +164,8 @@ Alexandria ignores the headers unless the secret matches.
 
 - The web app asks `POST /api/auth/authentik` when it has no token, and gets a
   normal table session. Passwords, keys and admin sign-in are unchanged.
-- Only existing accounts; nobody is created. An admin account also needs the
-  Authentik `admin` group.
+- Only existing accounts get in, unless `ALX_AUTHENTIK_CREATE` is `on`. An admin
+  account also needs the Authentik `admin` group.
 - Only turn it on for a host that is always behind the gate: players without an
   Authentik account need a host without it.
 
@@ -146,8 +175,8 @@ The **Obsidian Sync** source runs Obsidian's official headless client (`ob`,
 npm `obsidian-headless`, Node 22+) and needs an Obsidian Sync subscription.
 
 1. Build the image with it: in `docker-compose.override.yml` give the
-   `alexandria` service `build: { context: .., target: with-obsidian }`, then
-   `up -d --build`. Without Docker: `npm install -g obsidian-headless`.
+   `alexandria` service `build: { context: ., target: with-obsidian }` (`context: ..`
+   for the setup in `deploy/`), then `up -d --build`. Without Docker: `npm install -g obsidian-headless`.
 2. Sign in once, as the user the server runs as:
    `docker compose exec -u node alexandria ob login`. The sign-in is kept in
    `/data/obsidian-home` (`ALX_OBSIDIAN_HOME`), so it survives restarts and
@@ -202,7 +231,7 @@ The script:
 - with `ALX_DB_ONLY=1` it downloads just the database (`?db=1`)
 - keeps the last 14
 
-Make an admin key under Library admin → Keys & AI, and run the script from
+Make an admin key under Library admin → Connect AI, and run the script from
 cron, e.g. nightly. Restore by stopping the server and unpacking the archive
 into the data folder (it holds `librarian.db`, `recordings/` and `audio/`):
 `tar -xzf alexandria-….tar.gz -C /data`. A plain `.db` backup goes back as `librarian.db`.
@@ -253,7 +282,7 @@ recorded and have no track.
 
 - **HTTPS only** on the internet: the Caddy setup does it.
 - **Passwords** are scrypt-hashed. **Keys and sessions** are stored only
-  as hashes and shown once. Revoke keys in Keys & AI.
+  as hashes and shown once. Revoke keys under Connect AI.
 - **Admin sign-in is separate** from the table sign-in. Admins sign in
   at `/admin/login` and get an admin session that opens only the admin
   pages (never a world as GM). A table sign-in opens the admin pages only
@@ -261,9 +290,9 @@ recorded and have no track.
   `ALX_ADMIN_TABLE_LOGIN=1` (for a small server where one person is GM and
   admin). With a second account and no env var, admins use `/admin/login`
   or an admin key (`alx_adm_...`, which always works).
-  - **Authenticator app:** Admin → Security sets up a 6-digit code
+  - **Authenticator app:** Admin → Access → Admin sign-in sets up a 6-digit code
     (TOTP) and 10 single-use recovery codes. Once on, a table sign-in no
-    longer opens the admin pages for that account. Admin keys are not
+    longer opens the admin pages for that account, or makes admin keys. Admin keys are not
     covered by the code, so keep them safe and revoke ones you don't use.
   - **Allowed networks:** `ALX_ADMIN_ALLOW=127.0.0.1/32,192.168.0.0/16,::1/128`
     limits admin login and every admin route to those IPv4/IPv6 ranges

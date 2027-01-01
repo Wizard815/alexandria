@@ -385,6 +385,48 @@ test('Audio_pending: no model means the audio is kept and a retry transcribes it
   assert.equal(ls[0].text, 'saved for later');
 });
 
+test('Audio_pending: a chunk the server was listening to when it stopped is transcribed after the restart', async () => {
+  const sid = await newSession();
+  modelUp = false;
+  await upOk('jess', sid, 'jess', 0, 0, 'cut off by a restart');
+  modelUp = true;
+  // What a kill in the middle of the model call leaves behind; the device's second try is told the chunk is here.
+  run(deps.db, "UPDATE audio_chunks SET status = 'queued', attempts = 0 WHERE session_id = ?", sid);
+  await ok('POST', `${A()}/retry`, T.gm);
+  assert.equal((await lines('gm', sid))[0]?.text, 'cut off by a restart');
+});
+
+test('Audio_pending: a speech model that is away all night does not use up a chunk\'s tries', async () => {
+  const sid = await newSession();
+  modelUp = false;
+  await upOk('jess', sid, 'jess', 0, 0, 'the whole night');
+  for (let i = 0; i < 70; i++) await engine(deps).retryPending();
+  const row = one<any>(deps.db, 'SELECT status FROM audio_chunks WHERE session_id = ?', sid);
+  modelUp = true;
+  assert.equal(row.status, 'pending');
+  await ok('POST', `${A()}/retry`, T.gm);
+  assert.equal((await lines('gm', sid))[0]?.text, 'the whole night');
+});
+
+test('Audio_final: a final transcript cut off by a restart, or never begun, is made after it', async () => {
+  const sid = await newSession();
+  await upOk('jess', sid, 'jess', 0, 0, 'the end of the night');
+  run(deps.db, 'UPDATE audio_sessions SET stopped_at = ? WHERE id = ?', new Date().toISOString(), sid);
+  const eng = engine(deps);
+  const status = () => one<any>(deps.db, 'SELECT status FROM audio_final WHERE session_id = ?', sid)?.status;
+  const settle = async () => { await eng.refining.get(sid); };
+  deps.env.ALX_AUDIO_REFINE_DELAY_MS = '0';
+  assert.ok(eng.resumeFinals().includes(sid), 'a session that closed on its own');
+  await settle();
+  assert.equal(status(), 'done');
+  assert.ok(!eng.resumeFinals().includes(sid), 'once');
+  run(deps.db, "UPDATE audio_final SET status = 'running', finished_at = NULL WHERE session_id = ?", sid);
+  assert.ok(eng.resumeFinals().includes(sid), 'one that was half way');
+  await settle();
+  assert.equal(status(), 'done');
+  delete deps.env.ALX_AUDIO_REFINE_DELAY_MS;
+});
+
 test('Audio_retention: old raw audio is deleted, transcripts stay', async () => {
   const sid = await newSession();
   await upOk('jess', sid, 'jess', 0, 0, 'old memories');

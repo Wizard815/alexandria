@@ -14,6 +14,7 @@ import { one, all, run } from '../core/db.ts';
 import { requireGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
 import { HttpError, int, now, oneOf, str } from '../core/util.ts';
+import { requirePlayerOrGM } from '../core/auth.ts';
 import { ctx, isGM, me, memberIds, settings } from './_shared.ts';
 import { applyChange, rejectChange, revertChange } from './inventory.ts';
 
@@ -77,13 +78,13 @@ export default function approvalsRoutes(d: Deps) {
     if (!['alert', 'disputed', 'ok'].includes(ch.status)) throw new HttpError(409, 'Nothing to answer on this change');
     return ch;
   };
-  r.post('/:id/ack', (req, res) => {
+  r.post('/:id/ack', requirePlayerOrGM, (req, res) => {
     const ch = alertFor(res, String(req.params.id));
     run(db, `UPDATE item_changes SET status = 'ok', decided_at = ? WHERE id = ?`, now(), ch.id);
     event(res, { id: ch.id, status: 'ok' }, (ch.owner === 'party' && ch.only_id) || ch.owner);
     res.json({ ok: true });
   });
-  r.post('/:id/dispute', (req, res) => {
+  r.post('/:id/dispute', requirePlayerOrGM, (req, res) => {
     const ch = alertFor(res, String(req.params.id));
     const note = str(req.body?.note, 'note', { max: 500 });
     run(db, `UPDATE item_changes SET status = 'disputed', dispute_note = ?, decided_at = ? WHERE id = ?`, note, now(), ch.id);

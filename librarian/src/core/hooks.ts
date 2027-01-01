@@ -10,6 +10,8 @@ export interface RollAuthor { accountId: string; role: string }
 export interface DamageEvent {
   combatantId: string; name: string; accountId: string | null; isPc: boolean;
   amount: number; maxHp: number | null; hpBefore: number | null; hpAfter: number | null; crit: boolean;
+  /** Players can't see this creature: what a rule says about it goes to the GM, never to the chat. */
+  hidden?: boolean;
 }
 export interface HookEffect { name: string; rounds?: number }
 

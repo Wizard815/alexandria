@@ -13,8 +13,8 @@ export default function TableShops() {
   const list = useLoad<{ shops: Shop[] }>(() => w.call('GET', '/shop/shops'), [w], ['shop']);
   const orders = useLoad<{ orders: Order[]; pending: number }>(() => w.call('GET', '/shop/orders'), [w], ['shop-order']);
   if (!list.data) return null;
-  const shops = [...list.data.shops].sort((a, b) => RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name));
-  if (!shops.length) return <TableCard id="shops" title="Shops" icon="fa-store" link={['shops?tab=generate', 'Make one']} quiet="No shops yet." />;
+  const shops = [...list.data.shops].sort((a, b) => Number(!!b.here) - Number(!!a.here) || RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name));
+  if (!shops.length) return <TableCard id="shops" title="Shops" icon="fa-store" link={['shops', 'Set up a location']} quiet="No shops yet." />;
   const pending = orders.data?.pending ?? 0;
   const set = (s: Shop, status: Shop['status']) => act.run(async () => { await w.call('POST', `/shop/shops/${encodeURIComponent(s.id)}/status`, { status }); await list.reload(); });
   const open = shops.filter((s) => s.status === 'open').length;

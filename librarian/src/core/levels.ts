@@ -104,9 +104,12 @@ export function levelOfWord(text: string): Level | null {
 
 const NAMED_HEADING = /^(broker|classified)( notes?| only| info(rmation)?)?$|\((broker|classified)( only)?\)|\[(broker|classified)\]|\b(broker|classified) only\b|^(broker|classified)\s*[—–:-]/i;
 const NAMED_HEADING_WORD = /(broker|classified)/i;
+/** A heading's words without what Markdown or a hurried GM adds: bold marks, closing #s, a trailing colon. */
+export const headingWords = (text: unknown): string => String(text ?? '').trim().replace(/\s+#+$/, '').replace(/[*_`~]+/g, (m) => (m === '_' ? m : '')).replace(/\s*:\s*$/, '').trim();
+
 /** The level a heading names ("Broker", "Classified notes", "(classified)"), or null. */
 export function headingNamedLevel(text: string): Level | null {
-  const t = String(text ?? '').trim();
+  const t = headingWords(text);
   if (!NAMED_HEADING.test(t)) return null;
   const m = NAMED_HEADING_WORD.exec(t);
   return m ? (m[1].toLowerCase() as Level) : null;
@@ -114,7 +117,8 @@ export function headingNamedLevel(text: string): Level | null {
 
 const GM_CALLOUTS = new Set(['secret', 'dm', 'gm', 'gm-only', 'dm-only', 'private']);
 export function calloutVariantLevel(variant: string): Level {
-  const v = String(variant ?? '').trim().toLowerCase();
+  // "secret|wide" (an Obsidian size), "gm_only", "gm note" and "secrets" mean what they say.
+  const v = String(variant ?? '').split('|')[0].trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/-notes?$/, '').replace(/^secrets$/, 'secret');
   if (/^classified([-_ ]only)?$/.test(v)) return 'classified';
   if (/^broker([-_ ]only)?$/.test(v)) return 'broker';
   if (GM_CALLOUTS.has(v)) return 'gm';
@@ -154,7 +158,7 @@ export function blockLevel(b: Block): Level {
 /** The level a heading starts a section at: Broker / Classified, or the older GM headings. */
 export function headingLevel(b: Block, gmHeading: RegExp): Level {
   if (b.kind !== 'heading') return 'party';
-  const t = inlineText(b.content).trim();
+  const t = headingWords(inlineText(b.content));
   return maxLevel(headingNamedLevel(t), gmHeading.test(t) ? 'gm' : null);
 }
 

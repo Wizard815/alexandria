@@ -906,7 +906,7 @@ test('TestTavern_ACasinoKeepsHoursAndAPlace', async () => {
   deps.db.exec('CREATE TABLE IF NOT EXISTS shop_here (world_id TEXT PRIMARY KEY, town_id TEXT, since_min INTEGER, via TEXT, by_id TEXT, at TEXT)');
   run(deps.db, "INSERT OR REPLACE INTO shop_here (world_id, town_id, via, at) VALUES (?, NULL, 'gm', '')", W);
   assert.ok(!(await ok('GET', `${V()}/tables`, T.jess)).tables.some((x: any) => x.id === tid), 'the party is elsewhere: not listed');
-  assert.match((await call('POST', `${V()}/tables/${tid}/join`, T.jess, {})).text, /not in Brindle/);
+  assert.match((await call('POST', `${V()}/tables/${tid}/join`, T.jess, {})).text, /party is not there/);
   run(deps.db, 'UPDATE shop_here SET town_id = ? WHERE world_id = ?', town, W);
   t = (await ok('GET', `${V()}/tables`, T.jess)).tables.find((x: any) => x.id === tid);
   assert.equal(t?.casino.open, true, 'the party is in Brindle');

@@ -54,6 +54,7 @@ export function Inlines({ c, ctx }: { c?: Inline[]; ctx: RenderCtx }) {
 }
 
 const CALLOUT: Record<string, [string, string]> = {
+  yours: ['user-lock', 'var(--accent)'], revealed: ['eye', 'var(--teal)'],
   note: ['circle-info', 'var(--teal)'], info: ['circle-info', 'var(--teal)'], abstract: ['clipboard-list', 'var(--teal)'], summary: ['clipboard-list', 'var(--teal)'],
   tip: ['lightbulb', 'var(--ok-text)'], hint: ['lightbulb', 'var(--ok-text)'], success: ['check', 'var(--ok-text)'], check: ['check', 'var(--ok-text)'], done: ['check', 'var(--ok-text)'],
   question: ['circle-question', 'var(--accent)'], help: ['circle-question', 'var(--accent)'], faq: ['circle-question', 'var(--accent)'],

@@ -1,5 +1,8 @@
 # Alexandria Embeddings
 
+> **Old and not used.** An early design, kept for reference. Alexandria is one server (`librarian/`) and one web app
+> (`web/`); see [docs/MEMORY.md](../docs/MEMORY.md) for how search by meaning works now.
+
 The Embeddings service stores and searches vector representations of TTRPG content.
 
 ## Setup

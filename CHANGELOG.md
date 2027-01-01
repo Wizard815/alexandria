@@ -6,7 +6,28 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,
+  a secret block, a hidden fact) or a whole page to one player, kept through every sync; players set a PIN to read theirs
+  from a guest account, and can show a note to everyone and hide it again
+- Locks and Hidden Finds: lock a page behind a code word, riddle, shuffled letters, cipher wheel or runes; hide marks around
+  the library and the app that give texts, items, coins or a page; and sell a hint or the answer through the Broker
+- Shops are easy to find: players get a card on their home page with the shops
+  of the town they are in, and a message when they arrive. Set up a location
+  makes a town's shops in one press. Tidier shop pages on phone and computer,
+  with search and sort for players and the shop editor in four short parts
+  ([docs/SHOPS.md](docs/SHOPS.md))
+- Shops: spell scrolls of every spell, +1 to +3 weapons, armor, shields and
+  ammunition, stronger healing potions and giant strength items in the item
+  database (worlds already in play get them once); staples on every kind of
+  shop's shelves; what a shop offers shows before you sell; the Haggle dialog
+  hints how the keeper takes to bargaining
+  ([docs/SHOPS.md](docs/SHOPS.md))
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
+- Gems and art in rolled loot, and the item prices Minerva names, follow the
+  world's price level ([docs/MONEY.md](docs/MONEY.md))
+- Money page (World → Money): pick the coins the world uses, set its price level
+  with a slider, choose whose prices are the standard, and see what goods,
+  magic, crafting and services then cost ([docs/MONEY.md](docs/MONEY.md))
 - Tavern games: buildings with their own tables. A new building (casino,
   tavern, inn, gambling den or hall) starts from a ready-made layout (five
   come with the Tavern games mod; mods add more under
@@ -31,6 +52,13 @@ semver; a version with a `-` is a pre-release.
 - Music tagger step 5, Spotify playlists: approve and label playlists, tag
   songs, and let the picker play songs on the GM's Spotify; only song name,
   artist and playlist are kept, and no model sees them
+- Addon updates reach servers when the code changed but the version did not: a new image replaces a bundled addon
+  whose files differ, Admin → Addons offers a source's same-version rebuild, and the new code runs without a restart.
+  `scripts/addons/versions.json` and the `TestAddonVersions_*` tests make a code change without a version bump fail.
+- Downtime, Encounters and Oracle (handwriting) ship as addon packages: the world clock's Pass days and the
+  player sheet's Downtime module are slots; quick event templates draft through `templates/eventmaker.ts`; kinds of
+  place moved to `core/places.ts`; the session log reads handwritten pages through `addLogSource`, and the spell
+  import reads them through `setPaperReader`; the PDF reader moved to `core/pdf.ts`.
 - Shop and items ship as an addon package: templates make shops through `templates/shopmaker.ts`, travel says
   where the party is through `core/arrivals.ts`, the assistants read item facts through `core/itemfacts.ts`, and
   the Compendium's New item is a slot. Quick generators moved to the Generators addon.
@@ -83,10 +111,47 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- Security check: players, guests and past admins could reach things they should not.
+  GM text in nested or labelled markers, underlined headings or a callout's last line
+  stays out of the players' copy; hidden foes, places, quests, factions, casinos, private
+  spells and GM-only rules are no longer named to players; monster numbers stay the
+  Game Master's in search, the Compendium and the helpers; a player's own downtime idea
+  can't set its reward; an item that changed hands can't be sold or put back; recap
+  titles and the day by day are checked before players read them; admin keys need the
+  admin sign-in; imports check every redirect ([docs/SECURITY.md](docs/SECURITY.md))
+- A player's build of the Mac or Linux app now waits for an admin's OK before anyone is offered it
+  (`ALX_APPS_REVIEW_BUILDS=0` goes back to offering it at once)
+- What happened last session: a recap that is written but not published no longer leaves players
+  with table chatter. The Squire says it is not published yet and answers from the players' running
+  notes, and the Game Master's screens offer to share a recap right after it is approved. The recap
+  drafted when a night ends covers that night, also after a break, a server restart or an idle recording
+- Combat: the turn stays with its creature when the order changes, a healed creature is no longer
+  Defeated, damage typed on the sheet asks for the concentration save, and a player character stops
+  at 0 HP. A long rest ends temporary HP
+- Recordings: words said while the server restarts or the speech model is away are transcribed later
+  instead of lost, and a stalled answer no longer holds up the model's queue
+- The server no longer stops when a model hangs up in the middle of an answer or a tool server is not installed
+- Hidden things that still showed: places in a travel check, towns of unheard rumours, hidden notes in
+  play by post, a hidden challenge that was running, a room marked restocked. The audit log keeps the
+  safety tools nameless and leaves out titles of players' private notes
+- Updated DOMPurify, Vite and the desktop app's libraries with known holes, and dropped two unused ones
+- Shops: the plain Shield was missing from every shop; hamlets sold plate
+  armor; a blacksmith, enchanter or curio shop saved as a template came back as
+  another kind; the Generate draft ignored world and location prices and could
+  save a different shop than the one shown; a price change while buying
+  charged the new price unseen; selling back where it was cheaper made a
+  profit; many tiny purchases farmed reputation; an ordinary 10% ask insulted
+  tight-fisted keepers
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's
   Table (while recording), the pre-flight and the player's Squire panel now
   say so, with "It's my own mic" to fix it
+- 15 prices in the built-in 5e 2024 rules did not match the SRD 5.2.1 (a longbow
+  cost 5 gp, not 50; a hand crossbow 25, not 75; a chest 50, not 5; a dart 5 gp,
+  not 5 cp). Item lists already filled from it are corrected; prices a GM
+  changed stay
+- A page that reloads on a live change no longer misses it when a world setting
+  changes at the same moment (a shop's new prices reach players at once)
 - The Squire's damage note counts temporary HP, and its notes fit on a phone
 - An image built without the version build args reported 0.1.0-alpha.1; it now reads /app/VERSION
 - Local 12B models find what they are asked for far more often (tested on

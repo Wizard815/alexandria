@@ -24,7 +24,7 @@ const qtyField = (s: string, what: string): number => {
   return n;
 };
 
-const describe = (side: { item: string | null; qty: number; cp: number }, mode: 'gsc' | 'all' | 'gold') =>
+const describe = (side: { item: string | null; qty: number; cp: number }, mode: string) =>
   [side.item && `${side.qty} × ${side.item}`, side.cp ? coins(side.cp, mode) : ''].filter(Boolean).join(' + ');
 
 /** The one way a player hands things over: give (now) or trade (they accept). `item` opens it with that item picked. */

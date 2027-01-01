@@ -302,7 +302,7 @@ function AddForm() {
       )}
       <label className="row small"><Switch checked={hidden} onChange={setHidden} label="Hidden from players" /> Hidden from players (ambushers, the sniper on the roof)</label>
       <ErrorBox error={act.error} />
-      <button type="submit" className="btn primary" disabled={act.busy}>Add</button>
+      <div className="above-dock"><button type="submit" className="btn primary" disabled={act.busy}>Add</button></div>
     </form>
   );
 }

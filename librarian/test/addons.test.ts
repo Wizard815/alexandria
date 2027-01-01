@@ -19,13 +19,13 @@ const tarball = await import('../src/core/tarball.ts');
 const f = (name: string, text: string) => ({ name, data: Buffer.from(text) });
 
 /** A small addon with one server part that imports the Base System, a package name and its own file, a rule and a web entry. */
-function lantern(version: string) {
+function lantern(version: string, glow = `bright ${version}`) {
   return lib.makePackage({
     id: 'lantern', name: 'Lantern', version, kind: 'addon', summary: 'Test addon', base: '>=1', needs: {},
     gameSystem: '5e', parts: ['lantern'], web: { entry: 'index.js', css: ['lantern.css'] }, rules: ['lantern-dark'],
   }, [
     f('server/features/lantern/feature.json', JSON.stringify({ name: 'Lantern', version, kind: 'addon', addon: 'lantern', addonName: 'Lantern' })),
-    f('server/features/lantern/glow.ts', `export const glow = (): string => 'bright ${version}';`),
+    f('server/features/lantern/glow.ts', `export const glow = (): string => '${glow}';`),
     f('server/features/lantern/index.ts', `
 import { Router } from 'express';
 import { HttpError } from '../../core/util.ts';
@@ -34,6 +34,7 @@ import type { Feature } from '../types.ts';
 const feature: Feature = {
   id: 'lantern',
   schema: 'CREATE TABLE IF NOT EXISTS lantern_notes (id TEXT PRIMARY KEY)',
+  mcpTools: [{ name: 'light_lantern', description: 'Light it.', props: {}, call: () => ({ method: 'GET', path: '/lantern/ping' }) }],
   worldRoutes: () => { const r = Router(); r.get('/ping', (_q, res) => res.json({ v: '${version}', glow: glow() })); r.get('/boom', () => { throw new HttpError(418, 'teapot'); }); return r; },
 };
 export default feature;
@@ -55,6 +56,7 @@ fs.writeFileSync(path.join(process.env.ALX_BUNDLED_ADDONS_DIR, 'torch-1.0.0.alxa
 
 let base = '';
 let server: any;
+let db: any;
 let source: http.Server;
 let sourceUrl = '';
 const served = new Map<string, Buffer>();
@@ -89,6 +91,7 @@ before(async () => {
   sourceUrl = `http://127.0.0.1:${(source.address() as AddressInfo).port}/rel/catalog.json`;
   const { createApp } = await import('../src/app.ts');
   const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  db = made.deps.db;
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -136,6 +139,7 @@ test('TestAddons_BundledPackagesInstallOnStart', async () => {
 });
 
 test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
+  const toolNames = async (world: string) => { const { toolsForWorld } = await import('../src/routes/mcpServer.ts'); return toolsForWorld(db, world, null, 'gm', true).map((t) => t.name); };
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).status, 404, 'not there yet');
   assert.equal((await call('POST', '/api/admin/addons/upload', T.gm, undefined, lantern('1.0.0'))).status, 403, 'admins only');
   const v = await ok('POST', '/api/admin/addons/upload', T.admin, undefined, lantern('1.0.0'));
@@ -147,7 +151,10 @@ test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
   const wl = await ok('GET', `/api/worlds/${W}/addons`, T.gm);
   assert.deepEqual(wl.addons.map((a: any) => [a.id, a.on, a.available]), [['lantern', false, true]], 'rules packages are house rules, not listed');
   assert.equal((await call('PUT', `/api/worlds/${W}/addons/lantern`, T.player, { on: true })).status, 403, 'GMs only');
+  assert.ok(!(await toolNames(W)).includes('light_lantern'), 'its assistant tools too');
   await ok('PUT', `/api/worlds/${W}/addons/lantern`, T.gm, { on: true });
+  assert.ok((await toolNames(W)).includes('light_lantern'), 'on: the assistant can use its tools');
+  assert.ok(!(await toolNames(W2)).includes('light_lantern'), 'still off in the other world');
   assert.deepEqual(await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm), { v: '1.0.0', glow: 'bright 1.0.0' });
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/boom`, T.gm)).status, 418, 'its HttpError is the Base System one');
   const rules = (await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.map((m: any) => m.id);
@@ -217,6 +224,35 @@ test('TestAddons_UpdatesComeFromASourceAndAreChecked', async () => {
   assert.equal(bad.status, 502);
   assert.match(bad.body.error, /does not match the catalog's sha256/);
   assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).v, '1.2.0', 'nothing changed');
+});
+
+test('TestAddons_ASameVersionBuildWithNewCodeIsAnUpdate', async () => {
+  // A release whose lantern code changed but whose version did not: offered, and Update all installs it.
+  const stamp = (await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp;
+  const pkg = lantern('1.2.0', 'brighter 1.2.0');
+  const hash = (await import('node:crypto')).createHash('sha256').update(pkg).digest('hex');
+  const entry = { id: 'lantern', name: 'Lantern', kind: 'addon', version: '1.2.0', base: '>=1', needs: {}, summary: '', url: 'lantern-1.2.0b.alxaddon', sha256: hash, size: pkg.length };
+  served.set('/rel/catalog.json', Buffer.from(JSON.stringify({ format: 1, name: 'Test releases', addons: [entry] })));
+  served.set('/rel/lantern-1.2.0b.alxaddon', pkg);
+  const l = (await ok('GET', '/api/admin/addons/updates', T.admin)).addons.find((a: any) => a.id === 'lantern');
+  assert.deepEqual([l.installed, l.latest, l.newer, l.rebuilt], ['1.2.0', '1.2.0', true, true]);
+  const all = await ok('POST', '/api/admin/addons/update-all', T.admin);
+  assert.deepEqual(all.updated, [{ id: 'lantern', version: '1.2.0' }]);
+  assert.equal((await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).glow, 'brighter 1.2.0', 'the new code runs');
+  assert.equal(lib.readState().addons.lantern.version, '1.2.0');
+  assert.equal((await ok('GET', `/api/worlds/${W}/addons/web`, T.gm)).stamp === stamp, true, 'same web files: browsers keep theirs');
+  // Now it is the same package: nothing more to update.
+  const again = (await ok('GET', '/api/admin/addons/updates', T.admin)).addons.find((a: any) => a.id === 'lantern');
+  assert.deepEqual([again.newer, again.rebuilt], [false, false]);
+  assert.deepEqual((await ok('POST', '/api/admin/addons/update-all', T.admin)).updated, []);
+});
+
+test('TestAddons_SameContentComparesEveryFile', () => {
+  const a = { files: { 'server/x.ts': '1'.repeat(64), 'web/index.js': '2'.repeat(64) } };
+  assert.equal(lib.sameContent(a, { files: { 'web/index.js': '2'.repeat(64), 'server/x.ts': '1'.repeat(64) } }), true, 'order does not matter');
+  assert.equal(lib.sameContent(a, { files: { 'server/x.ts': '1'.repeat(64), 'web/index.js': '3'.repeat(64) } }), false, 'a changed file');
+  assert.equal(lib.sameContent(a, { files: { 'server/x.ts': '1'.repeat(64) } }), false, 'a file gone');
+  assert.equal(lib.sameContent(null, a), false, 'nothing installed');
 });
 
 test('TestAddons_ARemovedBundledAddonStaysRemoved', async () => {

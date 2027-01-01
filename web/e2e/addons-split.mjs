@@ -165,13 +165,14 @@ try {
   const { makePackage, readPackage } = await import(path.join(root, 'librarian/src/core/addons.ts'));
   const cur = readPackage(fs.readFileSync(path.join(split, 'addons', fs.readdirSync(path.join(split, 'addons')).find((n) => n.startsWith('crew-')))));
   const { files: _f, format: _x, ...m } = cur.manifest;
-  const next = makePackage({ ...m, version: '1.0.1' }, cur.files);
+  const newer = m.version.replace(/\d+$/, (x) => String(Number(x) + 1));
+  const next = makePackage({ ...m, version: newer }, cur.files);
   const up = await fetch(base + '/api/admin/addons/upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: 'Bearer ' + admin }, body: next });
   const uj = await up.json();
-  check(up.ok && uj.addons.find((a) => a.id === 'crew')?.version === '1.0.1' && uj.addons.find((a) => a.id === 'crew')?.previous === '1.0.0', 'one addon updated on its own (Crew 1.0.0 → 1.0.1), the one before kept');
+  check(up.ok && uj.addons.find((a) => a.id === 'crew')?.version === newer && uj.addons.find((a) => a.id === 'crew')?.previous === m.version, `one addon updated on its own (Crew ${m.version} → ${newer}), the one before kept`);
   await ad.reload();
   await ad.getByTestId('addon-crew').waitFor({ timeout: 15000 });
-  check(/1\.0\.1/.test(await ad.getByTestId('addon-crew').innerText()), 'the Addons page shows the new version');
+  check((await ad.getByTestId('addon-crew').innerText()).includes(newer), 'the Addons page shows the new version');
   await shot(ad, '4-admin-addons-after-update');
 } catch (e) {
   problems.push(`stopped: ${e.message}`);

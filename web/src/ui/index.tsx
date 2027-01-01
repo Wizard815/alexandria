@@ -87,7 +87,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={box}>
         <div className="modal-grip" aria-hidden="true" {...grip} />
-        <div className="row between"><h2>{title}</h2><button type="button" className="btn ghost small" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="row between" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><h2 style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{title}</h2><button type="button" className="btn ghost small" style={{ flex: 'none' }} onClick={onClose} aria-label="Close">✕</button></div>
         {children}
       </div>
     </div>

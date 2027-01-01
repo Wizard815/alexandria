@@ -18,7 +18,7 @@ interface View {
   base: { version: string; release: string }; worldCount: number; folder: string; bundled: string | null; sharing: boolean;
   addons: Installed[]; builtIn: { id: string; version: string }[]; removed: string[]; sources: string[];
 }
-interface Offer { id: string; name: string; kind: string; summary: string; gameSystem: string | null; latest: string; source: string; installed: string | null; newer: boolean; missing: string[]; size: number }
+interface Offer { id: string; name: string; kind: string; summary: string; gameSystem: string | null; latest: string; source: string; installed: string | null; newer: boolean; rebuilt?: boolean; missing: string[]; size: number }
 interface Updates {
   sources: { url: string; ok: boolean; error: string | null; name: string | null; count: number }[];
   base: { current: string; latest: string | null; release: string | null; notes: string | null; newer: boolean };
@@ -111,7 +111,7 @@ export default function AdminAddons() {
                   <span className="row" style={{ gap: 6 }}>
                     <Switch checked={a.on} label={`${a.name} on`} onChange={(v) => { if (!act.busy) void post(`/${encodeURIComponent(a.id)}/${v ? 'on' : 'off'}`); }} />
                     <MoreMenu label={a.name} testid={`addon-more-${a.id}`} items={[
-                      { label: `Update to ${o?.latest}`, short: 'Update', outside: true, tone: 'primary', hidden: !o?.newer, run: () => void post(`/${encodeURIComponent(a.id)}/install`, { source: o!.source }, `${a.name} updated to ${o?.latest}.`) },
+                      { label: o?.rebuilt ? `Update to the new build of ${o?.latest}` : `Update to ${o?.latest}`, short: 'Update', outside: true, tone: 'primary', hidden: !o?.newer, run: () => void post(`/${encodeURIComponent(a.id)}/install`, { source: o!.source }, `${a.name} updated to ${o?.latest}.`) },
                       { label: 'Send to worlds…', hidden: a.kind === 'rules', run: () => setSending(a) },
                       { label: `Go back to ${a.previous}`, hidden: !a.previous, run: () => void post(`/${encodeURIComponent(a.id)}/back`, undefined, `${a.name} is back on ${a.previous}.`) },
                       { label: 'Remove', danger: true, run: () => void remove(a) },

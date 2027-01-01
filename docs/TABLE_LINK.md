@@ -23,7 +23,7 @@ A named base wins over a screen look for the same name. A picture read from the 
    node tablelink.mjs --alexandria https://your-alexandria --key alx_tl_... --sensor ws://192.168.1.50 --screen 2
    ```
 
-   Leave out `--sensor` without Material Plane. `--screen` is the screen the player view is on (1, 2, ...). The same settings can go in `tablelink.json` next to the file: `{"alexandria": "...", "key": "...", "sensor": "ws://...", "screen": 2}`. `--once-look` sends one screen picture and stops (a test).
+   Leave out `--sensor` without Material Plane. `--screen` is the screen the player view is on (1, 2, ...). The same settings can go in `tablelink.json` next to the file: `{"alexandria": "...", "key": "...", "sensor": "ws://...", "screen": 2}`. The address and key are also read from `ALX_URL` and `ALX_TABLELINK_KEY`. `--once-look` sends one screen picture and stops (a test).
 3. **The TV's grid**: how many map squares the TV shows across and down (down 0: from a 16:9 TV), the map square in its top left, feet per square (setting `tablelinkGrid`). Keep Arkenforge's player view still while you play; if you pan, change *Left square* and *Top square*.
 4. **Bases**: pick up and put down each mini once, then name each base on the page (setting `tablelinkBases`), using the names on the combat tracker.
 

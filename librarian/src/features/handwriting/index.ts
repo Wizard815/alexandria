@@ -23,6 +23,9 @@ import { visionCheck } from '../models/sight.ts';
 import { FOLDER_KINDS, folderOf, maxBytes, newDoc, newVersion, scanSource } from './ingest.ts';
 import { tools } from './images.ts';
 import { drain, resetReading, wakeWaiting, NO_MODEL } from './reader.ts';
+import { addLogSource } from '../sessionlog/hooks.ts';
+import { setPaperReader } from '../spells/changes.ts';
+import { handwrittenForLog } from './feed.ts';
 import {
   type Doc, type Page, LEVELS, SCHEMA, SHARES, audienceOf, canRead, canWrite, docDir, docFor, docStatus, fileOf, log, logFor, pageOut, pagesOf,
   publish, sessionInfo, textOf, unsure, versionsOf,
@@ -388,6 +391,15 @@ function start(d: Deps) {
   const first = setTimeout(tick, 15_000);
   return () => { clearInterval(t); clearTimeout(first); };
 }
+
+// The session log's draft and the spell import read handwritten pages through these, without importing handwriting.
+addLogSource('handwritten', 'handwriting', handwrittenForLog);
+setPaperReader('handwriting', (d, worldId, docId, viewer, accountId, gm) => {
+  const doc = one<Doc>(d.db, 'SELECT * FROM handwriting_docs WHERE id = ? AND world_id = ?', docId, worldId);
+  // A player's own page; the GM's view of a page a player shared, or their own.
+  if (!doc || !canRead(doc, viewer) || (!gm && doc.owner_id !== accountId)) return null;
+  return pagesOf(d, doc).map(textOf).join('\n');
+});
 
 const feature: Feature = {
   id: 'handwriting',

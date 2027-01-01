@@ -6,7 +6,7 @@ import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run } from '../core/db.ts';
 import { COMBAT_ORDER, combatViewFor } from '../core/combatView.ts';
-import { moveTurn } from '../core/combatTurn.ts';
+import { keepTurn, moveTurn, removeCombatant } from '../core/combatTurn.ts';
 import { damageHooks, foesHalfDownHooks, later, type HookEffect } from '../core/hooks.ts';
 import { requireGM, requirePlayerOrGM } from '../core/auth.ts';
 import { gmAnd } from '../core/events.ts';
@@ -88,6 +88,12 @@ export default function liveRoutes(d: Deps) {
     const owner = resolveOwner(res, String(req.query.owner ?? 'me'), false);
     // Players see approved entries plus their own pending ones.
     const entries = all<any>(db, `SELECT * FROM ledger WHERE world_id = ? AND owner = ? AND (status = 'approved' OR (status = 'pending' AND (? OR by_id = ?))) ORDER BY at DESC LIMIT 200`, c.world.id, owner, isGM(res) ? 1 : 0, me(res));
+    // Coin slipped out of the pouch unseen: the line stays, but who took it is only for the GM, the taker and whoever noticed.
+    if (!isGM(res)) for (const e of entries) {
+      if (!e.transfer_id || e.by_id === me(res)) continue;
+      const t = one<any>(db, 'SELECT noticed_by FROM transfers WHERE id = ? AND secret = 1', e.transfer_id);
+      if (t && !parseJson<string[]>(t.noticed_by, []).includes(me(res))) { e.by_id = null; e.transfer_id = null; }
+    }
     res.json({ cp: balance(c.world.id, owner), pending: entries.filter((x) => x.status === 'pending').reduce((n, x) => n + x.amount_cp, 0), entries });
   });
   r.post('/ledger', requirePlayerOrGM, (req, res) => {
@@ -183,8 +189,8 @@ export default function liveRoutes(d: Deps) {
     const ac = int(b.ac, 'ac', { min: 0, max: 99, optional: true });
     const sbPage = b.statblockPage ? str(b.statblockPage, 'statblockPage', { max: 80 }) : null;
     const eff = normEffects(b.effects, { ids: combatantIds(c.world.id), selfId: x.id, currentId: null, existing: [] });
-    run(db, 'INSERT INTO combatants (id, world_id, name, account_id, is_pc, initiative, hp, max_hp, effects, hidden, ac, statblock_page, temp_hp, concentration, death_saves) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.id, c.world.id, x.name, acc, acc ? 1 : 0, x.initiative ?? 0, x.hp, x.max_hp ?? x.hp, JSON.stringify(eff), b.hidden ? 1 : 0, ac, sbPage,
-      b.tempHp !== undefined ? int(b.tempHp, 'tempHp', { min: 0, max: 99999 }) : seed?.tempHp ?? 0, jsonOrNull(b.concentration === undefined ? null : concInput(b.concentration)), jsonOrNull(deathInput(b.deathSaves)));
+    keepTurn(db, c.world.id, () => run(db, 'INSERT INTO combatants (id, world_id, name, account_id, is_pc, initiative, hp, max_hp, effects, hidden, ac, statblock_page, temp_hp, concentration, death_saves) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', x.id, c.world.id, x.name, acc, acc ? 1 : 0, x.initiative ?? 0, x.hp, x.max_hp ?? x.hp, JSON.stringify(eff), b.hidden ? 1 : 0, ac, sbPage,
+      b.tempHp !== undefined ? int(b.tempHp, 'tempHp', { min: 0, max: 99999 }) : seed?.tempHp ?? 0, jsonOrNull(b.concentration === undefined ? null : concInput(b.concentration)), jsonOrNull(deathInput(b.deathSaves))));
     if (acc && !seed && (x.hp !== null || x.max_hp !== null) && fromCombat(db, c.world.id, acc, { hp: x.hp, maxHp: x.max_hp ?? x.hp, tempHp: b.tempHp !== undefined ? Number(b.tempHp) : 0 }, me(res), 'Joined combat')) d.hub.emit(c.world.id, 'sheet', { accountId: acc }, gmAnd(acc));
     pushCombat(res);
     res.status(201).json({ id: x.id, initiative: x.initiative ?? 0, ...(rolled ? { rolled } : {}) });
@@ -198,6 +204,8 @@ export default function liveRoutes(d: Deps) {
     const known = (v: number | null | undefined) => v !== null && v !== undefined;
     // { damage } / { heal } let the scroll wheel or numpad change HP by an amount.
     let f: Fighter = { hp: b.hp !== undefined ? int(b.hp, 'hp', { min: -999, max: 99999 }) : x.hp, maxHp: x.max_hp, tempHp: x.temp_hp ?? 0, isPc, concentration: parseJson<Concentration | null>(x.concentration, null), deathSaves: parseJson<DeathSaves | null>(x.death_saves, null) };
+    // A player character is at 0 or above (scrolling the HP box down could pass it, and then hits cost no death saves).
+    if (isPc && f.hp !== null && f.hp < 0) f.hp = 0;
     const notes: string[] = [];
     let hookTags: HookEffect[] = [];
     let hookAfter: (() => void)[] = [];
@@ -217,7 +225,7 @@ export default function liveRoutes(d: Deps) {
       notes.push(...hit.notes);
       // House rules may step in (massive damage, bloodied, cleave, lingering injuries): features/mods/hooks.ts.
       if (hit.lost > 0 || hit.absorbed > 0) {
-        const h = damageHooks(db, c.world.id, { combatantId: x.id, name: x.name, accountId: x.account_id ?? null, isPc, amount: int(b.damage, 'damage', { min: 0, max: 99999 })!, maxHp: f.maxHp, hpBefore: f.hp, hpAfter: hit.hp, crit: !!b.crit });
+        const h = damageHooks(db, c.world.id, { combatantId: x.id, name: x.name, accountId: x.account_id ?? null, isPc, amount: int(b.damage, 'damage', { min: 0, max: 99999 })!, maxHp: f.maxHp, hpBefore: f.hp, hpAfter: hit.hp, crit: !!b.crit, hidden: !!x.hidden });
         hookTags = h.tags; hookAfter = h.after;
       }
       f = hit;
@@ -256,17 +264,19 @@ export default function liveRoutes(d: Deps) {
     let eff: Effect[] = b.effects !== undefined ? normEffects(b.effects, { ids: combatantIds(c.world.id), selfId: x.id, currentId: currentId(c.world.id), existing: had }) : had;
     const fell = !x.account_id && known(hp) && hp! <= 0 && !(known(x.hp) && x.hp <= 0);
     if (fell && !eff.some((e) => String(e?.name ?? e).toLowerCase() === 'defeated')) eff = [...eff, { name: 'Defeated' }];
+    // Healed (or a wrong hit undone): back above 0 HP it is no longer defeated.
+    if (!x.account_id && b.effects === undefined && known(x.hp) && x.hp <= 0 && known(hp) && hp! > 0) eff = eff.filter((e) => String(e?.name ?? e).toLowerCase() !== 'defeated');
     // Stable and Dead tags follow the death saves, unless the GM is setting the conditions by hand.
     for (const t of hookTags) if (!eff.some((e) => String(e?.name ?? e).toLowerCase() === t.name.toLowerCase())) eff = [...eff, { name: t.name, ...(t.rounds ? { rounds: t.rounds } : {}) }];
     if (isPc && b.effects === undefined && (b.damage !== undefined || b.deathSave !== undefined || b.deathSaves !== undefined || b.heal !== undefined || b.hp !== undefined)) eff = syncDeathTags(eff, f.deathSaves);
-    run(db, 'UPDATE combatants SET name = ?, initiative = ?, hp = ?, max_hp = ?, effects = ?, hidden = ?, ac = ?, temp_hp = ?, concentration = ?, death_saves = ? WHERE id = ?',
+    keepTurn(db, c.world.id, () => run(db, 'UPDATE combatants SET name = ?, initiative = ?, hp = ?, max_hp = ?, effects = ?, hidden = ?, ac = ?, temp_hp = ?, concentration = ?, death_saves = ? WHERE id = ?',
       b.name !== undefined ? str(b.name, 'name', { max: 80 }) : x.name,
       b.initiative !== undefined ? int(b.initiative, 'initiative', { min: -20, max: 60 }) : x.initiative,
       hp, b.maxHp !== undefined ? int(b.maxHp, 'maxHp', { min: 0, max: 99999 }) : x.max_hp,
       JSON.stringify(eff),
       b.hidden !== undefined ? (b.hidden ? 1 : 0) : x.hidden,
       b.ac !== undefined ? int(b.ac, 'ac', { min: 0, max: 99 }) : x.ac ?? null,
-      f.tempHp, jsonOrNull(f.concentration), jsonOrNull(f.deathSaves), x.id);
+      f.tempHp, jsonOrNull(f.concentration), jsonOrNull(f.deathSaves), x.id));
     // A player's HP, max HP and temporary HP go to their sheet too, and into its log.
     if (isPc) {
       const maxHp = b.maxHp !== undefined ? int(b.maxHp, 'maxHp', { min: 0, max: 99999 }) : x.max_hp;
@@ -280,7 +290,7 @@ export default function liveRoutes(d: Deps) {
     }
     later(hookAfter);
     const removed = fell && featureSetting<boolean>(settings(res), 'combatRemoveDefeated') === true;
-    if (removed) run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', x.id, c.world.id);
+    if (removed) removeCombatant(db, c.world.id, x.id, me(res));
     pushCombat(res);
     res.json({
       ok: true, hp, tempHp: f.tempHp, defeated: fell, removed,
@@ -290,7 +300,7 @@ export default function liveRoutes(d: Deps) {
     });
   });
   r.delete('/combatants/:cid', requireGM, (req, res) => {
-    if (!run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', String(req.params.cid), ctx(res).world.id)) throw new HttpError(404, 'Combatant not found');
+    if (!removeCombatant(db, ctx(res).world.id, String(req.params.cid), me(res))) throw new HttpError(404, 'Combatant not found');
     pushCombat(res);
     res.json({ ok: true });
   });

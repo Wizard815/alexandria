@@ -76,6 +76,15 @@ export function snapshot(d: Deps, worldId: string): Snap {
 /** Everything the combat rules can change on one combatant, as it was in the snapshot. */
 const restore = (b: any): Call => ({ tool: 'set_combatant_state', args: { combatant: b.id, ...(b.hp !== null && b.hp !== undefined ? { hp: b.hp } : {}), tempHp: b.temp_hp ?? 0, concentration: parseJson(b.concentration, null), deathSaves: parseJson(b.death_saves, null), conditions: b.effects } });
 
+/** A creature taken out of the tracker, added again as it was; on its own turn, the turn goes back to it too (undo runs in reverse). */
+const putBack = (b: any, before: Snap): Call[] => {
+  const { active, round, turn, list } = before.combat;
+  return [...(active && list[turn % list.length]?.id === b.id ? [{ tool: 'set_combat', args: { round, turn } }] : []),
+    { tool: 'add_combatant', args: { name: b.name, initiative: b.initiative, hp: b.hp ?? undefined, maxHp: b.max_hp ?? undefined, ac: b.ac ?? undefined, hidden: !!b.hidden, tempHp: b.temp_hp || undefined, concentration: parseJson<any>(b.concentration, null) ?? undefined, deathSaves: parseJson<any>(b.death_saves, null) ?? undefined,
+      // A turn timer points at a combatant id, and this one gets a new id: keep the round counts only.
+      effects: b.effects.map((e: any) => ({ name: e.name, ...(e.rounds ? { rounds: e.rounds } : {}) })), ...(b.account_id ? { accountId: b.account_id } : {}) } }];
+};
+
 /** The calls that put things back, from before and after one call. Null: it cannot be undone. */
 export function undoFor(c: Call, before: Snap, r: CallResult): Call[] | null {
   const j = r.json ?? {};
@@ -106,6 +115,8 @@ export function undoFor(c: Call, before: Snap, r: CallResult): Call[] | null {
     case 'damage_combatant': case 'heal_combatant': {
       const b = before.combat.list.find((x) => x.id === c.args.combatant);
       if (!b) return null;
+      // The blow killed it and defeated creatures leave the tracker: add it again.
+      if (j.removed) return putBack(b, before);
       // Temp HP, concentration or death saves moved too: a plain heal/damage back would not put them right.
       const same = (a: unknown, z: unknown) => JSON.stringify(a ?? null) === JSON.stringify(z ?? null);
       if ((typeof j.tempHp === 'number' && j.tempHp !== (b.temp_hp ?? 0)) || ('concentration' in j && !same(j.concentration, parseJson(b.concentration, null))) || ('deathSaves' in j && !same(j.deathSaves, parseJson(b.death_saves, null)))) return [restore(b)];
@@ -119,9 +130,7 @@ export function undoFor(c: Call, before: Snap, r: CallResult): Call[] | null {
     case 'add_combatant': { const id = j.id ?? j.combatant?.id; return id ? [{ tool: 'remove_combatant', args: { combatant: id } }] : null; }
     case 'remove_combatant': {
       const b = before.combat.list.find((x) => x.id === c.args.combatant);
-      return b ? [{ tool: 'add_combatant', args: { name: b.name, initiative: b.initiative, hp: b.hp ?? undefined, maxHp: b.max_hp ?? undefined, ac: b.ac ?? undefined, hidden: !!b.hidden, tempHp: b.temp_hp || undefined, concentration: parseJson<any>(b.concentration, null) ?? undefined, deathSaves: parseJson<any>(b.death_saves, null) ?? undefined,
-        // A turn timer points at a combatant id, and this one gets a new id: keep the round counts only.
-        effects: b.effects.map((e: any) => ({ name: e.name, ...(e.rounds ? { rounds: e.rounds } : {}) })), ...(b.account_id ? { accountId: b.account_id } : {}) } }] : null;
+      return b ? putBack(b, before) : null;
     }
     case 'board_move_token': return j.from && j.board && j.token ? [{ tool: 'board_move_token', args: { board: j.board, token: j.token, x: j.from.x, y: j.from.y } }] : null;
     case 'set_initiative': { const b = before.combat.list.find((x) => x.id === c.args.combatant); return b ? [{ tool: 'set_initiative', args: { combatant: b.id, value: b.initiative } }] : null; }

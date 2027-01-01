@@ -363,7 +363,7 @@ function HowSecretsWork() {
         <li><strong>LegendKeeper</strong> (MCP or API key): hidden pages, everything under a hidden page or document, and secret blocks.</li>
         <li><strong>Kanka</strong> (token or mcp-kanka): private entities, private attributes, and posts not visible to “all” or “members”. With the stock mcp-kanka every post is GM-only.</li>
         <li><strong>World Anvil</strong> (API): drafts, private articles, categories and maps, embedded secrets, <span className="mono">[subcontainer]</span> and <span className="mono">[userstate]</span> blocks, comments and storyteller seeds. Private pages and secrets shared with a subscriber group you name as the players’ are shared.</li>
-        <li><strong>Notion</strong>: pages without a <span className="mono">Visibility</span> of party (a database property) that are not published to the web, and toggles or callouts titled Secret, GM or GM.</li>
+        <li><strong>Notion</strong>: pages without a <span className="mono">Visibility</span> of party (a database property) that are not published to the web, and toggles or callouts titled Secret or GM.</li>
         <li><strong>Obsidian Portal</strong>: GM-only pages, private characters and every page’s GM info.</li>
         <li><strong>Obsidian Sync, Local REST API and Publish</strong>: the same Markdown rules as a vault. A Publish site is public, so only its secret callouts and comments stay back.</li>
         <li><strong>Markdown folders, git and MCP file servers</strong>: files without <span className="mono">visibility: party</span>, plus <span className="mono">secret:</span> frontmatter, <span className="mono">&gt; [!secret]</span> callouts, <span className="mono">%% %%</span> comments and headings marked (GM).</li>

@@ -1,5 +1,8 @@
 # Alexandria Library
 
+> **Old and not used.** An early design, kept for reference. Alexandria is one server (`librarian/`) and one web app
+> (`web/`); see [docs/HOSTING.md](../docs/HOSTING.md).
+
 The Alexandria Library is a modular MCP (Model Context Protocol) gateway that connects to any world-building API including LegendKeeper, Kanka, and custom MCP implementations.
 
 ## Architecture

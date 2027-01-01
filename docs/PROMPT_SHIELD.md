@@ -94,7 +94,7 @@ or `ALX_SHIELD_REPO` at it).
 
 - The **GM** sees what was stopped in their world, with what was read:
   `GET /api/worlds/:w/promptshield/events`.
-- The **gateway admin** sees counts on the Guard page and in Admin → Models;
+- The **gateway admin** sees counts under Admin → Access → Permissions and in Admin → Models;
   the audit row has the kind, the job and the score, never the text.
 
 ## What goes wrong

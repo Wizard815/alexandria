@@ -11,7 +11,8 @@ import type { Deps } from '../../app.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { getClock } from '../clock/api.ts';
-import { keeperOf, listPrice, playerVisible, priceWord, type ShopRow } from './shops.ts';
+import { listPrice, personalPrice, priceWord, sellUnit } from './pricing.ts';
+import { keeperOf, playerVisible, type ShopRow } from './shops.ts';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS shop_towns (
@@ -70,10 +71,12 @@ export function migrate(db: DB) {
   const oc = cols(db, 'shop_orders');
   if (!oc.includes('deal_id')) db.exec('ALTER TABLE shop_orders ADD COLUMN deal_id TEXT');
   if (!oc.includes('list_cp')) db.exec('ALTER TABLE shop_orders ADD COLUMN list_cp INTEGER');
+  // The game minute a purchase last earned its once-a-day goodwill (purchaseRep).
+  if (!cols(db, 'shop_rep').includes('thanked_min')) db.exec('ALTER TABLE shop_rep ADD COLUMN thanked_min INTEGER');
 }
 
 export interface TownRow { id: string; world_id: string; name: string; size: string; price_pct: number; description: string; gm_notes: string; location_page_id: string | null; created_at: string; updated_at: string }
-export interface RepRow { shop_id: string; account_id: string; world_id: string; rep: number; spent_cp: number; sold_cp: number; purchases: number; haggles_won: number; haggles_lost: number; note: string; last_at: string | null }
+export interface RepRow { shop_id: string; account_id: string; world_id: string; rep: number; spent_cp: number; sold_cp: number; purchases: number; haggles_won: number; haggles_lost: number; note: string; last_at: string | null; thanked_min?: number | null }
 export interface DealRow { id: string; shop_id: string; world_id: string; account_id: string; stock_id: string | null; pct: number; status: string; source: string; note: string; asked_pct: number | null; created_min: number; expires_min: number | null; order_id: string | null; created_at: string }
 
 /** How many game minutes a haggled deal lasts, and how long a keeper remembers a refused haggle. */
@@ -84,16 +87,11 @@ const clampRep = (n: number) => Math.max(REP_MIN, Math.min(REP_MAX, Math.round(n
 
 // ---------------- prices ----------------
 
-export { listPrice, priceWord };
+// The price rules themselves are in pricing.ts.
+export { listPrice, personalPrice, priceWord, sellUnit };
 
 /** Reputation as a price change in percent off: +100 rep with effect 10 is 10% off, -100 is 10% more. */
 export const repDiscount = (rep: number, effect: number) => Math.trunc((clampRep(rep) * Math.max(0, effect)) / 100);
-
-/** What one player pays: the list price less their reputation discount and their deal. Never below 10% of list. */
-export function personalPrice(list: number, repPct: number, dealPct: number): number {
-  const off = Math.max(-50, Math.min(90, repPct + dealPct));
-  return Math.max(0, Math.round((list * (100 - off)) / 100));
-}
 
 /** A standing a player can read: what the keeper thinks of them. */
 export const standing = (rep: number) => (rep <= -60 ? 'Unwelcome' : rep <= -20 ? 'Distrusted' : rep < 10 ? 'Stranger' : rep < 30 ? 'Customer' : rep < 60 ? 'Regular' : rep < 90 ? 'Friend' : 'Trusted friend');
@@ -101,6 +99,9 @@ export const standing = (rep: number) => (rep <= -60 ? 'Unwelcome' : rep <= -20 
 // ---------------- haggling ----------------
 
 export interface HaggleIn { askPct: number; barterPct: number; rep: number; roll: number; check?: { total: number; dc: number; crit?: 'high' | 'low' } }
+
+/** How a keeper seems to take to bargaining, in one word, for the player about to haggle. Never the number. */
+export const haggleTemper = (barterPct: number, rep: number) => { const l = haggleLimit(barterPct, rep); return barterPct <= 0 || l <= 0 ? 'none' : l <= 7 ? 'tight' : l <= 15 ? 'fair' : 'keen'; };
 
 /** How far this keeper will go for this player: barter % + reputation / 10 (0..90). */
 export const haggleLimit = (barterPct: number, rep: number) => Math.max(0, Math.min(90, barterPct + Math.round(clampRep(rep) / 10)));
@@ -119,7 +120,8 @@ export interface HaggleOut { accepted: boolean; pct: number; counterPct: number;
 /**
  * A haggle, decided by the keeper's barter percent, the player's reputation and a roll in [0, 1).
  * The keeper will go as far as `limit` = barter % + rep/10. Up to half of it they always agree; up to all of it the
- * chance falls from 100% to 30%; past it they refuse and offer half the limit; past twice the limit they are insulted.
+ * chance falls from 100% to 30%; past it they refuse and offer half the limit; past twice the limit (and more than 10 points over it) they are
+ * insulted, so a tight-fisted keeper turns an ordinary 10% ask down without taking offence.
  */
 export function haggleOutcome({ askPct, barterPct, rep, roll, check }: HaggleIn): HaggleOut {
   const limit = haggleLimit(barterPct, rep);
@@ -132,7 +134,7 @@ export function haggleOutcome({ askPct, barterPct, rep, roll, check }: HaggleIn)
     if (won) return { accepted: true, pct: askPct, counterPct: 0, chance, limit, repDelta: 0, mood: 'grudging' };
     return { accepted: false, pct: 0, counterPct: half, chance, limit, repDelta: -1, mood: 'refused' };
   }
-  if (askPct <= limit * 2) return { accepted: false, pct: 0, counterPct: half, chance: 0, limit, repDelta: -2, mood: 'refused' };
+  if (askPct <= Math.max(limit * 2, limit + 10)) return { accepted: false, pct: 0, counterPct: half, chance: 0, limit, repDelta: -2, mood: 'refused' };
   return { accepted: false, pct: 0, counterPct: 0, chance: 0, limit, repDelta: -5, mood: 'insulted' };
 }
 
@@ -154,8 +156,23 @@ export function remember(db: DB, s: Pick<ShopRow, 'id' | 'world_id'>, accountId:
     rep, ch.spent ?? 0, ch.sold ?? 0, ch.purchase ? 1 : 0, ch.won ? 1 : 0, ch.lost ? 1 : 0, ch.note ?? cur.note, now(), s.id, accountId);
 }
 
-/** Reputation for a purchase: +1, and +1 more for every 50 gp in it (at most +5). */
-export const purchaseRep = (totalCp: number) => 1 + Math.min(4, Math.floor(totalCp / 5000));
+/** Reputation for a purchase: +1 for the first one in a game day, and +1 for every 50 gp in it (at most +5 together). */
+export const purchaseRep = (totalCp: number, firstToday = true) => (firstToday ? 1 : 0) + Math.min(4, Math.floor(totalCp / 5000));
+
+/** A player's purchase, remembered: buying a hundred candles one at a time earns no more goodwill than buying them at once. */
+export function rememberPurchase(db: DB, s: Pick<ShopRow, 'id' | 'world_id'>, accountId: string, totalCp: number) {
+  if (!accountId || accountId === 'party') return;
+  const nowMin = getClock(db, s.world_id).minutes;
+  const last = repOf(db, s.id, accountId)?.thanked_min ?? null;
+  // A clock the GM turned back starts a new day too.
+  const first = last === null || nowMin >= last + 1440 || nowMin < last;
+  remember(db, s, accountId, { rep: purchaseRep(totalCp, first), spent: totalCp, purchase: true });
+  if (first) run(db, 'UPDATE shop_rep SET thanked_min = ? WHERE shop_id = ? AND account_id = ?', nowMin, s.id, accountId);
+}
+
+/** Has this player already haggled over this line within a game day? */
+export const haggledToday = (db: DB, shopId: string, accountId: string, stockId: string, nowMin: number) =>
+  !!one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND source IN ('haggle', 'counter', 'refused') AND created_min > ?`, shopId, accountId, stockId, nowMin - DEAL_MINUTES);
 
 /** Expire deals whose game time has run out. */
 export function settleDeals(db: DB, worldId: string, nowMin = getClock(db, worldId).minutes) {
@@ -221,13 +238,16 @@ export function personalize(db: DB, s: ShopRow, view: any, accountId: string, re
   const rep = r?.rep ?? 0;
   const repPct = repDiscount(rep, repEffect);
   const deals = activeDeals(db, s.id, accountId);
+  const nowMin = getClock(db, s.world_id).minutes;
   const names = new Map<string, string>((view.stock ?? []).map((l: any) => [l.id, l.name]));
   for (const l of view.stock ?? []) {
     const deal = deals.find((x) => x.stock_id === l.id || x.stock_id === null);
     l.listPriceCp = l.priceCp;
     l.dealPct = deal?.pct ?? 0;
+    // One try a day on each thing: the page says so instead of offering a haggle the keeper will refuse to hear.
+    l.haggled = haggledToday(db, s.id, accountId, l.id, nowMin);
     l.priceCp = l.priceCp === null ? null : personalPrice(l.priceCp, repPct, l.dealPct);
   }
-  view.you = { standing: standing(rep), repPct, deals: deals.filter((x) => x.stock_id === null || names.has(x.stock_id)).map((x) => dealOut(x, x.stock_id ? names.get(x.stock_id) : undefined)) };
+  view.you = { standing: standing(rep), repPct, temper: haggleTemper(s.barter_pct ?? 0, rep), deals: deals.filter((x) => x.stock_id === null || names.has(x.stock_id)).map((x) => dealOut(x, x.stock_id ? names.get(x.stock_id) : undefined)) };
   return view;
 }

@@ -43,3 +43,14 @@ test('TestQueryEmbedCache_OnlyNewQuestionsAreSentAndDocumentsNeverCached', async
   await embed(d, ['a page chunk'], undefined, 'document');
   assert.equal(calls, 2, 'library texts are not cached');
 });
+
+test('TestQueryEmbedCache_OneCallerGivingUpDoesNotFailAnotherWithTheSameQuestion', async () => {
+  clearQueryEmbedCache(); calls = 0;
+  const ac = new AbortController();
+  const slow = { ...d, fetch: ((u: any, init: any) => new Promise((res, rej) => { init.signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')), { once: true }); fake(u, init).then(res, rej); })) as typeof fetch };
+  const first = embed(slow, ['the drowned bell'], ac.signal, 'query');
+  const second = embed(slow, ['the drowned bell'], undefined, 'query');
+  setTimeout(() => ac.abort(), 5);
+  await assert.rejects(first, (e: any) => e.name === 'AbortError');
+  assert.equal((await second)[0].length, 3, 'the other caller still gets its answer');
+});

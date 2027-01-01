@@ -2,7 +2,7 @@
 
 Dice games at the tavern, with the players and NPC gamblers at the same
 table. It is a house rule (`mods/tavern-games.alxmod.json`): the Game Master
-turns **Tavern games** on under **House rules**. Its options say whether
+turns **Tavern games** on under **Mods & rules**. Its options say whether
 players may sit down at an open table themselves, whether they may play
 from the party pouch, and whether cheating is allowed.
 

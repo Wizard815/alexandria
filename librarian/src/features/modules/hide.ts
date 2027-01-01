@@ -2,7 +2,9 @@
 // a player's has no armor class, ability scores or challenge rating, and no hit
 // points unless the world shows monster health exactly (monsterHealth: exact).
 // Applied to the card route, the term route and the rules search.
-import type { WorldSettings } from '../../core/policy.ts';
+import { type DB, one } from '../../core/db.ts';
+import { DEFAULT_SETTINGS, type WorldSettings } from '../../core/policy.ts';
+import { parseJson } from '../../core/util.ts';
 
 interface Cardish { kind?: string; summary?: string; text?: string; data?: any }
 
@@ -31,6 +33,10 @@ function stripText(text: string, exactHp: boolean): string {
 }
 
 const stripSummary = (s: string, exactHp: boolean) => s.split(/\s·\s/).filter((p) => !/^(CR|AC)\s/.test(p) && (exactHp || !/^HP\s/.test(p))).join(' · ');
+
+/** A world's own settings, for callers that have no request at hand (the Broker, the Squire's notes, search). */
+export const cardSettings = (db: DB, worldId: string): Pick<WorldSettings, 'monsterHealth'> =>
+  ({ ...DEFAULT_SETTINGS, ...parseJson<Partial<WorldSettings>>(one<{ settings: string }>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings, {}) });
 
 /** The card as a player may see it. Other kinds of term are returned as they are. */
 export function playerCard<T extends Cardish>(card: T, settings: Pick<WorldSettings, 'monsterHealth'>): T {

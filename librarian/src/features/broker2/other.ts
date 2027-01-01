@@ -12,6 +12,7 @@ import { all } from '../../core/db.ts';
 import { lines } from '../../core/brokerClassify.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { searchRules } from '../modules/search.ts';
+import { cardSettings, playerCard } from '../modules/hide.ts';
 
 export interface OtherAnswer { answer: string; sources: { id: string | null; title: string }[] }
 export interface VisibleItem { id: string; name: string; qty: number; note: string; page_id: string | null }
@@ -35,8 +36,11 @@ export function rulesAnswer(d: Deps, worldId: string, question: string): OtherAn
   const hits = searchRules(d.db, worldId, question, 1).filter((h: any) => !home.some((m) => m.rules.some((r) => r.term === h.term)));
   if (!hits.length && !home.length) return { answer: 'I have no rules book that covers that, and I won’t guess. Ask your GM.', sources: [] };
   const homeLines = home.map((m) => `${m.name} (house rule at this table): ${clip((m.assistant?.player || m.rules.map((r) => r.text).join(' ')).replace(/\*\*/g, ''), 600)}`);
+  // The Broker talks to players: a monster's numbers stay the GM's, as in the Compendium.
+  const s = cardSettings(d.db, worldId);
+  const said = (h: any) => String(playerCard({ kind: h.kind, text: String(h.passage ?? '') }, s).text || playerCard({ kind: h.kind, summary: String(h.summary ?? '') }, s).summary);
   return {
-    answer: [...homeLines, ...hits.map((h: any) => `${h.term}${home.length ? ' (the rules book)' : ''}: ${clip(String(h.passage || h.summary), 600)}`)].join('\n\n'),
+    answer: [...homeLines, ...hits.map((h: any) => `${h.term}${home.length ? ' (the rules book)' : ''}: ${clip(said(h), 600)}`)].join('\n\n'),
     sources: [...home.map((m) => ({ id: null, title: `House rule: ${m.name}` })), ...hits.map((h: any) => ({ id: null, title: String(h.citation) }))],
   };
 }

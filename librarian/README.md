@@ -28,12 +28,12 @@ curl -X POST localhost:8090/api/setup -H 'Content-Type: application/json' \
   -d '{"username":"wizard","password":"at least ten characters"}'
 ```
 
-Docker: `docker compose up -d --build` (data in `./data`, vaults mounted
-read-only from `./vaults`).
+Docker: run `docker compose up -d --build` in the repo root, not here: the
+server also needs the root's `mods/`, `templates/` and the web app (see
+[docs/HOSTING.md](../docs/HOSTING.md)).
 
-Checks: `npm run check` (types) and `npm test` (end-to-end API tests, the
-leak crawler described in `docs/SECURITY.md`,
-mostly about leaks).
+Checks: `npm run check` (types) and `npm test` (end-to-end API tests and the
+leak crawler described in `docs/SECURITY.md`).
 
 ## How nothing GM-only reaches a player
 
@@ -46,8 +46,8 @@ All rules live in `src/core/policy.ts`.
 2. **Library pages are GM-only unless marked** `visibility: party`.
 3. **Player copies are made when a page is saved**, not when it is read.
    The copy drops:
-   - frontmatter keys `secret:`, `gm_*` and `gm_*`
-   - `> [!secret]`, `> [!dm]` and `> [!gm]` callouts
+   - frontmatter keys `secret:` and `gm_*`
+   - `> [!secret]` and `> [!gm]` callouts
    - `%% comments %%`
    - `<!-- gm -->…<!-- /gm -->` blocks (an unclosed one hides the rest of
      the page)
@@ -95,18 +95,19 @@ Each page stores four copies, rebuilt on every save and sync (and once on start 
 | Key | Made by | Can do |
 |---|---|---|
 | Browser session `alx_ses_` | signing in | whatever the account's role allows |
-| Read key `alx_scr_` (`access: read`) | any member; made automatically when a player joins | GET only, in one world |
+| Read key `alx_scr_` (`access: read`) | any member; a player's works with AI apps once the GM allows it (`aiPlayers`) | GET only, in one world |
 | Write key `alx_scr_` (`access: write`) | the GM only | changes in that world while its owner is GM |
 | Admin key `alx_adm_` | admins | the admin API |
 
 `POST /mcp` is an MCP server (Streamable HTTP, stateless) that takes a
 scribe key as the bearer token.
-- A read key lists 11 read tools: `world_info`, `list_pages`,
-  `read_page`, `search_library`, `list_people`, `get_live`,
-  `list_calendar`, and more.
-- A GM's write key adds 8 write tools: `save_page`, `add_person`,
-  `add_quote`, `schedule_session`, `send_quick_event`, `add_item`,
-  `add_coin`, `decide_request`.
+- A read key lists the tools that look things up (`world_info`, `list_pages`,
+  `read_page`, `search_library`, `list_people`, `get_live` and many more). A
+  player's key lists only what players may use.
+- A GM's write key adds the tools that change things (`save_page`,
+  `add_person`, `schedule_session`, `send_quick_event`, `add_item` and so on).
+
+`tools/list` gives the exact list; see [docs/MCP.md](../docs/MCP.md).
 
 Each tool calls the normal API with the caller's key, so the rules above
 apply to AI apps too. `POST /api/join` and `POST /api/keys` return
@@ -122,7 +123,7 @@ All world routes are under `/api/worlds/:world` (id or slug). Send
 | Sign in, player sign-in | `POST /api/setup`, `POST /api/auth/login`, `POST /api/join` (invite code; with a session it adds the world to that account), `POST /api/auth/reset` |
 | Accounts & roles | `/api/admin/accounts` (create gives a one-time reset code), `PATCH …/:id`, `POST …/:id/reset-code` |
 | Worlds | `/api/admin/worlds`, `PUT /api/admin/worlds/:id/members/:account` |
-| World sources | `POST /api/admin/worlds/:id/sources` (vault, git, kanka), `POST /api/admin/sources/:sid/sync` |
+| World sources | `POST /api/admin/worlds/:id/sources`, `POST /api/admin/sources/:sid/sync` |
 | MCP keys | `GET/POST /api/keys`, `DELETE /api/keys/:id` |
 | World mirror, Lore | `GET /library/pages`, `GET /library/pages/:id`, `PUT /library/pages` (GM), `GET /library/search?q=` |
 | Relations & family | `GET /library/relations` |
@@ -131,7 +132,7 @@ All world routes are under `/api/worlds/:world` (id or slug). Send
 | Quick events, player prompt | `GET/POST /quick-events`, `POST …/:id/respond`, `POST …/:id/resolve`, `POST …/:id/cancel` |
 | Session calendar | `GET/POST /calendar`, `PATCH /calendar/:sid`, `PUT …/rsvp`, `GET/POST …/chat`, `POST …/reschedule`, `POST …/reschedule/:rid`; feed at `/dav/worlds/:world/sessions.ics` |
 | Live session (player) | `GET /live`, `PUT/DELETE /live/presence`, `GET/POST /live/ledger` |
-| Combat | `GET/PUT /live/combat`, `POST /live/combat/next`, `POST/PATCH/DELETE /live/combatants/:id` (`damage`, `heal` for the wheel/numpad) |
+| Combat | `GET/PUT /live/combat`, `POST /live/combat/next`, `POST /live/combatants`, `PATCH/DELETE /live/combatants/:id` (`damage`, `heal` for the wheel/numpad) |
 | Party & inventory, Inventory | `GET /inventory?owner=me\|party\|<account>`, `POST /inventory`, `PATCH/DELETE /inventory/:id` |
 | Map (player tools) | `GET/POST /map/:mapId/marks` (pin, note, route, stop, icon), `PATCH/DELETE …/:mid` |
 | Me | `GET /profiles/:aid` (`me` works), `PUT /profiles/me/blocks`, `DELETE /profiles/me/blocks/:bid` |
@@ -140,12 +141,15 @@ All world routes are under `/api/worlds/:world` (id or slug). Send
 | World settings | `GET/PATCH /settings` (GM), `POST /invites` (GM) |
 | Appearance | `PUT /api/me/theme` |
 | Live updates | `GET /events` (Server-Sent Events) |
-| Models | `/v1/models`, `/v1/chat/completions`, `/v1/embeddings` (signed in only), passed to `MODEL_BASE_URL` |
+| Models | `/v1/models`, `/v1/chat/completions`, `/v1/embeddings` (the GM, the admin and accounts the admin lists), passed to the chat and embeddings jobs |
 
 ## Sources
 
 A source belongs to exactly one world. Its pages are GM-only unless the
 source's `defaultVisibility` is `party` or a page says `visibility: party`.
+
+Every connector (LegendKeeper, Kanka, World Anvil, Notion, Obsidian and more) is
+in [docs/CONNECTORS.md](../docs/CONNECTORS.md). The first four:
 
 - **vault**: a folder of Markdown under `ALX_VAULTS_DIR`, for example an
   Obsidian, Lokus or Otterly vault. Config: `{"folder": "bloodearth"}`.
@@ -168,13 +172,12 @@ After every sync, player copies are rebuilt:
 
 ## Not built yet
 
-- The old MCP module gateway in `src/mcp/` isn't wired in. It doesn't
-  compile, and it shells out to `git` with unescaped input. A world's
-  Kanka, git and vault data now come in through sources instead.
-- Importing Kanka relations, timelines and reminders, and LegendKeeper
-  maps and timelines (see docs/MCP_SOURCES.md).
+- The old MCP module gateway in `src/mcp/` isn't wired in and is left out of
+  the type check. A world's Kanka, git and vault data come in through sources
+  instead.
+- Some parts of a source: see "Not imported yet" in
+  [docs/MCP_SOURCES.md](docs/MCP_SOURCES.md) and each connector in
+  [docs/CONNECTORS.md](../docs/CONNECTORS.md).
 - Writing to the calendar from a calendar app (CalDAV write-back). The
   feed is a read-only iCalendar subscription, which Apple Calendar,
   Thunderbird, DAVx⁵ and Google can all subscribe to.
-- Vector search (sqlite-vec), memory engines (Mem0, Graphiti), the answer
-  check for AI replies, and Spotify, WLED and Home Assistant.

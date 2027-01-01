@@ -11,13 +11,16 @@
 //   gold: gold pieces only
 //   gsc:  gold, silver, copper (most of it gold, the rest loose change)
 //   all:  also electrum, and platinum for big sums
+//   a list like pp,gp,sp,cp: just those (core/money.ts)
+// pricePct moves the value with the world's price level, when the GM ties treasure to it.
 // totalCp is always the exact sum of the coins shown (pp = 1000 cp, gp = 100,
 // ep = 50, sp = 10, cp = 1).
+import { COIN_CP, coinList } from '../../core/money.ts';
 import { type Rng, dice, makeRng, seedOf } from './rng.ts';
 
 export type CoinMode = 'individual' | 'hoard';
-export type CoinSetting = 'gsc' | 'all' | 'gold';
-export interface CoinOpts { mode?: string; level?: number | string; cr?: number | string; seed?: string | number; coins?: string }
+export type CoinSetting = string;
+export interface CoinOpts { mode?: string; level?: number | string; cr?: number | string; seed?: string | number; coins?: string; pricePct?: number }
 export interface CoinResult {
   seed: string;
   mode: CoinMode;
@@ -44,23 +47,29 @@ export const coinText = (c: { pp: number; gp: number; ep: number; sp: number; cp
 
 function split(r: Rng, valueCp: number, setting: CoinSetting) {
   const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
-  if (setting === 'gold') { out.gp = Math.max(1, Math.round(valueCp / 100)); return out; }
-  let left = valueCp;
-  if (setting === 'all') {
+  const list = coinList(setting);
+  const unit = COIN_CP[list[list.length - 1]];
+  let left = Math.max(unit, Math.round(valueCp / unit) * unit);
+  const greedy = () => { for (const k of list) { const n = Math.floor(left / COIN_CP[k]); out[k] += n; left -= n * COIN_CP[k]; } return out; };
+  if (!list.includes('gp') || list.length === 1) return greedy();
+  if (list.includes('pp')) {
     if (left >= 100_000) { out.pp = Math.floor((left * (0.1 + r() * 0.35)) / 1000); left -= out.pp * 1000; }
+  }
+  if (list.includes('ep')) {
     if (left >= 5_000) { out.ep = Math.floor((left * (r() * 0.08)) / 50); left -= out.ep * 50; }
   }
   const gold = Math.floor((left * (0.85 + r() * 0.15)) / 100);
   out.gp = gold; left -= gold * 100;
-  out.sp = Math.floor(left / 10); left -= out.sp * 10;
-  out.cp = left;
-  return out;
+  // The rest as loose change in the smaller coins (whole gold again when that is the smallest).
+  for (const k of ['sp', 'cp'] as const) if (list.includes(k)) { out[k] = Math.floor(left / COIN_CP[k]); left -= out[k] * COIN_CP[k]; }
+  return left ? greedy() : out;
 }
 
 export function genCoins(opts: CoinOpts = {}): CoinResult {
   const mode = String(opts.mode ?? 'individual').toLowerCase();
   if (mode !== 'individual' && mode !== 'hoard') throw new RangeError('mode must be individual or hoard');
-  const setting: CoinSetting = opts.coins === 'all' || opts.coins === 'gold' ? opts.coins : 'gsc';
+  const setting: CoinSetting = coinList(opts.coins).join() === 'gp,sp,cp' ? 'gsc' : String(opts.coins);
+  const pct = opts.pricePct ?? 0;
   let cr: number | null = null;
   let level: number;
   if (opts.cr !== undefined && opts.cr !== '' && opts.cr !== null && (opts.level === undefined || opts.level === '')) {
@@ -80,8 +89,8 @@ export function genCoins(opts: CoinOpts = {}): CoinResult {
   const [n, unitGp] = DICE[mode][tier - 1];
   const rolled = dice(r, n, 6);
   const scale = 1 + 0.1 * (level - TIER_START[tier - 1]);
-  const valueCp = Math.max(1, Math.round(rolled * unitGp * scale * 100));
+  const valueCp = Math.max(1, Math.round(rolled * unitGp * scale * (100 + pct)));
   const c = split(r, valueCp, setting);
   const totalCp = c.pp * 1000 + c.gp * 100 + c.ep * 50 + c.sp * 10 + c.cp;
-  return { seed, mode, level, cr, tier, coinSetting: setting, roll: `${n}d6 x ${unitGp} gp x ${scale.toFixed(1)}`, ...c, totalCp, text: coinText(c) };
+  return { seed, mode, level, cr, tier, coinSetting: setting, roll: `${n}d6 x ${unitGp} gp x ${scale.toFixed(1)}${pct ? ` x ${((100 + pct) / 100).toFixed(2)} (price level)` : ''}`, ...c, totalCp, text: coinText(c) };
 }

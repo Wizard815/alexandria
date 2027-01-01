@@ -25,6 +25,8 @@ import { createTemplate, deleteTemplate, getTemplate, listTemplates, SCHEMA, set
 import { deriveGuide, draftTemplate } from './draft.ts';
 import { blockedQuery, blockedText, cleanQueries, webSearch } from './web.ts';
 import { shopMakerFor } from './shopmaker.ts';
+import { eventDrafterFor } from './eventmaker.ts';
+import { cleanPlaces } from '../../core/places.ts';
 import { draftSpell } from './spell.ts';
 import { importTemplates, makePackage, readPackage } from './share.ts';
 import { starterPacks } from './starters.ts';
@@ -170,8 +172,8 @@ function routes(d: Deps) {
     const cur = found(res, String(req.params.id));
     if (cur.kind !== 'event') throw new HttpError(400, 'Only a quick event template makes quick events');
     const prompt = (typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 3000) : '') || (cur.spec as any).theme || cur.name;
-    const { draftEncounter } = await import('../encounters/draft.ts');
-    const { cleanPlaces } = await import('../encounters/script.ts');
+    const draftEncounter = eventDrafterFor(d, W(res));
+    if (!draftEncounter) throw new HttpError(409, 'Quick events are not in this world (the Encounters addon is off or not installed)');
     const draft = await draftEncounter(d, prompt, ctx(res).world.name, { kind: 'event', guide: guideText(cur), places: cleanPlaces((cur.spec as any).places) });
     res.json({ draft });
   });

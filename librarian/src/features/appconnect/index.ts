@@ -185,7 +185,7 @@ function appRoutes(app: express.Express, d: Deps) {
     if (q('response_type') !== 'code') return back({ error: 'unsupported_response_type', error_description: 'Only response_type=code' });
     if (q('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(q('code_challenge'))) return back({ error: 'invalid_request', error_description: 'PKCE with S256 is required' });
     prune(d);
-    if ((one<any>(db, "SELECT COUNT(*) AS n FROM app_requests WHERE status = 'pending'")?.n ?? 0) > MAX_PENDING) return back({ error: 'temporarily_unavailable', error_description: 'Too many waiting requests' });
+    if ((one<any>(db, "SELECT COUNT(*) AS n FROM app_requests WHERE status = 'pending' AND expires_ms > ?", Date.now())?.n ?? 0) > MAX_PENDING) return back({ error: 'temporarily_unavailable', error_description: 'Too many waiting requests' });
     const rid = id('req_');
     const scope = /\bwrite\b/.test(q('scope')) ? 'write' : 'read';
     run(db, 'INSERT INTO app_requests (id, kind, client_id, client_name, redirect_uri, state, code_challenge, scope, created_at, expires_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -201,7 +201,7 @@ function appRoutes(app: express.Express, d: Deps) {
     if (cid && !client) return oauthError(res, 400, 'invalid_client', 'Unknown client_id (register first, or leave it out and send client_name)');
     const name = client?.name ?? (field(req, 'client_name').slice(0, 60) || 'An AI app');
     prune(d);
-    if ((one<any>(db, "SELECT COUNT(*) AS n FROM app_requests WHERE status = 'pending'")?.n ?? 0) > MAX_PENDING) return oauthError(res, 429, 'slow_down', 'Too many waiting requests');
+    if ((one<any>(db, "SELECT COUNT(*) AS n FROM app_requests WHERE status = 'pending' AND expires_ms > ?", Date.now())?.n ?? 0) > MAX_PENDING) return oauthError(res, 429, 'slow_down', 'Too many waiting requests');
     const device = `alx_dev_${b64url(randomBytes(24))}`;
     let code = userCode();
     while (one(db, "SELECT 1 FROM app_requests WHERE user_code = ? AND status = 'pending'", code)) code = userCode();
@@ -285,7 +285,8 @@ function appRoutes(app: express.Express, d: Deps) {
 
   // Apps that registered, for the admin (names only).
   app.get('/api/connect/clients', authenticate(db), (_req, res) => {
-    if (!(res.locals.auth as Auth).account.is_admin) throw new HttpError(403, 'Admins only');
+    const a = res.locals.auth as Auth;
+    if (!a.account.is_admin || a.via === 'scribe_key') throw new HttpError(403, 'Admins only');
     res.json({ clients: all<any>(db, 'SELECT id, name, kind, created_at FROM oauth_clients ORDER BY created_at DESC LIMIT 200') });
   });
 }

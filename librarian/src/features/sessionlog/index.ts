@@ -15,7 +15,7 @@ import { cleanProposal, draftOut, entryOut, reviseSummary, type DateProposal } f
 import { CLOSING_SCHEMA, approveAsIs, approveDraft, closingState, closingMigrate, startClosing } from './closing.ts';
 import { createDraft } from './drafts.ts';
 import { WRAP_SCHEMA, addWrapNote, checkWrapNotes, dropWrapNote, editWrapNote, wrapUp } from './wrapup.ts';
-import { fullLeakCheck } from './leak.ts';
+import { fullLeakCheck, leakCheck, rareTermCheck } from './leak.ts';
 import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
 
 const audit = (db: DB, worldId: string, accountId: string, action: string, detail = '') => { run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now()); };
@@ -226,10 +226,22 @@ const feature: Feature = {
       const n = run(db, 'UPDATE sessionlog_entries SET timeline = ? WHERE world_id = ? AND draft_id = ? AND unpublished_at IS NULL', t, worldId, row.id);
       if (n) d.hub.emit(worldId, 'sessionlog', { action: 'timeline', draftId: row.id }, () => true);
     };
+    /** New lines go straight to the players once the session is out, so they are checked first like the summary was (words only, no model). */
+    const mayGoLive = (worldId: string, row: any, items: TimelineItem[], force: boolean) => {
+      const live = one<any>(db, 'SELECT timeline FROM sessionlog_entries WHERE world_id = ? AND draft_id = ? AND unpublished_at IS NULL', worldId, row.id);
+      if (!live || force) return;
+      const had = new Set(readTimeline(live.timeline).map((x) => x.text));
+      const text = items.filter((x) => !had.has(x.text)).map((x) => x.text).join('\n\n');
+      if (!text) return;
+      const phrases = leakCheck(db, worldId, text);
+      const found = [...phrases, ...rareTermCheck(db, worldId, text, phrases)];
+      if (found.length) throw new HttpError(409, `This session is already published, and a line of the day by day repeats GM-only text: "${found[0].text.slice(0, 120)}". Reword that line first.`);
+    };
     r.put('/drafts/:id/timeline', requireGM, (req, res) => {
       const c = ctx(res);
       const row = draftRow(c.world.id, String(req.params.id));
       const items = cleanTimeline(db, c.world.id, req.body?.items);
+      mayGoLive(c.world.id, row, items, req.body?.force === true);
       run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(items), now(), row.id);
       liveTimeline(c.world.id, row);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
@@ -240,6 +252,7 @@ const feature: Feature = {
       // Lines the GM wrote by hand stay; the ones built from the records are made again.
       const built = buildTimeline(db, c.world.id, row.from_at, row.to_at);
       const travel = readTimeline(row.timeline).filter((x) => x.id.startsWith('tl_man') || x.id.startsWith('tl_trv'));
+      mayGoLive(c.world.id, row, built, req.body?.force === true);
       run(db, 'UPDATE sessionlog_drafts SET timeline = ?, updated_at = ? WHERE id = ?', JSON.stringify(sortItems([...built, ...travel])), now(), row.id);
       liveTimeline(c.world.id, row);
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
@@ -297,10 +310,12 @@ const feature: Feature = {
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
     });
 
+    /** Everything of a draft that players read once it is out: the title, the summary and the day by day. */
+    const readable = (row: any) => { const o = draftOut(db, row); return [o.title, o.markdown, ...readTimeline(row.timeline).map((t) => t.text)].join('\n\n'); };
     r.get('/drafts/:id/leakcheck', requireGM, async (req, res) => {
       const c = ctx(res);
       const row = draftRow(c.world.id, String(req.params.id));
-      const { overlaps, audited, judges } = await fullLeakCheck(d, c.world.id, draftOut(db, row).markdown);
+      const { overlaps, audited, judges } = await fullLeakCheck(d, c.world.id, readable(row));
       res.json({ overlaps, blocked: overlaps.some((o) => o.aside), audited, judges });
     });
 
@@ -309,7 +324,7 @@ const feature: Feature = {
       const row = draftRow(c.world.id, String(req.params.id));
       const draft = draftOut(db, row);
       if (!draft.markdown.trim()) throw new HttpError(400, 'The summary is empty');
-      const { overlaps } = await fullLeakCheck(d, c.world.id, draft.markdown);
+      const { overlaps } = await fullLeakCheck(d, c.world.id, readable(row));
       const asides = overlaps.filter((o) => o.aside);
       if (asides.length) {
         res.status(409).json({ error: 'The summary repeats words from an aside. Asides are never published; remove these passages.', overlaps, blocked: true, forceAllowed: false });

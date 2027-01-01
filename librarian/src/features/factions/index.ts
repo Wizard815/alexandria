@@ -200,7 +200,9 @@ export function factionTurn(d: Pick<Deps, 'db' | 'hub'>, worldId: string): { fac
         try { storyLink(d, worldId, 'addRumour')(d, worldId, { text: fill(pick(MOVES.rumour), f), town: f.town, source: 'talk in the streets', origin: 'factions' }); extra = ' A rumour goes round.'; } catch { /* no rumours */ }
       }
       if (t.outcome === 'job') {
-        try { storyLink(d, worldId, 'createQuest')(d, worldId, { title: fill(pick(MOVES.job), f), placeLabel: f.town, status: 'posted', source: 'factions', gmNotes: `Posted by a move of ${f.name} (goal: ${f.goal || 'not set'}).` }); extra += ' A job goes up on the board.'; } catch { /* no quests */ }
+        try { storyLink(d, worldId, 'createQuest')(d, worldId, { title: fill(pick(MOVES.job), f), placeLabel: f.town, status: 'posted', source: 'factions',
+          // A faction the players have not been shown keeps its name off the party's board: the GM shares the job when ready.
+          visibility: f.visibility === 'party' ? 'party' : 'gm', gmNotes: `Posted by a move of ${f.name} (goal: ${f.goal || 'not set'}).` }); extra += ' A job goes up on the board.'; } catch { /* no quests */ }
       }
       out.push({ faction: f.name, roll: t.roll, text: text + extra });
     }

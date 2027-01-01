@@ -184,3 +184,22 @@ test('TestPlayByPost_DiscordMirrorsPostsAndTakesPostAndRoll', async () => {
   assert.match(sum.body.content, /Scene closed: On the road/);
   assert.equal((await call('POST', w(`/pbp/${t.id}/posts`), T.jess, { body: 'late' })).status, 409);
 });
+
+test('TestPlayByPost_PlayersAreNotToldOfAGmNote: no event, no new time, no "not yours"; a scene made private leaves the others\' screens', async () => {
+  const t = await ok('POST', w('/pbp'), T.gm, { title: 'The quiet hour' });
+  const heard: { data: any; tom: boolean }[] = [];
+  const off = deps.hub.tap((_w: string, type: string, data: any, aud: any) => { if (type === 'pbp') heard.push({ data, tom: aud({ accountId: ID.tom, role: 'player' }) }); });
+  try {
+    const before = (await ok('GET', w(`/pbp/${t.id}`), T.tom)).thread.updatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+    const n = await ok('POST', w(`/pbp/${t.id}/posts`), T.gm, { body: 'They are being watched.', voice: 'note' });
+    assert.equal((await ok('GET', w(`/pbp/${t.id}`), T.tom)).thread.updatedAt, before);
+    assert.equal((await call('DELETE', w(`/pbp/${t.id}/posts/${n.post.id}`), T.tom)).status, 404);
+    await ok('DELETE', w(`/pbp/${t.id}/posts/${n.post.id}`), T.gm);
+    assert.deepEqual(heard.map((h) => h.tom), [false, false]);
+    heard.length = 0;
+    await ok('PATCH', w(`/pbp/${t.id}`), T.gm, { private: true, cast: [ID.jess] });
+    assert.equal((await call('GET', w(`/pbp/${t.id}`), T.tom)).status, 404);
+    assert.deepEqual(heard.map((h) => h.tom), [true], 'Tom\'s screen reloads and drops the scene');
+  } finally { off(); }
+});

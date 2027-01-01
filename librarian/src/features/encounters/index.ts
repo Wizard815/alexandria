@@ -28,6 +28,7 @@ import { draftEncounter, fillEncounter } from './draft.ts';
 import { GAME_LABEL, KINDS, LIMITS, PLACES, PLACE_LABEL, STARTERS, cleanPlaces, parseScript, play, quickScript, starter as npcStarter, type EncounterKind, type Effect, type Node, type Place, type Script, type Starter } from './script.ts';
 import { EVENT_STARTERS } from './events.ts';
 import { blockSchema, createBlock, deleteBlock, listBlocks, updateBlock } from './blocks.ts';
+import { setEventDrafter } from '../templates/eventmaker.ts';
 
 export { parseScript, play, STARTERS } from './script.ts';
 export { EVENT_STARTERS } from './events.ts';
@@ -261,7 +262,7 @@ function routes(d: Deps) {
   r.delete('/blocks/:bid', requireGM, (req, res) => { deleteBlock(db, W(res), String(req.params.bid)); res.json({ ok: true }); });
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    const out: any = { wander: c.wander, wanderMinutes: c.wanderMinutes, capCp: c.capCp, coins: c.coins, games: GAME_LABEL, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })) };
+    const out: any = { wander: c.wander, wanderMinutes: c.wanderMinutes, ...(isGM(res) ? { capCp: c.capCp } : {}), coins: c.coins, games: GAME_LABEL, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })) };
     if (!isGM(res)) out.nextWanderAt = c.wander ? nextWander(W(res), me(res), c.wanderMinutes) : null;
     res.json(out);
   });
@@ -665,6 +666,9 @@ const tools: McpTool[] = [
   { name: 'encounter_say', write: true, description: 'GM: speak as the NPC in an open encounter, with new answers for the player.', props: { id: S('Encounter id'), text: S('What the NPC says'), answers: { type: 'array', items: { type: 'string' } } }, required: ['id', 'text'], call: (a) => ({ method: 'POST', path: `/encounters/${enc(a.id)}/say`, body: { text: a.text, answers: a.answers } }) },
   { name: 'end_encounter', write: true, description: 'GM: end an open NPC encounter.', props: { id: S('Encounter id') }, required: ['id'], call: (a) => ({ method: 'POST', path: `/encounters/${enc(a.id)}/end`, body: {} }) },
 ];
+
+// Quick event templates draft through this (templates/eventmaker.ts), so templates never import encounters.
+setEventDrafter('encounters', draftEncounter);
 
 const feature: Feature = {
   id: 'encounters',

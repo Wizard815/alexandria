@@ -1,20 +1,32 @@
-// Coins are stored in copper. Show them the way the world counts them.
-export function coins(cp: number, mode: 'gsc' | 'all' | 'gold' = 'gsc'): string {
-  const neg = cp < 0;
+/** The coins a world uses: 'gsc', 'all', 'gold', or a list like 'pp,gp,sp,cp' (the server's core/money.ts). */
+export type CoinMode = string;
+export const COIN_CP: Record<string, number> = { pp: 1000, gp: 100, ep: 50, sp: 10, cp: 1 };
+const NAMED_COINS: Record<string, string[]> = { gsc: ['gp', 'sp', 'cp'], all: ['pp', 'gp', 'ep', 'sp', 'cp'], gold: ['gp'] };
+/** The coins in use, largest first. */
+export function coinList(mode: CoinMode): string[] {
+  if (NAMED_COINS[mode]) return NAMED_COINS[mode];
+  const got = String(mode ?? '').split(',');
+  const out = NAMED_COINS.all.filter((k) => got.includes(k));
+  return out.length ? out : NAMED_COINS.gsc;
+}
+// Coins are stored in copper. Show them the way the world counts them. What the smallest coin cannot pay is a decimal of it.
+export function coins(cp: number, mode: CoinMode = 'gsc'): string {
+  const list = coinList(mode);
+  const small = list[list.length - 1];
   let n = Math.abs(Math.round(cp));
   const parts: string[] = [];
-  const take = (size: number, label: string) => {
-    const q = Math.floor(n / size);
-    if (q) parts.push(`${q.toLocaleString()} ${label}`);
-    n -= q * size;
-  };
-  if (mode === 'gold') {
-    const gp = Math.abs(cp) / 100;
-    return `${neg ? '−' : ''}${gp.toLocaleString(undefined, { maximumFractionDigits: 2 })} gp`;
+  for (const k of list) {
+    const q = k === small ? n / COIN_CP[k] : Math.floor(n / COIN_CP[k]);
+    if (q) parts.push(`${q.toLocaleString(undefined, { maximumFractionDigits: 3 })} ${k}`);
+    n -= Math.floor(q) * COIN_CP[k];
   }
-  if (mode === 'all') { take(1000, 'pp'); take(100, 'gp'); take(50, 'ep'); take(10, 'sp'); take(1, 'cp'); }
-  else { take(100, 'gp'); take(10, 'sp'); take(1, 'cp'); }
-  return (neg ? '−' : '') + (parts.join(' ') || '0 cp');
+  return (cp < 0 ? '−' : '') + (parts.join(' ') || `0 ${small}`);
+}
+
+/** A price as people quote it: "15 gp", never "1 pp 5 gp". Platinum and electrum are for purses, unless gold is not in use. */
+export function price(cp: number, mode: CoinMode = 'gsc'): string {
+  const l = coinList(mode);
+  return coins(cp, l.includes('gp') ? l.filter((k) => k !== 'pp' && k !== 'ep').join(',') : mode);
 }
 
 /** "12 gp 5 sp" or "-3sp" → copper. Plain numbers are gold. */

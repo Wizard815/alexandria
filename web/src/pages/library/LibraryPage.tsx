@@ -208,6 +208,7 @@ export default function LibraryPage({ embedded = false }: { embedded?: boolean }
                 </div>
               )}
               {!isGM && !offline && <FromGM onOpen={open} compact autoSeen />}
+              {!isGM && !offline && <Slot name="librarySide" onOpen={open} />}
               {hits && !list.length ? null : flat ? <FlatList rows={flat} selected={shownAs} onOpen={open} saved={savedIds} so={isGM ? so : null} />
                 : <Tree rows={list} selected={shownAs} onOpen={open} saved={savedIds} onSaveFolder={offline ? undefined : (ids, label) => void saveMany(ids, `“${label}”`)} badge={isGM && !readOnly ? badgeOf : undefined} onShare={isGM && !readOnly && netOnline ? shareNode : undefined} />}
             </>
@@ -405,6 +406,7 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
         <div className="row wrap lib-actions">
           {!offlineAt && !readOnly && (isGM ? <ShareControl target={{ kind: 'page', id: pg.id, title: pg.title }} onDone={toast} primary /> : <ShareButton pageId={pg.id} />)}
           {!offlineAt && !readOnly && <Slot name="pinButton" link={{ kind: 'page', id: pg.id }} title={pg.title} />}
+          {!offlineAt && !readOnly && <Slot name="pageTools" page={pg} toast={toast} />}
           {!readOnly && <button type="button" className={`btn small${savedAt ? ' on' : ''}`} onClick={() => void toggleSave()} disabled={!!offlineAt} aria-pressed={!!savedAt}>
             <i className={`fa-solid ${savedAt ? 'fa-circle-check' : 'fa-download'}`} aria-hidden="true" /> {savedAt ? 'Saved for offline' : 'Save for offline'}
           </button>}
@@ -428,6 +430,7 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
       <div className={`lib-body${facts.length ? ' with-facts' : ''}`}>
         <div className="lib-page">
           {blocks.length ? <Blocks blocks={blocks} ctx={ctx} /> : <p className="muted">This page is empty.</p>}
+          {!offlineAt && !isGM && <Slot name="pageEnd" pageId={pg.id} />}
           {!offlineAt && <PageFiles pageId={pg.id} />}
           {!offlineAt && <Connections pageId={pg.id} onOpen={onOpen} />}
           {pg.children?.length > 0 && !hasCollection(pg.blocks) && (

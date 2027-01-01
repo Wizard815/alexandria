@@ -117,8 +117,12 @@ Look at `mark(id, seen, where)` calls: `seen` lists who may read it
   away before anything installs. Android still asks the person to confirm each
   install and only installs over an APK signed with the same key; the app
   checks the key first and says so instead of trying. Only an admin signed in
-  (never a key) can upload a build, since the apps install what is there
-  (`AppBuilds_*` in `librarian/test/appbuilds.test.ts`, `web/e2e/apps.mjs`).
+  (never a key) can upload a build on the Admin page, since the apps install
+  what is there. Players and Game Masters (not guests) can also build the
+  Mac or Linux app on their own computer and send it in with a one-time link or
+  their updater; it is offered to nobody until an admin approves it, unless
+  `ALX_APPS_REVIEW_BUILDS=0`. A build that waits can't be swapped for another. The sender's rights are read when the build arrives, so a link
+  made by someone since removed does nothing (`AppBuilds_*` in `librarian/test/appbuilds.test.ts`, `web/e2e/apps.mjs`).
 - Library files (`docs/LIBRARY_FILES.md`): a viewer gets a file only when they may see its page and its own level; a classified file is in no model's view; the admin library gives a non-GM admin only the party copy. The bytes live under `libfiles/` (exempt from the on-disk classified check: they are served only through those checks).
 - Gateway status pages (`/api/admin/gwstatus/*`, `librarian/src/features/gatewaystatus`): connection health, the world mirror, files held from sources and the search log. An admin who is not a world's GM gets counts only for that world (no page paths, file names or search words); errors are cleaned of tokens and keyed URLs before they are kept; searches keep a role, the words and counts for 30 days, never a result title. `TestSecurityCrawl_AdminStatusPagesNeverShowWhatOnlyTheGmMayRead` reads them as an admin against the `gm_search_query` marker.
 - Media tickets are signed, for one account and one kind of file, expire, and
@@ -249,7 +253,39 @@ removal delete the rows they make wrong in the same step
   repeats classified text is refused by `core/ai.ts`
   (`VisionRequestNeverCarriesClassifiedText`).
 
+## Stories the crawl does not reach
+
+Some leaks need something to happen first (a fight, a sale, a raid on a closed
+casino). `librarian/test/security-tables.test.ts` plays those out as a player and
+a guest, `security-redact.test.ts` holds the ways a GM marks text as hidden in
+Markdown, and `security-admin.test.ts` the ways around the admin sign-in. When
+you fix a leak, add its story there. Rules they hold:
+
+- A player's copy hides too much rather than too little: nested and labelled
+  markers, a `%%` left open (everything after it), underlined headings, and text
+  straight under a secret callout with no blank line between (Markdown draws it
+  inside the callout).
+- A note, a name or a title the GM keeps hidden is not named in a change log, a
+  chat line, a history or an error a player gets. A thing a player may not see
+  answers 404, like one that is not there.
+- An admin key is made from the admin sign-in. A table session that may not open
+  the admin pages can't make one.
+- A fetch for an import checks every redirect, not only the first address.
+
+### Locked pages
+
+`test/locks.test.ts` locks a page every player could read and then asks for it by every road (lists, search, related pages,
+links, Markdown, files on disk, shares, the assistants' tools), as another player and as a guest, and again after an edit, a
+sync, and a page that comes back under a new id. The same goes for a hidden part given to one player (`core/pageparts.ts`): it
+is added to that player's copy as it is read and stored in no shared copy, and a part that can't be told apart any more is shown
+to nobody. The rule lives in `core/pagelocks.ts`, under the
+library, so a new road to a page is covered without knowing about locks. PINs are stored as hashes, and answers never leave
+the server.
+
 ## Known, by design
+
+- An address that resolves to this server's own network by DNS passes the
+  import check (only addresses and local names are refused). Only a GM can import.
 
 - The whiteboard is one shared board. Everyone reads every version, so a
   drawing of the GM's is visible to the table (the crawler checks that it is,

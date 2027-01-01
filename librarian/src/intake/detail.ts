@@ -16,7 +16,7 @@ import { connectorContext, isRunning, prefixFor, prepareImages, type SyncDeps } 
 import { saveRecords } from './records.ts';
 import { entryPictures, withoutDuplicatePictures } from './images.ts';
 import { drainPictures, waitingPictures } from './imagequeue.ts';
-import { Bucket, addDetailCalls, budgetBucket, budgetDefaultOf, budgetOf, depthCounts, detailQueue, ensureTierSchema, getState, markWanted, queueLength, setSettings, storeEntry, tieredOf } from './tiers.ts';
+import { Bucket, addDetailCalls, budgetBucket, budgetDefaultOf, budgetOf, depthCounts, detailQueue, ensureTierSchema, getState, markWanted, mergeCache, queueLength, setSettings, storeEntry, tieredOf } from './tiers.ts';
 import { limitKeyOf, limiterState, limitsOf } from './ratelimit.ts';
 
 const busy = new Set<string>();
@@ -109,6 +109,8 @@ export async function readPages(d: SyncDeps, src: any, pages: { id: string; exte
     if (out.read > 0 && !out.failed) { made.limiter.outcome(true); refused.delete(src.id); }
     made.close();
     addDetailCalls(d.db, src.id, counter.detail);
+    // What the connector learned from these reads and wants at the next listing.
+    if (ts.next.cache && ts.next.cache !== state.cache) mergeCache(d.db, src.id, state.cache, ts.next.cache);
   }
   if (pictures.length || pictureOwners.size) {
     // Only these pictures are saved, and only the pages read here lose the pictures they no longer have: every other kind of record (and every

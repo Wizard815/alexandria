@@ -85,7 +85,7 @@ sources' published API docs (see `docs/API_VERIFICATION.md`) and are tested agai
 
 ## Admin library
 
-Admin > Library (Library group, after Worlds) picks a world and reuses the
+Admin > Library (People & worlds group) picks a world and reuses the
 Library page. An admin who is **not** the world's GM gets only the party copy
 (pages and files shared with the players) and cannot upload: being an admin does
 not open a world's secrets. An admin who is the world's GM gets the GM view and

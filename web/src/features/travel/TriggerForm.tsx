@@ -2,6 +2,7 @@
 // check, a group check, a passive score), for the whole party, one or some players at random, or players you pick;
 // sent at once or after you press Run.
 import { useWorld } from '../../lib/world.tsx';
+import { hasFeature } from '../registry.ts';
 import { Field } from '../../ui/index.tsx';
 import type { Trigger } from './api.ts';
 
@@ -18,12 +19,12 @@ export function TriggerForm({ value, onChange }: { value: Trigger | null; onChan
     <fieldset className="stack tight travel-trigger" data-testid="poi-trigger-form">
       <legend className="small"><b>⚡ When the party comes near</b></legend>
       <div className="tabs" role="radiogroup" aria-label="When the party comes near">
-        {([['', 'Nothing'], ['event', 'A story event'], ['check', 'A check']] as const).map(([v, l]) => (
+        {([['', 'Nothing'], ['event', 'A story event'], ['check', 'A check']] as const).filter(([v]) => v !== 'event' || t?.what === 'event' || hasFeature('encounters')).map(([v, l]) => (
           <button key={v} type="button" role="radio" aria-checked={(t?.what ?? '') === v} className={`btn small${(t?.what ?? '') === v ? ' on' : ''}`}
             onClick={() => (v ? set({ what: v, ...(v === 'check' ? { check } : {}) }) : onChange(null))}>{l}</button>
         ))}
       </div>
-      {t?.what === 'event' && <span className="tiny muted">Its story event if you pick one for it, or a random one that fits its place.</span>}
+      {t?.what === 'event' && <span className="tiny muted">Its story event if you pick one for it, or a random one that fits its place.{hasFeature('encounters') ? '' : ' The Encounters addon is off in this world, so nothing is sent.'}</span>}
       {t?.what === 'check' && (
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
           <select aria-label="Kind of check" value={check.kind} onChange={(e) => setCheck({ kind: e.target.value as any })}>

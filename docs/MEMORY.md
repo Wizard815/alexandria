@@ -90,7 +90,7 @@ somehow survives is never returned.
 A whole world is not left to the ticks above. A bulk build
 (`features/search/bulkbuild.ts`) embeds every waiting page copy, then reads
 every waiting copy into the story bible, in one pass. It is a job (`index-build`:
-Admin > Jobs shows its progress, it can be stopped, a restart resumes it), and
+the jobs bar on the admin pages shows its progress, it can be stopped, a restart resumes it), and
 its model calls go in at background priority so the table's requests still go
 first.
 
@@ -117,7 +117,7 @@ restart (or Stop, then "Index all now") carries on with what is still waiting,
 and fact vectors are only made for facts that have none. A build that stopped
 because the model failed is not started again by the tick at once: the wait
 doubles from 1 minute to 30 minutes, and a build someone asks for still runs.
-Admin > Jobs and Admin > Models show it with a progress bar.
+The jobs bar on the admin pages and Admin > Models show it with a progress bar.
 
 How wide it goes (`features/search/batching.ts`):
 
@@ -238,7 +238,7 @@ that runs, in order, and shows each step's progress:
    to a library page of the same name. Ones that cannot be mended are listed,
    never guessed. The home page and calendar index are rewritten.
 
-A step runs even when an earlier one had problems. It is a job: Admin > Jobs
+A step runs even when an earlier one had problems. It is a job: the admin jobs bar
 lists it, it can be stopped, a restart starts it again, and one runs per world
 at a time (not while a crawl runs). The last run is kept per world.
 

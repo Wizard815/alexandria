@@ -632,6 +632,9 @@ export function run(db: DB, sql: string, ...params: any[]): number {
   return Number(db.prepare(sql).run(...params).changes);
 }
 
+/** Whether a table is there: an addon's table is missing where the addon was never installed. */
+export const hasTable = (db: DB, name: string) => !!one(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name);
+
 export function tx<T>(db: DB, fn: () => T): T {
   db.exec('BEGIN');
   try {

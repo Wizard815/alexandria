@@ -4,7 +4,7 @@
 // timeouts, and streamed chunks with tool calls split across them.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChunkAssembler, ModelUnavailable, GM_PRIORITY, argosHeaders, chat, chatJson, chatStream, forgetLearned, learnedModes, setJobResolver, type JobConfig } from '../src/core/ai.ts';
+import { ChunkAssembler, ModelUnavailable, GM_PRIORITY, argosHeaders, chat, chatJson, chatStream, embed, forgetLearned, gateStats, learnedModes, setJobResolver, transcribe, type JobConfig } from '../src/core/ai.ts';
 
 type Reply = Response | ((body: any, n: number) => Response | Promise<Response>);
 interface Fake { d: any; calls: { url: string; headers: Record<string, string>; body: any }[] }
@@ -287,6 +287,35 @@ test('AI: chatStream copes with llama-server: no ids, no indexes, content and to
   asm.feed('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ id: 'a', function: { name: 'one', arguments: '{}' } }] } }] }) + '\n\n');
   asm.feed('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ id: 'b', function: { name: 'two', arguments: '{}' } }] } }] }) + '\n\n');
   assert.deepEqual(asm.toolCalls().map((c) => c.function.name), ['one', 'two']);
+});
+
+test('AI: parallel calls that all come with index 0 (Ollama and some gateways) stay separate calls', async () => {
+  const f = fake({}, sse([
+    chunk({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'search_library', arguments: '{"query":"bell"}' } }] }),
+    chunk({ tool_calls: [{ index: 0, id: 'call_2', type: 'function', function: { name: 'read_page', arguments: '{"pa' } }] }),
+    chunk({ tool_calls: [{ index: 0, function: { arguments: 'ge":"pg_1"}' } }] }),
+    chunk({}, 'tool_calls'), 'data: [DONE]',
+  ]));
+  const r = await chatStream(f.d, 'chat', { messages: msgs }, () => {});
+  assert.deepEqual(r.toolCalls.map((c) => [c.id, c.function.name, c.function.arguments]), [['call_1', 'search_library', '{"query":"bell"}'], ['call_2', 'read_page', '{"page":"pg_1"}']]);
+  // A nonsense index neither breaks the answer nor fills the memory.
+  const asm = new ChunkAssembler();
+  for (const index of [-1, 0.5, 2e9]) asm.feed('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index, id: 'a', function: { name: 'one', arguments: '' } }] } }] }) + '\n\n');
+  assert.deepEqual(asm.toolCalls().map((c) => c.function.name), ['one']);
+});
+
+test('AI: an answer whose body stalls after its headers times out, stops for the caller, and gives its place in the queue back', async () => {
+  const stalled = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"text":"')); } }), { headers: { 'Content-Type': 'application/json' } });
+  const d: any = { env: {}, fetch: async () => stalled() };
+  const running = () => gateStats().filter((g) => g.model === 'stall').reduce((n, g) => n + g.running, 0);
+  setJobResolver(() => ({ baseUrl: 'http://stall.test/v1', model: 'stall', options: { timeoutMs: 60 } }));
+  await assert.rejects(transcribe(d, new Uint8Array(4), 'audio/webm'), (e: any) => e instanceof ModelUnavailable && /stopped sending/.test(e.message));
+  await assert.rejects(chat(d, 'chat', { messages: msgs }), (e: any) => e instanceof ModelUnavailable && /stopped sending/.test(e.message));
+  setJobResolver(() => ({ baseUrl: 'http://stall.test/v1', model: 'stall' }));
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(embed(d, ['x'], ac.signal), (e: any) => e.name === 'AbortError');
+  assert.equal(running(), 0, 'nothing holds the queue');
 });
 
 test('AI: chatStream accepts a server that ignores stream:true and answers with plain JSON', async () => {

@@ -8,7 +8,7 @@
 //    party search index is built from it, so GM text cannot reach a player
 //    through search, lore, relations or an AI answer built on them.
 import type { FM, FMValue } from './frontmatter.ts';
-import { type Audience, AUDIENCE_MAX, RANK, calloutVariantLevel, headingNamedLevel, keyLevel, levelOfWord, maxLevel } from './levels.ts';
+import { type Audience, AUDIENCE_MAX, RANK, calloutVariantLevel, headingNamedLevel, headingWords, keyLevel, levelOfWord, maxLevel } from './levels.ts';
 
 export type Role = 'gm' | 'player' | 'guest';
 export type Visibility = 'gm' | 'party' | 'me';
@@ -78,6 +78,49 @@ function stripNested(v: FMValue, max: number): FMValue {
 const GM_HEADING = /\((dm|gm)( only)?\)|\[(dm|gm)\]|\b(dm|gm) only\b|^(secrets?|dm notes?|gm notes?|dm|gm)$/i;
 
 /**
+ * Cut out <!-- name --> ... <!-- /name --> regions, however they are nested. A marker may say more ("gm note", "gm: the
+ * lich"): with its own closing marker it opens a region, without one only the comment itself goes. A plain marker that is
+ * never closed hides the rest of the page.
+ */
+function cutRegions(s: string, names: string): string {
+  const same = (n: string) => (n === 'dm' ? 'gm' : n.replace(/^secrets$/, 'secret'));
+  const marks = [...s.matchAll(new RegExp(`<!--\\s*(/?)\\s*(${names})(?![a-z0-9])((?:(?!-->)[\\s\\S])*)-->`, 'gi'))]
+    .map((m) => ({ at: m.index!, end: m.index! + m[0].length, close: !!m[1], name: same(m[2].toLowerCase()), plain: /^[\s_-]*((only|notes?)\b)?\s*:?\s*$/i.test(m[3]) }));
+  let out = '';
+  let from = 0;
+  const open: string[] = [];
+  marks.forEach((m, i) => {
+    if (m.close) {
+      if (!open.length) { out += s.slice(from, m.at); from = m.end; return; }
+      // Closing an outer region closes what was left open inside it; a close that names another level ends the newest one.
+      const k = open.lastIndexOf(m.name);
+      open.length = k >= 0 ? k : open.length - 1;
+      if (!open.length) from = m.end;
+      return;
+    }
+    if (!open.length) out += s.slice(from, m.at);
+    if (m.plain || marks.slice(i + 1).some((x) => x.close && x.name === m.name)) open.push(m.name);
+    else if (!open.length) from = m.end;
+  });
+  return open.length ? out : out + s.slice(from);
+}
+
+/** The lines that open and close each code fence (a fence ends at the same mark, at least as long). One that never ends is not a fence here, so it can't hide a GM heading after it. */
+function fencedLines(lines: string[]): boolean[] {
+  const inside = lines.map(() => false);
+  for (let i = 0; i < lines.length; i++) {
+    const o = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[i]);
+    if (!o || (o[1][0] === '`' && o[2].includes('`'))) continue;
+    const shut = new RegExp(`^\\s*\\${o[1][0]}{${o[1].length},}\\s*$`);
+    const end = lines.findIndex((l, j) => j > i && shut.test(l));
+    if (end < 0) continue;
+    for (let j = i; j <= end; j++) inside[j] = true;
+    i = end;
+  }
+  return inside;
+}
+
+/**
  * Remove the parts of a Markdown body an audience may not read (the player
  * copy unless told otherwise):
  * - Obsidian comments %% ... %% (GM level)
@@ -88,60 +131,65 @@ const GM_HEADING = /\((dm|gm)( only)?\)|\[(dm|gm)\]|\b(dm|gm) only\b|^(secrets?|
  * - any heading marked (GM), [GM], "GM only", or titled Secrets / GM notes /
  *   Broker / Classified, together with everything under it until the next
  *   heading of the same or a higher level
- * A marker that is never closed hides the rest of the page rather than
- * leaking it. Parts at a level the audience may read are kept (the markers
+ * Regions may be nested. A marker that is never closed (a comment's %% too)
+ * hides the rest of the page rather than leaking it. Parts at a level the audience may read are kept (the markers
  * of a region are dropped). The GM audience gets the text unchanged.
  */
 export function redactMarkdown(body: string, audience: Audience = 'player'): string {
   if (audience === 'gm') return body;
   const max = AUDIENCE_MAX[audience];
   // Classified regions go first, and only a matching close ends one: no model or other reader ever sees them.
-  let s = body.replace(/<!--\s*classified\s*-->[\s\S]*?<!--\s*\/\s*classified\s*-->/gi, '');
-  s = s.replace(/<!--\s*classified\s*-->[\s\S]*$/i, '');
-  // Obsidian comments are GM level: kept (unwrapped) for an audience that may read the GM level.
-  s = max >= RANK.gm ? s.replace(/%%/g, '') : s.replace(/%%[\s\S]*?%%/g, '');
+  let s = cutRegions(body, 'classified');
   if (max >= RANK.gm) {
     s = s.replace(/<!--\s*\/?\s*(dm|gm|secret)\s*-->/gi, '');
   } else {
-    s = s.replace(/<!--\s*(dm|gm|secret)\s*-->[\s\S]*?<!--\s*\/\s*(dm|gm|secret)\s*-->/gi, '');
-    // An unclosed GM marker hides the rest of the page rather than leaking it.
-    s = s.replace(/<!--\s*(dm|gm|secret)\s*-->[\s\S]*$/i, '');
+    s = cutRegions(s, 'dm|gm|secrets?');
   }
   if (max >= RANK.broker) {
     s = s.replace(/<!--\s*\/?\s*broker\s*-->/gi, '');
   } else {
-    s = s.replace(/<!--\s*broker\s*-->[\s\S]*?<!--\s*\/\s*broker\s*-->/gi, '');
-    s = s.replace(/<!--\s*broker\s*-->[\s\S]*$/i, '');
+    s = cutRegions(s, 'broker');
   }
+  // Obsidian comments are GM level: kept (unwrapped) for an audience that may read the GM level. After the regions, so a stray
+  // %% can't swallow the marker that opens one; an unclosed comment runs to the end, as in Obsidian.
+  s = max >= RANK.gm ? s.replace(/%%/g, '') : s.replace(/%%[\s\S]*?(?:%%|$)/g, '');
 
   const out: string[] = [];
   const lines = s.split(/\r?\n/);
   let skipLevel = 0;
   let inHiddenCallout = false;
-  let fence = false;
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    const h = !fence ? /^(#{1,6})\s+(.*)$/.exec(line) : null;
+  let lazy = false;
+  const fenced = fencedLines(lines);
+  const secretTitle = (raw: string) => { const t = headingWords(raw); return RANK[maxLevel(headingNamedLevel(t), GM_HEADING.test(t) ? 'gm' : null)] > max; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = fenced[i];
+    const h = !fence ? /^ {0,3}(#{1,6})\s+(.*)$/.exec(line) : null;
     if (skipLevel) {
       if (h && h[1].length <= skipLevel) skipLevel = 0;
       else continue;
     }
-    if (h) {
-      const t = h[2].trim();
-      const lvl = maxLevel(headingNamedLevel(t), GM_HEADING.test(t) ? 'gm' : null);
-      if (RANK[lvl] > max) {
-        skipLevel = h[1].length;
-        continue;
-      }
+    if (h && secretTitle(h[2])) {
+      skipLevel = h[1].length;
+      continue;
+    }
+    // A heading underlined with === or ---. Only starts a hidden part: the same dashes are a plain divider to most people, so they never end one.
+    const under = !fence && !h && line.trim() && !/^\s*[>|]/.test(line) ? /^ {0,3}(=+|-+)\s*$/.exec(lines[i + 1] ?? '') : null;
+    if (under && secretTitle(line)) {
+      skipLevel = under[1][0] === '=' ? 1 : 2;
+      continue;
     }
     if (inHiddenCallout) {
-      if (/^\s*>/.test(line)) continue;
+      if (/^\s*>/.test(line)) { lazy = /^[\s>]*[^\s>]/.test(line); continue; }
+      // Markdown draws an unquoted line right under a callout's text inside the callout.
+      if (lazy && line.trim() && !h && !fence && !/^\s*([-*+]\s|\d+[.)]\s|(\*\s*){3,}$|(-\s*){3,}$|(_\s*){3,}$)/.test(line)) continue;
       inHiddenCallout = false;
     }
     // A callout opener, however deeply quoted: > [!broker], > > [!classified], > [!expand] Broker
-    const c = /^\s*(?:>\s*)+\[!([\w-]+)\][+-]?[ \t]*(.*)$/.exec(line);
+    const c = /^\s*(?:>\s*)+\[!([^\]]+)\][+-]?[ \t]*(.*)$/.exec(line);
     if (c && RANK[maxLevel(calloutVariantLevel(c[1]), levelOfWord(c[2]))] > max) {
       inHiddenCallout = true;
+      lazy = true;
       continue;
     }
     out.push(line);
@@ -151,20 +199,20 @@ export function redactMarkdown(body: string, audience: Audience = 'player'): str
 
 /**
  * Replace wiki links to GM-only pages so players don't learn those pages'
- * names: [[Hidden Cult]] -> (hidden), [[Hidden Cult|the cult]] -> the cult.
+ * names (`also` finds them by another name, an alias or a path): [[Hidden Cult]] -> (hidden), [[Hidden Cult|the cult]] -> the cult.
  */
-export function scrubHiddenLinks(text: string, hidden: Set<string>): string {
-  if (!hidden.size) return text;
+export function scrubHiddenLinks(text: string, hidden: Set<string>, also?: (target: string) => boolean): string {
+  if (!hidden.size && !also) return text;
   return text.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, target: string, label?: string) => {
-    if (!hidden.has(target.trim().toLowerCase())) return m;
+    if (!hidden.has(target.trim().toLowerCase()) && !also?.(target.trim())) return m;
     return label && label.trim().toLowerCase() !== target.trim().toLowerCase() ? label : '(hidden)';
   });
 }
 
-export function scrubHiddenValues<T>(v: T, hidden: Set<string>): T {
-  if (typeof v === 'string') return scrubHiddenLinks(v, hidden) as T;
-  if (Array.isArray(v)) return v.map((x) => scrubHiddenValues(x, hidden)) as T;
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubHiddenValues(x, hidden)])) as T;
+export function scrubHiddenValues<T>(v: T, hidden: Set<string>, also?: (target: string) => boolean): T {
+  if (typeof v === 'string') return scrubHiddenLinks(v, hidden, also) as T;
+  if (Array.isArray(v)) return v.map((x) => scrubHiddenValues(x, hidden, also)) as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubHiddenValues(x, hidden, also)])) as T;
   return v;
 }
 
@@ -206,7 +254,8 @@ export function levelAllows(level: string, audience: Audience): boolean {
 
 export interface WorldSettings {
   trackWeight: boolean;
-  coins: 'gsc' | 'all' | 'gold';
+  /** 'gsc', 'all', 'gold', or a list like 'pp,gp,sp,cp' (core/money.ts coinList). */
+  coins: string;
   partyPurse: boolean;
   gmEditsInventory: boolean;
   monsterHealth: 'none' | 'words' | 'bar' | 'exact';
@@ -263,11 +312,16 @@ export const DEFAULT_SETTINGS: WorldSettings = {
 
 // Settings added by features (src/features/*), with their validation.
 import type { SettingSpec } from '../features/types.ts';
+import { cleanCoins } from './money.ts';
 const FEATURE_SPECS: Record<string, SettingSpec> = {};
+
+/** Settings that moved from an addon to the Base System: an older package of the addon still declares them. */
+const MOVED = new Set(['shopWorldPricePct']);
 
 /** Called by the feature registry at load: adds a feature's settings and their defaults. */
 export function registerSettings(featureId: string, specs: Record<string, SettingSpec>) {
   for (const [k, spec] of Object.entries(specs)) {
+    if (MOVED.has(k) && k in FEATURE_SPECS) continue;
     if (k in DEFAULT_SETTINGS || k in FEATURE_SPECS) throw new Error(`Feature ${featureId}: setting ${k} already exists`);
     FEATURE_SPECS[k] = spec;
     (DEFAULT_SETTINGS as any)[k] = spec.default;
@@ -296,7 +350,7 @@ function checkFeatureSetting(k: string, spec: SettingSpec, v: unknown) {
 }
 
 /** Settings only the GM reads: where the WorldLore folder lives and what the GM's agent may do without asking. */
-const GM_ONLY_SETTINGS = ['worldLore', 'agentAutoApprove', 'agentAuto', 'agentName'] as const;
+const GM_ONLY_SETTINGS = ['worldLore', 'agentAutoApprove', 'agentAuto', 'agentName', 'encounterRewardCapCp'] as const;
 /** The settings as a viewer may read them (a player, a guest or a model asking as one gets no GM-only key). */
 export function settingsFor<T extends object>(s: T, role: string): Partial<T> {
   if (role === 'gm') return s;
@@ -309,7 +363,6 @@ export function settingsFor<T extends object>(s: T, role: string): Partial<T> {
 export function mergeSettings(cur: WorldSettings, patch: Record<string, unknown>): WorldSettings {
   const out: any = { ...cur };
   const enums: Record<string, readonly string[]> = {
-    coins: ['gsc', 'all', 'gold'],
     monsterHealth: ['none', 'words', 'bar', 'exact'],
     whiteboardWipe: ['gm', 'all'],
     requestDefault: ['gm', 'party'],
@@ -319,6 +372,7 @@ export function mergeSettings(cur: WorldSettings, patch: Record<string, unknown>
   for (const [k, v] of Object.entries(patch)) {
     if (FEATURE_SPECS[k]) { checkFeatureSetting(k, FEATURE_SPECS[k], v); out[k] = v; continue; }
     if (!(k in DEFAULT_SETTINGS)) throw new Error(`Unknown setting: ${k}`);
+    if (k === 'coins') { out[k] = cleanCoins(v); continue; }
     const d = (DEFAULT_SETTINGS as any)[k];
     if (enums[k]) {
       if (typeof v !== 'string' || !enums[k].includes(v)) throw new Error(`${k} must be one of ${enums[k].join(', ')}`);
