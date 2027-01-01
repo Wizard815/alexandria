@@ -570,14 +570,20 @@ func _dying(u: Dictionary) -> bool:
 
 func _fight_view() -> Dictionary:
 	var v: Dictionary = fight.duplicate(true)
-	# as the mod does: players get how hurt a foe looks, and its hit points only after a health check
+	# as the mod does: a player gets their own hero's numbers; the others show how they look (a foe's hit points only
+	# after a health check), and a roll's total goes to who rolled it
 	if role != "gm":
 		for u in v.units:
-			if u.side == "foe":
-				var share := float(u.hp) / maxf(1.0, float(u.max))
-				u["health"] = 0 if int(u.hp) <= 0 else (1 if share <= 0.25 else (2 if share <= 0.5 else (3 if share < 1.0 else 4)))
-				for k in ["ac", "opts"] + ([] if u.get("known", false) else ["hp", "max"]):
-					u.erase(k)
+			if str(u.get("ref", "")) == me and u.kind == "pc":
+				continue
+			var share := float(u.hp) / maxf(1.0, float(u.max))
+			u["health"] = 0 if int(u.hp) <= 0 else (1 if share <= 0.25 else (2 if share <= 0.5 else (3 if share < 1.0 else 4)))
+			for k in ["ac", "opts", "spells", "slots", "pact", "mana", "potions", "heal", "spent"] + ([] if u.get("known", false) else ["hp", "max"]):
+				u.erase(k)
+		for e in v.get("log", []):
+			if str(e.get("unit", "")) != "h-" + me:
+				for k in ["total", "dc"] + ([] if str(e.kind) in ["deathsave", "rise"] else ["face"]):
+					e.erase(k)
 	v["current"] = fight.order[fight.turn]
 	v["left"] = max(0, 6 - int(fight.moved))
 	return v

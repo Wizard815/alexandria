@@ -21,7 +21,7 @@
 //     fails a Constitution save after damage, drops, or casts another.
 //     In a world that casts with mana (the MANA house rule, 0.6) a spell costs mana from the hero's pool instead.
 //
-// Players never get a foe's hit points, only how it looks (healthOf). A health check (an action, Insight against
+// Players get their own hero's numbers only; foes and other heroes show how they look (healthOf). A health check (an action, Insight against
 // INSIGHT_DC) that succeeds shows that foe's hit points to the whole party for the rest of the fight.
 //
 // Pure functions: the routes in index.mjs load and save the state. `rng` is () => [0, 1).
@@ -691,18 +691,32 @@ export function healthOf(hp, max) {
   return hp <= 0 ? 0 : share <= 0.25 ? 1 : share <= 0.5 ? 2 : share < 1 ? 3 : 4;
 }
 
-/** What players see: everything but the foes' numbers (to hit, damage, armour, saves). */
-export function fightView(st, gm) {
+/**
+ * The fight as one viewer gets it. The Game Master gets all of it. A player (who: their account id) gets their own hero
+ * whole and everyone else as they look from across the table: no hit points, AC, attacks, spells or roll totals, for
+ * foes and for the other heroes. Only the fields named here are sent, so a new number is never sent by accident.
+ */
+export function fightView(st, gm, who = '') {
   if (!st) return null;
-  // a foe as players see it: nothing but these fields, so a new number on a unit is never sent by accident
-  const look = ({ id, side, ref, kind, name, look: pic, x, y, init, down, fled, conds, known, hp, max }) => ({
-    id, side, ref, kind, name, look: pic, x, y, init, down, fled, conds, health: healthOf(hp, max), ...(known ? { known, hp, max } : {}),
+  const now = { current: st.order[st.turn], left: Math.max(0, SPEED - st.moved) };
+  if (gm) return { ...st, ...now };
+  const own = (u) => u?.kind === 'pc' && !!who && u.ref === who;
+  // a condition without the DC that ends it
+  const conds = (u) => (u.conds ?? []).map(({ name, rounds, sheet }) => ({ name, ...(rounds ? { rounds } : {}), ...(sheet ? { sheet } : {}) }));
+  const look = ({ id, side, ref, kind, name, look: pic, x, y, init, down, fled, known, ds, hp, max }) => ({
+    id, side, ref, kind, name, look: pic, x, y, init, down, fled, health: healthOf(hp, max), ...(ds ? { ds } : {}), ...(known ? { known, hp, max } : {}),
   });
-  const units = st.units.map((u) => (gm || u.side === 'hero' ? u : look(u)));
-  // a foe's save shows as made or failed: its roll would give its bonus away
-  const foes = new Set(st.units.filter((u) => u.side !== 'hero').map((u) => u.id));
-  const seen = gm ? st.log : st.log.map((e) => { if (e.kind !== 'save' || !foes.has(e.unit)) return e; const { face, faces, total, dc, ...rest } = e; return rest; });
-  return { ...st, log: seen, units, current: st.order[st.turn], left: Math.max(0, SPEED - st.moved), stash: gm ? st.stash : undefined };
+  const units = st.units.map((u) => ({ ...(own(u) ? u : look(u)), conds: conds(u) }));
+  // what happened is for everyone; the die and its total only for who rolled it (a death save is a plain d20, no bonus)
+  const mine = new Set(st.units.filter(own).map((u) => u.id));
+  const ALL = ['n', 'round', 'kind', 'unit', 'target', 'amount', 'with', 'auto', 'ok', 'why', 'ab', 'cond', 'rounds', 'by', 'text', 'path', 'level', 'cell', 'r', 'ds'];
+  const ROLLER = ['face', 'faces', 'total', 'mode', 'bless', 'mana'];
+  const log = st.log.map((e) => {
+    const keys = mine.has(e.unit) ? [...ALL, ...ROLLER] : e.kind === 'deathsave' || e.kind === 'rise' ? [...ALL, 'face'] : ALL;
+    return Object.fromEntries(keys.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
+  });
+  const { v, id, room, ai, w, h, walls, order, turn, round, moved, acted, status, n } = st;
+  return { v, id, room, ai, w, h, walls, order, turn, round, moved, acted, status, n, log, units, ...now };
 }
 
 /** For the Game Master's Apply card: each hero's hit points before and after, death saves, conditions that stay

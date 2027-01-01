@@ -292,8 +292,11 @@ try {
   const pf = await api('GET', `${M}/fight/${dv.id}`, jess);
   check(pf.fight?.units?.find((u) => u.side === 'foe')?.opts === undefined, "players do not get the foes' numbers");
   check(pf.fight?.units?.filter((u) => u.side === 'foe').every((u) => !('hp' in u) && !('max' in u) && u.health >= 0) && fs.fight.units.find((u) => u.side === 'foe').hp > 0, "nor their hit points: only how hurt they look");
-  check(!(await api('GET', `${M}/state/${dv.id}`, jess)).fx?.foes?.some((f) => 'hp' in f), 'nor in the quick fight they replay');
+  const jfx = (await api('GET', `${M}/state/${dv.id}`, jess)).fx;
+  check(!jfx?.foes?.some((f) => 'hp' in f) && !jfx?.heroes?.some((h) => 'hp' in h && h.id !== jessId), 'nor in the quick fight they replay');
   const other = pf.fight.units.find((u) => u.kind === 'pc' && u.ref !== jessId);
+  check(['hp', 'max', 'ac', 'opts', 'spells', 'slots', 'potions', 'init'].filter((k) => k in other).join() === 'init' && pf.fight.units.find((u) => u.ref === jessId)?.hp > 0, "nor the other heroes' numbers: her own hero's only");
+  check(pf.fight.log.every((l) => l.total === undefined || l.unit === `h-${jessId}`) && !('start' in pf.fight), "nor anyone else's roll totals");
   check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: other.id, end: true }))._status === 403, "a player cannot run someone else's hero");
   const fe = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
   check(Array.isArray(fe.result?.heroes) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight === null, 'the GM ends it: hit points come back for the Apply card');

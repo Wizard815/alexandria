@@ -226,17 +226,25 @@ export function cleanFx(fx) {
   };
 }
 
-/** The replay as players get it: no foe's hit points, but how hurt it looks (healthOf) after each blow that lands on it. */
-export function fxForPlayers(fx) {
+/**
+ * The replay as a player (who: their account id) gets it: hit points for their own hero only. The foes and the other
+ * heroes have how hurt they look (healthOf), at the start and as a sixth number on each blow or heal that lands on them.
+ */
+export function fxForPlayers(fx, who = '') {
   if (!Array.isArray(fx?.foes) || !Array.isArray(fx?.blows)) return fx;
-  const hp = fx.foes.map((f) => f.hp);
+  const heroes = Array.isArray(fx.heroes) ? fx.heroes : [];
+  const side = (list) => list.map((u) => ({ now: u.hp, max: u.maxHp ?? u.hp, own: !!who && u.id === who }));
+  const H = side(heroes), F = side(fx.foes);
   return {
     ...fx, foes: fx.foes.map((f) => ({ look: f.look })),
+    heroes: heroes.map((h, i) => (H[i].own ? h : { id: h.id, look: h.look, health: healthOf(h.hp, h.maxHp) })),
     blows: fx.blows.map((b) => {
       const [from, , target, amount, kind] = b;
-      if (from !== 0 || (kind !== 0 && kind !== 4) || hp[target] === undefined) return b;
-      hp[target] = Math.max(0, hp[target] - amount);
-      return [...b, healthOf(hp[target], fx.foes[target].hp)];
+      if (kind === 1) return b;
+      const heals = kind === 2 || kind === 3, t = (from === 0 && !heals ? F : H)[target];
+      if (!t) return b;
+      t.now = heals ? Math.min(t.max, Math.max(0, t.now) + amount) : Math.max(0, t.now - amount);
+      return t.own ? b : [...b, healthOf(t.now, t.max)];
     }),
   };
 }
@@ -306,11 +314,11 @@ function roomsOut(d, runId, row, gm = true) {
   return out;
 }
 
-function stateOut(d, runId, worldId, gm = true) {
+function stateOut(d, runId, worldId, gm = true, who = '') {
   const s = rowOf(d, runId);
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
-  return { runId, atRoom: s?.at_room ?? '', order, fx: gm ? json(s?.fx, {}) : fxForPlayers(json(s?.fx, {})), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
+  return { runId, atRoom: s?.at_room ?? '', order, fx: gm ? json(s?.fx, {}) : fxForPlayers(json(s?.fx, {}), who), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
 }
 
 /**
@@ -484,7 +492,7 @@ export default {
     r.get('/info', handler(() => ({ version: MANIFEST.version, built: built(), play: `${PLAY_PATH}index.html`, looks: LOOKS, foeLooks: FOE_LOOKS, roomKinds: ROOM_KINDS })));
 
     // ---- where the party stands, the last quick fight, the dungeon plan, votes ----
-    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res), isGM(res))));
+    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res), isGM(res), me(res))));
     r.put('/state/:run', handler((req, res) => {
       gmOnly(res, 'Only the Game Master moves the party');
       const x = runOf(d, res, String(req.params.run));
@@ -498,7 +506,7 @@ export default {
       }
       if (b.fx !== undefined) patch.fx = JSON.stringify(cleanFx(b.fx));
       saveRow(d, x.id, W(res), patch);
-      return stateOut(d, x.id, W(res), isGM(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // The dungeon plan (GM): { rooms: { roomId: { from: roomId | '', kind } } }. `from` is the room it opens off; the
@@ -536,7 +544,7 @@ export default {
         }
       }
       saveRow(d, x.id, W(res), { rooms: JSON.stringify(next) });
-      return stateOut(d, x.id, W(res), isGM(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // A player's vote for where the party goes next ({ room } or { room: '' } to take it back).
@@ -548,7 +556,7 @@ export default {
       const votes = json(rowOf(d, x.id)?.votes, {});
       if (room) votes[me(res)] = room; else delete votes[me(res)];
       saveRow(d, x.id, W(res), { votes: JSON.stringify(votes) });
-      return stateOut(d, x.id, W(res), isGM(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // ---- looks: 30 hero looks, one per player per world; NPC companions have theirs in the party ----
@@ -698,7 +706,7 @@ export default {
       try { fightAct(f, u.id, { end: true }); } catch { return false; }
       return true;
     };
-    const fightOut = (res, f) => ({ fight: fightView(f, isGM(res)), ...(f && f.status !== 'on' ? { result: fightResult(f) } : {}) });
+    const fightOut = (res, f) => ({ fight: fightView(f, isGM(res), me(res)), ...(f && f.status !== 'on' && isGM(res) ? { result: fightResult(f) } : {}) });
     r.get('/fight/:run', oneAtATime(async (req, res) => {
       const x = runOf(d, res, String(req.params.run));
       const f = fightOf(x.id);

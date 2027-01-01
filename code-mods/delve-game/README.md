@@ -167,6 +167,10 @@ The board uses the plain mana cost: the MANA rules engine's extras (surges, dual
 - **Health check** (any hero, any distance, uses the action): click a foe and roll Insight. 12 or more shows that
   foe's hit points to the whole party until the fight ends; its AC stays hidden. A miss shows nothing, and they can
   try again on a later turn.
+- **Other heroes**: a player gets their own hero's numbers only. Another hero shows how hurt they look, their
+  conditions and their death save pips, never their hit points, AC, attacks or spells.
+- **Rolls**: everyone sees hits, misses, damage and made or failed saves; the die and its total go to the player who
+  rolled it and the Game Master. Death saves show to all.
 - The Combat page follows its own world setting for monster health (words by default).
 
 ## Install in Alexandria
@@ -195,7 +199,7 @@ export templates) and approve the mod again (its files changed).
 | `POST .../templates/draft` | GM | `{ id, size?, level?, party?, seed? }` -> `{ draft, check }` (the XP check) |
 | `POST .../templates/check` | GM | `{ draft, level?, party? }` -> the XP check again |
 | `POST .../templates`, `DELETE .../templates/:id` | GM | `{ runId \| draft, name, level? }` keep a delve or a draft as a template |
-| `GET .../fight/:run` | GM, players | the fight (players without the foes' hit points, AC, to-hit and damage), `result` when it is over |
+| `GET .../fight/:run` | GM, players | the fight (a player: their own hero's numbers and rolls only), and for the GM `result` when it is over |
 | `POST .../fight/:run` | GM | `{ foes, ai }` starts a fight (initiative from the dive), adds it to the Combat tracker |
 | `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
 | `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| cast: { spell, level?, target?, targets?, cell? } \| heal: { target } \| potion: { target? } \| stabilize: { target } \| insight: { target } \| deathSave \| dash \| end }` |
@@ -239,10 +243,10 @@ It answers on every address of the machine, so players can join from other devic
 
 ## Tests
 
-- `tools/test.sh`: 141 headless Godot checks (map layout, quick fights, the demo, GM and player views).
+- `tools/test.sh`: 142 headless Godot checks (map layout, quick fights, the demo, GM and player views).
 - `node --experimental-strip-types code-mods/delve-game/tools/alexandria-e2e.mjs . [out]` (from the repo root, with
   `web/dist` built): installs the mod in a fresh Alexandria demo, plays as the GM and a player in Chromium, checks the Delve log and the mod's state, and takes
-  screenshots. 106 checks.
+  screenshots. 108 checks.
 
 ## Files
 

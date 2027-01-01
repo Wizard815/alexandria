@@ -338,6 +338,8 @@ func _game_player() -> void:
 	await g.board.click_cell(Vector2i(int(me_u.x) + 2, int(me_u.y)))
 	check(int(g.board.current().x) == int(me_u.x) + 2, "a click moves the player's hero")
 	check(not g.board.unit("f-0").has("hp") and not g.board.unit("f-0").has("max") and g.board.health_text(g.board.unit("f-0")) == "UNHURT", "a player sees how a foe looks, not its hit points")
+	var pal: Dictionary = g.board.unit("h-acc_a")
+	check(not pal.has("hp") and not pal.has("ac") and not pal.has("opts") and g.board.health_text(pal) == "UNHURT" and g.board.unit("h-acc_j").has("hp"), "a player sees their own hero's numbers, and only how another hero looks")
 	await g.board.click_cell(Vector2i(10, 2))
 	check(int(demo._unit("f-0").hp) < 7 and g.board.health_share(g.board.unit("f-0")) < 1.0, "a click on a foe attacks it (a cantrip reaches), and its bar drops a step")
 	check(not g.board.mine(), "the turn passes after the action")

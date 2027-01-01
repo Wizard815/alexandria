@@ -97,7 +97,7 @@ func spell_def(key: String) -> Dictionary:
 	return {}
 
 
-## How full a unit's bar is. Players get no hit points for a foe, only how hurt it looks (4 unhurt to 0 down), unless
+## How full a unit's bar is. Players get no hit points for a foe or another hero, only how hurt they look (4 unhurt to 0 down), unless
 ## a health check showed them.
 func health_share(u: Dictionary) -> float:
 	if u.has("hp"):
@@ -177,7 +177,9 @@ func _show_entry(e: Dictionary) -> void:
 			game._float(game.W.STABLE if e.get("ok", false) else game.W.MISS, at, game.GOOD if e.get("ok", false) else game.MUTED)
 		"insight":
 			var seen: bool = e.get("ok", false)
-			game._float(game.W.INSIGHT_FLOAT % int(e.total), at, game.GOOD if seen else game.MUTED)
+			# the total is only sent to who rolled it
+			if e.has("total"):
+				game._float(game.W.INSIGHT_FLOAT % int(e.total), at, game.GOOD if seen else game.MUTED)
 			game.toast((game.W.INSIGHT_OK % [str(t.get("name", "")).to_upper(), health_text(t)]) if seen else game.W.INSIGHT_FAIL % str(t.get("name", "")).to_upper(), game.GOOD if seen else game.MUTED)
 		"cond":
 			game._float(game.W.COND_NAMES.get(str(e.cond), str(e.cond)).to_upper(), at, game.ACCENT)

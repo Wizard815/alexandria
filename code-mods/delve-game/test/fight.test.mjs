@@ -94,6 +94,43 @@ test('a health check uses the action; 12 or more shows the foe for the rest of t
   assert.equal(current(st).id, 'h-a', 'asking again costs nothing');
 });
 
+test("a player gets their own hero's numbers, nobody else's, and only their own rolls", () => {
+  const foes = [foe('Wolf', { hp: 60, hit: 30, rider: { cond: 'poisoned', save: 'con', dc: 17 } })];
+  const caster = { spells: ['bless'], slots: { 1: 3 }, spellDc: 15, spellHit: 7, saves: { con: 4 }, medicine: 5, insight: 6 };
+  const st = newFight({ heroes: [hero('a', caster), hero('b', { ...caster, hp: 9 })], foes, init: { a: 30, b: 25 }, ai: false, rng: seq(0.3) });
+  Object.assign(unit(st, 'f-0'), { x: 1, y: unit(st, 'h-b').y });
+  unit(st, 'h-a').x = 1;
+  unit(st, 'h-a').y = unit(st, 'h-b').y + 1;
+  act(st, 'h-a', { attack: { target: 'f-0' } }, seq(0.5));
+  act(st, 'h-b', { attack: { target: 'f-0' } }, seq(0.5));
+  act(st, 'f-0', { attack: { target: 'h-b' } }, seq(0.3)); // hits and poisons b, who rolls a save against the wolf's DC
+  const v = fightView(st, false, 'a');
+  const [mine, pal, wolf] = ['h-a', 'h-b', 'f-0'].map((id) => v.units.find((u) => u.id === id));
+  assert.ok(mine.hp === 20 && mine.ac === 14 && mine.opts.length && mine.slots[1] === 3, 'their own is whole');
+  const SEEN = ['id', 'side', 'ref', 'kind', 'name', 'look', 'x', 'y', 'init', 'down', 'fled', 'health', 'conds', 'ds'];
+  for (const u of [pal, wolf]) assert.deepEqual(Object.keys(u).filter((k) => !SEEN.includes(k)), [], u.id);
+  assert.ok(pal.health < 4 && pal.conds.some((c) => c.name === 'poisoned'), 'how the others look still shows');
+  const rolls = v.log.filter((l) => ['hit', 'crit', 'miss', 'save'].includes(l.kind));
+  assert.deepEqual(new Set(rolls.map((l) => l.unit)), new Set(['h-a', 'h-b', 'f-0']));
+  for (const l of rolls) {
+    assert.equal(l.total !== undefined, l.unit === 'h-a', JSON.stringify(l));
+    assert.equal(l.face !== undefined, l.unit === 'h-a', JSON.stringify(l));
+  }
+  for (const k of ['start', 'stash', 'used']) assert.ok(v[k] === undefined, k);
+  for (const k of ['"dc"', '"repeat"']) assert.ok(!JSON.stringify({ ...v, units: [pal, wolf] }).includes(k), k);
+  const all = fightView(st, true);
+  assert.ok(all.units.every((u) => u.hp !== undefined && u.ac) && all.log.some((l) => l.unit === 'f-0' && l.total), 'the GM gets everything');
+  // someone with no hero in the fight gets nobody's numbers
+  assert.ok(fightView(st, false).units.every((u) => u.hp === undefined));
+});
+
+test("a quick fight's replay gives a player their own hero's hit points only", () => {
+  const fx = cleanFx({ id: 'x', kind: 'fight', foes: [{ look: 1, hp: 20 }], heroes: [{ id: 'a', look: 1, hp: 10, maxHp: 20 }, { id: 'b', look: 2, hp: 20, maxHp: 20 }], blows: [[1, 0, 0, 3, 0], [1, 0, 1, 12, 0], [0, 0, 1, 50, 2], [1, 0, 1, 0, 1]] });
+  const p = fxForPlayers(fx, 'a');
+  assert.deepEqual(p.heroes, [{ id: 'a', look: 1, hp: 10, maxHp: 20 }, { id: 'b', look: 2, health: 4 }]);
+  assert.deepEqual(p.blows, [[1, 0, 0, 3, 0], [1, 0, 1, 12, 0, 2], [0, 0, 1, 50, 2, 4], [1, 0, 1, 0, 1]]);
+});
+
 test("a quick fight's replay gives players no foe's hit points", () => {
   const fx = cleanFx({ id: 'x', kind: 'fight', heroes: [], foes: [{ look: 1, hp: 20 }], blows: [[0, 0, 0, 10, 0], [0, 0, 0, 0, 1], [1, 0, 0, 3, 0], [0, 0, 0, 12, 4]] });
   const p = fxForPlayers(fx);

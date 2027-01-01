@@ -796,7 +796,7 @@ func _replay_fx(fx: Variant) -> void:
 		return # do not replay a fight from before the game was opened
 	_spawn_foes((fx.get("foes", []) as Array).map(func(f): return int(f.look)))
 	var hs: Array = fx.get("heroes", [])
-	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.hp)), "hero_max": hs.map(func(h): return int(h.maxHp)),
+	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.get("hp", h.get("health", 4)))), "hero_max": hs.map(func(h): return int(h.get("maxHp", 4))),
 		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.get("hp", 4)))}
 	busy = true
 	await play_fight(res)
@@ -831,7 +831,8 @@ func play_fight(res: Dictionary) -> void:
 		var kind: int = b[4]
 		if from == 0 and kind in [DelveBattle.HEAL, DelveBattle.POTION]:
 			if target < fighters.size():
-				fighters[target].hp = mini(int(fighters[target].hp) + amt, int(fighters[target].max))
+				# players get how another hero looks after it, not their hit points
+				fighters[target].hp = int(b[5]) if b.size() > 5 else mini(int(fighters[target].hp) + amt, int(fighters[target].max))
 			_float("+" + str(amt), party_pos + _hero_offset(target) + Vector2(0, -12), GOOD)
 		elif from == 0:
 			if target < foes.size():
@@ -850,7 +851,7 @@ func play_fight(res: Dictionary) -> void:
 				_float("-", party_pos + _hero_offset(target) + Vector2(0, -12), MUTED)
 			else:
 				if target < fighters.size():
-					fighters[target].hp = max(0, int(fighters[target].hp) - amt)
+					fighters[target].hp = int(b[5]) if b.size() > 5 else max(0, int(fighters[target].hp) - amt)
 				_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), party_pos + _hero_offset(target) + Vector2(0, -12), BAD)
 				if kind == DelveBattle.CRIT:
 					_shake()
