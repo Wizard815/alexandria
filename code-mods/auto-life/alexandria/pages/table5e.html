@@ -49,6 +49,16 @@
     <select id="sh-cat"><option value="">(all)</option><option>Weapon</option><option>Armor</option><option>Adventuring Gear</option><option>Tools</option><option>Mounts and Vehicles</option></select><button id="sh-go">Show</button></div>
   <div id="shop" class="scroll"></div>
 </section>
+<section id="rumour-box" hidden>
+  <h2>Rumours</h2>
+  <div class="row"><input id="ru-place" list="places" placeholder="town (default: the party)" style="width:13em"><select id="ru-die"><option>6</option><option selected>8</option><option>10</option><option>12</option><option>20</option></select><button id="ru-go">Table</button><button id="ru-roll">Roll</button></div>
+  <div id="rumours" class="scroll small"></div>
+</section>
+<section id="services-box" hidden>
+  <h2>Services here</h2>
+  <div class="row"><input id="sv-place" list="places" placeholder="town (default: the party)" style="width:13em"><button id="sv-go">Show</button></div>
+  <div id="services" class="small"></div>
+</section>
 <section id="dungeon-box" hidden><h2>Dungeons by CR</h2><div id="dungeons"></div><div id="dungeon"></div></section>
 <section id="standing-box" hidden><h2>Standing with the sides</h2><div id="standing"></div></section>
 <section id="links-box" hidden>
@@ -90,7 +100,7 @@ const stat = (s) => (s ? `<a title="${esc(s.compendium)}">${esc(s.stat_block)}</
 function encTable(t) {
   if (!t.rows.length) return `<p class="muted">${esc(t.note || 'Nobody is out there.')}</p>`;
   return `<table><tr><th>d100</th><th>who</th><th>how many</th><th>stat block</th><th>XP · for the party</th></tr>${t.rows.map((r) => `<tr${t.result === r ? ' class="hot"' : ''}><td>${r.d100[0]}–${r.d100[1]}</td><td>${esc(r.what)}${r.leader ? `<br><span class="small muted">led by ${esc(r.leader)}</span>` : ''}</td><td>${r.heads}</td><td>${stat(r.stat)}</td><td>${r.fight ? `${r.fight.xp ?? '–'} · ${esc(r.fight.difficulty)}${r.fight.note ? `<br><span class="small muted">${esc(r.fight.note)}</span>` : ''}` : '<span class="muted">a meeting</span>'}</td></tr>`).join('')}</table>
-    ${t.roll ? `<p>Rolled <b>${t.roll}</b>: ${esc(t.result?.what ?? '')}</p>` : ''}<p class="small muted">${esc(t.from)}</p>`;
+    ${t.danger_word ? `<p class="small">Danger here: <b>${esc(t.danger_word)}</b> (${t.danger})</p>` : ''}${t.rough_note ? `<p class="small muted">${esc(t.rough_note)}</p>` : ''}${t.roll ? `<p>Rolled <b>${t.roll}</b>: ${esc(t.result?.what ?? '')}</p>` : ''}<p class="small muted">${esc(t.from)}</p>`;
 }
 async function encounters(roll) {
   const t = await call('GET', `5e/encounters?${qs({ place: el('enc-place').value, days: el('enc-days').value, region: el('enc-region').value, roll: roll ? 1 : '' })}`);
@@ -99,13 +109,22 @@ async function encounters(roll) {
 async function travel() {
   const t = await call('GET', `5e/travel?${qs({ from: el('tr-from').value, to: el('tr-to').value, pace: el('tr-pace').value })}`);
   el('travel').innerHTML = `<p><b>${esc(t.from)} → ${esc(t.to)}</b>: ${t.miles} miles, ${t.days} days at a ${esc(t.pace)} pace${t.pace_effect ? ` (${esc(t.pace_effect)})` : ''}${t.closed ? ' · <span class="err">a road is closed</span>' : ''} · chance of a hostile meeting ${Math.round(t.chance_of_a_hostile_meeting * 100)}%</p>
-    <table><tr><th>leg</th><th>by</th><th>miles</th><th>days</th><th>a day</th><th>on it now</th></tr>${t.legs.map((l) => `<tr><td>${esc(l.from)} → ${esc(l.to)}</td><td>${esc(l.by)}, ${esc(l.terrain)}${l.closed ? ' <span class="err">closed</span>' : ''}</td><td>${l.miles}</td><td>${l.days}</td><td>${Math.round(l.encounter_chance_per_day * 100)}%</td><td class="small">${l.threats.map(esc).join('<br>')}</td></tr>`).join('')}</table>
+    <table><tr><th>leg</th><th>by</th><th>miles</th><th>days</th><th>a day</th><th>on it now</th></tr>${t.legs.map((l) => `<tr><td>${esc(l.from)} → ${esc(l.to)}</td><td>${esc(l.by)}, ${esc(l.terrain)}${l.closed ? ' <span class="err">closed</span>' : ''}</td><td>${l.miles}</td><td>${l.days}</td><td>${Math.round(l.encounter_chance_per_day * 100)}%</td><td class="small">${l.danger_word ? `<b>${esc(l.danger_word)}</b>${l.rough ? ' (rough)' : ''}<br>` : ''}${l.threats.map(esc).join('<br>')}${(l.hazards || []).length ? `<br><i>${l.hazards.map((h) => esc(h.name)).join(', ')}</i>` : ''}</td></tr>`).join('')}</table>
+    ${t.rough_note ? `<p class="small muted">${esc(t.rough_note)}</p>` : ''}${(t.hazards || []).length ? `<p class="small"><b>SRD hazards</b>${t.season ? ` (${esc(t.season)})` : ''}: ${t.hazards.map((h) => `${esc(h.name)}: ${esc(h.summary || '')}`).join(' · ')}</p>` : ''}
     <p class="small muted">${esc(t.forced_march)}. ${esc(t.from_note)}.</p>`;
 }
 async function shop() {
   const s = await call('GET', `5e/shop?${qs({ place: el('sh-place').value, category: el('sh-cat').value })}`);
   el('shop').innerHTML = `<p class="small muted">${Object.entries(s.categories).map(([k, v]) => `${esc(k)} ×${v.factor} (${esc(v.by)})`).join(' · ')}</p>
     <table><tr><th>item</th><th>SRD</th><th>here</th><th></th></tr>${s.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${i.srd_gp} gp</td><td>${i.gp} gp</td><td class="small">${esc(i.dear)}</td></tr>`).join('')}</table>`;
+}
+async function rumours(roll) {
+  const t = await call('GET', `5e/rumours?${qs({ place: el('ru-place').value, die: el('ru-die').value, roll: roll ? 1 : '' })}`);
+  el('rumours').innerHTML = `<table><tr><th>d${t.die}</th><th>players hear</th><th>truth (Game Master only)</th></tr>${t.rows.map((r) => `<tr${t.result && t.result.roll === r.roll ? ' class="hot"' : ''}><td>${esc(r.roll)}</td><td>${esc(r.text)}</td><td class="muted">${esc(r.truth_note)}</td></tr>`).join('')}</table>`;
+}
+async function services() {
+  const s = await call('GET', `5e/services?${qs({ place: el('sv-place').value })}`);
+  el('services').innerHTML = `<table><tr><th>service</th><th>SRD</th><th>here</th><th></th></tr>${s.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.srd_gp} gp ${esc(r.unit || '')}</td><td>${r.gp} gp</td><td class="muted">${esc(r.by || '')}</td></tr>`).join('')}</table>`;
 }
 async function dungeons() {
   const l = (await call('GET', '5e/dungeon')).dungeons;
@@ -136,7 +155,7 @@ async function start() {
   try {
     err(null);
     const s = await call('GET', '5e/settings');
-    for (const id of ['party-box', 'enc-box', 'travel-box', 'shop-box', 'dungeon-box', 'standing-box', 'links-box', 'recap-box']) el(id).hidden = false;
+    for (const id of ['party-box', 'enc-box', 'travel-box', 'shop-box', 'rumour-box', 'services-box', 'dungeon-box', 'standing-box', 'links-box', 'recap-box']) el(id).hidden = false;
     el('off').hidden = true;
     el('levels').value = (s.settings.party || []).join(', ');
     el('pace').value = s.settings.pace;
@@ -156,6 +175,9 @@ el('enc-go').addEventListener('click', () => act(() => encounters(false)));
 el('enc-roll').addEventListener('click', () => act(() => encounters(true)));
 el('tr-go').addEventListener('click', () => act(travel));
 el('sh-go').addEventListener('click', () => act(shop));
+el('ru-go').addEventListener('click', () => act(() => rumours(false)));
+el('ru-roll').addEventListener('click', () => act(() => rumours(true)));
+el('sv-go').addEventListener('click', () => act(services));
 el('ln-go').addEventListener('click', () => act(async () => { await call('POST', '5e/links', { key: el('ln-key').value.trim(), monster: el('ln-mon').value.trim() || null }); await links(); }));
 el('rc-go').addEventListener('click', () => act(recap));
 el('rc-close').addEventListener('click', () => act(async () => { await call('POST', '5e/recap/close', {}); await recap(); }));

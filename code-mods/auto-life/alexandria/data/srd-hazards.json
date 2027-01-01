@@ -1,0 +1,300 @@
+{
+	"_read_me": "Made by tools/make_srd_hazards.mjs from Alexandria's built-in SRD 5.1 and SRD 5.2.1 modules. Short summaries in the kit's own words, each checked against the card it cites (refs: the Compendium id); the full rule is that card. not_in_srd: environment topics neither file has; the Game Master rules those. Which hazard fits which land is the kit's default, in alexandria/hazards5e.mjs.",
+	"license": "CC-BY-4.0",
+	"attribution": [
+		"This work includes material taken from the System Reference Document 5.1 (\"SRD 5.1\") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+		"This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
+	],
+	"sources": {
+		"5.1": {
+			"file": "srd-2014.json",
+			"version": "5.1",
+			"license": "CC-BY-4.0"
+		},
+		"5.2.1": {
+			"file": "srd-2024.json",
+			"version": "5.2.1",
+			"license": "CC-BY-4.0"
+		}
+	},
+	"hazards": [
+		{
+			"id": "falling",
+			"name": "Falling",
+			"srd": [
+				"5.1",
+				"5.2.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-falling",
+					"term": "Falling"
+				},
+				{
+					"srd": "5.2.1",
+					"id": "rule-falling",
+					"term": "Falling"
+				}
+			],
+			"save": null,
+			"damage": "1d6 bludgeoning per 10 ft fallen, at most 20d6",
+			"summary": "A fall deals 1d6 bludgeoning per 10 feet (at most 20d6); the faller lands prone unless it took no damage."
+		},
+		{
+			"id": "difficult-terrain",
+			"name": "Difficult terrain",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-difficult-terrain",
+					"term": "Difficult Terrain"
+				}
+			],
+			"save": null,
+			"damage": null,
+			"summary": "Each foot of movement costs 1 extra foot. The SRD lists undergrowth, rubble, snow and shallow bogs among its examples."
+		},
+		{
+			"id": "climbing",
+			"name": "Climbing",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-special-types-of-movement",
+					"term": "Special Types of Movement"
+				}
+			],
+			"save": {
+				"check": "Strength (Athletics)",
+				"dc": null,
+				"when": "slippery or few handholds, at the Game Master's option"
+			},
+			"damage": null,
+			"summary": "Without a climbing speed, each foot climbed costs 1 extra foot (2 in difficult terrain). A slippery face or one with few holds can call for a Strength (Athletics) check; the SRD sets no DC."
+		},
+		{
+			"id": "swimming",
+			"name": "Swimming and rough water",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-special-types-of-movement",
+					"term": "Special Types of Movement"
+				}
+			],
+			"save": {
+				"check": "Strength (Athletics)",
+				"dc": null,
+				"when": "to gain distance in rough water"
+			},
+			"damage": null,
+			"summary": "Without a swimming speed, each foot swum costs 1 extra foot (2 in difficult terrain). Making headway in rough water can call for a Strength (Athletics) check; the SRD sets no DC."
+		},
+		{
+			"id": "suffocating",
+			"name": "Suffocating",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-suffocating",
+					"term": "Suffocating"
+				}
+			],
+			"save": null,
+			"damage": null,
+			"summary": "Breath holds for 1 + Con modifier minutes (at least 30 s). Out of air, a creature lasts Con modifier rounds (at least 1), then drops to 0 hit points and is dying."
+		},
+		{
+			"id": "obscured",
+			"name": "Obscured areas",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-vision-and-light",
+					"term": "Vision and Light"
+				}
+			],
+			"save": null,
+			"damage": null,
+			"summary": "Lightly obscured (dim light, patchy fog, moderate foliage): disadvantage on sight-based Wisdom (Perception). Heavily obscured (darkness, opaque fog, dense foliage): effectively blinded. Night outdoors is darkness."
+		},
+		{
+			"id": "water",
+			"name": "Water (thirst)",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-food-and-water",
+					"term": "Food and Water"
+				}
+			],
+			"save": {
+				"check": "Constitution saving throw",
+				"dc": 15,
+				"when": "drank only half the water needed that day"
+			},
+			"damage": null,
+			"summary": "Needs 1 gallon of water a day, 2 if the weather is hot. On half that: DC 15 Constitution save or 1 exhaustion level at day end; on less: 1 level, no save. Already exhausted: 2 levels."
+		},
+		{
+			"id": "food",
+			"name": "Food (hunger)",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "rule-food-and-water",
+					"term": "Food and Water"
+				}
+			],
+			"save": null,
+			"damage": null,
+			"summary": "Needs 1 lb of food a day (half rations count as half a day without). After 3 + Con modifier days without (at least 1), 1 exhaustion level each further day."
+		},
+		{
+			"id": "temperature",
+			"name": "Freezing or scorching temperatures",
+			"srd": [
+				"5.1"
+			],
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "condition-exhaustion",
+					"term": "Exhaustion"
+				}
+			],
+			"save": null,
+			"damage": null,
+			"summary": "The SRD 5.1 names long exposure to freezing or scorching temperatures as a cause of exhaustion, but gives no DC or schedule: the Game Master sets them."
+		}
+	],
+	"effects": [
+		{
+			"id": "exhaustion",
+			"name": "Exhaustion",
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "condition-exhaustion",
+					"term": "Exhaustion"
+				},
+				{
+					"srd": "5.2.1",
+					"id": "condition-exhaustion",
+					"term": "Exhaustion"
+				}
+			],
+			"by": {
+				"5.1": "Six levels, each adding to the last: disadvantage on checks, speed halved, disadvantage on attacks and saves, HP max halved, speed 0, death. A long rest with food and drink removes 1.",
+				"5.2.1": "Each level takes 2 from every d20 test and 5 ft from speed; level 6 is death. A long rest removes 1 level."
+			}
+		},
+		{
+			"id": "prone",
+			"name": "Prone",
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "condition-prone",
+					"term": "Prone"
+				},
+				{
+					"srd": "5.2.1",
+					"id": "condition-prone",
+					"term": "Prone"
+				}
+			],
+			"by": {
+				"5.1": "Crawls or spends movement to stand; disadvantage on attacks; nearby attackers have advantage.",
+				"5.2.1": "Crawls or spends half its speed to stand; disadvantage on attacks; attackers within 5 ft have advantage."
+			}
+		},
+		{
+			"id": "blinded",
+			"name": "Blinded",
+			"refs": [
+				{
+					"srd": "5.1",
+					"id": "condition-blinded",
+					"term": "Blinded"
+				},
+				{
+					"srd": "5.2.1",
+					"id": "condition-blinded",
+					"term": "Blinded"
+				}
+			],
+			"by": {
+				"5.1": "Fails sight checks; attacks against it have advantage, its own disadvantage.",
+				"5.2.1": "Fails sight checks; attacks against it have advantage, its own disadvantage."
+			}
+		}
+	],
+	"not_in_srd": [
+		{
+			"topic": "extreme cold",
+			"gear": [
+				{
+					"srd": "5.2.1",
+					"id": "item-bedroll",
+					"term": "Bedroll"
+				},
+				{
+					"srd": "5.2.1",
+					"id": "item-blanket",
+					"term": "Blanket"
+				}
+			]
+		},
+		{
+			"topic": "extreme heat",
+			"gear": []
+		},
+		{
+			"topic": "strong wind",
+			"gear": []
+		},
+		{
+			"topic": "heavy precipitation",
+			"gear": []
+		},
+		{
+			"topic": "high altitude",
+			"gear": []
+		},
+		{
+			"topic": "frigid water",
+			"gear": []
+		},
+		{
+			"topic": "thin ice",
+			"gear": []
+		},
+		{
+			"topic": "slippery ice",
+			"gear": []
+		}
+	]
+}

@@ -193,3 +193,23 @@ test('a band named for its side reads plainly', () => {
   assert.equal(tb.rows[0].what, 'a band of Deep Things (roaming) near Mine');
   assert.equal(tb.rows[1].what, 'Trolls raiders (raiding) near Ford');
 });
+
+test('the engine\'s danger, a band part way along a road, rough numbers in far regions', () => {
+  const quiet = { days: 1, bands: [], lairs: [] };
+  assert.equal(t.encounterChance(quiet), 0);
+  assert.ok(t.encounterChance({ ...quiet, danger: 0.4 }) > 0.4, 'a road where raids happened this week is risky even with nobody on it now');
+  assert.ok(t.encounterChance({ ...quiet, danger: 5 }) <= 0.95, 'danger is clamped, the chance capped');
+  assert.equal(t.whereBand({ at: 'a', at_name: 'Ash', to: 'b', to_name: 'Birch', t: 0.4 }), 'between Ash and Birch (40% of the way)');
+  assert.equal(t.whereBand({ at: 'a', at_name: 'Ash', to: 'b', t: 0 }), 'near Ash');
+  assert.equal(t.dangerWord(0.05), 'quiet');
+  assert.equal(t.dangerWord(0.8), 'deadly');
+  const band = { side: 'orcs', side_name: 'Orcs', side_kind: 'monster', kind: 'orcs', job: 'raid', at: 'a', at_name: 'Ash', to: 'b', to_name: 'Birch', t: 0.5, heads: 5, hostile_to_travellers: true, rough: true };
+  const tab = t.regionTable({ day: 9, lairs: [], bands: [band], danger: 0.3, rough: true });
+  assert.ok(tab.rows[0].what.includes('between Ash and Birch') && tab.rows[0].rough);
+  assert.equal(tab.danger_word, 'unsettled');
+  assert.ok(tab.rough_note.startsWith('rough'));
+  assert.equal(t.regionTable({ day: 9, lairs: [], bands: [{ ...band, rough: false }], danger: -1 }).rough_note, undefined, 'not rough, no note; no one danger for the whole world');
+  const route = { from_name: 'Ash', to_name: 'Birch', danger: 0.2, rough: true, legs: [{ a_name: 'Ash', b_name: 'Birch', by: 'road', terrain: 'plains', days: 1, danger: 0.2, rough: true, lairs: [], bands: [band] }] };
+  const tr = t.travel(route, t.settingsOf());
+  assert.ok(tr.legs[0].threats[0].includes('between Ash and Birch') && tr.legs[0].rough && tr.legs[0].danger_word === 'unsettled' && tr.rough_note);
+});

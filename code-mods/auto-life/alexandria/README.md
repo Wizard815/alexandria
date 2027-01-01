@@ -118,12 +118,14 @@ are at a 5e table, with the SRD's own numbers. Everything is GM-only; tell the p
 | --- | --- |
 | Stat blocks (`auto_life_5e_npc`) | A named person as the strongest SRD person of their class or role whose CR fits their power (a knight-born with power 12 is a Knight, CR 3; a weak one a Guard). Compendium id, CR, AC, HP, why. |
 | Encounter tables (`auto_life_5e_encounters`) | A d100 table for a region (`*` for the whole world), or within some days of a place (default: 2 days around the party), from who is really out there: lairs (a quarter of their heads goes out), raiders and prowlers on the roads, and the patrols and caravans you could meet instead. Each row: its SRD stat block, how many, its XP, and how hard for the party (SRD 5.2.1 budgets). When the sim has 40 goblins out, it says so, and how many of them would be a fair fight. |
-| Travel (`auto_life_5e_travel`) | A trip over the sim's roads at a fast, normal or slow pace (SRD travel pace and forced march): miles, days and hours per leg, closed roads, who is on each road now, and the kit's estimate of the chance a day of a hostile meeting. |
+| Travel (`auto_life_5e_travel`) | A trip over the sim's roads at a fast, normal or slow pace (SRD travel pace and forced march): miles, days and hours per leg, closed roads, who is on each road now (bands part way along a road say where), the engine's danger on each road (raids, clashes and marches of the last week: quiet to deadly), the kit's estimate of the chance a day of a hostile meeting, and the SRD hazards that fit each road's land, season and weather (falling, climbing, swimming, food and water, temperature). Numbers from a far region, which the sim works out only every few days, are marked rough. |
 | Prices (`auto_life_5e_shop`) | The SRD's priced gear at a town's prices: each category follows its goods there against the same goods elsewhere (no iron after a siege: swords are dear). `POST 5e/buy` takes what the party bought out of the sim's stock. |
 | Downtime (`auto_life_5e_downtime`) | Crafting, practicing a profession, recuperating, researching and training (SRD 5.1) at the town's prices. Research there turns up what the living world knows (news, leads, minds): you pick. |
 | Standing (`auto_life_5e_standing`) | Each side's standing with the party on the -3..+3 faction scale, from what its named people and its lord really think of the party (sway, deeds, the Director). |
 | Dungeons (`auto_life_5e_dungeon`) | A dungeon's rank as a CR band, and each floor's monsters (the sim's own kinds and numbers) as stat blocks with XP and difficulty. A kind with no SRD match lists SRD suggestions in the band for you to link. |
 | Links (`auto_life_5e_link`) | Which SRD stat block a side, kind, class, role, person or kind of band is. A monster side gets one only by its plain name (goblins are Goblin) or by your link: what a monster is belongs to your world, so it is never guessed. Bandit sides are the SRD Bandit and patrols are Guards until you link another. |
+| Rumours (`auto_life_5e_rumours`) | A tavern rumour table (d6 to d20) from the public news that really reached a town. Old or far news comes garbled (numbers grow, a person becomes "one of the <side>", a place becomes its region); each row's truth note, for you only, says what really happened. Hidden or unapproved news never shows. |
+| Services (`auto_life_5e_services`) | The SRD 5.1 services the Compendium holds (hirelings skilled and untrained, a night at a poor inn, rations, animal feed, stabling) at the town's prices, and what hirelings cost for some days. |
 | Recap (`auto_life_5e_recap`) | Since the last session: the big news, your own records (Director log), the fights the party won (`auto_life_5e_fight`) and XP each. End the session to start the next recap there. |
 
 Settings (`GET/POST 5e/settings`): `party` (the characters' levels), `pace`, `miles_per_day` (24: a sim travel day is a
@@ -133,7 +135,9 @@ where its numbers came from.
 
 **Credits.** The 5e numbers and the names, CR and prices of monsters and gear come from the System Reference Document
 5.1 (and the XP budget per character from SRD 5.2.1) by Wizards of the Coast LLC, licensed under CC BY 4.0
-(`alexandria/data/`, built from Alexandria's own SRD module by `tools/make_srd_index.mjs`). No rules text is copied: the
+(`alexandria/data/`, built from Alexandria's own SRD modules by `tools/make_srd_index.mjs`, `make_srd_services.mjs`
+and `make_srd_hazards.mjs`). What the SRD files do not hold (extreme cold or heat, wind, thin ice, messengers, tolls,
+passage, meals) is left out and listed, never filled in from memory. No rules text is copied: the
 full cards are in Alexandria's Compendium under the same ids. `GET 5e/credits` gives the attribution.
 
 ## What players and the GM see

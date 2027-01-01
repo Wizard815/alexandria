@@ -1,0 +1,70 @@
+{
+	"_read_me": "Made by tools/make_srd_services.mjs from Alexandria's built-in SRD 5.1 module. Names and prices only. The module has no Services or Food, Drink and Lodging table, so only what it holds is here: priced gear that is a day's keep and the coin examples of its Equipment rule. A town's factor on these is the kit's estimate (alexandria/services5e.mjs).",
+	"source": "5e 2014 (SRD 5.1)",
+	"version": "5.1",
+	"license": "CC-BY-4.0",
+	"attribution": [
+		"This work includes material taken from the System Reference Document 5.1 (\"SRD 5.1\") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+		"This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
+	],
+	"missing": [
+		"messenger",
+		"road or gate toll",
+		"ship's passage",
+		"coach cab",
+		"inn stays by lifestyle",
+		"meals and drink"
+	],
+	"services": [
+		{
+			"id": "hire-untrained",
+			"name": "Laborer's work (untrained hireling)",
+			"kind": "untrained",
+			"unit": "half a day",
+			"gp": 0.1,
+			"source": "SRD 5.1 rule: Equipment (rule-equipment)"
+		},
+		{
+			"id": "hire-skilled",
+			"name": "Skilled artisan's day (skilled hireling)",
+			"kind": "skilled",
+			"unit": "per day",
+			"gp": 1,
+			"source": "SRD 5.1 rule: Equipment (rule-equipment)"
+		}
+	],
+	"food_lodging": [
+		{
+			"id": "lodging-poor-inn",
+			"name": "Night's rest in a poor inn",
+			"kind": "lodging",
+			"unit": "per night",
+			"gp": 0.1,
+			"source": "SRD 5.1 rule: Equipment (rule-equipment)"
+		},
+		{
+			"id": "item-rations-1-day",
+			"name": "Rations (1 day)",
+			"kind": "food",
+			"unit": "per day",
+			"gp": 0.5,
+			"source": "SRD 5.1 equipment: Adventuring Gear"
+		},
+		{
+			"id": "item-animal-feed-1-day",
+			"name": "Animal Feed (1 day)",
+			"kind": "feed",
+			"unit": "per day",
+			"gp": 0.05,
+			"source": "SRD 5.1 equipment: Mounts and Vehicles"
+		},
+		{
+			"id": "item-stabling-1-day",
+			"name": "Stabling (1 day)",
+			"kind": "stabling",
+			"unit": "per day",
+			"gp": 0.5,
+			"source": "SRD 5.1 equipment: Mounts and Vehicles"
+		}
+	]
+}

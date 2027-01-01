@@ -179,7 +179,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
   assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push',
-    'auto_life_5e_npc', 'auto_life_5e_encounters', 'auto_life_5e_travel', 'auto_life_5e_shop', 'auto_life_5e_downtime', 'auto_life_5e_standing', 'auto_life_5e_dungeon', 'auto_life_5e_link', 'auto_life_5e_fight', 'auto_life_5e_recap']);
+    'auto_life_5e_npc', 'auto_life_5e_encounters', 'auto_life_5e_travel', 'auto_life_5e_shop', 'auto_life_5e_downtime', 'auto_life_5e_standing', 'auto_life_5e_dungeon', 'auto_life_5e_link', 'auto_life_5e_fight', 'auto_life_5e_rumours', 'auto_life_5e_services', 'auto_life_5e_recap']);
   assert.ok(mod.mcpTools.filter((t) => t.name.startsWith('auto_life_5e')).every((t) => t.gmOnly), '5e tools are GM only');
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
@@ -522,6 +522,19 @@ test('5e table tools: stat blocks, encounters, travel, shops, downtime, standing
   assert.equal(tr.body.pace, 'fast');
   assert.ok(tr.body.legs.length >= 1 && tr.body.miles > 0 && tr.body.chance_of_a_hostile_meeting >= 0);
   assert.equal((await call('GET', '/5e/travel', { query: { from: a.id, to: towns[1].id, pace: 'gallop' } })).statusCode, 400);
+  assert.ok(tr.body.danger >= 0 && tr.body.danger <= 1 && tr.body.legs.every((l) => Array.isArray(l.hazards) && l.danger >= 0), 'travel: the engine\'s danger, and hazards per leg');
+  assert.ok(Array.isArray(tr.body.hazards) && Array.isArray(tr.body.hazards_not_in_srd) && typeof tr.body.season === 'string');
+
+  const rum = (await call('GET', '/5e/rumours', { query: { place: a.id, die: '6' } })).body;
+  assert.equal(rum.die, 6);
+  assert.ok(rum.rows.length >= 3 && rum.rows.every((x) => typeof x.text === 'string' && x.truth_note), JSON.stringify(rum).slice(0, 400));
+  assert.ok((await call('GET', '/5e/rumours', { query: { place: a.id, roll: '1' } })).body.result);
+  assert.equal((await call('GET', '/5e/rumours', { query: { place: a.id, die: '7' } })).statusCode, 400);
+  assert.equal((await call('GET', '/5e/rumours', { role: 'player', query: { place: a.id } })).statusCode, 403, 'rumours with the truth are GM only');
+  const sv = (await call('GET', '/5e/services', { query: { place: a.id } })).body;
+  assert.ok(sv.rows.length > 0 && sv.rows.every((x) => x.gp > 0 && x.source), JSON.stringify(sv).slice(0, 300));
+  const hire = (await call('GET', '/5e/hire', { query: { place: a.id, skilled: '1', count: '2', days: '3' } })).body;
+  assert.ok(hire.total_gp > 0, JSON.stringify(hire));
 
   const shop = (await call('GET', '/5e/shop', { query: { place: a.id, category: 'Weapon' } })).body;
   assert.ok(shop.items.length > 0 && shop.items.every((i) => i.category === 'Weapon' && i.gp > 0));

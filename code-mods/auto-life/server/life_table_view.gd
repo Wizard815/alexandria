@@ -14,6 +14,11 @@ extends RefCounted
 ##   people(w, place, side)      named people with role, class, power, fame and title
 ##   standing(w, about)          each side's feeling about a party: the mean of what its named people think of it
 ##   take(w, place, good, qty)   the party bought (or sold, qty < 0) goods in a market: its stock moves
+##
+## From the engine (docs/22-paths-at-scale.md): "danger" 0..1 (danger_at, road_danger, region_danger: raids, clashes,
+## marches, falls and beatings of the last 7 days, and fighting bands there now), a band's spot on its road ("t" of
+## the way from "at" to "to", and "point" in map units), and "rough": true for a place in a far region when the world
+## runs distance detail (the sim works it only every few days there, so its numbers lag).
 
 const MOVERS := ["raid", "prowl", "attack", "clear", "settle", "trade", "travel", "return"]
 
@@ -22,8 +27,8 @@ static func threats(w: LifeWorld, region: String, place: String, name_of: Callab
 	var near := {}
 	if place != "":
 		near[place] = 0.0
-		for p in w.map.within(place, reach):
-			near[str(p)] = w.map.days(place, str(p))
+		for e: Dictionary in w.map.within(place, reach):   # [{ id, days }], nearest first
+			near[str(e.id)] = float(e.days)
 	var wanted := func(p: String) -> bool:
 		if place != "":
 			return near.has(p)
@@ -40,7 +45,8 @@ static func threats(w: LifeWorld, region: String, place: String, name_of: Callab
 		lairs.append({ "place": lp, "place_name": name_of.call(lp), "region": w.map.region_of(lp), "side": f, "side_name": name_of.call(f),
 			"kind": w.factions.kind(f), "heads": roundi(float(l.get("members", 0))), "strength": snappedf(w.factions.lair_strength(lp), 0.1),
 			"range_days": snappedf(w.factions.lair_range(lp), 0.1), "hunger": snappedf(float(l.get("hunger", 0)), 0.01),
-			"days_away": snappedf(near.get(lp, w.map.days(place, lp) if place != "" else -1.0), 0.1), "in_range": covers })
+			"days_away": snappedf(near.get(lp, w.map.days(place, lp) if place != "" else -1.0), 0.1), "in_range": covers,
+			"danger": snappedf(w.danger_at(lp), 0.01), "rough": rough_at(w, lp) })
 	var bands := []
 	for g: Dictionary in w.s.get("groups", []):
 		var at := str(g.get("at", ""))
@@ -55,7 +61,23 @@ static func threats(w: LifeWorld, region: String, place: String, name_of: Callab
 			if not rs.is_empty():
 				risings.append({ "id": r.id, "side": str(r.get("faction", "")), "side_name": name_of.call(str(r.get("faction", ""))),
 					"fury": snappedf(float(rs.get("fury", 0)), 0.1), "warlord": name_of.call(str(rs.get("warlord", ""))) if str(rs.get("warlord", "")) != "" else "" })
-	return { "day": w.day(), "region": region, "place": place, "reach_days": reach if place != "" else -1.0, "lairs": lairs, "bands": bands, "risings": risings }
+	var danger := -1.0
+	if place != "":
+		danger = w.danger_at(place)
+	elif region != "":
+		danger = w.region_danger(region)
+	var rough := false
+	if place != "":
+		rough = rough_at(w, place)
+	elif region != "":
+		rough = w.detail != null and w.detail.on and not w.detail.near_regions().has(region)
+	return { "day": w.day(), "region": region, "place": place, "reach_days": reach if place != "" else -1.0, "lairs": lairs, "bands": bands, "risings": risings,
+		"danger": snappedf(danger, 0.01), "rough": rough }
+
+
+## True when a place's numbers lag: it lies in a far region while the world runs distance detail.
+static func rough_at(w: LifeWorld, place: String) -> bool:
+	return w.detail != null and w.detail.on and place != "" and w.detail.tier(place) == "far"
 
 
 ## A group on the move as the table sees it. heads: about how many there are (strength over the side's might).
@@ -67,6 +89,14 @@ static func band(w: LifeWorld, g: Dictionary, name_of: Callable) -> Dictionary:
 		"to": str(g.path[0]) if g.get("path", []).size() > 0 else "", "target": str(g.get("target", "")), "target_name": name_of.call(str(g.get("target", ""))),
 		"strength": snappedf(float(g.get("strength", 0)), 0.1), "heads": maxi(1, roundi(float(g.get("strength", 0)) / might)),
 		"hostile_to_travellers": w.factions.lairfolk(f) or str(g.get("job", "")) in ["raid", "prowl", "attack"] }
+	var pos := w.group_position(g)
+	o.t = snappedf(float(pos.t), 0.01)
+	if str(pos.to) != str(pos.from):
+		o.to = str(pos.to)
+	o.to_name = name_of.call(o.to) if o.to != "" else ""
+	var pt := w.group_point(g)
+	o.point = [snappedf(pt.x, 0.1), snappedf(pt.y, 0.1)]
+	o.rough = rough_at(w, o.at)
 	if str(g.get("agent", "")) != "":
 		o.leader = str(g.agent)
 		o.leader_name = name_of.call(str(g.agent))
@@ -87,7 +117,8 @@ static func route(w: LifeWorld, from: String, to: String, name_of: Callable) -> 
 		var link := _link(w, a, b)
 		var leg := { "a": a, "b": b, "a_name": name_of.call(a), "b_name": name_of.call(b), "days": snappedf(w.map.leg_days(a, b), 0.01),
 			"by": str(link.get("by", "road")), "terrain": str(link.get("terrain", w.map.biome_of(b))), "region": w.map.region_of(b),
-			"closed": not w.map.can_pass(a, b), "lairs": [], "bands": [] }
+			"closed": not w.map.can_pass(a, b), "lairs": [], "bands": [],
+			"danger": snappedf(maxf(w.danger_at(a), w.danger_at(b)), 0.01), "rough": rough_at(w, a) or rough_at(w, b) }
 		for lp: String in w.s.get("lairs", {}):
 			if w.factions.in_range(lp, a) or w.factions.in_range(lp, b):
 				var l: Dictionary = w.s.lairs[lp]
@@ -99,7 +130,8 @@ static func route(w: LifeWorld, from: String, to: String, name_of: Callable) -> 
 			if (at == a and nx == b) or (at == b and nx == a) or at == a or at == b:
 				leg.bands.append(band(w, g, name_of))
 		legs.append(leg)
-	return { "from": from, "to": to, "from_name": name_of.call(from), "to_name": name_of.call(to), "days": snappedf(float(way.get("days", 0)), 0.01), "legs": legs }
+	return { "from": from, "to": to, "from_name": name_of.call(from), "to_name": name_of.call(to), "days": snappedf(float(way.get("days", 0)), 0.01), "legs": legs,
+		"danger": snappedf(w.road_danger(from, to), 0.01), "rough": legs.any(func(l): return l.rough), "season": w.season() }
 
 
 static func _link(w: LifeWorld, a: String, b: String) -> Dictionary:

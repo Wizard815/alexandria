@@ -728,7 +728,7 @@ function routes(d) {
   }));
 
   // ---- 5e table tools (plugin srd5e): stat blocks, encounters, travel, shops, downtime, standing, dungeons, recap ----
-  table5eRoutes(d, r, { one, run, all, handler, fail, needGM, needLink, needPlugin, sidecar, q, placeOf, partyPlaceNow, marketAt, personId, worldOf });
+  table5eRoutes(d, r, { one, run, all, handler, fail, needGM, needLink, needPlugin, pluginOn, sidecar, q, placeOf, partyPlaceNow, marketAt, personId, worldOf });
   return r;
 }
 

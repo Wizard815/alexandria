@@ -2,6 +2,18 @@
 
 Versions are this repo's tags (`v0.6.0`); Alexandria's Admin → Code mods checks them for updates.
 
+## 0.9.0 (unreleased, on Alexandria's `autolife` branch)
+
+- Engine repinned to auto-life main ec24271 (paths at scale).
+- Table view: the engine's danger (`danger_at`, `road_danger`, `region_danger`) on threats, lairs, legs and trips; a
+  band's spot along its road (`t`, `point`); `rough` for places in far regions under distance detail; the route's season.
+- Fix: `threats` around a place read `within()` as place ids; it gives `{id, days}`, so only the place itself was
+  found. Every lair within the reach is found now (tested).
+- 5e: danger raises the chance of a meeting, bands show "between A and B", danger words (quiet … deadly), rough notes.
+- New: rumour tables (`5e/rumours`, `rumours5e.mjs`), SRD services and hirelings (`5e/services`, `5e/hire`,
+  `services5e.mjs`), SRD travel hazards on `5e/travel` (`hazards5e.mjs`); two new Minerva tools; page sections.
+- Tests: 452 Godot checks, 58 node tests.
+
 ## 0.8.0 (unreleased, work in progress)
 
 The living world at a 5e table (plugin `srd5e`, GM page **5e table**, ten `auto_life_5e_*` tools for Minerva). Kit

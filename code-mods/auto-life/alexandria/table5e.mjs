@@ -19,9 +19,19 @@
 //   POST 5e/fight { what, xp | monster + heads, won }   record a fight the party won (for the recap's XP)
 //   GET  5e/recap                       since the last session: the big news, the party's fights and records, XP
 //   POST 5e/recap/close                 the session ended: the next recap starts here
+//   GET  5e/rumours ?place&die&roll=1   a tavern rumour table (d6..d20) from the public news that reached a town;
+//                                       old or far news comes garbled, and each row's truth_note (GM only) says what
+//                                       really happened
+//   GET  5e/services ?place&kind        SRD 5.1 services (hirelings, inn, rations, stabling) at that town's prices
+//   GET  5e/hire ?place&skilled&count&days   what hirelings cost there
 //   GET  5e/credits                     the SRD's attribution
+// 5e/travel also gives the road's SRD hazards (falling, climbing, swimming, food and water, temperature...) from its
+// terrain, the season and today's weather (hazards5e.mjs).
 import { randomInt } from 'node:crypto';
 import * as T from './srd5e.mjs';
+import * as R from './rumours5e.mjs';
+import * as S from './services5e.mjs';
+import * as H from './hazards5e.mjs';
 
 export const TABLE5E_SCHEMA = `
   CREATE TABLE IF NOT EXISTS auto_life_5e (
@@ -50,7 +60,7 @@ const KEY_RE = /^(side|species|class|role|person|band):[A-Za-z0-9_:-]{1,80}$/;
 /** h: the mod's helpers (index.mjs): one, run, all, handler, fail, needGM, needLink, needPlugin, sidecar, q, placeOf,
  *  partyPlaceNow, marketAt, personId, worldOf. */
 export function table5eRoutes(d, r, h) {
-  const { one, run, all, handler, fail, needGM, needLink, needPlugin, sidecar, q, placeOf, partyPlaceNow, marketAt, personId, worldOf } = h;
+  const { one, run, all, handler, fail, needGM, needLink, needPlugin, pluginOn, sidecar, q, placeOf, partyPlaceNow, marketAt, personId, worldOf } = h;
   const raw = (w) => { try { return JSON.parse(one(d, 'SELECT settings FROM auto_life_5e WHERE world_id = ?', w)?.settings ?? '{}'); } catch { return {}; } };
   const settings = (w) => T.settingsOf(raw(w));
   const links = (w) => Object.fromEntries(all(d, 'SELECT key, monster FROM auto_life_5e_links WHERE world_id = ?', w).map((x) => [x.key, x.monster]));
@@ -58,6 +68,7 @@ export function table5eRoutes(d, r, h) {
   const place = async (w, given) => (given ? placeOf(d, w, given) : (await partyPlaceNow(d, w)) ?? '');
   const today = async (row) => Number((await sidecar(d, 'GET', `/w/${row.life_id}/status`)).day ?? 0);
 
+  const rand = () => randomInt(0, 2 ** 31) / 2 ** 31;
   r.get('/5e/credits', handler(async () => ({ credits: T.CREDIT, note: 'Names, CR and prices from the SRD; the full cards are in the Compendium under the same ids.' })));
 
   r.get('/5e/settings', handler(async (_req, res) => { gate(res); return { settings: settings(worldOf(res)), set: raw(worldOf(res)) }; }));
@@ -139,7 +150,51 @@ export function table5eRoutes(d, r, h) {
     const to = await placeOf(d, w, req.query?.to);
     if (!from || !to) throw fail(400, 'say ?to (and ?from, if the party is not in a town the living world knows)');
     const route = await sidecar(d, 'GET', `/w/${row.life_id}/table/route?from=${q(from)}&to=${q(to)}`);
-    try { return T.travel(route, s, String(req.query?.pace ?? s.pace)); } catch (e) { throw fail(400, e.message); }
+    let trip;
+    try { trip = T.travel(route, s, String(req.query?.pace ?? s.pace)); } catch (e) { throw fail(400, e.message); }
+    let weather = null;
+    try { weather = await sidecar(d, 'GET', `/w/${row.life_id}/weather`); } catch { /* a world with no weather */ }
+    const hz = H.routeHazards(route, { season: route.season, weather });
+    trip.legs.forEach((l, i) => { l.hazards = (hz.legs[i]?.hazards ?? []).map((x) => ({ id: x.id, name: x.name, srd: x.srd, why: x.why })); l.unruled = hz.legs[i]?.unruled ?? []; });
+    return { ...trip, season: route.season ?? '', hazards: hz.hazards, hazards_not_in_srd: hz.gaps, hazards_note: 'which hazard fits which land, season or weather is the kit\'s guess; the rules are the SRD\'s (the Compendium has the full text)' };
+  }));
+
+  r.get('/5e/rumours', handler(async (req, res) => {
+    const row = gate(res);
+    const w = worldOf(res);
+    const at = await place(w, req.query?.place);
+    const die = Number(req.query?.die) || 8;
+    if (!R.DICE.includes(die)) throw fail(400, `die is one of ${R.DICE.join(', ')}`);
+    const party = d.env.ALX_AUTO_LIFE_PARTY || 'main';
+    // What reached that town (the sidecar's own news travel), public only; with "News you approve" on, only shown news.
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(party)}&limit=200&place=${q(at || '*')}`);
+    const review = pluginOn(d, w, 'review');
+    const marks = new Map(all(d, 'SELECT event_id, state FROM auto_life_news_marks WHERE world_id = ?', w).map((m) => [m.event_id, m.state]));
+    const news = (out.events ?? []).map((e) => ({ ...e, heard: true, ...(review ? { state: marks.get(e.id) ?? 'waiting' } : {}), ...(marks.get(e.id) === 'hidden' ? { hidden: true } : {}) }));
+    const table = R.rumourTable(news, { die, place: at, today: await today(row), settings: { review }, rand });
+    if (req.query?.roll) return { ...table, result: R.rollRumour(table, rand) };
+    return { ...table, note: 'Players hear the text; the truth_note is for the Game Master only.' };
+  }));
+
+  r.get('/5e/services', handler(async (req, res) => {
+    gate(res);
+    const w = worldOf(res);
+    const at = await place(w, req.query?.place);
+    if (!at) throw fail(400, 'say ?place (the party is not in a town the living world knows)');
+    const m = await marketAt(d, w, at);
+    if (!m) throw fail(404, `no market at '${at}'`);
+    return S.servicesList(m, raw(w), { kind: String(req.query?.kind ?? '') });
+  }));
+  r.get('/5e/hire', handler(async (req, res) => {
+    gate(res);
+    const w = worldOf(res);
+    const at = await place(w, req.query?.place);
+    if (!at) throw fail(400, 'say ?place (the party is not in a town the living world knows)');
+    const m = await marketAt(d, w, at);
+    if (!m) throw fail(404, `no market at '${at}'`);
+    const count = Math.max(1, Math.min(100, Number(req.query?.count) || 1));
+    const days = Math.max(1, Math.min(365, Number(req.query?.days) || 1));
+    return S.hireQuote({ skilled: ['1', 'true', 'yes'].includes(String(req.query?.skilled ?? '')), count, days, market: m, settings: raw(w) });
   }));
 
   r.get('/5e/shop', handler(async (req, res) => {
@@ -245,7 +300,7 @@ export const table5eTools = (p, q) => [
     props: { agent: { type: 'string' }, place: { type: 'string' } }, call: (a) => ({ method: 'GET', path: p(`5e/npc?agent=${q(a.agent ?? '')}&place=${q(a.place ?? '')}`) }) },
   { name: 'auto_life_5e_encounters', description: "A random encounter table from who is really out there in the living world (lairs, raiders, prowlers, caravans, armies), on d100, each with its SRD stat block, how many, its XP and how hard it is for the party. region (\"*\" for the whole world), or place and days (default: within 2 days of the party). roll: true rolls d100 on it. A row with no stat block needs the GM to link one (auto_life_5e_link); never make one up.", gmOnly: true,
     props: { region: { type: 'string' }, place: { type: 'string' }, days: { type: 'number' }, roll: { type: 'boolean' } }, call: (a) => ({ method: 'GET', path: p(`5e/encounters?region=${q(a.region ?? '')}&place=${q(a.place ?? '')}&days=${q(a.days ?? '')}${a.roll ? '&roll=1' : ''}`) }) },
-  { name: 'auto_life_5e_travel', description: "A trip over the living world's roads at a 5e travel pace (fast, normal, slow): miles, days and hours per leg, roads closed, who is on each road now, and the chance a day of a hostile meeting. from (default: where the party is), to.", gmOnly: true,
+  { name: 'auto_life_5e_travel', description: "A trip over the living world's roads at a 5e travel pace (fast, normal, slow): miles, days and hours per leg, roads closed, who is on each road now, the chance a day of a hostile meeting (with the living world's danger on each road), and the SRD hazards of each road's land, season and weather. from (default: where the party is), to.", gmOnly: true,
     props: { from: { type: 'string' }, to: { type: 'string' }, pace: { type: 'string', enum: ['fast', 'normal', 'slow'] } }, required: ['to'], call: (a) => ({ method: 'GET', path: p(`5e/travel?from=${q(a.from ?? '')}&to=${q(a.to)}&pace=${q(a.pace ?? '')}`) }) },
   { name: 'auto_life_5e_shop', description: "The SRD's priced gear at a living-world town's prices (scarce or cheap there, from its market). place (default: where the party is), category (Weapon, Armor, Adventuring Gear, Tools, Mounts and Vehicles).", gmOnly: true,
     props: { place: { type: 'string' }, category: { type: 'string' } }, call: (a) => ({ method: 'GET', path: p(`5e/shop?place=${q(a.place ?? '')}&category=${q(a.category ?? '')}`) }) },
@@ -260,6 +315,11 @@ export const table5eTools = (p, q) => [
     props: { key: { type: 'string' }, monster: { type: 'string' } }, required: ['key'], call: (a) => ({ method: 'POST', path: p('5e/links'), body: { key: a.key, monster: a.monster ?? null } }) },
   { name: 'auto_life_5e_fight', description: 'Record a fight the party won, for the session recap\'s XP: what, and xp or monster + heads. Only a fight that really happened at the table.', write: true, gmOnly: true,
     props: { what: { type: 'string' }, xp: { type: 'integer' }, monster: { type: 'string' }, heads: { type: 'integer' } }, call: (a) => ({ method: 'POST', path: p('5e/fight'), body: a }) },
+  { name: 'auto_life_5e_rumours', description: "A tavern rumour table (d6, d8, d10, d12 or d20) from the public news that has really reached a living-world town; old or far news comes garbled. Read players only each row's text; truth_note is for the GM. place (default: where the party is), die, roll: true rolls it.", gmOnly: true,
+    props: { place: { type: 'string' }, die: { type: 'integer', enum: [6, 8, 10, 12, 20] }, roll: { type: 'boolean' } }, call: (a) => ({ method: 'GET', path: p(`5e/rumours?place=${q(a.place ?? '')}&die=${q(a.die ?? 8)}${a.roll ? '&roll=1' : ''}`) }) },
+  { name: 'auto_life_5e_services', description: "SRD 5.1 services at a living-world town's prices: hirelings (skilled, untrained), a night at an inn, rations, animal feed, stabling. With hire: true, what count hirelings for days cost there. place (default: where the party is).", gmOnly: true,
+    props: { place: { type: 'string' }, hire: { type: 'boolean' }, skilled: { type: 'boolean' }, count: { type: 'integer' }, days: { type: 'integer' } },
+    call: (a) => (a.hire ? { method: 'GET', path: p(`5e/hire?place=${q(a.place ?? '')}&skilled=${a.skilled ? 1 : 0}&count=${q(a.count ?? 1)}&days=${q(a.days ?? 1)}`) } : { method: 'GET', path: p(`5e/services?place=${q(a.place ?? '')}`) }) },
   { name: 'auto_life_5e_recap', description: 'The session recap for the GM: the living world\'s big news since the last session, the GM\'s records (Director log), the fights the party won and the XP each. Facts only: retell, never add. op close ends the session (the next recap starts there).', gmOnly: true, write: true,
     props: { op: { type: 'string', enum: ['view', 'close'] } }, call: (a) => (a.op === 'close' ? { method: 'POST', path: p('5e/recap/close'), body: {} } : { method: 'GET', path: p('5e/recap') }) },
 ];

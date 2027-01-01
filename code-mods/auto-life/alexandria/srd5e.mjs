@@ -189,7 +189,7 @@ export function regionTable(threats, settings = settingsOf(), links = {}) {
     const stat = kindBlock(`side:${l.side}`, l.side, l.side_name, links, l.kind);
     const out = Math.max(1, Math.round(l.heads * 0.25));
     rows.push({ what: `a band from the ${l.side_name} lair at ${l.place_name}`, side: l.side_name, kind: l.kind, where: l.place_name,
-      heads: out, lair_heads: l.heads, weight: Math.max(1, Math.round(Math.sqrt(l.heads) * (threats.place && !l.in_range ? 0.5 : 1))), hostile: true,
+      heads: out, lair_heads: l.heads, rough: !!l.rough, weight: Math.max(1, Math.round(Math.sqrt(l.heads) * (threats.place && !l.in_range ? 0.5 : 1))), hostile: true,
       stat, fight: encounter(stat, out, settings.party), from: 'a lair (a quarter of its heads, the usual raiding share)' });
   }
   const peaceful = new Map();
@@ -210,7 +210,7 @@ export function regionTable(threats, settings = settingsOf(), links = {}) {
     }
     const stat = kindBlock(`side:${b.side}`, b.side, b.side_name, links, b.side_kind);
     const what = norm(b.kind) && norm(b.kind) !== norm(b.side_name) && norm(b.kind) !== norm(b.side) ? `${b.side_name} ${b.kind}` : `a band of ${b.side_name}`;
-    rows.push({ what: `${what} (${JOB_WORD[b.job] ?? b.job}) near ${b.at_name}`, side: b.side_name, kind: b.kind, job: b.job, where: b.at_name, heads: b.heads, weight: 3, hostile,
+    rows.push({ what: `${what} (${JOB_WORD[b.job] ?? b.job}) ${whereBand(b)}`, rough: !!b.rough, side: b.side_name, kind: b.kind, job: b.job, where: b.at_name, heads: b.heads, weight: 3, hostile,
       leader: b.leader_name, stat, fight: encounter(stat, b.heads, settings.party), from: 'on the road now' });
   }
   for (const row of peaceful.values()) rows.push({ ...row, where: row.where.slice(0, 6).join(', ') });
@@ -222,17 +222,29 @@ export function regionTable(threats, settings = settingsOf(), links = {}) {
     at += span;
   }
   if (rows.length) rows[rows.length - 1].d100[1] = 100;
-  return { rows, from: 'the living world on its day ' + threats.day, region: threats.region, place: threats.place };
+  const out = { rows, from: 'the living world on its day ' + threats.day, region: threats.region, place: threats.place };
+  if (threats.danger !== undefined && threats.danger >= 0) Object.assign(out, { danger: threats.danger, danger_word: dangerWord(threats.danger) });
+  if (threats.rough || rows.some((r) => r.rough)) out.rough_note = ROUGH_NOTE;
+  return out;
 }
 
 /** Roll a table: d100 from the caller's roll (1-100). */
 export const pick = (table, roll) => table.rows.find((r) => roll >= r.d100[0] && roll <= r.d100[1]) ?? null;
 
+/** Where a band is: at a place, or part way along the road to the next one (the engine's group_position). */
+export function whereBand(b) {
+  if (b.t > 0 && b.to && b.to !== b.at) return `between ${b.at_name} and ${b.to_name || b.to} (${Math.round(b.t * 100)}% of the way)`;
+  return `near ${b.at_name}`;
+}
+const ROUGH_NOTE = 'rough: a far region, which the living world works out only every few days, so these numbers lag';
+export const dangerWord = (x) => (x < 0 ? '' : x < 0.15 ? 'quiet' : x < 0.4 ? 'unsettled' : x < 0.7 ? 'dangerous' : 'deadly');
+
 // ---- travel --------------------------------------------------------------------------------------------------------
 /** The kit's estimate of the chance a day of meeting someone hostile on a leg: each hostile band on it counts 0.5,
- *  each lair whose range covers it 0.15 for 10 heads; scaled by the world's encounter_scale; at most 0.95. */
+ *  each lair whose range covers it 0.15 for 10 heads, and the engine's danger on the leg (0..1: raids, clashes and
+ *  marches of the last week there) 1.5 times; scaled by the world's encounter_scale; at most 0.95. */
 export function encounterChance(leg, scale = 1) {
-  let x = 0;
+  let x = 1.5 * Math.max(0, Math.min(1, Number(leg.danger) || 0));
   for (const b of leg.bands ?? []) if (b.hostile_to_travellers) x += 0.5;
   for (const l of leg.lairs ?? []) x += 0.15 * Math.min(2, (l.heads || 0) / 10);
   return Math.min(0.95, 1 - Math.exp(-x * scale));
@@ -249,15 +261,16 @@ export function travel(route, settings = settingsOf(), pace = settings.pace) {
     const days = Math.round(l.days * ratio * 100) / 100;
     const chance = encounterChance(l, settings.encounter_scale);
     return { from: l.a_name, to: l.b_name, by: l.by, terrain: l.terrain, closed: l.closed, miles, days, hours: Math.round(days * RULES.travel_pace.hours_per_day * 10) / 10,
-      encounter_chance_per_day: Math.round(chance * 100) / 100,
-      threats: [...(l.lairs ?? []).map((x) => `${x.side_name} lair at ${x.place_name} (${x.heads})`), ...(l.bands ?? []).filter((b) => b.hostile_to_travellers).map((b) => `${b.side_name} ${b.job} near ${b.at_name} (${b.heads})`)] };
+      encounter_chance_per_day: Math.round(chance * 100) / 100, danger: l.danger ?? null, danger_word: l.danger === undefined ? '' : dangerWord(l.danger), rough: !!l.rough,
+      threats: [...(l.lairs ?? []).map((x) => `${x.side_name} lair at ${x.place_name} (${x.heads})`), ...(l.bands ?? []).filter((b) => b.hostile_to_travellers).map((b) => `${b.side_name} ${b.job} ${whereBand(b)} (${b.heads})`)] };
   });
   const days = legs.reduce((s, l) => s + l.days, 0);
   const meet = 1 - legs.reduce((s, l) => s * Math.pow(1 - l.encounter_chance_per_day, Math.max(1, l.days)), 1);
   return { from: route.from_name, to: route.to_name, pace, pace_effect: p.effect, miles: Math.round(legs.reduce((s, l) => s + l.miles, 0) * 10) / 10,
     days: Math.round(days * 100) / 100, closed: legs.some((l) => l.closed), chance_of_a_hostile_meeting: Math.round(meet * 100) / 100, legs,
+    danger: route.danger ?? null, danger_word: route.danger === undefined ? '' : dangerWord(route.danger), ...(route.rough || legs.some((l) => l.rough) ? { rough_note: ROUGH_NOTE } : {}),
     forced_march: `past ${RULES.travel_pace.hours_per_day} hours a day: a Constitution save each hour, DC ${RULES.travel_pace.forced_march_dc.base} + ${RULES.travel_pace.forced_march_dc.per_hour_past_8} for each hour past 8; on a fail, ${RULES.travel_pace.forced_march_dc.on_fail}`,
-    from_note: 'pace and forced march: SRD 5.1; the chance of a meeting: the kit\'s estimate from who is on those roads now' };
+    from_note: 'pace and forced march: SRD 5.1; the chance of a meeting: the kit\'s estimate from who is on those roads now and the living world\'s danger there' };
 }
 
 // ---- shops ---------------------------------------------------------------------------------------------------------
