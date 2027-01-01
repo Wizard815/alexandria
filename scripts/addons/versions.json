@@ -30,8 +30,8 @@
       "sha": "4ff59e561967cb57ef8a56a47fc1e77f856ee806f940ee8cc6665ed67919ea25"
     },
     "downtime": {
-      "version": "1.0.0",
-      "sha": "5aefddd70d256588fc0ac8e479034417507636bb17ba243115ab4cb6c843bce1"
+      "version": "1.0.1",
+      "sha": "54e785b64a751e810b18b671f71193f3a0eb7f8934b6fe3ed251a52e117cf53c"
     },
     "encounter-dry-run": {
       "version": "1.0.0",
@@ -62,8 +62,8 @@
       "sha": "ed8ffed2fdce90614410f1e7589bb0574a07a4b69a4e0019313e5b56afde55d9"
     },
     "oracle": {
-      "version": "1.0.0",
-      "sha": "9d22e2238f5f08870c6e1d642f679839806cdd0a8881b342c20f3733fda36038"
+      "version": "1.0.1",
+      "sha": "fa1b1c81c0681440929e900f546d2d69aad81a3446eb858a2c5dc99ea070063a"
     },
     "owlbear": {
       "version": "1.0.0",
