@@ -249,7 +249,6 @@ test('TestSecurityTables_AppBuildsNeedAPlayerAndCurrentRights', async () => {
   const { ok, call, T, ID, deps, base, tmp } = k;
   const file = `Alexandria-${VERSION}-linux-x86_64.tar.gz`;
   for (const u of ['ticket', 'updater']) assert.equal((await call('POST', `/api/apps/source/linux/${u}`, T.visitor)).status, 403, u);
-  deps.env.ALX_APPS_REVIEW_BUILDS = '1';
   run(deps.db, 'UPDATE accounts SET is_admin = 1 WHERE id = ?', ID.gm2);
   const key = (await ok('POST', '/api/apps/source/linux/updater', T.gm2)).key;
   run(deps.db, 'UPDATE accounts SET is_admin = 0 WHERE id = ?', ID.gm2);
@@ -259,7 +258,6 @@ test('TestSecurityTables_AppBuildsNeedAPlayerAndCurrentRights', async () => {
   assert.ok(!fs.existsSync(path.join(tmp, 'data/apps', file)));
   await ok('DELETE', `/api/admin/accounts/${ID.gm2}`, T.admin);
   assert.equal((await put()).status, 401, 'nor is a deleted one anyone');
-  delete deps.env.ALX_APPS_REVIEW_BUILDS;
 });
 
 test('TestSecurityTables_ExpiredAppRequestsDoNotBlockNewOnes', async () => {

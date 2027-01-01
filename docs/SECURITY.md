@@ -120,8 +120,8 @@ Look at `mark(id, seen, where)` calls: `seen` lists who may read it
   (never a key) can upload a build on the Admin page, since the apps install
   what is there. Players and Game Masters (not guests) can also build the
   Mac or Linux app on their own computer and send it in with a one-time link or
-  their updater; it goes live at once, unless `ALX_APPS_REVIEW_BUILDS=1` holds it
-  for an admin. The sender's rights are read when the build arrives, so a link
+  their updater; it is offered to nobody until an admin approves it, unless
+  `ALX_APPS_REVIEW_BUILDS=0`. A build that waits can't be swapped for another. The sender's rights are read when the build arrives, so a link
   made by someone since removed does nothing (`AppBuilds_*` in `librarian/test/appbuilds.test.ts`, `web/e2e/apps.mjs`).
 - Library files (`docs/LIBRARY_FILES.md`): a viewer gets a file only when they may see its page and its own level; a classified file is in no model's view; the admin library gives a non-GM admin only the party copy. The bytes live under `libfiles/` (exempt from the on-disk classified check: they are served only through those checks).
 - Gateway status pages (`/api/admin/gwstatus/*`, `librarian/src/features/gatewaystatus`): connection health, the world mirror, files held from sources and the search log. An admin who is not a world's GM gets counts only for that world (no page paths, file names or search words); errors are cleaned of tokens and keyed URLs before they are kept; searches keep a role, the words and counts for 30 days, never a result title. `TestSecurityCrawl_AdminStatusPagesNeverShowWhatOnlyTheGmMayRead` reads them as an admin against the `gm_search_query` marker.

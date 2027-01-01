@@ -191,7 +191,6 @@ test('AppBuilds_upload: an admin uploads a build from any computer, the apps see
 });
 
 test('AppBuilds_source: no Mac build, a player builds it from source, the admin approves, the next Mac updates', async () => {
-  deps.env.ALX_APPS_REVIEW_BUILDS = '1';
   const mac = `Alexandria-${RELEASE}-${VERSION}-macos-universal.dmg`;
   let list = await ok('GET', '/api/apps/builds', T.pat);
   assert.ok(list.source.platforms.includes('macos'), 'an older (or no) Mac build: macOS can be built from source');
@@ -221,6 +220,8 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   assert.equal(done.status, 201);
   assert.equal(done.body.pending, true, "a player's build waits for an admin");
   assert.equal((await up(mac, 'again')).status, 401, 'the link works once');
+  const t2 = new URL(base + (await ok('POST', '/api/apps/source/macos/ticket', T.pat)).script).searchParams.get('t')!;
+  assert.equal((await up(mac, 'swapped', t2)).status, 409, 'the build an admin looks at is not swapped');
   assert.equal((await call('GET', t.script)).status, 401, 'a used link no longer gives out the script');
 
   list = await ok('GET', '/api/apps/builds', T.pat);
@@ -253,9 +254,9 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   await ok('DELETE', `/api/admin/apps/pending/Alexandria-${VERSION}-linux-arm64.tar.gz`, T.admin);
   assert.deepEqual((await ok('GET', '/api/admin/apps', T.admin)).pending, []);
 
-  // By default (Wizard's call) a player's build is offered to everyone at once, and the build it
-  // replaces stays so the apps can go back to it.
-  delete deps.env.ALX_APPS_REVIEW_BUILDS;
+  // A server can offer a player's build to everyone at once, and the build it replaces stays so the
+  // apps can go back to it.
+  deps.env.ALX_APPS_REVIEW_BUILDS = '0';
   const old = 'Alexandria-0.3.0-linux-x86_64.tar.gz';
   assert.equal((await put('Alexandria-0.2.0-linux-x86_64.tar.gz', 'linux 0.2', T.admin)).status, 201);
   assert.equal((await put(old, 'linux 0.3', T.admin)).status, 201);
@@ -269,11 +270,10 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   assert.deepEqual(all.builds.filter((b: any) => b.platform === 'linux').map((b: any) => b.file), [lin, old], 'the one before stays to go back to; older ones go');
 
   // An admin's own build never waits, even when the server holds players' builds.
-  deps.env.ALX_APPS_REVIEW_BUILDS = '1';
+  delete deps.env.ALX_APPS_REVIEW_BUILDS;
   await ok('DELETE', `/api/admin/apps/${lin}`, T.admin);
   const at = await ok('POST', '/api/apps/source/linux/ticket', T.admin);
   assert.equal((await up(lin, 'admin linux', new URL(base + at.script).searchParams.get('t')!)).body.pending, false);
-  delete deps.env.ALX_APPS_REVIEW_BUILDS;
 });
 
 test('AppBuilds_updater: the Mac updater file downloads the build, builds when there is none, and can be revoked', async () => {
@@ -305,13 +305,15 @@ test('AppBuilds_updater: the Mac updater file downloads the build, builds when t
   assert.equal(kv.SHA, sha('mac from source'));
   assert.equal((await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'x' })).status, 409, 'it never replaces a build of this version');
 
-  // No Mac build: the updater gets no FILE, so it builds, and its upload goes live.
+  // No Mac build: the updater gets no FILE, so it builds, and its upload waits for the admin.
   await ok('DELETE', `/api/admin/apps/${kv.FILE}`, T.admin);
   for (const b of (await ok('GET', '/api/apps/builds', T.pat)).builds.filter((x: any) => x.platform === 'macos' && x.version === VERSION)) await ok('DELETE', `/api/admin/apps/${b.file}`, T.admin);
   latest = (await call('GET', `/api/apps/source/latest?k=${k}`)).buf.toString();
   assert.ok(!latest.includes('FILE='));
   const upd = await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'mac by updater' });
   assert.equal(upd.status, 201);
+  assert.notEqual((await ok('GET', '/api/apps/builds', T.pat)).latest.macos?.file, kv.FILE);
+  await ok('POST', `/api/admin/apps/pending/${kv.FILE}/approve`, T.admin);
   assert.equal((await ok('GET', '/api/apps/builds', T.pat)).latest.macos.by, 'pat');
 
   // A new updater turns off the old one; an admin can revoke one.

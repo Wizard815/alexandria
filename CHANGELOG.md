@@ -91,6 +91,8 @@ semver; a version with a `-` is a pre-release.
   can't set its reward; an item that changed hands can't be sold or put back; recap
   titles and the day by day are checked before players read them; admin keys need the
   admin sign-in; imports check every redirect ([docs/SECURITY.md](docs/SECURITY.md))
+- A player's build of the Mac or Linux app now waits for an admin's OK before anyone is offered it
+  (`ALX_APPS_REVIEW_BUILDS=0` goes back to offering it at once)
 - Updated DOMPurify, Vite and the desktop app's libraries with known holes, and dropped two unused ones
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's

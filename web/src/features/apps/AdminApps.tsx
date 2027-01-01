@@ -51,7 +51,7 @@ export default function AdminApps() {
 
       <section className="card stack tight" aria-labelledby="fetch-h">
         <h2 id="fetch-h">From the latest release</h2>
-        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub builds all of them, macOS included, so no Mac is needed, but only once a version tag (v1.2.3) is pushed. With no release, a player can build their own platform's app from This device and it is offered to everyone on that platform right away (it shows below, with who built it). {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
+        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub builds all of them, macOS included, so no Mac is needed, but only once a version tag (v1.2.3) is pushed. With no release, a player can build their own platform's app from This device {data?.review === false ? 'and it is offered to everyone on that platform right away' : 'and it waits here for your OK (yours goes straight in)'}; it shows below, with who built it. {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
         <div className="row">
           <button type="button" className="btn" disabled={act.busy || !!f?.running} onClick={() => void fetchLatest()} data-testid="fetch-latest"><i className="fa-solid fa-cloud-arrow-down" aria-hidden="true" /> {f?.running ? 'Fetching…' : 'Fetch the latest release'}</button>
         </div>
@@ -64,7 +64,7 @@ export default function AdminApps() {
       {!!data?.pending?.length && (
         <section className="card stack tight" aria-labelledby="pend-h" data-testid="admin-pending">
           <h2 id="pend-h">Built by your players</h2>
-          <p className="small">Someone built these from source on their own computer (This device offers that when this server has no build for their platform). This server holds them (ALX_APPS_REVIEW_BUILDS=1) because the apps install whatever is offered: approve only builds from people you trust.</p>
+          <p className="small">Someone built these from source on their own computer (This device offers that when this server has no build for their platform). They wait here because the apps install whatever is offered: approve only builds from people you trust.</p>
           <ul className="dl-list">
             {data.pending.map((b) => (
               <li key={b.file}>

@@ -22,9 +22,9 @@
 //
 // No build for a platform yet (the Mac case: nobody has a Mac to make one)? This device then
 // offers a one-line command that downloads the source, builds the app on that computer, installs
-// it there and uploads the finished build, which every app on that platform is offered at once
-// (Wizard's call, 2026-12-13). ALX_APPS_REVIEW_BUILDS=1 holds players' builds in Admin, App
-// builds until an admin approves them; an admin's own build never waits.
+// it there and uploads the finished build. A player's build waits in Admin, App builds until an
+// admin approves it (Wizard's call, 2027-01-01), then every app on that platform is offered it.
+// ALX_APPS_REVIEW_BUILDS=0 offers it at once; an admin's own build never waits.
 //
 // Builds are copied in by "Fetch the latest release" (Admin, or ALX_APPS_AUTO_FETCH=1 every
 // 12 hours) or by hand: drop Alexandria-...-android.apk, -windows-x64-setup.exe, -macos-*.dmg
@@ -323,6 +323,8 @@ const builderNow = (d: Deps, account: string): { admin: boolean } | null => {
   return { admin: !!a.is_admin };
 };
 const mustBuild = (d: Deps, account: string) => { if (!builderNow(d, account)) throw new HttpError(403, 'Only players and Game Masters can build the app for this server'); };
+/** Players' builds wait for an admin, since everyone installs what is offered here. Only an explicit 0 turns that off. */
+const reviewBuilds = (d: Deps) => String(d.env.ALX_APPS_REVIEW_BUILDS ?? '').trim() !== '0';
 function updaterFor(d: Deps, dir: string | null, key: string): Updater | null {
   if (!dir || !/^alx_upd_[A-Za-z0-9_-]{20,}$/.test(key)) return null;
   const h = keyHash(key);
@@ -395,7 +397,7 @@ const feature: Feature = {
         const root = dir();
         const waiting = root ? (await listBuilds(pendingDir(root))).filter((b) => b.version === VERSION).map((b) => b.platform) : [];
         const missing = root ? SOURCE_PLATFORMS.filter((p) => compareVersions(latest[p]?.version ?? null, VERSION) < 0) : [];
-        res.json({ builds, latest, source: { version: VERSION, release: RELEASE, platforms: missing, pending: [...new Set(waiting)] } });
+        res.json({ builds, latest, source: { version: VERSION, release: RELEASE, platforms: missing, pending: [...new Set(waiting)], review: reviewBuilds(d) } });
       } catch (e) { next(e); }
     });
 
@@ -529,8 +531,9 @@ const feature: Feature = {
         // The first build of a version wins: nobody replaces it this way.
         if ((await listBuilds(root)).some((b) => b.platform === kind.platform && compareVersions(b.version, VERSION) >= 0)) throw new HttpError(409, `This server already has a ${kind.platform} build of ${VERSION}`);
         if (t) t.used = true;
-        // Live for everyone at once, unless the server holds players' builds for an admin's OK.
-        const live = rights.admin || d.env.ALX_APPS_REVIEW_BUILDS !== '1';
+        const live = rights.admin || !reviewBuilds(d);
+        // Nor does anyone swap the build an admin is looking at: what gets approved is what was there.
+        if (!live && (await listBuilds(pendingDir(root))).some((b) => b.file === file && b.version === VERSION)) { if (t) t.used = false; throw new HttpError(409, `A ${kind.platform} build of ${VERSION} already waits for an admin`); }
         const into = live ? root : pendingDir(root);
         let got: { sha256: string; size: number };
         try { got = await receive(req, into, file, maxUpload(d)); } catch (e) { if (t) t.used = false; throw e; }
@@ -548,7 +551,7 @@ const feature: Feature = {
     r.get('/', async (_req, res, next) => {
       try {
         const root = appsDir(d);
-        res.json({ dir: root, repo: String(d.env.ALX_APP_RELEASES_REPO ?? '').trim() || DEFAULT_REPO, auto: d.env.ALX_APPS_AUTO_FETCH === '1', review: d.env.ALX_APPS_REVIEW_BUILDS === '1', builds: await listBuilds(root), pending: root ? await listBuilds(pendingDir(root)) : [], updaters: root ? readUpdaters(root).map(({ hash: _h, ...u }) => u) : [], fetch: fetchState() });
+        res.json({ dir: root, repo: String(d.env.ALX_APP_RELEASES_REPO ?? '').trim() || DEFAULT_REPO, auto: d.env.ALX_APPS_AUTO_FETCH === '1', review: reviewBuilds(d), builds: await listBuilds(root), pending: root ? await listBuilds(pendingDir(root)) : [], updaters: root ? readUpdaters(root).map(({ hash: _h, ...u }) => u) : [], fetch: fetchState() });
       } catch (e) { next(e); }
     });
     r.post('/fetch', requireAdmin, (_req, res) => {

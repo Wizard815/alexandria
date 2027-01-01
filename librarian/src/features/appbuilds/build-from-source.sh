@@ -223,7 +223,7 @@ if answer="$(curl -fsS -T "$BUILD" -H 'Content-Type: application/octet-stream' "
     *) echo "Uploaded. Others on $KIND now update from this build." ;;
   esac
 else
-  echo "The upload did not work (the link lasts a few hours and works once). This computer still gets the app below."
+  echo "The upload did not work (the server may have one already; a link lasts a few hours and works once). This computer still gets the app below."
 fi
 
 install_here "$BUILD"
