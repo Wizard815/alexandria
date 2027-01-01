@@ -394,7 +394,7 @@ function start(d: Deps) {
 
 // The session log's draft and the spell import read handwritten pages through these, without importing handwriting.
 addLogSource('handwritten', 'handwriting', handwrittenForLog);
-setPaperReader((d, worldId, docId, viewer, accountId, gm) => {
+setPaperReader('handwriting', (d, worldId, docId, viewer, accountId, gm) => {
   const doc = one<Doc>(d.db, 'SELECT * FROM handwriting_docs WHERE id = ? AND world_id = ?', docId, worldId);
   // A player's own page; the GM's view of a page a player shared, or their own.
   if (!doc || !canRead(doc, viewer) || (!gm && doc.owner_id !== accountId)) return null;

@@ -14,7 +14,8 @@ import { DEFAULT_SETTINGS } from '../core/policy.ts';
 import { parseJson } from '../core/util.ts';
 
 import type { McpTool } from '../features/types.ts';
-import { codeModMcpTools, featureMcpTools } from '../features/registry.ts';
+import { partOffIn } from '../core/worldaddons.ts';
+import { codeModMcpTools, featureMcpTools, packagedMcpTools } from '../features/registry.ts';
 import { appliesTo, enabledMods } from '../features/mods/store.ts';
 import { modMcpTools } from '../features/mods/mcptools.ts';
 import type { DB } from '../core/db.ts';
@@ -66,7 +67,7 @@ export const toolsFor = (canWrite: boolean): Tool[] => allTools().filter((t) => 
 const allowed = (t: Tool, canWrite: boolean) => (!t.write || canWrite) && !(t.playerOnly && canWrite);
 
 /**
- * Tools that mods and plugins add in one world, on top of allTools(): an approved code mod's tools while one of its
+ * Tools that mods and plugins add in one world, on top of allTools(): those of an addon package that is on there, an approved code mod's tools while one of its
  * house rules is on there (or always, for a code mod that ships none), and a rule file's own `tools` while it is on
  * and applies to this person. A name already taken (a core tool, an earlier mod) is skipped, so a mod can never
  * replace a tool Alexandria has.
@@ -78,6 +79,7 @@ export function worldModTools(db: DB, worldId: string, accountId: string | null,
   let on: ReturnType<typeof enabledMods> = [];
   try { on = enabledMods(db, worldId); } catch { /* no mods table yet */ }
   const onIds = new Set(on.map((m) => m.mod.id));
+  for (const f of packagedMcpTools()) if (!partOffIn(db, worldId, f.id)) f.tools.forEach(add);
   for (const c of codeModMcpTools()) if (!c.rules.length || c.rules.some((r) => onIds.has(r))) c.tools.forEach(add);
   for (const m of on) {
     if (!m.mod.tools?.length) continue;

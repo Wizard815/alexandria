@@ -34,6 +34,7 @@ import type { Feature } from '../types.ts';
 const feature: Feature = {
   id: 'lantern',
   schema: 'CREATE TABLE IF NOT EXISTS lantern_notes (id TEXT PRIMARY KEY)',
+  mcpTools: [{ name: 'light_lantern', description: 'Light it.', props: {}, call: () => ({ method: 'GET', path: '/lantern/ping' }) }],
   worldRoutes: () => { const r = Router(); r.get('/ping', (_q, res) => res.json({ v: '${version}', glow: glow() })); r.get('/boom', () => { throw new HttpError(418, 'teapot'); }); return r; },
 };
 export default feature;
@@ -55,6 +56,7 @@ fs.writeFileSync(path.join(process.env.ALX_BUNDLED_ADDONS_DIR, 'torch-1.0.0.alxa
 
 let base = '';
 let server: any;
+let db: any;
 let source: http.Server;
 let sourceUrl = '';
 const served = new Map<string, Buffer>();
@@ -89,6 +91,7 @@ before(async () => {
   sourceUrl = `http://127.0.0.1:${(source.address() as AddressInfo).port}/rel/catalog.json`;
   const { createApp } = await import('../src/app.ts');
   const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  db = made.deps.db;
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -136,6 +139,7 @@ test('TestAddons_BundledPackagesInstallOnStart', async () => {
 });
 
 test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
+  const toolNames = async (world: string) => { const { toolsForWorld } = await import('../src/routes/mcpServer.ts'); return toolsForWorld(db, world, null, 'gm', true).map((t) => t.name); };
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/ping`, T.gm)).status, 404, 'not there yet');
   assert.equal((await call('POST', '/api/admin/addons/upload', T.gm, undefined, lantern('1.0.0'))).status, 403, 'admins only');
   const v = await ok('POST', '/api/admin/addons/upload', T.admin, undefined, lantern('1.0.0'));
@@ -147,7 +151,10 @@ test('TestAddons_InstallsAndRunsWithoutARestart', async () => {
   const wl = await ok('GET', `/api/worlds/${W}/addons`, T.gm);
   assert.deepEqual(wl.addons.map((a: any) => [a.id, a.on, a.available]), [['lantern', false, true]], 'rules packages are house rules, not listed');
   assert.equal((await call('PUT', `/api/worlds/${W}/addons/lantern`, T.player, { on: true })).status, 403, 'GMs only');
+  assert.ok(!(await toolNames(W)).includes('light_lantern'), 'its assistant tools too');
   await ok('PUT', `/api/worlds/${W}/addons/lantern`, T.gm, { on: true });
+  assert.ok((await toolNames(W)).includes('light_lantern'), 'on: the assistant can use its tools');
+  assert.ok(!(await toolNames(W2)).includes('light_lantern'), 'still off in the other world');
   assert.deepEqual(await ok('GET', `/api/worlds/${W}/lantern/ping`, T.gm), { v: '1.0.0', glow: 'bright 1.0.0' });
   assert.equal((await call('GET', `/api/worlds/${W}/lantern/boom`, T.gm)).status, 418, 'its HttpError is the Base System one');
   const rules = (await ok('GET', `/api/worlds/${W}/mods`, T.gm)).mods.map((m: any) => m.id);

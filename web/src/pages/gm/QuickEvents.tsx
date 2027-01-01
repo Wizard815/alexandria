@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHead, ErrorBox, Empty, Loading, Field, Switch, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
+import { hasFeature } from '../../features/registry.ts';
 import { when } from '../../lib/format.ts';
 import { CHECK_KINDS, OPTION_KINDS, QUICK_KINDS, usePlayers } from './shared.tsx';
 import { Block, CheckBlock, Sortable, ViewToggle, moveItem, useBuilderView } from '../../ui/blocks.tsx';
@@ -20,10 +21,10 @@ export default function GMQuickEvents() {
   return (
     <div className="page wide">
       <PageHead title="Quick events" lead="Timed prompts on players' screens; answers appear here." />
-      <p className="small muted" data-testid="story-events-link">
+      {hasFeature('encounters') && <p className="small muted" data-testid="story-events-link">
         <i className="fa-solid fa-bolt" aria-hidden="true" /> Want something to <em>happen</em> to a player instead, by place (a pickpocket in town, a rotten bridge on the road, a trap in a dungeon)?{' '}
         <Link to={`/w/${info.slug}/gm/encounters?tab=events`}>Story events →</Link>
-      </p>
+      </p>}
       <ErrorBox error={events.error} />
       <div className="cols">
         <section className="col-1" style={{ maxWidth: 480 }}><Compose /></section>

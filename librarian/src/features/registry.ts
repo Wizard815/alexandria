@@ -293,6 +293,8 @@ export function applyFeatureSchema(db: DB, f: Feature) {
 
 /** MCP tools of Alexandria's built-in parts (always offered, subject to each tool's own who-flags). */
 export const featureMcpTools = () => BUILT_IN.flatMap((f) => f.mcpTools ?? []);
+/** MCP tools of addons that came as packages, by part: offered only in the worlds where that part is on. */
+export const packagedMcpTools = () => [...ADDONS.values()].flatMap((a) => a.features).filter((f) => f.mcpTools?.length).map((f) => ({ id: f.id, tools: f.mcpTools! }));
 /** Code mods (core/codemods.ts) that bring MCP tools, with the house rules that switch them on per world. */
 export const codeModMcpTools = () => CODE.filter((f) => f.mcpTools?.length).map((f) => ({
   id: f.id,
