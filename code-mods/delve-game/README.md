@@ -159,6 +159,16 @@ The board uses the plain mana cost: the MANA rules engine's extras (surges, dual
   for secret doors out of the room. The encounter die is the Delve addon's (every 2 turns by default: 1 something
   comes, 2 a sign); the clock moves only when the party does something, so it needs no pause.
 
+## A foe's health (0.8)
+
+- Players never get a foe's hit points, on screen or from the routes: the bar drops in steps and the tip says how it
+  looks, in the Combat page's words (unhurt, hurt, bloodied at half, near death at a quarter). Damage numbers still
+  show. The Game Master sees everything.
+- **Health check** (any hero, any distance, uses the action): click a foe and roll Insight. 12 or more shows that
+  foe's hit points to the whole party until the fight ends; its AC stays hidden. A miss shows nothing, and they can
+  try again on a later turn.
+- The Combat page follows its own world setting for monster health (words by default).
+
 ## Install in Alexandria
 
 Needs Alexandria with the Delve addon and code mods.
@@ -185,10 +195,10 @@ export templates) and approve the mod again (its files changed).
 | `POST .../templates/draft` | GM | `{ id, size?, level?, party?, seed? }` -> `{ draft, check }` (the XP check) |
 | `POST .../templates/check` | GM | `{ draft, level?, party? }` -> the XP check again |
 | `POST .../templates`, `DELETE .../templates/:id` | GM | `{ runId \| draft, name, level? }` keep a delve or a draft as a template |
-| `GET .../fight/:run` | GM, players | the fight (players without the foes' to-hit and damage), `result` when it is over |
+| `GET .../fight/:run` | GM, players | the fight (players without the foes' hit points, AC, to-hit and damage), `result` when it is over |
 | `POST .../fight/:run` | GM | `{ foes, ai }` starts a fight (initiative from the dive), adds it to the Combat tracker |
 | `PUT .../fight/:run` | GM | `{ ai }` who runs the foes |
-| `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| cast: { spell, level?, target?, targets?, cell? } \| heal: { target } \| potion: { target? } \| stabilize: { target } \| deathSave \| dash \| end }` |
+| `POST .../fight/:run/act` | the hero's player, GM | `{ unit, move: [x, y] \| attack: { target, option } \| cast: { spell, level?, target?, targets?, cell? } \| heal: { target } \| potion: { target? } \| stabilize: { target } \| insight: { target } \| deathSave \| dash \| end }` |
 | `POST .../fight/:run/cond` | GM | `{ unit, name, rounds?, off? }` a condition on or off |
 | `POST .../apply/:aid` | GM | `{ spent: { '1': n, pact: n, mana: n }, add, remove }` spell slots (or mana) and conditions from a fight onto a player's sheet |
 | `POST .../fight/:run/end` | GM | `{ fled? }` -> `{ result }` (hit points before and after, potions drunk) |
@@ -213,7 +223,7 @@ Tests: `tools/test.sh` (the game, headless, 136 checks), `node --test test/*.tes
 ## Try it alone
 
 Open `web/index.html?demo` from any static server (`python3 -m http.server` in `web/`): the game runs on a pretend
-Alexandria in memory (`game/scripts/demo.gd`). `?demo=player` is the player view; `&scene=fight|rest|map|trap` sets
+Alexandria in memory (`game/scripts/demo.gd`). `?demo=player` is the player view (`?demo=player&scene=check` a health check); `&scene=fight|rest|map|trap` sets
 up a moment for pictures.
 
 To play it for real without a server of your own, `tools/playtest.mjs` starts a throwaway Alexandria (the made-up
@@ -229,10 +239,10 @@ It answers on every address of the machine, so players can join from other devic
 
 ## Tests
 
-- `tools/test.sh`: 136 headless Godot checks (map layout, quick fights, the demo, GM and player views).
+- `tools/test.sh`: 141 headless Godot checks (map layout, quick fights, the demo, GM and player views).
 - `node --experimental-strip-types code-mods/delve-game/tools/alexandria-e2e.mjs . [out]` (from the repo root, with
   `web/dist` built): installs the mod in a fresh Alexandria demo, plays as the GM and a player in Chromium, checks the Delve log and the mod's state, and takes
-  screenshots. 99 checks.
+  screenshots. 106 checks.
 
 ## Files
 

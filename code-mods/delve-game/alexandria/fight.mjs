@@ -21,12 +21,16 @@
 //     fails a Constitution save after damage, drops, or casts another.
 //     In a world that casts with mana (the MANA house rule, 0.6) a spell costs mana from the hero's pool instead.
 //
+// Players never get a foe's hit points, only how it looks (healthOf). A health check (an action, Insight against
+// INSIGHT_DC) that succeeds shows that foe's hit points to the whole party for the rest of the fight.
+//
 // Pure functions: the routes in index.mjs load and save the state. `rng` is () => [0, 1).
 import { BOARD_ONLY, CONDITIONS, SPELLS, foeSave, parseDice } from './rules.mjs';
 
 export const BOARD_W = 11;
 export const BOARD_H = 7;
 export const SPEED = 6;
+export const INSIGHT_DC = 12;
 const RANGED_WEAPON = /\b(bow|longbow|shortbow|crossbow|sling|dart|javelin|blowgun)\b/i;
 const RANGED_FOE = /\b(archer|bowman|slinger|spitter|mage|caster|shaman|priest|wisp|cultist|ritualist)\b/i;
 const LOG_KEEP = 80;
@@ -173,7 +177,7 @@ function casterOf(h) {
   for (const [lv, n] of Object.entries(h.slots ?? {})) if (Number(lv) >= 1 && Number(lv) <= 9) slots[Number(lv)] = Math.max(0, Math.min(99, Number(n) || 0));
   return {
     conds: [...new Set((h.conditions ?? []).map(String))].filter((c) => CONDITIONS.includes(c) && !BOARD_ONLY.includes(c)).map((name) => ({ name, sheet: true })),
-    saves: h.saves ?? {}, medicine: Number(h.medicine) || 0,
+    saves: h.saves ?? {}, medicine: Number(h.medicine) || 0, insight: Number(h.insight) || 0,
     spells, ...(mana ? { mana } : {}), slots: mana ? {} : slots, pact: !mana && h.pact ? { level: Number(h.pact.level) || 1, left: Math.max(0, Number(h.pact.left) || 0) } : null,
     dc: Number(h.spellDc) || 10, shit: Number(h.spellHit) || 0, cmod: Number(h.castMod) || 0, spent: {}, conc: null, ds: null,
   };
@@ -367,7 +371,7 @@ function mend(st, u, target, amount, kind, extra = {}) {
 /**
  * One thing a unit does on its turn: { move: [x, y] }, { attack: { target, option } } (moves in range first when it
  * can), { cast: { spell, level?, target?, targets?, cell? } }, { heal: { target } }, { potion: { target? } },
- * { stabilize: { target } }, { deathSave: true } (a dying hero), { dash: true } or { end: true }. Throws (status
+ * { stabilize: { target } }, { insight: { target } } (a health check on a foe), { deathSave: true } (a dying hero), { dash: true } or { end: true }. Throws (status
  * 400/409) when it isn't allowed. The caller checks who may run the unit.
  */
 export function act(st, unitId, a, rng = Math.random) {
@@ -423,10 +427,18 @@ export function act(st, unitId, a, rng = Math.random) {
     const ok = total >= 10;
     if (ok) t.ds.stable = true;
     log(st, { kind: 'stabilize', unit: u.id, target: t.id, face, total, ok, ds: { ...t.ds } });
+  } else if (a?.insight) {
+    const t = standing(a.insight.target);
+    if (u.side !== 'hero' || t.side !== 'foe') throw err('Check a foe');
+    if (t.known) throw err("The party already knows that one's hit points");
+    const face = d(rng, 20), total = face + (Number(u.insight) || 0);
+    const ok = total >= INSIGHT_DC;
+    if (ok) t.known = true;
+    log(st, { kind: 'insight', unit: u.id, target: t.id, face, total, ok });
   } else if (a?.dash) {
     if (!flag(u, 'still')) st.moved -= SPEED;
     log(st, { kind: 'dash', unit: u.id });
-  } else throw err('move, attack, cast, heal, potion, stabilize, dash or end');
+  } else throw err('move, attack, cast, heal, potion, stabilize, insight, dash or end');
   st.acted = true;
   if (checkEnd(st)) return st;
   if (!a?.dash) return finishTurn(st, rng);
@@ -672,10 +684,21 @@ export function foeMind(st, u, rng = Math.random) {
   if (best) moveTo(st, u, best.x, best.y);
 }
 
+/** How hurt something looks, in the steps Alexandria's Combat page uses for players: 4 unhurt, 3 hurt, 2 bloodied (half
+ *  or less), 1 near death (a quarter or less), 0 down. */
+export function healthOf(hp, max) {
+  const share = hp / Math.max(1, max);
+  return hp <= 0 ? 0 : share <= 0.25 ? 1 : share <= 0.5 ? 2 : share < 1 ? 3 : 4;
+}
+
 /** What players see: everything but the foes' numbers (to hit, damage, armour, saves). */
 export function fightView(st, gm) {
   if (!st) return null;
-  const units = st.units.map((u) => (gm || u.side === 'hero' ? u : { ...u, ac: undefined, opts: undefined, save: undefined }));
+  // a foe as players see it: nothing but these fields, so a new number on a unit is never sent by accident
+  const look = ({ id, side, ref, kind, name, look: pic, x, y, init, down, fled, conds, known, hp, max }) => ({
+    id, side, ref, kind, name, look: pic, x, y, init, down, fled, conds, health: healthOf(hp, max), ...(known ? { known, hp, max } : {}),
+  });
+  const units = st.units.map((u) => (gm || u.side === 'hero' ? u : look(u)));
   // a foe's save shows as made or failed: its roll would give its bonus away
   const foes = new Set(st.units.filter((u) => u.side !== 'hero').map((u) => u.id));
   const seen = gm ? st.log : st.log.map((e) => { if (e.kind !== 'save' || !foes.has(e.unit)) return e; const { face, faces, total, dc, ...rest } = e; return rest; });

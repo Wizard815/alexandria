@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act, current, dying, fightResult, fightView, newFight, reachable, reachOf, setCond, unit } from '../alexandria/fight.mjs';
+import { cleanFx, fxForPlayers } from '../alexandria/index.mjs';
 import { heroStats } from '../alexandria/rules.mjs';
 
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
@@ -62,6 +63,47 @@ test('players do not get the foes\' numbers', () => {
   const v = fightView(st, false);
   assert.equal(v.units.find((u) => u.id === 'f-0').opts, undefined);
   assert.ok(fightView(st, true).units.find((u) => u.id === 'f-0').opts);
+});
+
+test("players never get a foe's hit points, only how it looks", () => {
+  const st = newFight({ heroes: [hero('a')], foes: [foe('Ogre', { hp: 40 })], init: { a: 30 }, ai: false, rng: seq(0.3) });
+  const f = unit(st, 'f-0');
+  f.seenHp = 40; // what the Combat tracker was last told
+  const seen = (hp) => { f.hp = hp; return fightView(st, false).units.find((u) => u.id === 'f-0'); };
+  assert.deepEqual([40, 39, 20, 10, 0].map((hp) => seen(hp).health), [4, 3, 2, 1, 0]);
+  const v = seen(23);
+  for (const k of ['hp', 'max', 'seenHp', 'ac', 'save', 'opts']) assert.ok(!(k in v), k);
+  assert.equal(fightView(st, true).units.find((u) => u.id === 'f-0').hp, 23, 'the GM does');
+});
+
+test('a health check uses the action; 12 or more shows the foe for the rest of the fight', () => {
+  const st = newFight({ heroes: [hero('a', { insight: 3 })], foes: [foe('Ogre', { hp: 40 }), foe('Rat')], init: { a: 30 }, ai: false, rng: seq(0.3) });
+  const view = (id) => fightView(st, false).units.find((u) => u.id === id);
+  const again = () => { while (current(st).id !== 'h-a') act(st, current(st).id, { end: true }, seq(0.3)); };
+  assert.throws(() => act(st, 'h-a', { insight: { target: 'h-a' } }), /foe/);
+  act(st, 'h-a', { insight: { target: 'f-0' } }, seq(0.35)); // 8 + 3 = 11
+  assert.notEqual(current(st).id, 'h-a', 'the turn is used');
+  assert.equal(view('f-0').hp, undefined);
+  again();
+  act(st, 'h-a', { insight: { target: 'f-0' } }, seq(0.4)); // 9 + 3 = 12
+  assert.deepEqual([view('f-0').hp, view('f-0').max, view('f-0').ac, view('f-1').hp], [40, 40, undefined, undefined]);
+  unit(st, 'f-0').hp = 31;
+  assert.equal(view('f-0').hp, 31, 'it keeps up');
+  again();
+  assert.throws(() => act(st, 'h-a', { insight: { target: 'f-0' } }), /already/);
+  assert.equal(current(st).id, 'h-a', 'asking again costs nothing');
+});
+
+test("a quick fight's replay gives players no foe's hit points", () => {
+  const fx = cleanFx({ id: 'x', kind: 'fight', heroes: [], foes: [{ look: 1, hp: 20 }], blows: [[0, 0, 0, 10, 0], [0, 0, 0, 0, 1], [1, 0, 0, 3, 0], [0, 0, 0, 12, 4]] });
+  const p = fxForPlayers(fx);
+  assert.deepEqual(p.foes, [{ look: 1 }]);
+  assert.deepEqual(p.blows, [[0, 0, 0, 10, 0, 2], [0, 0, 0, 0, 1], [1, 0, 0, 3, 0], [0, 0, 0, 12, 4, 0]]);
+  assert.deepEqual(fxForPlayers({}), {});
+});
+
+test('Insight comes from the sheet', () => {
+  assert.equal(heroStats({ character: { level: 5, prof: 3, abilities: { wis: 16 }, skills: [{ name: 'Insight' }] } }).insight, 6);
 });
 
 test('a whole fight with the mind on ends', () => {

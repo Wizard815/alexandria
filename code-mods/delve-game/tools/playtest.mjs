@@ -80,7 +80,7 @@ const sheet = (data, counters = []) => [
 ];
 await api('PUT', `${A}/sheet/me/modules`, pl.jess, { modules: sheet({ name: 'Jessamine', level: 5, prof: 3, ac: 16, abilities: { str: 10, dex: 12, con: 14, int: 10, wis: 16, cha: 10 }, saves: ['wis', 'cha'], spellDc: 14, spellAttack: 6, castingAbility: 'wis',
   spells: [{ name: 'Sacred Flame', level: 0 }, { name: 'Bless', level: 1 }, { name: 'Guiding Bolt', level: 1 }, { name: 'Healing Word', level: 1 }, { name: 'Hold Person', level: 2 }, { name: 'Shatter', level: 2 }],
-  skills: [{ name: 'Medicine' }], hp: { max: 38, now: 38, temp: 0 } }, [{ label: 'Spell slots L1', value: 4, max: 4 }, { label: 'Spell slots L2', value: 3, max: 3 }, { label: 'Spell slots L3', value: 2, max: 2 }]) });
+  skills: [{ name: 'Medicine' }, { name: 'Insight' }], hp: { max: 38, now: 38, temp: 0 } }, [{ label: 'Spell slots L1', value: 4, max: 4 }, { label: 'Spell slots L2', value: 3, max: 3 }, { label: 'Spell slots L3', value: 2, max: 2 }]) });
 await api('PUT', `${A}/sheet/me/modules`, pl.ana, { modules: sheet({ name: 'Anselm', level: 5, prof: 3, ac: 18, abilities: { str: 16, dex: 10, con: 16, int: 8, wis: 12, cha: 10 }, saves: ['str', 'con'],
   attacks: [{ name: 'Longsword', hit: 6, damage: '1d8+3' }], skills: [{ name: 'Athletics' }], hp: { max: 44, now: 44, temp: 0 } }) });
 await api('PUT', `${A}/sheet/me/modules`, pl.tom, { modules: sheet({ name: 'Tomas', level: 5, prof: 3, ac: 15, abilities: { str: 8, dex: 18, con: 12, int: 12, wis: 10, cha: 14 }, saves: ['dex', 'int'],

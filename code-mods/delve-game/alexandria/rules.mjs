@@ -294,12 +294,14 @@ export function heroStats({ vitals = {}, character = null, items = [], counters 
   const wis = modOf(Object.entries(ch.abilities ?? {}).find(([k]) => abKey(k) === 'wis')?.[1]);
   const medProf = (Array.isArray(ch.skills) ? ch.skills : []).find((x) => /medicine/i.test(String(x?.name ?? x)));
   const medicine = wis + (medProf ? prof * (medProf.expertise ? 2 : 1) : 0);
+  const insProf = (Array.isArray(ch.skills) ? ch.skills : []).find((x) => /insight/i.test(String(x?.name ?? x)));
+  const insight = wis + (insProf ? prof * (insProf.expertise ? 2 : 1) : 0);
   const conditions = [...new Set((Array.isArray(vitals.conditions) ? vitals.conditions : []).map(boardCondition).filter(Boolean))];
   // sheet: false when there is no Character module (a D&D Beyond import or typed in): the numbers are a guess
   return {
     level, hp, maxHp, ac, attack, options: options.slice(0, 4), heal, potions, sheet: !!character,
     spells: book, slots: slotLeft, pact, ...(mana ? { mana } : {}), spellDc: book.length ? spellDc ?? 8 + prof + castMod : null, spellHit: book.length ? spellHit ?? prof + castMod : null, castMod,
-    saves, medicine, conditions,
+    saves, medicine, insight, conditions,
   };
 }
 

@@ -497,6 +497,14 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		st.ds["stable"] = true
 		_flog({"kind": "stabilize", "unit": u.id, "target": st.id, "ok": true})
 		_next()
+	elif b.has("insight"):
+		# the demo's health checks always succeed
+		var it := _unit(str(b.insight.target))
+		if it.is_empty() or it.side != "foe" or it.down:
+			return {"error": "Check a foe"}
+		it["known"] = true
+		_flog({"kind": "insight", "unit": u.id, "target": it.id, "face": 12, "total": 15, "ok": true})
+		_next()
 	elif b.has("end"):
 		_next()
 	return {"fight": _fight_view()}
@@ -562,6 +570,14 @@ func _dying(u: Dictionary) -> bool:
 
 func _fight_view() -> Dictionary:
 	var v: Dictionary = fight.duplicate(true)
+	# as the mod does: players get how hurt a foe looks, and its hit points only after a health check
+	if role != "gm":
+		for u in v.units:
+			if u.side == "foe":
+				var share := float(u.hp) / maxf(1.0, float(u.max))
+				u["health"] = 0 if int(u.hp) <= 0 else (1 if share <= 0.25 else (2 if share <= 0.5 else (3 if share < 1.0 else 4)))
+				for k in ["ac", "opts"] + ([] if u.get("known", false) else ["hp", "max"]):
+					u.erase(k)
 	v["current"] = fight.order[fight.turn]
 	v["left"] = max(0, 6 - int(fight.moved))
 	return v

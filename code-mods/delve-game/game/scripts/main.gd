@@ -81,7 +81,7 @@ var floats: Array = []     # {text, pos, color, life}
 var ready_done := false
 var hover_room := ""
 var publish_left := 0.5
-var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap|board|door|spells|dying
+var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap|board|door|spells|dying|check
 
 var cam: Camera2D
 var view: MapView
@@ -192,6 +192,20 @@ func _play_scene(name: String) -> void:
 			var sk: Dictionary = foe_list.filter(func(f): return str(f.name) == "Crypt skeleton")[0]
 			fight_text = "A wolf and two skeletons"
 			await turn_fight(fight_text, [wolf, sk, sk])
+		"check":
+			# 0.8, the player view: one foe hurt, one bloodied, one whose hit points a health check showed
+			backend.demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 12, "npc-brin": 7}
+			var three: Array = backend.demo.FOES.filter(func(f): return str(f.name) in ["Wolf", "Crypt skeleton", "Giant rat"])
+			backend.demo.role = "gm"
+			backend.demo.handle("POST", "/codemods/delve-game/fight/" + str(run.id), {"foes": three, "ai": true})
+			backend.demo.role = "player"
+			for i in range(three.size()):
+				var fu: Dictionary = backend.demo._unit("f-%d" % i)
+				fu.hp = int(ceil(float(fu.max) * [0.9, 0.5, 0.7][i]))
+				fu["known"] = i == 2
+			await _poll_fight()
+			board.pick = "insight"
+			board._build_bar()
 		"door":
 			open_door("drm_4")
 		"spells", "dying", "mana":
@@ -783,7 +797,7 @@ func _replay_fx(fx: Variant) -> void:
 	_spawn_foes((fx.get("foes", []) as Array).map(func(f): return int(f.look)))
 	var hs: Array = fx.get("heroes", [])
 	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.hp)), "hero_max": hs.map(func(h): return int(h.maxHp)),
-		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.hp))}
+		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.get("hp", 4)))}
 	busy = true
 	await play_fight(res)
 	busy = false
@@ -826,7 +840,8 @@ func play_fight(res: Dictionary) -> void:
 					_float("-", f.pos + Vector2(0, -10), MUTED)
 				else:
 					f.flash = 1.0
-					f.hp = max(0, int(f.hp) - amt)
+					# players get how hurt the foe looks after the blow (4 unhurt to 0 down), never its hit points
+					f.hp = int(b[5]) if b.size() > 5 else max(0, int(f.hp) - amt)
 					_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), f.pos + Vector2(0, -10), ACCENT)
 					if f.hp == 0:
 						f.down = true

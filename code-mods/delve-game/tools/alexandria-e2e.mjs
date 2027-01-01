@@ -291,6 +291,8 @@ try {
   check((await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'the fight shows in the Combat tracker');
   const pf = await api('GET', `${M}/fight/${dv.id}`, jess);
   check(pf.fight?.units?.find((u) => u.side === 'foe')?.opts === undefined, "players do not get the foes' numbers");
+  check(pf.fight?.units?.filter((u) => u.side === 'foe').every((u) => !('hp' in u) && !('max' in u) && u.health >= 0) && fs.fight.units.find((u) => u.side === 'foe').hp > 0, "nor their hit points: only how hurt they look");
+  check(!(await api('GET', `${M}/state/${dv.id}`, jess)).fx?.foes?.some((f) => 'hp' in f), 'nor in the quick fight they replay');
   const other = pf.fight.units.find((u) => u.kind === 'pc' && u.ref !== jessId);
   check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: other.id, end: true }))._status === 403, "a player cannot run someone else's hero");
   const fe = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
@@ -376,6 +378,14 @@ try {
   for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
   const mm = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'magic missile', target: rat7.id } });
   check(mm.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Magic Missile' && l.mana === 2) && mm.fight.units.find((u) => u.ref === jessId)?.mana?.now === 10, 'Magic Missile costs her 2 mana');
+  // 0.8: a health check uses her turn; only a good Insight roll gives her the rat's hit points
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const hc = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, insight: { target: rat7.id } });
+  const roll = hc.fight?.log?.filter((l) => l.kind === 'insight').at(-1);
+  const ratSeen = hc.fight?.units?.find((u) => u.id === rat7.id);
+  check(roll && roll.ok === (roll.total >= 12) && ('hp' in ratSeen) === roll.ok && !('ac' in ratSeen), `her health check (${roll?.total}) ${roll?.ok ? 'shows' : 'does not show'} the rat's hit points`);
+  check((await curName()).id !== cu.id, 'and it uses her turn');
   const r7 = (await api('POST', `${M}/fight/${dv.id}/end`, gm, {})).result?.heroes?.find((h) => h.id === jessId);
   check(r7?.spent?.mana === 2, 'the result has the mana she spent');
   const ap7 = await api('POST', `${M}/apply/${jessId}`, gm, { spent: r7.spent });

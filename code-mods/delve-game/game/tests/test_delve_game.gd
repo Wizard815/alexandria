@@ -337,9 +337,20 @@ func _game_player() -> void:
 	var me_u: Dictionary = g.board.current()
 	await g.board.click_cell(Vector2i(int(me_u.x) + 2, int(me_u.y)))
 	check(int(g.board.current().x) == int(me_u.x) + 2, "a click moves the player's hero")
+	check(not g.board.unit("f-0").has("hp") and not g.board.unit("f-0").has("max") and g.board.health_text(g.board.unit("f-0")) == "UNHURT", "a player sees how a foe looks, not its hit points")
 	await g.board.click_cell(Vector2i(10, 2))
-	check(g.board.fight.units.any(func(u): return u.id == "f-0" and int(u.hp) < 7), "a click on a foe attacks it (a cantrip reaches)")
+	check(int(demo._unit("f-0").hp) < 7 and g.board.health_share(g.board.unit("f-0")) < 1.0, "a click on a foe attacks it (a cantrip reaches), and its bar drops a step")
 	check(not g.board.mine(), "the turn passes after the action")
+	# 0.8: a health check takes the action and shows the foe's hit points
+	demo.fight.turn = demo.fight.order.find("h-acc_j")
+	demo._unit("f-0").hp = 5
+	demo._unit("f-0").down = false
+	demo.fight.status = "on"
+	await g._poll_fight()
+	check(g.board.bar.get_children().any(func(c): return not c.is_queued_for_deletion() and str(c.text) == g.W.INSIGHT), "the hero's bar has Health check")
+	g.board.pick = "insight"
+	await g.board.click_cell(Vector2i(10, 2))
+	check(g.board.health_text(g.board.unit("f-0")) == "5/7" and not g.board.mine(), "a health check shows the foe's hit points and uses the turn")
 	g.queue_free()
 	await process_frame
 

@@ -264,3 +264,11 @@ const LISTEN_NOTE := "Listening at the doors"
 const HEAR_TITLE := "BEYOND THE DOORS"
 const HEAR_LINE := "%s: %s"
 const HEAR_NOTHING := "YOU HEAR NOTHING"
+# 0.8: players never see a foe's hit points, only how it looks; a health check shows them
+const HEALTH := ["DOWN", "NEAR DEATH", "BLOODIED", "HURT", "UNHURT"]
+const INSIGHT := "HEALTH CHECK"
+const TIP_INSIGHT := "Then click a foe: Insight, 12 or more shows the party its hit points for this fight. Uses your action"
+const INSIGHT_AIM := "HEALTH CHECK: CLICK A FOE (USES YOUR ACTION)"
+const INSIGHT_FLOAT := "INSIGHT %d"
+const INSIGHT_OK := "%s HAS %s HP"
+const INSIGHT_FAIL := "%s GIVES NOTHING AWAY"

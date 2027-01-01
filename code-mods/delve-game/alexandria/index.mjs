@@ -29,7 +29,7 @@ import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, cleanDraft, draftMessages, gatherSources, tableRows } from './draft.mjs';
-import { act as fightAct, current as fightCurrent, dying, fightResult, fightView, newFight, setCond, unit as fightUnit } from './fight.mjs';
+import { act as fightAct, current as fightCurrent, dying, fightResult, fightView, healthOf, newFight, setCond, unit as fightUnit } from './fight.mjs';
 import { CONTENTS, DOORS, PREMADE, TEMPLATES, asTemplate, checkDraft, generate } from './templates.mjs';
 import { BOARD_ONLY, CONDITIONS, CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
 
@@ -226,6 +226,21 @@ export function cleanFx(fx) {
   };
 }
 
+/** The replay as players get it: no foe's hit points, but how hurt it looks (healthOf) after each blow that lands on it. */
+export function fxForPlayers(fx) {
+  if (!Array.isArray(fx?.foes) || !Array.isArray(fx?.blows)) return fx;
+  const hp = fx.foes.map((f) => f.hp);
+  return {
+    ...fx, foes: fx.foes.map((f) => ({ look: f.look })),
+    blows: fx.blows.map((b) => {
+      const [from, , target, amount, kind] = b;
+      if (from !== 0 || (kind !== 0 && kind !== 4) || hp[target] === undefined) return b;
+      hp[target] = Math.max(0, hp[target] - amount);
+      return [...b, healthOf(hp[target], fx.foes[target].hp)];
+    }),
+  };
+}
+
 function rowOf(d, runId) {
   return one(d, 'SELECT * FROM delve_game_state WHERE run_id = ?', runId);
 }
@@ -295,7 +310,7 @@ function stateOut(d, runId, worldId, gm = true) {
   const s = rowOf(d, runId);
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
-  return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
+  return { runId, atRoom: s?.at_room ?? '', order, fx: gm ? json(s?.fx, {}) : fxForPlayers(json(s?.fx, {})), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
 }
 
 /**
@@ -723,7 +738,7 @@ export default {
       saveFight(x.id, W(res), f);
       return fightOut(res, f);
     }));
-    // { unit, move | attack | heal | potion | dash | end }: a player runs their own hero, the GM runs anyone
+    // { unit, move | attack | heal | potion | insight | dash | end }: a player runs their own hero, the GM runs anyone
     r.post('/fight/:run/act', oneAtATime(async (req, res) => {
       const x = runOf(d, res, String(req.params.run));
       const f = fightOf(x.id);

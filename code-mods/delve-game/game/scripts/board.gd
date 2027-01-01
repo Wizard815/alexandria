@@ -97,6 +97,21 @@ func spell_def(key: String) -> Dictionary:
 	return {}
 
 
+## How full a unit's bar is. Players get no hit points for a foe, only how hurt it looks (4 unhurt to 0 down), unless
+## a health check showed them.
+func health_share(u: Dictionary) -> float:
+	if u.has("hp"):
+		return clampf(float(u.hp) / maxf(1.0, float(u.get("max", 1))), 0.0, 1.0)
+	return float(u.get("health", 4)) / 4.0
+
+
+## What the tip says about a unit's health: its hit points if this viewer may know them, else how hurt it looks.
+func health_text(u: Dictionary) -> String:
+	if u.has("hp"):
+		return "%d/%d" % [int(u.hp), int(u.get("max", 1))]
+	return game.W.HEALTH[clampi(int(u.get("health", 4)), 0, 4)]
+
+
 ## Spell slots left as text: "1:2 2:1 P3:1".
 func slots_text(u: Dictionary) -> String:
 	var mn = u.get("mana", null)
@@ -159,7 +174,11 @@ func _show_entry(e: Dictionary) -> void:
 		"deathfail":
 			game._float(game.W.DS_FAIL, at, game.BAD)
 		"stabilize":
-			game._float(game.W.STABLE if e.get("ok", false) else game.MISS, at, game.GOOD if e.get("ok", false) else game.MUTED)
+			game._float(game.W.STABLE if e.get("ok", false) else game.W.MISS, at, game.GOOD if e.get("ok", false) else game.MUTED)
+		"insight":
+			var seen: bool = e.get("ok", false)
+			game._float(game.W.INSIGHT_FLOAT % int(e.total), at, game.GOOD if seen else game.MUTED)
+			game.toast((game.W.INSIGHT_OK % [str(t.get("name", "")).to_upper(), health_text(t)]) if seen else game.W.INSIGHT_FAIL % str(t.get("name", "")).to_upper(), game.GOOD if seen else game.MUTED)
 		"cond":
 			game._float(game.W.COND_NAMES.get(str(e.cond), str(e.cond)).to_upper(), at, game.ACCENT)
 		"save":
@@ -203,7 +222,7 @@ func _layout_board() -> void:
 	cell_px = maxf(cell_px, 1.0)
 	origin = Vector2(floorf((vp.x - w * CELL * cell_px) / 2), 52)
 	var board_bottom := origin.y + h * CELL * cell_px
-	bar.position = Vector2(4, board_bottom + 5)
+	bar.position = Vector2(4, board_bottom + 9)
 	bar.size = Vector2(vp.x - 8 - 64, 0)
 	end_btn.position = Vector2(vp.x - 4 - end_btn.size.x, vp.y - 4 - end_btn.size.y)
 	gm_bar.position = Vector2(vp.x - 4 - 58, origin.y)
@@ -248,7 +267,7 @@ func _draw() -> void:
 			draw_rect(r.grow(2), game.GOOD, false, 1.0)
 		game._draw_look(self, r, int(u.look), u.side == "foe", col)
 		if not u.get("down", false):
-			var share := clampf(float(u.hp) / maxf(1.0, float(u.max)), 0.0, 1.0)
+			var share := health_share(u)
 			draw_rect(Rect2(r.position + Vector2(0, r.size.y + 1), Vector2(r.size.x, 2)), Color(0.2, 0.05, 0.05))
 			draw_rect(Rect2(r.position + Vector2(0, r.size.y + 1), Vector2(r.size.x * share, 2)), game.GOOD if u.side == "hero" else game.BAD)
 		elif u.get("ds", null) is Dictionary:
@@ -259,8 +278,8 @@ func _draw() -> void:
 	_draw_hover(sz)
 
 
-## The order across the top, left to right from whose turn it is: a portrait, an HP bar (foes' only as a share for
-## players too: it is on the board anyway), death save pips on a dying hero, a dot per condition.
+## The order across the top, left to right from whose turn it is: a portrait, an HP bar (players see how hurt a foe looks, not its hit
+## points), death save pips on a dying hero, a dot per condition.
 func _draw_order(cur: Dictionary) -> void:
 	var font: Font = game.FONT
 	var top := 17.0
@@ -279,7 +298,7 @@ func _draw_order(cur: Dictionary) -> void:
 		draw_rect(rr.grow(1), Color(0.05, 0.04, 0.07, 0.9))
 		draw_rect(rr.grow(1), game.ACCENT if now else (Color(0.5, 0.9, 0.6, 0.4) if u.side == "hero" else Color(1, 0.42, 0.36, 0.4)), false, 1.0)
 		game._draw_look(self, rr, int(u.look), u.side == "foe", Color(1, 1, 1, 0.5) if u.get("down", false) else Color.WHITE)
-		var share := clampf(float(u.hp) / maxf(1.0, float(u.max)), 0.0, 1.0)
+		var share := health_share(u)
 		draw_rect(Rect2(Vector2(rr.position.x, rr.end.y + 2), Vector2(sz, 2)), Color(0.2, 0.05, 0.05))
 		draw_rect(Rect2(Vector2(rr.position.x, rr.end.y + 2), Vector2(sz * share, 2)), game.GOOD if u.side == "hero" else game.BAD)
 		if u.get("ds", null) is Dictionary and dying(u):
@@ -341,8 +360,7 @@ func _draw_hover(sz: Vector2) -> void:
 	if t.is_empty():
 		return
 	var lines: Array = [str(t.name).to_upper()]
-	if t.side == "hero" or game.backend.role == "gm":
-		lines[0] += "  %d/%d" % [int(t.hp), int(t.max)]
+	lines[0] += "  " + health_text(t)
 	for c in t.get("conds", []):
 		var nm := str(game.W.COND_NAMES.get(str(c.name), str(c.name))).to_upper()
 		lines.append(nm + (" (%d)" % int(c.rounds) if c.get("rounds", null) != null else ""))
@@ -479,6 +497,9 @@ func click_cell(c: Vector2i) -> void:
 		await game.fight_act({"unit": u.id, "move": [c.x, c.y]})
 	elif t.side != u.side and pick.is_valid_int():
 		await game.fight_act({"unit": u.id, "attack": {"target": t.id, "option": int(pick)}})
+	elif t.side != u.side and pick == "insight":
+		pick = "0"
+		await game.fight_act({"unit": u.id, "insight": {"target": t.id}})
 	elif t.side == u.side and pick == "heal":
 		await game.fight_act({"unit": u.id, "heal": {"target": t.id}})
 	elif t.side == u.side and pick == "potion":
@@ -537,6 +558,8 @@ func _build_bar() -> void:
 		info.text = game.W.DYING_TURN % [str(u.name).to_upper(), int(u.ds.get("s", 0)), int(u.ds.get("f", 0))]
 	elif mine() and pick.begins_with("spell:"):
 		info.text = game.W.SPELL_AIM % str(spell_def(pick.substr(6)).get("name", "")).to_upper()
+	elif mine() and pick == "insight":
+		info.text = game.W.INSIGHT_AIM
 	elif mine():
 		info.text = game.W.YOUR_MOVE % str(u.name).to_upper()
 		var conds: Array = u.get("conds", [])
@@ -564,7 +587,7 @@ func _build_bar() -> void:
 			_btn(game.W.SLOTS % slots_text(u), game.W.TIP_SLOTS, func(): pass, false).disabled = true
 		_btn(game.W.BACK, game.W.TIP_BACK, func(): spell_mode = false; pick = "0"; _build_bar(), false)
 	elif mine() and status == "on":
-		if not pick.is_valid_int() and not ((pick == "heal" and u.get("heal") != null) or pick == "potion" or pick == "stab" or pick.begins_with("spell:")):
+		if not pick.is_valid_int() and not ((pick == "heal" and u.get("heal") != null) or pick == "potion" or pick == "stab" or pick == "insight" or pick.begins_with("spell:")):
 			pick = "0"
 		var opts: Array = u.get("opts", [])
 		for i in range(opts.size()):
@@ -577,6 +600,8 @@ func _build_bar() -> void:
 		_btn(game.W.POTION, game.W.TIP_POTION, func(): pick = "potion"; _build_bar(), pick == "potion")
 		if fight.get("units", []).any(func(o): return o.side == u.side and dying(o)):
 			_btn(game.W.STABILIZE, game.W.TIP_STABILIZE, func(): pick = "stab"; _build_bar(), pick == "stab")
+		if u.get("side", "") == "hero" and fight.get("units", []).any(func(o): return o.side != u.side and not o.get("down", false) and not o.get("fled", false) and not o.get("known", false)):
+			_btn(game.W.INSIGHT, game.W.TIP_INSIGHT, func(): pick = "insight"; _build_bar(), pick == "insight")
 		if not fight.get("acted", false):
 			_btn(game.W.DASH, game.W.TIP_DASH, func(): game.fight_act({"unit": u.id, "dash": true}), false)
 		end_btn.text = game.W.END_TURN
