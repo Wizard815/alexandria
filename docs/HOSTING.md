@@ -90,6 +90,7 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_PUBLIC_URL` | The address people use, e.g. `https://alexandria.example.com`. Used in AI connection settings. |
 | `ALX_TRUST_PROXY` | Set to `1` behind Caddy or nginx so client IPs and https are read correctly |
 | `ALX_RATE_LIMIT` | Requests per minute per IP for the API and MCP (default 900; 0 turns it off) |
+| `ALX_COMPRESS` | Pages, scripts and replies are sent compressed, which helps most on phones. `off` sends them as they are, for a reverse proxy that compresses by itself |
 | `ALX_VAULTS_DIR` | Folders under this path can be added as Markdown-folder sources |
 | `ALX_MCP_STDIO` | Local MCP servers the librarian may start, as JSON: `{"kanka": {"command": ["uvx", "mcp-kanka"], "env": {"KANKA_TOKEN": "…", "KANKA_CAMPAIGN_ID": "…"}}}`. Only these commands can ever be started. |
 | `ALX_APPS_DIR` | Where this server keeps the app builds it offers signed-in people on This device (default: `<data>/apps`). Drop the release files in as they are named (`Alexandria-<release>-<version>-android.apk`, `...-windows-x64-setup.exe`, `...-macos-universal.dmg`, `...-linux-x86_64.tar.gz`); the apps offer an update when a newer version is here. |

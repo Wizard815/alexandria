@@ -30,6 +30,7 @@ import { HttpError } from '../../core/util.ts';
 import { all, type DB } from '../../core/db.ts';
 import { requireGM, type WorldCtx } from '../../core/auth.ts';
 import { WORLD_ADDONS_SCHEMA, addonWorlds, seedNewAddons, setWorldAddon, worldAddons } from '../../core/worldaddons.ts';
+import { sendPacked } from '../../core/compress.ts';
 import {
   AddonError, addonsDir, baseVersion, bundledDir, installedManifest, packageFile, packageSha, readState, versionDir, writeState, type AddonManifest,
 } from '../../core/addons.ts';
@@ -389,7 +390,9 @@ function appRoutes(app: express.Express) {
     const root = path.join(versionDir(id, a.manifest.version), 'web');
     const file = path.resolve(root, (req.params as any)[1] as string);
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return next();
-    res.sendFile(file, { headers: { 'Cache-Control': 'no-cache' } });
+    res.setHeader('Cache-Control', 'no-cache');
+    if (await sendPacked(req, res, file)) return;
+    res.sendFile(file, { cacheControl: false });
   });
   // Another Alexandria server can use this one as an update source (only when the admin shares).
   app.get('/api/addons/catalog', async (req, res) => {
