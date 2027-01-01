@@ -179,7 +179,6 @@ export function addPost(db: DB, t: Thread, n: NewPost) {
   if (isRoll(body)) {
     // The bonuses roll hooks add count (flanking, degrees of success); their chat lines belong to the table chat, not here.
     roll = JSON.stringify(rollHooks(db, t.worldId, parseRoll(body), { accountId: n.authorId, role: n.role }).roll);
-    if (voice === 'note') voice = 'ooc';
   }
   const row = { id: id('pbpp_'), thread_id: t.id, world_id: t.worldId, author_id: n.authorId, voice, body, roll, via: n.via ?? 'app', outside_id: null as string | null, at: now(), edited_at: null, deleted_at: null };
   run(db, 'INSERT INTO pbp_posts (id, thread_id, world_id, author_id, voice, body, roll, via, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', row.id, t.id, t.worldId, row.author_id, voice, body, roll, row.via, row.at);

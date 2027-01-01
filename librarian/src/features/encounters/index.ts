@@ -261,7 +261,7 @@ function routes(d: Deps) {
   r.delete('/blocks/:bid', requireGM, (req, res) => { deleteBlock(db, W(res), String(req.params.bid)); res.json({ ok: true }); });
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    const out: any = { wander: c.wander, wanderMinutes: c.wanderMinutes, capCp: c.capCp, coins: c.coins, games: GAME_LABEL, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })) };
+    const out: any = { wander: c.wander, wanderMinutes: c.wanderMinutes, ...(isGM(res) ? { capCp: c.capCp } : {}), coins: c.coins, games: GAME_LABEL, places: PLACES.map((p) => ({ id: p, label: PLACE_LABEL[p] })) };
     if (!isGM(res)) out.nextWanderAt = c.wander ? nextWander(W(res), me(res), c.wanderMinutes) : null;
     res.json(out);
   });

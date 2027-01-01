@@ -40,6 +40,7 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import type { Deps } from '../../app.ts';
 import { authenticate, requireAdmin, type Auth } from '../../core/auth.ts';
+import { one } from '../../core/db.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { RELEASE, VERSION } from '../../version.ts';
 
@@ -314,11 +315,19 @@ function writeUpdaters(dir: string, list: Updater[]) {
   fs.renameSync(updatersPath(dir) + '.tmp', updatersPath(dir));
 }
 const keyHash = (k: string) => createHash('sha256').update(k).digest('hex');
-function updaterFor(dir: string | null, key: string): Updater | null {
+/** The rights of the person behind a build link, now: an account that is gone is null, and a past admin is no admin. */
+const builderNow = (d: Deps, account: string): { admin: boolean } | null => {
+  const a = one<{ is_admin: number }>(d.db, 'SELECT is_admin FROM accounts WHERE id = ?', account);
+  // Everyone installs what comes in here, so someone who only watches (a guest everywhere, or in no world) can't send it.
+  if (!a || !(a.is_admin || one(d.db, "SELECT 1 FROM members WHERE account_id = ? AND role IN ('gm', 'player')", account))) return null;
+  return { admin: !!a.is_admin };
+};
+const mustBuild = (d: Deps, account: string) => { if (!builderNow(d, account)) throw new HttpError(403, 'Only players and Game Masters can build the app for this server'); };
+function updaterFor(d: Deps, dir: string | null, key: string): Updater | null {
   if (!dir || !/^alx_upd_[A-Za-z0-9_-]{20,}$/.test(key)) return null;
   const h = keyHash(key);
   const u = readUpdaters(dir).find((x) => x.hash === h);
-  return u && Date.parse(u.exp) > Date.now() ? u : null;
+  return u && Date.parse(u.exp) > Date.now() && builderNow(d, u.account) ? u : null;
 }
 function touchUpdater(dir: string, id: string) {
   const list = readUpdaters(dir);
@@ -417,6 +426,7 @@ const feature: Feature = {
       try {
       const a = res.locals.auth as Auth;
       if (a.via !== 'session' && a.via !== 'admin_session') throw new HttpError(403, 'Start a build from a signed-in session');
+      mustBuild(d, a.account.id);
       const platform = String(req.params.platform) as Platform;
       if (!SOURCE_PLATFORMS.includes(platform)) throw new HttpError(400, 'Only the macOS and Linux apps can be built this way');
       const root = dir();
@@ -445,6 +455,7 @@ const feature: Feature = {
     app.post('/api/apps/source/:platform/updater', auth, (req, res) => {
       const a = res.locals.auth as Auth;
       if (a.via !== 'session' && a.via !== 'admin_session') throw new HttpError(403, 'Make the updater from a signed-in session');
+      mustBuild(d, a.account.id);
       const platform = String(req.params.platform) as Platform;
       if (!SOURCE_PLATFORMS.includes(platform)) throw new HttpError(400, 'The updater is for macOS and Linux');
       const root = dir();
@@ -462,7 +473,7 @@ const feature: Feature = {
     // The file for the updater, for `curl -o` (no quarantine, so it opens with a double-click) or as a zip from a browser.
     const fileRoute = (zip: boolean) => (req: Request, res: Response) => {
       const key = String(req.query.k ?? '');
-      if (!updaterFor(dir(), key)) throw new HttpError(401, 'This updater no longer works on this server. Get a new one from This device.');
+      if (!updaterFor(d, dir(), key)) throw new HttpError(401, 'This updater no longer works on this server. Get a new one from This device.');
       const body = Buffer.from(updaterFile(String(req.query.s ?? ''), key));
       res.setHeader('Cache-Control', 'no-store');
       if (!zip) { res.type('text/plain').send(body); return; }
@@ -474,7 +485,7 @@ const feature: Feature = {
 
     app.get('/api/apps/source/run.sh', (req, res) => {
       const key = String(req.query.k ?? '');
-      const u = updaterFor(dir(), key);
+      const u = updaterFor(d, dir(), key);
       if (!u) {
         res.status(401).type('text/plain').send('echo "This updater no longer works on this server (removed, or a year old). Get a new one from This device." >&2; exit 1\n');
         return;
@@ -487,7 +498,7 @@ const feature: Feature = {
     // What the updater should do: lines of NAME=value the script reads (all values are plain
     // characters). FILE/SHA/URL are there when this server has a build of its version.
     app.get('/api/apps/source/latest', async (req, res) => {
-      const u = updaterFor(dir(), String(req.query.k ?? ''));
+      const u = updaterFor(d, dir(), String(req.query.k ?? ''));
       if (!u) throw new HttpError(401, 'This updater no longer works on this server');
       const b = (await listBuilds(dir())).find((x) => x.platform === u.platform && compareVersions(x.version, VERSION) >= 0);
       const lines = [`VERSION=${VERSION}`, `RELEASE=${RELEASE}`];
@@ -505,10 +516,12 @@ const feature: Feature = {
         if (!root) throw new HttpError(409, 'This server has no data folder for app builds');
         const tk = String(req.query.t ?? '');
         const t = tk ? buildTickets.get(tk) : undefined;
-        const u = !tk ? updaterFor(root, String(req.query.k ?? '')) : null;
+        const u = !tk ? updaterFor(d, root, String(req.query.k ?? '')) : null;
         if (tk && (!t || t.exp < Date.now() || t.used)) throw new HttpError(401, 'This build link has expired or was used');
         if (!t && !u) throw new HttpError(401, 'This updater no longer works on this server');
         const who = (t ?? u)!;
+        const rights = builderNow(d, who.account);
+        if (!rights) throw new HttpError(401, 'This build link no longer works on this server');
         const file = String(req.params.file);
         const kind = NAME.test(file) ? platformOf(file) : null;
         if (!kind || kind.platform !== who.platform) throw new HttpError(400, `This link takes a ${who.platform} build`);
@@ -517,7 +530,7 @@ const feature: Feature = {
         if ((await listBuilds(root)).some((b) => b.platform === kind.platform && compareVersions(b.version, VERSION) >= 0)) throw new HttpError(409, `This server already has a ${kind.platform} build of ${VERSION}`);
         if (t) t.used = true;
         // Live for everyone at once, unless the server holds players' builds for an admin's OK.
-        const live = who.admin || d.env.ALX_APPS_REVIEW_BUILDS !== '1';
+        const live = rights.admin || d.env.ALX_APPS_REVIEW_BUILDS !== '1';
         const into = live ? root : pendingDir(root);
         let got: { sha256: string; size: number };
         try { got = await receive(req, into, file, maxUpload(d)); } catch (e) { if (t) t.used = false; throw e; }

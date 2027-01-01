@@ -292,7 +292,7 @@ const feature: Feature = {
       run(db, 'UPDATE delve_rooms SET name = ?, notes = ?, state = ?, cleared_min = ? WHERE id = ?',
         req.body?.name === undefined ? rm.name : str(req.body.name, 'name', { max: 80 }).trim() || rm.name, req.body?.notes === undefined ? rm.notes : str(req.body.notes, 'notes', { max: 1000, optional: true }),
         state, state === 'cleared' && rm.state !== 'cleared' ? clockMin(w) : rm.cleared_min, rm.id);
-      if (state !== rm.state && state !== 'unexplored') save(x, { log: [...logOf(x), line(x.turns, 'room', `${rm.name}: ${state}.`, true)] });
+      if (state !== rm.state && state !== 'unexplored') save(x, { log: [...logOf(x), line(x.turns, 'room', `${rm.name}: ${state}.`, state !== 'restocked')] });
       changed(w);
       res.json(out(row(res, x.id), V(res)));
     });

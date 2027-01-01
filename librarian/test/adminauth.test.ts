@@ -89,8 +89,9 @@ test('TestAdminAuth_TableSessionsAndAdminKeys', async () => {
     assert.equal((await h.call('GET', '/api/admin/accounts', h.gm)).status, 403);
     // The admin's table session still opens the admin's own worlds (membership permitting), unchanged.
     assert.equal((await h.call('GET', '/api/me', h.tableAdmin)).status, 200);
-    // An admin key keeps working. Keys are made from a table session, which still can.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    // An admin key keeps working, and is made from the admin sign-in: a table session would open every admin page with it.
+    assert.equal((await h.call('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' })).status, 403);
+    const k = await h.ok('POST', '/api/admin/keys', (await adminLogin(h)).body.token, { label: 'ops' });
     assert.ok(k.key.startsWith('alx_adm_'));
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key)).status, 200);
     assert.equal((await h.call('GET', '/api/admin/audit', k.key)).status, 200);
@@ -173,8 +174,9 @@ test('TestAdminAuth_TotpOnBlocksTableSessionOnAdminRoutes', async () => {
     await h.ok('POST', '/api/admin-auth/totp/enable', t, { code: totp(s.secret) });
     assert.equal((await h.call('GET', '/api/admin/accounts', h.tableAdmin)).status, 403);
     assert.equal((await h.call('GET', '/api/admin/accounts', t)).status, 200);
-    // Admin keys are unaffected.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    // Nor does it make a key that goes around the code. Admin keys themselves are unaffected.
+    assert.equal((await h.call('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' })).status, 403);
+    const k = await h.ok('POST', '/api/admin/keys', t, { label: 'ops' });
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key)).status, 200);
   } finally { h.close(); }
 });
@@ -285,7 +287,7 @@ test('TestAdminAuth_AuditRecordsLoginsFailuresAndLogout', async () => {
     // Secrets are never in the log.
     assert.ok(!JSON.stringify(rows).includes(PW) && !JSON.stringify(rows).includes(t));
     // The audit page shows them to admins.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    const k = await h.ok('POST', '/api/admin/keys', (await adminLogin(h)).body.token, { label: 'ops' });
     const page = await h.ok('GET', '/api/admin/audit', k.key);
     assert.ok(JSON.stringify(page).includes('admin.login'));
   } finally { h.close(); }

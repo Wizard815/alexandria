@@ -66,6 +66,11 @@ export function rejectChange(db: DB, ch: any, by: string) {
 /** Undo a GM change the owner disputed (or any GM change): put the item back as it was. */
 export function revertChange(db: DB, ch: any, by: string) {
   const before = ch.before_json ? JSON.parse(ch.before_json) : null;
+  const after = ch.after_json ? JSON.parse(ch.after_json) : null;
+  const cur = one<any>(db, 'SELECT owner, qty FROM items WHERE id = ?', ch.item_id);
+  // Given away, split or used since: putting the old stack back would make the same things twice.
+  if (after && cur && ((after.owner !== undefined && cur.owner !== after.owner) || (after.qty !== undefined && cur.qty !== after.qty))) throw new HttpError(409, 'That item has moved or changed since, so it cannot be put back as it was. Edit it by hand.');
+  if (after && !cur && ch.kind !== 'add') throw new HttpError(409, 'That item is gone since. Add it again by hand if it should come back.');
   tx(db, () => {
     if (ch.kind === 'add') run(db, 'DELETE FROM items WHERE id = ?', ch.item_id);
     else if (before) {

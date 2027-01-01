@@ -26,7 +26,7 @@ test('TestPolicy_HeadingsInsideCodeAreNotSections', () => {
 });
 
 test('TestPolicy_SecretCalloutsAllVariants', () => {
-  const out = redactMarkdown('a\n> [!SECRET]\n> x1\n>x2\nb\n> [!gm] title\n> y\nc\n> [!info]\n> keep');
+  const out = redactMarkdown('a\n> [!SECRET]\n> x1\n>x2\n\nb\n> [!gm] title\n> y\n\nc\n> [!info]\n> keep');
   assert.ok(out.includes('a') && out.includes('b') && out.includes('c') && out.includes('keep'));
   assert.ok(!/x1|x2|\by\b/.test(out));
 });

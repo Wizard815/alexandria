@@ -696,7 +696,8 @@ function routes(d: Deps) {
       const total = req.body?.priceCp !== undefined ? int(req.body.priceCp, 'priceCp', { min: 0, max: 10_000_000_000 })! : o.total_cp;
       tx(db, () => {
         const inv = one<any>(db, `SELECT * FROM items WHERE id = ? AND world_id = ? AND status = 'approved'`, o.inv_item_id, w);
-        if (!inv || inv.qty < o.qty) throw new HttpError(409, 'The seller no longer has that item');
+        // Given to someone else since: it is not the seller's to sell any more.
+        if (!inv || inv.owner !== o.payer || inv.qty < o.qty) throw new HttpError(409, 'The seller no longer has that item');
         // The keeper pays from their purse (when it is counted).
         const purse = shop ? one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', shop.id) : null;
         if (purse && purse.gold_cp !== null && purse.gold_cp !== undefined) {

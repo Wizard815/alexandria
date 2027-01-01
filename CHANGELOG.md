@@ -83,6 +83,15 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- Security check: players, guests and past admins could reach things they should not.
+  GM text in nested or labelled markers, underlined headings or a callout's last line
+  stays out of the players' copy; hidden foes, places, quests, factions, casinos, private
+  spells and GM-only rules are no longer named to players; monster numbers stay the
+  Game Master's in search, the Compendium and the helpers; a player's own downtime idea
+  can't set its reward; an item that changed hands can't be sold or put back; recap
+  titles and the day by day are checked before players read them; admin keys need the
+  admin sign-in; imports check every redirect ([docs/SECURITY.md](docs/SECURITY.md))
+- Updated DOMPurify, Vite and the desktop app's libraries with known holes, and dropped two unused ones
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's
   Table (while recording), the pre-flight and the player's Squire panel now

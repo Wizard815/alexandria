@@ -649,9 +649,18 @@ function worldRoutes(d: Deps) {
     const w = W(res);
     const s = settings(res);
     const ref = String(req.params.ref);
+    // Players are only told about tokens on their own map: not hidden ones, nor ones under the fog (but always their own).
+    const shown = (markId: string) => {
+      if (isGM(res)) return true;
+      const m = one<any>(db, 'SELECT * FROM map_marks WHERE id = ?', markId);
+      if (!m || m.hidden_by_gm) return false;
+      const data = parseJson<any>(m.data, {});
+      return data.token?.account === me(res) || !markUnderFog(fogLayers(db, w, m.map_id), { kind: m.kind, data });
+    };
     let t = one<TokenRow>(db, 'SELECT * FROM foundry_tokens WHERE world_id = ? AND mark_id = ?', w, ref);
+    if (t && !shown(t.mark_id)) t = undefined;
     if (!t) {
-      const hits = all<any>(db, "SELECT t.* FROM foundry_tokens t JOIN map_marks m ON m.id = t.mark_id WHERE t.world_id = ? AND lower(json_extract(m.data, '$.label')) = lower(?)", w, ref);
+      const hits = all<any>(db, "SELECT t.* FROM foundry_tokens t JOIN map_marks m ON m.id = t.mark_id WHERE t.world_id = ? AND lower(json_extract(m.data, '$.label')) = lower(?)", w, ref).filter((x) => shown(x.mark_id));
       if (hits.length > 1) throw new HttpError(409, `${hits.length} tokens are called that: use the token's id`);
       t = hits[0];
     }

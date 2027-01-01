@@ -53,6 +53,9 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
   await ok('POST', '/api/admin/accounts', T.admin, { username: 'pat', password: 'player pass 123' });
+  // Builds are for people who play here (a guest, or someone in no world, can't send one).
+  const pat = (await ok('GET', '/api/admin/accounts', T.admin)).find((a: any) => a.username === 'pat').id;
+  await ok('POST', '/api/admin/worlds', T.admin, { name: 'Harbourtown', gmAccountId: pat });
   T.pat = (await ok('POST', '/api/auth/login', undefined, { username: 'pat', password: 'player pass 123' })).token;
 });
 after(async () => {

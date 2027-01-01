@@ -11,6 +11,7 @@ import { all } from '../../core/db.ts';
 import { canSee, type Viewer } from '../../core/policy.ts';
 import { type ParsedQuery, makeSnippet, markHtml, parseQuery, wordsOf, escapeHtml } from '../../core/pagesearch.ts';
 import { names } from '../../routes/_shared.ts';
+import { cardSettings, playerCard } from '../modules/hide.ts';
 import { searchRules, searchTerms } from '../modules/search.ts';
 import { hybridPages } from './embeddings.ts';
 import { scoreFields } from './match.ts';
@@ -105,9 +106,12 @@ function terms(d: Deps, worldId: string, v: Viewer, q: string, p: ParsedQuery): 
   const seen = new Set<string>();
   const out: { hit: Omit<GlobalHit, 'score' | 'kind'>; rel: number; exact?: boolean }[] = [];
   const base = `${v.role === 'gm' ? 'gm/' : ''}compendium`;
-  const add = (id: string, term: string, kind: string, summary: string, module: string, rel: number, exact: boolean) => {
+  const ps = v.role === 'gm' ? null : cardSettings(d.db, worldId);
+  const add = (id: string, term: string, kind: string, full: string, module: string, rel: number, exact: boolean) => {
     if (seen.has(id)) return;
     seen.add(id);
+    // Players get a monster's card without its numbers (a summary line, or a passage of its statblock).
+    const summary = ps ? playerCard({ kind, summary: playerCard({ kind, text: full ?? '' }, ps).text }, ps).summary ?? '' : full;
     const sn = makeSnippet(summary, p);
     out.push({ hit: { id, title: term, snippet: sn.text, snippetHtml: sn.html, titleHtml: markHtml(term, p), link: `${base}?q=${encodeURIComponent(term)}&entry=${encodeURIComponent(id)}`, meta: { termKind: kind, module } }, rel, exact });
   };

@@ -382,12 +382,14 @@ function routes(d: Deps) {
     const to = t.who === 'party' ? all_ : t.who === 'one' ? pick(all_, 1) : t.who === 'some' ? pick(all_, t.count ?? 2) : (t.ids ?? []).filter((x) => all_.includes(x));
     if (!to.length) throw new HttpError(400, 'No players to send it to');
     const terrain = whereView(res).place;
+    // Players read the title and prompt: a place they have not found yet keeps its name.
+    const label = p.hidden && !p.found_at ? 'Something nearby' : p.name;
     if (t.what === 'event') {
       await selfCall(req, w, 'POST', '/encounters', p.template_id ? { accountIds: to, templateId: p.template_id } : { accountIds: to, place: p.place || terrain || 'road', from: 'any' });
     } else {
       const c = t.check!;
       await selfCall(req, w, 'POST', '/quick-events', {
-        kind: c.kind, title: p.name, prompt: c.prompt || `${p.name}: make a ${c.skill} ${c.kind === 'save' ? 'saving throw' : 'check'}.`, skill: c.skill, dc: c.dc,
+        kind: c.kind, title: label, prompt: c.prompt || `${label}: make a ${c.skill} ${c.kind === 'save' ? 'saving throw' : 'check'}.`, skill: c.skill, dc: c.dc,
         ...(t.who === 'party' ? {} : { audience: to }), ...(c.successText ? { successText: c.successText } : {}), ...(c.failText ? { failText: c.failText } : {}),
       });
     }

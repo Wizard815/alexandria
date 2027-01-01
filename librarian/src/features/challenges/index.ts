@@ -173,21 +173,24 @@ const feature: Feature = {
       for (const k of Object.keys(out) as (keyof Links)[]) if (out[k] === undefined) delete out[k];
       return out;
     };
+    /** Players may read this challenge's title (the board, the quest log and the faction's moves are theirs too). */
+    const shown = (c: CRow) => c.visibility === 'party';
     /** A threshold reached: pin its text on the linked clue board. */
     const pinThreshold = (w: string, c: CRow, th: { at: number; text: string }) => {
       const l = linksOf(c);
       if (!l.clues || !th.text) return;
-      try { pinCard(d, w, l.clues, { kind: 'clue', title: th.text.slice(0, 120), text: `From the scene challenge "${c.title}" (${th.at} points).`, ref: `challenge:${c.id}:${th.at}` }); } catch { /* no clue board */ }
+      try { pinCard(d, w, l.clues, { kind: 'clue', title: th.text.slice(0, 120), text: shown(c) || l.clues === 'gm' ? `From the scene challenge "${c.title}" (${th.at} points).` : '', ref: `challenge:${c.id}:${th.at}` }); } catch { /* no clue board */ }
     };
     /** A result: tick the quest step (won) or log the setback (lost), and move the faction's standing. Once per challenge. */
     const applyResult = (w: string, c: CRow, result: string) => {
       const l = linksOf(c);
       if (l.applied || (result !== 'won' && result !== 'lost')) return;
       const won = result === 'won';
+      const named = shown(c) ? `the scene challenge "${c.title}"` : 'a scene challenge';
       try {
-        if (l.questId) storyLink(d, w, 'questOutcome')(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: won ? `Won the scene challenge "${c.title}".` : `Lost the scene challenge "${c.title}".` });
+        if (l.questId) storyLink(d, w, 'questOutcome')(d, w, l.questId, { stepId: l.stepId, done: l.stepId && won ? true : undefined, text: `${won ? 'Won' : 'Lost'} ${named}.` });
       } catch { /* quests off */ }
-      try { if (l.factionId) storyLink(d, w, 'shiftStanding')(d, w, l.factionId, won ? 1 : -1, `${won ? 'won' : 'lost'} "${c.title}"`); } catch { /* factions off */ }
+      try { if (l.factionId) storyLink(d, w, 'shiftStanding')(d, w, l.factionId, won ? 1 : -1, shown(c) ? `${won ? 'won' : 'lost'} "${c.title}"` : ''); } catch { /* factions off */ }
       run(db, 'UPDATE challenges SET links = ? WHERE id = ?', JSON.stringify({ ...l, applied: result }), c.id);
     };
     const say = (w: string, c: CRow, text: string) => {

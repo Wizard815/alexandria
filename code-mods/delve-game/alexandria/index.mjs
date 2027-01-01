@@ -353,6 +353,8 @@ export default {
 
   worldRoutes(d) {
     const r = d.Router();
+    // The delve itself is the players' and the GM's; so is its game.
+    r.use((_req, res, next) => (['gm', 'player'].includes(viewer(res).role) ? next() : res.status(403).json({ error: 'Players only' })));
     const W = (res) => worldOf(res);
     const gmOnly = (res, why) => { if (!isGM(res)) throw fail(403, why); };
 

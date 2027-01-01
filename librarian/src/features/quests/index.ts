@@ -171,7 +171,8 @@ function applyStanding(d: Pick<Deps, 'db' | 'hub'>, q: QRow, status: Status) {
   if (q.standing_applied || q.standing_by <= 0 || !['done', 'failed', 'dropped'].includes(status)) return;
   if (!q.giver_faction_id && !q.giver_id) return;
   const by = status === 'done' ? q.standing_by : -q.standing_by;
-  const note = `${status === 'done' ? 'did' : status === 'failed' ? 'failed' : 'dropped'} "${q.title}"`;
+  // Players read a shown faction's moves: a quest they can't see is not named there.
+  const note = q.visibility === 'party' ? `${status === 'done' ? 'did' : status === 'failed' ? 'failed' : 'dropped'} "${q.title}"` : '';
   try { if (q.giver_faction_id) storyLink(d, q.world_id, 'shiftStanding')(d, q.world_id, q.giver_faction_id, by, note); } catch { /* factions off */ }
   try { if (q.giver_id) storyLink(d, q.world_id, 'shiftPersonStanding')(d, q.world_id, q.giver_id, by, note); } catch { /* factions off */ }
   run(d.db, 'UPDATE quests_quests SET standing_applied = ? WHERE id = ?', status, q.id);

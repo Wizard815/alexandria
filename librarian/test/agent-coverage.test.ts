@@ -196,7 +196,7 @@ const once = <X,>(key: string, make: () => Promise<X>): Promise<X> => { if (!mem
 const minutes = async () => (await gm('GET', '/clock')).minutes as number;
 const person = () => once('person', async () => (await gm('POST', '/people', { name: 'Old Hennet', role: 'Lighthouse keeper', visibility: 'party' })).id as string);
 const combatant = (n: string) => once(`cb-${n}`, async () => (await gm('POST', '/live/combatants', { name: n, initiative: 10, hp: 20, maxHp: 20, ac: 12 })).id as string);
-const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1: Coverage' })).id as string);
+const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1' })).id as string);
 const encounter = (n: string) => once(`enc-${n}`, async () => (await gm('POST', '/encounters', { accountIds: [ID.tom], npcName: `Stranger ${n}`, line: 'Hello there.' }))[0].id as string);
 // Handwriting intake: on, and one GM document (a photo; with no vision model its page waits).
 const hwDoc = () => once('hw-doc', async () => {

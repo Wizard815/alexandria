@@ -37,6 +37,7 @@ import { getClock } from '../clock/api.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { worldModules } from '../modules/store.ts';
 import { findMatches } from '../modules/match.ts';
+import { cardSettings, playerCard } from '../modules/hide.ts';
 import { latestSummary } from '../audio/summary.ts';
 import { ruleNotes } from '../audio/rulescheck.ts';
 import { GM_CORE_TOOLS, fastPlan, matchCombatant, searchTerms, selectTools, type FastPlan } from './intent.ts';
@@ -272,12 +273,15 @@ export function rulesSaid(d: Deps, c: Pick<Caller, 'worldId' | 'viewer'>, text: 
   try { ms = findMatches(d.db, c.worldId, forModel(c.viewer), text, { spoken: true }).filter((m) => m.source === 'module'); } catch { return ''; }
   if (!ms.length) return '';
   const by = worldModules(d.db, c.worldId).byRef;
+  // A player's helper is told what that player may read: no AC or CR.
+  const ps = c.viewer.role === 'gm' ? null : cardSettings(d.db, c.worldId);
   const seen = new Set<string>();
   const parts: string[] = [];
   for (const m of [...ms].reverse()) {
     if (seen.has(m.term)) continue;
     seen.add(m.term);
-    const sum = String((by.get(m.id) as any)?.summary ?? '').replace(/\s+/g, ' ').slice(0, 140);
+    const t = by.get(m.id) as any;
+    const sum = String((ps && t ? playerCard({ kind: t.kind, summary: t.summary }, ps) : t)?.summary ?? '').replace(/\s+/g, ' ').slice(0, 140);
     parts.push(`- ${m.term} (${m.kind})${sum ? `: ${sum}` : ''}`);
     if (parts.length >= 8) break;
   }

@@ -263,7 +263,7 @@ recorded and have no track.
   or an admin key (`alx_adm_...`, which always works).
   - **Authenticator app:** Admin → Security sets up a 6-digit code
     (TOTP) and 10 single-use recovery codes. Once on, a table sign-in no
-    longer opens the admin pages for that account. Admin keys are not
+    longer opens the admin pages for that account, or makes admin keys. Admin keys are not
     covered by the code, so keep them safe and revoke ones you don't use.
   - **Allowed networks:** `ALX_ADMIN_ALLOW=127.0.0.1/32,192.168.0.0/16,::1/128`
     limits admin login and every admin route to those IPv4/IPv6 ranges

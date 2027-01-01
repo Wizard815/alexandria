@@ -11,7 +11,7 @@ type D = Pick<Deps, 'db' | 'hub'>;
 
 export interface StoryLinks {
   /** Makes a quest and returns its id. */
-  createQuest: (d: D, worldId: string, b: { title: string; summary?: string; status?: 'rumoured' | 'posted' | 'active' | 'done' | 'failed' | 'dropped'; placeLabel?: string; source?: string; gmNotes?: string }, by?: string | null) => string;
+  createQuest: (d: D, worldId: string, b: { title: string; summary?: string; status?: 'rumoured' | 'posted' | 'active' | 'done' | 'failed' | 'dropped'; placeLabel?: string; source?: string; gmNotes?: string; visibility?: 'gm' | 'party' }, by?: string | null) => string;
   /** Ticks a quest step and/or writes a line in its log. False when the quest or step is gone. */
   questOutcome: (d: D, worldId: string, questId: string, o: { stepId?: string; done?: boolean; text: string }) => boolean;
   /** Starts a rumour and returns its id. */

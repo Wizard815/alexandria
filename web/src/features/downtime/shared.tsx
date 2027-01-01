@@ -6,7 +6,7 @@ export type Tier = 'common' | 'uncommon' | 'rare' | 'very-rare' | 'legendary';
 export interface Reward { text: string; cp: number; item: string; qty: number; hidden: boolean }
 export interface Activity {
   id: string; name: string; summary: string; tier: Tier; tierLabel: string; days: number | null; daysNeeded: number; hoursPerDay: number;
-  repeatable: boolean; group: boolean; events: EventDef[]; eventChance: number | null; reward: Reward | { hidden: true }; link: { kind: string; ref?: string } | null; tags: string[];
+  repeatable: boolean; group: boolean; events: EventDef[]; eventChance: number | null; /** Players: something can happen (what, they find out). */ eventsPossible?: boolean; reward: Reward | { hidden: true }; link: { kind: string; ref?: string } | null; tags: string[];
   source: 'premade' | 'gm' | 'player'; status: 'ok' | 'proposed' | 'hidden'; createdBy: string | null; changed: boolean;
 }
 export interface Task {

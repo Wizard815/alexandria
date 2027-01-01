@@ -723,11 +723,13 @@ export class Library {
       const t = R.find(m, pg.source_id);
       return t ? t.title : m.name ?? null;
     };
+    // [[an alias]] or [[folder/page]] names a hidden page as surely as its title does.
+    const byOtherName = (name: string) => isHidden({ name } as Mention);
     let blocks: Block[];
     let pFm: FM;
     if (pg.origin === 'markdown') {
       const pc = copyOfMarkdown(level, aud, fm, pg.body)!;
-      pFm = scrubHiddenValues(pc.fm, hidden);
+      pFm = scrubHiddenValues(pc.fm, hidden, byOtherName);
       blocks = blocksFor(markdownToBlocks(pc.body), aud, isHidden);
     } else {
       pFm = {};
@@ -736,7 +738,7 @@ export class Library {
     const props = JSON.parse(pg.properties || '[]') as PropertyGroup[];
     const properties = aud === 'player' ? playerProperties(props, isHidden) : propertiesFor(props, aud, isHidden);
     // The Markdown copy is made from the blocks, then redacted again as a second guard.
-    const body = scrubHiddenLinks(redactMarkdown(blocksToMarkdown(blocks, (m) => (isHidden(m) ? null : titleOf(m))), aud), hidden);
+    const body = scrubHiddenLinks(redactMarkdown(blocksToMarkdown(blocks, (m) => (isHidden(m) ? null : titleOf(m))), aud), hidden, byOtherName);
     return { fm: pFm, body, blocks, properties };
   }
 
@@ -1206,18 +1208,21 @@ export class Library {
     const imported = () => { try { return importedRelations(this.db, worldId, viewer); } catch { return []; } };
     if (aud === 'gm') return [...all(this.db, 'SELECT id, from_title, to_title, kind, visibility FROM relations WHERE world_id = ? ORDER BY from_title', worldId), ...imported()];
     const hidden = this.hiddenTitles(worldId, aud);
+    // By title, alias or path: whichever way a relation names a page above this audience's level, it is left out.
+    let R: ReturnType<Library['resolver']> | null = null;
+    const names = (t: unknown) => { const k = String(t ?? ''); if (hidden.has(k.toLowerCase())) return true; const p = hidden.size ? (R ??= this.resolver(worldId)).find({ name: k } as Mention, null) : undefined; return !!p && !canSeeLevel(normLevel(p.visibility), aud); };
     if (aud !== 'player') {
       // A model or the broker: relations of pages it may read, that name no page above its level.
       const guard = scopeGuard(scopeOf(aud), 'p');
       return [...all<any>(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind, r.visibility FROM relations r JOIN pages p ON p.id = r.page_id WHERE r.world_id = ? ${guard} ORDER BY r.from_title`, worldId)
-        .filter((r) => !hidden.has(String(r.to_title).toLowerCase()) && !hidden.has(String(r.from_title).toLowerCase())), ...imported()];
+        .filter((r) => !names(r.to_title) && !hidden.has(String(r.from_title).toLowerCase())), ...imported()];
     }
     // A shared relation that points at a GM-only page would leak that
     // page's name, so drop it.
-    return [...all(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind FROM relations r
+    return [...all<any>(this.db, `SELECT r.id, r.from_title, r.to_title, r.kind FROM relations r
       WHERE r.world_id = ? AND r.visibility = 'party'
         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.world_id = r.world_id AND p.title = r.to_title COLLATE NOCASE AND p.visibility <> 'party')
-      ORDER BY r.from_title`, worldId), ...imported().map(({ id, from_title, to_title, kind }) => ({ id, from_title, to_title, kind }))];
+      ORDER BY r.from_title`, worldId).filter((r) => !names(r.to_title)), ...imported().map(({ id, from_title, to_title, kind }) => ({ id, from_title, to_title, kind }))];
   }
 
   /** Import a folder of Markdown files (kept for older callers; sources use the sync engine). */

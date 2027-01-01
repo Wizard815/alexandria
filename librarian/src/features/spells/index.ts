@@ -970,7 +970,8 @@ function routes(d: Deps) {
     if (res.locals.spellBubbles) return res.locals.spellBubbles;
     const lof = linesOfSpells(db, W(res));
     const names = new Map(lines(db, W(res)).map((l) => [l.id, l.name]));
-    const list = makeBubbles(catalog(db, W(res)).map((x) => ({ id: x.id, name: x.name, level: x.level, school: x.school || 'Others', lines: (lof.get(x.id) ?? []).map((l) => names.get(l) ?? l), text: x.text })), e.learning.bubbles.size);
+    // Every player sees the bubbles and the names they ask for: a spell the GM keeps private is in none of them.
+    const list = makeBubbles(catalog(db, W(res)).filter((x) => x.kind === 'srd' || x.public).map((x) => ({ id: x.id, name: x.name, level: x.level, school: x.school || 'Others', lines: (lof.get(x.id) ?? []).map((l) => names.get(l) ?? l), text: x.text })), e.learning.bubbles.size);
     return (res.locals.spellBubbles = { list, of: bubbleOf(list), byId: new Map(list.map((b) => [b.id, b])) });
   };
 

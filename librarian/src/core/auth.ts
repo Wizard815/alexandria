@@ -156,7 +156,8 @@ export interface AdminGate {
   checkAdmin(auth: Auth): void;
 }
 const gateOf = (req: Request) => req.app.locals.adminGate as AdminGate | undefined;
-const isAdminPath = (req: Request) => /^\/api\/admin(-auth)?(\/|\?|$)/.test(req.originalUrl);
+// Express matches paths whatever their case, so /API/Admin is an admin page too.
+const isAdminPath = (req: Request) => /^\/api\/admin(-auth)?(\/|\?|$)/i.test(req.originalUrl);
 /** The one route a widget key opens: reading a world's glance. */
 const isGlanceRead = (req: Request) => req.method === 'GET' && /^\/api\/worlds\/[^/?#]+\/glance\/?(\?|$)/.test(req.originalUrl);
 /** The writes a widget key may make: answering a quick event from an Android notification's button, the dice widget's roll, and a home-screen panel's button (each press checks the viewer again: features/glance/panels.ts, core/panels.ts). */
@@ -180,8 +181,16 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const auth = res.locals.auth as Auth;
   // Scribe keys never carry admin rights, even on an admin's account.
   if (!auth.account.is_admin || auth.via === 'scribe_key') throw new HttpError(403, 'Admins only');
+  // Again here, whatever address the request came in by: every admin route passes this line.
+  gateOf(req)?.checkIp(req);
   gateOf(req)?.checkAdmin(auth);
   next();
+}
+
+/** The admin gate for a route outside /api/admin that hands out admin rights (making an admin key). */
+export function checkAdminGate(req: Request, auth: Auth) {
+  gateOf(req)?.checkIp(req);
+  gateOf(req)?.checkAdmin(auth);
 }
 
 /**

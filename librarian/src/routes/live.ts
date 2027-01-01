@@ -88,6 +88,12 @@ export default function liveRoutes(d: Deps) {
     const owner = resolveOwner(res, String(req.query.owner ?? 'me'), false);
     // Players see approved entries plus their own pending ones.
     const entries = all<any>(db, `SELECT * FROM ledger WHERE world_id = ? AND owner = ? AND (status = 'approved' OR (status = 'pending' AND (? OR by_id = ?))) ORDER BY at DESC LIMIT 200`, c.world.id, owner, isGM(res) ? 1 : 0, me(res));
+    // Coin slipped out of the pouch unseen: the line stays, but who took it is only for the GM, the taker and whoever noticed.
+    if (!isGM(res)) for (const e of entries) {
+      if (!e.transfer_id || e.by_id === me(res)) continue;
+      const t = one<any>(db, 'SELECT noticed_by FROM transfers WHERE id = ? AND secret = 1', e.transfer_id);
+      if (t && !parseJson<string[]>(t.noticed_by, []).includes(me(res))) { e.by_id = null; e.transfer_id = null; }
+    }
     res.json({ cp: balance(c.world.id, owner), pending: entries.filter((x) => x.status === 'pending').reduce((n, x) => n + x.amount_cp, 0), entries });
   });
   r.post('/ledger', requirePlayerOrGM, (req, res) => {
@@ -217,7 +223,7 @@ export default function liveRoutes(d: Deps) {
       notes.push(...hit.notes);
       // House rules may step in (massive damage, bloodied, cleave, lingering injuries): features/mods/hooks.ts.
       if (hit.lost > 0 || hit.absorbed > 0) {
-        const h = damageHooks(db, c.world.id, { combatantId: x.id, name: x.name, accountId: x.account_id ?? null, isPc, amount: int(b.damage, 'damage', { min: 0, max: 99999 })!, maxHp: f.maxHp, hpBefore: f.hp, hpAfter: hit.hp, crit: !!b.crit });
+        const h = damageHooks(db, c.world.id, { combatantId: x.id, name: x.name, accountId: x.account_id ?? null, isPc, amount: int(b.damage, 'damage', { min: 0, max: 99999 })!, maxHp: f.maxHp, hpBefore: f.hp, hpAfter: hit.hp, crit: !!b.crit, hidden: !!x.hidden });
         hookTags = h.tags; hookAfter = h.after;
       }
       f = hit;

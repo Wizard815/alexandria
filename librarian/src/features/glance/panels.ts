@@ -190,7 +190,8 @@ export function builtInPanels(d: Deps, w: string, self: string, gm: boolean): Pa
     safe(() => chat(d, w, v), null),
     safe(() => record(d, w, gm), null),
     safe(() => inventory(d, w, self, gm, s), null),
-    safe(() => transcript(d, w, gm), null),
+    // Guests have no recordings page either.
+    roleOf(d, w, self) === 'guest' ? null : safe(() => transcript(d, w, gm), null),
   ];
   return out.filter((p): p is Panel => !!p).map((p) => ({ place: 'own', ...p }));
 }
