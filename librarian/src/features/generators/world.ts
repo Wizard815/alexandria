@@ -4,6 +4,7 @@
 // party already knows (the party-scope story bible) for rumours. Built from
 // the same views the models get, so a generator can never repeat a secret that
 // a model could not.
+import { priceLevel } from '../../core/money.ts';
 import type { Deps } from '../../app.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { all, one } from '../../core/db.ts';
@@ -12,7 +13,7 @@ import { makeCtx } from '../sculpt/ctx.ts';
 
 export interface Tie { id: string; title: string; kind: 'place' | 'faction'; partyVisible: boolean; via: 'library' | 'bible' }
 export interface WorldInfo {
-  worldId: string; coins: string; partyLevel: number;
+  worldId: string; coins: string; /** The world's price level (core/money.ts). */ pricePct?: number; partyLevel: number;
   places: Tie[]; factions: Tie[];
   /** Every title the AI copy can see, lower-cased. */
   titles: Set<string>;
@@ -73,7 +74,7 @@ export async function loadWorld(d: Deps, worldId: string, coins = 'gsc'): Promis
   let level = 3;
   try { level = makeCtx(d, worldId, false, {}).partyLevel(); } catch { /* default */ }
   void all; void one;
-  return { worldId, coins, partyLevel: level, places, factions, titles, rumours: rumours.slice(0, 12) };
+  return { worldId, coins, pricePct: priceLevel(d.db, worldId), partyLevel: level, places, factions, titles, rumours: rumours.slice(0, 12) };
 }
 
 /** A short excerpt of a page as a model may read it (the AI copy), for enrichment. Empty when the page is gone. */

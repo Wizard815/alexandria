@@ -448,6 +448,7 @@ const ARGS: Record<string, Maker> = {
   shop_memory: async () => ({ shop: await shopId() }),
   give_shop_deal: async () => ({ shop: await shopId(), player: ID.jess, pct: 10, days: 2 }),
   present_shop: async () => ({ shop: await shopId(), players: [ID.jess], message: 'Fine wares, friend!', open: true }),
+  set_money_scale: () => ({ price_pct: 10, coins: ['pp', 'gp', 'sp', 'cp'] }),
   set_town: () => ({ name: 'Coverage Harbour', size: 'town', price_pct: 20 }),
   set_party_location: () => ({ leave: true }),
   start_tavern_game: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return { game: 'trolls-dice', players: 'none', npcs: 2, pace: 0 }; },

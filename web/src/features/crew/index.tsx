@@ -16,7 +16,7 @@ type Kind = 'pet' | 'companion' | 'mount' | 'npc';
 interface Mate { id: string; kind: Kind; name: string; owner: string; note: string; hp: number | null; maxHp: number | null; ac: number | null }
 interface MnPlayer { accountId: string; goals: { rel: string; title: string; heat: string }[]; notes: string }
 interface Minerva { enabled: boolean; arc?: { title: string } | null; threads?: { rel: string; title: string; heat: string; kind: 'hook' | 'goal' }[]; players?: MnPlayer[] }
-interface Overview { coins: 'gsc' | 'all' | 'gold'; players: { id: string; cp: number | null; items: unknown[]; waiting: number }[]; party: { items: unknown[]; waiting: number } }
+interface Overview { coins: string; players: { id: string; cp: number | null; items: unknown[]; waiting: number }[]; party: { items: unknown[]; waiting: number } }
 
 const KIND: Record<Kind, { label: string; icon: string }> = {
   pet: { label: 'Pet', icon: 'fa-paw' },

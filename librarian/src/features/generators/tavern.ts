@@ -2,7 +2,8 @@
 // atmosphere, a priced menu in the world's coin setting, rooms, patrons,
 // rumours (what the party already knows from the story bible when there is
 // one, else from tables) and a floor plan from the tavern map. Our own tables.
-import { coinText, genNames } from '../quickgen/api.ts';
+import { atLevel, coinsText, priceMode } from '../../core/money.ts';
+import { genNames } from '../quickgen/api.ts';
 import { chance, int, makeRng, pick, seedOf, type Rng } from '../quickgen/rng.ts';
 import * as ST from '../sculpt/tables.ts';
 import { genNpc, type NpcResult } from './npc.ts';
@@ -14,15 +15,9 @@ import type { WorldInfo } from './world.ts';
 export const TAVERN_PRESETS = ['common', 'dwarven', 'elven', 'pirate', 'haunted'] as const;
 export const TAVERN_LOCKABLE = ['name', 'atmosphere', 'menu', 'rooms', 'patrons', 'rumours'] as const;
 
-/** A price in copper as text in the world's coins: gold only, gold/silver/copper, or all coins. */
-export function priceText(cp: number, coins: string): string {
-  const c = Math.max(0, Math.round(cp));
-  if (coins === 'gold') {
-    const gp = c / 100;
-    return `${Number.isInteger(gp) ? gp : gp.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')} gp`;
-  }
-  const gp = Math.floor(c / 100), sp = Math.floor((c % 100) / 10), cp2 = c % 10;
-  return coinText({ pp: 0, gp, ep: 0, sp, cp: cp2 });
+/** A price in copper at the world's price level, as text in the world's coins. */
+export function priceText(cp: number, coins: string, pricePct = 0): string {
+  return coinsText(atLevel(Math.max(0, Math.round(cp)), pricePct), priceMode(coins));
 }
 
 type Item = [string, number];
@@ -77,6 +72,7 @@ export function genTavern(o: TavernOpts = {}): TavernResult {
   if (!(TAVERN_PRESETS as readonly string[]).includes(flavour)) throw new RangeError(`flavour must be one of ${TAVERN_PRESETS.join(', ')}`);
   const size = o.size === 'small' || o.size === 'large' ? o.size : 'medium';
   const coins = o.coins ?? o.world?.coins ?? 'gsc';
+  const pct = o.world?.pricePct ?? 0;
   const locks = o.locks && typeof o.locks === 'object' ? o.locks : {};
   const r = makeRng(`${seed}|tavern|${flavour}`);
   const menu = MENUS[flavour];
@@ -88,9 +84,9 @@ export function genTavern(o: TavernOpts = {}): TavernResult {
   const owner = genNpc({ preset: 'tavern-keeper', race: ownerRace, seed: `${seed}|owner`, world: o.world });
   const atmosphere = lockStr(locks, 'atmosphere') ?? pick(r, menu.look);
   const take = <T,>(a: T[], n: number): T[] => { const pool = [...a]; const out: T[] = []; while (out.length < n && pool.length) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]); return out; };
-  const line = ([n, cp]: Item) => `- ${n}: ${priceText(cp, coins)}`;
+  const line = ([n, cp]: Item) => `- ${n}: ${priceText(cp, coins, pct)}`;
   const menuText = lockStr(locks, 'menu') ?? [`**Drinks**`, ...take(menu.drinks, 4).map(line), '', `**Food**`, ...take(menu.food, 4).map(line)].join('\n');
-  const roomsText = lockStr(locks, 'rooms') ?? ROOM_KINDS.map(([n, cp]) => `- ${n.charAt(0).toUpperCase()}${n.slice(1)}: ${priceText(Math.round(cp * (flavour === 'elven' ? 2 : 1)), coins)} a night`).join('\n');
+  const roomsText = lockStr(locks, 'rooms') ?? ROOM_KINDS.map(([n, cp]) => `- ${n.charAt(0).toUpperCase()}${n.slice(1)}: ${priceText(Math.round(cp * (flavour === 'elven' ? 2 : 1)), coins, pct)} a night`).join('\n');
   const patrons = lockStr(locks, 'patrons') ?? take(menu.patronsKind, 4).map((k) => {
     const g = genNames({ race: flavour === 'dwarven' ? 'dwarf' : flavour === 'elven' ? 'elf' : 'any', count: 1, seed: `${seed}|p|${k}` }).names[0];
     return `- ${g?.name ?? 'A patron'}, ${k}, ${pick(r, PATRON_TRAIT)}.`;

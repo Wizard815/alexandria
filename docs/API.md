@@ -275,6 +275,15 @@ items are refused until their level is changed, and a folder rule skips both.
 | GET | `/new` | player, GM | What was sent or shared with this player (checked again on every read), newest first, with `isNew`; the GM gets the send log |
 | POST | `/seen` | player | Marks everything seen |
 
+### Money (`/api/worlds/:world/money`)
+
+GM only. See [MONEY.md](MONEY.md). Amounts are in copper.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/` | GM | `{coins, coinList, pricePct, lootFollows, basis, modules, shop, groups: [{id, title, rows: [{name, cp, note?, from, now}]}]}`: `cp` is the book price, `now` the price here as text |
+| PUT | `/` | GM | Any of `{coins, pricePct, lootFollows, basis}` → the same, plus `repriced` (items that took the new module's price) |
+
 ### Shop (`/api/worlds/:world/shop`)
 
 Shops, the item database they stock from, and buying. See
