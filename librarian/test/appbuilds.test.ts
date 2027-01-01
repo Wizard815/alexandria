@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { compareVersions, platformOf, versionIn } from '../src/features/appbuilds/index.ts';
+import { compareVersions, newestRelease, platformOf, versionIn } from '../src/features/appbuilds/index.ts';
 import { RELEASE, VERSION } from '../src/version.ts';
 
 let base = '';
@@ -42,7 +42,7 @@ before(async () => {
     const u = String(url);
     if (!u.startsWith('https://')) return realFetch(url, init);
     fakeFetch.calls.push(u);
-    if (u.endsWith('/releases/latest')) return new Response(JSON.stringify(fakeFetch.release), { status: fakeFetch.release ? 200 : 404 });
+    if (u.includes('/releases?')) return new Response(JSON.stringify(fakeFetch.release ? [fakeFetch.release] : []), { status: 200 });
     const name = u.split('/').pop()!;
     if (name in fakeFetch.files) return new Response(fakeFetch.files[name], { status: 200 });
     return new Response('nope', { status: 404 });
@@ -82,7 +82,7 @@ test('AppBuilds_versions: names, platforms and semver order', () => {
 
 test('AppBuilds_public: GitHub link when nothing is hosted, overridable', async () => {
   const a = await ok('GET', '/api/apps');
-  assert.match(a.downloads, /^https:\/\/github\.com\/.+\/releases\/latest$/);
+  assert.match(a.downloads, /^https:\/\/github\.com\/.+\/releases$/);
   assert.equal(a.hosted, false);
   assert.ok(a.version && a.release);
   deps.env.ALX_APP_DOWNLOADS = 'https://files.example.com/alexandria/';
@@ -150,10 +150,25 @@ test('AppBuilds_fetch: the latest GitHub release replaces older builds', async (
   assert.equal((await call('DELETE', '/api/admin/apps/Alexandria-BetaV2-linux-x86_64.tar.gz', T.admin)).status, 200);
   assert.ok(!fs.existsSync(path.join(apps, 'Alexandria-BetaV2-linux-x86_64.tar.gz')));
 
+  // A newer build someone uploaded is not replaced by an older release.
+  assert.equal((await put('Alexandria-0.3.5-android.apk', 'newer', T.admin)).status, 201);
+  await ok('POST', '/api/admin/apps/fetch', T.admin);
+  for (let i = 0; i < 50; i++) { st = await ok('GET', '/api/admin/apps', T.admin); if (!st.fetch.running) break; await new Promise((r) => setTimeout(r, 50)); }
+  assert.equal((await ok('GET', '/api/apps/builds', T.pat)).latest.android.file, 'Alexandria-0.3.5-android.apk');
+  await ok('DELETE', '/api/admin/apps/Alexandria-0.3.5-android.apk', T.admin);
+
   fakeFetch.release = null;
   await ok('POST', '/api/admin/apps/fetch', T.admin);
   for (let i = 0; i < 50; i++) { st = await ok('GET', '/api/admin/apps', T.admin); if (!st.fetch.running) break; await new Promise((r) => setTimeout(r, 50)); }
-  assert.match(st.fetch.error, /GitHub answered 404/);
+  assert.match(st.fetch.error, /no release with app files yet/);
+});
+
+test('AppBuilds_newestRelease: a beta server finds betas, a finished one does not, and the highest version wins', () => {
+  const rel = (tag: string, more: object = {}) => ({ tag_name: tag, prerelease: tag.includes('-'), assets: [{ name: 'Alexandria-macos-universal.dmg' }], ...more });
+  const list = [rel('v1.4.0'), rel('v1.5.0-beta.10'), rel('v1.5.0-beta.9'), rel('v2.0.0', { draft: true }), rel('v1.9.0', { assets: [{ name: 'catalog.json' }] })];
+  assert.equal(newestRelease(list, true).tag_name, 'v1.5.0-beta.10');
+  assert.equal(newestRelease(list, false).tag_name, 'v1.4.0');
+  assert.equal(newestRelease({ message: 'rate limited' }, true), null);
 });
 
 const put = async (file: string, data: Buffer | string, token?: string, q = '') => {

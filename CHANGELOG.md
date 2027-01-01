@@ -114,6 +114,8 @@ semver; a version with a `-` is a pre-release.
 - Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that
   missed their styling have it, small grey text is easier to read, the Game Master's tabs stay on one row on a
   laptop, pages jump less while they load, and on phones the Add button no longer covers the name field in Combat
+- Fetch the latest release finds beta releases on a beta server (GitHub's own "latest" skips them), picks the
+  highest version, and never removes a newer build. Who builds the apps, and how: docs/HOSTING.md
 - Security check: players, guests and past admins could reach things they should not.
   GM text in nested or labelled markers, underlined headings or a callout's last line
   stays out of the players' copy; hidden foes, places, quests, factions, casinos, private
