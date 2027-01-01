@@ -169,7 +169,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const approve = () => act.run(async () => {
     if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
     const r = await call<{ sessionClosed: boolean }>('POST', '/approve');
-    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running.' : 'Recap approved.');
+    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running. Players do not see it until you publish it.' : 'Recap approved. Players do not see it until you publish it.');
     await reloadAll();
   });
   const remove = () => act.run(async () => { await call('DELETE', ''); onGone(); });

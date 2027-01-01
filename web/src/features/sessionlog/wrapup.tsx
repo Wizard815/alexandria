@@ -110,8 +110,8 @@ export function WrapUpPage() {
   const v = st.data;
   if (!v) return <div className="page"><PageHead title="Session wrap-up" /><ErrorBox error={st.error} />{!st.error && <Loading />}</div>;
   const c = v.closing;
-  const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); toast('Recap approved. The session is finished.'); await st.reload(); });
-  const approve = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${v.recap!.id}/approve`); toast('Recap approved.'); await st.reload(); });
+  const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); toast('Recap approved, and the session is finished. Publish it in Recaps for your players to read it.'); await st.reload(); });
+  const approve = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${v.recap!.id}/approve`); toast('Recap approved. Publish it in Recaps for your players to read it.'); await st.reload(); });
   const check = () => act.run(async () => {
     const r = await w.call<{ checked: number; flagged: number }>('POST', '/sessionlog/wrapup/notes/check');
     toast(r.flagged ? `${r.flagged} of ${r.checked} notes look settled or changed: look at the marked ones` : `All ${r.checked} notes still look right`);
@@ -134,7 +134,7 @@ export function WrapUpPage() {
               {c.ending && <button type="button" className="btn primary small" disabled={act.busy || c.drafting} onClick={() => void asIs()} data-testid="wrapup-approve-as-is">Approve the recap as is</button>}
               {!c.ending && v.recap && !v.recap.approvedAt && <button type="button" className="btn small" disabled={act.busy} onClick={() => void approve()}>Approve</button>}
             </div>
-            <p className="tiny muted">{v.recap?.usedModel ? 'Written by the model from the players’ transcript, the chat and what was recorded.' : 'Built from the recorded data.'} Approving it finishes an ending session: the assistants save their session cache and the after-session batch runs.</p>
+            <p className="tiny muted">{v.recap?.usedModel ? 'Written by the model from the players’ transcript, the chat and what was recorded.' : 'Built from the recorded data.'} Approving it finishes an ending session: the assistants save their session cache and the after-session batch runs. {v.recap?.entryId ? 'It is published: your players can read it.' : 'Your players (and their Squires) can read it only once you publish it in Recaps.'}</p>
           </div>
           {v.recap && v.recap.timeline.length > 0 && (
             <div className="card stack">

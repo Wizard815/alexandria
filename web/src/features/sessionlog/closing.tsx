@@ -33,7 +33,7 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
       <span className="small">
         {s.drafting ? 'The model is drafting the recap. ' : s.draftId ? 'The model drafted the recap. ' : ''}
         It finishes when you approve it: edit it first, or approve the model's version as is. Then the assistants save their session cache and the
-        after-session batch (search and story bible) runs.{s.since ? <span className="muted"> Ended {new Date(s.since).toLocaleString()}.</span> : null}
+        after-session batch (search and story bible) runs. Your players read it once you publish it on Recaps.{s.since ? <span className="muted"> Ended {new Date(s.since).toLocaleString()}.</span> : null}
       </span>
       <ErrorBox error={act.error} />
       <div className="row" style={{ gap: 6 }}>
