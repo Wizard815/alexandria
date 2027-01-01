@@ -499,6 +499,16 @@ fn spawn_assistant(app: &AppHandle, world: Option<String>, toggle: bool) {
     });
 }
 
+/// The app's menu is drawn inside every window on Linux and Windows. The players' screen and the overlay are for
+/// looking at, so they get none (the main window's menu still controls them). macOS has one menu for the whole app.
+#[cfg(desktop)]
+fn drop_menu_bar(win: &tauri::WebviewWindow) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = win.remove_menu();
+    #[cfg(target_os = "macos")]
+    let _ = win;
+}
+
 /// Show (or create) the players' screen window: the TV facing the table. Autoplay with sound is
 /// allowed here without a click (the GM chose to open this window): Windows WebView2 through a
 /// browser argument, Linux WebKitGTK through the webview setting. macOS WKWebView only takes
@@ -541,8 +551,7 @@ fn show_players_screen(app: &AppHandle, world: Option<String>) -> Result<(), Str
             }
         });
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = win;
+    drop_menu_bar(&win);
     Ok(())
 }
 
@@ -606,6 +615,7 @@ fn show_overlay(app: &AppHandle, world: Option<String>, toggle: bool) -> Result<
         builder = builder.position(pos.x + size.width - w - 24.0, pos.y + size.height - h - 72.0);
     }
     let win = builder.build().map_err(|e| e.to_string())?;
+    drop_menu_bar(&win);
     let through = app.state::<ClickThroughItem>().0.is_checked().unwrap_or(false);
     win.set_ignore_cursor_events(through).map_err(|e| e.to_string())
 }

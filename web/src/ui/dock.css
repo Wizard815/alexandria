@@ -32,6 +32,8 @@ body:has(.bottomnav) .dock.at-top { bottom: auto; }
 :root[data-agent-open] { --dock-right: calc(min(420px, 100vw) + 12px); }
 @media (min-width: 1100px) { :root[data-agent-open] .main { margin-right: 420px; } }
 .main { padding-bottom: var(--dock-reserve, 64px); }
+/* A form's main button that would otherwise start out under the dock on a short window: it stays just above it. */
+.above-dock { position: sticky; bottom: var(--dock-reserve, 64px); z-index: 1; display: flex; flex-direction: column; padding: 8px 0; margin: -8px 0; background: var(--panel); }
 .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 /* A modal (a quick event, a confirm) is in front: the dock goes under its backdrop so no dock button covers its buttons. */
 body:has(.modal-back) .dock, body:has(.modal-back) .dock-panel { z-index: 40; }
