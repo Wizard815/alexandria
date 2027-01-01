@@ -30,7 +30,8 @@
 .dmx-pins { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
 .dmx-tools { margin-left: auto; display: inline-flex; align-items: center; } .dmx-layouts { left: auto; right: 0; }
 .dmx-tabwrap { position: relative; display: inline-flex; }
-.dmx-beside { position: absolute; right: 1px; top: 3px; width: 22px; height: 22px; border: 0; border-radius: 5px; background: var(--panel-2); color: var(--accent); font-size: 11px; cursor: pointer; opacity: 0; }
+/* It sits on the tab's icon, never on its name. */
+.dmx-beside { position: absolute; left: 5px; top: 4px; width: 20px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--panel-2); color: var(--accent); font-size: 11px; cursor: pointer; opacity: 0; }
 .dmx-tabwrap:hover .dmx-beside, .dmx-beside:focus-visible { opacity: 1; }
 /* No hover on a touch screen: it would take taps meant for the tab. */
 @media (hover: none) { .dmx-beside { display: none; } }
