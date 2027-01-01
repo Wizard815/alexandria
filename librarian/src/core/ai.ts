@@ -127,8 +127,13 @@ export class ModelUnavailable extends Error {
   job: Job;
   /** The HTTP status the server answered with, if it answered. */
   status?: number;
+  /** It was reached but took too long. */
+  timedOut = false;
   constructor(job: Job, message: string, status?: number) { super(message); this.job = job; this.status = status; }
 }
+
+/** Nothing is there to answer (no model set, no connection, calls switched off, a server in front of a model that is down): it says nothing about the request, so trying again later is right. */
+export const modelAway = (err: unknown): boolean => err instanceof ModelUnavailable && !err.timedOut && (err.status === undefined ? !(err instanceof ClassifiedRefused) : [502, 503, 504].includes(err.status));
 
 /**
  * The last line of defence: text about to go to a model repeats classified
@@ -675,6 +680,8 @@ class Guard {
   clear() { clearTimeout(this.timer); this.off?.(); }
 }
 
+const tooSlow = (job: Job, message: string) => Object.assign(new ModelUnavailable(job, message), { timedOut: true });
+
 /** What the server said, in a few words (OpenAI-style { error: { message } } or plain text). */
 function serverMessage(text: string): string {
   try {
@@ -750,7 +757,7 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
       guard.clear();
       recordCall(d.db, { job, model: c.model, status: 0, ms: performance.now() - t0 });
       trailModel(d, job, c.model, 0, performance.now() - t0, guard.timedOut ? 'timed out' : String(err?.message ?? err).slice(0, 200));
-      if (guard.timedOut) throw new ModelUnavailable(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+      if (guard.timedOut) throw tooSlow(job, `The ${job} model did not answer within ${Math.round(ms / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError') throw err;
       throw new ModelUnavailable(job, `The ${job} model did not answer: ${String(err?.message ?? err).slice(0, 160)}`);
     }
@@ -776,14 +783,44 @@ async function send(d: Deps, job: Job, c: JobConfig, path: string, body: unknown
   }
 }
 
-async function post(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal, raw = false): Promise<globalThis.Response> {
+/**
+ * The whole body of an answer, under the guard: headers that came say nothing about the rest, so a body that stalls
+ * times out, and the caller's abort still stops it. Without this a stalled answer kept its place in the queue for good.
+ */
+async function readBody(s: Sent, job: Job, c: JobConfig, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  if (!s.r.body) { s.guard.clear(); return new Uint8Array(0); }
+  const gone = new Promise<never>((_, rej) => { const f = () => rej(new DOMException('Aborted', 'AbortError')); if (s.guard.signal.aborted) f(); else s.guard.signal.addEventListener('abort', f, { once: true }); });
+  gone.catch(() => {});
+  const reader = s.r.body.getReader();
+  const parts: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const { value, done } = await Promise.race([reader.read(), gone]);
+      if (done) break;
+      s.guard.touch();
+      parts.push(value);
+    }
+  } catch (err: any) {
+    if (s.guard.timedOut) throw tooSlow(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+    if (err?.name === 'AbortError' || signal?.aborted) throw err?.name === 'AbortError' ? err : new DOMException('Aborted', 'AbortError');
+    throw new ModelUnavailable(job, `The ${job} model's answer broke off: ${String(err?.message ?? err).slice(0, 160)}`);
+  } finally {
+    s.guard.clear();
+    reader.cancel().catch(() => { /* already closed */ });
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+async function post(d: Deps, job: Job, c: JobConfig, path: string, body: unknown, signal?: AbortSignal): Promise<globalThis.Response> {
   const s = await send(d, job, c, path, body, signal);
-  s.guard.clear();
-  if (!s.r.ok && !raw) {
-    const t = await s.r.text().catch(() => '');
+  if (!s.r.ok) {
+    const t = await readBody(s, job, c, signal).then((b) => new TextDecoder().decode(b), () => '');
     throw failure(job, c, s.r.status, t, s.r.status === 429 ? retryAfter(s.r, MAX_429_RETRIES) : undefined);
   }
-  return s.r;
+  return new Response(await readBody(s, job, c, signal), { headers: s.r.headers });
 }
 
 // ---- chat ------------------------------------------------------------------
@@ -996,8 +1033,9 @@ async function chatOne(d: Deps, job: TextJob, c: JobConfig, req0: ChatRequest, s
 async function chatOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
   const t0 = performance.now();
   const s = await chatSend(d, job, c, req, false, signal);
+  const text = new TextDecoder().decode(await readBody(s, job, c, signal));
   let j: any;
-  try { j = await s.r.json(); } catch { j = null; } finally { s.guard.clear(); }
+  try { j = JSON.parse(text); } catch { j = null; }
   const m = j?.choices?.[0]?.message;
   if (!m) throw new ModelUnavailable(job, `The ${job} model sent no message`);
   const toolCalls = normalizeToolCalls(m.tool_calls);
@@ -1027,6 +1065,8 @@ export class ChunkAssembler {
   private calls: PartialCall[] = [];
   private buf = '';
   private fullMessage = false;
+  /** This server gives every call index 0. */
+  private zeroOnly = false;
   private onDelta?: (text: string) => void;
   private job: Job;
   constructor(onDelta?: (text: string) => void, job: Job = 'chat') { this.onDelta = onDelta; this.job = job; }
@@ -1071,9 +1111,18 @@ export class ChunkAssembler {
   private toolDelta(t: any) {
     if (!t || typeof t !== 'object') return;
     let idx: number;
-    if (typeof t.index === 'number') idx = t.index;
+    if (Number.isInteger(t.index) && t.index >= 0 && t.index < 256) idx = t.index;
     else if (t.id && (!this.calls.length || this.calls[this.calls.length - 1].id !== t.id)) idx = this.calls.length;
     else idx = Math.max(0, this.calls.length - 1);
+    // Ollama and some gateways send every parallel call with index 0: a new id with a name, once the call there is whole, is
+    // the next call (and nameless pieces that follow belong to it).
+    if (t.index === 0 && this.calls.length) {
+      const same = t.id ? this.calls.findIndex((c) => c.id === t.id) : -1;
+      const last = this.calls[this.calls.length - 1];
+      const whole = () => { if (!last.args.trim()) return true; try { JSON.parse(last.args); return true; } catch { return false; } };
+      if (t.id && t.function?.name && last.id && same < 0 && whole()) { this.zeroOnly = true; idx = this.calls.length; }
+      else if (this.zeroOnly) idx = same >= 0 ? same : this.calls.length - 1;
+    }
     // Indexes may skip or start at 1; keep them in order of arrival.
     while (this.calls.length <= idx) this.calls.push({ id: '', name: '', args: '' });
     const e = this.calls[idx];
@@ -1142,7 +1191,7 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
         if (asm.done) break;
       }
     } catch (err: any) {
-      if (s.guard.timedOut) throw new ModelUnavailable(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
+      if (s.guard.timedOut) throw tooSlow(job, `The ${job} model stopped sending for ${Math.round(timeoutFor(job, c) / 1000)}s (raise timeoutMs in the job's options if it is just slow)`);
       if (err?.name === 'AbortError' || signal?.aborted) throw err?.name === 'AbortError' ? err : new DOMException('Aborted', 'AbortError');
       if (err instanceof ModelUnavailable) throw err;
       throw new ModelUnavailable(job, `The ${job} model's stream broke: ${String(err?.message ?? err).slice(0, 160)}`);
@@ -1160,7 +1209,7 @@ async function chatStreamOnce(d: Deps, job: TextJob, c: JobConfig, req: ChatRequ
 }
 
 /** A JSON answer from a chat job, or null if the model is missing or its reply isn't JSON. Never throws for a model problem. */
-export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean } = {}): Promise<T | null> {
+export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMessage[], signal?: AbortSignal, opts: { schema?: ChatRequest['jsonSchema']; maxTokens?: number; noThink?: boolean; throwUnavailable?: boolean } = {}): Promise<T | null> {
   try {
     const r = await chat(d, job, { messages, json: true, jsonSchema: opts.schema, maxTokens: opts.maxTokens, temperature: 0, noThink: opts.noThink }, signal);
     const t = r.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
@@ -1168,7 +1217,7 @@ export async function chatJson<T = any>(d: Deps, job: TextJob, messages: ChatMes
     const e = t.lastIndexOf('}');
     return s >= 0 && e > s ? JSON.parse(t.slice(s, e + 1)) : null;
   } catch (err) {
-    if (err instanceof ModelUnavailable || err instanceof SyntaxError) return null;
+    if (err instanceof SyntaxError || (err instanceof ModelUnavailable && !opts.throwUnavailable)) return null;
     throw err;
   }
 }
@@ -1370,6 +1419,8 @@ export async function embed(d: Deps, texts: string[], signal?: AbortSignal, role
       return await Promise.all(keys.map((k) => { const e = queryVecs.get(k)!; queryVecs.delete(k); queryVecs.set(k, e); return e.v; }));
     } catch (e: any) {
       if (e?.message === 'no vector') return texts.map(() => []);
+      // The request was another caller's, who gave up (or made way for the GM): this caller did not, so it asks itself.
+      if (e?.name === 'AbortError' && !sig?.aborted) return send(texts);
       throw e;
     }
   }, { signal });

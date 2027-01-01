@@ -81,10 +81,13 @@ export function termsFromZip(buf: Buffer, meta: Partial<ModuleDoc>) {
 
 // ---- git ------------------------------------------------------------------
 function isPrivateHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  // "localhost." is localhost, and ::ffff:7f00:1 is 127.0.0.1 written as IPv6.
+  let h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const v4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (v4) { const n = (parseInt(v4[1], 16) << 16 | parseInt(v4[2], 16)) >>> 0; h = [24, 16, 8, 0].map((b) => (n >>> b) & 255).join('.'); }
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
   if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return true;
-  return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h);
+  return h === '::1' || h === '::' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h);
 }
 
 export function checkRemote(url: string, allowLocal: boolean, schemes: string[]) {
@@ -93,6 +96,24 @@ export function checkRemote(url: string, allowLocal: boolean, schemes: string[])
   if (!schemes.includes(u.protocol)) throw new HttpError(400, `Only ${schemes.join(' / ')} addresses are allowed`);
   if (!allowLocal && isPrivateHost(u.hostname)) throw new HttpError(400, 'Addresses on this server or its private network are not allowed');
   return u;
+}
+
+/**
+ * Fetch an address a GM typed, checking every hop: a public address that answers with a redirect to this server's own
+ * network is refused like one typed directly. Headers (a token) are not sent on to another host.
+ */
+export async function fetchRemote(d: Deps, url: string, allowLocal: boolean, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
+  let u = checkRemote(url, allowLocal, ['https:', 'http:']);
+  const origin = u.origin;
+  const signal = AbortSignal.timeout(timeoutMs);
+  for (let hop = 0; hop <= 5; hop++) {
+    const r = await d.fetch(u.toString(), { headers: u.origin === origin ? headers : { Accept: headers.Accept ?? '*/*' }, redirect: 'manual', signal });
+    const to = r.status >= 300 && r.status < 400 ? r.headers?.get('location') : null;
+    if (!to) return r;
+    try { await r.body?.cancel(); } catch { /* nothing to drop */ }
+    u = checkRemote(new URL(to, u).toString(), allowLocal, ['https:', 'http:']);
+  }
+  throw new HttpError(502, 'That address redirects too many times');
 }
 
 function walk(root: string, files: SourceFile[], state = { n: 0, total: 0 }, rel = '') {
@@ -167,8 +188,7 @@ async function termsFromApi(b: any, d: Deps, meta: Partial<ModuleDoc>) {
   for (let i = 0; next && i < 400 && terms.length < maxItems; i++) {
     const u: URL = new URL(next);
     if (paging === 'page') u.searchParams.set(pageParam, String(page));
-    checkRemote(u.toString(), allowLocal, ['https:', 'http:']);
-    const r = await d.fetch(u.toString(), { headers, signal: AbortSignal.timeout(30_000) });
+    const r = await fetchRemote(d, u.toString(), allowLocal, headers, 30_000);
     if (!r.ok) throw new HttpError(400, `${u.host} answered ${r.status}`);
     const text = await r.text();
     bytes += text.length;

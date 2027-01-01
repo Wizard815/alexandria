@@ -420,9 +420,11 @@ test('SheetDdb_Rests: a short rest refills short-rest uses and asks for hit dice
   await ok('POST', `${SH()}/me/rest/done`, T.tom);
   assert.equal((await ok('GET', `${SH()}/me`, T.tom)).rest, null);
 
+  await ok('POST', `${SH()}/me/vitals`, T.tom, { setTempHp: 7 });
   await ok('POST', `/api/worlds/${W}/clock/advance`, T.gm, { preset: 'long-rest' });
   me = await ok('GET', `${SH()}/me`, T.tom);
   assert.equal(me.hp, 40, 'full HP');
+  assert.equal(me.tempHp, 0, 'temporary HP end with a long rest');
   assert.deepEqual(me.conditions, ['Poisoned', 'Exhaustion 1'], 'one level of Exhaustion off');
   c = await counters();
   for (const [label, e] of Object.entries<any>(c)) if (/Arcane|Second Wind|Spell slots|Hit dice/.test(label)) assert.equal(e.value, e.max, `${label} back on a long rest`);

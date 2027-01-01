@@ -1,0 +1,45 @@
+.lk-q { font-family: var(--font-read); font-size: 18px; line-height: 1.5; white-space: pre-line; margin: 0; }
+.lk-wrong { animation: lk-shake .35s; }
+@keyframes lk-shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+.lk-tiles { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; }
+.lk-tile { width: 44px; height: 48px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text); font: 600 20px var(--font-read); text-transform: uppercase; cursor: pointer; }
+.lk-tile[data-empty] { border-style: dashed; background: transparent; cursor: default; }
+.lk-tile.placed { background: var(--accent-bg); color: var(--accent-strong); border-color: var(--accent); }
+.lk-cipher { font: 600 19px/1.6 var(--font-mono); letter-spacing: .03em; overflow-wrap: anywhere; padding: 12px 14px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); margin: 0; }
+.lk-wheel { display: flex; align-items: center; gap: 10px; }
+.lk-wheel input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); min-height: 44px; }
+.lk-runes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 320px; }
+.lk-rune { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 74px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--muted); font: 12px var(--font); cursor: pointer; }
+.lk-rune i { font-size: 24px; }
+.lk-rune:hover:not(:disabled), .lk-rune.lit { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-bg); }
+.lk-dots { display: flex; gap: 8px; align-items: center; min-height: 26px; }
+.lk-dots span { width: 26px; height: 26px; border-radius: 50%; border: 1px dashed var(--line-strong); display: grid; place-items: center; font-size: 12px; color: var(--accent-strong); }
+.lk-dots span.on { border-style: solid; border-color: var(--accent); background: var(--accent-bg); }
+.lk-marks { display: flex; position: relative; z-index: 1; }
+.lk-mark { width: 44px; height: 44px; border: 0; background: transparent; color: var(--faint); opacity: .5; cursor: pointer; border-radius: 50%; font-size: 14px; transition: opacity .2s, color .2s; }
+.lk-mark:hover, .lk-mark:focus-visible { opacity: 1; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .lk-mark i { animation: lk-glint 7s ease-in-out infinite; } }
+@keyframes lk-glint { 0%, 86%, 100% { transform: scale(1); } 92% { transform: scale(1.35) rotate(18deg); color: var(--accent); } }
+.lk-found { border-left: 3px solid var(--accent); }
+.lk-found p { white-space: pre-line; margin: 0; }
+.lk-row, .card.lk-row { display: flex; flex-direction: row; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.lk-row > :first-child { flex: 1 1 240px; min-width: 0; }
+.lk-answer { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+.lk-side { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; }
+.lk-side button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer; min-height: 36px; }
+.lk-side button:hover { background: var(--panel-2); }
+.lk-side i { color: var(--accent); width: 16px; text-align: center; }
+.lk-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(420px, calc(100vw - 24px)); padding: 10px 14px; border-left: 3px solid var(--accent); }
+.lk-check { display: flex; gap: 8px; align-items: flex-start; }
+.lk-check input { margin-top: 4px; }
+.lk-pick { list-style: none; margin: 0; padding: 0; max-height: 170px; overflow-y: auto; }
+.lk-pick button { width: 100%; text-align: left; }
+@media (pointer: coarse) { .lk-side button { min-height: 44px; } }
+/* A page of the app keeps room at its end for the floating buttons and the phone's tab bar: the mark sits in that room. */
+.lk-pageend { position: relative; height: 0; pointer-events: none; }
+.lk-pageend > .stack { position: absolute; left: 0; right: 0; top: calc(-1 * var(--dock-reserve, 76px)); }
+.lk-pageend .lk-mark, .lk-pageend .error-box, .lk-pageend .modal-back { pointer-events: auto; }
+.lk-part { font-family: var(--font-read); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lk-open { border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
+.lk-open i { color: var(--accent); width: 20px; }
+@media (pointer: coarse) { .lk-open { min-height: 44px; } }

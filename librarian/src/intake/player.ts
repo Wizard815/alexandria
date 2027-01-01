@@ -11,8 +11,9 @@
 import type { Block, Inline, Mention, PropertyGroup } from './model.ts';
 import { type Audience, AUDIENCE_MAX, RANK, type Level, blockLevel, groupLevel, headingLevel, keyLevel, maxLevel } from '../core/levels.ts';
 
-const GM_HEADING = /\((dm|gm)( only)?\)|\[(dm|gm)\]|\b(dm|gm) only\b|^(secrets?|dm notes?|gm notes?|dm|gm)$|^(dm|gm)\s*[—–-]/i;
+export const GM_HEADING = /\((dm|gm)( only)?\)|\[(dm|gm)\]|\b(dm|gm) only\b|^(secrets?|dm notes?|gm notes?|dm|gm)$|^(dm|gm)\s*[—–-]/i;
 
+// Heading words come without a trailing colon (headingWords in core/levels.ts).
 /** True when a mention points at something the audience may not see. */
 export type IsHidden = (m: Mention) => boolean;
 

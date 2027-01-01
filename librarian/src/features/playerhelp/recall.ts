@@ -46,7 +46,7 @@ const SCENE = 10;
 /** Words that never make a phrase on their own. */
 const BASIC = new Set('the a an and or of to in on at is are was were what who how did do does we us our you your i it its that this for with from about me my'.split(' '));
 const STOP = new Set(('the a an and or of to in on at is are was were what who whom whose where when why how does do did about tell me with from for that this there their they his her its it be been can could would should into than then any some more most have has had our your you we i us know want need find out anything thing things again ' +
-  'shouldnt dont cant wont didnt remember recall recalled exact exactly words word wording said say says saying told tell quote quoted verbatim roll history check session sessions last time earlier ago night game just please squire someone something like').split(' '));
+  'shouldnt dont cant wont didnt remember recall recalled happen happened happens exact exactly words word wording said say says saying told tell quote quoted verbatim roll history check session sessions last time earlier ago night game just please squire someone something like').split(' '));
 
 /** Words the table may have used for the same idea. A question word in a group stands for the whole group. */
 const GROUPS: string[][] = [
@@ -260,3 +260,25 @@ export function settleRecall(db: DB, worldId: string, accountId: string, lineId:
   // A miss: who spoke and when, not the words.
   return { pass: false, roll, moment: words.moment, speakers: m.speakers, hint: 'It is on the tip of your tongue, but the exact words slip away.' };
 }
+
+export interface LastNight { name: string; at: string; /** The players' running notes of it ('' when none were kept). */ notes: string }
+
+/**
+ * The newest recorded session that ended, while no published recap covers it: what "what happened last time?" can still be
+ * answered from. The notes are the players' running summary, built only from lines every player could read; they are
+ * left out when the GM has since kept one of those lines back.
+ */
+export function unpublishedNight(db: DB, worldId: string): LastNight | null {
+  try {
+    const s = one<any>(db, "SELECT id, name, started_at, stopped_at FROM audio_sessions s WHERE world_id = ? AND stopped_at IS NOT NULL AND EXISTS (SELECT 1 FROM audio_lines l WHERE l.session_id = s.id AND l.audience = 'players') ORDER BY started_at DESC LIMIT 1", worldId);
+    if (!s) return null;
+    const out = one(db, `SELECT 1 FROM sessionlog_entries e LEFT JOIN sessionlog_drafts dr ON dr.id = e.draft_id WHERE e.world_id = ? AND e.unpublished_at IS NULL
+      AND CASE WHEN dr.id IS NULL THEN e.published_at >= ? ELSE dr.from_at <= ? AND dr.to_at >= ? END`, worldId, s.started_at, s.stopped_at, s.started_at);
+    if (out) return null;
+    const sum = one<any>(db, "SELECT text, updated_at FROM audio_summaries WHERE session_id = ? AND audience = 'party'", s.id);
+    const held = sum && one(db, "SELECT 1 FROM audio_lines WHERE session_id = ? AND audience_override = 'gm' AND updated_at > ?", s.id, sum.updated_at);
+    return { name: s.name, at: s.stopped_at, notes: sum && !held ? String(sum.text ?? '').trim() : '' };
+  } catch { return null; }
+}
+/** That session, told to a model: the recap is not out, and what it may say instead. */
+export const unpublishedText = (x: LastNight): string => `The last session, "${x.name}" (${x.at.slice(0, 10)}), has no published recap yet: the Game Master still has to publish it. Say so.${x.notes ? ` Until then, the running notes of what the table heard (not checked by the Game Master):\n${x.notes}` : ''}`;

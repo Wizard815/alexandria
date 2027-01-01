@@ -5,6 +5,7 @@
 import type { DB } from '../../core/db.ts';
 import { all } from '../../core/db.ts';
 import { nameKey } from './items.ts';
+import { worldUsual } from './pricing.ts';
 import { names as accountNames } from '../../routes/_shared.ts';
 
 export type { ItemHints } from '../../core/itemfacts.ts';
@@ -16,9 +17,9 @@ const MIN_KEY = 6;
 const gp = (cp: number | null) => (cp === null ? 'no price' : cp % 100 === 0 ? `${cp / 100} gp` : cp % 10 === 0 ? `${cp / 10} sp` : `${cp} cp`);
 const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
-/** One item in a few lines; the GM's notes only for the GM. */
-export function itemLine(r: Row, gm: boolean): string {
-  const head = `${r.name} (${[r.rarity, r.type].filter(Boolean).join(' ')}${r.attunement ? ', needs attunement' : ''}${gm ? `; ${gp(r.cost_cp)}; id ${r.id}; from ${r.source_label}` : ''})`;
+/** One item in a few lines; the GM's notes and price only for the GM. usual: what it costs in this world, when that is not the book price. */
+export function itemLine(r: Row, gm: boolean, usual: number | null = null): string {
+  const head = `${r.name} (${[r.rarity, r.type].filter(Boolean).join(' ')}${r.attunement ? ', needs attunement' : ''}${gm ? `; ${usual !== null && usual !== r.cost_cp ? `costs ${gp(usual)} in this world, ${gp(r.cost_cp)} by the book` : gp(r.cost_cp)}; id ${r.id}; from ${r.source_label}` : ''})`;
   return [head, r.properties && `Properties: ${clip(r.properties, 200)}`, r.description && clip(r.description, 400), gm && r.gm_notes && `GM notes: ${clip(r.gm_notes, 200)}`].filter(Boolean).join('. ');
 }
 
@@ -45,7 +46,7 @@ export function itemHints(db: DB, worldId: string, text: string): ItemHints {
   const who = players.length ? `\nadd_item owner: 'party', or a player's account id: ${players.slice(0, 12).map((p) => `${nm[p.id] ?? p.id} = ${p.id}`).join(', ')}.` : '';
   return {
     tools: ['search_items', 'edit_item', 'add_item', 'get_inventory', 'list_members'],
-    text: `Items in this world's item database that this message names (give one with add_item using the same name):\n${rows.map((r) => `- ${itemLine(r, true)}`).join('\n')}${who}`,
+    text: `Items in this world's item database that this message names (give one with add_item using the same name):\n${rows.map((r) => `- ${itemLine(r, true, r.cost_cp === null ? null : worldUsual(db, worldId, r.cost_cp))}`).join('\n')}${who}`,
     items: rows.map((r) => r.name),
   };
 }

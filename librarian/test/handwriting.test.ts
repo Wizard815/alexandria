@@ -9,7 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { makePdf, readPdf, pdfDate } from '../src/features/handwriting/pdf.ts';
+import { makePdf, readPdf, pdfDate } from '../src/core/pdf.ts';
 import { composeBody, safeLine } from '../src/features/handwriting/store.ts';
 import { cleanReading } from '../src/features/handwriting/reader.ts';
 import { exifOrientation, orientFilters, renderPage, sniff } from '../src/features/handwriting/images.ts';

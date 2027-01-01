@@ -254,7 +254,7 @@ test('TestDowntime_GroupTasksAreSharedApartFromPersonal', async () => {
 });
 
 test('TestDowntime_RandomEventsAreQuickTimeChecks', async () => {
-  const acts = (await ok('GET', `${D()}/activities`, T.tom)).activities;
+  const acts = (await ok('GET', `${D()}/activities`, T.gm)).activities;
   const cellar = acts.find((a: any) => a.id === 'pre-cellar');
   assert.ok(cellar.events.some((e: any) => e.title === 'Rats in the cellar!' && e.check === 'Athletics' && e.dc === 12));
   // The GM gives the cellar one event only, and every downtime day has one.

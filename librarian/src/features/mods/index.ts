@@ -9,7 +9,7 @@ import { gmValue } from '../../core/gmcompat.ts';
 import type { Deps } from '../../app.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run, tx, type DB } from '../../core/db.ts';
-import { only } from '../../core/events.ts';
+import { gmOnly, only, type Audience } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, settingsFor, type Role } from '../../core/policy.ts';
 import { HttpError, now, parseJson } from '../../core/util.ts';
 import { ctx, isGM, me, names } from '../../routes/_shared.ts';
@@ -255,7 +255,7 @@ function routes(d: Deps) {
           const said = { chat: [] as string[], gmnote: [] as string[] };
           for (const x of h.do) {
             if (x.tag) tags.push({ ...x.tag });
-            else if (x.chat) said.chat.push(fill(x.chat, vars, m.options));
+            else if (x.chat) (ev.hidden ? said.gmnote : said.chat).push(fill(x.chat, vars, m.options));
             else if (x.gmnote) said.gmnote.push(fill(x.gmnote, vars, m.options));
             else if (x.counter && ev.accountId) { const aid = ev.accountId; const add = num(x.counter.add, m.options); after.push(() => { if (hookCounter(db, w, m, aid, x.counter!.resource, add, h.id)) changedCounts(w, aid); }); }
           }
@@ -279,7 +279,9 @@ function routes(d: Deps) {
   // ---- data systems (kit 2): records, record actions, prompts ----
 
   const nameFn = (w: string) => { const nm = names(db, w); return (aid: string | null) => (aid ? nm[aid] ?? 'someone' : 'everyone'); };
-  const changedRecords = (w: string, modId: string) => d.hub.emit(w, 'mods-records', { mod: modId }, () => true);
+  /** Who hears about a rule's records and prompts: a GM-only rule is the GM's alone. */
+  const hearers = (w: string, modId: string): Audience => { let gm = false; try { gm = getModRaw(db, w, modId).mod.audience === 'gm'; } catch { /* gone */ } return gm ? gmOnly : () => true; };
+  const changedRecords = (w: string, modId: string) => d.hub.emit(w, 'mods-records', { mod: modId }, hearers(w, modId));
   /** Post what a change says: chat lines to the table (as the actor, or the GM), GM notes to the GM. */
   const say = (w: string, who: Actor | null, said: Said, modId: string) => {
     const author = who ?? (() => { const gm = one<any>(db, "SELECT account_id FROM members WHERE world_id = ? AND role = 'gm' ORDER BY rowid LIMIT 1", w); return gm ? { accountId: gm.account_id as string, role: 'gm' as Role } : null; })();
@@ -290,7 +292,7 @@ function routes(d: Deps) {
   const canSee = (res: Response, rec: Rec) => isGM(res) || rec.player === null || rec.player === me(res);
   const liveMod = (res: Response, idParam: string) => {
     const m = getModRaw(db, W(res), idParam);
-    if (!m.enabled && !isGM(res)) throw new HttpError(404, `No house rule ${idParam.slice(0, 60)}`);
+    if (!isGM(res) && (!m.enabled || m.mod.audience === 'gm')) throw new HttpError(404, `No house rule ${idParam.slice(0, 60)}`);
     return m;
   };
 
@@ -330,13 +332,13 @@ function routes(d: Deps) {
     const m = getModRaw(db, w, String(req.params.id));
     const round = openPrompt(db, w, m, String(req.params.prompt), me(res));
     audit(db, w, me(res), 'mods.prompt', `${m.mod.id}:${round.prompt}`);
-    d.hub.emit(w, 'mods-prompt', { mod: m.mod.id, round: round.id }, () => true);
+    d.hub.emit(w, 'mods-prompt', { mod: m.mod.id, round: round.id }, hearers(w, m.mod.id));
     res.status(201).json(round);
   });
 
   r.get('/prompts/open', requirePlayerOrGM, (_req, res) => {
     const w = W(res);
-    const rounds = openRounds(db, w).filter((x) => { try { return getModRaw(db, w, x.modId).enabled; } catch { return false; } });
+    const rounds = openRounds(db, w).filter((x) => { try { const m = getModRaw(db, w, x.modId); return m.enabled && (isGM(res) || m.mod.audience !== 'gm'); } catch { return false; } });
     res.json({ rounds: rounds.map((x) => (isGM(res) ? x : { ...x, answers: x.answers[me(res)] ? { [me(res)]: x.answers[me(res)] } : {} })) });
   });
 
@@ -360,7 +362,7 @@ function routes(d: Deps) {
   r.post('/:id/prompts/round/:round/close', requireGM, (req, res) => {
     const w = W(res);
     const round = closePrompt(db, w, String(req.params.round));
-    d.hub.emit(w, 'mods-prompt', { mod: round.modId, round: round.id }, () => true);
+    d.hub.emit(w, 'mods-prompt', { mod: round.modId, round: round.id }, hearers(w, round.modId));
     res.json(round);
   });
 
@@ -608,6 +610,7 @@ function routes(d: Deps) {
   r.post('/:id/rolls/:roll', requirePlayerOrGM, (req, res) => {
     const w = W(res);
     const m = getModRaw(db, w, String(req.params.id));
+    if (!isGM(res) && m.mod.audience === 'gm') liveMod(res, m.mod.id);
     if (!m.enabled) throw new HttpError(409, `${m.mod.name} is not on`);
     const roll = m.mod.rolls.find((x) => x.id === String(req.params.roll));
     if (!roll) throw new HttpError(404, `${m.mod.name} has no roll ${String(req.params.roll).slice(0, 40)}`);
@@ -708,7 +711,7 @@ function routes(d: Deps) {
    */
   r.post('/:id/act', requirePlayerOrGM, (req, res) => {
     const w = W(res);
-    const m = getModRaw(db, w, String(req.params.id));
+    const m = isGM(res) ? getModRaw(db, w, String(req.params.id)) : liveMod(res, String(req.params.id));
     const b = req.body ?? {};
     const who = actor(res);
     const target = b.player === undefined && who.role === 'player' ? who.accountId : findPlayer(db, w, b.player);

@@ -29,7 +29,7 @@ Play a casual online session on an [Owlbear Rodeo](https://www.owlbear.rodeo) ta
 - Owlbear's fog **Fill** must be off while Owlbear leads (the extension says so if it is on).
 - Owlbear fog comes back at Alexandria's fog resolution (96 × 96 cells over the picture), and Alexandria's fog is drawn in Owlbear as cells (240 across), so curved edges are slightly stepped.
 - Owlbear's shapes are read as rectangles, ellipses, triangles, hexagons, closed curves (as polygons) and paths (lines and curves). Not yet tried against a live Owlbear room; the browser test runs the real extension in a stand-in room that speaks Owlbear's SDK messages (`web/e2e/owlbear.mjs`).
-- Not synced (yet): tokens and initiative, HP, map marks, more than one map per scene.
+- Tokens only go to the battle board (their positions, and moves back). Not synced (yet): initiative, HP, map marks, more than one map per scene.
 
 ## For developers
 

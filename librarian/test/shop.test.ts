@@ -194,7 +194,7 @@ test('TestShop_GeneratorIsRepeatableAndFollowsSizeAndLevel', async () => {
 
 /** A shop with a few lines, open. */
 async function makeShop(name: string, lines: { item: string; qty: number | null; price?: number; hidden?: boolean }[], status = 'open') {
-  const items = (await ok('GET', `${P()}/items?limit=500`, T.gm)).items;
+  const items = (await ok('GET', `${P()}/items/export?format=json`, T.gm)).items.map((x: any) => ({ name: x.name, id: one<any>(deps.db, 'SELECT id FROM shop_items WHERE world_id = ? AND name = ?', W, x.name)!.id }));
   const stock = lines.map((l) => ({ itemId: items.find((x: any) => x.name === l.item).id, qty: l.qty, priceCp: l.price, hidden: l.hidden }));
   return ok('POST', `${P()}/shops`, T.gm, { name, kind: 'general', status, stock, keeper: { name: 'Odo', look: 'Round', voice: 'Squeaky', personality: 'Kind', secret: 'SHOPSECRET_KEEPER fences for the smugglers' }, haggle: 'SHOPSECRET_HAGGLE drops 10% for dwarves', gmNotes: 'SHOPSECRET_NOTES restocked by the guild' });
 }
@@ -529,7 +529,7 @@ test('TestShop_KeeperPurseFillsOnSalesAndLimitsBuyingBack', async () => {
   await ok('POST', `${P()}/shops/${shop.id}/buy`, T.jess, { stockId: lineOf(shop, 'Torch').id, qty: 1 });
   assert.equal((await ok('GET', `${P()}/shops/${shop.id}`, T.gm)).goldCp, 400);
   // Jess offers something worth more than the purse holds: refused up front.
-  const items = (await ok('GET', `${P()}/items?limit=500`, T.gm)).items;
+  const items = (await ok('GET', `${P()}/items?q=longsword`, T.gm)).items;
   const sword = items.find((x: any) => x.name === 'Longsword');
   run(deps.db, `INSERT INTO items (id, world_id, owner, name, qty, weight, note, gm_note, link, image, updated_at, updated_by, status) VALUES ('itm_purse', ?, ?, 'Longsword', 1, 3, '', '', NULL, NULL, ?, ?, 'approved')`, W, ID.jess, new Date().toISOString(), ID.jess);
   assert.ok(Math.floor(sword.costCp / 2) > 400);

@@ -11,9 +11,9 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
   | Token | Comes from | Can do |
   |---|---|---|
   | Session `alx_ses_…` | `POST /api/auth/login` | Whatever the role allows |
-  | Read key `alx_scr_…` | Keys & AI | GET only, one world |
-  | GM write key `alx_scr_…` | Keys & AI (GM only) | Changes in one world |
-  | Admin key `alx_adm_…` | Keys & AI (admins) | The admin API |
+  | Read key `alx_scr_…` | Connect AI | GET only, one world |
+  | GM write key `alx_scr_…` | Connect AI (GM only) | Changes in one world |
+  | Admin key `alx_adm_…` | Library admin → Connect AI | The admin API |
 
   Calendar apps can send a key as the Basic-auth password.
 - **Bodies** are JSON. Field names in requests are camelCase; responses
@@ -79,7 +79,7 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Encounters | `/encounters/*`: an NPC talks to one player in their app, or a story event (by place) happens to them; see [ENCOUNTERS.md](ENCOUNTERS.md) |
 | Discord | `/discord/*`: the world's Discord bot (GM settings, channels, test post, linked players) and a player's own link (`/discord/me`, `/discord/me/code`); see [DISCORD.md](DISCORD.md) |
 | Calendar | `GET/POST /calendar`, `PATCH /calendar/:sid`, `PUT /calendar/:sid/rsvp`, `GET/POST /calendar/:sid/chat`, `POST /calendar/:sid/reschedule`, `POST /calendar/:sid/reschedule/:rid`; feed `GET /dav/worlds/:world/sessions.ics` |
-| Live session | `GET /live`, `PUT/DELETE /live/presence`, `GET/POST /live/ledger`, `GET/PUT /live/combat`, `POST /live/combat/next`, `POST/PATCH/DELETE /live/combatants/:id` |
+| Live session | `GET /live`, `PUT/DELETE /live/presence`, `GET/POST /live/ledger`, `GET/PUT /live/combat`, `POST /live/combat/next`, `POST /live/combatants`, `PATCH/DELETE /live/combatants/:id` |
 | Inventory | `GET /inventory?owner=me\|party\|<account or character name>` (with `cp` and `coin`; GM: `owner=all&q=words` for everyone at once), `POST /inventory`, `PATCH/DELETE /inventory/:id`; giving and pictures: see below |
 | Map | `GET/POST /map/:mapId/marks`, `PATCH/DELETE /map/:mapId/marks/:mid` |
 | People | `GET/POST /people`, `PATCH /people/:pid`, `POST /people/:pid/quotes`, `POST /people/:pid/recalls`, `PUT /people/:pid/note` |
@@ -275,6 +275,15 @@ items are refused until their level is changed, and a folder rule skips both.
 | GET | `/new` | player, GM | What was sent or shared with this player (checked again on every read), newest first, with `isNew`; the GM gets the send log |
 | POST | `/seen` | player | Marks everything seen |
 
+### Money (`/api/worlds/:world/money`)
+
+GM only. See [MONEY.md](MONEY.md). Amounts are in copper.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/` | GM | `{coins, coinList, pricePct, lootFollows, basis, modules, shop, groups: [{id, title, rows: [{name, cp, note?, from, now}]}]}`: `cp` is the book price, `now` the price here as text |
+| PUT | `/` | GM | Any of `{coins, pricePct, lootFollows, basis}` → the same, plus `repriced` (items that took the new module's price) |
+
 ### Shop (`/api/worlds/:world/shop`)
 
 Shops, the item database they stock from, and buying. See
@@ -308,8 +317,9 @@ shop's visible lines, the keeper's public card; a hidden shop is a 404.
 | POST | `/keeper` | GM | `{shopId?, kind?, seed?, race?, gender?, savePage?}`: a keeper from the NPC generator (given to the shop when `shopId`) |
 | POST | `/generate` | GM | `{templateId? (a shop template: its kind, always-stocked items and guide), kind, stock? (item names always stocked), size, townId? (takes its size), level?, theme?, guide?, seed?, count?, name?, enrich?, save?, status?}` → `{draft}`, or with `save: true` also `{shop}` (hidden unless `status`) |
 | GET | `/pay-options` | player, GM | Like the broker's: `self {cp, available}`, `party {cp, available, allowed, reason}` |
-| POST | `/shops/:sid/buy` | player, GM | `{stockId, qty?, from?: self\|party, to?: me\|party}` → 201, or 202 `{pending: true}` with `shopApproval`. 402 not enough coin, 409 sold out or closed, 404 hidden. |
-| POST | `/shops/:sid/sell` | player | `{itemId, qty?}` (an approved item of yours or the party's) → 202; 403 unless `shopSellBack` |
+| POST | `/setup` | GM | `{townId}` or `{name, size?, pricePct?, description?}`, with `kinds: [...]` (up to 24), `level?`, `here?`: one stocked shop per kind in that location → 201 `{town, here, shops}`. They open when the party arrives, or at once when it is there. 409 when a new location's name is taken |
+| POST | `/shops/:sid/buy` | player, GM | `{stockId, qty?, from?: self\|party, to?: me\|party, expectCp?}` (`expectCp`: the total the buyer saw; 409 if it costs more now) → 201, or 202 `{pending: true}` with `shopApproval`. 402 not enough coin, 409 sold out or closed, 404 hidden. |
+| POST | `/shops/:sid/sell` | player | `{itemId, qty?}` (an approved item of yours or the party's) → 202; with `quote: true` nothing is saved: `{known, pct, unitCp, totalCp, afford}`; 403 unless `shopSellBack` |
 | POST | `/shops/:sid/haggle` | player | `{stockId, pct}` → `{accepted, mood: agreed\|grudging\|refused\|insulted\|never, pct, counter, message, deal}`. 403 with `shopHaggle` off, 409 with a deal already on that line, 429 after a haggle on that line this game day |
 | GET | `/shops/:sid/memory` | GM | The keeper's memory: `{goldCp, barterPct, repEffect, players: [{accountId, name, rep, standing, repPct, spentCp, soldCp, purchases, hagglesWon, hagglesLost, note, lastAt}], deals: [...]}` |
 | PUT | `/shops/:sid/memory/:aid` | GM | `{rep? (-100..100), note?}` for one player |
@@ -348,11 +358,30 @@ message}` (only the players it was sent to), and the usual `coin`, `item`,
 From code (another feature), `presentShop(d, worldId, shopId, { to, open?,
 message? })` from `features/shop/index.ts` does what `/present` does.
 
+## Locks and Hidden Finds (`/api/worlds/:world/locks`)
+
+A locked page is stored GM only whatever its source or an edit says, and opens through its lock alone ([LOCKS.md](LOCKS.md)).
+
+| | |
+|---|---|
+| `GET /` | GM: every lock, find, answer and who found it. Others: the doors, their finds and their own pages |
+| `POST /things`, `PATCH/DELETE /things/:id` | Make, change or remove a door or a find (GM) |
+| `POST /things/:id/open`, `POST /things/:id/reset` | Open it without solving, or close it again (GM) |
+| `GET /pages/:pid`, `PUT /pages/:pid/owner` | What locks a page; whose private page it is, `{accountId \| null, inside?}` (GM) |
+| `GET /parts[/:pid]`, `PUT /parts/:pid`, `DELETE /parts/given/:id` | The hidden parts of pages; `{key, players}` who reads one (GM) |
+| `POST /reveal` | `{pageId \| partId, on}`: its player (or the GM) shows it to everyone, or hides it again |
+| `PUT/DELETE /pin`, `DELETE /pins/:aid` | The player's own PIN; forget a player's PIN (GM) |
+| `POST /people/:aid/open` | `{pin}`: that player's pages, in this answer only |
+| `GET /here?at=`, `POST /marks/:sid/touch` | The marks at one place; find one |
+| `POST /things/:id/answer` | `{answer}`: a word, or a list of rune numbers |
+
+PINs, answers and marks refuse a request an assistant makes.
+
 ## Library admin (`/api/admin`, admins only)
 
 | Area | Endpoints |
 |---|---|
-| Overview | `GET /overview` (counts, sources, recent sync runs, system), `GET /audit`, `GET /backup` (SQLite file) |
+| Overview | `GET /overview` (counts, sources, recent sync runs, system), `GET /audit`, `GET /backup` (a `.tar.gz` of the database and recordings; `?db=1` for the SQLite file alone) |
 | Accounts | `GET/POST /accounts`, `PATCH/DELETE /accounts/:id`, `POST /accounts/:id/reset-code` |
 | Worlds | `GET/POST /worlds`, `DELETE /worlds/:id` (`{confirm: true}`), `GET /worlds/:id/members`, `PUT/DELETE /worlds/:id/members/:account` |
 | Connectors | `GET /connectors` (id, label, description, form fields) |
@@ -379,7 +408,9 @@ Code come back from `/api/join` and `/api/keys` (`mcp.config`,
 ## Models (`/v1`)
 
 `/v1/models`, `/v1/chat/completions` and `/v1/embeddings` pass through to
-`MODEL_BASE_URL`. Signed-in callers only.
+the chat and embeddings jobs. Only the GM and the admin (signed in) may call
+them, plus accounts and keys the admin lists with `PUT /api/admin/models/access`
+(see [SECURITY.md](SECURITY.md)).
 
 ## Search
 

@@ -9,7 +9,7 @@ import { useAuth } from '../../lib/auth.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { PLATFORM_NAMES } from './useBuilds.ts';
 
-export function BuildFromSource({ platform, version, pending, buildTicket }: { platform: AppPlatform; version: string; pending: boolean; buildTicket: (p: AppPlatform) => Promise<BuildTicket> }) {
+export function BuildFromSource({ platform, version, pending, review, buildTicket }: { platform: AppPlatform; version: string; pending: boolean; review?: boolean; buildTicket: (p: AppPlatform) => Promise<BuildTicket> }) {
   const act = useAction();
   const [cmd, setCmd] = useState<string | null>(null);
   const name = PLATFORM_NAMES[platform] ?? platform;
@@ -24,7 +24,7 @@ export function BuildFromSource({ platform, version, pending, buildTicket }: { p
         <strong>No {name} build of {version} on this server yet.</strong>{' '}
         {pending
           ? `Someone already built one; it waits for an admin to approve it. After that, Update shows here. You can still build your own copy:`
-          : `You can build it on this computer from the source. It installs here, and the finished app goes to the server so the next ${name} player just presses Update.`}
+          : `You can build it on this computer from the source. It installs here, and the finished app goes to the server${review ? `. Once an admin approves it, the next ${name} player just presses Update.` : ` so the next ${name} player just presses Update.`}`}
       </p>
       <ErrorBox error={act.error} />
       {!cmd ? (

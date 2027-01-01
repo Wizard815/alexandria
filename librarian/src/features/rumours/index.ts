@@ -290,7 +290,7 @@ const feature: Feature = {
       const v = V(res);
       const rs = all<RRow>(db, "SELECT * FROM rumours WHERE world_id = ? ORDER BY CASE status WHEN 'circulating' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, updated_at DESC", w).filter((x) => canSee(v, x));
       res.json({
-        here: here(db, w), towns: [...new Set(all<{ town: string }>(db, "SELECT DISTINCT town FROM rumours WHERE world_id = ? AND town != ''", w).map((x) => x.town))].sort(),
+        here: here(db, w), towns: [...new Set(rs.map((x) => x.town).filter(Boolean))].sort(),
         rumours: rs.map((x) => rumourOut(x, v, nameOf(w))),
         ...(v.role === 'gm' ? { waiting: one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM rumours_mill WHERE world_id = ? AND status = 'waiting'", w)!.n } : {}),
       });
@@ -368,7 +368,8 @@ const feature: Feature = {
       const w = W(res);
       const v = V(res);
       if (v.role === 'gm') throw new HttpError(400, 'Players gather rumours; the GM tells them with /r/:id/tell');
-      const town = str(req.body?.town, 'town', { max: 120, optional: true }) || here(db, w);
+      // Only where the party is: a player can't ask around in a town they name.
+      const town = here(db, w);
       const got = gatherFor(d, w, v.accountId, town);
       res.json({ heard: got ? rumourOut(got, v, nameOf(w)) : null, town });
     });

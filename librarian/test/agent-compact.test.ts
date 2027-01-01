@@ -36,6 +36,12 @@ test('TestAgentCompact_FitKeepsJsonWholeAndSaysWhatWasLeftOut', async () => {
   assert.ok(j.results.every((x: any) => x.passage.endsWith('…')), 'long text is shortened, not cut off mid-JSON');
   if (j.results.length < 5) assert.equal(j.resultsOmitted, 5 - j.results.length);
   assert.ok(fitForModel('plain '.repeat(500), 100).length <= 100, 'plain text is cut as before');
+  // Every page of a large world: cut to whole entries, and quickly (this used to stop the server for seconds).
+  const pages = JSON.stringify(Array.from({ length: 3000 }, (_, i) => ({ id: `pg_${i}`, path: `people/Name ${i}`, title: `Name ${i}`, visibility: 'gm', category: 'people', updated_at: '2026-01-01T00:00:00Z' })));
+  const t0 = performance.now();
+  const short = JSON.parse(fitForModel(pages, 12_000)) as unknown[];
+  assert.ok(short.length > 50, `${short.length} pages kept`);
+  assert.ok(performance.now() - t0 < 600, 'quick');
 });
 
 test('TestAgentCompact_ToolShareSplitsWhatIsLeftOfTheWindow', async () => {

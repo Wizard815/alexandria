@@ -577,8 +577,14 @@ const feature: Feature = {
     summ.unref();
     // Sessions that stopped with no recording built (before this existed, or the server restarted) are built lazily, one at a time.
     resetStuckBuilds(d.db);
-    const sweep = setInterval(() => { try { sweepRecordings(d); } catch (e) { console.error('audio: recording sweep failed', e); } }, 30 * 60_000);
-    const first = setTimeout(() => { try { eng.runRetention(); sweepRecordings(d); } catch (e) { console.error('audio: retention failed', e); } void eng.retryPending().catch(() => {}); }, 10_000);
+    // The same for final transcripts: one that was cut off, or a session that closed on its own, gets its pass now and then its recording.
+    const catchUp = () => {
+      const due = eng.resumeFinals();
+      for (const sid of due) if (!one<any>(d.db, 'SELECT rec_status FROM audio_sessions WHERE id = ?', sid)?.rec_status) scheduleBuild(d, eng, sid);
+      sweepRecordings(d, Date.now(), new Set(due));
+    };
+    const sweep = setInterval(() => { try { catchUp(); } catch (e) { console.error('audio: recording sweep failed', e); } }, 30 * 60_000);
+    const first = setTimeout(() => { try { eng.runRetention(); catchUp(); } catch (e) { console.error('audio: retention failed', e); } void eng.retryPending().catch(() => {}); }, 10_000);
     for (const t of [retry, late, keep, first, sweep]) t.unref();
     return () => { clearInterval(retry); clearInterval(late); clearInterval(keep); clearInterval(sweep); clearInterval(summ); clearInterval(rules); clearTimeout(first); eng.flushAll(); };
   },

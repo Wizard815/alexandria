@@ -2,7 +2,7 @@
 // recovery codes, allowed networks (CIDR), throttling and the audit log.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all } from '../src/core/db.ts';
 import { parseAllowList, ipAllowed } from '../src/features/adminauth/cidr.ts';
@@ -89,8 +89,9 @@ test('TestAdminAuth_TableSessionsAndAdminKeys', async () => {
     assert.equal((await h.call('GET', '/api/admin/accounts', h.gm)).status, 403);
     // The admin's table session still opens the admin's own worlds (membership permitting), unchanged.
     assert.equal((await h.call('GET', '/api/me', h.tableAdmin)).status, 200);
-    // An admin key keeps working. Keys are made from a table session, which still can.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    // An admin key keeps working, and is made from the admin sign-in: a table session would open every admin page with it.
+    assert.equal((await h.call('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' })).status, 403);
+    const k = await h.ok('POST', '/api/admin/keys', (await adminLogin(h)).body.token, { label: 'ops' });
     assert.ok(k.key.startsWith('alx_adm_'));
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key)).status, 200);
     assert.equal((await h.call('GET', '/api/admin/audit', k.key)).status, 200);
@@ -173,8 +174,9 @@ test('TestAdminAuth_TotpOnBlocksTableSessionOnAdminRoutes', async () => {
     await h.ok('POST', '/api/admin-auth/totp/enable', t, { code: totp(s.secret) });
     assert.equal((await h.call('GET', '/api/admin/accounts', h.tableAdmin)).status, 403);
     assert.equal((await h.call('GET', '/api/admin/accounts', t)).status, 200);
-    // Admin keys are unaffected.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    // Nor does it make a key that goes around the code. Admin keys themselves are unaffected.
+    assert.equal((await h.call('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' })).status, 403);
+    const k = await h.ok('POST', '/api/admin/keys', t, { label: 'ops' });
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key)).status, 200);
   } finally { h.close(); }
 });
@@ -236,6 +238,14 @@ test('TestAdminAuth_AllowedNetworksRefuseOtherAddresses', async () => {
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key, undefined, '203.0.113.9')).status, 403);
     assert.equal((await h.call('GET', '/api/admin/accounts', undefined, undefined, '203.0.113.9')).status, 403);
     assert.equal((await h.call('GET', '/api/admin-auth/status', undefined, undefined, '203.0.113.9')).status, 403);
+    // However the path is written: the router ignores letter case, and a request line may carry the whole address.
+    for (const p of ['/api/Admin/accounts', '/API/ADMIN/accounts']) assert.equal((await h.call('GET', p, k.key, undefined, '203.0.113.9')).status, 403, p);
+    const line = await new Promise<string>((done, fail) => {
+      let got = '';
+      const s = net.connect((h.server.address() as AddressInfo).port, '127.0.0.1', () => s.write(`GET http://host/api/admin/accounts HTTP/1.1\r\nHost: host\r\nX-Forwarded-For: 203.0.113.9\r\nAuthorization: Bearer ${k.key}\r\nConnection: close\r\n\r\n`));
+      s.on('data', (c) => { got += c; }); s.on('close', () => done(got.split('\r\n')[0])); s.on('error', fail);
+    });
+    assert.match(line, / 403 /);
     // The same key from an allowed address works. Table routes are not restricted.
     assert.equal((await h.call('GET', '/api/admin/accounts', k.key, undefined, '192.168.9.9')).status, 200);
     assert.equal((await h.call('GET', '/api/me', h.tableAdmin, undefined, '203.0.113.9')).status, 200);
@@ -285,7 +295,7 @@ test('TestAdminAuth_AuditRecordsLoginsFailuresAndLogout', async () => {
     // Secrets are never in the log.
     assert.ok(!JSON.stringify(rows).includes(PW) && !JSON.stringify(rows).includes(t));
     // The audit page shows them to admins.
-    const k = await h.ok('POST', '/api/keys', h.tableAdmin, { scope: 'admin', label: 'ops' });
+    const k = await h.ok('POST', '/api/admin/keys', (await adminLogin(h)).body.token, { label: 'ops' });
     const page = await h.ok('GET', '/api/admin/audit', k.key);
     assert.ok(JSON.stringify(page).includes('admin.login'));
   } finally { h.close(); }
@@ -310,5 +320,22 @@ test('TestAdminAuth_AdminKeysWorkFromAnAdminSession', async () => {
     await h.ok('DELETE', `/api/admin/keys/${made.id}`, t);
     assert.equal((await h.ok('GET', '/api/admin/keys', t))[0].revoked, 1);
     assert.equal((await h.call('GET', '/api/admin/overview', made.key)).status, 401);
+  } finally { h.close(); }
+});
+
+test('TestAdminAuth_ANewPasswordEndsAdminSessionsToo', async () => {
+  const h = await boot();
+  try {
+    const admin = async (password: string) => (await adminLogin(h, { password })).body.token as string;
+    const works = async (t: string) => (await h.call('GET', '/api/admin/accounts', t)).status;
+    const a = await admin(PW);
+    await h.ok('POST', '/api/me/password', h.tableAdmin, { current: PW, password: 'second password 123' });
+    assert.equal(await works(a), 401, 'changing the password ends admin sessions');
+    const b = await admin('second password 123');
+    const id = (await h.ok('GET', '/api/admin/accounts', b)).find((x: any) => x.username === 'wizard').id;
+    const codes = [(await h.ok('POST', `/api/admin/accounts/${id}/reset-code`, b)).code, (await h.ok('POST', `/api/admin/accounts/${id}/reset-code`, b)).code];
+    await h.ok('POST', '/api/auth/reset', undefined, { username: 'wizard', code: codes[0], password: 'third password 123' });
+    assert.equal(await works(b), 401, 'a reset code signs the account out everywhere, the admin pages too');
+    assert.equal((await h.call('POST', '/api/auth/reset', undefined, { username: 'wizard', code: codes[1], password: 'fourth password 123' })).status, 400, 'an older code does not reset it again');
   } finally { h.close(); }
 });

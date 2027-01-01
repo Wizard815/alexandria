@@ -179,11 +179,10 @@ export function addPost(db: DB, t: Thread, n: NewPost) {
   if (isRoll(body)) {
     // The bonuses roll hooks add count (flanking, degrees of success); their chat lines belong to the table chat, not here.
     roll = JSON.stringify(rollHooks(db, t.worldId, parseRoll(body), { accountId: n.authorId, role: n.role }).roll);
-    if (voice === 'note') voice = 'ooc';
   }
   const row = { id: id('pbpp_'), thread_id: t.id, world_id: t.worldId, author_id: n.authorId, voice, body, roll, via: n.via ?? 'app', outside_id: null as string | null, at: now(), edited_at: null, deleted_at: null };
   run(db, 'INSERT INTO pbp_posts (id, thread_id, world_id, author_id, voice, body, roll, via, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', row.id, t.id, t.worldId, row.author_id, voice, body, roll, row.via, row.at);
-  run(db, 'UPDATE pbp_threads SET updated_at = ? WHERE id = ?', row.at, t.id);
+  if (voice !== 'note') run(db, 'UPDATE pbp_threads SET updated_at = ? WHERE id = ?', row.at, t.id);
   markRead(db, t.id, n.authorId);
   return row;
 }
@@ -192,7 +191,7 @@ export const postRow = (db: DB, postId: string) => one<any>(db, 'SELECT * FROM p
 
 export function deletePost(db: DB, t: Thread, postId: string, v: Viewer) {
   const p = one<any>(db, 'SELECT * FROM pbp_posts WHERE id = ? AND thread_id = ? AND deleted_at IS NULL', postId, t.id);
-  if (!p) throw new HttpError(404, 'No such post');
+  if (!p || (p.voice === 'note' && v.role !== 'gm')) throw new HttpError(404, 'No such post');
   if (v.role !== 'gm' && p.author_id !== v.accountId) throw new HttpError(403, 'Only the GM or the author can take a post down');
   run(db, 'UPDATE pbp_posts SET deleted_at = ? WHERE id = ?', now(), postId);
   return p;

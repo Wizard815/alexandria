@@ -129,7 +129,7 @@ export default function mapRoutes(d: Deps) {
       if (kind === 'stop') {
         // Stops number themselves 1, 2, 3... per author's plan unless given.
         const plan = str(b.plan, 'plan', { max: 60, optional: true }) || 'default';
-        const n = one<any>(db, `SELECT COUNT(*) AS n FROM map_marks WHERE world_id = ? AND map_id = ? AND kind = 'stop' AND json_extract(data, '$.plan') = ?`, c.world.id, String(req.params.mapId), plan)!.n;
+        const n = one<any>(db, `SELECT COALESCE(MAX(json_extract(data, '$.n')), 0) AS n FROM map_marks WHERE world_id = ? AND map_id = ? AND kind = 'stop' AND json_extract(data, '$.plan') = ?`, c.world.id, String(req.params.mapId), plan)!.n;
         data.plan = plan;
         data.n = n + 1;
       }

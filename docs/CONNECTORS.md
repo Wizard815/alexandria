@@ -20,7 +20,7 @@ is the same for every source:
 | `legendkeeper-api` | LegendKeeper REST v3 (`https://www.legendkeeper.com/api/v3/projects/<id>`) with an Admin API key; waits out 429s | Same |
 | `kanka-api` | Kanka API with a token (`?related=1` on every page, waits out 429s) | `is_private` entities, posts not "all"/"members" or with a deny permission, private attributes, `is_attributes_private`, hidden personality traits, private races and families, private tags |
 | `worldanvil-api` | World Anvil API v2 ("Boromir") with an application key and a user token; waits out 429s (see "World Anvil") | Drafts, `private` articles, categories, maps, markers and events (unless shared with a player subscriber group), `[secret:id]` secrets, `[subcontainer:id]`, `[userstate:…]`, `/* comments */`, storyteller seeds (unless shown) and the scrapbook |
-| `notion-api` | Notion's public API with an internal integration token: pages and databases shared with the integration (see "Notion") | No `Visibility` of party on a database row and not published to the web; toggles, toggle headings and callouts titled Secret, GM or GM |
+| `notion-api` | Notion's public API with an internal integration token: pages and databases shared with the integration (see "Notion") | No `Visibility` of party on a database row and not published to the web; toggles, toggle headings and callouts titled Secret or GM |
 | `obsidian-portal` | Obsidian Portal API v1 (OAuth 1.0a): wiki pages, adventure log and characters (see "Obsidian Portal") | `is_game_master_only` (or not said), `private` characters, GM info |
 | `kanka-mcp` | The mcp-kanka server (`find_entities`, `get_entities`) | `is_hidden`. Posts are GM-only unless "trust post visibility" is on. |
 | `markdown-folder` | A vault on the server (Obsidian, Lokus, Otterly) | No `visibility: party`; plus `secret:` frontmatter, `> [!secret]`, `%% %%`, `<!-- gm -->`, GM headings |
@@ -743,7 +743,7 @@ GM-only after it is read.
    - a link to a GM-only page, or by id to a page that wasn't imported,
      becomes "(hidden)" in the player copy
 5. Player copies are rebuilt:
-   - `secret` blocks, GM/GM callouts, GM headings with their sections, GM
+   - `secret` blocks, GM callouts, GM headings with their sections, GM
      fact rows and every block kind the guard doesn't know are dropped
    - the Markdown copy (used for search, AI context and downloads) is made
      from the player blocks and redacted a second time
@@ -763,7 +763,7 @@ and ignore it.
 
 | Source | Where the order comes from |
 |---|---|
-| LegendKeeper | `rank` of each resource, compared as plain strings (the SDK guide says not to use a locale comparison). Resources with no rank come last, then by name. The position is the place in a depth-first walk of the tree. Extra tabs (documents) of a resource follow it, in the order of their own `rank`. |
+| LegendKeeper | `rank` of each resource, compared as plain strings (the SDK guide says not to use a locale comparison). Resources with no rank come last, then by name. The position is the place in a depth-first walk of the tree. Extra tabs (documents) of a resource follow it, in the order of their own `rank`. The list call sorts the tabs by name and leaves out their rank, so the order is learned when a page is read in full and kept for the next listing. |
 | Kanka | Kanka lists by name within a module, and its menu runs characters, locations, organisations, families, items, notes, journals, quests, races, creatures, events, abilities, timelines, maps, calendars, tags. Position is the place in that list (names compared without case, numbers naturally). |
 | Markdown | Like Obsidian's file list: folders first, then files, names in natural order (`a9` before `a10`). A number in the frontmatter `order` (or `position`) puts a file before the files with none, by that number. Disk order never matters. |
 | Push / API | `position` in the pushed entry (a number); without it, A to Z. |

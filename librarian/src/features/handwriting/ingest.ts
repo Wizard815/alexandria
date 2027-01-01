@@ -9,7 +9,7 @@ import { all, one, run } from '../../core/db.ts';
 import { HttpError, id as newId, now } from '../../core/util.ts';
 import { effectiveConfig } from '../../intake/connections.ts';
 import { vaultDir } from '../../intake/connectors/markdown.ts';
-import { PdfError, readPdf } from './pdf.ts';
+import { PdfError, readPdf } from '../../core/pdf.ts';
 import { sniff } from './images.ts';
 import { type Doc, type NewPage, addVersion, docDir, fileOf, guessSession, log, pagesOf, sha } from './store.ts';
 

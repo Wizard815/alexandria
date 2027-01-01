@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { featureSetting } from '../../core/policy.ts';
+import { lootLevelOf } from '../../core/money.ts';
 import { chatJson } from '../../core/ai.ts';
 import { HttpError } from '../../core/util.ts';
 import { ctx, isGM, settings } from '../../routes/_shared.ts';
@@ -60,7 +61,7 @@ const feature: Feature = {
     });
 
     r.get('/coins', (req, res) => {
-      res.json(guard(() => genCoins({ mode: q(req.query.mode), level: q(req.query.level), cr: q(req.query.cr), seed: q(req.query.seed), coins: settings(res).coins })));
+      res.json(guard(() => genCoins({ mode: q(req.query.mode), level: q(req.query.level), cr: q(req.query.cr), seed: q(req.query.seed), coins: settings(res).coins, pricePct: lootLevelOf(settings(res)) })));
     });
 
     // Optional one-line flavour for a roll. Falls back to null (the page says nothing) when no model is set.

@@ -10,6 +10,7 @@ import { OfflineBanner } from '../ui/index.tsx';
 import './gmmenu.css';
 import { MoreSheet } from './MoreSheet.tsx';
 import * as F from '../features/registry.ts';
+import { Slot } from '../ui/Slot.tsx';
 import { useTrades, waitingForMe } from '../features/sessionchat/TradeDialog.tsx';
 
 export function PlayerLayout() {
@@ -71,7 +72,7 @@ export function PlayerLayout() {
         </span>
       </header>
       <OfflineBanner />
-      <main><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense></main>
+      <main><Suspense fallback={<div className="page-loading" aria-busy="true" />}><Outlet /></Suspense><Suspense fallback={null}><Slot name="playerPageEnd" page={loc.pathname.slice(base.length + 1).split('/')[0]} /></Suspense></main>
       <nav className={`bottomnav${kb > 120 ? ' kb-open' : ''}`} aria-label="Scribe (phone)" data-testid="tabbar">
         {tabs.map(({ to, label, icon }) => (
           <NavLink key={to} to={`${base}/${to}`} end={to === ''} data-tab={to}>

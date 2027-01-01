@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -53,6 +54,9 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   T.admin = (await ok('POST', '/api/setup', undefined, { username: 'wizard', password: 'correct horse battery' })).token;
   await ok('POST', '/api/admin/accounts', T.admin, { username: 'pat', password: 'player pass 123' });
+  // Builds are for people who play here (a guest, or someone in no world, can't send one).
+  const pat = (await ok('GET', '/api/admin/accounts', T.admin)).find((a: any) => a.username === 'pat').id;
+  await ok('POST', '/api/admin/worlds', T.admin, { name: 'Harbourtown', gmAccountId: pat });
   T.pat = (await ok('POST', '/api/auth/login', undefined, { username: 'pat', password: 'player pass 123' })).token;
 });
 after(async () => {
@@ -188,7 +192,6 @@ test('AppBuilds_upload: an admin uploads a build from any computer, the apps see
 });
 
 test('AppBuilds_source: no Mac build, a player builds it from source, the admin approves, the next Mac updates', async () => {
-  deps.env.ALX_APPS_REVIEW_BUILDS = '1';
   const mac = `Alexandria-${RELEASE}-${VERSION}-macos-universal.dmg`;
   let list = await ok('GET', '/api/apps/builds', T.pat);
   assert.ok(list.source.platforms.includes('macos'), 'an older (or no) Mac build: macOS can be built from source');
@@ -218,6 +221,8 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   assert.equal(done.status, 201);
   assert.equal(done.body.pending, true, "a player's build waits for an admin");
   assert.equal((await up(mac, 'again')).status, 401, 'the link works once');
+  const t2 = new URL(base + (await ok('POST', '/api/apps/source/macos/ticket', T.pat)).script).searchParams.get('t')!;
+  assert.equal((await up(mac, 'swapped', t2)).status, 409, 'the build an admin looks at is not swapped');
   assert.equal((await call('GET', t.script)).status, 401, 'a used link no longer gives out the script');
 
   list = await ok('GET', '/api/apps/builds', T.pat);
@@ -250,9 +255,9 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   await ok('DELETE', `/api/admin/apps/pending/Alexandria-${VERSION}-linux-arm64.tar.gz`, T.admin);
   assert.deepEqual((await ok('GET', '/api/admin/apps', T.admin)).pending, []);
 
-  // By default (Wizard's call) a player's build is offered to everyone at once, and the build it
-  // replaces stays so the apps can go back to it.
-  delete deps.env.ALX_APPS_REVIEW_BUILDS;
+  // A server can offer a player's build to everyone at once, and the build it replaces stays so the
+  // apps can go back to it.
+  deps.env.ALX_APPS_REVIEW_BUILDS = '0';
   const old = 'Alexandria-0.3.0-linux-x86_64.tar.gz';
   assert.equal((await put('Alexandria-0.2.0-linux-x86_64.tar.gz', 'linux 0.2', T.admin)).status, 201);
   assert.equal((await put(old, 'linux 0.3', T.admin)).status, 201);
@@ -266,11 +271,10 @@ test('AppBuilds_source: no Mac build, a player builds it from source, the admin 
   assert.deepEqual(all.builds.filter((b: any) => b.platform === 'linux').map((b: any) => b.file), [lin, old], 'the one before stays to go back to; older ones go');
 
   // An admin's own build never waits, even when the server holds players' builds.
-  deps.env.ALX_APPS_REVIEW_BUILDS = '1';
+  delete deps.env.ALX_APPS_REVIEW_BUILDS;
   await ok('DELETE', `/api/admin/apps/${lin}`, T.admin);
   const at = await ok('POST', '/api/apps/source/linux/ticket', T.admin);
   assert.equal((await up(lin, 'admin linux', new URL(base + at.script).searchParams.get('t')!)).body.pending, false);
-  delete deps.env.ALX_APPS_REVIEW_BUILDS;
 });
 
 test('AppBuilds_updater: the Mac updater file downloads the build, builds when there is none, and can be revoked', async () => {
@@ -302,13 +306,15 @@ test('AppBuilds_updater: the Mac updater file downloads the build, builds when t
   assert.equal(kv.SHA, sha('mac from source'));
   assert.equal((await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'x' })).status, 409, 'it never replaces a build of this version');
 
-  // No Mac build: the updater gets no FILE, so it builds, and its upload goes live.
+  // No Mac build: the updater gets no FILE, so it builds, and its upload waits for the admin.
   await ok('DELETE', `/api/admin/apps/${kv.FILE}`, T.admin);
   for (const b of (await ok('GET', '/api/apps/builds', T.pat)).builds.filter((x: any) => x.platform === 'macos' && x.version === VERSION)) await ok('DELETE', `/api/admin/apps/${b.file}`, T.admin);
   latest = (await call('GET', `/api/apps/source/latest?k=${k}`)).buf.toString();
   assert.ok(!latest.includes('FILE='));
   const upd = await fetch(`${base}/api/apps/source/upload/${kv.FILE}?k=${k}`, { method: 'PUT', body: 'mac by updater' });
   assert.equal(upd.status, 201);
+  assert.notEqual((await ok('GET', '/api/apps/builds', T.pat)).latest.macos?.file, kv.FILE);
+  await ok('POST', `/api/admin/apps/pending/${kv.FILE}/approve`, T.admin);
   assert.equal((await ok('GET', '/api/apps/builds', T.pat)).latest.macos.by, 'pat');
 
   // A new updater turns off the old one; an admin can revoke one.
@@ -319,4 +325,17 @@ test('AppBuilds_updater: the Mac updater file downloads the build, builds when t
   assert.ok(!('hash' in list[0]), 'the key hash is never shown');
   await ok('DELETE', `/api/admin/apps/updaters/${list[0].id}`, T.admin);
   assert.equal((await call('GET', `/api/apps/source/latest?k=${encodeURIComponent(again.key)}`)).status, 401);
+});
+
+test('AppBuilds_cancelled: a download that is cancelled does not leave the build open on the server', { skip: !fs.existsSync('/proc/self/fd') }, async () => {
+  const file = 'Alexandria-0.0.1-android-cancelled.apk';
+  const abs = path.join(apps, file);
+  fs.mkdirSync(apps, { recursive: true });
+  fs.writeFileSync(abs, Buffer.alloc(20_000_000));
+  const open = () => fs.readdirSync('/proc/self/fd').filter((f) => { try { return fs.readlinkSync(`/proc/self/fd/${f}`) === fs.realpathSync(abs); } catch { return false; } }).length;
+  const t = await ok('POST', `/api/apps/builds/${file}/ticket`, T.pat);
+  await new Promise<void>((done) => { const q = http.get(base + t.url, (r) => r.once('data', () => { q.destroy(); done(); })); q.on('error', () => { /* cut on purpose */ }); });
+  for (let i = 0; i < 50 && open(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(open(), 0);
+  fs.rmSync(abs);
 });

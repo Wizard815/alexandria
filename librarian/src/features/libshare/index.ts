@@ -23,6 +23,7 @@ import { ctx, isGM, me, memberIds, names } from '../../routes/_shared.ts';
 import { mintTicket } from '../../core/ticket.ts';
 import { mayRead, pageOpenable } from '../libfiles/index.ts';
 import { SCHEMA, type FolderRule, inRule, liftable, rulesOf } from './grants.ts';
+import { lockedPages, openLocked } from '../../core/pagelocks.ts';
 import type { McpTool } from '../types.ts';
 
 type Mode = 'party' | 'players' | 'gm';
@@ -118,7 +119,7 @@ function routes(d: Deps) {
     return map;
   };
 
-  function pageAud(pg: any, shares: ReturnType<typeof gmShares>, rules: FolderRule[], valid: Set<string>): Aud {
+  function pageAud(pg: any, shares: ReturnType<typeof gmShares>, rules: FolderRule[], valid: Set<string>, opened?: Map<string, string[]>): Aud {
     const lvl = normLevel(pg.visibility);
     if (lvl === 'classified' || pg.marker_level === 'classified') return { mode: 'classified', to: [], via: [] };
     if (lvl === 'broker' || pg.marker_level === 'broker') return { mode: 'broker', to: [], via: [] };
@@ -129,7 +130,10 @@ function routes(d: Deps) {
     const ids = new Set<string>();
     const sh = shares.get(pg.id);
     if (sh) { via.push('share'); if (sh.star) star = true; for (const x of sh.ids) ids.add(x); }
-    for (const rule of rules) {
+    // A locked page (core/pagelocks.ts) is open to its owner or to who opened it, never by a rule on its folder.
+    const openTo = opened?.get(pg.id);
+    if (openTo) { via.push('lock'); for (const x of openTo) ids.add(x); }
+    else for (const rule of rules) {
       if (!inRule(rule, pg.source_id, pg.folder)) continue;
       via.push('folder');
       if (rule.mode === 'party') star = true; else for (const x of rule.players) ids.add(x);
@@ -177,10 +181,13 @@ function routes(d: Deps) {
     const files: Record<string, { mode: string; to: string[]; via: string[] }> = {};
     const shared: any[] = [];
     const audOf = new Map<string, Aud>();
+    // Locked pages, with the players each is open to.
+    const opened = new Map<string, string[]>([...lockedPages(db, w)].map((id) => [id, []]));
+    if (opened.size) for (const x of valid) for (const id of openLocked(db, w, x)) opened.get(id)?.push(x);
     const rows = all<any>(db, `SELECT ${PAGE_COLS} FROM pages WHERE world_id = ? ORDER BY path`, w);
     const byId = new Map(rows.map((p) => [p.id, p]));
     for (const p of rows) {
-      const a = pageAud(p, shares, rules, valid);
+      const a = pageAud(p, shares, rules, valid, opened);
       audOf.set(p.id, a);
       // A page that is party by its own level needs no entry: the list already says so.
       if ((a.mode === 'party' || a.mode === 'players') && !(a.mode === 'party' && a.via.length === 1 && a.via[0] === 'level')) pages[p.id] = { mode: a.mode, to: a.to, via: a.via };
@@ -189,7 +196,7 @@ function routes(d: Deps) {
     for (const f of all<any>(db, 'SELECT * FROM libfiles_files WHERE world_id = ? ORDER BY at DESC', w)) {
       const pg = byId.get(f.page_id);
       if (!pg) continue;
-      const a = fileAud(f, pg, audOf.get(pg.id)!, fshares, rules, valid);
+      const a = fileAud(f, pg, audOf.get(pg.id)!, fshares, opened.has(pg.id) ? [] : rules, valid);
       files[f.id] = { mode: a.mode, to: a.to, via: a.via };
       if (a.mode === 'party' || a.mode === 'players') shared.push({ kind: 'file', id: f.id, pageId: pg.id, title: f.name, mode: a.mode, to: a.to, via: a.via, where: pg.title });
     }

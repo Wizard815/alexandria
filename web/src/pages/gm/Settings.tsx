@@ -19,7 +19,7 @@ const C = (k: K, label: string, help: string, choices: [any, string][]): Row => 
 const GROUPS: [string, string, Row[]][] = [
   ['coin', 'Inventory & coin', [
     T('trackWeight', 'Track item weight', 'Off: no weight column or carried total on inventories.'),
-    C('coins', 'Coin types', 'Which coins the pouch shows.', [['gsc', 'Gold · silver · copper'], ['all', 'All five (pp gp ep sp cp)'], ['gold', 'Gold only']]),
+    C('coins', 'Coin types', 'Which coins the world uses. Pick any set of coins under World → Money.', [['gsc', 'Gold · silver · copper'], ['pp,gp,sp,cp', 'With platinum, no electrum'], ['all', 'All five (pp gp ep sp cp)'], ['gold', 'Gold only']]),
     T('partyPurse', 'Shared party pouch', 'A group pouch beside each player’s own coin.'),
     T('gmEditsInventory', 'GM can edit player inventories', 'Every change is logged and the player sees it.'),
   ]],

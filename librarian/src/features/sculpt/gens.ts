@@ -1,6 +1,7 @@
 // Generators for {{gen:name ...}} and for fields with a `gen` or `fallback`.
 // Everything here is deterministic for a seed and calls no model.
 import { genCoins, genItems, genNames } from '../quickgen/api.ts';
+import { atLevel, coinsText, lootLevel, priceLevel, priceMode } from '../../core/money.ts';
 import { worldModules } from '../modules/store.ts';
 import { dice, int, pick } from '../quickgen/rng.ts';
 import type { RenderCtx } from './ctx.ts';
@@ -104,12 +105,16 @@ const items: Gen = (rc, p, r) => {
 };
 const coins: Gen = (rc, p, r) => {
   try {
-    return genCoins({ mode: (p.mode || 'individual').toLowerCase(), level: p.cr ? undefined : num(p.level, rc.partyLevel(), 1, 20), cr: p.cr || undefined, coins: rc.coinSetting(), seed: String(Math.floor(r() * 1e9)) }).text;
+    return genCoins({ mode: (p.mode || 'individual').toLowerCase(), level: p.cr ? undefined : num(p.level, rc.partyLevel(), 1, 20), cr: p.cr || undefined, coins: rc.coinSetting(), pricePct: lootLevel(rc.d.db, rc.worldId), seed: String(Math.floor(r() * 1e9)) }).text;
   } catch { return `${pick(r, [5, 10, 25, 50, 100])} gp`; }
 };
+// Gems and art are goods, so what they are worth always follows the world's price level (rolled coins only when the GM
+// ties treasure to it). The tables name book values in gold.
 const valuables: Gen = (rc, p, r) => {
   const n = num(p.count, 2, 1, 6);
-  return bullets(sample(r, [...T.GEMS, ...T.ART], n));
+  const pct = priceLevel(rc.d.db, rc.worldId);
+  const worth = (s: string) => (pct ? s.replace(/\((\d+) gp\)/, (_m, gp) => `(${coinsText(atLevel(Number(gp) * 100, pct), priceMode(rc.coinSetting()))})`) : s);
+  return bullets(sample(r, [...T.GEMS, ...T.ART], n).map(worth));
 };
 
 // ---- encounters ----

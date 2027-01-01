@@ -39,7 +39,7 @@ export function UpdateCard() {
             : <button type="button" className="btn small ghost" onClick={() => skip(next.version)} data-testid="skip-version">Skip this version</button>}
         </div>
       ) : src && b.data?.source ? (
-        <BuildFromSource platform={src} version={b.data.source.version} pending={b.data.source.pending.includes(src)} buildTicket={b.buildTicket} />
+        <BuildFromSource platform={src} version={b.data.source.version} pending={b.data.source.pending.includes(src)} review={b.data.source.review} buildTicket={b.buildTicket} />
       ) : latest ? <p className="small muted">You have the newest version.</p> : null}
       {ev && <p className="small" role="status" data-testid="update-status">{ev.message}</p>}
       {!!others.length && (
@@ -108,7 +108,7 @@ export function Downloads() {
           </li>
         ))}
       </ul>
-      {buildHere && s && <BuildFromSource platform={buildHere} version={s.version} pending={s.pending.includes(buildHere)} buildTicket={b.buildTicket} />}
+      {buildHere && s && <BuildFromSource platform={buildHere} version={s.version} pending={s.pending.includes(buildHere)} review={s.review} buildTicket={b.buildTicket} />}
     </section>
   );
 }

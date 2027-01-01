@@ -196,7 +196,7 @@ const once = <X,>(key: string, make: () => Promise<X>): Promise<X> => { if (!mem
 const minutes = async () => (await gm('GET', '/clock')).minutes as number;
 const person = () => once('person', async () => (await gm('POST', '/people', { name: 'Old Hennet', role: 'Lighthouse keeper', visibility: 'party' })).id as string);
 const combatant = (n: string) => once(`cb-${n}`, async () => (await gm('POST', '/live/combatants', { name: n, initiative: 10, hp: 20, maxHp: 20, ac: 12 })).id as string);
-const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1: Coverage' })).id as string);
+const draft = () => once('draft', async () => (await gm('POST', '/sessionlog/drafts', { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString(), title: 'Session 1' })).id as string);
 const encounter = (n: string) => once(`enc-${n}`, async () => (await gm('POST', '/encounters', { accountIds: [ID.tom], npcName: `Stranger ${n}`, line: 'Hello there.' }))[0].id as string);
 // Handwriting intake: on, and one GM document (a photo; with no vision model its page waits).
 const hwDoc = () => once('hw-doc', async () => {
@@ -263,6 +263,10 @@ const ARGS: Record<string, Maker> = {
   roll_table: () => once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }).then(() => ({ name: 'Trinkets' })),
   draw_card: async () => { await once('tables', async () => { await gm('POST', '/tables/starters', {}); return 'ok'; }); return { deckId: (await gm('GET', '/tables')).decks[0].id, to: 'table' }; },
   delve_turn: async () => ({ delveId: (await gm('POST', '/delve/d', { name: `Coverage crypt ${Math.random().toString(36).slice(2, 8)}` })).id, action: 'explore' }),
+  lock_page: async () => { const p = `Coverage/Locked ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'behind a door', visibility: 'gm' }); return { pageId: p, answers: ['open sesame'] }; },
+  hide_find: () => ({ label: 'A loose stone', places: ['app:inventory'], text: 'dust' }),
+  give_page_to_player: async () => { const p = `Coverage/Own ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'mine', visibility: 'gm' }); return { pageId: p }; },
+  give_hidden_part: async () => { const p = `Coverage/Part ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'open\n\n> [!secret] Mine\n> hush', visibility: 'party' }); const l = await gm('GET', `/locks/parts/${encodeURIComponent(p)}`); return { pageId: p, key: (l.parts ?? l.body?.parts)[0].key, players: [] }; },
   set_person_standing: async () => ({ personId: await person(), by: 1, note: 'helped at the docks' }),
   tick_faction: async () => ({ factionId: (await gm('POST', '/factions/f', { name: `Coverage guild ${Math.random().toString(36).slice(2, 8)}` })).id, by: 1 }),
   set_weather: async () => { const r = (await gm('GET', '/weather')).regions[0]; return { regionId: r.id, label: r.ladder[0].label }; },
@@ -444,6 +448,7 @@ const ARGS: Record<string, Maker> = {
   shop_memory: async () => ({ shop: await shopId() }),
   give_shop_deal: async () => ({ shop: await shopId(), player: ID.jess, pct: 10, days: 2 }),
   present_shop: async () => ({ shop: await shopId(), players: [ID.jess], message: 'Fine wares, friend!', open: true }),
+  set_money_scale: () => ({ price_pct: 10, coins: ['pp', 'gp', 'sp', 'cp'] }),
   set_town: () => ({ name: 'Coverage Harbour', size: 'town', price_pct: 20 }),
   set_party_location: () => ({ leave: true }),
   start_tavern_game: async () => { await gm('PUT', '/mods/tavern-games/enabled', { on: true }); return { game: 'trolls-dice', players: 'none', npcs: 2, pace: 0 }; },

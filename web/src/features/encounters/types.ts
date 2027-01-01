@@ -29,7 +29,7 @@ export interface Encounter {
 }
 
 export interface Template { id: string; kind?: EncounterKind; places?: string[]; name: string; npcName: string; npcBlurb: string; script: Script; wander: boolean; builtin: boolean; fav?: boolean }
-export interface EncounterConfig { wander: boolean; wanderMinutes: number; capCp: number; coins: 'gsc' | 'all' | 'gold'; games: Record<GameKind, string>; nextWanderAt?: string | null; places?: PlaceOpt[] }
+export interface EncounterConfig { wander: boolean; wanderMinutes: number; capCp: number; coins: string; games: Record<GameKind, string>; nextWanderAt?: string | null; places?: PlaceOpt[] }
 
 export const GAME_HELP: Record<GameKind, string> = {
   coin: 'Call heads or tails. Even odds.',

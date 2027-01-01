@@ -10,6 +10,8 @@ import { all, one, run, tx } from '../core/db.ts';
 import { id as newId, now } from '../core/util.ts';
 import type { Block, Mention } from './model.ts';
 import { blocksFor, playerBlocks } from './player.ts';
+import { openLocked } from '../core/pagelocks.ts';
+import { partBlocks, picturesIn } from '../core/pageparts.ts';
 import type { CalendarDefinition, Capability, SyncRecord, TimelineGroup } from './connector.ts';
 
 /** The tables for records (the `intake` feature owns them and adds this to its schema). Safe to run again. */
@@ -173,11 +175,18 @@ export function mapImagesFor(db: DB, worldId: string, role: string): { id: strin
  * May this viewer fetch this picture? The GM: yes. Everyone else: only when the picture itself may follow its page AND the page it belongs
  * to has a player copy (shared and checked). A picture with no page, or whose page is GM-only, is the GM's alone. Fail closed.
  */
-export function imageVisibleTo(db: DB, img: { world_id: string; source_id: string; visibility: string; page_external: string | null }, role: string): boolean {
+export function imageVisibleTo(db: DB, img: { world_id: string; source_id: string; visibility: string; page_external: string | null }, role: string, accountId?: string): boolean {
   if (role === 'gm') return true;
-  if (img.visibility !== 'party' || !img.page_external) return false;
-  const pg = one<any>(db, 'SELECT visibility, player_body FROM pages WHERE world_id = ? AND source_id = ? AND external_id = ?', img.world_id, img.source_id, img.page_external);
-  return !!pg && pg.visibility === 'party' && pg.player_body !== null;
+  if (!img.page_external) return false;
+  const pg = one<any>(db, 'SELECT id, visibility, player_body, blocks, properties FROM pages WHERE world_id = ? AND source_id = ? AND external_id = ?', img.world_id, img.source_id, img.page_external);
+  if (!pg) return false;
+  // A locked page's pictures follow the page to whom it is open to (core/pagelocks.ts).
+  const open = (pg.visibility === 'party' && pg.player_body !== null) || (!!accountId && openLocked(db, img.world_id, accountId, pg.id).has(pg.id));
+  if (!open || img.visibility === 'party') return open;
+  // A hidden picture, in a hidden part this player was given or that was revealed to everyone (core/pageparts.ts).
+  const url = imageUrlOf(img as any);
+  const never = () => true;
+  return !!url && (picturesIn(partBlocks(db, pg, { revealed: true }, never)).has(url) || (!!accountId && picturesIn(partBlocks(db, pg, { accountId }, never)).has(url)));
 }
 
 const vis = (v: unknown): 'gm' | 'party' => (v === 'party' ? 'party' : 'gm');

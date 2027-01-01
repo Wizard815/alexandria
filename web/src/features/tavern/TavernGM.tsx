@@ -27,7 +27,7 @@ export default function TavernGM() {
   return (
     <div className="page wide stack tv-house">
       <PageHead title="Tavern games" lead="The House: dice games at the tavern with the players and NPC gamblers. You see every hidden die, purse and loaded roll; the players see only their own." />
-      {!on ? <Empty>Tavern games are off. Turn on the Tavern games rule under <Link to={`/w/${info.slug}/gm/house-rules`}>House rules</Link>.</Empty> : !config.data ? <><ErrorBox error={config.error} />{!config.error && <Loading />}</> : <>
+      {!on ? <Empty>Tavern games are off. Turn on the Tavern games rule under <Link to={`/w/${info.slug}/gm/house-rules`}>Mods & rules</Link>.</Empty> : !config.data ? <><ErrorBox error={config.error} />{!config.error && <Loading />}</> : <>
         <Tabs label="Tavern" value={tab} onChange={setTab} items={[['casinos', 'Buildings'], ['tables', 'Tables'], ['npcs', 'Gamblers'], ['games', 'Games'], ['results', 'Past games']]} />
         {tab === 'casinos' && <Casinos config={config.data} />}
         {tab === 'tables' && <Tables config={config.data} />}

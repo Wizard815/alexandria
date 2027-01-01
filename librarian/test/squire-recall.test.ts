@@ -166,3 +166,33 @@ test('TestBrokerArbiter_PublicAffiliationIsSoldHiddenOneGoesToTheGM', async () =
   assert.equal((await q('Who is Mr Five affiliated with?')).secret, true);
   rankerOn = true;
 });
+
+test('TestSquireRecall_LastSessionWithoutAPublishedRecapSaysSo', async () => {
+  rankerOn = false;
+  const { buildContext } = await import('../src/features/agent/harness.ts');
+  const { recapPart } = await import('../src/features/playerhelp/quick.ts');
+  const ask = async (text: string) => (await buildContext(deps, { worldId: W, accountId: ID.jess, harness: 'player', mode: 'helper', token: T.jess, port: (server.address() as AddressInfo).port, viewer: { accountId: ID.jess, role: 'player' }, settings: {} } as any, { text, context: {} } as any) as any).text as string;
+  // "happened" names nothing: it must not fetch every line where someone said it.
+  assert.deepEqual(ideasOf('What happened last session?'), []);
+  const at = new Date(Date.now() - 20 * 3600_000).toISOString();
+  run(deps.db, "UPDATE audio_sessions SET started_at = ?, stopped_at = ? WHERE id = 'ses_new'", new Date(Date.now() - 24 * 3600_000).toISOString(), at);
+  say('ses_new', null, 'GM', 'Pass me the pizza, would you.');
+  run(deps.db, "INSERT INTO audio_summaries (session_id, audience, world_id, text, upto, lines, updated_at) VALUES ('ses_new', 'party', ?, '**So far**: The party slept at the Kuroi Inn.', '', 9, ?), ('ses_new', 'gm', ?, 'Arwen is a spy.', '', 9, ?)", W, new Date().toISOString(), W, new Date().toISOString());
+  const night = (await ok('GET', `${A()}/helper/recap`, T.jess)).unpublished;
+  assert.equal(night.name, 'Session 2'); assert.match(night.notes, /Kuroi Inn/); assert.doesNotMatch(night.notes, /spy/);
+  const ctx = await ask('What happened last session?');
+  assert.match(ctx, /no published recap yet/); assert.match(ctx, /slept at the Kuroi Inn/);
+  assert.doesNotMatch(ctx, /pizza|spy/, "the notes, not the night's last lines, and nothing of the GM's");
+  assert.match(recapPart(deps, W, ID.jess), /no published recap yet[\s\S]*slept at the Kuroi Inn/);
+  // The GM keeps a line back afterwards: the notes may repeat it, so they go.
+  run(deps.db, "UPDATE audio_lines SET audience = 'gm', audience_override = 'gm', updated_at = ? WHERE id = ?", new Date(Date.now() + 1000).toISOString(), lines.room);
+  assert.equal((await ok('GET', `${A()}/helper/recap`, T.jess)).unpublished.notes, '');
+  // Published: the recap itself answers.
+  const d = await ok('POST', `${A()}/sessionlog/drafts`, T.gm, { audioSessionId: 'ses_new' });
+  await ok('PUT', `${A()}/sessionlog/drafts/${d.id}`, T.gm, { markdown: 'The party found a silver key.' });
+  await ok('POST', `${A()}/sessionlog/drafts/${d.id}/publish`, T.gm, { force: true });
+  const after_ = await ok('GET', `${A()}/helper/recap`, T.jess);
+  assert.equal(after_.unpublished, null); assert.match(after_.entries[0].summary, /silver key/);
+  assert.doesNotMatch(await ask('What happened last session?'), /no published recap/);
+  rankerOn = true;
+});

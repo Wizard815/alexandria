@@ -1,0 +1,10 @@
+{
+  "name": "Money and prices",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "money",
+  "addonName": "Money and prices",
+  "requires": {
+    "modules": "^1"
+  }
+}

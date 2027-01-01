@@ -12,8 +12,9 @@
 // Rarity "any" means any magic rarity; "mundane" is the plain gear. Type
 // "gear" means mundane gear, so it only combines with rarity any or mundane.
 // Items whose rarity "varies" (like "+1, +2 or +3") are left out: they have
-// no single price.
+// no single price. The world's price level (core/money.ts) goes on top of every price.
 import { type DB, all } from '../../core/db.ts';
+import { atLevel, priceLevel } from '../../core/money.ts';
 import { parseJson } from '../../core/util.ts';
 import { worldModules, type WorldModules } from '../modules/store.ts';
 import { type Rng, int, makeRng, seedOf } from './rng.ts';
@@ -179,6 +180,7 @@ export function genItems(db: DB, worldId: string, opts: ItemOpts = {}): ItemsRes
 
   // Draw without replacement (partial Fisher-Yates over a copy), skipping repeated names.
   const bag = pool.slice();
+  const pct = priceLevel(db, worldId);
   const items: GeneratedItem[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < bag.length && items.length < count; i++) {
@@ -188,7 +190,8 @@ export function genItems(db: DB, worldId: string, opts: ItemOpts = {}): ItemsRes
     const key = c.name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const priceGp = c.fixedGp !== null ? c.fixedGp : priceFor(r, c.rarity);
+    const book = c.fixedGp !== null ? c.fixedGp : priceFor(r, c.rarity);
+    const priceGp = book === null ? null : atLevel(Math.round(book * 100), pct) / 100;
     items.push({ name: c.name, rarity: c.rarity, type: c.type, priceGp, attunement: c.attunement, summary: c.summary, source: c.source, termId: c.termId, moduleId: c.moduleId, pageId: c.pageId });
   }
   return { seed, rarity, type, poolSize: pool.length, items };

@@ -123,6 +123,8 @@ export class StdioMcp implements McpClient {
   private nextId = 1;
   private waiting = new Map<number, { ok: (v: any) => void; fail: (e: any) => void }>();
   private ready: Promise<void>;
+  /** Why the process is gone, once it is. */
+  private dead: HttpError | null = null;
 
   constructor(command: string[], env: Record<string, string>) {
     const proc = spawn(command[0], command.slice(1), { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -145,17 +147,24 @@ export class StdioMcp implements McpClient {
       }
     });
     this.proc.stderr.resume();
-    this.proc.on('exit', () => {
-      for (const w of this.waiting.values()) w.fail(new HttpError(502, 'MCP server process stopped'));
+    const over = (why: string) => {
+      this.dead ??= new HttpError(502, why);
+      for (const w of this.waiting.values()) w.fail(this.dead);
       this.waiting.clear();
-    });
+    };
+    this.proc.on('exit', () => over('MCP server process stopped'));
+    // A program that is not there (or a pipe it closed) is a failed call. Unheard, either error would end the server.
+    this.proc.on('error', (e) => over(`MCP server process did not start: ${e.message.slice(0, 160)}`));
+    this.proc.stdin.on('error', () => { /* the exit or error above says why */ });
     this.ready = (async () => {
       await this.rpc('initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: CLIENT });
       proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }) + '\n');
     })();
+    this.ready.catch(() => { /* each call reports it */ });
   }
 
   private rpc(method: string, params: unknown): Promise<any> {
+    if (this.dead) return Promise.reject(this.dead);
     const id = this.nextId++;
     return new Promise((ok, fail) => {
       const t = setTimeout(() => {

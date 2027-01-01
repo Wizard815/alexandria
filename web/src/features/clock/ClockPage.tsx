@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { PageHead, ErrorBox, Empty, Loading, Field, Tabs, VisibilityPicker, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
-import { PassDays } from '../downtime/DayPlan.tsx';
+import { PassDays } from './PassDays.tsx';
 import WorldCalendar from './WorldCalendar.tsx';
 import { KINDS, useClock, type Calendar, type ClockState, type LogEntry, type WEvent } from './shared.tsx';
 

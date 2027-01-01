@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { Empty, ErrorBox, Field, Loading, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
+import { hasFeature } from '../registry.ts';
 import { levelText, loose } from './shared.tsx';
 
 export interface Gain {
@@ -141,7 +142,7 @@ function Picks({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: string
 
 function Import({ g, act, toast, onDone }: { g: Gain; act: Act; toast: (t: string) => void; onDone: () => Promise<void> }) {
   const { w, info } = useWorld();
-  const hwOn = (info.settings as any)?.handwritingOn === true;
+  const hwOn = (info.settings as any)?.handwritingOn === true && hasFeature('handwriting');
   const [source, setSource] = useState<'browse' | 'sheet' | 'list' | 'paper'>('browse');
   const [find, setFind] = useState('');
   const [text, setText] = useState('');

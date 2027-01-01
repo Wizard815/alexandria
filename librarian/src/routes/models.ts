@@ -7,6 +7,7 @@
 // and tokens, with a 429 that says which; every call is logged (core/modelcalls.ts) for the Model activity view.
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Deps } from '../app.ts';
 import { type Auth, bearer } from '../core/auth.ts';
 import { HttpError, sha256 } from '../core/util.ts';
@@ -87,7 +88,8 @@ export default function modelRoutes(d: Deps) {
       return res.send(text);
     }
     recordCall(d.db, { job, model: c.model, feature: 'gateway', reason: path, via: 'gateway', accountId: auth.account.id, status: up.status, ms: performance.now() - t0 });
-    Readable.fromWeb(up.body as any).pipe(res);
+    // Either side may go away mid-answer: a cut-off model ends this answer, and a caller who leaves stops the model.
+    await pipeline(Readable.fromWeb(up.body as any), res).catch(() => { res.destroy(); });
   }
 
   r.use(gate);

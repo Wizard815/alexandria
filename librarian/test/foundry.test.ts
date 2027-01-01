@@ -261,7 +261,7 @@ test('TestFoundry_Sync: HP, statuses, scenes, tokens, fog, moves, rolls and jour
 
   // ---- moving a token from Alexandria ----
   assert.equal((await call('PUT', api(`/foundry/tokens/${jm.id}`), T.tom, { x: 50, y: 50 })).status, 403, 'not Tom\'s character');
-  assert.equal((await call('PUT', api(`/foundry/tokens/${gm.id}`), T.jess, { x: 50, y: 50 })).status, 403, 'nor the goblin');
+  assert.equal((await call('PUT', api(`/foundry/tokens/${gm.id}`), T.jess, { x: 50, y: 50 })).status, 404, 'nor the goblin, back in the fog: not even that it is there');
   assert.equal((await call('PUT', api(`/foundry/tokens/${jm.id}`), T.jess, { x: 150, y: 50 })).status, 400);
   const mv = await ok('PUT', api(`/foundry/tokens/${jm.id}`), T.jess, { x: 76.25, y: 42 });
   assert.equal(mv.uncovered, true);

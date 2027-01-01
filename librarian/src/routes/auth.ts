@@ -4,7 +4,7 @@ import type { Deps } from '../app.ts';
 import { audit } from '../app.ts';
 import { one, all, run, tx } from '../core/db.ts';
 import {
-  type Auth, authenticate, resolveToken, checkPassword, createAccount, createKey, createSession, hashPassword,
+  type Auth, authenticate, checkAdminGate, resolveToken, checkPassword, createAccount, createKey, createSession, hashPassword,
   validatePassword, validateUsername, Throttle,
 } from '../core/auth.ts';
 import { HttpError, now, oneOf, sha256, str } from '../core/util.ts';
@@ -124,9 +124,10 @@ export default function authRoutes(d: Deps) {
       throw new HttpError(400, 'That code is wrong or has expired');
     }
     tx(db, () => {
-      run(db, 'UPDATE reset_codes SET used = 1 WHERE code_hash = ?', row.code_hash);
+      run(db, 'UPDATE reset_codes SET used = 1 WHERE account_id = ?', row.id);
       run(db, 'UPDATE accounts SET pass_hash = ? WHERE id = ?', hashPassword(password), row.id);
       run(db, 'DELETE FROM sessions WHERE account_id = ?', row.id);
+      run(db, 'DELETE FROM adminauth_sessions WHERE account_id = ?', row.id);
     });
     audit(db, null, row.id, 'password.reset');
     res.json({ token: createSession(db, row.id) });
@@ -198,8 +199,13 @@ export default function authRoutes(d: Deps) {
 
   r.post('/me/password', A, (req, res) => {
     const a = (res.locals.auth as Auth).account;
+    if ((res.locals.auth as Auth).via !== 'session') throw new HttpError(403, 'Change your password from a signed-in session, not with a key');
+    // A borrowed session can't guess the password either.
+    const tries = `password|${a.id}`;
+    d.throttle.check(tries);
     const row = one<any>(db, 'SELECT pass_hash FROM accounts WHERE id = ?', a.id);
-    if (!checkPassword(str(req.body?.current, 'current', { max: 200 }), row?.pass_hash)) throw new HttpError(400, 'Current password is wrong');
+    if (!checkPassword(str(req.body?.current, 'current', { max: 200 }), row?.pass_hash)) { d.throttle.fail(tries); throw new HttpError(400, 'Current password is wrong'); }
+    d.throttle.ok(tries);
     const next = hashPassword(validatePassword(req.body?.password));
     const auth = res.locals.auth as Auth;
     // Every other session is signed out: someone holding an old session must not outlive the change. This one stays.
@@ -207,6 +213,7 @@ export default function authRoutes(d: Deps) {
     tx(db, () => {
       run(db, 'UPDATE accounts SET pass_hash = ? WHERE id = ?', next, a.id);
       run(db, 'DELETE FROM sessions WHERE account_id = ? AND token_hash <> ?', a.id, keep);
+      run(db, 'DELETE FROM adminauth_sessions WHERE account_id = ?', a.id);
     });
     audit(db, null, a.id, 'password.change');
     res.json({ ok: true });
@@ -227,6 +234,9 @@ export default function authRoutes(d: Deps) {
     let worldId: string | null = null;
     if (scope === 'admin') {
       if (!auth.account.is_admin) throw new HttpError(403, 'Only admins can make admin keys');
+      // An admin key opens every admin page, so a table sign-in that may not open them (a server with several people, or an
+      // account with an authenticator) can't make one either.
+      checkAdminGate(req, auth);
     } else {
       worldId = str(req.body?.worldId, 'worldId', { max: 60 });
       const m = one<{ role: string }>(db, 'SELECT role FROM members WHERE world_id = ? AND account_id = ?', worldId, auth.account.id);

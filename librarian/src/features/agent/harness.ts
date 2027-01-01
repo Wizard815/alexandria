@@ -37,6 +37,7 @@ import { getClock } from '../clock/api.ts';
 import { listSessions, sessionLines } from '../audio/api.ts';
 import { worldModules } from '../modules/store.ts';
 import { findMatches } from '../modules/match.ts';
+import { cardSettings, playerCard } from '../modules/hide.ts';
 import { latestSummary } from '../audio/summary.ts';
 import { ruleNotes } from '../audio/rulescheck.ts';
 import { GM_CORE_TOOLS, fastPlan, matchCombatant, searchTerms, selectTools, type FastPlan } from './intent.ts';
@@ -72,7 +73,7 @@ import { assistantNotes } from '../../core/notes.ts';
 import { enabledModFiles } from '../mods/store.ts';
 import { heldItemFacts, itemHints } from '../../core/itemfacts.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
-import { RECALL_Q, findMoments, momentsText, recallRules, type RecallMoment } from '../playerhelp/recall.ts';
+import { RECALL_Q, findMoments, momentsText, recallRules, unpublishedText, type LastNight, type RecallMoment } from '../playerhelp/recall.ts';
 
 export const MAX_TOOL_ROUNDS = 8;
 /** A player asking their Squire to keep something, and a reply that says it was kept. */
@@ -272,12 +273,15 @@ export function rulesSaid(d: Deps, c: Pick<Caller, 'worldId' | 'viewer'>, text: 
   try { ms = findMatches(d.db, c.worldId, forModel(c.viewer), text, { spoken: true }).filter((m) => m.source === 'module'); } catch { return ''; }
   if (!ms.length) return '';
   const by = worldModules(d.db, c.worldId).byRef;
+  // A player's helper is told what that player may read: no AC or CR.
+  const ps = c.viewer.role === 'gm' ? null : cardSettings(d.db, c.worldId);
   const seen = new Set<string>();
   const parts: string[] = [];
   for (const m of [...ms].reverse()) {
     if (seen.has(m.term)) continue;
     seen.add(m.term);
-    const sum = String((by.get(m.id) as any)?.summary ?? '').replace(/\s+/g, ' ').slice(0, 140);
+    const t = by.get(m.id) as any;
+    const sum = String((ps && t ? playerCard({ kind: t.kind, summary: t.summary }, ps) : t)?.summary ?? '').replace(/\s+/g, ' ').slice(0, 140);
     parts.push(`- ${m.term} (${m.kind})${sum ? `: ${sum}` : ''}`);
     if (parts.length >= 8) break;
   }
@@ -317,10 +321,12 @@ export function toolShare(messages: ChatMessage[], b: Budget, n: number): number
 /**
  * Keep a request inside the model's window (about 3 characters a token, 80% of it, the rest for the answer): the
  * oldest tool results are cut down first, then the oldest history turns go. The system prompt and the newest
- * message always stay.
+ * message always stay, and so does the question being answered (its message carries `said`): its context block is cut
+ * short last. `toolChars` is how long the offered tools' descriptions are, which the window holds too.
  */
-export function fitToBudget(messages: ChatMessage[], tokens: number): ChatMessage[] {
-  const limit = Math.floor(tokens * 3 * 0.8);
+export function fitToBudget(messages: ChatMessage[], tokens: number, toolChars = 0): ChatMessage[] {
+  const window = Math.floor(tokens * 3 * 0.8);
+  const limit = Math.max(window - toolChars, Math.floor(window / 2));
   const size = (m: ChatMessage) => (typeof m.content === 'string' ? m.content.length : 0) + JSON.stringify((m as any).tool_calls ?? '').length;
   let total = messages.reduce((n, m) => n + size(m), 0);
   if (total <= limit) return messages;
@@ -331,11 +337,14 @@ export function fitToBudget(messages: ChatMessage[], tokens: number): ChatMessag
   }
   // Then whole history turns, oldest first (never the system prompt, the last message, or a tool reply without its call).
   while (total > limit) {
-    const i = out.findIndex((m, k) => k > 0 && k < out.length - 1 && (m.role === 'user' || m.role === 'assistant') && !(m as any).tool_calls);
+    const i = out.findIndex((m, k) => k > 0 && k < out.length - 1 && (m.role === 'user' || m.role === 'assistant') && !(m as any).tool_calls && m.said === undefined);
     if (i < 0) break;
     total -= size(out[i]);
     out.splice(i, 1);
   }
+  const q = out.find((m) => m.said !== undefined && typeof m.content === 'string');
+  const end = q ? q.content!.lastIndexOf('\n</context>') : -1;
+  if (q && total > limit && end > 0) q.content = `${q.content!.slice(0, Math.max(400, end - (total - limit)))} …(cut to fit the context window)${q.content!.slice(end)}`;
   return out;
 }
 
@@ -599,7 +608,8 @@ const RULE_PREFETCH_CHARS = 900;
 const WANTS_PREP = /\b(prep|prepare|preparation|next session|next game|strong start|session plan|plan (the|next|a) (session|game)|what should i)\b/i;
 /** Asking to remember what was said (recall), not asking the Squire to keep a note. */
 const RECALL_NOT_NOTE = /\b(roll(ing)? (for )?history|history (roll|check)|exact(ly)? (words?|what)|word for word|verbatim|do (you|we|i) remember|remember (what|when|who|how|where|why|the exact))\b/i;
-const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
+const WANTS_RECAP = /\b(last|previous) (time|session|game)\b|\brecap\b|\bcatch me up\b|\bwhat (has |have we |did we )?(happened|missed?)\b/i;
+const WANTS_TRANSCRIPT = /\b(session|last (time|session|game)|recap|catch me up|transcript|happened|said|told|heard|earlier|just now|we (met|found|fought|saw|decided))\b/i;
 const SPELL_RULE = "- Their spells: answer from the \"This player's spells\" block (pool, highest level, what they can start now, study days and gold, cast costs). For a spell it does not cover, call my_study_plan (days and gold), my_cast_quote (mana) or my_spell_tree (what is open or locked). Never work these numbers out yourself, and never offer a spell that is not listed as one they can start. Start a study (my_start_study) only when they ask. The Weaving bench (my_weave_bench): weaves left today, recipes already found, pairs tried; they weave on the bench page with their own Arcana roll, never by you. A spell's alternatives (read_spell) are other versions not in use here unless the GM allows them.";
 // Questions about what is coming (a holiday, a deadline, "can we make it in time"): the next weeks of the world
 // calendar ride along, so a small model that never calls list_world_events doesn't invent a festival.
@@ -779,6 +789,8 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
   if (sum) L.push(`Session so far ("${sum.name}"${sum.active ? ', recording now' : ', ended'}; running summary of ${sum.lines} transcript lines):\n${sum.text.slice(0, 3000)}`);
   // The rules calls Minerva flagged tonight (GM only): so "was that right?" has the answer at hand.
   if (gm && sum) { const notes = ruleNotes(d, sum.sessionId, { onlyFlags: true, limit: 3 }); if (notes.length) L.push(`Rules checks flagged this session (newest first):\n${notes.map((n) => `- ${n.term}: ${n.note}`).join('\n')}`); }
+  // "What happened last session?" while its recap is not out: say so, with the players' running notes rather than the night's last lines of table talk.
+  const night: LastNight | null = WANTS_RECAP.test(text) ? recap?.unpublished ?? null : null;
   const live = liveLines(d, c.worldId, gm, budget.liveLines);
   if (live.session?.active && live.lines.length) {
     // The newest lines matter most: a long session keeps its end, not its start.
@@ -787,9 +799,10 @@ export async function buildContext(d: Deps, c: Caller, input: { text: string; co
     const rules = rulesSaid(d, c, live.lines.map((l: any) => l.text ?? '').join('\n'));
     if (rules) L.push(rules);
   }
-  else if (WANTS_TRANSCRIPT.test(text)) { const tr = recentTranscript(d, c.worldId, gm); if (tr) L.push(tr.slice(0, 4500)); }
+  else if (WANTS_TRANSCRIPT.test(text) && !(night?.notes && !sum)) { const tr = recentTranscript(d, c.worldId, gm); if (tr) L.push(tr.slice(0, 4500)); }
   // "What happened last time?": the published session log's last entries (what my_recap returns), so it needs no call.
   if (recall.length) L.push(momentsText(recall, recallRules(c.settings).roll));
+  if (night) L.push(unpublishedText({ ...night, notes: sum && !sum.active ? '' : night.notes.slice(0, 3000) }));
   if (recap?.entries?.length) L.push(`Session log, newest first (published):\n${recap.entries.map((e: any) => `- #${e.number} ${e.title}${e.at ? ` (${e.at})` : ''}: ${String(e.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 700)}`).join('\n')}`);
   // Rules passages that name what the message is about (a term named in it scores 50 or more), cut short.
   const rulesHits = (rules?.results ?? []).filter((h: any) => Number(h.score) >= RULE_PREFETCH_SCORE).slice(0, 2);
@@ -1272,7 +1285,8 @@ export async function runAgent(d: Deps, c: Caller, input: RunInput): Promise<voi
       const tm = performance.now();
       let r;
       try {
-        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens), tools: last ? undefined : offerNow(), parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
+        const offered = last ? undefined : offerNow();
+        r = await chatStream(d, c.harness === 'gm' ? 'gm' : 'player', { messages: fitToBudget(messages, budgetFor(d, c.harness).tokens, offered ? JSON.stringify(offered).length : 0), tools: offered, parallelToolCalls: last ? undefined : true, toolChoice: mustCall && !last ? 'required' : undefined, noThink: c.harness === 'player' ? last || !THINK_FOR.test(input.text) : round > 0 && !GM_THINK_FOR.test(input.text) }, (t) => { if (g) g.push(t); else live.push(t); }, ac.signal);
         mustCall = false;
       } finally { T.modelMs += ms(tm); }
       T.rounds++;

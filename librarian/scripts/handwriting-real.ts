@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
-import { makePdf } from '../src/features/handwriting/pdf.ts';
+import { makePdf } from '../src/core/pdf.ts';
 
 if (process.env.HANDWRITING_REAL !== '1') { console.log('handwriting-real: skipped (set HANDWRITING_REAL=1; it calls paid models)'); process.exit(0); }
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };

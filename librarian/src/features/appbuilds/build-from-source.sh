@@ -204,7 +204,9 @@ cd "$SRC/desktop"
 npm install --no-audit --no-fund
 rm -rf "$OUT" && mkdir -p "$OUT"
 if [ "$KIND" = macos ]; then
-  npx tauri build --target universal-apple-darwin --bundles dmg
+  # CI=true: skip arranging the disk image's window. That step drives Finder by AppleScript, which times out over SSH
+  # or when Terminal may not control Finder, and the whole build fails with it. The script installs the app itself.
+  CI=true npx tauri build --target universal-apple-darwin --bundles dmg
   dmg="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
   BUILD="$OUT/Alexandria-$RELEASE-$VERSION-macos-universal.dmg"
   cp "$dmg" "$BUILD"
@@ -223,7 +225,7 @@ if answer="$(curl -fsS -T "$BUILD" -H 'Content-Type: application/octet-stream' "
     *) echo "Uploaded. Others on $KIND now update from this build." ;;
   esac
 else
-  echo "The upload did not work (the link lasts a few hours and works once). This computer still gets the app below."
+  echo "The upload did not work (the server may have one already; a link lasts a few hours and works once). This computer still gets the app below."
 fi
 
 install_here "$BUILD"

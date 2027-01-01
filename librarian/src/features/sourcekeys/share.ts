@@ -87,6 +87,9 @@ export function shareRoutes(d: Deps) {
     const q = String((req.query.to ?? req.body?.to ?? '') || '');
     const to = q === 'party' ? '*' : q;
     if (!isGM(res)) {
+      // A page this player can't open (and never shared) answers like one that isn't there: its path holds its title.
+      const mine = one(d.db, 'SELECT 1 FROM sourcekeys_shares WHERE world_id = ? AND page_id = ? AND from_id = ?', w, raw.id, me(res));
+      if (!mine) { try { d.library.get(w, raw.id, ctx(res).viewer); } catch { throw new HttpError(404, 'Page not found'); } }
       // Only your own shares can be ended by you: say so, rather than doing nothing.
       const others = all<any>(d.db, `SELECT from_id FROM sourcekeys_shares WHERE world_id = ? AND page_id = ? ${to ? 'AND to_id = ?' : ''}`, w, raw.id, ...(to ? [to] : []));
       if (others.length && !others.some((x) => x.from_id === me(res))) throw new HttpError(403, 'You did not make that share, so only the person who did can end it.');

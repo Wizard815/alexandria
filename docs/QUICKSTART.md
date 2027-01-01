@@ -27,7 +27,7 @@ Docker Compose reads this file (`env_file`). The settings that matter:
 | `ALX_ADMIN_TABLE_LOGIN` | `1` (optional) | Lets one person be both GM and admin on a small server: the table sign-in then also opens the admin pages. Otherwise admins use `/admin/login`. |
 | `ALX_ADMIN_ALLOW` | e.g. `192.168.0.0/16,127.0.0.1/32` (optional) | Only these networks may use the admin pages. |
 | `MODEL_BASE_URL`, `MODEL_API_KEY` | an OpenAI-compatible endpoint | The AI features. `http://argos:8080/v1` for Argos on the `ai_net` network (see `docker-compose.override.example.yml`). Or `LOCAL_LLM_URL=http://host.docker.internal:11434` for Ollama / LM Studio on this machine. |
-| `ALX_MODEL_<JOB>_URL`, `_MODEL`, `_KEY` | per job (`CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`) | A different model per job. Easier: do it in the Models page (step 9), which wins over these. |
+| `ALX_MODEL_<JOB>_URL`, `_MODEL`, `_KEY` | per job (`CHAT`, `AUDIT`, `AUDIO`, `VOICE`, `EXTRA`) | A different model per job. Easier: do it in the Models page (step 8), which wins over these. |
 | `ALX_LIBFILE_VIDEO_MAX_MB` | default 2048 | Largest video upload. nginx is set to 2 GB as well. |
 
 Nothing is needed to start: with an empty `.env` the app runs and you add
@@ -37,11 +37,11 @@ models later. Never commit `librarian/.env`.
 
 ```bash
 scripts/build.sh up-nginx     # builds the image, runs it on 127.0.0.1:8090 only
-curl http://127.0.0.1:8090/health      # {"status":"ok", ... "release":"BetaV1.5"}
+curl http://127.0.0.1:8090/health      # {"status":"ok", ... "release":"BetaV1.5.4"}
 ```
 
 Other commands: `scripts/build.sh image | up | down | logs | desktop | android | test`.
-`up` publishes the port on all interfaces (fine for a LAN, see step 10).
+`up` publishes the port on all interfaces (fine for a LAN).
 Docker Hub rate limit? `NODE_IMAGE=mirror.gcr.io/library/node:24-alpine scripts/build.sh up-nginx`.
 
 Everything (database, uploads, recordings) is in `./data`. It survives
@@ -76,7 +76,7 @@ from a timer).
 Open `https://YOUR.DOMAIN`. It asks for the admin account (the first account
 is always the admin). Then:
 
-1. **Library admin → Accounts → Add account** for the GM. You get a one-time
+1. **Library admin → People → Add account** for the GM. You get a one-time
    reset code; the GM opens `/reset`, enters it with the username and
    chooses a password. (If one person is both GM and admin, skip this: use
    your admin account as the GM in the next step and set
@@ -94,15 +94,15 @@ works once and expires. The GM then opens **The table** (the GM screen).
 
 ## 7. Connect LegendKeeper
 
-Library admin → **Connections → New connection → LegendKeeper (API key)**:
+Library admin → **Sources → Connections → New connection → LegendKeeper (API key)**:
 
 - *Project API URL*: `https://www.legendkeeper.com/api/v3/projects/<your project id>`
 - *API key*: LegendKeeper → Project Settings → Developers → API Keys. Use an
   **Admin** key (so hidden pages arrive marked hidden). API keys need the
   project owner on a paid plan.
 
-Press **Test**: a wrong or missing key gives a plain message. Then
-**World sources → add a source** for the world and press **Sync**. Pages
+Press **Test**: a wrong or missing key gives a plain message. Then, on the
+**World sources** tab, **Add a source** for the world and press **Sync**. Pages
 stay GM-only until they are known to be safe for players.
 
 ## 8. Link Argos (your models)
@@ -133,16 +133,16 @@ authenticate to it. The `/v1` gateway Alexandria itself offers is for the GM and
 
 ## 9. Choose the microphone and the speakers
 
-- **GM, Audio setup** (`/w/<world>/gm/audio`): the list of microphones
+- **GM, Microphones** (Setup; `/w/<world>/gm/audio`): the list of microphones
   this computer has. Switch on the one(s) to record, then **Start recording**.
   The browser asks for microphone permission once. This needs **https** (or
   localhost).
-- **GM, Sound board → Speakers:** pick the output device for music, ambience,
+- **GM, Sound → Speakers:** pick the output device for music, ambience,
   effects and the read-aloud voice (Chrome and Edge can choose outputs;
   Firefox and Safari play on the default output).
 - **Assistant, microphone button (slider icon next to it):** the microphone
   used for dictation. Remembered per browser.
-- **Players, Audio:** each player picks their own microphone and agrees to
+- **Players, My microphone:** each player picks their own microphone and agrees to
   recording on their own device.
 - **GM, Recordings** (`/w/<world>/gm/recordings`): after a session stops the
   audio is joined in the background (ffmpeg is in the Docker image). Play the
@@ -153,16 +153,16 @@ authenticate to it. The `/v1` gateway Alexandria itself offers is for the GM and
 
 ## 10. Install the apps
 
-Releases are on the GitHub Releases page of the repository ("Alexandria
-BetaV1.5"). Each app asks for your server address on first run and then signs
+Releases are on the GitHub Releases page of the repository. File names carry
+the release name and version (`Alexandria-BetaV1.5.4-1.5.0-beta.4-…`). Each app asks for your server address on first run and then signs
 in like the website.
 
 | Device | Install | Get it | First run |
 |---|---|---|---|
-| Ubuntu / Linux (GM) | the tar.gz | `Alexandria-BetaV1.5-linux-x86_64.tar.gz` | `tar xzf` it, `cd` in, `./install.sh`, start **Alexandria** from the menu. Needs `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`. Enter `https://YOUR.DOMAIN`. |
-| Windows | the setup program | `Alexandria-BetaV1.5-windows-x64-setup.exe` | Run it. Windows SmartScreen may warn about an unknown publisher (the app is not code-signed): **More info → Run anyway**. Enter the server address. |
-| macOS | the disk image | `Alexandria-BetaV1.5-macos-universal.dmg` | Open it, drag Alexandria to Applications. It is not notarised, so the first start is blocked: **right-click the app → Open → Open**, or **System Settings → Privacy & Security → Open Anyway**. Enter the server address. |
-| Android phone | the APK | `Alexandria-BetaV1.5-android.apk` | Download it on the phone and open it; allow "install unknown apps" for your browser/file manager when asked. Enter the server address. Allow the microphone when asked. Updates must be signed with the same key (a release with a different key means uninstalling first). |
+| Ubuntu / Linux (GM) | the tar.gz | `Alexandria-<release>-<version>-linux-x86_64.tar.gz` | `tar xzf` it, `cd` in, `./install.sh`, start **Alexandria** from the menu. Needs `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`. Enter `https://YOUR.DOMAIN`. |
+| Windows | the setup program | `Alexandria-<release>-<version>-windows-x64-setup.exe` | Run it. Windows SmartScreen may warn about an unknown publisher (the app is not code-signed): **More info → Run anyway**. Enter the server address. |
+| macOS | the disk image | `Alexandria-<release>-<version>-macos-universal.dmg` | Open it, drag Alexandria to Applications. It is not notarised, so the first start is blocked: **right-click the app → Open → Open**, or **System Settings → Privacy & Security → Open Anyway**. Enter the server address. |
+| Android phone | the APK | `Alexandria-<release>-<version>-android.apk` | Download it on the phone and open it; allow "install unknown apps" for your browser/file manager when asked. Enter the server address. Allow the microphone when asked. Updates must be signed with the same key (a release with a different key means uninstalling first). |
 | iPhone / iPad | the website, no app | open `https://YOUR.DOMAIN` in **Safari** | **Share → Add to Home Screen**. See below. |
 | Any phone or computer | the website (PWA) | `https://YOUR.DOMAIN` | Android Chrome: **menu → Install app**. Desktop Chrome/Edge: install icon in the address bar. |
 

@@ -84,7 +84,7 @@ const feature: WebFeature = {
   id: 'clock',
   gmRoutes: [{ path: 'clock', element: <ClockPage /> }],        // /w/:world/gm/clock
   playerRoutes: [{ path: 'log', element: <SessionLog /> }],     // /w/:world/log
-  gmNav: [{ group: 'At the table', to: 'clock', label: '☾ World clock' }],
+  gmNav: [{ to: 'clock' }],                                     // group, name and icon come from web/src/lib/gmnames.ts
   playerNav: [{ to: 'log', label: 'Session log', icon: 'fa-scroll' }],
   settings: { title: 'World clock', component: ClockSettings }, // a tab in World settings
   gmTable: [{ id: 'clock', label: 'World clock', zone: 'now', component: TableNow }], // a block on the GM's Table

@@ -21,11 +21,11 @@ rebuilt and nothing restarts.
 An addon can leave the build only when nothing in the Base System imports its
 code. `node scripts/addons/graph.mjs` prints the split:
 
-- **Packages:** Crew, Discord bot, Foundry VTT, Open5e, Owlbear Rodeo, Roll20,
-  Tavern games, and every house rule file that no compiled-in part claims (30
-  rules packages, all written for 5e worlds).
+- **Packages:** the addons in `PACKAGED` in `librarian/test/addons-split.test.ts`
+  (maps, shop, quest log, weather, lights, Discord, Foundry VTT, Tavern games and
+  more), and every house rule file that no compiled-in part claims.
 - **Still compiled in:** the other addons (player sheet, Minerva, spells, the
-  Broker, the clock, and so on). Each one is listed with the import that holds
+  Squire, the world clock, and so on). Each one is listed with the import that holds
   it, for example `librarian/src/routes/live.ts imports ../features/sheet/vitals.ts`.
   They move out as those links are untangled, one at a time.
 
@@ -104,7 +104,9 @@ code. A web part imports the Base System from `/share/...` and React from
   - any address of a `catalog.json`
   - another Alexandria server that shares its addons:
     `https://its-address/api/addons/catalog`
-- **Check for updates** lists newer addons (Update one, or Update all) and says
+- **Check for updates** lists newer addons (Update one, or Update all), and a
+  build of the version you have whose package differs ("Update to the new build
+  of 1.0.0"). It also says
   when a newer Base System is out. The Base System updates with the server
   itself (`docker compose pull && docker compose up -d`).
 
@@ -137,13 +139,35 @@ packages once for all of them; which addons a world uses is set per world.
 - **Admin off beats world on:** an addon the admin turns off is hidden in every
   world; a world's choice comes back when the admin turns it on again.
 - **Rules packages** (house rules only) are not on this list: each world's GM
-  turns them on under House rules, as before.
+  turns them on under World → Mods & rules, as before.
 - **Compiled into the build:** addons the Base System still reaches into
   (listed under "Part of this build") are in every world until they become
   packages. Running from source, every part is compiled in, so per-world
   switches only apply to the packaged build.
 - **Not yet:** sending a whole world to another server. A world export would
   list its addons so the receiving server pulls them from its sources.
+
+## Versions
+
+An addon's version is the highest `version` in its parts' `feature.json`. A
+server installs an addon again when the version is new. It also does so when a
+package of the same version has different files: a new image whose bundled
+addon changed replaces it at start, and a source's rebuild shows as an update.
+The new code runs at once, with no restart.
+
+Still raise the version when an addon's code changes (1.0.0 to 1.0.1 for a fix,
+1.1.0 for something new), so people can tell builds apart and Go back means
+something. `scripts/addons/versions.json` records each packaged addon's
+version and a fingerprint of its code, and the librarian tests
+(`TestAddonVersions_*`) fail when the code changed but the version did not:
+
+```bash
+node scripts/addons/versions.mjs           # what changed
+node scripts/addons/versions.mjs --write   # record, after raising versions
+```
+
+`--write` refuses while a changed addon still has its old version. `--force`
+records anyway, for code that moved without changing what it does.
 
 ## What goes wrong
 

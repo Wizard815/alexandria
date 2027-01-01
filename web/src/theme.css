@@ -165,6 +165,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .md img { max-width: 100%; }
 
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 60; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4); max-width: 360px; }
+/* On a wide screen the message sits above the dock's round buttons. */
+@media (min-width: 761px) { body:has(.dock) .toast { bottom: 76px; } }
+/* With a dialog open the message goes to the top, clear of its buttons. */
+body:has(.modal-back) .toast { top: calc(12px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important; }
 
 @media (max-width: 760px) {
   .shell { flex-direction: column; }

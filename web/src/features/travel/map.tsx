@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld } from '../../lib/world.tsx';
+import { hasFeature } from '../registry.ts';
 import { ErrorBox, Field, useAction } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
 import { TriggerForm } from './TriggerForm.tsx';
@@ -521,7 +522,7 @@ export function PoiCard({ p, onClose, reload }: { p: Poi; onClose?: () => void; 
           {p.trigger && <button type="button" className="btn small" disabled={act.busy} title="Send it now, wherever the party is" onClick={() => go(() => w.call('POST', `/travel/pois/${p.id}/fire`))}>⚡ Run now</button>}
           {p.trigger?.once && p.firedAt && <button type="button" className="btn small" disabled={act.busy} title="Let it go off again next time they come near" onClick={() => go(() => w.call('PATCH', `/travel/pois/${p.id}`, { rearm: true }))}>Arm again</button>}
           {p.hidden && !p.found && <button type="button" className="btn small primary" disabled={act.busy} onClick={() => go(() => w.call('POST', `/travel/pois/${p.id}/reveal`))}>The party found it</button>}
-          {(p.templateId || p.place) && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', '/encounters', { accountIds: 'party', ...(p.templateId ? { templateId: p.templateId } : { place: p.place }) }))}>Run a story event here</button>}
+          {hasFeature('encounters') && (p.templateId || p.place) && <button type="button" className="btn small" disabled={act.busy} onClick={() => go(() => w.call('POST', '/encounters', { accountIds: 'party', ...(p.templateId ? { templateId: p.templateId } : { place: p.place }) }))}>Run a story event here</button>}
           <button type="button" className="btn small" onClick={() => setEdit(true)}>Edit</button>
           <button type="button" className="btn small danger" disabled={act.busy} onClick={() => go(async () => { await w.call('DELETE', `/travel/pois/${p.id}`); onClose?.(); })}>Delete</button>
         </div>

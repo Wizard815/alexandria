@@ -9,7 +9,7 @@ import { ItemImage, QuietToggle } from '../inventory/giving.tsx';
 
 interface Line { id: string; name: string; qty: number; note: string; image: string | null; status: string; gm_note?: string; weight?: number | null }
 interface Card { id?: string; character?: string; player?: string; cp: number | null; items: Line[]; waiting: number; purse?: boolean }
-interface Overview { coins: 'gsc' | 'all' | 'gold'; trackWeight: boolean; gmEdits: boolean; partyPurse: boolean; gmChangeReason: boolean; players: (Card & { id: string; character: string; player: string })[]; party: Card }
+interface Overview { coins: string; trackWeight: boolean; gmEdits: boolean; partyPurse: boolean; gmChangeReason: boolean; players: (Card & { id: string; character: string; player: string })[]; party: Card }
 
 const QUICK = [-100, 100, 1000];
 

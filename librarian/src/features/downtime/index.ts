@@ -129,7 +129,8 @@ function routes(d: Deps) {
         const dec = await decideTier(d, String(raw.name ?? ''), String(raw.summary ?? ''), tierDays(s), dayHours(s));
         Object.assign(raw, { tier: dec.tier, days: raw.days ?? dec.days, hoursPerDay: raw.hoursPerDay ?? dec.hoursPerDay });
       }
-      if (!gm) { delete raw.reward; status = mode === 'free' ? 'active' : 'proposed'; }
+      // A player's idea carries no reward, random events (they can pay coin and items) or link: the GM adds those.
+      if (!gm) { delete raw.reward; delete raw.events; delete raw.eventChance; delete raw.link; status = mode === 'free' ? 'active' : 'proposed'; }
       // A GM's one-off for one character stays off the list unless they say save; a player's goes on it (as a proposal).
       if (gm && b.save !== true) act = checkActivity(raw, '');
       else act = saveActivity(db, w, raw, me(res), gm ? 'gm' : 'player', status === 'proposed' ? 'proposed' : 'ok');
@@ -180,7 +181,9 @@ function routes(d: Deps) {
   r.get('/activities', (req, res) => {
     if (ctx(res).viewer.role === 'guest') return res.json({ activities: [] });
     const aid = isGM(res) ? (req.query.player ? findPlayer(d, W(res), req.query.player) : null) : me(res);
-    res.json({ activities: offer(res, aid).map((a) => ({ ...a, tierLabel: TIER_LABEL[a.tier], reward: isGM(res) || !a.reward.hidden ? a.reward : { hidden: true } })) });
+    res.json({ activities: offer(res, aid).map((a) => ({ ...a, tierLabel: TIER_LABEL[a.tier], reward: isGM(res) || !a.reward.hidden ? a.reward : { hidden: true },
+      // Players learn that something can happen, never what, how hard it is or how likely.
+      ...(isGM(res) ? {} : { events: [], eventChance: null, eventsPossible: a.events.length > 0 }) })) });
   });
   r.post('/activities', requireGM, (req, res) => {
     const a = saveActivity(db, W(res), req.body?.activity ?? req.body, me(res), 'gm', 'ok');

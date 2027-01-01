@@ -1,0 +1,10 @@
+{
+  "name": "Model testing",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "ai-models",
+  "addonName": "AI models",
+  "requires": {
+    "models": "^1"
+  }
+}

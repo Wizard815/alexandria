@@ -14,6 +14,7 @@ import type { Deps } from '../../app.ts';
 import { all, one, run, tx } from '../../core/db.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
 import { audienceOf, type Viewer } from '../../core/policy.ts';
+import { lockOf } from '../../core/pagelocks.ts';
 import { type Level, canSeeLevel, isLevel, normLevel } from '../../core/levels.ts';
 import type { Entry, Inline, PropertyGroup, PropertyRow } from '../../intake/model.ts';
 import { blocksToMarkdown, inlineText, markdownToBlocks } from '../../intake/model.ts';
@@ -463,7 +464,7 @@ export function publish(d: Deps, worldId: string, a: Article, opts: { linksChang
   }
   run(d.db, 'UPDATE sources SET last_sync_at = ?, last_status = ? WHERE id = ?', now(), 'Biblio: saved in Alexandria', sid);
   if (!opts.batch) d.library.rebuildPlayerCopies(worldId, opts.linksChanged ? undefined : [out.id]);
-  d.hub.emit(worldId, 'page', { id: out.id, title: a.title, source: sid }, (v) => v.role === 'gm' || a.level === 'party');
+  d.hub.emit(worldId, 'page', { id: out.id, title: a.title, source: sid }, (v) => v.role === 'gm' || (a.level === 'party' && !lockOf(d.db, out.id)));
   return out.id;
 }
 

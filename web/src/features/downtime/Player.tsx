@@ -231,7 +231,7 @@ function StartList({ onPick, picked, player, scope: scope0 = 'all' }: { onPick: 
   const card = (a: Activity, why?: string) => (
     <button key={a.id} type="button" className={`btn dt-act${picked.includes(`a:${a.id}`) ? ' on' : ''}`} aria-pressed={picked.includes(`a:${a.id}`)} onClick={() => onPick(a)}>
       <span className="row between" style={{ gap: 6 }}><strong>{a.name}</strong><span className="row" style={{ gap: 4 }}>{a.group && <GroupChip />}<TierChip tier={a.tier} label={a.tierLabel} /></span></span>
-      <span className="tiny muted">{a.daysNeeded} day{a.daysNeeded === 1 ? '' : 's'}{a.hoursPerDay < 8 ? `, ${a.hoursPerDay}h a day` : ''}{a.link?.kind === 'spell-craft' ? ' · Codex' : ''}{a.events?.length ? ' · things can happen' : ''}{'text' in a.reward && (a.reward.text || a.reward.cp || a.reward.item) ? ` · ${rewardText(a.reward)}` : ''}</span>
+      <span className="tiny muted">{a.daysNeeded} day{a.daysNeeded === 1 ? '' : 's'}{a.hoursPerDay < 8 ? `, ${a.hoursPerDay}h a day` : ''}{a.link?.kind === 'spell-craft' ? ' · Codex' : ''}{(a.eventsPossible || a.events?.length) ? ' · things can happen' : ''}{'text' in a.reward && (a.reward.text || a.reward.cp || a.reward.item) ? ` · ${rewardText(a.reward)}` : ''}</span>
       {why ? <span className="tiny">{why}</span> : <span className="tiny faint">{a.summary.slice(0, 110)}</span>}
     </button>
   );

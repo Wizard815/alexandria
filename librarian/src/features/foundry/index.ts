@@ -403,7 +403,7 @@ function pictureOf(d: Deps, w: string, pic: string, viewer: Viewer): { name: str
     try { return { name: f.name, mime: f.mime, bytes: fs.readFileSync(path.join(d.dataDir, 'libfiles', w, f.id)) }; } catch { return null; }
   }
   const img = one<any>(d.db, 'SELECT * FROM intake_images WHERE id = ? AND world_id = ?', ref, w);
-  if (!img || !imageVisibleTo(d.db, img, viewer.role)) return null;
+  if (!img || !imageVisibleTo(d.db, img, viewer.role, viewer.accountId)) return null;
   return { name: img.name || 'map', mime: img.mime, bytes: Buffer.from(img.data) };
 }
 
@@ -412,7 +412,7 @@ function pictureVisible(d: Deps, w: string, pic: string, viewer: Viewer): boolea
   const ref = pic.slice(4);
   if (pic.startsWith('lib:')) { const f = one<any>(d.db, 'SELECT * FROM libfiles_files WHERE id = ? AND world_id = ?', ref, w); return !!f && mayRead(d, f, viewer); }
   const img = one<any>(d.db, 'SELECT world_id, source_id, visibility, page_external FROM intake_images WHERE id = ? AND world_id = ?', ref, w);
-  return !!img && imageVisibleTo(d.db, img, viewer.role);
+  return !!img && imageVisibleTo(d.db, img, viewer.role, viewer.accountId);
 }
 
 /** A scene's picture into the library: a map file on a page under Foundry/. Returns the file id. */
@@ -649,9 +649,18 @@ function worldRoutes(d: Deps) {
     const w = W(res);
     const s = settings(res);
     const ref = String(req.params.ref);
+    // Players are only told about tokens on their own map: not hidden ones, nor ones under the fog (but always their own).
+    const shown = (markId: string) => {
+      if (isGM(res)) return true;
+      const m = one<any>(db, 'SELECT * FROM map_marks WHERE id = ?', markId);
+      if (!m || m.hidden_by_gm) return false;
+      const data = parseJson<any>(m.data, {});
+      return data.token?.account === me(res) || !markUnderFog(fogLayers(db, w, m.map_id), { kind: m.kind, data });
+    };
     let t = one<TokenRow>(db, 'SELECT * FROM foundry_tokens WHERE world_id = ? AND mark_id = ?', w, ref);
+    if (t && !shown(t.mark_id)) t = undefined;
     if (!t) {
-      const hits = all<any>(db, "SELECT t.* FROM foundry_tokens t JOIN map_marks m ON m.id = t.mark_id WHERE t.world_id = ? AND lower(json_extract(m.data, '$.label')) = lower(?)", w, ref);
+      const hits = all<any>(db, "SELECT t.* FROM foundry_tokens t JOIN map_marks m ON m.id = t.mark_id WHERE t.world_id = ? AND lower(json_extract(m.data, '$.label')) = lower(?)", w, ref).filter((x) => shown(x.mark_id));
       if (hits.length > 1) throw new HttpError(409, `${hits.length} tokens are called that: use the token's id`);
       t = hits[0];
     }

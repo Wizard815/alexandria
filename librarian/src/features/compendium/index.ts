@@ -10,6 +10,7 @@ import type { Feature } from '../types.ts';
 import { HttpError, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import { findMatches } from '../modules/match.ts';
+import { playerCard } from '../modules/hide.ts';
 import { KINDS, SCHEMA, entries, entry, ownNamesIn, search, setEntryVersion, sources, type Viewer } from './store.ts';
 
 const intQ = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : d; };
@@ -23,7 +24,10 @@ function routes(d: Deps) {
   r.get('/', (req, res) => {
     const kind = word(req.query.kind, 20);
     if (kind && !(KINDS as readonly string[]).includes(kind)) throw new HttpError(400, `kind must be one of ${KINDS.join(', ')}`);
-    const out = search(entries(d.db, W(res), V(res)), {
+    // Players search the cards they may read, so a monster's AC or CR is not in the answer and can't be searched for.
+    const v = V(res);
+    const list = entries(d.db, W(res), v);
+    const out = search(v.gm ? list : list.map((e) => playerCard(e, v.settings)), {
       q: word(req.query.q, 200), kind, type: word(req.query.type, 30), source: word(req.query.source), sourceType: word(req.query.sourceType, 20),
       text: req.query.text === '1' || req.query.text === 'true', limit: intQ(req.query.limit, 50), offset: intQ(req.query.offset, 0),
     });

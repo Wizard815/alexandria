@@ -14,7 +14,9 @@
 import { Router, type Response } from 'express';
 import type { Feature, McpTool } from '../types.ts';
 import type { Deps } from '../../app.ts';
-import { all, one, run, tx } from '../../core/db.ts';
+import { all, hasTable, one, run, tx } from '../../core/db.ts';
+import { isPartOn } from '../../core/liveparts.ts';
+import { partOffIn } from '../../core/worldaddons.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { everyone, gmOnly } from '../../core/events.ts';
 import { chatJson, hasJob } from '../../core/ai.ts';
@@ -22,7 +24,7 @@ import { HttpError, id as newId, now, oneOf, parseJson, str } from '../../core/u
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { advance, getClock } from '../clock/api.ts';
 import { GM_SHELF, keepNote } from '../sessioncache/store.ts';
-import { PLACES, PLACE_LABEL, type Place } from '../encounters/script.ts';
+import { PLACES, PLACE_LABEL, type Place } from '../../core/places.ts';
 import {
   CHECK_KINDS, LOG_KINDS, MOVES, POI_KINDS, SCHEMA, TERRAINS, TERRAIN_LABEL, TERRAIN_PLACE, TERRAIN_THROUGH, distBetween,
   distToPath, fmtDays, fmtDist, legsOf, partyWhere, planFor, planRow, poiRow, pointAt, pointsOf, reversed, routeRow, saveState, stateRow, stretch, travelSettings,
@@ -164,7 +166,7 @@ function routes(d: Deps) {
       placeLabel: s.place_label || null, placePage: pageView(res, s.place_page_id), mapId: s.map_id, x: s.x, y: s.y,
       route: rt ? { id: rt.id, name: rt.name, toLabel: rt.to_label, toPage: pageView(res, rt.to_page_id), dayOn: Math.floor(rt.progress) + 1, left: plan!.days == null ? null : Math.max(0, plan!.days - rt.progress) + rt.extra_days } : null,
       terrain, terrainLabel: terrain ? TERRAIN_LABEL[terrain as Terrain] : null, place: terrain ? TERRAIN_PLACE[terrain as Terrain] : null,
-      plan: (() => { const p = one<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? AND status = 'active'", W(res)); return p ? { id: p.id, name: p.name, fromLabel: p.from_label || null, toLabel: p.to_label || null } : null; })(),
+      plan: (() => { const p = one<PlanRow>(db, "SELECT * FROM travel_plans WHERE world_id = ? AND status = 'active'", W(res)); return p && canSeePlan(res, p) ? { id: p.id, name: p.name, fromLabel: p.from_label || null, toLabel: p.to_label || null } : null; })(),
       onTheRoad: !!rt && !s.place_label, updatedAt: s.updated_at || null,
       // An empty answer sent small models off (they answered "the party is in Saltmarsh" to a question about distance).
       ...(!s.place_label && !rt && s.x == null ? { note: 'Nothing is recorded for travel yet: no place, map spot or route. Distances and travel times between places are in the library pages (search_library).' } : {}),
@@ -382,12 +384,15 @@ function routes(d: Deps) {
     const to = t.who === 'party' ? all_ : t.who === 'one' ? pick(all_, 1) : t.who === 'some' ? pick(all_, t.count ?? 2) : (t.ids ?? []).filter((x) => all_.includes(x));
     if (!to.length) throw new HttpError(400, 'No players to send it to');
     const terrain = whereView(res).place;
+    // Players read the title and prompt: a place they have not found yet keeps its name.
+    const label = p.hidden && !p.found_at ? 'Something nearby' : p.name;
     if (t.what === 'event') {
+      if (!isPartOn('encounters') || partOffIn(db, w, 'encounters')) throw new HttpError(409, 'Story events need the Encounters addon, which is not on in this world');
       await selfCall(req, w, 'POST', '/encounters', p.template_id ? { accountIds: to, templateId: p.template_id } : { accountIds: to, place: p.place || terrain || 'road', from: 'any' });
     } else {
       const c = t.check!;
       await selfCall(req, w, 'POST', '/quick-events', {
-        kind: c.kind, title: p.name, prompt: c.prompt || `${p.name}: make a ${c.skill} ${c.kind === 'save' ? 'saving throw' : 'check'}.`, skill: c.skill, dc: c.dc,
+        kind: c.kind, title: label, prompt: c.prompt || `${label}: make a ${c.skill} ${c.kind === 'save' ? 'saving throw' : 'check'}.`, skill: c.skill, dc: c.dc,
         ...(t.who === 'party' ? {} : { audience: to }), ...(c.successText ? { successText: c.successText } : {}), ...(c.failText ? { failText: c.failText } : {}),
       });
     }
@@ -404,13 +409,14 @@ function routes(d: Deps) {
       const t = trigOf(p);
       if (!t || (t.once && p.fired_at)) continue;
       run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', now(), p.id);
+      // Marked first, so a second move while it is being sent can't send it twice; taken back if the send fails.
       if (t.mode === 'ask') {
         run(db, 'INSERT INTO travel_triggers (id, world_id, poi_id, status, at) VALUES (?, ?, ?, ?, ?)', newId('tt_'), w, p.id, 'waiting', now());
         out.push({ poiId: p.id, name: p.name, status: 'waiting', text: trigText(w, t, p) });
         continue;
       }
       try { out.push({ poiId: p.id, name: p.name, status: 'sent', text: await fireOne(req, res, p, t) }); }
-      catch (e: any) { out.push({ poiId: p.id, name: p.name, status: 'failed', text: String(e?.message ?? e) }); }
+      catch (e: any) { run(db, 'UPDATE travel_pois SET fired_at = ? WHERE id = ?', p.fired_at, p.id); out.push({ poiId: p.id, name: p.name, status: 'failed', text: String(e?.message ?? e) }); }
     }
     if (out.length) { d.hub.emit(w, 'travel-trigger', { triggers: out }, gmOnly); changed(w, 'trigger'); }
     return out;
@@ -949,7 +955,7 @@ function routes(d: Deps) {
     if (!name) throw new HttpError(400, 'name is required');
     const place = b.place === undefined ? cur?.place ?? '' : b.place === null || b.place === '' ? '' : oneOf(b.place, 'place', PLACES);
     const templateId = b.templateId === undefined ? cur?.template_id ?? null : str(b.templateId, 'templateId', { max: 60, optional: true }) || null;
-    if (templateId && !one(db, 'SELECT 1 FROM encounter_templates WHERE id = ? AND world_id = ?', templateId, W(res))) throw new HttpError(400, 'templateId is not a story event or encounter of this world');
+    if (templateId && templateId !== cur?.template_id && !(hasTable(db, 'encounter_templates') && one(db, 'SELECT 1 FROM encounter_templates WHERE id = ? AND world_id = ?', templateId, W(res)))) throw new HttpError(400, 'templateId is not a story event or encounter of this world');
     return {
       map_id: b.mapId === undefined ? cur?.map_id ?? 'world' : mapIdOf(b.mapId), x: pos.x, y: pos.y,
       radius: b.radius === undefined ? cur?.radius ?? 4 : num(b.radius, 'radius', 0.5, 50)!, name,
