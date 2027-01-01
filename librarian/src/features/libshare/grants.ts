@@ -6,6 +6,7 @@
 // granted: every check here fails closed, and a missing table grants nothing.
 import { type DB, all, one } from '../../core/db.ts';
 import { normLevel } from '../../core/levels.ts';
+import { lockOf } from '../../core/pagelocks.ts';
 
 export const SCHEMA = `
 -- A rule on a folder: all pages and files in it (and below it) are shared with the party or chosen players.
@@ -112,6 +113,8 @@ export function fileGranted(db: DB, f: { id: string; world_id: string; page_id: 
     if ((pl !== 'party' && pl !== 'gm') || (pg.marker_level != null && pg.marker_level !== 'party')) return false;
     if (!isPlayer(db, f.world_id, accountId)) return false;
     if (one(db, `SELECT 1 FROM libshare_files WHERE world_id = ? AND file_id = ? AND (to_id = '*' OR to_id = ?)`, f.world_id, f.id, accountId)) return true;
+    // A rule on the folder never opens a locked page's files.
+    if (lockOf(db, f.page_id)) return false;
     return rulesOf(db, f.world_id).some((r) => ruleReaches(r, accountId) && inRule(r, pg.source_id, pg.folder));
   } catch { return false; }
 }

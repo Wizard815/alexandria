@@ -234,6 +234,10 @@ export function forgetMember(db: DB, worldId: string, accountId: string, by: str
     } catch { /* not installed */ }
     tryRun('DELETE FROM sourcekeys_access WHERE world_id = ? AND account_id = ?', worldId, accountId);
     tryRun('DELETE FROM sourcekeys_shares WHERE world_id = ? AND (from_id = ? OR to_id = ?)', worldId, accountId, accountId);
+    // Their PIN and what they opened go. Their own pages stay locked until the GM decides.
+    tryRun('DELETE FROM locks_pins WHERE world_id = ? AND account_id = ?', worldId, accountId);
+    tryRun('DELETE FROM locks_open WHERE world_id = ? AND account_id = ?', worldId, accountId);
+    tryRun('DELETE FROM page_parts WHERE world_id = ? AND account_id = ? AND revealed = 0', worldId, accountId);
     run(db, 'DELETE FROM thread_members WHERE account_id = ? AND thread_id IN (SELECT id FROM threads WHERE world_id = ?)', accountId, worldId);
   });
   libraryOf(db)?.changed(worldId);

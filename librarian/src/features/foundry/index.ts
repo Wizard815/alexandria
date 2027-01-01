@@ -403,7 +403,7 @@ function pictureOf(d: Deps, w: string, pic: string, viewer: Viewer): { name: str
     try { return { name: f.name, mime: f.mime, bytes: fs.readFileSync(path.join(d.dataDir, 'libfiles', w, f.id)) }; } catch { return null; }
   }
   const img = one<any>(d.db, 'SELECT * FROM intake_images WHERE id = ? AND world_id = ?', ref, w);
-  if (!img || !imageVisibleTo(d.db, img, viewer.role)) return null;
+  if (!img || !imageVisibleTo(d.db, img, viewer.role, viewer.accountId)) return null;
   return { name: img.name || 'map', mime: img.mime, bytes: Buffer.from(img.data) };
 }
 
@@ -412,7 +412,7 @@ function pictureVisible(d: Deps, w: string, pic: string, viewer: Viewer): boolea
   const ref = pic.slice(4);
   if (pic.startsWith('lib:')) { const f = one<any>(d.db, 'SELECT * FROM libfiles_files WHERE id = ? AND world_id = ?', ref, w); return !!f && mayRead(d, f, viewer); }
   const img = one<any>(d.db, 'SELECT world_id, source_id, visibility, page_external FROM intake_images WHERE id = ? AND world_id = ?', ref, w);
-  return !!img && imageVisibleTo(d.db, img, viewer.role);
+  return !!img && imageVisibleTo(d.db, img, viewer.role, viewer.accountId);
 }
 
 /** A scene's picture into the library: a map file on a page under Foundry/. Returns the file id. */

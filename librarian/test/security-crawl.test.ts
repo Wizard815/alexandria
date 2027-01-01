@@ -805,6 +805,8 @@ const PLAYER_ROUTES = [
   'POST /quests/q/:id/vote', 'POST /quests/q/:id/note', 'POST /challenges/c/:id/check',
   // Rumours: a player gathers rumours where the party is. Delve: the party lights and tends its own light sources.
   'POST /rumours/gather', 'POST /delve/d/:id/lights', 'PATCH /delve/d/:id/lights/:lid',
+  // Locks and hidden finds: a player sets their own PIN and touches marks; anyone in the world enters a PIN or an answer (the server checks it).
+  'PUT /locks/pin', 'DELETE /locks/pin', 'POST /locks/people/:aid/open', 'POST /locks/marks/:sid/touch', 'POST /locks/things/:id/answer', 'POST /locks/reveal',
   // Any member's app reports its own errors to the session audit log (features/auditlog); reading the log is GM only.
   'POST /auditlog/client', 'POST /auditlog/report',
   // Play-by-post: a player posts in a scene they may post in, takes down their own post, and passes their own turn.

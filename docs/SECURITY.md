@@ -272,6 +272,16 @@ you fix a leak, add its story there. Rules they hold:
   the admin pages can't make one.
 - A fetch for an import checks every redirect, not only the first address.
 
+### Locked pages
+
+`test/locks.test.ts` locks a page every player could read and then asks for it by every road (lists, search, related pages,
+links, Markdown, files on disk, shares, the assistants' tools), as another player and as a guest, and again after an edit, a
+sync, and a page that comes back under a new id. The same goes for a hidden part given to one player (`core/pageparts.ts`): it
+is added to that player's copy as it is read and stored in no shared copy, and a part that can't be told apart any more is shown
+to nobody. The rule lives in `core/pagelocks.ts`, under the
+library, so a new road to a page is covered without knowing about locks. PINs are stored as hashes, and answers never leave
+the server.
+
 ## Known, by design
 
 - An address that resolves to this server's own network by DNS passes the

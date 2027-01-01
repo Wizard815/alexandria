@@ -237,7 +237,7 @@ const feature: Feature = {
       const t = readTicket(String(req.params.ticket));
       const m = t && t.k === 'intake' && one<{ role: string }>(d.db, 'SELECT role FROM members WHERE world_id = ? AND account_id = ?', t.w, t.a);
       const img = t && m && one<any>(d.db, 'SELECT * FROM intake_images WHERE id = ? AND world_id = ?', t.f, t.w);
-      if (!t || !m || !img || !imageVisibleTo(d.db, img, m.role)) throw new HttpError(404, 'Picture not found');
+      if (!t || !m || !img || !imageVisibleTo(d.db, img, m.role, t.a)) throw new HttpError(404, 'Picture not found');
       res.setHeader('Content-Type', img.mime);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
