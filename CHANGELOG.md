@@ -93,7 +93,7 @@ semver; a version with a `-` is a pre-release.
   admin sign-in; imports check every redirect ([docs/SECURITY.md](docs/SECURITY.md))
 - What happened last session: a recap that is written but not published no longer leaves players
   with table chatter. The Squire says it is not published yet and answers from the players' running
-  notes, and the Game Master's screens say that players read a recap once it is published. The recap
+  notes, and the Game Master's screens offer to share a recap right after it is approved. The recap
   drafted when a night ends covers that night, also after a break, a server restart or an idle recording
 - Combat: the turn stays with its creature when the order changes, a healed creature is no longer
   Defeated, damage typed on the sheet asks for the concentration save, and a player character stops

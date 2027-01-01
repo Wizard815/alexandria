@@ -378,7 +378,10 @@ the table chat's session), and the GM's Table and Prep → Recaps show a **The
 session is ending** card. The session finishes when the GM approves the recap:
 **Edit the recap**, then **Approve without publishing** or **Publish** on the
 draft, or **Approve the recap as is** on the card to take the model's version
-unchanged. Then the after-session work runs, once:
+unchanged. Approving does not share it: right after, a card offers **Share with players** (Recaps,
+the Table and Session wrap-up). It publishes the recap after the usual leak check.
+
+Then the after-session work runs, once:
 
 - the session cache is saved for every shelf (Minerva and each Squire);
 - the after-session batch (embeddings, story bible) sends what waited;

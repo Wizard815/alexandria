@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { PageHead, ErrorBox, Empty, Loading, Field, Markdown, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { EndingNotice } from './closing.tsx';
+import { ShareAsk } from './wrapup.tsx';
 
 /** "Session 3: Title", unless the title already names the session. */
 const entryLabel = (n: number, title: string) => (/^session\b/i.test(title.trim()) ? title : `Session ${n}: ${title}`);
@@ -138,6 +139,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const [leaks, setLeaks] = useState<{ overlaps: Overlap[]; blocked: boolean; audited?: boolean; judges?: ('arbiter' | 'audit')[] } | null>(null);
   const [prop, setProp] = useState<{ minutes: number; reason: string; edit: boolean } | null>(null);
   const [done, setDone] = useState('');
+  const [ask, setAsk] = useState(false);
 
   useEffect(() => {
     if (!d.data) return;
@@ -169,7 +171,8 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const approve = () => act.run(async () => {
     if (text !== d.data?.markdown || title !== d.data?.title) await call('PUT', '', { markdown: text, title });
     const r = await call<{ sessionClosed: boolean }>('POST', '/approve');
-    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running. Players do not see it until you publish it.' : 'Recap approved. Players do not see it until you publish it.');
+    setDone(r.sessionClosed ? 'Recap approved. The session is finished: the after-session work is running.' : 'Recap approved.');
+    setAsk(true);
     await reloadAll();
   });
   const remove = () => act.run(async () => { await call('DELETE', ''); onGone(); });
@@ -229,6 +232,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
           <button className="btn primary" disabled={act.busy} onClick={() => void publish(false)}>{dr.entryId ? 'Publish this revision' : 'Publish'}</button>
           {leaks && leaks.overlaps.length > 0 && !leaks.blocked && <button className="btn danger" disabled={act.busy} onClick={() => void publish(true)}>Publish anyway</button>}
         </div>
+        {ask && !dr.entryId && <ShareAsk draftId={id} publish={() => publish(false)} onLater={() => setAsk(false)} />}
         {leaks && (leaks.overlaps.length === 0 ? <p className="small" role="status">No overlap with GM-only text found{leaks.audited ? ` (${(leaks.judges ?? ['audit']).map((j) => (j === 'arbiter' ? 'Arbiter' : 'the audit model')).join(' and ')} looked too)` : ''}.</p> : (
           <div className="stack tight" role="alert">
             <strong>{leaks.blocked ? 'Remove the aside passages before publishing (they can never be published):' : 'These passages repeat or hint at GM-only text. Look at each one before you publish:'}</strong>

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { ErrorBox, useAction, useToast } from '../../ui/index.tsx';
-import { NoteForm, useWrapUp } from './wrapup.tsx';
+import { NoteForm, ShareAsk, useWrapUp } from './wrapup.tsx';
 
 export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean }
 export const CLOSING_KEYS = ['session-closing', 'chat-session', 'recording', 'sessionlog'];
@@ -23,9 +23,14 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
   const act = useAction();
   const [noting, setNoting] = useState(false);
   const [saved, setSaved] = useState('');
+  // The recap just approved here: offer to share it, then say so.
+  const [ask, setAsk] = useState<string | null>(null);
+  const [shared, setShared] = useState(false);
   const s = st.data;
+  if (isGM && s && !s.ending && !s.live && ask) return <ShareAsk draftId={ask} onShared={() => { setAsk(null); setShared(true); }} onLater={() => setAsk(null)} />;
+  if (isGM && s && !s.ending && !s.live && shared) return <p className="small" role="status">The recap is shared with your players.</p>;
   if (!isGM || !s?.ending || s.live) return null;
-  const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); await st.reload(); });
+  const asIs = () => act.run(async () => { const r = await w.call<{ draftId: string | null }>('POST', '/sessionlog/closing/close'); setShared(false); setAsk(r.draftId); await st.reload(); });
   const edit = `/w/${info.slug}/gm/sessionlog${s.draftId ? `?draft=${s.draftId}` : ''}`;
   return (
     <div className="card stack tight" role="status" data-testid="session-ending" style={{ borderColor: 'var(--gold, #c9a227)' }}>
@@ -33,7 +38,7 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
       <span className="small">
         {s.drafting ? 'The model is drafting the recap. ' : s.draftId ? 'The model drafted the recap. ' : ''}
         It finishes when you approve it: edit it first, or approve the model's version as is. Then the assistants save their session cache and the
-        after-session batch (search and story bible) runs. Your players read it once you publish it on Recaps.{s.since ? <span className="muted"> Ended {new Date(s.since).toLocaleString()}.</span> : null}
+        after-session batch (search and story bible) runs. Then you can share it with your players.{s.since ? <span className="muted"> Ended {new Date(s.since).toLocaleString()}.</span> : null}
       </span>
       <ErrorBox error={act.error} />
       <div className="row" style={{ gap: 6 }}>
