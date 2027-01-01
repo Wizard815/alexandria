@@ -104,7 +104,9 @@ code. A web part imports the Base System from `/share/...` and React from
   - any address of a `catalog.json`
   - another Alexandria server that shares its addons:
     `https://its-address/api/addons/catalog`
-- **Check for updates** lists newer addons (Update one, or Update all) and says
+- **Check for updates** lists newer addons (Update one, or Update all), and a
+  build of the version you have whose package differs ("Update to the new build
+  of 1.0.0"). It also says
   when a newer Base System is out. The Base System updates with the server
   itself (`docker compose pull && docker compose up -d`).
 
@@ -144,6 +146,28 @@ packages once for all of them; which addons a world uses is set per world.
   switches only apply to the packaged build.
 - **Not yet:** sending a whole world to another server. A world export would
   list its addons so the receiving server pulls them from its sources.
+
+## Versions
+
+An addon's version is the highest `version` in its parts' `feature.json`. A
+server installs an addon again when the version is new. It also does so when a
+package of the same version has different files: a new image whose bundled
+addon changed replaces it at start, and a source's rebuild shows as an update.
+The new code runs at once, with no restart.
+
+Still raise the version when an addon's code changes (1.0.0 to 1.0.1 for a fix,
+1.1.0 for something new), so people can tell builds apart and Go back means
+something. `scripts/addons/versions.json` records each packaged addon's
+version and a fingerprint of its code, and the librarian tests
+(`TestAddonVersions_*`) fail when the code changed but the version did not:
+
+```bash
+node scripts/addons/versions.mjs           # what changed
+node scripts/addons/versions.mjs --write   # record, after raising versions
+```
+
+`--write` refuses while a changed addon still has its old version. `--force`
+records anyway, for code that moved without changing what it does.
 
 ## What goes wrong
 

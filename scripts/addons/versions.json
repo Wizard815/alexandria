@@ -1,0 +1,121 @@
+{
+  "note": "Written by node scripts/addons/versions.mjs --write. Raise an addon's version when its code changes.",
+  "addons": {
+    "audit-log": {
+      "version": "1.0.0",
+      "sha": "42d271206cc9b0e6beb68a9f527e96911903f41b73297ec932218d670ff8bac1"
+    },
+    "biblio": {
+      "version": "1.0.0",
+      "sha": "a1b8d5c694b772996ba1a8955b344ee15f47ff990d8242517aafcf5735db7e54"
+    },
+    "clueboard": {
+      "version": "1.0.0",
+      "sha": "f25d3829259e2c4756c2167efa83b81968d609ac6ccb71bbc6c15969541e4c65"
+    },
+    "collections": {
+      "version": "1.0.0",
+      "sha": "1d51cf94caa803ad8b35c101016b9202b07764f991040525e5911cc92577c472"
+    },
+    "crew": {
+      "version": "1.0.0",
+      "sha": "35bd99873199effa18bc08bec865baa75c791f1e85c9d8bcd663d77073a99bde"
+    },
+    "delve": {
+      "version": "1.0.0",
+      "sha": "b4300d66d0d2f44570c29da8a9af0a81a5850301ec6d6a31d45526c0c49bd6ab"
+    },
+    "discord": {
+      "version": "1.0.0",
+      "sha": "4ff59e561967cb57ef8a56a47fc1e77f856ee806f940ee8cc6665ed67919ea25"
+    },
+    "downtime": {
+      "version": "1.0.1",
+      "sha": "54e785b64a751e810b18b671f71193f3a0eb7f8934b6fe3ed251a52e117cf53c"
+    },
+    "encounter-dry-run": {
+      "version": "1.0.0",
+      "sha": "0a0a21d09af36f65a25170fac51b65c499ffab4ad3fb5589841fe9626b78eb9e"
+    },
+    "encounters": {
+      "version": "1.0.0",
+      "sha": "813b50b7b44c8e11eb4472a608ccf0c3c18a054429ffeb2f9d46cb3481e6d994"
+    },
+    "foundry": {
+      "version": "1.0.0",
+      "sha": "ff7c7c6713b77b06470638fbabe833637ecc05f8e8fb3d2ec091e984116fcf9a"
+    },
+    "lights": {
+      "version": "1.0.0",
+      "sha": "ef0fe853c481164ff8d53463870269f015b0f9106b666f35cdacfef05fe17f7a"
+    },
+    "living-factions": {
+      "version": "1.0.0",
+      "sha": "037e223a78e8d95259bbafda7ff338654130dd1b1950817222a60089096775d1"
+    },
+    "maps": {
+      "version": "1.0.0",
+      "sha": "84e3fb1841fb25ca8256710d2077ebf1e94c1f24b2d9c705ea65749c70ea3e71"
+    },
+    "open5e": {
+      "version": "1.0.0",
+      "sha": "ed8ffed2fdce90614410f1e7589bb0574a07a4b69a4e0019313e5b56afde55d9"
+    },
+    "oracle": {
+      "version": "1.0.1",
+      "sha": "fa1b1c81c0681440929e900f546d2d69aad81a3446eb858a2c5dc99ea070063a"
+    },
+    "owlbear": {
+      "version": "1.0.0",
+      "sha": "d5b13d54330bc4e48e3c35d2b88241e86350750038aa45f96ff0a485ddcb4602"
+    },
+    "play-by-post": {
+      "version": "1.0.0",
+      "sha": "3b54011bc8b002d4b6762c646b97e5d2cb3dd630769e17c1027befc6488d37a6"
+    },
+    "polyglot": {
+      "version": "1.0.0",
+      "sha": "735b039378a39748f37b233428c40ee85f1845d0f8561f411d9bc58c377236a8"
+    },
+    "quest-log": {
+      "version": "1.0.0",
+      "sha": "3c787a76614874f8ee9d3222730faeebb80a1e8c4341824c5cde7afae1d3ec71"
+    },
+    "random-tables": {
+      "version": "1.0.0",
+      "sha": "16a798ff0bc2961641b7bc93dd6b8f147a7f54f24ead20365dafbaae3a1f79dd"
+    },
+    "roll20": {
+      "version": "1.0.0",
+      "sha": "6af697798b249fe19cc1d0eca51af597b46dd1ae598193bfc758c04b19b1deb9"
+    },
+    "rumour-mill": {
+      "version": "1.0.0",
+      "sha": "087e750e2302687c0ae0636c1dea30b27934b60d3bc4173389a3575d86952e10"
+    },
+    "safety-tools": {
+      "version": "1.0.0",
+      "sha": "814a2df60ace859ee5bc96deb0b987391c54e6ca9c78d57d419a6513a07be82d"
+    },
+    "scene-challenges": {
+      "version": "1.0.0",
+      "sha": "eddb97b3c28a89901b5ab4f4071efe2194cb4cc07aef0637b1ed8374c9ae0724"
+    },
+    "shop": {
+      "version": "1.0.0",
+      "sha": "c70f9a97c76579a7f71fe26924cb38070d805e2b4a471bd0413d766f8c00f4da"
+    },
+    "tablelink": {
+      "version": "1.0.0",
+      "sha": "0527a2107cc4f72082178d6cfb97c3c28e3a208b07c572a22ceb72b2624d729b"
+    },
+    "tavern": {
+      "version": "1.1.0",
+      "sha": "99ffbc5e4a938c1fc6eef10ac8fce8144061e8d494738fa7672af1dbd530c280"
+    },
+    "weather-sky": {
+      "version": "1.0.0",
+      "sha": "e838bb02ef85c09ca2d3609e375b5658ee4eedb0b555e490ac88c6fa0c1fb0b9"
+    }
+  }
+}

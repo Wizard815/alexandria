@@ -1,6 +1,6 @@
 {
   "name": "Handwriting",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "addon",
   "addon": "oracle",
   "addonName": "Oracle (handwriting)",
