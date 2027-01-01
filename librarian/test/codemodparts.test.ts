@@ -59,6 +59,7 @@ const ok = async (method: string, url: string, token?: string, body?: unknown) =
   return r.body;
 };
 
+let APP: any = null;
 let codeModPageHashes: () => string[] = () => [];
 before(async () => {
   const lib = await import('../src/core/codemods.ts');
@@ -67,7 +68,7 @@ before(async () => {
   const { createApp } = await import('../src/app.ts');
   const tags = [{ name: 'v2.2.0' }, { name: 'v2.10.1' }, { name: 'nightly' }, { name: 'v3.0.0-rc1' }];
   const fakeFetch = (async (url: any, o: any) => (String(url).startsWith('https://api.github.com/repos/example/living/tags') ? new Response(JSON.stringify(tags), { status: 200 }) : fetch(url, o))) as typeof fetch;
-  const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' }, fetch: fakeFetch } as any);
+  const made = APP = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' }, fetch: fakeFetch } as any);
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -80,6 +81,11 @@ before(async () => {
 });
 
 after(() => { server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test('TestCodeModParts_AiJsonSaysWhyThereIsNoModel', async () => {
+  // No model is set up in this app: a code mod hears why, so it can tell the GM, instead of a silent null.
+  await assert.rejects(APP.deps.ai.json('gm', [{ role: 'user', content: 'hi' }]), /model/i);
+});
 
 test('TestCodeModParts_ABadPageFileIsRefused', async () => {
   const by = Object.fromEntries((await ok('GET', '/api/admin/code-mods', T.admin)).mods.map((m: any) => [m.id, m]));
