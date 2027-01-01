@@ -1,6 +1,6 @@
 {
   "name": "Quest Log and Job Board",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "addon",
   "addon": "quest-log",
   "addonName": "Quest Log and Job Board",
