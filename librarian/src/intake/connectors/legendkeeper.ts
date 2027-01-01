@@ -353,6 +353,24 @@ export function lkPageDocs(r: any): any[] {
   return blank ? [blank] : [];
 }
 
+/** The ids of a resource's documents in the order of its tabs. Only the resource detail says it (`rank`, compared as plain strings). */
+export const lkTabOrder = (detail: any): string[] => {
+  const rank = (d: any) => String(d.rank ?? '');
+  return [...(Array.isArray(detail?.documents) ? detail.documents : [])].sort((a: any, b: any) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)).map((d: any) => String(d.id));
+};
+
+/**
+ * The pages of a resource with its first tab first. The list call gives the documents sorted by name and without their rank, so the
+ * order comes from `order` (see lkTabOrder); documents it does not know stay where they were, after the ones it does. The first page
+ * carries the resource's id, so the listing and a full read must agree on which one that is: otherwise every listing removes a tab
+ * that a read saved, and the next read brings it back.
+ */
+export function lkInTabOrder(pages: any[], order: string[] | null | undefined): any[] {
+  if (!order?.length || pages.length < 2) return pages;
+  const at = (d: any) => { const i = order.indexOf(String(d.id)); return i < 0 ? order.length : i; };
+  return [...pages].sort((a, b) => at(a) - at(b));
+}
+
 /**
  * A page's title. The first page of a resource carries the resource's id, so a link to the resource lands on it: it has the
  * resource's own name ("Timeline"), the way LegendKeeper shows it. Only the other tabs add theirs ("Timeline · Event Notes").
@@ -449,18 +467,16 @@ function lkSession(t: Transport, ctx: ConnectorContext, cfg: Record<string, any>
     if (ctx.signal.aborted) throw new Error('Sync stopped');
     if (r.isTemplate === true) return;
     // Pages and maps become pages of their own; timelines become records.
-    const pages = lkPageDocs(r);
+    const listed = lkPageDocs(r);
     const timelines = (r.documents ?? []).filter((d: any) => d.type === 'time');
-    if (!pages.length && !timelines.length) return;
+    if (!listed.length && !timelines.length) return;
     const detail = await detailOf(String(r.id));
     if (!detail) { ctx.log(`Skipped ${r.name}`); return; }
+    const pages = lkInTabOrder(listed, lkTabOrder(detail));
     const restricted = hidden(String(r.id)) || await deniesPlayers(String(r.id));
     const folder = (detail.ancestors ?? []).map((a: any) => String(a.name));
     const props = lkGroups(detail.properties);
     const sideImages = lkImageBlocks(detail.properties);
-    // Extra tabs follow their page, in the order LegendKeeper ranks the tabs.
-    const tabRank = (id: string) => String((detail.documents ?? []).find((x: any) => x.id === id)?.rank ?? '');
-    const tabOrder = pages.map((d: any) => String(d.id)).sort((a: string, b: string) => (tabRank(a) < tabRank(b) ? -1 : tabRank(a) > tabRank(b) ? 1 : 0));
     for (const d of pages) {
       const dd = (detail.documents ?? []).find((x: any) => x.id === d.id) ?? d;
       const idn = lkIdentity(r, pages, d);
@@ -505,7 +521,7 @@ function lkSession(t: Transport, ctx: ConnectorContext, cfg: Record<string, any>
         banner: typeof detail.banner?.url === 'string' && detail.banner.enabled !== false ? detail.banner.url : typeof detail.bannerUrl === 'string' ? detail.bannerUrl : null,
         properties: idn.first ? props : [],
         blocks,
-        position: positions.has(String(r.id)) ? positions.get(String(r.id))! + (idn.first ? 0 : (1 + tabOrder.indexOf(String(d.id))) / (pages.length + 1)) : null,
+        position: positions.has(String(r.id)) ? positions.get(String(r.id))! + (idn.first ? 0 : (1 + pages.indexOf(d)) / (pages.length + 1)) : null,
         url: lkUrl(cfg, String(r.id), String(d.id)),
         visibility: !isHidden && ctx.shareVisible ? 'party' : 'gm', sourceShared: !isHidden,
         updatedAt: dd.updatedAt ?? r.updatedAt ?? null,
@@ -570,7 +586,10 @@ async function* lkIndex(t: Transport, ctx: ConnectorContext, cfg: Record<string,
   const positions = lkPositions(all);
   const session = lkSession(t, ctx, cfg, byId, positions);
   const prevCache = ctx.tier?.cache ?? null;
-  if (ctx.tier) { ctx.tier.complete = true; ctx.tier.next = { token: null, cache: lkCache(all, positions) }; }
+  // The order of the tabs, learned when a page was read in full (lkDetail). A resource not read yet has the list's own order.
+  const tabs = (prevCache?.tabs ?? {}) as Record<string, string[]>;
+  const nextTabs = Object.fromEntries(Object.entries(tabs).filter(([rid]) => byId.has(rid)));
+  if (ctx.tier) { ctx.tier.complete = true; ctx.tier.next = { token: null, cache: { ...lkCache(all, positions), tabs: nextTabs } }; }
   const chain = (rid: string): string[] => {
     const out: string[] = [];
     const seen = new Set<string>();
@@ -580,7 +599,7 @@ async function* lkIndex(t: Transport, ctx: ConnectorContext, cfg: Record<string,
   for (const r of all) {
     if (ctx.signal.aborted) throw new Error('Sync stopped');
     if (r.isTemplate === true) continue;
-    const pages = lkPageDocs(r);
+    const pages = lkInTabOrder(lkPageDocs(r), tabs[String(r.id)]);
     const restricted = session.hidden(String(r.id));
     for (const d of pages) {
       const idn = lkIdentity(r, pages, d);
@@ -630,6 +649,10 @@ async function* lkDetail(t: Transport, ctx: ConnectorContext, cfg: Record<string
     // The detail is the resource itself: its own hidden flag and parent are fresher than the cache.
     byId.set(rid, { ...(byId.get(rid) ?? {}), id: rid, parentId: detail.parentId ?? null, isHidden: detail.isHidden });
     session.seed(rid, detail);
+    // The next listing needs the order of the tabs, and has no other way to know it.
+    const order = lkTabOrder(detail);
+    const cache = ctx.tier?.next.cache;
+    if (ctx.tier && lkPageDocs(detail).length > 1 && cache?.tabs?.[rid]?.join() !== order.join()) ctx.tier.next.cache = { ...(cache ?? {}), tabs: { ...(cache?.tabs ?? {}), [rid]: order } };
     for await (const x of session.entriesFor(detail)) { if (isRecord(x) && x.kind !== 'image') continue; yield x; }
   }
 }

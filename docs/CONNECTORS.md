@@ -763,7 +763,7 @@ and ignore it.
 
 | Source | Where the order comes from |
 |---|---|
-| LegendKeeper | `rank` of each resource, compared as plain strings (the SDK guide says not to use a locale comparison). Resources with no rank come last, then by name. The position is the place in a depth-first walk of the tree. Extra tabs (documents) of a resource follow it, in the order of their own `rank`. |
+| LegendKeeper | `rank` of each resource, compared as plain strings (the SDK guide says not to use a locale comparison). Resources with no rank come last, then by name. The position is the place in a depth-first walk of the tree. Extra tabs (documents) of a resource follow it, in the order of their own `rank`. The list call sorts the tabs by name and leaves out their rank, so the order is learned when a page is read in full and kept for the next listing. |
 | Kanka | Kanka lists by name within a module, and its menu runs characters, locations, organisations, families, items, notes, journals, quests, races, creatures, events, abilities, timelines, maps, calendars, tags. Position is the place in that list (names compared without case, numbers naturally). |
 | Markdown | Like Obsidian's file list: folders first, then files, names in natural order (`a9` before `a10`). A number in the frontmatter `order` (or `position`) puts a file before the files with none, by that number. Disk order never matters. |
 | Push / API | `position` in the pushed entry (a number); without it, A to Z. |

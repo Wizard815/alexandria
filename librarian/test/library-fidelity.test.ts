@@ -58,7 +58,7 @@ function lkFetch(extraProps: Record<string, any[]> = {}) {
     if (!m) return json({ code: 'NOT_FOUND' }, 404);
     const r = LK.find((x) => x.id === m[1])!;
     if (m[2]) return json({ id: m[2], blocks: lkBlocksOf[r.id] ?? [] });
-    return json({ ...r, permissions: { MEMBER: 5, ADMIN: 3, OWNER: 3 }, ancestors: [], documents: r.documents.map((d, i) => ({ ...d, rank: `r${3 - i}`, isHidden: false })), properties: extraProps[r.id] ?? [] });
+    return json({ ...r, permissions: { MEMBER: 5, ADMIN: 3, OWNER: 3 }, ancestors: [], documents: r.documents.map((d, i) => ({ ...d, rank: i === 0 ? 'r0' : `r${3 - i}`, isHidden: false })), properties: extraProps[r.id] ?? [] });
   }) as typeof fetch;
 }
 const LK_CFG = { apiUrl: 'https://www.legendkeeper.com/api/v3/projects/proj1', apiKey: 'lk_testkey_123' };
