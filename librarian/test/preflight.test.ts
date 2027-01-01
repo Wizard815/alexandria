@@ -132,3 +132,19 @@ test('TestPreflight_RedoOnlyWhatFailed', async () => {
   assert.equal(state(fixed, 'models'), 'ok');
   assert.equal(fixed.ready, true);
 });
+
+test('TestPreflight_WarnsWhenNothingCanTellTheGmSpeaks', async () => {
+  const { deps } = setup(ok);
+  const text = async () => (await runPreflight(deps, 'w1')).steps.find((s) => s.id === 'table')!.lines!.map((l) => l.text).join('\n');
+  const gm = 'gm-preflight', pl = 'pl-preflight';
+  for (const [id, role] of [[gm, 'gm'], [pl, 'player']]) {
+    run(deps.db, "INSERT INTO accounts (id, username, display_name, created_at) VALUES (?, ?, ?, '2026-01-01')", id, id, id);
+    run(deps.db, 'INSERT INTO members (world_id, account_id, role) VALUES (?, ?, ?)', 'w1', id, role);
+  }
+  run(deps.db, "INSERT INTO audio_mics (id, world_id, account_id, device_id, label, mode, players_transcript, aside, room, created_at) VALUES ('m1', 'w1', ?, 'd1', 'Desk', 'always', 1, 0, 1, '2026-01-01')", gm);
+  assert.doesNotMatch(await text(), /cannot tell when you speak/, 'nobody needs the GM voice');
+  run(deps.db, "INSERT INTO squire_watch (world_id, account_id, on_, updated_at) VALUES ('w1', ?, 1, '2026-01-01')", pl);
+  assert.match(await text(), /A player’s Squire cannot tell when you speak/);
+  run(deps.db, 'UPDATE audio_mics SET room = 0');
+  assert.doesNotMatch(await text(), /cannot tell when you speak/);
+});

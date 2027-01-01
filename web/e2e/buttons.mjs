@@ -92,7 +92,11 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       const why = String(e.message);
       // The other crawl (GM and player run at once) can pop a dialog here at any moment (a request, a quick event). A dialog
       // is closable: Escape it and try once more; only a control still covered after that is a real problem.
-      if (/intercepts pointer events/.test(why) && /modal-back|sx-back|qg-back|role="dialog"|aria-modal/.test(why) && !retried) {
+      // Playwright names only the innermost block that got the press, which can be a plain part of a tall dialog (a
+      // <div class="stack"> of "Gift spells" after "Add another gift"), so ask the page whether a dialog is open too.
+      const DIALOG = '.modal-back, .sx-back, .qg-back, [aria-modal=true]';
+      const inDialog = async () => /modal-back|sx-back|qg-back|role="dialog"|aria-modal/.test(why) || await page.evaluate((d) => !!document.querySelector(d), DIALOG).catch(() => false);
+      if (/intercepts pointer events/.test(why) && !retried && await inDialog()) {
         await page.keyboard.press('Escape').catch(() => {});
         await page.waitForTimeout(300);
         if (await page.evaluate(() => !!document.querySelector('.modal-back, .sx-back, .qg-back, [role=dialog], [aria-modal=true]')).catch(() => false)) {
@@ -180,11 +184,13 @@ async function crawlRole({ user, label, viewport, mobile, routes, prefix }) {
       for (let j = 0; j < nf; j++) {
         const f = fields.nth(j);
         if (!(await f.isVisible().catch(() => false)) || !(await f.isEditable().catch(() => false))) continue;
-        const tag2 = await f.evaluate((e) => e.tagName);
-        const type = (await f.getAttribute('type')) ?? 'text';
         try {
-          if (tag2 === 'SELECT') { const n = await f.locator('option').count(); if (n > 1 && !(await f.inputValue())) await f.selectOption({ index: 1 }, { timeout: 1000 }); continue; }
-          if ((await f.inputValue()) !== '') continue;
+          // Short timeouts: a field can go away while the form is filled (a choice above it hides it), and a gone
+          // field must not hold the crawl for Playwright's 30 s default.
+          const tag2 = await f.evaluate((e) => e.tagName, undefined, { timeout: 1000 });
+          const type = (await f.getAttribute('type', { timeout: 1000 })) ?? 'text';
+          if (tag2 === 'SELECT') { const n = await f.locator('option').count(); if (n > 1 && !(await f.inputValue({ timeout: 1000 }))) await f.selectOption({ index: 1 }, { timeout: 1000 }); continue; }
+          if ((await f.inputValue({ timeout: 1000 })) !== '') continue;
           const v = type === 'number' ? '3' : type === 'email' ? 'crawler@example.com' : type === 'date' ? '2026-01-01' : type === 'time' ? '10:00' : type === 'url' ? 'https://example.com' : type === 'search' ? 'harbour' : 'Crawler sample';
           await f.fill(v, { timeout: 1000 });
         } catch { /* a field that will not take the value: the submit result decides */ }

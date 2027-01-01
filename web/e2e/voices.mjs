@@ -50,6 +50,28 @@ try {
     await card.screenshot({ path: path.join(out, '1-admin-voice-job.png') });
     await ctx.close();
   }
+  // ---- the GM (not an admin): Setup → Models, the Voice card ----
+  {
+    const { page } = await signIn(browser, base, 'gm', 'game master 123', { width: 1280, height: 900 });
+    watch(page);
+    await page.goto(`${W}/gm/models`);
+    const card = page.getByTestId('gm-voice-card');
+    await card.waitFor({ timeout: 15000 }).catch(() => problems.push('no Voice card on the GM Models page'));
+    const sel = card.locator('select');
+    const n = await sel.locator('option').count();
+    check(n >= 3, `the GM's dropdown should list the voices, got ${n}`);
+    await sel.selectOption({ index: 3 });
+    const v = await sel.inputValue();
+    await card.getByLabel('Test phrase').fill('Roll for initiative.');
+    const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/models/switch/voice/test')), card.getByTestId('gm-voice-pick-play').click()]);
+    check(res.status() === 200, `the GM's test phrase should come back as audio, got ${res.status()}`);
+    const [saved] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/models/switch/voice') && r.request().method() === 'PUT'), card.getByTestId('gm-voice-save').click()]);
+    check(saved.status() === 200 && (await saved.json()).voice === v, 'the GM should save the voice');
+    note(`the GM saved the default voice ${v}`);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: path.join(out, '3-gm-voice-card.png') });
+    await page.close();
+  }
   // ---- a player, phone: the Squire's voice ----
   {
     const { page } = await signIn(browser, base, 'jess', 'player pass 123', { width: 390, height: 844 }, true);

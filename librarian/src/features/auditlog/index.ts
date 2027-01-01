@@ -25,6 +25,9 @@
 // GET    /api/worlds/:world/auditlog/reports/:id          one report; ?format=md gives {file, text} to fix from
 // PATCH  /api/worlds/:world/auditlog/reports/:id {status, note}  the GM marks it fixed (or won't fix) with a note
 // DELETE /api/worlds/:world/auditlog         ?before      the GM clears the log (all of it, or older than a date)
+// GET    /api/admin/auditlog/reports        ?status ?world  the server admin: reports from every world (secrets hidden)
+// GET    /api/admin/auditlog/reports/:id    ?format=md      one, guarded the same way
+// PATCH  /api/admin/auditlog/reports/:id    {status, note}  mark it fixed from the admin page
 import { Router } from 'express';
 import type { Deps } from '../../app.ts';
 import type { Feature } from '../types.ts';
@@ -36,7 +39,7 @@ import { addTrailSink, trail, type TrailEntry } from '../../core/trail.ts';
 import { HttpError, int, isoDate, oneOf, str } from '../../core/util.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { RELEASE, VERSION } from '../../version.ts';
-import { CATEGORIES, REPORTS_SCHEMA, STATUSES, addReport, getReport, listReports, openCount, reportMarkdown, setReport, type Category } from './reports.ts';
+import { CATEGORIES, REPORTS_SCHEMA, STATUSES, addReport, getAnyReport, getReport, listAllReports, listReports, openCount, pruneReports, reportMarkdown, reportWorlds, setReport, type Category } from './reports.ts';
 import { gmOnly } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { settings } from '../../routes/_shared.ts';
@@ -44,13 +47,16 @@ import { KINDS, SCHEMA, entries, markdown, prune, recorderOf, report, sessionSpa
 
 const ascii = (s: string) => s.replace(/[^A-Za-z0-9 ._-]+/g, '-').slice(0, 80) || 'audit-log';
 
+/** Does this text quote a page marked secret? (The same check the log uses before it keeps a detail.) */
+const secretCheck = (d: Deps) => (text: string) => { const idx = d.library.classifiedGrams?.(); return !!idx?.size && classifiedMatch(text, idx) !== null; };
+
 /** Wire the log to this app's database and event hub, once per app (tests make many). */
 const wired = new WeakSet<object>();
 export function wire(d: Deps) {
   if (wired.has(d.db)) return;
   wired.add(d.db);
   const rec = recorderOf(d.db);
-  rec.classified = (text) => { const idx = d.library.classifiedGrams?.(); return !!idx?.size && classifiedMatch(text, idx) !== null; };
+  rec.classified = secretCheck(d);
   addTrailSink(d.db, (e) => rec.add(e));
   d.hub.tap((worldId, type, data) => {
     if (type === 'settings') rec.forget(worldId);
@@ -173,7 +179,7 @@ function routes(d: Deps) {
   r.patch('/reports/:id', (req, res) => {
     const c = ctx(res);
     const status = req.body?.status !== undefined ? oneOf(req.body.status, 'status', STATUSES) : undefined;
-    const note = req.body?.note !== undefined ? (str(req.body.note, 'note', { max: 2000 }) ?? '') : undefined;
+    const note = req.body?.note !== undefined ? str(req.body.note, 'note', { max: 2000, optional: true }) : undefined;
     if (!setReport(d.db, c.world.id, String(req.params.id), { status, note })) throw new HttpError(404, 'No such report');
     d.hub.emit(c.world.id, 'audit-report', { id: req.params.id, open: openCount(d.db, c.world.id) }, gmOnly);
     res.json(getReport(d.db, c.world.id, String(req.params.id)));
@@ -239,6 +245,38 @@ function routes(d: Deps) {
   return r;
 }
 
+/** Server admin, /api/admin/auditlog: problem reports from every world, to fix bugs without opening each world. */
+function adminRoutes(d: Deps) {
+  const r = Router();
+  const isSecret = secretCheck(d);
+  r.get('/reports', (req, res) => {
+    const status = req.query.status ? oneOf(req.query.status, 'status', STATUSES) : null;
+    const world = typeof req.query.world === 'string' && req.query.world ? req.query.world.slice(0, 80) : null;
+    const limit = int(req.query.limit, 'limit', { min: 1, max: 500, optional: true }) ?? 100;
+    const worlds = reportWorlds(d.db);
+    res.json({ reports: listAllReports(d.db, isSecret, { status, worldId: world, limit }), worlds, open: worlds.reduce((n, w) => n + w.open, 0) });
+  });
+  r.get('/reports/:id', (req, res) => {
+    const rep = getAnyReport(d.db, String(req.params.id), isSecret);
+    if (!rep) throw new HttpError(404, 'No such report');
+    if (req.query.format === 'md') return res.json({ file: `${ascii(`problem report ${rep.world} ${rep.at.slice(0, 16).replace(':', '-')} ${rep.who ?? ''}`)}.md`, type: 'text/markdown', text: reportMarkdown(rep, rep.world) });
+    res.json(rep);
+  });
+  r.patch('/reports/:id', (req, res) => {
+    const id = String(req.params.id);
+    const rep = getAnyReport(d.db, id, isSecret);
+    if (!rep) throw new HttpError(404, 'No such report');
+    const status = req.body?.status !== undefined ? oneOf(req.body.status, 'status', STATUSES) : undefined;
+    // A note the admin can't read (it quotes a secret page) is never overwritten from here.
+    if (req.body?.note !== undefined && rep.noteHidden) throw new HttpError(409, 'This note quotes a secret page; change it in that world\'s Audit log');
+    const note = req.body?.note !== undefined ? str(req.body.note, 'note', { max: 2000, optional: true }) : undefined;
+    setReport(d.db, rep.worldId, id, { status, note });
+    d.hub.emit(rep.worldId, 'audit-report', { id, open: openCount(d.db, rep.worldId) }, gmOnly);
+    res.json(getAnyReport(d.db, id, isSecret));
+  });
+  return r;
+}
+
 const feature: Feature = {
   id: 'auditlog',
   schema: SCHEMA + REPORTS_SCHEMA,
@@ -255,14 +293,18 @@ const feature: Feature = {
     auditReportButton: { type: 'enum', default: 'everyone', values: ['everyone', 'gm', 'off'] },
     /** Entries older than this many days are dropped. */
     auditLogDays: { type: 'int', default: 30, min: 1, max: 365 },
+    /** Problem reports marked fixed or won't fix are dropped this many days after; open ones stay. 0 keeps them all. */
+    auditReportDays: { type: 'int', default: 180, min: 0, max: 3650 },
   },
   worldMount: 'auditlog',
   worldRoutes: routes,
+  adminMount: 'auditlog',
+  adminRoutes,
   start: (d) => {
     wire(d);
     const unwatch = watchServer(d);
-    prune(d.db);
-    const t = setInterval(() => { try { prune(d.db); } catch { /* next hour */ } }, 3_600_000);
+    prune(d.db); pruneReports(d.db);
+    const t = setInterval(() => { try { prune(d.db); pruneReports(d.db); } catch { /* next hour */ } }, 3_600_000);
     t.unref();
     return () => { clearInterval(t); unwatch(); recorderOf(d.db).flush(); };
   },

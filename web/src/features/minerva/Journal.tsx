@@ -6,9 +6,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Empty, ErrorBox, Field, Loading, Markdown, PageHead, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import './minerva.css';
-import { ClueBoard, NoteText } from '../clueboard/index.tsx';
+import { NoteText } from './find.tsx';
+import { Slot, hasSlot } from '../../ui/Slot.tsx';
+import { hasFeature } from '../registry.ts';
 export { NoteText };
-import { NoteEditor } from '../clueboard/NoteEditor.tsx';
+import { NoteEditor } from './NoteEditor.tsx';
 import { HEATS, type Mine, type View } from './shared.ts';
 
 type Tab = 'journal' | 'goals' | 'know' | 'party' | 'board' | 'add';
@@ -83,8 +85,11 @@ function NoteActions({ v, kind, pinText, shareTitle, reload, onEdit, extra = [] 
   const items: Item[] = [
     ...extra,
     ...(onEdit && v.rel ? [{ label: 'Edit', icon: 'fa-pen', testid: 'note-edit', run: onEdit }] : []),
-    { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', run: () => pin('me') },
-    { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', run: () => pin('party') },
+    // The clue board is an addon: no pinning in a world that does not have it.
+    ...(hasFeature('clueboard') ? [
+      { label: 'Pin to my clue board', icon: 'fa-thumbtack', testid: 'pin-mine', run: () => pin('me') },
+      { label: 'Pin to the party board', icon: 'fa-thumbtack', testid: 'pin-party', run: () => pin('party') },
+    ] : []),
     { label: 'Share with the party', short: 'Share', icon: 'fa-share-nodes', testid: 'share-note', run: () => setSharing(true) },
     ...(v.rel ? [{ label: 'Delete', icon: 'fa-trash', testid: 'note-delete', run: del, danger: true }] : []),
   ];
@@ -361,7 +366,7 @@ export default function Journal() {
       </PageHead>
       <ErrorBox error={mine.error} />
       {/* The clue board works with or without anything on file: it is the player's own. */}
-      <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ['board', 'Clue board'], ['add', 'Write']]} /></div>
+      <div className="tabs mn-tabs"><Tabs<Tab> label="Sections" value={tab} onChange={setTab} items={[['journal', 'Journal'], ['goals', 'Goals'], ['know', 'What I know'], ['party', 'The party'], ...(hasSlot('journalBoard') ? [['board', 'Clue board'] as [Tab, string]] : []), ['add', 'Write']]} /></div>
       {tab !== 'board' && tab !== 'add' && m && <input type="search" className="input mn-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search my journal, notes and goals" aria-label="Search my journal" data-testid="journal-search" />}
       {tab === 'board' ? <Boards /> : m && q.trim().length >= 2 && tab !== 'add' ? <Search m={m} q={q} open={(v, t) => { setQ(''); if (v.rel) setParams({ note: v.rel }); else setTab(t); }} /> : mine.loading ? <Loading /> : !m ? <Empty>{name} has nothing of yours on file yet.</Empty> : (
         <>
@@ -394,7 +399,7 @@ function Boards() {
   return (
     <div className="stack" data-testid="journal-clueboard">
       <Tabs<'me' | 'party'> label="Board" value={which} onChange={setWhich} items={[['me', 'My board'], ['party', 'Party board']]} />
-      <ClueBoard key={which} board={which} />
+      <Slot name="journalBoard" key={which} board={which} />
     </div>
   );
 }

@@ -4,6 +4,8 @@
 // does at the table and to travel, can run a light cue in its own colour, and suggests a sound board ambience.
 // Now and then an omen comes from the "Omen" random table. The party's region follows where the party is (travel).
 // Another addon (the Auto-Life world sim) can drive the weather instead with setWeatherDriver.
+// A world can also take its weather from the Auto-Life living world (weather source "auto-life", see autolife.ts):
+// each new day asks the sim, and regions it knows follow it instead of the dice.
 //
 //   GET    /api/worlds/:world/weather                         { climates, season, here, regions } (everyone)
 //   POST   /api/worlds/:world/weather/regions                 { name, climate, places? } (GM)
@@ -13,6 +15,8 @@
 //   POST   /api/worlds/:world/weather/regions/:id/nudge       { dir: -1 | 1 } milder or worse (GM)
 //   POST   /api/worlds/:world/weather/regions/:id/set         { label } any weather of its ladder (GM)
 //   GET    /api/worlds/:world/weather/regions/:id/days        the last 30 days
+//   PUT    /api/worlds/:world/weather/source                  { source: dice | auto-life } (GM)
+//   POST   /api/worlds/:world/weather/source/pull             ask Auto-Life again now and redo today (GM)
 //
 // Live event `weather` on every change.
 import { Router } from 'express';
@@ -28,10 +32,16 @@ import { ctx } from '../../routes/_shared.ts';
 import { getCalendar, getClock } from '../clock/api.ts';
 import { addLightHook, lightCue } from '../lights/hooks.ts';
 import { rollTableByName } from '../tables/index.ts';
+import { fetchSky, lifeIdOf, skyFor, skyLabel, type SkyToday } from './autolife.ts';
 import { partyWhere } from '../travel/store.ts';
 import { CLIMATES, SEASONS, seasonOf, stepFor, type Season, type WeatherState } from './climates.ts';
 
 const schema = `
+CREATE TABLE IF NOT EXISTS weather_world (
+  world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE,
+  source TEXT NOT NULL DEFAULT 'dice',
+  last_error TEXT
+);
 CREATE TABLE IF NOT EXISTS weather_regions (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
@@ -68,6 +78,26 @@ interface RRow { id: string; world_id: string; name: string; climate: string; pl
 export type WeatherDriver = (db: DB, worldId: string, region: { id: string; name: string; climate: string; places: string[] }, day: number, season: Season) => string | null;
 let driver: WeatherDriver | null = null;
 export function setWeatherDriver(fn: WeatherDriver | null) { driver = fn; }
+
+// Weather source per world: 'dice' (the ladder walk) or 'auto-life' (the living world's weather, autolife.ts).
+export const SOURCES = ['dice', 'auto-life'] as const;
+const sourceOf = (db: DB, w: string): string => one<{ source: string }>(db, 'SELECT source FROM weather_world WHERE world_id = ?', w)?.source ?? 'dice';
+// Today's sim weather per world, fetched once a day (the steps below read it), and the fetches running now.
+const skies = new Map<string, SkyToday>();
+const pulling = new Set<string>();
+/** Ask Auto-Life for today's weather, then step the regions. Never throws. */
+export async function pullSky(d: Deps, w: string, day: number): Promise<SkyToday | null> {
+  if (pulling.has(w)) return null;
+  pulling.add(w);
+  try {
+    const t = await fetchSky(d.db, d.env, d.fetch, w, day, { waitMs: Number(d.env.ALX_WEATHER_SIM_WAIT_MS ?? 90_000) });
+    skies.set(w, t);
+    const note = t.failed ?? (t.late ? 'The living world had not reached today yet, so this is its weather from a day or more before. Ask Auto-Life again once it has caught up.' : null);
+    run(d.db, `INSERT INTO weather_world (world_id, source, last_error) VALUES (?, 'auto-life', ?) ON CONFLICT (world_id) DO UPDATE SET last_error = excluded.last_error`, w, note);
+    catchUp(d, w);
+    return t;
+  } finally { pulling.delete(w); }
+}
 
 addLightHook({ key: 'weather-change', label: 'The weather changes where the party is (its own colour)', from: 'Weather and Sky', color: '#aaccff' });
 addLightHook({ key: 'weather-severe', label: 'A storm, blizzard or sandstorm where the party is', from: 'Weather and Sky', color: '#3344aa' });
@@ -122,7 +152,12 @@ function stepRegion(d: Deps, w: string, r: RRow, day: number, season: Season, ho
   const to = ladder(r.climate, season);
   let idx = prevSeason === season ? clampIdx(r.idx, to) : carry(r.idx, ladder(r.climate, prevSeason), to);
   let why = 'locked';
-  if (!r.locked) {
+  // The living world's weather for today, when this world follows it and the sim knows this region.
+  const sky = !r.locked && sourceOf(d.db, w) === 'auto-life' ? skies.get(w) : undefined;
+  const fromSky = sky && sky.day === day && !sky.failed ? skyFor(sky, r, partyRegion(d.db, w).id === r.id) : null;
+  const skyAt = fromSky ? to.findIndex((s) => s.label === skyLabel(fromSky, to)) : -1;
+  if (skyAt >= 0) { idx = skyAt; why = 'Auto-Life'; }
+  else if (!r.locked) {
     const want = driver ? (() => { try { return driver!(d.db, w, { id: r.id, name: r.name, climate: r.climate, places: parseJson(r.places, []) }, day, season); } catch { return null; } })() : null;
     const at = want ? to.findIndex((s) => s.label.toLowerCase() === want.toLowerCase()) : -1;
     if (at >= 0) { idx = at; why = 'driver'; }
@@ -141,6 +176,11 @@ export function catchUp(d: Deps, w: string): boolean {
   let changed = false;
   let sn: { season: Season; day: number };
   try { sn = seasonNow(d.db, w); } catch { return false; }
+  // Following Auto-Life: wait for today's answer from the sim first (pullSky steps the regions when it comes).
+  if (sourceOf(d.db, w) === 'auto-life' && skies.get(w)?.day !== sn.day && regionsOf(d.db, w).some((r) => r.last_day !== null && r.last_day !== sn.day)) {
+    void pullSky(d, w, sn.day);
+    return false;
+  }
   for (const r of regionsOf(d.db, w)) {
     if (r.last_day === sn.day) continue;
     if (r.last_day === null) { run(d.db, 'UPDATE weather_regions SET last_day = ?, season = ? WHERE id = ?', sn.day, sn.season, r.id); changed = true; continue; }
@@ -200,8 +240,10 @@ const feature: Feature = {
       const here = partyRegion(db, w);
       let season: Season = 'spring';
       try { season = seasonNow(db, w).season; } catch { /* default */ }
+      const src = one<{ source: string; last_error: string | null }>(db, 'SELECT source, last_error FROM weather_world WHERE world_id = ?', w);
       res.json({
         climates: Object.entries(CLIMATES).map(([k, c]) => ({ key: k, label: c.label, about: c.about })), season, here: here.id,
+        ...(gm(res) ? { source: src?.source ?? 'dice', autoLife: { linked: !!lifeIdOf(db, w), error: src?.source === 'auto-life' ? src.last_error ?? null : null } } : {}),
         regions: regionsOf(db, w).map((x) => regionOut(db, w, x, gm(res))),
       });
     });
@@ -289,6 +331,35 @@ const feature: Feature = {
       res.json(regionOut(db, w, row(res, x.id), true));
     });
 
+    r.put('/source', requireGM, (req, res) => {
+      const w = W(res);
+      const source = String(req.body?.source ?? '');
+      if (!(SOURCES as readonly string[]).includes(source)) throw new HttpError(400, `source must be one of ${SOURCES.join(', ')}`);
+      if (source === 'auto-life' && !lifeIdOf(db, w)) throw new HttpError(409, 'Link this world to an Auto-Life living world first (the Auto-Life page)');
+      run(db, 'INSERT INTO weather_world (world_id, source, last_error) VALUES (?, ?, NULL) ON CONFLICT (world_id) DO UPDATE SET source = excluded.source, last_error = NULL', w, source);
+      skies.delete(w);
+      changed(w);
+      res.json({ source });
+      // Switching to Auto-Life redoes today from the living world at once (not only from tomorrow).
+      if (source === 'auto-life') { try { void redoToday(w); } catch { /* no clock */ } }
+    });
+
+    // Ask the sim again and redo today in every region that follows it (a region the GM locked stays).
+    const redoToday = (w: string) => {
+      const sn = seasonNow(db, w);
+      skies.delete(w);
+      run(db, 'UPDATE weather_regions SET last_day = ? WHERE world_id = ? AND last_day = ? AND locked = 0', sn.day - 1, w, sn.day);
+      run(db, 'DELETE FROM weather_days WHERE world_id = ? AND day = ? AND region_id IN (SELECT id FROM weather_regions WHERE world_id = ? AND locked = 0)', w, sn.day, w);
+      return pullSky(d, w, sn.day);
+    };
+    r.post('/source/pull', requireGM, async (_req, res) => {
+      const w = W(res);
+      if (sourceOf(db, w) !== 'auto-life') throw new HttpError(409, 'This world takes its weather from the dice');
+      const t = await redoToday(w);
+      changed(w);
+      res.json({ ok: !t?.failed, error: t?.failed ?? null, regions: regionsOf(db, w).map((x) => regionOut(db, w, x, true)) });
+    });
+
     r.get('/regions/:id/days', requirePlayerOrGM, (req, res) => {
       const x = row(res, String(req.params.id));
       res.json(all<any>(db, 'SELECT day, label, how, omen, at FROM weather_days WHERE region_id = ? ORDER BY day DESC, rowid DESC LIMIT 30', x.id).map((r2) => ({ day: r2.day, label: r2.label, omen: r2.omen, ...(gm(res) ? { how: r2.how } : {}) })));
@@ -306,6 +377,7 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'get_weather', description: 'Today\'s weather in each region of the world (and which one the party is in): what it is, what it does at the table and to travel, the season, and any omen.', props: {}, call: () => ({ method: 'GET', path: '/weather' }) },
+    { name: 'weather_source', write: true, gmOnly: true, description: 'GM: where the weather comes from: dice (each region walks its ladder) or auto-life (the linked Auto-Life living world decides each day; regions it does not know keep the dice).', props: { source: { type: 'string', enum: ['dice', 'auto-life'] } }, required: ['source'], call: (a) => ({ method: 'PUT', path: '/weather/source', body: { source: a.source } }) },
     { name: 'set_weather', write: true, gmOnly: true, description: 'GM: set today\'s weather in a region (by region id) to one of the labels on its ladder (get_weather lists them for the GM).', props: { regionId: { type: 'string' }, label: { type: 'string' } }, required: ['regionId', 'label'], call: (a) => ({ method: 'POST', path: `/weather/regions/${encodeURIComponent(a.regionId)}/set`, body: { label: a.label } }) },
   ],
 };

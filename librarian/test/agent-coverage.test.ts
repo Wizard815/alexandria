@@ -266,6 +266,7 @@ const ARGS: Record<string, Maker> = {
   set_person_standing: async () => ({ personId: await person(), by: 1, note: 'helped at the docks' }),
   tick_faction: async () => ({ factionId: (await gm('POST', '/factions/f', { name: `Coverage guild ${Math.random().toString(36).slice(2, 8)}` })).id, by: 1 }),
   set_weather: async () => { const r = (await gm('GET', '/weather')).regions[0]; return { regionId: r.id, label: r.ladder[0].label }; },
+  weather_source: async () => ({ source: 'dice' }),
   start_challenge: () => ({ template: 'chase', title: `Coverage chase ${Math.random().toString(36).slice(2, 8)}` }),
   score_challenge: async () => ({ challengeId: (await gm('POST', '/challenges/c', { template: 'heist', start: true, title: `Coverage heist ${Math.random().toString(36).slice(2, 8)}` })).id, skill: 'Stealth', outcome: 'success' }),
   make_quest: () => ({ title: `Coverage quest ${Math.random().toString(36).slice(2, 8)}`, steps: ['Find the well'] }),

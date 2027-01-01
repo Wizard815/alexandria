@@ -472,6 +472,13 @@ minutes, cleared on save):
 | ElevenLabs (`https://api.elevenlabs.io/v1`) | `POST /v1/text-to-speech/{voice_id}`, key in `xi-api-key` | `GET /v2/voices` (your voice library) |
 | Anything else | `POST {base}/audio/speech` | no list: type the voice name its docs give |
 
+The GM can pick the default voice too: GM → Setup → Models → Voice, with the
+same dropdown and test phrase (`GET/PUT /api/worlds/:world/models/switch/voice`,
+`POST .../switch/voice/test`). Saving needs the admin's GM access level
+`switch` or `setup`; listing and hearing a voice are open to any GM; players
+get 403. Only the voice changes: the provider and model stay in Admin → Models.
+A voice model set only in the environment can't be changed there.
+
 ElevenLabs needs a voice picked (it has no default); its model name is the
 ElevenLabs model id (e.g. `eleven_flash_v2_5`, default
 `eleven_multilingual_v2`). Every player can pick their own Squire's voice from
@@ -747,7 +754,9 @@ player who turned it on, and their Squire nudges only them (event `squire-nudge`
 Changes are proposals: **Approve** sends them through the player's own routes (sheet vitals, `/live/ledger`, where
 "player changes need approval" still applies), **✕** dismisses. Nudges last 20 minutes. Never read: GM-only lines,
 GM-only or classified pages, a line naming only another player's character, a what-if or a price ("If Aiko takes 7",
-"costs 50 gold"). A room mic counts as the GM only when Active mode is told so. The GM turns it off for the world with
+"costs 50 gold"). A room mic counts as the GM only when Active mode is told so; until then the player's
+panel, the GM's Table (while recording) and the pre-flight say that the GM's voice is not known, with *It's my own mic*
+to fix it. The GM turns it off for the world with
 the `squireWatch` setting. API: `GET /helper/watch`, `PUT /helper/watch {on}`, `POST /helper/watch/:id {status}`.
 
 On the 2-hour BloodEarth test transcript it made, per player, 8-9 roll nudges, 1-5 HP changes, 1 coin entry and 37

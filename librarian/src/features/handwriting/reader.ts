@@ -15,7 +15,7 @@ import { all, one, run } from '../../core/db.ts';
 import { ClassifiedRefused, GM_PRIORITY, ModelUnavailable, chat, jobConfig, withPriority } from '../../core/ai.ts';
 import { now } from '../../core/util.ts';
 import { buildHint } from '../audio/hint.ts';
-import { visionCheck } from '../fog/vision.ts';
+import { visionCheck } from '../models/sight.ts';
 import { readPdf } from './pdf.ts';
 import { MIME, fixPhoto, renderPage, tools, turnPicture, type Kind } from './images.ts';
 import { type Doc, type Page, audienceOf, fileOf, log, pagesOf } from './store.ts';

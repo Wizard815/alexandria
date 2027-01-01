@@ -12,10 +12,10 @@ import { getClock } from '../clock/api.ts';
 import type { ItemRow } from './items.ts';
 import { entriesOf, entryOf, isIn, playerDoor } from './entry.ts';
 import { cleanHours, closedSign, closesIn, hoursLabel, openAt } from '../../core/hours.ts';
+// The shop kinds live with the shop template blocks (templates/shopblocks.ts), so templates never import the shop.
+import { KIND_LABEL, SHOP_KINDS, type ShopKind } from '../templates/shopblocks.ts';
+export { KIND_LABEL, SHOP_KINDS, type ShopKind };
 
-export const SHOP_KINDS = ['general', 'blacksmith', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'curio', 'tavern', 'fence'] as const;
-export type ShopKind = (typeof SHOP_KINDS)[number];
-export const KIND_LABEL: Record<ShopKind, string> = { general: 'General store', blacksmith: 'Blacksmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', alchemist: 'Alchemist (potions)', enchanter: 'Enchanter', magic: 'Magic shop', scribe: 'Spell scribe (scrolls)', craftsman: 'Master craftsman', curio: 'Trinkets and curios', tavern: 'Tavern shop', fence: 'Fence' };
 /** The players' shop menu groups shops by what they sell. */
 export const SHOP_GROUPS = ['magic', 'weapons', 'armor', 'alchemy', 'spells', 'craftsmen', 'general', 'other'] as const;
 export type ShopGroup = (typeof SHOP_GROUPS)[number];

@@ -70,7 +70,7 @@ import { switchById } from '../mods/switches.ts';
 import { alwaysNote } from '../mods/homebrew.ts';
 import { assistantNotes } from '../../core/notes.ts';
 import { enabledModFiles } from '../mods/store.ts';
-import { heldItemFacts, itemHints } from '../shop/assist.ts';
+import { heldItemFacts, itemHints } from '../../core/itemfacts.ts';
 import { think, took, type ThoughtSource } from '../active/thoughts.ts';
 import { RECALL_Q, findMoments, momentsText, recallRules, type RecallMoment } from '../playerhelp/recall.ts';
 

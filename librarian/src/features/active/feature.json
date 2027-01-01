@@ -12,7 +12,6 @@
     "minerva": "^1",
     "modules": "^1",
     "sound": "^1",
-    "stage": "^1",
-    "battlemap": "^1"
+    "stage": "^1"
   }
 }

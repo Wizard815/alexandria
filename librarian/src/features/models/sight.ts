@@ -3,7 +3,7 @@
 // provider that does not describe its models answers 'unknown' (tried, and the answer says so). Used by map vision
 // (fog/vision.ts) and pictures in the assistant chats (agent/pictures.ts).
 import type { Deps } from '../../app.ts';
-import type { JobConfig } from '../../core/ai.ts';
+import { jobConfig, type JobConfig } from '../../core/ai.ts';
 import { listModels, type DiscoveredModel } from './argos.ts';
 
 export type Sight = 'yes' | 'no' | 'unknown';
@@ -44,3 +44,17 @@ async function lookUp(d: Deps, c: JobConfig): Promise<Sight | null> {
 
 /** For tests: forget what was looked up. */
 export const forgetSight = () => { seen.clear(); lists.clear(); };
+
+export interface VisionCheck { model: string | null; sees: Sight; why: string }
+
+/** Whether the model attached to map vision can see pictures, from the provider's model list. */
+export async function visionCheck(d: Deps): Promise<VisionCheck> {
+  const c = jobConfig(d, 'vision');
+  if (!c) return { model: null, sees: 'no', why: 'No model is attached for map vision or the GM assistant (Admin → Models).' };
+  const sees = await sightOf(d, c);
+  const why = sees === 'yes' ? `${c.model} can see pictures.`
+    : sees === 'no' ? `${c.model} cannot see pictures. Attach a model that can (for example Hy4 Flash, Gemma 3 or Qwen VL) to Oracle (Map vision) in Admin → Models.`
+    : `The provider does not say whether ${c.model} can see pictures; it is tried, and a model that cannot will answer badly.`;
+  return { model: c.model, sees, why };
+}
+

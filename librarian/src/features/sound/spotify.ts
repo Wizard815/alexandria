@@ -10,7 +10,8 @@ import { HttpError, now } from '../../core/util.ts';
 const AUTH = 'https://accounts.spotify.com/authorize';
 const TOKEN = 'https://accounts.spotify.com/api/token';
 const API = 'https://api.spotify.com/v1';
-const SCOPES = 'user-modify-playback-state user-read-playback-state';
+// Playlist reading is for the music tagger's approved playlists (song name, artist and playlist only).
+export const SCOPES = 'user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 
 const b64url = (b: Buffer) => b.toString('base64url');
 const row = (d: Deps, worldId: string) => one<any>(d.db, 'SELECT * FROM sound_spotify WHERE world_id = ?', worldId);
@@ -103,22 +104,50 @@ export function setEvents(d: Deps, worldId: string, events: unknown) {
   return out;
 }
 
-export async function playEvent(d: Deps, worldId: string, event: string) {
-  const r = row(d, worldId);
-  const uri = r?.events ? JSON.parse(r.events)[event.trim().toLowerCase()] : null;
-  if (!uri) throw new HttpError(404, `No playlist is mapped to "${event}"`);
+async function call(d: Deps, worldId: string, method: string, url: string, body?: unknown): Promise<Response> {
   const go = async (tok: string) => {
     try {
-      return await d.fetch(`${API}/me/player/play`, { method: 'PUT', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ context_uri: uri }) });
+      return await d.fetch(url, { method, headers: { Authorization: `Bearer ${tok}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     } catch (e: any) { throw new HttpError(502, `Could not reach Spotify: ${String(e?.message ?? e).slice(0, 120)}`); }
   };
   let resp = await go(await accessToken(d, worldId));
   if (resp.status === 401) resp = await go(await accessToken(d, worldId, true));
-  if (resp.status === 204 || resp.status === 200 || resp.status === 202) return { ok: true, event, uri, at: now() };
+  return resp;
+}
+
+/** Start something on the GM's own Spotify: a playlist (`context_uri`) or tracks (`uris`). */
+async function play(d: Deps, worldId: string, body: { context_uri: string } | { uris: string[] }) {
+  const resp = await call(d, worldId, 'PUT', `${API}/me/player/play`, body);
+  if (resp.status === 204 || resp.status === 200 || resp.status === 202) return;
   if (resp.status === 404) throw new HttpError(409, 'Spotify has no active device. Open Spotify on your computer or phone, start any song once, then try again.');
   if (resp.status === 403) throw new HttpError(403, 'Spotify refused: playing from here needs Spotify Premium.');
   if (resp.status === 429) throw new HttpError(429, 'Spotify says wait a moment.');
   throw new HttpError(502, `Spotify answered ${resp.status}`);
+}
+
+export async function playEvent(d: Deps, worldId: string, event: string) {
+  const r = row(d, worldId);
+  const uri = r?.events ? JSON.parse(r.events)[event.trim().toLowerCase()] : null;
+  if (!uri) throw new HttpError(404, `No playlist is mapped to "${event}"`);
+  await play(d, worldId, { context_uri: uri });
+  return { ok: true, event, uri, at: now() };
+}
+
+/** Play tracks (spotify:track:… URIs) on the GM's own Spotify. */
+export async function playTracks(d: Deps, worldId: string, uris: string[]) {
+  if (!uris.length || uris.some((u) => !/^spotify:track:[A-Za-z0-9]{10,40}$/.test(u))) throw new HttpError(400, 'uris must be Spotify track URIs');
+  await play(d, worldId, { uris: uris.slice(0, 50) });
+  return { ok: true, uris, at: now() };
+}
+
+/** A GET on the Web API as the GM, for the tagger's playlists. A sign-in from before playlist reading was asked for gets 403. */
+export async function spotifyGet(d: Deps, worldId: string, pathAndQuery: string): Promise<any> {
+  const resp = await call(d, worldId, 'GET', `${API}${pathAndQuery}`);
+  if (resp.status === 403) throw new HttpError(403, 'Spotify refused to show that playlist. Disconnect Spotify and sign in again (Alexandria now asks to read your playlists), and use a playlist you can open.');
+  if (resp.status === 404) throw new HttpError(404, 'Spotify has no such playlist, or it is private to someone else.');
+  if (resp.status === 429) throw new HttpError(429, 'Spotify says wait a moment.');
+  if (!resp.ok) throw new HttpError(502, `Spotify answered ${resp.status}`);
+  return resp.json();
 }
 
 export function disconnect(d: Deps, worldId: string) {

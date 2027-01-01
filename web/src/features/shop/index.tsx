@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
 import ShopPresent from './ShopPresent.tsx';
 import TableShops from './TableBlock.tsx';
+import NewItem from './NewItem.tsx';
 import './shop.css';
 import { lazy } from 'react';
 const ItemsGM = lazy(() => import('./ItemsGM.tsx'));
@@ -15,5 +16,6 @@ const feature: WebFeature = {
   playerNav: [{ to: 'shop', label: 'Shop', icon: 'fa-store' }],
   overlay: ShopPresent,
   gmTable: [{ id: 'shops', label: 'Shops', zone: 'world', order: 10, component: TableShops }],
+  slots: { newItem: NewItem },
 };
 export default feature;

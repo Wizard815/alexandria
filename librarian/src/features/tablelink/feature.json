@@ -4,5 +4,5 @@
   "kind": "addon",
   "addon": "tablelink",
   "addonName": "Table Link (Arkenforge and real minis)",
-  "requires": { "battlemap": "^1", "fog": "^1" }
+  "requires": { "battlemap": "^1", "models": "^1" }
 }

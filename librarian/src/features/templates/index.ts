@@ -24,7 +24,7 @@ import { cleanTemplate, guideText, KIND_LABEL, KINDS, templateText, type Kind, t
 import { createTemplate, deleteTemplate, getTemplate, listTemplates, SCHEMA, setWebConfig, templateVersions, updateTemplate, webConfig } from './store.ts';
 import { deriveGuide, draftTemplate } from './draft.ts';
 import { blockedQuery, blockedText, cleanQueries, webSearch } from './web.ts';
-import { generateShopWithTemplate } from './shop.ts';
+import { shopMakerFor } from './shopmaker.ts';
 import { draftSpell } from './spell.ts';
 import { importTemplates, makePackage, readPackage } from './share.ts';
 import { starterPacks } from './starters.ts';
@@ -187,7 +187,9 @@ function routes(d: Deps) {
     const cur = found(res, String(req.params.id));
     if (cur.kind !== 'shop') throw new HttpError(400, 'Only a shop generation template makes shops');
     const o = req.body?.options && typeof req.body.options === 'object' ? req.body.options : {};
-    const draft = await generateShopWithTemplate(d, W(res), cur, o);
+    const make = shopMakerFor(d, W(res));
+    if (!make) throw new HttpError(409, 'Shops are not in this world (the Shop addon is off or not installed)');
+    const draft = await make(d, W(res), cur, o);
     audit(d, W(res), me(res), 'templates.shop', `${cur.name}: ${draft.name}`);
     res.json({ draft });
   });

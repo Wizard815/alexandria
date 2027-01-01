@@ -3,7 +3,10 @@
 // notes, a free note). The blocks are kept in the template so the GM can edit them again, and turned here into what
 // the shop generator reads: shopType, stock (names), guide (its directives: "12 items", "markup 20%", "max rarity
 // rare", "no magic") and priceNotes. Pure: no database.
-import { KIND_LABEL, SHOP_KINDS, type ShopKind } from './shops.ts';
+// The shop kinds (the Shop addon re-exports them from shop/shops.ts).
+export const SHOP_KINDS = ['general', 'blacksmith', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'curio', 'tavern', 'fence'] as const;
+export type ShopKind = (typeof SHOP_KINDS)[number];
+export const KIND_LABEL: Record<ShopKind, string> = { general: 'General store', blacksmith: 'Blacksmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', alchemist: 'Alchemist (potions)', enchanter: 'Enchanter', magic: 'Magic shop', scribe: 'Spell scribe (scrolls)', craftsman: 'Master craftsman', curio: 'Trinkets and curios', tavern: 'Tavern shop', fence: 'Fence' };
 
 export interface ShopBlock { kind: string; text: string; n?: number }
 export const BLOCK_KINDS = ['kind', 'item', 'count', 'markup', 'rarity', 'nomagic', 'theme', 'keeper', 'price', 'note'] as const;

@@ -1,10 +1,11 @@
 // A shop generation template passes its guide to the shop generator (features/shop/gen.ts). The guide text weights the
 // item picks without a model and understands directives such as "12 items", "markup 20%", "no magic", "max rarity rare";
 // with a chat model it is the brief. Imported from gen.ts, not the shop feature's index.ts (that would be an import cycle).
+// The templates route reaches it through templates/shopmaker.ts (the shop registers it in index.ts).
 import type { Deps } from '../../app.ts';
-import { generateShop, type ShopDraft, type ShopOpts } from '../shop/gen.ts';
-import { guideText } from './spec.ts';
-import type { Template } from './store.ts';
+import { generateShop, type ShopDraft, type ShopOpts } from './gen.ts';
+import { guideText } from '../templates/spec.ts';
+import type { Template } from '../templates/store.ts';
 
 const KINDS: [RegExp, string][] = [
   [/\b(scribe|scrolls?|spell ?shop|spells|scriptorium|bookseller)/i, 'scribe'], [/\b(craftsm[ae]n|artisan|workshop|crafter|commission)/i, 'craftsman'],

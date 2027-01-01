@@ -143,3 +143,44 @@ test('Rumours_BroadsheetLeakCheck: a draft from the news, a GM secret stops publ
   assert.equal(read.length, 1);
   assert.equal(read[0].title, 'The Broadsheet, issue 1');
 });
+
+test('Rumours_OverheardOnArrival: arriving in a town, players whose passive Perception meets the DC hear its rumours', async () => {
+  const mk = (b: any) => ok('POST', A('/r'), T.gm, { town: 'Saltmere', ...b });
+  const easy = await mk({ text: 'The ferryman cheats at dice', dc: 10 });
+  const aimed = await mk({ text: 'Someone asked after Kit by name', dc: 8, about: ID.kit });
+  const third = await mk({ text: 'The well water tastes of iron', dc: 9 });
+  const hard = await mk({ text: 'The mayor meets smugglers at night', dc: 15 });
+  await mk({ text: 'Not overheard, only asked about', dc: null });
+  assert.equal(easy.dc, 10);
+  assert.equal((await call('POST', A('/r'), T.gm, { text: 'x', dc: 40 })).status, 400);
+  const wait = () => new Promise((r) => setTimeout(r, 80));
+  await ok('PUT', `/api/worlds/${W}/travel/where`, T.gm, { placeLabel: 'Saltmere' });
+  await wait();
+  const kit = (await ok('GET', A(), T.kit)).rumours.map((x: any) => x.text);
+  const jess = (await ok('GET', A(), T.jess)).rumours.map((x: any) => x.text);
+  // No sheet: passive Perception 10. At most two each; Kit's own rumour comes first.
+  assert.equal(kit.filter((t: string) => [easy.text, aimed.text, third.text].includes(t)).length, 2, `kit heard ${kit}`);
+  assert.ok(kit.includes(aimed.text));
+  assert.ok(!kit.includes(hard.text) && !jess.includes(hard.text), 'DC 15 is beyond passive 10');
+  assert.ok(!jess.includes(aimed.text) || jess.length >= 1);
+  assert.ok(!jess.some((t: string) => t.startsWith('Not overheard')));
+  // Staying put does not overhear again; the GM can make it happen.
+  const before = (await ok('GET', A(), T.jess)).rumours.length;
+  await ok('PUT', `/api/worlds/${W}/travel/where`, T.gm, { placeLabel: 'Saltmere' });
+  await wait();
+  assert.equal((await ok('GET', A(), T.jess)).rumours.length, before);
+  const now = await ok('POST', A('/overhear'), T.gm, { town: 'Saltmere' });
+  assert.equal(now.town, 'Saltmere');
+  assert.ok(now.heard.every((h: any) => h.text !== hard.text));
+  assert.equal((await call('POST', A('/overhear'), T.jess, { town: 'Saltmere' })).status, 403);
+  // Lowering the DC with a PATCH, then arriving again, lets them hear the hard one.
+  await ok('PATCH', A(`/r/${hard.id}`), T.gm, { dc: 5 });
+  await ok('PUT', `/api/worlds/${W}/travel/where`, T.gm, { placeLabel: 'Open road' });
+  await wait();
+  await ok('PUT', `/api/worlds/${W}/travel/where`, T.gm, { placeLabel: 'Saltmere' });
+  await wait();
+  assert.ok((await ok('GET', A(), T.jess)).rumours.some((x: any) => x.text === hard.text));
+  const g = (await ok('GET', A(), T.gm)).rumours.find((x: any) => x.id === hard.id);
+  assert.equal(g.dc, 5);
+  assert.ok(g.heard.includes(ID.jess));
+});
