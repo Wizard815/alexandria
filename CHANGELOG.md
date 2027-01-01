@@ -111,6 +111,8 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- Fetch the latest release finds beta releases on a beta server (GitHub's own "latest" skips them), picks the
+  highest version, and never removes a newer build. Who builds the apps, and how: docs/HOSTING.md
 - Security check: players, guests and past admins could reach things they should not.
   GM text in nested or labelled markers, underlined headings or a callout's last line
   stays out of the players' copy; hidden foes, places, quests, factions, casinos, private
