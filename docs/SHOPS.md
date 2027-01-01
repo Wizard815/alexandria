@@ -390,7 +390,7 @@ World settings (Shops → Settings):
 | `shopSellBack` | off | Players may offer an item to an open shop. |
 | `shopHaggle` | on | Players may haggle (see Haggling). |
 | `shopRepEffect` | 10 | How far reputation moves prices, in percent at the best and worst reputation (0 turns it off). |
-| `shopSellBackPct` | 50 | What a shop offers, as a percentage of the item's price in the database, or of the shop's own price when that is lower, so nothing bought there sells back at a profit (a shop can override it; good reputation adds to it). The player sees the offer before they agree. The GM approves, and may change the price; the coin goes to the seller (or the pouch for a party item) and the item onto the shop's shelves. |
+| `shopSellBackPct` | 50 | What a shop offers, as a percentage of the item's price in the database, or of the shop's own price when that is lower (a shop can override it; good reputation adds to it, so a well-liked haggler can come out a little ahead). The player sees the offer before they agree when the shop has the item on its shelves. The GM approves, and may change the price; the coin goes to the seller (or the pouch for a party item) and the item onto the shop's shelves. |
 
 Coin held for a shop purchase does not appear in the Inbox's coin
 approvals; it is decided with the purchase.

@@ -49,7 +49,7 @@ export function personalPrice(list: number, repPct: number, dealPct: number): nu
 
 /** What an item usually costs in this world, before any town or shop. */
 export const worldUsual = (db: DB, worldId: string, costCp: number) => { const pct = worldPricePct(db, worldId); return pct ? tidyCp((costCp * (100 + pct)) / 100) : costCp; };
-/** What a keeper pays for one: a share of its usual price in this world, or of what this shop charges when that is less (so nothing bought here sells back at a profit). */
+/** What a keeper pays for one: a share of its usual price in this world, or of what this shop charges when that is less (so a shop's own list price is never beaten; a well-liked haggler can still come out a little ahead, and the GM approves each sale). */
 export const sellUnit = (usualCp: number, shopCp: number, pct: number) => Math.floor((Math.min(usualCp, shopCp) * pct) / 100);
 
 /** A town's price level in words, for players (the numbers are already in the prices they see). */

@@ -689,7 +689,10 @@ function routes(d: Deps) {
     const line = known ? one<StockRow>(db, 'SELECT * FROM shop_stock WHERE shop_id = ? AND item_id = ? AND hidden = 0', s.id, known.id) : null;
     const usual = known?.cost_cp !== null && known?.cost_cp !== undefined ? worldUsual(db, w, known.cost_cp) : null;
     const unit = usual !== null ? M.sellUnit(usual, unitPrice(s, { price_cp: line?.price_cp ?? null }, known!, townPctOf(db, s)) ?? usual, pct) : 0;
-    // { quote: true }: what the keeper would offer, before the player decides. Nothing is saved.
+    // { quote: true }: what the keeper would offer, before the player decides. Nothing is saved. A player hears a
+    // figure only for what is on this shop's shelves: for anything else the keeper names a price after they agree, so
+    // a quote can't be used to read the item database or, by asking over and over, the keeper's purse.
+    if (b.quote === true && !isGM(res) && !line) return res.json({ quote: true, known: false, pct, unitCp: 0, totalCp: 0, afford: true });
     if (b.quote === true) {
       const broke = s.gold_cp !== null && s.gold_cp !== undefined && s.gold_cp < unit * qty;
       return res.json({ quote: true, known: usual !== null, pct, unitCp: unit, totalCp: unit * qty, afford: !broke });

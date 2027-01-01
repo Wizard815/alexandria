@@ -62,6 +62,13 @@ test('TestShopStock_VariesItemsGetPricedVersions', () => {
 });
 
 test('TestShopStock_OldWorldsGetTheVersionsOnceAndKeepTheGMsChanges', () => {
+  // An entry the GM edited themselves is left alone.
+  const was = item('Shield').description;
+  run(deps.db, `UPDATE shop_items SET rarity = 'varies', cost_cp = NULL, description = 'My own text', updated_by = 'acc_gm' WHERE world_id = ? AND name = 'Shield'`, W);
+  run(deps.db, 'UPDATE shop_meta SET seed_version = 0 WHERE world_id = ?', W);
+  ensureSeeded(deps.db, W, []);
+  assert.deepEqual([item('Shield').description, item('Shield').cost_cp], ['My own text', null]);
+  run(deps.db, `UPDATE shop_items SET description = ?, updated_by = NULL WHERE world_id = ? AND name = 'Shield'`, was, W);
   // A world filled before the versions existed: the unpriced Shield, no versions, and an item the GM deleted.
   run(deps.db, `DELETE FROM shop_items WHERE world_id = ? AND (tags LIKE '%spell-scroll%' OR tags LIKE '%plus-item%' OR name LIKE 'Potion of Healing (%' OR name = 'Torch')`, W);
   run(deps.db, `UPDATE shop_items SET rarity = 'varies', cost_cp = NULL, gm_notes = 'my note' WHERE world_id = ? AND name = 'Shield'`, W);
@@ -153,6 +160,11 @@ test('TestShopStock_BuyingSellingAndGoodwillAreFair', async () => {
   const q = await ok('POST', `${P()}/shops/${shop.id}/sell`, T.jess, { itemId: inv.id, qty: 3, quote: true });
   assert.deepEqual([q.known, q.unitCp, q.totalCp], [true, Math.floor(old / 2), Math.floor(old / 2) * 3]);
   assert.equal(all(deps.db, `SELECT 1 FROM shop_orders WHERE kind = 'sell' AND shop_id = ?`, shop.id).length, 0);
+  // A quote never prices what the shop does not show: that would read the GM's item database.
+  await ok('POST', `/api/worlds/${W}/inventory`, T.gm, { owner: ID.jess, name: 'Plate Armor', reason: 'test' });
+  const plate = one<any>(deps.db, `SELECT id FROM items WHERE world_id = ? AND owner = ? AND name = 'Plate Armor'`, W, ID.jess);
+  const hush = await ok('POST', `${P()}/shops/${shop.id}/sell`, T.jess, { itemId: plate.id, quote: true });
+  assert.deepEqual([hush.known, hush.unitCp], [false, 0]);
   // One haggle a day on a line: once the deal is used the page knows not to offer another.
   assert.equal((await ok('GET', `${P()}/shops/${shop.id}`, T.jess)).stock[0].haggled, false);
   await ok('POST', `${P()}/shops/${shop.id}/haggle`, T.jess, { stockId: line.id, pct: 10 });

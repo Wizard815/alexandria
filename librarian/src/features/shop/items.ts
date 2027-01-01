@@ -329,7 +329,8 @@ function topUp(db: DB, worldId: string) {
     const recs = moduleItems(db, worldId, m);
     const priced = new Map(recs.filter((x) => x.costCp !== null).map((x) => [nameKey(x.name), x]));
     // "Shield" (and "Potion of Healing" in 5.1) was stored as the unpriced "rarity varies" entry: it becomes the plain one.
-    for (const r of rows) { const p = priced.get(r.name_key); if (r.rarity === 'varies' && r.cost_cp === null && p) updateItem(db, r.id, { ...p, gmNotes: r.gm_notes }, null); }
+    // An entry the GM edited stays as it is.
+    for (const r of rows) { const p = priced.get(r.name_key); if (r.rarity === 'varies' && r.cost_cp === null && r.updated_by === null && p) updateItem(db, r.id, { ...p, gmNotes: r.gm_notes }, null); }
     importItems(db, worldId, recs.filter((x) => /:(scroll|plus\d):/.test(x.sourceRef ?? '') || / \((greater|superior|supreme|hill|frost or stone|fire|cloud|storm)\)$|^Wand of the War Mage, \+\d$/.test(x.name)), { by: null });
   }
 }
