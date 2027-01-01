@@ -93,6 +93,7 @@ Everything is in **[docs/GUIDES.md](docs/GUIDES.md)**. The ones people reach for
 - [Parts: Base System, addons, plugins and rules](docs/PARTS.md) (versions and needs of every part)
 - [House rules and writing your own mod](docs/MODS.md), with [every built-in rule](mods/README.md) and [examples to copy](mods/examples/)
 - [Models](docs/MODELS.md): local or cloud, one per job, backups
+- [Model testing](docs/MODEL_TESTING.md): compare models on your own world without changing it
 - [Compendium](docs/COMPENDIUM.md), [DownTime](docs/DOWNTIME.md), [NPC encounters and story events](docs/ENCOUNTERS.md), [Biblio](docs/BIBLIO.md)
 - [Foundry VTT](docs/FOUNDRY.md), [Roll20](docs/ROLL20.md), [Owlbear Rodeo](docs/OWLBEAR.md), [Table Link for Arkenforge and real minis](docs/TABLE_LINK.md), [the battle board](docs/BATTLE_BOARD.md), [Discord](docs/DISCORD.md)
 - [Hosting](docs/HOSTING.md) and [Security](docs/SECURITY.md)
