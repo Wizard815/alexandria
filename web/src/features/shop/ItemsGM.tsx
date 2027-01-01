@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { coins, parseCoins } from '../../lib/format.ts';
+import { coins, price as priceOf, parseCoins } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { rarityLabel, type Item, type ShopConfig } from './types.ts';
 import './shop.css';
@@ -43,7 +43,7 @@ export default function ItemsGM() {
   });
 
   const d = list.data;
-  const money = (cp: number | null) => (cp === null ? '—' : coins(cp, info.settings.coins));
+  const money = (cp: number | null) => (cp === null ? '—' : priceOf(cp, info.settings.coins));
   const attributions = [...new Map((d?.items ?? []).filter((i) => i.attribution).map((i) => [i.sourceLabel, i.attribution])).entries()];
   return (
     <div className="page shop-page">

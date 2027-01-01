@@ -10,7 +10,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { coins, when } from '../../lib/format.ts';
+import { coins, price as priceOf, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast } from '../../ui/index.tsx';
 import { PayChoice, pickPayFrom, type PayFrom, type PayOptions } from '../../pages/broker/shared.tsx';
 import { kindIcon, lessPct, rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
@@ -95,7 +95,7 @@ function Door({ shop, onIn }: { shop: Shop; onIn: () => void }) {
     <section className="card stack shop-door" data-testid="shop-door">
       <h2 style={{ margin: 0 }}><i className="fa-solid fa-door-closed" aria-hidden="true" /> {d.kind === 'fee' ? 'Entry fee' : d.kind === 'password' ? 'A word at the door' : 'No way in that you can see'}</h2>
       {d.hint && <p className="read" style={{ margin: 0 }}>{d.hint}</p>}
-      {d.kind === 'fee' && <div className="row"><button type="button" className="btn primary" data-testid="door-pay" disabled={act.busy} onClick={() => void enter({})}>Pay {coins(d.feeCp ?? 0, info.settings.coins)} to go in</button></div>}
+      {d.kind === 'fee' && <div className="row"><button type="button" className="btn primary" data-testid="door-pay" disabled={act.busy} onClick={() => void enter({})}>Pay {priceOf(d.feeCp ?? 0, info.settings.coins)} to go in</button></div>}
       {d.kind === 'password' && <form className="row" style={{ gap: 8, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); if (word.trim()) void enter({ password: word }); }}>
         <input value={word} maxLength={120} placeholder="Say the word…" aria-label="Code word" data-testid="door-word" onChange={(e) => setWord(e.target.value)} style={{ flex: '1 1 160px' }} />
         <button type="submit" className="btn primary" data-testid="door-say" disabled={act.busy || !word.trim()}>Say it</button>
@@ -116,7 +116,7 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
   const { toast, toastNode } = useToast();
   if (!shop.data) return <section className="card"><ErrorBox error={shop.error} />{!shop.error && <Loading />}</section>;
   const s = shop.data;
-  const money = (cp: number) => coins(cp, info.settings.coins);
+  const money = (cp: number) => priceOf(cp, info.settings.coins);
   // The open dialog follows the line live, so its price and stock are never older than the page behind it.
   const buying = s.stock.find((l) => l.id === buyId) ?? null;
   const haggling = s.stock.find((l) => l.id === haggleId) ?? null;
@@ -149,7 +149,7 @@ function ShopView({ id, config }: { id: string; config: ShopConfig }) {
             {s.you.deals.length ? ` · Deals: ${s.you.deals.map((x) => `${x.pct}% off ${x.line ?? 'everything'}`).join(', ')}` : ''}
           </span>
         )}
-        {opts.data && <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}><span className="small">My coin: <strong>{money(opts.data.self.cp)}</strong></span>{opts.data.party.cp !== null && <span className="small">Party pouch: <strong>{money(opts.data.party.cp)}</strong></span>}</div>}
+        {opts.data && <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}><span className="small">My coin: <strong>{coins(opts.data.self.cp, info.settings.coins)}</strong></span>{opts.data.party.cp !== null && <span className="small">Party pouch: <strong>{coins(opts.data.party.cp, info.settings.coins)}</strong></span>}</div>}
       </section>
       {s.status !== 'open' ? <Empty>{s.sign ? <span data-testid="shop-closed-sign">The shutters are down. {s.sign}</span> : 'The shutters are down: this shop is closed for now.'}</Empty> : s.door && !s.door.inside ? <Door shop={s} onIn={() => void shop.reload()} /> : (
         <section className="card stack" aria-labelledby="stock-h">
@@ -248,13 +248,13 @@ function BuyModal({ shop, line, opts, config, onClose, onDone }: { shop: Shop; l
           <select value={to} onChange={(e) => setTo(e.target.value as 'me' | 'party')} aria-label="Put it in"><option value="me">My pack</option><option value="party">The party stash</option></select>
         </Field>
         {total > 0 && <PayChoice cost={total} value={from} onChange={setFrom} opts={opts} />}
-        <div className="row between"><span>Total</span><strong data-testid="buy-total">{coins(total, info.settings.coins)}</strong></div>
+        <div className="row between"><span>Total</span><strong data-testid="buy-total">{priceOf(total, info.settings.coins)}</strong></div>
         {!!line.dealPct && <span className="small" data-testid="buy-deal">Your {line.dealPct}% off is used up by this purchase, however many you take.</span>}
         {config.approval && <span className="tiny faint">Your GM approves shop purchases: the coin is held until they do.</span>}
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn primary" data-testid="buy-confirm" disabled={act.busy} onClick={() => void buy()}>Pay {coins(total, info.settings.coins)}</button>
+          <button type="button" className="btn primary" data-testid="buy-confirm" disabled={act.busy} onClick={() => void buy()}>Pay {priceOf(total, info.settings.coins)}</button>
         </div>
       </div>
     </Modal>
@@ -305,7 +305,7 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
         <span className="small muted">Ask {shop.keeper?.name || 'the keeper'} for a better price. A modest ask is easy; a greedy one may sour them. You get one try a day on each thing.</span>
         {shop.you?.temper && <span className="small" data-testid="haggle-temper">{TEMPER[shop.you.temper](shop.keeper?.name || 'The keeper')}</span>}
         <Field label={`Ask for ${pct}% off`}><input type="range" min={1} max={50} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Percent off to ask for" /></Field>
-        <div className="row between"><span>You would pay</span><strong data-testid="haggle-would">{coins(would, info.settings.coins)}</strong></div>
+        <div className="row between"><span>You would pay</span><strong data-testid="haggle-would">{priceOf(would, info.settings.coins)}</strong></div>
         {!saves && <span className="small muted" data-testid="haggle-nothing">That is too little to save a single copper on something this cheap.</span>}
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
@@ -348,7 +348,7 @@ function SellModal({ shop, onClose, onDone }: { shop: Shop; onClose: () => void;
           <>
             <Field label="What"><select value={itemId} onChange={(e) => { setItemId(e.target.value); setQty(1); }} aria-label="What to sell"><option value="">Pick something…</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name} ×{i.qty} ({i.where})</option>)}</select></Field>
             {cur && cur.qty > 1 && <Field label="How many"><input type="number" min={1} max={cur.qty} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(cur.qty, Math.floor(Number(e.target.value) || 1))))} /></Field>}
-            {offer && <span className="small" data-testid="sell-offer">{!offer.known ? `${keeper} has none of that on the shelves: you hear the price when your GM answers.` : !offer.afford ? `${keeper} cannot afford ${coins(offer.totalCp, info.settings.coins)} right now. Try fewer, or another shop.` : <>{keeper} offers <strong>{coins(offer.totalCp, info.settings.coins)}</strong>{qty > 1 ? ` (${coins(offer.unitCp, info.settings.coins)} each)` : ''}.</>}</span>}
+            {offer && <span className="small" data-testid="sell-offer">{!offer.known ? `${keeper} has none of that on the shelves: you hear the price when your GM answers.` : !offer.afford ? `${keeper} cannot afford ${priceOf(offer.totalCp, info.settings.coins)} right now. Try fewer, or another shop.` : <>{keeper} offers <strong>{priceOf(offer.totalCp, info.settings.coins)}</strong>{qty > 1 ? ` (${priceOf(offer.unitCp, info.settings.coins)} each)` : ''}.</>}</span>}
             {no && <span className="small" style={{ color: 'var(--danger-text)' }}>{no}</span>}
             <span className="tiny faint">The shop pays {shop.sellPct}% of the usual price, or of its own price if that is lower. Your GM approves the sale and may change it.</span>
           </>
@@ -378,13 +378,13 @@ function MyOrders() {
       {!!pending.length && <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {pending.map((o) => (
           <li key={o.id} className="row between">
-            <span className="small">{o.kind === 'buy' ? 'Buying' : 'Selling'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} · {coins(o.totalCp, info.settings.coins)} <span className="chip">Waiting for the GM</span></span>
+            <span className="small">{o.kind === 'buy' ? 'Buying' : 'Selling'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} · {priceOf(o.totalCp, info.settings.coins)} <span className="chip">Waiting for the GM</span></span>
             <button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void act.run(async () => { await w.call('POST', `/shop/orders/${o.id}/cancel`); await list.reload(); })}>Take back</button>
           </li>
         ))}
       </ul>}
       {!!recent.length && <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-        {recent.map((o) => <li key={o.id} className="tiny muted">{when(o.decidedAt ?? o.at)}: {o.kind === 'buy' ? 'bought' : 'sold'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} at {o.shopName} for {coins(o.totalCp, info.settings.coins)}{o.status !== 'approved' ? ` (${o.status})` : ''}</li>)}
+        {recent.map((o) => <li key={o.id} className="tiny muted">{when(o.decidedAt ?? o.at)}: {o.kind === 'buy' ? 'bought' : 'sold'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} at {o.shopName} for {priceOf(o.totalCp, info.settings.coins)}{o.status !== 'approved' ? ` (${o.status})` : ''}</li>)}
       </ul>}
     </section>
   );
