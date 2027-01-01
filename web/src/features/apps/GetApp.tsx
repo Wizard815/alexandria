@@ -10,7 +10,7 @@ import type { AppInfo } from './api.ts';
 export default function GetApp() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => { fetch('/api/apps').then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null)); }, []);
-  const dl = info?.downloads ?? 'https://github.com/Wizard815/alexandria/releases/latest';
+  const dl = info?.downloads ?? 'https://github.com/Wizard815/alexandria/releases';
   const ios = isIOS();
   return (
     <div className="t-fantasy">

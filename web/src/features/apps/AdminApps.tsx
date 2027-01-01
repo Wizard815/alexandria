@@ -51,7 +51,7 @@ export default function AdminApps() {
 
       <section className="card stack tight" aria-labelledby="fetch-h">
         <h2 id="fetch-h">From the latest release</h2>
-        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub builds all of them, macOS included, so no Mac is needed, but only once a version tag (v1.2.3) is pushed. With no release, a player can build their own platform's app from This device {data?.review === false ? 'and it is offered to everyone on that platform right away' : 'and it waits here for your OK (yours goes straight in)'}; it shows below, with who built it. {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
+        <p className="small">Copies every app build from the latest release of <strong>{data?.repo ?? '…'}</strong> on GitHub, replacing older ones. GitHub's machines build all of them, macOS included: on GitHub, open Actions, Release, Run workflow, and tick publish. With no release, your own Mac can build its app with the Mac updater on This device, and it goes straight in. A player can build one too; {data?.review === false ? 'it is offered to everyone on that platform right away' : 'it waits here for your OK'}. {data?.auto ? 'This server also does this every 12 hours.' : 'Set ALX_APPS_AUTO_FETCH=1 to do it every 12 hours.'}</p>
         <div className="row">
           <button type="button" className="btn" disabled={act.busy || !!f?.running} onClick={() => void fetchLatest()} data-testid="fetch-latest"><i className="fa-solid fa-cloud-arrow-down" aria-hidden="true" /> {f?.running ? 'Fetching…' : 'Fetch the latest release'}</button>
         </div>

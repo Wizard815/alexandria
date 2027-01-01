@@ -79,6 +79,27 @@ cd librarian && npm install && npm start
 Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 `ALX_DATA_DIR` says otherwise.
 
+## Who builds the apps
+
+Players install what Admin, App builds offers. In the order to try:
+
+1. **GitHub's machines** build Android, Windows, Mac and Linux. On GitHub open
+   Actions, Release, Run workflow, pick `main`, tick **publish**. That makes the
+   release (and its tag) for the version in `VERSION`, without pushing a tag by
+   hand. Then press **Fetch the latest release** in Admin, App builds, or set
+   `ALX_APPS_AUTO_FETCH=1`. A server on a beta version finds beta releases; one
+   on a finished version only finds finished ones. Without your own Android
+   signing key in the repository's secrets, each APK is signed with a throwaway
+   key and phones must remove the old app first.
+2. **Your own Mac**: signed in as an admin, get the Mac updater from This device.
+   When the server has no Mac build of its version it builds one there and
+   sends it in, with no approval needed.
+3. **A player's computer**, if you let it: This device offers it when a build is
+   missing, and the build waits for an admin.
+
+Don't register your Mac as a self-hosted GitHub runner for a public
+repository: a pull request from a stranger could run code on it.
+
 ## Settings (environment variables)
 
 | Variable | What it does |
