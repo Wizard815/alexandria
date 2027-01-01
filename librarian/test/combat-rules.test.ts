@@ -218,6 +218,17 @@ test('Combat_Conditions: next_turn names a dying PC whose turn it is', async () 
   assert.equal((await k.ok('POST', k.w('/live/combat/next'), k.T.gm)).deathSaveDue, 'Jessa');
 });
 
+test('Combat_DeathSaves: HP set under 0 for a PC is 0, so the next hit still costs a death save', async () => {
+  for (const x of (await k.ok('GET', k.w('/live/combat'), k.T.gm)).combatants) await k.ok('DELETE', C(`/${x.id}`), k.T.gm);
+  const pc = await add({ name: 'Jessa', initiative: 10, hp: 1, maxHp: 20, accountId: k.ID.jess });
+  await patch(pc, { hp: -2 }); // the GM scrolls the HP box down past 0
+  assert.equal((await view(pc)).hp, 0);
+  await patch(pc, { damage: 3 });
+  assert.equal((await view(pc)).death_saves.failures, 1);
+  await k.ok('POST', k.w(`/sheet/${k.ID.jess}/vitals`), k.T.gm, { hp: -5 });
+  assert.equal((await view(pc)).hp, 0, 'from the sheet too');
+});
+
 test('Combat_Initiative: a statblock monster added with no initiative rolls d20 plus its Dexterity', async () => {
   const t = findMonster(k.deps.db, k.W, 'Goblins');
   assert.ok(t, 'the rules module has a goblin');

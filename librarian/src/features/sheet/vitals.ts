@@ -64,7 +64,7 @@ export function changeVitals(db: DB, worldId: string, accountId: string, ch: Vit
   let conc: Concentration | null = cb ? parseJson<Concentration | null>(cb.concentration, null) : null;
   const notes: string[] = [];
   if (ch.maxHp !== undefined) { maxHp = ch.maxHp; if (hp !== null && maxHp !== null && hp > maxHp) hp = maxHp; }
-  if (ch.hp !== undefined) { hp = ch.hp; if (hp !== null && hp > 0) deathSaves = null; }
+  if (ch.hp !== undefined) { hp = ch.hp === null ? null : Math.max(0, ch.hp); if (hp !== null && hp > 0) deathSaves = null; }
   if (ch.setTempHp !== undefined) tempHp = ch.setTempHp;
   if (ch.tempHp !== undefined) {
     const had = tempHp;

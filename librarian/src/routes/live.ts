@@ -204,6 +204,8 @@ export default function liveRoutes(d: Deps) {
     const known = (v: number | null | undefined) => v !== null && v !== undefined;
     // { damage } / { heal } let the scroll wheel or numpad change HP by an amount.
     let f: Fighter = { hp: b.hp !== undefined ? int(b.hp, 'hp', { min: -999, max: 99999 }) : x.hp, maxHp: x.max_hp, tempHp: x.temp_hp ?? 0, isPc, concentration: parseJson<Concentration | null>(x.concentration, null), deathSaves: parseJson<DeathSaves | null>(x.death_saves, null) };
+    // A player character is at 0 or above (scrolling the HP box down could pass it, and then hits cost no death saves).
+    if (isPc && f.hp !== null && f.hp < 0) f.hp = 0;
     const notes: string[] = [];
     let hookTags: HookEffect[] = [];
     let hookAfter: (() => void)[] = [];
