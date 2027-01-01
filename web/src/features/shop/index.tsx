@@ -1,6 +1,7 @@
 import type { WebFeature } from '../registry.ts';
 import ShopPresent from './ShopPresent.tsx';
 import TableShops from './TableBlock.tsx';
+import ShopsHome from './ShopsHome.tsx';
 import NewItem from './NewItem.tsx';
 import './shop.css';
 import { lazy } from 'react';
@@ -13,7 +14,8 @@ const feature: WebFeature = {
   gmRoutes: [{ path: 'shops', element: <ShopsGM /> }, { path: 'items', element: <ItemsGM /> }],
   playerRoutes: [{ path: 'shop', element: <PlayerShop /> }],
   gmNav: [{ to: 'shops' }, { to: 'items' }],
-  playerNav: [{ to: 'shop', label: 'Shop', icon: 'fa-store' }],
+  playerNav: [{ to: 'shop', label: 'Shops', icon: 'fa-store' }],
+  playerHome: [ShopsHome],
   overlay: ShopPresent,
   gmTable: [{ id: 'shops', label: 'Shops', zone: 'world', order: 10, component: TableShops }],
   slots: { newItem: NewItem },

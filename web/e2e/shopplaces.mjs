@@ -107,7 +107,8 @@ try {
 
   // 3. Make a shop from it.
   await b.getByTestId('tpl-make').click();
-  await gm.getByTestId('gen-template').waitFor();
+  // The list of templates loads a moment after the page.
+  await gm.locator(`[data-testid=gen-template] option[value="${tpl.id}"]`).waitFor({ state: 'attached' });
   check((await gm.getByTestId('gen-template').inputValue()) === tpl.id, 'Generate opens with the template picked');
   await gm.getByTestId('gen-go').click();
   await gm.getByTestId('gen-draft').waitFor({ timeout: 15000 });
@@ -167,6 +168,7 @@ try {
   await ph.getByTestId('shop-back').click();
   await ph.getByTestId('shop-card').first().waitFor();
   await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByRole('tab', { name: 'Shop', exact: true }).click();
   await gm.getByTestId('shop-entry').waitFor();
   await gm.getByTestId('shop-entry').scrollIntoViewIfNeeded();
   await shot(gm, '9-gm-getting-in.png');
@@ -201,7 +203,7 @@ try {
   await ph.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
   check(true, 'the doors open when the clock reaches the hour');
   // 10. Side by side: what a player sees on a computer, and the GM's normal shop page (from the top, whole page).
-  await api(tokGM, 'PATCH', `/shop/shops/${oakShop.shop.id}`, { hours: { always: true } });
+  await api(tokGM, 'PATCH', `/shop/shops/${oakShop.shop.id}`, { hours: { always: true }, barterPct: 4 });
   const { page: pd } = await signIn('jess', 'player pass 123', { width: 1366, height: 900 });
   await pd.goto(`${W}/shop`);
   await pd.getByTestId('shop-card').first().waitFor({ timeout: 10000 });
@@ -210,6 +212,7 @@ try {
   await pd.getByRole('heading', { name: 'For sale' }).waitFor({ timeout: 10000 });
   await pd.screenshot({ path: path.join(SHOTS, '14-player-shop-open.png'), fullPage: true });
   await gm.goto(`${W}/gm/shops?shop=${oakShop.shop.id}`);
+  await gm.getByRole('tab', { name: 'Shop', exact: true }).click();
   await gm.getByTestId('shop-entry').waitFor();
   await gm.screenshot({ path: path.join(SHOTS, '15-gm-shop-page.png'), fullPage: true });
   // 11. Haggling with a Persuasion check: Quill & Lantern haggles up to 4%, so asking 3% needs a roll.

@@ -2,7 +2,8 @@
 
 Shops players can browse and buy from, stocked from an item database the GM
 owns. GM menu: **Shops** (Players group) and **Items** (World group).
-Players: **Shop** (in the phone's More menu under World). Code:
+Players: **Shops** (in the More menu under World), and a card at the top of
+their home page whenever there is a shop to visit. Code:
 `librarian/src/features/shop/`, `web/src/features/shop/`.
 
 ## The item database
@@ -28,6 +29,15 @@ attribution.
   50,001-150,000; potions, scrolls and ammunition half). The price is
   derived from the name, so it is the same in every world. Artifacts and
   "rarity varies" items have no price; the GM can set one.
+- **Versions.** The rules list some magic items once with "rarity varies". The
+  item database holds the versions a shop can sell, with a price: +1, +2 and
+  +3 of every weapon, armor, shield and kind of ammunition, the four healing
+  potions, giant strength potions and belts, the Wand of the War Mage, and a
+  **spell scroll of every spell** ("Spell Scroll: Fireball", common to
+  legendary by level, 30 to 45,000 gp). A world filled before these existed
+  gets them once; items the GM deleted or changed stay that way.
+- **Search** puts the item with that name first, then names that start with
+  the words, then the rest.
 - **Import** (Items → Import…, always previewed first): a game module
   (built-in or imported, see [MODULES.md](MODULES.md)), a JSON file (a list
   or `{ "items": [...] }`) or a CSV file (header row; `name` required;
@@ -76,6 +86,31 @@ its line.
 **Show on players' TV** sends the stock as a stage card (shown), **Stage it**
 stages it; the card holds only what players could see, and is refused if it
 repeats GM-only words.
+
+## Setting up a location in one go
+
+Shops → **Set up a location** makes a whole town's shops in one press: give
+it a name and a size (or pick a location you already have) and tick the kinds
+of shop. The kinds a place of that size usually has are ticked already (a
+village: general store, blacksmith, tavern). Every shop gets a name, a
+keeper, stock and prices, and opens when the party arrives; tick **The party
+is here now** to open them at once. **Add shops** on a location (Shops →
+Locations) opens the same dialog for it. To make one shop with a theme or a
+template, use Generate (the "…" beside the button).
+
+A picked shop has four parts: **Stock**, **Shop** (its settings), **Keeper**
+and **Players** (send it to their screens, reputation, deals). Its "…" menu
+shows it on the players' TV, restocks it, saves it as a template or deletes it.
+
+## How a price is worked out
+
+Every price rule is in `shop/pricing.ts`, in this order: the item's cost; the
+world's level × the location's level × the shop's markup (`listPrice`; a
+line's own price replaces all of that); the player's reputation and best deal
+(`personalPrice`). What a keeper pays is `sellUnit`. Worked-out prices are
+rounded to coins people would ask for: whole gold from 100 gp, whole silver
+from 10 gp, exact below; nothing with a price is ever free. A price the GM
+typed is never rounded.
 
 ## World price level
 
@@ -200,6 +235,11 @@ Weapons (blacksmith, weaponsmith), Armor, Alchemy, Spells (spell scribe),
 Craftsmen, General goods (general store, tavern) and Other (curios,
 fence). A chip per group present filters the list.
 
+Players find shops in three ways: a **card on their home page** with the shops
+of the town the party is in (else any open shop), a **message when the party
+arrives** in a town with open shops, and Shops in the menu. A shop with more
+than seven things for sale has a search box, a type picker and a sort.
+
 ## What a keeper remembers
 
 Each shop remembers every player who dealt there: **reputation** (-100 to
@@ -212,8 +252,9 @@ Trusted friend), their percentage off and their deals.
 - **Reputation moves prices.** At +100 a player pays `shopRepEffect`% less
   (default 10), at -100 that much more, in a straight line (+10 rep is 1%).
   A good reputation also raises what the shop pays for things they sell.
-- It **rises** by 1 per purchase, plus 1 for every 50 gp spent in it (at
-  most +5). It **falls** with failed haggles (-1, -2, or -5 for an insulting
+- It **rises** by 1 for the first purchase of a game day, plus 1 for every
+  50 gp spent in a purchase (at most +5). Buying candles one at a time earns
+  no more than buying them together. It **falls** with failed haggles (-1, -2, or -5 for an insulting
   offer). The GM can set it to anything.
 - **Deals** are a percentage off one line, or the whole shop, for one
   player. They come from haggling (one game day), a keeper's counter-offer
@@ -234,7 +275,10 @@ least) plus their reputation / 10 is how far they will go:
 | up to half of that | agreed |
 | up to all of it | agreed by chance, from 100% down to 30% at the limit; otherwise refused (-1 rep) with a counter-offer of half the limit |
 | up to twice it | refused (-2 rep) with the counter-offer |
-| more | insulted (-5 rep), nothing |
+| more (and over 10 points past what they accept) | insulted (-5 rep), nothing |
+
+The Haggle dialog says in words how the keeper takes to bargaining (hardly
+ever moves, will hear a fair offer, enjoys a good haggle), never the number.
 
 With **Haggling takes a Persuasion check** on (world setting
 `shopHaggleRoll`, default on), the middle row is a roll instead of hidden
@@ -246,7 +290,9 @@ shows the total and the DC. No assistant or model is involved, so it works
 when Minerva is off.
 
 A player gets one haggle per line per game day (the keeper remembers), and
-cannot haggle over a line they already have a deal on. The world setting
+cannot haggle over a line they already have a deal on. After that try the
+line says "Haggled today". A deal is used up by the next purchase of the line,
+however many are bought, and the Buy dialog says so. The world setting
 `shopHaggle` turns haggling off. The haggle note stays the GM's own flavour
 text for haggling at the table.
 
@@ -282,6 +328,16 @@ const draft = await generateShop(d, worldId, { kind: 'magic', size: 'city', leve
   the party level (1-4 uncommon, 5-10 rare, 11-16 very rare, 17-20
   legendary). The count follows the size (6 to 20). A fence keeps most of
   its better pieces under the counter.
+- **Staples** come first, on up to a third of the shelves: rations, rope and
+  torches in a general store, a healing potion and antitoxin at an
+  alchemist's, a shield and leather armor at an armorer's, ink and parchment
+  at a scribe's.
+- Plain goods have a price ceiling by settlement: 100 gp in a hamlet, 500 gp
+  in a village, 2,000 gp in a town, none from a city up. So no plate armor in
+  a hamlet. Items a template names ignore it.
+- The draft shows the prices players will see: the world's and the location's
+  price levels are in them. Changing the choices after generating does not
+  change the shop on screen, and Save keeps the one shown.
 - Each kind stocks its own things: a weaponsmith weapons and ammunition, an
   armorer armor and shields, a spell scribe spell scrolls, inks, parchment
   and spellbooks, a master craftsman fine mundane arms, armor and the tools
@@ -297,7 +353,8 @@ const draft = await generateShop(d, worldId, { kind: 'magic', size: 'city', leve
   the wording" the model rewrites the description and the keeper's look,
   voice and personality only, never stock or prices.
 - **`guide`** (optional text, e.g. a GM template) steers it. Offline its
-  words weigh the draw like a theme, and plain directives are read:
+  words weigh the draw like a theme (whole words, from their start), a
+  template's keeper block becomes the keeper's personality, and plain directives are read:
   `12 items`, `markup 20%`, `discount 10%`, `no magic`,
   `max rarity rare`. With a model the guide is also the model's brief.
 - `stock` (a list of item names, a template's "always stocks") puts those
@@ -310,6 +367,8 @@ const draft = await generateShop(d, worldId, { kind: 'magic', size: 'city', leve
 Players buy from an open shop with **their own coin or the party pouch**,
 under the same rules as the broker:
 
+- If the price went up after the Buy dialog opened, nothing is charged: the
+  dialog shows the new price and the player decides again.
 - The server prices it (never the browser) and checks `spendable()`: coin
   promised to debits still waiting for the GM is not available.
 - Coin, stock and the item move in **one database transaction**, so two
@@ -331,7 +390,7 @@ World settings (Shops → Settings):
 | `shopSellBack` | off | Players may offer an item to an open shop. |
 | `shopHaggle` | on | Players may haggle (see Haggling). |
 | `shopRepEffect` | 10 | How far reputation moves prices, in percent at the best and worst reputation (0 turns it off). |
-| `shopSellBackPct` | 50 | What a shop offers, as a percentage of the item's price in the database (a shop can override it; good reputation adds to it). The GM approves, and may change the price; the coin goes to the seller (or the pouch for a party item) and the item onto the shop's shelves. |
+| `shopSellBackPct` | 50 | What a shop offers, as a percentage of the item's price in the database, or of the shop's own price when that is lower (a shop can override it; good reputation adds to it, so a well-liked haggler can come out a little ahead). The player sees the offer before they agree when the shop has the item on its shelves. The GM approves, and may change the price; the coin goes to the seller (or the pouch for a party item) and the item onto the shop's shelves. |
 
 Coin held for a shop purchase does not appear in the Inbox's coin
 approvals; it is decided with the purchase.

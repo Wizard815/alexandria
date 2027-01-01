@@ -6,10 +6,12 @@
 import type { Deps } from '../../app.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { parseJson } from '../../core/util.ts';
-import { townPriceHooks } from '../../core/hooks.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { getClock } from '../clock/api.ts';
 import type { ItemRow } from './items.ts';
+// Every price rule lives in pricing.ts; these are passed on for the files that import them from here.
+import { levelPct, liveTownPct, listPrice, priceWord, unitPrice, worldPricePct } from './pricing.ts';
+export { levelPct, liveTownPct, listPrice, priceWord, unitPrice, worldPricePct };
 import { entriesOf, entryOf, isIn, playerDoor } from './entry.ts';
 import { cleanHours, closedSign, closesIn, hoursLabel, openAt } from '../../core/hours.ts';
 // The shop kinds live with the shop template blocks (templates/shopblocks.ts), so templates never import the shop.
@@ -108,33 +110,12 @@ export const openNow = (db: DB, s: Pick<ShopRow, 'status' | 'world_id' | 'hours'
 export const afterHours = (db: DB, s: Pick<ShopRow, 'status' | 'world_id' | 'hours'>) => (s.status === 'open' && !openNow(db, s) ? closedSign(cleanHours(s.hours ?? '{}')) : null);
 export interface StockRow { id: string; shop_id: string; world_id: string; item_id: string; price_cp: number | null; qty: number | null; base_qty: number | null; hidden: number; gm_note: string; sort: number }
 
-/** The list price of one, in copper: a line's own price, else the item's cost x the town's price level x the shop's markup. null: not for sale. */
-export function listPrice(townPct: number, shop: Pick<ShopRow, 'markup_pct'>, st: Pick<StockRow, 'price_cp'>, it: Pick<ItemRow, 'cost_cp'>): number | null {
-  if (st.price_cp !== null && st.price_cp !== undefined) return st.price_cp;
-  if (it.cost_cp === null || it.cost_cp === undefined) return null;
-  return Math.max(0, Math.round((it.cost_cp * (100 + townPct) * (100 + shop.markup_pct)) / 10_000));
-}
-/** The price of one with the shop's markup (and the town's level when given). */
-export const unitPrice = (shop: Pick<ShopRow, 'markup_pct'>, st: Pick<StockRow, 'price_cp'>, it: Pick<ItemRow, 'cost_cp'>, townPct = 0): number | null => listPrice(townPct, shop, st, it);
-
-/** A town's price level in words, for players (the numbers are already in the prices they see). */
-export const priceWord = (pct: number) => (pct <= -15 ? 'cheap' : pct < -4 ? 'a little cheap' : pct <= 4 ? 'fair' : pct <= 15 ? 'a little dear' : pct <= 40 ? 'dear' : 'steep');
-
 /** The shop's town (id, name, price level), or null. */
 export function townFor(db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }): { id: string; name: string; description: string; price_pct: number; location_page_id: string | null } | null {
   if (!s.town_id) return null;
   return one<any>(db, 'SELECT id, name, description, price_pct, location_page_id FROM shop_towns WHERE id = ? AND world_id = ?', s.town_id, s.world_id) ?? null;
 }
-/** The world's price level (setting shopWorldPricePct): how common coin is in this world. +60 = gold is 1.6x as common, so everything costs 1.6x. */
-export const worldPricePct = (db: DB, worldId: string): number => { const v = Number(parseJson<Record<string, unknown>>(one<any>(db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings, {}).shopWorldPricePct ?? 0); return Number.isFinite(v) ? Math.max(-90, Math.min(500, Math.round(v))) : 0; };
-/** World price level and the town's together, as one percent (they multiply: +60% world, +20% town = +92%). */
-export const levelPct = (worldPct: number, townPct: number) => Math.round(((100 + worldPct) * (100 + townPct)) / 100 - 100);
-/**
- * A town's own level as it stands now: the GM's price_pct, then whatever a hook adds (a code mod's living economy,
- * core/hooks.ts townPrices), multiplied together like the world and town levels.
- */
-export const liveTownPct = (db: DB, worldId: string, town: { id: string; name: string; price_pct: number; location_page_id?: string | null } | null) =>
-  town ? levelPct(town.price_pct ?? 0, townPriceHooks(db, worldId, { id: town.id, name: town.name, pageId: town.location_page_id ?? null })) : 0;
+/** A town's own level as it stands now, for a shop: world level x town level x hooks (pricing.ts). */
 export const townPctOf = (db: DB, s: Pick<ShopRow, 'world_id'> & { town_id?: string | null }) => levelPct(worldPricePct(db, s.world_id), liveTownPct(db, s.world_id, townFor(db, s)));
 
 export const keeperOf = (s: ShopRow): Keeper => parseJson<Keeper>(s.keeper, {});

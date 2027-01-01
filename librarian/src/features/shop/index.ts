@@ -34,8 +34,9 @@ import * as I from './items.ts';
 import './compendium.ts';
 import './feed.ts';
 import { cleanHours } from '../../core/hours.ts';
-import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, priceWord, restock, settleRestock, stockRows, townPctOf, liveTownPct, worldPricePct, unitPrice, type Keeper, type ShopRow, type StockRow } from './shops.ts';
-import { SIZES, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
+import { liveTownPct, priceWord, unitPrice, worldUsual } from './pricing.ts';
+import { SCHEMA as SHOP_SCHEMA, afterHours, GROUP_LABEL, SHOP_GROUPS, KIND_LABEL, RESTOCK_RULES, SHOP_KINDS, STATUSES, gmShop, keeperOf, playerShop, playerVisible, restock, settleRestock, stockRows, townPctOf, type Keeper, type ShopRow, type StockRow } from './shops.ts';
+import { SIZES, SIZE_KINDS, generateKeeper, generateShop, type ShopDraft } from './gen.ts';
 import * as M from './market.ts';
 import * as H from './here.ts';
 import * as E from './entry.ts';
@@ -135,7 +136,7 @@ function routes(d: Deps) {
   // ---- settings players need to see ----
   r.get('/config', (_req, res) => {
     const c = cfg(res);
-    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, worldPricePct: c.worldPricePct, haggleRoll: c.haggleRoll, haggleDcAdd: c.haggleDcAdd, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES } : {}) });
+    res.json({ approval: c.approval, sellBack: c.sellBack, sellPct: c.sellPct, partyPay: c.partyPay, coins: c.coins, haggle: c.haggle, repEffect: c.repEffect, worldPricePct: c.worldPricePct, haggleRoll: c.haggleRoll, haggleDcAdd: c.haggleDcAdd, kinds: SHOP_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k] })), groups: SHOP_GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] })), sizes: SIZES, hereStatuses: H.HERE_STATUSES, ...(isGM(res) ? { model: hasJob(d, 'chat'), types: I.ITEM_TYPES, rarities: I.ITEM_RARITIES, starters: SIZE_KINDS } : {}) });
   });
 
   // ================= the item database (GM only) =================
@@ -153,6 +154,13 @@ function routes(d: Deps) {
     const hit = rows.filter((x) => (!type || x.type === type) && (!rarity || x.rarity === rarity) && (!source || x.source === source)
       && (!tag || parseJson<string[]>(x.tags, []).includes(tag))
       && (!q || `${x.name} ${x.category} ${x.type} ${x.rarity} ${x.tags} ${x.properties}`.toLowerCase().includes(q) || I.nameKey(x.name).includes(I.nameKey(q))));
+    // The best match first: the name itself, then names that start with the words, then names that hold them, then the rest.
+    if (q) {
+      const k = I.nameKey(q);
+      const near = (x: I.ItemRow) => (x.name_key === k ? 0 : x.name_key.startsWith(k) ? 1 : x.name_key.includes(k) ? 2 : 3);
+      const at = new Map(hit.map((x) => [x.id, near(x)]));
+      hit.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+    }
     const sources = new Map<string, { id: string; label: string; n: number }>();
     for (const x of rows) { const s = sources.get(x.source) ?? { id: x.source, label: x.source_label, n: 0 }; s.n++; sources.set(x.source, s); }
     res.json({ total: hit.length, all: rows.length, items: hit.slice(offset, offset + limit).map(I.itemOut), sources: [...sources.values()], tags: [...new Set(rows.flatMap((x) => parseJson<string[]>(x.tags, [])))].sort() });
@@ -249,7 +257,7 @@ function routes(d: Deps) {
     if (b.preview !== true) {
       audit(db, W(res), me(res), 'shop.items.import', `${type}${type === 'module' ? ` ${b.module}` : ''}: +${out.added} ~${out.updated} =${out.skipped}`);
       d.hub.emit(W(res), 'shop-items', {}, (v) => v.role === 'gm');
-      run(db, 'INSERT INTO shop_meta (world_id, seeded_at) VALUES (?, ?) ON CONFLICT (world_id) DO UPDATE SET seeded_at = COALESCE(shop_meta.seeded_at, excluded.seeded_at)', W(res), now());
+      I.markSeeded(db, W(res));
     }
     res.json({ ...out, preview: b.preview === true });
   });
@@ -448,7 +456,7 @@ function routes(d: Deps) {
     const stock = Array.isArray(b.stock) ? b.stock.slice(0, 30).map(String) : Array.isArray(tsp.stock) ? tsp.stock : undefined;
     const townId = checkTown(res, b.townId);
     const town = townId ? one<M.TownRow>(db, 'SELECT * FROM shop_towns WHERE id = ?', townId)! : null;
-    const draft = await guard(() => generateShop(d, W(res), { kind, stock, size: b.size ?? town?.size, level: b.level, theme: b.theme, seed: b.seed, count: b.count, name: b.name, enrich: b.enrich === true, flavour: b.flavour }, guide));
+    const draft = await guard(() => generateShop(d, W(res), { kind, stock, size: b.size ?? town?.size, level: b.level, theme: b.theme, seed: b.seed, count: b.count, name: b.name, enrich: b.enrich === true, flavour: b.flavour, townPct: liveTownPct(db, W(res), town) }, guide));
     if (tpl) (draft as any).template = { id: tpl.id, name: tpl.name };
     if (b.save !== true) return res.json({ draft });
     let sid = '';
@@ -460,6 +468,48 @@ function routes(d: Deps) {
     audit(db, W(res), me(res), 'shop.generate', `${s.name} (${draft.kind}, ${draft.size}, level ${draft.level})`);
     shopEvent(W(res), s);
     res.status(201).json({ draft, shop: gmShop(d, db, s, ctx(res).viewer) });
+  });
+
+  /**
+   * Set up a whole location in one go: { townId } or { name, size?, pricePct?, description? }, kinds: ['general', ...], level?, here? }.
+   * One stocked shop with a keeper per kind, all in that location. They open when the party arrives; with `here` the
+   * party is there now, so they open at once.
+   */
+  r.post('/setup', requireGM, async (req, res) => {
+    const b = req.body ?? {};
+    if (!Array.isArray(b.kinds) || !b.kinds.length) throw new HttpError(400, 'Pick at least one kind of shop');
+    if (b.kinds.length > 24) throw new HttpError(400, 'At most 24 shops at a time');
+    const kinds = b.kinds.map((k: unknown, i: number) => oneOf(k, `kinds[${i}]`, SHOP_KINDS));
+    const cur = b.townId ? townFor(res, str(b.townId, 'townId', { max: 80 })) : null;
+    if (!cur && H.findTown(db, W(res), { name: str(b.name, 'name', { max: 120 }) })) throw new HttpError(409, 'There is already a location with that name: pick it from the list');
+    const size = cur?.size ?? oneOf(b.size ?? 'town', 'size', SIZES);
+    const townPct = cur ? liveTownPct(db, W(res), cur) : int(b.pricePct ?? 0, 'pricePct', { min: -90, max: 500 })!;
+    const used = new Set(all<{ name: string }>(db, 'SELECT name FROM shops WHERE world_id = ?', W(res)).map((x) => x.name.toLowerCase()));
+    const drafts: ShopDraft[] = [];
+    for (const kind of kinds) {
+      let dr = await guard(() => generateShop(d, W(res), { kind, size, level: b.level, townPct }));
+      for (let i = 0; i < 8 && used.has(dr.name.toLowerCase()); i++) dr = await guard(() => generateShop(d, W(res), { kind, size, level: b.level, townPct }));
+      used.add(dr.name.toLowerCase());
+      drafts.push(dr);
+    }
+    let townId = cur?.id ?? '';
+    const made: string[] = [];
+    tx(db, () => {
+      if (!cur) townId = writeTown(res, { ...b, size });
+      const page = townFor(res, townId).location_page_id ?? undefined;
+      const open = b.here !== true && H.partyTown(db, W(res))?.id === townId;
+      for (const dr of drafts) {
+        const sid = writeShop(res, { name: dr.name, kind: dr.kind, description: dr.description, keeper: dr.keeper, markupPct: dr.markupPct, haggle: dr.haggle, gmNotes: dr.gmNotes, status: open ? 'open' : 'hidden', locationPageId: page, townId, goldCp: dr.goldCp, barterPct: dr.barterPct, gen: { seed: dr.seed, size: dr.size, level: dr.level, theme: dr.theme } });
+        addStock(sid, W(res), draftStock(dr));
+        made.push(sid);
+      }
+    });
+    if (b.here === true) H.setPartyTown(d, W(res), townId, { by: me(res), via: 'gm' });
+    const t = townFor(res, townId);
+    audit(db, W(res), me(res), 'shop.setup', `${t.name}: ${made.length} shops`);
+    townShopsChanged(W(res), townId);
+    d.hub.emit(W(res), 'shop-towns', {}, (v) => v.role === 'gm');
+    res.status(201).json({ town: townOut(t), here: H.partyTown(db, W(res))?.id === townId, shops: made.map((sid) => { const s = one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', sid)!; return { id: s.id, name: s.name, kind: s.kind, status: s.status }; }) });
   });
 
   // A new shopkeeper for a shop (the NPC generator), or a free-standing one with no shop: { kind, seed, race, gender, save: page? }.
@@ -544,7 +594,7 @@ function routes(d: Deps) {
     const s = one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', shopId);
     if (!s) return;
     if (s.gold_cp !== null && s.gold_cp !== undefined) run(db, 'UPDATE shops SET gold_cp = gold_cp + ? WHERE id = ?', total, s.id);
-    M.remember(db, s, buyer, { rep: M.purchaseRep(total), spent: total, purchase: true });
+    M.rememberPurchase(db, s, buyer, total);
   }
 
   r.post('/shops/:sid/buy', (req, res) => {
@@ -583,6 +633,9 @@ function routes(d: Deps) {
       const repPct = isGM(res) ? 0 : M.repDiscount(M.repOf(db, s.id, buyer)?.rep ?? 0, c.repEffect);
       const unit = M.personalPrice(list, repPct, deal?.pct ?? 0);
       const total = unit * qty;
+      // The price the buyer's screen showed (optional): never charge more than they agreed to.
+      const seen = b.expectCp === undefined || b.expectCp === null ? null : int(b.expectCp, 'expectCp', { min: 0, max: 1_000_000_000_000 })!;
+      if (seen !== null && total > seen) throw new HttpError(409, `The price just changed: this costs ${money(total)} now. Check it and buy again.`);
       if (total > 0) {
         const have = spendable(db, w, payer);
         if (have < total) throw new HttpError(402, `Not enough coin: this costs ${money(total)} and ${payer === 'party' ? 'the party pouch has' : 'you have'} ${money(Math.max(0, have))}${payer === 'party' ? '. Someone may have spent from it; pick again.' : ''}`);
@@ -632,7 +685,18 @@ function routes(d: Deps) {
     if (one(db, `SELECT 1 FROM shop_orders WHERE inv_item_id = ? AND kind = 'sell' AND status = 'pending'`, inv.id)) throw new HttpError(409, 'That item is already offered for sale');
     const known = one<I.ItemRow>(db, 'SELECT * FROM shop_items WHERE world_id = ? AND name_key = ?', w, I.nameKey(inv.name));
     const pct = sellPctFor(res, s);
-    const unit = known?.cost_cp !== null && known?.cost_cp !== undefined ? Math.floor((known.cost_cp * (100 + worldPricePct(db, w)) * pct) / 10_000) : 0;
+    // What it would cost here: this shop's own line when it stocks the item, else the item at the shop's prices.
+    const line = known ? one<StockRow>(db, 'SELECT * FROM shop_stock WHERE shop_id = ? AND item_id = ? AND hidden = 0', s.id, known.id) : null;
+    const usual = known?.cost_cp !== null && known?.cost_cp !== undefined ? worldUsual(db, w, known.cost_cp) : null;
+    const unit = usual !== null ? M.sellUnit(usual, unitPrice(s, { price_cp: line?.price_cp ?? null }, known!, townPctOf(db, s)) ?? usual, pct) : 0;
+    // { quote: true }: what the keeper would offer, before the player decides. Nothing is saved. A player hears a
+    // figure only for what is on this shop's shelves: for anything else the keeper names a price after they agree, so
+    // a quote can't be used to read the item database or, by asking over and over, the keeper's purse.
+    if (b.quote === true && !isGM(res) && !line) return res.json({ quote: true, known: false, pct, unitCp: 0, totalCp: 0, afford: true });
+    if (b.quote === true) {
+      const broke = s.gold_cp !== null && s.gold_cp !== undefined && s.gold_cp < unit * qty;
+      return res.json({ quote: true, known: usual !== null, pct, unitCp: unit, totalCp: unit * qty, afford: !broke });
+    }
     if (s.gold_cp !== null && s.gold_cp !== undefined && s.gold_cp < unit * qty) throw new HttpError(409, `${keeperOf(s).name || 'The keeper'} cannot afford that right now`);
     const oid = newId('sho_');
     run(db, `INSERT INTO shop_orders (id, world_id, shop_id, item_id, kind, account_id, payer, dest, qty, unit_cp, total_cp, inv_item_id, item_name, status, note, created_at) VALUES (?, ?, ?, ?, 'sell', ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
@@ -957,14 +1021,14 @@ function routes(d: Deps) {
     const total = nat !== null ? nat + int(b.modifier, 'modifier', { min: -20, max: 30 })! : b.total === undefined || b.total === null || b.total === '' ? null : int(b.total, 'total', { min: -20, max: 99 })!;
     const crit = nat === 20 ? 'high' : nat === 1 ? 'low' : b.crit === 'high' || b.crit === 'low' ? b.crit as 'high' | 'low' : undefined;
     if (dc !== null && total === null) {
-      if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND source IN ('haggle', 'counter', 'refused') AND created_min > ?`, s.id, buyer, st.id, getNow(w) - M.DEAL_MINUTES)) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
+      if (M.haggledToday(db, s.id, buyer, st.id, getNow(w))) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
       return res.json({ needRoll: true, check: 'Persuasion', askedPct: askPct, message: `${keeper} weighs your offer of ${askPct}% off ${it.name}. Make a Persuasion check.` });
     }
     const out = tx(db, () => {
       M.settleDeals(db, w);
       const nowMin = getNow(w);
       if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND status = 'active' AND source IN ('haggle', 'counter')`, s.id, buyer, st.id)) throw new HttpError(409, `You already have a deal on ${it.name}`);
-      if (one(db, `SELECT 1 FROM shop_deals WHERE shop_id = ? AND account_id = ? AND stock_id = ? AND source IN ('haggle', 'counter', 'refused') AND created_min > ?`, s.id, buyer, st.id, nowMin - M.DEAL_MINUTES)) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
+      if (M.haggledToday(db, s.id, buyer, st.id, nowMin)) throw new HttpError(429, `${keeper} will not haggle over ${it.name} with you again today`);
       const rep = M.repOf(db, s.id, buyer)?.rep ?? 0;
       const h = M.haggleOutcome({ askPct, barterPct: s.barter_pct ?? 0, rep, roll: Math.random(), ...(dc !== null && total !== null ? { check: { total, dc, crit } } : {}) });
       if (h.mood === 'never') return { h, deal: null };
@@ -1059,7 +1123,7 @@ setItemFacts({ part: 'shop', hints: itemHints, held: heldItemFacts });
 const feature: Feature = {
   id: 'shop',
   schema: I.SCHEMA + SHOP_SCHEMA + M.SCHEMA + H.SCHEMA + E.SCHEMA,
-  migrate: (db) => { M.migrate(db); H.migrate(db); E.migrate(db); },
+  migrate: (db) => { I.migrate(db); M.migrate(db); H.migrate(db); E.migrate(db); },
   settings: {
     shopHaggle: { type: 'boolean', default: true },
     shopRepEffect: { type: 'int', default: 10, min: 0, max: 50 },

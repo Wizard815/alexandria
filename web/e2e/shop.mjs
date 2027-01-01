@@ -98,7 +98,7 @@ try {
   let pickIdx = 0;
   for (let i = 0; i < n; i++) if (!(await lines.nth(i).getByTestId('buy-btn').isDisabled())) { pickIdx = i; break; }
   const line = lines.nth(pickIdx);
-  const itemName = (await line.locator('summary strong').first().innerText()).trim();
+  const itemName = (await line.getByTestId('shop-item').innerText()).trim();
   const qtyBefore = (await line.getByTestId('shop-qty').innerText()).trim();
   await line.getByTestId('buy-btn').click();
   await pl.getByTestId('buy-confirm').click();
@@ -136,6 +136,7 @@ try {
   await pl.goto(`${W}/shop`);
   await pl.waitForLoadState('networkidle').catch(() => {});
   await gm.reload();
+  await gm.getByRole('tab', { name: 'Players', exact: true }).click();
   await gm.getByTestId('shop-send').waitFor({ timeout: 10000 });
   await gm.getByLabel('Jess', { exact: false }).first().check().catch(() => {});
   await gm.getByTestId('shop-send').click();
@@ -147,19 +148,73 @@ try {
     await pl.getByTestId('shop-town').waitFor({ timeout: 8000 });
     check((await pl.getByTestId('shop-town').innerText()).includes('Harrowgate'), 'the town shows on the shop');
     const first = pl.getByTestId('shop-line').filter({ has: pl.getByTestId('haggle-btn') }).first();
-    const haggled = (await first.locator('summary strong').first().innerText()).trim();
+    const haggled = (await first.getByTestId('shop-item').innerText()).trim();
     const hl = pl.getByTestId('shop-line').filter({ hasText: haggled }).first();
     await hl.getByTestId('haggle-btn').click();
+    check(/enjoys a good haggle/.test(await pl.getByTestId('haggle-temper').innerText()), 'the dialog hints how the keeper takes to haggling');
     await pl.getByLabel('Percent off to ask for').fill('3');
     await pl.getByTestId('haggle-go').click();
     const agreed = await pl.getByText(/nods: 3% off/).first().waitFor({ timeout: 8000 }).then(() => true, () => false);
     check(agreed, 'a small haggle is agreed');
     const struck = await hl.locator('s').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
     check(struck, 'the usual price is struck through after the deal');
+    // The Buy dialog follows a live price change, and the used deal shows as haggled today.
+    await hl.getByTestId('buy-btn').click();
+    check(await pl.getByTestId('buy-deal').isVisible(), 'the Buy dialog says the deal is used up');
+    const hid = (await api(tokGM, 'GET', `/shop/shops/${gmShop.id}`)).stock.find((l) => l.name === haggled).id;
+    await api(tokGM, 'PATCH', `/shop/shops/${gmShop.id}/stock/${hid}`, { priceCp: 200, qty: 5 });
+    const moved = await pl.waitForFunction(() => document.querySelector('[data-testid=buy-total]')?.textContent === '1 gp 9 sp 4 cp', null, { timeout: 8000 }).then(() => true, () => false);
+    check(moved, 'an open Buy dialog shows the new price');
+    await pl.getByTestId('buy-confirm').click();
+    const doneSign = await pl.getByTestId('haggle-done').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+    check(doneSign, 'after the deal is used the line says Haggled today');
     const wide2 = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide2 <= 1, `the shop page scrolls sideways by ${wide2}px on a phone after haggling`);
   }
   note('town, send to player, pop-up and haggle');
+
+  // 7. A whole town in one press, then the party arrives: Jess hears about it, finds the shops on her home page, and
+  // goes straight in.
+  await gm.goto(`${W}/gm/shops`);
+  await gm.getByTestId('setup-open').click();
+  await gm.getByTestId('setup-town').selectOption('');
+  await gm.getByTestId('setup-name').fill('Brindle');
+  await gm.getByTestId('setup-size').selectOption('village');
+  const ticked = await gm.locator('[data-testid=setup-kind][aria-pressed=true]').count();
+  check(ticked === 3, `a village starts with three kinds ticked (${ticked})`);
+  await gm.getByTestId('setup-kind').filter({ hasText: 'Alchemist' }).click();
+  await gm.getByTestId('setup-go').click();
+  await gm.getByText(/4 shops in Brindle/).waitFor({ timeout: 15000 });
+  const made = (await api(tokGM, 'GET', '/shop/shops')).shops.filter((s) => s.town?.name === 'Brindle');
+  check(made.length === 4 && made.every((s) => s.status === 'hidden' && s.stockCount > 3 && s.keeper?.name), 'four stocked shops with keepers, hidden until the party arrives');
+  await pl.goto(W);
+  await pl.getByRole('heading', { name: 'Next session' }).waitFor({ timeout: 10000 });
+  check((await pl.getByTestId('shops-home').innerText().catch(() => '')).includes('Brindle') === false, 'nothing about Brindle before the party is there');
+  await api(tokGM, 'POST', '/shop/here', { name: 'Brindle' });
+  await pl.getByTestId('shop-arrived').waitFor({ timeout: 8000 });
+  check(/4 shops are open/.test(await pl.getByTestId('shop-arrived').innerText()), 'the phone says the party arrived and how many shops are open');
+  await pl.getByTestId('shop-arrived').getByRole('button', { name: 'Not now' }).click();
+  await pl.getByTestId('shops-home').getByText('Shops in Brindle').waitFor({ timeout: 8000 });
+  check((await pl.getByTestId('shops-home-shop').count()) === 4, 'the home page lists the four shops');
+  await pl.getByTestId('shops-home-shop').first().click();
+  await pl.getByTestId('shop-line').first().waitFor({ timeout: 8000 });
+  // 8. Finding one thing in a longer shop.
+  await api(tokGM, 'POST', '/shop/generate', { kind: 'general', size: 'metropolis', name: 'Big Store', save: true, status: 'open', seed: 'big' });
+  const big = (await api(tokGM, 'GET', '/shop/shops')).shops.find((s) => s.name === 'Big Store');
+  await pl.goto(`${W}/shop?shop=${big.id}`);
+  await pl.getByTestId('shop-find').waitFor({ timeout: 8000 });
+  const all = await pl.getByTestId('shop-line').count();
+  await pl.getByTestId('shop-find').fill('rations');
+  const few = await pl.getByTestId('shop-line').count();
+  check(few >= 1 && few < all, `searching a shop narrows it (${all} -> ${few})`);
+  await pl.getByTestId('shop-find').fill('');
+  await pl.getByTestId('shop-sort').selectOption('high');
+  const cp = (t) => (t.match(/([\d,]+) (gp|sp|cp)/g) ?? []).reduce((n, x) => { const [v, c] = x.replace(/,/g, '').split(' '); return n + Number(v) * { gp: 100, sp: 10, cp: 1 }[c]; }, 0);
+  const costs = (await pl.getByTestId('shop-price').allInnerTexts()).map(cp);
+  check(costs.every((c, i) => !i || c <= costs[i - 1]), 'dearest first sorts by price');
+  const wide3 = await pl.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(wide3 <= 1, `a long shop scrolls sideways by ${wide3}px on a phone`);
+  note('set up a town, arrive, home page card, search and sort');
 } catch (e) {
   problems.push('crashed: ' + (e.stack || e));
 } finally {

@@ -11,6 +11,17 @@ semver; a version with a `-` is a pre-release.
   from a guest account, and can show a note to everyone and hide it again
 - Locks and Hidden Finds: lock a page behind a code word, riddle, shuffled letters, cipher wheel or runes; hide marks around
   the library and the app that give texts, items, coins or a page; and sell a hint or the answer through the Broker
+- Shops are easy to find: players get a card on their home page with the shops
+  of the town they are in, and a message when they arrive. Set up a location
+  makes a town's shops in one press. Tidier shop pages on phone and computer,
+  with search and sort for players and the shop editor in four short parts
+  ([docs/SHOPS.md](docs/SHOPS.md))
+- Shops: spell scrolls of every spell, +1 to +3 weapons, armor, shields and
+  ammunition, stronger healing potions and giant strength items in the item
+  database (worlds already in play get them once); staples on every kind of
+  shop's shelves; what a shop offers shows before you sell; the Haggle dialog
+  hints how the keeper takes to bargaining
+  ([docs/SHOPS.md](docs/SHOPS.md))
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
 - Tavern games: buildings with their own tables. A new building (casino,
   tavern, inn, gambling den or hall) starts from a ready-made layout (five
@@ -116,6 +127,13 @@ semver; a version with a `-` is a pre-release.
   play by post, a hidden challenge that was running, a room marked restocked. The audit log keeps the
   safety tools nameless and leaves out titles of players' private notes
 - Updated DOMPurify, Vite and the desktop app's libraries with known holes, and dropped two unused ones
+- Shops: the plain Shield was missing from every shop; hamlets sold plate
+  armor; a blacksmith, enchanter or curio shop saved as a template came back as
+  another kind; the Generate draft ignored world and location prices and could
+  save a different shop than the one shown; a price change while buying
+  charged the new price unseen; selling back where it was cheaper made a
+  profit; many tiny purchases farmed reputation; an ordinary 10% ask insulted
+  tight-fisted keepers
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's
   Table (while recording), the pre-flight and the player's Squire panel now

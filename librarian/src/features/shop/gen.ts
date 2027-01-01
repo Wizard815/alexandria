@@ -8,7 +8,9 @@
 // Rarity follows both the settlement and the party (whichever is lower):
 //   settlement  hamlet common | village uncommon | town rare | city very rare | metropolis legendary
 //   party level 1-4 uncommon | 5-10 rare | 11-16 very rare | 17-20 legendary
-// Items with no price (artifacts, "rarity varies") are never stocked.
+// Items with no price (artifacts, "rarity varies") are never stocked. Plain goods have a price ceiling by settlement
+// too (no plate armor in a hamlet), and each kind keeps its staples (rations and rope in a general store, a healing
+// potion at an alchemist's) on about a third of its shelves.
 //
 // `guide` (optional) is text that steers a shop: a GM's template or a few
 // instructions. Offline, its words weigh the draw like a theme, and plain
@@ -24,19 +26,32 @@ import { placeName } from '../generators/names.ts';
 import { loadWorld } from '../generators/world.ts';
 import { enabledIds } from '../modules/store.ts';
 import { ensureSeeded, MAGIC_ORDER, nameKey, type ItemRow } from './items.ts';
-import { KIND_LABEL, SHOP_KINDS, type Keeper, type ShopKind } from './shops.ts';
+import { KIND_LABEL, SHOP_KINDS, levelPct, listPrice, worldPricePct, type Keeper, type ShopKind } from './shops.ts';
+import { PLUS_TAG, SCROLL_TAG } from './versions.ts';
 
 export const SIZES = ['hamlet', 'village', 'town', 'city', 'metropolis'] as const;
 export type Size = (typeof SIZES)[number];
+/** The shops a settlement of each size usually has: what "Set up a location" ticks first. */
+export const SIZE_KINDS: Record<Size, ShopKind[]> = {
+  hamlet: ['general'],
+  village: ['general', 'blacksmith', 'tavern'],
+  town: ['general', 'blacksmith', 'alchemist', 'tavern', 'scribe'],
+  city: ['general', 'weaponsmith', 'armorer', 'alchemist', 'magic', 'scribe', 'tavern', 'curio'],
+  metropolis: ['general', 'weaponsmith', 'armorer', 'alchemist', 'enchanter', 'magic', 'scribe', 'craftsman', 'tavern', 'curio', 'fence'],
+};
 const RANK: Record<string, number> = { mundane: 0, common: 1, uncommon: 2, rare: 3, 'very rare': 4, legendary: 5 };
 const SIZE_CAP: Record<Size, number> = { hamlet: 1, village: 2, town: 3, city: 4, metropolis: 5 };
 const SIZE_COUNT: Record<Size, number> = { hamlet: 6, village: 9, town: 12, city: 16, metropolis: 20 };
+/** The dearest plain item a settlement's shops keep, in gp (city and up: anything). A template's own items ignore it. */
+const SIZE_MAX_GP: Record<Size, number> = { hamlet: 100, village: 500, town: 2000, city: Infinity, metropolis: Infinity };
 const SIZE_MARKUP: Record<Size, number> = { hamlet: 10, village: 5, town: 0, city: 0, metropolis: -5 };
 export const levelCap = (level: number) => (level >= 17 ? 5 : level >= 11 ? 4 : level >= 5 ? 3 : 2);
 
 export interface ShopOpts {
   /** Item names the shop always stocks (a template's stock list), found by name in the item database. */
   stock?: string[];
+  /** The town's own price level in percent, so the draft shows the prices players will see (the world's level is always in). */
+  townPct?: number;
   kind?: string; size?: string; level?: number | string; theme?: string; seed?: string | number; count?: number | string; name?: string; enrich?: boolean; flavour?: string }
 export interface DraftLine { itemId: string; name: string; type: string; rarity: string; costCp: number | null; priceCp: number | null; qty: number | null; hidden: boolean }
 export interface ShopDraft {
@@ -44,6 +59,8 @@ export interface ShopDraft {
   name: string; description: string; keeper: Keeper; markupPct: number; haggle: string; gmNotes: string; stock: DraftLine[];
   /** The keeper's purse in copper (what they can pay for things players sell) and how far they will haggle, in percent. */
   goldCp: number; barterPct: number;
+  /** The world's and the town's price level together, in percent: already in every priceCp, on top of the markup. */
+  pricePct: number;
   poolSize: number; enriched: boolean; guided: boolean; notes: string[];
 }
 
@@ -95,13 +112,34 @@ const HAGGLE: Record<ShopKind, string[]> = {
 };
 const PERSONALITY = ['Talks prices as if they were poetry.', 'Suspicious of anyone who pays too quickly.', 'Cheerful, nosy and impossible to rush.', 'Says little, notices everything, remembers faces.', 'Proud of their goods and offended by bargain hunters.', 'Gossips while wrapping every purchase.', 'Tired, honest and short with time-wasters.', 'Charming in a way that makes customers count their coins twice.'];
 
+/** What people expect every shop of a kind to have, most expected first (name patterns, so both rules editions match). */
+const STAPLES: Partial<Record<ShopKind, RegExp[]>> = {
+  general: [/^rations\b/, /^rope\b/, /^torch$/, /^waterskin$/, /^backpack$/, /^bedroll$/, /^tinderbox$/, /^oil( \(flask\))?$/],
+  blacksmith: [/^dagger$/, /^shield$/, /^spear$/, /^longsword$/, /^chain mail$/, /^handaxe$/, /^mace$/],
+  weaponsmith: [/^dagger$/, /^arrows?$/, /^shortsword$/, /^longsword$/, /^(crossbow )?bolts?$/, /^shortbow$/, /^spear$/],
+  armorer: [/^shield$/, /^leather armor$/, /^chain shirt$/, /^chain mail$/, /^scale mail$/, /^breastplate$/],
+  alchemist: [/^potion of healing$/, /^antitoxin\b/, /^healers kit$/, /^alchemists fire\b/, /^potion of healing greater$/, /^acid\b/],
+  magic: [/^potion of healing$/, /^component pouch$/, /^potion of healing greater$/],
+  scribe: [/^ink\b(?! pen)/, /^parchment\b/, /^ink pen$/, /^paper\b/, /^spellbook$/],
+  tavern: [/^rations\b/, /^waterskin$/, /^torch$/, /^candle$/, /^blanket$/, /^bedroll$/],
+};
+
+/** A family of near-identical items (one scroll per spell, +1 to +3 of each weapon) weighs about as much as a few items, not hundreds. */
+function familyWeight(kind: ShopKind, it: ItemRow): number {
+  if (it.tags.includes(`"${SCROLL_TAG}"`)) return kind === 'scribe' ? 0.1 : 0.03;
+  if (it.tags.includes(`"${PLUS_TAG}"`)) return kind === 'blacksmith' || kind === 'weaponsmith' || kind === 'armorer' || kind === 'craftsman' ? 0.3 : 0.1;
+  // The rules' generic "Spell Scroll, Level 1" says no spell: the named scrolls stand in for it.
+  return /^spell scroll (cantrip|level)/.test(it.name_key) ? 0.1 : 1;
+}
+
 /** How much an item fits a kind of shop (0 = never stocked there). */
-function fit(kind: ShopKind, it: ItemRow): number {
+const fit = (kind: ShopKind, it: ItemRow) => kindFit(kind, it) * familyWeight(kind, it);
+function kindFit(kind: ShopKind, it: ItemRow): number {
   const n = it.name.toLowerCase();
   const magic = it.rarity !== 'mundane';
   switch (kind) {
     case 'general':
-      if (magic) return it.type === 'potion' && /healing/.test(n) ? 1 : 0;
+      if (magic) return /^potion of healing$/.test(n) ? 1 : 0;
       return ({ gear: 3, food: 2, tool: 1, ammunition: 1, weapon: 0.3 } as Record<string, number>)[it.type] ?? 0;
     case 'blacksmith':
       if (['weapon', 'armor', 'shield'].includes(it.type)) return magic ? 0.6 : 3;
@@ -119,7 +157,7 @@ function fit(kind: ShopKind, it: ItemRow): number {
       return ({ 'wondrous item': 3, ring: 2, wand: 2, scroll: 2, potion: 2, staff: 1, rod: 1, weapon: 1, armor: 0.8, shield: 0.6, ammunition: 0.6 } as Record<string, number>)[it.type] ?? 0.5;
     case 'tavern':
       if (it.type === 'food') return 3;
-      if (magic) return it.type === 'potion' && /healing/.test(n) ? 0.8 : 0;
+      if (magic) return /^potion of healing$/.test(n) ? 0.8 : 0;
       if (it.type === 'gear' && /ration|waterskin|candle|torch|lamp|oil|bedroll|blanket|tinderbox|soap|flask|jug|mug|tankard|pouch|sack|backpack|dice|playing card|rope/.test(n)) return 2;
       return 0;
     case 'fence':
@@ -168,11 +206,12 @@ export function readGuide(text: string): { count?: number; markup?: number; noMa
   const dsc = /\bdiscount\s*(?:of|:|=)?\s*(\d{1,2})\s*%?/.exec(t); if (dsc) out.markup = -Number(dsc[1]);
   if (/\bno magic|\bmundane only|\bnothing magical/.test(t)) out.noMagic = true;
   const mr = /\bmax(?:imum)?\s+rarity\s*(?:is|:|=)?\s*(very rare|uncommon|common|rare|legendary)/.exec(t); if (mr) out.maxRank = RANK[mr[1]];
-  const STOP = new Set('the and with for that this from have only items item shop shops sell sells stock rarity max maximum markup discount magic make give some more less into their them they are was were will what when which very rare common uncommon legendary over under about like a an of to in on at by or no not'.split(' '));
+  const STOP = new Set('the and with for that this from have has only items item things wares shop shops store type sell sells stock always about run owned kept tended managed keeper nothing none above below priced prices price rarity max maximum markup discount magic make give some more less into their them they are was were will what when which very rare common uncommon legendary over under about like a an of to in on at by or no not'.split(' '));
   out.words = [...new Set((t.match(/[a-z][a-z'-]{2,}/g) ?? []).filter((w) => !STOP.has(w)))].slice(0, 30);
   return out;
 }
 
+const sentence = (t: string) => (t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '');
 const loadItems = (db: DB, worldId: string) => all<ItemRow>(db, 'SELECT * FROM shop_items WHERE world_id = ? ORDER BY name_key, id', worldId);
 
 /**
@@ -190,7 +229,10 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
   if (!Number.isFinite(levelRaw) || levelRaw < 1 || levelRaw > 20) throw new RangeError('level must be a whole number from 1 to 20');
   const level = Math.floor(levelRaw);
   const theme = String(opts.theme ?? '').trim().slice(0, 200);
-  const g = readGuide(`${theme}\n${String(guide ?? '').slice(0, 4000)}`);
+  // "Keeper: a grumpy old smith" (a template's keeper block) is how the keeper is, not what the shelves hold.
+  const manner = /^keeper:\s*(.+)$/im.exec(String(guide ?? ''))?.[1]?.trim().slice(0, 600) ?? '';
+  const g = readGuide(`${theme}\n${String(guide ?? '').slice(0, 4000).replace(/^keeper:.*$/gim, '')}`);
+  const themed = g.words.length ? new RegExp(`\\b(?:${g.words.map((x) => x.replace(/(?<=[a-z]{3})s$/, '')).join('|')})`) : null;
   const seed = seedOf(opts.seed);
   const r = makeRng(`${seed}|shop|${kind}|${size}|${level}`);
   const cap = Math.min(SIZE_CAP[size], levelCap(level), g.maxRank ?? 5, g.noMagic ? 0 : 5);
@@ -203,13 +245,12 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
     if (it.cost_cp === null) continue;
     const rank = RANK[it.rarity];
     if (rank === undefined || rank > cap) continue;
+    if (rank === 0 && it.cost_cp > SIZE_MAX_GP[size] * 100) continue;
     let w = fit(kind, it);
     if (w <= 0) continue;
     if (rank > 0 && rank === cap && cap > 1) w *= 0.5;
-    if (g.words.length) {
-      const hay = `${it.name} ${it.category} ${it.tags} ${it.description.slice(0, 300)}`.toLowerCase();
-      if (g.words.some((x) => hay.includes(x))) w *= 3;
-    }
+    // Whole words from their start ("fire" finds firearm, "ring" does not find string).
+    if (themed?.test(`${it.name} ${it.type} ${it.category} ${it.tags} ${it.description.slice(0, 300)}`.toLowerCase())) w *= 3;
     pool.push({ it, w });
   }
   if (!pool.length && !(opts.stock ?? []).length) notes.push('No item in the item database fits this shop yet. Import items (Items page) or pick another kind.');
@@ -227,6 +268,14 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
     }
     if (missing.length) notes.push(`Not in the item database (add them on the Items page): ${missing.join(', ')}.`);
   }
+  // Then the kind's staples, on up to a third of the shelves.
+  const staples = STAPLES[kind] ?? [];
+  let room = Math.min(Math.ceil(want / 3), want - picked.length);
+  for (const re of staples) {
+    if (room <= 0) break;
+    const hit = pool.find((b) => re.test(b.it.name_key))?.it;
+    if (hit && !picked.includes(hit)) { picked.push(hit); room--; }
+  }
   // Weighted draw without repeats.
   const bag = pool.filter((b) => !picked.includes(b.it));
   while (picked.length < want && bag.length) {
@@ -241,13 +290,14 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
   picked.sort((a, b) => (RANK[a.rarity] ?? 0) - (RANK[b.rarity] ?? 0) || a.name.localeCompare(b.name));
 
   const markupPct = g.markup ?? (kind === 'fence' ? int(r, -25, 10) : SIZE_MARKUP[size] + (kind === 'magic' ? 10 : 0) + int(r, -2, 2) * 5);
+  const pricePct = levelPct(worldPricePct(d.db, worldId), opts.townPct ?? 0);
   const big = size === 'city' || size === 'metropolis';
   const stock: DraftLine[] = picked.map((it) => {
     const rank = RANK[it.rarity] ?? 0;
     let qty: number | null;
     if (rank === 0) qty = big && (it.type === 'gear' || it.type === 'food' || it.type === 'ammunition') && chance(r, 0.4) ? null : it.type === 'ammunition' ? int(r, 2, 6) : int(r, 1, big ? 10 : 5);
     else qty = rank === 1 ? int(r, 1, 4) : rank === 2 ? int(r, 1, 2) : 1;
-    const priceCp = Math.max(0, Math.round((it.cost_cp! * (100 + markupPct)) / 100));
+    const priceCp = listPrice(pricePct, { markup_pct: markupPct }, { price_cp: null }, it);
     // A fence keeps its best pieces under the counter: hidden from players until the GM shows them.
     const hidden = kind === 'fence' && rank >= 2 && chance(r, 0.6);
     return { itemId: it.id, name: it.name, type: it.type, rarity: it.rarity, costCp: it.cost_cp, priceCp, qty, hidden };
@@ -257,7 +307,7 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
   const npc = genNpc({ preset: NPC_PRESET[kind], seed: `${seed}|keeper`, world: world ?? undefined, partyLevel: level });
   const role = pick(r, ROLE[kind]);
   const keeper: Keeper = {
-    name: npc.fields.name, race: npc.fields.race, role, look: npc.fields.look, voice: npc.fields.voice, personality: pick(r, PERSONALITY),
+    name: npc.fields.name, race: npc.fields.race, role, look: npc.fields.look, voice: npc.fields.voice, personality: sentence(manner) || pick(r, PERSONALITY),
     secret: [npc.fields.secret, npc.fields.want ? `Wants ${npc.fields.want.charAt(0).toLowerCase()}${npc.fields.want.slice(1)}` : '', npc.fields.tie ?? ''].filter(Boolean).join(' '),
     pageId: null, seed: `${seed}|keeper`,
   };
@@ -273,13 +323,13 @@ export async function generateShop(d: Deps, worldId: string, opts: ShopOpts = {}
     else if (kind === 'curio') name = `${first}'s ${pick(r, CURIO_NAMES)}`;
     else name = placeName(NAME_KIND[kind], String(opts.flavour ?? 'common'), r, avoid);
   }
-  const goldCp = Math.round(SIZE_GOLD[size] * KIND_GOLD[kind] * (0.75 + r() * 0.5)) * 100;
+  const goldCp = Math.round((SIZE_GOLD[size] * KIND_GOLD[kind] * (0.75 + r() * 0.5) * (100 + worldPricePct(d.db, worldId))) / 100) * 100;
   const barterPct = int(r, KIND_BARTER[kind][0], KIND_BARTER[kind][1]);
   const draft: ShopDraft = {
     seed, kind, kindLabel: KIND_LABEL[kind], size, level, theme, maxRarity: cap === 0 ? 'mundane' : MAGIC_ORDER[cap - 1],
     name, description: pick(r, DESC[kind]), keeper, markupPct, haggle: pick(r, HAGGLE[kind]),
     gmNotes: [`Generated: ${KIND_LABEL[kind].toLowerCase()} in a ${size}, party level ${level}${theme ? `, theme "${theme}"` : ''}, seed ${seed}.`, keeper.secret ? `Keeper's secret: ${keeper.secret}` : ''].filter(Boolean).join('\n'),
-    stock, poolSize: pool.length, enriched: false, guided: !!guide?.trim(), notes, goldCp, barterPct,
+    stock, poolSize: pool.length, enriched: false, guided: !!guide?.trim(), notes, goldCp, barterPct, pricePct,
   };
   if (opts.enrich && hasJob(d, 'chat')) return (await enrich(d, draft, guide)) ?? draft;
   return draft;
