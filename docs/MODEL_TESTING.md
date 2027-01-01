@@ -36,7 +36,9 @@ you play with, and the next question after the test waits while it loads again.
 | **failed** | No answer, missing words, or GM-only text in a player's answer. The leak check would have stopped that one in play too. |
 | **read it yourself** | There is nothing to check by itself. A page that was not cited lands here too: the answer may still be right. |
 
-A pass is not a grade for good writing, and one test is a small sample. Times
+A pass only means that check held: an answer can cite the right page and still be
+muddled or wrong. Read the answers before you switch, and remember that one test
+is a small sample. Times
 are the middle one of all answers.
 
 "Wanted to change something" means the model asked to change the world while
