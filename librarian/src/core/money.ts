@@ -81,4 +81,9 @@ export interface PriceBook {
 }
 let book: PriceBook | null = null;
 export function setPriceBook(b: PriceBook) { book = b; }
+
+// ---- a game module was turned on, off or removed (a seam: the money part follows it, the modules part only says so) ----
+let follow: ((d: Deps, worldId: string) => void) | null = null;
+export function onModulesChanged(fn: (d: Deps, worldId: string) => void) { follow = fn; }
+export function modulesChanged(d: Deps, worldId: string) { follow?.(d, worldId); }
 export const priceBook = (db: DB, worldId: string): PriceBook | null => (book && isPartOn(book.part) && !partOffIn(db, worldId, book.part) ? book : null);

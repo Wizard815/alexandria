@@ -18,7 +18,7 @@ import { OPEN5E_BASE, OPEN5E_ENDPOINTS } from './open5e.ts';
 import { searchRules, searchTerms } from './search.ts';
 import { SCHEMA, available, leftOut, moduleDoc, setLeftOut, removeImported, saveImported, setEnabled, worldModules } from './store.ts';
 import { featureSetting } from '../../core/policy.ts';
-import { modulesChanged } from '../money/standard.ts';
+import { modulesChanged } from '../../core/money.ts';
 
 // (app.ts imports the feature registry, so features write the audit row themselves.)
 const audit = (db: any, worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());

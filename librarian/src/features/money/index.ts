@@ -4,12 +4,14 @@ import { Router } from 'express';
 import type { Feature } from '../types.ts';
 import { run } from '../../core/db.ts';
 import { HttpError, now } from '../../core/util.ts';
-import { PRICE_MAX, PRICE_MIN, atLevel, cleanCoins, coinList, coinsText, lootLevelOf, priceBook, priceLevelOf, priceMode } from '../../core/money.ts';
+import { onModulesChanged, PRICE_MAX, PRICE_MIN, atLevel, cleanCoins, coinList, coinsText, lootLevelOf, priceBook, priceLevelOf, priceMode } from '../../core/money.ts';
 import { mergeSettings, settingsFor } from '../../core/policy.ts';
 import { requireGM } from '../../core/auth.ts';
 import { ctx, me, settings } from '../../routes/_shared.ts';
 import { basisOf, examples, priceModules } from './examples.ts';
-import { shopsReload } from './standard.ts';
+import { followModules, shopsReload } from './standard.ts';
+
+onModulesChanged(followModules);
 
 const feature: Feature = {
   id: 'money',

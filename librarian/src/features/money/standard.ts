@@ -12,7 +12,7 @@ export function shopsReload(d: Deps, worldId: string) {
   for (const s of all<{ id: string; status: string }>(d.db, 'SELECT id, status FROM shops WHERE world_id = ?', worldId)) d.hub.emit(worldId, 'shop', { id: s.id }, (v) => v.role === 'gm' || (v.role === 'player' && s.status !== 'hidden'));
 }
 
-export function modulesChanged(d: Deps, worldId: string) {
+export function followModules(d: Deps, worldId: string) {
   const picked = String(parseJson<any>(one<any>(d.db, 'SELECT settings FROM worlds WHERE id = ?', worldId)?.settings, {}).moneyPriceModule ?? '');
   if (!picked) return;
   if (priceBook(d.db, worldId)?.rebase(d, worldId, basisOf(d.db, worldId, picked))) shopsReload(d, worldId);
