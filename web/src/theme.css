@@ -9,7 +9,7 @@ body { background: #12161F; }
 
 .t-fantasy {
   --bg: #12161F; --panel: #1C222D; --panel-2: #232A37; --side: #171C26; --line: #3A4253; --line-strong: #5A4E33;
-  --text: #EDE3CF; --muted: #B3A98F; --faint: #8E8670; --accent: #D9B26A; --accent-strong: #F3D99B; --accent-bg: #2A2416;
+  --text: #EDE3CF; --muted: #B3A98F; --faint: #A0987F; --accent: #D9B26A; --accent-strong: #F3D99B; --accent-bg: #2A2416;
   --on-accent: #12161F; --danger: #C8675C; --danger-text: #F0A096; --danger-bg: #2A1A1A; --ok: #4F7F5A; --ok-text: #A8D8B0; --ok-bg: #1F3326;
   --teal: #86CFC4; --teal-bg: #1C2A2A; --input: #12161F;
   --font: 'Alegreya Sans', system-ui, sans-serif; --font-head: 'Cinzel', serif; --font-read: 'Alegreya', serif; --font-mono: 'IBM Plex Mono', monospace;
@@ -63,7 +63,8 @@ p { margin: 0; }
 .nav-link .count { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--danger); color: #12161F; font-size: 12px; font-weight: 700; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .main { flex: 1 1 auto; min-width: 0; }
-.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 24px 28px var(--dock-reserve); display: flex; flex-direction: column; gap: 16px; }
+/* A page whose root is only a stack is laid out like any other page (never glued to the screen's edge). */
+.page, main > .stack:not(.page) { width: 100%; max-width: 1200px; margin: 0 auto; padding: 24px 28px var(--dock-reserve); display: flex; flex-direction: column; gap: 16px; }
 .page.wide { max-width: none; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .page-head .lead { display: flex; flex-direction: column; gap: 4px; max-width: 72ch; }
@@ -88,6 +89,13 @@ p { margin: 0; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok-text); display: inline-block; }
 .live-dot.off { background: var(--danger); }
 
+/* A control nobody gave a class: the app's look instead of the browser's grey box. :where() weighs nothing, so any style of its own wins. */
+:where(.t-fantasy, .t-admin) :where(button, input, select, textarea) { font-family: inherit; }
+:where(.t-fantasy, .t-admin) :where(select, textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color])) { min-height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--input); color: var(--text); font-size: 15px; }
+:where(.t-fantasy, .t-admin) :where(select) { max-width: 100%; }
+:where(.t-fantasy, .t-admin) :where(textarea) { padding: 8px 10px; line-height: 1.5; }
+:where(.t-fantasy, .t-admin) :where(button:not([class])) { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; font-size: 14px; cursor: pointer; }
+
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .row.top { align-items: flex-start; } .row.end { justify-content: flex-end; } .row.between { justify-content: space-between; }
 .stack { display: flex; flex-direction: column; gap: 10px; } .stack.tight { gap: 4px; } .stack.loose { gap: 16px; }
@@ -99,6 +107,8 @@ p { margin: 0; }
 
 /* surfaces */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* A card that is one row: the card's own column would push everything to its right edge. */
+.card.row { flex-direction: row; }
 .card.gold { border-color: var(--line-strong); }
 .card.flush { padding: 0; overflow: hidden; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
@@ -175,7 +185,7 @@ body:has(.modal-back) .toast { top: calc(12px + env(safe-area-inset-top, 0px)) !
   .side { position: static; height: auto; flex: none; width: 100%; padding: 12px; }
   .side .nav-group { flex-direction: row; flex-wrap: wrap; }
   .side-foot { flex-direction: row; flex-wrap: wrap; border-top: 0; padding-top: 0; }
-  .page { padding: 16px 16px var(--dock-reserve); }
+  .page, main > .stack:not(.page) { padding: 16px 16px var(--dock-reserve); }
   h1 { font-size: 23px; }
   .topnav.desktop { display: none; }
   /* Phone: one slim top row, one slim bottom row. */
@@ -221,3 +231,6 @@ html { scroll-padding-top: 76px; scroll-padding-bottom: calc(var(--dock-reserve,
 
 /* A page that is still loading its code (React.lazy): hold its space so the layout does not jump. */
 .page-loading { min-height: 40vh; }
+/* The round i beside an item's name on a touch screen (features/itemcards): here, as it shows before any card was opened. */
+.ic-info { display: none; border: 0; background: none; color: var(--accent-strong); cursor: pointer; padding: 0 4px; font-size: 15px; line-height: 1; }
+@media (hover: none), (pointer: coarse) { .ic-info { display: inline-block; min-width: 32px; min-height: 32px; } }

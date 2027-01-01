@@ -229,7 +229,7 @@ export default function AuditLogPage() {
       <section className="card al-top">
         <label className="row tight wrap">
           <span className="label">Session</span>
-          <select className="input" style={{ width: 'auto', minWidth: 240 }} value={current} onChange={(e) => setSession(e.target.value)} aria-label="Session">
+          <select className="input" style={{ width: 'auto', minWidth: 'min(240px, 100%)', maxWidth: '100%' }} value={current} onChange={(e) => setSession(e.target.value)} aria-label="Session">
             {(list.data?.sessions ?? []).map((s) => (
               <option key={s.id} value={s.id}>{s.title} · {when(s.startedAt)}{s.endedAt ? '' : ' (running)'}{s.errors ? ` · ${s.errors} error${s.errors === 1 ? '' : 's'}` : s.warnings ? ` · ${s.warnings} warning${s.warnings === 1 ? '' : 's'}` : ''}</option>
             ))}

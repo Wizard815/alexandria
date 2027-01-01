@@ -7,7 +7,7 @@
 //   GMMOBILE_PORT, GMMOBILE_SHOTS=<dir> (screenshots), GMMOBILE_VERBOSE=1, GMMOBILE_ONLY=<route>
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, quiet, GM_ROUTES, AUDIT } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, quiet, GM_ROUTES, AUDIT, LOOKS } from './lib.mjs';
 
 const PORT = Number(process.env.GMMOBILE_PORT || 8861);
 const base = `http://127.0.0.1:${PORT}`;
@@ -94,6 +94,8 @@ for (const profile of PROFILES) {
     for (const [k, v] of [['wider than screen', a.wide], ['target < 40px', a.small], ['input < 16px', a.inputs], ['text < 12px', a.text]]) {
       if (v.length) bad.push(`${k}: ${uniq(v).length}${VERBOSE ? ' [' + uniq(v).slice(0, 8).join(' | ') + ']' : ''}`);
     }
+    const l = await page.evaluate(LOOKS);
+    for (const [k, v] of [['glued to the edge', l.edge], ['unstyled control', l.plain]]) if (v.length) bad.push(`${k}: ${uniq(v).slice(0, 4).join(' | ')}`);
     if (errors.length) bad.push(`console: ${uniq(errors).join(' | ').slice(0, 200)}`);
     for (const b of bad) problems.push(`${label}: ${b}`);
     note(`${bad.length ? 'FAIL' : 'ok  '} /${r || '(table)'}${bad.length ? '  ' + bad.join('; ') : ''}`);

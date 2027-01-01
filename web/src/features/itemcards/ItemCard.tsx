@@ -22,8 +22,6 @@ export interface CardData {
 const CSS = `
 .ic-trigger { cursor: help; border-radius: 4px; }
 .ic-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ic-info { display: none; border: 0; background: none; color: var(--accent-strong); cursor: pointer; padding: 0 4px; font-size: 15px; line-height: 1; }
-@media (hover: none), (pointer: coarse) { .ic-info { display: inline-block; min-width: 32px; min-height: 32px; } }
 .ic-card { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.35); padding: 14px; overflow-y: auto; overscroll-behavior: contain; outline: none; z-index: 1000; }
 .ic-pop { position: fixed; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 520px); }
 .ic-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 78vh; border-radius: 16px 16px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }

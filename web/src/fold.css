@@ -60,7 +60,7 @@
   .player .sticky-actions { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 
   /* Room for two columns: a wider page, columns side by side when they fit. */
-  .player .page { padding: 16px 20px var(--dock-reserve); gap: 16px; }
+  .player .page, .player main > .stack:not(.page) { padding: 16px 20px var(--dock-reserve); gap: 16px; }
   .player .page h1 { font-size: 24px; }
   .player .cols > .col-1 { flex: 1 1 260px; } .player .cols > .col-2 { flex: 2 1 340px; } .player .cols > .col-3 { flex: 3 1 420px; }
   .player .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
@@ -84,7 +84,7 @@
   body:has(.dmx-rail) { --dock-reserve: calc(76px + env(safe-area-inset-bottom, 0px)) !important; }
   html body:has(.dmx-rail) .dock { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   html body:has(.dmx-rail) .dock-panel { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
-  .gmx .page { padding: 14px 18px var(--dock-reserve); }
+  .gmx .page, .gmx main > .stack:not(.page) { padding: 14px 18px var(--dock-reserve); }
   .gmx .cols > .col-2 { flex: 2 1 340px; } .gmx .cols > .col-3 { flex: 3 1 440px; }
   .gmx .lib-tree { height: calc(var(--dvh100, 100dvh) - 260px); }
   .dmx-end .dmx-phone-btn { display: inline-flex; }

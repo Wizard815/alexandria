@@ -45,7 +45,7 @@
   :root { --dock-reserve: calc(var(--nav-h) + 76px + env(safe-area-inset-bottom, 0px)) !important; }
   .player .toast { bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; max-width: none; }
   .player .topbar { min-height: calc(44px + var(--safe-top)); }
-  .player .page { padding: 12px 14px var(--dock-reserve); gap: 14px; }
+  .player .page, .player main > .stack:not(.page) { padding: 12px 14px var(--dock-reserve); gap: 14px; }
   .player .page h1 { font-size: 22px; }
   .player .page-head { align-items: stretch; }
 

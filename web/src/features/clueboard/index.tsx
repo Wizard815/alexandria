@@ -145,7 +145,7 @@ export function ClueBoard({ board }: { board: string }) {
       <style>{CSS}</style>
       <div className="row cb-tools">
         {canWrite ? <>
-          <button type="button" className="primary" onClick={() => setOpen('new')} data-testid="cb-add"><i className="fa-solid fa-plus" aria-hidden="true" /> Add a card</button>
+          <button type="button" className="btn primary small" onClick={() => setOpen('new')} data-testid="cb-add"><i className="fa-solid fa-plus" aria-hidden="true" /> Add a card</button>
           {data.data.which !== 'party' && <button type="button" onClick={pinThreads} disabled={act.busy} data-testid="cb-pin-threads"><i className="fa-solid fa-thumbtack" aria-hidden="true" /> {data.data.which === 'gm' ? 'Pin up open threads' : 'Pin up my goals'}</button>}
         </> : <span className="small muted" data-testid="cb-readonly">Their own board: you can look, not change it.</span>}
         {data.data.which === 'party' && <span className="small muted">Everyone at the table can add to this one.</span>}

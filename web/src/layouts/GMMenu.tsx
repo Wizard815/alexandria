@@ -228,7 +228,7 @@ function WorkspaceMenu({ base, inWs }: { base: string; inWs: boolean }) {
   if (hidden && !inWs) return null;
   return (
     <span className="dmx-pop-wrap dmx-ws" ref={box}>
-      <NavLink to={`${base}/ws`} className={`dmx-tab${inWs ? ' active' : ''}`} title="Split the window into panes: Combat and Sound side by side, and more" data-testid="menu-workspace"><i className="fa-solid fa-table-columns" aria-hidden="true" /><span>Workspace</span></NavLink>
+      <NavLink to={`${base}/ws`} aria-label="Workspace" className={`dmx-tab${inWs ? ' active' : ''}`} title="Split the window into panes: Combat and Sound side by side, and more" data-testid="menu-workspace"><i className="fa-solid fa-table-columns" aria-hidden="true" /><span>Workspace</span></NavLink>
       <button type="button" className="dmx-star nav-layouts" aria-label="Layouts" title="Layouts" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><i className="fa-solid fa-chevron-down" aria-hidden="true" /></button>
       {open && (
         <div className="dmx-pop dmx-menu dmx-layouts" role="menu">
