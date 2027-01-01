@@ -180,13 +180,19 @@ const lastRecording = (db: DB, worldId: string): string | null => {
   try { return one<{ id: string }>(db, 'SELECT id FROM audio_sessions WHERE world_id = ? AND stopped_at IS NOT NULL ORDER BY stopped_at DESC LIMIT 1', worldId)?.id ?? null; } catch { return null; }
 };
 
+/** Something was said in this recording. */
+const heard = (db: DB, sessionId: unknown): boolean => {
+  try { return !!one(db, 'SELECT 1 FROM audio_lines WHERE session_id = ?', String(sessionId ?? '')) || !!one(db, 'SELECT 1 FROM audio_chunks WHERE session_id = ?', String(sessionId ?? '')); } catch { return false; }
+};
+
 /** Listen for the end of a session. Returns a stop function. */
 export function startClosing(d: Deps): () => void {
   const off = d.hub.tap((w: string, type: string, data: any) => {
     try {
       if (type === 'recording' && data?.on === false) sessionEnded(d, w, { audio: data?.sessionId ?? lastRecording(d.db, w) });
-      // A recording nobody stopped, closed after a long silence (audio/summary.ts), ends the session like one the GM stopped.
-      else if (type === 'audio-closed') sessionEnded(d, w, { audio: data?.sessionId ?? null });
+      // A recording nobody stopped, closed after a long silence (audio/summary.ts), ends the session like one the GM stopped,
+      // unless nobody said a word in it and no table chat is waiting: there is nothing to recap.
+      else if (type === 'audio-closed' && (heard(d.db, data?.sessionId) || one(d.db, 'SELECT 1 FROM session_closing WHERE world_id = ?', w))) sessionEnded(d, w, { audio: data?.sessionId ?? null });
       else if (type === 'session-end') sessionEnded(d, w, { chat: data?.sessionId ?? null });
     } catch (e: any) { console.error('session closing failed', e?.message ?? e); }
   });
