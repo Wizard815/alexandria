@@ -106,9 +106,7 @@ test('TestDocs_RoutesInTheApiGuideExist', () => {
 
 test('TestDocs_EveryGuideAndRuleFileIsListed', () => {
   const index = read('docs/GUIDES.md');
-  // MODEL_TESTING.md comes with its own pull request: list it in docs/GUIDES.md and drop this line once both are in.
-  const later = ['MODEL_TESTING.md'];
-  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.md') && f !== 'GUIDES.md' && !later.includes(f) && !index.includes(`(${f}`)), [], 'guides missing from docs/GUIDES.md');
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.md') && f !== 'GUIDES.md' && !index.includes(`(${f}`)), [], 'guides missing from docs/GUIDES.md');
   const rules = read('mods/README.md');
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'mods')).filter((f) => f.endsWith('.alxmod.json') && !rules.includes(`\`${f}\``)), [], 'rule files missing from mods/README.md');
 });
