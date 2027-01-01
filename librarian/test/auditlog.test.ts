@@ -314,7 +314,10 @@ test('TestAuditLog_WhatAPlayerKeepsPrivateIsNotInIt: titles, searches and chats 
     run(k.deps.db, `INSERT INTO auditlog_entries (world_id, at, kind, name, account_id, role, detail) VALUES (?, ?, 'request', 'PUT /helper/squire', ?, 'player', '{"write":true,"body":{"name":"zzold"}}')`, k.W, new Date().toISOString(), k.ID.jess);
     const text = (await k.call('GET', k.w('/auditlog/export?format=ndjson'), k.T.gm)).text;
     const lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    assert.deepEqual(lines.filter((l) => /zz/.test(JSON.stringify(l))), []);
+    // the whole markers above, not a bare "zz": a random account id can hold that too
+    const secret = /zz(?: agent| body| plot| note|renamed|folder|cursed|stash|search|note|squire|old)/;
+    assert.ok(!secret.test('acc_lhhC3RVKzzsp'));
+    assert.deepEqual(lines.filter((l) => secret.test(JSON.stringify(l))), []);
     const sent = lines.find((l) => l.name === 'POST /map/world/marks');
     assert.deepEqual([sent.accountId, sent.detail.body.kind, sent.detail.body.visibility, sent.detail.body.x], [k.ID.jess, 'pin', 'me', 1], 'still says what kind of change it was');
     assert.ok(lines.some((l) => l.name === 'event map-mark' && l.detail.data === '[not for the GM]') && mark.id);
