@@ -211,7 +211,7 @@ export function lkBlocks(bs: any[] = []): Block[] {
       case 'tableCell':
       case 'tableHeader': return [{ kind: 'tableCell', header: b.kind === 'tableHeader' || !!b.header, children: kids() }];
       // A secret block whose first words are "BROKER:" or "CLASSIFIED:" is broker or classified level; the label is dropped.
-      case 'secret': return [secretBlock(kids())];
+      case 'secret': return [{ ...secretBlock(kids()), ...(typeof b.id === 'string' && b.id ? { id: b.id } : {}) } as Block];
       case 'callout': {
         const variant = String(b.tone ?? b.variant ?? b.calloutType ?? b.type ?? b.style ?? 'note').toLowerCase();
         return [{ kind: 'callout', variant, ...(b.title ? { title: Array.isArray(b.title) ? inline(b.title) : [{ text: String(b.title) }] } : {}), children: kids() }];

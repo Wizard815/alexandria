@@ -348,6 +348,25 @@ message}` (only the players it was sent to), and the usual `coin`, `item`,
 From code (another feature), `presentShop(d, worldId, shopId, { to, open?,
 message? })` from `features/shop/index.ts` does what `/present` does.
 
+## Locks and Hidden Finds (`/api/worlds/:world/locks`)
+
+A locked page is stored GM only whatever its source or an edit says, and opens through its lock alone ([LOCKS.md](LOCKS.md)).
+
+| | |
+|---|---|
+| `GET /` | GM: every lock, find, answer and who found it. Others: the doors, their finds and their own pages |
+| `POST /things`, `PATCH/DELETE /things/:id` | Make, change or remove a door or a find (GM) |
+| `POST /things/:id/open`, `POST /things/:id/reset` | Open it without solving, or close it again (GM) |
+| `GET /pages/:pid`, `PUT /pages/:pid/owner` | What locks a page; whose private page it is, `{accountId \| null, inside?}` (GM) |
+| `GET /parts[/:pid]`, `PUT /parts/:pid`, `DELETE /parts/given/:id` | The hidden parts of pages; `{key, players}` who reads one (GM) |
+| `POST /reveal` | `{pageId \| partId, on}`: its player (or the GM) shows it to everyone, or hides it again |
+| `PUT/DELETE /pin`, `DELETE /pins/:aid` | The player's own PIN; forget a player's PIN (GM) |
+| `POST /people/:aid/open` | `{pin}`: that player's pages, in this answer only |
+| `GET /here?at=`, `POST /marks/:sid/touch` | The marks at one place; find one |
+| `POST /things/:id/answer` | `{answer}`: a word, or a list of rune numbers |
+
+PINs, answers and marks refuse a request an assistant makes.
+
 ## Library admin (`/api/admin`, admins only)
 
 | Area | Endpoints |

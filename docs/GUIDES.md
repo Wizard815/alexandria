@@ -35,6 +35,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Spells](SPELLS.md) | The Codex, mana and spell crafting |
 | [Compendium](COMPENDIUM.md) | One searchable list of every spell, item, monster and rule |
 | [Quests and job board](QUESTS.md) | The quest log, hidden steps, rewards, deadlines and votes |
+| [Locks and Hidden Finds](LOCKS.md) | Pages and hidden parts only one player reads, their PIN and reveal, pages behind a code word, and things to find around the app |
 | [Factions](FACTIONS.md) | Goals, progress clocks, standing and faction turns |
 | [Rumours](RUMOURS.md) | What people say in each town, and the broadsheet |
 | [Weather](WEATHER.md) | Weather by region, its effects at the table, omens |

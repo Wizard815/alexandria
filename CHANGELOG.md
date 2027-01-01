@@ -6,6 +6,11 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,
+  a secret block, a hidden fact) or a whole page to one player, kept through every sync; players set a PIN to read theirs
+  from a guest account, and can show a note to everyone and hide it again
+- Locks and Hidden Finds: lock a page behind a code word, riddle, shuffled letters, cipher wheel or runes; hide marks around
+  the library and the app that give texts, items, coins or a page; and sell a hint or the answer through the Broker
 - The GM picks the default voice on Setup → Models (Voice card: dropdown, test phrase, Hear it), within the admin's GM access level ([docs/MODELS.md](docs/MODELS.md))
 - Tavern games: buildings with their own tables. A new building (casino,
   tavern, inn, gambling den or hall) starts from a ready-made layout (five

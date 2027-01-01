@@ -1,0 +1,9 @@
+{
+  "name": "Locks and Hidden Finds",
+  "version": "1.0.0",
+  "kind": "base",
+  "addon": "world-connection",
+  "addonName": "World connection",
+  "requires": { "connections": "^1" },
+  "worksWith": {}
+}

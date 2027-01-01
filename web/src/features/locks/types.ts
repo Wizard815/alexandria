@@ -1,0 +1,25 @@
+// What /locks answers (librarian/src/features/locks).
+export type PuzzleType = 'none' | 'word' | 'letters' | 'cipher' | 'runes';
+/** A puzzle as a player gets it: never the answer. */
+export interface PublicPuzzle { type: PuzzleType; question?: string; letters?: string[]; text?: string; length?: number }
+export interface Door { id: string; label: string; hint: string; opens: 'party' | 'finder'; puzzle: PublicPuzzle | null; pieces?: number; of?: number }
+export interface Found { id: string; label: string; at: string; by: string; text: string; item: string; cp: number; page: { id: string; title: string } | null }
+export interface PlayerView {
+  doors: Door[]; working: Door[]; finds: Found[]; people: { id: string; name: string }[]; mine: { id: string; title: string; revealed: boolean }[];
+  /** Hidden parts of pages everyone has, that only this player reads. */
+  parts: { id: string; pageId: string; title: string; label: string; revealed: boolean }[];
+  pin: { at: string; usedBy: string; usedAt: string | null } | null;
+}
+export type Answer = { solved: true; found: Found; guest?: boolean; pages?: any[] } | { solved: false; thing: Door };
+
+export interface FullPuzzle { type: PuzzleType; question?: string; answers?: string[]; word?: string; text?: string; shift?: number; order?: number[] }
+export interface Reward { text: string; item: string; qty: number; cp: number }
+export interface Thing {
+  id: string; kind: 'door' | 'mark'; name: string; label: string; hint: string; opens: 'party' | 'finder'; active: boolean; puzzle: FullPuzzle; answer: string; reward: Reward;
+  page: { id: string; title: string | null } | null; pages: number; spots: { id: string; at: string; title: string | null; seen: boolean }[];
+  progress: { who: string; name: string; found: number; solvedAt: string | null; by: string }[];
+}
+export interface GmView { things: Thing[]; owned: { pageId: string; title: string | null; ownerId: string; owner: string; inside: boolean; revealed: boolean }[]; given: Given[]; pins: string[] }
+/** One hidden part of a page, given to one player. `lost`: it changed so much at its source that it can't be told which it is. */
+export interface Given { id: string; pageId: string; title: string | null; accountId: string; name: string; label: string; lost: boolean; revealed: boolean; open: boolean }
+export interface PageParts { page: { id: string; title: string }; parts: { key: string; label: string; text: string; players: string[]; revealed: boolean }[]; closedTo: string[]; lost: { id: string; label: string; name: string }[] }
