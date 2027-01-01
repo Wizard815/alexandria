@@ -69,7 +69,14 @@ try {
   check(await gone(page.getByTestId('session-ending')), 'the ending notice stayed after approving');
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving');
   check(await gone(page.getByTestId('recap-btn')), 'the Recap button stayed after approving');
+  // Approved is not shared: it offers to, and one press shares it.
+  const entries = async () => (await api('GET', '/sessionlog')).filter((e) => e.published).length;
+  const before = await entries();
+  check(await shows(page.getByTestId('share-recap')), 'Recaps did not offer to share the approved recap');
   await shot(page, '3-recap-approved.png');
+  await page.getByTestId('share-recap-later').click();
+  check(await gone(page.getByTestId('share-recap')), 'Not now left the offer');
+  check(await entries() === before, 'approving alone shared the recap');
 
   // Night two: one quick note from the card, the wrap-up page, then approve the recap as is.
   await api('POST', '/sessionchat/sessions/start', { title: 'Quick night' });
@@ -106,6 +113,14 @@ try {
   await page.getByTestId('approve-as-is').click();
   check(await gone(page.getByTestId('session-ending'), 30_000), 'Approve the recap as is left the card');
   check(!(await api('GET', '/sessionlog/closing')).ending, 'still ending after approving as is');
+  check(await shows(page.getByTestId('share-recap')), 'the Table did not offer to share the approved recap');
+  await shot(page, '8-table-share.png');
+  const n = await entries();
+  await page.goto(`${W}/gm/wrapup`);
+  check(await shows(page.getByTestId('share-recap')), 'the wrap-up page did not offer to share the approved recap');
+  await page.getByTestId('share-recap-yes').click();
+  check(await gone(page.getByTestId('share-recap'), 30_000), 'sharing did not finish');
+  check(await entries() === n + 1, 'Share with players did not publish the recap');
   const drafts = await api('GET', '/sessionlog/drafts');
   check(drafts[0]?.approvedAt, 'the newest draft (the model\'s) is not approved');
 } catch (e) {

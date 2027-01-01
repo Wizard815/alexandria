@@ -63,12 +63,15 @@ export function fitForModel(text: string, max: number): string {
     v = clipStrings(v, cap);
     out = JSON.stringify(v);
   }
-  // Then drop list items from the end of the longest list, one at a time.
+  // Then drop items from the end of the longest list: most of what is over at once (a list of every page in a large
+  // world took seconds one item at a time, with the server standing still), the last few one by one.
   for (let guard = 0; out.length > max && guard < 500; guard++) {
     const arr = longestList(v);
     if (!arr || arr.list.length <= 1) break;
-    arr.list.pop();
-    arr.dropped(1);
+    const each = arr.size / arr.list.length;
+    const n = Math.max(1, Math.min(arr.list.length - 1, Math.floor(((out.length - max) / each) * 0.9)));
+    arr.list.length -= n;
+    arr.dropped(n);
     out = JSON.stringify(v);
   }
   return out.length > max ? cut(out, max) : out;
@@ -85,7 +88,7 @@ function clipStrings(v: unknown, cap: number, depth = 0): unknown {
 }
 
 /** The longest list in the value (by its JSON length), and a way to note on its parent how many items were dropped. */
-function longestList(v: unknown): { list: unknown[]; dropped: (n: number) => void } | null {
+function longestList(v: unknown): { list: unknown[]; size: number; dropped: (n: number) => void } | null {
   let best: { list: unknown[]; dropped: (n: number) => void; size: number } | null = null;
   const walk = (x: unknown, parent: Record<string, unknown> | null, key: string, depth: number) => {
     if (depth > 40 || !x || typeof x !== 'object') return;

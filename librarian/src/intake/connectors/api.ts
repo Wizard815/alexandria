@@ -41,6 +41,25 @@ function headers(cfg: any): Record<string, string> {
   return h;
 }
 
+/**
+ * Fetch with the source's own headers, following redirects by hand: the token stays with the host it was given for (fetch only drops the
+ * standard Authorization header when a redirect leaves the host, not a token header the app names itself). http to https on one host keeps it.
+ */
+export async function fetchKeepingToken(fetchFn: typeof fetch, url: string, hdrs: Record<string, string>, signal?: AbortSignal): Promise<Response> {
+  let u = new URL(url);
+  let h = hdrs;
+  for (let hop = 0; ; hop++) {
+    const r = await fetchFn(u.toString(), { headers: h, signal, redirect: 'manual' });
+    const loc = [301, 302, 303, 307, 308].includes(r.status) ? r.headers.get('location') : null;
+    if (!loc) return r;
+    r.body?.cancel().catch(() => { /* not needed */ });
+    if (hop >= 5) throw new Error(`${u.host} redirects too many times`);
+    const next = new URL(loc, u);
+    if (next.origin !== u.origin && !(next.hostname === u.hostname && u.protocol === 'http:' && next.protocol === 'https:')) h = { Accept: h.Accept ?? 'application/json' };
+    u = next;
+  }
+}
+
 /** `{world}`, `{project}`... in the list URL and tool arguments. The values come from the source: `world` and a JSON map in `params`. */
 export function placeholderValues(cfg: any): Record<string, string> {
   const out: Record<string, string> = {};
@@ -120,7 +139,7 @@ async function* listPages(cfg: any, ep: ApiEndpoint, ctx: ConnectorContext, sinc
     if (since && ep.sinceParam) u.searchParams.set(ep.sinceParam, since);
     await ctx.calls?.take();
     // The token goes only to the host the endpoint list was made for.
-    const r = await ctx.fetch(u.toString(), { headers: u.origin === origin ? headers(cfg) : { Accept: 'application/json' }, signal: ctx.signal });
+    const r = await fetchKeepingToken(ctx.fetch, u.toString(), u.origin === origin ? headers(cfg) : { Accept: 'application/json' }, ctx.signal);
     if (!r.ok) throw new Error(`${u.host} answered ${r.status}`);
     const j: any = await r.json();
     const items = ep.itemsPath ? pick(j, ep.itemsPath) : j;
@@ -397,7 +416,7 @@ async function* apiDetail(raw: any, ctx: ConnectorContext, ids: string[]): Async
     const url = endpointUrl(cfg.baseUrl, fillPlaceholders(ep.detailPath, { ...placeholderValues(cfg), id: rawId }, 'url'));
     await ctx.calls?.take();
     const origin = new URL(endpointUrl(cfg.baseUrl, ep.path)).origin;
-    const r = await ctx.fetch(url, { headers: new URL(url).origin === origin ? headers(cfg) : { Accept: 'application/json' }, signal: ctx.signal });
+    const r = await fetchKeepingToken(ctx.fetch, url, new URL(url).origin === origin ? headers(cfg) : { Accept: 'application/json' }, ctx.signal);
     if (r.status === 404) continue;
     if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
     const j: any = await r.json();

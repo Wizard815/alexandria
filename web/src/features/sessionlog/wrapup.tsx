@@ -29,6 +29,28 @@ export const useWrapUp = () => { const { w } = useWorld(); return useLoad<WrapUp
 const time = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) : '');
 const length = (a: string, b: string | null) => { if (!b) return ''; const m = Math.round((Date.parse(b) - Date.parse(a)) / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
+/**
+ * Right after a recap is approved: offer to share it with the players (publish it). Sharing runs the same leak check as
+ * Publish on Recaps; when it finds GM-only text nothing is shared and the GM is sent to Recaps to look at it.
+ */
+export function ShareAsk({ draftId, onShared, onLater, publish }: { draftId: string; onShared?: () => void; onLater?: () => void; /** Recaps shares with its own Publish, which lists what the leak check found. */ publish?: () => Promise<unknown> }) {
+  const { w, info } = useWorld();
+  const act = useAction();
+  const share = () => act.run(async () => { if (publish) { await publish(); return; } await w.call('POST', `/sessionlog/drafts/${draftId}/publish`, {}); onShared?.(); });
+  return (
+    <div className="card stack tight" role="status" data-testid="share-recap" style={{ borderColor: 'var(--gold, #c9a227)' }}>
+      <strong>Recap approved. Share it with your players?</strong>
+      <span className="small">They and their Squires can read it only once you share it.</span>
+      <ErrorBox error={act.error} />
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn primary small" disabled={act.busy} onClick={() => void share()} data-testid="share-recap-yes">{act.busy ? 'Checking and sharing…' : 'Share with players'}</button>
+        {act.error && <Link className="btn small" to={`/w/${info.slug}/gm/sessionlog?draft=${draftId}`}>Look at it in Recaps</Link>}
+        {onLater && <button type="button" className="btn ghost small" disabled={act.busy} onClick={onLater} data-testid="share-recap-later">Not now</button>}
+      </div>
+    </div>
+  );
+}
+
 /** One note for the next sessions: a line of text, who it is for, and whether it always stays (a world note). */
 export function NoteForm({ players, onSaved, compact = false }: { players: { id: string; name: string }[]; onSaved?: (notes: WrapNote[]) => void; compact?: boolean }) {
   const { w } = useWorld();
@@ -110,8 +132,8 @@ export function WrapUpPage() {
   const v = st.data;
   if (!v) return <div className="page"><PageHead title="Session wrap-up" /><ErrorBox error={st.error} />{!st.error && <Loading />}</div>;
   const c = v.closing;
-  const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); toast('Recap approved. The session is finished.'); await st.reload(); });
-  const approve = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${v.recap!.id}/approve`); toast('Recap approved.'); await st.reload(); });
+  const asIs = () => act.run(async () => { await w.call('POST', '/sessionlog/closing/close'); toast('Recap approved, and the session is finished'); await st.reload(); });
+  const approve = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${v.recap!.id}/approve`); toast('Recap approved'); await st.reload(); });
   const check = () => act.run(async () => {
     const r = await w.call<{ checked: number; flagged: number }>('POST', '/sessionlog/wrapup/notes/check');
     toast(r.flagged ? `${r.flagged} of ${r.checked} notes look settled or changed: look at the marked ones` : `All ${r.checked} notes still look right`);
@@ -123,6 +145,7 @@ export function WrapUpPage() {
       <ErrorBox error={act.error ?? st.error} />
       <div className="cols">
         <section className="col-2 stack">
+          {!c.ending && v.recap?.approvedAt && !v.recap.entryId && <ShareAsk draftId={v.recap.id} onShared={() => { toast('Shared with your players'); void st.reload(); }} />}
           <div className="card stack">
             <div className="row between">
               <h3 style={{ margin: 0 }}>Recap{v.recap ? `: ${v.recap.title}` : ''}</h3>
@@ -134,7 +157,7 @@ export function WrapUpPage() {
               {c.ending && <button type="button" className="btn primary small" disabled={act.busy || c.drafting} onClick={() => void asIs()} data-testid="wrapup-approve-as-is">Approve the recap as is</button>}
               {!c.ending && v.recap && !v.recap.approvedAt && <button type="button" className="btn small" disabled={act.busy} onClick={() => void approve()}>Approve</button>}
             </div>
-            <p className="tiny muted">{v.recap?.usedModel ? 'Written by the model from the players’ transcript, the chat and what was recorded.' : 'Built from the recorded data.'} Approving it finishes an ending session: the assistants save their session cache and the after-session batch runs.</p>
+            <p className="tiny muted">{v.recap?.usedModel ? 'Written by the model from the players’ transcript, the chat and what was recorded.' : 'Built from the recorded data.'} Approving it finishes an ending session: the assistants save their session cache and the after-session batch runs. {v.recap?.entryId ? 'It is published: your players can read it.' : 'Your players (and their Squires) can read it only once you share it.'}</p>
           </div>
           {v.recap && v.recap.timeline.length > 0 && (
             <div className="card stack">

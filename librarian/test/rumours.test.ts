@@ -78,6 +78,7 @@ test('Rumours_TruthStaysWithTheGm: players hear by asking around where the party
   assert.equal((await ok('POST', A('/gather'), T.kit, {})).heard, null, 'drafts and other towns are not heard here');
   const seen = await ok('GET', A(), T.kit);
   assert.equal(seen.rumours.length, 2);
+  assert.deepEqual(seen.towns, ['Saltmarsh'], 'no town a player has heard nothing from');
   assert.ok(!JSON.stringify(seen).includes('He just drinks'));
   assert.equal((await ok('GET', A(), T.jess)).rumours.length, 0, 'what Kit heard is Kit\'s');
   const gm = await ok('GET', A(), T.gm);

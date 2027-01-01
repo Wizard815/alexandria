@@ -315,3 +315,18 @@ test('TravelZones_TriggersAndTime: entering a POI sends a check to one player, a
   const fired = await ok('POST', `${B()}/pois/${camp.id}/fire`, T.gm);
   assert.match(fired.text, /Bandit camp: a random woods event sent to the party/i);
 });
+
+test('TravelHidden_NotNamedToPlayers: a check from a place the players do not know leaves its name out, and so does the active GM-only plan', async () => {
+  const den = await ok('POST', `${B()}/pois`, T.gm, { name: 'Zz ambush den', x: 5, y: 5, hidden: true, trigger: { what: 'check', who: 'party', check: { kind: 'notice', skill: 'Perception', dc: 12 } } });
+  await ok('POST', `${B()}/pois/${den.id}/fire`, T.gm);
+  const got = (await ok('GET', `/api/worlds/${W}/quick-events`, T.ana))[0];
+  assert.deepEqual([got.title, got.prompt], ['Something nearby', 'Something nearby: make a Perception check.']);
+  await ok('POST', `${B()}/pois/${den.id}/reveal`, T.gm);
+  await ok('POST', `${B()}/pois/${den.id}/fire`, T.gm);
+  assert.ok((await ok('GET', `/api/worlds/${W}/quick-events`, T.ana)).some((x: any) => x.title === 'Zz ambush den'), 'once found, it is named');
+
+  const plan = await ok('POST', `${B()}/plans`, T.gm, { name: 'Zz into the trap', toLabel: 'Highwater', visibility: 'gm' });
+  await ok('POST', `${B()}/plans/${plan.id}/activate`, T.gm);
+  for (const u of ['', '/where', '/plans']) assert.ok(!JSON.stringify(await ok('GET', B() + u, T.ana)).includes('Zz into'), u);
+  assert.equal((await ok('GET', `${B()}/where`, T.gm)).plan.name, 'Zz into the trap');
+});

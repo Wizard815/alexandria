@@ -328,7 +328,7 @@ export function Activities() {
         </div>
       </section>
       <section className="card stack tight">
-        <div className="card-head"><h2>Activities</h2><span className="row" style={{ gap: 6 }}><button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void sharePack()} title="Download the events you changed as an event pack: a house rule file other DMs can add">Share events as a pack</button><button type="button" className="btn small" onClick={() => setEdit({ tier: 'common', hoursPerDay: 8, reward: { text: '', cp: 0, item: '', qty: 1, hidden: false } })}>＋ New activity</button></span></div>
+        <div className="card-head"><h2>Activities</h2><span className="row" style={{ gap: 6 }}><button type="button" className="btn small ghost" disabled={act.busy} onClick={() => void sharePack()} title="Download the events you changed as an event pack: a house rule file other Game Masters can add">Share events as a pack</button><button type="button" className="btn small" onClick={() => setEdit({ tier: 'common', hoursPerDay: 8, reward: { text: '', cp: 0, item: '', qty: 1, hidden: false } })}>＋ New activity</button></span></div>
         <ErrorBox error={act.error ?? list.error} />
         {!list.data ? <Loading /> : TIERS.map(([t, label]) => {
           const rows = list.data!.activities.filter((a) => a.tier === t);

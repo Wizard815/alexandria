@@ -191,7 +191,7 @@ another world, another table, or share it with other GMs.
 - A file with a bad template, two templates of the same name, or classified
   text saves nothing, and the error names the template. A world keeps at most
   300 templates, and a file holds at most 100.
-- A house rules file (`.alxmod.json`) is refused here. Import it under House
+- A house rules file (`.alxmod.json`) is refused here. Import it under Mods &
   rules instead.
 
 ## API (GM only)

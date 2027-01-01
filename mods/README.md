@@ -2,7 +2,7 @@
 
 Every house rule that comes with Alexandria is a rule file in this folder.
 The server reads each `*.alxmod.json` here when it starts, and the GM turns
-them on under **World → House rules**. See [docs/MODS.md](../docs/MODS.md)
+them on under **World → Mods & rules**. See [docs/MODS.md](../docs/MODS.md)
 for the format.
 
 | File | Rule | Switches on |
@@ -13,6 +13,11 @@ for the format.
 | `mana-system.alxmod.json` | MANA spell system | Wizard's MANA rules; needs the MANA engine |
 | `spell-crafting.alxmod.json` | Spell crafting (Codex) | Learning spells by combining known ones (spells feature) |
 | `downtime.alxmod.json` | DownTime | Downtime activities from common to legendary, the GM's Downtime button and the players' popup (downtime feature); the ready-made activities are data in its `presets.downtimePremade` |
+| `downtime-haunted-events.alxmod.json` | Haunted town events | An event pack for DownTime (`content.downtimeEvents`; needs DownTime) |
+| `tavern-games.alxmod.json` | Tavern Games | Dice, card, wheel and reel games with NPC gamblers (tavern feature, see [docs/TAVERN.md](../docs/TAVERN.md)) |
+| `handwriting-intake.alxmod.json` | Handwriting intake | Handwritten pages read into searchable notes (handwriting feature, see [docs/HANDWRITING.md](../docs/HANDWRITING.md)) |
+| `open5e.alxmod.json` | Open5e and the 5e SRD API | Lets the GM import free rules books into the world (open5e feature, see [docs/MODULES.md](../docs/MODULES.md)) |
+| `initiative-crits.alxmod.json` | Initiative crits | A natural 20 or 1 on initiative counts once the GM confirms it (options; initiative feature) |
 | `potion-bonus-action.alxmod.json` | Potions as a bonus action | Rule text and assistant guidance |
 | `flanking-bonus.alxmod.json` | Flanking: +2, not advantage | Hook: `flank` in an attack roll's words adds the bonus (option) |
 | `skill-check-crits.alxmod.json` | Criticals on ability checks | Hooks: a natural 20 or 1 on a check says so |
@@ -77,7 +82,7 @@ for the format.
 
 `examples/` holds rules that are not built in. The assistant reads them as
 patterns when it makes a rule for you (`house_rule_file`), and you can paste
-one under **House rules → Make or add one** to try it:
+one under **Mods & rules → Make or add one** to try it:
 
 | File | Shows |
 | --- | --- |

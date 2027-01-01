@@ -93,6 +93,19 @@ semver; a version with a `-` is a pre-release.
   admin sign-in; imports check every redirect ([docs/SECURITY.md](docs/SECURITY.md))
 - A player's build of the Mac or Linux app now waits for an admin's OK before anyone is offered it
   (`ALX_APPS_REVIEW_BUILDS=0` goes back to offering it at once)
+- What happened last session: a recap that is written but not published no longer leaves players
+  with table chatter. The Squire says it is not published yet and answers from the players' running
+  notes, and the Game Master's screens offer to share a recap right after it is approved. The recap
+  drafted when a night ends covers that night, also after a break, a server restart or an idle recording
+- Combat: the turn stays with its creature when the order changes, a healed creature is no longer
+  Defeated, damage typed on the sheet asks for the concentration save, and a player character stops
+  at 0 HP. A long rest ends temporary HP
+- Recordings: words said while the server restarts or the speech model is away are transcribed later
+  instead of lost, and a stalled answer no longer holds up the model's queue
+- The server no longer stops when a model hangs up in the middle of an answer or a tool server is not installed
+- Hidden things that still showed: places in a travel check, towns of unheard rumours, hidden notes in
+  play by post, a hidden challenge that was running, a room marked restocked. The audit log keeps the
+  safety tools nameless and leaves out titles of players' private notes
 - Updated DOMPurify, Vite and the desktop app's libraries with known holes, and dropped two unused ones
 - A GM's always-on mic is a room mic by default, so players' watching Squires
   silently missed every roll call, damage and coin the GM spoke: the GM's

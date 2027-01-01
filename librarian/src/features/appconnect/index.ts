@@ -285,7 +285,8 @@ function appRoutes(app: express.Express, d: Deps) {
 
   // Apps that registered, for the admin (names only).
   app.get('/api/connect/clients', authenticate(db), (_req, res) => {
-    if (!(res.locals.auth as Auth).account.is_admin) throw new HttpError(403, 'Admins only');
+    const a = res.locals.auth as Auth;
+    if (!a.account.is_admin || a.via === 'scribe_key') throw new HttpError(403, 'Admins only');
     res.json({ clients: all<any>(db, 'SELECT id, name, kind, created_at FROM oauth_clients ORDER BY created_at DESC LIMIT 200') });
   });
 }

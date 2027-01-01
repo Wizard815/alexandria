@@ -19,6 +19,9 @@ Every guide in one place, grouped by who reads it. Start with the
 | Guide | What it covers |
 |---|---|
 | [House rules (mods)](MODS.md) | Turning rules on per world, writing your own mod, sharing a mod package |
+| [Making mods](MAKING_MODS.md) | A short guide to writing a rule in the app or as a file |
+| [Collections](COLLECTIONS.md) | Bundles of mods, templates, pages, people, places and encounters |
+| [Game systems](GAME_SYSTEMS.md) | Which rules system a world and its addons are made for |
 | [Templates and guides](TEMPLATES.md) | Starter templates, import and export, template chats |
 | [Sculpting templates](SCULPTING.md) | Building your own templates |
 | [NPC encounters](ENCOUNTERS.md) | NPCs who walk up to a player, story events by place, Blocks and Tree views |
@@ -31,6 +34,18 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Shops](SHOPS.md) | Towns, shopkeepers who remember, haggling, trades |
 | [Spells](SPELLS.md) | The Codex, mana and spell crafting |
 | [Compendium](COMPENDIUM.md) | One searchable list of every spell, item, monster and rule |
+| [Quests and job board](QUESTS.md) | The quest log, hidden steps, rewards, deadlines and votes |
+| [Factions](FACTIONS.md) | Goals, progress clocks, standing and faction turns |
+| [Rumours](RUMOURS.md) | What people say in each town, and the broadsheet |
+| [Weather](WEATHER.md) | Weather by region, its effects at the table, omens |
+| [Delve](DELVE.md) | Dungeon turns, lights, encounter checks and traps |
+| [Scene challenges](SCENE_CHALLENGES.md) | Chases, heists and debates as points toward a goal |
+| [Random tables](RANDOM_TABLES.md) | Your own tables and card decks |
+| [Tavern games](TAVERN.md) | Dice, cards and a wheel with NPC gamblers; casinos and taverns |
+| [Safety tools](SAFETY_TOOLS.md) | Session zero, lines and veils, the anonymous Pause |
+| [Play-by-post](PLAY_BY_POST.md) | Scenes between sessions, with turns and Discord |
+| [Encounter dry run](ENCOUNTER_DRY_RUN.md) | How hard a fight is, from quick simulated fights |
+| [Atlas import](ATLAS_IMPORT.md) | Azgaar and Watabou map files into Travel |
 | [Game modules](MODULES.md) | 5e SRD modules and Open5e books |
 | [Generators](GENERATORS.md) | Names, loot, weather and other quick generators |
 | [Macros](MACROS.md) | Key bindings, trigger URLs and smart lights |
@@ -69,7 +84,12 @@ Every guide in one place, grouped by who reads it. Start with the
 | Guide | What it covers |
 |---|---|
 | [Adding a feature](FEATURES.md) | How a feature plugs into the server and the app |
-| [API](API.md) | Every route |
+| [API](API.md) | The API: sign-in, conventions and the main routes |
 | [Agents](AGENTS.md) | How the assistants are wired in |
+| [Parts](PARTS.md) | Base System, addons, plugins and rules: `feature.json` |
+| [Addons](ADDONS.md) | Addon packages: building, installing, updating, on per world |
+| [Code mods](CODE_MODS.md) | Mods with their own code and pages |
 | [Mod examples](../mods/examples/) | Small mods to copy from |
+| [API verification](API_VERIFICATION.md) | What was checked against the real Kanka and LegendKeeper APIs |
+| [Learning spells, the research](SPELL_LEARNING_RESEARCH.md) | Where the study times and costs come from |
 | [Release notes](releases/) | What changed in each release, and the [changelog](../CHANGELOG.md) |

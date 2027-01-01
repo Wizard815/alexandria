@@ -97,7 +97,7 @@ A big code mod (a whole system, like the Auto-Life living world) can say more in
 ```
 
 - **`requires` / `worksWith`**: the parts it needs or uses when there, with
-  version ranges, like a `feature.json` ([PARTS.md](PARTS.md)). Admin → Parts
+  version ranges, like a `feature.json` ([PARTS.md](PARTS.md)). `GET /api/admin/parts`
   shows the mod as an addon with its own name and version.
 - **`plugins`**: switches inside the mod. Each one is a part of its own (kind
   `plugin`, parent the mod), and the GM turns each on or off per world on the

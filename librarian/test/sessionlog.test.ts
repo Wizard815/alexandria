@@ -337,6 +337,60 @@ test('SessionLog: ending a session waits for the GM to approve the recap (the mo
   } finally { untap(); stop(); }
 });
 
+test('SessionLog: the recap drafted when a session ends is about that night, all of it, and never last week\'s', async () => {
+  const { startClosing } = await import('../src/features/sessionlog/closing.ts');
+  const stop = startClosing(deps);
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const rec = (sid: string, from: number, to: number, said: string) => {
+    run(deps.db, 'INSERT INTO audio_sessions (id, world_id, name, started_at, stopped_at) VALUES (?, ?, ?, ?, ?)', sid, W, sid, ago(from), ago(to));
+    run(deps.db, "INSERT INTO audio_lines (id, session_id, world_id, start_ms, end_ms, speaker_account, text, audience, updated_at) VALUES (?, ?, ?, 0, 900, ?, ?, 'players', ?)", `l_${sid}`, sid, W, ID.jess, said, ago(to));
+  };
+  const ended = async (sid: string) => {
+    deps.hub.emit(W, 'recording', { on: false, sessionId: sid }, () => true);
+    for (let i = 0; i < 200; i++) { const s = await ok('GET', `${SL()}/closing`, T.gm); if (!s.drafting) return s; await new Promise((r) => setTimeout(r, 20)); }
+    throw new Error('still drafting');
+  };
+  const text = async (did: string) => (await ok('GET', `${SL()}/drafts/${did}`, T.gm)).markdown as string;
+  const was = modelOn;
+  modelOn = false; // the draft then quotes the lines it was made from
+  try {
+    run(deps.db, 'DELETE FROM session_closing WHERE world_id = ?', W);
+    rec('as_week1', 60 * 24 * 7 + 200, 60 * 24 * 7, 'We burned the old windmill down to the ground last week');
+    const one_ = await ended('as_week1');
+    assert.match(await text(one_.draftId), /old windmill/);
+    // Nobody approved that recap. Tonight is another session: a recap of its own, and last week's stays on the list.
+    rec('as_half1', 300, 200, 'Tonight we crossed the frozen river on a borrowed sledge');
+    const half = await ended('as_half1');
+    assert.notEqual(half.draftId, one_.draftId);
+    assert.match(await text(half.draftId), /frozen river/);
+    assert.doesNotMatch(await text(half.draftId), /old windmill/, 'only the night that ended');
+    assert.match(await text(one_.draftId), /old windmill/, "last week's draft is kept");
+    // A break (the recording stopped and started again): the recap covers both halves, once.
+    rec('as_half2', 180, 1, 'After the break we freed the giant from the salt mine');
+    const both = await ended('as_half2');
+    const md = await text(both.draftId);
+    assert.match(md, /frozen river/); assert.match(md, /salt mine/);
+    const drafts = await ok('GET', `${SL()}/drafts`, T.gm);
+    assert.ok(!drafts.some((x: any) => x.id === half.draftId), 'the first half nobody touched made way for it');
+    // An edited recap is the GM's: a third part gets a new draft and the edit stays.
+    await ok('PUT', `${SL()}/drafts/${both.draftId}`, T.gm, { markdown: 'My own words.' });
+    rec('as_half3', 0.5, 0, 'One last thing we hid the sledge in the barn');
+    const third = await ended('as_half3');
+    assert.notEqual(third.draftId, both.draftId);
+    assert.equal((await text(both.draftId)).trim(), 'My own words.');
+    assert.match(await text(third.draftId), /sledge in the barn/);
+    await ok('POST', `${SL()}/closing/close`, T.gm);
+    // A recording nobody stopped, closed by itself after a while, ends the session too.
+    rec('as_idle', 90, 40, 'We camped under the crooked pine and told stories');
+    deps.hub.emit(W, 'audio-closed', { sessionId: 'as_idle', at: ago(40), reason: 'idle' }, () => true);
+    for (let i = 0; i < 100 && (await ok('GET', `${SL()}/closing`, T.gm)).drafting; i++) await new Promise((r) => setTimeout(r, 20));
+    const idle = await ok('GET', `${SL()}/closing`, T.gm);
+    assert.equal(idle.ending, true);
+    assert.match(await text(idle.draftId), /crooked pine/);
+    await ok('POST', `${SL()}/closing/close`, T.gm);
+  } finally { modelOn = was; stop(); }
+});
+
 test('SessionLog: the wrap-up shows the ended session; notes for next session go into the session cache', async () => {
   const CS = `/api/worlds/${W}/sessionchat/sessions`;
   await ok('POST', `${CS}/start`, T.gm, { title: 'Night five' });

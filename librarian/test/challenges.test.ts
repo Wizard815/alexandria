@@ -169,3 +169,15 @@ test('Challenges_Links: a win ticks the quest step and raises faction standing o
   const full = await ok('GET', `/api/worlds/${W}/quests/q/${q.id}`, T.gm);
   assert.ok(JSON.stringify(full).includes('Lost the scene challenge'), JSON.stringify(full).slice(0, 600));
 });
+
+test('Challenges_HidingOneTakesItOffTheScreens: players hear the change that hides it, and nothing of one they never saw', async () => {
+  const c = await ok('POST', A('/c'), T.gm, { template: 'custom', title: 'Now you see it', start: true });
+  const heard: boolean[] = [];
+  const off = deps.hub.tap((_w: string, type: string, _d: any, aud: any) => { if (type === 'challenge') heard.push(aud({ accountId: ID.jess, role: 'player' })); });
+  try {
+    await ok('PATCH', A(`/c/${c.id}`), T.gm, { visibility: 'gm' });
+    await ok('PATCH', A(`/c/${c.id}`), T.gm, { notes: 'still hidden' });
+    await ok('DELETE', A(`/c/${c.id}`), T.gm);
+    assert.deepEqual(heard, [true, false, false]);
+  } finally { off(); }
+});

@@ -1,9 +1,10 @@
 # Handoff: Alexandria
 
-Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
+Written 2026-12-24, brought up to date 2026-12-31. Read this first if you are a model or person picking the work up cold.
 
-**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
-which is `main` plus every other open pull request, merged and fixed so they work together.
+**Which branch to start from:** `main`. The `handoff` branch is merged and done with. Claude builds the app; a local
+model is only the fallback when Claude is not available. Version `1.5.0-beta.4`, release `BetaV1.5.4` (`VERSION` and
+`RELEASE_NAME`); what is new since then is under *Unreleased* in `CHANGELOG.md`.
 
 ## What this is
 
@@ -33,7 +34,7 @@ node --experimental-strip-types librarian/scripts/demo.ts   # demo world with fa
 
 cd librarian && ../node_modules/.bin/tsc --noEmit -p .      # server types
 cd librarian && node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/<name>.test.ts
-cd librarian && npm test                                    # everything, about 9 minutes
+cd librarian && npm test                                    # everything, about 9 minutes; run single files while you work
 cd web && npx tsc --noEmit -p . && npm run build            # web types and build
 cd web && node e2e/<name>.mjs                               # one browser test; build first, one at a time
 
@@ -44,65 +45,40 @@ docker compose up -d --build                                # the real thing, se
 If the root install lacks a tool, run `npm ci` in `librarian/` too. Model servers and keys are set in the app under
 Admin, then Models, or with `ALX_MODEL_<JOB>_URL/_KEY` settings (docs/MODELS.md). No key belongs in this repo.
 
-## What the `handoff` branch brings in
+## Open work
 
-Merged in this order. The original branches still exist. The owner said on 2026-12-24 to merge all of it.
+Look at the open pull requests on GitHub before you start, so nothing is done twice. On 2026-12-31 these were open:
 
-| PR | Branch `claude/project-thread-…` | What it adds | Guide |
-|---|---|---|---|
-| #100 | `o8v1bz` | One Chats button, one Give or trade dialog | CHANGELOG |
-| #101 | `9a7j6d` | Base System build; addons install and update live, per world | docs/ADDONS.md |
-| #103 | `n7bh99` | Better lookups with 12B models; optional Tool picker | docs/TOOL_PICKER.md |
-| none | `s2wqkk` | 8 mods: tables, safety, quests, challenges, weather, rumours, factions, delve | one doc each |
-| #93 | `y2dthr` | Lantern Deep, the game view for Delve | code-mods/delve-game/README.md |
-| #91 | `ttuy3y` | Code mods as super addons: plugins, pages, hooks, `d.ai` | docs/CODE_MODS.md |
-| #98 | `me1t5m` | Claude Desktop extension, OAuth and device-code connect, tools from mods | docs/MCP.md |
-| #97 | `pgcpid` | Pictures and voice in chats, Squire voices | docs/AGENTS.md section 8 |
-| #99 | `1vcdjm` | Session audit log, Report a problem flag | docs/AUDIT_LOG.md |
-| #102 | `0hgh1y` | Mac updater, build a missing app from source | docs/HOSTING.md |
-| #92 | `ld5h80` | 30 table and story mods, play-by-post, Atlas import, Collections | docs/COLLECTIONS.md |
-| #88 | `86gv4u` | Battle board and Table Link (first planned for V2) | docs/BATTLE_BOARD.md, docs/TABLE_LINK.md |
+| PR | Branch `claude/project-thread-…` | What it does |
+|---|---|---|
+| #117 | `y2dthr` | Lantern Deep, the game view for Delve (`code-mods/delve-game`) |
+| #119 | `ttuy3y` | Code mods: `d.ai` says why a model did not answer |
+| #122 | `9a7j6d` | Addon split: handwriting, places, travel and DownTime |
+| #123 | `x8rckj` | Shop |
+| #124 | `hhz0hc` | Money: coins, price level and example prices |
 
-**To take #88 out:** it is the last merge, commit `36dea0a4`, so `git revert -m 1 36dea0a4` takes it out. To
-bring it back later, revert that revert.
+CI (`.github/workflows/ci.yml`) checks types, the server and Bard tests, and a set of browser tests in three parallel
+jobs. The browser tests not listed there (`web/e2e/`) only run when someone runs them.
 
-Not merged because it is out of date: `claude/project-thread-q58ciq` (Authentik sign-in). Main has the final version
-of the same change (#104). Every other `claude/*` branch is already fully in main.
-
-### How conflicts were settled
-
-- `librarian/src/features/registry.ts`: #101's live addon loader is the base. #91's code-mod plugin parts are added
-  before it, and `PARTS()` includes them. `setFeatureIds` always gets the parts too, which #92 needs.
-- `librarian/src/app.ts`: code mods get both `deps.ai` (#91) and `deps.askJson` (#93). They do the same job. Moving
-  `code-mods/delve-game` to `d.ai.json` and deleting `askJson` would be a good small cleanup.
-- `web/public/sw.js`: never caches `codemod-games` or `codemod-pages`.
-- Two tests expected addons that did not exist yet. They exist now, so the tests use `auto-life` as the missing one.
-- #98 keeps players' AI keys off until the GM turns on `aiPlayers`. Four older tests now turn it on first.
-
-### State of the checks
-
-Types pass for server and web, and the web app builds. The server suite (1,949 tests) had 6 failures after
-the merge. All 6 were tests with outdated expectations; they are fixed and pass, but the whole suite was not run again
-afterwards. Of the browser tests, only `web/e2e/smoke.mjs` was run (it passes). **Run the rest first.**
+Two calls do the same job for code mods, `deps.ai` and `deps.askJson` (`librarian/src/app.ts`). Moving
+`code-mods/delve-game` to `d.ai.json` and deleting `askJson` would be a good small cleanup once #117 and #119 are in.
 
 ## Merging
 
-`main` takes pull requests with one approving review from the owner. Never push to `main` directly. Once the pull
-request from `handoff` is merged, the source PRs in the table can be closed.
+`main` takes pull requests with one approving review from the owner. Never push to `main` directly.
 Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts `.github/workflows/release.yml`.
 
 ## What to do next
 
-1. Run the browser tests that CI does not cover and fix what the combination broke. Likely spots: the GM tab strip allows at
-   most 12 tabs (new pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`), and dock buttons moved into Chats.
-2. Close the source PRs after the merge, and delete their branches when the owner agrees.
+1. Get the open pull requests above reviewed and merged.
+2. Run the browser tests that CI does not cover and fix what they find. The GM tab strip allows at most 12 tabs, so new
+   pages belong in `GM_MORE` in `web/src/lib/gmnames.ts`.
 3. Check these on real hardware or accounts; none has been tried outside tests: the Mac updater on a Mac, the Claude
    Desktop extension, a photo of a real table for Table Link, ElevenLabs voices, a real game night with players' phones.
-4. Finish the split: 22 addons are still compiled in because base code imports them.
+4. Finish the split: some addons are still compiled in because base code imports them.
    `node scripts/addons/graph.mjs` lists them and why. Use hooks to cut the import, then add the addon to PACKAGED in
    `librarian/test/addons-split.test.ts`.
-5. Smaller open items: a voice dropdown on the GM's Switch models page; death saves and conditions in Lantern Deep's
-   fights; pruning old problem reports; a setting to hide standing from players; weather and rumours fed by Auto-Life.
+5. Smaller open items: death saves and conditions in Lantern Deep's fights; rumours fed by Auto-Life.
 
 `PLAN.md`, `TODO.md` and `Spell_Plan.md` are early plans from November. Trust the code and `docs/` over them.
 
@@ -121,6 +97,8 @@ Release tags (`v1.5.0-beta.N`) are pushed by the owner only; pushing one starts 
 
 - A new feature needs a `feature.json` listing every feature it imports, or the server refuses to start.
 - A new player route must be listed in `PLAYER_ROUTES` in `librarian/test/security-crawl.test.ts`.
+- A new `ALX_…` setting must be in the docs (docs/HOSTING.md or the feature's guide), a new guide in `docs/GUIDES.md`, and
+  a link must lead somewhere: `librarian/test/docs.test.ts` checks.
 - A new assistant tool needs a category in `librarian/src/features/agent/intent.ts` and an entry in the
   agent-coverage test.
 - A feature must not import values from `app.ts`, and must not import the assistant's `harness.ts`: start-up hangs.

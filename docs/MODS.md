@@ -160,8 +160,8 @@ The table and story pack (2026-12, from the 50-idea list). Each one is off until
 the GM turns it on. **Works with** names the parts and other mods it fits with;
 on the Mods page each shows whether that part is here and on. Random tables,
 Quest log, Safety tools, Scene challenges, Weather and sky, Rumour mill, Living
-factions and Delve are addons of their own and show as "not installed" until
-they arrive.
+factions and Delve are addons of their own and show as "not installed" on a
+server without them.
 
 | Mod | What it does | Works with |
 | --- | --- | --- |
@@ -398,7 +398,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `resources` | Counters: `{ id, label, icon? (Font Awesome, e.g. fa-star), max? (null = no cap), start?, private? }`. |
 | `actions` | `{ id, label, by, resource (an id, or "*" when the caller says which), add, askReason?, effect? }`. |
 | `effect` | `reroll: { whose: own \| anyPlayer \| gm, keepBetter }`, `chat: "text"` (posted to table chat; `{name}` and `{note}` are filled in), `gmnote: "text"` (a note only the GM sees). |
-| `triggers` | `{ on: longRest \| shortRest \| sessionStart \| sessionEnd, resource (or "*"), set (a number or "max") and/or add }`. |
+| `triggers` | `{ on: longRest \| shortRest \| nextDay \| sessionStart \| sessionEnd, resource (or "*"), set (a number or "max") and/or add }`. |
 | `commands` | Chat words: `{ word, args?, action }`; `"use-$1"` with `args: ["a","b"]` makes `/word a` run `use-a`. `roll`, `me` and `help` are taken. |
 | `sheet`, `gmBand`, `table` | Where the counters show: the player's card and sheet, the GM's status bar chips and actions, a Table block. |
 | `rules` | `{ term, text }`: the rule in plain words (Markdown). |
@@ -409,7 +409,7 @@ A file holds one rule, or a **package** of several (see Sharing).
 | `conflicts` | Kit 2: ids of rules that cannot be on at the same time. Turning this one on turns them off, like a `group`. |
 | `permissions` | Kit 2: what it touches beyond what its parts already say (`records`, `net`, ...). The GM sees the full list under Options and details. |
 | `assistant` | Kit 2: how the GM's assistant and the player helper work with the rule (see below). `always: true` keeps it in every assistant's context while it is on. |
-| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). `tavernGames` is a list of tavern games (see docs/TAVERN.md). The part that owns a key checks it. |
+| `content` | Kit 2: content another part of Alexandria reads while the rule is on, by key. `downtimeEvents` is a DownTime event pack: `{ "pre-cellar": [events], "_general": [events] }` (see docs/DOWNTIME.md). `tavernGames` is a list of tavern games and `tavernBuildings` of ready-made buildings (see docs/TAVERN.md). The part that owns a key checks it. |
 | `rolls` | Up to 6 roll buttons: `{ id, label, kind: attack \| d20, mode: normal \| advantage \| disadvantage, note?, places?: [sheet, home, phone], word? }`. The server rolls and posts in table chat; `word` is a chat word that rolls it; `phone` gives it a panel in the phone's home-screen widget. |
 | `homebrew` | `true` for a house rule (it has the House rule badge and its quick form in the Mods list). |
 | `widgets` | Up to 4 panels for the phone's home-screen widget: `{ id, title, place?: own \| character \| table, show: [...] }`. `show` lists, in order, `{ resource, label? }` (the viewer's counter, with a bar when it has a max), `{ records: kind, label? }` (how many records they have) and at most two buttons: `{ roll: rollId }` or `{ action: actionId }` (a player's own action, not a reroll). `own` is a panel of its own; `character` and `table` add its lines to those widgets. The GM's panels list every player's counters and have no buttons. See `librarian/src/core/panels.ts`. |

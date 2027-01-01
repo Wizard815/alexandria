@@ -1,6 +1,7 @@
 // Audio files on the gateway: sniffing a file's type from its first bytes,
 // reading a WAV or FLAC length, and streaming a file with Range support.
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import type { Request, Response } from 'express';
 
 export const MIME: Record<string, string> = {
@@ -55,6 +56,9 @@ export function durationOf(file: string): number | null {
   } catch { return null; } finally { if (fd !== null) try { fs.closeSync(fd); } catch { /* ignore */ } }
 }
 
+/** A listener who skips or leaves ends the transfer; pipeline closes the file then (pipe would leave it open). */
+const closed = () => { /* nothing to do */ };
+
 /** Stream a file with Range support (so a browser can seek). */
 export function serveFile(req: Request, res: Response, abs: string, mime: string) {
   let st: fs.Stats;
@@ -71,9 +75,9 @@ export function serveFile(req: Request, res: Response, abs: string, mime: string
     res.setHeader('Content-Range', `bytes ${start}-${end}/${st.size}`);
     res.setHeader('Content-Length', String(end - start + 1));
     if (req.method === 'HEAD') return void res.end();
-    return void fs.createReadStream(abs, { start, end }).pipe(res);
+    return void pipeline(fs.createReadStream(abs, { start, end }), res, closed);
   }
   res.setHeader('Content-Length', String(st.size));
   if (req.method === 'HEAD') return void res.end();
-  fs.createReadStream(abs).pipe(res);
+  pipeline(fs.createReadStream(abs), res, closed);
 }

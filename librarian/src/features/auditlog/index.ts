@@ -33,15 +33,15 @@ import type { Deps } from '../../app.ts';
 import type { Feature } from '../types.ts';
 import type { Auth } from '../../core/auth.ts';
 import { requireGM } from '../../core/auth.ts';
-import { run } from '../../core/db.ts';
+import { all, run } from '../../core/db.ts';
 import { classifiedMatch } from '../../core/levels.ts';
 import { addTrailSink, trail, type TrailEntry } from '../../core/trail.ts';
 import { HttpError, int, isoDate, oneOf, str } from '../../core/util.ts';
 import { ctx } from '../../routes/_shared.ts';
 import { RELEASE, VERSION } from '../../version.ts';
 import { CATEGORIES, REPORTS_SCHEMA, STATUSES, addReport, getAnyReport, getReport, listAllReports, listReports, openCount, pruneReports, reportMarkdown, reportWorlds, setReport, type Category } from './reports.ts';
-import { gmOnly } from '../../core/events.ts';
-import { featureSetting } from '../../core/policy.ts';
+import { gmOnly, type Audience } from '../../core/events.ts';
+import { featureSetting, type Viewer } from '../../core/policy.ts';
 import { settings } from '../../routes/_shared.ts';
 import { KINDS, SCHEMA, entries, markdown, prune, recorderOf, report, sessionSpan, sessions, type Range } from './store.ts';
 
@@ -49,6 +49,13 @@ const ascii = (s: string) => s.replace(/[^A-Za-z0-9 ._-]+/g, '-').slice(0, 80) |
 
 /** Does this text quote a page marked secret? (The same check the log uses before it keeps a detail.) */
 const secretCheck = (d: Deps) => (text: string) => { const idx = d.library.classifiedGrams?.(); return !!idx?.size && classifiedMatch(text, idx) !== null; };
+
+/** Did this event go to people at the table but not to every GM (a chat between players, a mark only its author sees)? The GM reads the log, so its data stays out. */
+function notForGm(d: Deps, worldId: string, audience: Audience): boolean {
+  if (audience({ accountId: '', role: 'gm' })) return false;
+  const members = all<{ account_id: string; role: Viewer['role'] }>(d.db, 'SELECT account_id, role FROM members WHERE world_id = ?', worldId).map((m) => ({ m, hears: audience({ accountId: m.account_id, role: m.role }) }));
+  return members.some((x) => x.hears) && members.some((x) => x.m.role === 'gm' && !x.hears);
+}
 
 /** Wire the log to this app's database and event hub, once per app (tests make many). */
 const wired = new WeakSet<object>();
@@ -58,10 +65,10 @@ export function wire(d: Deps) {
   const rec = recorderOf(d.db);
   rec.classified = secretCheck(d);
   addTrailSink(d.db, (e) => rec.add(e));
-  d.hub.tap((worldId, type, data) => {
+  d.hub.tap((worldId, type, data, audience) => {
     if (type === 'settings') rec.forget(worldId);
     if (type === 'chat-session' || type === 'session-start' || type === 'session-closed') { rec.flush(); rec.forget(worldId); }
-    rec.add({ worldId, kind: 'event', name: `event ${type}`, detail: { type, data } });
+    rec.add({ worldId, kind: 'event', name: `event ${type}`, detail: { type, data: audience && notForGm(d, worldId, audience) ? '[not for the GM]' : data } });
   });
 }
 
@@ -94,7 +101,9 @@ function rangeOf(d: Deps, req: any, res: any): Range {
   const sessionId = typeof req.query.session === 'string' && req.query.session ? str(req.query.session, 'session', { max: 80 }) : null;
   const from = req.query.from ? isoDate(req.query.from, 'from') : null;
   const to = req.query.to ? isoDate(req.query.to, 'to') : null;
-  const isAdmin = !!(res.locals.auth as Auth | undefined)?.account?.is_admin;
+  // A scribe key never carries admin rights, even on an admin's account.
+  const auth = res.locals.auth as Auth | undefined;
+  const isAdmin = !!auth?.account?.is_admin && auth.via !== 'scribe_key';
   if (sessionId && !sessionSpan(d.db, c.world.id, sessionId)) throw new HttpError(404, 'No such session in this world');
   return { worldId: c.world.id, sessionId, from, to, withServer: isAdmin && req.query.server !== '0' };
 }

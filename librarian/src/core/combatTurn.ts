@@ -38,3 +38,31 @@ export function moveTurn(db: DB, worldId: string, by: string, back = false): Tur
   const deathSaveDue = up && isDying({ hp: up.hp, isPc: !!up.is_pc, deathSaves: parseJson(up.death_saves, null) }) ? up.name : undefined;
   return { ended: named, ...(deathSaveDue ? { deathSaveDue } : {}) };
 }
+
+const orderIds = (db: DB, worldId: string) => all<any>(db, `SELECT id FROM combatants WHERE world_id = ? ORDER BY ${COMBAT_ORDER}`, worldId).map((x) => x.id as string);
+
+/**
+ * Run a change to who is in the fight or in what order (a creature joins, a new initiative or name), and keep the turn
+ * on the creature that had it: the tracker counts by place in the order. In round 1, before anyone has finished a turn,
+ * the first in the order starts, so rolls still coming in put the right creature first.
+ */
+export function keepTurn<T>(db: DB, worldId: string, change: () => T): T {
+  const st = one<any>(db, 'SELECT active, round, turn FROM combat WHERE world_id = ?', worldId);
+  const before = st?.active && !(st.round === 1 && st.turn === 0) ? orderIds(db, worldId) : [];
+  const out = change();
+  if (before.length) {
+    const at = orderIds(db, worldId).indexOf(before[st.turn % before.length]);
+    if (at >= 0 && at !== st.turn) run(db, 'UPDATE combat SET turn = ? WHERE world_id = ?', at, worldId);
+  }
+  return out;
+}
+
+/** Take a creature out of the fight. On its own turn, that turn ends first, as with Next: the next creature is up. */
+export function removeCombatant(db: DB, worldId: string, combatantId: string, by: string): boolean {
+  const st = one<any>(db, 'SELECT active, turn FROM combat WHERE world_id = ?', worldId);
+  const ids = orderIds(db, worldId);
+  if (!ids.includes(combatantId)) return false;
+  if (st?.active && ids.length > 1 && ids[st.turn % ids.length] === combatantId) moveTurn(db, worldId, by);
+  keepTurn(db, worldId, () => run(db, 'DELETE FROM combatants WHERE id = ? AND world_id = ?', combatantId, worldId));
+  return true;
+}

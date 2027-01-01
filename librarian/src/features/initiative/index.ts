@@ -10,6 +10,7 @@
 import { Router, type Response } from 'express';
 import type { Deps } from '../../app.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
+import { keepTurn } from '../../core/combatTurn.ts';
 import { COMBAT_ORDER, combatViewFor } from '../../core/combatView.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
 import { featureSetting, type WorldSettings } from '../../core/policy.ts';
@@ -80,8 +81,8 @@ function routes(d: Deps) {
   const saveRoll = (w: string, x: any, roll: { d20: number; mod: number | null; total: number }, by: 'gm' | 'player', s: WorldSettings) => {
     const rules = rulesOf(s);
     const effects = edgeEffects(parseJson<Effect[]>(x.effects, []), x.id, rules.effect, null);
-    run(db, 'UPDATE combatants SET initiative = ?, init_d20 = ?, init_mod = ?, init_by = ?, init_crit = NULL, init_rank = 0, init_ask = ?, effects = ? WHERE id = ?',
-      roll.total, roll.d20, roll.mod, by, asksAfterRoll(rules.mode, roll.d20) ? 1 : 0, JSON.stringify(effects), x.id);
+    keepTurn(db, w, () => run(db, 'UPDATE combatants SET initiative = ?, init_d20 = ?, init_mod = ?, init_by = ?, init_crit = NULL, init_rank = 0, init_ask = ?, effects = ? WHERE id = ?',
+      roll.total, roll.d20, roll.mod, by, asksAfterRoll(rules.mode, roll.d20) ? 1 : 0, JSON.stringify(effects), x.id));
     return row(w, x.id);
   };
 
@@ -89,7 +90,7 @@ function routes(d: Deps) {
   const setCrit = (w: string, x: any, crit: Crit | null, s: WorldSettings) => {
     const rules = rulesOf(s);
     const effects = edgeEffects(parseJson<Effect[]>(x.effects, []), x.id, rules.effect, crit, currentId(db, w) === x.id);
-    run(db, 'UPDATE combatants SET init_crit = ?, init_rank = ?, init_ask = 0, effects = ? WHERE id = ?', crit, rankFor(rules.effect, crit), JSON.stringify(effects), x.id);
+    keepTurn(db, w, () => run(db, 'UPDATE combatants SET init_crit = ?, init_rank = ?, init_ask = 0, effects = ? WHERE id = ?', crit, rankFor(rules.effect, crit), JSON.stringify(effects), x.id));
     return row(w, x.id);
   };
 

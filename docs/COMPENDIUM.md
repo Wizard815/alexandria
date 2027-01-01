@@ -47,8 +47,7 @@ source of truth:
 - **New item**: the item editor, saved to the item database.
 - On a homebrew spell: Edit spell, and Show to players / Hide from players.
 
-A custom spell keeps its school and level, so the MANA spell tree (on its own
-branch for now) places it with the official spells of that school and level.
+A custom spell keeps its school and level, so the Codex's Spell tree places it with the official spells of that school and level.
 
 ## Who sees what
 

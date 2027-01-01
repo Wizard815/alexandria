@@ -21,7 +21,7 @@ export const only = (...ids: string[]): Audience => (v) => ids.includes(v.accoun
 
 export class EventHub {
   private subs = new Set<Sub>();
-  private taps = new Set<(worldId: string, type: string, data: unknown) => void>();
+  private taps = new Set<(worldId: string, type: string, data: unknown, audience?: Audience) => void>();
   private beats = new Set<(worldId: string, accountId: string) => void>();
 
   /** Called when a stream opens and on every keep-alive ping: "this person still has the world open". */
@@ -33,8 +33,8 @@ export class EventHub {
     for (const b of this.beats) { try { b(s.worldId, s.viewer.accountId); } catch { /* a listener never breaks a stream */ } }
   }
 
-  /** Server-side listener for every emit (not per viewer). For features that react to an event type, such as a session starting. Never forward `data` to a viewer. */
-  tap(fn: (worldId: string, type: string, data: unknown) => void): () => void {
+  /** Server-side listener for every emit (not per viewer). For features that react to an event type, such as a session starting. Never forward `data` to a viewer. `audience`: who heard it (not given for a per-viewer event, whose data is the GM's view). */
+  tap(fn: (worldId: string, type: string, data: unknown, audience?: Audience) => void): () => void {
     this.taps.add(fn);
     return () => { this.taps.delete(fn); };
   }
@@ -75,7 +75,7 @@ export class EventHub {
     for (const s of [...this.subs]) {
       if (s.worldId === worldId && !this.drop(s) && audience(s.viewer)) s.res.write(payload);
     }
-    for (const t of this.taps) { try { t(worldId, type, data); } catch { /* a listener never breaks an emit */ } }
+    for (const t of this.taps) { try { t(worldId, type, data, audience); } catch { /* a listener never breaks an emit */ } }
   }
 
   /** Emit a value computed per viewer (for role-filtered views like combat). */

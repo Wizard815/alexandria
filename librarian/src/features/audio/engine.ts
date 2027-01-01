@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Deps } from '../../app.ts';
-import { jobConfig, ModelUnavailable, transcribe } from '../../core/ai.ts';
+import { hasJob, jobConfig, modelAway, ModelUnavailable, transcribe } from '../../core/ai.ts';
 import { all, one, run } from '../../core/db.ts';
 import { everyone, type Audience } from '../../core/events.ts';
 import { DEFAULT_SETTINGS, featureSetting } from '../../core/policy.ts';
@@ -307,10 +307,15 @@ export class Engine {
         }
       } catch (err) {
         if (!(err instanceof ModelUnavailable)) console.error('audio: transcription failed', err);
-        const attempts = ch.attempts + 1;
+        // Only tries the model answered (or timed out on) count towards giving up: a speech server that is off for the
+        // whole night must not cost the night's words.
+        const away = modelAway(err);
+        const attempts = ch.attempts + (away ? 0 : 1);
+        this.away = away;
         run(this.d.db, 'UPDATE audio_chunks SET status = ?, attempts = ? WHERE id = ?', attempts >= 60 ? 'failed' : 'pending', attempts, chunkId);
         return 'pending';
       }
+      this.away = false;
       const words = this.wordsOf(t.segments, ch.start_ms, hint, this.soundNames(ch.world_id));
       run(this.d.db, "UPDATE audio_chunks SET status = 'done', source = 'server', words = ?, attempts = attempts + 1 WHERE id = ?", JSON.stringify(words), chunkId);
       await this.touch(ch.session_id, ch.start_ms, ch.end_ms);
@@ -515,12 +520,39 @@ export class Engine {
     return redone;
   }
 
+  /** The speech model was not there the last time it was asked. */
+  private away = false;
+
+  /**
+   * Transcribe chunks that are still waiting, oldest first: the model was away, or the server stopped while it was
+   * listening to them ('queued' and nobody working on it; the device was told they are here and never sends them again).
+   */
   async retryPending(limit = 25): Promise<number> {
     await this.expireAwaiting();
-    const rows = all<any>(this.d.db, "SELECT id FROM audio_chunks WHERE status = 'pending' AND file IS NOT NULL ORDER BY created_at LIMIT ?", limit);
+    if (!hasJob(this.d, 'audio')) return 0;
+    const rows = all<any>(this.d.db, "SELECT id FROM audio_chunks WHERE status IN ('pending', 'queued') AND file IS NOT NULL ORDER BY created_at LIMIT ?", limit);
     let n = 0;
-    for (const r of rows) if ((await this.process(r.id)) === 'done') n++;
+    for (const r of rows) {
+      const out = await this.process(r.id);
+      if (out === 'done') n++;
+      else if (out === 'pending' && this.away) break; // Still away: the rest would only wait for the same nothing.
+    }
     return n;
+  }
+
+  /**
+   * Sessions whose final transcript the server owes: it stopped while one was being made or before it began, or the
+   * session was closed on its own (summary.ts closeStaleSessions). Only the last day's, so an old recording is left as it is.
+   */
+  resumeFinals(at = Date.now()): string[] {
+    for (const f of all<any>(this.d.db, "SELECT session_id FROM audio_final WHERE status = 'running'")) {
+      if (!this.finalizing.has(f.session_id)) run(this.d.db, "UPDATE audio_final SET status = 'failed', step = 'Failed', error = 'The server restarted while this was being made', finished_at = NULL WHERE session_id = ?", f.session_id);
+    }
+    const due = all<any>(this.d.db, `SELECT s.id FROM audio_sessions s LEFT JOIN audio_final f ON f.session_id = s.id
+      WHERE s.stopped_at > ? AND (f.session_id IS NULL OR (f.status = 'failed' AND f.finished_at IS NULL)) AND EXISTS (SELECT 1 FROM audio_chunks c WHERE c.session_id = s.id)`, new Date(at - 864e5).toISOString())
+      .map((r) => String(r.id)).filter((x) => !this.refining.has(x) && !this.finalizing.has(x));
+    for (const x of due) this.scheduleRefine(x);
+    return due;
   }
 
   // ---- the final transcript ---------------------------------------------------------

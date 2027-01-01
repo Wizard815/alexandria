@@ -24,7 +24,7 @@
 import { alwaysNote } from '../mods/homebrew.ts';
 import { assistantNotes } from '../../core/notes.ts';
 import { enabledModFiles } from '../mods/store.ts';
-import { RECALL_Q, findMoments, momentsText, recallRules } from './recall.ts';
+import { RECALL_Q, findMoments, momentsText, recallRules, unpublishedNight, unpublishedText } from './recall.ts';
 import { notesPart } from './notebook.ts';
 import { preloadPart } from '../sessioncache/store.ts';
 import { bonusSheet, bonusText } from '../sheet/bonuses.ts';
@@ -381,6 +381,8 @@ export function kitPart(d: Deps, worldId: string, accountId: string): string {
  */
 export function recapPart(d: Deps, worldId: string, accountId: string): string {
   const L: string[] = [];
+  const night = unpublishedNight(d.db, worldId);
+  if (night) L.push(unpublishedText({ ...night, notes: clip(plain(night.notes), 1200) }));
   const logs = all<any>(d.db, 'SELECT number, title, summary FROM sessionlog_entries WHERE world_id = ? AND unpublished_at IS NULL ORDER BY number DESC LIMIT 4', worldId);
   if (logs.length) L.push(`Past sessions (newest first):\n${logs.map((x) => `- #${x.number}${x.title ? ` ${x.title}` : ''}: ${clip(plain(String(x.summary ?? '')), 450) || '(no summary)'}`).join('\n')}`);
   let v: ReturnType<typeof playerView> | null = null;

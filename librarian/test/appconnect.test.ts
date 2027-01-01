@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-appconnect-'));
 let base = '';
 let server: any;
+let deps: any;
 const T: Record<string, string> = {};
 let W = '';
 let W2 = '';
@@ -46,6 +47,7 @@ before(async () => {
     return fetch(input, init);
   };
   const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), fetch: fakeFetch, env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  deps = made.deps;
   server = made.app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -195,4 +197,21 @@ test('TestAppConnect_DeviceCodesForAppsWithoutABrowser', async () => {
   const r = await call('POST', '/oauth/token', undefined, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dev2.device_code });
   assert.equal(r.body.error, 'access_denied');
   assert.equal((await call('GET', '/api/connect/requests/ZZZZ-ZZZZ', T.gm)).status, 404);
+});
+
+test('TestAppConnect_ExpiredRequestsDoNotKeepNewAppsOut', async () => {
+  let r = await call('POST', '/oauth/device', undefined, { client_name: 'Noise' });
+  for (let i = 0; i < 310 && r.status === 200; i++) r = await call('POST', '/oauth/device', undefined, { client_name: 'Noise' });
+  assert.equal(r.status, 429, 'too many at once is refused');
+  // Ten minutes on, nobody can answer those any more.
+  deps.db.prepare('UPDATE app_requests SET expires_ms = ?').run(Date.now() - 1);
+  assert.equal((await call('POST', '/oauth/device', undefined, { client_name: 'A real app' })).status, 200);
+});
+
+test('TestAppConnect_AScribeKeyOfAnAdminDoesNotListApps', async () => {
+  await ok('POST', '/oauth/register', undefined, { client_name: 'Listed app', redirect_uris: [CALLBACK] });
+  assert.ok((await ok('GET', '/api/connect/clients', T.admin)).clients.length > 0);
+  const { createKey } = await import('../src/core/auth.ts');
+  const admin = (await ok('GET', '/api/me', T.admin)).account.id;
+  assert.equal((await call('GET', '/api/connect/clients', createKey(deps.db, admin, 'scribe', 'k', W, 'read').key)).status, 403);
 });
