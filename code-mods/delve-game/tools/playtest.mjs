@@ -66,7 +66,7 @@ for (const [name, notes] of [['Gatehouse', 'Rusted portcullis'], ['Bone hall', '
 const id = (n) => rooms.find((r) => r.name === n)?.id;
 await api('POST', `${A}/delve/d/${dv.id}/traps`, gm, { name: 'Scything blade', trigger: 'The third flagstone', check: 'DEX save DC 14', effect: '2d10 slashing', roomId: id('Bone hall') });
 await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: {
-  [id('Bone hall')]: { from: id('Gatehouse') }, [id('Flooded well room')]: { from: id('Gatehouse'), kind: 'water' }, [id('Chapel of hours')]: { from: id('Bone hall'), kind: 'shrine' },
+  [id('Bone hall')]: { from: id('Gatehouse') }, [id('Flooded well room')]: { from: id('Gatehouse'), kind: 'water', content: 'foes', foes: '2 skeletons' }, [id('Chapel of hours')]: { from: id('Bone hall'), kind: 'shrine' },
   [id('Ossuary')]: { from: id('Chapel of hours'), kind: 'lair', lock: 13 }, [id('Collapsed stair')]: { from: id('Ossuary'), kind: 'stairs' }, [id("Embalmer's den")]: { from: id('Ossuary'), kind: 'treasure' },
 } });
 await api('POST', `${A}/delve/d/${dv.id}/rooms/${id('Gatehouse')}/enter`, gm, {});
