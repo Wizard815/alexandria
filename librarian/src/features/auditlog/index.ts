@@ -94,7 +94,9 @@ function rangeOf(d: Deps, req: any, res: any): Range {
   const sessionId = typeof req.query.session === 'string' && req.query.session ? str(req.query.session, 'session', { max: 80 }) : null;
   const from = req.query.from ? isoDate(req.query.from, 'from') : null;
   const to = req.query.to ? isoDate(req.query.to, 'to') : null;
-  const isAdmin = !!(res.locals.auth as Auth | undefined)?.account?.is_admin;
+  // A scribe key never carries admin rights, even on an admin's account.
+  const auth = res.locals.auth as Auth | undefined;
+  const isAdmin = !!auth?.account?.is_admin && auth.via !== 'scribe_key';
   if (sessionId && !sessionSpan(d.db, c.world.id, sessionId)) throw new HttpError(404, 'No such session in this world');
   return { worldId: c.world.id, sessionId, from, to, withServer: isAdmin && req.query.server !== '0' };
 }

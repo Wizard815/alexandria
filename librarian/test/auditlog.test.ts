@@ -257,3 +257,16 @@ test('TestAuditLog_ClosedReportsGoAfterTheirDaysOpenOnesStay', async () => {
     assert.equal((await k.ok('GET', k.w('/auditlog/reports'), k.T.gm)).reports.length, 1, 'the open one stays');
   } finally { k.close(); }
 });
+
+test('TestAuditLog_AnAdminsScribeKeyDoesNotReadTheServersOwnEntries', async () => {
+  const k = await boot();
+  try {
+    // The admin runs this table too, and gave an AI app a key for it.
+    run(k.deps.db, "INSERT INTO members (world_id, account_id, role) SELECT ?, id, 'gm' FROM accounts WHERE username = 'wizard'", k.W);
+    trail(k.deps.db, { worldId: null, kind: 'server', name: 'server-only entry' });
+    const key = (await k.ok('POST', '/api/keys', k.T.admin, { scope: 'scribe', worldId: k.W, label: 'ai', access: 'read' })).key;
+    const has = async (t: string) => (await k.ok('GET', k.w('/auditlog?limit=200'), t)).entries.some((e: any) => e.name === 'server-only entry');
+    assert.equal(await has(k.T.admin), true, 'signed in, the admin sees them');
+    assert.equal(await has(key), false, 'a key for one world does not');
+  } finally { k.close(); }
+});
