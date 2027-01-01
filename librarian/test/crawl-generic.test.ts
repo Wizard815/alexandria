@@ -4,13 +4,14 @@
 // Endpoints left unused are never called. Synthetic data only.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, one, run } from '../src/core/db.ts';
 import { calendarsFor, timelinesFor } from '../src/intake/records.ts';
 import { mintTicket } from '../src/core/ticket.ts';
 import { discoverApi, endpointUsable, guessRole, mapFields, mapRoleFields } from '../src/intake/connectors/apiSetup.ts';
-import { privateHost } from '../src/intake/connectors/api.ts';
+import { genericApi, privateHost } from '../src/intake/connectors/api.ts';
 import { cleanEndpoints } from '../src/intake/connectors/apiEndpoints.ts';
 import { depthCounts, resetBuckets } from '../src/intake/tiers.ts';
 
@@ -547,7 +548,7 @@ test('CrawlGeneric_CalendarAndPictureEndpointsAreGuessedWithTheirFields', async 
 });
 
 test('CrawlGeneric_AddressesOnPrivateHostsAreNeverFetched', () => {
-  for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.0.5', '172.20.0.1', '169.254.169.254', '[::1]', 'printer.local', 'db.internal', '100.64.0.1']) assert.equal(privateHost(h), true, h);
+  for (const h of ['localhost', 'localhost.', 'db.internal.', '127.0.0.1', '10.1.2.3', '192.168.0.5', '172.20.0.1', '169.254.169.254', '[::1]', 'printer.local', 'db.internal', '100.64.0.1']) assert.equal(privateHost(h), true, h);
   for (const h of ['cdn.example.net', '93.184.216.34', '172.32.0.1']) assert.equal(privateHost(h), false, h);
 });
 
@@ -635,4 +636,19 @@ test('CrawlGeneric_AMapRoleIsGuessedForMapFileEndpointsAndReviewedLikePictures',
   const f = mapRoleFields('map', [{ name: 'id', kind: 'string', samples: ['1'] }, { name: 'name', kind: 'string', samples: ['A'] }, { name: 'file_url', kind: 'string', samples: ['/f/a.png'] }, { name: 'page_id', kind: 'string', samples: ['p1'] }], { fields: { idField: 'id', titleField: 'name' }, score: 0.5, notes: [] });
   assert.equal(f?.fields.urlField, 'file_url');
   assert.equal(f?.fields.pageField, 'page_id');
+});
+
+test('CrawlGeneric_ATokenHeaderIsNotSentOnWhenTheApiRedirectsToAnotherHost', async () => {
+  const seen: (string | undefined)[] = [];
+  const listen = async (h: http.RequestListener) => { const s = http.createServer(h); await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r())); cleanups.push(() => { s.closeAllConnections(); s.close(); }); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; };
+  const other = await listen((q, r) => { seen.push(q.headers['x-api-key'] as string | undefined); r.setHeader('Content-Type', 'application/json'); r.end('[{"id":1,"name":"Moved"}]'); });
+  const own: (string | undefined)[] = [];
+  const api = await listen((q, r) => { own.push(q.headers['x-api-key'] as string | undefined); r.writeHead(302, { Location: q.url === '/list' ? '/moved' : `${other}/list` }); r.end(); });
+  const cfg = { url: `${api}/list`, token: 'sekret', authHeader: 'X-Api-Key', idField: 'id', titleField: 'name', paging: 'none' };
+  const t = await genericApi.test!(cfg, { fetch, signal: new AbortController().signal, log: () => {}, env: {} } as any);
+  assert.equal(t.ok, true, 'the redirect is still followed');
+  assert.deepEqual(own, ['sekret', 'sekret'], 'the API itself gets the token, on its own redirects too');
+  await discoverApi(fetch, { baseUrl: api, token: 'sekret', authHeader: 'X-Api-Key' } as any);
+  assert.ok(seen.length > 1);
+  assert.ok(seen.every((x) => x === undefined), 'the other host never sees it');
 });

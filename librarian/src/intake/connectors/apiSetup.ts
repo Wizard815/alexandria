@@ -13,7 +13,7 @@
 // Nothing is saved or imported here, and nothing marked unsure is used: an
 // endpoint stays unused until the GM assigns it a role.
 import { type ApiEndpoint, type Role, type Paging, ROLES, PAGE_ROLES, cleanEndpoints } from './apiEndpoints.ts';
-import { pick } from './api.ts';
+import { fetchKeepingToken, pick } from './api.ts';
 
 export const SPEC_PATHS = ['/openapi.json', '/swagger.json', '/v1/openapi.json', '/api-docs', '/.well-known/openapi'];
 const MAX_SAMPLES = 8;
@@ -403,7 +403,7 @@ export async function discoverApi(fetchFn: typeof fetch, input: DiscoverInput, s
     const timer = setTimeout(() => ctl.abort(), 15_000);
     signal?.addEventListener('abort', () => ctl.abort(), { once: true });
     try {
-      const r = await fetchFn(url, { headers: hdr(url), signal: ctl.signal });
+      const r = await fetchKeepingToken(fetchFn, url, hdr(url), ctl.signal);
       let json: any = null;
       try { json = await r.json(); } catch { /* not JSON */ }
       return { status: r.status, json };
