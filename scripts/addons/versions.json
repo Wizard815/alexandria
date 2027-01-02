@@ -38,8 +38,8 @@
       "sha": "eef219f3d7943b7338384f0bb3da9aafb54b5ddd7080f6583026ae6466935346"
     },
     "encounter-dry-run": {
-      "version": "1.0.0",
-      "sha": "0a0a21d09af36f65a25170fac51b65c499ffab4ad3fb5589841fe9626b78eb9e"
+      "version": "1.1.0",
+      "sha": "ab66c8cd7358a1d7810ddbc1dd435ef1f8fe4a09c9d117d4ff346820d194b146"
     },
     "encounters": {
       "version": "1.0.2",

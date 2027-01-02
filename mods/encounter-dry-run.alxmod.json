@@ -2,9 +2,9 @@
   "kit": 2,
   "id": "encounter-dry-run",
   "name": "Encounter dry run",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Alexandria",
-  "summary": "Before the session, see how hard a fight is (XP budget) and run it 500 times for the odds.",
+  "summary": "Before the session, see how hard a fight is, run it hundreds of times on a grid, compare versions of a creature and watch a fight.",
   "alexandria": ">=0.1",
   "audience": "gm",
   "targets": { "builtFor": [], "worksWith": ["combat", "encounters", "generators", "assistant", "theatre-of-mind", "initiative-pack"] },
@@ -12,11 +12,15 @@
     {
       "term": "Encounter dry run",
       "text": "On the **Dry run** tab of Mods, list the party and the foes (or press **From the combat tracker**) and run it. You get the foes' XP against the party's low, moderate and high budgets, and the odds from quick simulated fights: how often the party wins, how often someone goes down, how often everyone does, and how many rounds it takes. The simulation has no spells, healing, movement or tactics, so treat it as a rough guide."
+    },
+    {
+      "term": "Battle simulator",
+      "text": "The **Battle simulator** tab of Mods plays whole fights on a grid: movement, walls, attacks, spells, healing and legendary actions. Heroes come from the players' sheets and creatures from the Compendium or a pasted stat block. Change a number and run it again to compare versions, try a range, see which way of playing the creature is hardest on the party, and watch a fight step by step. It changes nothing in the world."
     }
   ],
   "assistant": {
-    "words": ["dry run", "encounter difficulty", "how hard is this fight", "too deadly", "balance the encounter", "simulate the fight"],
-    "tools": ["encounter_dry_run"],
-    "gm": "Encounter dry run is on. When the GM asks how hard a fight is, call encounter_dry_run (no arguments reads the combat tracker; or pass party levels and foes by CR). Give the difficulty word and the win / someone down / wipe odds in one or two lines, say it is a rough guide (no spells or healing), and suggest one change (add or remove a foe, lower a CR) if it looks over the top."
+    "words": ["dry run", "encounter difficulty", "how hard is this fight", "too deadly", "balance the encounter", "simulate the fight", "battle simulator", "is this creature built well"],
+    "tools": ["encounter_dry_run", "battle_simulator"],
+    "gm": "Encounter dry run is on. When the GM asks how hard a fight is, call encounter_dry_run (no arguments reads the combat tracker; or pass party levels and foes by CR). Give the difficulty word and the win / someone down / wipe odds in one or two lines, say it is a rough guide (no spells or healing), and suggest one change (add or remove a foe, lower a CR) if it looks over the top. When the GM asks whether a creature is built well, or how a change would play, call battle_simulator with the creature's Compendium name (or none, for the tracker's foes) and a few versions that each change one or two numbers. Compare the versions in a short list, name what was guessed about the heroes, and recommend one. It saves nothing: the GM makes the change."
   }
 }

@@ -1,10 +1,12 @@
 // Encounter dry run: a Dry run tab on the GM's Mods page while the house rule is on. List the party and the foes, or
 // take them from the combat tracker, and see the XP difficulty and the odds from quick simulated fights.
+// The Battle simulator tab (Arena.tsx) plays whole fights on a grid.
 // Server: librarian/src/features/dryrun; the house rule: mods/encounter-dry-run.alxmod.json.
 import { useState } from 'react';
 import type { WebFeature } from '../registry.ts';
 import { useWorld } from '../../lib/world.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
+import { Arena } from './Arena.tsx';
 
 interface PartyRow { name: string; level: number }
 interface FoeRow { name: string; cr: string; count: number }
@@ -79,6 +81,6 @@ function DryRun() {
 
 const feature: WebFeature = {
   id: 'dryrun',
-  houseRuleTabs: [{ mod: 'encounter-dry-run', title: 'Dry run', component: DryRun }],
+  houseRuleTabs: [{ mod: 'encounter-dry-run', title: 'Dry run', component: DryRun }, { mod: 'encounter-dry-run', title: 'Battle simulator', component: Arena }],
 };
 export default feature;

@@ -457,6 +457,7 @@ const ARGS: Record<string, Maker> = {
   list_pbp_threads: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return {}; },
   read_pbp_thread: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return { thread: (await gm('POST', '/pbp', { title: 'Coverage scene' })).id }; },
   close_pbp_thread: async () => { await gm('PUT', '/mods/play-by-post/enabled', { on: true }); return { thread: (await gm('POST', '/pbp', { title: 'Coverage close' })).id, summary: 'It ended.' }; },
+  battle_simulator: async () => { await gm('PUT', '/mods/encounter-dry-run/enabled', { on: true }); return { creature: 'Ogre', runs: 20, versions: [{ label: 'Tougher', changes: { hp: 120 } }] }; },
   encounter_dry_run: async () => { await gm('PUT', '/mods/encounter-dry-run/enabled', { on: true }); return { party: [{ level: 3 }, { level: 3 }], foes: [{ name: 'Ogre', cr: 2 }] }; },
   house_rule_grant: async () => { await gm('PUT', '/mods/inspiration-rerolls/enabled', { on: true }); return { mod: 'inspiration-rerolls', player: ID.tom, resource: 'gm', note: 'Stayed in character' }; },
   downtime_suggest: async () => { await dtOn(); return { player: 'jess', want: 'earn money' }; },
