@@ -234,6 +234,7 @@ CREATE TABLE IF NOT EXISTS presence (
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   location TEXT NOT NULL,
   at TEXT NOT NULL,
+  since TEXT,
   PRIMARY KEY (world_id, account_id)
 );
 
@@ -524,6 +525,8 @@ function migrate(db: DB) {
   const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name);
   // Keys made before read/write access existed stay read-only.
   if (!cols('api_keys').includes('access')) db.exec(`ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read'`);
+  // When the person checked in (at is renewed while their app stays open).
+  if (!cols('presence').includes('since')) db.exec('ALTER TABLE presence ADD COLUMN since TEXT');
   // A GM change to the party stash told to one player only (the rest of the party never sees it).
   if (!cols('item_changes').includes('only_id')) db.exec('ALTER TABLE item_changes ADD COLUMN only_id TEXT');
   // Sleight of hand: a player's secret move in or out of the party stash. Only the GM, the mover and the players

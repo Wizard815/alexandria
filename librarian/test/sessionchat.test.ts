@@ -10,6 +10,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { all, run, one } from '../src/core/db.ts';
+import { touchPresence } from '../src/core/presence.ts';
 import { parseRoll } from '../src/features/sessionchat/dice.ts';
 import { toolsFor } from '../src/routes/mcpServer.ts';
 
@@ -482,4 +483,26 @@ test('TestSessionChat_RecordingOrPresenceStartsASession', async () => {
   await say('jess', 'table', 'we are live');
   await ok('DELETE', `/api/worlds/${W}/live/presence`, T.jess);
   assert.equal((await ok('GET', C('/current'), T.tom)).session, null);
+});
+
+test('TestSessionChat_TheGMAloneDoesNotStartASession', async () => {
+  const here = (who: string) => ok('PUT', `/api/worlds/${W}/live/presence`, T[who], { location: 'At the table' });
+  const current = async () => (await ok('GET', C('/current'), T.gm)).session;
+  await new Promise((r) => setTimeout(r, 20));
+  await here('gm');
+  assert.equal(await current(), null, 'the GM checking in alone is not a game night');
+  await here('jess');
+  const s = await current();
+  assert.equal(s.source, 'live');
+  // Ended by the GM while everyone's app stays open: still checked in, but no new session opens by itself.
+  await ok('POST', C('/sessions/end'), T.gm, {});
+  await new Promise((r) => setTimeout(r, 20));
+  touchPresence(deps.db, W, ID.gm); touchPresence(deps.db, W, ID.jess);
+  assert.equal(await current(), null);
+  assert.equal((await ok('GET', `/api/worlds/${W}/live`, T.gm)).here.length, 2);
+  // Someone pressing I'm here again does.
+  await here('jess');
+  assert.ok(await current());
+  await ok('DELETE', `/api/worlds/${W}/live/presence/all`, T.gm);
+  assert.equal(await current(), null);
 });

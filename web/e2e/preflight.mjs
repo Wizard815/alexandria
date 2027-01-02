@@ -33,6 +33,7 @@ try {
   await api('POST', '/sessionchat/sessions/end').catch(() => {});
   const st = await api('GET', '/audio/status').catch(() => null);
   if (st?.recording && st.session?.id) await api('POST', `/audio/sessions/${st.session.id}/stop`).catch(() => {});
+  await api('POST', '/sessionlog/closing/close').catch(() => {}); // its recap is approved, so a new session can start
 
   for (const [size, name] of [[{ width: 1440, height: 900 }, 'desktop'], [{ width: 390, height: 844 }, 'phone']]) {
     const { page } = await signIn(browser, base, 'gm', 'game master 123', size);

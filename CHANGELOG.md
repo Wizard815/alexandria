@@ -113,6 +113,11 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- A session where nothing happened makes no recap, and a recap still waiting for you is never replaced. While one waits, a
+  new session can't start: approve the recap, or press Carry on as part 2 to go on with the same session. Earlier drafts
+  all stay on Recaps to pick from ([docs/MODELS.md](docs/MODELS.md#ending-a-session))
+- The Game Master checking in alone no longer starts a game night, and ending a session no longer opens another one while
+  people are still checked in
 - Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that
   missed their styling have it, small grey text is easier to read, the Game Master's tabs stay on one row on a
   laptop, pages jump less while they load, and on phones the Add button no longer covers the name field in Combat

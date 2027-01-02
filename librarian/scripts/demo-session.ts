@@ -170,6 +170,8 @@ check(JSON.stringify(await gm('GET', '/people')).includes('Velmira') && JSON.str
 const rec = await step('Start the session: models warm, recording starts, players consent', async () => {
   // The previous night's table chat is still open in the seeded demo.
   if ((await gm('GET', '/sessionchat/current')).session) await gm('POST', '/sessionchat/sessions/end', {});
+  // Its recap is approved first: no new session starts while one waits.
+  if ((await gm('GET', '/sessionlog/closing')).waiting) await gm('POST', '/sessionlog/closing/close', {});
   await api('PUT', '/api/admin/models/lifecycle', adminTok, { policies: { chat: 'hold', audit: 'hold', audio: 'hold', extra: 'hold' } });
   for (const p of Object.values(P)) await api('POST', `${W}/audio/consent`, p.token, { agree: true });
   const consents = await gm('GET', '/audio/consents');
