@@ -18,16 +18,20 @@
 //   GET/PUT .../looks[/:who]  30 hero looks, one per player (players their own, the GM anyone's)
 //   GET/POST/PUT/DELETE .../foes[/:id]  (GM) the Foes list: 16 defaults (rules.mjs) plus the GM's own
 //   GET/PUT .../party/:run  who dives, companions (GM), fight stats from sheets and packs (GM; a player their own)
+//   GET/POST/PUT .../fight/:run, POST .../fight/:run/act|cond|end   the turn-based board (fight.mjs)
+//   POST .../apply/:aid     (GM) after a fight: spent spell slots and changed conditions onto a player's sheet
 //
 // Live event `delve` on a move, so every open Delve page (and game) catches up.
 
+import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, normalize, extname, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, cleanDraft, draftMessages, gatherSources, tableRows } from './draft.mjs';
-import { act as fightAct, current as fightCurrent, fightResult, fightView, newFight, unit as fightUnit } from './fight.mjs';
-import { CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
+import { act as fightAct, current as fightCurrent, dying, fightResult, fightView, healthOf, newFight, setCond, unit as fightUnit } from './fight.mjs';
+import { CONTENTS, DOORS, PREMADE, TEMPLATES, asTemplate, checkDraft, generate } from './templates.mjs';
+import { BOARD_ONLY, CONDITIONS, CUSTOM, DEFAULT_FOES, FOE_LOOKS, LOOKS, ROOM_KINDS, cleanFoe, cleanNpc, heroStats, lookOf, potionDice } from './rules.mjs';
 
 const ID = 'delve-game';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -98,6 +102,15 @@ const SCHEMA = `
     png TEXT NOT NULL,
     by_id TEXT NOT NULL,
     created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS delve_game_templates (
+    id TEXT PRIMARY KEY,
+    world_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    blurb TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1,
+    draft TEXT NOT NULL,
+    created_at TEXT NOT NULL
   );`;
 
 // Columns added after 0.1.0: the run's party (who is not diving, companions), the dungeon plan (which room opens off
@@ -105,6 +118,9 @@ const SCHEMA = `
 function migrate(db) {
   const cols = db.prepare('PRAGMA table_info(delve_game_state)').all().map((c) => c.name);
   for (const c of ['party', 'rooms', 'votes', 'fight']) if (!cols.includes(c)) db.exec(`ALTER TABLE delve_game_state ADD COLUMN ${c} TEXT NOT NULL DEFAULT '{}'`);
+  // 0.5: a foe's saving throw bonus and the condition its hit gives ({ save, rider })
+  const foeCols = db.prepare('PRAGMA table_info(delve_game_foes)').all().map((c) => c.name);
+  if (!foeCols.includes('extra')) db.exec("ALTER TABLE delve_game_foes ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'");
 }
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
@@ -150,6 +166,34 @@ async function selfCall(req, method, path, body) {
   return j;
 }
 
+/**
+ * Each player's page in the world's spell book (features/spells), for the party's fight numbers: the spells they
+ * know, their spell level and casting ability, and in a world that casts with mana (the MANA house rule) their pool,
+ * the cost table and each spell's own cost. Asked as the caller, so a player gets only their own. A world without
+ * the spell book (or a player without a page) gets nothing here, and the sheet's own spells and slots count.
+ */
+async function booksOf(req, res, d) {
+  const out = {};
+  let book;
+  try { book = await selfCall(req, 'GET', '/spells'); } catch { return out; }
+  const w = worldOf(res);
+  const ids = all(d, "SELECT account_id AS id FROM members WHERE world_id = ? AND role = 'player'", w).map((x) => x.id)
+    .filter((id) => isGM(res) || id === me(res));
+  for (const aid of ids) {
+    let c;
+    try { c = await selfCall(req, 'GET', `/spells/characters/${encodeURIComponent(aid)}`); } catch { continue; }
+    const score = c?.castingAbility ? Number(c.abilities?.[c.castingAbility]) : NaN;
+    const mana = book?.mana?.on && c?.mana?.on && c.mana.max != null
+      ? { now: c.mana.now ?? c.mana.max, max: c.mana.max, top: c.mana.maxCastLevel ?? null, costs: book.mana.costs, over: book.mana.overdraw === true }
+      : null;
+    out[aid] = {
+      names: (Array.isArray(c?.known) ? c.known : []).map((s) => ({ name: String(s?.name ?? ''), cost: s?.manaCost ?? null })).filter((s) => s.name),
+      level: c?.level ?? null, castMod: Number.isFinite(score) ? Math.floor((score - 10) / 2) : null, mana,
+    };
+  }
+  return out;
+}
+
 /** cleanFoe/cleanNpc throw plain messages: a 400 here. */
 const bad = (fn) => { try { return fn(); } catch (e) { throw fail(400, e.message); } };
 
@@ -182,6 +226,29 @@ export function cleanFx(fx) {
   };
 }
 
+/**
+ * The replay as a player (who: their account id) gets it: hit points for their own hero only. The foes and the other
+ * heroes have how hurt they look (healthOf), at the start and as a sixth number on each blow or heal that lands on them.
+ */
+export function fxForPlayers(fx, who = '') {
+  if (!Array.isArray(fx?.foes) || !Array.isArray(fx?.blows)) return fx;
+  const heroes = Array.isArray(fx.heroes) ? fx.heroes : [];
+  const side = (list) => list.map((u) => ({ now: u.hp, max: u.maxHp ?? u.hp, own: !!who && u.id === who }));
+  const H = side(heroes), F = side(fx.foes);
+  return {
+    ...fx, foes: fx.foes.map((f) => ({ look: f.look })),
+    heroes: heroes.map((h, i) => (H[i].own ? h : { id: h.id, look: h.look, health: healthOf(h.hp, h.maxHp) })),
+    blows: fx.blows.map((b) => {
+      const [from, , target, amount, kind] = b;
+      if (kind === 1) return b;
+      const heals = kind === 2 || kind === 3, t = (from === 0 && !heals ? F : H)[target];
+      if (!t) return b;
+      t.now = heals ? Math.min(t.max, Math.max(0, t.now) + amount) : Math.max(0, t.now - amount);
+      return t.own ? b : [...b, healthOf(t.now, t.max)];
+    }),
+  };
+}
+
 function rowOf(d, runId) {
   return one(d, 'SELECT * FROM delve_game_state WHERE run_id = ?', runId);
 }
@@ -211,23 +278,47 @@ function votesOut(d, worldId, row) {
 
 /** The dungeon plan: { roomId: { from, kind } } for rooms that still exist. */
 function roomsOut(d, runId, row, gm = true) {
-  const ids = new Set(all(d, 'SELECT id FROM delve_rooms WHERE run_id = ?', runId).map((x) => x.id));
+  const states = new Map(all(d, 'SELECT id, state FROM delve_rooms WHERE run_id = ?', runId).map((x) => [x.id, x.state]));
+  const ids = new Set(states.keys());
   const out = {};
-  for (const [id, v] of Object.entries(json(row?.rooms, {}))) {
+  const plan = json(row?.rooms, {});
+  const been = (id) => states.has(id) && states.get(id) !== 'unexplored';
+  const unfound = (id) => plan[id]?.door === 'secret' && !plan[id].open && !been(id);
+  // rooms only reached through a secret door nobody has found are as unknown to players as the door itself
+  const behind = (id) => {
+    for (let at = plan[id]?.from, n = 0; at && n < 60 && !been(at); at = plan[at]?.from, n++) if (unfound(at)) return true;
+    return false;
+  };
+  // (a room with no 'opens off' in the plan is placed by the game, so its neighbours are not known here)
+  const near = (id) => been(id) || !plan[id]?.from || !!plan[id]?.open || been(plan[id]?.from) || (plan[id]?.links ?? []).some(been) || Object.entries(plan).some(([o, x]) => been(o) && x?.links?.includes(id));
+  for (const [id, v] of Object.entries(plan)) {
     if (!ids.has(id)) continue;
-    out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: ROOM_KINDS.includes(v?.kind) ? v.kind : 'room' };
+    const door = DOORS.includes(v?.door) ? v.door : (Number(v?.lock) || 0) > 0 ? 'locked' : 'open';
+    // a secret door nobody has found: players' maps keep its place (so nothing moves when it is found) but do not
+    // show it, and they do not learn its kind or links
+    if (!gm && (unfound(id) || (!been(id) && !(v?.links ?? []).some(been) && behind(id)))) { out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: 'room', hidden: true }; continue; }
+    // a room further on: its place on the map only, until the party stands next to it
+    if (!gm && !near(id)) { out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: 'room' }; continue; }
+    out[id] = { from: v?.from && ids.has(v.from) && v.from !== id ? v.from : '', kind: !gm && !been(id) ? 'room' : ROOM_KINDS.includes(v?.kind) ? v.kind : 'room', door };
     // a locked door into the room: its DC is the Game Master's; everyone sees that it is locked, and when it opens
     const lock = Number(v?.lock) || 0;
     if (lock > 0) Object.assign(out[id], gm ? { lock, open: !!v.open } : { locked: true, open: !!v.open });
+    const links = (Array.isArray(v?.links) ? v.links : []).filter((x) => ids.has(x) && x !== id);
+    if (links.length) out[id].links = links;
+    // what is in it: the Game Master's
+    if (gm && CONTENTS.includes(v?.content) && v.content !== 'empty') out[id].content = v.content;
+    if (gm && v?.foes) out[id].foes = String(v.foes);
   }
+  // players: no links to rooms they cannot see
+  if (!gm) for (const v of Object.values(out)) if (v.links) v.links = v.links.filter((x) => out[x] && !out[x].hidden);
   return out;
 }
 
-function stateOut(d, runId, worldId, gm = true) {
+function stateOut(d, runId, worldId, gm = true, who = '') {
   const s = rowOf(d, runId);
   // the same order as the Delve addon lists rooms, so the map is laid out the same for everyone
   const order = all(d, 'SELECT id FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', runId).map((x) => x.id);
-  return { runId, atRoom: s?.at_room ?? '', order, fx: json(s?.fx, {}), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
+  return { runId, atRoom: s?.at_room ?? '', order, fx: gm ? json(s?.fx, {}) : fxForPlayers(json(s?.fx, {}), who), rooms: roomsOut(d, runId, s, gm), votes: votesOut(d, worldId, s), fighting: !!json(s?.fight, {}).v };
 }
 
 /**
@@ -253,16 +344,56 @@ function looksOf(d, worldId) {
 
 function foesOf(d, worldId) {
   const own = all(d, 'SELECT * FROM delve_game_foes WHERE world_id = ? ORDER BY name', worldId)
-    .map((f) => ({ id: f.id, name: f.name, look: f.look, hp: f.hp, ac: f.ac, hit: f.hit, damage: f.damage, words: f.words, own: true }));
+    .map((f) => ({ id: f.id, name: f.name, look: f.look, hp: f.hp, ac: f.ac, hit: f.hit, damage: f.damage, words: f.words, ...foeExtra(f.extra), own: true }));
   return [...own, ...DEFAULT_FOES.filter((f) => !own.some((o) => o.name.toLowerCase() === f.name.toLowerCase())).map((f) => ({ ...f, own: false }))];
 }
 
+/** A foe's 0.5 extras kept as JSON: { save?, rider? }. */
+const foeExtra = (s) => { const x = json(s, {}); return { ...(Number.isFinite(x.save) ? { save: x.save } : {}), ...(x.rider ? { rider: x.rider } : {}) }; };
+const extraOf = (f) => JSON.stringify({ ...(f.save !== undefined ? { save: f.save } : {}), ...(f.rider ? { rider: f.rider } : {}) });
+
 function characterOf(d, worldId, aid) {
   let row;
-  try { row = one(d, 'SELECT hp, max_hp, modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid); } catch { return { vitals: {}, character: null }; }
+  try { row = one(d, 'SELECT hp, max_hp, conditions, modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid); } catch { return { vitals: {}, character: null }; }
   const mods = json(row?.modules, []);
   const ch = Array.isArray(mods) ? mods.find((m) => m?.type === 'character')?.data ?? null : null;
-  return { vitals: { hp: row?.hp ?? undefined, maxHp: row?.max_hp ?? undefined }, character: ch };
+  // the Counters module holds the spell slots the player ticks in play ("Spell slots L1")
+  const counters = Array.isArray(mods) ? mods.filter((m) => m?.type === 'counters').flatMap((m) => (Array.isArray(m.data?.entries) ? m.data.entries : [])) : [];
+  const conds = (() => { try { return JSON.parse(row?.conditions ?? '[]'); } catch { return []; } })();
+  return { vitals: { hp: row?.hp ?? undefined, maxHp: row?.max_hp ?? undefined, conditions: Array.isArray(conds) ? conds : [] }, character: ch, counters };
+}
+
+/**
+ * Takes spent spell slots off a sheet (the GM's Apply card after a fight): the Counters rows ("Spell slots L2",
+ * "Pact slots (L3)") when the sheet has them, else the Character module's own slots. spent: { '1': n, pact: n }.
+ */
+function spendSlots(d, worldId, aid, spent) {
+  const row = one(d, 'SELECT modules FROM sheets WHERE world_id = ? AND account_id = ?', worldId, aid);
+  const mods = json(row?.modules, null);
+  if (!Array.isArray(mods)) return [];
+  const want = (k) => Math.max(0, Math.min(20, Math.round(Number(spent?.[k]) || 0)));
+  const done = [];
+  let hit = false;
+  for (const m of mods.filter((x) => x?.type === 'counters' && Array.isArray(x.data?.entries))) {
+    for (const e of m.data.entries) {
+      const label = String(e?.label ?? '');
+      const lv = (/l(\d)/i.exec(label) ?? [])[1];
+      if (!lv || !/^(spell slots l\d|pact slots)/i.test(label)) continue;
+      hit = true;
+      const n = /^pact/i.test(label) ? want('pact') : want(lv);
+      if (n) { e.value = Math.max(0, (Number(e.value) || 0) - n); done.push(`${label} -${n}`); }
+    }
+  }
+  if (!hit) {
+    const ch = mods.find((x) => x?.type === 'character')?.data;
+    for (const sl of Array.isArray(ch?.slots) ? ch.slots : []) {
+      const n = want(String(sl.level));
+      if (n) { sl.used = Math.min(Number(sl.max) || 0, (Number(sl.used) || 0) + n); done.push(`L${sl.level} -${n}`); }
+    }
+    if (ch?.pact && want('pact')) { ch.pact.used = Math.min(Number(ch.pact.max) || 0, (Number(ch.pact.used) || 0) + want('pact')); done.push(`pact -${want('pact')}`); }
+  }
+  if (done.length) run(d, 'UPDATE sheets SET modules = ?, updated_at = ? WHERE world_id = ? AND account_id = ?', JSON.stringify(mods), now(), worldId, aid);
+  return done;
 }
 
 function itemsOf(d, worldId, owner) {
@@ -277,7 +408,7 @@ function itemsOf(d, worldId, owner) {
  * The run's party: every player in the world who is diving (the GM can leave some out) and the GM's companions.
  * The GM gets fight stats (from sheets and inventories); a player gets names and looks, and their own stats.
  */
-function partyOut(d, res, runId) {
+function partyOut(d, res, runId, books = {}) {
   const w = worldOf(res);
   const row = rowOf(d, runId);
   const party = json(row?.party, {});
@@ -289,7 +420,7 @@ function partyOut(d, res, runId) {
   const heroes = [];
   players.forEach((p, i) => {
     const h = { id: p.id, kind: 'pc', name: p.character_name || p.display_name, look: looks[p.id] ?? (i * 7) % LOOKS, diving: !out.has(p.id), mine: p.id === me(res) };
-    if (gm || h.mine) Object.assign(h, heroStats({ ...characterOf(d, w, p.id), items: itemsOf(d, w, p.id) }));
+    if (gm || h.mine) Object.assign(h, heroStats({ ...characterOf(d, w, p.id), items: itemsOf(d, w, p.id), book: books[p.id] ?? null }));
     heroes.push(h);
   });
   for (const n of Array.isArray(party.npcs) ? party.npcs : []) {
@@ -361,7 +492,7 @@ export default {
     r.get('/info', handler(() => ({ version: MANIFEST.version, built: built(), play: `${PLAY_PATH}index.html`, looks: LOOKS, foeLooks: FOE_LOOKS, roomKinds: ROOM_KINDS })));
 
     // ---- where the party stands, the last quick fight, the dungeon plan, votes ----
-    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res), isGM(res))));
+    r.get('/state/:run', handler((req, res) => stateOut(d, runOf(d, res, String(req.params.run)).id, W(res), isGM(res), me(res))));
     r.put('/state/:run', handler((req, res) => {
       gmOnly(res, 'Only the Game Master moves the party');
       const x = runOf(d, res, String(req.params.run));
@@ -375,7 +506,7 @@ export default {
       }
       if (b.fx !== undefined) patch.fx = JSON.stringify(cleanFx(b.fx));
       saveRow(d, x.id, W(res), patch);
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // The dungeon plan (GM): { rooms: { roomId: { from: roomId | '', kind } } }. `from` is the room it opens off; the
@@ -394,7 +525,15 @@ export default {
         if (!ROOM_KINDS.includes(kind)) throw fail(400, `kind must be one of ${ROOM_KINDS.join(', ')}`);
         const lock = v?.lock !== undefined ? int(v.lock, 0, 30) : Number(prev[id]?.lock) || 0;
         const open = v?.open !== undefined ? !!v.open : !!prev[id]?.open;
-        next[id] = { from, kind, ...(lock ? { lock, open } : {}) };
+        const door = String(v?.door ?? prev[id]?.door ?? (lock ? 'locked' : 'open'));
+        if (!DOORS.includes(door)) throw fail(400, `door must be one of ${DOORS.join(', ')}`);
+        const links = v?.links !== undefined ? (Array.isArray(v.links) ? v.links.map(String) : []) : prev[id]?.links ?? [];
+        if (links.some((l) => !ids.has(l) || l === id)) throw fail(400, 'links must be other rooms of this delve');
+        const content = String(v?.content ?? prev[id]?.content ?? 'empty');
+        if (!CONTENTS.includes(content)) throw fail(400, `content must be one of ${CONTENTS.join(', ')}`);
+        const foes = String(v?.foes ?? prev[id]?.foes ?? '').slice(0, 200);
+        // a secret door is found like a lock is opened (open: true); it keeps its search DC in lock
+        next[id] = { from, kind, door, ...(lock || door === 'secret' ? { lock: lock || 12, open } : {}), ...(links.length ? { links: [...new Set(links)].slice(0, 3) } : {}), ...(content !== 'empty' ? { content } : {}), ...(foes ? { foes } : {}) };
       }
       // no loops: following `from` must end
       for (const id of Object.keys(next)) {
@@ -405,7 +544,7 @@ export default {
         }
       }
       saveRow(d, x.id, W(res), { rooms: JSON.stringify(next) });
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // A player's vote for where the party goes next ({ room } or { room: '' } to take it back).
@@ -417,7 +556,7 @@ export default {
       const votes = json(rowOf(d, x.id)?.votes, {});
       if (room) votes[me(res)] = room; else delete votes[me(res)];
       saveRow(d, x.id, W(res), { votes: JSON.stringify(votes) });
-      return stateOut(d, x.id, W(res));
+      return stateOut(d, x.id, W(res), isGM(res), me(res));
     }));
 
     // ---- looks: 30 hero looks, one per player per world; NPC companions have theirs in the party ----
@@ -444,16 +583,16 @@ export default {
       const f = bad(() => cleanFoe(req.body));
       if ((one(d, 'SELECT COUNT(*) AS n FROM delve_game_foes WHERE world_id = ?', W(res))?.n ?? 0) >= 300) throw fail(400, 'That is a lot of foes: 300 at most');
       const id = `foe-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
-      run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        id, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+      run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, extra, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, extraOf(f), now());
       res.status(201);
       return { id, ...f, own: true };
     }));
     r.put('/foes/:id', handler((req, res) => {
       gmOnly(res, 'Foes are the Game Master\'s');
       const f = bad(() => cleanFoe(req.body));
-      const hit = run(d, 'UPDATE delve_game_foes SET name = ?, look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, updated_at = ? WHERE id = ? AND world_id = ?',
-        f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now(), String(req.params.id), W(res));
+      const hit = run(d, 'UPDATE delve_game_foes SET name = ?, look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, extra = ?, updated_at = ? WHERE id = ? AND world_id = ?',
+        f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, extraOf(f), now(), String(req.params.id), W(res));
       if (!hit.changes) throw fail(404, 'No such foe (default foes are changed by adding one with the same name)');
       return { id: String(req.params.id), ...f, own: true };
     }));
@@ -464,10 +603,10 @@ export default {
     }));
 
     // ---- the party: who dives, companions, and the fight stats from sheets and packs ----
-    r.get('/party/:run', handler((req, res) => partyOut(d, res, runOf(d, res, String(req.params.run)).id)));
+    r.get('/party/:run', handler(async (req, res) => { const x = runOf(d, res, String(req.params.run)); return partyOut(d, res, x.id, await booksOf(req, res, d)); }));
     // GM: { out: [accountId] (players not diving), npcs: [{ id?, name, look, hp, maxHp, ac, hit, damage, personId?, diving? }] }
     // or { npcHp: { npcId: hp } } after a fight.
-    r.put('/party/:run', handler((req, res) => {
+    r.put('/party/:run', handler(async (req, res) => {
       gmOnly(res, 'Only the Game Master sets up the party');
       const x = runOf(d, res, String(req.params.run));
       const b = req.body ?? {};
@@ -491,14 +630,31 @@ export default {
         party.npcs = (party.npcs ?? []).map((n) => (b.npcHp[n.id] !== undefined ? { ...n, hp: int(b.npcHp[n.id], 0, n.maxHp) } : n));
       }
       saveRow(d, x.id, W(res), { party: JSON.stringify(party) });
-      return partyOut(d, res, x.id);
+      return partyOut(d, res, x.id, await booksOf(req, res, d));
     }));
 
     // ---- turn-based fights (fight.mjs): the mod keeps the fight and rolls every die ----
     const fightOf = (runId) => { const f = json(rowOf(d, runId)?.fight, {}); return f?.v ? f : null; };
+    // One call at a time per delve: a call loads the fight, talks to the Combat tracker, then saves it, and another one in
+    // between would be lost (or a fight ended twice, with two Apply cards).
+    const queue = new Map();
+    const oneAtATime = (fn) => handler((req, res) => {
+      const k = String(req.params.run);
+      const p = (queue.get(k) ?? Promise.resolve()).then(() => fn(req, res));
+      const tail = p.catch(() => {}).then(() => { if (queue.get(k) === tail) queue.delete(k); });
+      queue.set(k, tail);
+      return p;
+    });
     const saveFight = (runId, w, f) => saveRow(d, runId, w, { fight: f ? JSON.stringify(f) : '{}' });
-    // The Combat tracker shows the fight: everyone is added when it starts, foes' and companions' hit points follow,
-    // and they are taken off when it ends. Players' own hit points stay on their sheets until the GM applies the fight.
+    // The Combat tracker shows the fight: everyone is added when it starts with the board's initiative, foes' and
+    // companions' hit points follow, everyone's conditions show as effects, the tracker's turn follows the board's
+    // (and the Combat page's Next ends the board's turn, see GET below), and they are taken off when it ends.
+    // Players' own hit points stay on their sheets until the GM applies the fight.
+    const fxOf = (u) => (u.conds ?? []).map((c) => ({ name: c.name.replace(/^\w/, (x) => x.toUpperCase()), ...(c.rounds ? { rounds: c.rounds } : {}) }));
+    const trackerTurn = async (req) => {
+      const v = await selfCall(req, 'GET', '/live/combat');
+      return { ids: (v?.combatants ?? []).map((x) => x.id), turn: Number(v?.turn) || 0, active: !!v?.active };
+    };
     const tracker = async (req, f, what) => {
       try {
         if (what === 'start') {
@@ -508,28 +664,74 @@ export default {
             const body = u.kind === 'pc' ? { name: u.name, accountId: u.ref, initiative: u.init } : { name: u.name, initiative: u.init, hp: u.hp, maxHp: u.max, ac: u.ac, monster: true };
             f.cb[id] = (await selfCall(req, 'POST', '/live/combatants', body)).id;
           }
-          await selfCall(req, 'PUT', '/live/combat', { active: true, round: 1 });
+          await selfCall(req, 'PUT', '/live/combat', { active: true, round: 1, turn: 0 });
         } else if (what === 'hp') {
-          for (const u of f.units) if (u.kind !== 'pc' && f.cb?.[u.id] && u.hp !== u.seenHp) { await selfCall(req, 'PATCH', `/live/combatants/${f.cb[u.id]}`, { hp: u.hp }); u.seenHp = u.hp; }
+          for (const u of f.units) {
+            if (!f.cb?.[u.id]) continue;
+            try {
+              const fx = JSON.stringify(fxOf(u));
+              // the tracker marks a foe at 0 Defeated by itself (or takes it off): its effects are left alone then
+              const put = { ...(u.kind !== 'pc' && u.hp !== u.seenHp ? { hp: u.hp } : {}), ...(fx !== (u.seenFx ?? '[]') && !(u.kind !== 'pc' && u.hp <= 0) ? { effects: fxOf(u) } : {}) };
+              if (!Object.keys(put).length) continue;
+              await selfCall(req, 'PATCH', `/live/combatants/${f.cb[u.id]}`, put);
+              if ('hp' in put) u.seenHp = u.hp;
+              if ('effects' in put) u.seenFx = fx;
+            } catch (e) {
+              // taken off the Combat page (by hand, or "remove defeated"): the rest still follows
+              if (e.status === 404) delete f.cb[u.id];
+            }
+          }
+          // whose turn: the tracker sorts by its own rules, so find the board's current one in its list
+          if (f.status === 'on') {
+            const t = await trackerTurn(req);
+            const at = t.ids.indexOf(f.cb?.[f.order[f.turn]]);
+            if (at >= 0 && (at !== t.turn || f.round !== f.tRound)) await selfCall(req, 'PUT', '/live/combat', { turn: at, round: Math.max(1, f.round) });
+            f.tTurn = at;
+            f.tRound = f.round;
+          }
         } else if (what === 'end') {
           for (const cid of Object.values(f.cb ?? {})) await selfCall(req, 'DELETE', `/live/combatants/${cid}`).catch(() => {});
           await selfCall(req, 'PUT', '/live/combat', { active: false });
         }
       } catch { /* the tracker is a mirror: a fight never stops for it */ }
     };
-    const fightOut = (res, f) => ({ fight: fightView(f, isGM(res)), ...(f && f.status !== 'on' ? { result: fightResult(f) } : {}) });
-    r.get('/fight/:run', handler((req, res) => fightOut(res, fightOf(runOf(d, res, String(req.params.run)).id))));
+    // The GM pressed Next on the Combat page: the board's turn ends too (one step each time it moved).
+    const followTracker = async (req, f) => {
+      if (!f || f.status !== 'on' || !f.cb || f.tTurn === undefined || f.tTurn < 0) return false;
+      let t;
+      try { t = await trackerTurn(req); } catch { return false; }
+      if (!t.active || t.turn === f.tTurn) return false;
+      const u = fightCurrent(f);
+      if (!u || dying(u) || t.ids[t.turn] === f.cb[u.id]) return false;
+      try { fightAct(f, u.id, { end: true }); } catch { return false; }
+      return true;
+    };
+    const fightOut = (res, f) => ({ fight: fightView(f, isGM(res), me(res)), ...(f && f.status !== 'on' && isGM(res) ? { result: fightResult(f) } : {}) });
+    r.get('/fight/:run', oneAtATime(async (req, res) => {
+      const x = runOf(d, res, String(req.params.run));
+      const f = fightOf(x.id);
+      if (isGM(res) && f) {
+        // a player's move can't change the Combat tracker (that is the GM's): the GM's game, which looks every second,
+        // brings it up to date; then a Next pressed on the Combat page ends the board's turn
+        let changed = false;
+        if (f.trackerStale) { await tracker(req, f, 'hp'); delete f.trackerStale; changed = true; }
+        if (await followTracker(req, f)) { await tracker(req, f, 'hp'); changed = true; }
+        if (changed) saveFight(x.id, W(res), f);
+      }
+      return fightOut(res, f);
+    }));
     // { foes: [{ name, look, hp, ac, hit, damage }], ai } -> a new fight in the room the party is in
-    r.post('/fight/:run', handler(async (req, res) => {
+    r.post('/fight/:run', oneAtATime(async (req, res) => {
       gmOnly(res, 'Only the Game Master starts a fight');
       const x = runOf(d, res, String(req.params.run));
       if (fightOf(x.id)?.status === 'on') throw fail(409, 'A fight is going on: end it first');
       const foes = (Array.isArray(req.body?.foes) ? req.body.foes : []).slice(0, 14).map((f) => bad(() => cleanFoe(f)));
       if (!foes.length) throw fail(400, 'A fight needs a foe');
-      const p = partyOut(d, res, x.id);
+      const p = partyOut(d, res, x.id, await booksOf(req, res, d));
       const heroes = p.heroes.filter((h) => h.diving);
       if (!heroes.length) throw fail(400, 'Nobody is diving');
       const f = newFight({ heroes, foes, init: p.init, stash: p.stashPotions, room: `${x.id}:${rowOf(d, x.id)?.at_room ?? ''}`, ai: req.body?.ai !== false });
+      f.id = randomUUID();
       await tracker(req, f, 'start');
       await tracker(req, f, 'hp');
       saveFight(x.id, W(res), f);
@@ -537,7 +739,7 @@ export default {
       return fightOut(res, f);
     }));
     // { ai } (GM): the foes' mind on or off
-    r.put('/fight/:run', handler((req, res) => {
+    r.put('/fight/:run', oneAtATime((req, res) => {
       gmOnly(res, 'Only the Game Master runs the foes');
       const x = runOf(d, res, String(req.params.run));
       const f = fightOf(x.id);
@@ -546,8 +748,8 @@ export default {
       saveFight(x.id, W(res), f);
       return fightOut(res, f);
     }));
-    // { unit, move | attack | heal | potion | dash | end }: a player runs their own hero, the GM runs anyone
-    r.post('/fight/:run/act', handler(async (req, res) => {
+    // { unit, move | attack | heal | potion | insight | dash | end }: a player runs their own hero, the GM runs anyone
+    r.post('/fight/:run/act', oneAtATime(async (req, res) => {
       const x = runOf(d, res, String(req.params.run));
       const f = fightOf(x.id);
       if (!f) throw fail(404, 'No fight');
@@ -555,20 +757,75 @@ export default {
       if (!u) throw fail(404, 'No such fighter');
       if (!isGM(res) && !(u.kind === 'pc' && u.ref === me(res))) throw fail(403, 'You run your own hero');
       try { fightAct(f, u.id, req.body ?? {}); } catch (e) { throw fail(e.status ?? 400, e.message); }
+      if (isGM(res)) await tracker(req, f, 'hp'); else f.trackerStale = true;
+      saveFight(x.id, W(res), f);
+      return fightOut(res, f);
+    }));
+    // { unit, name, rounds?, off? } (GM): put a condition on anyone, or take it off, at any time
+    r.post('/fight/:run/cond', oneAtATime(async (req, res) => {
+      gmOnly(res, 'Only the Game Master sets conditions');
+      const x = runOf(d, res, String(req.params.run));
+      const f = fightOf(x.id);
+      if (!f) throw fail(404, 'No fight');
+      try { setCond(f, req.body?.unit, req.body ?? {}); } catch (e) { throw fail(e.status ?? 400, e.message); }
       await tracker(req, f, 'hp');
       saveFight(x.id, W(res), f);
       return fightOut(res, f);
     }));
+    // { spent: { '1': n, pact: n, mana: n }, add: [conditions], remove: [conditions] } (GM, the Apply card): spell slots (or mana) used in
+    // a fight come off the sheet, and conditions the fight gave or ended go on or off it (through the sheet's own
+    // vitals route, so its log says so); the sheet's other conditions (exhaustion, charmed...) stay
+    r.post('/apply/:aid', handler(async (req, res) => {
+      gmOnly(res, 'The Game Master applies a fight');
+      const aid = String(req.params.aid);
+      if (!one(d, "SELECT 1 FROM members WHERE world_id = ? AND account_id = ? AND role = 'player'", W(res), aid)) throw fail(404, 'No such player');
+      // each fight goes on a sheet once: a second press, or a second window, changes nothing
+      const fight = String(req.body?.fight ?? '').slice(0, 60);
+      const mark = fight && `${fight}:${aid}`;
+      const runId = fight && req.body?.run ? runOf(d, res, String(req.body.run)).id : '';
+      const marks = () => json(rowOf(d, runId)?.party, {});
+      if (runId) {
+        const p = marks();
+        if ((p.applied ?? []).includes(mark)) return { ok: true, already: true, slots: [], conditions: null };
+        saveRow(d, runId, W(res), { party: JSON.stringify({ ...p, applied: [...(p.applied ?? []), mark].slice(-60) }) });
+      }
+      const done = [];
+      // mana goes off the spell book's pool through its own route, so the spells log says so
+      const mana = Math.max(0, Math.min(99999, Math.round(Number(req.body?.spent?.mana) || 0)));
+      let manaLeft = null;
+      if (mana) {
+        // refused (not enough left): nothing was taken yet, so the GM can press Apply again
+        const m = await selfCall(req, 'POST', `/spells/characters/${encodeURIComponent(aid)}/mana`, { delta: -mana, note: String(req.body?.note ?? 'Lantern Deep fight').slice(0, 200) }).catch((e) => {
+          if (runId) { const p = marks(); saveRow(d, runId, W(res), { party: JSON.stringify({ ...p, applied: (p.applied ?? []).filter((k) => k !== mark) }) }); }
+          throw e;
+        });
+        manaLeft = m?.mana?.now ?? m?.now ?? null;
+        done.push(`mana -${mana}`);
+      }
+      done.push(...spendSlots(d, W(res), aid, req.body?.spent ?? {}));
+      if (done.length) try { d.hub.emit(W(res), 'sheet', { accountId: aid }, (v) => v.role === 'gm' || v.accountId === aid); } catch { /* fine */ }
+      const list = (v) => (Array.isArray(v) ? v.map((c) => String(c).toLowerCase().trim()).filter((c) => CONDITIONS.includes(c) && !BOARD_ONLY.includes(c)) : []);
+      const add = list(req.body?.add), remove = list(req.body?.remove);
+      let conditions = null;
+      if (add.length || remove.length) {
+        const had = characterOf(d, W(res), aid).vitals.conditions ?? [];
+        const kept = had.filter((c) => !remove.includes(String(c).toLowerCase().trim()));
+        for (const c of add) if (!kept.some((k) => String(k).toLowerCase().trim() === c)) kept.push(c.replace(/^\w/, (x) => x.toUpperCase()));
+        await selfCall(req, 'POST', `/sheet/${encodeURIComponent(aid)}/vitals`, { conditions: kept, note: String(req.body?.note ?? 'Lantern Deep fight').slice(0, 200) });
+        conditions = kept;
+      }
+      return { ok: true, slots: done, conditions, ...(mana ? { mana: manaLeft } : {}) };
+    }));
     // The GM ends it (won, lost, or the party runs): the result goes back for the Apply card; the fight is cleared.
-    r.post('/fight/:run/end', handler(async (req, res) => {
+    r.post('/fight/:run/end', oneAtATime(async (req, res) => {
       gmOnly(res, 'Only the Game Master ends a fight');
       const x = runOf(d, res, String(req.params.run));
       const f = fightOf(x.id);
       if (!f) throw fail(404, 'No fight');
       if (f.status === 'on') { f.status = req.body?.fled ? 'fled' : 'stopped'; }
-      await tracker(req, f, 'end');
       saveFight(x.id, W(res), null);
-      return { result: fightResult(f) };
+      await tracker(req, f, 'end');
+      return { result: { ...fightResult(f), fight: f.id ?? '' } };
     }));
 
     // ---- player ideas: a foe, an item or a picture (16 x 16 PNG) for the GM to take or leave ----
@@ -617,7 +874,7 @@ export default {
         } else if (x.kind === 'foe') {
           const f = bad(() => cleanFoe({ ...data, look: look ?? data.look }));
           const fid = `foe-${Date.now().toString(36)}`;
-          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, extra, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, W(res), f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, extraOf(f), now());
           out = { foe: fid };
         } else {
           const owner = String(req.body?.owner ?? 'party');
@@ -628,6 +885,77 @@ export default {
       run(d, 'UPDATE delve_game_ideas SET status = ?, answer = ?, data = ?, decided_at = ? WHERE id = ?', verdict === 'approve' ? 'approved' : 'rejected', answer, JSON.stringify(data), now(), x.id);
       try { d.hub.emit(W(res), 'delve', {}, () => true); } catch { /* fine */ }
       return { id: x.id, status: verdict === 'approve' ? 'approved' : 'rejected', ...out };
+    }));
+
+    // ---- dungeons from templates (GM, 0.7): a template filled in, a premade dungeon, or one the GM kept ----
+    // Everything gives a draft (the same as "from a page"), checked against the 5e XP budget; saving is /draft/save.
+    const tplList = (w) => ({
+      templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, rooms: t.rooms.length })),
+      premade: PREMADE.map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, level: p.level, rooms: p.draft.rooms.length })),
+      own: all(d, 'SELECT id, name, blurb, level, draft FROM delve_game_templates WHERE world_id = ? ORDER BY name', w).map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, level: t.level, rooms: json(t.draft, {}).rooms?.length ?? 0 })),
+    });
+    r.get('/templates', handler((req, res) => { gmOnly(res, 'Only the Game Master makes delves'); return tplList(W(res)); }));
+    // { id, size?, level?, party?, seed? } -> { draft, check }
+    r.post('/templates/draft', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      const b = req.body ?? {};
+      const id = String(b.id ?? '');
+      const level = int(b.level ?? 1, 1, 20);
+      const party = int(b.party ?? 4, 1, 8);
+      let draft;
+      const tpl = TEMPLATES.find((t) => t.id === id);
+      if (tpl) draft = generate(tpl, { size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'small', level, party, seed: String(b.seed ?? Date.now()).slice(0, 40) });
+      else {
+        const pre = PREMADE.find((p) => p.id === id);
+        const own = pre ? null : one(d, 'SELECT draft FROM delve_game_templates WHERE id = ? AND world_id = ?', id, W(res));
+        if (!pre && !own) throw fail(404, 'No such template');
+        draft = structuredClone(pre ? pre.draft : json(own.draft, {}));
+      }
+      draft = cleanDraft(draft);
+      return { draft, check: checkDraft(draft, { level, party, foes: foesOf(d, W(res)) }) };
+    }));
+    // { draft, level?, party? } -> the XP check again, after the GM's edits
+    r.post('/templates/check', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master makes delves');
+      return checkDraft(cleanDraft(req.body?.draft), { level: int(req.body?.level ?? 1, 1, 20), party: int(req.body?.party ?? 4, 1, 8), foes: foesOf(d, W(res)) });
+    }));
+    // keep a delve (as it is now: rooms, plan, traps, its encounter table) or a draft as one of the world's templates
+    r.post('/templates', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master keeps templates');
+      const w = W(res);
+      let draft;
+      if (req.body?.runId) {
+        const x = { ...runOf(d, res, String(req.body.runId)) };
+        Object.assign(x, one(d, 'SELECT name, place, encounter_table FROM delve_runs WHERE id = ?', x.id));
+        const plan = json(rowOf(d, x.id)?.rooms, {});
+        const rms = all(d, 'SELECT id, name, notes FROM delve_rooms WHERE run_id = ? ORDER BY ord, name', x.id);
+        const nameOf = Object.fromEntries(rms.map((m) => [m.id, m.name]));
+        let encounters = [];
+        try {
+          const enc = x.encounter_table ? one(d, 'SELECT rows FROM tables_tables WHERE world_id = ? AND name = ?', w, x.encounter_table) : null;
+          if (enc) encounters = (JSON.parse(enc.rows) ?? []).map((t) => String(t?.text ?? '')).filter(Boolean);
+        } catch { encounters = []; }
+        draft = {
+          name: x.name, place: x.place ?? '', cleared: false, encounters, signs: [], foes: [],
+          rooms: rms.map((m) => {
+            const p = plan[m.id] ?? {};
+            return { name: m.name, notes: m.notes ?? '', from: nameOf[p.from] ?? '', kind: p.kind ?? 'room', state: 'unexplored', loot: [], lock: Number(p.lock) || 0, door: p.door, links: (p.links ?? []).map((l) => nameOf[l]).filter(Boolean), content: p.content, foes: p.foes ?? '' };
+          }),
+          traps: all(d, 'SELECT name, room_id, trigger_text, check_text, effect FROM delve_traps WHERE run_id = ?', x.id).map((t) => ({ name: t.name, room: nameOf[t.room_id] ?? '', trigger: t.trigger_text ?? '', check: t.check_text ?? '', effect: t.effect ?? '' })),
+        };
+      } else draft = req.body?.draft;
+      draft = asTemplate(cleanDraft(draft));
+      if (!draft.rooms.length) throw fail(400, 'A template needs at least one room');
+      const name = String(req.body?.name ?? draft.name).replace(/\s+/g, ' ').trim().slice(0, 80) || draft.name;
+      const id = `tpl-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+      run(d, 'INSERT INTO delve_game_templates (id, world_id, name, blurb, level, draft, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, w, name, String(req.body?.blurb ?? '').slice(0, 300), int(req.body?.level ?? 1, 1, 20), JSON.stringify(draft), now());
+      return { id, ...tplList(w) };
+    }));
+    r.delete('/templates/:id', handler((req, res) => {
+      gmOnly(res, 'Only the Game Master keeps templates');
+      run(d, 'DELETE FROM delve_game_templates WHERE id = ? AND world_id = ?', String(req.params.id), W(res));
+      return tplList(W(res));
     }));
 
     // ---- make a delve from a page (GM): the world's model drafts, the GM reviews, saving uses the Delve routes ----
@@ -700,19 +1028,31 @@ export default {
       }
       // the plan: which room opens off which, kinds
       const plan = json(rowOf(d, runId)?.rooms, {});
+      // a page's draft says nothing about doors, loops, contents or waiting foes: on a refresh, what the GM set stays
+      const said = new Map((Array.isArray(req.body?.draft?.rooms) ? req.body.draft.rooms : []).map((r) => [String(r?.name ?? '').trim().toLowerCase(), r ?? {}]));
       for (const r of dr.rooms) {
         const had = plan[ids[r.name.toLowerCase()]] ?? {};
-        plan[ids[r.name.toLowerCase()]] = { from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind, ...(r.lock ? { lock: r.lock, open: !!had.open } : {}) };
+        const raw = said.get(r.name.toLowerCase()) ?? {};
+        const keep = (k) => src && had[k] !== undefined && raw[k] === undefined;
+        const door = keep('door') ? had.door : r.door ?? (r.lock ? 'locked' : 'open');
+        const lock = (keep('lock') || (keep('door') && !r.lock) ? had.lock : r.lock) || (['secret', 'locked', 'stuck'].includes(door) ? 12 : 0);
+        const links = keep('links') ? had.links : (r.links ?? []).map((n) => ids[n.toLowerCase()]).filter(Boolean);
+        const content = keep('content') ? had.content : r.content;
+        const foes = keep('foes') ? had.foes : r.foes;
+        plan[ids[r.name.toLowerCase()]] = {
+          from: r.from ? ids[r.from.toLowerCase()] ?? '' : '', kind: r.kind, door, ...(lock ? { lock, open: !!had.open } : {}),
+          ...(links?.length ? { links } : {}), ...(content && content !== 'empty' ? { content } : {}), ...(foes ? { foes } : {}),
+        };
       }
       saveRow(d, runId, w, { rooms: JSON.stringify(plan) });
       // foes: the GM's own list (one with the same name is updated)
       let foesAdded = 0;
       for (const f of dr.foes) {
         const had = one(d, 'SELECT id FROM delve_game_foes WHERE world_id = ? AND lower(name) = lower(?)', w, f.name);
-        if (had) run(d, 'UPDATE delve_game_foes SET look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, updated_at = ? WHERE id = ?', f.look, f.hp, f.ac, f.hit, f.damage, f.words, now(), had.id);
+        if (had) run(d, 'UPDATE delve_game_foes SET look = ?, hp = ?, ac = ?, hit = ?, damage = ?, words = ?, extra = CASE WHEN ? = \'{}\' THEN extra ELSE ? END, updated_at = ? WHERE id = ?', f.look, f.hp, f.ac, f.hit, f.damage, f.words, extraOf(f), extraOf(f), now(), had.id);
         else {
-          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            `foe-${Date.now().toString(36)}${foesAdded}`, w, f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, now());
+          run(d, 'INSERT INTO delve_game_foes (id, world_id, name, look, hp, ac, hit, damage, words, extra, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            `foe-${Date.now().toString(36)}${foesAdded}`, w, f.name, f.look, f.hp, f.ac, f.hit, f.damage, f.words, extraOf(f), now());
           foesAdded++;
         }
       }

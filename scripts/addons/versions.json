@@ -22,8 +22,8 @@
       "sha": "184b5663b39495c9196e2ca2650ba022f6030b0324da2fa2ad8debacac7c6935"
     },
     "delve": {
-      "version": "1.0.1",
-      "sha": "47a55047cb2d26b791e48b73e135d6d24f4efd485cea841284907d7f9dfdc728"
+      "version": "1.0.2",
+      "sha": "9e1437910c20ed75f1832aebd6c5d8fd355e2e0b9f38cf3f92495b8d29acbea0"
     },
     "discord": {
       "version": "1.0.0",

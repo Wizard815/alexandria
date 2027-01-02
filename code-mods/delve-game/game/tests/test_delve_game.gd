@@ -21,6 +21,8 @@ func _init() -> void:
 	_demo()
 	await _game_gm()
 	await _game_player()
+	await _board_05()
+	await _board_06_mana()
 	print("%d checks passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -114,6 +116,11 @@ func _plan() -> void:
 	check(l.room_path("drm_0", "drm_1") == ["drm_0", "drm_3", "drm_1"], "the way there goes through the planned rooms")
 	var loop := DelveLayout.build(_rooms(3), "dlv_p", {"drm_1": {"from": "drm_2"}, "drm_2": {"from": "drm_1"}})
 	check(loop.rects.size() == 3, "a plan with a loop still places every room")
+	# 0.7: links make a second way round (a loop in the dungeon, not in "opens off")
+	var ring := DelveLayout.build(_rooms(4), "dlv_p", {"drm_1": {"from": "drm_0"}, "drm_2": {"from": "drm_1"}, "drm_3": {"from": "drm_2", "links": ["drm_0"]}})
+	check(ring.links["drm_3"].has("drm_0") and ring.corridors.has(DelveLayout._key("drm_0", "drm_3")), "a link joins two rooms with a corridor")
+	check(ring.room_path("drm_0", "drm_3") == ["drm_0", "drm_3"], "and the way there takes it")
+	check(not ring.walk_cells("drm_3", "drm_0").is_empty(), "the party can walk it")
 
 
 func _demo() -> void:
@@ -131,6 +138,8 @@ func _demo() -> void:
 	check(not pv.has("encounterTable"), "players do not see the encounter table")
 	check(d.handle("POST", "/delve/d/dlv_demo/turn", {}).has("error"), "players cannot take turns")
 	check(d.handle("PUT", "/codemods/delve-game/state/dlv_demo", {"atRoom": "drm_3"}).has("error"), "players cannot move the party")
+	var pst: Dictionary = d.handle("GET", "/codemods/delve-game/state/dlv_demo", null)
+	check(pst.rooms.drm_6.get("hidden", false) and not pst.rooms.drm_6.has("door") and not pst.rooms.drm_5.has("foes"), "players do not see a secret door, nor foes waiting")
 
 
 func _start(role: String) -> Node:
@@ -205,6 +214,16 @@ func _game_gm() -> void:
 	check(g.backend.demo.data.log.any(func(l): return str(l.text).contains("Quick fight")), "the quick fight is written in the Delve log")
 	check(g.rooms[target].state == "cleared", "a won quick fight clears the room")
 	check(g.backend.demo.fx.has("blows") and not str(g.backend.demo.fx).contains("skeletons"), "players get the blows, not the encounter text")
+	# something that wandered in is beaten: the room's own foes still wait, so it is not cleared
+	g.at_room = "drm_5"
+	g.encounter("1 giant rat")
+	for i in range(10):
+		await process_frame
+	check(not g.fight_clears, "a wandering encounter does not clear a room whose own foes wait")
+	g.press_card(2)
+	for i in range(20):
+		await process_frame
+	g.at_room = target
 	# the GM applies a fight to the sheets: damage, a companion's hit points, a used potion
 	var hp_a: int = g.backend.demo.heroes.acc_a.hp
 	var res := {"hero_start": [hp_a, 21, 18, 11], "hero_end": [hp_a - 8, 21, 18, 5], "used": [{"itemId": "itm_t1", "hero": 2}]}
@@ -235,7 +254,9 @@ func _game_gm() -> void:
 	var from_room: String = g.at_room
 	var way := Vector2i.ZERO
 	for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
-		if g.neighbour(d) != "":
+		# a plain way on (no shut door, no foes waiting)
+		var nb: String = g.neighbour(d)
+		if nb != "" and not g.is_locked(nb) and str(g.plan.get(nb, {}).get("foes", "")) == "":
 			way = d
 			break
 	var next_room: String = g.neighbour(way)
@@ -316,9 +337,97 @@ func _game_player() -> void:
 	var me_u: Dictionary = g.board.current()
 	await g.board.click_cell(Vector2i(int(me_u.x) + 2, int(me_u.y)))
 	check(int(g.board.current().x) == int(me_u.x) + 2, "a click moves the player's hero")
+	check(not g.board.unit("f-0").has("hp") and not g.board.unit("f-0").has("max") and g.board.health_text(g.board.unit("f-0")) == "UNHURT", "a player sees how a foe looks, not its hit points")
+	var pal: Dictionary = g.board.unit("h-acc_a")
+	check(not pal.has("hp") and not pal.has("ac") and not pal.has("opts") and g.board.health_text(pal) == "UNHURT" and g.board.unit("h-acc_j").has("hp"), "a player sees their own hero's numbers, and only how another hero looks")
 	await g.board.click_cell(Vector2i(10, 2))
-	check(g.board.fight.units.any(func(u): return u.id == "f-0" and int(u.hp) < 7), "a click on a foe attacks it (a cantrip reaches)")
+	check(int(demo._unit("f-0").hp) < 7 and g.board.health_share(g.board.unit("f-0")) < 1.0, "a click on a foe attacks it (a cantrip reaches), and its bar drops a step")
 	check(not g.board.mine(), "the turn passes after the action")
+	# 0.8: a health check takes the action and shows the foe's hit points
+	demo.fight.turn = demo.fight.order.find("h-acc_j")
+	demo._unit("f-0").hp = 5
+	demo._unit("f-0").down = false
+	demo.fight.status = "on"
+	await g._poll_fight()
+	check(g.board.bar.get_children().any(func(c): return not c.is_queued_for_deletion() and str(c.text) == g.W.INSIGHT), "the hero's bar has Health check")
+	g.board.pick = "insight"
+	await g.board.click_cell(Vector2i(10, 2))
+	check(g.board.health_text(g.board.unit("f-0")) == "5/7" and not g.board.mine(), "a health check shows the foe's hit points and uses the turn")
+	g.queue_free()
+	await process_frame
+
+
+## 0.5 on the board: spells from the sheet, a dying hero's death save, the GM's conditions, and the Apply card.
+func _board_05() -> void:
+	var g := await _start("gm")
+	var demo: DelveDemo = g.backend.demo
+	demo.heroes.acc_t.hp = 0
+	demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 5, "npc-brin": 1}
+	var r: Dictionary = demo.handle("POST", "/codemods/delve-game/fight/dlv_demo", {"foes": [{"name": "Giant rat", "look": 0, "hp": 30, "ac": 12, "hit": 4, "damage": "1d4+2"}], "ai": false})
+	g._show_fight(r)
+	var b: DelveBoard = g.board
+	check(b.visible and str(b.current().name) == "Jessamine", "the board opens on Jessamine's turn")
+	check(b.dying(b.unit("h-acc_t")), "Tomas comes in at 0 HP: dying")
+	var labels := func() -> Array: return b.bar.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.text))
+	check(labels.call().any(func(t): return t.begins_with(g.W.SPELLS + " 1:4")), "a caster gets SPELLS, with the slots left")
+	check(b.end_btn.visible and b.end_btn.text == g.W.END_TURN and not labels.call().has(g.W.END_TURN), "End turn sits alone, not in the hotbar")
+	check(b.gm_bar.get_children().any(func(c): return c is Button and c.text == g.W.END_FIGHT), "the Game Master's tools are in their own panel")
+	check(b.hit_chance(5, 12) == 70 and b.hit_chance(30, 10) == 95 and b.hit_chance(0, 30) == 5, "hit chance: d20 + hit vs AC, a 1 misses and a 20 hits")
+	b.spell_mode = true
+	b._build_bar()
+	check(labels.call().any(func(t): return t.begins_with("BLESS")) and labels.call().any(func(t): return t.begins_with("SLOTS")), "the sheet's spells and slots show")
+	var anselm := b.unit("h-acc_a")
+	b._pick_spell(b.current(), "bless")
+	await b.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+	check(demo.fight.units.filter(func(u): return u.conds.any(func(c): return c.name == "blessed")).size() >= 2, "bless takes the friend clicked and the nearest others")
+	check(int(demo._unit("h-acc_j").slots["1"]) == 3, "a level 1 slot is spent")
+	check(str(b.current().name) == "Tomas" and b.mine(), "Tomas's turn: he is dying")
+	check(labels.call().has(g.W.DEATH_SAVE) and not b.end_btn.visible, "a dying hero only rolls the death save")
+	await g.fight_act({"unit": b.current().id, "deathSave": true})
+	check(int(demo._unit("h-acc_t").ds.s) == 1, "the death save counts")
+	# the GM's conditions: pick the rat, knock it prone
+	b.pick = "cond"
+	var rat := b.unit("f-0")
+	await b.click_cell(Vector2i(int(rat.x), int(rat.y)))
+	check(b.cond_unit == "f-0" and labels.call().has("PRONE"), "the GM picks someone and gets the conditions")
+	await g.fight_cond("f-0", "prone", false)
+	check(demo._unit("f-0").conds.any(func(c): return c.name == "prone"), "the condition goes on")
+	b.queue_redraw()
+	await process_frame
+	# end it: the Apply card lists Tomas still dying and Jessamine's spell slot, and puts the slot on her sheet
+	var fe := func(): await g.fight_end()
+	fe.call()
+	await _press_until(g, func(): return not demo.heroes.acc_j.slots.is_empty() and int(demo.heroes.acc_j.slots["1"]) == 3, {"SHEETS": 0}, 300)
+	check(int(demo.heroes.acc_j.slots["1"]) == 3, "Apply takes the spent slot off Jessamine's sheet")
+	g.queue_free()
+	await process_frame
+
+
+## 0.6: a world that casts with mana: the board shows the pool and costs, a cast takes mana, Apply takes it off.
+func _board_06_mana() -> void:
+	var g := await _start("gm")
+	var demo: DelveDemo = g.backend.demo
+	var jj: Dictionary = demo.heroes.acc_j
+	jj.slots = {}
+	jj.mana = {"now": 14, "max": 20, "top": 2, "costs": [0, 2, 3, 5, 6, 7, 9, 11, 13, 15], "over": false}
+	for sp in jj.spells:
+		sp["mana"] = 2 if int(sp.level) == 1 else 3
+	demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 5, "npc-brin": 1}
+	var r: Dictionary = demo.handle("POST", "/codemods/delve-game/fight/dlv_demo", {"foes": [{"name": "Giant rat", "look": 0, "hp": 30, "ac": 12, "hit": 4, "damage": "1d4+2"}], "ai": false})
+	g._show_fight(r)
+	var b: DelveBoard = g.board
+	var labels := func() -> Array: return b.bar.get_children().filter(func(c): return not c.is_queued_for_deletion()).map(func(c): return str(c.text))
+	b.spell_mode = true
+	b._build_bar()
+	check(labels.call().has(g.W.MANA % "14/20") and labels.call().has("BLESS 2"), "a mana world shows the pool and each spell's cost")
+	var anselm := b.unit("h-acc_a")
+	b._pick_spell(b.current(), "bless")
+	await b.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+	check(int(demo._unit("h-acc_j").mana.now) == 12 and int(demo._unit("h-acc_j").spent.mana) == 2, "bless takes 2 mana, no slot")
+	var fe := func(): await g.fight_end()
+	fe.call()
+	await _press_until(g, func(): return int(jj.mana.now) == 12, {"SHEETS": 0}, 300)
+	check(int(jj.mana.now) == 12, "Apply takes the mana off her pool")
 	g.queue_free()
 	await process_frame
 
@@ -340,6 +449,33 @@ func _press_until(g: Node, done: Callable, presses: Dictionary, frames := 600) -
 
 func _gm_turns(g: Node) -> void:
 	var demo: DelveDemo = g.backend.demo
+	# the cleaned-up screen: the map key opens and closes, names fit their rooms, the clock is apart from the name
+	check(g.buttons.has("legend") and g.buttons.legend.visible, "the map key button shows")
+	g.buttons.legend.emit_signal("pressed")
+	check(g.legend.visible, "the map key opens")
+	g.buttons.legend.emit_signal("pressed")
+	check(not g.legend.visible, "and closes")
+	check(g.wrap_text("FLOODED WELL ROOM", 80, 8, 2).size() == 2, "a long room name takes two lines")
+	check(g.fit_text("BRIN THE PORTER OF THE NORTH", 60, 8).ends_with(".."), "a name too long is cut with ..")
+	check(g.clock_label.text.begins_with(g.W.TURNS % int(g.run.turns)), "the clock shows the turn")
+	# 0.7: doors, foes and loops from the plan
+	check(g.room_marks("drm_6", "unexplored", true).has("secret") and g.room_marks("drm_5", "unexplored", true).has("stuck"), "the GM's map marks a secret and a stuck door")
+	check(g.room_marks("drm_5", "unexplored", true).has("foes") and not g.room_marks("drm_5", "cleared", true).has("foes"), "and foes waiting, until the room is cleared")
+	check(g.layout.links["drm_5"].has("drm_2"), "the plan's loop joins the stairs to the well room")
+	var was: String = g.at_room
+	g.at_room = "drm_4"
+	check(g.secret_doors_here() == ["drm_6"], "Search looks for the secret door out of the room")
+	check(g.heard_here() == ["drm_5"], "and Listen hears the foes waiting next door")
+	var heard := [false]
+	var ls := func(): await g.do_listen(); heard[0] = true
+	ls.call()
+	await _press_until(g, func(): return heard[0], {"BEYOND": 0, "ENCOUNTER": 1, "SIGN": 0, "SOMETHING": 1})
+	check(heard[0] and demo.quick.any(func(e): return e.skill == "Perception" and e.dc == 12), "Listen asks the players for Perception (DC 12) and takes a turn")
+	g.at_room = was
+	check(g.buttons.has("listen") and g.buttons.listen.visible, "the GM has a Listen button")
+	check(g.foes_for("Something hunting alone, and it is hungry", 7).size() == 1, "a comma in an encounter's text is not another group")
+	var mixed: Array = g.foes_for("1 specter and 2 giant rats", 7)
+	check(mixed.size() == 3 and mixed[0].name == "Specter" and mixed[2].name == "Giant rat", "a mixed group: each part its own foe and count")
 	# a locked door: pick it; the first to roll (Anselm, 15) beats DC 13
 	check(g.is_locked("drm_4"), "the GM's plan locks the Ossuary door")
 	var opened := [false]
@@ -368,13 +504,23 @@ func _gm_turns(g: Node) -> void:
 	tf.call()
 	await _press_until(g, func(): return g.board.visible, {}, 200)
 	check(demo.init.get("acc_a") == 15 and demo.init.get("acc_j") == 9 and demo.init.has("npc-brin"), "initiative: the players' rolls, the companion rolled here")
-	check(g.board.visible and str(g.board.fight.order[0]) == "h-acc_a", "the board opens, Anselm (15) first")
-	for i in range(80):
+	# the companion's roll is a real d20, so the highest goes first (Anselm's 15 unless Brin beats it)
+	var top_init := -1
+	for x in g.board.fight.units if g.board.visible else []:
+		top_init = maxi(top_init, int(x.init))
+	check(g.board.visible and int(g.board.unit(str(g.board.fight.order[0])).init) == top_init and int(g.board.unit("h-acc_a").init) == 15, "the board opens in initiative order (Anselm 15)")
+	for i in range(160):
 		if not g.board.visible:
 			break
 		var u: Dictionary = g.board.current()
 		if u.is_empty() or g.board.fight.get("status", "on") != "on":
 			await process_frame
+			continue
+		# a hero who dropped rolls the death save (the demo's always succeed)
+		if g.board.dying(u):
+			await g.fight_act({"unit": u.id, "deathSave": true})
+			for k in range(3):
+				await process_frame
 			continue
 		var foe: Dictionary = {}
 		for x in g.board.fight.units:

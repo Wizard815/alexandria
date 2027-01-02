@@ -105,6 +105,8 @@ func fight_start(id: String, foes: Array, ai: bool) -> Dictionary: return await 
 func fight_act(id: String, body: Dictionary) -> Dictionary: return await call_api("POST", MOD + "/fight/%s/act" % id, body)
 func fight_set(id: String, body: Dictionary) -> Dictionary: return await call_api("PUT", MOD + "/fight/" + id, body)
 func fight_end(id: String, fled := false) -> Dictionary: return await call_api("POST", MOD + "/fight/%s/end" % id, {"fled": fled})
+func fight_cond(id: String, body: Dictionary) -> Dictionary: return await call_api("POST", MOD + "/fight/%s/cond" % id, body)
+func apply_fight(account: String, body: Dictionary) -> Dictionary: return await call_api("POST", MOD + "/apply/" + account, body)
 func set_map(id: String, rooms: Dictionary) -> Dictionary: return await call_api("PUT", MOD + "/map/" + id, {"rooms": rooms})
 # Alexandria's quick events: the roll prompt with a timer that pops up on players' screens
 func quick_new(body: Dictionary) -> Dictionary: return await call_api("POST", "/quick-events", body)

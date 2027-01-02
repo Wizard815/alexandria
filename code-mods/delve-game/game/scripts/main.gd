@@ -25,6 +25,9 @@ const LOOK_COUNT := 30
 const CUSTOM := 100   # looks from 100 up: pictures players gave, approved by the Game Master (the mod's /sprites)
 
 # a room kind's mark in the middle of the room (Tiny Dungeon tiles)
+const STRIP_W := 112.0  # the party panel's width
+const LOG_LINES := 4
+const LIGHT_MAX := {"torch": 6, "lantern": 36, "candle": 6, "spell": 6}
 const KIND_TILES := {"stairs": 39, "shrine": 32, "treasure": 89, "lair": 65, "exit": 46, "water": 19}
 const FLOOR_TILES := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 24]
 const CORRIDOR_TILE := 48
@@ -78,14 +81,19 @@ var floats: Array = []     # {text, pos, color, life}
 var ready_done := false
 var hover_room := ""
 var publish_left := 0.5
-var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap
+var demo_scene := ""  # demo only, for pictures: ?demo&scene=fight|rest|map|trap|board|door|spells|dying|check
 
 var cam: Camera2D
 var view: MapView
 var hud: CanvasLayer
 var top_label: Label
 var lights_box: HBoxContainer
+var clock_label: Label
 var log_label: Label
+var log_panel: PanelContainer
+var legend: PanelContainer
+var group_gaps: Array = []
+var plate_cache := {}
 var toast_label: Label
 var toast_left := 0.0
 var buttons := {}
@@ -106,6 +114,29 @@ class MapView extends Node2D:
 
 	func _draw() -> void:
 		game.draw_map(self)
+
+
+## The map's key: what each icon on a room means.
+class Legend extends Control:
+	var game
+	const ROWS := [["party", W.LEGEND_PARTY], ["cleared", W.LEGEND_CLEARED], ["unknown", W.LEGEND_UNKNOWN], ["locked", W.LEGEND_LOCKED], ["stuck", W.LEGEND_STUCK], ["secret", W.LEGEND_SECRET], ["foes", W.LEGEND_FOES], ["trap", W.LEGEND_TRAP], ["restocked", W.LEGEND_RESTOCKED]]
+
+	const GM_ONLY := ["unknown", "secret", "foes"]
+
+	func rows() -> Array:
+		return ROWS if game == null or game.backend.role == "gm" else ROWS.filter(func(r): return not GM_ONLY.has(r[0]))
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(112, rows().size() * 11 + 12)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_string(FONT, Vector2(0, 7), W.LEGEND_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ACCENT)
+		var list := rows()
+		for i in range(list.size()):
+			var y := 12.0 + i * 11.0
+			game.draw_mark(self, Rect2(Vector2(1, y), Vector2(8, 8)), list[i][0])
+			draw_string(FONT, Vector2(14, y + 7), str(list[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
 
 
 class PartyStrip extends Control:
@@ -161,8 +192,50 @@ func _play_scene(name: String) -> void:
 			var sk: Dictionary = foe_list.filter(func(f): return str(f.name) == "Crypt skeleton")[0]
 			fight_text = "A wolf and two skeletons"
 			await turn_fight(fight_text, [wolf, sk, sk])
+		"check":
+			# 0.8, the player view: one foe hurt, one bloodied, one whose hit points a health check showed
+			backend.demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 12, "npc-brin": 7}
+			var three: Array = backend.demo.FOES.filter(func(f): return str(f.name) in ["Wolf", "Crypt skeleton", "Giant rat"])
+			backend.demo.role = "gm"
+			backend.demo.handle("POST", "/codemods/delve-game/fight/" + str(run.id), {"foes": three, "ai": true})
+			backend.demo.role = "player"
+			for i in range(three.size()):
+				var fu: Dictionary = backend.demo._unit("f-%d" % i)
+				fu.hp = int(ceil(float(fu.max) * [0.9, 0.5, 0.7][i]))
+				fu["known"] = i == 2
+			await _poll_fight()
+			board.pick = "insight"
+			board._build_bar()
 		"door":
 			open_door("drm_4")
+		"spells", "dying", "mana":
+			# 0.5: Tomas is down and dying, the foes have conditions, Jessamine has her sheet's spells
+			# (0.6, "mana": a world that casts with mana instead of spell slots)
+			if name == "mana":
+				var jj: Dictionary = backend.demo.heroes.acc_j
+				jj.slots = {}
+				jj.mana = {"now": 14, "max": 20, "top": 2, "costs": [0, 2, 3, 5, 6, 7, 9, 11, 13, 15], "over": false}
+				for sp in jj.spells:
+					sp["mana"] = 2 if int(sp.level) == 1 else 3
+			backend.demo.heroes.acc_t.hp = 0
+			backend.demo.init = {"acc_j": 20, "acc_t": 15, "acc_a": 12, "npc-brin": 7}
+			_apply_party(await backend.party(str(run.id)))
+			var wolf2: Dictionary = foe_list.filter(func(f): return str(f.name) == "Wolf")[0]
+			var sk2: Dictionary = foe_list.filter(func(f): return str(f.name) == "Crypt skeleton")[0]
+			fight_text = "A wolf and two skeletons"
+			turn_fight(fight_text, [wolf2, sk2, sk2])
+			await get_tree().create_timer(0.8).timeout
+			await fight_cond("f-0", "prone", false)
+			await fight_cond("f-1", "paralyzed", false)
+			backend.demo._unit("h-acc_t").ds = {"s": 1, "f": 1}
+			if name == "dying":
+				var anselm: Dictionary = board.unit("h-acc_a")
+				board._pick_spell(board.current(), "bless")
+				await board.click_cell(Vector2i(int(anselm.x), int(anselm.y)))
+			else:
+				await _poll_fight()
+				board.spell_mode = true
+				board._pick_spell(board.current(), "shatter")
 
 
 # --- connecting ------------------------------------------------------------------------------------------------
@@ -443,7 +516,7 @@ func neighbour(dir: Vector2i) -> String:
 
 ## A player may vote for an unexplored room next to one the party has been in (they see its door).
 func _door_seen(id: String) -> bool:
-	return layout.links.get(id, []).has(at_room)
+	return layout.links.get(id, []).has(at_room) and not _hidden(id)
 
 
 ## The Game Master sends the party to a room: one Delve turn and an "enter" per room on the way. Stops early when
@@ -496,7 +569,7 @@ func _arrive(id: String) -> bool:
 	var stop := await _after_turn(tr.get("rolls", []))
 	if en.get("restocked", null) != null:
 		toast(W.RESTOCKED % str(en.restocked).to_upper(), BAD)
-		await encounter(str(en.restocked))
+		await encounter(str(en.restocked), str(plan.get(id, {}).get("foes", "")) == "")
 		stop = true
 	for trap in _hidden_traps(id):
 		stop = true
@@ -513,6 +586,12 @@ func _arrive(id: String) -> bool:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
+	# 0.7: foes the plan puts in the room (a template's guards, the big fight) wait there until the room is cleared
+	var here := str(plan.get(id, {}).get("foes", ""))
+	if here != "" and str(rooms.get(id, {}).get("state", "")) != "cleared" and not heroes.is_empty():
+		stop = true
+		toast(W.ROOM_FOES % [str(rm.get("name", "")).to_upper(), here.to_upper()], BAD)
+		await encounter(here, true)
 	_update_hud()
 	return stop
 
@@ -540,6 +619,21 @@ func _hidden_traps(room_id: String) -> Array:
 func foes_for(text: String, seed_value: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
+	# 0.7: a mixed group ("1 ogre and 2 orcs and 6 goblins"): each part its own count and foe
+	# (only when every part starts with a number or dice: "a wolf, lean and hungry" is one foe)
+	var parts := Array(text.replace(", ", " and ").split(" and ", false))
+	var counted := RegEx.create_from_string("^\\s*\\d")
+	if parts.size() > 1 and parts.all(func(p): return counted.search(str(p)) != null):
+		var mixed: Array = []
+		for part in parts:
+			var pf := DelveBattle.match_foe(str(part), foe_list)
+			if pf.is_empty():
+				pf = DelveBattle.generic_foe(str(part), int(run.get("depth", 1)))
+			for i in range(DelveBattle.foe_count(str(part), rng)):
+				if mixed.size() < DelveBattle.MAX_FOES:
+					mixed.append(pf)
+		if not mixed.is_empty():
+			return mixed
 	var n := DelveBattle.foe_count(text, rng)
 	var f := DelveBattle.match_foe(text, foe_list)
 	if f.is_empty():
@@ -551,7 +645,9 @@ func foes_for(text: String, seed_value: int) -> Array:
 
 
 ## Something comes: the Game Master picks a quick fight here or the real thing at the table.
-func encounter(text: String) -> void:
+## own: the room's own foes. Beating something that wandered in does not clear a room whose own foes still wait.
+func encounter(text: String, own := false) -> void:
+	fight_clears = own or str(plan.get(at_room, {}).get("foes", "")) == ""
 	var seed_value := DelveLayout.hash_int(text + str(run.get("turns", 0)) + at_room)
 	var list := foes_for(text, seed_value)
 	_spawn_foes(list.map(func(f): return int(f.look)))
@@ -579,7 +675,7 @@ func encounter(text: String) -> void:
 		lost += max(0, int(res.hero_start[i]) - int(res.hero_end[i]))
 	var how: String = W.QUICK_WIN % [res.rounds, lost] if res.win else W.QUICK_LOSE
 	var rid := str(run.id)
-	if res.win:
+	if res.win and fight_clears:
 		await backend.set_room(rid, at_room, "cleared")
 	toast(W.WON % res.rounds if res.win else W.DRIVEN, GOOD if res.win else BAD)
 	await _offer_apply(res)
@@ -601,6 +697,21 @@ func _offer_apply(res: Dictionary) -> void:
 			lines.append(W.HP_CHANGE % [str(heroes[i].name).to_upper(), d])
 	for u in res.used:
 		lines.append(W.DRANK % [str(heroes[int(u.hero)].name).to_upper(), _item_name(str(u.itemId)).to_upper()])
+	# 0.5: death saves, conditions and spell slots from a board fight
+	var extra := _apply_extra(res)
+	for i in extra.keys():
+		var nm := str(heroes[int(i)].name).to_upper()
+		var e: Dictionary = extra[i]
+		if e.has("ds"):
+			var ds: Dictionary = e.ds
+			lines.append(W.DS_LINE_DEAD % nm if ds.get("dead", false) else (W.DS_LINE_STABLE % nm if ds.get("stable", false) else W.DS_LINE_DYING % [nm, int(ds.get("s", 0)), int(ds.get("f", 0))]))
+		if not e.add.is_empty() or not e.remove.is_empty():
+			var bits: Array = e.add.map(func(c): return "+" + str(W.COND_NAMES.get(c, c)).to_upper()) + e.remove.map(func(c): return "-" + str(W.COND_NAMES.get(c, c)).to_upper())
+			lines.append(W.CONDS_LINE % [nm, " ".join(bits)])
+		if e.slots > 0:
+			lines.append(W.SLOTS_LINE % [nm, e.slots])
+		if e.mana > 0:
+			lines.append(W.MANA_LINE % [nm, e.mana])
 	if lines.is_empty():
 		return
 	var pick := await ask(W.APPLY_TITLE, "\n".join(lines.slice(0, 8)), W.APPLY, W.NOTE_ONLY, W.TIP_APPLY, W.TIP_NOTE_ONLY)
@@ -618,6 +729,10 @@ func _offer_apply(res: Dictionary) -> void:
 			await backend.vitals(str(h.id), {"heal": d2, "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	if not npc_hp.is_empty():
 		await backend.set_party(str(run.id), {"npcHp": npc_hp})
+	for i in extra.keys():
+		var e2: Dictionary = extra[i]
+		if heroes[int(i)].kind == "pc" and (e2.slots > 0 or e2.mana > 0 or not e2.add.is_empty() or not e2.remove.is_empty()):
+			await backend.apply_fight(str(heroes[int(i)].id), {"spent": e2.spent, "add": e2.add, "remove": e2.remove, "run": str(run.id), "fight": str(res.get("fight", "")), "note": W.QUICK_NOTE.get_slice(":", 0) % str(rooms.get(at_room, {}).get("name", ""))})
 	var counts := {}
 	for u in res.used:
 		counts[str(u.itemId)] = int(counts.get(str(u.itemId), 0)) + 1
@@ -625,6 +740,29 @@ func _offer_apply(res: Dictionary) -> void:
 		await backend.item_qty(item, max(0, _item_qty(item) - int(counts[item])), W.TIP_APPLY)
 	_apply_party(await backend.party(str(run.id)))
 	toast(W.APPLIED, GOOD)
+
+
+## Per hero (by index): death saves when they ended down, conditions to put on or take off the sheet, slots spent.
+func _apply_extra(res: Dictionary) -> Dictionary:
+	var out := {}
+	for i in range(heroes.size()):
+		if i >= res.get("ds", []).size():
+			break
+		var e := {"add": [], "remove": [], "spent": res.spent[i], "slots": 0, "mana": 0}
+		if res.ds[i] is Dictionary:
+			e["ds"] = res.ds[i]
+		var start: Array = res.conds_start[i]
+		var end: Array = res.conds_end[i]
+		e.add = end.filter(func(c): return not start.has(c))
+		e.remove = start.filter(func(c): return not end.has(c))
+		for k in e.spent.keys():
+			if str(k) == "mana":
+				e.mana += int(e.spent[k])
+			else:
+				e.slots += int(e.spent[k])
+		if e.has("ds") or not e.add.is_empty() or not e.remove.is_empty() or e.slots > 0 or e.mana > 0:
+			out[i] = e
+	return out
 
 
 func _item_name(item: String) -> String:
@@ -658,8 +796,8 @@ func _replay_fx(fx: Variant) -> void:
 		return # do not replay a fight from before the game was opened
 	_spawn_foes((fx.get("foes", []) as Array).map(func(f): return int(f.look)))
 	var hs: Array = fx.get("heroes", [])
-	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.hp)), "hero_max": hs.map(func(h): return int(h.maxHp)),
-		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.hp))}
+	var res := {"blows": fx.blows, "hero_start": hs.map(func(h): return int(h.get("hp", h.get("health", 4)))), "hero_max": hs.map(func(h): return int(h.get("maxHp", 4))),
+		"hero_looks": hs.map(func(h): return int(h.look)), "foe_hp": (fx.get("foes", []) as Array).map(func(f): return int(f.get("hp", 4)))}
 	busy = true
 	await play_fight(res)
 	busy = false
@@ -693,7 +831,8 @@ func play_fight(res: Dictionary) -> void:
 		var kind: int = b[4]
 		if from == 0 and kind in [DelveBattle.HEAL, DelveBattle.POTION]:
 			if target < fighters.size():
-				fighters[target].hp = mini(int(fighters[target].hp) + amt, int(fighters[target].max))
+				# players get how another hero looks after it, not their hit points
+				fighters[target].hp = int(b[5]) if b.size() > 5 else mini(int(fighters[target].hp) + amt, int(fighters[target].max))
 			_float("+" + str(amt), party_pos + _hero_offset(target) + Vector2(0, -12), GOOD)
 		elif from == 0:
 			if target < foes.size():
@@ -702,7 +841,8 @@ func play_fight(res: Dictionary) -> void:
 					_float("-", f.pos + Vector2(0, -10), MUTED)
 				else:
 					f.flash = 1.0
-					f.hp = max(0, int(f.hp) - amt)
+					# players get how hurt the foe looks after the blow (4 unhurt to 0 down), never its hit points
+					f.hp = int(b[5]) if b.size() > 5 else max(0, int(f.hp) - amt)
 					_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), f.pos + Vector2(0, -10), ACCENT)
 					if f.hp == 0:
 						f.down = true
@@ -711,7 +851,7 @@ func play_fight(res: Dictionary) -> void:
 				_float("-", party_pos + _hero_offset(target) + Vector2(0, -12), MUTED)
 			else:
 				if target < fighters.size():
-					fighters[target].hp = max(0, int(fighters[target].hp) - amt)
+					fighters[target].hp = int(b[5]) if b.size() > 5 else max(0, int(fighters[target].hp) - amt)
 				_float(str(amt) + ("!" if kind == DelveBattle.CRIT else ""), party_pos + _hero_offset(target) + Vector2(0, -12), BAD)
 				if kind == DelveBattle.CRIT:
 					_shake()
@@ -732,7 +872,7 @@ func vote_at(c: Vector2i) -> void:
 
 
 func vote_room(target: String) -> void:
-	if target == "" or target == at_room:
+	if target == "" or target == at_room or _hidden(target):
 		return
 	var mine := _my_vote()
 	var r := await backend.vote(str(run.id), "" if mine == target else target)
@@ -776,6 +916,58 @@ func do_search() -> void:
 			var fd := await backend.found(rid, str(trap.id))
 			if fd.has("id"):
 				_apply_run(fd, {"order": order_ids})
+	# 0.7: a secret door out of this room: the party rolls Perception against its DC (the turn is already spent). In a
+	# dungeon whose plan has any secret door the roll is asked in every room, so being asked gives nothing away.
+	if plan.values().any(func(v): return str(v.get("door", "")) == "secret"):
+		var doors := secret_doors_here()
+		var id: String = str(doors[0]) if not doors.is_empty() else ""
+		var r := await party_check(W.DOOR_SEARCH_Q, W.SECRET_PROMPT, "Perception", int(plan.get(id, {}).get("lock", 12)), "group", 30, true)
+		if not r.cancelled and r.ok and id != "":
+			toast(W.DOOR_FOUND % _hero_name(str(r.first)).to_upper(), GOOD)
+			var st := await backend.set_map(rid, {id: {"open": true}})
+			if st.has("rooms"):
+				plan = st.rooms
+		elif not r.cancelled:
+			toast(W.NOT_FOUND, MUTED)
+	busy = false
+	_set_buttons()
+	_update_hud()
+
+
+## Rooms behind a secret door nobody has found, joined to the party's room.
+func secret_doors_here() -> Array:
+	if layout == null:
+		return []
+	return layout.links.get(at_room, []).filter(func(id): return str(plan.get(id, {}).get("door", "")) == "secret" and not plan.get(id, {}).get("open", false))
+
+
+## Rooms next door where foes wait (the plan's), not cleared and not behind a door nobody has found.
+func heard_here() -> Array:
+	if layout == null:
+		return []
+	return layout.links.get(at_room, []).filter(func(id): return not secret_doors_here().has(id) and str(plan.get(id, {}).get("foes", "")) != "" and str(rooms.get(id, {}).get("state", "")) != "cleared")
+
+
+## Listen at the doors (0.7): a turn passes; the party rolls Perception and on a success the Game Master hears what
+## waits next door (foes the plan puts there). The players hear it from the Game Master.
+func do_listen() -> void:
+	busy = true
+	_set_buttons()
+	var rid := str(run.id)
+	var r := await party_check(W.LISTEN_Q, W.LISTEN_PROMPT, "Perception", 12, "group", 30, true)
+	if not r.cancelled:
+		var tr := await backend.turn(rid, "other", W.LISTEN_NOTE)
+		if tr.has("run"):
+			_apply_run(tr.run, {"order": order_ids})
+		var heard := heard_here()
+		if r.ok and not heard.is_empty():
+			var lines: Array = []
+			for id in heard:
+				lines.append(W.HEAR_LINE % [str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper(), str(plan[id].foes)])
+			await ask(W.HEAR_TITLE, "\n".join(lines), W.OK, W.OK, "", "")
+		else:
+			toast(W.HEAR_NOTHING, MUTED)
+		await _after_turn(tr.get("rolls", []))
 	busy = false
 	_set_buttons()
 	_update_hud()
@@ -935,13 +1127,20 @@ func _look_src(i: int) -> Rect2:
 func _visible_room(id: String) -> bool:
 	if backend.role == "gm":
 		return layout.rects.has(id)
-	return rooms.has(id) and rooms[id].state != "unexplored"
+	return rooms.has(id) and rooms[id].state != "unexplored" and not _hidden(id)
+
+
+## A room behind a secret door nobody has found (players only: the Game Master always sees it).
+func _hidden(id: String) -> bool:
+	return plan.get(id, {}).get("hidden", false)
 
 
 func _seen_cell(c: Vector2i, kind: int) -> bool:
 	if kind == DelveLayout.FLOOR:
 		return _visible_room(str(layout.cell_room.get(c, "")))
 	if kind == DelveLayout.CORRIDOR or kind == DelveLayout.DOOR:
+		if layout.corridor_ends(c).any(func(id): return _hidden(str(id))):
+			return false
 		for id in layout.corridor_ends(c):
 			if _visible_room(id) and (backend.role == "gm" or rooms[id].state != "unexplored"):
 				return true
@@ -1070,8 +1269,6 @@ func _draw_rooms(ci: CanvasItem) -> void:
 			var kc := rect.position + Vector2i(rect.size.x / 2, 1)
 			ci.draw_texture_rect_region(TEX, Rect2(Vector2(kc) * TILE, Vector2(TILE, TILE)), _src(KIND_TILES[kind]), Color(0.9, 0.85, 0.75) if state != "unexplored" else Color(0.5, 0.5, 0.65))
 		var label := str(rm.get("name", W.UNEXPLORED)).to_upper()
-		if is_locked(id):
-			label = W.LOCKED_MARK + " " + label
 		var colr := INK
 		match state:
 			"cleared": colr = GOOD
@@ -1080,21 +1277,131 @@ func _draw_rooms(ci: CanvasItem) -> void:
 		if id == hover_room:
 			colr = ACCENT
 			ci.draw_rect(Rect2(Vector2(rect.position) * TILE, Vector2(rect.size) * TILE), Color(ACCENT, 0.6), false, 1.0)
-		# on the whole-dungeon map the names grow so they stay readable when zoomed out
+		# the name on a plate over the room's wall, cut to the room's width (the tip has it whole); on the
+		# whole-dungeon map the names grow so they stay readable when zoomed out
 		var fs := 8 if cam.zoom.x >= 0.99 else 8 * int(ceil(1.0 / cam.zoom.x))
-		var top := Vector2(rect.position.x * TILE - 96, rect.position.y * TILE - 11 - fs)
-		var w := float(rect.size.x * TILE + 192)
-		ci.draw_string(FONT, top + Vector2(1, 1), label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(0, 0, 0, 0.8))
-		ci.draw_string(FONT, top, label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, colr)
-		if state == "unexplored" and gm:
-			var mid := Vector2(rect.position + rect.size / 2) * TILE
-			ci.draw_string(FONT, mid + Vector2(-8, 4), "?", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(MUTED, 0.7))
+		var room_px := Rect2(Vector2(rect.position) * TILE, Vector2(rect.size) * TILE)
+		# a long name takes two lines, then is cut
+		# measured once per name and size (drawing runs every frame)
+		var key := "%s|%d|%d" % [label, rect.size.x, fs]
+		if not plate_cache.has(key):
+			var ls := wrap_text(label, room_px.size.x + 32, fs, 2)
+			var w0 := 0.0
+			for ln in ls:
+				w0 = maxf(w0, FONT.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+			plate_cache[key] = [ls, w0]
+		var lines: Array = plate_cache[key][0]
+		var tw: float = plate_cache[key][1]
+		var lh := fs + 1
+		var plate := Rect2(Vector2(room_px.position.x + (room_px.size.x - tw) / 2 - 2, room_px.position.y - lh * lines.size() - 4), Vector2(tw + 4, lh * lines.size() + 2))
+		ci.draw_rect(plate, Color(0.05, 0.04, 0.07, 0.85))
+		ci.draw_rect(plate, Color(colr, 0.35), false, 1.0)
+		for li in range(lines.size()):
+			ci.draw_string(FONT, plate.position + Vector2(2, fs + li * lh), lines[li], HORIZONTAL_ALIGNMENT_CENTER, tw, fs, colr)
+		# what is known about the room, as icons along its floor (the legend explains them)
+		_draw_marks(ci, id, room_px, state, gm)
 		_draw_votes(ci, id, Vector2(rect.position + Vector2i(rect.size.x / 2, rect.size.y)) * TILE + Vector2(0, 2), fs)
 	# votes for rooms the players cannot see yet sit on the door that leads there
 	if not gm:
 		for id in votes.keys():
 			if layout.rects.has(id) and not _visible_room(id):
 				_draw_votes(ci, id, _door_of(id), 8)
+
+
+## `text` cut with "..." to fit `width` pixels at size `fs`.
+static func fit_text(text: String, width: float, fs: int) -> String:
+	if FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= width:
+		return text
+	var t2 := text
+	while t2.length() > 1 and FONT.get_string_size(t2 + "..", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+		t2 = t2.substr(0, t2.length() - 1)
+	return t2.strip_edges() + ".."
+
+
+## Words in up to `max_lines` lines of `width` pixels; the last one cut with ".." if it still runs over.
+static func wrap_text(text: String, width: float, fs: int, max_lines: int) -> Array:
+	var out: Array = []
+	var cur := ""
+	for word in text.split(" ", false):
+		var next := word if cur == "" else cur + " " + word
+		if cur != "" and FONT.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+			out.append(cur)
+			cur = word
+		else:
+			cur = next
+	if cur != "":
+		out.append(cur)
+	if out.size() > max_lines:
+		var rest := " ".join(out.slice(max_lines - 1))
+		out = out.slice(0, max_lines - 1)
+		out.append(rest)
+	if not out.is_empty():
+		out[out.size() - 1] = fit_text(out[out.size() - 1], width, fs)
+	return out
+
+
+## What a room shows: unexplored for the Game Master, locked, a found or sprung trap, votes are drawn elsewhere.
+func room_marks(id: String, state: String, gm: bool) -> Array:
+	var out: Array = []
+	var door := str(plan.get(id, {}).get("door", ""))
+	if is_locked(id):
+		out.append("secret" if door == "secret" else ("stuck" if door == "stuck" else "locked"))
+	# 0.7: foes waiting there (the Game Master's plan)
+	if gm and str(plan.get(id, {}).get("foes", "")) != "" and state != "cleared":
+		out.append("foes")
+	for trap in traps:
+		if str(trap.get("roomId", "")) == id and (trap.found or trap.sprung):
+			out.append("trap")
+			break
+	if state == "unexplored" and gm:
+		out.append("unknown")
+	if state == "restocked":
+		out.append("restocked")
+	if state == "cleared":
+		out.append("cleared")
+	return out
+
+
+func _draw_marks(ci: CanvasItem, id: String, room_px: Rect2, state: String, gm: bool) -> void:
+	var marks := room_marks(id, state, gm)
+	var x := room_px.position.x + 3
+	var y := room_px.end.y - 11
+	for m in marks:
+		draw_mark(ci, Rect2(Vector2(x, y), Vector2(8, 8)), m)
+		x += 10
+
+
+## One small icon: drawn shapes, so they read the same at every zoom.
+static func draw_mark(ci: CanvasItem, r: Rect2, m: String) -> void:
+	ci.draw_rect(r.grow(1), Color(0.05, 0.04, 0.07, 0.85))
+	var c := r.get_center()
+	match m:
+		"locked":
+			ci.draw_rect(Rect2(c + Vector2(-3, -1), Vector2(6, 5)), ACCENT)
+			ci.draw_arc(c + Vector2(0, -1), 2.2, PI, TAU, 6, ACCENT, 1.0)
+		"trap":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 3), c + Vector2(-4, 3)]), BAD)
+			ci.draw_rect(Rect2(c + Vector2(-0.5, -1.5), Vector2(1, 2.5)), Color(0.05, 0.04, 0.07))
+		"unknown":
+			ci.draw_string(FONT, r.position + Vector2(1, 8), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, MUTED)
+		"restocked":
+			ci.draw_circle(c, 3.0, BAD)
+		"party":
+			ci.draw_circle(c + Vector2(0, -1), 2.0, ACCENT)
+			ci.draw_rect(Rect2(c + Vector2(-1, 1), Vector2(2, 3)), ACCENT)
+		"cleared":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-3, 0), c + Vector2(-1, 2), c + Vector2(3, -2)]), GOOD, 1.5)
+		"secret":
+			# an eye: only the Game Master sees these
+			ci.draw_arc(c, 3.2, PI * 1.1, PI * 1.9, 6, Color(0.7, 0.6, 1.0), 1.0)
+			ci.draw_arc(c, 3.2, PI * 0.1, PI * 0.9, 6, Color(0.7, 0.6, 1.0), 1.0)
+			ci.draw_circle(c, 1.2, Color(0.7, 0.6, 1.0))
+		"stuck":
+			ci.draw_rect(Rect2(c + Vector2(-3, -3), Vector2(6, 6)), ACCENT, false, 1.0)
+			ci.draw_line(c + Vector2(-3, 3), c + Vector2(3, -3), ACCENT, 1.0)
+		"foes":
+			ci.draw_line(c + Vector2(-3, -3), c + Vector2(3, 3), BAD, 1.5)
+			ci.draw_line(c + Vector2(3, -3), c + Vector2(-3, 3), BAD, 1.5)
 
 
 func _draw_votes(ci: CanvasItem, id: String, at: Vector2, fs: int) -> void:
@@ -1151,18 +1458,22 @@ func _draw_party(ci: CanvasItem) -> void:
 func draw_strip(ci: CanvasItem) -> void:
 	if run.is_empty() or heroes.is_empty():
 		return
-	ci.draw_rect(Rect2(Vector2(-2, -1), Vector2(96, heroes.size() * 17 + 1)), Color(0.05, 0.04, 0.07, 0.85))
+	var w := STRIP_W
+	var panel := Rect2(Vector2(-2, -2), Vector2(w + 4, heroes.size() * 18 + 3))
+	ci.draw_rect(panel, Color(0.05, 0.04, 0.07, 0.88))
+	ci.draw_rect(panel, Color(1, 1, 1, 0.1), false, 1.0)
 	var y := 0.0
 	for h in heroes:
-		_draw_look(ci, Rect2(Vector2(0, y), Vector2(TILE, TILE)), int(h.look), false)
+		_draw_look(ci, Rect2(Vector2(0, y), Vector2(TILE, TILE)), int(h.look), false, Color(1, 1, 1, 0.45 if h.has("hp") and int(h.hp) <= 0 else 1.0))
 		var nm := str(h.name).to_upper()
-		ci.draw_string(FONT, Vector2(18, y + 7), nm.substr(0, 13), HORIZONTAL_ALIGNMENT_LEFT, 58, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
+		var hp_w := 22.0 if h.has("hp") else 0.0
+		ci.draw_string(FONT, Vector2(19, y + 7), fit_text(nm, w - 19 - hp_w, 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ACCENT if h.get("mine", false) else (MUTED if h.kind == "npc" else INK))
 		if h.has("hp"):
 			var share: float = float(h.hp) / max(float(h.get("maxHp", 1)), 1.0)
-			ci.draw_string(FONT, Vector2(72, y + 7), "%d" % int(h.hp), HORIZONTAL_ALIGNMENT_RIGHT, 20, 8, MUTED)
-			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74, 3)), Color(0, 0, 0, 0.8))
-			ci.draw_rect(Rect2(Vector2(18, y + 10), Vector2(74.0 * clampf(share, 0.0, 1.0), 3)), GOOD if share > 0.5 else (ACCENT if share > 0.25 else BAD))
-		y += 17.0
+			ci.draw_string(FONT, Vector2(w - 22, y + 7), "%d" % int(h.hp), HORIZONTAL_ALIGNMENT_RIGHT, 22, 8, BAD if int(h.hp) <= 0 else MUTED)
+			ci.draw_rect(Rect2(Vector2(19, y + 10), Vector2(w - 19, 3)), Color(0, 0, 0, 0.8))
+			ci.draw_rect(Rect2(Vector2(19, y + 10), Vector2((w - 19) * clampf(share, 0.0, 1.0), 3)), GOOD if share > 0.5 else (ACCENT if share > 0.25 else BAD))
+		y += 18.0
 
 
 # --- HUD -----------------------------------------------------------------------------------------------------------
@@ -1206,45 +1517,67 @@ func _build_hud() -> void:
 	var topbar := ColorRect.new()
 	topbar.color = Color(0.05, 0.04, 0.07, 0.75)
 	topbar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	topbar.custom_minimum_size = Vector2(0, 14)
+	topbar.custom_minimum_size = Vector2(0, 15)
 	topbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(topbar)
 	top_label = Label.new()
 	top_label.position = Vector2(4, 3)
 	root.add_child(top_label)
+	clock_label = Label.new()
+	clock_label.position = Vector2(4, 3)
+	clock_label.add_theme_color_override("font_color", ACCENT)
+	root.add_child(clock_label)
 	lights_box = HBoxContainer.new()
 	lights_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	lights_box.position = Vector2(-4, 2)
 	lights_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	lights_box.add_theme_constant_override("separation", 6)
 	root.add_child(lights_box)
+	# the buttons in groups: exploring, the party, the Game Master's own, then leaving on its own
 	var bottom := HBoxContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bottom.position = Vector2(4, -16)
+	bottom.position = Vector2(4, -17)
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.add_theme_constant_override("separation", 3)
 	root.add_child(bottom)
-	for spec in [["search", W.SEARCH, W.TIP_SEARCH, do_search], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch], ["loot", W.LOOT, W.TIP_LOOT, do_loot], ["down", W.DOWN, W.TIP_DOWN, do_down], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]]:
-		var b := Button.new()
-		b.text = spec[1]
-		b.tooltip_text = spec[2]
-		b.custom_minimum_size = Vector2(0, 13)
-		b.pressed.connect(spec[3])
-		bottom.add_child(b)
-		buttons[spec[0]] = b
+	var groups := [
+		[["search", W.SEARCH, W.TIP_SEARCH, do_search], ["listen", W.LISTEN, W.TIP_LISTEN, do_listen], ["disarm", W.DISARM, W.TIP_DISARM, do_disarm], ["rest", W.REST, W.TIP_REST, do_rest], ["torch", W.TORCH, W.TIP_TORCH, do_torch]],
+		[["loot", W.LOOT, W.TIP_LOOT, do_loot], ["look", W.LOOK, W.TIP_LOOK, func(): open_picker()], ["map", W.MAP, W.TIP_MAP, func(): _toggle_map()], ["legend", W.LEGEND, W.TIP_LEGEND, func(): legend.visible = not legend.visible]],
+		[["down", W.DOWN, W.TIP_DOWN, do_down], ["leave", W.LEAVE, W.TIP_LEAVE, do_leave]],
+	]
+	for gi in range(groups.size()):
+		if gi > 0:
+			var gap := ColorRect.new()
+			gap.color = Color(1, 1, 1, 0.12)
+			gap.custom_minimum_size = Vector2(1, 11)
+			gap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bottom.add_child(gap)
+			group_gaps.append(gap)
+		for spec in groups[gi]:
+			var b := Button.new()
+			b.text = spec[1]
+			b.tooltip_text = spec[2]
+			b.custom_minimum_size = Vector2(0, 13)
+			b.pressed.connect(spec[3])
+			bottom.add_child(b)
+			buttons[spec[0]] = b
+	buttons.leave.add_theme_color_override("font_color", BAD)
+	# the walking pad sits in the bottom right corner, over the log, out of the dungeon's way
 	pad = GridContainer.new()
 	pad.columns = 3
-	pad.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	pad.position = Vector2(-44, -20)
+	pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pad.position = Vector2(-46, -88)
 	pad.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pad.modulate = Color(1, 1, 1, 0.75)
 	pad.add_theme_constant_override("h_separation", 1)
 	pad.add_theme_constant_override("v_separation", 1)
 	for spec in [["", Vector2i.ZERO], ["up", Vector2i(0, -1)], ["", Vector2i.ZERO], ["left", Vector2i(-1, 0)], ["", Vector2i.ZERO], ["right", Vector2i(1, 0)], ["", Vector2i.ZERO], ["down", Vector2i(0, 1)], ["", Vector2i.ZERO]]:
 		if spec[0] == "":
-			var gap := Control.new()
-			gap.custom_minimum_size = Vector2(13, 13)
-			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pad.add_child(gap)
+			var gap2 := Control.new()
+			gap2.custom_minimum_size = Vector2(13, 13)
+			gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pad.add_child(gap2)
 			continue
 		var pb := Button.new()
 		pb.text = W.ARROWS[spec[0]]
@@ -1255,14 +1588,28 @@ func _build_hud() -> void:
 		pad.add_child(pb)
 		buttons["go_" + spec[0]] = pb
 	root.add_child(pad)
+	# the log: the last few things that happened, in a panel
+	log_panel = PanelContainer.new()
+	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	log_panel.position = Vector2(-4, -4)
+	log_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	log_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	log_panel.custom_minimum_size = Vector2(152, 0)
+	log_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_panel.modulate = Color(1, 1, 1, 0.85)
+	root.add_child(log_panel)
+	legend = PanelContainer.new()
+	legend.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	legend.position = Vector2(-4, -50)
+	legend.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	legend.visible = false
+	var lg := Legend.new()
+	lg.game = self
+	legend.add_child(lg)
+	root.add_child(legend)
 	log_label = Label.new()
-	log_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	log_label.position = Vector2(-4, -14)
-	log_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	log_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	log_label.modulate = Color(1, 1, 1, 0.7)
-	root.add_child(log_label)
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	log_panel.add_child(log_label)
 	toast_label = Label.new()
 	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_label.position = Vector2(0, 22)
@@ -1289,7 +1636,7 @@ func _build_hud() -> void:
 	strip = PartyStrip.new()
 	strip.game = self
 	strip.position = Vector2(2, 17)
-	strip.size = Vector2(80, 160)
+	strip.size = Vector2(STRIP_W, 160)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(strip)
 	picker = PanelContainer.new()
@@ -1379,13 +1726,17 @@ func _set_buttons() -> void:
 	var running: bool = run.get("status", "") == "running"
 	for k in buttons.keys():
 		var b: Button = buttons[k]
-		b.visible = (gm and k != "look" or k in ["torch", "map"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
+		b.visible = (gm and k != "look" or k in ["torch", "map", "legend"] or k.begins_with("go_") or (not gm and k == "look")) and not run.is_empty()
 		if board != null and board.visible:
 			b.visible = false
 			continue
 		if k == "disarm":
 			b.visible = b.visible and not _disarmable().is_empty()
-		b.disabled = (busy or not running) and k != "map"
+		b.disabled = (busy or not running) and k != "map" and k != "legend"
+	# a divider shows only when the group after it has a button showing
+	var after := [["loot", "look", "map", "legend"], ["down", "leave"]]
+	for i in range(group_gaps.size()):
+		group_gaps[i].visible = (after[i] as Array).any(func(k): return buttons[k].visible)
 
 
 func _update_hud() -> void:
@@ -1394,15 +1745,19 @@ func _update_hud() -> void:
 		c.queue_free()
 	if run.is_empty():
 		top_label.text = W.TITLE + ("  -  " + W.DEMO if backend.is_demo() else "")
+		clock_label.text = ""
 		log_label.text = ""
+		log_panel.visible = false
 		return
 	var mins := int(run.get("minutes", 0))
-	var bits := [str(run.get("name", "")).to_upper(), W.LEVEL % int(run.get("depth", 1)), W.TURNS % int(run.get("turns", 0)), "%d:%02d" % [mins / 60, mins % 60]]
-	if backend.role == "gm" and run.get("nextCheckIn", null) != null:
-		bits.append(W.CHECK_IN % int(run.nextCheckIn))
-	if backend.is_demo():
-		bits.append(W.DEMO)
+	var bits := [str(run.get("name", "")).to_upper(), W.LEVEL % int(run.get("depth", 1))]
 	top_label.text = "  ".join(bits)
+	var clock := [W.TURNS % int(run.get("turns", 0)), W.CLOCK % [mins / 60, mins % 60]]
+	if backend.role == "gm" and run.get("nextCheckIn", null) != null:
+		clock.append(W.CHECK_IN % int(run.nextCheckIn))
+	clock_label.text = "   ".join(clock)
+	# the clock follows the name
+	clock_label.position.x = 4 + FONT.get_string_size(top_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x + 14
 	var any_lit := false
 	for l in run.get("lights", []):
 		var box := HBoxContainer.new()
@@ -1413,12 +1768,24 @@ func _update_hud() -> void:
 		box.add_child(flame)
 		var lab := Label.new()
 		var never := str(l.kind) == "everburning"
-		lab.text = (str(l.label).get_slice(" ", 0).to_upper().substr(0, 9)) + " " + (W.NEVER_OUT if never else W.LEFT % int(l.turnsLeft))
+		# whose light, in a word ("Jessamine's torch" -> JESSAMINE); the tip has the whole label
+		lab.text = fit_text(str(l.label).get_slice(" ", 0).trim_suffix("'s").trim_suffix("’s").to_upper(), 58, 8)
 		lab.modulate = Color(1, 1, 1, 1.0 if l.lit else 0.4)
-		if l.lit and not never and int(l.turnsLeft) <= 1:
-			lab.add_theme_color_override("font_color", BAD)
 		box.add_child(lab)
-		box.tooltip_text = str(l.label)
+		# a meter of the turns left (full = a fresh one of its kind)
+		var left := int(l.turnsLeft)
+		var mx := maxi(int(LIGHT_MAX.get(str(l.kind), 6)), left)
+		var meter := ProgressBar.new()
+		meter.show_percentage = false
+		meter.custom_minimum_size = Vector2(22, 4)
+		meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		meter.max_value = 1.0 if never else float(mx)
+		meter.value = 1.0 if never else float(left)
+		var low: bool = l.lit and not never and left <= 1
+		meter.add_theme_stylebox_override("background", _flat(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.15), 1, 0))
+		meter.add_theme_stylebox_override("fill", _flat(BAD if low else (ACCENT if l.lit else Color(0.3, 0.28, 0.3)), Color(0, 0, 0, 0), 1, 0))
+		box.add_child(meter)
+		box.tooltip_text = "%s: %s" % [str(l.label), W.NEVER_OUT if never else W.TURNS_LEFT % left]
 		lights_box.add_child(box)
 		any_lit = any_lit or l.lit
 	if not any_lit:
@@ -1430,11 +1797,11 @@ func _update_hud() -> void:
 	var shown: Array = []
 	for i in range(log.size() - 1, -1, -1):
 		if backend.role == "gm" or log[i].get("party", false):
-			var line := str(log[i].text)
-			shown.push_front(line if line.length() <= 44 else line.substr(0, 43) + "...")
-		if shown.size() >= 2:
+			shown.push_front(fit_text(str(log[i].text), 146, 8))
+		if shown.size() >= LOG_LINES:
 			break
 	log_label.text = "\n".join(shown)
+	log_panel.visible = not shown.is_empty() and not (board != null and board.visible)
 
 
 ## A choice card with two buttons; gives 0 or 1.
@@ -1614,29 +1981,49 @@ func is_locked(id: String) -> bool:
 	return (int(p.get("lock", 0)) > 0 or p.get("locked", false)) and not p.get("open", false)
 
 
-## The party is at a locked door: pick it (Sleight of Hand, the first to roll tries), break it (Athletics, loud: a
-## turn passes and the die may roll), a spell (Knock and the like: it opens), or turn back. True when it opens.
+## The party is at a shut door. Locked: pick it (Sleight of Hand, the first to roll tries), break it (Athletics, loud:
+## a turn passes and the die may roll), a spell (Knock and the like: it opens), or turn back. Stuck: only breaking it.
+## Secret (0.7, only the Game Master sees it): search for it (Perception, a turn passes). True when it opens.
 func open_door(id: String) -> bool:
-	var dc := int(plan.get(id, {}).get("lock", 12))
+	var p: Dictionary = plan.get(id, {})
+	var dc := int(p.get("lock", 12))
+	var door := str(p.get("door", "locked"))
 	var nm := str(rooms.get(id, {}).get("name", W.UNEXPLORED)).to_upper()
-	var pick := await ask_many(W.DOOR_TITLE % nm, W.DOOR_BODY % dc, [W.DOOR_PICK, W.DOOR_BREAK, W.DOOR_SPELL, W.DOOR_BACK], [W.TIP_DOOR_PICK, W.TIP_DOOR_BREAK, W.TIP_DOOR_SPELL, W.TIP_DOOR_BACK])
+	var acts: Array = ["pick", "break", "spell", "back"]
+	var title: String = W.DOOR_TITLE % nm
+	var body: String = W.DOOR_BODY % dc
+	if door == "stuck":
+		acts = ["break", "back"]
+		title = W.STUCK_TITLE % nm
+		body = W.STUCK_BODY % dc
+	elif door == "secret":
+		acts = ["search", "back"]
+		title = W.SECRET_TITLE % nm
+		body = W.SECRET_BODY % dc
+	var labels := {"pick": W.DOOR_PICK, "break": W.DOOR_BREAK, "spell": W.DOOR_SPELL, "back": W.DOOR_BACK, "search": W.DOOR_SEARCH}
+	var tips := {"pick": W.TIP_DOOR_PICK, "break": W.TIP_DOOR_BREAK, "spell": W.TIP_DOOR_SPELL, "back": W.TIP_DOOR_BACK, "search": W.TIP_DOOR_SEARCH}
+	var act: String = acts[await ask_many(title, body, acts.map(func(a): return labels[a]), acts.map(func(a): return tips[a]))]
 	var rid := str(run.id)
 	var opened := false
-	if pick == 0 or pick == 1:
-		var r := await party_check(W.DOOR_PICK_Q if pick == 0 else W.DOOR_BREAK_Q, W.DOOR_PROMPT % nm, "Sleight of Hand" if pick == 0 else "Athletics", dc, "group", 30, true)
+	if act == "pick" or act == "break" or act == "search":
+		var q: String = {"pick": W.DOOR_PICK_Q, "break": W.DOOR_BREAK_Q, "search": W.DOOR_SEARCH_Q}[act]
+		var skill: String = {"pick": "Sleight of Hand", "break": "Athletics", "search": "Perception"}[act]
+		var prompt: String = W.SECRET_PROMPT if act == "search" else W.DOOR_PROMPT % nm
+		var r := await party_check(q, prompt, skill, dc, "group", 30, true)
 		if r.cancelled:
 			return false
 		var who := _hero_name(str(r.first)).to_upper()
 		opened = r.ok
-		toast((W.DOOR_OPENED if pick == 0 else W.DOOR_BROKEN) % who if opened else W.DOOR_HOLDS % who, GOOD if opened else BAD)
-		if pick == 1:
-			# breaking it down is loud and takes time
-			var tr := await backend.turn(rid, "other", W.DOOR_NOISE % nm)
+		var good: String = {"pick": W.DOOR_OPENED, "break": W.DOOR_BROKEN, "search": W.DOOR_FOUND}[act]
+		toast(good % who if opened else (W.NOT_FOUND if act == "search" else W.DOOR_HOLDS % who), GOOD if opened else BAD)
+		if act != "pick":
+			# breaking a door down is loud, and searching a wall takes a while: a turn passes either way
+			var tr := await backend.turn(rid, "search" if act == "search" else "other", W.SEARCH_NOTE if act == "search" else W.DOOR_NOISE % nm)
 			if tr.has("run"):
 				_apply_run(tr.run, {"order": order_ids})
 			if await _after_turn(tr.get("rolls", [])):
 				opened = false
-	elif pick == 2:
+	elif act == "spell":
 		opened = true
 		toast(W.DOOR_SPELLED, GOOD)
 	if opened:
@@ -1736,9 +2123,11 @@ func _ensure_init() -> void:
 
 
 func turn_fight(text: String, list: Array) -> void:
-	rng.randomize()
+	# the demo keeps its dice the same every time (its pictures and the tests rely on it)
+	if not backend.is_demo():
+		rng.randomize()
 	await _ensure_init()
-	var r := await backend.fight_start(str(run.id), list.map(func(f): return {"name": f.get("name", "Foe"), "look": int(f.get("look", 0)), "hp": int(f.get("hp", 7)), "ac": int(f.get("ac", 12)), "hit": int(f.get("hit", 3)), "damage": str(f.get("damage", "1d6"))}), true)
+	var r := await backend.fight_start(str(run.id), list.map(_foe_body), true)
 	if r.has("error") or not r.has("fight"):
 		return
 	fight_text = text
@@ -1749,6 +2138,17 @@ func turn_fight(text: String, list: Array) -> void:
 
 
 var fight_text := ""
+var fight_clears := true
+
+
+## A foe as the fight wants it: its numbers, plus (0.5) its saving throw bonus and what its hit does.
+func _foe_body(f: Dictionary) -> Dictionary:
+	var out := {"name": f.get("name", "Foe"), "look": int(f.get("look", 0)), "hp": int(f.get("hp", 7)), "ac": int(f.get("ac", 12)), "hit": int(f.get("hit", 3)), "damage": str(f.get("damage", "1d6"))}
+	if f.has("save"):
+		out["save"] = int(f.save)
+	if f.get("rider", null) is Dictionary:
+		out["rider"] = f.rider
+	return out
 
 
 func _show_fight(r: Dictionary) -> void:
@@ -1789,6 +2189,15 @@ func fight_act(body: Dictionary) -> void:
 	_show_fight(r)
 
 
+## The Game Master puts a condition on someone on the board, or takes it off.
+func fight_cond(unit_id: String, cond: String, off: bool) -> void:
+	var r := await backend.fight_cond(str(run.id), {"unit": unit_id, "name": cond, "off": off})
+	if r.has("error"):
+		toast(str(r.error).to_upper(), BAD)
+		return
+	_show_fight(r)
+
+
 func fight_ai(on: bool) -> void:
 	var r := await backend.fight_set(str(run.id), {"ai": on})
 	if not r.has("error"):
@@ -1806,7 +2215,7 @@ func fight_end() -> void:
 	if not r.has("result"):
 		return
 	var out: Dictionary = r.result
-	var res := {"hero_start": [], "hero_end": [], "used": []}
+	var res := {"hero_start": [], "hero_end": [], "used": [], "ds": [], "conds_start": [], "conds_end": [], "spent": []}
 	var by_id := {}
 	for h in out.get("heroes", []):
 		by_id[str(h.id)] = h
@@ -1814,13 +2223,18 @@ func fight_end() -> void:
 		var x: Dictionary = by_id.get(str(h.id), {})
 		res.hero_start.append(int(x.get("start", h.get("hp", 0))))
 		res.hero_end.append(int(x.get("end", h.get("hp", 0))))
+		res.ds.append(x.get("ds", null))
+		res.conds_start.append(x.get("sheetConds", []))
+		res.conds_end.append(x.get("conds", []))
+		res.spent.append(x.get("spent", {}))
+	res["fight"] = str(out.get("fight", ""))
 	for u in out.get("used", []):
 		var idx := heroes.map(func(h): return str(h.id)).find(str(u.hero))
 		if idx >= 0:
 			res.used.append({"itemId": str(u.itemId), "hero": idx})
 	var won := str(out.get("status", "")) == "won"
 	var rid := str(run.id)
-	if won:
+	if won and fight_clears:
 		await backend.set_room(rid, at_room, "cleared")
 	toast(W.WON % int(out.get("rounds", 1)) if won else W.DRIVEN, GOOD if won else BAD)
 	await _offer_apply(res)

@@ -8,6 +8,7 @@
 // gatherSources and cleanDraft are plain functions (test/rules.test.mjs); saveDraft calls the world's routes as the GM.
 
 import { FOE_LOOKS, ROOM_KINDS, cleanFoe, parseDice } from './rules.mjs';
+import { CONTENTS, DOORS } from './templates.mjs';
 
 const MAX_SOURCE = 14000; // characters of page text the model gets, all sources together
 
@@ -126,10 +127,18 @@ export function cleanDraft(raw) {
       name, notes: str(r?.notes, 1000), from: str(r?.from, 80), kind: ROOM_KINDS.includes(r?.kind) ? r.kind : 'room',
       state: r?.state === 'cleared' ? 'cleared' : 'unexplored', loot: (Array.isArray(r?.loot) ? r.loot : []).map((x) => str(x, 120)).filter(Boolean).slice(0, 6),
       lock: Math.max(0, Math.min(30, Math.round(Number(r?.lock) || 0))),
+      // 0.7 (templates): the door in, extra ways to other rooms (loops), what the room holds, its foes as text
+      door: DOORS.includes(r?.door) ? r.door : Number(r?.lock) > 0 ? 'locked' : 'open',
+      links: (Array.isArray(r?.links) ? r.links : []).map((x) => str(x, 80)).filter(Boolean).slice(0, 3),
+      content: CONTENTS.includes(r?.content) ? r.content : 'empty', foes: str(r?.foes, 200), role: str(r?.role, 60),
     });
   }
   // `from` must name an earlier-listed room or none (no loops, no strangers)
   for (const [i, r] of rooms.entries()) if (r.from && !rooms.slice(0, i).some((x) => x.name.toLowerCase() === r.from.toLowerCase())) r.from = '';
+  // links: to other rooms of the draft only, not to itself or the room it opens off
+  for (const r of rooms) r.links = r.links.filter((n, i, a) => a.indexOf(n) === i && n.toLowerCase() !== r.name.toLowerCase() && n.toLowerCase() !== r.from.toLowerCase() && rooms.some((x) => x.name.toLowerCase() === n.toLowerCase()));
+  // the entrance has no door to open
+  if (rooms[0]) rooms[0].door = rooms[0].door === 'secret' ? 'open' : rooms[0].door;
   const foes = [];
   for (const f of Array.isArray(d.foes) ? d.foes : []) {
     try {

@@ -192,10 +192,22 @@ try {
   // the GM's set-up page
   await G.p.getByRole('tab', { name: 'Set up the game' }).click();
   await G.p.getByText('Who is diving').waitFor({ timeout: 10000 });
-  check(await G.p.getByText('Brin the porter').isVisible(), 'the Set up tab lists the companions');
+  check(await G.p.getByText('Brin the porter').first().isVisible(), 'the Set up tab lists the companions');
   check(await G.p.getByText('Crypt skeleton').isVisible(), 'and the Foes list');
   await G.p.waitForTimeout(600);
   await G.p.screenshot({ path: path.join(OUT, '7-gm-setup.png'), fullPage: true });
+  check(await G.p.getByRole('button', { name: 'Keep as a template' }).isVisible(), 'the dungeon plan offers Keep as a template');
+  // 0.7: start a delve from a template: pick, fill in, the XP check, the draft to edit
+  await G.p.getByRole('button', { name: 'From a template' }).click();
+  await G.p.getByRole('button', { name: /^Tomb/ }).click();
+  await G.p.getByLabel('Party level').fill('3');
+  await G.p.getByRole('button', { name: 'Make the draft' }).click();
+  await G.p.getByLabel('Fight check').waitFor({ timeout: 10000 });
+  check(await G.p.getByText(/Fights for 4 heroes of level 3/).isVisible(), 'the template draft shows the XP check');
+  check((await G.p.getByLabel('Foes here').count()) >= 5, 'and every room, with its door, contents and foes');
+  await G.p.waitForTimeout(400);
+  await G.p.screenshot({ path: path.join(OUT, '7b-gm-from-template.png'), fullPage: true });
+  await G.p.getByRole('button', { name: 'Cancel' }).last().click();
   // the lists are still there
   await G.p.getByRole('tab', { name: 'Lists' }).click();
   check(await G.p.getByText('Rooms', { exact: true }).isVisible(), 'the Lists tab shows the old Delve page');
@@ -236,6 +248,29 @@ try {
   check((await api('GET', `${M}/source/${sv.runId}`, gm)).title === 'Sunken Belfry', 'the delve remembers its page for Refresh');
   const sv2 = await api('POST', `${M}/draft/save`, gm, { draft: { ...draft, rooms: [...draft.rooms, { name: 'Belfry roof', notes: 'Wind.', from: 'Bell room', kind: 'exit' }] }, pageId: pg.id, runId: sv.runId });
   check(sv2.runId === sv.runId && (await api('GET', `${A}/delve/d/${sv.runId}`, gm)).rooms.length === 4, 'refreshing adds the new room to the same delve');
+  // 0.7: dungeons from templates: a generated one, a premade one, the XP check, a secret door players can't see, keep as template
+  const tl = await api('GET', `${M}/templates`, gm);
+  check(tl.templates?.some((t) => t.id === 'five-room') && tl.premade?.some((p) => p.id === 'sunken-crypt'), 'templates and premade dungeons are listed');
+  check((await api('GET', `${M}/templates`, jess))._status === 403, 'players cannot see the templates');
+  const gen = await api('POST', `${M}/templates/draft`, gm, { id: 'tomb', size: 'medium', level: 3, party: 4, seed: 'e2e' });
+  check(gen.draft?.rooms?.length === 7 && gen.check?.rooms?.length >= 2 && gen.check.budget?.moderate === 900, 'a tomb is generated with the XP check (level 3, 4 heroes)');
+  const pre = await api('POST', `${M}/templates/draft`, gm, { id: 'sunken-crypt', level: 2, party: 4 });
+  const ps = await api('POST', `${M}/draft/save`, gm, { draft: { ...pre.draft, name: 'Crypt from premade' } });
+  const pd = await api('GET', `${A}/delve/d/${ps.runId}`, gm);
+  const vault = pd.rooms?.find((r) => r.name === 'Drowned vault')?.id;
+  const ossu = pd.rooms?.find((r) => r.name === 'Ossuary')?.id;
+  const gst = await api('GET', `${M}/state/${ps.runId}`, gm);
+  check(gst.rooms?.[vault]?.door === 'secret' && gst.rooms?.[ossu]?.links?.length === 1 && /specter/.test(gst.rooms?.[pd.rooms.find((r) => r.name === 'Bone chapel').id]?.foes ?? ''), 'the premade delve keeps doors, loops and room foes');
+  const pvw = await api("GET", `${M}/state/${ps.runId}`, jess);
+  check(pvw.rooms?.[vault]?.hidden === true && pvw.rooms?.[vault]?.door === undefined && !Object.values(pvw.rooms ?? {}).some((r) => r.foes || r.content), 'players do not see the secret room, room foes or contents');
+  check(Object.values(pvw.rooms ?? {}).every((r) => r.kind === 'room' && (!r.door || !r.from)), 'nor the kind or door of any room before they stand next to it');
+  await api('PUT', `${M}/map/${ps.runId}`, gm, { rooms: { [vault]: { open: true } } });
+  check((await api('GET', `${M}/state/${ps.runId}`, jess)).rooms?.[vault]?.door === 'secret', 'once found, players see it');
+  const kept = await api('POST', `${M}/templates`, gm, { runId: ps.runId, name: 'My crypt', level: 2 });
+  check(kept.own?.some((t) => t.name === 'My crypt' && t.rooms === 7), 'the GM keeps a delve as a template');
+  const again = await api('POST', `${M}/templates/draft`, gm, { id: kept.id, level: 2 });
+  check(again.draft?.rooms?.find((r) => r.name === 'Drowned vault')?.door === 'secret' && again.draft.encounters.length === 5, 'and starts a new one from it');
+  check((await api('DELETE', `${M}/templates/${kept.id}`, gm)).own?.length === 0, 'and can remove it');
   // 0.4: a locked door in the plan, initiative for the dive, a turn-based fight kept by the mod
   const ossuary = id('Ossuary');
   await api('PUT', `${M}/map/${dv.id}`, gm, { rooms: { [ossuary]: { lock: 14 } } });
@@ -256,11 +291,112 @@ try {
   check((await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'the fight shows in the Combat tracker');
   const pf = await api('GET', `${M}/fight/${dv.id}`, jess);
   check(pf.fight?.units?.find((u) => u.side === 'foe')?.opts === undefined, "players do not get the foes' numbers");
+  check(pf.fight?.units?.filter((u) => u.side === 'foe').every((u) => !('hp' in u) && !('max' in u) && u.health >= 0) && fs.fight.units.find((u) => u.side === 'foe').hp > 0, "nor their hit points: only how hurt they look");
+  const jfx = (await api('GET', `${M}/state/${dv.id}`, jess)).fx;
+  check(!jfx?.foes?.some((f) => 'hp' in f) && !jfx?.heroes?.some((h) => 'hp' in h && h.id !== jessId), 'nor in the quick fight they replay');
   const other = pf.fight.units.find((u) => u.kind === 'pc' && u.ref !== jessId);
+  check(['hp', 'max', 'ac', 'opts', 'spells', 'slots', 'potions', 'init'].filter((k) => k in other).join() === 'init' && pf.fight.units.find((u) => u.ref === jessId)?.hp > 0, "nor the other heroes' numbers: her own hero's only");
+  check(pf.fight.log.every((l) => l.total === undefined || l.unit === `h-${jessId}`) && !('start' in pf.fight), "nor anyone else's roll totals");
   check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: other.id, end: true }))._status === 403, "a player cannot run someone else's hero");
   const fe = await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
   check(Array.isArray(fe.result?.heroes) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight === null, 'the GM ends it: hit points come back for the Apply card');
   check(!(await api('GET', `${A}/live/combat`, gm)).combatants?.some((c) => /Crypt skeleton/.test(c.name)), 'and the Combat tracker is cleared');
+
+  // 0.5: spells and slots from the sheet, conditions both ways, the Combat tracker's turn, death saves
+  const modsPut = await api('PUT', `${A}/sheet/me/modules`, jess, { modules: [
+    { id: 'character', type: 'character', title: 'Character', wide: true, private: false, collapsed: false, data: { source: 'dndbeyond', name: 'Jessamine', level: 5, prof: 3, ac: 16, abilities: { str: 10, dex: 12, con: 14, int: 10, wis: 16, cha: 10 }, saves: ['wis', 'con'], spellDc: 14, spellAttack: 6, castingAbility: 'wis', spells: [{ name: 'Bless', level: 1 }, { name: 'Hold Person', level: 2 }, { name: 'Guiding Bolt', level: 1 }, { name: 'Sacred Flame', level: 0 }], skills: [{ name: 'Medicine' }], hp: { max: 30, now: 30, temp: 0 } } },
+    { id: 'counters', type: 'counters', title: 'Counters', wide: false, private: false, collapsed: false, data: { entries: [{ label: 'Spell slots L1', value: 4, max: 4 }, { label: 'Spell slots L2', value: 3, max: 3 }] } },
+  ] });
+  check(modsPut._status === 200, 'a player sheet with spells and slot counters');
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { conditions: ['Poisoned', 'Exhaustion 1'] });
+  const ph = (await api('GET', `${M}/party/${dv.id}`, gm)).heroes.find((h) => h.id === jessId);
+  console.log('  (hero:', JSON.stringify({ spells: ph?.spells?.map((x) => x.key), slots: ph?.slots, dc: ph?.spellDc, saves: ph?.saves }), ')');
+  check(ph?.spells?.length === 3 && ph.slots?.[2] === 3 && ph.spellDc === 14 && ph.saves?.wis === 6, 'the GM gets her spells the board knows, slots left and saves');
+  check(JSON.stringify(ph?.conditions) === '["poisoned"]', 'her sheet conditions the board plays come in (exhaustion stays on the sheet)');
+  const f5 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Crypt skeleton', hp: 40, ac: 13, hit: 4, damage: '1d6+2', look: 19 }, { name: 'Wolf', hp: 30, ac: 13, hit: 4, damage: '2d4+2', look: 14, rider: { cond: 'prone', save: 'str', dc: 11 } }], ai: false });
+  check(f5._status === 201, 'a fight with foes that do more than hit');
+  const trackerNow = async () => { const t = await api('GET', `${A}/live/combat`, gm); return { t, cur: t.combatants?.[t.turn]?.name }; };
+  let tk = await trackerNow();
+  check(tk.t.combatants?.find((c) => c.account_id === jessId)?.effects?.some((e) => e.name === 'Poisoned'), 'the tracker shows her conditions as effects');
+  const curName = () => api('GET', `${M}/fight/${dv.id}`, gm).then((x) => { const fx = x.fight; return fx.units.find((u) => u.id === fx.order[fx.turn]); });
+  let cu = await curName();
+  check(tk.cur && cu && tk.cur.startsWith(cu.name.split(' ')[0]), `the tracker's turn is the board's (${tk.cur})`);
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const skel = f5.fight.units.find((u) => /skeleton/i.test(u.name));
+  const cast = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'hold person', target: skel.id } });
+  const me5 = cast.fight?.units?.find((u) => u.ref === jessId);
+  check(cast.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Hold Person' && l.level === 2) && me5?.slots?.[2] === 2, 'she casts Hold Person from her sheet with a level 2 slot');
+  check(cast.fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.total === undefined) && (await api('GET', `${M}/fight/${dv.id}`, gm)).fight?.log?.some((l) => l.kind === 'save' && l.unit === skel.id && l.dc === 14), 'the skeleton saves against her spell save DC; she does not see its roll');
+  cu = await curName(); // the GM's game looks: the tracker catches up with a player's move
+  tk = await trackerNow();
+  console.log('  (after her turn: tracker', tk.cur, tk.t.turn, tk.t.combatants?.map((c) => c.name).join('/'), '; board', cu.name, ')');
+  check(tk.cur && tk.cur.startsWith(cu.name.split(' ')[0]), "after her turn the tracker's turn moved with the board");
+  const before5 = cu.id;
+  await api('POST', `${A}/live/combat/next`, gm, {});
+  cu = await curName();
+  check(cu.id !== before5, "the Combat page's Next ends the board's turn too");
+  const wolf = f5.fight.units.find((u) => u.name === 'Wolf');
+  const cd = await api('POST', `${M}/fight/${dv.id}/cond`, gm, { unit: wolf.id, name: 'restrained', rounds: 2 });
+  check(cd.fight?.units?.find((u) => u.id === wolf.id)?.conds?.some((c) => c.name === 'restrained'), 'the GM puts a condition on the wolf');
+  check((await api('POST', `${M}/fight/${dv.id}/cond`, jess, { unit: wolf.id, name: 'prone' }))._status === 403, 'players cannot');
+  tk = await trackerNow();
+  check(tk.t.combatants?.find((c) => /Wolf/.test(c.name))?.effects?.some((e) => e.name === 'Restrained' && e.rounds === 2), 'it shows on the Combat page with its rounds');
+  // two windows end it at the same moment: one of them gets the result, so there is one Apply card
+  const both = await Promise.all([0, 1].map(() => api('POST', `${M}/fight/${dv.id}/end`, gm, {})));
+  check(both.filter((x) => x.result).length === 1, 'a fight ends once, even from two windows');
+  const end5 = both.find((x) => x.result);
+  const r5 = end5.result?.heroes?.find((h) => h.id === jessId);
+  check(r5?.spent?.['2'] === 1 && JSON.stringify(r5.sheetConds) === '["poisoned"]', 'the result has the slot she spent and her sheet conditions');
+  const ap5 = { run: dv.id, fight: end5.result?.fight, spent: r5.spent, remove: ['poisoned'], add: ['prone'] };
+  const ap = await api('POST', `${M}/apply/${jessId}`, gm, ap5);
+  check((await api('POST', `${M}/apply/${jessId}`, gm, ap5)).already === true, 'a second Apply of the same fight changes nothing');
+  check(ap.slots?.length === 1 && ap.conditions?.includes('Prone') && !ap.conditions.includes('Poisoned') && ap.conditions.includes('Exhaustion 1'), 'Apply: the slot comes off her counters, conditions change, exhaustion stays');
+  check((await api('POST', `${M}/apply/${jessId}`, jess, { spent: { 1: 1 } }))._status === 403, 'only the GM applies');
+  // death saves: she comes in at 0 HP and rolls on her turn
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { hp: 0 });
+  const f6 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Giant rat', hp: 7, ac: 12, hit: 4, damage: '1d4+2', look: 0 }], ai: false });
+  const dj = f6.fight?.units?.find((u) => u.ref === jessId);
+  check(dj?.down && dj.ds?.s === 0 && dj.ds.f === 0, 'a hero at 0 HP is dying, with death saves');
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  check((await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, end: true }))._status === 400, 'a dying hero cannot just end the turn');
+  const ds = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, deathSave: true });
+  check(ds.fight?.log?.some((l) => (l.kind === 'deathsave' || l.kind === 'rise') && l.unit === cu.id), 'she rolls her death save');
+  await api('POST', `${M}/fight/${dv.id}/end`, gm, {});
+  await api('POST', `${A}/sheet/${jessId}/vitals`, gm, { hp: 30, conditions: [] });
+
+  // 0.6: a world that casts with mana (the MANA house rule): the spell book's spells and pool, Apply takes mana off
+  await api('PATCH', `${A}/settings`, gm, { spellMana: true });
+  await api('PUT', `${A}/spells/characters/${jessId}`, gm, { manaMax: 12, mana: 12 });
+  const kn = await api('POST', `${A}/spells/characters/${jessId}/known`, gm, { spell: 'Magic Missile' });
+  check(kn.ok === true, 'the GM gives her Magic Missile in the spell book');
+  const pm = (await api('GET', `${M}/party/${dv.id}`, gm)).heroes.find((h) => h.id === jessId);
+  console.log('  (mana hero:', JSON.stringify({ spells: pm?.spells?.map((x) => `${x.key}:${x.mana}`), mana: pm?.mana, slots: pm?.slots }), ')');
+  check(pm?.mana?.now === 12 && pm.mana.max === 12 && JSON.stringify(pm.slots) === '{}', 'in a mana world she casts from her pool, not slots');
+  check(pm?.spells?.find((x) => x.key === 'magic missile')?.mana === 2, 'a spell-book spell joins her sheet spells, with its mana cost');
+  check((await api('GET', `${M}/party/${dv.id}`, jess)).heroes.find((h) => h.id === jessId)?.mana?.now === 12, 'she sees her own pool');
+  const f7 = await api('POST', `${M}/fight/${dv.id}`, gm, { foes: [{ name: 'Giant rat', hp: 30, ac: 12, hit: 4, damage: '1d4+2', look: 0 }], ai: false });
+  const rat7 = f7.fight.units.find((u) => u.side === 'foe');
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const mm = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, cast: { spell: 'magic missile', target: rat7.id } });
+  check(mm.fight?.log?.some((l) => l.kind === 'cast' && l.with === 'Magic Missile' && l.mana === 2) && mm.fight.units.find((u) => u.ref === jessId)?.mana?.now === 10, 'Magic Missile costs her 2 mana');
+  // 0.8: a health check uses her turn; only a good Insight roll gives her the rat's hit points
+  cu = await curName();
+  for (let i = 0; i < 8 && cu.ref !== jessId; i++) { await api('POST', `${M}/fight/${dv.id}/act`, gm, { unit: cu.id, end: true }); cu = await curName(); }
+  const hc = await api('POST', `${M}/fight/${dv.id}/act`, jess, { unit: cu.id, insight: { target: rat7.id } });
+  const roll = hc.fight?.log?.filter((l) => l.kind === 'insight').at(-1);
+  const ratSeen = hc.fight?.units?.find((u) => u.id === rat7.id);
+  check(roll && roll.ok === (roll.total >= 12) && ('hp' in ratSeen) === roll.ok && !('ac' in ratSeen), `her health check (${roll?.total}) ${roll?.ok ? 'shows' : 'does not show'} the rat's hit points`);
+  check((await curName()).id !== cu.id, 'and it uses her turn');
+  const r7 = (await api('POST', `${M}/fight/${dv.id}/end`, gm, {})).result?.heroes?.find((h) => h.id === jessId);
+  check(r7?.spent?.mana === 2, 'the result has the mana she spent');
+  const ap7 = await api('POST', `${M}/apply/${jessId}`, gm, { spent: r7.spent });
+  const sc = await api('GET', `${A}/spells/characters/${jessId}`, gm);
+  check(ap7.mana === 10 && sc.mana?.now === 10, 'Apply takes it off her spell book pool');
+  const lg = await api('GET', `${A}/spells/log?accountId=${jessId}`, gm);
+  check(JSON.stringify(lg).includes('Lantern Deep'), 'and the spells log says so');
+  await api('PATCH', `${A}/settings`, gm, { spellMana: false });
 
   await G.ctx.close();
   await P.ctx.close();

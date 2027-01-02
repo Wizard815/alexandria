@@ -58,8 +58,34 @@ static func build(rooms: Array, seed_text: String, plan: Dictionary = {}) -> Del
 		placed[id] = true
 	for id in queue:
 		l._place(id, seed_text, "")
+	# 0.7: loops, a second way between two rooms (the plan's links): a corridor straight across, outside the rooms
+	for id in ids:
+		for lk in plan.get(id, {}).get("links", []):
+			l._link(id, str(lk))
 	l._paint()
 	return l
+
+
+func _link(a: String, b: String) -> void:
+	if a == b or not rects.has(a) or not rects.has(b) or links[a].has(b):
+		return
+	if order.find(a) > order.find(b):
+		var t := a
+		a = b
+		b = t
+	var path: Array = _elbow(_center(rects[a]), _center(rects[b])).filter(func(c): return not _in_room(c))
+	if path.is_empty():
+		return
+	links[a].append(b)
+	links[b].append(a)
+	corridors[_key(a, b)] = path
+
+
+func _in_room(c: Vector2i) -> bool:
+	for r in rects.values():
+		if r.has_point(c):
+			return true
+	return false
 
 
 func _place(id: String, seed_text: String, from := "") -> void:

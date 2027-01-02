@@ -10,12 +10,15 @@ var fx := {}
 var data := {}
 var looks := {"acc_a": 5, "acc_j": 8, "acc_t": 18}
 var votes := {}
-var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs"}, "drm_6": {"from": "drm_4", "kind": "treasure"}, "drm_2": {"from": "drm_1", "kind": "water"}, "drm_4": {"from": "drm_3", "kind": "lair", "lock": 13}}
+var plan := {"drm_3": {"from": "drm_1", "kind": "shrine"}, "drm_5": {"from": "drm_4", "kind": "stairs", "door": "stuck", "lock": 11, "foes": "2 giant crabs", "content": "foes", "links": ["drm_2"]},
+	"drm_6": {"from": "drm_4", "kind": "treasure", "door": "secret", "lock": 12}, "drm_2": {"from": "drm_1", "kind": "water"}, "drm_4": {"from": "drm_3", "kind": "lair", "lock": 13, "door": "locked"}}
 var out: Array = []
 var npcs: Array = [{"id": "npc-brin", "name": "Brin the porter", "look": 14, "hp": 11, "maxHp": 11, "ac": 12, "hit": 3, "damage": "1d6+1", "diving": true}]
 var heroes := {
 	"acc_a": {"name": "Anselm", "level": 3, "hp": 28, "maxHp": 28, "ac": 17, "attack": {"name": "Longsword", "hit": 5, "damage": "1d8+3", "from": "sheet"}, "heal": null, "potions": []},
-	"acc_j": {"name": "Jessamine", "level": 3, "hp": 21, "maxHp": 21, "ac": 16, "attack": {"name": "Sacred Flame", "hit": 5, "damage": "1d8", "from": "spell"}, "heal": {"name": "Cure Wounds", "dice": "1d8+3", "uses": 2}, "potions": []},
+	"acc_j": {"name": "Jessamine", "level": 3, "hp": 21, "maxHp": 21, "ac": 16, "attack": {"name": "Sacred Flame", "hit": 5, "damage": "1d8", "from": "spell"}, "heal": {"name": "Cure Wounds", "dice": "1d8+3", "uses": 2}, "potions": [],
+		"spells": [{"key": "guiding bolt", "name": "Guiding Bolt", "level": 1, "kind": "attack", "reach": 24, "range": 24, "r": 0, "targets": 1}, {"key": "bless", "name": "Bless", "level": 1, "kind": "buff", "reach": 6, "range": 6, "r": 0, "targets": 3}, {"key": "hold person", "name": "Hold Person", "level": 2, "kind": "save", "reach": 12, "range": 12, "r": 0, "targets": 1}, {"key": "shatter", "name": "Shatter", "level": 2, "kind": "area", "reach": 12, "range": 12, "r": 2, "targets": 1}],
+		"slots": {"1": 4, "2": 2}, "pact": null, "spellDc": 13, "spellHit": 5, "castMod": 3, "saves": {"wis": 5, "con": 1}, "medicine": 5, "conditions": []},
 	"acc_t": {"name": "Tomas", "level": 3, "hp": 18, "maxHp": 18, "ac": 14, "attack": {"name": "Shortbow", "hit": 5, "damage": "1d6+3", "from": "sheet"}, "heal": null, "potions": [{"itemId": "itm_t1", "name": "Potion of Healing", "qty": 1, "dice": "2d4+2"}]},
 }
 var stash: Array = [{"id": "itm_p1", "name": "Potion of Healing", "qty": 1}, {"id": "itm_p2", "name": "Rope (50 ft)", "qty": 1}]
@@ -223,6 +226,12 @@ func _state() -> Dictionary:
 	var shown := plan.duplicate(true)
 	if role != "gm":
 		for id in shown.keys():
+			# as the mod does: a secret door nobody found keeps its place on the map, nothing else
+			if str(shown[id].get("door", "")) == "secret" and not shown[id].get("open", false):
+				shown[id] = {"from": shown[id].get("from", ""), "kind": "room", "hidden": true}
+				continue
+			shown[id].erase("foes")
+			shown[id].erase("content")
 			if int(shown[id].get("lock", 0)) > 0:
 				shown[id].erase("lock")
 				shown[id]["locked"] = true
@@ -304,6 +313,22 @@ func _mod(method: String, parts: PackedStringArray, b: Dictionary) -> Dictionary
 			return _state()
 		"fight":
 			return _fight(method, parts, b)
+		"apply":
+			if not gm:
+				return {"error": "The Game Master applies a fight"}
+			var hh: Dictionary = heroes.get(parts[3], {})
+			if hh.get("mana", null) is Dictionary and b.get("spent", {}).has("mana"):
+				hh.mana.now = max(0, int(hh.mana.now) - int(b.spent.mana))
+			for k in b.get("spent", {}).keys():
+				if hh.has("slots") and hh.slots.has(str(k)):
+					hh.slots[str(k)] = max(0, int(hh.slots[str(k)]) - int(b.spent[k]))
+			if hh.has("conditions"):
+				for c in b.get("remove", []):
+					hh.conditions.erase(c)
+				for c in b.get("add", []):
+					if not hh.conditions.has(c):
+						hh.conditions.append(c)
+			return {"ok": true}
 	return {"error": "No such mod route in the demo"}
 
 
@@ -339,11 +364,12 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		var i := 0
 		for h in _party_gm():
 			units.append({"id": "h-" + str(h.id), "side": "hero", "ref": str(h.id), "kind": h.kind, "name": h.name, "look": h.look, "x": 0, "y": 1 + i, "hp": int(h.hp), "max": int(h.maxHp), "ac": int(h.ac),
-				"opts": [{"name": h.attack.name, "hit": h.attack.hit, "damage": h.attack.damage, "reach": 12 if h.attack.from == "spell" else 1}], "heal": h.heal, "potions": [], "init": int(init.get(str(h.id), 10)), "down": false})
+				"opts": [{"name": h.attack.name, "hit": h.attack.hit, "damage": h.attack.damage, "reach": 12 if h.attack.from == "spell" else 1}], "heal": null if h.has("spells") else h.heal, "potions": [], "init": int(init.get(str(h.id), 10)), "down": int(h.hp) <= 0,
+				"spells": h.get("spells", []).duplicate(true), "slots": h.get("slots", {}).duplicate(), "pact": null, "mana": h.get("mana", null).duplicate() if h.get("mana", null) is Dictionary else null, "conds": h.get("conditions", []).map(func(c): return {"name": c, "sheet": true}), "spent": {}, "ds": {"s": 0, "f": 0} if int(h.hp) <= 0 and h.kind == "pc" else null})
 			i += 1
 		var j := 0
 		for f in b.get("foes", []):
-			units.append({"id": "f-%d" % j, "side": "foe", "ref": str(j), "kind": "foe", "name": f.name, "look": int(f.look), "x": 10, "y": 2 + j, "hp": int(f.hp), "max": int(f.hp), "ac": int(f.ac), "opts": [{"name": "Attack", "hit": f.hit, "damage": f.damage, "reach": 1}], "init": 5, "down": false})
+			units.append({"id": "f-%d" % j, "side": "foe", "ref": str(j), "kind": "foe", "name": f.name, "look": int(f.look), "x": 10, "y": 2 + j, "hp": int(f.hp), "max": int(f.hp), "ac": int(f.ac), "opts": [{"name": "Attack", "hit": f.hit, "damage": f.damage, "reach": 1}], "init": 5, "down": false, "conds": []})
 			j += 1
 		units.sort_custom(func(x, y): return int(x.init) > int(y.init))
 		fight = {"v": 1, "w": 11, "h": 7, "walls": [[5, 0], [5, 6]], "units": units, "order": units.map(func(u): return u.id), "turn": 0, "round": 1, "moved": 0, "acted": false, "status": "on", "ai": b.get("ai", true), "n": 1, "log": [{"n": 1, "kind": "start", "text": "Initiative"}], "start": {}}
@@ -357,15 +383,88 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		fight.ai = b.get("ai", fight.ai)
 		return {"fight": _fight_view()}
 	if parts[4] == "end":
-		var res := {"status": fight.status if fight.status != "on" else "stopped", "heroes": fight.units.filter(func(u): return u.side == "hero").map(func(u): return {"id": u.ref, "start": fight.start[u.ref], "end": u.hp}), "used": [], "rounds": fight.round}
+		var res := {"status": fight.status if fight.status != "on" else "stopped", "heroes": fight.units.filter(func(u): return u.side == "hero").map(func(u): return {"id": u.ref, "kind": u.kind, "start": fight.start[u.ref], "end": u.hp, "ds": u.get("ds"), "conds": u.conds.map(func(c): return c.name).filter(func(n): return not n in ["marked", "blessed", "shielded", "laughing", "unconscious"]), "sheetConds": u.conds.filter(func(c): return c.get("sheet", false)).map(func(c): return c.name), "spent": u.get("spent", {})}), "used": [], "rounds": fight.round}
 		fight = {}
 		return {"result": res}
+	if parts[4] == "cond":
+		if not gm:
+			return {"error": "Only the Game Master sets conditions"}
+		var cu := _unit(str(b.get("unit", "")))
+		if cu.is_empty():
+			return {"error": "No such fighter"}
+		cu.conds = cu.conds.filter(func(c): return c.name != str(b.name))
+		if not b.get("off", false):
+			cu.conds.append({"name": str(b.name)})
+			_flog({"kind": "cond", "unit": cu.id, "cond": str(b.name)})
+		return {"fight": _fight_view()}
 	# act
 	var u := _unit(str(fight.order[fight.turn]))
 	if str(b.get("unit", "")) != u.id:
 		return {"error": "It is not that one's turn"}
 	if not gm and not (u.kind == "pc" and u.ref == me):
 		return {"error": "You run your own hero"}
+	if _dying(u):
+		if not b.has("deathSave"):
+			return {"error": "Dying: roll the death save"}
+		# the demo's death saves always succeed
+		u.ds.s = int(u.ds.s) + 1
+		if int(u.ds.s) >= 3:
+			u.ds["stable"] = true
+		_flog({"kind": "deathsave", "unit": u.id, "face": 12, "ds": u.ds.duplicate(), "text": u.name + " is stable." if u.ds.get("stable", false) else ""})
+		_next()
+		return {"fight": _fight_view()}
+	if b.has("cast"):
+		var sp: Dictionary = {}
+		for x in u.get("spells", []):
+			if str(x.key) == str(b.cast.spell):
+				sp = x
+		if sp.is_empty():
+			return {"error": "That spell is not on their sheet"}
+		var lv := -1
+		if u.get("mana", null) is Dictionary:
+			var cost := int(sp.get("mana", 0))
+			if int(u.mana.now) < cost:
+				return {"error": "Not enough mana for " + str(sp.name)}
+			u.mana.now = int(u.mana.now) - cost
+			u.spent["mana"] = int(u.spent.get("mana", 0)) + cost
+			lv = int(sp.level)
+		else:
+			var keys: Array = u.slots.keys()
+			keys.sort()
+			for k in keys:
+				if int(k) >= int(sp.level) and int(u.slots[k]) > 0:
+					lv = int(k)
+					break
+			if lv < 0:
+				return {"error": "No spell slot left for " + str(sp.name)}
+			u.slots[str(lv)] = int(u.slots[str(lv)]) - 1
+			u.spent[str(lv)] = int(u.spent.get(str(lv), 0)) + 1
+		_flog({"kind": "cast", "unit": u.id, "with": sp.name, "level": lv})
+		var hit_ids: Array = []
+		if b.cast.has("cell"):
+			for o in fight.units:
+				if o.side == "foe" and not o.down and max(abs(int(o.x) - int(b.cast.cell[0])), abs(int(o.y) - int(b.cast.cell[1]))) <= int(sp.r):
+					hit_ids.append(o.id)
+		elif b.cast.has("targets"):
+			hit_ids = b.cast.targets
+		elif b.cast.has("target"):
+			hit_ids = [b.cast.target]
+		for id in hit_ids:
+			var t := _unit(str(id))
+			if str(sp.kind) == "buff":
+				t.conds.append({"name": "blessed"})
+				_flog({"kind": "cond", "unit": t.id, "cond": "blessed"})
+			elif str(sp.kind) == "save":
+				t.conds.append({"name": "paralyzed"})
+				_flog({"kind": "cond", "unit": t.id, "cond": "paralyzed"})
+			else:
+				t.hp = max(0, int(t.hp) - 9)
+				_flog({"kind": "hit", "unit": u.id, "target": t.id, "amount": 9})
+				if t.hp == 0:
+					t.down = true
+					_flog({"kind": "down", "unit": t.id, "text": t.name + " falls."})
+		_next()
+		return {"fight": _fight_view()}
 	if b.has("move"):
 		var mv: Array = b.move
 		var dd: int = max(abs(int(mv[0]) - int(u.x)), abs(int(mv[1]) - int(u.y)))
@@ -390,6 +489,21 @@ func _fight(method: String, parts: PackedStringArray, b: Dictionary) -> Dictiona
 		if t.hp == 0:
 			t.down = true
 			_flog({"kind": "down", "unit": t.id, "text": t.name + " falls."})
+		_next()
+	elif b.has("stabilize"):
+		var st := _unit(str(b.stabilize.target))
+		if not _dying(st):
+			return {"error": "Only a dying friend needs that"}
+		st.ds["stable"] = true
+		_flog({"kind": "stabilize", "unit": u.id, "target": st.id, "ok": true})
+		_next()
+	elif b.has("insight"):
+		# the demo's health checks always succeed
+		var it := _unit(str(b.insight.target))
+		if it.is_empty() or it.side != "foe" or it.down:
+			return {"error": "Check a foe"}
+		it["known"] = true
+		_flog({"kind": "insight", "unit": u.id, "target": it.id, "face": 12, "total": 15, "ok": true})
 		_next()
 	elif b.has("end"):
 		_next()
@@ -429,7 +543,8 @@ func _next() -> void:
 		if fight.turn >= fight.order.size():
 			fight.turn = 0
 			fight.round += 1
-		if not _unit(str(fight.order[fight.turn])).down:
+		var nx := _unit(str(fight.order[fight.turn]))
+		if not nx.down or _dying(nx):
 			break
 	fight.moved = 0
 	fight.acted = false
@@ -440,12 +555,35 @@ func _next() -> void:
 			if h.side == "hero" and not h.down:
 				h.hp = max(0, int(h.hp) - 2)
 				_flog({"kind": "hit", "unit": u.id, "target": h.id, "amount": 2})
+				if h.hp == 0:
+					h.down = true
+					h["ds"] = {"s": 0, "f": 0}
+					_flog({"kind": "down", "unit": h.id, "text": h.name + " drops, dying."})
 				break
 		_next()
 
 
+func _dying(u: Dictionary) -> bool:
+	var ds = u.get("ds", null)
+	return u.get("kind", "") == "pc" and u.get("down", false) and ds is Dictionary and not ds.get("stable", false) and not ds.get("dead", false)
+
+
 func _fight_view() -> Dictionary:
 	var v: Dictionary = fight.duplicate(true)
+	# as the mod does: a player gets their own hero's numbers; the others show how they look (a foe's hit points only
+	# after a health check), and a roll's total goes to who rolled it
+	if role != "gm":
+		for u in v.units:
+			if str(u.get("ref", "")) == me and u.kind == "pc":
+				continue
+			var share := float(u.hp) / maxf(1.0, float(u.max))
+			u["health"] = 0 if int(u.hp) <= 0 else (1 if share <= 0.25 else (2 if share <= 0.5 else (3 if share < 1.0 else 4)))
+			for k in ["ac", "opts", "spells", "slots", "pact", "mana", "potions", "heal", "spent"] + ([] if u.get("known", false) else ["hp", "max"]):
+				u.erase(k)
+		for e in v.get("log", []):
+			if str(e.get("unit", "")) != "h-" + me:
+				for k in ["total", "dc"] + ([] if str(e.kind) in ["deathsave", "rise"] else ["face"]):
+					e.erase(k)
 	v["current"] = fight.order[fight.turn]
 	v["left"] = max(0, 6 - int(fight.moved))
 	return v

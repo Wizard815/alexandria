@@ -1,6 +1,6 @@
 {
   "name": "Delve",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "addon",
   "addon": "delve",
   "addonName": "Delve",
