@@ -1,0 +1,88 @@
+/* Accessibility kit: every rule hangs on an attribute that look.ts puts on <html>, so with everything off none applies. */
+@font-face { font-family: 'Atkinson Hyperlegible'; font-weight: 400; font-display: swap; src: url('./fonts/atkinson-hyperlegible-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible'; font-weight: 400; font-style: italic; font-display: swap; src: url('./fonts/atkinson-hyperlegible-latin-400-italic.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible'; font-weight: 700; font-display: swap; src: url('./fonts/atkinson-hyperlegible-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible Ext'; font-weight: 400; font-display: swap; src: url('./fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible Ext'; font-weight: 700; font-display: swap; src: url('./fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'OpenDyslexic'; font-weight: 400; font-display: swap; src: url('./fonts/opendyslexic-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'OpenDyslexic'; font-weight: 400; font-style: italic; font-display: swap; src: url('./fonts/opendyslexic-latin-400-italic.woff2') format('woff2'); }
+@font-face { font-family: 'OpenDyslexic'; font-weight: 700; font-display: swap; src: url('./fonts/opendyslexic-latin-700-normal.woff2') format('woff2'); }
+
+html[data-a11y-font] .t-fantasy { --font: var(--a11y-font); --font-head: var(--a11y-font); --font-read: var(--a11y-font); }
+html[data-a11y-font='hyperlegible'] { --a11y-font: 'Atkinson Hyperlegible', 'Atkinson Hyperlegible Ext', system-ui, sans-serif; }
+html[data-a11y-font='dyslexic'] { --a11y-font: 'OpenDyslexic', system-ui, sans-serif; }
+html[data-a11y-font='system'] { --a11y-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+/* OpenDyslexic is much wider than the app's own fonts: a little smaller keeps buttons on their rows. */
+html[data-a11y-font='dyslexic'] .t-fantasy { font-size-adjust: 0.5; }
+html[data-a11y-font='dyslexic'] .topbar .brand { font-size: 15px; letter-spacing: 0; }
+
+html[data-a11y-spacing='some'] .t-fantasy :is(p, li, td, dd, label, textarea, .md, .read, .muted, .small) { letter-spacing: 0.04em; word-spacing: 0.08em; line-height: 1.6; }
+html[data-a11y-spacing='lots'] .t-fantasy :is(p, li, td, dd, label, textarea, .md, .read, .muted, .small) { letter-spacing: 0.12em; word-spacing: 0.16em; line-height: 1.8; }
+html[data-a11y-spacing] .t-fantasy :is(.md p, .read p) { margin-bottom: 1.2em; }
+
+/* High contrast. A few colours are written into the app's styles rather than taken from the theme. */
+html[data-a11y-contrast] body { background: #000; }
+html[data-a11y-contrast='light'] body { background: #fff; }
+html[data-a11y-contrast='light'] { color-scheme: light; }
+html[data-a11y-contrast] .t-fantasy :is(.nav-link, .gmx-item, .dmx-search) { color: var(--text); }
+html[data-a11y-contrast] .t-fantasy :is(.btn, .chip, .card, .input, .dock-btn, .dock-toggle, .icon-btn, .tabs .btn) { border-width: 1.5px; }
+html[data-a11y-contrast] .t-fantasy .btn:disabled { opacity: 1; color: var(--faint); border-style: dashed; }
+html:is([data-a11y-contrast], [data-a11y-colours]) .t-fantasy :is(.nav-badge, .dock-badge, .chat-tab-badge, .sc-badge, .nav-link .count) { background: var(--text); color: var(--bg); }
+
+/* State shown by a shape as well as a colour. The empty text after the slash keeps screen readers from reading it. */
+html[data-a11y-marks] .t-fantasy .chip.red::before { content: '▲' / ''; font-size: 0.8em; }
+html[data-a11y-marks] .t-fantasy .chip.green::before { content: '✓' / ''; font-weight: 700; }
+html[data-a11y-marks] .t-fantasy .chip.teal::before { content: '●' / ''; font-size: 0.7em; }
+html[data-a11y-marks] .t-fantasy .chip.gold::before { content: '◆' / ''; font-size: 0.7em; }
+html[data-a11y-marks] .t-fantasy .error-box::before { content: '▲ ' / ''; }
+html[data-a11y-marks] .t-fantasy .ok-box::before { content: '✓ ' / ''; }
+html[data-a11y-marks] .t-fantasy .live-dot.off { border-radius: 0; transform: rotate(45deg); }
+html[data-a11y-marks] .t-fantasy .switch[aria-checked='true']::before { content: '✓' / ''; position: absolute; left: 7px; top: 3px; color: var(--bg); font-size: 14px; line-height: 20px; font-weight: 700; }
+html[data-a11y-marks] .t-fantasy :is(.sht-bar.hp.low .fill, .hpbar.low > span) { background-image: repeating-linear-gradient(45deg, transparent 0 4px, rgba(0, 0, 0, 0.55) 4px 8px); }
+
+/* Nothing moves. data-still is also read by code that draws its own movement. */
+html[data-still] *, html[data-still] *::before, html[data-still] *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+
+html[data-a11y-outlines] .t-fantasy :focus-visible { outline: 4px solid var(--accent-strong) !important; outline-offset: 3px !important; }
+html[data-a11y-outlines] .t-fantasy :is(main, .modal, .dock-panel) a:not(.btn, .list-item, .nav-link, .sheet-link, .card, .chip) { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
+
+html[data-a11y-targets] .t-fantasy :is(.btn, .btn.small, .icon-btn, .chat-tab, .dock-btn, .dock-toggle, .input, select) { min-height: 48px; min-width: 48px; }
+html[data-a11y-targets] .t-fantasy :is(.btn.small, .chat-tab) { font-size: 15px; }
+html[data-a11y-targets] .t-fantasy .switch { width: 64px; height: 40px; }
+html[data-a11y-targets] .t-fantasy .switch::after { top: 5px; left: 5px; width: 28px; height: 28px; }
+html[data-a11y-targets] .t-fantasy .switch[aria-checked='true']::after { left: 29px; }
+html[data-a11y-targets] .t-fantasy input:is([type=checkbox], [type=radio]) { width: 24px; height: 24px; }
+
+/* One hand: the dock and the buttons of a dialog sit by the thumb, and dialogs open at the bottom of a phone. */
+html[data-a11y-hand='left'] .dock:not(.at-left) { right: auto; left: 12px; justify-content: flex-start; }
+html[data-a11y-hand='left'] .dock-toggle { order: -1; }
+html[data-a11y-hand='left'] .dock-panel { right: auto; left: 12px; }
+html[data-a11y-hand='left'] .t-fantasy .modal .row.end { justify-content: flex-start; }
+@media (max-width: 760px) {
+  html[data-a11y-hand] .t-fantasy .modal-back { align-items: flex-end; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* The focus view: the page is all there is. The dock stays, so Pause and the chat are still one tap away. */
+html[data-a11y-focus] .player > :is(.topbar, .bottomnav) { display: none; }
+html[data-a11y-focus] .au-island { display: none; }
+html[data-a11y-focus] body:has(.bottomnav) .dock { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+.a11y-focus { min-height: var(--dvh100, 100dvh); max-width: 620px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px calc(76px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 14px; }
+.a11y-turn { padding: 18px; border-radius: 12px; border: 2px solid var(--line); text-align: center; font-size: 24px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.a11y-turn.mine { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-size: 32px; }
+.a11y-turn.next { border-color: var(--accent); }
+.a11y-hp { display: flex; align-items: baseline; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.a11y-hp b { font-size: 56px; line-height: 1; font-variant-numeric: tabular-nums; }
+.a11y-hp span { font-size: 20px; }
+.a11y-bar { height: 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel-2); overflow: hidden; }
+.a11y-bar > div { height: 100%; background: var(--ok-text); }
+.a11y-bar.low > div { background: repeating-linear-gradient(45deg, var(--danger) 0 8px, var(--danger-text) 8px 16px); }
+.a11y-conds { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.a11y-conds span { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 18px; }
+.a11y-caps { padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 22px; line-height: 1.4; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.a11y-big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.t-fantasy .a11y-big > .btn { min-height: 84px; padding: 10px 8px; gap: 8px; justify-content: center; font-size: 19px; white-space: normal; flex-direction: column; }
+.a11y-big i { font-size: 24px; }
+.a11y-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.a11y-choice > .what { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.a11y-choice select { flex: 0 1 260px; min-height: 42px; }
+.a11y-sample { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }

@@ -151,6 +151,9 @@ try {
   await ad.reload();
   await ad.getByTestId('addon-worlds-crew').waitFor({ timeout: 15000 });
   check(/In 1 of 2 worlds/.test(await ad.getByTestId('addon-worlds-crew').innerText()), 'Admin → Addons: Crew is in 1 of 2 worlds');
+  // Scroll first: the menu shuts when the page moves, so a click that scrolls to its button would close it again.
+  await ad.getByTestId('addon-more-crew').scrollIntoViewIfNeeded();
+  await ad.waitForTimeout(300);
   await ad.getByTestId('addon-more-crew').click();
   await ad.getByRole('menuitem', { name: /send to worlds/i }).click();
   await ad.getByTestId('addon-send').waitFor({ timeout: 10000 });
