@@ -21,6 +21,7 @@ import type { Deps } from '../../app.ts';
 import { all, one, run } from '../../core/db.ts';
 import { createKey, requirePlayerOrGM, WIDGET_PREFIX, type Auth } from '../../core/auth.ts';
 import { combatViewFor } from '../../core/combatView.ts';
+import { timerFor } from '../../core/extratime.ts';
 import { presenceCutoff } from '../../core/presence.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, now, parseJson } from '../../core/util.ts';
@@ -53,7 +54,7 @@ const count = (d: Deps, sql: string, ...args: unknown[]): number => safe(() => o
 /** Something worth a notification: shown once per id, opens path when tapped. */
 export type { Alert };
 
-interface QuickRow { id: string; kind: string; title: string; audience: string; closes_at: string | null; created_at: string }
+interface QuickRow { id: string; kind: string; title: string; audience: string; timer_s: number | null; closes_at: string | null; created_at: string }
 
 // Notifications (Base System) push the glance's alerts.
 addAlertSource((d, res) => (glance(d, res).alerts ?? []) as Alert[]);
@@ -120,14 +121,14 @@ export function glance(d: Deps, res: any) {
 
   // ---- quick events: open ones for me (the GM sees every open one and how many answered) ----
   const players = memberIds(d.db, w, ['player']);
-  const open = all<QuickRow & { options: string }>(d.db, `SELECT id, kind, title, audience, options, closes_at, created_at FROM quick_events WHERE world_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 20`, w);
+  const open = all<QuickRow & { options: string }>(d.db, `SELECT id, kind, title, audience, options, timer_s, closes_at, created_at FROM quick_events WHERE world_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 20`, w);
   const quick = open.map((ev) => {
     const aud = parseJson<string[] | 'party'>(ev.audience, []);
     const ids = aud === 'party' ? players : aud;
     const answered = all<{ account_id: string }>(d.db, 'SELECT account_id FROM quick_responses WHERE event_id = ?', ev.id).map((r) => r.account_id);
     if (gm) return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: ev.closes_at, answers: answered.filter((a) => ids.includes(a)).length, of: ids.length };
     if (!ids.includes(self)) return null;
-    return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: ev.closes_at, answered: answered.includes(self), options: parseJson<string[]>(ev.options, []) };
+    return { id: ev.id, kind: ev.kind, title: ev.title, closesAt: timerFor(d.db, w, self, ev).closes_at, answered: answered.includes(self), options: parseJson<string[]>(ev.options, []) };
   }).filter(Boolean).slice(0, 5);
 
   // ---- what waits for me ----

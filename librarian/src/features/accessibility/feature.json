@@ -1,0 +1,14 @@
+{
+  "name": "Accessibility and focus kit",
+  "version": "1.0.0",
+  "kind": "addon",
+  "addon": "accessibility-kit",
+  "addonName": "Accessibility and focus kit",
+  "requires": {},
+  "worksWith": {
+    "sheet": "^1",
+    "sessionchat": "^1",
+    "audio": "^1",
+    "encounters": "^1"
+  }
+}
