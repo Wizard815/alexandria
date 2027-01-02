@@ -194,7 +194,7 @@ server without them.
 | Handout and print shop | Letters, wanted posters, map scraps and terminal screens in aged styles. The GM keeps a grid of handouts and reveals one with a tap. | stage, itemcards, polyglot, rumour-mill |
 | Degrees of success | How far a roll beats or misses its DC matters: a big win, a clean success, success at a cost, or a bad fail. | chat, assistant, skill-check-crits, scene-challenges, tension-intrusions |
 | Polyglot | Languages matter: a chat message in a language you don't speak shows as garbled words. | sheet, assistant, glance, handout-shop |
-| Encounter dry run | Before the session, see how hard a fight is (XP budget) and run it 500 times for the odds. | combat, encounters, generators, assistant, theatre-of-mind, initiative-pack |
+| Encounter dry run | Before the session, see how hard a fight is, run it hundreds of times on a grid, compare versions of a creature and watch a fight. | combat, encounters, generators, assistant, theatre-of-mind, initiative-pack |
 
 Rules in the same **group** are exclusive: turning on spell points turns the
 simple mana pool or MANA off first. With no magic rule on, spells use slots.

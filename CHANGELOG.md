@@ -6,6 +6,10 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Battle simulator, in the Encounter dry run house rule: fight the party (from their sheets) against a creature hundreds
+  of times on a grid with walls, compare versions on a graph, try a range of one number, see how best to play the
+  creature, and watch a fight with moving tokens. Minerva can test versions too
+  ([docs/ENCOUNTER_DRY_RUN.md](docs/ENCOUNTER_DRY_RUN.md#battle-simulator))
 - Minerva suggests which hidden pages and parts could go to which player, and the Game Master approves or keeps each one
   hidden ([docs/LOCKS.md](docs/LOCKS.md#let-minerva-find-what-to-share))
 - Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,

@@ -47,7 +47,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Tavern games](TAVERN.md) | Dice, cards and a wheel with NPC gamblers; casinos and taverns |
 | [Safety tools](SAFETY_TOOLS.md) | Session zero, lines and veils, the anonymous Pause |
 | [Play-by-post](PLAY_BY_POST.md) | Scenes between sessions, with turns and Discord |
-| [Encounter dry run](ENCOUNTER_DRY_RUN.md) | How hard a fight is, from quick simulated fights |
+| [Encounter dry run](ENCOUNTER_DRY_RUN.md) | How hard a fight is, and the battle simulator: compare versions of a creature and watch fights on a map |
 | [Atlas import](ATLAS_IMPORT.md) | Azgaar and Watabou map files into Travel |
 | [Game modules](MODULES.md) | 5e SRD modules and Open5e books |
 | [Generators](GENERATORS.md) | Names, loot, weather and other quick generators |
