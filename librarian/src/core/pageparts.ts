@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS page_parts_page ON page_parts (page_id);
 CREATE INDEX IF NOT EXISTS page_parts_world ON page_parts (world_id, account_id);
 `;
 
-export interface Part { key: string; blockId: string | null; print: string; heading: string; label: string; text: string; blocks: Block[] }
+export interface Part { key: string; blockId: string | null; print: string; heading: string; label: string; text: string; blocks: Block[]; /** It says itself that it is a note for the GM. */ gmNote: boolean }
 export interface PartRow { id: string; page_id: string; account_id: string; block_id: string | null; print: string; heading: string; label: string; revealed: number }
 
 const words = (c: Inline[] | undefined) => (c ?? []).map((x) => x.text ?? x.mention?.text ?? x.mention?.name ?? '').join('').trim();
@@ -56,6 +56,13 @@ function unlabel(blocks: Block[]): Block[] {
   return content.length ? [{ ...first, content }, ...rest] : rest;
 }
 
+const opens = (b: Block | undefined) => (b?.kind === 'paragraph' || b?.kind === 'heading' ? words(b.content) : '');
+/** A label on its first line, or any heading inside it, calls it the GM's own. */
+const isGmNote = (raw: Block[]): boolean => {
+  const heads = (list: Block[]): boolean => list.some((b) => (b.kind === 'heading' && GM_HEADING.test(words(b.content).replace(/:$/, ''))) || ('children' in b && Array.isArray(b.children) && heads(b.children as Block[])));
+  return LABEL.test(opens(raw[0])) || GM_HEADING.test(opens(raw[0]).replace(/:$/, '')) || heads(raw);
+};
+
 /** Every hidden part of a page that can be given to a player: GM-level secret blocks and hidden facts. Never broker or classified ones. */
 export function hiddenParts(pg: { visibility?: unknown; blocks?: unknown; properties?: unknown }): Part[] {
   const lvl = normLevel(pg.visibility as string);
@@ -67,7 +74,7 @@ export function hiddenParts(pg: { visibility?: unknown; blocks?: unknown; proper
     const print = printOf(raw);
     const key = blockId ? `b:${blockId}` : `p:${print}`;
     if (!blocks.length || out.some((p) => p.key === key)) return;
-    out.push({ key, blockId, print, heading, label: (heading || text || 'A picture').slice(0, 80), text: text.slice(0, 400), blocks });
+    out.push({ key, blockId, print, heading, label: (heading || text || 'A picture').slice(0, 80), text: text.slice(0, 400), blocks, gmNote: GM_HEADING.test(heading) || isGmNote(raw) });
   };
   const facts = (groups: PropertyGroup[]) => {
     for (const g of Array.isArray(groups) ? groups : []) {

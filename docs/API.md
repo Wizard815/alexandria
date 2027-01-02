@@ -371,7 +371,8 @@ A locked page is stored GM only whatever its source or an edit says, and opens t
 | `GET /parts[/:pid]`, `PUT /parts/:pid`, `DELETE /parts/given/:id` | The hidden parts of pages; `{key, players}` who reads one (GM) |
 | `GET /suggest`, `POST /suggest/look` | What Minerva suggests to share, as cards; have her read more, in the background (GM) |
 | `POST /suggest/:id/approve`, `POST /suggest/:id/deny` | `{players}`: give it to them; or don't suggest it again (GM, never an assistant) |
-| `GET /suggest/candidates` | Hidden things that seem to be about a player's character, for an assistant to judge (GM) |
+| `GET /suggest/candidates` | The same suggestions for an assistant, and how many things are not read yet (GM) |
+| `PUT /suggest/names/:accountId` | `{names}`: what else a player is called in the GM's notes (GM) |
 | `POST /reveal` | `{pageId \| partId, on}`: its player (or the GM) shows it to everyone, or hides it again |
 | `PUT/DELETE /pin`, `DELETE /pins/:aid` | The player's own PIN; forget a player's PIN (GM) |
 | `POST /people/:aid/open` | `{pin}`: that player's pages, in this answer only |
