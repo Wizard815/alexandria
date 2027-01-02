@@ -13,6 +13,7 @@ import GrowMap from './GrowMap.tsx';
 import DayArcana from './DayArcana.tsx';
 // Alexandria's shared roll prompt (as for hit dice): Roll here, or tap the face rolled at the table.
 import { DiceRoll } from '../../../ui/DiceRoll.tsx';
+import { showD20 } from '../../../ui/DiceTray.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
 import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type BenchState, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
 
@@ -315,7 +316,7 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
                 <div className="st-field" role="group" aria-label="Final check">
                   <span>Final check{plan ? `: d20 + ${plan.checkBonus} against DC ${plan.finalDC}` : ''}</span>
                   <DiceRoll die={20} label="the final check" busy={busy} testid="final-check"
-                    onRoll={(r) => act(async () => { const o = await backend.check(study.id, 'rolls' in r ? r.rolls[0] : undefined); setLast(o); })} />
+                    onRoll={(r) => act(async () => { const o = await backend.check(study.id, 'rolls' in r ? r.rolls[0] : undefined); if (!('rolls' in r)) showD20(o.d20, o.bonus, 'Final check'); setLast(o); })} />
                 </div>
               )
           )}

@@ -70,6 +70,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | Guide | What it covers |
 |---|---|
 | [Player sheet](SHEET.md) | Modules, rolls, HP, arranging the sheet on a phone |
+| [Dice](DICE.md) | 3D dice on every roll the app makes, plain numbers for slow phones |
 
 ## Online play
 

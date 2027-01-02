@@ -111,6 +111,8 @@ semver; a version with a `-` is a pre-release.
 - Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
+- 3D dice are part of the Base System: when the app rolls for you (checks, initiative, hit dice, `/roll`, the GM's own dice), dice drop in and land on the real result. This device → Dice switches to plain numbers or none, and reduced motion skips the tumble. Guide: docs/DICE.md
+- The d20 in the Tavern lands with the rolled number facing you; before, a neighbouring face could point at you more
 
 ### Fixed
 - Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that

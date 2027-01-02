@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ELEMENT_COLOR, SCHOOL_COLOR } from './treeCss.ts';
 // Alexandria's shared roll prompt (the short-rest hit dice use it too): Roll here, or tap the face rolled at the table.
 import { DiceRoll, type DiceSpend } from '../../../ui/DiceRoll.tsx';
+import { showD20 } from '../../../ui/DiceTray.tsx';
 import DayArcana from './DayArcana.tsx';
 import type { BenchState, TreeBackend, TreeSpell, WeaveOutcome, WeaveWay } from './types.ts';
 
@@ -234,7 +235,7 @@ function PickCard({ bench, spells, cat, pick, pickRoll, onTaken, onRolled, backe
   const roll = async (r: DiceSpend) => {
     if (!pickRoll) return;
     setBusy(true); setErr('');
-    try { const o = await pickRoll({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); onRolled(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await pickRoll({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); const t = o.bench.picks?.check?.offer; if (!('rolls' in r)) showD20(t?.d20, t?.bonus, 'Arcana'); onRolled(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   const tags = [...new Set([...open.map((s) => s.school), ...open.map((s) => s.lines[0]).filter((x): x is string => !!x)])].sort();
   const [chosen, setChosen] = useState<TreeSpell | null>(null);

@@ -15,6 +15,7 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction, useToast }
 import { PayChoice, pickPayFrom, type PayFrom, type PayOptions } from '../../pages/broker/shared.tsx';
 import { kindIcon, lessPct, rarityLabel, STATUS_LABEL, statusChip, type Here, type Line, type Order, type Shop, type ShopConfig } from './types.ts';
 import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import './shop.css';
 
@@ -280,8 +281,9 @@ function HaggleModal({ shop, line, onClose, onDone }: { shop: Shop; line: Line; 
   // The keeper may ask for a Persuasion check first: then the roll prompt shows and the total goes with the same ask.
   const [rolling, setRolling] = useState<{ message: string; check: string; pct: number } | null>(null);
   const ask = (extra: Record<string, unknown> = {}) => act.run(async () => {
-    const r = await w.call<{ message: string; needRoll?: boolean; check?: string }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/haggle`, { stockId: line.id, pct: rolling?.pct ?? pct, ...extra });
+    const r = await w.call<{ message: string; needRoll?: boolean; check?: string; d20?: number; total?: number }>('POST', `/shop/shops/${encodeURIComponent(shop.id)}/haggle`, { stockId: line.id, pct: rolling?.pct ?? pct, ...extra });
     if (r.needRoll) { setRolling({ message: r.message, check: r.check ?? 'Persuasion', pct }); return; }
+    showD20(r.d20, (r.total ?? 0) - (r.d20 ?? 0), rolling?.check);
     onDone(r.message);
   });
   if (rolling) return (

@@ -1051,7 +1051,7 @@ function routes(d: Deps) {
     audit(db, w, buyer, 'shop.haggle', `${s.name}: ${it.name} asked ${askPct}%${dc !== null && total !== null ? ` (Persuasion ${total}${crit ? ` nat ${crit === 'high' ? 20 : 1}` : ''} vs DC ${dc})` : ''} -> ${h.mood}${deal ? ` ${deal.pct}%` : ''}`);
     if (h.mood !== 'never') { d.hub.emit(w, 'shop', { id: s.id }, gmAnd(buyer)); d.hub.emit(w, 'shop-haggle', { shopId: s.id }, (v) => v.role === 'gm'); }
     const rolled = total !== null && dc !== null ? `Persuasion ${total}${nat !== null ? ` (d20 ${nat})` : ''}. ` : '';
-    res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: rolled + said, ...(total !== null && dc !== null ? { total } : {}), deal: deal ? M.dealOut(deal, it.name) : null });
+    res.json({ accepted: h.accepted, mood: h.mood, askedPct: askPct, pct: deal?.pct ?? 0, counter: !h.accepted && !!deal, message: rolled + said, ...(total !== null && dc !== null ? { total, ...(nat !== null ? { d20: nat } : {}) } : {}), deal: deal ? M.dealOut(deal, it.name) : null });
   });
 
   // ================= getting in: entry fee, code word, secret way =================

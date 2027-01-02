@@ -1,8 +1,11 @@
-// 3D dice for the tavern: real solids, every face drawn in 3D (a d4 tetrahedron, a d6 cube with pips, a d8
+// The app's 3D dice (the dice tray over every roll made in the app, and the tavern's tables): real solids, every face drawn in 3D (a d4 tetrahedron, a d6 cube with pips, a d8
 // octahedron, a d10 trapezohedron, a d12 dodecahedron, a d20 icosahedron). Each face is an element placed in space
 // with matrix3d; the die drops, tumbles about a random axis and lands with the rolled face towards you, lit from the
-// upper left. Pure CSS 3D and a small animation loop, no library. Reduced motion: the die just appears at rest.
+// upper left. Pure CSS 3D and a small animation loop, no library. Reduced motion, or html[data-still] (the accessibility addon): the die just appears at
+// rest. A device set to plain numbers (lib/dicelook.ts) gets a flat tile with the number.
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { noMotion, useDiceLook } from '../lib/dicelook.ts';
+import './dice3d.css';
 
 type Size = 'sm' | 'md' | 'lg';
 const PX: Record<Size, number> = { sm: 26, md: 42, lg: 60 };
@@ -106,12 +109,14 @@ export const solidSides = (sides: number) => ([4, 6, 8, 10, 12, 20].includes(sid
 /** Pips on a d6 face, as positions on a 3 x 3 grid. */
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const LIGHT = norm([-0.45, -0.7, 0.75]);
-const TILT: M = mm(rot([1, 0, 0], -0.32), rot([0, 1, 0], 0.38));
-const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const tilt = (k: number): M => mm(rot([1, 0, 0], -0.32 * k), rot([0, 1, 0], 0.38 * k));
+/** A d20's faces are so close together that the full tilt would turn a neighbour towards you instead of the rolled one. */
+const TILT = tilt(1), TILT20 = tilt(0.4);
 const seedOf = (s: string) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 
 export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded, label }: { sides: number; v: number; size?: Size; rollKey?: string; on?: boolean; onClick?: () => void; loaded?: boolean; label: string }) {
   const px = PX[size];
+  const plain = useDiceLook() === 'plain';
   const kind = solidSides(sides);
   const sol = solid(kind);
   const scale = px * 0.46; // pixels per unit: the solid spans about 92% of the box
@@ -120,7 +125,7 @@ export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded
   const faceEls = useRef<(HTMLSpanElement | null)[]>([]);
   // The face that shows the roll: for dice bigger than the solid (d100), any face, with the number written on it.
   const shown = useMemo(() => sol.faces.find((f) => f.value === v) ?? sol.faces[0], [sol, v]);
-  const rest = useMemo<M>(() => mm(TILT, [...shown.e1, ...shown.e2, ...shown.n]), [shown]);
+  const rest = useMemo<M>(() => mm(kind === 20 ? TILT20 : TILT, [...shown.e1, ...shown.e2, ...shown.n]), [shown, kind]);
   useEffect(() => {
     const el = body.current;
     if (!el) return;
@@ -129,7 +134,7 @@ export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded
       sol.faces.forEach((f, i) => { const n = mv(r, f.n); const fe = faceEls.current[i]; if (fe) fe.style.filter = `brightness(${(0.5 + 0.6 * Math.max(0, dot(n, LIGHT))).toFixed(3)})`; });
       if (shadow.current) { shadow.current.style.opacity = String(Math.max(0.15, 1 - lift * 0.45)); shadow.current.style.transform = `scale(${Math.max(0.35, 1 - lift * 0.3)})`; }
     };
-    if (reduced()) { paint(rest, 0); return; }
+    if (noMotion()) { paint(rest, 0); return; }
     const r0 = seedOf(rollKey), r1 = seedOf(`${rollKey}~`), r2 = seedOf(`~${rollKey}`);
     const axis = norm([r0 - 0.5, r1 - 0.5, r2 - 0.5 || 0.1]);
     const turns = (2.2 + r0 * 1.6) * Math.PI * 2;
@@ -146,9 +151,9 @@ export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [rollKey, rest, sol, px]);
+  }, [rollKey, rest, sol, px, plain]);
   const style = { '--px': `${px}px`, '--s': `${scale}px` } as CSSProperties;
-  const content = (
+  const content = plain ? <span aria-hidden="true">{v}</span> : (
     <>
       <span ref={shadow} className="tv3-shadow" aria-hidden="true" />
       <span ref={body} className="tv3-body" aria-hidden="true">
@@ -176,7 +181,7 @@ export function Die3D({ sides, v, size = 'md', rollKey = '', on, onClick, loaded
       </span>
     </>
   );
-  const cls = `tv3 ${size}${on ? ' on' : ''}${loaded ? ' loaded' : ''} d${kind}`;
+  const cls = `tv3 ${size}${on ? ' on' : ''}${loaded ? ' loaded' : ''}${plain ? ' plain' : ''} d${kind}`;
   if (onClick) return <button type="button" className={cls} style={style} aria-pressed={!!on} aria-label={`${label}${on ? ', picked to re-roll' : ''}`} onClick={onClick}>{content}</button>;
   return <span className={cls} style={style} role="img" aria-label={label}>{content}</span>;
 }

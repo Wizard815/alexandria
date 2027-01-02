@@ -3,6 +3,7 @@
 // Players only ever see their own outcome; the DC and the other result text
 // never reach the browser (the librarian filters them).
 import { SheetDiceRoll } from '../../features/sheet/bonuses.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { useAction, ErrorBox } from '../../ui/index.tsx';
@@ -77,7 +78,8 @@ function Prompt({ ev, onClose, onAnswered }: { ev: QE; onClose: () => void; onAn
   }, [answered, resolved, timeUp, onClose]);
 
   const send = (body: Record<string, unknown>) => act.run(async () => {
-    await w.respond(ev.id, body as any);
+    const got = await w.respond(ev.id, body as any) as QE | null;
+    if (isCheck && !body.pass && body.roll === undefined) showD20(got?.mine?.roll, Number(body.modifier ?? 0), ev.skill ?? undefined);
     onAnswered();
   });
 

@@ -2,6 +2,7 @@
 // what to spend the days on, skip, or make a new activity), the Downtime page
 // (my tasks, start one, my log) and the sheet module.
 import { checkTotal } from '../../ui/DiceRoll.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -178,7 +179,7 @@ export function EventCard({ e, onDone, onResult, gm = false }: { e: DtEvent; onD
   const shown = done ?? e;
   // The player sees the result first and moves on with Continue; the GM's list just updates.
   // Held before the call: the live reload that settles it can arrive before the answer does.
-  const roll = (body: object) => act.run(async () => { onResult?.(e); const x = await w.call<DtEvent>('POST', `/downtime/events/${e.id}/roll`, body); setDone(x); if (gm) onDone?.(); });
+  const roll = (body: object) => act.run(async () => { onResult?.(e); const x = await w.call<DtEvent>('POST', `/downtime/events/${e.id}/roll`, body); showD20(x.roll, (x.total ?? 0) - (x.roll ?? 0), e.check ?? undefined); setDone(x); if (gm) onDone?.(); });
   const decide = (result: string) => act.run(async () => { setDone(await w.call<DtEvent>('POST', `/downtime/events/${e.id}/decide`, { result })); onDone?.(); });
   return (
     <div className={`dt-event ${shown.status}`} data-testid="downtime-event">

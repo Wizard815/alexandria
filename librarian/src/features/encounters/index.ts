@@ -191,9 +191,9 @@ function routes(d: Deps) {
     if (!e || (!isGM(res) && e.account_id !== me(res))) throw new HttpError(404, 'Encounter not found');
     return e;
   };
-  const reply = (res: Response, e: Row) => {
+  const reply = (res: Response, e: Row, extra: object = {}) => {
     const fresh = one<Row>(db, 'SELECT * FROM encounters WHERE id = ?', e.id)!;
-    res.json(view(fresh, isGM(res), names(db, fresh.world_id)));
+    res.json({ ...view(fresh, isGM(res), names(db, fresh.world_id)), ...extra });
   };
 
   /** Start encounters for players. One NPC at a time: an open one the player still has is closed first. */
@@ -376,6 +376,7 @@ function routes(d: Deps) {
     const say = (who: Line['who'], text: string) => log.push({ who, text, at: now() });
     let paid = e.paid_cp;
     let openShop = e.open_shop;
+    let rolled: ReturnType<typeof play>['rolled'];
     const coinMoves: string[] = [];
     const items: { id: string; name: string; qty: number }[] = [];
 
@@ -456,6 +457,7 @@ function routes(d: Deps) {
       if (g.stakeCp > 0 && spendable(db, w, e.account_id) < g.stakeCp) throw new HttpError(409, `You need ${money(g.stakeCp)} to play`);
       if (g.kind === 'check' && kindOf(e.kind) === 'event' && (b.total === undefined || b.total === null || b.total === '') && b.crit !== 'high' && b.crit !== 'low') throw new HttpError(400, `Roll${g.skill ? ` ${g.skill}` : ''} and send your total`);
       const result = play(g, { pick: b.pick, roll: b.roll, modifier: b.modifier, total: b.total, crit: b.crit });
+      rolled = result.rolled;
       say('game', result.crit ? result.text : `${result.text} ${g.kind === 'check' ? (result.won ? 'Success!' : 'Not enough.') : result.won ? 'You win!' : 'You lose.'}`);
       if (g.kind === 'check' && result.dc !== undefined) say('secret', `DC ${result.dc}${g.dcMax ? ` (picked from ${g.dc}–${g.dcMax})` : ''}: ${result.crit ? `natural ${result.crit === 'high' ? 20 : 1}, ` : ''}${result.won ? 'passed' : 'failed'}.`);
       tx(db, () => {
@@ -496,7 +498,7 @@ function routes(d: Deps) {
     for (const o of new Set(coinMoves)) coinChanged(w, o);
     for (const it of items) itemChanged(w, e.account_id, it);
     changed(e);
-    reply(res, e);
+    reply(res, e, rolled ? { rolled } : {});
   });
 
   // The player walks away.

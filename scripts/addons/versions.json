@@ -30,16 +30,16 @@
       "sha": "4ff59e561967cb57ef8a56a47fc1e77f856ee806f940ee8cc6665ed67919ea25"
     },
     "downtime": {
-      "version": "1.0.2",
-      "sha": "eef219f3d7943b7338384f0bb3da9aafb54b5ddd7080f6583026ae6466935346"
+      "version": "1.0.3",
+      "sha": "6817550f627b77593a779c4619bf8634dbef7aac3cc3c596c6336806b6743096"
     },
     "encounter-dry-run": {
       "version": "1.0.0",
       "sha": "0a0a21d09af36f65a25170fac51b65c499ffab4ad3fb5589841fe9626b78eb9e"
     },
     "encounters": {
-      "version": "1.0.1",
-      "sha": "194eba74fc4c0a127a508547669a5aa5889a9fa7655b8c6544a9dc688ae8d875"
+      "version": "1.0.3",
+      "sha": "9905a942f9a6e3ff8aff848c1edccb119bfff90dc2de8cec3263357484916b76"
     },
     "foundry": {
       "version": "1.0.1",
@@ -98,20 +98,20 @@
       "sha": "814a2df60ace859ee5bc96deb0b987391c54e6ca9c78d57d419a6513a07be82d"
     },
     "scene-challenges": {
-      "version": "1.0.1",
-      "sha": "2d0d2a910fcf905126ad4bc50216262e425622363ecf4f5b6dc538a80df1446b"
+      "version": "1.0.2",
+      "sha": "3ddd432dacf8c35d044e62e705109f80fe1da31fef752945333fa68dcbae215e"
     },
     "shop": {
-      "version": "1.1.1",
-      "sha": "6816799acb9c7d602739f27e67c6e4440dd0e524ca30573a5ac8fc7d3c56448b"
+      "version": "1.1.2",
+      "sha": "bb0b85598730bb72e1994fe9b47de266c4e4dc43d354318921eb758467219007"
     },
     "tablelink": {
       "version": "1.0.0",
       "sha": "0527a2107cc4f72082178d6cfb97c3c28e3a208b07c572a22ceb72b2624d729b"
     },
     "tavern": {
-      "version": "1.1.1",
-      "sha": "55886392a93c99ec7e788a6451787fcd234da8b225e82706c313b5973447c9e6"
+      "version": "1.1.2",
+      "sha": "9aec9fadc47aa7bd684d6f9486c2134de5fcedc3835942f319696150a21baf72"
     },
     "weather-sky": {
       "version": "1.0.0",

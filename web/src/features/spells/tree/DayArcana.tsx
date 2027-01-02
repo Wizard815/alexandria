@@ -3,6 +3,7 @@
 import { useState } from 'react';
 // Alexandria's shared roll prompt (the hit dice use it too): Roll here, or tap the face rolled at the table.
 import { DiceRoll, type DiceSpend } from '../../../ui/DiceRoll.tsx';
+import { showD20 } from '../../../ui/DiceTray.tsx';
 import type { BenchState, TreeBackend } from './types.ts';
 
 export default function DayArcana({ backend, bench, onDone, compact = false, testid = 'day-arcana' }: { backend: TreeBackend; bench: BenchState; onDone: (b: BenchState) => void; compact?: boolean; testid?: string }) {
@@ -12,7 +13,7 @@ export default function DayArcana({ backend, bench, onDone, compact = false, tes
   if (!lore || lore.today || !backend.dayArcana) return null;
   const take = async (r: DiceSpend) => {
     setBusy(true); setErr('');
-    try { const o = await backend.dayArcana!({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); onDone(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
+    try { const o = await backend.dayArcana!({ d20: 'rolls' in r ? r.rolls[0] : null, bonus: r.bonus ?? null }); const t = o.bench.lore?.today; if (!('rolls' in r)) showD20(t?.d20, t?.bonus, 'Arcana'); onDone(o.bench); } catch (e: any) { setErr(String(e?.message ?? e)); } finally { setBusy(false); }
   };
   return (
     <>
