@@ -666,13 +666,10 @@ Not going to app stores: everything is installed directly (sideloaded).
 - **Desktop:** Tauri wraps it and adds a native audio module for multi-mic
   capture, multi-speaker playback and global hold keys.
 - **Phones:** use Tauri 2's iOS and Android builds of the same app, rather
-  than a separate React Native app. The old Expo skeleton in
-  `scribes/mobile` is dropped.
+  than a separate React Native app.
   - If Tauri mobile falls short on audio, fall back to Capacitor, which also
     wraps the same web app.
-- The old skeletons in `scribes/` are replaced by this. The desktop wrapper
-  now lives in `desktop/` (Tauri 2; the old `scribes/desktop` stub is gone).
-  `scribes/mobile` is still the dropped Expo skeleton.
+- The desktop wrapper lives in `desktop/` (Tauri 2).
 
 **What each client gives the assistant today:**
 
