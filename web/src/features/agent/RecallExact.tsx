@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { DiceRoll, type DiceSpend } from '../../ui/DiceRoll.tsx';
+import { showDice } from '../../ui/DiceTray.tsx';
 
 interface Check { roll: boolean; dc: number; bonus: number; known: boolean; adv: 'adv' | 'dis' | 'fail' | null; locked: boolean; remembered: boolean; tried: { total: number; dc: number; pass: boolean } | null }
 interface MomentView { moment: { id: string; session: string; at: string; current: boolean; speakers: string[] }; check: Check; lines?: { speaker: string; text: string }[] }
@@ -30,7 +31,11 @@ export function RecallExact({ id, title, compact }: { id: string; title: string;
     const two = view.check.adv === 'adv' || view.check.adv === 'dis';
     const d20s = 'rolls' in s ? s.rolls : 'sum' in s ? [s.sum] : two ? [d20(), d20()] : [d20()];
     setBusy(true); setError('');
-    try { setDone(await w.call<Settled>('POST', '/helper/recall/exact', { line: id, d20s })); } catch (e: any) { setError(e?.message ?? String(e)); } finally { setBusy(false); }
+    try {
+      const r = await w.call<Settled>('POST', '/helper/recall/exact', { line: id, d20s });
+      if (!('rolls' in s) && !('sum' in s)) showDice({ dice: [{ sides: 20, faces: d20s }], total: r.roll?.total ?? undefined, bonus: r.roll?.bonus, label: 'History' });
+      setDone(r);
+    } catch (e: any) { setError(e?.message ?? String(e)); } finally { setBusy(false); }
   };
   const lines = done?.lines ?? view?.lines;
   return (

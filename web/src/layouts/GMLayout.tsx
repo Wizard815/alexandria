@@ -1,3 +1,4 @@
+import { DiceTray } from '../ui/DiceTray.tsx';
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { Outlet, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { startsInPhone } from '../features/gmphone/hooks.ts';
@@ -67,6 +68,7 @@ export function GMLayout() {
         </div>
       </div>
       <ShareHost />
+      <DiceTray />
       {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
     </div>
   );

@@ -1,6 +1,7 @@
 // More blocks for the GM's Table (pages/gm/Table.tsx): quick events, dice, notes, quick links, the last recap, people,
 // sound, the stage, NPC names and what is coming up. Each one is small; the GM arranges, hides or brings them back.
 import { useState, type FormEvent } from 'react';
+import { showDice } from '../../ui/DiceTray.tsx';
 import { Link } from 'react-router-dom';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { TableCard } from '../../ui/TableCard.tsx';
@@ -100,7 +101,7 @@ export function DiceBlock() {
   const [log, setLog] = useState<Roll[]>([]);
   const [expr, setExpr] = useState('');
   const [bad, setBad] = useState(false);
-  const roll = (e: string) => { const r = rollExpr(e); setBad(!r); if (r) setLog((l) => [r, ...l].slice(0, 6)); };
+  const roll = (e: string) => { const r = rollExpr(e); setBad(!r); if (r) { setLog((l) => [r, ...l].slice(0, 6)); showDice({ dice: [{ sides: Number(r.expr.split('d')[1].split(/[+-]/)[0]), faces: r.rolls }], bonus: r.mod }); } };
   const last = log[0];
   return (
     <TableCard id="dice" title="Dice & names" icon="fa-dice" badge="only you" link={['generators', 'Generators']}>

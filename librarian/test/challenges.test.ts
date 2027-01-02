@@ -98,6 +98,7 @@ test('Challenges_PlayersRollAndSeeNoDCs: a player checks a listed skill, the DC 
   assert.equal(gm.skills.find((k: any) => k.name === 'Persuasion').dcNow, 17, 'trying Persuasion again is harder');
   const b = await ok('POST', A(`/c/${c.id}/check`), T.kit, { skill: 'Persuasion', total: 27 });
   assert.equal(b.outcome, 'crit', '27 beats 17 by 10');
+  assert.ok(!('d20' in b), 'a typed total has no die to show');
   const after = (await ok('GET', A(), T.kit)).challenges[0];
   assert.equal(after.points, 4);
   assert.equal(after.thresholds[0].text, 'They start to listen.');

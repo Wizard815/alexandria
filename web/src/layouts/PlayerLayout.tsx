@@ -1,3 +1,4 @@
+import { DiceTray } from '../ui/DiceTray.tsx';
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { NavLink, Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.tsx';
@@ -89,6 +90,7 @@ export function PlayerLayout() {
           hide={info.settings?.aiPlayers || isGM ? [] : ['connect']} />
       )}
       <QuickPrompt />
+      <DiceTray />
       {F.overlays.map((C, i) => <Suspense key={i} fallback={null}><C /></Suspense>)}
     </div>
   );

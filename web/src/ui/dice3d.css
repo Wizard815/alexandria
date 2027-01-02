@@ -1,0 +1,26 @@
+/* 3D dice: a drop, a tumble, a bounce, then the rolled face up. */
+.tv3 { position: relative; display: inline-block; width: var(--px); height: var(--px); padding: 0; margin: 0 3px; border: 0; border-radius: 50%; background: none; perspective: calc(var(--px) * 9); vertical-align: middle; cursor: default; }
+button.tv3 { cursor: pointer; }
+.tv3-shadow { position: absolute; left: 12%; right: 12%; bottom: -6%; height: 18%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.6), transparent 70%); pointer-events: none; }
+.tv3-body { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+/* One face of the solid, placed in space by matrix3d and cut to its shape by clip-path. */
+.tv3-face { position: absolute; left: 50%; top: 50%; display: block; background: no-repeat center / 100% 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.tv3-face b { position: absolute; transform: translate(-50%, -50%); color: #3a1a0e; font-family: Georgia, serif; font-weight: 700; line-height: 1; }
+.tv3-face.pips { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 9%; box-sizing: border-box; }
+.tv3-face i { display: block; }
+.tv3-face i.pip { margin: 16%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4a1410, #12060a); }
+.tv3.loaded .tv3-face b { color: var(--danger); }
+.tv3.loaded .tv3-face i.pip { background: radial-gradient(circle at 35% 35%, #b03a2e, #4a0c08); }
+.tv3.on { box-shadow: 0 0 0 2px var(--accent), 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
+.tv3.on .tv3-body { translate: 0 calc(var(--px) * -0.1); }
+button.tv3:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* Plain numbers instead of 3D (lib/dicelook.ts). */
+.tv3.plain { display: inline-grid; place-items: center; border-radius: 22%; background: #efe3c6; border: 1px solid #b9a06c; color: #3a1a0e; font: 700 calc(var(--px) * 0.48)/1 Georgia, serif; }
+.tv3.plain.loaded { color: #8f1d12; }
+
+/* The dice tray (DiceTray.tsx): over everything near the top, never in the way of a tap. */
+.dice-tray { position: fixed; z-index: 900; top: calc(64px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(440px, calc(100vw - 24px)); padding: 12px 18px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 16px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); pointer-events: none; text-align: center; }
+.dice-tray-dice { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 6px; min-height: 62px; }
+.dice-tray-sum { font-size: 17px; line-height: 1.3; visibility: hidden; overflow-wrap: anywhere; }
+.dice-tray.landed .dice-tray-sum { visibility: visible; }
+.dice-tray-sum b { font-size: 24px; color: var(--accent-strong); font-variant-numeric: tabular-nums; }

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { DiceRoll, type DiceSpend } from '../../ui/DiceRoll.tsx';
+import { showDice } from '../../ui/DiceTray.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 
 export interface TurnRoll { die: number; count: number; bonus?: number; check?: string; label: string; kind: 'attack' | 'check' | 'save' | 'damage' | 'heal'; damage?: string }
@@ -31,6 +32,8 @@ export default function TurnHelp() {
   const go = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); } catch (e: any) { setError(e?.message ?? String(e)); } finally { setBusy(false); } };
   const roll = (i: number, spend: DiceSpend) => go(async () => {
     const r = await w.call<Rolled>('POST', '/helper/turn/roll', { option: i, spend });
+    const asked = offer.options[i]?.roll;
+    if (asked && !('rolls' in spend) && !('sum' in spend)) showDice({ dice: [{ sides: asked.die, faces: r.faces }], bonus: r.bonus, label: r.label });
     setRolled((x) => ({ ...x, [`${offer.key}:${i}`]: r }));
     setRolling(null);
   });

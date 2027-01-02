@@ -8,6 +8,7 @@ import { useWorld, useLoad } from '../../lib/world.tsx';
 import { coins, parseCoins, when } from '../../lib/format.ts';
 import { ErrorBox, Field, Modal, useAction } from '../../ui/index.tsx';
 import { SheetDiceRoll } from '../../features/sheet/bonuses.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import type { DiceSpend } from '../../ui/DiceRoll.tsx';
 
 export interface Item {
@@ -133,6 +134,7 @@ export function GiveCoinModal({ from = 'me', to: initialTo, onClose, onDone }: {
   const sly = secret && canSleight;
   const go = (roll?: DiceSpend) => act.run(async () => {
     const r = await w.call<SleightRes>('POST', '/inventory/coin/transfer', { from: src, to, amountCp: cp, note: note.trim() || undefined, ...(roll ? sleightBody(roll) : {}) });
+    if (roll && !('rolls' in roll)) showD20(r.sleight?.d20, r.sleight?.bonus, 'Sleight of Hand');
     onDone(`${roll ? 'Slipped' : 'Gave'} ${coins(cp ?? 0, info.settings.coins)} ${roll && src === 'party' ? 'out of the party pouch' : `to ${to === 'party' ? 'the party pouch' : nm(to)}`}${sleightMsg(r)}`);
   });
   const bad = !cp || cp <= 0 || !to || (!!bal.data && cp > bal.data.cp);
@@ -174,6 +176,7 @@ export function MoveItemModal({ item, onClose, onDone }: { item: Item; onClose: 
   const sly = secret && canSleight;
   const go = (roll?: DiceSpend) => act.run(async () => {
     const r = await w.call<SleightRes>('POST', `/inventory/${item.id}/move`, { to, qty, reason: reason.trim() || undefined, ...(quiet ? { quiet: true } : {}), ...(roll ? sleightBody(roll) : {}) });
+    if (roll && !('rolls' in roll)) showD20(r.sleight?.d20, r.sleight?.bonus, 'Sleight of Hand');
     onDone(`${qty} × ${item.name} → ${to === 'party' ? 'the party stash' : label(to)}${sleightMsg(r)}`);
   });
   return (

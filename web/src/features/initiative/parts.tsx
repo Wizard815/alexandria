@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
 import { DiceRoll } from '../../ui/DiceRoll.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import './initiative.css';
 
 export type Crit = 'high' | 'low';
@@ -159,7 +160,7 @@ export function MyInitiative({ compact = false }: { compact?: boolean }) {
         <span><b>Initiative</b>{c.name ? <span className="muted small"> · {c.name}</span> : null}</span>
         {mine.data.canRoll ? (
           <DiceRoll die={20} label="initiative" bonus={mine.data.mod ?? 0} editBonus bonusLabel="Bonus" busy={act.busy} testid="my-roll"
-            onRoll={(x) => void act.run(async () => { await w.call('POST', '/initiative/mine/roll', { ...('rolls' in x ? { d20: x.rolls[0] } : {}), ...(x.bonus !== undefined && x.bonus !== (mine.data?.mod ?? 0) ? { bonus: x.bonus } : {}) }); await mine.reload(); })} />
+            onRoll={(x) => void act.run(async () => { const r = await w.call<InitRoll>('POST', '/initiative/mine/roll', { ...('rolls' in x ? { d20: x.rolls[0] } : {}), ...(x.bonus !== undefined && x.bonus !== (mine.data?.mod ?? 0) ? { bonus: x.bonus } : {}) }); if (!('rolls' in x)) showD20(r.d20, r.mod, 'Initiative'); await mine.reload(); })} />
         ) : (
           <span className="row" style={{ gap: 8 }}>
             <InitChip value={c.initiative} crit={c.crit} big />
