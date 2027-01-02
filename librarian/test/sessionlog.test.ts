@@ -268,6 +268,9 @@ test('SessionLog: the day-by-day log is built from the records, edited by the GM
   assert.deepEqual((await days()).log, []);
 });
 
+/** Something was said at the table, so the session has something to recap. */
+const say = (body = 'We open the door') => ok('POST', `/api/worlds/${W}/sessionchat/chat/table`, T.gm, { body });
+
 test('SessionLog: ending a session waits for the GM to approve the recap (the model drafts it); approval closes it once', async () => {
   const { startClosing } = await import('../src/features/sessionlog/closing.ts');
   const stop = startClosing(deps);
@@ -281,7 +284,9 @@ test('SessionLog: ending a session waits for the GM to approve the recap (the mo
     assert.equal((await call('GET', `${SL()}/closing`, T.jess)).status, 403);
     // The table chat and a recording; the chat ends first: still live, nothing closes.
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night one' });
+    await say();
     run(deps.db, "INSERT INTO audio_sessions (id, world_id, name, started_at) VALUES ('as_close', ?, 'Night one', ?)", W, new Date().toISOString());
+    run(deps.db, "INSERT INTO audio_lines (id, session_id, world_id, start_ms, end_ms, speaker_account, text, audience, updated_at) VALUES ('l_close', 'as_close', ?, 0, 900, ?, 'We bar the door behind us', 'players', ?)", W, ID.jess, new Date().toISOString());
     await ok('POST', `${CS}/end`, T.gm);
     assert.equal((await state()).live, true);
     assert.equal(closed.length, 0);
@@ -302,23 +307,29 @@ test('SessionLog: ending a session waits for the GM to approve the recap (the mo
     assert.equal(d.approvedAt, null);
     assert.equal((await call('POST', `${SL()}/drafts/${d.id}/approve`, T.jess)).status, 403);
     assert.equal((await call('POST', `${SL()}/closing/close`, T.jess)).status, 403);
-    const a = await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm);
+    // An older night's recap finishes only itself; this night keeps waiting for its own.
+    assert.equal((await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm)).sessionClosed, false);
+    assert.equal((await state()).draftId, auto.draftId);
+    const a = await ok('POST', `${SL()}/drafts/${auto.draftId}/approve`, T.gm);
     assert.equal(a.sessionClosed, true);
     assert.ok(a.approvedAt);
     assert.equal(closed.length, 1);
-    assert.equal(closed[0].how, 'recap'); assert.equal(closed[0].draftId, d.id); assert.equal(closed[0].audioSessionId, 'as_close'); assert.ok(closed[0].chatSessionId);
+    assert.equal(closed[0].how, 'recap'); assert.equal(closed[0].draftId, auto.draftId); assert.equal(closed[0].audioSessionId, 'as_close'); assert.ok(closed[0].chatSessionId);
     assert.equal((await state()).ending, false);
-    assert.equal((await ok('POST', `${SL()}/drafts/${d.id}/approve`, T.gm)).sessionClosed, false, 'nothing ending: approving again closes nothing');
+    assert.equal((await ok('POST', `${SL()}/drafts/${auto.draftId}/approve`, T.gm)).sessionClosed, false, 'nothing ending: approving again closes nothing');
     assert.equal(closed.length, 1);
     // Publishing approves too.
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night two' });
+    await say();
     await ok('POST', `${CS}/end`, T.gm);
-    assert.equal((await drafted()).ending, true);
-    const pub = await ok('POST', `${SL()}/drafts/${d.id}/publish`, T.gm, { force: true });
+    const two = await drafted();
+    assert.equal(two.ending, true);
+    const pub = await ok('POST', `${SL()}/drafts/${two.draftId}/publish`, T.gm, { force: true });
     assert.equal(pub.sessionClosed, true);
     assert.equal(closed.length, 2);
     // "Approve the recap as is": the model's draft, unchanged, approved by the GM.
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night three' });
+    await say();
     await ok('POST', `${CS}/end`, T.gm);
     const asIs = await ok('POST', `${SL()}/closing/close`, T.gm);
     assert.equal(closed[2].how, 'as-is');
@@ -329,6 +340,7 @@ test('SessionLog: ending a session waits for the GM to approve the recap (the mo
     // recapClosesSession off: closes as soon as it ends (the old behaviour).
     await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { recapClosesSession: false });
     await ok('POST', `${CS}/start`, T.gm, { title: 'Night four' });
+    await say();
     await ok('POST', `${CS}/end`, T.gm);
     assert.equal(closed.length, 4);
     assert.equal(closed[3].how, 'auto');
@@ -358,7 +370,8 @@ test('SessionLog: the recap drafted when a session ends is about that night, all
     rec('as_week1', 60 * 24 * 7 + 200, 60 * 24 * 7, 'We burned the old windmill down to the ground last week');
     const one_ = await ended('as_week1');
     assert.match(await text(one_.draftId), /old windmill/);
-    // Nobody approved that recap. Tonight is another session: a recap of its own, and last week's stays on the list.
+    // Approved: tonight is another session, with a recap of its own, and last week's stays on the list.
+    await ok('POST', `${SL()}/closing/close`, T.gm);
     rec('as_half1', 300, 200, 'Tonight we crossed the frozen river on a borrowed sledge');
     const half = await ended('as_half1');
     assert.notEqual(half.draftId, one_.draftId);
@@ -371,7 +384,7 @@ test('SessionLog: the recap drafted when a session ends is about that night, all
     const md = await text(both.draftId);
     assert.match(md, /frozen river/); assert.match(md, /salt mine/);
     const drafts = await ok('GET', `${SL()}/drafts`, T.gm);
-    assert.ok(!drafts.some((x: any) => x.id === half.draftId), 'the first half nobody touched made way for it');
+    assert.ok(drafts.some((x: any) => x.id === half.draftId), 'the first half is kept next to it, for the GM to pick');
     // An edited recap is the GM's: a third part gets a new draft and the edit stays.
     await ok('PUT', `${SL()}/drafts/${both.draftId}`, T.gm, { markdown: 'My own words.' });
     rec('as_half3', 0.5, 0, 'One last thing we hid the sledge in the barn');
@@ -394,6 +407,7 @@ test('SessionLog: the recap drafted when a session ends is about that night, all
 test('SessionLog: the wrap-up shows the ended session; notes for next session go into the session cache', async () => {
   const CS = `/api/worlds/${W}/sessionchat/sessions`;
   await ok('POST', `${CS}/start`, T.gm, { title: 'Night five' });
+  await say();
   await ok('POST', `${CS}/end`, T.gm);
   const wu = await ok('GET', `${SL()}/wrapup`, T.gm);
   assert.equal(wu.chat.title, 'Night five');
@@ -463,4 +477,84 @@ test('SessionLog: Load now / Unload now from the Models popup follow the GM acce
   await ok('POST', `${CS}/end`, T.gm);
   const l = await call('POST', `/api/worlds/${W}/models/switch/load-now`, T.gm);
   assert.equal(l.status, 202);
+});
+
+test('SessionLog: a session where nothing happened makes no recap, and a recap that waits is never replaced', async () => {
+  const { startClosing } = await import('../src/features/sessionlog/closing.ts');
+  const stop = startClosing(deps);
+  const CS = `/api/worlds/${W}/sessionchat/sessions`;
+  const state = () => ok('GET', `${SL()}/closing`, T.gm);
+  const settled = async () => { for (let i = 0; i < 200; i++) { const s = await state(); if (!s.drafting && (!s.ending || s.draftId)) return s; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still drafting'); };
+  const ids = async () => (await ok('GET', `${SL()}/drafts`, T.gm)).map((x: any) => x.id).sort();
+  try {
+    run(deps.db, 'DELETE FROM session_closing WHERE world_id = ?', W);
+    const none = await ids();
+    // Opened by mistake and ended, with nothing waiting: no recap, nothing to approve.
+    await ok('POST', `${CS}/start`, T.gm, {});
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await settled()).ending, false);
+    assert.deepEqual(await ids(), none);
+
+    // A real night, eight days ago; nobody approved its recap yet.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'The long road' });
+    await say('We set out at dawn');
+    await ok('POST', `${CS}/end`, T.gm);
+    const first = await settled();
+    assert.equal(first.ending, true);
+    assert.deepEqual(first.waiting, { title: 'The long road', nextPart: 2 });
+    const old = (s: string) => new Date(Date.now() - 8 * 864e5 + (s === 'end' ? 3_600_000 : 0)).toISOString();
+    run(deps.db, "UPDATE sessionchat_sessions SET started_at = ?, ended_at = ? WHERE world_id = ? AND title = 'The long road'", old('start'), old('end'), W);
+    run(deps.db, 'UPDATE sessionchat_messages SET at = ? WHERE world_id = ?', old('start'), W);
+    run(deps.db, 'UPDATE session_closing SET since = ?, from_at = ? WHERE world_id = ?', old('end'), old('start'), W);
+    run(deps.db, 'UPDATE sessionlog_drafts SET from_at = ?, to_at = ? WHERE id = ?', old('start'), old('end'), first.draftId);
+    const kept = await ids();
+
+    // No other session starts meanwhile: not the chat, not a recording, not someone checking in.
+    for (const url of [`${CS}/start`, `/api/worlds/${W}/audio/sessions`]) {
+      const no = await call('POST', url, T.gm, {});
+      assert.equal(no.status, 409); assert.equal(no.body.code, 'recap-waiting'); assert.match(no.body.error, /The long road.*part 2/);
+    }
+    await ok('PUT', `/api/worlds/${W}/live/presence`, T.jess, { location: 'At the table' });
+    const cur = await ok('GET', `/api/worlds/${W}/sessionchat/current`, T.gm);
+    assert.equal(cur.session, null); assert.deepEqual(cur.waiting, { title: 'The long road', nextPart: 2 });
+    assert.equal((await ok('GET', `/api/worlds/${W}/sessionchat/current`, T.jess)).waiting, undefined, 'players are not told');
+    await ok('DELETE', `/api/worlds/${W}/live/presence`, T.jess);
+
+    // Carrying on and ending at once: nothing happened, so the same recap still waits.
+    assert.equal((await ok('POST', `${CS}/start`, T.gm, { continue: true })).title, 'The long road, part 2');
+    await ok('POST', `${CS}/end`, T.gm);
+    const same = await settled();
+    assert.equal(same.draftId, first.draftId); assert.deepEqual(same.waiting, first.waiting);
+    assert.deepEqual(await ids(), kept);
+
+    // Part 2, with its recording: one recap for the whole session, and the first part's stays to pick from.
+    const p2 = await ok('POST', `${CS}/start`, T.gm, { continue: true });
+    assert.equal(p2.title, 'The long road, part 2');
+    const rec = await ok('POST', `/api/worlds/${W}/audio/sessions`, T.gm, { continue: true });
+    await say('We reach the pass');
+    await ok('POST', `/api/worlds/${W}/audio/sessions/${rec.id}/stop`, T.gm);
+    await ok('POST', `${CS}/end`, T.gm);
+    for (let i = 0; i < 200 && (await state()).draftId === first.draftId; i++) await new Promise((r) => setTimeout(r, 20));
+    const second = await settled();
+    assert.notEqual(second.draftId, first.draftId);
+    assert.deepEqual(second.waiting, { title: 'The long road', nextPart: 3 });
+    const d2 = await ok('GET', `${SL()}/drafts/${second.draftId}`, T.gm);
+    assert.equal(d2.title, 'The long road (parts 1 to 2)');
+    assert.deepEqual(await ids(), [...kept, second.draftId].sort());
+
+    // The GM picks the first part's recap: that finishes the session too, and a new one starts as usual.
+    assert.equal((await ok('POST', `${SL()}/drafts/${first.draftId}/approve`, T.gm)).sessionClosed, true);
+    assert.equal((await state()).waiting, null);
+    assert.equal((await ok('POST', `${CS}/start`, T.gm, {})).title, 'Game night');
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await settled()).ending, false);
+    assert.deepEqual(await ids(), [...kept, second.draftId].sort());
+
+    // A night that was only a fight (no chat, no recording) still gets its recap.
+    await ok('POST', `${CS}/start`, T.gm, { title: 'The ambush' });
+    deps.hub.emit(W, 'combat', {}, () => false);
+    await ok('POST', `${CS}/end`, T.gm);
+    assert.equal((await settled()).ending, true);
+    await ok('POST', `${SL()}/closing/close`, T.gm);
+  } finally { stop(); }
 });

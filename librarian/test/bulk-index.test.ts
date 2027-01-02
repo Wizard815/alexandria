@@ -401,6 +401,7 @@ test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
   // A session: the tick may embed while it runs; when it closes (the recap approved), what waits goes in one batch.
   await h.ok('POST', `/api/worlds/${h.world}/sessionchat/sessions/start`, {});
   assert.equal(mayEmbed(h.deps.db, h.world), true);
+  await h.ok('POST', `/api/worlds/${h.world}/sessionchat/chat/table`, { body: 'We cross the new bridge' });
   await h.put('Places/Place 1', '# Place 1\n\nPlace 1 has a new bridge.\n');
   await h.put('Places/Place 3', '# Place 3\n\nPlace 3 has a new tower.\n');
   reset();

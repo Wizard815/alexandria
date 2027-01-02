@@ -10,6 +10,7 @@ import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run } from '../../core/db.ts';
 import { gmOnly } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
+import { startOrContinue } from '../../core/recapwait.ts';
 import { HttpError, id, int, now, oneOf, str } from '../../core/util.ts';
 import { ctx, isGM, me, settings } from '../../routes/_shared.ts';
 import type { Feature } from '../types.ts';
@@ -274,7 +275,9 @@ const feature: Feature = {
     r.post('/sessions', requireGM, (req, res) => {
       const c = ctx(res);
       if (activeSession(c.world.id)) throw new HttpError(409, 'A recording session is already running');
-      const name = str(req.body?.name, 'name', { max: 80, optional: true }) || `Session ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
+      const given = str(req.body?.name, 'name', { max: 80, optional: true });
+      const part = startOrContinue(db, c.world.id, req.body?.continue === true);
+      const name = given || part?.slice(0, 80) || `Session ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
       const sid = id('ses_');
       run(db, 'INSERT INTO audio_sessions (id, world_id, name, started_at, started_by) VALUES (?, ?, ?, ?, ?)', sid, c.world.id, name, now(), me(res));
       const s = one<any>(db, 'SELECT * FROM audio_sessions WHERE id = ?', sid)!;
@@ -560,7 +563,7 @@ const feature: Feature = {
 
   mcpTools: [
     { name: 'recording_status', description: 'Is a session being recorded, since when, and has each player agreed to the recording?', props: {}, call: () => ({ method: 'GET', path: '/audio/status' }) },
-    { name: 'start_recording', write: true, description: 'GM: start recording the game session (the transcript the session log is drafted from). Players must have agreed to the recording consent; check recording_status first.', props: { name: { type: 'string', description: 'Session name, e.g. Session 21' } }, call: (a) => ({ method: 'POST', path: '/audio/sessions', body: { name: a.name } }) },
+    { name: 'start_recording', write: true, description: 'GM: start recording the game session (the transcript the session log is drafted from). Players must have agreed to the recording consent; check recording_status first. Refused while the last session waits for its recap: ask the GM whether to approve that recap first or carry on as the next part (continue: true).', props: { name: { type: 'string', description: 'Session name, e.g. Session 21' }, continue: { type: 'boolean', description: 'Carry on with the session whose recap is waiting, as its next part' } }, call: (a) => ({ method: 'POST', path: '/audio/sessions', body: { name: a.name, continue: a.continue === true ? true : undefined } }) },
     { name: 'stop_recording', write: true, description: 'GM: stop the recording that is running.', props: {}, call: () => ({ method: 'POST', path: '/audio/sessions/current/stop', body: {} }) },
   ],
 
