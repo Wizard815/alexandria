@@ -116,6 +116,11 @@ semver; a version with a `-` is a pre-release.
 - Accessibility and focus, an addon: each person picks their own fonts, spacing, high contrast, colour-blind colours, bigger buttons, no movement, one-hand layout, read aloud and spoken turns and rolls; a focus view shows a player only the turn, their HP, the last rolls, live captions and four big buttons; and the GM can give a player up to three times as long on timed prompts. Guide: docs/ACCESSIBILITY.md
 
 ### Fixed
+- A session where nothing happened makes no recap, and a recap still waiting for you is never replaced. While one waits, a
+  new session can't start: approve the recap, or press Carry on as part 2 to go on with the same session. Earlier drafts
+  all stay on Recaps to pick from ([docs/MODELS.md](docs/MODELS.md#ending-a-session))
+- The Game Master checking in alone no longer starts a game night, and ending a session no longer opens another one while
+  people are still checked in
 - Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that
   missed their styling have it, small grey text is easier to read, the Game Master's tabs stay on one row on a
   laptop, pages jump less while they load, and on phones the Add button no longer covers the name field in Combat

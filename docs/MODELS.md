@@ -387,6 +387,17 @@ Then the after-session work runs, once:
 - the after-session batch (embeddings, story bible) sends what waited;
 - each player's Squire notebook gets its search vectors.
 
+A session where nothing happened (no chat or roll, nothing heard, no fight, no
+player doing anything, no coin, loot, travel or time passing) makes no recap
+and changes nothing: a recap that was waiting keeps waiting.
+
+While a recap waits, no other session or recording starts. **Start session**
+offers **Carry on as part 2** (then part 3, and so on) instead: one press goes
+on with the same session, and its recap is drafted again over all its parts.
+To start a new session, approve the recap first. Every earlier draft stays on
+Recaps, so you can pick one: approving any draft about that session finishes
+it, and approving an older session's draft leaves the waiting one alone.
+
 With no chat model answering, the draft is built from the recorded data
 instead.
 
@@ -410,8 +421,9 @@ assistant last used it, as the Session cache page does. Tools `session_wrapup`,
 
 World settings → Ending a session has the switch. API (GM): `GET
 /api/worlds/:w/sessionlog/closing` (`ending`, `since`, `live`,
-`waitsForRecap`, `draftId`, `drafting`), `POST /sessionlog/drafts/:id/approve`,
-`POST /sessionlog/closing/close` (approve the drafted recap as is). Assistant tools: `approve_session_recap`,
+`waitsForRecap`, `draftId`, `drafting`, `waiting`: `title` and `nextPart`), `POST /sessionlog/drafts/:id/approve`,
+`POST /sessionlog/closing/close` (approve the drafted recap as is). `POST /sessionchat/sessions/start` and `POST
+/audio/sessions` answer 409 with `code: recap-waiting` while a recap waits; send `continue: true` to carry on. Assistant tools: `approve_session_recap`,
 `session_closing_state`. Server features listen for the `session-closed` hub
 event; `session-end` still fires when the table chat ends (house rule
 triggers).

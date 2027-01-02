@@ -6,7 +6,7 @@ import { Markdown } from '../../ui/index.tsx';
 
 export type Channel = 'table' | 'party';
 export interface ChatSession { id: string; title: string; startedAt: string; endedAt: string | null; open: boolean; source: string }
-export interface CurrentChat { session: ChatSession | null; channels: { channel: Channel; canWrite: boolean; unread: number }[] }
+export interface CurrentChat { session: ChatSession | null; channels: { channel: Channel; canWrite: boolean; unread: number }[]; /** GM: the session whose recap waits, and the part that comes next. */ waiting?: { title: string; nextPart: number } | null }
 export interface RollTerm { term: string; dice: number[]; kept?: number[]; sum: number }
 export interface ChatMessage {
   id: string; sessionId: string; channel: Channel; authorId: string; at: string; kind: 'text' | 'roll' | 'share'; body: string;
@@ -34,7 +34,7 @@ export interface Trade {
 /** The current session and my unread counts, live. */
 export function useCurrent() {
   const { w } = useWorld();
-  return useLoad(() => w.call<CurrentChat>('GET', '/sessionchat/current'), [w], ['chat', 'chat-session', 'settings']);
+  return useLoad(() => w.call<CurrentChat>('GET', '/sessionchat/current'), [w], ['chat', 'chat-session', 'session-closing', 'settings']);
 }
 export const totalUnread = (c: CurrentChat | null | undefined) => (c ? c.channels.reduce((n, x) => n + x.unread, 0) : 0);
 

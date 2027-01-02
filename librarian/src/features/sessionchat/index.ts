@@ -7,6 +7,7 @@ import type { Deps } from '../../app.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { all, one, run, type DB } from '../../core/db.ts';
 import { only } from '../../core/events.ts';
+import { recapWaiting, startOrContinue } from '../../core/recapwait.ts';
 import type { Viewer } from '../../core/policy.ts';
 import { HttpError, int, now, str } from '../../core/util.ts';
 import { ctx, isGM, me, names, settings } from '../../routes/_shared.ts';
@@ -137,6 +138,8 @@ const feature: Feature = {
       const v = viewer(res);
       res.json({
         session: sessionOut(s),
+        // The GM only: a session whose recap is not approved yet, which a new one has to wait for (core/recapwait.ts).
+        ...(v.role === 'gm' ? { waiting: s ? null : recapWaiting(db, W(res)) } : {}),
         channels: readable(v).map((c) => ({ channel: c, canWrite: !!s && canWrite(v, c), unread: s ? unreadCounts(db, W(res), s.id, v.accountId, c) : 0 })),
       });
     });
@@ -156,7 +159,9 @@ const feature: Feature = {
       // The assistant asked to open the table and it is open: that is done, not a failure.
       if (cur && req.get('X-Alexandria-Caller') === 'model') { res.json({ ...sessionOut(cur), alreadyRunning: true }); return; }
       if (cur) throw new HttpError(409, 'A session is already running');
-      const s = startSession(db, w, str(req.body?.title, 'title', { max: 100, optional: true }) || 'Game night', me(res), 'manual', null);
+      const title = str(req.body?.title, 'title', { max: 100, optional: true });
+      const part = startOrContinue(db, w, req.body?.continue === true);
+      const s = startSession(db, w, title || part || 'Game night', me(res), 'manual', null);
       audit(db, w, me(res), 'sessionchat.start', s.title);
       for (const m of roles(w)) d.hub.emit(w, 'chat-session', { session: sessionOut(s) }, only(m.accountId));
       d.hub.emit(w, 'session-start', { sessionId: s.id }, () => false); // server listeners only (house rule triggers)
@@ -354,7 +359,7 @@ const feature: Feature = {
   },
   mcpTools: [
     { name: 'get_game_session', description: 'The game session chat is open for now (title, who started it) and your chat channels with unread counts. No session means the table is between games.', props: {}, call: () => ({ method: 'GET', path: '/sessionchat/current' }) },
-    { name: 'start_game_session', write: true, description: 'GM: open the table: starts the game session whose table and party chats the players use.', props: { title: { type: 'string', description: 'e.g. Session 23' } }, call: (a) => ({ method: 'POST', path: '/sessionchat/sessions/start', body: { title: a.title } }) },
+    { name: 'start_game_session', write: true, description: 'GM: open the table: starts the game session whose table and party chats the players use. Refused while the last session waits for its recap: ask the GM whether to approve that recap first or carry on as the next part (continue: true).', props: { title: { type: 'string', description: 'e.g. Session 23' }, continue: { type: 'boolean', description: 'Carry on with the session whose recap is waiting, as its next part' } }, call: (a) => ({ method: 'POST', path: '/sessionchat/sessions/start', body: { title: a.title, continue: a.continue === true ? true : undefined } }) },
     { name: 'end_game_session', write: true, description: 'GM: close the table: ends the running game session; its chat becomes read-only.', props: {}, call: () => ({ method: 'POST', path: '/sessionchat/sessions/end', body: {} }) },
     { name: 'list_my_trades', playerOnly: true, description: 'Trades offered between you and other players (yours only). Trading is done in the app.', props: {}, call: () => ({ method: 'GET', path: '/sessionchat/trades' }) },
     { name: 'read_table_chat', description: 'The table chat of the current game session (everyone in the world, GM included): newest messages, dice rolls and replies.', props: { limit: { type: 'integer', description: 'How many messages (default 50, max 200)' } }, call: (a) => ({ method: 'GET', path: `/sessionchat/chat/table?limit=${Math.min(200, Math.max(1, Number(a.limit) || 50))}` }) },

@@ -66,8 +66,8 @@ export default function liveRoutes(d: Deps) {
   r.put('/presence', (req, res) => {
     const c = ctx(res);
     const location = str(req.body?.location, 'location', { max: 60, optional: true }) || 'Here';
-    run(db, `INSERT INTO presence (world_id, account_id, location, at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (world_id, account_id) DO UPDATE SET location = excluded.location, at = excluded.at`, c.world.id, me(res), location, now());
+    run(db, `INSERT INTO presence (world_id, account_id, location, at, since) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (world_id, account_id) DO UPDATE SET location = excluded.location, at = excluded.at, since = excluded.since`, c.world.id, me(res), location, now(), now());
     d.hub.emit(c.world.id, 'presence', { accountId: me(res), location }, () => true);
     res.json({ ok: true });
   });

@@ -80,10 +80,24 @@ try {
 
   // Night two: one quick note from the card, the wrap-up page, then approve the recap as is.
   await api('POST', '/sessionchat/sessions/start', { title: 'Quick night' });
+  await api('POST', '/sessionchat/chat/table', { body: 'We only have an hour tonight' });
   await endAll();
   await page.goto(`${W}/gm`);
   check(await shows(page.getByTestId('session-ending')), 'second night: no ending card');
   check(await shows(page.getByTestId('approve-as-is')), 'second night: no Approve as is');
+  // Its recap waits: Start session offers the next part, in one press. Ending that empty part leaves the recap waiting.
+  const waits = (await api('GET', '/sessionlog/drafts')).length;
+  await page.getByTestId('session-btn').click();
+  check(await shows(page.getByTestId('recap-waiting')), 'Start session does not say a recap is waiting');
+  await shot(page, '8-carry-on.png');
+  const record = page.getByRole('switch', { name: 'Record and transcribe' });
+  if (await record.getAttribute('aria-checked') === 'true') await record.click();
+  await page.getByTestId('session-start').click();
+  check(await gone(page.getByTestId('recap-waiting')), 'carrying on did not start');
+  check((await api('GET', '/sessionchat/current')).session?.title === 'Quick night, part 2', 'carrying on did not start part 2');
+  await endAll();
+  check(await shows(page.getByTestId('approve-as-is')), 'after an empty part 2 the recap no longer waits');
+  check((await api('GET', '/sessionlog/drafts')).length === waits, 'an empty part 2 made a recap');
   await page.getByTestId('add-next-note').click();
   const form = page.getByTestId('next-note-form');
   check(await shows(form), 'Add a note did not open the note form');
