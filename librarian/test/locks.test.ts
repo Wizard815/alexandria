@@ -18,6 +18,8 @@ let tmp = '';
 let W = '';
 /** What the fake Minerva answers, and what she was asked. */
 let minerva: (items: string) => unknown = () => ({ items: [] });
+/** Her second reading of one note: true stops it. */
+let stops: (note: string) => unknown = () => false;
 const asked: string[] = [];
 const T: Record<string, string> = {};
 const ID: Record<string, string> = {};
@@ -52,7 +54,7 @@ before(async () => {
       if (!String(u).startsWith('http://fake.test/')) return fetch(u, init);
       const q = JSON.parse(init?.body ?? '{}').messages?.at(-1)?.content ?? '';
       asked.push(q);
-      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: JSON.stringify(minerva(q)) }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: JSON.stringify(q.startsWith('The player:') ? { worst: '', reason: '', stop: stops(q) } : minerva(q)) }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch });
   db = made.deps.db;
   deps = made.deps;
@@ -448,4 +450,96 @@ test('Locks_Suggest: Minerva suggests what one player could read; only the GM se
   s = await look();
   assert.deepEqual(s.cards, []);
   assert.match(s.problem, /could not be read/);
+});
+
+test('Locks_SuggestStrict: old copies, GM notes, other characters and what a character does not know are never suggested', async () => {
+  const P = (text: string) => ({ kind: 'paragraph', content: [{ text }] });
+  const H = (text: string) => ({ kind: 'heading', level: 3, content: [{ text }] });
+  const S = (id: string, ...children: any[]) => ({ kind: 'secret', id, children });
+  const source = (id: string, audience = 'auto') => db.prepare("INSERT INTO sources (id, world_id, kind, name, config, audience) VALUES (?, ?, 'legendkeeper', ?, '{}', ?)").run(id, W, id, audience);
+  const put = (sid: string, ext: string, title: string, blocks: any[], visibility = 'gm') => { const x = deps.library.saveEntry(W, sid, sid, { externalId: ext, title, blocks, properties: [], visibility } as any, null); return x.id as string; };
+  // A copy whose source was removed, a source closed to everyone, and a page that is only listed.
+  for (const [sid, aud] of [['src_gone', 'auto'], ['src_shut', 'gm'], ['src_live', 'auto']]) source(sid, aud);
+  put('src_gone', 'g1', 'Jess letters', [P('ZQXGONE Jess wrote to her brother every winter')]);
+  put('src_gone', 'g2', 'Jess', [P('A sailor.'), S('g2s', P('ZQXGONE Jess kept the ring of her mother'))], 'party');
+  db.prepare("DELETE FROM sources WHERE id = 'src_gone'").run();
+  put('src_shut', 's1', 'Jess songs', [P('ZQXSHUT Jess sings the tide songs at night')]);
+  const listed = put('src_live', 'l1', 'Jess papers', [P('ZQXLISTED a line that came with the list of pages')]);
+  db.prepare("UPDATE pages SET depth = 'index' WHERE id = ?").run(listed);
+  put('src_live', 'l2', 'Jess empty', [P('Jess')]);
+  // Her own page: one good part, and every way a part says that it is not hers.
+  put('src_live', 'j1', 'Jess', [P('A sailor.'),
+    S('ok1', P('ZQXGOOD Jess stole the silver compass and still carries it')),
+    S('no1', H('DM — The compass'), P('ZQXNOTE Jess took it from the wrong house')),
+    S('no2', H('DM ONLY — Her line'), P('ZQXNOTE Jess is the last of them, and was told so')),
+    S('no3', P('GM note (moved off the public page): ZQXNOTE Jess is watched by the harbour')),
+    S('no4', P('ZQXNOTE Jess likes the sea.'), H('GM notes'), P('The compass points at the wreck.')),
+    S('no5', P("ZQXNOTE Jess has the compass. She doesn't fully understand what it points at.")),
+    S('no6', P('ZQXNOTE The compass calls Jess. What it wants is TBD.'))], 'party');
+  // A box of hidden facts: the one that leads to a hidden page is left out, in the suggestion and in what the player gets.
+  put('src_live', 'f0', 'The Salt Throne', [P('ZQXTHRONE')]);
+  const to = (ref: string, name: string) => ({ mention: { ref, name } });
+  const box = deps.library.saveEntry(W, 'src_live', 'src_live', { externalId: 'f1', title: 'Jess family', blocks: [P('A family.'), S('hint', { kind: 'paragraph', content: [{ text: 'ZQXHINT Jess was born to ' }, to('f0', 'The Salt Throne')] })], properties: [{ title: 'Blood', gm: true, rows: [
+    { key: 'Home', value: [{ text: 'ZQXHOME a house by the pier' }] }, { key: 'Lineage', value: [to('f0', 'The Salt Throne')] }, { key: 'Allies', value: [{ text: 'her aunt, ' }, to('f0', 'The Salt Throne')] }] }], visibility: 'party' } as any, null).id as string;
+  // Another character, who has no account: Kit's page speaks of them and theirs names Kit.
+  await page('Characters/Kit.md', 'Kit sails with Nils and keeps the [[Brass lamp]].', 'party', 'Kit');
+  await page('Characters/Nils.md', 'ZQXNILS Nils owes Kit a life and hides it', 'gm', 'Nils');
+  await page('Notes/Nils at sea.md', 'ZQXSEEN Nils once saw Kit and Jess at the pier', 'gm', 'Nils at sea');
+  await page('Things/Brass lamp.md', 'ZQXLAMP Kit found the lamp and lights it each night', 'gm', 'Brass lamp');
+  await page('Notes/Kit and the well.md', 'ZQXWELL Kit fell into the well as a child', 'gm', 'Kit and the well');
+  await page('Notes/Kit and the crown.md', 'ZQXCROWN Kit sold the crown to a stranger', 'gm', 'Kit and the crown');
+  deps.library.rebuildPlayerCopies(W);
+
+  asked.length = 0;
+  const pOf = (q: string, name: string) => new RegExp(`(P\\d+): ${name}`).exec(q)![1];
+  const items = (q: string) => [...q.matchAll(/Item (\d+): .*?"(.*?)".*\n"""\n([\s\S]*?)\n"""/g)].map(([, n, title, text]) => ({ n: Number(n), title, text }));
+  // She says yes to everything, gives the well to the wrong player, and only the second reading stops the crown.
+  minerva = (q) => ({ items: items(q).map((x) => ({ n: x.n, problem: '', share: true, players: [pOf(q, /GOOD|WELL|HOME/.test(x.text) ? 'Jess' : 'Kit')], why: 'theirs' })) });
+  stops = (note) => /ZQXCROWN/.test(note);
+  const settle = async () => { for (let i = 0; i < 200; i++) { const s = await ok('GET', A('/locks/suggest'), T.gm); if (!s.busy) return s; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still busy'); };
+  const look = async () => { const a = await ok('POST', A('/locks/suggest/look'), T.gm); return { ...a, ...(await settle()) }; };
+  let s = await look();
+  const read = asked.join('\n');
+  assert.ok(/ZQXGOOD/.test(read) && /ZQXLAMP/.test(read) && /ZQXWELL/.test(read) && /ZQXCROWN/.test(read));
+  for (const no of ['GONE', 'SHUT', 'LISTED', 'NOTE', 'NILS', 'SEEN']) assert.ok(!read.includes(`ZQX${no}`), `${no} is never even read`);
+  assert.ok(s.kept >= 6, 'the GM hears how many were left alone');
+  const who = (w: string) => s.cards.find((c: any) => c.text.includes(w))?.players;
+  assert.deepEqual([who('ZQXGOOD'), who('ZQXLAMP'), who('ZQXWELL'), who('ZQXCROWN')], [[ID.jess], [ID.kit], undefined, undefined]);
+  assert.ok(!/ZQXHINT|\(hidden\)|Lineage|Allies|Salt Throne/.test(read), 'a link to a hidden page is not even hinted at');
+  const facts = s.cards.find((c: any) => c.text.includes('ZQXHOME'));
+  assert.deepEqual([facts.players, facts.text], [[ID.jess], 'Home: ZQXHOME a house by the pier']);
+  await ok('POST', A(`/locks/suggest/${facts.id}/approve`), T.gm, { players: [ID.jess] });
+  const hers = (await call('GET', A(`/library/pages/${box}`), T.jess)).text;
+  assert.ok(hers.includes('ZQXHOME') && !/Lineage|Allies|Salt Throne|\(hidden\)/.test(hers), 'nor in what she reads once it is hers');
+  const chat = await call('GET', A('/locks/suggest/candidates'), T.gm);
+  assert.ok(chat.text.includes('ZQXGOOD') && !/ZQX(CROWN|WELL|NOTE|GONE|SHUT|NILS)/.test(chat.text), 'her chat gets only what passed');
+
+  // Closing the source afterwards takes its cards away at once.
+  db.prepare("UPDATE sources SET audience = 'gm' WHERE id = 'src_live'").run();
+  const card = s.cards.find((c: any) => c.text.includes('ZQXGOOD'));
+  s = await settle();
+  assert.equal(who('ZQXGOOD'), undefined);
+  assert.equal((await call('POST', A(`/locks/suggest/${card.id}/approve`), T.gm, { players: [ID.jess] })).status, 409);
+
+  // What was suggested under older, looser rules is no card until it is read again; what was denied stays denied.
+  db.prepare('UPDATE locks_suggest SET rules = 1').run();
+  assert.deepEqual((await settle()).cards, []);
+  s = await look();
+  assert.deepEqual(who('ZQXLAMP'), [ID.kit]);
+  await ok('POST', A(`/locks/suggest/${s.cards.find((c: any) => c.text.includes('ZQXLAMP')).id}/deny`), T.gm);
+  db.prepare('UPDATE locks_suggest SET rules = 1').run();
+  s = await look();
+  assert.equal(who('ZQXLAMP'), undefined);
+
+  // The notes call Jess something else.
+  await page('Notes/The Heron.md', 'ZQXHERON the Heron burned her own ship and told nobody', 'gm', 'The Heron');
+  assert.equal((await look()).reading, 0);
+  assert.equal((await call('PUT', A(`/locks/suggest/names/${ID.jess}`), T.jess, { names: ['Heron'] })).status, 403);
+  assert.equal((await call('PUT', A(`/locks/suggest/names/${ID.visitor}`), T.gm, { names: ['Heron'] })).status, 404);
+  assert.deepEqual((await ok('PUT', A(`/locks/suggest/names/${ID.jess}`), T.gm, { names: ['Heron', ' heron ', 'x'] })).names, ['Heron']);
+  minerva = (q) => ({ items: items(q).map((x) => ({ n: x.n, problem: '', share: /HERON/.test(x.text), players: [pOf(q, 'Jess \\(also called Heron\\)')], why: 'hers' })) });
+  s = await look();
+  assert.deepEqual(who('ZQXHERON'), [ID.jess]);
+  assert.deepEqual(s.people.find((p: any) => p.id === ID.jess).also, ['Heron']);
+  for (const t of ['jess', 'kit', 'visitor']) assert.ok(!/heron/i.test(await reads(T[t], listed, 'ship')), 'and no player hears of it');
 });

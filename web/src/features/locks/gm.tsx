@@ -9,7 +9,7 @@ import { Chip } from '../../ui/blocks.tsx';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
 import { CANDLE_NAMES, CandleArt, DialArt, MouseArt, OwlArt, BoxArt, SHAPE_NAMES, ShapeArt } from './art.tsx';
 import { RUNES, RunePlate } from './puzzles.tsx';
-import type { FullPuzzle, GmView, Look, PageParts, PuzzleType, Shape, Suggestion, Suggestions, Thing } from './types.ts';
+import type { FullPuzzle, GmView, Look, NotesName, PageParts, PuzzleType, Shape, Suggestion, Suggestions, Thing } from './types.ts';
 
 interface PageRef { id: string; title: string; visibility?: string; kind?: string }
 const PUZZLES: Record<PuzzleType, [string, string]> = {
@@ -402,7 +402,7 @@ function SuggestionCard({ s }: { s: Suggestion }) {
     <div className="card stack tight" data-testid="suggestion">
       <div><button type="button" className="lk-open" onClick={() => nav(`/w/${info.slug}/gm/library?page=${encodeURIComponent(s.pageId)}`)}><i className={`fa-solid ${s.part ? 'fa-eye-low-vision' : 'fa-file-lines'}`} aria-hidden="true" /> <b>{s.title}</b></button> <span className="small muted">{s.part ? 'a hidden part' : 'the whole page'}</span></div>
       {s.why && <p className="muted" style={{ margin: 0 }}>{s.why}</p>}
-      <div className={`lk-part lk-quote${whole ? ' whole' : ''}`}>{s.text}{s.more && '…'}</div>
+      <div className={`lk-part lk-quote${whole ? ' whole' : ''}`}>{s.text}</div>
       {(s.text.length > 220 || s.text.split('\n').length > 4) && <div><button type="button" className="btn small ghost" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show less' : 'Read all of it'}</button></div>}
       <div className="row wrap" role="group" aria-label="Who gets it">{players.map((m) => <button key={m.id} type="button" className={`btn small${to.includes(m.id) ? ' on' : ''}`} aria-pressed={to.includes(m.id)} disabled={act.busy} onClick={() => pick(m.id)}>{to.includes(m.id) && <i className="fa-solid fa-check" aria-hidden="true" />} {m.character_name || m.display_name}</button>)}</div>
       <ErrorBox error={act.error} />
@@ -411,6 +411,22 @@ function SuggestionCard({ s }: { s: Suggestion }) {
         <button type="button" className="btn" disabled={act.busy} aria-label={`Keep ${s.title} hidden`} onClick={() => void act.run(() => w.call('POST', `/locks/suggest/${s.id}/deny`))}>Keep it hidden</button>
       </div>
     </div>
+  );
+}
+
+/** What a player is called in the GM's notes: without it, notes about "Ilva" are not found for a sheet that says "Capt. Salt". */
+function NamesRow({ p, busy }: { p: NotesName; busy: boolean }) {
+  const { w } = useWorld();
+  const act = useAction();
+  const saved = p.also.join(', ');
+  const [text, setText] = useState(saved);
+  return (
+    <form className="stack tight" onSubmit={(e) => { e.preventDefault(); void act.run(() => w.call('PUT', `/locks/suggest/names/${p.id}`, { names: text.split(',').map((x) => x.trim()).filter(Boolean) })); }}>
+      <label className="field"><span>{p.name}{!p.page && <span className="small muted"> · no page has this name yet</span>}</span>
+        <span className="row" style={{ flexWrap: 'nowrap' }}><input style={{ flex: 1, minWidth: 0 }} value={text} placeholder="Other names, with commas between" onChange={(e) => setText(e.target.value)} aria-label={`Other names for ${p.name}`} /><button type="submit" className="btn small" disabled={act.busy || busy || text.trim() === saved}>Save</button></span>
+      </label>
+      <ErrorBox error={act.error} />
+    </form>
   );
 }
 
@@ -424,18 +440,28 @@ function SuggestBox() {
   if (!d) return <ErrorBox error={list.error} />;
   const ask = () => void act.run(async () => {
     setSaid('');
-    const a = await w.call<{ busy: boolean; reading: number; left: number }>('POST', '/locks/suggest/look');
-    setSaid(!a.busy ? 'Nothing new to read. Minerva has looked at every hidden page and part that seems to be about a player’s character.' : a.left ? `Reading ${a.reading} of ${a.reading + a.left}. Ask again afterwards for the rest.` : '');
+    const a = await w.call<{ busy: boolean; reading: number; left: number; kept?: number }>('POST', '/locks/suggest/look');
+    const kept = a.kept ? ` She leaves ${a.kept} alone that ${a.kept === 1 ? 'reads' : 'read'} like your own notes.` : '';
+    setSaid(!a.busy ? `Nothing new to read. Minerva has looked at every hidden page and part that seems to belong to a player.${kept}` : `${a.left ? `Reading ${a.reading} of ${a.reading + a.left}. Ask again afterwards for the rest.` : ''}${kept}`.trim());
   });
   return (
     <section className="stack" aria-label="What could be shared" data-testid="suggest">
       <div className="card lk-row">
-        <div><b><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> What could be shared?</b><br /><span className="small muted">{d.ready ? 'Minerva reads hidden pages and parts that seem to be about a player’s character, and suggests who could have them. Nothing is shared until you say so.' : 'Minerva needs a chat model first (Admin → Models).'}</span></div>
+        <div><b><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> What could be shared?</b><br /><span className="small muted">{d.ready ? 'Minerva reads hidden pages and parts that seem to belong to one player, and suggests only what their character already knows. Nothing is shared until you say so.' : 'Minerva needs a chat model first (Admin → Models).'}</span></div>
         <button type="button" className="btn" disabled={act.busy || d.busy || !d.ready} onClick={ask}>{d.busy ? 'Reading…' : d.cards.length ? 'Look for more' : 'Ask Minerva'}</button>
       </div>
       <ErrorBox error={act.error} />
       {d.problem && !d.busy && <div className="notice small" role="status">{d.problem}</div>}
       {said && !d.problem && <div className="notice small" role="status">{said}</div>}
+      {d.people.length > 0 && (
+        <details className="card" data-testid="notes-names">
+          <summary>Names in your notes{d.people.some((p) => !p.page) && <span className="small muted"> · some players have no page under their name</span>}</summary>
+          <div className="stack" style={{ marginTop: 10 }}>
+            <p className="small muted" style={{ margin: 0 }}>Minerva finds a player’s pages by name. If your notes call them something else, add it here.</p>
+            {d.people.map((p) => <NamesRow key={`${p.id}${p.also.join()}`} p={p} busy={d.busy} />)}
+          </div>
+        </details>
+      )}
       {d.cards.map((s) => <SuggestionCard key={`${s.id}${s.players.join()}`} s={s} />)}
     </section>
   );
