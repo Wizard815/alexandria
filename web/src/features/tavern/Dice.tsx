@@ -9,7 +9,7 @@ const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['♠', '♥', '♦', '♣'];
 const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
 import { pocket } from './Roulette.tsx';
-import { Die3D } from './Dice3D.tsx';
+import { Die3D } from '../../ui/Dice3D.tsx';
 export { Wheel, pocket } from './Roulette.tsx';
 const SYMBOL: Record<string, string> = { Crown: 'fa-crown', Dragon: 'fa-dragon', Goblet: 'fa-wine-glass', Skull: 'fa-skull', Coin: 'fa-coins', Moon: 'fa-moon' };
 

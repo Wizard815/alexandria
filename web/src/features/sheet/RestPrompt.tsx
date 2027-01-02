@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useLoad, useWorld } from '../../lib/world.tsx';
 import { ErrorBox, Modal, useAction } from '../../ui/index.tsx';
 import { DiceRoll, type DiceSpend } from '../../ui/DiceRoll.tsx';
+import { showDice } from '../../ui/DiceTray.tsx';
 
 interface Rest { id: string; kind: 'short'; dice: { id: string; die: number; left: number; max: number }[]; con: number }
 
@@ -22,6 +23,7 @@ function Prompt({ w }: { w: ReturnType<typeof useWorld>['w'] }) {
   if (!rest || !rest.dice.some((d) => d.left > 0 || said.length)) return null;
   const spend = (id: string, x: DiceSpend) => act.run(async () => {
     const out = await w.call<any>('POST', '/sheet/me/hitdice', { counterId: id, ...x });
+    if (!('rolls' in x) && !('sum' in x)) showDice({ dice: [{ sides: out.die, faces: out.rolled }], total: out.heal, label: 'HP back' });
     setSaid((s) => [...s, `${out.n}d${out.die}: ${out.sum !== undefined ? `total ${out.sum}` : out.rolled.join(', ')}${out.con ? ` (${out.con > 0 ? '+' : '−'} ${Math.abs(out.con)} each)` : ''} = +${out.heal} HP${out.hp !== null ? ` (now ${out.hp}${out.maxHp !== null ? ` / ${out.maxHp}` : ''})` : ''}`]);
     await sheet.reload();
   });

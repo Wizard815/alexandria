@@ -1,12 +1,13 @@
 // What the GM calls each model job: the AI role names (labels only; job ids stay the same everywhere else).
 export const ROLE_NAMES: Record<string, string> = {
   gm: 'Minerva', chat: 'Chat (default)', player: 'The Broker', helper: 'Squire', audit: 'Audit', bible: 'Story bible',
-  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice', alt: 'ALT', listen: 'Bard', shield: 'Prompt Shield', pick: 'Tool picker',
+  extra: 'Historian', rerank: 'Arbiter', vision: 'Oracle', audio: 'Speech to text', voice: 'Voice', alt: 'ALT', listen: 'Bard', shield: 'Prompt Shield', pick: 'Tool picker', night: 'Quiet night',
 };
 export const ROLE_USES: Record<string, string> = {
   gm: 'Your assistant at the table.',
   chat: 'The default model: every role left on “same as Chat” uses it.',
   player: 'What players ask: the broker and their Squire chat.',
+  night: 'Optional: a small model for the daily story bible batch when little changed. Not set: Story bible reads it all.',
   helper: 'The players’ quick helper: a small model, 4B or less.',
   audit: 'Quick yes/no checks: question routing and spoiler checks. A small model is fine.',
   bible: 'Reads pages into the story bible as facts. A chat model, run in the background.',

@@ -11,6 +11,7 @@ import { Downloads, UpdateCard } from './Downloads.tsx';
 
 import NotificationsCard from './NotificationsCard.tsx';
 import OfflineCard from './OfflineCard.tsx';
+import DiceCard from './DiceCard.tsx';
 
 export default function AppPage() {
   const { w, info, isGM } = useWorld();
@@ -90,6 +91,7 @@ export default function AppPage() {
         </section>
       )}
 
+      <DiceCard />
       <NotificationsCard isGM={isGM} linkPhone={android && info.role !== 'guest' ? () => void link() : undefined} />
       {info.role !== 'guest' && <OfflineCard />}
       <UpdateCard />

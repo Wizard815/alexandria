@@ -4,6 +4,7 @@
 // corner. A finished talk stays up until I close it, with a button to the
 // shop when the NPC showed me one. Also the "Wander" card on the home page.
 import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { showDice } from '../../ui/DiceTray.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -61,7 +62,11 @@ function Talk({ e, onClose, onFold, onChanged }: { e: Encounter; onClose: () => 
     return () => window.removeEventListener('keydown', k);
   }, [open, onFold, onClose]);
 
-  const choose = (body: Record<string, unknown>) => act.run(async () => onChanged(await w.call<Encounter>('POST', `/encounters/${encodeURIComponent(e.id)}/choose`, body)));
+  const choose = (body: Record<string, unknown>) => act.run(async () => {
+    const r = await w.call<Encounter & { rolled?: { die: number; faces: number[]; total: number } }>('POST', `/encounters/${encodeURIComponent(e.id)}/choose`, body);
+    if (r.rolled) showDice({ dice: [{ sides: r.rolled.die, faces: r.rolled.faces }], total: r.rolled.total, label: e.game?.skill || undefined });
+    onChanged(r);
+  });
   // The countdown hit zero: the server picks the answer the GM set for running out of time.
   const timeUp = useCallback(() => { void act.run(async () => onChanged(await w.call<Encounter>('POST', `/encounters/${encodeURIComponent(e.id)}/choose`, { timeout: true }))); }, [e.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const leave = () => act.run(async () => onChanged(await w.call<Encounter>('POST', `/encounters/${encodeURIComponent(e.id)}/leave`)));

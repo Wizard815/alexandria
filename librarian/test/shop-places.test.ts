@@ -263,7 +263,7 @@ test('TestShopPlaces_WorldPriceLevelScalesEveryPrice', async () => {
 });
 
 test('TestShopPlaces_HaggleAsksForAPersuasionCheck', async () => {
-  const items = (await ok('GET', `${P()}/items?q=a&limit=2&type=weapon`, T.gm)).items;
+  const items = (await ok('GET', `${P()}/items?q=a&limit=3&type=weapon`, T.gm)).items;
   const sid = (await ok('POST', `${P()}/shops`, T.gm, { name: 'Haggle Hall', kind: 'general', status: 'open', barterPct: 20 })).id as string;
   for (const it of items) await ok('POST', `${P()}/shops/${sid}/stock`, T.gm, { itemId: it.id, qty: 5 });
   const lines = (await ok('GET', `${P()}/shops/${sid}`, T.gm)).stock.map((l: any) => l.id);
@@ -280,6 +280,10 @@ test('TestShopPlaces_HaggleAsksForAPersuasionCheck', async () => {
   const lost = await ok('POST', `${P()}/shops/${sid}/haggle`, T.jess, { stockId: lines[1], pct: 15, total: 14 });
   assert.equal(lost.accepted, false);
   assert.equal(lost.pct, 10, 'refused with a counter-offer of half the limit');
+  // Rolled in the app: the d20 comes back for the dice tray; a typed total has none.
+  const here = await ok('POST', `${P()}/shops/${sid}/haggle`, T.tom, { stockId: lines[2], pct: 15, modifier: 2 });
+  assert.equal(here.total, here.d20 + 2);
+  assert.ok(!('d20' in won));
   // Too greedy: refused without a roll. The GM can turn rolling off (the old hidden chance comes back).
   assert.equal((await ok('POST', `${P()}/shops/${sid}/haggle`, T.tom, { stockId: lines[1], pct: 45 })).mood, 'insulted');
   await ok('PATCH', `/api/worlds/${W}/settings`, T.gm, { shopHaggleRoll: false });

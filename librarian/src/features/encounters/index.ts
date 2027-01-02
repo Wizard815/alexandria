@@ -18,6 +18,7 @@ import type { Deps } from '../../app.ts';
 import { type DB, all, one, run, tx } from '../../core/db.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { gmAnd } from '../../core/events.ts';
+import { timeFactor } from '../../core/extratime.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { balance, money, spendable } from '../../core/coin.ts';
 import { HttpError, id as newId, int, now, parseJson, str } from '../../core/util.ts';
@@ -170,11 +171,13 @@ function routes(d: Deps) {
       game: e.status === 'open' && n.game ? { kind: n.game.kind, label: GAME_LABEL[n.game.kind], stakeCp: n.game.stakeCp, winCp: n.game.winCp, skill: n.game.skill } : null,
       shop,
       // A timed step: endsAt is null until the player has seen it (the clock starts then).
-      timer: e.status === 'open' && n.timer ? { secs: n.timer.secs, endsAt: e.step_seen_at ? new Date(Date.parse(e.step_seen_at) + n.timer.secs * 1000).toISOString() : null } : null,
+      timer: e.status === 'open' && n.timer ? { secs: secsOf(e, n.timer), endsAt: e.step_seen_at ? new Date(Date.parse(e.step_seen_at) + secsOf(e, n.timer) * 1000).toISOString() : null } : null,
     };
     if (!gm) return base;
     return { ...base, accountId: e.account_id, player: nm[e.account_id] ?? 'A player', templateId: e.template_id, templateName: e.template_name, nodeId: n.id, dc: n.game?.dc ?? null, dcMax: n.game?.dcMax ?? null, paidCp: e.paid_cp, script: sc };
   }
+  /** A timed step's seconds for this player (longer when the GM allowed them more time, core/extratime.ts). */
+  const secsOf = (e: Row, t: { secs: number }) => Math.round(t.secs * timeFactor(db, e.world_id, e.account_id));
   /** The player is looking at their encounter: a timed step's clock starts now, if it has not already. */
   const seen = (e: Row): Row => {
     if (e.status !== 'open' || e.step_seen_at) return e;
@@ -191,9 +194,9 @@ function routes(d: Deps) {
     if (!e || (!isGM(res) && e.account_id !== me(res))) throw new HttpError(404, 'Encounter not found');
     return e;
   };
-  const reply = (res: Response, e: Row) => {
+  const reply = (res: Response, e: Row, extra: object = {}) => {
     const fresh = one<Row>(db, 'SELECT * FROM encounters WHERE id = ?', e.id)!;
-    res.json(view(fresh, isGM(res), names(db, fresh.world_id)));
+    res.json({ ...view(fresh, isGM(res), names(db, fresh.world_id)), ...extra });
   };
 
   /** Start encounters for players. One NPC at a time: an open one the player still has is closed first. */
@@ -376,6 +379,7 @@ function routes(d: Deps) {
     const say = (who: Line['who'], text: string) => log.push({ who, text, at: now() });
     let paid = e.paid_cp;
     let openShop = e.open_shop;
+    let rolled: ReturnType<typeof play>['rolled'];
     const coinMoves: string[] = [];
     const items: { id: string; name: string; qty: number }[] = [];
 
@@ -429,7 +433,7 @@ function routes(d: Deps) {
     let timedOut = false;
     if (n.timer) {
       const started = Date.parse(e.step_seen_at ?? now());
-      const left = started + n.timer.secs * 1000 - Date.now();
+      const left = started + secsOf(e, n.timer) * 1000 - Date.now();
       if (b.timeout === true) { if (left > 2000) throw new HttpError(409, 'There is still time to answer'); timedOut = true; }
       else if (left < -3000) timedOut = true;
     } else if (b.timeout === true) throw new HttpError(400, 'This step has no timer');
@@ -456,6 +460,7 @@ function routes(d: Deps) {
       if (g.stakeCp > 0 && spendable(db, w, e.account_id) < g.stakeCp) throw new HttpError(409, `You need ${money(g.stakeCp)} to play`);
       if (g.kind === 'check' && kindOf(e.kind) === 'event' && (b.total === undefined || b.total === null || b.total === '') && b.crit !== 'high' && b.crit !== 'low') throw new HttpError(400, `Roll${g.skill ? ` ${g.skill}` : ''} and send your total`);
       const result = play(g, { pick: b.pick, roll: b.roll, modifier: b.modifier, total: b.total, crit: b.crit });
+      rolled = result.rolled;
       say('game', result.crit ? result.text : `${result.text} ${g.kind === 'check' ? (result.won ? 'Success!' : 'Not enough.') : result.won ? 'You win!' : 'You lose.'}`);
       if (g.kind === 'check' && result.dc !== undefined) say('secret', `DC ${result.dc}${g.dcMax ? ` (picked from ${g.dc}–${g.dcMax})` : ''}: ${result.crit ? `natural ${result.crit === 'high' ? 20 : 1}, ` : ''}${result.won ? 'passed' : 'failed'}.`);
       tx(db, () => {
@@ -496,7 +501,7 @@ function routes(d: Deps) {
     for (const o of new Set(coinMoves)) coinChanged(w, o);
     for (const it of items) itemChanged(w, e.account_id, it);
     changed(e);
-    reply(res, e);
+    reply(res, e, rolled ? { rolled } : {});
   });
 
   // The player walks away.

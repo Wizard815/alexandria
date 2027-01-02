@@ -35,9 +35,9 @@ import { run, type DB } from './db.ts';
 import { MODEL_CALLS_OFF, modelCallsOn, recordCall } from './modelcalls.ts';
 import { hasTrail, trail } from './trail.ts';
 
-export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
+export type Job = 'chat' | 'audit' | 'audio' | 'voice' | 'extra' | 'rerank' | 'listen' | 'shield' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick' | 'night';
 /** Jobs that answer in text. */
-export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick';
+export type TextJob = 'chat' | 'audit' | 'gm' | 'player' | 'bible' | 'helper' | 'vision' | 'alt' | 'pick' | 'night';
 export const JOBS: Job[] = ['chat', 'audit', 'audio', 'voice', 'extra', 'rerank', 'listen', 'shield'];
 /**
  * Parts of the chat job that may have a model of their own: the GM's assistant, what players ask, the story bible,
@@ -50,8 +50,10 @@ export const CHAT_PARTS: Job[] = ['gm', 'player', 'bible', 'helper', 'vision'];
  * Text jobs that only ever use a model of their own (never the chat model): the GM's ALT model, a second model (often a
  * fast frontier one) the ALT button in Minerva's chats sends a request to. Unset: no ALT button anywhere. And the Tool
  * picker's decision model (features/toolpick): it reads every tool and hands the assistant the few that fit. Unset: off.
+ * And the small model for the daily story bible batch when little changed (features/search/schedule.ts). Unset: the
+ * story bible's model reads every batch.
  */
-export const OWN_ONLY: Job[] = ['alt', 'pick'];
+export const OWN_ONLY: Job[] = ['alt', 'pick', 'night'];
 export const ALL_JOBS: Job[] = [...JOBS, ...CHAT_PARTS, ...OWN_ONLY];
 const isPart = (job: Job) => CHAT_PARTS.includes(job);
 const isText = (job: Job) => job === 'chat' || job === 'audit' || isPart(job) || OWN_ONLY.includes(job);
@@ -110,7 +112,7 @@ export const JOB_OPTION_KEYS = ['maxTokensParam', 'noTemperature', 'jsonMode', '
  * thinking and the session summary's first try often came back empty, for the same summary without it.
  * A job set to reasoning 'on' thinks for those too.
  */
-const THINK_OFF: TextJob[] = ['audit', 'bible'];
+const THINK_OFF: TextJob[] = ['audit', 'bible', 'night'];
 const reasoningFor = (job: TextJob, c: JobConfig, req: ChatRequest): ChatRequest => {
   const o = opt(c, 'reasoning');
   return o === 'off' || ((THINK_OFF.includes(job) || req.noThink) && o !== 'on') ? { ...req, reasoningOff: true } : req;

@@ -312,6 +312,7 @@ const feature: Feature = {
       const dc = dcFor(s, t.uses, skill);
       let outcome: Outcome;
       let total: number | null = null;
+      let d20: number | null = null; // the face, when it was rolled here
       if (b.outcome !== undefined) {
         if (v.role !== 'gm') throw new HttpError(403, 'Only the GM sets an outcome without a roll');
         if (!(OUTCOMES as readonly string[]).includes(String(b.outcome))) throw new HttpError(400, `outcome must be one of ${OUTCOMES.join(', ')}`);
@@ -324,6 +325,7 @@ const feature: Feature = {
         } else {
           const mod = Math.round(Number(b.modifier ?? 0)) || 0;
           const face = randomInt(1, 21);
+          d20 = face;
           nat = face === 20 ? 'high' : face === 1 ? 'low' : null;
           total = face + Math.max(-10, Math.min(20, mod));
         }
@@ -332,7 +334,7 @@ const feature: Feature = {
       const sc = scoreOf(s, outcome);
       const entry: Entry = { kind: 'check', by, skill, dc, total, outcome, points: sc.points, opp: sc.opp, at: now() };
       const next = commit(w, c, [...logOf(c), entry], sc.points > 0 ? 'point' : 'setback');
-      res.json({ outcome, points: sc.points, opp: sc.opp, total, challenge: challengeOut(next, v, nameOf(w)) });
+      res.json({ outcome, points: sc.points, opp: sc.opp, total, ...(d20 !== null ? { d20 } : {}), challenge: challengeOut(next, v, nameOf(w)) });
     });
 
     r.post('/c/:id/round', requireGM, (req, res) => {

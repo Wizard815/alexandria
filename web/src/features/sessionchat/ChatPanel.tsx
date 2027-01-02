@@ -2,6 +2,7 @@
 // with replies, reactions, @mentions, /roll and page links, a compose box,
 // and for the GM Start / End session. Ended sessions are read-only history.
 import { useEffect, useRef, useState } from 'react';
+import { showDice } from '../../ui/DiceTray.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
 import { Tabs, ErrorBox, useAction } from '../../ui/index.tsx';
 import { timeShort } from '../../lib/format.ts';
@@ -60,7 +61,10 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
     const body = text.trim();
     if (!body && !attach) return;
     if (editing) await w.call('PATCH', `/sessionchat/messages/${editing.id}`, { body });
-    else await w.call('POST', `/sessionchat/chat/${channel}`, { body, replyTo: replyTo?.id, ...(attach ? { share: { type: attach.type, id: attach.id } } : {}) });
+    else {
+      const m = await w.call<ChatMessage>('POST', `/sessionchat/chat/${channel}`, { body, replyTo: replyTo?.id, ...(attach ? { share: { type: attach.type, id: attach.id } } : {}) });
+      if (m?.roll) showDice({ dice: m.roll.terms.filter((t) => t.dice.length).map((t) => ({ sides: Number(/d(\d+)/.exec(t.term)?.[1] ?? 0), faces: t.dice })), total: m.roll.total, label: m.roll.note || undefined });
+    }
     setText(''); setReplyTo(null); setEditing(null); setAttach(null);
     await msgs.reload();
   });

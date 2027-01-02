@@ -176,7 +176,7 @@ export const quickScript = (line: string, answers: string[]): Script => parseScr
 
 // ---------------- the games ----------------
 
-export interface GameResult { won: boolean; text: string; roll?: number; total?: number; dc?: number; crit?: 'high' | 'low' }
+export interface GameResult { won: boolean; text: string; roll?: number; total?: number; dc?: number; crit?: 'high' | 'low'; /** The player's own dice, when they were rolled here (for the dice tray). */ rolled?: { die: number; faces: number[]; total: number } }
 
 const FACES = ['heads', 'tails'];
 const SHELLS = ['left', 'middle', 'right'];
@@ -207,7 +207,7 @@ export function play(g: Game, input: { pick?: unknown; roll?: unknown; modifier?
     case 'dice': {
       const a = [rnd(6), rnd(6)], b = [rnd(6), rnd(6)];
       const you = a[0] + a[1], them = b[0] + b[1];
-      return { won: you > them, text: `You roll ${a[0]} + ${a[1]} = ${you}. They roll ${b[0]} + ${b[1]} = ${them}.${you === them ? ' Ties go to the house.' : ''}` };
+      return { won: you > them, rolled: { die: 6, faces: a, total: you }, text: `You roll ${a[0]} + ${a[1]} = ${you}. They roll ${b[0]} + ${b[1]} = ${them}.${you === them ? ' Ties go to the house.' : ''}` };
     }
     case 'check': {
       const dc = pickDc(g, rnd);
@@ -224,7 +224,7 @@ export function play(g: Game, input: { pick?: unknown; roll?: unknown; modifier?
       const roll = whole(input.roll, 'roll', 1, 20, 0) || rnd(20);
       const mod = whole(input.modifier, 'modifier', -10, 30, 0);
       const total = roll + mod;
-      return { won: total >= dc, roll, total, dc, text: `You roll ${roll}${mod ? ` ${mod > 0 ? '+' : '-'} ${Math.abs(mod)} = ${total}` : ''}${g.skill ? ` (${g.skill})` : ''}.` };
+      return { won: total >= dc, roll, total, dc, ...(whole(input.roll, 'roll', 1, 20, 0) ? {} : { rolled: { die: 20, faces: [roll], total } }), text: `You roll ${roll}${mod ? ` ${mod > 0 ? '+' : '-'} ${Math.abs(mod)} = ${total}` : ''}${g.skill ? ` (${g.skill})` : ''}.` };
     }
   }
 }

@@ -86,6 +86,13 @@ test('TestEncounters_GamesFollowTheDice', () => {
   assert.equal(r.won, true);
   assert.equal(r.total, 13);
   assert.equal(play({ ...g, kind: 'check', dc: 13 }, { roll: 9, modifier: 3 }).won, false);
+  // The app rolled: the faces come back for the dice tray. Typed or tapped dice do not.
+  const here = play({ ...g, kind: 'check', dc: 13 }, { modifier: 3 });
+  assert.deepEqual(here.rolled, { die: 20, faces: [here.roll], total: here.roll! + 3 });
+  assert.equal(r.rolled, undefined);
+  assert.equal(play({ ...g, kind: 'check', dc: 13 }, { total: 15 }).rolled, undefined);
+  const two = play({ ...g, kind: 'dice' }, {});
+  assert.equal(two.rolled!.faces.length, 2);
 });
 
 test('TestEncounters_QuickTalkReachesOnlyThatPlayer', async () => {

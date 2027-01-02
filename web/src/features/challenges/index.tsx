@@ -11,6 +11,7 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, VisChip, Visibi
 import { Block, BlockRow, Chip } from '../../ui/blocks.tsx';
 import { NodeGraph, type GraphNode } from '../../ui/nodegraph.tsx';
 import { checkTotal, naturalOf } from '../../ui/DiceRoll.tsx';
+import { showD20 } from '../../ui/DiceTray.tsx';
 import { SheetDiceRoll } from '../sheet/bonuses.tsx';
 import { askAssistant } from '../agent/prefill.ts';
 
@@ -352,7 +353,8 @@ function PlayerBar() {
   const ended = list.data?.challenges.find((c) => c.status === 'ended' && c.log.length && Date.now() - new Date(c.log[c.log.length - 1].at).getTime() < 60_000);
   if (!running.length && !ended) return null;
   const send = (body: object) => act.run(async () => {
-    const out = await w.call<{ outcome: Outcome; points: number; opp: number }>('POST', `/challenges/c/${rolling!.c.id}/check`, { skill: rolling!.skill, ...body });
+    const out = await w.call<{ outcome: Outcome; points: number; opp: number; total: number | null; d20?: number }>('POST', `/challenges/c/${rolling!.c.id}/check`, { skill: rolling!.skill, ...body });
+    showD20(out.d20, (out.total ?? 0) - (out.d20 ?? 0), rolling!.skill);
     setLast(`${OUT_LABEL[out.outcome]}${out.opp ? `, ${OPP_NAME(rolling!.c)} +${out.opp}` : ''}`);
     setRolling(null);
   });

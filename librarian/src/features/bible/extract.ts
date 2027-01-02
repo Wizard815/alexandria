@@ -194,9 +194,12 @@ export const forgetFailures = (pageIds?: string[]) => { for (const k of failures
 function noteLog(r: BibleLogRow) { log.push(r); if (log.length > 400) log.splice(0, 100); }
 
 
+/** The model job that reads: the story bible's own, or the small one of a quiet night (search/schedule.ts). */
+export type BibleJob = 'bible' | 'night';
+
 /** Extract facts for pages whose copy changed. Budgeted; quietly stops when the chat model is missing or fails. */
 const runningBy = new WeakMap<object, Set<string>>();
-export async function syncBible(d: Deps, opts: { maxPages?: number; worldId?: string; signal?: AbortSignal; onPage?: (done: { pages: number; facts: number }) => void } = {}): Promise<BibleSync> {
+export async function syncBible(d: Deps, opts: { maxPages?: number; worldId?: string; signal?: AbortSignal; job?: BibleJob; onPage?: (done: { pages: number; facts: number }) => void } = {}): Promise<BibleSync> {
   let running = runningBy.get(d.db);
   if (!running) { running = new Set(); runningBy.set(d.db, running); }
   const key = opts.worldId ?? '*';
@@ -218,11 +221,12 @@ interface Read { r: Pending; facts: Fact[]; twins: Pending[] }
  * up to ALX_EMBED_BATCH facts a request, and written in one transaction. A
  * single changed page is one chat call and one small write, as before.
  */
-async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: string; signal?: AbortSignal; onPage?: (done: { pages: number; facts: number }) => void }, res: BibleSync): Promise<BibleSync> {
-  const cfg = jobConfig(d, 'bible');
+async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: string; signal?: AbortSignal; job?: BibleJob; onPage?: (done: { pages: number; facts: number }) => void }, res: BibleSync): Promise<BibleSync> {
+  const job = opts.job ?? 'bible';
+  const cfg = jobConfig(d, job);
   if (!cfg) { res.skipped = 'no chat model'; return res; }
   const model = `${cfg.model}|${PROMPT_VERSION}`;
-  const parallel = parallelFor(d, 'bible', 'ALX_BIBLE_PARALLEL');
+  const parallel = parallelFor(d, job, 'ALX_BIBLE_PARALLEL');
   const batch = embedBatch(d);
   let budget = opts.maxPages ?? 10;
   // Failures in a row: two and the pass ends (the model is down or answers nonsense); a good page resets it.
@@ -322,7 +326,7 @@ async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: strin
     if (!m) now.set(r.world_id, (m = new Map()));
     m.set(k, { pageId: r.id, title: r.title, scope: r.scope, since: new Date().toISOString() });
     let facts: Fact[] | null;
-    try { facts = await extract(d, r, opts.signal); } finally { m.delete(k); if (!m.size) now.delete(r.world_id); }
+    try { facts = await extract(d, job, r, opts.signal); } finally { m.delete(k); if (!m.size) now.delete(r.world_id); }
     if (!opts.signal?.aborted) noteLog({ at: new Date().toISOString(), worldId: r.world_id, pageId: r.id, title: r.title, scope: r.scope, ok: !!facts, facts: facts?.length ?? 0, ms: Date.now() - t0 });
     // Stopped part way (the session ended): not the model's failure, and nothing half-read is stored.
     if (opts.signal?.aborted) return;
@@ -371,7 +375,7 @@ async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: strin
     if (!m) now.set(pack[0].world_id, (m = new Map()));
     for (const r of pack) m.set(`${r.id}|${r.scope}`, { pageId: r.id, title: r.title, scope: r.scope, since: new Date().toISOString() });
     let got: Fact[][] | null;
-    try { got = await extractPack(d, pack, opts.signal); } finally { for (const r of pack) m.delete(`${r.id}|${r.scope}`); if (!m.size) now.delete(pack[0].world_id); }
+    try { got = await extractPack(d, job, pack, opts.signal); } finally { for (const r of pack) m.delete(`${r.id}|${r.scope}`); if (!m.size) now.delete(pack[0].world_id); }
     if (opts.signal?.aborted) return;
     // No usable answer for the pack: each page on its own (the usual failure handling applies there).
     if (!got) { for (const r of pack) { if (stopped()) return; await readOne(r); } return; }
@@ -403,11 +407,11 @@ async function syncBibleOnce(d: Deps, opts: { maxPages?: number; worldId?: strin
 }
 
 /** Several short pages of one scope in one call: the facts of each, in order, or null when the model gave no usable answer. */
-async function extractPack(d: Deps, pack: Pending[], signal?: AbortSignal): Promise<Fact[][] | null> {
+async function extractPack(d: Deps, job: BibleJob, pack: Pending[], signal?: AbortSignal): Promise<Fact[][] | null> {
   const user = pack.map((r, i) => `### Page ${i + 1}: ${r.title}\n\n${r.full.slice(0, MAX_TEXT).trim()}`).join('\n\n');
   // About 25 tokens a fact; short pages give few facts.
   const want = Math.min(4000, 900 + 350 * (pack.length - 1));
-  const j = await chatJson<any>(d, 'bible', [{ role: 'system', content: systemForPack(pack.length) }, { role: 'user', content: user }], signal, { maxTokens: jobBudget(d, 'bible', want), schema: PACK_SCHEMA });
+  const j = await chatJson<any>(d, job, [{ role: 'system', content: systemForPack(pack.length) }, { role: 'user', content: user }], signal, { maxTokens: jobBudget(d, job, want), schema: PACK_SCHEMA });
   if (!j || !Array.isArray(j.facts)) return null;
   const per: any[][] = pack.map(() => []);
   for (const f of j.facts) {
@@ -418,17 +422,17 @@ async function extractPack(d: Deps, pack: Pending[], signal?: AbortSignal): Prom
   return per.map((facts) => cleanFacts({ facts }));
 }
 
-async function extract(d: Deps, r: Pending, signal?: AbortSignal): Promise<Fact[] | null> {
+async function extract(d: Deps, job: BibleJob, r: Pending, signal?: AbortSignal): Promise<Fact[] | null> {
   if (!r.full.trim()) return [];
   const text = r.full.length > MAX_TEXT ? r.full.slice(0, MAX_TEXT) : r.full;
-  const cfg = jobConfig(d, 'bible');
+  const cfg = jobConfig(d, job);
   const small = !!cfg && isSmallModel(cfg.model, cfg.options);
   const pieces = small ? piecesOf(text, SMALL_PIECE) : [text];
   const max = small ? SMALL_FACTS : MAX_FACTS;
   const all: Fact[] = [];
   let answered = 0;
   for (const piece of pieces) {
-    const j = await chatJson<any>(d, 'bible', [{ role: 'system', content: systemFor(max) }, { role: 'user', content: `Page: ${r.title}\n\n${piece}` }], signal, { maxTokens: jobBudget(d, 'bible', small ? 450 : 900), schema: FACTS_SCHEMA });
+    const j = await chatJson<any>(d, job, [{ role: 'system', content: systemFor(max) }, { role: 'user', content: `Page: ${r.title}\n\n${piece}` }], signal, { maxTokens: jobBudget(d, job, small ? 450 : 900), schema: FACTS_SCHEMA });
     if (!j || !Array.isArray(j.facts)) continue;
     answered++;
     // A small model now and then makes up a name: a fact about a subject the page never names is dropped.
